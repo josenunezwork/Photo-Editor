@@ -14,7 +14,7 @@ import { manualStageDisplaySize } from '@/ui/canvas/line-up-lazy/ManualPointsSta
 import { buildLayerPhotographicMergeReview } from '@/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewModel';
 
 import { gaussianBlurPlane } from '@/lib/pixelOps/imagePyramid';
-import { isExposureConsistentPair, warpRgbaFastAffine } from './exposureBracketAlign';
+import { isExposureConsistentPair, warpRgbaFast } from './exposureBracketAlign';
 import { alignFocusPairNgf } from './focusStackAlign';
 import {
   alignForPhotographicMerge,
@@ -499,7 +499,7 @@ describe('src/lib/align photo alignment', () => {
     const solid: RgbaImage = { width: W, height: H, data: solidData };
     // Exact negative tilt `h3 = -0.01` hitting `v === maxV` (`y = 99, x = 2`) plus negative `h0`.
     const negTiltH: Homography = [1, 0, 0, -0.01, 1, 0.02, 0, 0, 1];
-    const warped = warpRgbaFastAffine(solid, W, H, negTiltH, warpRgbaHomography);
+    const warped = warpRgbaFast(solid, W, H, negTiltH);
     const pEdge = (99 * W + 2) * 4;
     expect([warped.data[pEdge], warped.data[pEdge + 1], warped.data[pEdge + 2], warped.data[pEdge + 3]])
       .toEqual([200, 150, 100, 255]);

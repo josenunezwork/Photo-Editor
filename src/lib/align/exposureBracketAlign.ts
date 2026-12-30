@@ -109,83 +109,44 @@ function alignExposurePyramids(pyrA: readonly NgfLevel[], pyrB: readonly NgfLeve
   return { aligned, smallBackH: keepId ? IDENTITY_HOMOGRAPHY : backH, isIdentity: keepId, signedAgreement, overlapFraction };
 }
 
+const WARP_SPAN = 32;
+
 /**
- * Fast fixed-point bilinear warp for affine/similarity homographies (`h6 == 0, h7 == 0`).
- * Eliminates per-pixel perspective divisions and 16-tap cubic overhead (~25x faster at 24 MP).
- * Falls back to `fallbackWarp` for genuine perspective homographies.
+ * Fixed-point bilinear warp. A perspective row is walked in short spans that are exact at both ends, so it costs
+ * two divisions per span and stays within a hundredth of a pixel of the true position.
  */
-export function warpRgbaFastAffine(
-  src: RgbaImage,
-  outW: number,
-  outH: number,
-  backwardH: Homography,
-  fallbackWarp: (src: RgbaImage, outW: number, outH: number, backwardH: Homography) => RgbaImage,
-): RgbaImage {
+export function warpRgbaFast(src: RgbaImage, outW: number, outH: number, backwardH: Homography): RgbaImage {
   if (src.width === outW && src.height === outH && maxCornerDisplacement(backwardH, outW, outH) < 0.05) return src;
-  if (Math.abs(backwardH[6]) > 1e-10 || Math.abs(backwardH[7]) > 1e-10 || Math.abs(backwardH[8]) < 1e-10) {
-    return fallbackWarp(src, outW, outH, backwardH);
-  }
   const inv8 = 1 / backwardH[8];
-  const h0 = backwardH[0] * inv8, h1 = backwardH[1] * inv8, h2 = backwardH[2] * inv8;
-  const h3 = backwardH[3] * inv8, h4 = backwardH[4] * inv8, h5 = backwardH[5] * inv8;
+  const [h0, h1, h2, h3, h4, h5, h6, h7] = backwardH.map((v) => v * inv8) as unknown as Homography;
+  const isAffine = Math.abs(h6) < 1e-10 && Math.abs(h7) < 1e-10;
 
   const { width: sw, height: sh, data: sData } = src;
   const out = new Uint8ClampedArray(outW * outH * 4);
   const maxU = sw - 1, maxV = sh - 1, rowStride = sw * 4;
-  // Keep the fast interior span strictly inside `[safeMin, max - safeMin]` so `x0 < maxU`,
-  // `y0 < maxV`, and `p11 = (y0 + 1)*sw + (x0 + 1)` never index out of bounds even under
-  // negative `h0`/`h3` tilts or long-row floating-point accumulation; `sampleEdge` handles the 1 px rim.
-  const safeMin = 1e-3;
-  const safeMaxU = maxU - safeMin;
-  const safeMaxV = maxV - safeMin;
+  // The fast loop reads four neighbours without looking; the margin keeps rounding along a row from
+  // stepping past the last pixel, and `sampleEdge` does the rim.
+  const safeMin = 1e-3, safeMaxU = maxU - safeMin, safeMaxV = maxV - safeMin;
+  const isSafe = (u: number, v: number) => u >= safeMin && v >= safeMin && u <= safeMaxU && v <= safeMaxV;
 
-  for (let y = 0; y < outH; y += 1) {
-    let u = h1 * y + h2, v = h4 * y + h5;
-    let dst = y * outW * 4;
-
-    let xStart = 0, xEnd = outW;
-    if (safeMaxU <= safeMin || safeMaxV <= safeMin) {
-      xEnd = 0;
-    } else {
-      if (Math.abs(h0) > 1e-9) {
-        const t0 = (safeMin - u) / h0, t1 = (safeMaxU - u) / h0;
-        const lo = h0 > 0 ? t0 : t1, hi = h0 > 0 ? t1 : t0;
-        if (lo > xStart) xStart = Math.ceil(lo);
-        if (hi < xEnd) xEnd = Math.floor(hi);
-      } else if (u < safeMin || u > safeMaxU) xEnd = 0;
-      if (Math.abs(h3) > 1e-9) {
-        const t0 = (safeMin - v) / h3, t1 = (safeMaxV - v) / h3;
-        const lo = h3 > 0 ? t0 : t1, hi = h3 > 0 ? t1 : t0;
-        if (lo > xStart) xStart = Math.ceil(lo);
-        if (hi < xEnd) xEnd = Math.floor(hi);
-      } else if (v < safeMin || v > safeMaxV) xEnd = 0;
+  const sampleEdge = (px: number, y: number, dOff: number): void => {
+    const w = isAffine ? 1 : h6 * px + h7 * y + 1;
+    if (w <= 1e-4) return;
+    const uu = (h0 * px + h1 * y + h2) / w, vv = (h3 * px + h4 * y + h5) / w;
+    if (uu < -0.5 || vv < -0.5 || uu > maxU + 0.5 || vv > maxV + 0.5) return;
+    const cu = uu < 0 ? 0 : uu > maxU ? maxU : uu, cv = vv < 0 ? 0 : vv > maxV ? maxV : vv;
+    const x0 = cu | 0, y0 = cv | 0, x1 = x0 < maxU ? x0 + 1 : maxU, y1 = y0 < maxV ? y0 + 1 : maxV;
+    const fx = ((cu - x0) * 256) | 0, fy = ((cv - y0) * 256) | 0, ifx = 256 - fx, ify = 256 - fy;
+    const w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
+    const p00 = (y0 * sw + x0) * 4, p10 = (y0 * sw + x1) * 4, p01 = (y1 * sw + x0) * 4, p11 = (y1 * sw + x1) * 4;
+    for (let c = 0; c < 4; c += 1) {
+      out[dOff + c] = (sData[p00 + c]! * w00 + sData[p10 + c]! * w10 + sData[p01 + c]! * w01 + sData[p11 + c]! * w11 + 32768) >>> 16;
     }
-    if (xStart < 0) xStart = 0;
-    if (xEnd > outW) xEnd = outW;
+  };
 
-    const sampleEdge = (px: number, dOff: number): void => {
-      const uu = h0 * px + h1 * y + h2, vv = h3 * px + h4 * y + h5;
-      if (uu < -0.5 || vv < -0.5 || uu > maxU + 0.5 || vv > maxV + 0.5) return;
-      const cu = uu < 0 ? 0 : uu > maxU ? maxU : uu, cv = vv < 0 ? 0 : vv > maxV ? maxV : vv;
-      const x0 = cu | 0, y0 = cv | 0, x1 = x0 < maxU ? x0 + 1 : maxU, y1 = y0 < maxV ? y0 + 1 : maxV;
-      const fx = ((cu - x0) * 256) | 0, fy = ((cv - y0) * 256) | 0, ifx = 256 - fx, ify = 256 - fy;
-      const w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
-      const p00 = (y0 * sw + x0) * 4, p10 = (y0 * sw + x1) * 4, p01 = (y1 * sw + x0) * 4, p11 = (y1 * sw + x1) * 4;
-      out[dOff] = (sData[p00]! * w00 + sData[p10]! * w10 + sData[p01]! * w01 + sData[p11]! * w11 + 32768) >>> 16;
-      out[dOff + 1] = (sData[p00 + 1]! * w00 + sData[p10 + 1]! * w10 + sData[p01 + 1]! * w01 + sData[p11 + 1]! * w11 + 32768) >>> 16;
-      out[dOff + 2] = (sData[p00 + 2]! * w00 + sData[p10 + 2]! * w10 + sData[p01 + 2]! * w01 + sData[p11 + 2]! * w11 + 32768) >>> 16;
-      out[dOff + 3] = (sData[p00 + 3]! * w00 + sData[p10 + 3]! * w10 + sData[p01 + 3]! * w01 + sData[p11 + 3]! * w11 + 32768) >>> 16;
-    };
-
-    if (xEnd <= xStart) {
-      for (let x = 0; x < outW; x += 1, dst += 4) sampleEdge(x, dst);
-      continue;
-    }
-    for (let x = 0; x < xStart; x += 1, dst += 4) sampleEdge(x, dst);
-
-    u = h0 * xStart + h1 * y + h2;
-    v = h3 * xStart + h4 * y + h5;
-    for (let x = xStart; x < xEnd; x += 1, dst += 4, u += h0, v += h3) {
+  const fillSpan = (from: number, to: number, y: number, uFrom: number, vFrom: number, du: number, dv: number): void => {
+    let u = uFrom, v = vFrom;
+    for (let x = from, dst = (y * outW + from) * 4; x < to; x += 1, dst += 4, u += du, v += dv) {
       const x0 = u | 0, y0 = v | 0;
       const fx = ((u - x0) * 256) | 0, fy = ((v - y0) * 256) | 0, ifx = 256 - fx, ify = 256 - fy;
       const w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
@@ -195,7 +156,21 @@ export function warpRgbaFastAffine(
       out[dst + 2] = (sData[p00 + 2]! * w00 + sData[p10 + 2]! * w10 + sData[p01 + 2]! * w01 + sData[p11 + 2]! * w11 + 32768) >>> 16;
       out[dst + 3] = (sData[p00 + 3]! * w00 + sData[p10 + 3]! * w10 + sData[p01 + 3]! * w01 + sData[p11 + 3]! * w11 + 32768) >>> 16;
     }
-    for (let x = xEnd; x < outW; x += 1, dst += 4) sampleEdge(x, dst);
+  };
+
+  for (let y = 0; y < outH; y += 1) {
+    const at = (x: number): readonly [number, number] => {
+      const w = isAffine ? 1 : h6 * x + h7 * y + 1;
+      return w > 1e-4 ? [(h0 * x + h1 * y + h2) / w, (h3 * x + h4 * y + h5) / w] : [-1, -1];
+    };
+    let [u0, v0] = at(0);
+    for (let x = 0; x < outW; x += WARP_SPAN) {
+      const to = Math.min(outW, x + WARP_SPAN), n = to - x;
+      const [u1, v1] = at(to);
+      if (isSafe(u0, v0) && isSafe(u1, v1)) fillSpan(x, to, y, u0, v0, (u1 - u0) / n, (v1 - v0) / n);
+      else for (let px = x; px < to; px += 1) sampleEdge(px, y, (y * outW + px) * 4);
+      u0 = u1; v0 = v1;
+    }
   }
   return { width: outW, height: outH, data: out };
 }
@@ -271,7 +246,6 @@ export function alignExposureBracketStack(
     readonly layerNames?: readonly string[];
     readonly fallbackAlignPair?: (refIdx: number, movIdx: number, ref: RgbaImage, mov: RgbaImage) => { readonly aligned: boolean; readonly backwardH: Homography; readonly isIdentity: boolean };
     readonly refineSubpixel?: (ref: RgbaImage, mov: RgbaImage, initBackH: Homography) => Homography;
-    readonly fallbackWarp: (src: RgbaImage, outW: number, outH: number, backwardH: Homography) => RgbaImage;
     readonly onProgress?: (fraction: number, step: string) => void;
     readonly releaseInput?: (index: number) => void;
   },
@@ -375,7 +349,8 @@ export function alignExposureBracketStack(
     opts.onProgress?.(0.18 + (0.54 * warpedDone) / Math.max(1, keptIndices.length - 1), `Lining up shot ${warpedDone + 1} of ${keptIndices.length}…`);
     let fullBackH = IDENTITY_HOMOGRAPHY;
     if (!entry.isIdentity) {
-      let scaled = rescaleHomography(entry.smallBackH, sRef.width, sRef.height, sMov.width, sMov.height, refImg.width, refImg.height, src.width, src.height);
+      const smallBackH = opts.refineSubpixel ? opts.refineSubpixel(sRef, sMov, entry.smallBackH) : entry.smallBackH;
+      let scaled = rescaleHomography(smallBackH, sRef.width, sRef.height, sMov.width, sMov.height, refImg.width, refImg.height, src.width, src.height);
       if (opts.refineSubpixel) {
         scaled = opts.refineSubpixel(refImg, src, scaled);
       }
@@ -383,7 +358,7 @@ export function alignExposureBracketStack(
       if (fwd && isSaneHomography(fwd, src.width, src.height, refImg.width, refImg.height)) fullBackH = scaled;
     }
     const isId = src.width === refImg.width && src.height === refImg.height && maxCornerDisplacement(fullBackH, refImg.width, refImg.height) < 0.08;
-    keptImages.push(isId ? src : warpRgbaFastAffine(src, refImg.width, refImg.height, fullBackH, opts.fallbackWarp));
+    keptImages.push(isId ? src : warpRgbaFast(src, refImg.width, refImg.height, fullBackH));
     opts.releaseInput?.(i);
   }
 

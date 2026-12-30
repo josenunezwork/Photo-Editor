@@ -422,8 +422,7 @@ export function alignForPhotographicMerge(
         getPrepared(movIdx, mov),
         { minOverlap: 0.35, refineSubpixel: true },
       ),
-      refineSubpixel: (ref, mov, initBackH) => refineHomographySubpixel(ref, mov, initBackH, [], false, true),
-      fallbackWarp: warpRgbaHomography,
+      refineSubpixel: (ref, mov, initBackH) => refineHomographySubpixel(ref, mov, initBackH, [], false, false),
       onProgress: opts.onProgress,
       releaseInput: opts.releaseInput,
     });
