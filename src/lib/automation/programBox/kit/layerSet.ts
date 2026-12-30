@@ -92,7 +92,7 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
     this.steps.values.push(...Object.entries(values));
     return this.goes();
   }
-  /** The same design in other formats, laid out anew. */
+  /** The same design in other formats too, laid out anew. */
   sizes(...all: (string | readonly string[])[]): this { this.steps.sizes.push(...all.flat()); return this.goes(); }
   /** Other names than its own with “-new”; a .jpg or .png is the finished picture. */
   save(...names: (string | readonly string[])[]): this { this.steps.names.push(...names.flat()); return this.goes(); }
@@ -117,7 +117,9 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
     const wishes = this.wishes(given, values), open = given.again(), all = pathed(open), shown: Layer[] = [];
     // Who gives a hidden layer something wants to see it.
     for (const { kind, layer } of wishes) if (kind !== 'hide' && !layer.shown) for (let up = all.get(keyOf(given, layer)) ?? null; up; up = up.parent) if (up.hidden) { up.hidden = false; shown.push(up); }
-    const pairs = wishes.map(({ kind, layer, value }): Pair => { const key = keyOf(given, layer); return { layer: all.get(key)!, key, take: () => value, kind }; }), formats = sizes.length ? sizes.map((size) => sizeFor(given, size)) : [{ width: given.width, height: given.height }];
+    const pairs = wishes.map(({ kind, layer, value }): Pair => { const key = keyOf(given, layer); return { layer: all.get(key)!, key, take: () => value, kind }; }), own = { width: given.width, height: given.height };
+    // What was changed is wanted in its own size, too; without a change that file is there already.
+    const formats = [...(values.length || !sizes.length ? [own] : []), ...sizes.map((size) => sizeFor(given, size))].filter(({ height, width }, at, all) => all.findIndex((one) => one.width === width && one.height === height) === at);
     const wanted = names.length ? names : [this.file], isOldFine = !sizes.length && wanted.every((name) => LAYERED.test(name)), photos = new Map<string, Promise<Picture>>(), photoNamed = (name: string): Promise<Picture> => photos.get(name) ?? photos.set(name, tools.readPicture(name)).get(name)!;
     const pattern = patternOf(open, 'own', false, pairs, { isOldFine, lookedLike: given }), { doc, doubts, faults: wrong, picture, touched } = await makeOne(tools.names, pattern, pairs, {}, photoNamed, { isOldFine });
     if (wrong.length) throw new Error(`Nothing was saved: ${wrong.join('; ')}.`);
@@ -127,11 +129,11 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
     for (const { isSame, made: one, size } of laid) {
       const whole = isSame && picture ? doc.outside(picture) : wanted.every((name) => LAYERED.test(name)) && isSame ? null : one.draw(), look = faultsIn(one, whole, how ?? {}, how ? undefined : (layer) => changed.has(keyOf(one, layer)));
       for (const name of wanted) {
-        const dot = name.lastIndexOf('.'), own = sizes.length ? `${name.slice(0, dot)}-${size}${name.slice(dot)}` : name;
+        const dot = name.lastIndexOf('.'), called = isSame && (values.length || !sizes.length) ? name : `${name.slice(0, dot)}-${size}${name.slice(dot)}`;
         if (LAYERED.test(name)) {
-          one.saveCopy(own, isSame ? picture ?? undefined : undefined);
+          one.saveCopy(called, isSame ? picture ?? undefined : undefined);
           if (isSame) this.readBack(given, doc, new Set([...changed].map((key) => now.get(key)!)));
-        } else tools.savePicture(whole!, own, /\.jpe?g$/iu.test(name) ? { quality: 92 } : undefined);
+        } else tools.savePicture(whole!, called, /\.jpe?g$/iu.test(name) ? { quality: 92 } : undefined);
         made.push(tools.saved.last().name);
       }
       faults.push(...look.filter((fault) => !faults.some((other) => other.say === fault.say)));

@@ -58,7 +58,7 @@ it('looks at a file without saving it, and lays a square out anew', async () => 
   const { folder, layers } = box(), { faults } = await layers('menu.psd').check({ colors: ['#ffffff'], smallest: 14 });
   expect(faults.filter(({ layer }) => layer === 'Title').map(({ what }) => what)).toEqual(['too small', 'color']);
   expect(folder.results).toEqual([]);
-  expect((await layers('menu.psd').set({ Photo: 'soup.jpg' }).sizes('400x400', '1:1').save('large.psd')).names).toEqual(['large-400x400.psd', 'large-200x200.psd']);
+  expect((await layers('menu.psd').set({ Photo: 'soup.jpg' }).sizes('400x400', '1:1').save('large.psd')).names).toEqual(['large.psd', 'large-400x400.psd']);
 });
 
 it('refuses another format for a design with several pictures side by side, where it would come apart', async () => {

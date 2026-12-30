@@ -21,7 +21,7 @@ Not possible: new text (copy one, or `layered`) or adjustment layers, `Buffer`, 
 ## Files and lists
 `await fileFacts(name)` → `{bytes, taken, width, height, kind}` as shown; `taken` '2026-03-09 14:05:33' by the camera, or null
 `await openFile(name)` .psd .psb, or a photo as one layer → doc · `await readText(name)`
-`layers('menu.psd').set({Title: 'Tomato soup', Photo: 'soup.jpg', Plate: '#2f6b46', Badge: null})` a whole program for other words, photos and colors in one layered file, by layer name or path: it fits them into their places, keeps smart objects, checks, saves `menu-new.psd` and tells the person. null hides, true shows, `'Price *'` all of a kind: one value, a list, or `(was) => '…'`. Behind it `.save('a.psd', 'a.jpg')` `.sizes('4:5', '9:16')` `.check({colors, fonts, smallest, contrast})`
+`layers('menu.psd').set({Title: 'Tomato soup', Photo: 'soup.jpg', Plate: '#2f6b46', Badge: null})` a whole program for other words, photos and colors in one layered file, by layer name or path: it fits them into their places, keeps smart objects, checks, saves `menu-new.psd` and tells the person. null hides, true shows, `'Price *'` all of a kind: one value, a list, or `(was) => '…'`. Behind it `.save('a.psd', 'a.jpg')`, `.sizes('4:5', '9:16')` these formats as well, `.check({colors, fonts, smallest, contrast})`
 `await variants('card.psd', 'list.csv', {name: 'sku'})` many of one layered file: products, languages, colors, sizes. A .psd and .jpg a row, an overview → `{made, wrong, said}`. It finds each column's layer (else `put: {'Layer': 'column'}` or `(row) => '…'`), fits words and photos, colors a product or shape by the list, checks all: tell `said`; `sizes: ['1080x1350', '1920x1080']` lays it out anew
 `await layered(photo, {words: [{text: 'Terra Mug', box: [60, 1125, 432, 1205], name: 'name'}]})` a flat finished picture, .jpg or .png → doc with ground, product, plates and words as layers. Name every text on it, as printed, its box close around it in pixels of the photo. For many like it: `doc.saveCopy('pattern.psd')`, then `await variants('pattern.psd', list)`
 `await doubles(files)` → groups of names, the largest photo first: one and the same photo, smaller or saved again. Only for a person who wants to be rid of doubles
@@ -29,6 +29,7 @@ Not possible: new text (copy one, or `layered`) or adjustment layers, `Buffer`, 
 `rename(name, newName)` 'folder/name' puts it in a folder. All renames count together at the end: names may swap
 
 ## Layers
+**Other words, another photo or color, a layer shown or hidden: `layers(name).set({…})` does it all in one call,** and better than by hand: a photo fills its place with the whole thing in it, words stay in theirs. What follows is for the rest: order, places, effects, new layers.
 `doc.width` `doc.height` `doc.dpi` `doc.layers` (outermost) · `doc.all()` every layer
 `doc.find(what)` → list · `doc.one(what)` exactly one, or it throws. `what`: a whole name or path ('Prices/Old'), a RegExp on the name, `{kind, text, color, hidden, …}` or a function(layer)
 `doc.list({show, where})` → text, a line for each layer. `show`: any of 'place','text','fonts','color','look','effects'
@@ -45,6 +46,7 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 `picture()` stored pixels · `setPicture(picture)` · `draw()` as it shows alone, also a group
 `maskPicture()` · `setMask(picture)` light shows, dark or clear hides; null for none
 `setText(text, {inside: box})` keeps the styles, drawn anew if it can, smaller or in two lines until it fits into the box; if not, only Photoshop draws the new words, the kit tells the person, and they stay text: never a picture in their place · `setColor(color, {from, on})` text, fill, shape; `from`: which of several, or 'all'; `on`: only these words
+`await layer.replaceContents(picture)` another picture inside a smart object, in its place, turn and warp
 `setEffects(effects)` all of them, in ag-psd's words: `{...layer.effects, dropShadow: [{color: '#000000', opacity: 0.4, angle: 90, distance: 8, size: 12}]}`; null for none
 ```js
 const doc = await openFile('shop.psd'), logo = doc.one('Logo');
