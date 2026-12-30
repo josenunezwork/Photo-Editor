@@ -12,7 +12,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { keptThings, ownIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, ToolPorts } from './contract';
-import { isEven } from './evenGround';
+import { evenHole } from './evenGround';
 import { boxOf, judged, type FillFault } from './fillFaults';
 import { softSeam } from './softSeam';
 import { strangenessOf } from './strange';
@@ -80,14 +80,16 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, w
   const { components, labels } = holesIn(mark, small.width, small.height), now: Pixels = { ...photo, data: photo.data.slice() }, by = small.width / photo.width;
   for (const { box, id } of [...components].sort((a, b) => a.pixels - b.pixels)) {
     signal.throwIfAborted();
-    const { image, left, roles, top } = partOf(now, labels, stays, id, box, by, small.width);
+    const { image, left, roles: asked, top } = partOf(now, labels, stays, id, box, by, small.width);
+    let roles = asked;
     if (way === 'lit') lightShadow(image, roles, ANYWHERE);
     takeShadow(image, roles);
-    const filled = (isEven(image, roles) ? fillSmooth(image, roles) : null) ?? await fill(image, roles.slice(), signal);
+    const even = evenHole(image, roles), light = even && fillSmooth(image, even), filled = light ?? await fill(image, roles.slice(), signal);
+    if (even && light) roles = even;
     signal.throwIfAborted();
     if (!filled) return null;
-    const even = softSeam(image, filled, roles, Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height))));
-    for (let p = roles.indexOf(FILL_HOLE); p >= 0; p = roles.indexOf(FILL_HOLE, p + 1)) { const to = ((Math.floor(p / image.width) + top) * photo.width + (p % image.width) + left) * 4; for (let c = 0; c < 3; c += 1) now.data[to + c] = even[p * 4 + c]!; }
+    const seamless = softSeam(image, filled, roles, Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height))));
+    for (let p = roles.indexOf(FILL_HOLE); p >= 0; p = roles.indexOf(FILL_HOLE, p + 1)) { const to = ((Math.floor(p / image.width) + top) * photo.width + (p % image.width) + left) * 4; for (let c = 0; c < 3; c += 1) now.data[to + c] = seamless[p * 4 + c]!; }
     if (way === 'lit') for (let row = 0; row < image.height; row += 1) for (let n = 0; n < image.width; n += 1) if (roles[row * image.width + n] === FILL_KNOWN) { const from = (row * image.width + n) * 4; now.data.set(image.data.subarray(from, from + 3), ((row + top) * photo.width + n + left) * 4); }
     labels.forEach((label, at) => { if (label === id) labels[at] = 0; });
   }
