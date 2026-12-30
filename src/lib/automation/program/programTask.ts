@@ -126,7 +126,7 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
       from,
       several ? `Compare the results of programs ${answered.join(' and ')}: a later one is not better for being later.` : '',
       `${triesLeft > 0 ? 'If all of it is right' : 'There is no program left. For the best of them'}, answer with ${several ? `KEEP and its number, like KEEP ${answered[0]!.toString()}` : 'the one word KEEP'}.${triesLeft > 0 ? ` ${AGAIN} ${triesLeft > 1 ? MAY_LOOK : last}` : ''}`,
-    ].filter(Boolean).join('\n') : `${from ? `${from}\n` : ''}${isUnsaid ? UNSAID : ''}${earlier.length ? `${isUnsaid ? 'If not, write' : 'Now write'} the whole program.` : 'Write the program.'} Answer with one \`\`\`js block and nothing else. ${triesLeft > 1 ? `${inLines ? 'If it stops with an error' : 'If it stops with an error, or ends without `answer`'}, you see the error and what it printed, and may write again (${(triesLeft - 1).toString()} more).` : last}`,
+    ].filter(Boolean).join('\n') : `${from ? `${from}\n` : ''}${isUnsaid ? UNSAID : ''}${earlier.length ? `${isUnsaid ? 'If not, write' : 'Now write'} the whole program.` : inLines ? 'Write the line. It needs no `answer`.' : 'Write the program.'} Answer with one \`\`\`js block and nothing else. ${triesLeft > 1 ? `${inLines ? 'If it stops with an error' : 'If it stops with an error, or ends without `answer`'}, you see the error and what it printed, and may write again (${(triesLeft - 1).toString()} more).` : last}`,
   ].join('\n\n');
   const over = (): number => text().length - MOST_LETTERS;
   if (over() <= 0) return text();
