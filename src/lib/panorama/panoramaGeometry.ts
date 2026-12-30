@@ -21,7 +21,13 @@ import {
   type PointMatch,
 } from './panoramaFeatures';
 
-export type PanoramaProjection = 'cylindrical' | 'planar';
+import {
+  projectWorldRayToPanorama,
+  unprojectPanoramaToWorldRay,
+  type PanoramaProjectionParams,
+} from './panoramaProjection';
+
+export type PanoramaProjection = 'cylindrical' | 'planar' | 'panini';
 
 /** 3x3 row-major rotation matrix (camera-to-world: `p_world = R * d_cam`). */
 export type Mat3 = readonly [number, number, number, number, number, number, number, number, number];
@@ -57,8 +63,10 @@ export interface SolvedPanoramaGeometry {
   readonly orderedIndices: readonly number[];
   /** Indices of photos that did not match the main connected group. */
   readonly excludedIndices: readonly number[];
-  /** Chosen projection ('cylindrical' for turned wide views, 'planar' for few shots or flat walls). */
+  /** Chosen projection ('cylindrical' for turned wide views, 'panini' for wide scenes with straight edges, 'planar' for narrow or flat walls). */
   readonly projection: PanoramaProjection;
+  /** Optional parametric projection settings for Panini / multi-row vertical Panini. */
+  readonly projectionParams?: PanoramaProjectionParams;
   /** Per-matched-shot camera models, indexed parallel to `orderedIndices`. */
   readonly cameras: readonly CameraModel[];
   /** Focal length / cylinder radius in full-res output pixels (1 output px ~= 1 source px near center). */
@@ -246,7 +254,7 @@ function estimateFocalCandidatesFromCenteredH(H: Homography, normS: number, maxN
 }
 
 /** Converts centered pixel `(u, v)` to undistorted `(uu, vu)` by inverting `r = r_u * (1 + k1 * r_u^2)`. */
-function undistortCentered(u: number, v: number, halfDiag: number, k1: number): { readonly x: number; readonly y: number } {
+export function undistortCentered(u: number, v: number, halfDiag: number, k1: number): { readonly x: number; readonly y: number } {
   if (Math.abs(k1) < 1e-7) return { x: u, y: v };
   const rPx = Math.hypot(u, v);
   if (rPx < 1e-9) return { x: u, y: v };
@@ -1151,6 +1159,7 @@ export function panoramaPointToSource(
   Y: number,
   cosTilt: number,
   sinTilt: number,
+  projectionParams?: PanoramaProjectionParams,
 ): { readonly u: number; readonly v: number } | null {
   // Apply inverse 2D horizon tilt around panorama center so dragging the horizon tilts smoothly in one resampling pass.
   const rx = cosTilt * X + sinTilt * Y;
@@ -1170,14 +1179,12 @@ export function panoramaPointToSource(
     let wx: number;
     let wy: number;
     let wz: number;
-    if (projection === 'cylindrical') {
-      const theta = X / outputFocal;
-      if (Math.abs(theta) > Math.PI * 0.98) return null;
-      const wxt = Math.sin(theta);
-      const wyt = Y / outputFocal;
-      wx = cosTilt * wxt + sinTilt * wyt;
-      wy = -sinTilt * wxt + cosTilt * wyt;
-      wz = Math.cos(theta);
+    if (projection === 'cylindrical' || projection === 'panini') {
+      const ray = unprojectPanoramaToWorldRay(X, Y, projection, outputFocal, projectionParams);
+      if (!ray) return null;
+      wx = cosTilt * ray[0] + sinTilt * ray[1];
+      wy = -sinTilt * ray[0] + cosTilt * ray[1];
+      wz = ray[2];
     } else {
       wx = rx / outputFocal;
       wy = ry / outputFocal;
@@ -1213,6 +1220,7 @@ export function sourcePointToPanorama(
   v: number,
   cosTilt: number,
   sinTilt: number,
+  projectionParams?: PanoramaProjectionParams,
 ): { readonly X: number; readonly Y: number } | null {
   let rx: number;
   let ry: number;
@@ -1242,12 +1250,10 @@ export function sourcePointToPanorama(
     const wx = R[0] * dx + R[1] * dy + R[2];
     const wy = R[3] * dx + R[4] * dy + R[5];
     const wz = R[6] * dx + R[7] * dy + R[8];
-    if (projection === 'cylindrical') {
+    if (projection === 'cylindrical' || projection === 'panini') {
       const wxt = cosTilt * wx - sinTilt * wy;
       const wyt = sinTilt * wx + cosTilt * wy;
-      const horiz = Math.hypot(wxt, wz);
-      if (horiz < 1e-6) return null;
-      return { X: Math.atan2(wxt, wz) * outputFocal, Y: (wyt / horiz) * outputFocal };
+      return projectWorldRayToPanorama(wxt, wyt, wz, projection, outputFocal, projectionParams);
     }
     if (wz <= 0.1) return null;
     rx = (wx / wz) * outputFocal;
@@ -1336,7 +1342,7 @@ export function computePanoramaBounds(
         [w, t * h],
       ];
       for (const [u, v] of borderPts) {
-        const pt = sourcePointToPanorama(cam, geom.projection, geom.outputFocalFullPx, u, v, cosT, sinT);
+        const pt = sourcePointToPanorama(cam, geom.projection, geom.outputFocalFullPx, u, v, cosT, sinT, geom.projectionParams);
         if (!pt) continue;
         if (pt.X < minX) minX = pt.X;
         if (pt.Y < minY) minY = pt.Y;
@@ -1369,7 +1375,7 @@ export function computePanoramaBounds(
     for (let mx = 0; mx < mw; mx += 1) {
       const X = minX + (mx + 0.5) * stepX;
       for (const cam of geom.cameras) {
-        const src = panoramaPointToSource(cam, geom.projection, geom.outputFocalFullPx, X, Y, cosT, sinT);
+        const src = panoramaPointToSource(cam, geom.projection, geom.outputFocalFullPx, X, Y, cosT, sinT, geom.projectionParams);
         if (src && src.u >= 2 && src.v >= 2 && src.u <= cam.fullWidth - 3 && src.v <= cam.fullHeight - 3) {
           mask[row + mx] = 1;
           break;
@@ -1456,5 +1462,5 @@ export function placeManualPanoramaShot(
   const cam: CameraModel = { shotIndex, fullWidth: shot.fullWidth, fullHeight: shot.fullHeight, R, Rt: mat3Transpose(R), focalFullPx, k1: nb.k1, planarBackH: null };
   const cameras = side === 'left' ? [cam, ...geometry.cameras] : [...geometry.cameras, cam];
   const orderedIndices = side === 'left' ? [shotIndex, ...geometry.orderedIndices] : [...geometry.orderedIndices, shotIndex];
-  return { ...geometry, orderedIndices, excludedIndices: geometry.excludedIndices.filter((i) => i !== shotIndex), projection: 'cylindrical', cameras: cameras.map((c) => ({ ...c, planarBackH: null })) };
+  return { ...geometry, orderedIndices, excludedIndices: geometry.excludedIndices.filter((i) => i !== shotIndex), projection: 'cylindrical', projectionParams: undefined, cameras: cameras.map((c) => ({ ...c, planarBackH: null })) };
 }
