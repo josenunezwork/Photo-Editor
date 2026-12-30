@@ -9,7 +9,7 @@ import type { ModelAnswer, ModelAsk } from '@/lib/automation/askChain/types';
 import { runSet, SetError, type SetEnd } from '@/lib/automation/askSet/runSet';
 import type { KeptCut } from '@/lib/automation/askSet/keptCuts';
 import type { SetStep } from '@/lib/automation/askSet/setPorts';
-import { PhotoGone, type SetEvent } from '@/lib/automation/askSet/types';
+import { PhotoGone, Unanswered, type SetEvent } from '@/lib/automation/askSet/types';
 import { isRecord } from '@/lib/guards';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
@@ -28,8 +28,6 @@ export interface SetTools {
   readonly page: string;
   /** The one way out of the Mac. */
   readonly ask: (ask: ModelAsk, signal: AbortSignal) => Promise<Pick<ModelAnswer, 'text' | 'usd'>>;
-  /** The same, for a wish that is worked out once: whoever asks there knows itself what to do without an answer. */
-  readonly askOnce: SetTools['ask'];
   /** Questions the engine takes at a time. */
   readonly asks: number;
 }
@@ -73,7 +71,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
   /** The same words for the same photos in the same versions. */
   const what = JSON.stringify([words, photos.map(({ name, ref: { id, revisionAtAdd, source } }) => [name, id, source.kind === 'snapshot' ? source.tileDocumentId : null, revisionAtAdd ?? null])]);
   const cuts = new Map<string, KeptCut>(), held = new Map<string, string>(), pending = new Map<string, Promise<string>>(), ms: Partial<Record<SetStep, number>> = {}, gone = new AbortController();
-  let stop = new AbortController(), last: Promise<unknown> = Promise.resolve(), isDropped = false, hasNoModel = false, going = 0;
+  let stop = new AbortController(), last: Promise<unknown> = Promise.resolve(), isDropped = false, hasNoModel = false, /** Why Claude answers nothing more for now, in the engine's words. */ noAnswers: string | null = null, going = 0;
   const free: (() => void)[] = [];
   void findSet(projectId).then((row) => { if (row?.words === what) set({ isUnderWay: true, usd: Math.max(view().usd, row.usd) }); else if (row && row.usd > 0 && sentenceOf(row) !== words) set({ replaces: sentenceOf(row) }); }).catch(() => undefined);
 
@@ -88,7 +86,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
       gone.signal.throwIfAborted();
       // Many looks wait here at once: what those before them cost counts for them too.
       withinPrice();
-      const { text, usd } = await (work === 'once' ? tool.askOnce : tool.ask)(ask, gone.signal);
+      const { text, usd } = await tool.ask(ask, gone.signal);
       held.set(key, text);
       paid(usd);
       await store.putAnswer(key, text).catch(() => undefined);
@@ -135,7 +133,12 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     const job = { words, files: photos.map(({ name }) => name), lists: [] }, tellOf = (event: SetEvent): void => { if (!signal.aborted) heard(event); };
     const making = work === 'look' ? runSet(job, tool.page, ports, signal, tellOf) : (async () => {
       const [{ onceForAll }, { onceHands }] = await Promise.all([import('@/lib/automation/askSet/onceForAll'), import('./onceHands')]);
-      return onceForAll(job, await onceHands({ words, page: tool.page, asks: tool.asks, box: tool.box, store, ports, files: { ...files, load: orGone(files.load), print: orGone(files.print) }, ask: async (one, given) => ({ text: await asked(one, given, tool), usd: 0, ms: 0 }) }), signal, tellOf);
+      return onceForAll(job, await onceHands({ words, page: tool.page, asks: tool.asks, box: tool.box, store, ports, files: { ...files, load: orGone(files.load), print: orGone(files.print) }, ask: async (one, given) => ({ text: await asked(one, given, tool).catch((error: unknown) => {
+        // One question without an answer: whoever asked there knows what to do. No answer to any question, as with a used-up plan: the set waits for the person, and what is done stays.
+        if (error instanceof Unanswered) throw error.cause;
+        if (!given.aborted && error instanceof Error && !(error instanceof SetError)) { noAnswers = isForAPerson(error) ? error.message : COPY.broke; stop.abort(error); }
+        throw error;
+      }), usd: 0, ms: 0 }) }), signal, tellOf);
     })();
     const end = await orStopped(making, signal).finally(close);
     set({ show: 'ended', end, step: '' });
@@ -150,6 +153,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
       if (isDropped || (view().show !== 'card' && view().show !== 'stopped')) return;
       const { signal } = stop = new AbortController(), was = view().show;
       hasNoModel = false;
+      noAnswers = null;
       set({ show: 'working', step: (work === 'once' ? COPY.once.start : COPY.steps.start), done: 0, made: new Set(), trouble: null, isAtLimit: false });
       try {
         const lacking = await getReady?.((step) => { if (!signal.aborted) set({ step }); }, signal).catch(() => (signal.aborted ? '' : COPY.broke)) ?? null;
@@ -161,7 +165,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
         await (last = navigator.locks.request(lockName(projectId), { ifAvailable: true }, async (lock) => {
           if (!lock) { set({ show: was, step: '', trouble: COPY.elsewhere, isUnderWay: true }); return; }
           try { await run(signal); } catch (error) {
-            const trouble = hasNoModel ? COPY.noModel : signal.aborted ? null : isNoRoom(error) ? COPY.noRoom : isForAPerson(error) ? error.message : COPY.broke;
+            const trouble = hasNoModel ? COPY.noModel : noAnswers !== null ? noAnswers : signal.aborted ? null : isNoRoom(error) ? COPY.noRoom : isForAPerson(error) ? error.message : COPY.broke;
             set({ show: 'stopped', step: '', trouble, isAtLimit: error instanceof SetError && error.code === 'limit' });
           }
           // Whoever makes this set next finds these answers.

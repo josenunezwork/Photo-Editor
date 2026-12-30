@@ -34,7 +34,7 @@ export async function lookWhatIsHere(): Promise<void> {
 async function tools(): Promise<SetTools> {
   const [box, { default: page }] = await Promise.all([boxHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]), { asks = FEWEST_ASKS } = await chainCan();
   if (!box) throw new Error('This app has no box for programs.');
-  return { box, page, asks, askOnce: engineAsk, ask: async (one, signal) => {
+  return { box, page, asks, ask: async (one, signal) => {
     try { return await engineAsk(one, signal); } catch (error) {
       signal.throwIfAborted();
       // An engine that is gone, a used-up plan or a missing sign-in answers no other question either: the engine tells that itself.
