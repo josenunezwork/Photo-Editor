@@ -8,7 +8,7 @@
 // line, and exits 0 only when every check passes.
 
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { tmpdir, totalmem } from 'node:os';
+import { homedir, tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, clipboard, Notification, protocol, screen, session, shell, webContents } from 'electron';
@@ -85,7 +85,7 @@ const smokeUserData = throwaway ? (argValue('--smoke-user-data') ?? mkdtempSync(
 app.setName('GIMPshop');
 app.setPath('userData', smokeUserData ?? nodePath.join(app.getPath('appData'), 'GIMPshop Desktop'));
 // Before anything runs the `claude` command: where the person keeps its sign-in, if it is not the usual folder.
-const signInFolder = claudeFolder(process.env, app.getPath('home'));
+const signInFolder = claudeFolder(process.env, homedir());
 if (signInFolder !== null) process.env.CLAUDE_CONFIG_DIR = signInFolder;
 protocol.registerSchemesAsPrivileged([{
   scheme: APP_SCHEME,
