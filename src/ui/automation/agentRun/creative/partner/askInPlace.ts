@@ -34,13 +34,13 @@ export const namesALayer = (noun: string | null): boolean => noun !== null
   && (useEditorStore.getState().document?.layers.slice(1).some(({ name }) => name.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(noun)) ?? false);
 
 /** Carries the wish out and answers with what Ask says of it. Nothing is sent, and a selection is one step of History. */
-export async function carryOutInPlace(wish: InPlaceWish, actions: CanvasActions | null, say: (line: string) => void): Promise<void> {
+export async function carryOutInPlace(wish: InPlaceWish, actions: CanvasActions | null, say: (line: string, /** The photo itself is another one now. */ isChanged?: boolean) => void): Promise<void> {
   if (wish.kind === 'page') { openCleanPage(); say(COPY.page); return; }
   if (wish.kind === 'turn') {
     const { flipDocument, rotateDocument } = useEditorStore.getState(), { how } = wish;
     // Without a result it was refused, and the canvas has said why.
     const done = await Promise.resolve(how === 'horizontal' || how === 'vertical' ? flipDocument(how) : rotateDocument(how === 'half' ? how : how === 'right')).catch(() => undefined);
-    say(done ? COPY.turned[how] : COPY.notTurned);
+    if (done) say(COPY.turned[how], true); else say(COPY.notTurned);
     return;
   }
   if (!actions) { say(COPY.failed); return; }
