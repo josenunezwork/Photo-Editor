@@ -56,6 +56,13 @@ export function apart(one: Pixels, other: Pixels): Uint8Array {
   return out;
 }
 
+/** FNV-1a over 32 bits, twice with other seeds: tells bytes apart here; it proves nothing to anybody else. */
+export function printOf(...parts: readonly ArrayLike<number>[]): string {
+  let a = 0x811c9dc5, b = 0x9e3779b9;
+  for (const part of parts) for (let i = 0; i < part.length; i += 1) { a = Math.imul(a ^ part[i]!, 0x01000193); b = Math.imul(b ^ part[i]!, 0x5bd1e995) ^ (b >>> 15); }
+  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
+}
+
 /** To a larger size, soft between the pixels; color counts as much as it is there. */
 export function enlarged(from: Pixels, { height, width }: Size): Pixels {
   const out = blank(width, height), dx = from.width / width, dy = from.height / height;
