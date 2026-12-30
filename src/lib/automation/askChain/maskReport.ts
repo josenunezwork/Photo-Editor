@@ -1,8 +1,8 @@
-/** What a program can say about a mask before anybody uses it, and whether it still holds. */
+/** What a program can say about a mask before anybody uses it. */
 import { detectAttachedObjectShadow, measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
 
-import { boxOf, cutCover, printOf, wider, within } from './picture';
-import type { Box, Mask, MaskReport, Pixels, Size } from './types';
+import { boxOf, cutCover, wider, within } from './picture';
+import type { Box, MaskReport, Pixels, Size } from './types';
 
 const SOLID = 128, CLEAR = 25, FULL = 230;
 /** The shadow finder was measured on pictures about this large; its reach is a number of pixels. */
@@ -66,16 +66,3 @@ export function reportOn(photo: Pixels, cover: Uint8Array, looked: Box): { reado
   return { shadow, report: { ...outline, shadow: state } };
 }
 
-/** So far inside of what stays an image model may still draw: the edge of a mask is off by some pixels, and light from what goes lies on it. */
-export const edgeOfKept = ({ height, width }: Size): number => Math.max(2, Math.round(Math.max(width, height) * 0.008));
-/** The pixels a mask lies on. What lies beside it may change: the thing is still there, and the mask still shows where. */
-export function underOf(photo: Pixels, cover: Uint8Array): string {
-  const under = new Uint32Array(cover.length), whole = new Uint32Array(photo.data.buffer, photo.data.byteOffset, cover.length), deep = edgeOfKept(photo), inside = stepsTo((p) => cover[p]! < 128, photo.width, photo.height, deep + 1);
-  let count = 0;
-  for (let p = 0; p < cover.length; p += 1) if (inside[p]! > deep) under[count++] = whole[p]!;
-  // What is all edge counts to its edge.
-  if (!count) for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= SOLID) under[count++] = whole[p]!;
-  return printOf([count], under.subarray(0, count));
-}
-/** The one rule whether a mask still counts: what lies under it is as it was, but for its edge, which is cleaned when something beside it goes. */
-export const holds = (mask: Mask, photo: Pixels): boolean => mask.width === photo.width && mask.height === photo.height && underOf(photo, mask.cover) === mask.under;

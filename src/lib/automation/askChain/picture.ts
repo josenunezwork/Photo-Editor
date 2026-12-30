@@ -1,7 +1,5 @@
-/** Pictures as stacks of pieces: laid together the way the editor lays layers together, cut, made small, and told apart. */
-import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
-
-import type { Box, Picture, Piece, Pixels, Size } from './types';
+/** Pictures cut, made small and large, and told apart; places in them. */
+import type { Box, Pixels, Size } from './types';
 
 export const blank = (width: number, height: number): Pixels => ({ width, height, data: new Uint8ClampedArray(width * height * 4) });
 export const whole = ({ height, width }: Size): Box => ({ left: 0, top: 0, right: width, bottom: height });
@@ -32,33 +30,6 @@ export function boxOf(cover: ArrayLike<number>, width: number, least = 128): Box
   return top < 0 ? null : { left, top, right, bottom };
 }
 
-/** The finished picture. Mixed in linear light, as the compositor does; what is fully there is copied to the byte. */
-const laid = new WeakMap<Picture, Pixels>();
-export function flat(picture: Picture): Pixels {
-  const known = laid.get(picture);
-  if (known) return known;
-  const out = blank(picture.width, picture.height), to = out.data;
-  for (const { left, pixels: { data, height, width }, top } of picture.stack) for (let y = Math.max(0, -top); y < Math.min(height, picture.height - top); y += 1) for (let x = Math.max(0, -left); x < Math.min(width, picture.width - left); x += 1) {
-    const from = (y * width + x) * 4, at = ((y + top) * picture.width + x + left) * 4, a = data[from + 3]! / 255;
-    if (a === 0) continue;
-    if (a === 1 || to[at + 3] === 0) { to[at] = data[from]!; to[at + 1] = data[from + 1]!; to[at + 2] = data[from + 2]!; to[at + 3] = data[from + 3]!; continue; }
-    const under = to[at + 3]! / 255 * (1 - a), all = a + under;
-    for (let c = 0; c < 3; c += 1) to[at + c] = encodeLinear((SRGB8_TO_LINEAR[data[from + c]!]! * a + SRGB8_TO_LINEAR[to[at + c]!]! * under) / all);
-    to[at + 3] = Math.round(all * 255);
-  }
-  laid.set(picture, out);
-  return out;
-}
-
-/** What `cover` holds of `from`, as a piece cut to its box; null when it holds nothing. */
-export function pieceOf(from: Pixels, cover: Uint8Array, of: Omit<Piece, 'pixels' | 'left' | 'top'>): Piece | null {
-  const box = boxOf(cover, from.width, 1);
-  if (!box) return null;
-  const pixels = cut(from, box), alpha = cutCover(cover, from.width, box);
-  for (let p = 0; p < alpha.length; p += 1) pixels.data[p * 4 + 3] = Math.round(pixels.data[p * 4 + 3]! * alpha[p]! / 255);
-  return { ...of, pixels, left: box.left, top: box.top };
-}
-
 /** As a model sees it: made smaller by the mean of what each pixel covers, or larger, at most `most` times. */
 export function scaled(from: Pixels, edge: number, most = 1): Pixels {
   const by = Math.min(most, edge / Math.max(from.width, from.height));
@@ -83,13 +54,6 @@ export function apart(one: Pixels, other: Pixels): Uint8Array {
   const out = new Uint8Array(one.width * one.height);
   for (let p = 0; p < out.length; p += 1) { let by = 0; for (let c = 0; c < 4; c += 1) by = Math.max(by, Math.abs(one.data[p * 4 + c]! - other.data[p * 4 + c]!)); out[p] = by; }
   return out;
-}
-
-/** FNV-1a over 32 bits, twice with other seeds: tells bytes apart here; it proves nothing to anybody else. */
-export function printOf(...parts: readonly ArrayLike<number>[]): string {
-  let a = 0x811c9dc5, b = 0x9e3779b9;
-  for (const part of parts) for (let i = 0; i < part.length; i += 1) { a = Math.imul(a ^ part[i]!, 0x01000193); b = Math.imul(b ^ part[i]!, 0x5bd1e995) ^ (b >>> 15); }
-  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
 }
 
 /** To a larger size, soft between the pixels; color counts as much as it is there. */

@@ -6,8 +6,6 @@ import type { Box, Pixels, Size } from './types';
 /** One place sets how large a picture goes to a model: a whole one small, a part of it sharp, none ever over `MOST_EDGE`. */
 export const EDGE = 640, MOST_EDGE = 1000;
 const MARK = [255, 0, 200, 255];
-/** What a picture costs, in tokens. */
-export const tokensOf = ({ height, width }: Size): number => Math.ceil(width / 28) * Math.ceil(height / 28);
 
 /** What a model saw, and where that lies: `by` pixels of it for one of the frame, across and down; whole pixels make them differ. */
 export interface View { readonly pixels: Pixels; readonly of: string; readonly frame: Size; readonly box: Box; readonly by: readonly [number, number] }
@@ -67,14 +65,6 @@ export function places(is: Uint8Array, width: number, most: number): Box[] {
     found.push({ box: within({ left: left * cell, top: top * cell, right: right * cell, bottom: bottom * cell }, { width, height }), cells });
   }
   return found.sort((a, b) => b.cells - a.cells).slice(0, most).map(({ box }) => box);
-}
-/** What changed, in parts small enough to be seen sharp: first those with most of its edge, for that is where one sees it. */
-export function closeUps(is: Uint8Array, width: number, most: number, side = 420): Box[] {
-  const height = is.length / width, edge = stepsTo((p) => is[p] === 0, width, height, 3), all = places(is, width, 99).flatMap((box) => {
-    const across = Math.ceil((box.right - box.left) / side), down = Math.ceil((box.bottom - box.top) / side), dx = (box.right - box.left) / across, dy = (box.bottom - box.top) / down;
-    return Array.from({ length: across * down }, (_, n): Box => ({ left: Math.round(box.left + n % across * dx), top: Math.round(box.top + Math.floor(n / across) * dy), right: Math.round(box.left + (n % across + 1) * dx), bottom: Math.round(box.top + (Math.floor(n / across) + 1) * dy) }));
-  }).map((box) => { let rim = 0; for (let y = box.top; y < box.bottom; y += 1) for (let x = box.left; x < box.right; x += 1) { const far = edge[y * width + x]!; if (far > 0 && far < 3) rim += 1; } return { box, rim }; });
-  return all.filter(({ rim }) => rim > 0).sort((one, other) => other.rim - one.rim).slice(0, most).map(({ box }) => box);
 }
 /** With room around it, so that one sees whether it goes on. */
 export const roomy = (box: Box, size: { readonly width: number; readonly height: number }, share = 0.35): Box => { const room = within(wider(box, Math.max(40, Math.round(Math.max(box.right - box.left, box.bottom - box.top) * share))), size); return isEmpty(room) ? whole(size) : room; };

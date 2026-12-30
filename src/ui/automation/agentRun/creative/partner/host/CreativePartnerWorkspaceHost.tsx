@@ -75,7 +75,6 @@ import { useAskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/
 import { carryOutInPlace, namesALayer, NOTHING_TO_DROP } from '@/ui/automation/agentRun/creative/partner/askInPlace';
 import { tapHears } from '@/ui/automation/agentRun/creative/partner/askTapHears';
 import { useAskHand } from '@/ui/automation/agentRun/creative/partner/useAskHand';
-import { useAskChain } from '@/ui/automation/agentRun/chain/useAskChain';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { readGeneralImageRouteOfferBlocker } from '@/ui/automation/agentRun/generalImage/generalImageRouteOffer';
@@ -2711,8 +2710,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   /** Whether a send of these words is refused until an image is added. A set's "this image" is the open photo. */
   const imageIsMissing = (text: string, continues: boolean) => generalImageTasksAvailable && currentDocumentId !== null && !setHandlesWords(text)
     && setRequestFor(text) === null && lacksPicture(text, handOffPlace(), continues);
-  /** Jobs in steps, off unless a stored switch is on (`chainSwitch.ts`). */
-  const chain = useAskChain({ documentId: generalImageOpen ? null : currentDocumentId, messages, photoUrl: photoPreviewUrl, record: words => { giveEngineTurn(words, 'engine', 'automatic', 'match'); } });
   /**
    * The engine's pause applies here and nowhere else: every route decides its hand-off exactly as it does unpaused, and
    * only an automatic one (Ask acting on a send, never the person's click, engine words or Send) is held while the
@@ -2735,7 +2732,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     }
     const ownsReply = giveEngineTurn(handOff.restored?.askedGoal ?? handOff.goal, onDevice ? 'device' : 'engine', how, turn);
     // Exactly one way takes a wish: what goes in steps never reaches the engine's panel, also when it fails.
-    if (chain.takes(handOff, place)) { dropHeldHandOff(); unsentCard.close(null); chain.open(handOff.goal); return true; }
     if (how === 'automatic' && !onDevice && engineFailFastGuard.isPaused()) {
       heldHandOffIds.current += 1;
       const held = { id: heldHandOffIds.current, handOff, ownsReply };
@@ -3291,7 +3287,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       {hostStatusInConversation ? null : hostStatusNotice}
       {documentWorkspace.batchControls}
       <AskExperience {...askHostHooks} onGoBack={goBackToNamedStep} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        handTurn={chain.turn ?? hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} displayInterrupted={displayLost} findingProduct={findingProduct}
+        handTurn={hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} displayInterrupted={displayLost} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,

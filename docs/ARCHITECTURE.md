@@ -61,7 +61,7 @@ pixels, strict TypeScript for all of it. The standard version has no server of i
 | What opens and what is saved | `src/lib/image/`, `src/lib/project/`, `src/lib/export/` |
 | Projects | `src/ui/projects/`, `src/lib/library/` |
 | What Ask understands | `src/lib/automation/agent/creativePartner/intentCompiler.ts` |
-| Ask jobs in steps, and the close look at a finished Ask picture | `src/lib/automation/askChain/`, `src/lib/automation/askLook/` |
+| Ask's one road for photos (`takeRoad`: one program with photo tools, run in passes), and the close look at a finished picture | `src/lib/automation/askRoad/`, `src/lib/automation/askLook/` |
 | The image engine | `scripts/generalImageWorker/`, `src/lib/automation/generalImage/` |
 | A command for many photos | `scripts/`; what exists is in [BATCH_TOOLS.md](BATCH_TOOLS.md) |
 | Colors, spacing, buttons | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md), `src/theme/tokens.css` |
@@ -349,7 +349,7 @@ Everything under `src/`. A new folder needs its place here and in [DIRECTORY_LAY
 | `src/lib/automation/programBox/` | The program box's contract and kit: the one part of `src/` that `desktop/` reads besides the bridge contract; it reaches no window, page, store or platform |
 | `src/lib/automation/project/` | Plans for projects, saved looks, long runs |
 | `src/lib/automation/generalImage/`, `sources/` | The app's half of the image engine, and where its new pixels come from |
-| `src/lib/automation/askChain/`, `src/lib/automation/askLive/`, `src/lib/automation/cutTool/` | One wish as one program, what a person sees while it works, and the tool that cuts a thing out and stands it somewhere else |
+| `src/lib/automation/askChain/`, `src/lib/automation/askLive/`, `src/lib/automation/cutTool/` | The picture code Ask's photo tools share (cuts, parts for an image model, close views), what a person sees while it works, and the tool that cuts a thing out and stands it somewhere else |
 | `spatial/`, `studio/` | Drafts of areas; the formats of Creative Studio |
 | `src/lib/automation/imagine/` | Takes over from a picture an image model drew only what was wanted; the rest stays the photo's |
 | `src/lib/automation/agent/` | What a model may do and how it is checked, in the folders below |

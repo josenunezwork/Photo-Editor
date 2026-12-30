@@ -1114,13 +1114,6 @@ describe('manualChunks dispatches every source pin through the shared resolver',
 
 const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/chainClient.ts': ['menu-rare-ask-steps', 'agent-image-core'],
-  'src/ui/automation/agentRun/chain/ChainCard.tsx': ['menu-rare-ask-steps', 'agent-run'],
-  'src/ui/automation/agentRun/chain/chainAppPorts.ts': ['menu-rare-ask-steps', 'agent-run'],
-  'src/ui/automation/agentRun/chain/chainCopy.ts': ['menu-rare-ask-steps', 'agent-run'],
-  'src/ui/automation/agentRun/chain/chainDesk.ts': ['menu-rare-ask-steps', 'agent-run'],
-  'src/ui/automation/agentRun/chain/chainJob.ts': ['menu-rare-ask-steps', 'agent-run'],
-  'src/ui/automation/agentRun/chain/chainLive.ts': ['menu-rare-ask-steps', 'agent-run'],
-  'src/ui/automation/agentRun/chain/chainMemory.ts': ['menu-rare-ask-steps', 'agent-run'],
   'src/automationRuntime/generalImage/askTurnMemory.ts': ['agent-image-core', 'agent-image-task'],
   'src/automationRuntime/generalImage/catalogueFramePlacement.ts': ['agent-image-program', 'agent-image-task'],
   'src/automationRuntime/generalImage/criticClaimCheck.ts': ['agent-image-program', 'agent-image-task'],

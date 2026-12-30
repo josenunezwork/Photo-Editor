@@ -3,11 +3,10 @@
  * used. In doubt fresh eyes look at its outline; what fails goes to the image model, which clears the ground, and the outline
  * is taken from there. Never its pixels.
  */
-import { boxIn } from '@/lib/automation/askChain/joints';
 import { coverFrom, keyFor } from '@/lib/automation/askChain/keyed';
 import { stepsTo } from '@/lib/automation/askChain/maskReport';
 import { wholePart } from '@/lib/automation/askChain/part';
-import { cut, sized, whole } from '@/lib/automation/askChain/picture';
+import { cut, sized, whole, within } from '@/lib/automation/askChain/picture';
 import { EDGE, outlined, roomy, view } from '@/lib/automation/askChain/shown';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { keyWords } from '@/lib/automation/askChain/words';
@@ -17,6 +16,8 @@ import { isRecord } from '@/lib/guards';
 import { askTwice, type CutOut, type Thing } from './contract';
 import { opaque } from './opaque';
 
+/** A box narrower than this holds nothing. */
+const LEAST_SIDE = 16;
 /** A solid thing that is half there deeper than its edge is a ghost. */
 const GHOST = 0.02;
 
@@ -62,8 +63,8 @@ function solid(photo: Pixels, { left, pixels, report: { cutOff }, top }: CutThin
 const saidOf = (words: string, { box, cutOff, exact, foot }: Thing): string => `cutOut “${words}”: ${(box.right - box.left).toString()} × ${(box.bottom - box.top).toString()} at [${[box.left, box.top].join(', ')}], stands on y ${foot.toString()}${cutOff.length ? `, cut off by the photo itself at the ${cutOff.join(' and the ')}` : ''}${exact ? '; its edge came from the image model' : ''}`;
 
 export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
-  const asked = boxIn(box, photo), why: string[] = [];
-  if (!asked.ok) return { ok: false, usd: 0, say: `cutOut “${words}”: ${asked.say}` };
+  const asked = within(box, photo), why: string[] = [];
+  if (asked.right - asked.left < LEAST_SIDE || asked.bottom - asked.top < LEAST_SIDE) return { ok: false, usd: 0, say: `cutOut “${words}”: The box holds nothing of the picture. A box is [left, top, right, bottom].` };
   let usd = 0;
   /** What is the thing where an image model has made all else one flat color. */
   const cleared = async (here: Pixels): Promise<Uint8Array | null> => {
@@ -79,11 +80,11 @@ export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
     return Uint8Array.from({ length: here.width * here.height }, (_, p) => own.data[p * 4 + 3]!);
   };
   for (const exact of ports.paint ? [false, true] : [false]) {
-    const ask = { photo, thing: words, box: asked.value }, one = exact ? await cutByMask(ask, cleared, signal) : await cutFree({ ...ask, find: ports.cutout }, signal);
+    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask(ask, cleared, signal) : await cutFree({ ...ask, find: ports.cutout }, signal);
     if (!one.ok || one.use === 'no') { why.push(one.ok ? one.say.join(' ') : one.say); continue; }
     let { pixels } = one;
     if (one.use === 'look') {
-      const look = await askTwice(ports, { for: 'mask', model: 'small', page: PAGE, words: `The thing: ${words}.`, pictures: shown(photo, asked.value, one) }, readLook, signal);
+      const look = await askTwice(ports, { for: 'mask', model: 'small', page: PAGE, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readLook, signal);
       usd += look.usd;
       if (!look.read?.isRight) { why.push(look.read ? `A look at its outline says: ${look.read.see}.` : 'Nobody could say whether its outline is right.'); continue; }
       if (look.read.isSolid && one.report.unsureInside > GHOST) pixels = solid(photo, one);

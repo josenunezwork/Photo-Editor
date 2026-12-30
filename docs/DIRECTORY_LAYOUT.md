@@ -113,7 +113,6 @@ src/
         run/          # conversations, checkpoints, history, receipts, replay, retries, and continuation
         selection/    # color-range and saved-selection proposals and brief bindings
         trust/        # authority profiles, external consent, trust policy, graduation, and persistence
-      askChain/       # Ask jobs in steps: states, hand-overs, and close pairs
       askLook/        # a close look at a finished Ask picture, and what "Done" rests on
       programBox/     # the program box's contract and kit, the only part of src/ that desktop/ reads besides the bridge contract; reaches nothing impure
       askFace/        # Ask as one place: what a person says, sees, pays and answers, and what the work behind it owes them
@@ -122,7 +121,7 @@ src/
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
       imagine/        # takes over from a picture an image model drew only what was wanted; the rest stays the photo's
       core/           # shared parsers, canonical data/digests, budgets, witnesses
-      askChain/       # one wish as one program: pictures in pieces, their reports, and the job's journal
+      askChain/       # picture code Ask's photo tools share: cuts, parts for an image model, close views
       askLive/        # what a person sees while Ask works, as one stream of events
       cutTool/        # a thing cut out of a photo with a report, and laid down to stand somewhere else
       procedure/      # reviewed V1/V2/V3 procedure parsing and local execution policy

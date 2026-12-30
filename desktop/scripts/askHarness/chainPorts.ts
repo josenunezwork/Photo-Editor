@@ -1,13 +1,10 @@
-/** What a chain may call, outside the app: the cut-out model and the fill of this tree, and Claude through a command. */
+/** What a chain may call, outside the app: the cut-out model of this tree, Claude through a command, and the image model. */
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
-import { NoAnswer, type ChainPorts, type ChainStore, type ModelAsk, type ModelAnswer, type Pixels, type State } from '@/lib/automation/askChain/types';
-import { flat } from '@/lib/automation/askChain/picture';
-import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
-import { fillContentAware } from '@/lib/fill/contentAwareFill';
+import { NoAnswer, type ChainPorts, type ModelAsk, type ModelAnswer, type Pixels } from '@/lib/automation/askChain/types';
 
 import { saveHandImage } from '../../../scripts/hand/io';
 import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
@@ -78,12 +75,6 @@ export function answersIn(folder: string): AnswerMemory {
   };
 }
 
-/** Stands in for a model, for nothing: the answers of a list, in their order for each kind of question. After the last it is content with everything, and stops. */
-export function madeUp(answers: Readonly<Partial<Record<ModelAsk['for'], readonly unknown[]>>>): ChainPorts['ask'] {
-  const at: Partial<Record<ModelAsk['for'], number>> = {}, last = { steer: { do: 'stop', say: 'No more answers on the list.' }, mask: { whole: true, only: true, solid: true, shadow: 'none', see: '' }, result: { lines: Array.from({ length: 8 }, () => ({ is: 'yes', see: '' })), other: '' }, hunt: { pairs: [], faults: [] } };
-  return ({ for: what }) => { const n = at[what] ?? 0, said = answers[what]?.[n] ?? last[what]; at[what] = n + 1; return Promise.resolve({ text: typeof said === 'string' ? said : JSON.stringify(said), usd: 0, ms: 0 }); };
-}
-
 const MOST_PICTURE = 0.16;
 /** The image model through a command: {png, words, ratio, size} on stdin, {raw, picture, mime, usd} or {none, notSent} back. Everything paid lies in `folder`. */
 export function paintBy(painter: string, folder: string, env: NodeJS.ProcessEnv, purse: Purse): NonNullable<ChainPorts['paint']> {
@@ -97,24 +88,8 @@ export function paintBy(painter: string, folder: string, env: NodeJS.ProcessEnv,
   return chainPainter({ folder, send });
 }
 
-/** Leaves each question to the image model in the folder, with its answer: what is laid over the photo can be made again from it. Hole red, what stays green. */
-export function recordedIn(folder: string, paint: NonNullable<ChainPorts['paint']>): NonNullable<ChainPorts['paint']> {
-  let count = 0;
-  return async (ask, signal) => {
-    const name = join(folder, `paint-${(count += 1).toString()}`), { height, width } = ask.part, marks = new Uint8Array(width * height * 4), png = (data: Uint8Array): Uint8Array => encodeRgba8PngFastBytes({ width, height, data });
-    for (let p = 0; p < width * height; p += 1) marks.set([ask.hole[p] ? 255 : 0, ask.keep?.[p] ? 255 : 0, 0, 255], p * 4);
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(`${name}.part.png`, png(new Uint8Array(ask.part.data)));
-    writeFileSync(`${name}.marks.png`, png(marks));
-    writeFileSync(`${name}.json`, JSON.stringify({ words: ask.words, attempt: ask.attempt, shape: ask.shape }));
-    const made = await paint(ask, signal);
-    writeFileSync(`${name}.patch.png`, png(new Uint8Array(made.patch.data)));
-    return made;
-  };
-}
-
 /** No model is fetched: what is not on this Mac is not there. */
-export function localTools(): Pick<ChainPorts, 'cutout' | 'fill'> & { close(): void } {
+export function localTools(): Pick<ChainPorts, 'cutout'> & { close(): void } {
   const model = openLocalObjectModel({ fetch: () => Promise.reject(new Error('The cut-out model is not on this Mac.')) });
   return {
     async cutout({ data, height, width }) {
@@ -124,37 +99,7 @@ export function localTools(): Pick<ChainPorts, 'cutout' | 'fill'> & { close(): v
       for (let p = 0; p < cover.length; p += 1) cover[p] = large.data[p * 4]!;
       return cover;
     },
-    fill(photo, roles) {
-      const data = fillContentAware(photo, roles);
-      return Promise.resolve(data && { width: photo.width, height: photo.height, data: data as Uint8ClampedArray<ArrayBuffer> });
-    },
     close: () => { model.close(); },
   };
 }
 
-/** A folder: a line for everything that happened, and a picture for each state that shows one. */
-export function folderStore(folder: string): ChainStore {
-  mkdirSync(folder, { recursive: true });
-  const line = (what: unknown): void => { appendFileSync(join(folder, 'diary.jsonl'), `${JSON.stringify(what)}\n`); };
-  return {
-    note: (what) => { line(what); return Promise.resolve(); },
-    async save(state: State) {
-      const picture = state.shows === null ? null : state.pictures.get(state.shows)!;
-      if (picture) { const { data, height, width } = flat(picture); await saveHandImage(join(folder, `s${state.number.toString()}.png`), width, height, data); }
-      line({ state: state.number, from: state.parent, did: state.did, note: state.note, facts: state.facts, usd: state.usd, ms: state.ms });
-    },
-  };
-}
-
-type RunProgram = NonNullable<ChainPorts['program']>;
-/** One box: programs of jobs that run side by side wait for each other. */
-export function oneAtATime(run: RunProgram): RunProgram {
-  let isFree: Promise<unknown> = Promise.resolve();
-  return (ask, signal) => { const mine = isFree.then(() => run(ask, signal)); isFree = mine.catch(() => undefined); return mine; };
-}
-/** Leaves each program and what became of it in the folder of its job. */
-export const programsIn = (folder: string, run: RunProgram): RunProgram => async (ask, signal) => {
-  const made = await run(ask, signal), n = readdirSync(folder).filter((name) => /^program-\d+\.js$/u.test(name)).length + 1;
-  writeFileSync(join(folder, `program-${n.toString()}.js`), `${ask.program}\n/* ${made.say.replaceAll('*/', '* /')} */\n`);
-  return made;
-};
