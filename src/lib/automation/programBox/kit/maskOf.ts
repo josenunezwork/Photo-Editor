@@ -14,6 +14,8 @@ interface NearColor extends Near { /** Also where it does not hang together with
 const HOW = 'It takes a mask, what cutOut gave, a box or an outline seen(photo, [[x, y], [x, y], …]), or a list of these';
 /** A hole up to this share of the thing is a flaw in its mask; a larger one may be the opening of a handle. */
 const FLAW = 0.01;
+/** With less of it left than this share, more went than anybody meant. */
+const LEAST_LEFT = 0.1;
 const isPoint = (value: unknown): value is Spot => Array.isArray(value) && value.length === 2 && value.every((one) => Number.isFinite(one));
 const join = (one: Uint8Array, two: Uint8Array): Uint8Array => { const out = new Uint8Array(one.length); for (let p = 0; p < out.length; p += 1) out[p] = Math.max(one[p]!, two[p]!); return out; };
 
@@ -59,7 +61,13 @@ export class Mask {
   shrink(px: number): Mask { return this.on(1, (cover, size) => shrunk(cover, size, inRange(px, 0.1, 500, 'shrink(px)'))); }
   soften(px: number): Mask { return this.on(Math.ceil(inRange(px, 1, 200, 'soften(px)')) + 2, (cover, size) => softened(cover, size, px)); }
   join(what: unknown): Mask { return new Mask(this.photo, join(this.data, maskOf(this.photo, what).data)); }
-  without(what: unknown): Mask { const off = maskOf(this.photo, what).data, out = new Uint8Array(off.length); for (let p = 0; p < out.length; p += 1) out[p] = Math.min(this.data[p]!, 255 - off[p]!); return new Mask(this.photo, out); }
+  without(what: unknown): Mask {
+    const off = maskOf(this.photo, what).data, out = new Uint8Array(off.length);
+    for (let p = 0; p < out.length; p += 1) out[p] = Math.min(this.data[p]!, 255 - off[p]!);
+    const made = new Mask(this.photo, out), was = this.size;
+    if (was && made.size < was * LEAST_LEFT) throw new Error(`without(…) took ${Math.round((1 - made.size / was) * 100).toString()} % of the mask away, so what was to go ran over into the thing itself. Give the flood or color a smaller \`apart\`, or keep it in a place: {where: seen(photo, [left, top, right, bottom])}, or an outline.`);
+    return made;
+  }
   only(what: unknown): Mask { const on = maskOf(this.photo, what).data, out = new Uint8Array(on.length); for (let p = 0; p < out.length; p += 1) out[p] = Math.min(this.data[p]!, on[p]!); return new Mask(this.photo, out); }
   toEdge(px = 6): Mask { inRange(px, 1, 100, 'toEdge(px)'); return this.on(Math.ceil(px) + 3, (cover, size, at) => toEdge(this.photo, cover, size, px, at)); }
 
@@ -67,10 +75,10 @@ export class Mask {
     const spot = this.spot(at, 'color([x, y])'), made = ofColor(this.photo, spot, inRange(apart, 1, 200, 'apart'), this.where(where));
     return this.bounded(all ? made : hangingTogether(made, this, spot), where);
   }
-  flood(at: unknown, { apart = 10, where }: Near = {}): Mask {
+  flood(at: unknown, { apart, where }: Near = {}): Mask {
     const spot = this.spot(at, 'flood([x, y])'), box = this.where(where);
     if (spot[0] < box.left || spot[0] >= box.right || spot[1] < box.top || spot[1] >= box.bottom) throw new Error('flood([x, y], {where}): the spot lies outside of `where`.');
-    return this.bounded(flooded(this.photo, spot, inRange(apart, 1, 200, 'apart'), box), where);
+    return this.bounded(flooded(this.photo, spot, apart === undefined ? null : inRange(apart, 1, 200, 'apart'), box), where);
   }
   line(points: unknown, width: number): Mask {
     if (!Array.isArray(points) || points.length < 2 || !points.every(isPoint)) throw new Error('line([[x, y], [x, y], …], width) needs two points or more: seen(photo, [[x, y], [x, y], [x, y]]).');

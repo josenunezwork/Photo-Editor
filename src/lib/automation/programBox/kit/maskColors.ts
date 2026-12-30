@@ -26,28 +26,45 @@ export function ofColor(photo: Picture, spot: readonly [number, number], apart: 
   }
   return out;
 }
-/** Of the tone that is carried along, so much is each new pixel's; and so many times `apart` it may drift from where it began. */
-const TAKES = 1 / 8, DRIFTS = 4;
-/** Grain leaves holes no larger than this. */
-const GRAIN = 64;
-export function flooded(photo: Picture, spot: readonly [number, number], apart: number, where: Box): Cover {
-  const { data, height, width } = photo, first = toneAt(photo, spot), out = new Uint8Array(width * height), start = spot[1] * width + spot[0], near = (apart * SCALE) ** 2, most = near * DRIFTS * DRIFTS;
-  const a = new Int16Array(out.length), b = new Int16Array(out.length), c = new Int16Array(out.length), queue = new Int32Array(out.length);
-  let many = 1;
-  queue[0] = start;
-  a[start] = first[0]; b[start] = first[1]; c[start] = first[2]; out[start] = 255;
-  const to = (p: number, q: number): void => {
-    if (out[q]) return;
-    const at = q * 4, u = light(data, at), v = red(data, at), w = blue(data, at), i = u - a[p]!, j = v - b[p]!, k = w - c[p]!;
-    if (i * i + j * j + k * k > near || (u - first[0]) ** 2 + (v - first[1]) ** 2 + (w - first[2]) ** 2 > most) return;
-    out[q] = 255; a[q] = a[p]! + Math.round(i * TAKES); b[q] = b[p]! + Math.round(j * TAKES); c[q] = c[p]! + Math.round(k * TAKES); queue[many] = q; many += 1;
-  };
-  for (let n = 0; n < many; n += 1) { const p = queue[n]!, x = p % width, y = (p - x) / width; if (x > where.left) to(p, p - 1); if (x < where.right - 1) to(p, p + 1); if (y > where.top) to(p, p - width); if (y < where.bottom - 1) to(p, p + width); }
-  const all = holesFilled(out, photo, GRAIN);
-  // The pixel at an edge is a mixture: about half of it is still of this side.
-  for (let n = 0; n < many; n += 1) { const p = queue[n]!, x = p % width; for (const q of [x > where.left ? p - 1 : p, x < where.right - 1 ? p + 1 : p, p >= width ? p - width : p, p < all.length - width ? p + width : p]) if (!all[q]) all[q] = HALF; }
-  return all;
+/** The long side of the copy on which a flood finds its way: grain is gone there, and an edge that is soft in the photo is steep. */
+const WAY = 1000;
+/** So far, in tones, an even place may drift from where the flood began: a wall gets darker into its corner. */
+const DRIFTS = 32;
+/** Without a number an edge is what is so many times steeper than nine in ten steps right round the spot, between these two. */
+const ROUGHER = 1.6, LEAST_STEP = 4, MOST_APART = 12, BESIDE = 8;
+/** From a spot up to the next edge. It goes through no gap that is not three steps of the copy wide, and then lies down on the edge in the photo itself. */
+export function flooded(photo: Picture, spot: readonly [number, number], given: number | null, where: Box): Cover {
+  const { data, height, width } = photo, by = Math.max(1, Math.max(width, height) / WAY), w = Math.ceil(width / by), h = Math.ceil(height / by), small = new Float32Array(w * h * 3), many = new Uint32Array(w * h), out = new Uint8Array(width * height);
+  const column = Uint16Array.from({ length: width }, (_, x) => Math.min(w - 1, Math.floor(x / by)));
+  for (let y = 0; y < height; y += 1) for (let x = 0, at = y * width * 4, row = Math.min(h - 1, Math.floor(y / by)) * w; x < width; x += 1, at += 4) { const q = row + column[x]!; small[q * 3]! += light(data, at); small[q * 3 + 1]! += red(data, at); small[q * 3 + 2]! += blue(data, at); many[q]! += 1; }
+  for (let q = 0; q < many.length; q += 1) for (let c = 0; c < 3; c += 1) small[q * 3 + c]! /= many[q]! * SCALE;
+  const off = (p: number, q: number): number => Math.hypot(small[p * 3]! - small[q * 3]!, small[p * 3 + 1]! - small[q * 3 + 1]!, small[p * 3 + 2]! - small[q * 3 + 2]!), edge = new Uint8Array(w * h), start = Math.min(h - 1, Math.floor(spot[1] / by)) * w + column[spot[0]]!;
+  const stepAt = (x: number, y: number): number => { const p = y * w + x; return Math.max(off(x ? p - 1 : p, x < w - 1 ? p + 1 : p), off(y ? p - w : p, y < h - 1 ? p + w : p)); };
+  const usual = (): number => { const all: number[] = [], u = start % w, v = (start - u) / w; for (let y = Math.max(0, v - BESIDE); y <= Math.min(h - 1, v + BESIDE); y += 1) for (let x = Math.max(0, u - BESIDE); x <= Math.min(w - 1, u + BESIDE); x += 1) all.push(stepAt(x, y)); return all.sort((one, other) => one - other)[Math.floor(all.length * 0.9)]!; };
+  const apart = given ?? Math.min(MOST_APART, Math.max(LEAST_STEP, usual() * ROUGHER));
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (stepAt(x, y) > apart) edge[y * w + x] = 1;
+  const isFree = apartFrom(edge, { width: w, height: h }, 1), l = Math.floor(where.left / by), t = Math.floor(where.top / by), r = Math.min(w, Math.ceil(where.right / by)), b = Math.min(h, Math.ceil(where.bottom / by)), found = new Uint8Array(w * h), queue = [start];
+  found[start] = 1;
+  const to = (q: number): void => { if (!found[q] && isFree[q] && off(q, start) <= DRIFTS) { found[q] = 1; queue.push(q); } };
+  // A spot beside an edge or on a grain begins all the same.
+  for (let v = -1; v <= 1; v += 1) for (let u = -1; u <= 1; u += 1) { const q = start + v * w + u; if (q >= 0 && q < found.length) to(q); }
+  for (let n = 0; n < queue.length; n += 1) { const p = queue[n]!, x = p % w, y = (p - x) / w; if (x > l) to(p - 1); if (x < r - 1) to(p + 1); if (y > t) to(p - w); if (y < b - 1) to(p + w); }
+  if (queue.length < LEAST_PLACE) throw new Error('flood([x, y]): there is no even place there, but a pattern, a rough stuff or an edge. Begin at a smoother spot, or take an outline, or a rough cutOut of what lies there.');
+  // One step on, and closed where grain left holes: on the copy that costs nothing.
+  const wide = holesFilled(apartFrom(found, { width: w, height: h }, 1).map((is) => (is ? 0 : 255)), { width: w, height: h }, GRAIN);
+  let left = w, top = h, right = 0, bottom = 0;
+  for (const p of queue) { const x = p % w, y = (p - x) / w; left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1); }
+  // The way kept two steps off every edge: so far it goes on now, on the photo itself.
+  const reach = Math.ceil(by * 2.5) + 1, box = { left: Math.max(where.left, Math.floor(left * by) - reach * 2), top: Math.max(where.top, Math.floor(top * by) - reach * 2), right: Math.min(where.right, Math.ceil(right * by) + reach * 2), bottom: Math.min(where.bottom, Math.ceil(bottom * by) + reach * 2) }, size = { width: box.right - box.left, height: box.bottom - box.top }, part = new Uint8Array(size.width * size.height);
+  for (let y = 0; y < size.height; y += 1) for (let x = 0, row = Math.min(h - 1, Math.floor((y + box.top) / by)) * w; x < size.width; x += 1) if (wide[row + column[x + box.left]!]) part[y * size.width + x] = 255;
+  const made = toEdge(photo, part, size, reach, box);
+  for (let y = 0; y < size.height; y += 1) out.set(made.subarray(y * size.width, (y + 1) * size.width), (y + box.top) * width + box.left);
+  return out;
 }
+/** Of the copy: grain leaves holes no larger than this. */
+const GRAIN = 12;
+/** Fewer steps than this are no place. */
+const LEAST_PLACE = 40;
 
 /** From this difference to what lies across its rim on, a thin strip is a thing: a cord, and no ground that came along. */
 const STRIP = 10;
