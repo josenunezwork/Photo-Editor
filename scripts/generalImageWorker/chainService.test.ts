@@ -84,6 +84,12 @@ it('asks the one command, with the pictures, without a key, and gives its answer
   } finally { vi.unstubAllEnvs(); }
 });
 
+it('has nothing kept of a question whose page is too short to come again at a saving, and keeps a long one', async () => {
+  await start({ claude: await command(`console.log(${JSON.stringify(result())});`) });
+  const kept = async (page: string): Promise<boolean> => { await said(call('ask', question({ page }))); return !(await readFile(join(desk, 'started'), 'utf8')).includes('"DISABLE_PROMPT_CACHING":"1"'); };
+  expect([await kept('You steer.'), await kept('You write. '.repeat(400))]).toEqual([false, true]);
+});
+
 it('takes every kind of question the app asks', async () => {
   await start({ claude: await command(`console.log(${JSON.stringify(result())});`) });
   for (const what of ASKED_FOR) expect([what, (await said(call('ask', question({ for: what })))).status]).toEqual([what, 200]);

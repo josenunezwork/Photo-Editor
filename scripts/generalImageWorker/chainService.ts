@@ -9,7 +9,7 @@ import { lstat, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:
 import { tmpdir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PART_SHAPES } from '@/lib/automation/askChain/part';
-import { ASKED_FOR, NoAnswer, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { ASKED_FOR, NoAnswer, PAGE_WORTH_KEEPING, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS } from '@/lib/automation/generalImage/approvedReferences';
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import { paintKey, unpackedHole } from '@/lib/automation/generalImage/chainClient';
@@ -112,13 +112,13 @@ function questionIn(value: unknown): Question | string {
 function endGroup(pid: number | undefined, how: NodeJS.Signals): void { if (pid !== undefined) try { process.kill(-pid, how); } catch { /* It is gone. */ } }
 
 /** What the command wrote and how it ended. Its whole group ends with the signal: it starts helpers of its own. */
-async function commandSays(command: VerifiedClaudeExecutable, args: readonly string[], given: string, signal: AbortSignal): Promise<{ readonly code: number | null; readonly out: Buffer }> {
+async function commandSays(command: VerifiedClaudeExecutable, args: readonly string[], given: string, isKept: boolean, signal: AbortSignal): Promise<{ readonly code: number | null; readonly out: Buffer }> {
   const desk = await mkdtemp(join(await realpath(tmpdir()), 'gia-chain-'));
   try {
     await recheckClaudeExecutable(command, signal, performance.now() + CHECK_MS);
     return await new Promise((resolve, reject) => {
       // Only listed variables: no key of the engine reaches the command.
-      const env = { ...codexCliEnvironment(process.env, command.requestedPath), CLAUDE_CODE_MAX_RETRIES: '2', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '16000', DISABLE_AUTOUPDATER: '1' };
+      const env = { ...codexCliEnvironment(process.env, command.requestedPath), CLAUDE_CODE_MAX_RETRIES: '2', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '16000', DISABLE_AUTOUPDATER: '1', ...(isKept ? {} : { DISABLE_PROMPT_CACHING: '1' }) };
       const child = spawn(command.path, args, { cwd: desk, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] }), pieces: Buffer[] = [];
       let size = 0, late: ReturnType<typeof setTimeout> | undefined;
       const stop = (): void => { endGroup(child.pid, 'SIGTERM'); late ??= setTimeout(() => { endGroup(child.pid, 'SIGKILL'); }, 2000); };
@@ -261,7 +261,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
       const args = ['--safe-mode', '--print', '--system-prompt', page, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-session-persistence', '--no-chrome', '--prompt-suggestions', 'false',
         '--permission-mode', 'dontAsk', '--model', model, '--max-turns', '1', '--max-budget-usd', '1', '--effort', 'low', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
       let said: Awaited<ReturnType<typeof commandSays>>;
-      try { said = await commandSays(claude, args, `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, AbortSignal.any([signal, late])); } catch {
+      try { said = await commandSays(claude, args, `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, page.length >= PAGE_WORTH_KEEPING, AbortSignal.any([signal, late])); } catch {
         signal.throwIfAborted();
         return refused(409, 'The claude command could not be started.');
       }

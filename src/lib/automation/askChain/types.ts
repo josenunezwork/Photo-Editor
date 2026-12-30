@@ -21,6 +21,8 @@ export interface MaskReport {
 /** What a question is about. The engine takes these and no others (chainService.ts). */
 export const ASKED_FOR = ['steer', 'mask', 'changes', 'result', 'hunt'] as const;
 export type AskFor = (typeof ASKED_FOR)[number];
+/** Of two questions only the page is the same, never the pictures. The `claude` command keeps all of both for the next one, at a quarter more; with a page of fewer characters than this nothing of it is ever read again. */
+export const PAGE_WORTH_KEEPING = 4000;
 export interface ModelAsk { readonly for: AskFor; readonly model: 'small' | 'large'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
 export interface ModelAnswer { readonly text: string; readonly usd: number; readonly ms: number }
 

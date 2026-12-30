@@ -29,7 +29,9 @@ called such a cut clean when its finder had never seen the drum. Single photos h
 ## What it costs
 Sixty photos, before this and now, run side by side with the signed-in command, nothing answered before, four questions at a time,
 2.2 seconds waited for each first cut: 281, 256, 290 and 298 seconds before; 262, 263, 246 and 278 now
-(the last pair with all of the above). 3 cents before, 13 to 15 now; 37 to 41 questions before, 124 to 149 now. The command writes each picture into a cache that nobody reads again: without that the same sets took 9 cents.
+(the last pair with all of the above). 3 cents before, 13 to 15 now; 37 to 41 questions before, 124 to 149 now. The command wrote each picture into a cache that nobody reads again: without that the same sets took 9 cents.
+So for a question whose page has fewer than 4,000 characters nothing is kept (`PAGE_WORTH_KEEPING`): only the page is the same in two questions.
+The long page of the program's writer is kept as before. On twenty photos a question then cost 0.064 cents, not 0.095.
 
 ## Turned down
 - **Only the cuts that doubt themselves.** The worst ones, a missing cymbal and a clear stand, were called clean by the cutter.
@@ -39,5 +41,5 @@ Sixty photos, before this and now, run side by side with the signed-in command, 
 - **The places of three photos in one question.** The engine takes 12 pictures in one question. Within that it saved none (35 and 36 questions, 33 to 37 before).
 - **A closer look that may clear a doubted photo.** Of 21 doubted ones the judge called 18 wrong and 3 right. Two of the 3 were
   small photos, which is measured and not seen, so there was one to win and 18 to lose.
-- **More than four questions at a time.** The engine refuses the fifth.
+- **More than four questions at a time.** The engine refused the fifth. Since then it takes as many as the Mac's memory allows (`asksAtOnce`).
 - **Half see-through patches inside a cut as a sign.** Good cuts have larger ones than the faulty one it was meant for.
