@@ -40,3 +40,32 @@ it('marks what is kept once a stand-in was handed out, and nothing before that',
   keep('later', 2);
   expect(one.results.map((made) => (made.kind === 'file' ? new TextDecoder().decode(made.bytes) : ''))).toEqual(['{"is":"value","value":1}', '{"is":"value","value":2,"mayStandIn":true}']);
 });
+it('keeps lists and masks as they are meant, and says so where that cannot be', async () => {
+  const one = after([]), { keep } = keepFor(one), size = { width: 2, height: 1 };
+  keep('map', new Map([['a', new Set([1, 2])]]));
+  keep('soft', { ...size, data: Float32Array.from([0.4, 200.6]) });
+  expect(() => { keep('no', [1, NaN]); }).toThrow('holds NaN');
+  expect(() => { keep('share', { ...size, data: Float32Array.from([0, 0.9]) }); }).toThrow('Multiply it by 255');
+  const { kept } = keepFor(after(one.results));
+  expect(await kept('map')).toEqual([['a', [1, 2]]]);
+  expect((await kept('soft') as Mask).data).toEqual(new Uint8Array([0, 201]));
+});
+it('gives a mask back on the picture it was made of, and says it when that is another one by now', async () => {
+  const said: string[] = [], made = { ...photo, data: photo.data.slice() }, one = after([]), first = keepFor(one);
+  first.keep('work', made);
+  first.keep('m', new Mask(made, new Uint8Array(24).fill(255, 0, 5)));
+  expect(await keepFor(after(one.results)).kept('m')).toBeInstanceOf(Mask);
+  const heard = (results: readonly KitResult[]): KitFolder => ({ ...after(results), print: (line) => { said.push(line); } }), later = after([]);
+  keepFor(later).keep('work', { ...photo, data: new Uint8ClampedArray(96).fill(9) });
+  expect(await keepFor(heard([...one.results, ...later.results])).kept('m')).toBeInstanceOf(Mask);
+  expect(said.at(-1)).toContain('has changed since the mask');
+  const small = after([]);
+  keepFor(small).keep('work', { width: 3, height: 2, left: 0, top: 0, data: new Uint8ClampedArray(24).fill(9) });
+  const alone = await keepFor(heard([...one.results, ...small.results])).kept('m') as Mask;
+  expect([alone.width, alone.height, alone.data.length]).toEqual([6, 4, 24]);
+  expect(said.at(-1)).toContain('has another size');
+  expect(() => alone.smooth(4)).toThrow("maskOf(photo, await kept('m'))");
+  const gone = await keepFor(heard(one.results.filter(({ name }) => !name.includes('work')))).kept('m') as Mask;
+  expect(gone.data.length).toBe(24);
+  expect(said.at(-1)).toContain('is no longer kept');
+});

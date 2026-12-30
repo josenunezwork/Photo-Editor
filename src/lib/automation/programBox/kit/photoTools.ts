@@ -7,6 +7,7 @@ import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
 import { laidIn, Mask, type WrongPlace } from './maskOf';
 import { partsBack } from './keptParts';
+import { MOST_OUTLINE } from './outline';
 import { checkedPicture, type Box, type Picture } from './pictures';
 import { boxIn, isOutline, lineOf, numbers } from './places';
 import { rememberKept } from './standing';
@@ -121,6 +122,8 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     const all = boxIn(value) || isOutline(value) || !Array.isArray(value) ? [value] : value as unknown[], most = called === '`keep`' ? MOST_KEEP : MOST_BOXES, boxes: number[][] = [], outlines: number[][] = [], things: unknown[] = [];
     for (const one of all) { const box = boxIn(one), line = isOutline(one) ? one : lineOf(one, photo); if (box) boxes.push(roomy(box)); else if (line) outlines.push(line.flat()); else if (typeof one === 'object' && one !== null && 'data' in one) things.push(one); }
     if (boxes.length + outlines.length + things.length < all.length || all.length > most || things.length > MOST_KEEP) throw new Error(`clear(photo, what, {keep}): ${called} is a box, seen(photo, [left, top, right, bottom]), an outline, seen(photo, [[x, y], [x, y], [x, y]]), what cutOut or traced gave of this photo, or a list of at most ${MOST_KEEP.toString()} of these.`);
+    const long = outlines.find((one) => one.length > MOST_OUTLINE * 2);
+    if (long) throw new Error(`clear(photo, what, {keep}): an outline of ${(long.length / 2).toString()} points. Give at most ${MOST_OUTLINE.toString()}: every second or third one does.`);
     return { boxes, outlines, things };
   };
   /** On an even ground the ground's own light goes on, in here. Elsewhere the app fills it from what lies around. */

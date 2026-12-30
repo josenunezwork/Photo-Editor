@@ -3,13 +3,14 @@ import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import type { CutThing } from './photoTools';
 import { checkedPicture, inRange, type Picture } from './pictures';
+import { MOST_OUTLINE } from './outline';
 import { rememberLine } from './places';
 import { pulledLine } from './pulledLine';
 import { APART, far, mainOf, nearest, toneOf, type Tone } from './mainTones';
 
 /** Of the longer side of the thing: so far from the pulled line the colors still decide. Both sides are read in a strip three times as wide. */
 const OFF = 0.006, LEAST_OFF = 2;
-const MOST_POINTS = 200;
+const MOST_POINTS = MOST_OUTLINE;
 
 /** Cover of a polygon, by the middle of each pixel. */
 export function inside(points: readonly (readonly [number, number])[], width: number, height: number): Uint8Array {
