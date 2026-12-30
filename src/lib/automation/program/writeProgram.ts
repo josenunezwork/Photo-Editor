@@ -129,7 +129,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
     const asked = (who: Who): Promise<string> => ask(promptFor(page, task, earlier, left, [...answered.keys()], startFrom?.() ?? null), picturesFor(pictures, earlier), signal, who);
     try {
       // The person's plan may not have the next model: then the first writes once more.
-      text = !isCheck && earlier.length >= BY_THE_SMALL ? await asked('large').catch((error: unknown) => { if (error instanceof WriterError && error.code === 'failed' && !signal.aborted) return asked('small'); throw error; }) : await asked('small');
+      text = !isCheck && earlier.length >= BY_THE_SMALL ? await asked('large').catch((error: unknown) => { if (error instanceof WriterError && (error.code === 'failed' || error.code === 'plan-used-up') && !signal.aborted) return asked('small'); throw error; }) : await asked('small');
     } catch (error) { return asItIs(error); }
     const kept = isCheck ? keptIn(text) : null;
     // A number nobody gave means the last one that came to an answer.

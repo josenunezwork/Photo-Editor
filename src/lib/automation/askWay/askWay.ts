@@ -25,9 +25,13 @@ const KEPT_WRITE = 1.25, KEPT_READ = 0.1;
 export interface KeyTokens { readonly fresh: number; readonly written: number; readonly read: number; readonly out: number }
 export const usdFor = (model: KeyModel, { fresh, out, read, written }: KeyTokens): number => ((fresh + written * KEPT_WRITE + read * KEPT_READ) * KEY_PRICES[model].in + out * KEY_PRICES[model].out) / 1e6;
 
-/** Rather too many than too few: letters for each token, and tokens of a picture as large as any that is sent. */
-const LETTERS = 3, PICTURE_TOKENS = 3000;
-export const mostTokensIn = (letters: number, pictures: number): number => Math.ceil(letters / LETTERS) + pictures * PICTURE_TOKENS;
+/** Rather too many than too few: plain letters for each token, tokens for each letter of another script, and tokens of a picture as large as any that is sent. */
+const LETTERS = 3, OTHER_LETTER_TOKENS = 2, PICTURE_TOKENS = 3000;
+export function mostTokensIn(text: string, pictures: number): number {
+  let others = 0;
+  for (let at = 0; at < text.length; at += 1) if (text.charCodeAt(at) > 126) others += 1;
+  return Math.ceil((text.length - others) / LETTERS) + others * OTHER_LETTER_TOKENS + pictures * PICTURE_TOKENS;
+}
 
 /** Worked out from the length of the page, the pictures and a usual answer, not measured; what needs mending costs more. */
 const ABOUT_A_PROGRAM = 0.03, ABOUT_THE_LOOKS = 0.01, MOST_A_PROGRAM = 0.08, MOST_THE_LOOKS = 0.05;

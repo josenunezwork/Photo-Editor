@@ -272,8 +272,8 @@ export const KEY_TEST_TIMEOUT_MS = 10_000;
 export const KEY_TEST_MIN_INTERVAL_MS = 5_000;
 
 /** The request each provider's test sends: a fixed URL and the one header that carries the key. */
-export function keyTestRequest(provider: StoredKey, key: string): { readonly url: string; readonly headers: Readonly<Record<string, string>> } {
-  if (provider === 'claude') return { url: claudeTestUrl(), headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } };
+export function keyTestRequest(provider: StoredKey, key: string, claudeUrl: () => string = () => claudeTestUrl({ isPackaged: true })): { readonly url: string; readonly headers: Readonly<Record<string, string>> } {
+  if (provider === 'claude') return { url: claudeUrl(), headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' } };
   return provider === 'openai'
     ? { url: 'https://api.openai.com/v1/models', headers: { Authorization: `Bearer ${key}` } }
     : { url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', headers: { 'x-goog-api-key': key } };
@@ -291,7 +291,7 @@ export interface KeyTester {
   test(provider: StoredKey): Promise<{ readonly result: KeyTestResult }>;
 }
 
-export function createKeyTester(store: Pick<KeyStore, 'get'>, fetchImpl: KeyTestFetch, now: () => number = Date.now): KeyTester {
+export function createKeyTester(store: Pick<KeyStore, 'get'>, fetchImpl: KeyTestFetch, now: () => number = Date.now, claudeUrl?: () => string): KeyTester {
   const lastTest = new Map<StoredKey, number>();
   return {
     async test(provider) {
@@ -305,7 +305,7 @@ export function createKeyTester(store: Pick<KeyStore, 'get'>, fetchImpl: KeyTest
         lastTest.delete(provider);
         throw new DesktopSectionError('not-found');
       }
-      const { url, headers } = keyTestRequest(provider, key);
+      const { url, headers } = keyTestRequest(provider, key, claudeUrl);
       let status: number;
       try {
         const response = await fetchImpl(url, {
@@ -384,7 +384,7 @@ export async function keysSmoke(safeStorage: SafeStorageLike, smokeDirectory: st
 export function createSection(context: SectionContext, deps?: KeysDeps): DesktopSection {
   const { safeStorage, fetch: fetchImpl, now } = deps ?? electronDeps(context.isSmoke);
   const store = createKeyStore(context.userDataPath, safeStorage);
-  const tester = fetchImpl === undefined ? null : createKeyTester(store, fetchImpl, now), askWay = askWayHandlers(context, store);
+  const tester = fetchImpl === undefined ? null : createKeyTester(store, fetchImpl, now, () => claudeTestUrl(context)), askWay = askWayHandlers(context, store);
   return {
     handlers: {
       'keys.list': async () => ({ providers: await store.list() }),

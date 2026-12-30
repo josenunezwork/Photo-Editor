@@ -32,13 +32,26 @@ export function apiAddress(env: Readonly<Record<string, string | undefined>>): s
 export class WishPurse {
   private gone = 0;
   private held = 0;
+  private open = 0;
+  private readonly waiting = new Set<() => void>();
   constructor(readonly mostUsd: number) { if (!(mostUsd > 0)) throw new Error('A limit is needed.'); }
   get spentUsd(): number { return this.gone; }
   get leftUsd(): number { return this.mostUsd - this.gone - this.held; }
+  get isHeld(): boolean { return this.open > 0; }
+  /** Until a question under way has said what it really cost. */
+  changed(signal: AbortSignal): Promise<void> {
+    return new Promise((done, fail) => {
+      const next = (): void => { this.waiting.delete(next); signal.removeEventListener('abort', stop); done(); }, stop = (): void => { this.waiting.delete(next); fail(signal.reason as Error); };
+      if (signal.aborted) { fail(signal.reason as Error); return; }
+      this.waiting.add(next);
+      signal.addEventListener('abort', stop, { once: true });
+    });
+  }
   hold(usd: number): (real: number) => void {
     let isOpen = true;
     this.held += usd;
-    return (real) => { if (!isOpen) return; isOpen = false; this.held -= usd; this.gone += real; };
+    this.open += 1;
+    return (real) => { if (!isOpen) return; isOpen = false; this.open -= 1; this.held = this.open === 0 ? 0 : this.held - usd; this.gone += real; for (const next of [...this.waiting]) next(); };
   }
 }
 
@@ -77,17 +90,23 @@ const waited = (ms: number, signal: AbortSignal): Promise<void> => new Promise((
 });
 export const keyDeps = (env: Readonly<Record<string, string | undefined>>): KeyDeps => ({ address: apiAddress(env), fetch: (...given) => fetch(...given), lanes: new Lanes(), wait: waited });
 
+/** What a header can carry; anything else came along when it was copied. */
+export const isSendableKey = (key: string): boolean => /^[\x21-\x7e]+$/u.test(key);
 const none = (why: KeyTrouble, usd = 0): KeyAnswer => ({ is: 'none', why, usd });
 /** Connection errors after which surely nothing had left. */
 const NEVER_LEFT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
 
 export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, key: string, { content, effort, model, onPiece, system }: KeyQuestion, purse: WishPurse, signal: AbortSignal, timeoutMs: number): Promise<KeyAnswer> {
   if (!isKeyModel(model)) return none('failed');
+  if (!isSendableKey(key)) return none('key-refused');
   const late = AbortSignal.timeout(timeoutMs), stop = AbortSignal.any([signal, late]), ended = (usd = 0): KeyAnswer => none(signal.aborted ? 'cancelled' : 'timeout', usd);
   try { await lanes.enter(stop); } catch { return ended(); }
   try {
-    const letters = system.length + content.reduce((sum, one) => sum + (one.type === 'text' ? one.text.length : 0), 0), inUsd = usdFor(model, { fresh: 0, read: 0, written: mostTokensIn(letters, content.filter(({ type }) => type === 'image').length), out: 0 });
-    const out = Math.min(MOST_OUT, Math.floor((purse.leftUsd - inUsd) * 1e6 / KEY_PRICES[model].out));
+    const inUsd = usdFor(model, { fresh: 0, read: 0, written: mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), content.filter(({ type }) => type === 'image').length), out: 0 });
+    const room = (): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - inUsd) * 1e6 / KEY_PRICES[model].out));
+    let out = room();
+    // What others have set aside mostly comes back: it is waited for before this one is cut short or refused.
+    while (out < MOST_OUT && purse.isHeld) { try { await purse.changed(stop); } catch { return ended(); } out = room(); }
     if (out < LEAST_OUT) return none('limit');
     const most = inUsd + usdFor(model, { fresh: 0, read: 0, written: 0, out }), settle = purse.hold(most);
     /** Until the other side has said what it counted, anything that left may have cost all of it. */
@@ -107,9 +126,9 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
           continue;
         }
         if (response.ok) {
-          const said = await heard(response, model, stop, onPiece);
+          const said = await heard(response, model, stop, key, onPiece);
           if (said.usd !== null) real = said.usd;
-          if (said.text === null) return stop.aborted ? ended(real) : none(said.isCut ? 'too-long' : 'failed', real);
+          if (said.text === null) return stop.aborted ? ended(real) : none(said.isCut ? 'too-long' : said.isBusy ? 'busy' : 'failed', real);
           lanes.answered();
           return { is: 'answer', text: said.text, usd: real };
         }
@@ -133,36 +152,44 @@ const codeOf = (error: unknown): string => { const cause = (error as { cause?: {
 /** Read for its kind only. Its words go no further: they could hold what was sent. */
 async function whyNot(response: Response): Promise<KeyTrouble> {
   const { status } = response, text = await response.text().then((all) => all.slice(0, 4000), () => '');
-  if (status === 402 || /credit balance|billing/iu.test(text)) return 'no-credit';
+  if (status === 402 || /credit balance|billing|usage limits?\b/iu.test(text)) return 'no-credit';
   if (status === 401 || status === 403) return 'key-refused';
   return status === 429 || status >= 500 ? 'busy' : 'failed';
 }
 
 interface Usage { readonly input_tokens?: unknown; readonly output_tokens?: unknown; readonly cache_read_input_tokens?: unknown; readonly cache_creation_input_tokens?: unknown }
-async function heard(response: Response, model: KeyModel, signal: AbortSignal, onPiece?: (text: string) => void): Promise<{ readonly text: string | null; readonly usd: number | null; readonly isCut: boolean }> {
+async function heard(response: Response, model: KeyModel, signal: AbortSignal, key: string, onPiece?: (text: string) => void): Promise<{ readonly text: string | null; readonly usd: number | null; readonly isCut: boolean; readonly isBusy: boolean }> {
   const count = (value: unknown, before: number): number => (typeof value === 'number' && value >= 0 ? value : before), decoder = new TextDecoder();
-  let tokens: KeyTokens | null = null, text = '', rest = '', stopped: string | null = null, isWhole = false;
+  let tokens: KeyTokens | null = null, text = '', rest = '', stopped: string | null = null, isWhole = false, isCounted = false, isBusy = false, told = 0;
+  /** The other side has the key; should it write it back, no letter of it goes on. */
+  const tell = (to: number): void => { if (to > told && !signal.aborted && !text.includes(key)) { onPiece?.(text.slice(told, to)); told = to; } };
   const take = (line: string): void => {
     if (!line.startsWith('data:')) return;
-    let event: { type?: string; message?: { usage?: Usage }; usage?: Usage; delta?: { type?: string; text?: unknown; stop_reason?: unknown } };
+    let event: { type?: string; message?: { usage?: Usage }; usage?: Usage; delta?: { type?: string; text?: unknown; stop_reason?: unknown }; error?: { type?: unknown } };
     try { event = JSON.parse(line.slice(5)) as typeof event; } catch { return; }
     const usage = event.message?.usage ?? event.usage;
     if (usage) {
+      isCounted ||= typeof usage.input_tokens === 'number';
       const was: KeyTokens = tokens ?? { fresh: 0, written: 0, read: 0, out: 0 };
       tokens = { fresh: count(usage.input_tokens, was.fresh), written: count(usage.cache_creation_input_tokens, was.written), read: count(usage.cache_read_input_tokens, was.read), out: count(usage.output_tokens, was.out) };
     }
-    if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta' && typeof event.delta.text === 'string') { text += event.delta.text; if (!signal.aborted) onPiece?.(event.delta.text); }
+    if (event.type === 'content_block_delta' && event.delta?.type === 'text_delta' && typeof event.delta.text === 'string') { text += event.delta.text; tell(text.length - key.length + 1); }
+    if (event.type === 'error') isBusy = event.error?.type === 'overloaded_error' || event.error?.type === 'rate_limit_error';
     if (event.type === 'message_delta' && typeof event.delta?.stop_reason === 'string') stopped = event.delta.stop_reason;
     if (event.type === 'message_stop') isWhole = true;
   };
   try {
-    for await (const chunk of response.body ?? []) {
-      const lines = (rest + decoder.decode(chunk as Uint8Array, { stream: true })).split(/\r?\n/u);
+    const reader = response.body?.getReader();
+    for (;;) {
+      const piece = await reader?.read();
+      if (!piece || piece.done) break;
+      const lines = (rest + decoder.decode(piece.value, { stream: true })).split(/\r?\n/u);
       rest = lines.pop()!;
       lines.forEach(take);
-      if (text.length > MOST_LETTERS) break;
+      if (text.length > MOST_LETTERS) { await reader!.cancel(); break; }
     }
   } catch { /* It broke off: what was counted so far is not all of it. */ }
-  const isGood = isWhole && (stopped === 'end_turn' || stopped === 'stop_sequence') && text.trim() !== '';
-  return { text: isGood ? text : null, usd: isWhole && tokens ? usdFor(model, tokens) : null, isCut: stopped === 'max_tokens' };
+  const isGood = isWhole && (stopped === 'end_turn' || stopped === 'stop_sequence') && text.trim() !== '' && !text.includes(key);
+  if (isGood) tell(text.length);
+  return { text: isGood ? text : null, usd: isWhole && isCounted && tokens ? usdFor(model, tokens) : null, isCut: stopped === 'max_tokens', isBusy };
 }

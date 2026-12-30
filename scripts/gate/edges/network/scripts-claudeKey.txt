@@ -1,0 +1,1 @@
+scripts/claudeKey/claudeByKey.ts | host:api.anthropic.com key fetch | own-key | Sends the words and small pictures of one wish to Claude with the key of the person, only after their press on a card that names the price, inside a purse for that wish; the Mac app and the command line only, never the page.

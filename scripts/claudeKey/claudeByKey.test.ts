@@ -1,0 +1,194 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { usdFor, type KeyTrouble } from '@/lib/automation/askWay/askWay';
+import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { WriterError, writeProgram, type Who } from '@/lib/automation/program/writeProgram';
+
+import { apiAddress, askByKey, KEYS_AT_ONCE, Lanes, WishPurse, type KeyAnswer, type KeyDeps, type KeyQuestion } from './claudeByKey';
+
+const KEY = 'sk-ant-test-0000', SONNET = 'claude-sonnet-5-6', HAIKU = 'claude-haiku-5-5';
+const question: KeyQuestion = { model: SONNET, system: 'The page.', content: [{ type: 'text', text: 'A wish.' }] };
+const never = new AbortController().signal;
+
+type Event = Readonly<Record<string, unknown>>;
+const START: Event = { type: 'message_start', message: { usage: { input_tokens: 100, output_tokens: 1 } } }, STOP: Event = { type: 'message_stop' };
+const says = (text: string): Event => ({ type: 'content_block_delta', delta: { type: 'text_delta', text } });
+const ends = (usage: Event = { output_tokens: 50 }, why = 'end_turn'): Event => ({ type: 'message_delta', delta: { stop_reason: why }, usage });
+const written = (events: readonly Event[]): string => events.map((one) => `event: ${String(one.type)}\ndata: ${JSON.stringify(one)}\n\n`).join('');
+const stream = (...events: readonly Event[]): Response => new Response(written(events));
+const good = (): Response => stream(START, says('Hello.'), ends(), STOP);
+const GOOD_USD = usdFor(SONNET, { fresh: 100, written: 0, read: 0, out: 50 });
+
+const over = (send: (init: RequestInit) => Response | Promise<Response>, more: Partial<KeyDeps> = {}): KeyDeps => ({ address: 'http://127.0.0.1:9', fetch: (_url, init) => Promise.resolve().then(() => send(init!)), lanes: new Lanes(), wait: () => Promise.resolve(), ...more });
+const ask = (deps: KeyDeps, { given = question, key = KEY, ms = 2000, purse = new WishPurse(1), signal = never }: { given?: KeyQuestion; key?: string; ms?: number; purse?: WishPurse; signal?: AbortSignal } = {}): Promise<KeyAnswer> => askByKey(deps, key, given, purse, signal, ms);
+const asked = (init: RequestInit): { readonly max_tokens: number } => JSON.parse(init.body as string) as { max_tokens: number };
+
+const open: (() => void)[] = [];
+async function serve(answer: (request: IncomingMessage, response: ServerResponse, body: string) => void): Promise<string> {
+  const server = createServer((request, response) => {
+    let body = '';
+    request.setEncoding('utf8').on('data', (piece: string) => { body += piece; }).on('end', () => { answer(request, response, body); });
+  });
+  await new Promise<void>((done) => { server.listen(0, '127.0.0.1', done); });
+  open.push(() => { server.closeAllConnections(); server.close(); });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port.toString()}`;
+}
+const real = (address: string): KeyDeps => ({ address, fetch: (...given) => fetch(...given), lanes: new Lanes(), wait: () => Promise.resolve() });
+afterEach(() => { for (const close of open.splice(0)) close(); });
+
+it('names no other address than Claude and this computer', () => {
+  for (const no of ['https://127.0.0.1:1', 'http://127.0.0.1.evil.com', 'http://localhost:1', 'http://user:pass@127.0.0.1:1', 'http://127.0.0.1@evil.com', 'http://[::2]:1', 'http://[::ffff:127.0.0.1]:1', 'http://0.0.0.0:1', 'http://evil.com/127.0.0.1', 'file:///etc', 'data:,x', '127.0.0.1:1', 'x']) expect(() => apiAddress({ GIMPSHOP_CLAUDE_API: no }), no).toThrow();
+  expect([{}, { GIMPSHOP_CLAUDE_API: '' }, { GIMPSHOP_CLAUDE_API: 'http://127.0.0.1:81/v9?to=evil.com#x' }, { GIMPSHOP_CLAUDE_API: 'http://[::1]:81' }].map(apiAddress)).toEqual(['https://api.anthropic.com', 'https://api.anthropic.com', 'http://127.0.0.1:81', 'http://[::1]:81']);
+});
+
+it('puts the key into one header of one address, follows no redirect with it, and hands nothing on that the other side echoes', async () => {
+  const others: string[] = [], seen: { url?: string; key?: unknown; rest: string }[] = [], other = await serve((request, response) => { others.push(request.url!); response.end(); });
+  const address = await serve((request, response, body) => {
+    const { 'x-api-key': key, ...headers } = request.headers;
+    seen.push({ url: request.url!, key, rest: JSON.stringify(headers) + body });
+    if (seen.length === 1) { response.writeHead(307, { location: `${other}/v1/messages` }).end(); return; }
+    response.writeHead(400, { 'x-echo': KEY }).end(JSON.stringify({ error: { message: `bad key ${KEY}` } }));
+  });
+  const answers = [await ask(real(address)), await ask(real(address))];
+  expect(others).toEqual([]);
+  expect(seen.map(({ key, url }) => [url, key])).toEqual([['/v1/messages', KEY], ['/v1/messages', KEY]]);
+  expect(JSON.stringify([answers, seen.map(({ rest }) => rest)])).not.toContain(KEY);
+});
+
+it('hands no key on that comes back inside an answer', async () => {
+  const pieces: string[] = [], answer = await ask(over(() => stream(START, says(`Your key is ${KEY}.`), ends(), STOP)), { given: { ...question, onPiece: (piece) => { pieces.push(piece); } } });
+  expect(JSON.stringify([answer, pieces])).not.toContain(KEY);
+});
+
+it('never passes the limit of a wish with questions side by side, even when each costs all it may', async () => {
+  const purse = new WishPurse(0.5), pictures = Array.from({ length: 4 }, () => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'AA==' } }) as const), said = 'x'.repeat(9000);
+  // A picture of 1480 x 1480, the largest sheet: 53 x 53 fields of 28 pixels, or its pixels divided by 750.
+  const picture = Math.max(53 * 53, Math.ceil(1480 * 1480 / 750));
+  const deps = over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: said.length / 3 + 4 * picture, output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: asked(init).max_tokens }), STOP));
+  const answers = await Promise.all(Array.from({ length: 30 }, () => ask(deps, { purse, given: { model: SONNET, system: '', content: [...pictures, { type: 'text', text: said }] } })));
+  expect(answers.some(({ is }) => is === 'answer') && answers.some((one) => one.is === 'none' && one.why === 'limit')).toBe(true);
+  expect(purse.spentUsd).toBeCloseTo(answers.reduce((sum, { usd }) => sum + usd, 0), 9);
+  expect(purse.spentUsd).toBeLessThanOrEqual(0.5);
+  expect(purse.leftUsd).toBeCloseTo(0.5 - purse.spentUsd, 9);
+});
+
+it('sets enough aside for a text that is not English', async () => {
+  // One Chinese letter is about one token; a list of a shop may hold 16,000 of them.
+  const text = '红'.repeat(16_000), purse = new WishPurse(0.1);
+  await ask(over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: text.length, output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: asked(init).max_tokens }), STOP)), { purse, given: { model: SONNET, system: '', content: [{ type: 'text', text }] } });
+  expect(purse.spentUsd).toBeLessThanOrEqual(0.1);
+});
+
+it.each([429, 500, 503, 529])('gives up after a few tries at %i, for nothing, and holds nothing back', async (status) => {
+  const purse = new WishPurse(1), send = vi.fn(() => new Response('{}', { status }));
+  expect(await ask(over(send), { purse })).toEqual({ is: 'none', why: 'busy', usd: 0 });
+  expect([send.mock.calls.length, purse.leftUsd, purse.spentUsd]).toEqual([4, 1, 0]);
+});
+
+it('asks once more after a busy answer and counts only the one that was answered', async () => {
+  const purse = new WishPurse(1), replies = [new Response('', { status: 529 }), new Response('', { status: 429, headers: { 'retry-after': '99999' } }), good()], waits: number[] = [];
+  expect(await ask(over(() => replies.shift()!, { wait: (ms) => { waits.push(ms); return Promise.resolve(); } }), { purse })).toMatchObject({ is: 'answer', usd: GOOD_USD });
+  expect(Math.max(...waits)).toBeLessThanOrEqual(30_000);
+  expect([purse.spentUsd, purse.leftUsd]).toEqual([GOOD_USD, 1 - GOOD_USD]);
+});
+
+const broken = (...events: readonly Event[]): Response => new Response(new ReadableStream({ start(control) { control.enqueue(new TextEncoder().encode(written(events))); setTimeout(() => { control.error(new Error('cut')); }, 5); } }));
+it.each<[string, () => Response]>([
+  ['the connection is cut after the request left', () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); }],
+  ['the answer breaks off', () => broken(START, says('Hel'))],
+  ['the answer has no end', () => stream(START, says('Hello.'), ends())],
+  ['the answer has no counts at all', () => stream(says('Hello.'), ends(undefined, 'end_turn'), STOP)],
+  ['only the count of what was sent is missing', () => stream({ type: 'message_start', message: {} }, says('Hello.'), ends({ output_tokens: 50 }), STOP)],
+])('counts all that a question may have cost, and asks once, when %s', async (name, reply) => {
+  const purse = new WishPurse(1), bodies: number[] = [], given = name.includes('no counts') ? (): Response => stream(says('Hello.'), { type: 'message_delta', delta: { stop_reason: 'end_turn' } }, STOP) : reply;
+  await ask(over((init) => { bodies.push(asked(init).max_tokens); return given(); }), { purse });
+  expect(bodies).toHaveLength(1);
+  expect(purse.spentUsd).toBeGreaterThanOrEqual(usdFor(SONNET, { fresh: 0, written: 0, read: 0, out: bodies[0]! }));
+  expect(purse.leftUsd).toBeCloseTo(1 - purse.spentUsd, 9);
+});
+
+it('lets no count below zero give money back', async () => {
+  const purse = new WishPurse(1);
+  await ask(over(() => stream(START, says('Hello.'), ends({ input_tokens: -1e9, cache_read_input_tokens: -5, output_tokens: -1e9 }), STOP)), { purse });
+  expect(purse.spentUsd).toBeGreaterThan(0);
+});
+
+it('counts nothing for a question that surely never left', async () => {
+  const purse = new WishPurse(1), send = vi.fn((): Response => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); });
+  expect(await ask(over(send), { purse })).toEqual({ is: 'none', why: 'offline', usd: 0 });
+  expect([send.mock.calls.length, purse.leftUsd]).toEqual([4, 1]);
+});
+
+it('counts nothing and does not blame the connection when the key has a letter no header can carry', async () => {
+  // A dash that a notes app made longer.
+  const seen: string[] = [], address = await serve((request, response) => { seen.push(request.url!); response.end(); }), purse = new WishPurse(1), answer = await ask(real(address), { purse, key: 'sk-ant—test-made-up-0000' });
+  expect(seen).toEqual([]);
+  expect(purse.spentUsd).toBe(0);
+  expect(answer).not.toMatchObject({ why: 'offline' });
+});
+
+it.each<[string, () => Response, KeyTrouble]>([
+  ['401', () => new Response('', { status: 401 }), 'key-refused'],
+  ['403', () => new Response('', { status: 403 }), 'key-refused'],
+  ['402', () => new Response('', { status: 402 }), 'no-credit'],
+  ['400 without credit', () => new Response('{"error":{"message":"Your credit balance is too low to access the Anthropic API."}}', { status: 400 }), 'no-credit'],
+  ['400 at the limit the person set', () => new Response('{"error":{"type":"invalid_request_error","message":"You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC."}}', { status: 400 }), 'no-credit'],
+  ['404', () => new Response('', { status: 404 }), 'failed'],
+  ['413', () => new Response('', { status: 413 }), 'failed'],
+  ['an answer at its limit', () => stream(START, says('Hel'), ends(undefined, 'max_tokens'), STOP), 'too-long'],
+  ['busy in the middle of an answer', () => stream(START, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }), 'busy'],
+])('says truly why there is no answer: %s', async (_name, reply, why) => {
+  const send = vi.fn(reply);
+  expect(await ask(over(send))).toMatchObject({ is: 'none', why });
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it.each<[string, (response: ServerResponse) => void]>([
+  ['no answer', () => undefined],
+  ['an answer without an end', (response) => { response.write(written([START, says('Hel')])); }],
+  ['an error without an end', (response) => { response.writeHead(500); response.write('{'); }],
+])('waits for ever for nobody: %s', async (_name, begin) => {
+  const address = await serve((_request, response) => { begin(response); }), lanes = new Lanes(1), deps = { ...real(address), lanes }, purse = new WishPurse(1);
+  expect(await ask(deps, { ms: 80, purse })).toMatchObject({ is: 'none', why: 'timeout' });
+  const stop = new AbortController(), second = ask(deps, { signal: stop.signal, purse });
+  setTimeout(() => { stop.abort(new Error('stopped')); }, 40);
+  expect(await second).toMatchObject({ is: 'none', why: 'cancelled' });
+  expect(purse.leftUsd).toBeCloseTo(1 - purse.spentUsd, 9);
+  expect(await ask({ ...deps, fetch: () => Promise.resolve(good()) })).toMatchObject({ is: 'answer' });
+});
+
+it('stops a question that still waits for its place, for nothing, and leaves every other place as it was', async () => {
+  const held: (() => void)[] = [], lanes = new Lanes(2), send = vi.fn(() => new Promise<Response>((done) => { held.push(() => { done(good()); }); })), deps = over(send, { lanes }), purse = new WishPurse(1), stop = new AbortController();
+  const first = [ask(deps, { purse }), ask(deps, { purse })], waiting = ask(deps, { purse, signal: stop.signal }), last = ask(deps, { purse });
+  await vi.waitFor(() => { expect(held).toHaveLength(2); });
+  stop.abort(new Error('stopped'));
+  expect(await waiting).toEqual({ is: 'none', why: 'cancelled', usd: 0 });
+  held.splice(0).forEach((free) => { free(); });
+  await vi.waitFor(() => { expect(held).toHaveLength(1); });
+  held[0]!();
+  expect((await Promise.all([...first, last])).map(({ is }) => is)).toEqual(['answer', 'answer', 'answer']);
+  expect([send.mock.calls.length, purse.spentUsd.toFixed(9)]).toEqual([3, (GOOD_USD * 3).toFixed(9)]);
+});
+
+it('asks no more at once than there are places, and fewer after a “too many”', async () => {
+  let now = 0, most = 0, count = 0;
+  const lanes = new Lanes(), deps = over(async () => { const isFirst = (count += 1) === 1; now += 1; most = Math.max(most, now); await new Promise((done) => { setTimeout(done, 1); }); now -= 1; return isFirst ? new Response('', { status: 429 }) : good(); }, { lanes });
+  const answers = await Promise.all(Array.from({ length: 40 }, () => ask(deps, { purse: new WishPurse(1), given: { ...question, model: HAIKU } })));
+  expect(answers.every(({ is }) => is === 'answer')).toBe(true);
+  expect(most).toBe(KEYS_AT_ONCE);
+  expect(lanes.atOnce).toBeLessThan(KEYS_AT_ONCE);
+});
+
+it('goes on with the plan’s usual model when only the larger one is used up, and does not call the plan used up', async () => {
+  const whom: (Who | undefined)[] = [], done: ProgramBoxOutcome = { results: [], printed: '', answer: { did: 'done', say: 'Done.', value: null } };
+  const made = writeProgram({
+    ask: (_prompt, _pictures, _signal, who) => { whom.push(who); return who === 'large' ? Promise.reject(new WriterError('plan-used-up')) : Promise.resolve(`\`\`\`js\n${whom.length.toString()}()\n\`\`\``); },
+    run: (program) => (program === '4()' ? Promise.resolve(done) : Promise.reject(new ProgramBoxError('program', 'No.', 1, ''))),
+    page: 'PAGE', task: { words: 'Blue, please', about: 'a.jpg: photo', pictures: 0 }, pictures: [], look: 'never', lookAt: () => Promise.resolve({ words: 'It came out.', pictures: [] }), onStep: () => undefined, signal: never,
+  });
+  await expect(made).resolves.toMatchObject({ program: '4()' });
+  expect(whom).toEqual(['small', 'small', 'large', 'small']);
+});
