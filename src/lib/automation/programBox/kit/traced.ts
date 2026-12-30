@@ -12,7 +12,7 @@ const OFF = 0.006, LEAST_OFF = 2;
 const MOST_POINTS = 200;
 
 /** Cover of a polygon, by the middle of each pixel. */
-function inside(points: readonly (readonly [number, number])[], width: number, height: number): Uint8Array {
+export function inside(points: readonly (readonly [number, number])[], width: number, height: number): Uint8Array {
   const out = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) {
     const at = y + 0.5, cross = points.flatMap(([x, v], n) => { const [u, w] = points[(n + 1) % points.length]!; return (v <= at) === (w <= at) ? [] : [x + (at - v) / (w - v) * (u - x)]; }).sort((a, b) => a - b);

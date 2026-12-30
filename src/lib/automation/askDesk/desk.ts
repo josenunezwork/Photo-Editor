@@ -1,0 +1,174 @@
+/**
+ * The desk of the free way (docs/adr/draft-freedesk.md): the model leads, and here stands what it has in its hands. `run` starts a
+ * program in the box, and what that keeps stays for the next one; `look` shows anything that is there; `finish` hands over, `ask` asks.
+ * Our code chooses no step. It says plainly what happened, and checks what is handed over.
+ */
+import { blank, scaled } from '@/lib/automation/askChain/picture';
+import type { Pixels } from '@/lib/automation/askChain/types';
+import { NotDrawnYet, runInPasses, type PassJob } from '@/lib/automation/askRoad/passes';
+import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptFacts, type KeptSaid } from '@/lib/automation/programBox/keptNames';
+import { findName } from '@/lib/automation/programBox/kit/folder';
+import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxPlace, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+import { dimensionText } from '@/lib/shell/copyFormat';
+import { isRecord } from '@/lib/guards';
+
+import { BESIDE_EDGE, difference, placeOf, ruled, VIEW_EDGE } from './ruled';
+
+type Outside = Exclude<ProgramBoxResult, { kind: 'layer' | 'move' | 'picture' }>;
+export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean }
+export interface Shown { readonly pixels: Pixels; readonly shows: string }
+export interface DeskReply { readonly words: string; readonly pictures: readonly Shown[]; readonly isError?: true }
+/** What the box may read of the desk besides the given files, and who hears of each result as it leaves the box. */
+export interface DeskFiles { readonly names: readonly string[]; readonly read: (name: string) => ProgramBoxGiven | null; readonly onResult: (result: ProgramBoxResult) => void }
+export interface DeskJob extends Omit<PassJob, 'isLast' | 'run' | 'standsBy' | 'without'> {
+  readonly files: readonly string[];
+  readonly run: (program: string, tools: ProgramBoxTools, desk: DeskFiles) => Promise<ProgramBoxOutcome>;
+}
+
+const MOST_HELD = 1_500_000_000, MOST_LOOKS = 6;
+const DIED: Readonly<Partial<Record<ProgramBoxError['code'], string>>> = {
+  time: 'It ran longer than a minute and was ended. Do less in one program, or work on a part, or on a smaller copy.',
+  memory: 'It needed too much memory. Work on a part, or on a smaller copy.',
+  crashed: 'It ended without a word, most likely for want of memory. Work on a part, or on a smaller copy.',
+};
+const boxText = ({ bottom, left, right, top }: ProgramBoxPlace): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
+const plain = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?|json)$/iu, '');
+
+export class Desk {
+  /** By name, the last one kept under it. */
+  readonly pictures = new Map<string, KeptPicture>();
+  readonly values = new Map<string, unknown>();
+  /** Photoshop files, lists and the like, as a program saved them. */
+  readonly others = new Map<string, Outside>();
+  readonly programs: string[] = [];
+  constructor(private readonly job: DeskJob) {}
+
+  private files(onResult: DeskFiles['onResult']): DeskFiles {
+    const said = new Map<string, KeptSaid>([...[...this.values].map(([name, value]) => [name, { is: 'value', value }] as const), ...[...this.pictures].map(([name, { facts }]) => [name, { is: 'picture', facts }] as const)]);
+    return {
+      names: [KEPT_LIST, ...[...said.keys()].map((name) => `${KEPT}${name}.json`), ...[...this.pictures.keys()].map((name) => `${KEPT}${name}.png`)], onResult,
+      read: (name) => {
+        if (name === KEPT_LIST) return { bytes: new TextEncoder().encode('[]') };
+        const own = plain(name.slice(KEPT.length)), picture = name.endsWith('.png') ? this.pictures.get(own)?.pixels : undefined;
+        if (picture) return { width: picture.width, height: picture.height, data: new Uint8Array(picture.data.buffer, picture.data.byteOffset, picture.data.byteLength) };
+        const one = name.endsWith('.json') ? said.get(own) : undefined;
+        return one ? { bytes: new TextEncoder().encode(JSON.stringify(one)) } : null;
+      },
+    };
+  }
+
+  /** What came out of the box, taken in; and the names of it. */
+  private take(results: readonly ProgramBoxResult[]): string[] {
+    const facts = new Map<string, KeptFacts>(), names: string[] = [], put = (name: string): void => { if (!names.includes(name)) names.push(name); };
+    for (const one of results) {
+      if (one.kind === 'layer' || one.kind === 'move') continue;
+      const name = nameOfOut(one.name);
+      if (name === null) { if (one.kind !== 'picture') { this.others.set(one.name, one); put(one.name); } continue; }
+      if (one.kind === 'picture') {
+        this.values.delete(name); this.pictures.delete(name);
+        this.pictures.set(name, { pixels: { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer, one.bytes.byteOffset, one.bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> }, facts: facts.get(one.name.slice(0, -4)) ?? { left: 0, top: 0 }, ...(one.laid ? { laid: one.laid } : {}), isSeen: false });
+        put(name);
+      } else {
+        const said = JSON.parse(new TextDecoder().decode(one.bytes)) as KeptSaid;
+        if (said.is === 'picture') { facts.set(one.name.slice(0, -5), said.facts); continue; }
+        this.pictures.delete(name); this.values.delete(name);
+        if (said.is === 'value') { this.values.set(name, said.value); put(name); } else names.splice(0, names.length, ...names.filter((other) => other !== name));
+      }
+    }
+    return names;
+  }
+  /** The oldest go when too much is held. */
+  private makeRoom(): string[] {
+    const gone: string[] = [];
+    let held = [...this.pictures.values()].reduce((sum, { pixels }) => sum + pixels.data.byteLength, 0);
+    for (const [name, { pixels }] of this.pictures) { if (held <= MOST_HELD) break; if (/^result/iu.test(name)) continue; held -= pixels.data.byteLength; this.pictures.delete(name); gone.push(name); }
+    return gone;
+  }
+  private saysOf(name: string): string {
+    const one = this.pictures.get(name);
+    if (!one) return this.values.has(name) ? `${name} (a value)` : name;
+    const { facts: { foot, isMask, left, top }, pixels: { height, width } } = one;
+    return `${name} ${isMask ? 'a mask ' : ''}${dimensionText(width, height)}${left || top ? ` at ${left.toString()}, ${top.toString()}` : ''}${foot === undefined ? '' : `, foot ${foot.toString()}`}`;
+  }
+  /** All that is kept, in one line. */
+  list(): string { return [...this.pictures.keys(), ...this.values.keys(), ...this.others.keys()].map((name) => this.saysOf(name)).join(' · ') || 'nothing'; }
+
+  async run(program: string): Promise<DeskReply> {
+    const caught: ProgramBoxResult[] = [], from = Date.now(), since = (): string => `${((Date.now() - from) / 1000).toFixed(1)} s`;
+    let isStandIn = false, trouble = '', printed = '';
+    this.programs.push(program);
+    // The same name may hold another picture by now.
+    for (const name of this.job.memory.prints.keys()) if (isKeptName(name)) this.job.memory.prints.delete(name);
+    const photo = (name: string): Promise<Pixels | null> => (isKeptName(name) ? Promise.resolve(this.pictures.get(plain(name.slice(KEPT.length)))?.pixels ?? null) : this.job.photo(name));
+    try {
+      const outcome = await runInPasses(program, { ...this.job, photo, run: (text, tools) => {
+        caught.length = 0; isStandIn = false;
+        return this.job.run(text, { ...tools, answer: async (question, signal) => { const given = await tools.answer(question, signal); if (typeof given.header.refused !== 'string' && typeof given.header.step !== 'string') isStandIn = true; return given; } }, this.files((one) => { caught.push(one); }));
+      } });
+      printed = outcome.printed;
+    } catch (error) {
+      if (this.job.signal.aborted || !(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
+      printed = error.printed;
+      // What was kept with a stand-in for a picture that is not made yet is worth nothing.
+      if (isStandIn || error instanceof NotDrawnYet) caught.length = 0;
+      trouble = error.code === 'program' ? `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}` : DIED[error.code] ?? `The box could not run it (${error.code}${error.detail ? `: ${error.detail}` : ''}).`;
+    }
+    const names = this.take(caught), gone = this.makeRoom();
+    return {
+      ...(trouble ? { isError: true as const } : {}), pictures: [],
+      words: [
+        trouble ? `${trouble}\n${names.length ? `Kept before that: ${names.map((name) => this.saysOf(name)).join(' · ')}. ` : ''}What was kept earlier is still there.` : `It ran to its end in ${since()}.${names.length ? ` Kept: ${names.map((name) => this.saysOf(name)).join(' · ')}` : ''}`,
+        ...(printed ? [`It printed:\n${printed}`] : !trouble && !names.length ? ['It kept and printed nothing.'] : []), ...(gone.length ? [`Too much was kept, so the oldest is gone: ${gone.join(', ')}.`] : []),
+      ].join('\n'),
+    };
+  }
+
+  /** A given photo or a kept picture, by its name with or without an ending. */
+  private async pictureOf(name: unknown): Promise<{ readonly name: string; readonly pixels: Pixels; readonly kept: KeptPicture | null }> {
+    const wanted = typeof name === 'string' ? name : '', own = this.pictures.get(wanted) ?? this.pictures.get(plain(wanted));
+    if (own) return { name: plain(wanted), pixels: own.pixels, kept: own };
+    const file = findName(this.job.files, wanted) ?? this.job.files.find((one) => plain(one).toLowerCase() === plain(wanted).toLowerCase()), pixels = file === undefined ? null : await this.job.photo(file);
+    if (!pixels) throw new Error(`There is no picture “${wanted}”. Given: ${this.job.files.slice(0, 40).join(', ')}. Kept: ${this.list()}.`);
+    return { name: file!, pixels, kept: null };
+  }
+  /** What a line is drawn from: a mask, or a cut-out laid where it was in its photo; as large as that photo. */
+  private async lineOf(name: unknown, over: Pixels): Promise<Pixels> {
+    const { kept, name: called, pixels } = await this.pictureOf(name), size = { width: over.width, height: over.height };
+    if (kept?.facts.isMask && pixels.width === size.width && pixels.height === size.height) return pixels;
+    const out = blank(size.width, size.height), left = kept?.facts.left ?? 0, top = kept?.facts.top ?? 0;
+    if (!kept || kept.facts.isMask || left + pixels.width > size.width || top + pixels.height > size.height) throw new Error(`“${called}” is no mask of this picture and nothing cut out of it, so its line cannot be drawn there.`);
+    for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) { const a = pixels.data[(y * pixels.width + x) * 4 + 3]!; if (a) out.data.set([255, 255, 255, a], ((y + top) * size.width + x + left) * 4); }
+    return out;
+  }
+  /** One or several views: `{of, at, against, line}` each. */
+  async look(input: unknown): Promise<DeskReply> {
+    const all = (Array.isArray(input) ? input : [input]).slice(0, MOST_LOOKS), pictures: Shown[] = [], words: string[] = [];
+    for (const one of all) {
+      try {
+        const { against, at, line, of } = isRecord(one) ? one : { of: one, at: undefined, against: undefined, line: undefined }, now = await this.pictureOf(of), place = Array.isArray(at) && at.length === 4 && at.every((value) => typeof value === 'number' && Number.isFinite(value)) ? at as number[] : null, box = placeOf(place, now.pixels), where = `${now.name}, ${place ? `the place ${boxText(box)}` : `the whole, ${dimensionText(now.pixels.width, now.pixels.height)}`}`;
+        const edge = all.length > 2 ? BESIDE_EDGE : VIEW_EDGE;
+        if (typeof line === 'string' && line) pictures.push({ pixels: ruled(now.pixels, box, edge, await this.lineOf(line, now.pixels)), shows: `${where}, with the rim of ${line} as a line in magenta` });
+        else if (against === undefined || against === null || against === '') pictures.push({ pixels: ruled(now.pixels, box, edge), shows: where });
+        else {
+          const was = await this.pictureOf(against);
+          if (was.pixels.width !== now.pixels.width || was.pixels.height !== now.pixels.height) {
+            words.push(`${was.name} is ${dimensionText(was.pixels.width, was.pixels.height)} and ${now.name} ${dimensionText(now.pixels.width, now.pixels.height)}, so there is no difference to show.`);
+            pictures.push({ pixels: ruled(was.pixels, placeOf(null, was.pixels), BESIDE_EDGE), shows: `${was.name}, the whole` }, { pixels: ruled(now.pixels, box, BESIDE_EDGE), shows: where });
+          } else {
+            const { box: changed, picture, share } = difference(was.pixels, now.pixels, box);
+            words.push(changed ? `Between ${was.name} and ${now.name}${place ? ' in this place' : ''} ${(share * 100).toFixed(share < 0.1 ? 2 : 0)} % of the pixels differ, all inside ${boxText(changed)}.` : `Between ${was.name} and ${now.name}${place ? ' in this place' : ''} nothing differs.`);
+            pictures.push({ pixels: ruled(was.pixels, box, BESIDE_EDGE), shows: `${was.name}, the same place` }, { pixels: ruled(now.pixels, box, BESIDE_EDGE), shows: where }, { pixels: ruled(picture, box, BESIDE_EDGE), shows: 'what differs, lightest where it is most' });
+          }
+        }
+        if (now.kept) now.kept.isSeen = true;
+      } catch (error) { if (this.job.signal.aborted) throw error; words.push(error instanceof Error ? error.message : String(error)); }
+    }
+    return { words: words.join('\n'), pictures, ...(pictures.length ? {} : { isError: true as const }) };
+  }
+  /** The first sight of the given photos: two large, some smaller, and of very many only their names. */
+  async first(): Promise<readonly Shown[]> {
+    const photos = (await Promise.all(this.job.files.slice(0, 12).map(async (name) => [name, await this.job.photo(name)] as const))).filter((one): one is readonly [string, Pixels] => one[1] !== null);
+    return photos.map(([name, pixels]) => ({ pixels: photos.length <= 4 ? ruled(pixels, placeOf(null, pixels), photos.length <= 2 ? VIEW_EDGE : BESIDE_EDGE) : scaled(pixels, 360), shows: `${name}, ${dimensionText(pixels.width, pixels.height)}` }));
+  }
+}
