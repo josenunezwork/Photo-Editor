@@ -22,8 +22,10 @@ export async function settled(made: Kept, how: Finish, others: readonly Kept[], 
   const filled = fill.length ? mendCut(part, before, small, { fill, open: [] }) : before, places = placesOf(spots);
   // A cut that somebody has to look at in any case is not worth a look of its own; where only its rim speaks against it, another finder may tell.
   const isRimAlone = (one: Kept): boolean => withRimShared(one.report, how.thing).use === 'yes', isWorthIt = eye !== null && (made.use === 'yes' || (others.length > 0 && isRimAlone(made)));
-  const isGround = isWorthIt && places.length > 0 ? [...await lookAtPlaces(small, shrunk(filled, part, small), how.thing, places, eye, signal)] : [], isHole = ({ step }: Place, n: number): boolean => isGround[n] === true && step >= RIM;
-  const isUnclear = (one: Place, n: number): boolean => isGround[n] !== false && !isHole(one, n), doubtful = isWorthIt ? places.flatMap((one, n) => (isUnclear(one, n) ? [n] : [])) : [];
+  // Its holes are asked about all the same: whoever looks at its outline later cannot open them.
+  const isAsked = eye !== null && made.use !== 'no';
+  const isGround = isAsked && places.length > 0 ? [...await lookAtPlaces(small, shrunk(filled, part, small), how.thing, places, eye, signal)] : [], isHole = ({ step }: Place, n: number): boolean => isGround[n] === true && step >= RIM;
+  const isUnclear = (one: Place, n: number): boolean => isGround[n] !== false && !isHole(one, n), doubtful = isAsked ? places.flatMap((one, n) => (isUnclear(one, n) ? [n] : [])) : [];
   if (doubtful.length > 0 && eye) {
     const said = await lookAtPlaces(small, shrunk(filled, part, small), how.thing, doubtful.map((n) => places[n]!), eye, signal, true);
     doubtful.forEach((n, i) => { if (said[i] === false) isGround[n] = false; });
