@@ -24,8 +24,8 @@ const HOST_DIR = 'src/lib/platform/host/';
 const CONTRACT = 'src/lib/platform/host/desktopBridgeContract';
 /** What both sides of the program box read: its contract and its kit. `place.test.ts` in it proves that it reaches nothing impure. */
 const PROGRAM_BOX_PLACE = 'src/lib/automation/programBox/';
-/** They measure models and attack the box from a developer's shell, run the app's own loop for it, and are in no build. */
-const MEASURING_SCRIPTS = ['desktop/scripts/askHarness/', 'desktop/scripts/codeBoxAttacks/'];
+/** They run from the source in a shell (`npm run ask`, measuring models, attacking the box), use the app's own loop for it, and are in no build. */
+const SHELL_SCRIPTS = ['desktop/scripts/ask/', 'desktop/scripts/askHarness/', 'desktop/scripts/codeBoxAttacks/'];
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 // The seam guards production code; a unit test or Vitest-only test fixture may install a host to exercise a capability.
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/u;
@@ -86,12 +86,12 @@ export function scanPlatformSeam(files: readonly SeamFile[]): string[] {
     } else if (file.path.startsWith('desktop/')) {
       if (/\.(?:tsx|jsx|html|css)$/u.test(file.path)) violations.push(`${file.path}: UI belongs in src/, not desktop/`);
       if (!CODE_FILE.test(file.path)) continue;
-      const code = codeOnly(file.text), isMeasuring = MEASURING_SCRIPTS.some(folder => file.path.startsWith(folder));
+      const code = codeOnly(file.text), isShellScript = SHELL_SCRIPTS.some(folder => file.path.startsWith(folder));
       for (const match of code.matchAll(IMPORT_SPECIFIER)) {
         const specifier = match[1]!;
         const target = specifier.startsWith('.') ? posix.normalize(posix.join(posix.dirname(file.path), specifier)) : specifier.replace(/^@\//u, 'src/');
-        if (!isMeasuring && MEASURING_SCRIPTS.some(folder => target.startsWith(folder))) violations.push(`${file.path}: imports ${specifier}; the measuring scripts are in no build`);
-        if (isMeasuring || target.startsWith(PROGRAM_BOX_PLACE)) continue;
+        if (!isShellScript && SHELL_SCRIPTS.some(folder => target.startsWith(folder))) violations.push(`${file.path}: imports ${specifier}; the scripts for the shell are in no build`);
+        if (isShellScript || target.startsWith(PROGRAM_BOX_PLACE)) continue;
         const reachesSrc = target.startsWith('src/') || specifier.startsWith('@/');
         if (reachesSrc && target.replace(/\.(?:ts|js)$/u, '') !== CONTRACT) {
           violations.push(`${file.path}: imports ${specifier}; desktop/ may import only the bridge contract and ${PROGRAM_BOX_PLACE} from src/`);
@@ -117,12 +117,13 @@ describe('platform seam drift check', () => {
   });
 
   it('every section has channels, every channel and event names a section, and the web host offers none of them', () => {
-    const sections = new Set<string>(DESKTOP_SECTIONS);
+    const sections = new Set<string>(DESKTOP_SECTIONS), hostParts = Object.keys(webPlatformHost);
     const withChannels = new Set<string>();
     for (const [channel, entry] of Object.entries(DESKTOP_CHANNELS)) {
       if (entry.section === null) continue;
       expect(sections.has(entry.section), channel).toBe(true);
-      expect(channel.startsWith(`${entry.section}.`), channel).toBe(true);
+      // One section may serve several parts of the host: the key store also answers for `askWay`.
+      expect([entry.section, ...hostParts], channel).toContain(channel.split('.')[0]);
       withChannels.add(entry.section);
     }
     expect([...withChannels].sort()).toEqual([...DESKTOP_SECTIONS].sort());
