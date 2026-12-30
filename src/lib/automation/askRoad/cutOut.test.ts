@@ -49,3 +49,15 @@ it.each([
   await cutOut({ photo: blank(200, 200), words, box: { left: 0, top: 40, right: 140, bottom: 160 } }, { cutout: vi.fn(), cut, ask: vi.fn() } as unknown as ToolPorts, new AbortController().signal);
   expect(cut).toHaveBeenCalledWith(expect.objectContaining({ thing }), expect.anything());
 });
+
+it('buys an outline of all that the free look saw, also where the box that was asked for ends inside of the thing', async () => {
+  const photo = blank(1000, 1000), pixels = blank(400, 800), seen: number[] = [];
+  photo.data.fill(255); pixels.data.fill(255);
+  const free = { ok: true, use: 'no', say: ['x'], thing: 'case', left: 300, top: 100, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 300, top: 100, right: 700, bottom: 900 } } };
+  const paint = vi.fn(({ part }: { part: { width: number; height: number } }) => { seen.push(part.height / part.width); return Promise.reject(new Error('enough')); });
+  const buy = (bottom: number) => cutOut({ photo, words: 'the case', box: { left: 300, top: 100, right: 700, bottom } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), paint, ask: vi.fn() } as unknown as ToolPorts, new AbortController().signal).catch(() => null);
+  await buy(500); await buy(880);
+  // 100 to 500 with a quarter more would end at 600; the thing goes on to 900. The second box was large enough and stays as it was.
+  expect(seen[0]).toBeGreaterThan(1.4);
+  expect(paint).toHaveBeenCalledTimes(2);
+});

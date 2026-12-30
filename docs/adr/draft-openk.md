@@ -20,10 +20,13 @@ shadow; and a cut that had lost half a rim was used because one look at its outl
    thing that is solid are filled.
 5. **Two looks at a doubtful cut.** One tells which thing it is and whether it is alone; the other compares the cut with the
    photo part by part. Both must be content. The second costs about a fifth of a cent.
-6. **The floor under a heel is dark.** A shadow no longer leaves a bright strip below what ends a little higher than the foot.
+6. **Each foot touches its own shadow.** The floor runs from foot to foot, and the shadow of each column starts on it. Before,
+   all of it lay at the foremost foot, and a heel or a hind leg hung in the air.
 7. **What leaned in the given photo may lean.** The look at the finished picture called a boot that leans on its fellow a fault,
    and the next program wanted to buy a picture that bends it. A real float is still named (5 of 5 looks). An added
-   label may no longer cover a corner of the thing: that was asked of words alone.
+   label may no longer cover a corner of the thing or another thing half: that was asked of words alone.
+8. **A bought outline takes in all that the free look saw,** also where the program's box ended inside of the thing. A corner
+   was cut off before, and paid for.
 
 ## What it costs a person
 Point 5 is stricter: a doubtful free cut goes to the paid outline (about 7 cents) more often. The price stands on the card
@@ -33,4 +36,4 @@ first, and the limits for one wish are the same. Nothing new is stored, and noth
 - **Asking a small model whether a named fault is really there.** On six cuts it let a plastic stand pass that had come along,
   and confirmed a fault that was none. It made the answer worse.
 - **Smaller openings in laces found by their color alone.** Several ways found as many false ones as true ones.
-- **A shadow that starts at each place where the thing stands.** It hid behind the thing and left two blots beside it.
+- **Darkening the floor between a heel and the old shadow.** The heel stood, but a gray band lay below each hind foot.

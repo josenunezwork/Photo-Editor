@@ -102,12 +102,13 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     return Uint8Array.from({ length: here.width * here.height }, (_, p) => own.data[p * 4 + 3]!);
   };
   /** Where the photo itself ends the thing an image model cannot find more of it: that would be money for nothing. A cut with something else in it does not say so: what the photo ends may be the other thing. */
-  let isCutOff = false;
+  let isCutOff = false, reaches: Box | null = null;
   for (const exact of ports.paint ? [false, true] : [false]) {
     if (exact && isCutOff) break;
-    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask(ask, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
+    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
     const endsThere = one.ok && one.report.cutOff.length > 0;
     isCutOff = endsThere;
+    if (one.ok) reaches = boxOf(one);
     if (!one.ok || one.use === 'no') { why.push(one.ok ? one.say.join(' ') : one.say); continue; }
     let { pixels } = one;
     // An outline that an image model drew is always looked at. It is paid: when nobody can look now, it stays, and the finished picture is looked at.

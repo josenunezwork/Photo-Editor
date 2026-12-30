@@ -141,8 +141,9 @@ it('turns until the lines of the thing itself stand level, and takes a place as 
   expect(cut(card, [40, 40, 90, 100])).toMatchObject({ width: 50, height: 60 });
 });
 
-it('leaves no bright floor under a heel that ends a little higher than the foot, and no shade close under what hangs high', () => {
-  const shoe = painted(300, 400, (x, y) => [90, 50, 30, Number(y < (x < 100 ? 350 : x < 200 ? 400 : 200))]), shade = kit().shadow(shoe), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
-  expect(alpha(40, 352)).toBeGreaterThan(40);
-  expect(alpha(280, 300)).toBeLessThan(5);
+it('lets each foot touch its own shadow, the one farther back too, with no gray band below it', () => {
+  // A hind foot that ends at 350, a belly at 200, and the front foot at 400.
+  const animal = painted(300, 400, (x, y) => [200, 140, 140, Number(y < (x < 100 ? 350 : x < 200 ? 200 : 400))]), shade = kit().shadow(animal), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
+  expect([alpha(40, 351) > 60, alpha(250, 401) > 60]).toEqual([true, true]);
+  expect(alpha(40, 390)).toBeLessThan(5);
 });

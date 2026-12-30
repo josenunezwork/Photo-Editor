@@ -116,14 +116,16 @@ function holds(one: Kept, other: Kept): boolean {
   return both >= all * HOLDS;
 }
 
-async function byMask(photo: Pixels, asked: Box, thing: string, exact: NonNullable<CutAsk['exact']>, signal: AbortSignal): Promise<Found | null> {
-  const area = roomy(asked, 0.25, photo), clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked);
+/** `reaches`: how far a free look saw it go. The box that was asked for can end inside of it, and then a corner would be cut off. */
+async function byMask(photo: Pixels, asked: Box, thing: string, exact: NonNullable<CutAsk['exact']>, signal: AbortSignal, reaches: Box | null = null): Promise<Found | null> {
+  const near = roomy(asked, 0.25, photo), isPast = reaches !== null && (reaches.left < near.left || reaches.top < near.top || reaches.right > near.right || reaches.bottom > near.bottom), far = isPast ? roomy(reaches, 0.05, photo) : near;
+  const area: Box = { left: Math.min(near.left, far.left), top: Math.min(near.top, far.top), right: Math.max(near.right, far.right), bottom: Math.max(near.bottom, far.bottom) }, clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked);
   signal.throwIfAborted();
   return mine && { ...mine, area, grid: GRID };
 }
 /** The same with a mask that whoever calls gets elsewhere: from an image model that cleared the ground. */
-export async function cutByMask({ box, eye, photo, thing }: Pick<CutAsk, 'box' | 'eye' | 'photo' | 'thing'>, exact: NonNullable<CutAsk['exact']>, signal: AbortSignal): Promise<Cut> {
-  const asked = within(box ?? whole(photo), photo), one = await byMask(photo, asked, thing, exact, signal), how: Finish | null = one && { photo, thing, asked, one, agrees: null, by: 'exact' }, made = how && finished(how);
+export async function cutByMask({ box, eye, photo, reaches, thing }: Pick<CutAsk, 'box' | 'eye' | 'photo' | 'thing'> & { readonly reaches?: Box | null }, exact: NonNullable<CutAsk['exact']>, signal: AbortSignal): Promise<Cut> {
+  const asked = within(box ?? whole(photo), photo), one = await byMask(photo, asked, thing, exact, signal, reaches), how: Finish | null = one && { photo, thing, asked, one, agrees: null, by: 'exact' }, made = how && finished(how);
   return made ? chosen(await settled(made, how, [], eye ?? null, finished, signal)) : { ok: false, say: `The image model did not show “${thing}” where it lies in the photo.` };
 }
 

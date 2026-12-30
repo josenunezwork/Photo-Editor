@@ -139,8 +139,23 @@ function wallShadow(thing: Named, strength: number, toRight: number): Shadow {
 
 /** Behind a shadow lying on the ground, seen from a little above: this much of its height. */
 const FLAT = 0.16;
-/** Below what ends higher than the foot by less than this share of the height the floor is dark too, as under the heel of a shoe; it fades over the last third. */
+/** What ends higher than the foot by less than this share of the height stands on the floor too, farther back: the heel of a shoe, a hind leg. */
 const BACK = 0.2;
+/** Where the floor lies under each column: at the foot that stands there, and between two feet on the line from one to the other. */
+function floorUnder(data: Uint8ClampedArray, width: number, height: number, foot: number): Float32Array {
+  const floor = new Float32Array(width).fill(-1), stands: number[] = [];
+  for (let x = 0; x < width; x += 1) {
+    let under = foot;
+    while (under > foot - height * BACK && data[((under - 1) * width + x) * 4 + 3]! < 128) under -= 1;
+    if (under > foot - height * BACK) { floor[x] = under; stands.push(x); }
+  }
+  for (let n = 0; n <= stands.length; n += 1) {
+    const from = stands[n - 1], to = stands[n], first = from ?? -1, last = to ?? width, start = floor[from ?? to ?? 0]!, end = floor[to ?? from ?? 0]!;
+    for (let x = first + 1; x < last; x += 1) floor[x] = stands.length ? start + (end - start) * (x - first) / (last - first) : foot;
+  }
+  return floor;
+}
+
 /** The soft shadow of a thing that stands on a floor (default) or hangs on a wall (`on: 'wall'`). Add it before the thing. */
 export function shadow(thing: Named, { on, strength = 0.5, toRight = 0.3 }: { readonly on?: 'floor' | 'wall'; readonly strength?: number; readonly toRight?: number } = {}): Shadow {
   const { data, height, left, top, width } = checkedPicture(thing);
@@ -148,21 +163,16 @@ export function shadow(thing: Named, { on, strength = 0.5, toRight = 0.3 }: { re
   if (on !== undefined && on !== 'floor' && on !== 'wall') throw new Error(`shadow(thing, { on }) takes 'floor' or 'wall', not ${String(on)}.`);
   if (on === 'wall') return wallShadow(thing, strength, toRight);
   const foot = lowest(thing), soft = Math.max(3, Math.round(Math.max(width, height) * 0.025)), room = soft * 4, lean = Math.round(Math.abs(toRight) * height * 0.5), across = width + lean + room * 2, up = Math.round(height * FLAT) + room, down = up + room, from = room + (toRight < 0 ? lean : 0), wide = new Float32Array(across * down), near = new Float32Array(across * down);
-  for (let y = 0; y < down; y += 1) for (let x = 0; x < across; x += 1) {
-    const back = (up - y - 0.5) / FLAT;
-    if (back < 0) continue;
-    const row = Math.round(foot - 1 - back), column = Math.round(x - from - toRight * back * 0.5);
-    if (row < 0 || column < 0 || column >= width) continue;
-    const solid = data[(row * width + column) * 4 + 3]! / 255;
-    wide[y * across + x] = solid * (1 - 0.75 * back / height);
-    if (back < height * 0.05) near[y * across + x] = solid;
-  }
-  // Without this the floor stays bright between a heel and the shadow, and the heel floats.
+  const ground = floorUnder(data, width, height, foot);
   for (let column = 0; column < width; column += 1) {
-    let under = foot;
-    while (under > foot - height * BACK && data[((under - 1) * width + column) * 4 + 3]! < 128) under -= 1;
-    const dark = Math.min(0.6, 2 * (1 - (foot - under) / (height * BACK)));
-    if (dark > 0) for (let y = up - (foot - under); y < up; y += 1) wide[y * across + column + from] = Math.max(wide[y * across + column + from]!, dark);
+    const stands = Math.round(ground[column]!), floor = up - foot + stands;
+    for (let y = 0; y < floor; y += 1) {
+      const back = (floor - y - 0.5) / FLAT, row = Math.round(stands - 1 - back), x = Math.round(column + from + toRight * back * 0.5);
+      if (row < 0 || x < 0 || x >= across) continue;
+      const solid = data[(row * width + column) * 4 + 3]! / 255, p = y * across + x;
+      wide[p] = Math.max(wide[p]!, solid * (1 - 0.75 * back / height));
+      if (back < height * 0.05) near[p] = Math.max(near[p]!, solid);
+    }
   }
   blurred(wide, across, down, soft); blurred(near, across, down, Math.max(1, Math.round(soft / 3)));
   const out = new Uint8ClampedArray(across * down * 4);

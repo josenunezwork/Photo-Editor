@@ -8,7 +8,7 @@ They work outside this program and are remembered: when you write it again, a st
 
 **Setting things.** Pictures with `left top`, ready for doc.add
 `stand(thing, {centerX, foot, height})` as tall as that, or `width`; its lowest point lies on y = foot
-`shadow(thing)` the soft shadow of a thing that stands or lies there; add it before the thing. Where a second foot stands farther back, a heel or a leg, one more for that part: `shadow(cut(at, its box))`. Never draw a shadow on a plain ground with imagine · `shadow(thing, {on: 'wall'})` of one that hangs
+`shadow(thing)` the soft shadow of a thing that stands or lies there; add it before the thing. Never draw a shadow on a plain ground with imagine · `shadow(thing, {on: 'wall'})` of one that hangs
 `arrange(things, {left, top, right, bottom, columns, gap, same, heights})` in rows in that space, as large as it allows, each row on one line, none touching. `same: true` all equally tall; `heights: [24, 9]` as tall as they really are to each other
 `turn(thing, degrees, {level: true})` clockwise: what lay or was held askew stands level. Whenever they want it straight, level or upright, also a whole photo: you see an angle only roughly, `level` measures it
 `straight(photo, [top left, top right, bottom right, bottom left], {width, height})` a flat thing (card, book, frame, sheet) by its corners, seen from the front. What lies over it must go before, with imagine
