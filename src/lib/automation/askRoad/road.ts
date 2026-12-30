@@ -9,6 +9,7 @@ import { lookAgain } from '@/lib/automation/askLook/again';
 import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { signsOf as measuredIn } from '@/lib/automation/askLook/signs';
+import { FEWEST_ASKS } from '@/lib/automation/askSet/sideBySide';
 import { breakerFor } from '@/lib/automation/crafts/providerBreaker';
 import type { Look } from '@/lib/automation/program/programLook';
 import { keptIn, picturesFor, programIn, promptFor, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, type EarlierTry, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
@@ -78,8 +79,8 @@ function lane<A extends unknown[], T>(most: number, work: (...all: A) => Promise
 }
 /** One that is busy is asked again a little later: nobody mends a program for that. One that stays away is let be for a while. */
 const breaker = (): ReturnType<typeof breakerFor> => breakerFor((error) => (error instanceof NotSent ? { kind: 'busy', afterMs: error.afterMs } : null));
-export const askInLanes = (ask: ToolPorts['ask']): ToolPorts['ask'] => lane(4, breaker()(ask));
-const inLanes = ({ ask, cutout, paint, ...more }: ToolPorts): ToolPorts => ({ ...more, cutout: lane(1, cutout), ask: askInLanes(ask), ...(paint ? { paint: lane(4, breaker()(paint)) } : {}) });
+export const askInLanes = (ask: ToolPorts['ask'], most = FEWEST_ASKS): ToolPorts['ask'] => lane(most, breaker()(ask));
+const inLanes = ({ ask, cutout, paint, ...more }: ToolPorts): ToolPorts => ({ ...more, cutout: lane(1, cutout), ask: askInLanes(ask, more.asks), ...(paint ? { paint: lane(4, breaker()(paint)) } : {}) });
 
 /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
 export const eyesOf = (ask: ToolPorts['ask'], signal: AbortSignal, model: ModelAsk['model'] = 'small') => async (question: Omit<ModelAsk, 'model'>): Promise<string | null> => { try { return (await ask({ ...question, model }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return null; throw error; } };

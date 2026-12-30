@@ -33,8 +33,8 @@ export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal): Pr
   return { ...can, ...(canStart ? await drawsOnceOn() : {}), ask: (can.ask || canStart) && !isDeclined(lacks), isEngineOff: canStart };
 }
 
-export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by']): Promise<ToolPorts> => ({
-  ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(),
+export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by'], asks?: number): Promise<ToolPorts> => ({
+  ask: engineAsk, ...(asks === undefined ? {} : { asks }), sam: await samCutFinder(), cut: cutOutAside(),
   ...(canPaint ? by ? { by, paint: (one, signal) => enginePaint({ ...one, by }, signal) } : { paint: enginePaint } : {}),
   async fill({ data, height: h, width: w }, state, signal) {
     const made = await runSelectionFillWorker(createSelectionFillWorker, { kind: 'texture', region: { x: 0, y: 0, w, h }, pixels: data.slice(), state }, { signal, idea: 'if-here' });

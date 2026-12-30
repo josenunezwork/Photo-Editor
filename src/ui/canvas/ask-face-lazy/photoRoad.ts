@@ -57,12 +57,12 @@ export const photoPage = (page: string, canPaint: boolean): string => `${page.tr
 /** The most photos of one wish: each is a picture of its own beside the text, so that places can be read off it. */
 export const MOST_PHOTOS = 8;
 /** `flat`: the name of the open photo as a file; null over files. */
-export interface PhotoWay { readonly canPaint: boolean; /** Pictures go through the person's own Antigravity. */ readonly by?: PhotoToolsCan['by']; readonly look: Glance; readonly flat: string | null }
+export interface PhotoWay { readonly canPaint: boolean; /** Questions the engine takes at once; it says so only while it is on. */ readonly asks?: number; /** Pictures go through the person's own Antigravity. */ readonly by?: PhotoToolsCan['by']; readonly look: Glance; readonly flat: string | null }
 const flatName = (name: string): string => { const line = oneLine(name).replaceAll('/', '-'); return /\.(?:png|jpe?g|webp|tiff?)$/iu.test(line) ? line : `${line.replace(/\.\w+$/u, '') || 'photo'}.png`; };
 
 /** Null: too many photos, or none; then the wish goes the plain way. */
-export async function photoWay(files: readonly File[] | null, document: Document | null, canPaint: boolean, port: ProgramBoxPort, signal: AbortSignal, by?: PhotoToolsCan['by']): Promise<PhotoWay | null> {
-  const paints = { canPaint, ...(canPaint && by ? { by } : {}) };
+export async function photoWay(files: readonly File[] | null, document: Document | null, canPaint: boolean, port: ProgramBoxPort, signal: AbortSignal, by?: PhotoToolsCan['by'], asks?: number): Promise<PhotoWay | null> {
+  const paints = { canPaint, ...(canPaint && by ? { by } : {}), ...(asks === undefined ? {} : { asks }) };
   if (files) { const count = files.filter(({ name }) => isPicture(name)).length; return count > 0 && count <= MOST_PHOTOS ? { ...paints, flat: null, look: await glanceAtFiles(files, port, signal, true) } : null; }
   if (!document) return null;
   const flat = flatName(document.name), look = await glanceAtOpen(document, { name: flat, edge: SEEN_EDGE });
@@ -233,8 +233,8 @@ export interface PhotoJob {
 }
 export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean; /** Nothing at all is changed on the open photo, whatever the program says. */ readonly isSame: boolean; /** The whole picture that the new layer was made of: a file, for when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null }
 
-export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document, files, live, look, onStands, page, port, read, ready, run, send, signal, task, way: { by, canPaint, flat, look: { pictures }, look: { open } }, wish }: PhotoJob): Promise<PhotoEnd> {
-  const names = flat === null ? files!.map(({ name }) => name) : [flat], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by), memory = desk.memory ? goingOn(desk.memory) : newMemory();
+export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document, files, live, look, onStands, page, port, read, ready, run, send, signal, task, way: { asks, by, canPaint, flat, look: { pictures }, look: { open } }, wish }: PhotoJob): Promise<PhotoEnd> {
+  const names = flat === null ? files!.map(({ name }) => name) : [flat], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by, asks), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   const lists = await listsIn(files ?? []), before = new Set(memory.steps.values());
   if (flat !== null && !own) throw new ProgramBoxError('input');
   /** The steps of the photo tools that a result was made with. */

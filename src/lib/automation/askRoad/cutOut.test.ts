@@ -141,3 +141,19 @@ it('uses a cut with a gnawed edge that every look passed, and tells the person w
   };
   expect([await told(true), await told(false)]).toEqual([expect.stringMatching(/ragged at the bottom/u), undefined]);
 });
+
+it('asks which thing it is and whether it is whole side by side, and once more only when a hole was filled in between', async () => {
+  const photo = blank(200, 200);
+  photo.data.fill(255);
+  const looks = async (hole: number): Promise<number> => {
+    const pixels = blank(120, 100), wholes = vi.fn();
+    pixels.data.fill(255);
+    for (let y = 40; y < 40 + hole; y += 1) for (let x = 50; x < 50 + hole; x += 1) pixels.data[(y * 120 + x) * 4 + 3] = 90;
+    const free = { ok: true, use: 'look', say: ['x'], thing: 'soap', left: 40, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
+    const ask = ({ page }: { page: string }) => { const isWhole = page.includes('"whole": "yes"'); if (isWhole) wholes(); return Promise.resolve({ usd: 0, text: JSON.stringify(isWhole ? { why: 'nothing', whole: 'yes', only: 'yes' } : { inside: 'a soap', is: 'it', clear: false }) }); };
+    const got = await cutOut({ photo, words: 'the soap', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), ask } as unknown as ToolPorts, new AbortController().signal);
+    expect(got.ok).toBe(true);
+    return wholes.mock.calls.length;
+  };
+  expect([await looks(0), await looks(20)]).toEqual([1, 2]);
+});

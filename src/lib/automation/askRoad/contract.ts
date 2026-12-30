@@ -25,6 +25,8 @@ export interface ToolPorts {
   readonly fill?: (part: Pixels, roles: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<Uint8ClampedArray | null>;
   /** Asks the small model to look at close pictures. */
   readonly ask: ChainPorts['ask'];
+  /** Questions under way at once, where whoever asks knows what this Mac takes. */
+  readonly asks?: number;
 }
 
 /** A thing alone. `box` says where it lay in its photo. */

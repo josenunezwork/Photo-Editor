@@ -12,6 +12,7 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { totalmem } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -31,6 +32,7 @@ import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/pro
 import { programIn } from '@/lib/automation/program/programTask';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
 
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
@@ -133,7 +135,7 @@ await Promise.all(list.map(async (id) => {
       wish, files, lists, page, photo, memory, cutOut, clear: clearAway, imagine: told, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
       onStage: (stage) => { note(stage); },
       onStep: ({ ms, of, said, state, tool, words }) => { note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
-      ports: { cutout, sam, fill: fillHere, cut: async (how, stop) => {
+      ports: { cutout, sam, asks: asksAtOnce(totalmem()), fill: fillHere, cut: async (how, stop) => {
         const start = Date.now(), one = await cutFree(how, stop);
         note(`cut “${how.thing.slice(0, 60)}” ${sam ? 'with' : 'without'} SAM in ${((Date.now() - start) / 1000).toFixed(1)} s: ${one.ok ? `${one.use}, found by ${one.report.by}` : 'nothing found'}`);
         return one;

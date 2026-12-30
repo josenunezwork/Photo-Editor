@@ -93,6 +93,10 @@ function compared(photo: Pixels, asked: Box, one: Laid): { readonly small: Pixel
   return { small, cover: Uint8Array.from({ length: small.width * small.height }, (_, p) => data[p * 4 + 3]!) };
 }
 
+/** A rim a shade fuller is the same outline to whoever looks; a hole that was filled is not. */
+const SHADE = 24;
+const isSame = (one: Uint8Array, other: Uint8Array): boolean => one.length === other.length && one.every((value, p) => Math.abs(value - other[p]!) <= SHADE);
+
 /** A closed clear place smaller than this share of the thing, or than so many pixels, is a speck in its print, and no opening. */
 const SPECK = 0.00005, SPECK_LEAST = 4;
 /** From this step on, a half-clear place is no edge when at least half of the rim around it is full at the same depth: it is print as pale as the ground. A soft edge is full nowhere at that depth. */
@@ -173,12 +177,15 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
       else if (look.read && !look.read.isRight) { why.push(`A look at its outline says: ${look.read.see}.`); continue; }
       if (look.read?.isSolid) pixels = solid(photo, one);
     } else if (one.use === 'look') {
+      // Which thing it is and whether it is whole are asked side by side: the second answer counts only for the very outline it was asked about.
+      const early = compared(photo, asked, one), said = readWhole(early.small, early.cover, words, eye, signal);
+      said.catch(() => undefined);
       const which = await askTwice(ports, { for: 'mask', model: 'small', page: WHICH, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readWhich, signal);
       usd += which.usd;
       if (!which.read?.isIt) { isCutOff = endsThere && !which.read; why.push(which.read ? `A look at its outline says: inside it lies ${which.read.inside}.` : NOBODY); continue; }
       if (which.read.isSolid) pixels = solid(photo, one);
       // That tells which thing it is; whether it is whole and alone tells the look that compares part by part.
-      const { cover, small } = compared(photo, asked, { ...one, pixels }), whole = await readWhole(small, cover, words, eye, signal);
+      const { cover, small } = pixels === one.pixels ? early : compared(photo, asked, { ...one, pixels }), whole = await (isSame(cover, early.cover) ? said : readWhole(small, cover, words, eye, signal));
       isCutOff = endsThere && whole?.isAlone !== false;
       if (!whole || whole.wrong) { why.push(whole ? `A close look at it says: ${whole.wrong!}` : NOBODY); continue; }
     }
