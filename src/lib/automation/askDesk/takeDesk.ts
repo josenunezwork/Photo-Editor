@@ -117,20 +117,20 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     for (let at = 3; at < data.length; at += 4) if (data[at]! < 255) return own(photo, 'png');
     return photo;
   };
-  /** What the model marked as the best so far. */
-  const standing = (): DeskEnd | null => {
+  /** What the model marked as the best so far. After Stop the card itself says that it ended early. */
+  const standing = (isStopped: boolean): DeskEnd | null => {
     const all = [...desk.pictures].flatMap(([name, { facts }]) => (/^result(?:$|[-_ ]|\d)/iu.test(name) && !facts.isMask ? [name] : [])), isOf = (name: string): boolean => photos.some((one) => own(one, '').toLowerCase() === `${name.replace(/^result[-_ ]?/iu, '').toLowerCase()}.`);
     // One for each photo; else `result` itself; else what the last program called so: numbers behind it are tries of one picture.
     const each = all.filter(isOf), alone = all.find((name) => name.toLowerCase() === 'result'), tries = all.filter((name) => /\d$/u.test(name)), names = each.length ? each : alone ? [alone] : [...all.filter((name) => !tries.includes(name)), ...tries.slice(-1)];
     if (!names.length) return null;
     const pictures = names.map((name) => { const of = name.replace(/^result[-_ ]?/iu, ''); return { kept: name, as: own(photos.find((one) => of !== '' && own(one, '').toLowerCase() === `${of.toLowerCase()}.`) ?? (of || (photos[0] ?? 'picture')), 'png') }; });
-    const outcome = outcomeOf(resultsOf(pictures), 'done', 'This is the best state it had when the work was ended.');
+    const outcome = outcomeOf(resultsOf(pictures), 'done', isStopped ? '' : 'This is the best state it had when the work was ended.');
     return endOf({ outcome, looks: outcome.results.map(({ name }) => ({ name, doubts: null, close: NO_CLOSE })), told: [], open: 'The work was ended before it was finished, so nobody has checked this state to its end.' }, true, true);
   };
 
   /** What stands for whoever stops now, only when there is something. */
-  const tell = (): void => { const stands = bestThere(); if (stands) onStands?.(stands); };
-  const bestThere = (): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? endOf(best, true, best === atLook) : standing(); };
+  const tell = (): void => { const stands = bestThere(true); if (stands) onStands?.(stands); };
+  const bestThere = (isStopped = false): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? endOf(best, true, best === atLook) : standing(isStopped); };
   const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>, size: 'small' | 'large'): Promise<{ readonly looked: Looked }> => {
     const { read, said } = eyeAsk(wish, one);
     // Without an answer nobody has looked: the result is not lost with it.
