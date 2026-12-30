@@ -65,7 +65,7 @@ async function keepOne(projectId: string, { file, picture, ref: sent }: ToKeep):
 export async function keepSet(projectId: string, all: readonly ToKeep[], words: string, signal: AbortSignal, tell: (one: KeptOne) => void): Promise<string | null> {
   const project = useLibraryStore.getState().projects.find((one) => one.id === projectId);
   if (!project) return null;
-  const { keepStep: { beginAskSetKeepStep }, keepUndo: { undoStoredAskSetKeepBatch }, keptBatches: { recordAskSetKeepBatch } } = askParts();
+  const { keepStep: { beginAskSetKeepStep }, keepUndo: { tellAskProject, undoStoredAskSetKeepBatch }, keptBatches: { recordAskSetKeepBatch } } = askParts();
   const actionId = createId('ask-set'), finish = beginAskSetKeepStep(projectId, actionId, undoStoredAskSetKeepBatch, words), release = useEditorStore.getState().hubOpen ? beginHubKeep() : null, kept: AskSetKeptPhoto[] = [];
   try {
     for (const one of all) {
@@ -75,6 +75,8 @@ export async function keepSet(projectId: string, all: readonly ToKeep[], words: 
         if (typeof done === 'string') { tell({ tileId: one.tileId, refused: done }); continue; }
         kept.push({ refId: one.ref.id, title: one.ref.title, entry: done.entry });
         recordAskSetKeepBatch({ actionId, projectId, projectCreatedAt: project.createdAt, entries: kept.flatMap(({ entry }) => (entry ? [entry] : [])) });
+        // Its Undo All hangs on this line, also after the app was closed in the middle.
+        tellAskProject({ projectId, projectCreatedAt: project.createdAt }, COPY.keptOf(kept.length, all.length), actionId);
         tell({ tileId: one.tileId, tile: done.saved.source.kind === 'snapshot' ? done.saved.source.tileDocumentId : '' });
       } catch (error) {
         tell({ tileId: one.tileId, refused: error instanceof StorageFullError ? error.message : COPY.failed });

@@ -7,7 +7,7 @@ export const SET_RUN_DB_NAME = 'gimpshop-ask-set';
 const KEPT_MS = 7 * 24 * 60 * 60 * 1000, PARTS = ['answers', 'runs', 'pictures'] as const, ALL = ['sets', ...PARTS] as const;
 
 export interface KeptPicture { readonly picture: Blob; readonly alone: Blob | null }
-export interface SetRow { readonly id: string; readonly words: string; readonly at: number }
+export interface SetRow { readonly id: string; readonly words: string; readonly at: number; /** Paid for it so far. */ readonly usd: number }
 
 const db = createIndexedDbEnvelope({
   databaseName: SET_RUN_DB_NAME, version: 1,
@@ -22,7 +22,8 @@ function erase(tx: IDBTransaction, id: string): void { tx.objectStore('sets').de
 export const findSet = (id: string, now = Date.now()): Promise<SetRow | null> => db.transact(ALL, 'readwrite', async (tx) => {
   const all = await idbRequestResult(tx.objectStore('sets').getAll() as IDBRequest<SetRow[]>, 'Not read.');
   for (const one of all) if (now - one.at > KEPT_MS) erase(tx, one.id);
-  return all.find((one) => one.id === id && now - one.at <= KEPT_MS) ?? null;
+  const mine = all.find((one) => one.id === id && now - one.at <= KEPT_MS);
+  return mine ? { ...mine, usd: Number.isFinite(mine.usd) ? mine.usd : 0 } : null;
 });
 export const saveSet = (row: SetRow): Promise<void> => db.transact('sets', 'readwrite', async (tx) => { await idbRequestResult(tx.objectStore('sets').put(row), 'Not stored.'); });
 export const forgetSet = (id: string): Promise<void> => db.transact(ALL, 'readwrite', (tx) => { erase(tx, id); return Promise.resolve(); });

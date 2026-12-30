@@ -60,7 +60,11 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
   const held = new Map<string, string>(), pending = new Map<string, Promise<string>>(), ms: Partial<Record<SetStep, number>> = {}, gone = new AbortController();
   let stop = new AbortController(), last: Promise<unknown> = Promise.resolve(), isDropped = false, hasNoModel = false, going = 0;
   const free: (() => void)[] = [];
-  void findSet(projectId).then((row) => { if (row?.words === what) set({ isUnderWay: true }); }).catch(() => undefined);
+  void findSet(projectId).then((row) => { if (row?.words === what) set({ isUnderWay: true, usd: Math.max(view().usd, row.usd) }); }).catch(() => undefined);
+
+  /** Kept with the set: a window that was closed in the middle goes on with what was paid, and with the limit on it. */
+  const remember = (): Promise<void> => saveSet({ id: projectId, words: what, at: Date.now(), usd: view().usd }).catch(() => undefined);
+  const paid = (usd: number): void => { set({ usd: view().usd + usd }); if (!isDropped) void remember(); };
 
   async function send(ask: SetAsk, key: string, tool: SetTools): Promise<string> {
     if (going >= AT_ONCE) await new Promise<void>((next) => { free.push(next); }); else going += 1;
@@ -68,10 +72,10 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
       gone.signal.throwIfAborted();
       const { text, usd } = await tool.ask(ask, gone.signal);
       held.set(key, text);
-      set({ usd: view().usd + usd });
+      paid(usd);
       await store.putAnswer(key, text).catch(() => undefined);
       return text;
-    } catch (error) { if (isRecord(error) && typeof error.usd === 'number') set({ usd: view().usd + error.usd }); throw error; } finally { const next = free.shift(); if (next) next(); else going -= 1; }
+    } catch (error) { if (isRecord(error) && typeof error.usd === 'number') paid(error.usd); throw error; } finally { const next = free.shift(); if (next) next(); else going -= 1; }
   }
   /** What is asked already is heard to its end, also after Stop: it is paid, so its answer is kept for going on. */
   async function asked(ask: SetAsk, signal: AbortSignal, tool: SetTools): Promise<string> {
@@ -94,7 +98,8 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     const row = await findSet(projectId).catch(() => null);
     // Another set of this project, or other versions of its photos: nothing of it is of use here.
     if (row && row.words !== what) await forgetSet(projectId).catch(() => undefined);
-    await saveSet({ id: projectId, words: what, at: Date.now() }).catch(() => undefined);
+    if (row?.words === what) set({ usd: Math.max(view().usd, row.usd) });
+    await remember();
     const [tool, { setPorts }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts')]), ports = setPorts({
       ...files, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
       // Without the model no photo can be cut out: that is no fault of the photos, and nothing is asked for them.

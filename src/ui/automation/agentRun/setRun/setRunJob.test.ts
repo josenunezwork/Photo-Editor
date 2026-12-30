@@ -68,7 +68,8 @@ describe('one look for a set', () => {
     answer({ text: 'a ring', usd: 0.01 });
     await first;
     await there.send();
-    expect(there.useView.getState().show).toBe('ended');
+    // It is one set: what the other window paid is told here, and counts for the limit.
+    expect(there.useView.getState()).toMatchObject({ show: 'ended', usd: 0.01 });
     expect(ask).toHaveBeenCalledTimes(1);
   });
 

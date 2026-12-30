@@ -17,7 +17,7 @@ export const SET_RUN_COPY = {
   tooFew: 'One look needs at least two photos.',
   steps: { start: 'Cutting out the products', sorted: (fit: number) => `${countNoun(fit, 'photo')} ${fit === 1 ? 'fits' : 'fit'}. Claude is working out the look`, made: (done: number, of: number) => `Making ${done.toString()} of ${of.toString()}`, look: 'Claude is looking at every result', again: 'Mending what is not right yet' },
   stopped: 'Stopped. What is done stays, and is neither asked nor paid again.',
-  elsewhere: 'Another window is making this set. Its results are here when it is done: then press Send, and nothing is asked twice.',
+  elsewhere: 'Another window is making this set. When it is done, go on here: what it asked is not asked again.',
   tooMuch: 'It took more of your Claude plan than was said here, so it was stopped.',
   noRoom: 'There is no room left on this Mac for the results. Free some space, then go on: nothing is asked twice.',
   noModel: 'The model that cuts products out is not on this Mac yet. Cut out one photo in the editor: it asks there before it fetches it. Then go on here. Nothing was sent.',
@@ -27,5 +27,6 @@ export const SET_RUN_COPY = {
   first: 'This set is still on the grid. Keep or discard it first, then say that again.',
   label: 'One look', check: 'Needs a look', alone: 'Left as it was',
   kept: (count: number) => `${countNoun(count, 'photo')} kept.`,
+  keptOf: (count: number, of: number) => `Kept ${count.toString()} of ${countNoun(of, 'photo')}.`,
   isOpen: 'Not kept: the photo is open in another window.', changed: 'Not kept: the photo was changed since.', unsaved: 'Not kept: the photo has changes that are not saved.', failed: 'Not kept: it could not be saved.',
 } as const;
