@@ -34,16 +34,13 @@ function rgbToOklab(r: number, g: number, b: number): Lab {
   ];
 }
 
-/** `shown`: how linear light becomes a value of the picture. */
-function oklabToRgb(L: number, a: number, b: number, shown = srgb): readonly [number, number, number] {
-  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  return [
-    shown(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
-    shown(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
-    shown(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
-  ];
+/** `shown`: how linear light becomes a value of the picture. The three stand in `into` afterwards. */
+function oklabToRgb(L: number, a: number, b: number, shown = srgb, into = new Float64Array(3)): Float64Array {
+  const x = L + 0.3963377774 * a + 0.2158037573 * b, y = L - 0.1055613458 * a - 0.0638541728 * b, z = L - 0.0894841775 * a - 1.291485548 * b, l = x * x * x, m = y * y * y, s = z * z * z;
+  into[0] = shown(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+  into[1] = shown(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+  into[2] = shown(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
+  return into;
 }
 
 const carried = ({ cutOff, name }: Named): { readonly name?: string; readonly cutOff?: readonly string[] } => ({
@@ -106,7 +103,7 @@ function recolorAlone(thing: Named, color: string): Named {
     lights[n] = now; strengths[n] = Math.min(most, Math.max(most * KEPT, (lightOf(x + 0.005) - lightOf(Math.max(0, x - 0.005))) / Math.min(0.01, x + 0.005)));
     noises[n] = 2 * (noise * stepAt(x)) ** 2; grains[n] = Math.min(1, stepAt(now) / Math.max(1e-6, strengths[n]! * stepAt(x)));
   }
-  const data = new Uint8ClampedArray(source.data.length), { data: old } = source;
+  const data = new Uint8ClampedArray(source.data.length), made = new Float64Array(3), { data: old } = source;
   eachWithLight(source, read, Math.max(lit, end), (pixel, numbers, from, around, spread) => {
     const at = pixel * 4, own = numbers[from + 1]!, r = old[at]!, g = old[at + 1]!, b = old[at + 2]!;
     data[at + 3] = old[at + 3]!;
@@ -118,10 +115,11 @@ function recolorAlone(thing: Named, color: string): Named {
     const gleam = gleamOf(around), chroma = around > meanL && meanL < 1 ? (isColored ? 1 - Math.max(0, 1 - (y * meanA + z * meanB) / strong / strong) * Math.min(1, Math.max(0, x - meanL) / LIT) : 1 - gleam ** 2 * 0.8) * Math.min(1, light / Math.max(1e-6, base)) : targetL > 0 ? light / targetL : 0;
     const full = Math.min(1.25, Math.max(0.25, chroma));
     // A little of a light of another color stays. The thing's own color is taken out along its hue, for in shade there is less of it, and the rest would be the opposite one.
-    const along = isColored ? (y * meanA + z * meanB) / strong ** 2 : 1, made = oklabToRgb(light, targetA * full + (y - meanA * along) * 0.25, targetB * full + (z - meanB * along) * 0.25, shownFinely);
+    const along = isColored ? (y * meanA + z * meanB) / strong ** 2 : 1;
+    oklabToRgb(light, targetA * full + (y - meanA * along) * 0.25, targetB * full + (z - meanB * along) * 0.25, shownFinely, made);
     // Between two steps of 256 a photo has both, mixed: rounded all one way, a soft light would show its steps.
     const mixed = noise > DRAWN ? ((Math.imul(pixel ^ (pixel >>> 13), 0x9e3779b1) ^ (pixel * 0x85ebca6b)) >>> 8) / 16_777_216 - 0.5 : 0;
-    data[at] = r + (made[0] - r) * own + mixed; data[at + 1] = g + (made[1] - g) * own + mixed; data[at + 2] = b + (made[2] - b) * own + mixed;
+    data[at] = r + (made[0]! - r) * own + mixed; data[at + 1] = g + (made[1]! - g) * own + mixed; data[at + 2] = b + (made[2]! - b) * own + mixed;
   });
   return { width: source.width, height: source.height, left: source.left, top: source.top, data, ...carried(thing) };
 }
