@@ -45,10 +45,10 @@ function once<T>(work: (name: string) => T): (name: string) => T {
   return (name) => { if (!known.has(name)) known.set(name, work(name)); return known.get(name)!; };
 }
 
-/** By the name of each picture; null: nobody can tell. Empty when nothing was written down. */
+/** By the name of each picture; null: nobody can tell. Empty when no photo was read, as far as anybody wrote down. */
 export function sourcesSeen(made: readonly Made[], photos: readonly string[]): ReadonlyMap<string, string | null> {
   const groups = groupsIn(made, new Set(photos)), out = new Map<string, string | null>();
-  if (groups.length === 0) return out;
+  if (!groups.some(({ before }) => before.size > 0)) return out;
   const most = Math.max(photos.length, made.length), stems = new Map(photos.map(name => [name, wordsOf(name)]));
   // “10023” is as good as a word. “2” may be a place in a row as well.
   const isPlace = (name: string): boolean => /^ \d+ $/u.test(stems.get(name)!) && Number(stems.get(name)) <= most, holds = (result: string, name: string): boolean => wordsIn(result).includes(stems.get(name)!);
