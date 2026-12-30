@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
+import { inOrder } from '@/lib/automation/askChain/inOrder';
 import { NoAnswer, PAGE_WORTH_KEEPING, type ChainPorts, type ModelAsk, type ModelAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import type { Said, Talk, Turn } from '@/lib/automation/askDesk/talk';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
@@ -41,7 +42,7 @@ export function askClaude({ asker, desk, effort, env, purse }: AskOptions): Chai
     // A wish's own page goes first and alone, as the app sends it (writeProgram.ts, howToAsk).
     const own = pageAndTask(all), { page, words } = own.page ? { page: own.page, words: own.task } : { page: given, words: all };
     const from = Date.now(), n = (count += 1), { in: inPrice, most, name, out: outPrice } = MODELS[model];
-    const content = [...await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), { type: 'text', text: words }];
+    const shown = await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), content = what === 'desk' ? inOrder(words, shown.length).map((one) => (typeof one === 'number' ? shown[one] : { type: 'text', text: one })) : [...shown, { type: 'text', text: words }];
     writeFileSync(join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}.txt`), words);
     if (asker === null) return byCommand(name, page, content, effort, from, signal, plainEnv());
     if (model === 'lead') throw new NoAnswer('This model is only asked over the signed-in command.');

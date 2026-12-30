@@ -12,9 +12,9 @@ it('reads a call with its program out of an answer, and leaves what is none as w
 it('always shows the given photo and the newest views, never more than the door takes', async () => {
   const turns: Turn[] = [{ by: 'desk', replies: [], said: [{ is: 'words', text: 'Make it red' }, { is: 'picture', pixels: view(0) }] }, ...Array.from({ length: 20 }, (_, n): Turn[] => [{ by: 'model', blocks: [{ type: 'tool_use', id: 'a', name: 'run', input: { program: `// ${n.toString()}\n${'x'.repeat(900)}` } }] }, { by: 'desk', said: [], replies: [{ id: 'a', isError: false, said: [{ is: 'words', text: `view ${n.toString()}` }, { is: 'picture', pixels: view(n + 1) }] }] }]).flat()];
   const { pictures, words } = inWords(turns);
-  expect(pictures.map(({ data }) => data[0])).toEqual([0, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+  expect(pictures.map(({ data }) => data[0])).toEqual([0, 13, 14, 15, 16, 17, 18, 19, 20]);
   expect(words).toContain('Make it red\n[picture 1]');
-  expect(words).toContain('view 19\n[picture 12]');
+  expect(words).toContain('view 19\n[picture 9]');
   expect(words.length).toBeLessThan(15_000);
   const { blocks } = await talkInWords((one) => { expect(one.for).toBe('desk'); expect(one.page).toContain('How you call a tool here'); return Promise.resolve({ text: '{"tool":"look","views":[{"of":"result"}]}', usd: 0, ms: 1 }); })({ page: 'page', tools: [{ name: 'look', description: '', input_schema: {} }], turns, model: 'small' }, new AbortController().signal);
   expect(blocks).toMatchObject([{ type: 'tool_use', name: 'look' }]);
