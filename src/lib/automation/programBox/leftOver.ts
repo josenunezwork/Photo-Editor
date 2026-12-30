@@ -1,8 +1,9 @@
-/** Photos named by a list: rows no photo got, beside photos that got no name, are often the same ones. */
+/** What goes wrong between photos and the list beside them. Photos named by a list: rows no photo got, beside photos that got no name, are often the same ones. */
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { oneLine } from './fileNames';
-import { isPicture, namesOf } from './manyNames';
+import { isList, isPicture, namesOf } from './manyNames';
+import type { ProgramBoxAnswer, ProgramBoxResult } from './programBox';
 
 const plain = (words: string): string => ` ${words.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 
@@ -20,4 +21,21 @@ export function leftOverIn(list: { readonly name: string; readonly text: string 
   const told = plain(say), isTold = (row: string): boolean => row.split(by).map(plain).some((cell) => /\p{L}{3}/u.test(cell) && told.includes(cell));
   if (left.every(isTold) && photos.every((name) => say.includes(name.split('/').at(-1)!))) return null;
   return left.length === 0 ? null : `${countNoun(photos.length, 'photo')} got no name from ${oneLine(list.name)} (${namesOf(photos, 12)}), and ${countNoun(left.length, 'row')} of it went to no photo (${left.slice(0, 12).join(' | ')}${left.length > 12 ? ` and ${(left.length - 12).toString()} more` : ''}). Does one belong to the other? The list may write a number or a thing in another way, and what is left on both sides often fits.`;
+}
+
+const namesIn = (text: string): string[] => text.split(/\s*(?:[,;\n]|\band\b)\s*/u).map((one) => one.replace(/^[\s“"']+|[\s”"'.]+$/gu, '')).filter(Boolean);
+/** In a row with a photo, “a.jpg, list.csv”; “by list.csv” is only where it was looked up. */
+function standsAmong(list: string, say: string, given: readonly string[]): boolean {
+  const told = namesIn(say);
+  return told.some((one, at) => one === list && [told[at - 1], told[at + 1]].some((beside) => beside !== undefined && given.some((name) => isPicture(name) && (beside.endsWith(name) || beside.startsWith(name)))));
+}
+
+/** `files` holds the lists, too, and a program that takes all of them for photos renames the list, or names it among the photos. */
+export function listsAsPhotos(given: readonly string[], answer: ProgramBoxAnswer | null, results: readonly ProgramBoxResult[]): string[] {
+  const lists = given.filter(isList), moved = results.flatMap((one) => (one.kind === 'move' ? [one.from] : [])), bare = answer?.value, told = Array.isArray(bare) ? bare.filter((one): one is string => typeof one === 'string') : typeof bare === 'string' ? namesIn(bare) : [];
+  const among = (names: readonly string[]): string[] => (names.some((name) => isPicture(name)) ? lists.filter((name) => names.includes(name)) : []), sorted = among(moved), named = [...new Set([...among(told), ...lists.filter((name) => standsAmong(name, answer?.say ?? '', given))])];
+  return [
+    ...(sorted.length ? [`${namesOf(sorted)} got a new name or place together with the photos, and is no photo. Unless they asked for that, take \`files.photos\` in place of \`files\`.`] : []),
+    ...(named.length ? [`${namesOf(named)} stands in the answer among the photos, and is none. Unless they asked for it, take \`files.photos\` in place of \`files\`, for \`say\`, too.`] : []),
+  ];
 }

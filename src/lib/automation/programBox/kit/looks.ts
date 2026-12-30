@@ -209,6 +209,12 @@ function onlyInPhotoshop(notes: readonly string[]): string {
 /** Layers of the open picture stay where they are, and each is as large as the canvas: moved as a whole, one lies beside it, and the old one still shows. */
 const UNSEEN_LAYERS = `the open photo looks as it did before: nothing of the new layers can be seen. Its own layers stay as they are, each as large as the canvas: \`cut\` what is needed out of one, and give \`doc.add\` a place inside the canvas. If the wish needs a layer moved or taken away, answer with did: 'refuse' and say that this cannot be done on the open photo.`;
 
+/** Alike but for their words and numbers: what each says now stands behind its name, or the first would speak for all. */
+function ownWords(some: readonly { readonly name: string; readonly words: string }[]): string {
+  const said = some.map(({ words }) => [...words.matchAll(/^\+ text "[^"\n]*"[^"\n]*("[^"\n]*")/gmu)].map((one) => one[1]!).join(', '));
+  return new Set(said).size === 1 ? namesOf(some.map(({ name }) => name), 400) : some.slice(0, 400).map(({ name }, n) => `${oneLine(name)}${said[n] ? ` ${said[n]!}` : ''}`).join('; ');
+}
+
 /** What a program made, compared with what was given by program and not by the writer's word: sentences, and one sheet of small pictures. Signs come last and are never cut off. */
 export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[], folders: readonly FolderRow[] = []): Promise<void> {
   const others: { readonly name: string; readonly key: string; readonly words: string; readonly picture: Picture }[] = [], looks: [Picture, string][] = [], isMany = rows.length > MANY;
@@ -247,7 +253,7 @@ export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[],
   const small = spread(others, ON_A_SHEET), number = new Map(small.map((one, index) => [one, index + 1]));
   if (others.length) {
     // Every group is named; of very many odd ones only the first are told whole.
-    const groups = groupsOf(others, ({ key }) => key).map(([, some]) => (some.length === 1 ? `${some[0]!.name}: ${some[0]!.words}` : `${some.length.toString()} more alike, each ${some[0]!.words}\n  They are: ${namesOf(some.map(({ name }) => name), 400)}`));
+    const groups = groupsOf(others, ({ key }) => key).map(([, some]) => (some.length === 1 ? `${some[0]!.name}: ${some[0]!.words}` : `${some.length.toString()} more alike, each ${some[0]!.words}\n  They are: ${ownWords(some)}`));
     lines.push(...groups.slice(0, MANY), ...(groups.length > MANY ? [`${(groups.length - MANY).toString()} more results, each with a change of its own; look at them with a program that prints what you doubt.`] : []), `On the sheet “the others”, ${small.length < others.length ? `${small.length.toString()} of these ${others.length.toString()}, from the darkest to the lightest` : 'these'}: ${small.map((one) => `${number.get(one)!.toString()} ${one.name}`).join(', ')}.`);
   }
   const signs = same.length || inFiles.length ? signsInWords({ same, made: rows.filter(({ layers }) => !layers).length, inFiles }).slice(0, MOST_WORDS / 2) : '';

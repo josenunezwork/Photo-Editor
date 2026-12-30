@@ -20,6 +20,7 @@ import { clear } from './clear';
 import { printOn, type PrintOptions } from './printOn';
 import { recolor } from './recolor';
 import { arrange as arrangeSet, shadow, stand, tallest, type ArrangeOptions, type Named } from './setting';
+import { isTable, noSlip } from './slips';
 import { standingSignsOf } from './standing';
 import { straight } from './straight';
 import { traced } from './traced';
@@ -112,11 +113,15 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (flat) doc.lay({ width: flat.width, height: flat.height, left: 0, top: 0, data: new Uint8ClampedArray(flat.data) }, 'Background');
     return doc;
   };
+  /** The names and texts as given: words in them are no slip. */
+  const texts: string[] = [folder.names.join('\n')], sound = (words: string, where: string): void => { noSlip(words, texts.join('\n'), where); };
   const readText = async (path: string): Promise<string> => {
     const given = await read(path);
     if (!(given instanceof Uint8Array)) throw new Error(`“${path}” is a picture: await readPicture(path). Words in it can only be seen, not read by a command.`);
     if (PHOTOSHOP.test(path)) throw new Error('For the words in a Photoshop file use await openFile(path), then layer.text.');
-    return new TextDecoder().decode(given).replace(/^\ufeff/u, '');
+    const text = new TextDecoder().decode(given).replace(/^\ufeff/u, '');
+    texts.push(text);
+    return text;
   };
 
   const fileFacts = async (path: string): Promise<ProgramBoxFacts> => {
@@ -138,6 +143,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   /** Text or bytes as they are: a table, a list, the file of a smart object. */
   const saveFile = (content: string | Uint8Array, path: string): void => {
     if (typeof content !== 'string' && !(content instanceof Uint8Array)) throw new Error('saveFile writes a text or bytes. For pictures use savePicture, for layers doc.saveCopy.');
+    if (typeof content === 'string') sound(content, `the file ${path}`);
     giveResult(folder, { kind: 'file', name: path, bytes: typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content) }, /\.(?:csv|txt|json|md|png|jpe?g|webp|tiff?|ps[db]|pdf)$/iu, 'saveFile writes .csv, .txt, .json or .md, and pictures or .pdf that lay in a smart object.');
   };
   const rename = (path: string, to: string): void => {
@@ -147,6 +153,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (from === to && !between) return;
     if (!between && movesOf(folder).some((one) => one.from === from)) throw new Error(`“${from}” has a new name from this program already. All renames count together when it has ended: name each file once, its old name and its last one.`);
     if (typeof to !== 'string' || !keepsEnding(from, to)) throw new Error(ending ? `The new name must keep the ending “${ending}”.` : `“${from}” has no ending, so its new name has none, either.`);
+    sound(to, 'a new name');
     if (between) folder.results.splice(folder.results.indexOf(between), 1);
     if (from === to) return;
     try { giveResult(folder, { kind: 'move', from, name: to, bytes: new Uint8Array() }, /./u, ''); }
@@ -175,6 +182,10 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (say.length > 2000) throw new Error('say is one or two sentences, 2000 letters at most. Longer lists go into a file: saveFile(text, name).');
     const plain = JSON.stringify(value) ?? 'null';
     if (plain.length > 100_000) throw new Error('value is too large. Put it into a file: saveFile(text, name).');
+    // The person reads what is said and gets files; a table in `value` would reach nobody.
+    if (did === 'done' && folder.results.length === 0 && typeof value === 'string' && isTable(value)) throw new Error('value holds a table, and no file was saved: nobody would get it. Save it with saveFile(text, "name.csv") and say what it is.');
+    sound(say, 'say');
+    sound(plain, 'value');
     said = { did, say, value: JSON.parse(plain) as unknown };
   };
 
@@ -198,7 +209,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     said: () => { checkNames(folder); return said; },
     names: {
       showGiven: (how?: { each?: boolean }) => showGiven(tools, how), showCameOut: (rows: readonly CameOutRow[], folders?: readonly FolderRow[]) => showCameOut(tools, rows, folders),
-      files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
+      files: Object.freeze(Object.assign([...folder.names], { photos: Object.freeze(folder.names.filter((name) => PICTURE.test(name))) })), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
       newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }), recolor, clear, inLight, ...lettered, learnLook, withLook, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,

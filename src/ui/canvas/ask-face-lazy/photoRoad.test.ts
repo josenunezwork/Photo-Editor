@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { AskFaceEvent, AskRoadRun } from '@/lib/automation/askFace/askFace';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
+import { CHECK_PAGE, SURE_PAGE } from '@/lib/automation/askLook/checked';
 import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
 import type { ModelAsk, PaintAsk } from '@/lib/automation/askChain/types';
 import type { Imagine } from '@/lib/automation/askRoad/contract';
@@ -18,7 +19,7 @@ import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
 vi.mock('@/ui/canvas/cutout-finder/subjectObjectFinder', () => ({ isSubjectObjectModelOnDevice: () => Promise.resolve(fake.isHere) }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
-vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { pack, program, tools }: ProgramBoxJob) => { const ran = await runInKit(program, tools!); return { ...ran, results: await Promise.all(ran.results.map((one) => (fake.mixes && one.kind === 'picture' ? { kind: 'layer', name: 'Clean', left: 0, top: 0, width: one.width, height: one.height, opacity: 1, blendMode: fake.mixes, bytes: one.bytes } as unknown as typeof one : one)).map((one) => pack?.(one) ?? one)) }; } }));
+vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { folder, pack, program, tools }: ProgramBoxJob) => { const ran = await runInKit(program, tools!); if (program.startsWith('await showGiven') && folder?.files.every((name) => name.endsWith('.csv'))) return { ...ran, results: [] }; return { ...ran, results: await Promise.all(ran.results.map((one) => (fake.mixes && one.kind === 'picture' ? { kind: 'layer', name: 'Clean', left: 0, top: 0, width: one.width, height: one.height, opacity: 1, blendMode: fake.mixes, bytes: one.bytes } as unknown as typeof one : one)).map((one) => pack?.(one) ?? one)) }; } }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, engine: { status: () => Promise.resolve({ ok: true, value: { state: fake.engine } }), setup: () => Promise.resolve({ ok: true, value: { pictures: { chosen: fake.chosen } } }) }, models: { status: () => Promise.resolve({ ok: true, value: { available: [] } }) } }) }; });
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Promise.resolve(fake.can), engineAsk: (one: unknown) => (fake.eyes as (one: unknown) => unknown)(one), enginePaint: (one: unknown) => (fake.paint as (one: unknown) => unknown)(one) }));
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
@@ -231,8 +232,8 @@ it('does not call a picture done in which nothing is changed', async () => {
 it('says who looks, and that a small photo leaves whole', async () => {
   const told = await begun(null);
   expect(told).toMatch(/so small that the picture is the whole photo[\s\S]*Claude looks at it close up/u);
-  expect(told).not.toContain('beginning of your lists');
-  expect(await begun([file('a.jpg'), file('list.csv')])).toContain('the beginning of your lists');
+  expect(told).not.toContain('your lists');
+  expect(await begun([file('a.jpg'), file('list.csv')])).toContain('and your lists, up to 16,000 letters.');
 });
 
 it.each([['its own size', HAND, null, false], ['another size', HAND.replace('savePicture(done', 'savePicture(resize(done, {width: 160, height: 120})'), { width: 160, height: 120 }, true]] as const)('a result in %s: a place is lit at the end only while the canvas is the same one', async (_name, says, frame, isTakenBack) => {
@@ -367,13 +368,23 @@ it('of many files, too, what is said of photos is looked at again: the card says
     const told = await begun(nine.map(file), false);
     await until('done');
     expect([told.includes('looks at it close up'), pages, of('did')[0]!.doubts]).toEqual([false, [], []]);
-    events.length = 0; fake.says = [SAYS, SAYS]; fake.sent = [];
+    events.length = 0; fake.says = [SAYS, SAYS, "answer({say: 'I am not sure.', did: 'ask'});"]; fake.sent = [];
     expect(await begun(nine.map(file))).toMatch(/Claude looks at it close up[\s\S]*the photos you gave once more, small/u);
     await until('done');
-    // Six and three photos, one question about each doubt, and the same for the one program that was written after it. The second doubt does not hold.
-    expect(pages.map((page) => (page === TOLD_PAGE ? 'all' : 'one'))).toEqual(['all', 'all', 'one', 'one', 'all', 'all', 'one', 'one']);
-    expect([fake.sent.length, fake.sent[1]!.includes('The wick is not lit.'), of('did')[0]!.doubts!.map(({ name }) => name), of('did')[0]!.lines[0]]).toEqual([2, true, ['0.jpg'], 'A flame burns in 1.jpg.']);
+    // Six and three photos, and one question about each doubt; the second does not hold. A program that says the same again is not looked at twice: the next model is asked, and it is not sure.
+    expect(pages.map((page) => (page === TOLD_PAGE ? 'all' : 'one'))).toEqual(['all', 'all', 'one', 'one']);
+    expect([fake.sent.length, fake.sent[1]!.includes('The wick is not lit.'), of('did')[0]!.doubts!.map(({ name }) => name), of('did')[0]!.lines[0]]).toEqual([3, true, ['0.jpg'], 'A flame burns in 1.jpg.']);
   } finally { for (const name of nine) delete photos[name]; }
+});
+
+it('checks what was made of lists alone, too, and says before that they go out: a doubt that holds after two more programs is told', async () => {
+  const ADDS = (sum: number): string => `answer({say: 'It is ${sum.toString()}.', value: ${sum.toString()}});`, pages: string[] = [];
+  const list = Object.assign(new File(['item,price\nJar,2\nLid,3'], 'list.csv'), { text: () => Promise.resolve('item,price\nJar,2\nLid,3') });
+  fake.eyes = ({ page }: ModelAsk) => { pages.push(page); return Promise.resolve({ usd: 0, ms: 1, text: page === CHECK_PAGE ? '{"faults":[{"name":"the sum","why":"2 and 3 are 5.","only":"result"}]}' : '{"faults":[{"shows":"2 and 3 are 5.","real":true}]}' }); };
+  fake.says = [ADDS(6), ADDS(7), ADDS(8)];
+  expect(await begun([list])).toContain('Claude checks it, through the engine on this Mac and with your own sign-in: it gets your words, the names of your files, what was made or said, and your lists, up to 16,000 letters.');
+  await until('done');
+  expect([new Set(pages), fake.sent.length, fake.sent[1]!.includes('2 and 3 are 5.'), of('did')[0]!.doubts!.map(({ why }) => why)]).toEqual([new Set([CHECK_PAGE, SURE_PAGE]), 3, true, ['2 and 3 are 5.']]);
 });
 
 const CUT = "const photo = await readPicture('a.jpg'); const jug = await cutOut(photo, 'the jug', [10, 10, 60, 50]); savePicture(jug, 'a-new.png'); answer({say: 'The jug is cut out.'});", PLAIN = "answer({say: 'Traced.'});";

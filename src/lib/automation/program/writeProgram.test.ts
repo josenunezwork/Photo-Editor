@@ -140,3 +140,14 @@ it('runs a program once more when the box broke down, before its writer is asked
   await expect(wish(aiThatSays(block('one()')), run)).resolves.toMatchObject({ program: 'one()' });
   expect([sent.length, run.mock.calls.length]).toEqual([1, 2]);
 });
+
+it('has the next model write the last program, and the first again where the plan has no next one', async () => {
+  const written = async (hasNext: boolean): Promise<[string, (string | undefined)[]]> => {
+    const models: (string | undefined)[] = [], ai = { cancel: vi.fn(), run: ({ model }: { model?: string }) => { models.push(model); return Promise.resolve(model === models[0] || hasNext ? { ok: true, value: { text: block(`${models.length.toString()}()`) } } : { ok: false, code: 'failed' }); } } as unknown as PlatformAiSection;
+    const { program } = await wish(ai, (program) => (program === '1()' || program === '2()' ? Promise.reject(new ProgramBoxError('program', 'No.', 1, '')) : Promise.resolve(answered)));
+    return [program, models];
+  };
+  const [first, next] = ['claude-sonnet-5-6', 'claude-opus-5-6'];
+  expect(await written(true)).toEqual(['3()', [first, first, next]]);
+  expect(await written(false)).toEqual(['4()', [first, first, next, first]]);
+});

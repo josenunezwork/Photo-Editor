@@ -13,10 +13,10 @@ import { signsOf as measuredIn } from '@/lib/automation/askLook/signs';
 import { breakerFor } from '@/lib/automation/crafts/providerBreaker';
 import type { Look } from '@/lib/automation/program/programLook';
 import { keptIn, picturesFor, programIn, promptFor, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, type EarlierTry, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
-import { writeProgram, WriterError, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
+import { BY_THE_SMALL, writeProgram, WriterError, type Who, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { namesOf } from '@/lib/automation/programBox/manyNames';
-import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
+import { signsOf } from '@/lib/automation/programBox/seenWords';
 
 import { FEWEST_ASKS, type ToolPorts } from './contract';
 import { finishedIn, type Compare, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
@@ -35,7 +35,9 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   readonly files: readonly string[];
   /** What the lists among them say, for whoever compares lettering. */
   readonly lists: string;
-  readonly write: (prompt: string, pictures: readonly SeenPicture[], who: 'small' | 'large', signal: AbortSignal) => Promise<string>;
+  readonly write: (prompt: string, pictures: readonly SeenPicture[], who: Who, signal: AbortSignal) => Promise<string>;
+  /** Every word in several given Photoshop files (wordsInFiles). */
+  readonly wordsIn?: () => Promise<string>;
   /** The look at an answer, a list, layers or very many pictures, and at a program that only looked. */
   readonly glance: WishJob['lookAt'];
   /** Whether such a look goes to the writer, or only a sign that our own code finds; and whether a picture that no photo tool had a hand in is looked at close, too. */
@@ -57,8 +59,6 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
 }
 export interface RoadEnd extends WrittenProgram { /** Of each finished picture that was looked at close; what is still in doubt is told to the person. */ readonly looks: readonly Looked[]; readonly memory: Memory; /** For the person, after a second look: what nobody looked at again. Without it there was none. */ readonly notes?: readonly string[] }
 
-/** Programs the small model writes before the large one is asked. */
-const BY_THE_SMALL = 2;
 const isIn = ({ at }: Step, { place }: Doubt): boolean => { const box = place?.was ?? place?.box; return Boolean(at && box && at.left < box.right && box.left < at.right && at.top < box.bottom && box.top < at.bottom); };
 /** After a crop a place of the picture is another one in the photo, and the steps know only that. */
 const withPlaces = (looked: Looked, { part }: Finished): Looked => (part ? { ...looked, doubts: looked.doubts && looked.doubts.map((doubt) => (doubt.place ? { ...doubt, place: { ...doubt.place, was: inPhoto(doubt.place.box, part) } } : doubt)) } : looked);
@@ -98,27 +98,27 @@ const NOT_CLEAN = (why: string): string => `It could not be taken away cleanly, 
 const NOT_AGAIN = (names: readonly string[]): string => `Not looked at a second time: ${namesOf(names, 5)}.`;
 export interface AgainOver extends Pick<RoadJob, 'glance' | 'jpeg' | 'lists' | 'onStage' | 'page' | 'pictures' | 'signal' | 'task' | 'wish'> {
   readonly first: WrittenProgram; readonly files: readonly string[]; readonly photo: RoadJob['photo'];
-  readonly ask: ReturnType<typeof eyesOf>; readonly write: (prompt: string, pictures: readonly SeenPicture[]) => Promise<string>; readonly run: (program: string) => Promise<ProgramBoxOutcome>;
+  readonly ask: ReturnType<typeof eyesOf>; readonly decide: ReturnType<typeof eyesOf>; /** Every word in several Photoshop files (wordsInFiles). */ readonly wordsIn: () => Promise<string>; readonly write: (prompt: string, pictures: readonly SeenPicture[], who: Who) => Promise<string>; readonly run: (program: string) => Promise<ProgramBoxOutcome>;
   readonly finished: (outcome: ProgramBoxOutcome) => Promise<readonly Finished[]>;
 }
 /** The second look at a result that nobody has looked at close yet (askLook/again.ts), and one more program when it finds something. A finished result is never lost by it. */
-export async function seenAgain({ ask, files, finished, first, glance, jpeg, lists, onStage, page, photo, pictures, run, signal, task, wish, write }: AgainOver): Promise<Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program'>> {
+export async function seenAgain({ ask, decide, files, finished, first, glance, jpeg, lists, onStage, page, photo, pictures, run, signal, task, wish, wordsIn, write }: AgainOver): Promise<Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program'>> {
   try {
-    const { looks, one, signs, told, unseen } = await lookAgain({
-      wish, files, lists, first, kept: first.doubts, finished, photo, ask,
-      signsIn: async (outcome) => signsOf((await glance(outcome, 1)).words).map(signForPerson),
-      anew: async (doubt, close): Promise<WrittenProgram | null> => {
-        const earlier: EarlierTry[] = [{ program: first.program, happened: doubt, pictures: close && pictures.length ? [{ jpeg: await jpeg(close), width: close.width, height: close.height }] : [] }];
+    const { checked, looks, one, signs, told, unseen } = await lookAgain({
+      wish, files, lists, first, kept: first.doubts, finished, photo, ask, decide,
+      cameOut: async (outcome) => (await glance(outcome, 1)).words, about: async () => [task.about, await wordsIn()].filter(Boolean).join('\n'),
+      anew: async (from, doubt, close, who): Promise<WrittenProgram | null> => {
+        const earlier: EarlierTry[] = [{ program: from.program, happened: doubt, pictures: close && pictures.length ? [{ jpeg: await jpeg(close), width: close.width, height: close.height }] : [] }];
         try {
           onStage('mending');
-          const program = programIn(await write(promptFor(page, task, earlier, 1), picturesFor(pictures, earlier)));
+          const program = programIn(await write(promptFor(page, task, earlier, 1), picturesFor(pictures, earlier), who));
           if (program === '') return null;
           onStage('running');
           return { program, outcome: await run(program), doubts: [] };
         } catch (error) { if (signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer)) throw error; return null; }
       },
     });
-    return { program: one.program, outcome: one.outcome, doubts: signs, looks: [...looks.filter(({ doubts }) => doubts?.length), ...told.doubts.map(({ name, why }): Looked => ({ name, doubts: [{ place: null, why }], close: { places: [], isPair: false, ground: null } }))], notes: unseen.length ? [NOT_AGAIN(unseen)] : [] };
+    return { program: one.program, outcome: one.outcome, doubts: signs, looks: [...looks.filter(({ doubts }) => doubts?.length), ...[...told.doubts, ...checked].map(({ name, why }): Looked => ({ name, doubts: [{ place: null, why }], close: { places: [], isPair: false, ground: null } }))], notes: unseen.length ? [NOT_AGAIN(unseen)] : [] };
   } catch (error) {
     if (signal.aborted) throw error;
     return { ...first, looks: [], notes: [NOT_AGAIN(first.outcome.results.length ? first.outcome.results.map(({ name }) => name) : files)] };
@@ -236,9 +236,9 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   if (end.outcome.answer?.did !== 'done') return plain;
   onStands?.(plain);
   const seen = await seenAgain({
-    ask: look, files, first: end, glance, jpeg, lists, onStage, page, photo, pictures, signal, task, wish,
+    ask: look, decide, files, first: end, wordsIn: job.wordsIn ?? (() => Promise.resolve('')), glance, jpeg, lists, onStage, page, photo, pictures, signal, task, wish,
     finished: (outcome) => finishedIn(together(outcome), files, photo, lists, compare), run: (text) => runInPasses(text, { ...job, ports, memory }),
-    write: (prompt, shown) => write(prompt, shown, written >= BY_THE_SMALL ? 'large' : 'small', signal),
+    write: (prompt, shown, who) => write(prompt, shown, written >= BY_THE_SMALL ? 'large' : who, signal),
   });
   return { ...seen, memory };
 }

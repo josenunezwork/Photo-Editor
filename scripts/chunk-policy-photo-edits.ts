@@ -729,6 +729,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askChain/words.ts',
     'src/lib/automation/askLook/again.ts',
     'src/lib/automation/askLook/better.ts',
+    'src/lib/automation/askLook/checked.ts',
     'src/lib/automation/askLook/edges.ts',
     'src/lib/automation/askLook/faint.ts',
     'src/lib/automation/askLook/look.ts',

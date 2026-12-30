@@ -417,3 +417,24 @@ it('knows a photo that was made smaller, and not one that only looks alike', () 
   const alike = change(photo, (r, g, b, a, x, y) => (Math.hypot(x - 450, y - 300) < 60 ? [255, 255, 255, a] : [r, g, b, a]));
   expect(groupDoubles([smallCopyOf('small', resize(photo, { width: 410 })), smallCopyOf('alike', alike), smallCopyOf('large', photo), smallCopyOf('tiny', resize(photo, { width: 130 }))])).toEqual([['large', 'small', 'tiny']]);
 });
+
+it('lets no slip of a program reach words, a name or a file, unless the files say it themselves', async () => {
+  type Own = Names & { saveFile(text: string, name: string): void; readText(name: string): Promise<string> };
+  const { saveFile } = kit as Own;
+  for (const slip of [() => { kit.answer({ say: `It is set in ${String(undefined)}.` }); }, () => { kit.answer({ say: 'Two fonts.', value: [String({})] }); }, () => { kit.rename('b.jpg', 'undefined-b.jpg'); }, () => { saveFile('sum\nNaN', 'sum.csv'); }, () => { doc.one('Words').setText('€NaN'); }]) expect(slip).toThrow(/would stand in/u);
+  const own = makeCommands({ ...folder, names: ['sizes.csv'], results: [], read: () => Promise.resolve(new TextEncoder().encode('size\nNaN') as Uint8Array<ArrayBuffer>) }).names as unknown as Own;
+  own.saveFile(await own.readText('sizes.csv'), 'again.csv');
+  expect(() => { own.answer({ say: 'One size is NaN.' }); }).not.toThrow();
+});
+
+it('takes no table for the bare answer: it has to be a file that the person gets', () => {
+  const table = 'article,view\n201,back\n204,detail', { saveFile } = kit as Names & { saveFile(text: string, name: string): void };
+  expect(() => { kit.answer({ say: 'Two photos are missing.', value: table }); }).toThrow(/no file was saved/u);
+  saveFile(table, 'missing.csv');
+  expect(() => { kit.answer({ say: 'Two photos are missing.', value: table }); }).not.toThrow();
+});
+
+it('gives the photos alone, too, without the lists and the Photoshop files', () => {
+  const { files } = makeCommands({ ...folder, names: ['a.psd', 'b.jpg', 'list.csv', 'c/d.PNG'] }).names as unknown as { files: readonly string[] & { photos: readonly string[] } };
+  expect([[...files], [...files.photos], JSON.stringify(files)]).toEqual([['a.psd', 'b.jpg', 'list.csv', 'c/d.PNG'], ['b.jpg', 'c/d.PNG'], '["a.psd","b.jpg","list.csv","c/d.PNG"]']);
+});

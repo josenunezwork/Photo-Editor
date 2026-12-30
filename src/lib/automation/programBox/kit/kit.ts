@@ -17,6 +17,7 @@ import { blankPicture, checkedPicture as checked, colorText, fill, inRange, read
 import { sameTo, stretchMiddle } from './layout';
 import * as records from './records';
 import { wordsDrawnAnew } from './redraw';
+import { noSlip } from './slips';
 import { rememberSigns } from './standing';
 import { checkWhole, rememberLaid, rememberLayer } from './whole';
 
@@ -329,6 +330,7 @@ export class Layer {
 
   setText(text: string): this {
     if (typeof text !== 'string' || !text) throw new Error('setText needs at least one letter. To take the words away use remove() or hidden = true.');
+    noSlip(text, this.text ?? '', `the words of “${this.name}”`);
     if (!this.facts.text) throw new Error(`“${this.name}” is a ${this.kind}, not a text layer. Text layers here: ${this.doc.find({ kind: 'text' }).map(({ name }) => `“${name}”`).join(', ') || 'none'}.`);
     if (text === this.text) return this;
     this.doc.forgetTextIndex();
