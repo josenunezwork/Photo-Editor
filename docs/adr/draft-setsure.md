@@ -30,12 +30,12 @@ So the gain is real where a set has photos on a plain ground, and small elsewher
 | 20 photos | Most memory | While Claude looks | Cutting out | The whole set |
 |---|---|---|---|---|
 | before: 8 at once, 4 copies | 16.9 GB | 13.5 to 15 GB | 31 s | 144 to 153 s |
-| now: 3 at once, 1 copy (three runs) | 5.9 to 6.1 GB | 1.5 to 2.6 GB | 55 s | 133 to 233 s |
+| now: 3 at once, 1 copy (four runs) | 5.9 to 6.1 GB | 1.5 to 2.6 GB | 55 s | 133, 134, 233 and 242 s |
 | now on a smaller Mac: 2 at once, 1 copy | 5.8 GB | 1.3 to 2.3 GB | 86 s | 217 s |
 
-The longer runs are those in which Claude found more to mend. All 23 cuts that were made before and now are the same to the byte.
+**The price is time:** cutting out takes about twice as long, and a set in which much is mended can take a minute and a half more. Other work ran on that Mac, so the times are rough. Every cut that was made before and now, 22 or 23 in each run, is the same to the byte.
 
-Three at once from 32 GB and 13 cores on, two below that. **A Mac with 16 GB** has room for that beside other apps. **A Mac with 8 GB** did two at once before as well and still does: while photos are cut out it is nearly full and slows down, between that it is not. One at a time would save only 0.35 GB, for the model is the large part; a smaller model would be needed.
+Three at once from 32 GB and 13 cores on, two below that. No smaller Mac was at hand: what follows is reckoned from the last row. **A Mac with 16 GB** has room for that beside other apps. **A Mac with 8 GB** did two at once before as well and still does: while photos are cut out it is nearly full and slows down, between that it is not. One at a time would save only 0.35 GB, for the model is the large part; a smaller model would be needed.
 
 The Mac app also checked the model against the processor at every start, because the place that remembers the check refused the app's own address. It is remembered there now for seven days, as in the browser. So in the Mac app the first photo after a start now gets the graphics chip's answer, as every later one always did; before, it got the processor's. The cuts were the same to the byte.
 
