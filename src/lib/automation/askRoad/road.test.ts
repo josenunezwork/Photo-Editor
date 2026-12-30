@@ -230,6 +230,11 @@ it('gives out no filling that somebody who looked close found a fault in: its wr
   const { mine } = job({ clear: filled, finds: [[false, true]], writes: [FILL, 'KEEP'] } as never), end = await takeRoad(mine);
   expect(promptOf(mine, 1)).toContain('`imagine` is the way here. (refused)');
   expect([end.outcome.answer?.did, end.outcome.answer?.say.includes('part 0 is bad'), end.outcome.results]).toEqual(['refuse', true, []]);
+  // Money that brought nothing into it changes nothing.
+  const memory = newMemory(), paid = { key: 'jar', tool: 'cutOut', state: 'refused', words: 'the jar', of: 'a.jpg', at: null, made: null, said: 'no picture came', from: ['a.jpg'], usd: 0.05, ms: 0 } as const;
+  memory.steps.set('jar', { ...paid });
+  const { mine: lost } = job({ clear: filled, finds: [[false, true]], memory, writes: [FILL, 'KEEP'] } as never);
+  expect((await takeRoad(lost)).outcome.results).toEqual([]);
   const { mine: drawn } = job({ clear: filled, finds: [[false, true], [false, false]], writes: [FILL, js(HAND)] } as never), good = await takeRoad(drawn);
   expect([good.outcome.answer?.did, good.outcome.results.length]).toEqual(['done', 1]);
   // A fault at the edge of the filling, which no tool could mend, sends its writer another way, too.

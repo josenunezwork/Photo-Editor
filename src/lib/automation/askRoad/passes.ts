@@ -116,7 +116,7 @@ export interface PassJob {
   readonly onStep?: (step: Step) => void;
 }
 
-interface Real { readonly step: Step; readonly photo: Pixels; readonly print: string; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
+interface Real { readonly step: Step; /** It works on what an earlier step gave, and not on a file. */ readonly isMade: boolean; readonly photo: Pixels; readonly print: string; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
 
 export const hashOf = async (...parts: readonly (string | Uint8Array | Uint8ClampedArray)[]): Promise<string> => {
   const each = await Promise.all(parts.map((one) => crypto.subtle.digest('SHA-256', (typeof one === 'string' ? new TextEncoder().encode(one) : new Uint8Array(one.buffer, one.byteOffset, one.byteLength)) as Uint8Array<ArrayBuffer>)));
@@ -272,7 +272,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       const step: Step = before ?? { key, tool, words, ...(tool === 'clear' ? { takes: kept.map((one) => one!.print) } : {}), of: main.said, from: [...new Set([main, ...others, ...kept].flatMap((one) => one!.from))], at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
       steps.set(key, step);
       if (!before) onStep?.(step);
-      noted.set(key, { step, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
+      noted.set(key, { step, isMade: 'step' in of, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
         ? job.cutOut({ photo: main.pixels, words, box: box! }, ports, signal)
         : tool === 'clear' ? (job.clear?.({ photo: main.pixels, places, things: kept.map((one) => one!.lifted!.thing), keep: [...keepPlaces, ...others.flatMap((one) => one!.lifted?.thing ?? [])] }, ports, signal) ?? Promise.resolve({ ok: false, say: 'clear: the ground here is not even. `imagine` is the way here.', usd: 0 }))
         : job.imagine({ photo: main.pixels, words, see: others.map((one) => one!.pixels), keep: kept.map((one) => one!.lifted!.thing), at: box }, ports, signal)) });
@@ -290,13 +290,15 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     if (!todo.length || pass >= MOST_PASSES) throw failure ?? new ProgramBoxError('program', isOpen && !todo.length ? 'Its steps wait for each other without end' : `It needs more than ${MOST_PASSES.toString()} rounds of cutOut, clear and imagine. Ask for what does not depend on another picture at once, one after the other in the program.`);
     for (const round of oneByOne(todo)) {
       const gate = gateFor(job, round.length);
-      await Promise.all(round.map(async ({ others, photo: of, print, run, step }) => {
+      await Promise.all(round.map(async ({ isMade, others, photo: of, print, run, step }) => {
         const from = Date.now();
         step.state = 'doing'; onStep?.(step);
         try {
           const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at, ...(job.ports.by === 'agy' && step.tool === 'imagine' ? { sharp: sharpOf(step.at, of) } : {}) }, step.key)));
           step.usd += usd;
-          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; } else { step.said = did.say; step.state = 'refused'; }
+          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; }
+          // A second step that finds nothing to do must not take the good first one with it.
+          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else { step.said = did.say; step.state = 'refused'; }
         } catch (error) {
           step.state = 'noted';
           // The program can do without it, or say so: that is for its writer to decide.

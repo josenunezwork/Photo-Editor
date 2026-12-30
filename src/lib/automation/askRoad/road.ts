@@ -127,9 +127,9 @@ export async function seenAgain({ ask, files, finished, first, glance, jpeg, lis
 
 /** Whether somebody who looked close found a fault in a place that `clear` filled. */
 const faultIn = (step: Step, looks: readonly Looked[]): string | null => looks.flatMap(({ doubts }) => doubts ?? []).find((doubt) => isIn(step, doubt))?.why ?? null;
-/** A filling is free, so it is never kept with a fault in it: the photo stays as it is, and the person hears what a clean one needs. What was paid for, and the good ones of many, stay with their doubts. */
+/** A filling is free, so it is never kept with a fault in it: the photo stays as it is, and the person hears what a clean one needs. What was paid for and came, and the good ones of many, stay with their doubts. */
 function withoutBadFill(end: RoadEnd, filled: readonly Step[]): RoadEnd {
-  const { outcome } = end, why = outcome.results.length === 1 && ![...end.memory.steps.values()].some(({ usd }) => usd > 0) ? filled.map((step) => faultIn(step, end.looks)).find((one) => one !== null) : undefined;
+  const { outcome } = end, why = outcome.results.length === 1 && ![...end.memory.steps.values()].some(({ state, usd }) => state === 'done' && usd > 0) ? filled.map((step) => faultIn(step, end.looks)).find((one) => one !== null) : undefined;
   return why ? { ...end, looks: [], outcome: { ...outcome, results: [], answer: { did: 'refuse', value: null, say: NOT_CLEAN(why) } } } : end;
 }
 
