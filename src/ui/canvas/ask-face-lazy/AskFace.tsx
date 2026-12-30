@@ -201,8 +201,9 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
         <div className="flex items-center gap-2">
           <p className={`${LINE} flex-1`} role="status">{did}</p>
           {now.others > 0 ? <button className={BUTTON_SECONDARY} disabled={saving !== null} onClick={() => run.current?.agree(0)} type="button">{PROGRAM_BOX_COPY.doOthers(now.others)}</button> : null}
+          {now.isUnfinished ? <button className={BUTTON_PRIMARY} data-ask-face-first="true" disabled={saving !== null} onClick={() => still(COPY.goOnWords)} type="button">{COPY.goOn}</button> : null}
           {isFiles || isOnlySaid ? null : <HoldBefore onHold={shows => run.current?.before(shows)} />}
-          {isOnlySaid ? <button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(false)} type="button">{COPY.okay}</button> : <button className={open.length > 0 ? BUTTON_SECONDARY : BUTTON_PRIMARY} aria-disabled={saving !== null || undefined} data-ask-face-first={open.length === 0 || undefined} onClick={() => void keep()} type="button">{saving ? saving : isFiles ? (run.current?.intoProject ? COPY.keepIn(count) : COPY.save(count)) : open.length > 0 ? COPY.keepAnyway : COPY.keep}</button>}
+          {isOnlySaid ? <button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(false)} type="button">{COPY.okay}</button> : <button className={open.length > 0 || now.isUnfinished ? BUTTON_SECONDARY : BUTTON_PRIMARY} aria-disabled={saving !== null || undefined} data-ask-face-first={(open.length === 0 && !now.isUnfinished) || undefined} onClick={() => void keep()} type="button">{saving ? saving : isFiles ? (run.current?.intoProject ? COPY.keepIn(count) : COPY.save(count)) : open.length > 0 || now.isUnfinished ? COPY.keepAnyway : COPY.keep}</button>}
           <button aria-label={COPY.close} className={BUTTON_ICON} onClick={close} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </div>
         {field(COPY.still, COPY.send, () => still(reply))}

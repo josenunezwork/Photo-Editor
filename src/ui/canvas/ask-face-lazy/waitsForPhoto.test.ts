@@ -139,6 +139,16 @@ it('goes on with a paid drawing after Not Now to the cut-out model, and offers t
   expect([lines(), fake.jobs.length, events.filter(({ kind }) => kind === 'plans').length]).toEqual(['Cut: false.', 3, 1]);
 });
 
+it('says that a state is not finished only when the desk broke off', async () => {
+  const isUnfinished = (): unknown => { const did = events.filter((one) => one.kind === 'did').at(-1); return did?.kind === 'did' ? did.isUnfinished : null; };
+  await begun(says('Not finished yet.', 'one', { isUnfinished: true }), says('Done.', 'two'));
+  await until(() => dones() === 1);
+  expect(isUnfinished()).toBe(true);
+  work!.still('Go on', 0);
+  await until(() => dones() === 2);
+  expect(isUnfinished()).toBeUndefined();
+});
+
 it('says of a mark only what is true, and why an added image cannot be used', async () => {
   fake.isMarked = true;
   await begun(says('Cropped.', 'one', { frame: { width: 1, height: 1 }, hidesPhoto: true }));
