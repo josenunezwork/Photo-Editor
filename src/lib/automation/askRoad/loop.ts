@@ -46,7 +46,7 @@ const hasClear = ({ data }: Pixels): boolean => { for (let at = 3; at < data.len
 const isPhoto = (name: string): boolean => /\.(?:jpe?g|png|webp|tiff?|heic|avif)$/iu.test(name);
 const listOf = (goals: readonly Goal[], numbers: readonly number[]): string => numbers.map((n) => `- ${goals[n]!.what}`).join('\n');
 
-const SAVE = 'Save what the next step goes on from, with `savePicture`, as .png and in full size: a thing that gets a new ground or another place, alone, as `cutOut` gave it, on clear ground, each thing in a picture of its own with a name that says which it is; what keeps the ground of its photo, as the whole photo with this change. Also save what you leave as it is and what a later step needs. Nothing else: no new ground, no shadow, no words, no frame, no other size. `answer` says in one sentence what is saved.';
+const SAVE = 'Save what the next step goes on from, with `savePicture`, as .png and in full size: a thing that gets a new ground or another place, alone, as `cutOut` gave it, on clear ground, each thing in a picture of its own with a name that says which it is, once, as it is after this step; what keeps the ground of its photo, as the whole photo with this change. Also save what you leave as it is and what a later step needs. Nothing else: no new ground, no shadow, no words, no frame, no other size. `answer` says in one sentence what is saved.';
 const GO_ON = 'Earlier steps are made, looked at and saved, and their pictures are among the files. Go on from them; make nothing of them anew. One that shows a thing alone on clear ground is what `cutOut` gives: `const jar = await readPicture(\'jar.png\')`, then `stand(jar, {centerX, foot, height})` and `shadow`. It has the size it had in the photo: in a picture of a named size give a height, as large as the guide says and `tallest(jar)` allows. No `cutOut`, `recolor`, `turn` or `clear` of it again.';
 const DONE = 'Done already, and seen in these pictures. Whatever they asked for here is no longer to be done, and what you still see is what stays:';
 /** What a writer says who will not go on from a saved picture. */
@@ -75,11 +75,13 @@ const mayGoBack = ({ left, steps }: AskRecord): boolean => left.steps >= 2 && !s
 function stepWords(record: AskRecord, now: readonly number[]): string {
   const { goals, steps } = record, { holds } = stateOf(record), { turn } = goals[now[0]!]!, all = goals.map((_, n) => n).filter((n) => !now.includes(n)), saved = savedIn(record);
   const done = all.filter((n) => holds[n]!.is === 'yes'), later = all.filter((n) => holds[n]!.is !== 'yes' && goals[n]!.turn > turn), missed = all.filter((n) => holds[n]!.is !== 'yes' && goals[n]!.turn <= turn), back = lastOf(steps, (one) => one.kind === 'return' && now.some((n) => one.goals.includes(n))), before = back && lastOf(steps, (one) => one.kind === 'work' && one.made !== null && now.some((n) => one.goals.includes(n)));
+  const isDoubted = (n: number): boolean => holds[n]!.is === 'no' && holds[n]!.by === 'look', failed = missed.filter((n) => !isDoubted(n)), doubted = missed.filter(isDoubted), told = (n: number): string => `- ${goals[n]!.what} (${whyNot(record, n)})`;
   return [
     'This is made step by step, and somebody looks at each step before the next begins.',
     saved.length ? `${GO_ON}\n${saved.map(({ height, lay, name, width }) => `- “${name}”, ${dimensionText(width, height)}${lay ? `; ${lay}` : ''}`).join('\n')}` : '',
     done.length ? `${DONE}\n${listOf(goals, done)}` : '',
-    missed.length ? `This could not be done. Leave it as it is, and let \`answer\` say so:\n${missed.map((n) => `- ${goals[n]!.what} (${whyNot(record, n)})`).join('\n')}` : '',
+    failed.length ? `This could not be done. Leave it as it is, and let \`answer\` say so:\n${failed.map(told).join('\n')}` : '',
+    doubted.length ? `Somebody who looked at the saved pictures doubts this. Leave it as it is. What you see of it yourself, let \`answer\` say; of what you do not see, say nothing:\n${doubted.map(told).join('\n')}` : '',
     `Your program makes ${later.length ? 'only this now, and makes it well' : 'the rest, and only this'}:\n${listOf(goals, now)}`,
     before ? `It was made once before, and at the end somebody saw: ${back.said}\nMake it so that this does not come again. The program of that time, for what was right in it:\n\`\`\`js\n${before.text}\n\`\`\`` : '',
     saved.length && mayGoBack(record) ? GO_BACK : '',
@@ -88,6 +90,8 @@ function stepWords(record: AskRecord, now: readonly number[]): string {
 }
 /** What somebody who looks at a step holds it against. */
 const lookWords = (goals: readonly Goal[], now: readonly number[]): string => `${now.map((n) => goals[n]!.what).join(' ')} (This is one step of the work, saved for the next. What was cut out lies alone on clear ground, drawn here as light squares, and may have a picture of its own beside others. Its new ground, shadow, words and its place and size in the end come later: they are not missing here.)`;
+
+const besideWords = (name: string, all: readonly string[]): string => (all.length < 2 ? '' : ` (The finished picture here is “${name}”. Saved beside it: ${all.filter((one) => one !== name).map((one) => `“${one}”`).join(', ')}. A thing that “${name}” does not show is in one of those: it is not missing. Hold “${name}” only against what is said of the thing in it.)`);
 
 /** Where a thing lay, when it is still the one that was cut out. */
 function layOf({ height, width }: Pixels, { steps }: Memory): string | undefined {
@@ -184,7 +188,7 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
         photo: async (name) => made.get(name) ?? photo(name), run: (text, tools) => job.run(text, guarded(tools), names), mustBe: (outcome) => missed(outcome).map(({ why }) => why),
         write: async (prompt, ...more) => { const text = await job.write(prompt, ...more); return isDrawnEarly(text) ? job.write(`${prompt}\n\n${ASK_AGAIN}`, ...more) : text; },
         // Between the steps there is nothing yet that a person could keep.
-        ...(isLast ? {} : { onStands: undefined }),
+        ...(isLast ? {} : { onStands: undefined, wishOf: (name: string, all: readonly string[]) => `${lookWords(goals, now)}${besideWords(name, all)}` }),
       });
     } catch (error) {
       if (signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer)) throw error;
@@ -196,15 +200,17 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
     }
     const { answer, results } = end.outcome, shown = results.filter(isShown);
     if (answer?.did !== 'done' || (!isLast && !shown.length)) {
-      const said = answer?.say.trim() ?? '', last = goals.map((goal, n) => goal.turn < turn && state.holds[n]!.is === 'yes').lastIndexOf(true);
+      const said = answer?.say.trim() ?? '', last = goals.map((goal, n) => goal.turn < turn && work.steps.some((one) => one.made !== null && one.goals.includes(n))).lastIndexOf(true);
       if (BACK.test(said) && last >= 0 && mayGoBack(work)) { await goBack(goals.findIndex((goal) => goal.turn === goals[last]!.turn), said.replace(BACK, '')); continue; }
       await failed(said.replace(BACK, '') || 'It gave nothing to go on from.', end.program);
       // What it asks, or says when there is nothing to go on from, is the answer.
       if (!ends.length && (answer?.did === 'ask' || !canGoOn)) return { ...end, record: work };
       continue;
     }
-    const doubts = end.looks.flatMap((one) => one.doubts ?? []), isUnseen = end.looks.length === 0 || end.looks.some((one) => one.doubts === null), marks: Mark[] = [...missed(end.outcome), ...doubts.filter((one) => one.isMissed).map(({ why }): Mark => ({ goal: goalFor(why, goals, isLast ? sofar : now), why, by: 'look' }))];
-    const holds = goals.map(({ check }, n): Holds => { const mine = marks.filter(({ goal }) => goal === n); return mine.length ? { is: 'no', by: mine[0]!.by, why: [...new Set(mine.map(({ why }) => why))].join(' ') } : !now.includes(n) ? state.holds[n]! : { is: 'yes', ...(Object.keys(check).length ? { by: 'script' as const } : isUnseen ? {} : { by: 'look' as const }) }; });
+    const doubts = end.looks.flatMap((one) => one.doubts ?? []), isUnseen = end.looks.length === 0 || end.looks.some((one) => one.doubts === null), again = isLast && !isUnseen ? goals.flatMap((_, n) => (state.holds[n]!.is === 'no' && state.holds[n]!.by === 'look' && !now.includes(n) ? [n] : [])) : [], against = isLast ? [...sofar, ...again].sort((a, b) => a - b) : now, marks: Mark[] = [...missed(end.outcome), ...doubts.filter((one) => one.isMissed).map(({ why }): Mark => ({ goal: goalFor(why, goals, against), why, by: 'look' }))];
+    // What was found wrong in a saved picture is looked for once more in the end: it may have been a mistake, or cured on the way.
+    const isCured = (n: number): boolean => again.includes(n) && !doubts.some(({ why }) => goalFor(why, goals, against) === n);
+    const holds = goals.map(({ check }, n): Holds => { const mine = marks.filter(({ goal }) => goal === n); return mine.length ? { is: 'no', by: mine[0]!.by, why: [...new Set(mine.map(({ why }) => why))].join(' ') } : !now.includes(n) && !isCured(n) ? state.holds[n]! : { is: 'yes', ...(Object.keys(check).length ? { by: 'script' as const } : isUnseen ? {} : { by: 'look' as const }) }; });
     const pictures = await Promise.all(shown.map(async (one): Promise<SavedFile> => { const pixels = pixelsOf(one), lay = isLast ? undefined : layOf(pixels, memory); return { name: one.name, width: one.width, height: one.height, print: await desk.put(pixels), ...(lay ? { lay } : {}) }; }));
     if (!isLast) for (const [n, one] of pictures.entries()) {
       const base = one.name.slice(one.name.lastIndexOf('/') + 1).replace(/\.\w+$/u, '');
@@ -218,7 +224,7 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
     if (!isLast) continue;
     ends.push({ end, state: work.now });
     // A goal of an earlier step that does not hold in the end comes from that step: no other layout cures it. A remark on an edge does not send the work back: that edge was looked at when it was saved, and is told.
-    const cause = marks.find(({ goal }) => goals[goal]!.turn < turn);
+    const cause = marks.find(({ goal }) => goals[goal]!.turn < turn && !again.includes(goal));
     if (!cause || ends.length > 1 || !mayGoBack(work) || paid.isRefused) return finish();
     await goBack(cause.goal, cause.why);
   }

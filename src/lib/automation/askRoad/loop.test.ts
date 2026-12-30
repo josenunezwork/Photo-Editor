@@ -74,6 +74,28 @@ describe('the loop of a wish with several steps', () => {
     expect(record!.end!.is).toBe('whole');
   });
 
+  it('does not miss in one saved picture what the other one shows', async () => {
+    const plain = shown('jar-plain.png', block(80, CLEAR, 90)), both: ProgramBoxOutcome = { ...CUT, results: [...plain.results, ...CUT.results] };
+    const { mine, ran } = job({ both, lay: LAID }, ['both', 'lay'], ['The jar still leans']), { outcome, record } = await takeLoop(mine);
+    // No program is written anew for it, and nothing is told.
+    expect(ran.map(({ files }) => files)).toEqual([['a.jpg'], ['jar-plain.png', 'jar.png']]);
+    expect([record!.states[1]!.holds[1]!.is, record!.end!.is, outcome.answer!.say]).toEqual(['yes', 'whole', 'jar.png is there.']);
+  });
+
+  it('takes back at the end what was found wrong in a saved picture and is not there any more', async () => {
+    const lean = 'The jar still leans and does not stand straight', { mine, write } = job({ cut: CUT, lay: LAID }, ['cut', 'KEEP', 'KEEP', 'lay'], [lean]), { outcome, record } = await takeLoop(mine);
+    expect(record!.states.map(({ holds }) => holds.map(({ is }) => is))).toEqual([['open', 'open', 'open'], ['yes', 'no', 'open'], ['yes', 'yes', 'yes']]);
+    expect(promptOf(write, 3)).toContain('of what you do not see, say nothing');
+    expect([record!.end!.is, outcome.answer!.say]).toEqual(['whole', 'jar.png is there.']);
+  });
+
+  it('goes back also for a saved picture that somebody had doubted before', async () => {
+    const lid = 'The jar lost its lid, it is not cut out whole', bad: ProgramBoxOutcome = { printed: '', results: [], answer: { did: 'refuse', say: 'BACK: the lid is gone', value: null } };
+    const { mine, ran } = job({ cut: CUT, bad, better: BETTER, again: AGAIN }, ['cut', 'KEEP', 'KEEP', 'bad', 'KEEP', 'better', 'again'], [lid]), { record } = await takeLoop(mine);
+    expect(ran.map(({ program }) => program.trim())).toEqual(['cut', 'bad', 'better', 'again']);
+    expect(record!.end!.is).toBe('whole');
+  });
+
   it('makes a saved picture anew when the writer of the next step says that it is bad, and believes that once', async () => {
     const bad = (say: string): ProgramBoxOutcome => ({ printed: '', results: [], answer: { did: 'refuse', say: `BACK: ${say}`, value: null } }), { mine, ran, write } = job({ cut: CUT, bad: bad('the lid is cut off'), better: BETTER, again: AGAIN }, ['cut', 'bad', 'KEEP', 'better', 'again']), { record } = await takeLoop(mine);
     expect(ran.map(({ files, program }) => [program.trim(), files])).toEqual([['cut', ['a.jpg']], ['bad', ['jar.png']], ['better', ['a.jpg']], ['again', ['jar whole.png']]]);
