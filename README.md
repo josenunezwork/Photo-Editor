@@ -24,7 +24,8 @@ you want. The app does the same to a whole shop's worth of photos and shows you 
 
 Everything below was filmed in the real app. The newest part, [In the works](#in-the-works), is off
 by default. The results were made on the computer itself; only the two image engine clips and the
-clips under In the works used online models. Waits are cut, and some parts play faster. The photos were made for this page, so no real people, products or brands appear.
+clips under In the works used online models. Waits are cut, and some parts play faster. The photos
+were made for this page, so no real people, products or brands appear.
 
 ## Edit in layers
 
@@ -191,7 +192,7 @@ A stronger [Ask](./docs/manual/ask.md) is new, off by default and only in the Ma
 makes mistakes, so look at the results before you press Keep. You switch it on in Preferences, under
 Ask, as [New Ask](./docs/manual/preferences-and-shell.md).
 
-Claude, with your own sign-in, writes a small program for your wish, and the program runs closed off
+Claude, with your own sign-in, writes a program for your wish, and the program runs closed off
 on your Mac. Ask says who gets your words and small pictures before you send them. No paid image
 model was used in these clips.
 
@@ -201,7 +202,8 @@ One sentence takes a mug off the kitchen table and puts it on a new ground:
 <br>
 
 One sentence gives a set of product photos the same look. The photo whose edge went wrong is set
-apart, with the reason, and is not kept with the others:
+apart, with the reason, and is not kept with the others. (Three photos that Ask did badly on in a
+first try were exchanged before this one was filmed.)
 
 <p><img src="./docs/readme/clip-ask-one-look.webp" alt="A project of twelve product photos on different backgrounds. One sentence asks for the same light gray ground, size and soft shadow. A card says what goes to Claude, and Send is pressed. The products come back alike. A candle that stood on fur has a ragged edge: it is set apart as Needs a look, and the others are kept." width="800" loading="lazy" /></p>
 <br>
