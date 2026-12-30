@@ -72,12 +72,23 @@ const TOE = 0.12, evenly = (light: number, much: number): number => (light < TOE
 
 /** White letters are all as bright as a gleam. Lighter than the thing by less than this, in its lightness, nothing on it gleams. */
 const NO_GLEAM = 0.05;
+/** On a white thing the side in the light is nearly as bright as a gleam, but it is wide: from PALE on a gleam is only what is brighter than most of the thing, or the lit side of a white candle would be milky in dark red. */
+const PALE = 0.7, MOST = 0.98;
+function litOklab(data: Uint8ClampedArray, mean: number): number {
+  const much = Math.min(1, Math.max(0, (mean - PALE) / 0.15));
+  if (!much) return mean;
+  const counts = new Uint32Array(256), stride = data.length > 160_000 ? 16 : 4;
+  let all = 0, sum = 0, at = 0;
+  for (let i = 0; i < data.length; i += stride) if (data[i + 3]! >= 250) { counts[Math.min(255, Math.round(rgbToOklab(data[i]!, data[i + 1]!, data[i + 2]!)[0] * 255))]! += 1; all += 1; }
+  while (at < 255 && (sum += counts[at]!) < all * MOST) at += 1;
+  return mean + Math.max(0, at / 255 - mean) * much;
+}
 
 function recolorAlone(thing: Named, color: string): Named {
   const source = checkedPicture(thing);
   const [tr, tg, tb] = readColor(color);
   const [targetL, targetA, targetB] = rgbToOklab(tr, tg, tb);
-  const [mean, meanA, meanB] = meanOklab(source.data), black = Math.min(1, Math.max(0, DIM - mean) * 10), meanL = evenly(mean, black);
+  const [mean, meanA, meanB] = meanOklab(source.data), black = Math.min(1, Math.max(0, DIM - mean) * 10), meanL = evenly(mean, black), lit = Math.max(meanL, litOklab(source.data, mean));
   // A thing of a clear color can carry print or metal that has none of it: that is not the thing's color, and stays.
   const strong = Math.hypot(meanA, meanB), isColored = strong > COLORED, isTinged = strong > TINGED, dim = Math.max(0, DIM - meanL);
   const painted = change(source, (r, g, b, alpha) => {
@@ -85,7 +96,7 @@ function recolorAlone(thing: Named, color: string): Named {
     const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, x / Math.max(meanL, 0.01)))) : 1, own = Math.min(1, Math.max(0, isColored ? share / BLENDED : (share - OTHER) / (SAME - OTHER)));
     if (own === 0) return [r, g, b, alpha];
     // A lit side is a little less lighter in the new color than it was in the old one, or the eye takes it for another color; only a gleam goes on to white.
-    const gleam = x > meanL ? (x - meanL) / Math.max(NO_GLEAM, 1 - meanL) : 0, even = meanL > 0 ? Math.min(1, targetL * (1 + ((x + dim) / (meanL + dim) - 1) * (gleam ? LESS : 1))) : targetL, light = even + (1 - (1 - targetL) * (1 - gleam) - even) * gleam ** 2;
+    const gleam = x > lit ? (x - lit) / Math.max(NO_GLEAM, 1 - lit) : 0, even = meanL > 0 ? Math.min(1, targetL * (1 + ((x + dim) / (meanL + dim) - 1) * (x > meanL ? LESS : 1))) : targetL, light = even + (1 - (1 - targetL) * (1 - gleam) - even) * gleam ** 2;
     // Its lit side is as strong in the new color as it was in the old one: clay stays clay there, and only a real gleam is white. A gray thing cannot tell, so its light pales the color.
     const chroma = x > meanL && meanL < 1 ? isColored ? 1 - Math.max(0, 1 - (y * meanA + z * meanB) / strong / strong) * Math.min(1, (x - meanL) / LIT) : 1 - gleam ** 2 * 0.8 : targetL > 0 ? light / targetL : 0;
     const full = Math.min(1.25, Math.max(0.25, chroma));

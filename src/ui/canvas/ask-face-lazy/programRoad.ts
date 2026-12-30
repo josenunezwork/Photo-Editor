@@ -4,6 +4,7 @@
  * All else costs nothing beside the person's own plan; of many files it does three first.
  */
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
+import type { DeskFiles } from '@/lib/automation/askDesk/desk';
 import type { AskFaceDoubt, AskFaceEvent, AskFaceNew, AskPlan, AskRoad, AskRoadRun, AskSends, AskWish } from '@/lib/automation/askFace/askFace';
 import { rememberKeptWish, withTheEditBefore } from '@/lib/automation/askFace/editBefore';
 import { programBoxPort } from '@/lib/automation/program/programBoxPort';
@@ -117,7 +118,7 @@ export function programRoad(actions: CanvasActions): AskRoad {
       const { leastEdge = null } = (photos ?? mine).look, isWhole = hasEyes ? leastEdge !== null && leastEdge <= road!.MOST_EDGE : look.isWhole === true;
       return {
         short: `${COPY.short(writerName(writer), shown.length)}${hasEyes ? COPY.looksToo(road!.LOOKER) : ''}`, pictures: shown.map(({ jpeg }) => jpeg), ...(photos?.beside ? { needsPictures: true } : {}),
-        full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures ? photos.by ?? true : false, photos?.beside !== undefined).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [PROGRAM_BOX_COPY.marked] : []), ...(hasEyes && (pictures || shown.length === 0) ? [road!.photoSends(photos, files, shown.length > 0)] : [])].join('\n'),
+        full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures ? photos.by ?? true : false, photos?.beside !== undefined).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [PROGRAM_BOX_COPY.marked] : []), ...(hasEyes && (pictures || shown.length === 0) ? [road!.photoSends(photos, files, shown.length > 0, look.isMarked !== true)] : [])].join('\n'),
         text: wish => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(photos && wish.pictures ? road!.photoPage(page, photos.canPaint) : page, taskFor(mine, wish, []), [], PROGRAMS_FOR_A_WISH)}`,
       };
     },
@@ -244,13 +245,13 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     // In the click itself: the consent is for these words, this writer and this photo.
     const consent = isWish ? consentToWrite(writer, document?.id ?? 'files', photos ? 'always' : undefined) : null, says = programLive(send, { who: isWish ? writerName(writer) : null, files: over?.map(({ name }) => name) ?? null, allFiles: isFirstThree ? wish.files!.length : null });
     live = says;
-    const run = async (text: string, tools?: ProgramBoxTools): Promise<ProgramBoxOutcome> => {
+    const run = async (text: string, tools?: ProgramBoxTools, kept?: DeskFiles): Promise<ProgramBoxOutcome> => {
       isStillOpen();
       // Its layers are read while it runs, and only those of the photo in front can be.
       if (!over && (!photos?.flat || document!.layers.length > 1)) await inFront();
       was.program = text;
       // With the photo tools a run may have been handed stand-ins: only what the road calls finished is.
-      try { const ran = await runProgramOver({ port, program: text, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, ...(photos?.beside ? { beside: photos.beside.name } : {}), photo: desk!.photo } : null }); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
+      try { const ran = await runProgramOver({ port, program: text, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, ...(photos?.beside ? { beside: photos.beside.name } : {}), photo: desk!.photo, ...(kept ? { desk: kept } : {}) } : null }); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
     };
     try {
       if (isWish && !ai) throw new WriterError('failed');

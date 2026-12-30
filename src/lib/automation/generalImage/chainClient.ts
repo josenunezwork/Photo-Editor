@@ -49,9 +49,9 @@ async function gateway() {
 const statusOf = (error: unknown): number | null => (isRecord(error) && typeof error.status === 'number' ? error.status : null);
 /** The engine's refusal as the conductor knows it. What came back but could not be used is an ordinary error: another try may do. */
 function told(error: unknown): Error {
-  const { guess, lost, refusal, say, unusable, usd } = isRecord(error) ? error : {}, status = statusOf(error);
+  const { cut, guess, lost, passing, refusal, say, unusable, usd } = isRecord(error) ? error : {}, status = statusOf(error);
   const words = typeof say === 'string' && say ? say : status === 429 ? 'The engine is busy. Try again in a moment.' : status === 404 ? 'This engine is too old for jobs in steps. Restart it.' : 'The engine did not take the question.';
-  return Object.assign(status === 429 ? new NotSent(words) : unusable === true || status === 400 ? new Error(words) : new NoAnswer(words), { ...(typeof usd === 'number' ? { usd } : {}), ...(lost === true ? { isLost: true } : {}), ...(refusal === true ? { isRefusal: true } : {}), ...(guess === true ? { isGuess: true } : {}) });
+  return Object.assign(status === 429 ? new NotSent(words) : unusable === true || status === 400 ? new Error(words) : new NoAnswer(words), { ...(typeof usd === 'number' ? { usd } : {}), ...(lost === true ? { isLost: true } : {}), /* The answer was too long; or the same question may be answered the next time. */ ...(cut === true ? { isCut: true } : {}), ...(passing === true ? { isPassing: true } : {}), ...(refusal === true ? { isRefusal: true } : {}), ...(guess === true ? { isGuess: true } : {}) });
 }
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((done, fail) => {
@@ -83,7 +83,7 @@ export const engineAsk: ChainPorts['ask'] = async ({ for: what, model, page, pic
   let got: unknown;
   try { got = await request('chain/ask', { for: what, model, page, words, pictures: jpegs }, signal, ASK_MS); } catch (error) {
     signal.throwIfAborted();
-    throw statusOf(error) === null ? new NoAnswer('The connection to the engine broke before the answer was there.', { cause: error }) : told(error);
+    throw statusOf(error) === null ? Object.assign(new NoAnswer('The connection to the engine broke before the answer was there.', { cause: error }), { isPassing: true }) : told(error);
   }
   if (!isRecord(got) || typeof got.text !== 'string' || typeof got.usd !== 'number' || typeof got.ms !== 'number') throw new NoAnswer('The engine gave no answer that can be read.');
   return { text: got.text, usd: got.usd, ms: got.ms };

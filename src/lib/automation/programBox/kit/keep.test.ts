@@ -1,0 +1,86 @@
+import { expect, it } from 'vitest';
+
+import { KEPT, KEPT_LIST, nameOfOut } from '@/lib/automation/programBox/keptNames';
+
+import type { KitFolder, KitResult } from './folder';
+import { keepFor } from './keep';
+import { Mask } from './maskOf';
+import { known } from './photoTools';
+
+const photo = { width: 6, height: 4, left: 0, top: 0, data: new Uint8ClampedArray(96).fill(200) };
+/** What left one box, handed to the next one as the desk does. */
+function after(results: readonly KitResult[]): KitFolder {
+  const files = new Map(results.map((one) => [`${KEPT}${nameOfOut(one.name)!}.${one.name.split('.').at(-1)!}`, one]));
+  return { names: ['a.jpg', KEPT_LIST, ...files.keys()], open: null, results: [], readLayer: () => Promise.reject(new Error()), letters: () => null, print: () => undefined, read: (name) => { if (name === 'a.jpg') return Promise.resolve({ ...photo, data: photo.data.slice() }); const one = files.get(name)!; return Promise.resolve(one.kind === 'picture' ? { width: one.width, height: one.height, left: 0, top: 0, data: new Uint8ClampedArray(one.bytes) } : new Uint8Array(one.bytes)); } };
+}
+it('gives a cut-out back with its place and its foot, a mask as a mask, and values as they were', async () => {
+  const one = after([]), { keep } = keepFor(one);
+  keep('jar.png', { width: 2, height: 1, left: 3, top: 2, foot: 3, cutOff: ['left'], name: 'the jar', data: new Uint8ClampedArray([1, 2, 3, 0, 4, 5, 6, 255]) });
+  keep('spots', [[1, 2], [3, 4]]);
+  keep('m', new Mask(known({ ...photo }, { file: 'a.jpg' }), new Uint8Array(24).fill(90, 0, 5)));
+  const { kept } = keepFor(after(one.results));
+  expect(await kept('jar')).toMatchObject({ left: 3, top: 2, foot: 3, cutOff: ['left'], name: 'the jar', data: new Uint8ClampedArray([1, 2, 3, 0, 4, 5, 6, 255]) });
+  expect(await kept('spots')).toEqual([[1, 2], [3, 4]]);
+  const mask = await kept('m') as Mask;
+  expect(mask).toBeInstanceOf(Mask);
+  expect(mask.box).toEqual({ left: 0, top: 0, right: 5, bottom: 1 });
+  await expect(kept('lid')).rejects.toThrow('Nothing is kept as “lid”. Kept are: “jar”, “spots”, “m”');
+});
+it('gives a rough cut back with the places where it is not right yet', async () => {
+  const one = after([]), wrong = [{ left: 1, top: 1, right: 3, bottom: 2, what: 'missing' as const, say: 'the photo has its edge farther out here' }];
+  keepFor(one).keep('rough', new Mask(known({ ...photo }, { file: 'a.jpg' }), new Uint8Array(24).fill(255, 0, 9), wrong));
+  expect((await keepFor(after(one.results)).kept('rough') as Mask).wrong).toEqual(wrong);
+});
+it('marks what is kept once a stand-in was handed out, and nothing before that', () => {
+  const one = after([]);
+  let isStandingIn = false;
+  const { keep } = keepFor(one, () => isStandingIn);
+  keep('before', 1);
+  isStandingIn = true;
+  keep('later', 2);
+  expect(one.results.map((made) => (made.kind === 'file' ? new TextDecoder().decode(made.bytes) : ''))).toEqual(['{"is":"value","value":1}', '{"is":"value","value":2,"mayStandIn":true}']);
+});
+it('keeps lists and masks as they are meant, and says so where that cannot be', async () => {
+  const one = after([]), { keep } = keepFor(one), size = { width: 2, height: 1 };
+  keep('map', new Map([['a', new Set([1, 2])]]));
+  keep('soft', { ...size, data: Float32Array.from([0.4, 200.6]) });
+  expect(() => { keep('no', [1, NaN]); }).toThrow('holds NaN');
+  expect(() => { keep('share', { ...size, data: Float32Array.from([0, 0.9]) }); }).toThrow('Multiply it by 255');
+  const { kept } = keepFor(after(one.results));
+  expect(await kept('map')).toEqual([['a', [1, 2]]]);
+  expect((await kept('soft') as Mask).data).toEqual(new Uint8Array([0, 201]));
+});
+it('gives a mask back on the picture it was made of, and says it when that is another one by now', async () => {
+  const said: string[] = [], made = { ...photo, data: photo.data.slice() }, one = after([]), first = keepFor(one);
+  first.keep('work', made);
+  first.keep('m', new Mask(made, new Uint8Array(24).fill(255, 0, 5)));
+  expect(await keepFor(after(one.results)).kept('m')).toBeInstanceOf(Mask);
+  const heard = (results: readonly KitResult[]): KitFolder => ({ ...after(results), print: (line) => { said.push(line); } }), later = after([]);
+  keepFor(later).keep('work', { ...photo, data: new Uint8ClampedArray(96).fill(9) });
+  expect(await keepFor(heard([...one.results, ...later.results])).kept('m')).toBeInstanceOf(Mask);
+  expect(said.at(-1)).toContain('has changed since the mask');
+  const small = after([]);
+  keepFor(small).keep('work', { width: 3, height: 2, left: 0, top: 0, data: new Uint8ClampedArray(24).fill(9) });
+  const alone = await keepFor(heard([...one.results, ...small.results])).kept('m') as Mask;
+  expect([alone.width, alone.height, alone.data.length]).toEqual([6, 4, 24]);
+  expect(said.at(-1)).toContain('has another size');
+  expect(() => alone.smooth(4)).toThrow("maskOf(photo, await kept('m'))");
+  const gone = await keepFor(heard(one.results.filter(({ name }) => !name.includes('work')))).kept('m') as Mask;
+  expect(gone.data.length).toBe(24);
+  expect(said.at(-1)).toContain('is no longer kept');
+});
+it('gives a mask of a kept crop back at the place of the crop, and one that was kept before its picture with its tools', async () => {
+  const one = after([]), { keep } = keepFor(one), crop = { ...photo, left: 30, top: 15, data: photo.data.slice() };
+  keep('m', new Mask(crop, new Uint8Array(24).fill(255)));
+  keep('part', crop);
+  const mask = await keepFor(after(one.results)).kept('m') as Mask;
+  expect(mask).toBeInstanceOf(Mask);
+  expect(mask.cut('the part')).toMatchObject({ left: 30, top: 15 });
+});
+it('names what cannot be kept, and gives a box back as `seen` gave it', async () => {
+  const one = after([]), { keep } = keepFor(one), round: unknown[] = [];
+  round.push(round);
+  for (const wrong of [round, 10n, [() => 1]]) expect(() => { keep('v', wrong); }).toThrow('“v”');
+  keep('box', [1, 2, 3, 4]);
+  expect(await keepFor(after(one.results)).kept('box')).toMatchObject({ left: 1, bottom: 4 });
+});

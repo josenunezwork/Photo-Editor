@@ -30,6 +30,8 @@ const ANYWHERE = 0;
 /** The shadow at the foot goes with the thing; or one anywhere beside it gets its light back first, for a wall has edges that no filling draws as well. */
 type Way = 'foot' | 'lit';
 const NO_WAY = '`imagine` is the way here.';
+/** Thin things go on any ground, and nothing is drawn for it. */
+const THIN = 'Letters, a line, a scratch or a small mark go here too, to the pixel: `clear(photo, maskOf(photo, thatPlace).letters())`; for anything larger';
 
 /** A step of light at the edge of a filling runs out over so much of the photo's long side. */
 const SEAM = 0.006;
@@ -125,7 +127,7 @@ const whereIn = ({ height, width }: Pixels, { at: [left, top, right, bottom] }: 
 
 export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cutout, fill }, signal) => {
   const no = (say: string) => ({ ok: false, say: `clear: ${say}`, usd: 0 }) as const;
-  if (!fill) return no(`the ground here is not even. ${NO_WAY}`);
+  if (!fill) return no(`the ground here is not even. ${THIN} ${NO_WAY}`);
   const small = scaled(photo, PLAN), by = small.width / photo.width, size = small.width * small.height, empty = (): Mark => new Uint8Array(size), draw = (mark: Mark, place: readonly number[]): Mark => { markPlace(mark, small, place.map((one) => one * by)); return mark; };
   const exact = empty(), lifted = empty(), named = empty(), cutKept = empty(), aside = empty(), outlines: Mark[] = [], traces: (Mark | null)[] = [];
   // A box round a thing has its own room; an outline and a cut-out may miss some of it.

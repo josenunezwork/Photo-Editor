@@ -97,6 +97,8 @@ export interface PassJob {
   readonly wish: string;
   readonly run: (program: string, tools: ProgramBoxTools) => Promise<ProgramBoxOutcome>;
   readonly photo: (name: string) => Promise<Pixels | null>;
+  /** A thing that a program made itself and kept, as it lies in a photo of that size; null when it is none (askDesk/desk.ts). */
+  readonly madeThing?: (name: string, on: Size) => Thing | null;
   readonly memory: Memory;
   readonly ports: ToolPorts;
   readonly cutOut: CutOut;
@@ -120,7 +122,7 @@ export interface PassJob {
   readonly onStep?: (step: Step) => void;
 }
 
-interface Real { readonly step: Step; /** It works on what an earlier step gave, and not on a file. */ readonly isMade: boolean; readonly photo: Pixels; readonly print: string; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
+interface Real { readonly step: Step; /** It works on what an earlier step gave, and not on a file. */ readonly isMade: boolean; /** Whatever is found is wanted, to be mended. */ readonly isRough: boolean; readonly photo: Pixels; readonly print: string; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
 
 export const hashOf = async (...parts: readonly (string | Uint8Array | Uint8ClampedArray)[]): Promise<string> => {
   const each = await Promise.all(parts.map((one) => crypto.subtle.digest('SHA-256', (typeof one === 'string' ? new TextEncoder().encode(one) : new Uint8Array(one.buffer, one.byteOffset, one.byteLength)) as Uint8Array<ArrayBuffer>)));
@@ -215,6 +217,14 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
   };
 }
 
+/** What a refused cut had, handed over to be mended: the step is done, and its doubt stays with whatever is made of it, so that it never passes for a clean cut. */
+function asRough(step: Step, nearly: Nearly, on: Size): void {
+  step.state = 'done'; step.made = { thing: nearly.thing, on: { width: on.width, height: on.height } }; step.nearly = nearly;
+  step.said = `cutOut “${step.words}”: refused, and given as a mask that is not good yet. ${nearly.why}`;
+  step.doubt = `The outline of ${step.words} did not come out right by itself and was mended. Please look close at its edge.`;
+}
+const withoutPaint = ({ paint: _, ...ports }: ToolPorts): ToolPorts => ports;
+
 /** All at once, but cut-outs that may be of one thing one after the other: what the first one buys serves the next. */
 function oneByOne(all: readonly Real[]): Real[][] {
   const rounds: Real[][] = [];
@@ -259,12 +269,13 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     let gave: 'nothing' | 'drawing' | 'cut-out' = 'nothing', isOpen = false;
     without?.clear();
     const answer: ProgramBoxTools['answer'] = async (question) => {
-      const { box, keep, keepPlaces = [], of, own, places = [], see, tool, words } = question;
+      const { box, keep, keepPlaces = [], of, own, places = [], rough = false, see, tool, words } = question;
       const refused = wordsRefused(words, program, wish);
       if (refused) return { header: { refused } };
       // Pixels a program put together may hold a stand-in, once it was handed one.
       const standsIn = gave !== 'nothing', main = own ? { pixels: { width: own.width, height: own.height, data: new Uint8ClampedArray(own.data.buffer, own.data.byteOffset, own.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, print: await hashOf(`${own.width.toString()} ${own.height.toString()}`, own.data), said: madeOf(job.read?.() ?? []), from: job.read?.() ?? [], lifted: null } : await really(of as PictureRef);
-      const others = await Promise.all(see.map(really)), kept = await Promise.all(keep.map(really)), isReal = main !== null && !(own && standsIn) && others.every((one) => one !== null) && kept.every((one) => one?.lifted);
+      const asThing = async (ref: PictureRef): ReturnType<typeof really> => { const one = await really(ref), thing = one && !one.lifted && main && 'file' in ref ? job.madeThing?.(ref.file, main.pixels) : null; return one && thing ? { ...one, print: await hashOf(one.print, JSON.stringify(thing.box)), lifted: { thing, on: { width: main!.pixels.width, height: main!.pixels.height } } } : one; };
+      const others = await Promise.all(see.map(asThing)), kept = await Promise.all(keep.map(asThing)), isReal = main !== null && !(own && standsIn) && others.every((one) => one !== null) && kept.every((one) => one?.lifted);
       const standIn = async (): Promise<Awaited<ReturnType<ProgramBoxTools['answer']>>> => {
         if (tool !== 'cutOut') { if (gave === 'nothing') gave = 'drawing'; return { header: { same: true } }; }
         gave = 'cut-out';
@@ -273,10 +284,15 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         const part = from ? cut(from, { left, top, right: left + width, bottom: top + height }) : { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
         return { header: { left, top, width: part.width, height: part.height, foot: top + part.height, cutOff: [] }, data: bytesOf(part) };
       };
+      // What is kept there is no stand-in: no other pass makes a thing of it.
+      if (kept.some((one, n) => one && !one.lifted && 'file' in keep[n]!)) return { header: { refused: 'What is to go or to stay is no thing that lies in this photo: it needs clear pixels around it, and its place, left and top, as in the photo.' } };
       if (!isReal) { isOpen = true; return standIn(); }
       if (kept.some((one) => one!.lifted!.on.width !== main.pixels.width || one!.lifted!.on.height !== main.pixels.height)) return { header: { refused: tool === 'clear' ? 'clear takes things away from the very photo they were cut out of, and this picture has another size.' : '`keep` holds things of the very photo that imagine changes. Let imagine change that photo first, and lay it into another picture afterwards.' } };
       // What decides the answer decides the key: the place counts for a drawing, too.
-      const key = await hashOf(JSON.stringify([tool, words, box, ...(tool === 'clear' ? [places, keepPlaces] : [])]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), before = steps.get(key);
+      const plainKey = await hashOf(JSON.stringify([tool, words, box, ...(tool === 'clear' ? [places, keepPlaces] : [])]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), plain = steps.get(plainKey), key = rough && plain?.state !== 'done' ? await hashOf('rough', plainKey) : plainKey;
+      // A refused cut is there already, and handed over as it is.
+      if (rough && plain?.state === 'refused' && plain.nearly && !steps.has(key)) { const { doubt: _, ...of } = plain; const step: Step = { ...of, key, usd: 0, ms: 0 }; asRough(step, plain.nearly, main.pixels); steps.set(key, step); onStep?.(step); }
+      const before = steps.get(key);
       if (before) asked.add(before);
       if (before?.state === 'refused') {
         if (!without) return { header: { refused: before.said } };
@@ -286,15 +302,15 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       if (before?.state === 'done' && before.made) {
         if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
-        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key }, data: bytesOf(pixels) };
+        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough ? { wrong: before.nearly?.wrong ?? [] } : {}) }, data: bytesOf(pixels) };
       }
       const free = tool === 'imagine' && !before && !job.isLast && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
       if (free !== null) return { header: { refused: free } };
       const step: Step = before ?? { key, tool, words, ...(tool === 'clear' ? { takes: kept.map((one) => one!.print) } : {}), of: main.said, from: [...new Set([main, ...others, ...kept].flatMap((one) => one!.from))], at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
       steps.set(key, step); asked.add(step);
       if (!before) onStep?.(step);
-      noted.set(key, { step, isMade: 'step' in of, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
-        ? job.cutOut({ photo: main.pixels, words, box: box! }, ports, signal)
+      noted.set(key, { step, isMade: 'step' in of, isRough: rough, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
+        ? job.cutOut({ photo: main.pixels, words, box: box! }, rough ? withoutPaint(ports) : ports, signal)
         : tool === 'clear' ? (job.clear?.({ photo: main.pixels, places, things: kept.map((one) => one!.lifted!.thing), keep: [...keepPlaces, ...others.flatMap((one) => one!.lifted?.thing ?? [])] }, ports, signal) ?? Promise.resolve({ ok: false, say: 'clear: the ground here is not even. `imagine` is the way here.', usd: 0 }))
         : job.imagine({ photo: main.pixels, words, see: others.map((one) => one!.pixels), keep: kept.map((one) => one!.lifted!.thing), at: box }, ports, signal)) });
       return standIn();
@@ -313,7 +329,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     if (!todo.length || pass >= MOST_PASSES) throw failure ?? new ProgramBoxError('program', isOpen && !todo.length ? 'Its steps wait for each other without end' : `It needs more than ${MOST_PASSES.toString()} rounds of cutOut, clear and imagine. Ask for what does not depend on another picture at once, one after the other in the program.`);
     for (const round of oneByOne(todo)) {
       const gate = gateFor(job, round.length);
-      await Promise.all(round.map(async ({ isMade, others, photo: of, print, run, step }) => {
+      await Promise.all(round.map(async ({ isMade, isRough, others, photo: of, print, run, step }) => {
         const from = Date.now();
         step.state = 'doing'; onStep?.(step);
         try {
@@ -321,7 +337,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
           step.usd += usd;
           if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; }
           // A second step that finds nothing to do must not take the good first one with it.
-          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
+          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && isRough) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {
           step.state = 'noted';
           // The program can do without it, or say so: that is for its writer to decide.

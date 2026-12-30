@@ -2968,6 +2968,7 @@ export default defineConfig(({ command }) => {
           if (id.includes('/docs/manual/')) return 'menu-rare-manual';
           if (id.includes('/src/lib/automation/programBox/kit/PAGE.md')) return 'menu-rare-program-box';
           if (id.includes('/src/lib/automation/programBox/kit/PHOTO.md')) return 'menu-rare-ask-steps';
+          if (id.includes('/src/lib/automation/askDesk/DESK.md')) return 'menu-rare-ask-steps';
           // LiteRT's JS runtime is reachable only through the exact reviewed
           // local segmentation runtime above; model and WASM retain their
           // separately reviewed first-use paths.
