@@ -48,10 +48,11 @@ export function takeCells({ width, height }: Size, state: Uint8Array, view: Hole
   }
 }
 
-/** Takes the shadow that the mark left out into the hole: changes `state`. Whether there was one. `foot`: as of `shadowBeside`. */
-export function takeShadow(image: TextureFillImage, state: Uint8Array, foot?: number): boolean {
+interface Shade { readonly view: HoleView; readonly across: number; readonly cells: Uint8Array; readonly missing: Float32Array }
+/** The shadow beside the hole that the mark left out. `foot`: as of `shadowBeside`. */
+function shadeOf(image: TextureFillImage, state: Uint8Array, foot?: number): Shade | null {
   const { width, height, data } = image, box = holesOf(state, null, width).get(0), long = box ? Math.max(box.x1 - box.x0, box.y1 - box.y0) : 0;
-  if (!box || long < LEAST_LONG) return false;
+  if (!box || long < LEAST_LONG) return null;
   const f = Math.max(1, long / CELLS), x0 = Math.max(0, box.x0 - AROUND * long), y0 = Math.max(0, box.y0 - AROUND * long);
   const w = Math.floor((Math.min(width, box.x1 + AROUND * long) - x0) / f), h = Math.floor((Math.min(height, box.y1 + AROUND * long) - y0) / f), n = Math.min(4, Math.ceil(f));
   const rgba = new Float32Array(w * h * 4), hole = new Uint8Array(w * h), closed = new Uint8Array(w * h);
@@ -65,8 +66,30 @@ export function takeShadow(image: TextureFillImage, state: Uint8Array, foot?: nu
     rgba[q * 4] = r / n ** 2; rgba[q * 4 + 1] = g / n ** 2; rgba[q * 4 + 2] = b / n ** 2;
     hole[q] = Number(2 * inside >= n ** 2); closed[q] = Number(other > 0);
   }
-  const shadow = shadowBeside(rgba, w, h, hole, closed, foot);
-  if (!shadow) return false;
-  takeCells(image, state, { x: x0, y: y0, w: w * f, h: h * f }, shadow, w);
+  const missing = new Float32Array(w * h * 3), cells = shadowBeside(rgba, w, h, hole, closed, foot, missing);
+  return cells && { view: { x: x0, y: y0, w: w * f, h: h * f }, across: w, cells, missing };
+}
+
+/** Takes that shadow into the hole: changes `state`. Whether there was one. */
+export function takeShadow(image: TextureFillImage, state: Uint8Array, foot?: number): boolean {
+  const shade = shadeOf(image, state, foot);
+  if (shade) takeCells(image, state, shade.view, shade.cells, shade.across);
+  return shade !== null;
+}
+
+/** Light is counted as in `shadowBeside`: a share of it, of what a screen shows to this power. */
+const SCREEN = 2.2;
+/** Gives that shadow its light back instead, so that boards and edges in it stay the photo's own: changes `image`. Whether there was one. */
+export function lightShadow({ data, height, width }: TextureFillImage, state: Uint8Array, foot?: number): boolean {
+  const shade = shadeOf({ data, height, width }, state, foot);
+  if (!shade) return false;
+  const { across, missing, view } = shade, down = missing.length / 3 / across, at = (i: number, j: number, c: number): number => missing[(Math.min(down - 1, Math.max(0, j)) * across + Math.min(across - 1, Math.max(0, i))) * 3 + c]!;
+  for (let y = Math.max(0, Math.floor(view.y)); y < Math.min(height, view.y + view.h); y += 1) {
+    const v = ((y + 0.5 - view.y) * down) / view.h - 0.5, j = Math.floor(v), t = v - j;
+    for (let x = Math.max(0, Math.floor(view.x)); x < Math.min(width, view.x + view.w); x += 1) {
+      const u = ((x + 0.5 - view.x) * across) / view.w - 0.5, i = Math.floor(u), s = u - i, p = y * width + x;
+      if (state[p] === FILL_KNOWN) for (let c = 0; c < 3; c += 1) { const by = (at(i, j, c) * (1 - s) + at(i + 1, j, c) * s) * (1 - t) + (at(i, j + 1, c) * (1 - s) + at(i + 1, j + 1, c) * s) * t; if (by > 0) data[p * 4 + c] = Math.min(255, Math.round(data[p * 4 + c]! * Math.exp(by / SCREEN))); }
+    }
+  }
   return true;
 }
