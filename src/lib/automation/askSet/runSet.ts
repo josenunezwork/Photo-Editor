@@ -52,14 +52,31 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   });
   goesOn();
 
+  const made = new Map<string, Extract<RunOne, { made: object }>>();
   /** Seen as a product, though the device could not cut it out whole: a box may help. */
   const toMend = new Map<string, string>();
   for (const name of readable) {
     const { not, sides } = known.get(name)!, { is } = sorted.get(name)!;
-    if (is === 'amid') toMend.set(name, 'other things are around it');
-    else if (is !== 'product') leave.set(name, NOT_A_PRODUCT[is]);
+    if (is !== 'product' && is !== 'amid') leave.set(name, NOT_A_PRODUCT[is]);
     else if (not === 'fills') leave.set(name, whyNot('fills'));
-    else if (not !== null && not !== 'text') toMend.set(name, whyNot(not, sides));
+    else if (is === 'product' && not !== null && not !== 'text') toMend.set(name, whyNot(not, sides));
+  }
+  /** What one photo needs for itself, said by somebody who sees it, and what came of it so far. */
+  const askOwn = async (name: string, why: string): Promise<ReturnType<typeof ownIn>> => {
+    const photo = known.get(name)!, was = made.get(name), small = await ports.small({ name }, OWN_EDGE);
+    return ownIn(await ports.ask({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, signal), photo, photo.width / small.width);
+  };
+  // One thing among others gets its box before anything else: its size counts for the size of all.
+  const amid = readable.filter((name) => sorted.get(name)!.is === 'amid' && !leave.has(name));
+  await each(amid, AT_ONCE, async (name) => {
+    goesOn();
+    const said = await askOwn(name, 'other things are around it');
+    if (said && 'own' in said && said.own.box) owns.set(name, { box: said.own.box, near: true }); else leave.set(name, said && 'leave' in said ? said.leave : whyNot('look'));
+  });
+  for (const name of amid.filter((one) => owns.has(one))) {
+    goesOn();
+    const now = await ports.know(name, owns.get(name)!, signal);
+    if (now.not === null || now.not === 'text') known.set(name, now); else leave.set(name, whyNot(now.not, now.sides));
   }
   const ready = readable.filter((name) => !leave.has(name) && !toMend.has(name));
   tell({ kind: 'sorted', fit: ready.length + toMend.size, alone: leave.size });
@@ -97,7 +114,6 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   }
   tell({ kind: 'wrote', three });
 
-  const made = new Map<string, Extract<RunOne, { made: object }>>();
   let done = 0;
   for (const name of ready) {
     const one = await run(program, name);
@@ -128,27 +144,27 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   goesOn();
 
   // One more try, each with its own small change. The program and its numbers stay, so nothing that comes out right here is off from the set.
-  const again: string[] = [], first = new Map(made);
+  const again: string[] = [], first = new Map(made), firstOwns = new Map(owns), back = (name: string): void => { const was = firstOwns.get(name); if (was) owns.set(name, was); else owns.delete(name); };
   await each([...toMend], AT_ONCE, async ([name, why]) => {
     goesOn();
-    const photo = known.get(name)!, was = made.get(name), small = await ports.small({ name }, OWN_EDGE);
-    const said = ownIn(await ports.ask({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, signal), photo, photo.width / small.width);
-    if (said && 'own' in said) { owns.set(name, said.own.box && sorted.get(name)!.is === 'amid' ? { ...said.own, near: true } : said.own); again.push(name); tell({ kind: 'again', name, why }); return; }
-    if (!was) leave.set(name, said?.leave ?? why);
+    const said = await askOwn(name, why);
+    // A box for one thing among others stays until another one is given.
+    if (said && 'own' in said) { owns.set(name, { ...owns.get(name), ...said.own }); again.push(name); tell({ kind: 'again', name, why }); return; }
+    if (!made.has(name)) leave.set(name, said?.leave ?? why);
   });
   // In the order of the photos, whichever answer came first.
   const second = new Map<string, string>();
   for (const name of files.filter((one) => again.includes(one))) {
     const own = owns.get(name)!;
-    if (own.box || own.even || own.solid) { const now = await ports.know(name, own, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); owns.delete(name); continue; } }
+    if (own.box || own.even || own.solid) { const now = await ports.know(name, own, signal); if (now.not !== null && now.not !== 'text') { second.set(name, whyNot(now.not, now.sides)); back(name); continue; } }
     const one = await run(program, name);
-    if (one.made) made.set(name, one); else { second.set(name, one.why); owns.delete(name); }
+    if (one.made) made.set(name, one); else { second.set(name, one.why); back(name); }
   }
-  const redone = again.filter((name) => owns.has(name)), seenAgain = await look(redone), oddNow = oddOnes();
+  const redone = again.filter((name) => !second.has(name)), seenAgain = await look(redone), oddNow = oddOnes();
   for (const name of redone) {
     const now = seenAgain.get(name)!, before = seen.get(name), was = first.get(name);
     // The one with less wrong counts, not the newer one.
-    if (was && before && now.bad >= before.bad && !now.ok) { made.set(name, was); owns.delete(name); } else seen.set(name, now);
+    if (was && before && now.bad >= before.bad && !now.ok) { made.set(name, was); back(name); } else seen.set(name, now);
   }
 
   const rows = files.map((name): SetRow => {

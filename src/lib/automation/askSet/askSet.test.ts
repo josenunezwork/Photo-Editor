@@ -86,6 +86,12 @@ describe('one sentence for a whole set', () => {
     await expect(runSet(job, 'page', busy.ports, on())).rejects.toThrow('too busy');
     expect(busy.asked.filter((one) => one === 'program')).toHaveLength(1); expect(busy.kept.size).toBe(0);
   });
+  it('gives one product among other things its box before the program is written', async () => {
+    const how: unknown[] = [], { asked, ports } = desk({ ask: ({ for: what }) => (what === 'sort' ? '[{"n":1,"is":"amid","what":"a soap"},{"n":2,"is":"product","what":"b"}]' : what === 'own' ? '{"box": [1, 1, 7, 7]}' : undefined) }), know: SetPorts['know'] = (name, own, signal) => { if (own.box) how.push([name, own]); return ports.know(name, own, signal); };
+    const { rows } = await runSet({ ...job, files: files.slice(0, 2) }, 'page', { ...ports, know }, on());
+    expect(asked.slice(0, 3)).toEqual(['sort', 'own', 'program']); expect(how).toEqual([['1.jpg', { box: { left: 50, top: 50, right: 350, bottom: 350 }, near: true }]]);
+    expect(rows.map(({ state }) => state)).toEqual(['good', 'good']);
+  });
   it('does not call right what nobody has looked at', async () => {
     const { rows } = await runSet(job, 'page', desk({ ask: ({ for: what }) => (what === 'look' ? 'I cannot see that.' : undefined) }).ports, on());
     expect(rows.every(({ state }) => state === 'check')).toBe(true);
