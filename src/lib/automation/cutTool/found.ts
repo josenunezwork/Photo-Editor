@@ -5,7 +5,7 @@ import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import { grown } from './grown';
 
-export interface Found { readonly area: Box; readonly cover: Uint8Array; /** The long side of the grid it was found on. */ readonly grid: number; readonly loose: number; /** The share of it that the finder saw through and its colors filled. */ readonly filled?: number }
+export interface Found { readonly area: Box; readonly cover: Uint8Array; /** The long side of the grid it was found on. */ readonly grid: number; readonly loose: number; /** The share of it that the finder saw through and its colors filled. */ readonly filled?: number; /** Another finder saw something with it that was left out. */ readonly isLeftOut?: boolean }
 
 /** A part this small beside the largest is a crumb; and so much of a part must lie in the box to be meant. */
 const CRUMB = 0.004, MEANT = 0.5;
