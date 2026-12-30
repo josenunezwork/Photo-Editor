@@ -2,6 +2,7 @@
  * The commands that work outside of the box: `cutOut`, `imagine`, and `clear` where the ground is not even. A program asks, the app does it and remembers it
  * (askRoad/passes.ts). In a first pass the app may answer with a stand-in; a program cannot tell, and need not.
  */
+import { withoutHaze } from './evenRim';
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
 import { laidIn, Mask, type WrongPlace } from './maskOf';
 import { partsBack } from './keptParts';
@@ -97,7 +98,7 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     failed(header);
     const { cutOff = [], foot, height, left, step, top, width } = header as { cutOff?: string[]; foot: number; height: number; left: number; step?: string; top: number; width: number };
     if (rough) return new Mask(of, laidIn(of, (p) => payload[p * 4 + 3]!, { left, top, width, height }), (header.wrong as WrongPlace[] | undefined) ?? []);
-    return known({ width, height, left: left + (of.left || 0), top: top + (of.top || 0), data: payload, name: said.slice(0, 60), foot: foot + (of.top || 0), cutOff }, step === undefined ? { standIn: true } : { step });
+    return known(withoutHaze(of, { width, height, left: left + (of.left || 0), top: top + (of.top || 0), data: payload, name: said.slice(0, 60), foot: foot + (of.top || 0), cutOff }), step === undefined ? { standIn: true } : { step });
   }
   const listOf = (value: unknown, called: string, most: number): PictureRef[] => {
     const all = value === undefined ? [] : Array.isArray(value) ? value as Picture[] : [value as Picture];
