@@ -41,6 +41,17 @@ it('fills what is half there in a solid thing before it is looked at part by par
   expect(paint).toHaveBeenCalled();
 });
 
+it('fills pale print close behind a hard edge, and leaves a soft edge soft', async () => {
+  const photo = blank(1000, 500), pixels = blank(900, 400), at = (x: number, y: number): number => (y * 900 + x) * 4 + 3;
+  photo.data.fill(255); pixels.data.fill(255);
+  // Its right edge is soft over eight pixels; its print is half clear six pixels behind the hard top edge.
+  for (let y = 0; y < 400; y += 1) for (let x = 892; x < 900; x += 1) pixels.data[at(x, y)] = 30 * (900 - x);
+  for (let x = 300; x < 312; x += 1) pixels.data[at(x, 6)] = 150;
+  const free = { ok: true, use: 'look', say: ['x'], thing: 'purse', left: 50, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 50, top: 50, right: 950, bottom: 450 } } };
+  const got = await cutOut({ photo, words: 'the purse', box: { left: 40, top: 40, right: 960, bottom: 460 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), ask: ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: JSON.stringify(page.startsWith('You check') ? { why: 'nothing', whole: 'yes', only: 'yes' } : { inside: 'a purse', is: 'it', clear: false }) }) } as unknown as ToolPorts, new AbortController().signal);
+  expect([at(305, 6), at(894, 200)].map((one) => got.ok && got.made.pixels.data[one])).toEqual([255, 180]);
+});
+
 it.each([
   ['the pink bar on the right together with its faint reflection on the table below it', 'the pink bar on the right'],
   ['the mug and its soft shadow', 'the mug'],

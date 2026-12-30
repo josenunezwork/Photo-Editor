@@ -86,15 +86,34 @@ function compared(photo: Pixels, asked: Box, one: Laid): { readonly small: Pixel
 
 /** A closed clear place smaller than this share of the thing, or than so many pixels, is a speck in its print, and no opening. */
 const SPECK = 0.00005, SPECK_LEAST = 4;
+/** From this step on, a half-clear place is no edge when at least half of the rim around it is full at the same depth: it is print as pale as the ground. A soft edge is full nowhere at that depth. */
+const HARD = 4, FULL_AROUND = 0.5;
+function paleInRim(cover: (p: number) => number, far: ArrayLike<number>, width: number, height: number, deep: number): Set<number> {
+  const row = width + 1, all = new Uint32Array(row * (height + 1)), full = new Uint32Array(all.length), found = new Set<number>(), reach = 3 * deep;
+  for (let depth = HARD; depth <= deep; depth += 1) {
+    const pale: number[] = [];
+    for (let p = 0; p < far.length; p += 1) {
+      const at = p + row + (p - p % width) / width + 1, isHere = far[p] === depth, isFull = isHere && cover(p) > 250;
+      all[at] = all[at - 1]! + all[at - row]! - all[at - row - 1]! + Number(isHere);
+      full[at] = full[at - 1]! + full[at - row]! - full[at - row - 1]! + Number(isFull);
+      if (isHere && !isFull) pale.push(p);
+    }
+    for (const p of pale) {
+      const x = p % width, y = (p - x) / width, l = Math.max(0, x - reach), r = Math.min(width, x + reach + 1), t = Math.max(0, y - reach) * row, b = Math.min(height, y + reach + 1) * row, within = (sums: Uint32Array): number => sums[b + r]! - sums[t + r]! - sums[b + l]! + sums[t + l]!;
+      if (within(full) >= FULL_AROUND * within(all)) found.add(p);
+    }
+  }
+  return found;
+}
 /** Deeper inside than its edge it gets the photo's pixels in full. Where the photo ends it, there is no edge. */
 function solid(photo: Pixels, { left, pixels, report: { cutOff }, top }: CutThing): Pixels {
   const { height, width } = pixels, data = pixels.data.slice(), deep = Math.max(3, Math.round(Math.max(width, height) / 90)), clear = Uint8Array.from({ length: width * height }, (_, p) => Number(pixels.data[p * 4 + 3]! < 25)), { components, labels } = labelComponents(clear, width, height, 4), least = Math.max(SPECK_LEAST, (clear.length - clear.reduce((sum, one) => sum + one, 0)) * SPECK);
   const open = new Set(components.filter(({ pixels: many, touchesFrame }) => touchesFrame || many >= least).map(({ id }) => id)), far = stepsTo((p) => open.has(labels[p]!), width, height, deep + 1);
-  for (let p = 0; p < far.length; p += 1) {
-    const x = p % width, y = (p - x) / width, rim = Math.min(cutOff.includes('left') ? Infinity : x + 1, cutOff.includes('right') ? Infinity : width - x, cutOff.includes('top') ? Infinity : y + 1, cutOff.includes('bottom') ? Infinity : height - y);
-    if (data[p * 4 + 3] === 255 || Math.min(far[p]!, rim) <= deep) continue;
-    const from = ((y + top) * photo.width + x + left) * 4;
-    data.set(photo.data.subarray(from, from + 3), p * 4); data[p * 4 + 3] = 255;
+  const steps = Float64Array.from(far, (step, p) => { const x = p % width, y = (p - x) / width; return Math.min(step, cutOff.includes('left') ? Infinity : x + 1, cutOff.includes('right') ? Infinity : width - x, cutOff.includes('top') ? Infinity : y + 1, cutOff.includes('bottom') ? Infinity : height - y); }), pale = paleInRim((p) => data[p * 4 + 3]!, steps, width, height, deep);
+  for (let p = 0; p < steps.length; p += 1) {
+    if (data[p * 4 + 3] === 255 || (steps[p]! <= deep && !pale.has(p))) continue;
+    const x = p % width, from = ((p - x) / width + top) * photo.width + x + left;
+    data.set(photo.data.subarray(from * 4, from * 4 + 3), p * 4); data[p * 4 + 3] = 255;
   }
   return { width, height, data };
 }
