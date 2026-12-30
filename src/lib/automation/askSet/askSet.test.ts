@@ -5,7 +5,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { howEven, measureSetPhoto, standsOut, usualOf } from './measure';
 import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
 import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
-import { runSet } from './runSet';
+import { runSet, withEdges } from './runSet';
 import { shareOfThing } from './mostLost';
 import { threeThatDiffer } from './three';
 import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts, SetRow } from './types';
@@ -268,4 +268,10 @@ describe('a set side by side', () => {
     expect(sideBySide(18, 48 * GB)).toEqual({ cuts: 3, asks: 6 });
     expect(sideBySide(30, 96 * GB)).toEqual({ cuts: 3, asks: 12 });
   });
+});
+
+it('takes a box that grazes the found product out past its edge, and leaves a side that is meant to cut something off', () => {
+  // Found from 200 to 800 across and 100 to 900 down, with a stand below the product.
+  const found = { width: 1000, height: 1000, facts: { ...USUAL, box: { left: 0.2, top: 0.1, right: 0.8, bottom: 0.9 } } };
+  expect(withEdges({ box: { left: 190, top: 100, right: 795, bottom: 820 }, even: true }, found)).toEqual({ box: { left: 190, top: 100, right: 810, bottom: 820 }, even: true });
 });

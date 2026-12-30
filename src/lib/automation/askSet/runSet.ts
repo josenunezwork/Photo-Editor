@@ -49,6 +49,15 @@ function isFoundAt({ facts, height, not, width }: PhotoFacts, box: Box): boolean
   return both > (size(one) + size(box) - both) * 0.75;
 }
 
+/** A place that is read off a small picture is a few pixels off. A side of the box that would cut so little into what the device found goes out past it, by the same share of the longer side. */
+const READ_OFF = 0.01;
+export function withEdges(own: Own, { facts, height, width }: Pick<PhotoFacts, 'facts' | 'height' | 'width'>): Own {
+  const { box } = own, off = Math.max(width, height) * READ_OFF;
+  if (!box || !facts) return own;
+  const out = (side: number, found: number, way: 1 | -1, most: number): number => { const inside = (found - side) * way; return inside > 0 && inside < off ? Math.min(most, Math.max(0, Math.round(found + way * off))) : side; };
+  return { ...own, box: { left: out(box.left, facts.box.left * width, -1, width), top: out(box.top, facts.box.top * height, -1, height), right: out(box.right, facts.box.right * width, 1, width), bottom: out(box.bottom, facts.box.bottom * height, 1, height) } };
+}
+
 /** The first thing that went wrong ends all that is under way: nothing more is asked or paid. */
 interface UnderWay { broke: { readonly by: unknown } | null }
 export async function runSet(job: SetJob, page: string, ports: SetPorts, signal: AbortSignal, tell: (event: SetEvent) => void = () => undefined): Promise<SetEnd> {
@@ -73,7 +82,8 @@ async function setOf({ files, lists, words }: SetJob, page: string, ports: SetPo
   /** What one photo needs for itself, said by somebody who sees it, and what came of it so far. */
   const askOwn = async (name: string, why: string): Promise<ReturnType<typeof ownIn>> => {
     const photo = known.get(name)!, was = made.get(name), small = await ports.small({ name }, OWN_EDGE);
-    return asked({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what was cut out of it, on a strong color that shows its holes; the third is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [onStrong(await ports.small({ aloneIn: was.made.kept }, OWN_EDGE)), await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, (text) => ownIn(text, photo, photo.width / small.width), (one) => one === null);
+    const said = await asked({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what was cut out of it, on a strong color that shows its holes; the third is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [onStrong(await ports.small({ aloneIn: was.made.kept }, OWN_EDGE)), await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, (text) => ownIn(text, photo, photo.width / small.width), (one) => one === null);
+    return said && 'own' in said ? { own: withEdges(said.own, photo) } : said;
   };
   /** One thing among others gets its box before anything else: its size counts for the size of all. */
   const boxAmid = async (name: string): Promise<void> => {
