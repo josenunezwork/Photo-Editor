@@ -36,6 +36,7 @@ Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment
 `widen(picture, {left, top, right, bottom})` more pixels on each side, its even ground going on; refused where a thing reaches that edge
 `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` for each pixel not clear
 `measure(picture)` → `{box, filled, color, name, brightness}`: painted box or null, painted share 0–1, average color, its `name` ('dark gray'), 0 black–1 white. Photos differ in light: compare a thing with its surroundings, not with another photo
+`learnLook(before, after)` → the light and color of an edited example, `usual`: the difference left (under 2 is good), `others`: boxes where something else changed · `withLook(photo, look)` another photo in that look. For “like this example”: never guess its numbers
 `areas(picture, (r, g, b, a, x, y) => true or false, {min: 20})` → separate patches, largest first: boxes with `pixels color name`
 `things(photo)` → what stands on its even ground, row by row, without shadows: boxes with `number color name picture`
 `inset(photo, box, {times: 2, round: true, at: 'top right'})` that part again, larger, in a corner

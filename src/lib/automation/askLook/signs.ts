@@ -5,7 +5,7 @@
  */
 import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { apart, boxOf } from '@/lib/automation/askChain/picture';
-import { places } from '@/lib/automation/askChain/shown';
+import { places } from '@/lib/automation/askChain/places';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
 export type SignKind = 'edge' | 'rest' | 'rim' | 'strip';
