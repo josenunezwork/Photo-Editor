@@ -134,3 +134,9 @@ it('gives the claude command the page before all else, the same one after a mist
   expect(systems[1]).toBe(systems[0]);
   expect(run.mock.calls[1]![0].prompt).toContain('There are these commands, too:\n**A layer**\n`copy()`');
 });
+
+it('runs a program once more when the box broke down, before its writer is asked', async () => {
+  const run = vi.fn(() => Promise.resolve(answered)).mockRejectedValueOnce(new ProgramBoxError('crashed'));
+  await expect(wish(aiThatSays(block('one()')), run)).resolves.toMatchObject({ program: 'one()' });
+  expect([sent.length, run.mock.calls.length]).toEqual([1, 2]);
+});

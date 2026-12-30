@@ -116,7 +116,8 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
     if (program !== '') {
       onStep('running');
       try {
-        const outcome = await run(program);
+        // A box that broke down says nothing of the program: it runs once more before its writer is asked for another.
+        const outcome = await run(program).catch((error: unknown) => { if (error instanceof ProgramBoxError && error.code === 'crashed' && !signal.aborted) return run(program); throw error; });
         if (outcome.answer) {
           isLookedAt = look === 'always' || (look === 'worth' && isLookWorth(program, outcome));
           if (!isLookedAt) {
