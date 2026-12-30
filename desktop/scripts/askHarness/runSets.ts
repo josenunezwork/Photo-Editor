@@ -9,17 +9,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { cut, sized } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from '@/lib/automation/askSet/kit';
-import { measureSetPhoto } from '@/lib/automation/askSet/measure';
-import { knowPhoto, roomAround, widerBox, type KnownPhoto } from '@/lib/automation/askSet/photoFacts';
 import { runSet, type SetEnd } from '@/lib/automation/askSet/runSet';
-import type { Box, Own, RunOne, SetPorts } from '@/lib/automation/askSet/types';
-import { SOFT_WORDS, whyNot } from '@/lib/automation/askSet/words';
-import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
-import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
-import { isRecord } from '@/lib/guards';
+import { setPorts } from '@/lib/automation/askSet/setPorts';
+import type { RunOne, SetPorts } from '@/lib/automation/askSet/types';
 
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 import { openBox } from './boxPort';
@@ -34,92 +27,41 @@ const page = readFileSync('src/lib/automation/programBox/kit/PAGE.md', 'utf8'), 
 const claude = askClaude({ asker: null, env, desk: join(out, 'asked'), effort: args.effort, purse: new Purse(join(out, 'spent.jsonl'), { claude: 0, pictures: 0 }) });
 const hash = (...parts: readonly (string | Uint8Array)[]): string => { const sum = createHash('sha256'); for (const part of parts) sum.update(part); return sum.digest('hex').slice(0, 24); };
 const bytesOf = ({ data }: Pixels): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-const given = (one: Pixels): ProgramBoxGiven => ({ width: one.width, height: one.height, data: bytesOf(one) });
 /** Whole or not at all, also when two runs write the same one. */
 const save = (path: string, text: string): void => { const part = `${path}.${process.pid.toString()}.tmp`; writeFileSync(part, text); renameSync(part, path); };
 const stop = new AbortController();
 process.once('SIGINT', () => { stop.abort(); });
 
 interface Bill { ms: Record<string, number>; asks: Record<string, number>; usd: number; repeated: number; made: number; found: number }
-
-/** The product alone, small, beside each result: for the look at it. */
-const ALONE = 640, aloneOf = (kept: string): string => `${kept}.alone.png`;
-/** How often a box that cuts into the product may grow. */
-const WIDER = 2;
-/** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
-const BOX_AGAIN = 2;
-const isOfMac = (error: unknown): error is ProgramBoxError => error instanceof ProgramBoxError && ['crashed', 'reply', 'busy', 'unavailable'].includes(error.code);
-/** Where the time goes. */
-async function timed<T>({ ms }: Bill, what: string, work: () => Promise<T>): Promise<T> { const from = Date.now(); try { return await work(); } finally { ms[what] = (ms[what] ?? 0) + Date.now() - from; } }
+const aloneOf = (kept: string): string => `${kept}.alone.png`;
 
 function portsFor(set: string, folder: string, bill: Bill): SetPorts {
-  const files = join(folder, 'made'), records = join(folder, 'record');
+  const files = join(folder, 'made'), records = join(folder, 'record'), { ms } = bill;
   mkdirSync(files, { recursive: true }); mkdirSync(records, { recursive: true });
-  const load = (name: string): Pixels => { const { photo: { data, height, width } } = loadHandImage(join(photos, set, name)); return { width, height, data: data as Uint8ClampedArray<ArrayBuffer> }; };
-  const printOf = (name: string): string => hash(readFileSync(join(photos, set, name)));
-  /** Only the last photo is kept: a set of hundreds does not fit into the memory. */
-  let last: { key: string; photo: Pixels; known: KnownPhoto } | null = null;
-  const know = (name: string, how: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}): Promise<{ photo: Pixels; known: KnownPhoto }> => timed(bill, 'know', async () => {
-    const { box: looked, near } = how, print = printOf(name), at = (box: Box | undefined): string => `${print}${box ? `-${[box.left, box.top, box.right, box.bottom].join('-')}${near ? '-near' : ''}` : ''}`, id = `${at(looked)}${how.even ? ' even' : ''}${how.solid ? ' solid' : ''}`;
-    if (last?.key === id) return last;
-    const photo = load(name);
-    let raw: Uint8Array, box = looked;
-    if (!box) raw = await cutter.cover(photo, print);
-    else for (let left = near ? 0 : WIDER; ; left -= 1) {
-      // Looked for in that part alone, with some ground around it for the model.
-      const part = roomAround(box, photo, near), wide = part.right - part.left, found = await cutter.cover(cut(photo, part), at(box)), wider = left > 0 ? widerBox(box, photo, part, found) : null;
-      if (wider) { box = wider; continue; }
-      raw = new Uint8Array(photo.width * photo.height);
-      for (let y = 0; y < part.bottom - part.top; y += 1) raw.set(found.subarray(y * wide, (y + 1) * wide), (part.top + y) * photo.width + part.left);
-      break;
-    }
-    last = { key: id, photo, known: knowPhoto(name, print, photo, raw, { ...how, ...(box ? { box } : {}) }) };
-    return last;
-  });
-  return {
-    know: async (name, how) => {
-      try { return (await know(name, how)).known.facts; } catch (error) { console.error(set, name, String(error).slice(0, 160)); return { name, print: '', width: 0, height: 0, facts: null, product: null, not: 'unread', sides: [] }; }
+  const read = (path: string): Pixels => { const { photo: { data, height, width } } = loadHandImage(path); return { width, height, data: data as Uint8ClampedArray<ArrayBuffer> }; };
+  const timed = async <T>(step: string, work: () => Promise<T>): Promise<T> => { const from = Date.now(); try { return await work(); } finally { ms[step] = (ms[step] ?? 0) + Date.now() - from; } };
+  return setPorts({
+    box: box.port, timed, hash: (words) => hash(words).slice(0, 8),
+    print: (name) => Promise.resolve(hash(readFileSync(join(photos, set, name)))),
+    load: (name) => Promise.resolve(read(join(photos, set, name))),
+    cover: (picture, key) => cutter.cover(picture, key),
+    unread: (name, error) => { console.error(set, name, String(error).slice(0, 160)); },
+    async keep(name, print, picture, alone) {
+      const kept = `${name.replace(/\.[^.]*$/u, '')}.${print}.jpg`;
+      bill.made += 1;
+      await saveHandImage(join(files, kept), picture.width, picture.height, picture.data, { quality: 92 });
+      if (alone) await saveHandImage(join(files, aloneOf(kept)), alone.width, alone.height, alone.data);
+      return kept;
     },
-    small: (from, edge) => {
-      const alone = 'aloneIn' in from ? join(files, aloneOf(from.aloneIn)) : '', one = 'name' in from ? load(from.name) : loadHandImage(alone && existsSync(alone) ? alone : join(files, 'kept' in from ? from.kept : from.aloneIn)).photo, by = Math.min(1, edge / Math.max(one.width, one.height));
-      return Promise.resolve(sized({ width: one.width, height: one.height, data: one.data as Uint8ClampedArray<ArrayBuffer> }, { width: Math.max(1, Math.round(one.width * by)), height: Math.max(1, Math.round(one.height * by)) }));
-    },
+    kept: (kept, isAlone) => { const alone = join(files, aloneOf(kept)); return Promise.resolve(read(isAlone && existsSync(alone) ? alone : join(files, kept))); },
     async ask({ for: what, page: rules, pictures, words }, signal) {
       const key = hash('haiku', args.effort, rules, words, ...pictures.map(bytesOf)), before = await memory.get(key);
       bill.asks[what] = (bill.asks[what] ?? 0) + 1;
       if (before) { bill.repeated += 1; bill.usd += before.usd; return before.text; }
-      const ask = { for: 'steer' as const, model: 'small' as const, page: rules, words, pictures }, answer = await timed(bill, 'ask', () => claude(ask, signal));
+      const ask = { for: 'steer' as const, model: 'small' as const, page: rules, words, pictures }, answer = await claude(ask, signal);
       bill.usd += answer.usd;
       await memory.put(key, answer, ask);
       return answer.text;
-    },
-    async run(program, name, { lies, own }, signal): Promise<RunOne> {
-      const { known } = await know(name, own ?? {}), { box: _box, near: _near, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
-      const photo = last!.photo, all = new Map<string, () => ProgramBoxGiven>([[`photo/${name}`, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
-      bill.made += 1;
-      try {
-        const once = (): ReturnType<typeof runProgramInBox> => runProgramInBox(box.port, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal);
-        const { results } = await timed(bill, 'box', async () => {
-          for (let left = BOX_AGAIN; ; left -= 1) try { return await once(); } catch (error) { if (left === 0 || !isOfMac(error)) throw error; }
-        });
-        const made = results.find((one) => one.kind === 'picture' && one.name !== LAID), laid = results.find((one) => one.kind === 'picture' && one.name === LAID), placed: unknown = JSON.parse(new TextDecoder().decode(results.find((one) => one.kind === 'file' && one.name === PLACED)?.bytes) || '{}');
-        if (made?.kind !== 'picture') return { made: null, why: 'It saved no picture.', isProgram: true };
-        const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) }, kept = `${name.replace(/\.[^.]*$/u, '')}.${hash(known.facts.print, program, JSON.stringify(own), lies ? 'lies' : '').slice(0, 8)}.jpg`;
-        const cover = laid?.kind === 'picture' && isRecord(placed) ? laidOver(picture, laid, Number(placed.left), Number(placed.top)) : null, place = isRecord(placed) && typeof placed.width === 'number' && typeof placed.height === 'number' ? { width: placed.width, height: placed.height } : null;
-        await saveHandImage(join(files, kept), made.width, made.height, picture.data, { quality: 92 });
-        if (laid?.kind === 'picture') {
-          const by = Math.min(1, ALONE / Math.max(laid.width, laid.height)), alone = sized({ width: laid.width, height: laid.height, data: new Uint8ClampedArray(laid.bytes) }, { width: Math.max(1, Math.round(laid.width * by)), height: Math.max(1, Math.round(laid.height * by)) });
-          await saveHandImage(join(files, aloneOf(kept)), alone.width, alone.height, alone.data);
-        }
-        // The new ground says nothing of the light on the product: that is what the photo's own ground leaves over.
-        const facts = cover && measureSetPhoto(picture, cover, place), tint = isRecord(placed) && placed.lit === true ? known.left : known.facts.facts?.tint ?? null;
-        return { made: { name, kept, facts: facts && { ...facts, tint } }, say: isRecord(placed) && Number(placed.by) > SOFT ? SOFT_WORDS : '' };
-      } catch (error) {
-        if (!(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
-        if (isOfMac(error)) return { made: null, why: 'this Mac was too busy for it', isProgram: false, isMac: true };
-        const isPhotos = isEnlargedTooMuch(error.detail) || error.detail.includes(whyNot('nothing'));
-        return { made: null, why: isPhotos && isEnlargedTooMuch(error.detail) ? `${whyNot('small')} (${error.detail.replace(/^.*SMALL: /u, '')})` : `${error.line ? `in line ${Math.max(1, error.line - LINES_BEFORE).toString()}: ` : ''}${error.detail || error.code}`, isProgram: !isPhotos };
-      }
     },
     record: {
       get: (key) => {
@@ -134,20 +76,7 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
       },
       put: (key, one) => { save(join(records, `${key}.json`), JSON.stringify(one)); return Promise.resolve(); },
     },
-  };
-}
-
-/** The product as it lies in the finished picture; null when the pixels there are not its own: something lies over it, or it was moved. */
-function laidOver(picture: Pixels, laid: { readonly width: number; readonly height: number; readonly bytes: Uint8Array }, left: number, top: number): Uint8Array | null {
-  const cover = new Uint8Array(picture.width * picture.height);
-  let count = 0, off = 0;
-  for (let y = 0; y < laid.height; y += 1) for (let x = 0; x < laid.width; x += 1) {
-    const u = x + left, v = y + top, a = laid.bytes[(y * laid.width + x) * 4 + 3]!;
-    if (u < 0 || v < 0 || u >= picture.width || v >= picture.height) { if (a >= 128) return null; continue; }
-    cover[v * picture.width + u] = a;
-    if (a === 255) { count += 1; for (let c = 0; c < 3; c += 1) if (Math.abs(picture.data[(v * picture.width + u) * 4 + c]! - laid.bytes[(y * laid.width + x) * 4 + c]!) > 6) { off += 1; break; } }
-  }
-  return count > 0 && off < count * 0.05 ? cover : null;
+  });
 }
 
 const ends: { set: string; end: SetEnd; bill: Bill; seconds: number }[] = [];
