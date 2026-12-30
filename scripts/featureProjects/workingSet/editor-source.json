@@ -415,6 +415,7 @@
     "scripts/mcp-companion.ts",
     "scripts/measure-closure-ports.ts",
     "scripts/minify-litert-runtime.ts",
+    "scripts/onnx-runtime-file.ts",
     "scripts/offline-plan.ts",
     "scripts/openai-automation-edit.ts",
     "scripts/openai-automation-image.ts",
