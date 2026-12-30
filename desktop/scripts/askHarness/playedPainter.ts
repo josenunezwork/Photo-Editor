@@ -205,7 +205,7 @@ export function playedPicture(all: MadeTruth, part: Pixels, lie: Lie, words: str
   const next = seeded(`${seed} picture`), faults = FAULTS[by][sort], long = Math.max(size.width, size.height), key = KEYED.exec(words)?.[1] as keyof typeof KEY_COLORS | undefined, fx = size.width / part.width, fy = size.height / part.height;
   const sx = lie.sx * fx, sy = lie.sy * fy, own = forReading(part, fx, fy), before = forReading(truth, sx, sy), layer = thing && forReading(thing, sx, sy), mask = forReading(asPixels(differs, truth), sx, sy);
   const far = from(next, faults.shift) * long / 1000 * (miss === 'off' ? 1.8 : 1), turn = next() * Math.PI * 2, grow = (next() - 0.5) * far * 0.8 / long, dx = Math.cos(turn) * far * 0.7, dy = Math.sin(turn) * far * 0.7;
-  const wander = from(next, faults.wander) * long / 1000, cell = long / 14, wx = hills(next, size, cell), wy = hills(next, size, cell), tone = from(next, faults.tone), tint = [0, 1, 2].map(() => (next() - 0.62) * tone * 2.4), patchy = from(next, faults.patchy), fine = [hills(next, size, long / 40), hills(next, size, long / 40), hills(next, size, long / 90)] as const;
+  const wander = from(next, faults.wander) * long / 1000, cell = long / 14, wx = hills(next, size, cell), wy = hills(next, size, cell), tone = from(next, faults.tone), tint = [0, 1, 2].map(() => (next() - 0.62) * tone * 2.4), clouds = from(next, faults.patchy), fine = [hills(next, size, long / 40), hills(next, size, long / 40), hills(next, size, long / 90)] as const;
   const anew = miss === 'letters' ? ([hills(next, size, long / 110), hills(next, size, long / 110)] as const) : null, box = boxIn(differs, truth.width), high = box.bottom - box.top, wide = box.right - box.left, rest = miss === 'rest' ? { from: 0.45 + next() * 0.25, isLow: next() < 0.6 } : null;
   const away = made.kind !== 'wider' && miss === 'second' && thing ? { x: (box.left + box.right) / 2 > truth.width / 2 ? -wide * 1.15 : wide * 1.15, y: 0 } : null;
   const out = blank(size.width, size.height), base = new Float32Array(4), other = new Float32Array(4), share = new Float32Array(4), over = new Float32Array(4), noise = seeded(`${seed} grain`);
@@ -229,11 +229,26 @@ export function playedPicture(all: MadeTruth, part: Pixels, lie: Lie, words: str
         if (away && layer) { read(layer, tx - away.x, ty - away.y, over); const isIn = tx - away.x >= 0 && tx - away.x < truth.width, b = isIn ? over[3]! / 255 : 0; for (let c = 0; c < 3; c += 1) base[c] = base[c]! * (1 - b) + over[c]! * b; }
       }
     }
-    const isKey = key && base[0] === KEY_COLORS[key][0] && base[1] === KEY_COLORS[key][1] && base[2] === KEY_COLORS[key][2], places = (fine[0](x, y) * 0.55 + fine[1](x, y) * 0.45) * patchy * 2, drawn = fine[2](x, y) * patchy * 0.9;
-    for (let c = 0; c < 3; c += 1) out.data[to + c] = isKey ? base[c]! : base[c]! + tint[c]! + (places + drawn) * (c === 0 ? 1 : c === 1 ? 0.92 : 0.85) + (noise() + noise() - 1) * faults.grain * 2.6;
+    for (let c = 0; c < 3; c += 1) out.data[to + c] = base[c]!;
     out.data[to + 3] = 255;
   }
+  const busy = detailOf(out, Math.max(2, Math.round(long / 220)));
+  for (let y = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1) {
+    const to = (y * size.width + x) * 4;
+    for (let c = 0; c < 3; c += 1) base[c] = out.data[to + c]!;
+    const isKey = key && base[0] === KEY_COLORS[key][0] && base[1] === KEY_COLORS[key][1] && base[2] === KEY_COLORS[key][2], patchy = clouds * (SMOOTH + (1 - SMOOTH) * Math.min(1, busy[y * size.width + x]! / BUSY)), places = (fine[0](x, y) * 0.55 + fine[1](x, y) * 0.45) * patchy * 2, drawn = fine[2](x, y) * patchy * 0.9;
+    for (let c = 0; c < 3; c += 1) out.data[to + c] = isKey ? base[c]! : base[c]! + tint[c]! + (places + drawn) * (c === 0 ? 1 : c === 1 ? 0.92 : 0.85) + (noise() + noise() - 1) * faults.grain * 2.6;
+  }
   return crisper(out, from(next, faults.crisp));
+}
+/** On plain ground a real one draws hardly any clouds; it is texture that it draws anew. So much of them stays there, and from so much detail on all of them. */
+const SMOOTH = 0.36, BUSY = 5;
+/** How far the light goes up and down around each pixel. */
+function detailOf(from: Pixels, by: number): Float32Array {
+  const { data, height, width } = from, count = width * height, tone = Float32Array.from({ length: count }, (_, p) => light(data, p * 4)), steps = new Float32Array(count), sums = new Float64Array((width + 1) * (height + 1)), row = width + 1;
+  for (let p = 0; p < count; p += 1) steps[p] = Math.abs(tone[Math.min(count - 1, p + 1)]! - tone[p]!) + Math.abs(tone[Math.min(count - 1, p + width)]! - tone[p]!);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) sums[(y + 1) * row + x + 1] = steps[y * width + x]! + sums[y * row + x + 1]! + sums[(y + 1) * row + x]! - sums[y * row + x]!;
+  return Float32Array.from({ length: count }, (_, p) => { const x = p % width, y = (p - x) / width, l = Math.max(0, x - by), r = Math.min(width, x + by + 1), t = Math.max(0, y - by), b = Math.min(height, y + by + 1); return (sums[b * row + r]! - sums[t * row + r]! - sums[b * row + l]! + sums[t * row + l]!) / ((r - l) * (b - t)); });
 }
 function boxIn(cover: Uint8Array, width: number): Box {
   let left = width, right = 0, top = Infinity, bottom = 0;
