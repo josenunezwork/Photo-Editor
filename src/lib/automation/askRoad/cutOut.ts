@@ -11,7 +11,7 @@ import { EDGE, outlined, roomy, view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types';
 import { keyWords } from '@/lib/automation/askChain/words';
 import { cutByMask, cutOut as cutFree, type CutThing } from '@/lib/automation/cutTool/cutOut';
-import { lookAtWhole, type CutEye } from '@/lib/automation/cutTool/cutEye';
+import { readWhole, type CutEye } from '@/lib/automation/cutTool/cutEye';
 import { isRecord } from '@/lib/guards';
 
 import { askTwice, type CutOut, type Thing } from './contract';
@@ -31,14 +31,30 @@ Answer with one JSON object and nothing else, in this order:
 {"inside": "what lies inside the pink outline, in a few words", "is": true or false: that is the thing that was asked for, "see": "in a few words: is anything of the thing outside of the outline, is anything else inside it, and where", "whole": true or false: all of the thing is inside the outline, "only": true or false: nothing else is inside it, "solid": true, or false when one can see through the thing}
 A pixel or two at the edge does not matter; a missing handle, a piece of the ground or a second thing does. When the thing that was asked for is not in the picture at all, "is" is false.`;
 
-interface OutlineLook { readonly isRight: boolean; /** Nothing else is inside it. */ readonly isAlone: boolean; readonly isSolid: boolean; readonly see: string }
+/** A cut that is compared part by part afterwards is asked only which thing it is: asked for both at once, a small model said no to the thing for a flaw at its edge. */
+const WHICH = `You look at one thing in a photo. The first picture is the photo there, the second the same with a thin pink outline around what a program found.
+Say what lies inside the pink outline, and whether that is the thing that was asked for. Somebody else checks how well the outline follows its edge: a rough edge, a nick or a sliver of the ground does not matter here. What a thing holds, wears or has printed on it belongs to it.
+Answer with one JSON object and nothing else, in this order:
+{"inside": "each separate thing that lies inside the pink outline, as you see it yourself", "is": "it" when that is the thing that was asked for, "other" when it is another thing, "larger" when the outline holds a larger thing of which only a piece was asked for, "more" when it is that thing and a second one that was not asked for lies inside as well, "part" when a piece of it is outside, "solid": true, or false when one can see through the thing}`;
+
+const NOBODY = 'Nobody could say whether its outline is right.';
+
+interface OutlineLook { readonly isRight: boolean; readonly isSolid: boolean; readonly see: string }
 /** Null when nobody can read the answer. */
 function readLook(answer: string): OutlineLook | null {
   let raw: unknown;
   try { raw = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { return null; }
   if (!isRecord(raw) || [raw.is, raw.whole, raw.only].some((one) => typeof one !== 'boolean')) return null;
   const isIt = raw.is === true, see = isIt ? raw.see : `inside it lies ${String(raw.inside)}`;
-  return { isRight: isIt && raw.whole === true && raw.only === true, isAlone: isIt && raw.only === true, isSolid: raw.solid === true, see: String(see).slice(0, 300) };
+  return { isRight: isIt && raw.whole === true && raw.only === true, isSolid: raw.solid === true, see: String(see).slice(0, 300) };
+}
+
+interface WhichLook { readonly isIt: boolean; readonly isSolid: boolean; readonly inside: string }
+function readWhich(answer: string): WhichLook | null {
+  let raw: unknown;
+  try { raw = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { return null; }
+  if (!isRecord(raw) || typeof raw.is !== 'string') return null;
+  return { isIt: raw.is === 'it', isSolid: raw.solid === true, inside: String(raw.inside).slice(0, 300) };
 }
 
 const boxOf = ({ left, pixels: { height, width }, top }: Laid): Box => ({ left, top, right: left + width, bottom: top + height });
@@ -111,18 +127,21 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     if (one.ok) reaches = boxOf(one);
     if (!one.ok || one.use === 'no') { why.push(one.ok ? one.say.join(' ') : one.say); continue; }
     let { pixels } = one;
-    // An outline that an image model drew is always looked at. It is paid: when nobody can look now, it stays, and the finished picture is looked at.
-    if (exact || one.use === 'look') {
-      const look = await askTwice(ports, { for: 'mask', model: 'small', page: PAGE, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readLook, signal).catch((error: unknown) => { if (!exact || signal.aborted || !(error instanceof NoAnswer)) throw error; return { read: null, usd: 0 }; });
+    if (exact) {
+      // An outline that an image model drew is always looked at. It is paid: when nobody can look now, it stays, and the finished picture is looked at.
+      const look = await askTwice(ports, { for: 'mask', model: 'small', page: PAGE, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readLook, signal).catch((error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return { read: null, usd: 0 }; });
       usd += look.usd;
-      isCutOff = endsThere && look.read?.isAlone !== false;
-      if (look.read ? !look.read.isRight : !exact) { why.push(look.read ? `A look at its outline says: ${look.read.see}.` : 'Nobody could say whether its outline is right.'); continue; }
+      if (look.read && !look.read.isRight) { why.push(`A look at its outline says: ${look.read.see}.`); continue; }
       if (look.read?.isSolid) pixels = solid(photo, one);
-      // The look at the outline tells which thing it is, and lets a rim pass that is half gone. The one that compares part by part does not.
-      if (!exact) {
-        const { cover, small } = compared(photo, asked, { ...one, pixels }), wrong = await lookAtWhole(small, cover, words, eye, signal);
-        if (wrong) { why.push(`A close look at it says: ${wrong}`); continue; }
-      }
+    } else if (one.use === 'look') {
+      const which = await askTwice(ports, { for: 'mask', model: 'small', page: WHICH, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readWhich, signal);
+      usd += which.usd;
+      if (!which.read?.isIt) { isCutOff = endsThere && !which.read; why.push(which.read ? `A look at its outline says: inside it lies ${which.read.inside}.` : NOBODY); continue; }
+      if (which.read.isSolid) pixels = solid(photo, one);
+      // That tells which thing it is; whether it is whole and alone tells the look that compares part by part.
+      const { cover, small } = compared(photo, asked, { ...one, pixels }), whole = await readWhole(small, cover, words, eye, signal);
+      isCutOff = endsThere && whole?.isAlone !== false;
+      if (!whole || whole.wrong) { why.push(whole ? `A close look at it says: ${whole.wrong!}` : NOBODY); continue; }
     }
     const made: Thing = { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact };
     return { ok: true, usd, made, said: saidOf(words, made) };

@@ -77,18 +77,25 @@ export async function lookAtPlaces(photo: Pixels, cover: Uint8Array, thing: stri
   return Array.from({ length: places.length }, (_, n) => { const one: unknown = Array.isArray(said) ? said[n] : null, { is, see } = typeof one === 'object' && one !== null ? one as { is?: unknown; see?: unknown } : { is: one, see: '' }; return is === 'background' ? true : is === 'thing' && !(typeof see === 'string' && HOLE.test(see)) ? false : null; });
 }
 
-/** What is plainly wrong with the cut, in a few words, or null. An answer that cannot be read says nothing. */
-export async function lookAtWhole(photo: Pixels, cover: Uint8Array, thing: string, eye: CutEye, signal: AbortSignal): Promise<string | null> {
+/** What a look at the whole cut says: what is plainly wrong, in a few words, or null; and whether nothing else came along. */
+export interface WholeLook { readonly wrong: string | null; readonly isAlone: boolean }
+/** Null when nobody can read the answer, twice. */
+export async function readWhole(photo: Pixels, cover: Uint8Array, thing: string, eye: CutEye, signal: AbortSignal, tries = 2): Promise<WholeLook | null> {
   const seen = sides(photo, cover);
   if (!seen) return null;
   const { area, only } = seen, part = scaled(cut(photo, area), WHOLE), gray: Pixels = { ...photo, data: new Uint8ClampedArray(photo.data.length) };
   cover.forEach((value, p) => { gray.data[p * 4 + 3] = value; });
-  const small = scaled(cut(gray, area), WHOLE).data, line = outlined(part, Uint8Array.from({ length: part.width * part.height }, (_, p) => small[p * 4 + 3]!));
-  const said = jsonOf(await eye({ page: WHOLE_PAGE, words: `The thing is “${thing}”.`, pictures: [part, line, scaled(cut(only, area), WHOLE)] }, signal));
-  signal.throwIfAborted();
-  if (said.whole !== 'no' && said.only !== 'no') return null;
-  return typeof said.why === 'string' && said.why.trim() ? said.why.trim().slice(0, 240) : said.whole === 'no' ? 'a part of it is missing.' : 'something that is not a part of it came along.';
+  const small = scaled(cut(gray, area), WHOLE).data, line = outlined(part, Uint8Array.from({ length: part.width * part.height }, (_, p) => small[p * 4 + 3]!)), pictures = [part, line, scaled(cut(only, area), WHOLE)];
+  for (let left = tries; left > 0; left -= 1) {
+    const said = jsonOf(await eye({ page: WHOLE_PAGE, words: `The thing is “${thing}”.`, pictures }, signal)), isAlone = said.only !== 'no';
+    signal.throwIfAborted();
+    if (said.whole === 'yes' && said.only === 'yes') return { wrong: null, isAlone };
+    if (said.whole === 'no' || said.only === 'no') return { isAlone, wrong: typeof said.why === 'string' && said.why.trim() ? said.why.trim().slice(0, 240) : said.whole === 'no' ? 'a part of it is missing.' : 'something that is not a part of it came along.' };
+  }
+  return null;
 }
+/** The same, for a cut that nothing else speaks against: an answer that cannot be read says nothing. */
+export const lookAtWhole = async (photo: Pixels, cover: Uint8Array, thing: string, eye: CutEye, signal: AbortSignal): Promise<string | null> => (await readWhole(photo, cover, thing, eye, signal, 1))?.wrong ?? null;
 
 function jsonOf(answer: string | null): Record<string, unknown> {
   if (answer === null) return {};
