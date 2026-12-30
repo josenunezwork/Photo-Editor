@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BY_GROUND, PLAIN_DOUBT } from './byGround';
 import { knowPhoto } from './photoFacts';
 import { plainAside } from './plainAside';
-import { cutOnPlainGround } from './plainCut';
+import { cutOnPlainGround, plainTry } from './plainCut';
 import type { Pixels } from './types';
 
 const W = 200, H = 200, GROUND = [246, 245, 243] as const, BODY = [40, 70, 120] as const;
@@ -42,7 +42,7 @@ describe('a cut on a plain ground', () => {
   });
   it('is what a second try of a set takes, and without it the cut stays doubted', async () => {
     const again = (plain?: typeof plainAside) => knowPhoto('a.png', 'a', photo, seen, { even: true }, undefined, plain);
-    expect((await again((...all) => Promise.resolve(cutOnPlainGround(...all)))).facts).toMatchObject({ not: null, doubt: PLAIN_DOUBT });
+    expect((await again((...all) => Promise.resolve(plainTry(...all)))).facts).toMatchObject({ not: null, doubt: PLAIN_DOUBT });
     // Here no worker can start.
     expect((await again()).facts.doubt).toBe(BY_GROUND);
   });

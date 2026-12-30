@@ -1,8 +1,9 @@
 {
   "lane": "mb-u5-setsure",
   "files": [
+    "src/lib/automation/generalImage/surfaceQuadDetect.ts",
     "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
   ],
   "kind": "equivalent",
-  "reason": "Only the address under which the result of the one-time check of WebGPU against the processor is remembered changed, and only for a page without a web address (the Mac app); model, input, inference, check and its limit are untouched, and in a browser nothing differs. The Mac app now skips the repeated check as a browser does, so the first answer after a model start comes from the WebGPU model that the check has passed. In the Mac app, 20 photos were cut out with four model starts that each checked, and twice with the remembered check: all 22 and all 23 cuts made in both were the same to the byte. The test 'remembers it in the Mac app too' covers the address."
+  "reason": "Only the address under which the result of the one-time check of WebGPU against the processor is remembered changed, and only for a page without a web address (the Mac app); model, input, inference, check and its limit are untouched, and in a browser nothing differs. The Mac app now skips the repeated check as a browser does, so the first answer after a model start comes from the WebGPU model that the check has passed. In the Mac app, 20 photos were cut out with four model starts that each checked, and twice with the remembered check: all 22 and all 23 cuts made in both were the same to the byte. The test 'remembers it in the Mac app too' covers the address. In the other file named here only the comment /* @__PURE__ */ was added before constant tables, so that a bundle which never reads them leaves them out; where a table is read it is built as before."
 }

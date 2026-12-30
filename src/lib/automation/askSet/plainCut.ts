@@ -8,6 +8,7 @@ import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { grown } from '@/lib/automation/cutTool/grown';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
+import { BY_GROUND, PLAIN_DOUBT } from './byGround';
 import { fewer } from './measure';
 import type { Pixels } from './types';
 
@@ -163,4 +164,21 @@ export function cutOnPlainGround(photo: Pixels, seen: Uint8Array): PlainCut | nu
     if (cover[p]) for (let c = 0; c < 3; c += 1) { const g = ground(p, c); pixels.data[to + c] = a >= 1 ? data[p * 4 + c]! : g + (data[p * 4 + c]! - g) / a; }
   }
   return { cover, made: { left, top, pixels }, faint: line ? faint / line : 1, shade: shadeOf(photo, on, seen, off, ground) };
+}
+
+/** From this share of its line on where the thing is as light as its ground, its cut is not surer than one by color. */
+const FAINT_LINE = 0.3;
+/** With more than this share of shadow in what came back, the old shadow may lie in the cut. */
+const MOST_SHADE = 0.2;
+/** With less than this share of it changed it is the same cut again: another look at that would be right by luck alone. */
+const CHANGED = 0.0005;
+export interface PlainTry extends Pick<PlainCut, 'cover' | 'made'> { /** What speaks against it. */ readonly doubt: string }
+/** The cut along a plain ground as a try of its own. Null as well where nothing changes. */
+export function plainTry(photo: Pixels, seen: Uint8Array): PlainTry | null {
+  const one = cutOnPlainGround(photo, seen);
+  if (!one) return null;
+  const { cover, faint, made, shade } = one;
+  let all = 0, other = 0;
+  for (let p = 0; p < seen.length; p += 1) { const was = seen[p]! >= 128, is = cover[p]! >= 128; if (was) all += 1; if (was !== is) other += 1; }
+  return !all || other < all * CHANGED ? null : { cover, made, doubt: faint > FAINT_LINE || shade > MOST_SHADE ? BY_GROUND : PLAIN_DOUBT };
 }
