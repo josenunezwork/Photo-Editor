@@ -23,7 +23,7 @@ Each point:
 "check": what a script can read off the finished file, only where they said it: "size": [width, height] in pixels; "shape": [4, 5] where they named a shape and no size (a square is [1, 1]); "name": "the-name.jpg"; "ground": "#rrggbb" of a plain ground, plain white is "#ffffff", or "clear"; "level": true for a flat or square thing that is to be set straight. Else {}.
 
 Rules:
-- What gets a new ground, or is moved, must first be cut out of its photo. That is a point of its own, "thing", also when they did not say it: "The jar with its lid is cut out whole, and nothing of its old ground is left on it." Several things for one picture: one point for all of them. What they do not want in it is named there as left out; it is not "away".
+- What gets a new ground, or is moved, must first be cut out of its photo. That is a point of its own, "thing", also when they did not say it: "The jar with its lid is cut out whole, and nothing of its old ground is left on it." Several things for one picture: one point for all of them. What they do not want in it is named there as left out; it is not "away". A ground that only goes on, for another size or shape, is no new ground: nothing is cut out for it.
 - A ground and its shadow are one point. All words of one picture are one point, each with its place. A size and the name of the same file are one point.
 - Two finished files are two points, each with its own size and name.
 - What must stay as it is (a label, a lettering, a cord) belongs to the point that could spoil it.
