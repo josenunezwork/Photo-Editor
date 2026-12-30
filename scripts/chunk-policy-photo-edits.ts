@@ -119,6 +119,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askChain/picturePrice.ts',
     'src/lib/automation/askFace/moneyText.ts',
     'src/lib/automation/askWay/askWay.ts',
+    'src/lib/automation/program/chainPage.ts',
     'src/lib/automation/program/programTask.ts',
     'src/lib/automation/program/writerPage.ts',
     'src/lib/automation/programBox/fileNames.ts',
