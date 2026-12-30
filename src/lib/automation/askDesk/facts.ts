@@ -26,9 +26,9 @@ export function placeFacts(from: Pixels, box: Box): string {
   const at = (p: number): [number, number, number] => [data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!], points: number[] = [];
   for (let y = 1; y < height - 1; y += step) for (let x = 1; x < width - 1; x += step) if (data[(y * width + x) * 4 + 3]! > 250) points.push(y * width + x);
   if (points.length < 100) return '';
-  // Two middles, from the darkest and the lightest color.
+  // Two middles, from the darkest and the lightest color: a line of lettering or a scratch is a hundredth of a place.
   const light = (p: number): number => data[p * 4]! * 0.3 + data[p * 4 + 1]! * 0.59 + data[p * 4 + 2]! * 0.11, sorted = [...points].sort((a, b) => light(a) - light(b));
-  let one = at(sorted[Math.floor(sorted.length * 0.05)]!), other = at(sorted[Math.floor(sorted.length * 0.95)]!), sides: [number[], number[]] = [[], []];
+  let one = at(sorted[Math.floor(sorted.length * 0.005)]!), other = at(sorted[Math.floor(sorted.length * 0.995)]!), sides: [number[], number[]] = [[], []];
   for (let turn = 0; turn < 6; turn += 1) {
     sides = [[], []];
     for (const p of points) sides[apart(at(p), one) <= apart(at(p), other) ? 0 : 1].push(p);
@@ -37,12 +37,15 @@ export function placeFacts(from: Pixels, box: Box): string {
   }
   // Grain: what a pixel differs from the middle of its neighbors, where nothing else goes on.
   const grain = middle(points.map((p) => Math.abs(light(p) - (light(p - 1) + light(p + 1) + light(p - width) + light(p + width)) / 4))), far = apart(one, other), grains = `grain ${grain.toFixed(1)} of 255`;
-  if (far < FLAT || Math.min(sides[0].length, sides[1].length) < points.length * LEAST_SIDE) return `Measured there: ${hex(sides[0].length > sides[1].length ? one : other)}, nearly even, ${grains}.`;
+  const isFirst = sides[0].length > sides[1].length, less = Math.min(sides[0].length, sides[1].length) / points.length;
+  if (far < FLAT) return `Measured there: ${hex(isFirst ? one : other)}, nearly even, ${grains}.`;
+  if (less < LEAST_SIDE) return `Measured there: ${hex(isFirst ? one : other)}, with ${hex(isFirst ? other : one)} in ${Math.max(1, Math.round(less * 100)).toString()} % of it; ${grains}.`;
   const axis = one.map((value, c) => (other[c]! - value) / far), along = (p: number): number => at(p).reduce((sum, value, c) => sum + (value - one[c]!) * axis[c]!, 0) / far, widths: number[] = [];
   // Across every edge between the two, along rows and columns: from a tenth to nine tenths of the way, the shorter of both directions.
   const across = (p: number, by: number, room: number): number => { let from = 0, to = 0; const up = along(p + by) > along(p - by) ? by : -by; while (from < room && along(p - up * from) > 0.1) from += 1; while (to < room && along(p + up * to) < 0.9) to += 1; return from >= room || to >= room ? Infinity : from + to; };
   for (const p of points) { const here = along(p); if (here < 0.4 || here > 0.6) continue; const x = p % width, y = Math.floor(p / width), wide = Math.min(across(p, 1, Math.min(x, width - 1 - x, 24)), across(p, width, Math.min(y, height - 1 - y, 24))); if (wide < Infinity) widths.push(wide); }
-  return `Measured there: ${hex(one)} meets ${hex(other)}${widths.length > 4 ? `, the edge between them is about ${middle(widths).toString()} px soft` : ''}; ${grains}.`;
+  if (widths.length <= 4) return `Measured there: from ${hex(one)} to ${hex(other)}, with no edge between them; ${grains}.`;
+  return `Measured there: ${hex(one)} meets ${hex(other)}, the edge between them is about ${middle(widths).toString()} px soft; ${grains}.`;
 }
 
 /** The given photo a thing was taken from as it lies there: most of its solid pixels are the photo's own. */
@@ -96,13 +99,15 @@ const OTHER: Readonly<Record<string, string>> = {
   recolor: 'make a better mask of the part first, from points along its rim, and begin from the photo again',
   newGround: 'lay the cut-out on a ground of your own, and take its shadow from the photo',
 };
+/** `result2` and `result3` are tries of one picture; `result-mug` and `result-cup` are two. */
+const lineage = (name: string): string => name.replace(/[-_ ]?\d+$/u, '').toLowerCase();
 const overlap = (a: Box, b: Box): number => { const wide = Math.min(a.right, b.right) - Math.max(a.left, b.left), high = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top), size = (one: Box): number => (one.right - one.left) * (one.bottom - one.top); return wide <= 0 || high <= 0 ? 0 : wide * high / Math.max(1, Math.min(size(a), size(b))); };
 export class Ways {
   private readonly sights: Sight[] = [];
   private readonly said = new Set<string>();
   /** A look at a place of something that was made: a line when it is the third, and the same command made it each time in between. */
   again(of: string, box: Box, programs: readonly string[]): string {
-    const now = programs.length, before = [...new Set(this.sights.filter((one) => one.program < now && overlap(one.box, box) > 0.6).map(({ program }) => program))];
+    const now = programs.length, before = [...new Set(this.sights.filter((one) => one.program < now && lineage(one.of) === lineage(of) && overlap(one.box, box) > 0.6).map(({ program }) => program))];
     this.sights.push({ of, box, program: now });
     if (before.length < 2) return '';
     const since = programs.slice(before.at(-2), now).map((text) => new Set([...text.matchAll(COMMANDS)].map(([, name]) => name!))), same = [...since[0]!].find((name) => !this.said.has(name) && since.every((one) => one.has(name)));

@@ -40,5 +40,8 @@ describe('the free facts', () => {
     expect(ways.again('result', { ...box, right: 70 }, [clear, clear, clear])).toContain('from the ring round the place');
     expect(ways.again('result', box, [clear, clear, clear, clear])).toBe('');
     expect(new Ways().again('result', box, [clear, clear, clear])).toBe('');
+    const three = new Ways();
+    // Three photos are three pictures, however alike the place.
+    expect(['result-mug', 'result-cup', 'result-jar'].map((name, n) => three.again(name, box, Array.from({ length: n + 1 }, () => clear)))).toEqual(['', '', '']);
   });
 });

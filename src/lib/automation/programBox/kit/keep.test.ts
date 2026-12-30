@@ -69,3 +69,18 @@ it('gives a mask back on the picture it was made of, and says it when that is an
   expect(gone.data.length).toBe(24);
   expect(said.at(-1)).toContain('is no longer kept');
 });
+it('gives a mask of a kept crop back at the place of the crop, and one that was kept before its picture with its tools', async () => {
+  const one = after([]), { keep } = keepFor(one), crop = { ...photo, left: 30, top: 15, data: photo.data.slice() };
+  keep('m', new Mask(crop, new Uint8Array(24).fill(255)));
+  keep('part', crop);
+  const mask = await keepFor(after(one.results)).kept('m') as Mask;
+  expect(mask).toBeInstanceOf(Mask);
+  expect(mask.cut('the part')).toMatchObject({ left: 30, top: 15 });
+});
+it('names what cannot be kept, and gives a box back as `seen` gave it', async () => {
+  const one = after([]), { keep } = keepFor(one), round: unknown[] = [];
+  round.push(round);
+  for (const wrong of [round, 10n, [() => 1]]) expect(() => { keep('v', wrong); }).toThrow('“v”');
+  keep('box', [1, 2, 3, 4]);
+  expect(await keepFor(after(one.results)).kept('box')).toMatchObject({ left: 1, bottom: 4 });
+});

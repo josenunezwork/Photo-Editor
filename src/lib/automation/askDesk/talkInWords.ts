@@ -27,17 +27,20 @@ or {"tool": "ask", "question": "one question"}`;
 /** With these a talk begins; a question to somebody who only looks does not. */
 export const FIRST_WORDS = '## What is asked';
 
+const CALL = /\{\s*"tool"\s*:/u, /** One that stands on a line of its own: in the middle of a sentence it is only spoken of. */ OWN_LINE = /^[ \t`]*(?=\{[^\n]*?"tool"\s*:)/mu;
 /** The first call in an answer, as if it had come as one; what cannot be read stays words, and the desk asks again. */
 export function blocksIn(text: string, id: string): readonly Block[] {
-  const from = /\{\s*"tool"\s*:/u.exec(text)?.index;
+  const own = OWN_LINE.exec(text), from = own ? own.index + own[0].length : CALL.exec(text)?.index;
   if (from === undefined) return [{ type: 'text', text }];
-  let depth = 0, isQuoted = false, end = from;
+  let depth = 0, isQuoted = false, end = from, call = '';
   for (; end < text.length; end += 1) {
     const one = text[end]!;
-    if (isQuoted) { if (one === '\\') end += 1; else if (one === '"') isQuoted = false; } else if (one === '"') isQuoted = true; else if (one === '{') depth += 1; else if (one === '}' && (depth -= 1) === 0) break;
+    // A line break in what it says is none in JSON.
+    call += isQuoted && one === '\n' ? '\\n' : one;
+    if (isQuoted) { if (one === '\\') { end += 1; call += text[end] ?? ''; } else if (one === '"') isQuoted = false; } else if (one === '"') isQuoted = true; else if (one === '{') depth += 1; else if (one === '}' && (depth -= 1) === 0) break;
   }
   try {
-    const said: unknown = JSON.parse(text.slice(from, end + 1));
+    const said: unknown = JSON.parse(call);
     if (!isRecord(said) || typeof said.tool !== 'string') return [{ type: 'text', text }];
     const { tool, ...input } = said, program = /```(?:js|javascript)?\s*\n([^]*?)(?:\n```|$)/u.exec(text.slice(end + 1))?.[1];
     return [...(text.slice(0, from).trim() ? [{ type: 'text', text: text.slice(0, from).trim() }] : []), { type: 'tool_use', id, name: tool, input: tool === 'run' && program !== undefined ? { ...input, program } : input }];
@@ -45,30 +48,36 @@ export function blocksIn(text: string, id: string): readonly Block[] {
 }
 
 /** The engine takes a question of 60,000 letters; what is told of old steps gets shorter before that. */
-const MOST_WORDS = 56_000, FEWER = [WHOLE_STEPS, 3, 1] as const;
-const shortened = (text: string, isNew: boolean, rest: string): string => (isNew || text.length <= SHORT ? text : `${text.slice(0, SHORT)}${rest.replace('#', (text.length - SHORT).toString())}`);
+const MOST_WORDS = 56_000;
+/** So many steps are told whole, and so many letters of what an older one said, called, and heard. The last ways are for long talks. */
+const WAYS = [{ whole: WHOLE_STEPS, old: SHORT }, { whole: 3, old: SHORT }, { whole: 1, old: SHORT }, { whole: 1, old: 160 }, { whole: 1, old: 60 }] as const;
+/** What the model says beside a call; and of the files' lists, told with the wish: the wish stands last, so the middle goes. */
+const MOST_SAID = 1500, MOST_FIRST = 24_000, FIRST_END = 8000;
+const firstText = (text: string): string => (text.length <= MOST_FIRST ? text : `${text.slice(0, MOST_FIRST - FIRST_END)}\n… ${(text.length - MOST_FIRST).toString()} more letters stand in the files: read them there with a program …\n${text.slice(-FIRST_END)}`);
+const shortened = (text: string, most: number, rest: string): string => (text.length <= most ? text : `${text.slice(0, most)}${rest.replace('#', (text.length - most).toString())}`);
 
 /** All that was said so far, in one text with its pictures numbered. The first turn, with the wish, and the newest one are always told whole. */
 export function inWords(turns: readonly Turn[]): { readonly words: string; readonly pictures: readonly Pixels[] } {
   const all: { readonly pixels: Pixels; readonly isFirst: boolean; readonly isNewest: boolean }[] = [];
   const steps = turns.flatMap((turn, n) => (turn.by === 'model' ? [n] : []));
-  const linesWith = (most: number): (string | number)[] => {
+  const linesWith = ({ old, whole }: (typeof WAYS)[number]): (string | number)[] => {
     all.length = 0;
-    const since = steps[gone(steps.length, most, STEPS_GO)] ?? 0, lines: (string | number)[] = [];
-    const said = (parts: readonly Said[], n: number): (string | number)[] => parts.map((one) => (one.is === 'words' ? shortened(one.text, n === 0 || n >= since, ' … # more letters were printed here.') : all.push({ pixels: one.pixels, isFirst: n === 0, isNewest: n === turns.length - 1 }) - 1));
+    // The newest step is always whole, however many go.
+    const since = steps[Math.min(gone(steps.length, whole, STEPS_GO), steps.length - 1)] ?? 0, lines: (string | number)[] = [], mostOf = (n: number, most: number): number => (n >= since ? most : Math.min(old, most));
+    const said = (parts: readonly Said[], n: number): (string | number)[] => parts.map((one) => (one.is === 'words' ? n === 0 ? firstText(one.text) : shortened(one.text, mostOf(n, Infinity), ' … # more letters were printed here.') : all.push({ pixels: one.pixels, isFirst: n === 0, isNewest: n === turns.length - 1 }) - 1));
     for (const [n, turn] of turns.entries()) {
       if (turn.by === 'model') {
-        lines.push(`\n## You\n${textIn(turn.blocks).slice(0, 1500)}`);
+        lines.push(`\n## You\n${textIn(turn.blocks).slice(0, mostOf(n, MOST_SAID))}`);
         for (const { input, name } of callsIn(turn.blocks)) {
           const { program, ...rest } = isRecord(input) ? input : {}, text = typeof program === 'string' ? program : '';
-          lines.push(JSON.stringify({ tool: name, ...rest }), ...(text ? [`\`\`\`js\n${shortened(text, n >= since, '\n// … # more letters')}\n\`\`\``] : []));
+          lines.push(shortened(JSON.stringify({ tool: name, ...rest }), mostOf(n, Infinity), ' …'), ...(text ? [`\`\`\`js\n${shortened(text, mostOf(n, Infinity), '\n// … # more letters')}\n\`\`\``] : []));
         }
       } else lines.push(n === 0 ? FIRST_WORDS : '\n## The desk', ...turn.replies.flatMap((one) => said(one.said, n)), ...said(turn.said, n));
     }
     return lines;
   };
   let lines: (string | number)[] = [];
-  for (const most of FEWER) { lines = linesWith(most); if (lines.reduce<number>((sum, one) => sum + (typeof one === 'string' ? one.length + 1 : 20), 0) <= MOST_WORDS) break; }
+  for (const way of WAYS) { lines = linesWith(way); if (lines.reduce<number>((sum, one) => sum + (typeof one === 'string' ? one.length + 1 : 20), 0) <= MOST_WORDS) break; }
   const first = all.flatMap(({ isFirst }, k) => (isFirst ? [k] : [])).slice(0, FIRST), rest = all.map((_, k) => k).filter((k) => !first.includes(k)), room = MOST - first.length, newest = Math.min(room, all.filter(({ isFirst, isNewest }) => isNewest && !isFirst).length);
   // Nobody has seen the newest ones yet: they never go.
   const kept = [...first, ...rest.slice(Math.max(rest.length - room, Math.min(gone(rest.length, room, PICTURES_GO), rest.length - newest)))];
