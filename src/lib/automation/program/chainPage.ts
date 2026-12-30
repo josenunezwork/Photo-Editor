@@ -8,8 +8,9 @@ import type { ProgramTask } from './programTask';
 /** `[wish, program]`. Places are of the small picture. */
 export const CHAIN_EXAMPLES: readonly (readonly [wish: string, line: string])[] = [
   ['Our mug in dark green, the logo stays', "photo.find('the mug with its handle', [130, 90, 480, 420]).color('#1f4d3a', {keep: '#ffffff'})"],
-  ['The jar in rust, its label stays', "photo.find('the jar with its lid', [130, 90, 480, 420]).color('#a4502f', {keep: [[180, 210], [400, 214], [398, 330], [182, 326]]})"],
+  ['The jar in rust, its label stays', "photo.find('the jar with its lid', [130, 90, 480, 420]).color('#a4502f', {keep: find('the label', [180, 210, 400, 330])})"],
   ['The tablecloth in burgundy, things stand on it', "photo.only([0, 260, 640, 480]).color('#5c1a1f')"],
+  ['The brown cloth in navy, the brown box on it stays', "photo.only([0, 0, 640, 480]).color('#22335a', {keep: find('the box', [210, 150, 430, 340])})"],
   ['The orange stripes of the towel in teal', "photo.part('#e2702a', [90, 60, 560, 430]).color('#1f7a78')"],
   ['The blue heel of the shoe in red, the same blue is on the wall', "photo.find('the shoe', [90, 60, 560, 430]).part('#3d6fa8').color('#b3272d')"],
   ['The gold pattern in silver gray', "photo.part('#c9a24b').color('#c4c6c8')"],
@@ -32,7 +33,7 @@ export const CHAIN_EXAMPLES: readonly (readonly [wish: string, line: string])[] 
   ['On the label it should say Honey Oat, not Amber Vanilla', "photo.reword([190, 220, 420, 260], 'Amber Vanilla', 'Honey Oat').say('The label says Honey Oat now. Please make sure that the picture matches what you sell.')"],
   ['It leans, make it straight', 'photo.turn(-3, {level: true})'],
   ['All of them a little brighter', 'photos.forEach((one) => one.light(0.3))'],
-  ['The two upper drawers in sage, their labels stay', "for (const [at, label] of [[[[90, 60], [310, 64], [308, 150], [92, 146]], [180, 90, 220, 110]], [[[330, 64], [550, 60], [548, 146], [332, 150]], [420, 90, 460, 110]]]) photo.find('the drawer', at).color('#9caf88', {keep: label})"],
+  ['The two upper drawers in sage, their labels stay', "for (const [at, label] of [[[[90, 60], [310, 64], [308, 150], [92, 146]], [180, 90, 220, 110]], [[[330, 64], [550, 60], [548, 146], [332, 150]], [420, 90, 460, 110]]]) photo.find('the drawer', at).color('#9caf88', {keep: find('the label', label)})"],
   ['Brighter, and the background white', "photo.light(0.4).find('the vase', [100, 40, 500, 440]).ground('#ffffff')"],
   ['The mug in blue and in green, two pictures', "for (const [name, color] of [['blue', '#2f5d9b'], ['green', '#3b6b4a']]) open('a.jpg').find('the mug with its handle', [130, 90, 480, 420]).color(color).save('mug-' + name + '.jpg')"],
 ];
@@ -44,8 +45,8 @@ const CALLS = [
   "`.part('#e2702a', place)` all that has this color there, about as you see it: letters, stripes, a pattern, one figure of several. Without a place on the thing that `find` found, or in all of the photo",
   '`.only(place, {soft: 20})` the next steps change nothing outside of it; `soft` lets them fade out over so many pixels',
   '**What.** Each step works on what stands before it, and a line may have several',
-  "`.color('#2f6b46', {keep})` light, folds and shine stay, and so does by itself what has another color: print, leather, metal, a zipper. After `find` a thing, after `part` that color, after `only` a cloth, wall or table with things on it. `keep` only for what would go along: a label or a window by an outline close round it, fine white print by its color, or a list",
-  "`.ground('#ffffff', {on, width, height})` a plain new ground after `find`, with a soft shadow, the thing as large and where it was; `on: 'wall'` for what hangs or lies seen from above, `on: false` without shadow. `'transparent'` for none. With `width` and `height` a picture of that size, the thing large in its middle",
+  "`.color('#2f6b46', {keep})` light, folds and shine stay, and so does by itself what has another color: print, leather, metal, a zipper. After `find` a thing, after `part` that color, after `only` a cloth, wall or table with things on it. `keep` only for what is of a like color or has several: `find('the label', box)`, fine print by its color, or a list",
+  "`.ground('#ffffff', {on, width, height})` a plain new ground after `find`, with a soft shadow, the thing as large and where it was; `on: 'wall'` only for what hangs or lies seen from above, `on: false` without shadow. `'transparent'` for none. With `width` and `height` a picture of that size, the thing large in its middle",
   '`.light(0.4)` brighter: 0.3 a touch, 0.6 clearly, 0.9 much too dark, below 0 darker. `.light({white: place})` takes a tint out by a place that is white in truth',
   '`.away(place, {keep})` the ground goes on in its place, free: an outline of 8 to 40 points close around the thing and its shadow, a box or a circle for something small, or one list of all that goes. `keep`: places of what stands near. Not for what hides a part of something else: there `await imagine(…)`, below',
   "`.print('logo.png', corners, {on, size, at, keep})` a logo or label from a file, along the face and in its light. `on: 'flat'` (box, card, book) with the 4 corners of that whole face, `'cloth'` (bag, shirt, cushion) with 4 corners of the free cloth as it leans: top left, top right, bottom right, bottom left. `'round'` (mug, bottle, candle) with 6 points on its straight body: top left, top middle, top right, bottom right, bottom middle, bottom left. `size`: 'small', 'medium', 'large'; `at: 'spot'` when they name a spot. No logo file: ask for it",

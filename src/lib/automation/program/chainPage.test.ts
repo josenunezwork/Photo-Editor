@@ -104,9 +104,11 @@ it('says what it changed, not what the words for the cut named besides', async (
   expect((await runLine("photo.find('the bag with its straps, and the tag', [10, 10, 90, 90]).color('#7a2433')")).said).toEqual(['The bag is #7a2433 now.']);
 });
 
-it('what one line holds for another is not saved by itself, and an answer of the program stands', async () => {
-  const { calls, saved, said } = await runLine("const cup = open('a.jpg').find('the cup', [10, 10, 90, 90]); photo.away([200, 200, 300, 300], {keep: cup})");
-  expect([calls, saved.map(([name]) => name), said]).toEqual([['cutOut', 'clear'], ['a-new.jpg'], ['It is gone, and the ground goes on there.']]);
+it('what stays is cut out by its name, a bare box is sent back, and an answer of the program stands', async () => {
+  const { calls, saved, said } = await runLine("photo.only([0, 0, 640, 480]).color('#22335a', {keep: find('the box', [200, 200, 300, 300])})");
+  expect([calls, saved.map(([name]) => name), said]).toEqual([['cutOut', 'recolor'], ['a-new.jpg'], ['It is #22335a now.']]);
+  await expect(runLine("photo.only([0, 0, 640, 480]).color('#22335a', {keep: [200, 200, 300, 300]})")).rejects.toThrow("find('the label', [200, 200, 300, 300])");
+  expect((await runLine("photo.away([10, 10, 20, 20], {keep: find('the cup', [30, 30, 60, 60])})")).calls).toEqual(['clear']);
 });
 
 it('the page keeps what the person may count on, word for word, and is the same for every wish', () => {

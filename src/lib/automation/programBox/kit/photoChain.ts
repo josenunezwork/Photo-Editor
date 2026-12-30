@@ -23,10 +23,11 @@ export interface ChainCommands {
   readonly fill: Call<Picture>; readonly stand: Call<Thing>; readonly shadow: Call<Picture>; readonly tallest: Call<number>; readonly cut: Call<Picture>;
 }
 interface State { readonly photo: Picture; /** The words for it, once something was named. */ readonly called: string | null; /** A thing that was cut out, or a place in the photo's own pixels. */ readonly on: Thing | readonly number[] | Outline | null; /** The photo was changed since the thing was cut out of it. */ readonly isOld?: boolean; readonly soft: number; readonly said: readonly string[] }
-type Stays = Work | Place | string;
+/** `find('the soap', box)`: a thing that something is said of, like that it stays. */
+class Named { constructor(readonly what: string, readonly place: Place) {} }
+type Stays = Named | Place | string;
 type Many<T> = T | readonly T[];
 
-const isWork = (value: unknown): value is Work => value instanceof Work;
 const isCircle = (value: unknown): value is Circle => typeof value === 'object' && value !== null && 'cx' in value && 'cy' in value && 'r' in value;
 const isPlace = (value: unknown): value is Place => numbers(value, 4) || isOutline(value) || isCircle(value);
 const isThing = (value: State['on']): value is Thing => value !== null && 'data' in value;
@@ -61,7 +62,6 @@ export class Work {
   private readonly steps: ((state: State) => Promise<State> | State)[] = [];
   private name: string | null = null;
   private words: string | null = null;
-  private isTaken = false;
   /** Words are written on it somewhere in the line: a new ground of another size leaves them room above the thing. */
   private hasWords = false;
   /** `printed`: files that some line prints on a photo, a logo mostly. They are no photos of the wish. */
@@ -73,26 +73,27 @@ export class Work {
     if (!isPlace(place)) throw new Error(`${called} takes a place as you see it on the small picture: [left, top, right, bottom], an outline [[x, y], [x, y], [x, y]] or a circle {cx, cy, r}.`);
     return call(this.kit.seen, photo, flatOutline(place)) as readonly number[] | Outline;
   }
-  /** What stays, as the commands take it: colors by their names, places in the photo's pixels, things cut out. */
-  private async stays(photo: Picture, keep: Many<Stays> | undefined, things: boolean): Promise<{ keep?: unknown[] }> {
+  /** By the model for a box, as it was drawn for an outline. */
+  private thing(photo: Picture, what: string, place: Place): Promise<Thing> | Thing { const at = this.inPhoto(photo, place, `find('${what}', place)`); return isOutline(at) ? call(this.kit.traced, photo, what, at) : call(this.kit.cutOut, photo, what, at); }
+  /** What stays, as the commands take it: colors by their names, places in the photo's pixels, or with `cuts` things cut out. */
+  private async stays(photo: Picture, keep: Many<Stays> | undefined, cuts?: 'color' | 'print'): Promise<{ keep?: unknown[] }> {
     if (keep === undefined) return {};
     const all = (Array.isArray(keep) && !isPlace(keep) ? keep : [keep]) as readonly Stays[];
     return { keep: await Promise.all(all.map(async (one) => {
       if (typeof one === 'string') return one;
-      if (isWork(one)) return one.thing();
+      if (one instanceof Named) return cuts ? this.thing(photo, one.what, one.place) : this.inPhoto(photo, one.place, `find('${one.what}', place)`);
       const place = this.inPhoto(photo, one, '`keep`');
-      return things ? maskOf(photo, place).cut('what stays') : place;
+      if (cuts === 'color' && !isOutline(place)) throw new Error(`keep: that box holds some of what changes, too, and it would stay as it was around the thing. Name what stays: {keep: find('the label', [${(one as readonly number[]).join(', ')}])}, or give its outline, close round it.`);
+      return cuts ? maskOf(photo, place).cut('what stays') : place;
     })) };
   }
-  /** A line that another one holds is not saved by itself: said when it is written, for the lines run one after the other. */
-  private held<T extends { readonly keep?: Many<Stays> }>(how: T): T { for (const one of [how.keep].flat()) if (isWork(one)) one.isTaken = true; return how; }
   /** As it is now: a color it was given since goes along. */
   private cutThing({ called, isOld, on, photo }: State, step: string): Thing { if (isThing(on)) return isOld ? maskOf(photo, on).cut(called ?? 'the thing') : on; throw new Error(`${step} needs a thing: photo.find('the jar with its lid', [left, top, right, bottom]).${step}(…).`); }
   private cover({ on, photo, soft }: State): Uint8Array { const mask = maskOf(photo, on ?? [0, 0, photo.width, photo.height]); return (soft ? mask.soften(Math.min(HOW_SOFT, soft * Math.max(1, photo.width / 640))) : mask).data; }
 
   /** The thing that the next steps are for. An outline of one's own instead of a box is taken as it is. */
   find(what: string, place: Place): this {
-    return this.next(async (state) => { const { photo } = state, at = this.inPhoto(photo, place, `find('${what}', place)`); return { ...state, soft: 0, called: shortly(what), isOld: false, on: isOutline(at) ? call(this.kit.traced, photo, what, at) : await call(this.kit.cutOut, photo, what, at) }; });
+    return this.next(async (state) => ({ ...state, soft: 0, called: shortly(what), isOld: false, on: await this.thing(state.photo, what, place) }));
   }
   /** What has this color: in a place, else in what the line is for already, else everywhere. */
   part(color: string, place?: Place): this {
@@ -105,11 +106,11 @@ export class Work {
   only(place: Place, { soft = 0 }: { readonly soft?: number } = {}): this { return this.next((state) => ({ ...state, soft, called: null, on: this.inPhoto(state.photo, place, 'only') })); }
 
   color(color: string, how: { readonly keep?: Many<Stays> } = {}): this {
-    const { keep } = this.held(how);
+    const { keep } = how;
     return this.makes((called) => `${called} is ${color} now`, async (state) => {
       const { on, photo, soft } = state;
       if (!on) throw new Error("color needs to know of what: photo.find('the jar', [left, top, right, bottom]).color('#2f6b46'), or part or only.");
-      const stays = await this.stays(photo, keep, true);
+      const stays = await this.stays(photo, keep, 'color');
       let made: Picture;
       try { made = call(this.kit.recolor, photo, on, color, stays); } catch (error) {
         if (isThing(on)) throw error;
@@ -151,25 +152,23 @@ export class Work {
   /** `where`: a place or a list of places; without one, what the line is for. */
   away(where?: Many<Place>, how: { readonly keep?: Many<Stays> } = {}): this {
     if (where && !Array.isArray(where) && !isPlace(where)) return this.away(undefined, where as typeof how);
-    const { keep } = this.held(how), places = where === undefined ? null : isPlace(where) ? [where] : [where].flat() as readonly Place[];
+    const { keep } = how, places = where === undefined ? null : isPlace(where) ? [where] : [where].flat() as readonly Place[];
     return this.makes('it is gone, and the ground goes on there', async ({ on, photo }) => {
       const goes = places ? places.map((one) => this.inPhoto(photo, one, 'away(place)')) : on;
       if (!goes) throw new Error('away needs to know what goes: photo.away([[x, y], [x, y], …]), an outline close around it and its shadow, or a list of places.');
-      return call(this.kit.clear, photo, goes, await this.stays(photo, keep, false));
+      return call(this.kit.clear, photo, goes, await this.stays(photo, keep));
     });
   }
   print(logo: string, corners: Outline, how: { readonly keep?: Many<Stays>; readonly [name: string]: unknown } = {}): this {
-    this.held(how);
     this.printed.add(logo);
-    return this.makes('it is printed on now', async ({ photo }) => call(this.kit.printOn, photo, await call(this.kit.readPicture, logo), this.inPhoto(photo, corners, 'print'), { ...how, ...await this.stays(photo, how.keep, true) }));
+    return this.makes('it is printed on now', async ({ photo }) => call(this.kit.printOn, photo, await call(this.kit.readPicture, logo), this.inPhoto(photo, corners, 'print'), { ...how, ...await this.stays(photo, how.keep, 'print') }));
   }
   write(lines: unknown, how: { readonly keep?: Many<Stays>; readonly [name: string]: unknown } = {}): this {
-    this.held(how);
     this.hasWords = true;
     return this.makes(`“${[lines].flat(2).join(' ')}” is on it now`, async ({ on, photo }) => {
       // The thing the line is for stays free by itself, also where it stands now on a ground of another size.
       if (how.keep === undefined && !isThing(on)) throw new Error("write needs `keep`, what the words may not lie on, as you see it: photo.write('Sale', {keep: [left, top, right, bottom]}), a list of places, or [] when the photo is only ground.");
-      return call(this.kit.write, photo, lines, { ...how, ...(how.keep === undefined ? { keep: [on] } : await this.stays(photo, how.keep, false)) });
+      return call(this.kit.write, photo, lines, { ...how, ...(how.keep === undefined ? { keep: [on] } : await this.stays(photo, how.keep)) });
     });
   }
   reword(place: Place, old: string, now: string): this { return this.makes(now ? `“${old}” is “${now}” now` : `“${old}” is gone`, ({ photo }) => call(this.kit.reword, photo, this.inPhoto(photo, place, 'reword'), old, now)); }
@@ -185,11 +184,9 @@ export class Work {
   say(words: string): this { this.words = words; return this; }
 
   private async run(): Promise<State> { let state: State = { photo: await call(this.kit.readPicture, this.from()), called: null, on: null, soft: 0, said: [] }; for (const step of this.steps) state = await step(state); return state; }
-  /** For another line: the thing by itself, or the picture where none was named. */
-  async thing(): Promise<Picture> { const state = await this.run(); return isThing(state.on) ? this.cutThing(state, 'keep') : state.photo; }
-  /** What it says, once it is saved. Null when another line took it or nothing was to be done. */
+  /** What it says, once it is saved. Null when nothing was to be done. */
   async end(): Promise<string | null> {
-    if (this.isTaken || !this.steps.length) return null;
+    if (!this.steps.length) return null;
     const from = this.from();
     if (this.printed.has(from)) return null;
     const { on, photo, said } = await this.run();
@@ -203,7 +200,7 @@ export class Work {
 const STEPS = ['find', 'part', 'only', 'color', 'light', 'ground', 'away', 'print', 'write', 'reword', 'turn', 'save', 'say'] as const;
 /** A program that takes `photo` for the picture itself and has not read one under that name. */
 const TAKES_PHOTO = new RegExp(`\\bphoto\\b(?!\\s*\\.\\s*(?:${STEPS.join('|')})\\()`, 'u'), NAMES_PHOTO = /\b(?:const|let|var)\s+photo\b/u;
-export interface Chains { /** What else this program is given: `photo` read already, where it hands it to a command. */ readonly before: (program: string) => Promise<{ readonly photo?: Picture }>; readonly names: { readonly photo: Work; readonly photos: readonly Work[]; readonly open: (name: string) => Work }; /** Runs what was written. `hasSaid`: the program has given its answer by itself. */ readonly end: (hasSaid: () => boolean) => Promise<void> }
+export interface Chains { /** What else this program is given: `photo` read already, where it hands it to a command. */ readonly before: (program: string) => Promise<{ readonly photo?: Picture }>; readonly names: { readonly photo: Work; readonly photos: readonly Work[]; readonly open: (name: string) => Work; readonly find: (what: string, place: Place) => Named }; /** Runs what was written. `hasSaid`: the program has given its answer by itself. */ readonly end: (hasSaid: () => boolean) => Promise<void> }
 export function photoChains(kit: ChainCommands): Chains {
   const all: Work[] = [], printed = new Set<string>(), begin = (from: () => string): Work => { const work = new Work(kit, from, printed); all.push(work); return work; }, { photos } = kit.files;
   const only = (): string => {
@@ -212,7 +209,7 @@ export function photoChains(kit: ChainCommands): Chains {
     throw new Error(left.length ? `There are ${left.length.toString()} photos: open('${left[0]!}') is one of them, and photos are all.` : 'There is no photo here. Layered files open with await openFile(name).');
   };
   const one = begin(only);
-  return { names: { photo: one, photos: photos.map((name) => begin(() => name)), open: (name) => begin(() => name) }, before: async (program) => { if (!TAKES_PHOTO.test(program) || NAMES_PHOTO.test(program)) return {}; try { return { photo: await one.opened() }; } catch { return {}; } }, end: async (hasSaid) => {
+  return { names: { photo: one, photos: photos.map((name) => begin(() => name)), open: (name) => begin(() => name), find: (what, place) => new Named(what, place) }, before: async (program) => { if (!TAKES_PHOTO.test(program) || NAMES_PHOTO.test(program)) return {}; try { return { photo: await one.opened() }; } catch { return {}; } }, end: async (hasSaid) => {
     const said: string[] = [];
     for (const work of all) { const words = await work.end(); if (words) said.push(words); }
     if (said.length && !hasSaid()) call(kit.answer, { say: [...new Set(said)].join(' ') });
