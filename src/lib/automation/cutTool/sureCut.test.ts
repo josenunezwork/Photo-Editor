@@ -30,10 +30,15 @@ it('does not take the shadow under a thing along', async () => {
   const photo = photoOf((x, y) => { const deep = y - 260; if (deep < 0 || deep > 40 || x < 110 || x >= 290) return null; const light = 170 + deep * 2; return [light, light, light]; });
   expect((await sureCut({ photo, one: cutBy(photo, BODY) }, signal)).isMended).toBe(false);
 });
-it('asks about a small opening, and closes only what is the thing’s own gloss', async () => {
-  const isGloss: Is = (x, y) => (x - 200) ** 2 + (y - 170) ** 2 < 36, photo = photoOf((x, y) => (isGloss(x, y) ? [255, 255, 255] : null)), one = cutBy(photo, (x, y) => BODY(x, y) && !isGloss(x, y)), thing = says('thing'), hole = says('background');
-  expect([covers(await sureCut({ photo, one, eye: thing }, signal), 200, 170), covers(await sureCut({ photo, one, eye: hole }, signal), 200, 170), covers(await sureCut({ photo, one }, signal), 200, 170)]).toEqual([true, false, false]);
-  expect([thing.mock.calls.length, hole.mock.calls.length]).toEqual([1, 1]);
+/** The cut took a strip of the white ground along, right of the thing. */
+const withStrip: Is = (x, y) => x >= 100 && x < 309 && y >= 80 && y < 260;
+it('asks about old ground left in the cut, and takes out only what is seen to be ground', async () => {
+  const photo = photoOf(() => null), one = cutBy(photo, withStrip), thing = says('thing'), ground = says('background'), left = async (eye?: CutEye): Promise<boolean> => covers(await sureCut({ photo, one, ...(eye ? { eye } : {}) }, signal), 305, 170);
+  expect([await left(ground), await left(thing), await left()]).toEqual([false, true, true]);
+  expect([thing.mock.calls.length, ground.mock.calls.length]).toEqual([1, 1]);
+  const plain = says('background');
+  await sureCut({ photo, one: cutBy(photo, BODY), eye: plain }, signal);
+  expect(plain).not.toHaveBeenCalled();
 });
 it('names a chewed edge with its place, where the photo shows a straight one', async () => {
   // Gray on nearly the same gray: no step that a finder or the ground itself could tell.
@@ -46,7 +51,7 @@ it('says the same from its worker, passes the question on, and ends the worker',
   const outside: CutWorker = { onmessage: null, onerror: null, terminate: () => { isEnded = true; }, postMessage: (said: unknown) => { const data = structuredClone(said); queueMicrotask(() => inside.onmessage?.({ data })); } };
   vi.stubGlobal('self', inside);
   await import('./sureCut.worker');
-  const isGloss: Is = (x, y) => (x - 200) ** 2 + (y - 170) ** 2 < 36, photo = photoOf((x, y) => (isGloss(x, y) ? [255, 255, 255] : null)), ask = { photo, one: cutBy(photo, (x, y) => BODY(x, y) && !isGloss(x, y)), eye: says('thing') };
+  const photo = photoOf(() => null), ask = { photo, one: cutBy(photo, withStrip), eye: says('background') };
   expect(await sureCutAside(() => outside)(ask, signal)).toEqual(await sureCut(ask, signal));
   expect([ask.eye.mock.calls.length, isEnded]).toEqual([2, true]);
 });
