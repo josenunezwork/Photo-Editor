@@ -28,6 +28,7 @@ import { programLive, type ProgramLive } from '@/ui/canvas/program-box-lazy/prog
 import { newRecord, runProgramOver, type RunRecord } from '@/ui/canvas/program-box-lazy/programOver';
 import { checkStillOpen, fixWhatMayLeave } from '@/ui/canvas/program-box-lazy/whatMayLeave';
 
+import { picturesFor, projectOf, WentWhere } from './keepInProject';
 import type { PhotoDesk, PhotoEnd, PhotoWay } from './photoRoad';
 
 const COPY = {
@@ -111,7 +112,7 @@ export function programRoad(actions: CanvasActions): AskRoad {
 function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, send: (event: AskFaceEvent) => void): AskRoadRun {
   let stop = new AbortController(), /** What is shown. */ last: Result | null = null, /** The last one that waited for Keep: the first three of many take its place only on the screen. */ stood: Result | null = null, now: Turn | null = null, question: { readonly asked: string; readonly program: string } | null = null, answers: NonNullable<ProgramTask['answers']> = [], live: ProgramLive | null = null, /** Why the photo does not show the result. */ hindered: string | null = null, /** A result lies there and waits for Keep. */ stands = false, /** The person looks at the price. */ priced: ((yes: boolean) => void) | null = null, desk: PhotoDesk | null = null, /** On its way to Downloads right now. */ onTheWay: UnsavedFile | null = null;
   /** Until the bar is closed. */
-  const closed = new AbortController();
+  const closed = new AbortController(), went = new WentWhere();
   const three = wish.files ? firstThree(wish.files) : null;
 
   /** Somebody changed the photo under a result: it fits no more and cannot be kept, and the person hears that now and not at Keep. */
@@ -255,6 +256,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
 
   if (!refuses(wish.words)) void turn(three ?? wish.files, three !== null, true);
   return {
+    get intoProject() { return projectOf(wish.files) !== null; },
     agree() {
       if (priced) {
         // The photo has changed while the price stood there: nothing of it leaves and nothing is paid.
@@ -284,15 +286,20 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         one.isLaid = true;
       }
       // What lies in Downloads or on the photo already is not kept a second time.
-      const wanted = one.results.filter((result, at) => result.kind !== 'layer' && !leaveOut.includes(names[at] ?? result.name)), open = wanted.filter(result => !one.saved.has(result));
-      try { await saveResults(open, name => given.get(name), (at) => { onTheWay = unsavedFile(one, open[at]!); onStep(PROGRAM_BOX_COPY.saving(at, open.length)); }, (result) => { one.saved.add(result); }, () => closed.signal.aborted); } catch (error) {
+      const wanted = one.results.filter((result, at) => result.kind !== 'layer' && !leaveOut.includes(names[at] ?? result.name)), project = projectOf(one.over), pictures = project ? picturesFor(one.results, names, one.over!) : null, inProject = wanted.filter(result => pictures?.has(result) && !one.saved.has(result)), open = wanted.filter(result => !pictures?.has(result) && !one.saved.has(result));
+      try {
+        if (project && pictures && inProject.length > 0) await project.keep(project.projectId, inProject.map((result) => { const made = pictures.get(result)!; return { ...made, picture: () => { onTheWay = unsavedFile(one, result); return made.picture(); } }; }), wish.words, closed.signal,
+          (at) => { onStep(PROGRAM_BOX_COPY.saving(at, inProject.length)); }, (at, how) => { const result = inProject[at]!; onTheWay = null; one.saved.add(result); went.picture(pictures.get(result)!, how); });
+        await saveResults(open, name => given.get(name), (at) => { onTheWay = unsavedFile(one, open[at]!); onStep(PROGRAM_BOX_COPY.saving(at, open.length)); }, (result) => { one.saved.add(result); if (project) went.file(result); }, () => closed.signal.aborted);
+      } catch (error) {
         if (closed.signal.aborted && onTheWay) leaveBehindToo([onTheWay]);
         const why = error instanceof Error ? error.message : PROGRAM_BOX_COPY.notSaved, missing = wanted.filter(result => !one.saved.has(result)).length;
+        if (project) return [why, went.words].filter(Boolean).join(' ');
         return [why, ...(one.isLaid ? [PROGRAM_BOX_COPY.keptButFiles(missing)] : missing < wanted.length ? [PROGRAM_BOX_COPY.savedSome(wanted.length - missing, wanted.length)] : [])].join(' ');
       } finally { onTheWay = null; }
       // Left out on purpose is not left behind.
       for (const result of one.results) one.saved.add(result);
-      return null;
+      return project && went.words !== '' ? { went: went.words } : null;
     },
     drop() { stands = false; closed.abort(); halt(); last?.draft?.drop(); stood?.draft?.drop(); last = null; stood = null; },
     leave() {

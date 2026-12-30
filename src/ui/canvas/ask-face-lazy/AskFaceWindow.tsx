@@ -40,8 +40,9 @@ function FirstTime({ at, wish }: { readonly at: HTMLElement | null; readonly wis
 
 /** Turned off meanwhile: what was in the bar could be finished, and then it goes. */
 const setAlive = (isAlive: boolean): void => useProgramBoxWindow.setState(({ on, open }) => ({ isAlive, open: open && (on || isAlive) }));
+const taken = (): void => useProgramBoxWindow.setState({ begun: null });
 function Opened({ at, files, wish }: { readonly at: HTMLElement | null; readonly files: readonly File[] | null; readonly wish: string }) {
   usePhotoSheetPreviewHold();
-  const actions = useCanvasActions(), road = useMemo(() => (actions ? askRoads.make(actions) : null), [actions]);
-  return road ? <AskFace at={at} firstFiles={files} firstWish={wish} onEarlier={giveToEarlierAsk} onUnsaid={giveBackUnsaid} onAlive={setAlive} onOlder={said => useProgramBoxWindow.setState({ older: true, wish: said })} onClose={(isKept) => { const documentId = useEditorStore.getState().document?.id; useProgramBoxWindow.setState({ open: false, kept: isKept && wish !== '' && documentId ? { wish, documentId } : null }); }} road={road} /> : null;
+  const actions = useCanvasActions(), begun = useProgramBoxWindow(state => state.begun), road = useMemo(() => (actions ? askRoads.make(actions) : null), [actions]);
+  return road ? <AskFace at={at} begun={begun} onBegun={taken} firstFiles={files} firstWish={wish} onEarlier={giveToEarlierAsk} onUnsaid={giveBackUnsaid} onAlive={setAlive} onOlder={said => useProgramBoxWindow.setState({ older: true, wish: said })} onClose={(isKept) => { const documentId = useEditorStore.getState().document?.id; useProgramBoxWindow.setState({ open: false, kept: isKept && wish !== '' && documentId ? { wish, documentId } : null }); }} road={road} /> : null;
 }

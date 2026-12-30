@@ -1,0 +1,76 @@
+/** Keep of the new Ask in a project, against real storage: nothing of a person is written over, and one Undo takes all of it back. */
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { loadProjectStrict, saveProject } from '@/lib/library/libraryDb';
+import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { saveProjectDocumentSnapshotDetailed } from '@/lib/library/projectDocuments';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { newestProjectChange } from '@/state/projectUndoStack';
+import type { KeptPicture, MadePicture } from '@/ui/canvas/ask-face-lazy/projectFiles';
+
+const unsaved = vi.hoisted(() => ({ ids: new Set<string>() }));
+vi.mock('@/ui/projects/projectEditorSession', async original => ({ ...await original<object>(), projectUnsavedPhotoIds: () => unsaved.ids }));
+vi.mock('@/lib/library/thumbnailSizing', async original => ({ ...await original<object>(), pixelsToLibraryThumbnail: () => 'data:image/png;base64,AAAA' }));
+
+import { keepAskFiles } from './keepAskFiles';
+import { takeAskParts } from './setRunAskParts';
+import { onePhoto } from './setRunKeep';
+
+const flat = (value: number) => ({ width: 4, height: 4, data: new Uint8ClampedArray(64).fill(value) });
+async function photo(id: string): Promise<LibraryDocumentRef> {
+  const { composite, document, reads } = onePhoto(id, flat(40)), saved = await saveProjectDocumentSnapshotDetailed({ document, fidelity: 'editable', composite, ...reads });
+  return { id, title: `${id}.jpg`, width: 4, height: 4, layerCount: 1, thumbnail: null, addedAt: 1, revisionAtAdd: 1, source: { kind: 'snapshot', tileDocumentId: saved.tileDocumentId, fidelity: 'editable' } };
+}
+const made = (title: string, ref: LibraryDocumentRef | null): MadePicture => ({ title, of: ref && { ref, file: new File([], ref.title) }, picture: () => Promise.resolve(flat(200)) });
+const headOf = (ref: LibraryDocumentRef) => projectPhotoHead(ref)?.tileDocumentId;
+let count = 0;
+async function project(...ids: string[]) {
+  const documents = await Promise.all(ids.map(photo)), id = `keep-${String(count += 1)}`, saved = await saveProject({ id, name: 'Shop', createdAt: count, updatedAt: count, documents });
+  useLibraryStore.setState({ projects: [saved], hubProjectId: id });
+  return { id, documents, stored: async () => (await loadProjectStrict(id))!.documents };
+}
+async function keep(id: string, all: readonly MadePicture[]): Promise<KeptPicture[]> {
+  const how: KeptPicture[] = [];
+  await keepAskFiles(id, all, 'Make it brighter', new AbortController().signal, () => undefined, (at, one) => { how[at] = one; });
+  return how;
+}
+
+beforeEach(async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  unsaved.ids = new Set();
+  useEditorStore.setState({ hubOpen: true });
+  useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
+  await takeAskParts({ looks: { primary: '', control: '', quiet: '' } });
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it('gives a photo a new version, adds what belongs to no single one, and one Undo takes back both', async () => {
+  const { documents, id, stored } = await project('a', 'b');
+  expect(await keep(id, [made('a new.png', documents[0]!), made('both.png', null)])).toEqual([{ is: 'version' }, { is: 'photo' }]);
+  const now = await stored();
+  expect(now.map(({ title }) => title).sort()).toEqual(['a.jpg', 'b.jpg', 'both.png']);
+  const a = now.find(ref => ref.id === 'a')!;
+  expect(headOf(a)).not.toBe(headOf(documents[0]!));
+  expect(a.versions?.map(({ tileDocumentId }) => tileDocumentId)).toContain(headOf(documents[0]!));
+  const { createdAt } = useLibraryStore.getState().projects[0]!, step = newestProjectChange(id, createdAt)!, undone = await step.kept!.undo();
+  expect(undone).toMatchObject({ status: 'done', restored: 2, changedSince: 0 });
+  const back = await stored();
+  expect(back.map(ref => ref.id).sort()).toEqual(['a', 'b']);
+  expect(back.map(headOf).sort()).toEqual(documents.map(headOf).sort());
+});
+
+it('writes over no photo that was changed meanwhile or has unsaved changes: the result comes beside it', async () => {
+  const { documents, id, stored } = await project('a', 'b');
+  await keep(id, [made('first.png', documents[0]!)]);
+  const changed = headOf((await stored()).find(ref => ref.id === 'a')!);
+  unsaved.ids = new Set(['b']);
+  expect(await keep(id, [made('a new.png', documents[0]!), made('b new.png', documents[1]!)])).toEqual([{ is: 'photo', why: 'changed' }, { is: 'photo', why: 'unsaved' }]);
+  const now = await stored();
+  expect(headOf(now.find(ref => ref.id === 'a')!)).toBe(changed);
+  expect(headOf(now.find(ref => ref.id === 'b')!)).toBe(headOf(documents[1]!));
+  expect(now.map(({ title }) => title).sort()).toEqual(['a new.png', 'a.jpg', 'b new.png', 'b.jpg']);
+});

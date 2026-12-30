@@ -7,6 +7,8 @@ import type { CreativePartnerProviderV1 } from '@/lib/automation/agent/creativeP
 import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImage/deliveryGateTypes';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
+import type { AskWish } from '@/lib/automation/askFace/askFace';
+import { askRoads } from '@/ui/canvas/ask-face-lazy/askRoads';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -377,14 +379,23 @@ describe('Ask explicit image-engine send', () => {
 
 describe('the box of the panel with the new Ask on', () => {
   const wish = 'Put a small red dot into each corner', bar = () => useProgramBoxWindow.getState();
-  beforeEach(() => { effects.writersAsked = 0; useProgramBoxWindow.setState({ on: true, open: false, isAlive: false, asked: false, older: false, wish: '', files: null, wantsEarlier: false, unsaid: '' }); });
+  beforeEach(() => { effects.writersAsked = 0; useProgramBoxWindow.setState({ on: true, isNew: false, begun: null, open: false, isAlive: false, asked: false, older: false, wish: '', files: null, wantsEarlier: false, unsaid: '' }); });
   afterEach(() => { useProgramBoxWindow.setState({ on: false, open: false, isAlive: false, asked: false, wish: '', wantsEarlier: false }); });
   const say = (composer: HTMLElement, words: string) => { fireEvent.change(composer, { target: { value: words } }); fireEvent.keyDown(composer, { key: 'Enter' }); };
   /** The host, once it knows that an account is there. */
   const renderWithAccount = async () => { const host = await renderAskHost(); await waitFor(() => expect(effects.writersAsked).toBeGreaterThan(0), { timeout: 10_000 }); fireEvent.focus(window); await act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); }); return host; };
   const paidEngine = () => { effects.connection = { phase: 'connected', worker: status, needsReconnect: false }; generalImageSessionSetup.set(setup(true)); };
   const sendCard = () => document.querySelector('[data-general-image-send-card="true"]');
-  const box = () => (screen.getByRole('textbox') as HTMLTextAreaElement).value;
+  const box = () => (screen.getByRole('textbox') as HTMLTextAreaElement).value, line = () => document.querySelector('[data-ask-route-line]')?.textContent;
+  const SHORT = 'Claude gets your words and a small picture, with your own sign-in.', road = { looks: 0, sent: [] as AskWish[], wait: Promise.resolve() }, make = askRoads.make;
+  beforeEach(() => {
+    Object.assign(road, { looks: 0, sent: [], wait: Promise.resolve() });
+    askRoads.make = () => ({
+      sends: async () => { road.looks += 1; await road.wait; return { short: SHORT, full: () => SHORT, pictures: [new Uint8Array(1)], text: () => '' }; },
+      begin: (asked) => { road.sent.push(asked); return { leave: () => undefined } as never; },
+    });
+  });
+  afterEach(() => { askRoads.make = make; });
 
   it('with the setting off opens the panel’s own Send card as ever, looks for no account and opens no bar', async () => {
     useProgramBoxWindow.setState({ on: false });
@@ -397,16 +408,45 @@ describe('the box of the panel with the new Ask on', () => {
     expect(effects.writersAsked).toBe(0);
   });
 
-  it('puts the words into the bar and sends nothing, also where the paid engine is set up', async () => {
+  it('puts the words into the bar and sends nothing before the first card was read, also where the paid engine is set up', async () => {
+    useProgramBoxWindow.setState({ isNew: true });
     paidEngine();
     const { composer, dispatch } = await renderWithAccount();
     fireEvent.change(composer, { target: { value: wish } });
-    expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe('Opens under your photo · nothing is sent yet');
+    expect(line()).toBe('Opens under your photo · nothing is sent yet');
     fireEvent.keyDown(composer, { key: 'Enter' });
-    await waitFor(() => expect(bar()).toMatchObject({ asked: true, open: true, wish, files: null }));
+    await waitFor(() => expect(bar()).toMatchObject({ asked: true, open: true, wish, files: null, begun: null }));
     await waitFor(() => expect(box()).toBe(''));
+    expect(road).toMatchObject({ looks: 0, sent: [] });
     expect(dispatch).not.toHaveBeenCalled();
     expect(sendCard()).toBeNull();
+  });
+
+  it('sends with one press what the box has named, and nothing that it has not', async () => {
+    const { composer } = await renderWithAccount(), named = `${SHORT} If it costs money, you see the price first. Look First`;
+    let look!: () => void;
+    road.wait = new Promise((done) => { look = done; });
+    // Not looked at yet: the press only opens the bar.
+    say(composer, wish);
+    await waitFor(() => expect(bar()).toMatchObject({ open: true, wish, begun: null }));
+    expect(road.sent).toEqual([]);
+    act(() => { useProgramBoxWindow.setState({ open: false }); });
+    look();
+    fireEvent.change(composer, { target: { value: wish } });
+    await waitFor(() => expect(line()).toBe(named));
+    expect(road.sent).toEqual([]);
+    // Another picture of the photo by now than the one that was named.
+    act(() => { const { document: open, setDocument } = useEditorStore.getState(); setDocument({ ...open!, revision: open!.revision + 1 }); fireEvent.keyDown(composer, { key: 'Enter' }); });
+    await waitFor(() => expect(bar()).toMatchObject({ open: true, begun: null }));
+    expect(road.sent).toEqual([]);
+    act(() => { useProgramBoxWindow.setState({ open: false }); });
+    fireEvent.change(composer, { target: { value: wish } });
+    await waitFor(() => expect(line()).toBe(named));
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(box()).toBe(''));
+    expect(road.sent).toEqual([{ words: wish, files: null, pictures: true }]);
+    expect(bar()).toMatchObject({ open: true, isAlive: true, begun: { words: wish } });
   });
 
   it('keeps what this Mac does at once, and a painted mark, with the panel', async () => {

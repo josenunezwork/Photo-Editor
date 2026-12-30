@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
-import { nextAskFace, NOTHING_ASKED, type AskFaceEvent, type AskFaceNow, type AskRoad, type AskRoadRun, type AskSends, type AskWish } from '@/lib/automation/askFace/askFace';
+import { nextAskFace, NOTHING_ASKED, type AskBegun, type AskFaceEvent, type AskFaceNow, type AskRoad, type AskRoadRun, type AskSends, type AskWish } from '@/lib/automation/askFace/askFace';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
 import { useEditorStore } from '@/state/editorStore';
@@ -43,28 +43,35 @@ function useAskFace(): readonly [AskFaceNow, (event: AskFaceEvent | { readonly k
  * Ask as one place: one bar under the photo that says one thing at a time; everything else is seen on the photo itself, or on
  * the files, which lie over the canvas as on a light table. `road` does the work (askFace.ts).
  */
-export function AskFace({ at, firstFiles = null, firstWish, onAlive, onClose, onEarlier, onOlder, onUnsaid, road }: { readonly road: AskRoad; /** Where the bar lies: over the photo when it is not said. */ readonly at?: HTMLElement | null; /** Photos of a project's page: there is no open photo to go back to. */ readonly firstFiles?: readonly File[] | null; /** Gives these words to the Ask panel's own way and closes the bar; in words: why it cannot. */ readonly onEarlier?: (wish: string) => string | null; /** Hears the words that stood in the bar unsent when it went. */ readonly onUnsaid?: (wish: string) => void; /** Hears whether there is work in it: then no other wish takes its place. */ readonly onAlive?: (isAlive: boolean) => void; /** Opens the window with the saved buttons, with these words in it. */ readonly onOlder?: (wish: string) => void; /** Words the person has said already. */ readonly firstWish: string; readonly onClose: (isKept: boolean) => void }) {
+export function AskFace({ at, begun = null, firstFiles = null, firstWish, onAlive, onBegun, onClose, onEarlier, onOlder, onUnsaid, road }: { /** Begun by the press in the Ask panel's box: the bar goes on with it. */ readonly begun?: AskBegun | null; /** It has taken it, so that no other bar does. */ readonly onBegun?: () => void; readonly road: AskRoad; /** Where the bar lies: over the photo when it is not said. */ readonly at?: HTMLElement | null; /** Photos of a project's page: there is no open photo to go back to. */ readonly firstFiles?: readonly File[] | null; /** Gives these words to the Ask panel's own way and closes the bar; in words: why it cannot. */ readonly onEarlier?: (wish: string) => string | null; /** Hears the words that stood in the bar unsent when it went. */ readonly onUnsaid?: (wish: string) => void; /** Hears whether there is work in it: then no other wish takes its place. */ readonly onAlive?: (isAlive: boolean) => void; /** Opens the window with the saved buttons, with these words in it. */ readonly onOlder?: (wish: string) => void; /** Words the person has said already. */ readonly firstWish: string; readonly onClose: (isKept: boolean) => void }) {
   const host = at ?? document.getElementById('canvas-workspace'), openId = useEditorStore(state => state.document?.id ?? null);
   const [now, send] = useAskFace(), run = useRef<AskRoadRun | null>(null), root = useRef<HTMLElement>(null), isOpened = useRef(true), isGone = useRef(false), lookedAt = useRef<string | null>(null), chooser = useRef<HTMLInputElement>(null);
   const [wish, setWish] = useState(firstWish), [files, setFiles] = useState(firstFiles), [pictures, setPictures] = useState(true), [showsSent, setShowsSent] = useState(false);
   /** Undefined while it is still looking. */
   const [sends, setSends] = useState<AskSends | null | undefined>(undefined), [about, setAbout] = useState<string | null>(null);
-  const [reply, setReply] = useState(''), [answered, setAnswered] = useState<ReadonlySet<number>>(new Set()), [left, setLeft] = useState(NONE), [trouble, setTrouble] = useState<string | null>(null), [saving, setSaving] = useState<string | null>(null), [closes, setCloses] = useState(false), [height, setHeight] = useState(0), [earlier, setEarlier] = useState(filesLeftBehind);
+  const [reply, setReply] = useState(''), [answered, setAnswered] = useState<ReadonlySet<number>>(new Set()), [left, setLeft] = useState(NONE), [trouble, setTrouble] = useState<string | null>(null), [saving, setSaving] = useState<string | null>(null), [closes, setCloses] = useState(false), /** Kept, and where it all went. */ [went, setWent] = useState<string | null>(null), [height, setHeight] = useState(0), [earlier, setEarlier] = useState(filesLeftBehind);
   const { phase, live, plan } = now, /** The open photo as it is right now, while nothing is asked yet. */ looksAt = useEditorStore(state => (phase === 'say' && !files ? state.document : null)), line = useSteadyLine(live), sources = useMemo(() => new Map((files ?? []).filter(isPhotoFile).map(file => [file.name, () => smallPhoto(file)])), [files]);
-  const open = now.doubts.map((doubt, at) => ({ ...doubt, at })).filter(({ at }) => !answered.has(at)), places = phase === 'plans' ? plan?.places ?? live.places : live.places, isDone = phase === 'done', hasTable = live.tiles.length > 0 || (isDone && now.fresh.length > 0);
+  const open = now.doubts.map((doubt, at) => ({ ...doubt, at })).filter(({ at }) => !answered.has(at)), places = phase === 'plans' ? plan?.places ?? live.places : live.places, isDone = phase === 'done', hasTable = went === null && (live.tiles.length > 0 || (isDone && now.fresh.length > 0));
 
   // Gone without a question, because its photo was closed or the app went elsewhere: files that lie nowhere else are offered by the next one.
   useEffect(() => { isGone.current = false; return () => { isGone.current = true; run.current?.leave(); run.current = null; }; }, []);
   const unsaid = useRef({ wish: '', onUnsaid }), wasGiven = useRef(false);
-  unsaid.current = { wish: phase === 'say' ? wish.trim() : '', onUnsaid };
+  unsaid.current = { wish: phase === 'say' && !begun ? wish.trim() : '', onUnsaid };
+  useLayoutEffect(() => {
+    if (!begun) return undefined;
+    let isHere = true;
+    // A moment later, for the same reason.
+    queueMicrotask(() => { if (!isHere || run.current) return; run.current = begun.run; setWish(begun.words); setFiles(begun.files); setShowsSent(false); setAbout(begun.files ? null : useEditorStore.getState().document?.id ?? null); begun.hears(send); onBegun?.(); });
+    return () => { isHere = false; };
+  }, [begun, onBegun, send]);
   // A moment later: a bar that is only put up again at once has not gone.
   useEffect(() => () => queueMicrotask(() => { const { onUnsaid: hear, wish: words } = unsaid.current; if (isGone.current && !wasGiven.current && words !== '') hear?.(words); }), []);
   useEffect(() => hearOfLeftBehind(more => setEarlier(all => [...all, ...more])), []);
   useEffect(() => { const hold = (event: BeforeUnloadEvent): void => { if (run.current?.holds()) event.preventDefault(); }; window.addEventListener('beforeunload', hold); return () => window.removeEventListener('beforeunload', hold); }, []);
-  const isAlive = phase !== 'say';
+  const isAlive = went === null && (phase !== 'say' || begun !== null);
   useEffect(() => { onAlive?.(isAlive); return () => onAlive?.(false); }, [isAlive, onAlive]);
   useEffect(() => {
-    if (phase !== 'say') { lookedAt.current = null; return undefined; }
+    if (phase !== 'say' || begun) { lookedAt.current = null; return undefined; }
     const stop = new AbortController();
     setSends(undefined);
     // Looked at again after every change: what is shown here is what leaves. A stroke of the brush is many changes, so the first look is at once and a later one waits a little.
@@ -72,7 +79,7 @@ export function AskFace({ at, firstFiles = null, firstWish, onAlive, onClose, on
     lookedAt.current = looksAt?.id ?? null;
     if (timer === null) look();
     return () => { if (timer !== null) clearTimeout(timer); stop.abort(); };
-  }, [files, looksAt, phase, road]);
+  }, [begun, files, looksAt, phase, road]);
   useEffect(() => {
     if (!root.current || typeof ResizeObserver === 'undefined') return undefined;
     const bar = root.current, watch = new ResizeObserver(() => setHeight(bar.offsetHeight + 24));
@@ -110,7 +117,7 @@ export function AskFace({ at, firstFiles = null, firstWish, onAlive, onClose, on
     // Thrown away, or closed with its photo, while it was saving: another bar may be open by now.
     if (isGone.current || !run.current) return;
     setSaving(null);
-    if (refusal === null) onClose(true); else setTrouble(refusal);
+    if (refusal === null) onClose(true); else if (typeof refusal === 'string') setTrouble(refusal); else { run.current.drop(); run.current = null; setWent(refusal.went); }
   };
   const saveEarlier = async () => {
     if (saving !== null) return;
@@ -121,7 +128,7 @@ export function AskFace({ at, firstFiles = null, firstWish, onAlive, onClose, on
     leaveBehind(rest);
     if (!isGone.current) { setEarlier(rest); setSaving(null); }
   };
-  const close = () => { if (isDone && now.keeps?.length === 0) onClose(false); else if (isDone) setCloses(true); else if (phase === 'works') run.current?.stop(); else if (phase === 'say') onClose(false); else if (phase === 'ended') back(); else aside(); };
+  const close = () => { if (went !== null) onClose(true); else if (isDone && now.keeps?.length === 0) onClose(false); else if (isDone) setCloses(true); else if (phase === 'works') run.current?.stop(); else if (phase === 'say') onClose(false); else if (phase === 'ended') back(); else aside(); };
   const enter = (act: () => void) => (event: KeyboardEvent) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (!event.repeat) act(); } };
   const choose = (chosen: readonly File[]) => { setTrouble(chosen.length > PROGRAM_BOX_LIMITS.files ? PROGRAM_BOX_COPY.tooMany(PROGRAM_BOX_LIMITS.files) : null); if (chosen.length > 0 && chosen.length <= PROGRAM_BOX_LIMITS.files) setFiles(namedApart(chosen).files); };
   if (!host) return null;
@@ -179,13 +186,14 @@ export function AskFace({ at, firstFiles = null, firstWish, onAlive, onClose, on
       {phase === 'plans' && plan?.files !== undefined ? field(COPY.still, COPY.send, () => still(reply)) : null}
       {phase === 'asks' ? <><p className={LINE} role="status">{live.line}</p>{field(COPY.answer, COPY.send, () => still(reply))}</> : null}
       {phase === 'ended' ? <div className="flex items-center gap-2"><p className="min-w-0 flex-1 text-[13px] leading-[18px]" role="status">{live.line}{now.spentUsd > 0 ? <span className={`numeric ${SMALL} block text-secondary`}>{COPY.paid(now.spentUsd)}</span> : null}{trouble ? <span className="block" role="alert">{trouble}</span> : null}</p>{live.end === 'gave up' ? earlierButton : null}<button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={back} type="button">{COPY.again}</button></div> : null}
-      {isDone && closes ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="alert">{trouble ?? COPY.notKept}</p><button className={BUTTON_SECONDARY} onClick={throwAway} type="button">{COPY.throwAway}</button><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => setCloses(false)} type="button">{COPY.back}</button></div> : null}
-      {isDone && !closes ? <>
+      {isDone && closes && went === null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="alert">{trouble ?? COPY.notKept}</p><button className={BUTTON_SECONDARY} onClick={throwAway} type="button">{COPY.throwAway}</button><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => setCloses(false)} type="button">{COPY.back}</button></div> : null}
+      {went !== null ? <div className="flex items-center gap-2"><p className={`${LINE} flex-1`} role="status">{went}</p><button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(true)} type="button">{COPY.okay}</button></div> : null}
+      {isDone && !closes && went === null ? <>
         <div className="flex items-center gap-2">
           <p className={`${LINE} flex-1`} role="status">{did}</p>
           {now.others > 0 ? <button className={BUTTON_SECONDARY} disabled={saving !== null} onClick={() => run.current?.agree(0)} type="button">{PROGRAM_BOX_COPY.doOthers(now.others)}</button> : null}
           {isFiles || isOnlySaid ? null : <HoldBefore onHold={shows => run.current?.before(shows)} />}
-          {isOnlySaid ? <button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(false)} type="button">{COPY.okay}</button> : <button className={open.length > 0 ? BUTTON_SECONDARY : BUTTON_PRIMARY} aria-disabled={saving !== null || undefined} data-ask-face-first={open.length === 0 || undefined} onClick={() => void keep()} type="button">{saving ? saving : isFiles ? COPY.save(count) : open.length > 0 ? COPY.keepAnyway : COPY.keep}</button>}
+          {isOnlySaid ? <button className={BUTTON_PRIMARY} data-ask-face-first="true" onClick={() => onClose(false)} type="button">{COPY.okay}</button> : <button className={open.length > 0 ? BUTTON_SECONDARY : BUTTON_PRIMARY} aria-disabled={saving !== null || undefined} data-ask-face-first={open.length === 0 || undefined} onClick={() => void keep()} type="button">{saving ? saving : isFiles ? (run.current?.intoProject ? COPY.keepIn(count) : COPY.save(count)) : open.length > 0 ? COPY.keepAnyway : COPY.keep}</button>}
           <button aria-label={COPY.close} className={BUTTON_ICON} onClick={close} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
         </div>
         {field(COPY.still, COPY.send, () => still(reply))}

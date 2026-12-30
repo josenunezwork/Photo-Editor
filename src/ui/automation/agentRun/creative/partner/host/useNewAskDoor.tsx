@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+
+import { isAssignmentStageActiveV1 } from '@/automationRuntime/creativePartner/assignmentScheduling';
+import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { readInPlaceWish } from '@/lib/automation/agent/creativePartner/inPlaceWishes';
+import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
+import type { AskBegun } from '@/lib/automation/askFace/askFace';
+import { whichAsk, type WhichAsk } from '@/lib/automation/askFace/whichAsk';
+import { localResizeDimensions, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
+import { asksForNoChange } from '@/lib/automation/generalImage/noChangeRequest';
+import { sureCommands } from '@/lib/command/askEditorCommands';
+import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
+import type { LibraryDocumentRef } from '@/lib/library/types';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
+import type { Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { useLibraryStore } from '@/state/libraryStore';
+import { getAskAreaRawState, isAskMarkedArea, resolveActiveAskArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
+import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
+import type { AskAhead } from '@/ui/canvas/ask-face-lazy/askAhead';
+import type { HomeProject } from '@/ui/canvas/ask-face-lazy/projectFiles';
+import { isExplicitImageEngineRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
+import { peekAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+
+import { askFrameGoesToCard } from './askCutoutRoute';
+
+const COPY = {
+  busy: 'Ask still has work open. Keep it or close it, then send this.',
+  unread: 'These photos could not be read. Your words are still here.',
+  goes: 'Opens under your photo · nothing is sent yet', looking: 'Looking at what you have', first: 'Look First', firstSays: 'Opens under your photo. Nothing is sent.',
+} as const;
+
+/** Of more photos the bar does three first: then it is opened, and says so before anything is sent. */
+const MOST_AHEAD = 40, LATER_MS = 400;
+/** What the box has looked at, and what that was. */
+interface Looked { readonly of: string | Document; readonly ahead: AskAhead | null }
+const printOf = (photos: readonly LibraryDocumentRef[]): string => JSON.stringify(photos.map(ref => [ref.id, projectPhotoHead(ref), ref.source.kind]));
+
+interface PanelNow {
+  /** The words in the box. */
+  readonly box: string;
+  /** The id of the open photo; null on a project's page. */
+  readonly photo: string | null;
+  readonly photosMeant: () => { readonly project: { readonly id: string; readonly documents: readonly LibraryDocumentRef[] } | null; readonly photos: readonly { readonly id: string }[] };
+  readonly commands: () => Parameters<typeof sureCommands>[0];
+  /** What the panel does on this Mac, without sending anything. */
+  readonly servesHere: (text: string) => boolean;
+  /** Something of the panel's own runs or waits for an answer. */
+  readonly hasOwnWork: () => boolean;
+  readonly view: Pick<CreativeAssignmentViewV1, 'decision' | 'execution'> | null;
+  readonly say: (line: string | null) => void;
+  /** Unless other words stand in it by now. */
+  readonly emptyBox: (sent: string) => void;
+}
+
+const pageNow = (): string | null => (useEditorStore.getState().hubOpen ? useLibraryStore.getState().hubProjectId : null);
+
+/** The way from the Ask panel's box to the new Ask. With the setting off it reads nothing, loads nothing and takes no sentence. */
+export function useNewAskDoor(panel: PanelNow) {
+  const { box, photo, view } = panel;
+  const isSwitchedOn = useProgramBoxWindow(({ on }) => on), wantsEarlier = useProgramBoxWindow(state => state.wantsEarlier), isBarBusy = useProgramBoxWindow(({ isAlive, older, open }) => open && (isAlive || older));
+  const [hasWriter, setHasWriter] = useState(false), hadWords = useRef(false), isOn = isSwitchedOn && hasWriter;
+  useEffect(() => {
+    if (!isSwitchedOn) return undefined;
+    let here = true;
+    // An account can be connected or signed out while the app stands open.
+    const look = (): void => { void import('@/lib/automation/program/writeProgram').then(({ programWriters }) => programWriters(getPlatformHost().ai)).then((found) => { if (here) setHasWriter(found.length > 0); }).catch(() => undefined); };
+    look();
+    window.addEventListener('focus', look);
+    return () => { here = false; window.removeEventListener('focus', look); };
+  }, [isSwitchedOn]);
+  useEffect(() => {
+    if (box.trim() !== '') hadWords.current = true;
+    else if (hadWords.current) { hadWords.current = false; useProgramBoxWindow.setState({ wantsEarlier: false }); }
+  }, [box]);
+
+  /** Asked once the panel's own readings of the words (undo, export, a set) have passed them on. */
+  const which = (text: string, isPicked = false): WhichAsk => {
+    if (!isOn) return 'earlier';
+    const open = photo === null ? null : useEditorStore.getState().document, resize = open && readLocalResizeRequest(text), decision = view?.decision?.kind;
+    return whichAsk({
+      isOn, isBarBusy, wantsEarlier, isPicked,
+      hasPhoto: open !== null || photo === null && photosOfProject().length > 0,
+      isFollowUp: panel.hasOwnWork() || isAssignmentStageActiveV1(view?.execution ?? 'idle') || decision !== undefined && decision !== 'keep-review' && decision !== 'partial' || getAskAreaRawState().pendingRequest !== null,
+      hasMarkOrImage: open !== null && (isAskMarkedArea(resolveActiveAskArea(open)) || peekAskReference(open.id, text) !== null),
+      isServedHere: open !== null && (panel.servesHere(text) || readInPlaceWish(text) !== null || askFrameGoesToCard(text) || Boolean(resize && localResizeDimensions(resize, open))),
+      namesItsOwnWay: isExplicitImageEngineRequest(text) || asksForNoChange(text) || isUndressingWish(text) || sureCommands(panel.commands(), text).length > 0,
+    });
+  };
+  const photosOfProject = (): readonly LibraryDocumentRef[] => { const { photos, project } = panel.photosMeant(), chosen = new Set(photos.map(({ id }) => id)); return project?.documents.filter(({ id }) => chosen.has(id)) ?? []; };
+  const actions = useCanvasActions(), isNew = useProgramBoxWindow(state => state.isNew), /** The words now in the box go to the bar, and its line says so. */ [goes, setGoes] = useState(false), [looked, setLooked] = useState<Looked | null>(null), [visits, setVisits] = useState(0), lineIsAsked = useRef(false), /** What stands under the box right now, in words the person can read. */ named = useRef<Looked | null>(null), hasLooked = useRef(false);
+  const document = useEditorStore(state => (goes && photo !== null ? state.document : null)), of = !goes ? null : photo !== null ? document : printOf(photosOfProject()), isCurrent = looked !== null && looked.of === of;
+  lineIsAsked.current = false;
+  // After each drawing: only then does anybody know what stands there.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- setting the same value again ends it
+  useEffect(() => { setGoes(lineIsAsked.current); named.current = lineIsAsked.current && isCurrent ? looked : null; });
+  useEffect(() => {
+    if (!goes) return undefined;
+    // An account can be another one by now.
+    const again = (): void => setVisits(count => count + 1);
+    window.addEventListener('focus', again);
+    return () => window.removeEventListener('focus', again);
+  }, [goes]);
+  const home = (): HomeProject => ({ projectId: panel.photosMeant().project?.id ?? '', keep: async (...all) => (await import('@/ui/automation/agentRun/setRun/keepAskFiles')).keepAskFiles(...all) });
+  const photosNow = useRef(photosOfProject), homeNow = useRef(home);
+  useEffect(() => { photosNow.current = photosOfProject; homeNow.current = home; });
+  useEffect(() => {
+    if (of === null || isNew || !actions) { hasLooked.current = false; setLooked(null); return undefined; }
+    const stop = new AbortController(), look = async (): Promise<void> => {
+      const photos = photosNow.current(), isPage = typeof of === 'string';
+      if (isPage && photos.length > MOST_AHEAD) { setLooked({ of, ahead: null }); return; }
+      const [{ lookAhead }, given] = await Promise.all([import('@/ui/canvas/ask-face-lazy/askAhead'), isPage ? import('@/ui/canvas/ask-face-lazy/projectFiles').then(({ projectFiles }) => projectFiles(photos, homeNow.current())) : null]);
+      if (stop.signal.aborted) return;
+      const ahead = isPage && !given ? null : await lookAhead(actions, given, stop.signal);
+      if (!stop.signal.aborted) setLooked({ of, ahead });
+    };
+    const timer = setTimeout(() => { hasLooked.current = true; void look().catch(() => { if (!stop.signal.aborted) setLooked({ of, ahead: null }); }); }, hasLooked.current ? LATER_MS : 0);
+    return () => { clearTimeout(timer); stop.abort(); };
+  }, [actions, isNew, of, visits]);
+  const files = async (): Promise<readonly File[] | null> => (await import('@/ui/canvas/ask-face-lazy/projectFiles')).projectFiles(photosOfProject(), home());
+
+  const open = (text: string, given: readonly File[] | null, begun: AskBegun | null = null): void => { named.current = null; openProgramForWish(text, given, begun); panel.emptyBox(text); };
+
+  return {
+    isOn, which,
+    /** The line under the box while such words stand in it: who gets what with the press. Until it is known, the press only opens the bar. */
+    line: (text: string): ReactNode => {
+      lineIsAsked.current = !isBarBusy;
+      if (isBarBusy) return null;
+      if (isNew || !actions || isCurrent && !looked.ahead) return COPY.goes;
+      return isCurrent && looked.ahead ? <>{looked.ahead.says} <button className="focus-ring rounded underline underline-offset-2 hover:text-primary" onClick={() => { open(text, looked.ahead!.files); }} title={COPY.firstSays} type="button">{COPY.first}</button></> : COPY.looking;
+    },
+    /** The press. It sends when the box has said who gets what of this very photo or these very photos; else it puts the words into the bar, where its own Ask button sends them. While the bar has work they stay in the box. */
+    take: (text: string, how: 'new' | 'wait') => {
+      if (how === 'wait') { panel.say(COPY.busy); return undefined; }
+      panel.say(null);
+      const said = named.current, now = photo !== null ? useEditorStore.getState().document : printOf(photosOfProject());
+      if (said?.ahead && said.of === now && text.trim() === box.trim() && !useProgramBoxWindow.getState().isNew) { open(text, said.ahead.files, said.ahead.begin(text.trim())); return { code: 'accepted' as const }; }
+      if (photo !== null) open(text, null); else {
+        const page = pageNow();
+        // Gone to another page while they were read: the words stay in the box they were written in.
+        void files().catch(() => null).then((found) => { if (page !== pageNow()) return; if (found) open(text, found); else panel.say(COPY.unread); });
+      }
+      return { code: 'accepted' as const };
+    },
+  };
+}
