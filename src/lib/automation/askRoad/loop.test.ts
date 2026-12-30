@@ -68,7 +68,7 @@ describe('the loop of a wish with several steps', () => {
   it('says what is missing when the end is not whole', async () => {
     const small = shown('jar.png', block(50, WHITE)), { mine } = job({ cut: CUT, lay: small }, ['cut', 'lay', 'KEEP', 'KEEP', 'KEEP']), { outcome, record } = await takeLoop(mine);
     expect(record!.end!.is).toBe('part');
-    expect(outcome.answer!.say).toContain('2 of 3 steps are done. Not done: Not done: It is on plain white');
+    expect(outcome.answer!.say).toContain('2 of 3 steps are done. Not done: It is on plain white, 60 by 60, called jar.png. But in the finished files');
   });
 
   it('goes on after a stop without making a step twice, and begins anew when the photo is another one', async () => {

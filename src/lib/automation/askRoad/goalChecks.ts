@@ -47,7 +47,7 @@ export function missedByScript(goals: readonly Draft[], numbers: readonly number
     const wrong = results.map((one) => wrongIn(one, check));
     if (wrong.includes(null)) return [];
     // Of several files the one that comes nearest is told: it has the name, or is at least a picture.
-    return [{ goal, why: `Not done: ${what} In the finished files ${wrong.find((one) => one && !one.startsWith('there is no file')) ?? wrong[0]!}.` }];
+    return [{ goal, why: `${what} But in the finished files ${wrong.find((one) => one && !one.startsWith('there is no file')) ?? wrong[0]!}.` }];
   });
 }
 
