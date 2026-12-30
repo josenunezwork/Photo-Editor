@@ -3,7 +3,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 
 /** For people who never touched the setting. */
-export const NEW_ASK_BY_DEFAULT = true;
+export const NEW_ASK_BY_DEFAULT = false;
 
 export interface NewAskChoice {
   /** Null while the person has not chosen. */
