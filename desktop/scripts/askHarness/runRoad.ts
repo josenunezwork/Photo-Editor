@@ -19,7 +19,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { remembered } from '@/lib/automation/askChain/memory';
-import { cut, sized } from '@/lib/automation/askChain/picture';
+import { cut, printOf, sized } from '@/lib/automation/askChain/picture';
 import { sentOf } from '@/lib/automation/askChain/shown';
 import { NoAnswer, type Box, type PaintAsk, type Painted, type Pixels } from '@/lib/automation/askChain/types';
 import { clearAway } from '@/lib/automation/askRoad/clearAway';
@@ -69,8 +69,8 @@ function apart(one: Pixels, other: Pixels): number {
   return a.reduce((sum, value, at) => sum + (at % 4 === 3 ? 0 : Math.abs(value - b[at]!)), 0) / (24 * 24 * 3);
 }
 /** Of what a drawing was asked for: a place of a photo can be laid from a drawing of the whole one. Known by the pixels sent: the gate that pays hands on a copy of the question. */
-const sentFrom = new WeakMap<Pixels, { readonly photo: Pixels; readonly area: Box }>();
-const told: Imagine = (ask, ports, signal) => imagine(ask, { ...ports, ...(ports.paint ? { paint: (one, stop) => { sentFrom.set(one.part, { photo: ask.photo, area: sentOf(ask.at, ask.photo) }); return ports.paint!(one, stop); } } : {}) }, signal);
+const sentFrom = new WeakMap<Pixels, { readonly photo: Pixels; readonly area: Box }>(), cutFrom = new Map<string, { readonly photo: Pixels; readonly area: Box }>();
+const told: Imagine = (ask, ports, signal) => imagine(ask, { ...ports, ...(ports.paint ? { paint: (one, stop) => { const whence = { photo: ask.photo, area: sentOf(ask.at, ask.photo) }; sentFrom.set(one.part, whence); if (args.paint) cutFrom.set(printOf(one.part.data), whence); return ports.paint!(one, stop); } } : {}) }, signal);
 
 /** Pictures that were paid for before: for each question the one of the same photo whose words are nearest, and each only once. The edge of a cut-out was never among them. */
 function drawingsOf(id: string, note: (line: string) => void, halt: AbortController): ((ask: PaintAsk) => Promise<Painted>) | null {
@@ -115,7 +115,7 @@ await Promise.all(list.map(async (id) => {
   mkdirSync(desk, { recursive: true });
   const photo = (name: string): Promise<Pixels | null> => { if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
   const drawn = drawingsOf(id, (line) => { note(line); }, halt), made = openMadeTruth(home), played: PlayedReply[] = [];
-  const playing = args.paint && made ? chainPainter({ folder: join(desk, 'played'), send: playedPainter({ truth: made, by: whosePaint as 'google' | 'agy', sort: paintSort as 'mixed', seed: `${args['paint-seed']} ${id}`, onNone: (why) => { note(`nothing was played: ${why}`); }, onPlayed: (one) => { played.push(one); note(`PLAYED, no real picture: ${one.by}, ${one.sort}${one.miss ? `, ${one.miss}` : ''}, for “${one.words.slice(0, 240).replace(/\s+/gu, ' ')}”`); } }) }) : null;
+  const playing = args.paint && made ? chainPainter({ folder: join(desk, 'played'), send: playedPainter({ truth: made, by: whosePaint as 'google' | 'agy', sort: paintSort as 'mixed', seed: `${args['paint-seed']} ${id}`, whence: (part) => cutFrom.get(printOf(part.data)) ?? null, onNone: (why) => { note(`nothing was played: ${why}`); }, onPlayed: (one) => { played.push(one); note(`PLAYED, no real picture: ${one.by}, ${one.sort}${one.miss ? `, ${one.miss}` : ''}, for “${one.words.slice(0, 240).replace(/\s+/gu, ' ')}”`); } }) }) : null;
   const timed = async <T,>(work: () => Promise<T>): Promise<T> => { const start = Date.now(); try { return await work(); } finally { note(`the box worked for ${((Date.now() - start) / 1000).toFixed(1)} s`); } };
   const readFile = async (name: string): Promise<ProgramBoxGiven> => { const own = await photo(name); return own ? { width: own.width, height: own.height, data: new Uint8Array(own.data.buffer, own.data.byteOffset, own.data.byteLength) } : { bytes: new Uint8Array(readFileSync(join(home, 'in', name))) }; };
   const log: string[] = [], since = (): string => `${((Date.now() - from) / 1000).toFixed(1)} s`, note = (line: string): void => { log.push(`${since()} ${line}`); writeFileSync(join(desk, 'log.txt'), `${log.join('\n')}\n\n${cardOf(memory)}\n`); };

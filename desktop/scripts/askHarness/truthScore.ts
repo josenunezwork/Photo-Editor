@@ -46,7 +46,9 @@ const EDGE = 1000;
 
 /** Null when the result does not show the truth's picture at all, so that there is nothing to hold it against. */
 export function scoreAgainstTruth(result: Pixels, { differs, made, photo, truth }: MadeTruth): TruthScore | null {
-  const lie = result.width === truth.width && result.height === truth.height ? { sx: 1, sy: 1, tx: 0, ty: 0 } : placeOf(truth, result);
+  // In a wider picture the program chose where the photo stands.
+  const isWider = made.kind === 'wider', stands = isWider ? placeOf(photo, result) : null;
+  const lie = isWider ? stands && { ...stands, tx: stands.tx - made.at[0] * stands.sx, ty: stands.ty - made.at[1] * stands.sy } : Math.abs(result.width / result.height / (truth.width / truth.height) - 1) < 0.03 ? { sx: result.width / truth.width, sy: result.height / truth.height, tx: 0, ty: 0 } : placeOf(truth, result);
   if (!lie) return null;
   const by = Math.min(1, EDGE / Math.max(truth.width, truth.height)), size = { width: Math.round(truth.width * by), height: Math.round(truth.height * by) }, { height, width } = size, count = width * height;
   const seen = sized(result, { width: Math.max(1, Math.round(result.width / lie.sx * by)), height: Math.max(1, Math.round(result.height / lie.sy * by)) }), left = Math.round(lie.tx / lie.sx * by), top = Math.round(lie.ty / lie.sy * by);

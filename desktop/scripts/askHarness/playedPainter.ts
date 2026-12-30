@@ -51,8 +51,8 @@ export function grown(from: Uint8Array, width: number, by: number): Uint8Array {
 /** Pixel (x, y) of the photo lies at (x · sx + tx, y · sy + ty). */
 export interface Lie { readonly sx: number; readonly sy: number; readonly tx: number; readonly ty: number }
 const light = (data: Uint8ClampedArray, at: number): number => data[at]! * 0.3 + data[at + 1]! * 0.59 + data[at + 2]! * 0.11;
-function gray(from: Pixels, edge: number): { readonly by: number; readonly width: number; readonly height: number; readonly at: Float32Array } {
-  const by = Math.min(1, edge / Math.max(from.width, from.height)), small = by === 1 ? from : sized(from, { width: Math.max(1, Math.round(from.width * by)), height: Math.max(1, Math.round(from.height * by)) });
+function gray(from: Pixels, by: number): { readonly by: number; readonly width: number; readonly height: number; readonly at: Float32Array } {
+  const small = by === 1 ? from : sized(from, { width: Math.max(1, Math.round(from.width * by)), height: Math.max(1, Math.round(from.height * by)) });
   return { by, width: small.width, height: small.height, at: Float32Array.from({ length: small.width * small.height }, (_, p) => light(small.data, p * 4)) };
 }
 type Gray = ReturnType<typeof gray>;
@@ -83,18 +83,33 @@ function off(photo: Gray, points: readonly number[], sent: Gray, { sx, sy, tx, t
 }
 /** At most so many steps of gray a point may miss by, on the mean: with more it is another photo, or was changed all over. */
 const MOST_OFF = 13;
+/** Both as much smaller: fine cloth is another gray at another size. */
+const shrunk = (one: Size, other: Size, edge: number): number => Math.min(1, edge / Math.min(Math.max(one.width, one.height), Math.max(other.width, other.height)));
 /** Where the photo lies in a picture that was made of it: the same, a part, in a larger frame, larger or smaller. Null when it is not in it. Turned ones are not found. */
 export function placeOf(photo: Pixels, sent: Pixels): Lie | null {
-  const same: Lie = { sx: sent.width / photo.width, sy: sent.height / photo.height, tx: 0, ty: 0 }, small = gray(photo, 192), other = gray(sent, 192), points = told(small, 13);
-  if (points.length < 12) return Math.abs(same.sx / same.sy - 1) < 0.02 ? same : null;
+  const whole = search(photo, sent);
+  if (whole && whole.by < 4) return whole.lie;
+  const part = search(sent, photo), one = !whole || (part && part.by < whole.by) ? part && inverse(part.lie) : whole.lie;
+  return one;
+}
+const inverse = ({ sx, sy, tx, ty }: Lie): Lie => ({ sx: 1 / sx, sy: 1 / sy, tx: -tx / sx, ty: -ty / sy });
+/** First one lie, then the other. */
+const then = (one: Lie, two: Lie): Lie => ({ sx: one.sx * two.sx, sy: one.sy * two.sy, tx: one.tx * two.sx + two.tx, ty: one.ty * two.sy + two.ty });
+/** A part is squeezed a little into a shape that the model draws: so much at most, one way. */
+const SQUEEZED = [1.03, 1.06, 1.09, 1.12, 1.15];
+/** The first one in the other, most of it. */
+function search(photo: Pixels, sent: Pixels): { readonly lie: Lie; readonly by: number } | null {
+  const same: Lie = { sx: sent.width / photo.width, sy: sent.height / photo.height, tx: 0, ty: 0 }, coarse = shrunk(photo, sent, 192), small = gray(photo, coarse), other = gray(sent, coarse), points = told(small, 13);
+  if (points.length < 12) return Math.abs(same.sx / same.sy - 1) < 0.02 ? { lie: same, by: MOST_OFF } : null;
   const tries: { lie: Lie; by: number }[] = [{ lie: same, by: off(small, points, other, same, MISS) }];
   if (tries[0]!.by > 4) {
     let least = MISS * 0.55;
-    const few = points.filter((_, n) => n % 3 === 0), side = Math.max(sent.width, sent.height) / Math.max(photo.width, photo.height);
-    for (let by = side * 0.3; by < side * 4.5; by *= 1.045) {
-      const step = 1.5 / other.by, wide = photo.width * by, high = photo.height * by;
+    const few = points.filter((_, n) => n % 3 === 0), side = Math.max(sent.width, sent.height) / Math.max(photo.width, photo.height), scales: (readonly [number, number])[] = [[1, 1], [same.sx, same.sx], [same.sy, same.sy], ...SQUEEZED.flatMap((by) => [[1, 1 / by], [1 / by, 1], [1, by], [by, 1]] as const)];
+    for (let by = side * 0.3; by < side * 4.5; by *= 1.045) scales.push([by, by]);
+    for (const [sx, sy] of scales) {
+      const step = 1.5 / other.by, wide = photo.width * sx, high = photo.height * sy;
       for (let ty = Math.min(0, sent.height - high) - step; ty <= Math.max(0, sent.height - high) + step; ty += step) for (let tx = Math.min(0, sent.width - wide) - step; tx <= Math.max(0, sent.width - wide) + step; tx += step) {
-        const lie = { sx: by, sy: by, tx, ty }, found = off(small, few, other, lie, least * 1.15);
+        const lie = { sx, sy, tx, ty }, found = off(small, few, other, lie, least * 1.15);
         if (found === Infinity) continue;
         least = Math.min(least, found);
         tries.push({ lie, by: found });
@@ -104,7 +119,7 @@ export function placeOf(photo: Pixels, sent: Pixels): Lie | null {
   tries.sort((one, two) => one.by - two.by);
   let best: { lie: Lie; by: number } | null = null;
   for (const edge of [192, 480, 1200]) {
-    const a = gray(photo, edge), b = gray(sent, edge), all = told(a, edge === 192 ? 13 : 20);
+    const by = shrunk(photo, sent, edge), a = gray(photo, by), b = gray(sent, by), all = told(a, edge === 192 ? 13 : 20);
     if (all.length < 12) continue;
     const from = best ? [best.lie] : tries.slice(0, 12).map(({ lie }) => lie);
     best = null;
@@ -121,21 +136,21 @@ export function placeOf(photo: Pixels, sent: Pixels): Lie | null {
       if (!best || by < best.by) best = { lie, by };
     }
   }
-  return best && best.by <= MOST_OFF ? best.lie : null;
+  return best && best.by <= MOST_OFF ? best : null;
 }
 
 /** What a real one gives back, measured. Lengths are thousandths of its long side, colors are steps of 255. `wander`: how far drawn things sit off, here and there. `tone`: all of it warmer, cooler, lighter. `patchy`: light that is off in places. `crisp`: fine detail against the photo's. */
 interface Faults { readonly shift: readonly [number, number]; readonly wander: readonly [number, number]; readonly tone: readonly [number, number]; readonly patchy: readonly [number, number]; readonly crisp: readonly [number, number]; readonly grain: number }
 const FAULTS: Readonly<Record<PlayedBy, Readonly<Record<PlayedSort, Faults>>>> = {
   google: {
-    good: { shift: [0, 0.03], wander: [0.05, 0.15], tone: [0.2, 0.55], patchy: [1.2, 1.7], crisp: [1.02, 1.1], grain: 0.6 },
-    usual: { shift: [0.03, 0.75], wander: [0.15, 0.45], tone: [0.5, 1.5], patchy: [1.7, 2.5], crisp: [1.1, 1.3], grain: 0.7 },
-    bad: { shift: [0.75, 8], wander: [0.45, 0.85], tone: [1.5, 3.4], patchy: [2.5, 4], crisp: [1.25, 1.45], grain: 0.9 },
+    good: { shift: [0, 0.03], wander: [0.04, 0.12], tone: [0.2, 0.55], patchy: [1.56, 2.21], crisp: [1.02, 1.1], grain: 0.6 },
+    usual: { shift: [0.03, 0.75], wander: [0.12, 0.36], tone: [0.5, 1.5], patchy: [2.21, 3.25], crisp: [1.1, 1.3], grain: 0.7 },
+    bad: { shift: [0.75, 8], wander: [0.36, 0.68], tone: [1.5, 3.4], patchy: [3.25, 5.2], crisp: [1.25, 1.45], grain: 0.9 },
   },
   agy: {
-    good: { shift: [0, 0.1], wander: [0.08, 0.14], tone: [0.1, 0.3], patchy: [1.5, 1.9], crisp: [1.05, 1.1], grain: 0.6 },
-    usual: { shift: [0.05, 0.25], wander: [0.12, 0.3], tone: [0.3, 2.5], patchy: [1.8, 2.3], crisp: [1.1, 1.35], grain: 0.7 },
-    bad: { shift: [0.25, 7], wander: [0.3, 0.8], tone: [2.3, 3.8], patchy: [2.2, 3], crisp: [1.35, 1.6], grain: 1.1 },
+    good: { shift: [0, 0.1], wander: [0.08, 0.14], tone: [0.1, 0.3], patchy: [2.78, 3.52], crisp: [1.05, 1.1], grain: 0.6 },
+    usual: { shift: [0.05, 0.25], wander: [0.12, 0.3], tone: [0.3, 2.5], patchy: [3.33, 4.25], crisp: [1.1, 1.35], grain: 0.7 },
+    bad: { shift: [0.25, 7], wander: [0.3, 0.8], tone: [2.3, 3.8], patchy: [4.07, 5.55], crisp: [1.35, 1.6], grain: 1.1 },
   },
 };
 /** What goes wrong in a bad one: `rest` a piece of the thing still stands there, `nothing` the photo as it was, `second` the thing once more beside it, `letters` fine drawing done anew, `busy` and `words` no picture at all. */
@@ -189,7 +204,7 @@ export function playedPicture({ made, photo, thing, truth, differs }: MadeTruth,
   const next = seeded(`${seed} picture`), faults = FAULTS[by][sort], long = Math.max(size.width, size.height), key = KEYED.exec(words)?.[1] as keyof typeof KEY_COLORS | undefined, fx = size.width / part.width, fy = size.height / part.height;
   const sx = lie.sx * fx, sy = lie.sy * fy, own = forReading(part, fx, fy), before = forReading(truth, sx, sy), layer = thing && forReading(thing, sx, sy), mask = forReading(asPixels(differs, truth), sx, sy);
   const far = from(next, faults.shift) * long / 1000 * (miss === 'off' ? 1.8 : 1), turn = next() * Math.PI * 2, grow = (next() - 0.5) * far * 0.8 / long, dx = Math.cos(turn) * far * 0.7, dy = Math.sin(turn) * far * 0.7;
-  const wander = from(next, faults.wander) * long / 1000, cell = long / 14, wx = hills(next, size, cell), wy = hills(next, size, cell), tone = from(next, faults.tone), tint = [0, 1, 2].map(() => (next() - 0.62) * tone * 1.3), patchy = from(next, faults.patchy), fine = [hills(next, size, long / 40), hills(next, size, long / 40), hills(next, size, long / 90)] as const;
+  const wander = from(next, faults.wander) * long / 1000, cell = long / 14, wx = hills(next, size, cell), wy = hills(next, size, cell), tone = from(next, faults.tone), tint = [0, 1, 2].map(() => (next() - 0.62) * tone * 2.4), patchy = from(next, faults.patchy), fine = [hills(next, size, long / 40), hills(next, size, long / 40), hills(next, size, long / 90)] as const;
   const anew = miss === 'letters' ? ([hills(next, size, long / 110), hills(next, size, long / 110)] as const) : null, box = boxIn(differs, truth.width), high = box.bottom - box.top, wide = box.right - box.left, rest = miss === 'rest' ? { from: 0.45 + next() * 0.25, isLow: next() < 0.6 } : null;
   const away = made.kind !== 'wider' && miss === 'second' && thing ? { x: (box.left + box.right) / 2 > truth.width / 2 ? -wide * 1.15 : wide * 1.15, y: 0 } : null;
   const out = blank(size.width, size.height), base = new Float32Array(4), other = new Float32Array(4), share = new Float32Array(4), over = new Float32Array(4), noise = seeded(`${seed} grain`);
@@ -214,7 +229,7 @@ export function playedPicture({ made, photo, thing, truth, differs }: MadeTruth,
       }
     }
     const isKey = key && base[0] === KEY_COLORS[key][0] && base[1] === KEY_COLORS[key][1] && base[2] === KEY_COLORS[key][2], places = (fine[0](x, y) * 0.55 + fine[1](x, y) * 0.45) * patchy * 2, drawn = fine[2](x, y) * patchy * 0.9;
-    for (let c = 0; c < 3; c += 1) out.data[to + c] = isKey ? base[c]! : base[c]! + tint[c]! + (places + drawn) * (c === 0 ? 1 : c === 1 ? 0.92 : 0.85) + (noise() + noise() - 1) * faults.grain * 1.6;
+    for (let c = 0; c < 3; c += 1) out.data[to + c] = isKey ? base[c]! : base[c]! + tint[c]! + (places + drawn) * (c === 0 ? 1 : c === 1 ? 0.92 : 0.85) + (noise() + noise() - 1) * faults.grain * 2.6;
     out.data[to + 3] = 255;
   }
   return crisper(out, from(next, faults.crisp));
@@ -232,14 +247,14 @@ function crisper(from: Pixels, by: number): Pixels {
     if (c === 3) { out.data[to] = 255; continue; }
     let soft = 0;
     for (let j = -1; j < 2; j += 1) for (let i = -1; i < 2; i += 1) soft += from.data[(Math.max(0, Math.min(height - 1, y + j)) * width + Math.max(0, Math.min(width - 1, x + i))) * 4 + c]! * kernel[i + 1]! * kernel[j + 1]!;
-    out.data[to] = from.data[to]! + (from.data[to]! - soft) * (by - 1) * 1.7;
+    out.data[to] = from.data[to]! + (from.data[to]! - soft) * (by - 1) * 2.6;
   }
   return out;
 }
 
 const NONE = 'there is no image model here.';
 export interface PlayedReply { readonly key: string; readonly by: PlayedBy; readonly sort: PlayedSort; readonly miss: PlayedMiss | null; readonly words: string; readonly lie: Lie }
-export interface PlayedOptions { readonly truth: MadeTruth; readonly by: PlayedBy; readonly sort: PlayedSort | 'mixed'; readonly seed: string; /** Hears of each one, so that no result is taken for a real one's. */ readonly onPlayed: (reply: PlayedReply) => void; /** Why there is none. */ readonly onNone: (why: string) => void }
+export interface PlayedOptions { readonly truth: MadeTruth; readonly by: PlayedBy; readonly sort: PlayedSort | 'mixed'; readonly seed: string; /** Hears of each one, so that no result is taken for a real one's. */ readonly onPlayed: (reply: PlayedReply) => void; /** Why there is none. */ readonly onNone: (why: string) => void; /** What this part was cut from, where the caller knows it: a small place is found by that and not by its looks. */ readonly whence?: (part: Pixels) => { readonly photo: Pixels; readonly area: Box } | null }
 const none = (say = NONE): NoAnswer => Object.assign(new NoAnswer(say), { notSent: true });
 /** Whether the truth answers these words; null when it does, else why not. */
 export function unfit({ made, thing }: MadeTruth, words: string): string | null {
@@ -248,11 +263,13 @@ export function unfit({ made, thing }: MadeTruth, words: string): string | null 
   return of.test(said) ? null : `the made truth is about “${made.thing}”`;
 }
 /** Sends nothing anywhere. */
-export function playedPainter({ by, onNone, onPlayed, seed, sort, truth }: PlayedOptions): SendPicture {
+export function playedPainter({ by, onNone, onPlayed, seed, sort, truth, whence }: PlayedOptions): SendPicture {
   return async ({ height, key, png, shape, width, words }) => {
     const why = unfit(truth, words);
     if (why) { onNone(why); throw none(); }
-    const { decodePngPixels } = await import('@/lib/image/pngDecoder'), sent = await decodePngPixels(png), part: Pixels = { width: sent.width, height: sent.height, data: new Uint8ClampedArray(sent.data) }, lie = placeOf(truth.photo, part);
+    const { decodePngPixels } = await import('@/lib/image/pngDecoder'), sent = await decodePngPixels(png), part: Pixels = { width: sent.width, height: sent.height, data: new Uint8ClampedArray(sent.data) }, cutFrom = whence?.(part) ?? null;
+    const known = cutFrom && placeOf(truth.photo, cutFrom.photo), sx = cutFrom ? part.width / (cutFrom.area.right - cutFrom.area.left) : 1, sy = cutFrom ? part.height / (cutFrom.area.bottom - cutFrom.area.top) : 1;
+    const lie = cutFrom ? known && then(known, { sx, sy, tx: -cutFrom.area.left * sx, ty: -cutFrom.area.top * sy }) : placeOf(truth.photo, part);
     if (!lie) { onNone('the made photo was not found in the picture that was sent'); throw none(); }
     const plan = playedPlan(`${seed} ${key}`, sort), { miss } = plan;
     onPlayed({ key, by, sort: plan.sort, miss, words, lie });
