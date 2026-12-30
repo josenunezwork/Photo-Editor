@@ -18,7 +18,7 @@ import { finishedIn, MOST_LOOKED_AT } from '@/lib/automation/askRoad/finishedIn'
 import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
 import { tracedByHand } from '@/lib/automation/askRoad/tracedByHand';
 import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
-import { isPicture, sourcesOf } from '@/lib/automation/programBox/manyNames';
+import { isPicture, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { SEEN_EDGE, wholeList } from '@/lib/automation/programBox/seenWords';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
@@ -51,7 +51,7 @@ const COPY = {
   gets: ({ at, isAgain, of, others, sharp = 1, tool, words }: Paying, isPlan: boolean) => `Google gets ${tool === 'cutOut' ? `the part of ${of} around ${words}` : `${at ? `a part of ${of}` : of}${others.length > 0 ? `, together with ${LISTED.format(others)}` : ''}`}${isPlan ? ', through your Antigravity sign-in' : ''}, with these words: “${words}”${isAgain ? (isPlan ? ' It was sent before, and no picture came back.' : ' It was paid before, and its picture was lost on the way.') : ''}${COPY.softer(sharp)}`,
   cuts: (words: string) => `Cutting out ${words}`, draws1: 'Drawing the change', clears: 'Filling the place from what is around it', checks: 'Looking at it close up', drew: 'An image model drew what is new in it.',
   hidden: 'Your own layers are still there, hidden under the new one.', asFile: 'It has another size than your photo, and a mask in your photo is made for the old one. So it is a new file, and your photo stays as it is.', same: 'Nothing is changed in this picture: it is the same as the one you gave.', sameKind: 'Only the kind of file is new. The picture itself is the same as the one you gave.',
-  nobody: 'Nobody could look at this one close up. Please look yourself.', rest: (count: number) => `Nobody has looked at the other ${countNoun(count, 'picture')} close up. Please look yourself.`, layer: 'Ask',
+  nobody: 'Nobody could look at this one close up. Please look yourself.', rest: (names: readonly string[]) => `Nobody has looked at ${namesOf(names, 5)} close up. Please look yourself.`, layer: 'Ask',
 } as const;
 
 const [photoTools = ''] = Object.values(import.meta.glob<string>('/src/lib/automation/programBox/kit/PHOTO.md', { eager: true, query: '?raw', import: 'default' }));
@@ -157,11 +157,13 @@ function paidPicture(outcome: ProgramBoxOutcome, steps: readonly Step[], flat: s
 
 const bitmap = ({ data, height, width }: Pixels) => (): Promise<ImageBitmap> => createImageBitmap(new ImageData(new Uint8ClampedArray(data), width, height));
 /** Each under the name of the photo it was made of. `lies`: the picture that lies on the open photo as it is, so a place in it is a place there. */
-function doubtsOf(looks: readonly Looked[], given: readonly string[], pictures: number, lies: string | null): AskFaceDoubt[] {
+function doubtsOf(looks: readonly Looked[], given: readonly string[], made: readonly string[], lies: string | null): AskFaceDoubt[] {
   const from = sourcesOf(looks.map(({ name }) => name), given), all = looks.flatMap(({ doubts, name }): AskFaceDoubt[] => (doubts === null ? [{ name: from(name) ?? name, why: COPY.nobody }] : doubts.map(({ place, why }) => ({
     name: from(name) ?? name, why, ...(place ? { picture: bitmap(place.now), ...(place.before ? { before: bitmap(place.before) } : {}), ...(name === lies ? { box: { left: place.box.left, top: place.box.top, width: place.box.right - place.box.left, height: place.box.bottom - place.box.top } } : {}) } : {}),
   }))));
-  return looks.length > 0 && pictures > looks.length ? [...all, { why: COPY.rest(pictures - looks.length) }] : all;
+  // A photo of which nothing was made has a doubt, too, and is no picture that somebody looked at.
+  const seen = new Set(looks.map(({ name }) => name)), unseen = looks.length > 0 ? made.filter((name) => !seen.has(name)) : [];
+  return unseen.length > 0 ? [...all, { why: COPY.rest(unseen) }] : all;
 }
 
 function planWords({ aboutUsd, mostUsd, pictures }: PassPlan, isPlan: boolean): AskPlan {
@@ -208,7 +210,7 @@ export async function lookOverFiles({ ask, desk, files, first, live, page, pictu
       return made;
     },
   });
-  return { program, outcome, notes, doubts: [...doubtsOf(looks, names, 0, null), ...doubts.map((why) => ({ why }))] };
+  return { program, outcome, notes, doubts: [...doubtsOf(looks, names, [], null), ...doubts.map((why) => ({ why }))] };
 }
 
 export interface PhotoJob {
@@ -247,11 +249,11 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
   if (flat !== null && !own) throw new ProgramBoxError('input');
   /** The steps of the photo tools that a result was made with. */
   const madeWith = new WeakMap<ProgramBoxOutcome, readonly Step[]>();
-  const endOf = async ({ doubts, looks, notes, outcome, program }: Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program'>): Promise<PhotoEnd> => {
-    const { answer, printed, results } = outcome, laid: Laid = document && flat !== null && own ? overOpen(results, flat, own, document) : { results, frame: null, hidesPhoto: false, isSame: false, picture: null, lies: null }, steps = madeWith.get(outcome) ?? [];
+  const endOf = async ({ doubts, looks, notes, outcome, program, used }: Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program' | 'used'>): Promise<PhotoEnd> => {
+    const { answer, printed, results } = outcome, laid: Laid = document && flat !== null && own ? overOpen(results, flat, own, document) : { results, frame: null, hidesPhoto: false, isSame: false, picture: null, lies: null }, steps = used ?? madeWith.get(outcome) ?? [];
     // On a canvas of another size, or with the photo out of sight, the place that was lit is somewhere else.
     if (laid.frame !== null || laid.hidesPhoto) send({ kind: 'touching', places: [] });
-    const seen = results.filter(({ kind }) => kind === 'picture').length + (flat !== null && results.some(({ kind }) => kind === 'layer') ? 1 : 0), from = sourcesOf(results.map(({ name }) => name), names), same: AskFaceDoubt[] = [];
+    const made = [...results.flatMap(({ kind, name }) => (kind === 'picture' ? [name] : [])), ...(flat !== null && results.some(({ kind }) => kind === 'layer') ? [flat] : [])], from = sourcesOf(results.map(({ name }) => name), names), same: AskFaceDoubt[] = [];
     if (flat === null) for (const one of results) {
       const source = one.kind === 'picture' && !one.packed ? from(one.name) : null, was = source ? await desk.photo(source) : null;
       if (source && was && isSamePicture(one as Picture, was)) same.push({ name: source, why: /[^.]*$/u.exec(source)![0].toLowerCase() === /[^.]*$/u.exec(one.name)![0].toLowerCase() ? COPY.same : COPY.sameKind });
@@ -259,7 +261,7 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     const edges = edgeOnce(results.length > 0 ? tracedByHand(wish, program, steps, memory, before) : null, steps, looks, (picture, file) => names.length === 1 || from(picture) === file, laid.lies);
     return {
       program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own, isPlan) : null), notes: [...(steps.some(({ tool }) => tool === 'imagine') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
-      doubts: [...same, ...(edges.byHand ? [{ why: edges.byHand }] : []), ...doubtsOf(looks, names, notes ? 0 : seen, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...edges.steps.map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
+      doubts: [...same, ...(edges.byHand ? [{ why: edges.byHand }] : []), ...doubtsOf(looks, names, notes ? [] : made, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...edges.steps.map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
     };
   };
   desk.memory = memory;
