@@ -52,6 +52,8 @@ export type SetWork = 'look' | 'once';
 export interface SetRunStart { readonly work: SetWork; readonly projectId: string; readonly photos: readonly SetPhoto[]; readonly leftOut: number; readonly words: string }
 export type SetRunJob = ReturnType<typeof createSetRun>;
 
+/** Asked at once near the limit, and what one answer at a desk may cost: the strongest model took up to 31 cents for one. */
+const FEW_DESKS = 2, A_DESK_CENTS = 35;
 const lockName = (projectId: string): string => `${scopedResourceName(PROCESS_RESOURCE_NAMES.askSetJob)}:${projectId}`;
 /** The person's words of a set that was begun; empty when nobody can read them. */
 const sentenceOf = ({ words }: SetRow): string => { try { const [said] = JSON.parse(words) as unknown[]; return typeof said === 'string' ? said : ''; } catch { return ''; } };
@@ -80,7 +82,17 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
   const paid = (usd: number): void => { set({ usd: view().usd + usd }); if (!isDropped) void remember(); };
 
   const withinPrice = (): void => { if (view().usd * 100 > mostCentsFor(photos.length, work) - 5) throw new SetError('limit', COPY.tooMuch); };
+  /** Answers of desks that are on their way. One can cost far more than a look. */
+  const atDesks = new Set<Promise<unknown>>();
   async function send(ask: ModelAsk, key: string, tool: SetTools): Promise<string> {
+    if (ask.for !== 'desk') return sendNow(ask, key, tool);
+    // Near the most a set may cost no more than two are asked at once: what they come to is known only afterwards.
+    while (atDesks.size >= FEW_DESKS && view().usd * 100 + A_DESK_CENTS * (atDesks.size + 1) > mostCentsFor(photos.length, work)) await Promise.race(atDesks);
+    const mine = sendNow(ask, key, tool), over = mine.catch(() => undefined).finally(() => { atDesks.delete(over); });
+    atDesks.add(over);
+    return mine;
+  }
+  async function sendNow(ask: ModelAsk, key: string, tool: SetTools): Promise<string> {
     if (going >= tool.asks) await new Promise<void>((next) => { free.push(next); }); else going += 1;
     try {
       gone.signal.throwIfAborted();

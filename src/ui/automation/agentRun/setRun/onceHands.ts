@@ -12,6 +12,7 @@ import type { SetPorts } from '@/lib/automation/askSet/types';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { photoPorts } from '@/ui/canvas/ask-face-lazy/photoPorts';
 
+import { onceAtOnceHere } from './atOnceHere';
 import type { SetRunStore } from './setRunStore';
 
 const text = (all: Record<string, string>): string => Object.values(all)[0] ?? '';
@@ -35,6 +36,6 @@ export async function onceHands({ ask, asks, box, files, page, ports: { record, 
       readFile: async (name) => { const own = desk?.read(name); if (own) return own; const { data, height, width } = await files.load(name); return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }; },
       ...(desk ? { pack: (one) => { desk.onResult(one); return Promise.resolve(one); } } : {}),
     })),
-    atOnce: { photos: 2, desks: 2 },
+    atOnce: onceAtOnceHere(),
   };
 }

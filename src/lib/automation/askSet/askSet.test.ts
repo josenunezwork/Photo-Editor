@@ -4,7 +4,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { howEven, isOddSize, measureSetPhoto, standsOut, usualOf } from './measure';
 import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
-import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
+import { desksAtOnce, oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
 import { runSet, SetError, withEdges } from './runSet';
 import { shareOfThing } from './mostLost';
 import { threeThatDiffer } from './three';
@@ -327,6 +327,7 @@ describe('a set side by side', () => {
     expect(sideBySide(10, 16 * GB)).toEqual({ cuts: 2, asks: 4 });
     expect(sideBySide(18, 48 * GB)).toEqual({ cuts: 3, asks: 6 });
     expect(sideBySide(30, 96 * GB)).toEqual({ cuts: 3, asks: 12 });
+    expect([8, 16, 18, 24, 96].map((memory) => desksAtOnce(memory * GB))).toEqual([2, 2, 3, 4, 4]);
   });
 });
 

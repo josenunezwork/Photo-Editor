@@ -1,6 +1,7 @@
 /** One wish for a folder of photos, worked out once (askSet/onceForAll.ts), with the hands of the runner on the command line. What was made, asked or written before is found again. */
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { totalmem } from 'node:os';
 import { join } from 'node:path';
 
 import { scaled } from '@/lib/automation/askChain/picture';
@@ -8,6 +9,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import type { ForAll } from '@/lib/automation/askDesk/forAll';
 import { onceForAll, type OnceHands } from '@/lib/automation/askSet/onceForAll';
 import type { SetEnd } from '@/lib/automation/askSet/runSet';
+import { desksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import type { RunOne } from '@/lib/automation/askSet/types';
 
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
@@ -18,7 +20,7 @@ const save = (path: string, what: unknown): Promise<void> => { writeFileSync(`${
 
 export interface OnceHere { readonly from: string; readonly out: string; readonly files: readonly string[]; readonly words: string; readonly work: OnceHands['work']; readonly run: OnceHands['run']; readonly signal: AbortSignal; readonly note: (line: string) => void }
 export async function onceHere({ files, from, note, out, run, signal, words, work }: OnceHere): Promise<{ readonly end: SetEnd; readonly usd: Readonly<Record<string, number>> }> {
-  const made = join(out, 'made'), known = join(out, 'record'), usd: Record<string, number> = {}, paid = (what: string, more: number): void => { usd[what] = Math.round(((usd[what] ?? 0) + more) * 10_000) / 10_000; };
+  const most = desksAtOnce(totalmem()), made = join(out, 'made'), known = join(out, 'record'), usd: Record<string, number> = {}, paid = (what: string, more: number): void => { usd[what] = Math.round(((usd[what] ?? 0) + more) * 10_000) / 10_000; };
   mkdirSync(made, { recursive: true }); mkdirSync(known, { recursive: true });
   const talk: typeof work.talk = Object.assign(async (...ask: Parameters<typeof work.talk>) => { const got = await work.talk(...ask); paid(ask[0].tools.length ? `desk ${ask[0].model}` : `eye ${ask[0].model}`, got.usd); return got; }, { mostShown: work.talk.mostShown });
   const end = await onceForAll({ files, lists: [], words }, {
@@ -29,7 +31,7 @@ export async function onceHere({ files, from, note, out, run, signal, words, wor
     record: { get: (key) => Promise.resolve(read<RunOne>(join(known, `${key}.json`))), put: (key, one) => save(join(known, `${key}.json`), one) },
     program: { get: () => Promise.resolve(read<ForAll & { readonly isDone: boolean }>(join(out, 'program.json'))), put: (_key, one) => save(join(out, 'program.json'), one) },
     work: { ...work, talk, ports: { ...work.ports, ask: async (one, stop) => { const got = await work.ports.ask(one, stop); paid(`${one.for} ${one.model}`, got.usd); return got; } } },
-    run, atOnce: { photos: 2, desks: 2 }, onTurn: note,
+    run, atOnce: { photos: most, desks: most }, onTurn: note,
   }, signal, (event) => { note(`SET ${JSON.stringify(event)}`); });
   await save(join(out, 'end.json'), { ...end, usd });
   return { end, usd };
