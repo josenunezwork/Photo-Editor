@@ -37,6 +37,16 @@ it('explains to a wish the commands its files and words call for, names the othe
   expect(heads(told('mug.jpg: photo', 'Take the yellow pencil out of the picture', [], road))).toEqual(['Take away and add']);
   expect(heads(told('mug.jpg: photo', 'Setz die Tasse auf Beige', [], road))).toEqual(['Cut and place', 'Light and color', 'Text and layout', 'Take away and add']);
   const stopped = [{ program: 'x', happened: 'It stopped: TypeError', pictures: [] }];
-  expect(new Set(heads(told('mug.jpg: photo', 'The mug in teal (#2F7F83)', stopped, road)))).toEqual(new Set(heads(road)));
+  // All of them do not fit any more: whole groups go, and those whose commands the stopped program called stay.
+  const again = told('mug.jpg: photo', 'The mug in teal (#2F7F83)', stopped, road), called = told('mug.jpg: photo', 'The mug in teal (#2F7F83)', [{ ...stopped[0]!, program: 'await clear(photo, [1, 2, 3, 4]);' }], road);
+  expect(heads(again).length).toBeGreaterThan(2);
+  expect(heads(called)).toContain('Take away and add');
+  for (const text of [again, called]) for (const group of heads(text)) expect(text).toContain(road.split(/^(?=##? )/mu).find((part) => part.startsWith(`## ${group}\n`))!.trim().slice(-80));
+  // After a mistake each wish still fits: longer ones were refused before they were sent, and the work ended there.
+  for (const words of ['Make the colors neutral.', 'Take the glass out', 'Make it brighter', 'Put the mug on white', 'Change 925 to 14K']) for (const program of ['x'.repeat(400), 'x'.repeat(6000)]) {
+    const text = told('mug.jpg: photo', words, [{ program, happened: 'It stopped: Error: This is no picture.', pictures: [] }], road);
+    expect(text.length, words).toBeLessThanOrEqual(DESKTOP_MAX_AI_PROMPT_LENGTH);
+    expect(text).toContain('This is no picture.');
+  }
   expect(told('mug.jpg: photo', 'The mug in teal (#2F7F83)', stopped, road).startsWith(told('mug.jpg: photo', 'The mug in teal (#2F7F83)', [], road).split('# Your task')[0]!)).toBe(true);
 });

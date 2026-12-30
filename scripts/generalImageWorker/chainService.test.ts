@@ -93,6 +93,16 @@ it('has nothing kept of a question whose page is too short to come again at a sa
   expect([await kept('You steer.'), await kept('You write. '.repeat(400))]).toEqual([false, true]);
 });
 
+it('lets the command put nothing of its own behind a question of the desk, for up to there it is kept for the next one', async () => {
+  await start({ claude: await command(`console.log(${JSON.stringify(result())});`) });
+  const page = 'You write. '.repeat(400), started = async (more: object): Promise<string> => { expect((await said(call('ask', question({ page, ...more })))).status).toBe(200); return readFile(join(desk, 'started'), 'utf8'); };
+  const step = await started({ for: 'desk', pictures: Array.from({ length: 36 }, () => ({ jpeg: small(40, 30) })) });
+  for (const one of ['"CLAUDE_CODE_DISABLE_ENVIRONMENT_INFO":"1"', '"CLAUDE_CODE_DISABLE_CURRENT_DATE":"1"', '"FORCE_PROMPT_CACHING_5M":"1"']) expect(step).toContain(one);
+  expect(step).not.toContain('--max-budget-usd');
+  expect(await started({})).toContain('--max-budget-usd');
+  expect((await said(call('ask', question({ page, pictures: Array.from({ length: 13 }, () => ({ jpeg: small(40, 30) })) })))).status).toBe(400);
+});
+
 it('takes every kind of question the app asks', async () => {
   await start({ claude: await command(`console.log(${JSON.stringify(result())});`) });
   for (const what of ASKED_FOR) expect([what, (await said(call('ask', question({ for: what })))).status]).toEqual([what, 200]);

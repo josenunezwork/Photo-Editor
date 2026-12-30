@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { isForThePanel, isWorkOnTheFiles, keepsSomethingApart } from './workOnTheFiles';
+import { isForThePanel, isWorkFromAList, isWorkOnTheFiles, keepsSomethingApart } from './workOnTheFiles';
 
 it('knows everyday work with the photos of a project, which the Ask panel took for orders to the app', () => {
   for (const words of [
@@ -17,6 +17,11 @@ it('leaves the panel its own: orders to the app, questions about it, and work th
     'What can you do?', 'How do I export?', 'Which photos can I upload?', 'What files do you support?', 'What happens to my photos?', 'Is it free?',
     'Write an email to my customers', 'Make a spreadsheet with my sales', 'Make a grocery list for the week', 'Add these photos to another project', 'Open the first photo',
   ]) expect(isWorkOnTheFiles(words), words).toBe(false);
+});
+
+it('knows work from a named list over an open file, and leaves alone what only names one', () => {
+  for (const words of ['Make our backpack in all colors of colors.csv.', 'Please make it in every language from texts.csv', 'Change the title to the names in products.csv']) expect(isWorkFromAList(words), words).toBe(true);
+  for (const words of ['Make a CSV with name, width and height', 'Send prices.csv to Anna', 'Delete colors.csv', 'Make an invoice from orders.csv', 'Make it brighter', 'Write an email to my customers']) expect(isWorkFromAList(words), words).toBe(false);
 });
 
 it('knows a set wish of which the set on this Mac would do only half', () => {

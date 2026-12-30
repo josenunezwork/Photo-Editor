@@ -93,3 +93,6 @@ export async function askTwice<T>(ports: ToolPorts, one: ModelAsk, read: (answer
   }
   return { read: null, usd };
 }
+
+/** Without any finder: an even thing has the edge of the photo itself, which no eye draws as well. */
+export const BY_ITS_COLORS = 'where the thing is even in itself, by its own colors: `maskOf(photo).flood(seen(photo, [x, y]))` from a light, even place of it, `.join(maskOf(photo, seen(photo, points)).toEdge(4))` with a short outline of just the part that is still missing, a dark side or a corner, and `.cut(\'the jar\')`';

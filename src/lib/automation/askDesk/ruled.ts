@@ -5,6 +5,12 @@ import type { Box, Pixels } from '@/lib/automation/askChain/types';
 /** The longest side of a view, and of one of several side by side. A small place is enlarged, at most so many times. */
 export const VIEW_EDGE = 1000, BESIDE_EDGE = 720;
 const MOST_TIMES = 8, TICKS = 9;
+/** A result is judged as its owner sees it, so it is enlarged no further than this; a photo is, for points are read off it. */
+export const RESULT_TIMES = 2;
+/** A line over the photo: larger than this, one that runs a pixel beside the edge looks wrong, and nobody sees it in the result. */
+export const LINE_TIMES = 3;
+/** How large a place is shown. */
+export const timesOf = (box: Box, edge: number, most = MOST_TIMES): number => Math.min(most, edge / Math.max(box.right - box.left, box.bottom - box.top));
 /** See-through places are shown in this green, which no goods have. */
 const CLEAR = [0, 220, 60];
 const DIGITS = ['69996', '26227', '69127', '61216', '99711', '78617', '68696', '71244', '69696', '69716'];
@@ -61,9 +67,9 @@ export function strong(from: Pixels): Pixels {
   if (by > 1) for (let at = 0; at < out.length; at += 4) for (let c = 0; c < 3; c += 1) out[at + c] = (data[at + c]! - middle) * by + 127.5;
   return { width: from.width, height: from.height, data: out };
 }
-/** One view with its ruler in a dark band above and on the left; `line`: a mask of the same size whose rim is drawn over it; `isStrong`: with its contrast raised. */
-export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels, isStrong = false): Pixels {
-  const own = cut(from, box), part = onGreen(isStrong ? strong(own) : own), long = Math.max(part.width, part.height), by = Math.min(MOST_TIMES, edge / long);
+/** One view with its ruler in a dark band above and on the left; `line`: a mask of the same size whose rim is drawn over it; `isStrong`: with its contrast raised; `most`: enlarged so many times at most. */
+export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels, isStrong = false, most = MOST_TIMES): Pixels {
+  const own = cut(from, box), part = onGreen(isStrong ? strong(own) : own), by = timesOf(box, edge, most);
   const shown = by <= 1 ? scaled(part, edge) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) });
   if (line) lineOver(shown, line, box);
   const out = blank(shown.width + SIDE, shown.height + BAND), kx = shown.width / part.width, ky = shown.height / part.height;

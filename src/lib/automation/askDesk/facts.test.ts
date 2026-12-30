@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { blank } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
-import { isFrom, outsideFacts, placeFacts, Ways } from './facts';
+import { isFrom, outsideFacts, placeFacts, signFacts, Told, Ways } from './facts';
 
 const painted = (width: number, height: number, color: (x: number, y: number) => readonly [number, number, number]): Pixels => {
   const out = blank(width, height);
@@ -20,6 +20,12 @@ describe('the free facts', () => {
     expect(Number(/about (\d+) px/u.exec(words)?.[1])).toBeGreaterThan(4);
     expect(placeFacts(painted(200, 200, () => [200, 190, 180]), all)).toBe('Measured there: #c8beb4, nearly even, grain 0.0 of 255.');
     expect(placeFacts(painted(1000, 200, () => [200, 190, 180]), { ...all, right: 1000 })).toBe('');
+  });
+  it('names a new hard edge on even ground once, and none where a new color ends at the rim of its thing', () => {
+    const isIn = (x: number, y: number): boolean => x >= 60 && x < 140 && y >= 60 && y < 140, even = painted(200, 200, () => [200, 200, 200]), patched = painted(200, 200, (x, y) => (isIn(x, y) ? [120, 30, 40] : [200, 200, 200])), told = new Told();
+    expect(signFacts('result', even, patched, told)).toContain('a hard edge that was not there before');
+    expect(signFacts('result', even, patched, told)).toBe('');
+    expect(signFacts('result', painted(200, 200, (x, y) => (isIn(x, y) ? [235, 230, 215] : [200, 200, 200])), patched)).toBe('');
   });
   it('tells of a small change far from the work, and of nothing where the work is one place', () => {
     const was = painted(600, 600, () => [200, 200, 200]), at = (x: number, y: number, left: number, top: number, size: number): boolean => x >= left && x < left + size && y >= top && y < top + size;

@@ -50,9 +50,9 @@ describe('the desk', () => {
     expect(end.outcome.results.map(({ name }) => name)).toEqual(['a-new.jpg']);
   });
   it('hands nothing over that nobody has looked at, and nothing that is the photo as it was', async () => {
-    const { heard, task: one } = task([call('run', { program: 'x' }), call('finish', done), call('look', { views: [{ of: 'result' }] }), call('finish', done), call('ask', { question: 'How dark?' })], (_text, desk) => { for (const result of picture('result', 1, flat(200, 90))) desk.onResult(result); });
+    const { heard, task: one } = task([call('run', { program: 'x' }), call('finish', { ...done, pictures: [{ kept: 'state', as: 'a.jpg' }] }), call('look', { views: [{ of: 'state' }] }), call('finish', { ...done, pictures: [{ kept: 'state', as: 'a.jpg' }] }), call('ask', { question: 'How dark?' })], (_text, desk) => { for (const result of picture('state', 1, flat(200, 90))) desk.onResult(result); });
     const end = await takeDesk(one);
-    expect(wordsOf(heard[2]!.at(-1))).toContain('nobody has looked at result');
+    expect(wordsOf(heard[2]!.at(-1))).toContain('nobody has looked at state');
     expect(wordsOf(heard[4]!.at(-1))).toContain('nothing a person sees was changed');
     expect(end.outcome.answer).toMatchObject({ did: 'ask', say: 'How dark?' });
   });
@@ -167,9 +167,19 @@ describe('the desk', () => {
     expect(stood).toEqual(['1 unseen', '1 unseen', '1']);
   });
   it('says of a remark of its own that it may be no fault, and takes the same picture again as it is', async () => {
-    const advice = 'List it in black only if you stock it.', { heard, task: one } = task([show, call('finish', { ...done, open: advice }), call('finish', { ...done, say: `It is darker. ${advice}` })], kept('result', 120)), end = await takeDesk({ ...one, freshEye: eye() });
+    const advice = 'List it in black only if you stock it.', { heard, task: one } = task([show, call('finish', { ...done, open: advice }), call('finish', { ...done, say: `It is darker. ${advice}` })], kept('result', 120)), end = await takeDesk({ ...one, freshEye: () => Promise.resolve({ text: '', usd: 0 }) });
     expect(wordsOf(heard[2]!.at(-1))).toMatch(/nothing was found against it but what you say yourself: List it[^]*with the same picture/iu);
     expect([end.turns, end.outcome.answer?.say, end.doubts, end.outcome.results.length]).toEqual([3, `It is darker. ${advice}`, [], 1]);
+  });
+  it('hands over at once what others looked at and found right, with the remark of whoever made it', async () => {
+    const { task: one } = task([show, call('finish', { ...done, open: 'The rim is a little soft.' })], kept('result', 120)), end = await takeDesk({ ...one, freshEye: eye() });
+    expect([end.turns, end.isCutOff, end.outcome.results.length, end.doubts]).toEqual([2, false, 1, ['The rim is a little soft.']]);
+  });
+  it('shows what a program kept as a result by itself, whole and where it changed, and no cut or mask', async () => {
+    const { heard, task: one } = task([call('run', { program: 'x' }), call('run', { program: 'y' }), call('finish', done)], (text, desk) => { for (const result of picture(text === 'x' ? 'state' : 'result', 1, flat(200, 90))) desk.onResult(result); });
+    await takeDesk({ ...one, freshEye: eye() });
+    expect(wordsOf(heard[1]!.at(-1))).not.toContain('[picture]');
+    expect(wordsOf(heard[2]!.at(-1))).toMatch(/result as it is now, the whole, at 200 %\n\[picture\]\nresult, where it changed, \[/u);
   });
   it('keeps the good picture of one photo when only that of the other is handed in again', async () => {
     let level = 150;

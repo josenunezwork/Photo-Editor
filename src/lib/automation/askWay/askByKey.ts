@@ -62,6 +62,7 @@ export const looksByKey = (shell: PlatformAskWaySection, purse: KeyPurse): Chain
     if (!reply.ok) throw new NoAnswer(KEY_TROUBLE_COPY.failed);
     if ('text' in reply.value) return { text: reply.value.text, usd, ms: Date.now() - from };
     const say = KEY_TROUBLE_COPY[reply.value.why];
-    throw Object.assign(reply.value.why === 'busy' ? new NotSent(say) : new NoAnswer(say), { usd, why: reply.value.why });
+    // As the engine marks it (chainClient.ts): an answer that broke off may come the next time, and one that was cut is told so.
+    throw Object.assign(reply.value.why === 'busy' ? new NotSent(say) : new NoAnswer(say), { usd, why: reply.value.why, ...(['failed', 'timeout'].includes(reply.value.why) ? { isPassing: true } : reply.value.why === 'too-long' ? { isCut: true } : {}) });
   } finally { signal.removeEventListener('abort', cancel); }
 };

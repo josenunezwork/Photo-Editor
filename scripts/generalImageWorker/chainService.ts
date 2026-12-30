@@ -10,7 +10,7 @@ import { tmpdir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PART_SHAPES } from '@/lib/automation/askChain/part';
 import { inOrder } from '@/lib/automation/askChain/inOrder';
-import { ASKED_FOR, CHANGES_EDGE, NoAnswer, PAGE_WORTH_KEEPING, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { ASKED_FOR, CHANGES_EDGE, MOST_DESK_PICTURES, MOST_DESK_WORDS, NoAnswer, PAGE_WORTH_KEEPING, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS } from '@/lib/automation/generalImage/approvedReferences';
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import { paintKey, unpackedHole } from '@/lib/automation/generalImage/chainClient';
@@ -114,8 +114,9 @@ function questionIn(value: unknown): Question | string {
   const { for: what, model, page, pictures, words } = value;
   if (typeof model !== 'string' || !Object.hasOwn(MODELS, model)) return 'Only the small and the large model can be asked.';
   if (model === 'lead' && what !== 'desk') return 'Only the small and the large model can be asked.';
-  if (typeof what !== 'string' || !(ASKED_FOR as readonly string[]).includes(what) || !isText(page, MOST_PAGE) || !isText(words, MOST_WORDS)) return 'This is no question.';
-  if (pictures.length > MOST_PICTURES) return `At most ${MOST_PICTURES.toString()} pictures go with a question.`;
+  if (typeof what !== 'string' || !(ASKED_FOR as readonly string[]).includes(what) || !isText(page, MOST_PAGE) || !isText(words, what === 'desk' ? MOST_DESK_WORDS : MOST_WORDS)) return 'This is no question.';
+  const most = what === 'desk' ? MOST_DESK_PICTURES : MOST_PICTURES;
+  if (pictures.length > most) return `At most ${most.toString()} pictures go with a question.`;
   const jpegs: string[] = [], edge = what === 'changes' || what === 'desk' ? CHANGES_EDGE : MOST_EDGE;
   for (const one of pictures as unknown[]) {
     const bytes = isRecord(one) && typeof one.jpeg === 'string' ? Buffer.from(one.jpeg, 'base64') : null, size = bytes && readGeminiJpegGeometry(bytes);
@@ -128,6 +129,12 @@ function questionIn(value: unknown): Question | string {
 
 function endGroup(pid: number | undefined, how: NodeJS.Signals): void { if (pid !== undefined) try { process.kill(-pid, how); } catch { /* It is gone. */ } }
 
+/**
+ * What was read is kept for the next question up to the last piece. By itself the command puts a piece of its own there, with the folder and
+ * the day, and then the next question of the same talk is read anew from its first word to its last. Steps follow within seconds, so five
+ * minutes are enough: an hour costs three fifths more.
+ */
+const KEPT_WHOLE = { CLAUDE_CODE_DISABLE_ENVIRONMENT_INFO: '1', CLAUDE_CODE_DISABLE_CURRENT_DATE: '1', FORCE_PROMPT_CACHING_5M: '1' };
 /** What the command wrote and how it ended. Its whole group ends with the signal: it starts helpers of its own. */
 async function commandSays(command: VerifiedClaudeExecutable, args: readonly string[], given: string, isKept: boolean, signal: AbortSignal): Promise<{ readonly code: number | null; readonly out: Buffer }> {
   const desk = await mkdtemp(join(await realpath(tmpdir()), 'gia-chain-'));
@@ -135,7 +142,7 @@ async function commandSays(command: VerifiedClaudeExecutable, args: readonly str
     await recheckClaudeExecutable(command, signal, performance.now() + CHECK_MS);
     return await new Promise((resolve, reject) => {
       // Only listed variables: no key of the engine reaches the command.
-      const env = { ...codexCliEnvironment(process.env, command.requestedPath), CLAUDE_CODE_MAX_RETRIES: '2', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '16000', DISABLE_AUTOUPDATER: '1', ...(isKept ? {} : { DISABLE_PROMPT_CACHING: '1' }) };
+      const env = { ...codexCliEnvironment(process.env, command.requestedPath), CLAUDE_CODE_MAX_RETRIES: '2', CLAUDE_CODE_MAX_OUTPUT_TOKENS: '16000', DISABLE_AUTOUPDATER: '1', ...(isKept ? KEPT_WHOLE : { DISABLE_PROMPT_CACHING: '1' }) };
       const child = spawn(command.path, args, { cwd: desk, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] }), pieces: Buffer[] = [];
       let size = 0, late: ReturnType<typeof setTimeout> | undefined;
       const stop = (): void => { endGroup(child.pid, 'SIGTERM'); late ??= setTimeout(() => { endGroup(child.pid, 'SIGKILL'); }, 2000); };
@@ -296,7 +303,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
       const shown = jpegs.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }));
       const content = isDesk ? inOrder(words, shown.length).map((one) => (typeof one === 'number' ? shown[one]! : { type: 'text', text: one })) : [...shown, { type: 'text', text: words }];
       const args = ['--safe-mode', '--print', '--system-prompt', page, '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--no-session-persistence', '--no-chrome', '--prompt-suggestions', 'false',
-        '--permission-mode', 'dontAsk', '--model', model, '--max-turns', '1', '--max-budget-usd', '1', '--effort', effort, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
+        '--permission-mode', 'dontAsk', '--model', model, '--max-turns', '1', /** It writes the limit behind the last piece as well, and with one turn there is nothing that it could end. */ ...(isDesk ? [] : ['--max-budget-usd', '1']), '--effort', effort, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
       let said: Awaited<ReturnType<typeof commandSays>>;
       try { said = await commandSays(claude, args, `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, page.length >= PAGE_WORTH_KEEPING, AbortSignal.any([signal, late])); } catch {
         signal.throwIfAborted();
