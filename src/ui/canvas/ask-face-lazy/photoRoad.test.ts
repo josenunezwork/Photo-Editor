@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import type { AskFaceEvent, AskRoadRun } from '@/lib/automation/askFace/askFace';
+import type { AskFaceEvent, AskRoadRun, AskSends } from '@/lib/automation/askFace/askFace';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
 import { CHECK_PAGE, SURE_PAGE } from '@/lib/automation/askLook/checked';
 import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
@@ -55,10 +55,10 @@ const until = (kind: AskFaceEvent['kind'], count = 1): Promise<void> => vi.waitF
 let work: AskRoadRun | null = null;
 /** From the words to the plan, over files or, without any, over the open photo. */
 async function begun(files: readonly File[] | null, pictures = true): Promise<string> {
-  const road = programRoad({} as never), sends = await road.sends(files, new AbortController().signal), wish = { words: 'Take the hand away', files, pictures };
+  const road = programRoad({} as never), sends = await road.sends(files, new AbortController().signal) as AskSends, wish = { words: 'Take the hand away', files, pictures };
   work?.drop();
   work = road.begin(wish, send);
-  return `${sends!.short}\n${sends!.full(pictures)}\n${sends!.text(wish)}`;
+  return `${sends.short}\n${sends.full(pictures)}\n${sends.text(wish)}`;
 }
 
 beforeEach(() => {
@@ -441,9 +441,9 @@ it('shows nothing of a bad filling either when the person says no to the picture
 it('takes an image they added beside the open photo: the card names both, a program reads both, and the result lies on the photo', async () => {
   const print = "const photo = await readPicture('a.jpg'), logo = await readPicture('b.jpg'), doc = newFile({width: 80, height: 60}); doc.add(photo, {name: 'Photo'}); doc.add(resize(logo, {width: 20}), {name: 'Logo', left: 30, top: 20}); savePicture(doc.draw(), 'a-new.png'); answer({say: 'The logo is on the cup.'});", added = file('b.jpg');
   Object.assign(fake, { says: [print, 'KEEP', 'KEEP'] });
-  const road = programRoad({} as never), wish = { words: 'Put this logo on the cup', files: null, pictures: true, added }, sends = await road.sends(null, new AbortController().signal, added), card = `${sends!.short}\n${sends!.full(true)}`;
-  expect([sends!.pictures.length, sends!.needsPictures, /gets your words and small pictures/u.test(card), card.includes('the name and size of the image you added'), card.includes('One of the two is so small that its picture is all of it.')]).toEqual([2, true, true, true, true]);
-  expect(sends!.text(wish)).toMatch(/They added an image to it[\s\S]*b\.jpg: photo, picture 2 beside this text/u);
+  const road = programRoad({} as never), wish = { words: 'Put this logo on the cup', files: null, pictures: true, added }, sends = await road.sends(null, new AbortController().signal, added) as AskSends, card = `${sends.short}\n${sends.full(true)}`;
+  expect([sends.pictures.length, sends.needsPictures, /gets your words and small pictures/u.test(card), card.includes('the name and size of the image you added'), card.includes('One of the two is so small that its picture is all of it.')]).toEqual([2, true, true, true, true]);
+  expect(sends.text(wish)).toMatch(/They added an image to it[\s\S]*b\.jpg: photo, picture 2 beside this text/u);
   work = road.begin(wish, send);
   await until('done');
   expect([fake.folders[0], of('done')[0]!.how, fake.drafts.length, fake.drafts[0]!.at(-1)]).toEqual([['a.jpg', 'b.jpg'], 'finished', 1, expect.objectContaining({ frame: null, hidesPhoto: false })]);
@@ -451,9 +451,9 @@ it('takes an image they added beside the open photo: the card names both, a prog
 
 it('takes no added image where a program could not be handed it, and one of the same name as the photo under its own', async () => {
   photos['added-a.jpg'] = photos['b.jpg']!;
-  const road = programRoad({} as never), sends = await road.sends(null, new AbortController().signal, file('a.jpg'));
+  const road = programRoad({} as never), sends = await road.sends(null, new AbortController().signal, file('a.jpg')) as AskSends;
   delete photos['added-a.jpg'];
-  expect(sends!.text({ words: 'Put this logo on the cup', files: null, pictures: true })).toContain('added-a.jpg');
+  expect(sends.text({ words: 'Put this logo on the cup', files: null, pictures: true })).toContain('added-a.jpg');
   fake.can = { ask: false, paint: false, say: '' };
   expect(await road.sends(null, new AbortController().signal, file('b.jpg'))).toMatchObject({ cannot: expect.stringContaining('Leave') });
 });
