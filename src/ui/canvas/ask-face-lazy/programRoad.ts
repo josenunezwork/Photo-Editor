@@ -83,6 +83,10 @@ const asFiles = (one: Result): ProgramBoxResult[] => [...unsavedIn(one), ...(one
 /** What lies nowhere but here. */
 const unsavedIn = ({ results, saved }: Result): ProgramBoxResult[] => results.filter(one => one.kind !== 'layer' && !saved.has(one));
 
+/** For those who check: they see the photo as given and the newest result, never the one a later sentence was said about. */
+const OF_A_RESULT = 'Then they saw a result, which is not shown here, and said of it (“darker”, “more” or “less” is measured from that result, not from the photo as given):';
+export const wishSoFar = (words: string, answers: NonNullable<ProgramTask['answers']>): string => [words, ...answers.map(({ asked, said }) => (asked.startsWith(COPY.wrong) ? `${OF_A_RESULT} ${said}` : said))].join('\n');
+
 /** With the photo tools only when the small pictures go along: places are read off them. */
 /** Not Now to the finder at the desk holds there until the app is closed. The other ways ask for themselves. */
 let hasNoFinderAtDesk = false;
@@ -320,7 +324,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         const road = await import('./photoRoad');
         desk ??= road.photoDesk(wish.files, document, closed.signal, photos.beside, () => (document ? untilInFront(document, closed.signal, () => { send({ kind: 'saying', words: COPY.aside(document.name) }); }) : Promise.resolve()));
         made = await road.takePhotoRoad({
-          way: photos, looks, ...(byKey ? { leftUsd: () => consent!.mostUsd - byKeyUsd } : {}), desk, document: over ? null : document, wish: [task.words, ...answers.map(({ said }) => said)].join('\n'), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, checkStillOpen: isStillOpen, live: says, send, signal, ready, agree: async plan => await pressed(plan, signal) !== null,
+          way: photos, looks, ...(byKey ? { leftUsd: () => consent!.mostUsd - byKeyUsd } : {}), desk, document: over ? null : document, wish: wishSoFar(task.words, answers), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, checkStillOpen: isStillOpen, live: says, send, signal, ready, agree: async plan => await pressed(plan, signal) !== null,
           read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; }, onDesk: () => { was.isAtDesk = true; },
         });
       }
@@ -338,7 +342,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         const road = await import('./photoRoad'), first = written as WrittenProgram;
         desk ??= road.photoDesk(wish.files, null, closed.signal);
         was.stands = () => Promise.resolve({ ...first, notes: unseenWords(first.outcome.results, over) });
-        const looked = await road.lookOverFiles({ ask: leaving.ask, looks, desk, files: over, first, live: says, page, pictures: look.pictures, port, run: text => run(text), send, signal, task, wish: [wish.words, ...answers.map(({ said }) => said)].join('\n') });
+        const looked = await road.lookOverFiles({ ask: leaving.ask, looks, desk, files: over, first, live: says, page, pictures: look.pictures, port, run: text => run(text), send, signal, task, wish: wishSoFar(wish.words, answers) });
         written = looked;
         if (isFirstThree) threeSeen = looked.seen;
         was.stands = null;
