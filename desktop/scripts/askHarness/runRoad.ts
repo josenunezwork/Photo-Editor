@@ -2,9 +2,10 @@
  * Takes jobs down the whole road: write, passes with the photo tools, look, mend (docs/adr/draft-askroad.md). It writes nothing
  * but its folder.
  *
- *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8]
+ *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app]
  *
- * `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one, and ID-2.js to ID-6.js the next; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
+ * Every program is written by the model of the app, and looked at when the app looks (writerGears.ts). `--writer turns` lets the small model
+ * write the first two and always looks: answers that were saved that way are only found again with it. `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one, and ID-2.js to ID-6.js the next; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
  * anew, without `--painter` nothing is drawn anew. `--stop-at-price` ends a job where the person would see the price of its first
  * picture, and keeps what that card says in ID/price.json.
  */
@@ -24,6 +25,7 @@ import { cardOf, newMemory } from '@/lib/automation/askRoad/passes';
 import { takeRoad } from '@/lib/automation/askRoad/road';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
 import { programIn } from '@/lib/automation/program/programTask';
+import { gearOf } from '@/lib/automation/program/writerGears';
 import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
 
@@ -32,7 +34,9 @@ import { openBox } from './boxPort';
 import { answersIn, askClaude, localTools, paintBy, takeSecrets } from './chainPorts';
 import { Purse } from './purse';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' } } });
+if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
+const isApp = args.writer === 'app', gear = gearOf('claude');
 if (!args.jobs || !args.out) throw new Error('Usage: runRoad.ts -- --jobs <folder> --out <folder>');
 const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/kit'), page = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(join(KIT, name), 'utf8').trim()).join('\n\n');
 const env = takeSecrets(), jobs = resolve(args.jobs), programs = args.programs ? resolve(args.programs) : null, out = resolve(args.out), beside = dirname(out);
@@ -119,7 +123,7 @@ await Promise.all(list.map(async (id) => {
         halt.abort(new Error('It needs a picture that is paid.'));
         return Promise.reject(halt.signal.reason as Error);
       },
-      wish, files, lists, page, photo, memory, cutOut, imagine: told, signal, look: 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
+      wish, files, lists, page, photo, memory, cutOut, imagine: told, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
       onStage: (stage) => { note(stage); },
       onStep: ({ ms, of, said, state, tool, words }) => { note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
       ports: { cutout, ask: async (one, stop) => { const got = await ask(one, stop); note(`eyes (${one.for}): ${got.text.replace(/\s+/gu, ' ').slice(0, 700)}`); return got; }, ...(drawn ? { paint: drawn } : painter ? { paint: painter } : {}) },
@@ -128,13 +132,13 @@ await Promise.all(list.map(async (id) => {
         const first = given.shift();
         if (first !== undefined) return `\`\`\`js\n${first}\n\`\`\``;
         if (!asker) throw new NoAnswer(NO_WRITER);
-        const { ms, text, usd } = await ask({ for: 'steer', model: who, page, words: prompt.startsWith(page) ? prompt.slice(page.length).trim() : prompt, pictures: pictures.map(({ jpeg: token }) => pixelsBehind.get(token)!) }, stop);
-        note(`the ${who} model answered in ${(ms / 1000).toFixed(1)} s for $${usd.toFixed(4)}`);
+        const { ms, text, usd } = await ask({ for: 'steer', model: isApp ? 'large' : who, page, words: prompt.startsWith(page) ? prompt.slice(page.length).trim() : prompt, pictures: pictures.map(({ jpeg: token }) => pixelsBehind.get(token)!) }, stop);
+        note(`the ${isApp ? 'large' : who} model answered in ${(ms / 1000).toFixed(1)} s for $${usd.toFixed(4)}`);
         if (args['first-only']) { writeFileSync(join(desk, 'program-1.js'), programIn(text)); throw new NoAnswer('Only the first program was asked for.'); }
         return text;
       },
       run: (text, still) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); } return inTurn(async () => {
-        const outcome = await timed(() => runProgramInBox(box.port, { folder: { files, open: null }, program: text, tools: still, readFile }, signal));
+        const outcome = await timed(() => runProgramInBox(box.port, { folder: { files, open: null }, program: text, tools: still, readFile }, signal)).catch((error: unknown) => { if (error instanceof ProgramBoxError) note(`program ${written.toString()} was sent back: ${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}`); throw error; });
         // What each program made, so that who chose between them can be judged, too.
         if (outcome.answer?.did === 'done') await keep(outcome, join(desk, `program-${written.toString()}`));
         return outcome;
