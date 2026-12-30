@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 
+import { promptFor } from './programTask';
 import { askConnected, consentToWrite, writeProgram, type ProgramWriter } from './writeProgram';
 
 const writer: ProgramWriter = { id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' };
@@ -109,4 +110,27 @@ it('says that there is no internet: at once when the command knows it, and withi
     await vi.advanceTimersByTimeAsync(15_000);
     expect(await Promise.race([asked, Promise.resolve('still waiting')])).toBe('offline');
   } finally { vi.useRealTimers(); }
+});
+
+it('lets a writer whose program only lacked its answer say one sentence, and writes nothing twice', async () => {
+  const made: ProgramBoxOutcome = { answer: null, printed: '', results: [{ kind: 'picture', name: 'a-blue.jpg', width: 1, height: 1, bytes: new Uint8Array(4) } as never] };
+  const run = vi.fn((program: string) => Promise.resolve(program.includes('answer(') ? { ...made, answer: answered.answer } : made));
+  await expect(wish(aiThatSays(block('save()'), 'DONE It is blue, isn\u2019t it "now"?'), run)).resolves.toMatchObject({ outcome: { answer: { did: 'done' } } });
+  expect(sent[1]).toContain('the word DONE');
+  expect(run.mock.calls[1]![0]).toBe('save()\nanswer({say: "It is blue, isn\u2019t it \\"now\\"?", did: \'done\'});');
+  // What made more than it was given has pictures for its own look among them, and one that stopped has nothing to keep.
+  sent.length = 0;
+  const two = vi.fn((program: string) => Promise.resolve(program === 'two()' ? answered : { ...made, results: [...made.results, ...made.results] }));
+  await expect(wish(aiThatSays(block('save()'), 'DONE It is blue.', block('two()')), two)).resolves.toMatchObject({ program: 'two()' });
+  expect(sent[1]).not.toContain('the word DONE');
+});
+
+it('gives the claude command the page before all else, the same one after a mistake', async () => {
+  const systems: string[] = [], run = vi.fn((_: { system?: string; prompt: string }) => Promise.resolve({ ok: true, value: { text: 'KEEP' } })), ask = askConnected({ run, cancel: vi.fn() } as unknown as PlatformAiSection, consentToWrite(writer, 'photo'));
+  const page = '`savePicture(`\n\n**A layer**\n`copy()`', task = { words: 'Say # Your task', about: 'a.jpg: photo', pictures: 0 };
+  for (const earlier of [[], [{ program: 'one()', happened: 'It stopped: No.', pictures: [] }]]) await ask(promptFor(page, task, earlier, 2), [], new AbortController().signal);
+  for (const [{ prompt, system }] of run.mock.calls) { systems.push(system!); expect(prompt.startsWith('# Your task')).toBe(true); }
+  expect(systems[0]).toMatch(/shop\.\n\n`savePicture\(`$/u);
+  expect(systems[1]).toBe(systems[0]);
+  expect(run.mock.calls[1]![0].prompt).toContain('There are these commands, too:\n**A layer**\n`copy()`');
 });

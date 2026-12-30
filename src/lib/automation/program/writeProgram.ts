@@ -16,7 +16,7 @@ import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 
 import { isLookWorth } from './lookWorth';
 import type { Look } from './programLook';
-import { happenedIn, keptIn, picturesFor, programIn, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, promptFor, turnsFor, WRITER_SYSTEM, type EarlierTry, type ProgramTask, type SeenPicture } from './programTask';
+import { doneIn, happenedIn, keptIn, pageAndTask, picturesFor, programIn, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, promptFor, turnsFor, WRITER_SYSTEM, type EarlierTry, type ProgramTask, type SeenPicture } from './programTask';
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 import { gearOf, type WriterGear } from './writerGears';
 
@@ -40,9 +40,11 @@ export function consentToWrite(writer: DesktopCliSourceV1, documentId: string, l
 }
 
 /** What the bridge to the person's own model is given, besides the text and the pictures. */
-export function howToAsk(writerId: string): { readonly model?: string; readonly effort?: 'low' | 'medium' | 'high'; readonly system?: string } {
-  const { effort, model } = gearOf(writerId);
-  return { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(writerId === 'claude' ? { system: WRITER_SYSTEM } : {}) };
+export function howToAsk(writerId: string, prompt: string): { readonly model?: string; readonly effort?: 'low' | 'medium' | 'high'; readonly system?: string; readonly prompt: string } {
+  const { effort, model } = gearOf(writerId), how = { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+  if (writerId !== 'claude') return { ...how, prompt };
+  const { page, task } = pageAndTask(prompt);
+  return { ...how, system: [WRITER_SYSTEM, page].filter(Boolean).join('\n\n'), prompt: task };
 }
 
 /** A command that says nothing of the network is given this long while the Mac itself has none. */
@@ -59,7 +61,7 @@ export const askConnected = (ai: PlatformAiSection, { documentId, grant, runId, 
   signal.addEventListener('abort', cancel, { once: true });
   const deafen = onPiece && ai.onWrote?.((piece) => { if (piece.runId === turn && !signal.aborted) onPiece(piece.text); });
   try {
-    const reply = await settling.run({ runId: turn, id: writer.id, prompt, timeoutMs: DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, ...howToAsk(writer.id), ...(onPiece ? { pieces: true as const } : {}), ...(pictures.length > 0 ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
+    const reply = await settling.run({ runId: turn, id: writer.id, timeoutMs: DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, ...howToAsk(writer.id, prompt), ...(onPiece ? { pieces: true as const } : {}), ...(pictures.length > 0 ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
     if (signal.aborted) throw new WriterError('cancelled');
     if (isAway && !reply.ok) throw new WriterError('offline');
     if (!reply.ok) throw new WriterError(reply.code === 'timeout' || reply.code === 'cancelled' || reply.code === 'offline' ? reply.code : 'failed');
@@ -107,8 +109,10 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
     if (kept !== null) return answered.get(kept) ?? [...answered.values()].at(-1)!;
     if (left === 0) return { ...[...answered.values()].at(-1)!, doubts: [NOT_KEPT_IN_WORDS] };
     left -= 1;
-    const program = programIn(text), number = earlier.length + 1;
-    let happened = NO_PROGRAM, seen: readonly SeenPicture[] = [];
+    const before = earlier.at(-1), done = before?.isUnsaid ? doneIn(text) : null, number = earlier.length + 1;
+    // It runs once more, with its sentence: what the photo tools made is remembered, and nobody has to write it twice.
+    const program = done === null ? programIn(text) : `${before!.program}\nanswer({say: ${JSON.stringify(done)}, did: 'done'});`;
+    let happened = NO_PROGRAM, seen: readonly SeenPicture[] = [], isUnsaid = false;
     if (program !== '') {
       onStep('running');
       try {
@@ -128,7 +132,11 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
           }
           if (answered.size === 0) left = PROGRAMS_AFTER_A_LOOK;
           answered.set(number, { program, outcome, doubts: [] });
-        } else failure = new WriterError('not-kept');
+        } else {
+          failure = new WriterError('not-kept');
+          // More than were given: some of them are only for its own look, and only it can say which.
+          isUnsaid = outcome.results.length > 0 && outcome.results.length <= Math.max(1, task.pictures);
+        }
         ({ pictures: seen, words: happened } = await lookAt(outcome, number));
       } catch (error) {
         if (!(error instanceof ProgramBoxError) || signal.aborted || ['cancelled', 'busy', 'unavailable'].includes(error.code)) return asItIs(error);
@@ -136,7 +144,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
         happened = happenedIn(error, error.printed);
       }
     } else if (!isCheck) failure = new WriterError('no-program');
-    earlier.push({ program, happened, pictures: pictures.length > 0 ? seen : [] });
+    earlier.push({ program, happened, pictures: pictures.length > 0 ? seen : [], ...(isUnsaid ? { isUnsaid } : {}) });
     if (left > 0 || (answered.size > 1 && answered.has(number))) continue;
     // The mend after a sign failed: the result it was about is still there for the person, who sees it before anything is kept.
     if (!isLookedAt && answered.size > 0) return { ...[...answered.values()].at(-1)!, doubts: unsettled };

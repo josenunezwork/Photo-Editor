@@ -3,7 +3,8 @@
  * Photoshop files is not told how to find things on a photo. Code chooses, by what the files are and what the person says.
  *
  * A line this table does not know always stays, so a new command is never lost by being forgotten here. What is left out is only
- * not told: the box runs it all the same. A program that stopped gets the whole page, in case it missed something.
+ * not told: the box runs it all the same. A program that stopped is told the rest beside its mistake, in case it missed something:
+ * the page itself stays the same for all of a wish, so that it is paid once.
  *
  * What stays comes in the order of the page, so that there are three pages and no more: for photos, for Photoshop files, for both.
  * Each of them is a beginning that the model's provider keeps and gives again for a tenth of the price.
@@ -34,6 +35,12 @@ export function needsOf({ about, answers = [], words }: Pick<ProgramTask, 'about
   if (PHOTOSHOP_FILE.test(about) || IS_OPEN.test(about) || OF_LAYERS.test(said)) needs.add('photoshop');
   if (PHOTO.test(about) || IS_OPEN.test(about)) needs.add('photos');
   return needs.size > 0 ? needs : new Set<Need>(['photoshop', 'photos']);
+}
+
+/** What `writerPage` leaves out, without the examples. Empty when it leaves out nothing. */
+export function leftOut(page: string, needs: ReadonlySet<Need>): string {
+  const out = (all: readonly (readonly [begins: string, need: Need])[], text: string): boolean => all.some(([begins, need]) => text.startsWith(begins) && !needs.has(need));
+  return page.trim().split(/\n{2,}/u).filter((part) => !part.startsWith('```')).map((part) => (out(SECTIONS, part) ? part : part.split('\n').filter((line) => out(LINES, line)).join('\n'))).filter(Boolean).join('\n');
 }
 
 export function writerPage(page: string, needs: ReadonlySet<Need>): string {

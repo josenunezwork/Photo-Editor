@@ -138,7 +138,8 @@ export const DESKTOP_MAX_AI_PROMPT_LENGTH = 24_576;
 export const DESKTOP_MAX_AI_REPLY_LENGTH = 1_048_576;
 export const DESKTOP_MAX_AI_IMAGES = 8;
 export const DESKTOP_AI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as const);
-export const DESKTOP_MAX_AI_SYSTEM_LENGTH = 500;
+/** What `system` and `prompt` may have together: what is the same in every question goes first, so that it is read again for less. */
+export const DESKTOP_MAX_AI_TOLD_LENGTH = DESKTOP_MAX_AI_PROMPT_LENGTH + 500;
 export const DESKTOP_AI_MIN_TIMEOUT_MS = 1000;
 export const DESKTOP_AI_MAX_TIMEOUT_MS = 600_000;
 /** Most items one `photos.pick` may ask for or answer. */
@@ -1175,7 +1176,7 @@ export const DESKTOP_CHANNELS = Object.freeze({
       if (has('model') && !isAiModel(input.model)) return undefined;
       if ((has('effort') || has('system')) && id !== 'claude') return undefined;
       if (has('effort') && !isOneOf(DESKTOP_AI_EFFORTS, input.effort)) return undefined;
-      if (has('system') && !(isAiPrompt(input.system) && input.system.length <= DESKTOP_MAX_AI_SYSTEM_LENGTH)) return undefined;
+      if (has('system') && !(isAiPrompt(input.system) && input.system.length + prompt.length <= DESKTOP_MAX_AI_TOLD_LENGTH)) return undefined;
       if (has('pieces') && input.pieces !== true) return undefined;
       if (has('images') && !(arrayOf(input.images, DESKTOP_MAX_AI_IMAGES, isNonEmptyBytes) && withinTransferCap(input.images.map(bytes => ({ bytes }))))) return undefined;
       return {

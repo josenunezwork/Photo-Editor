@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
 import { NoAnswer, PAGE_WORTH_KEEPING, type ChainPorts, type ModelAsk, type ModelAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
+import { pageAndTask } from '@/lib/automation/program/programTask';
 
 import { saveHandImage } from '../../../scripts/hand/io';
 import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
@@ -35,7 +36,9 @@ export function askClaude({ asker, desk, effort, env, purse }: AskOptions): Chai
   mkdirSync(desk, { recursive: true });
   // Several processes ask from one folder: without its own name one sends the picture that another has just written.
   const mine = process.pid.toString();
-  return async ({ for: what, model, page, pictures, words }: ModelAsk, signal): Promise<ModelAnswer> => {
+  return async ({ for: what, model, page: given, pictures, words: all }: ModelAsk, signal): Promise<ModelAnswer> => {
+    // A wish's own page goes first and alone, as the app sends it (writeProgram.ts, howToAsk).
+    const own = pageAndTask(all), { page, words } = own.page ? { page: own.page, words: own.task } : { page: given, words: all };
     const from = Date.now(), n = (count += 1), { in: inPrice, most, name, out: outPrice } = MODELS[model];
     const content = [...await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), { type: 'text', text: words }];
     writeFileSync(join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}.txt`), words);

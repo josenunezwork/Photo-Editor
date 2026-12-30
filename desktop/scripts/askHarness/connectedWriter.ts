@@ -32,7 +32,7 @@ export function connectedWriter(id: string, gear: Pick<WriterGear, 'effort' | 'm
     });
     const run = section.handlers['ai.run'] as (request: object) => Promise<{ text: string }>;
     try {
-      const { text } = await run({ runId: newId(), id, prompt, timeoutMs: seconds * 1000, ...howToAsk(id), ...gear, ...(pictures.length ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
+      const { text } = await run({ runId: newId(), id, timeoutMs: seconds * 1000, ...howToAsk(id, prompt), ...gear, ...(pictures.length ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
       return { text, usage: usageIn(heard) };
     } catch (error) { throw new Error(`${id} gave no answer: ${String((error as { desktopCode?: string }).desktopCode ?? error)}. ${heard.split('\n').filter((line) => line.includes('"result"')).join(' ').slice(0, 300)}`); }
   };

@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 
 import { DESKTOP_MAX_AI_PROMPT_LENGTH } from '@/lib/platform/host/desktopBridgeContract';
 
-import { promptFor, type EarlierTry } from './programTask';
+import { pageAndTask, promptFor, type EarlierTry } from './programTask';
 import { LINES } from './writerPage';
 
 it('fits into what the bridge carries, whatever was read, written and printed, and keeps the task, the newest program and the signs', () => {
@@ -33,5 +33,9 @@ it('tells a wish only of the commands its files call for, and of all when a prog
   const photos = told('mug.jpg: photo, 1600 × 1200'), photoshop = told('shop.psd:\nLogo, picture'), everything = told('“mug.jpg” is open, 1600 × 1200: `await openFile()`');
   expect(photos).toContain('`things(photo)`'); expect(photos).toContain('`doc.add(picture'); expect(photos).not.toMatch(/\*\*A layer\*\*|doc\.find|saveCopy\('/u);
   expect(photoshop).toContain('**A layer**'); expect(photoshop).not.toMatch(/`things\(photo\)`|all\.jpg/u);
-  for (const both of [everything, told('mug.jpg: photo', 'Give me a Photoshop file with two layers'), told('a.csv:\n1;2'), told('mug.jpg: photo', 'Blue', [{ program: 'x', happened: 'It stopped: TypeError', pictures: [] }])]) expect(both).toContain(page.trim());
+  for (const both of [everything, told('mug.jpg: photo', 'Give me a Photoshop file with two layers'), told('a.csv:\n1;2')]) expect(both).toContain(page.trim());
+  // The page stays as it was, so that it is paid once; what it left out comes beside the mistake, every line of it.
+  const stopped = told('mug.jpg: photo', 'Blue', [{ program: 'x', happened: 'It stopped: TypeError', pictures: [] }]);
+  expect(pageAndTask(stopped).page).toBe(pageAndTask(told('mug.jpg: photo', 'Blue')).page);
+  for (const line of page.split('```')[0]!.split('\n').filter(Boolean)) expect(stopped).toContain(line);
 });
