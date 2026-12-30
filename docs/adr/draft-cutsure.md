@@ -1,28 +1,25 @@
-# A free cut is checked by its photo before Ask uses it
+# A free cut is measured by its photo, and what is wrong is named
 
 Decided by the lane `cutsure`, 30 December 2026, on the owner's page of that night.
 
-**Before.** Whether a cut was good was told by its finders, which share their mistakes, and by small models that look at it. A pale
-part that every finder took for ground, or a line gnawed where the photo has no edge, passed both and was called done.
+**Before.** Whether a cut was good was told by its finders, which share their mistakes, and by small models that look at it. A line
+gnawed where the photo has no edge could pass both and was called done.
 
-**Now.** After a free cut that Ask means to use, `sureCut` reads the photo itself, before any look:
-- Where the ground is even, it is followed from outside through its soft shadows to the first sharp step. A part beside the
-  cut that lies beyond that step is the thing's own and is given back, but only where the fill brings no ground along.
-- A place in the cut that is ground by the same measure is shown to the small model that looks at cuts already, and is taken
-  out only when that model sees ground too. Without the model it stays.
-- A place shut in by the thing that has the very color of the ground, as the gap in a loop of cord, is shown to that model too.
-  If it sees ground, the place is named. It is not cut out: its colors run into those of the thing.
-- The line of a mended place is drawn anew from the photo at full size, and its rim is cleaned.
-- A line that wavers off an edge the photo plainly shows beside it cannot be mended this way. The person is told that and where
-  it is, and so is the model that writes the program. Where there is no edge far and wide, white on white, nothing is said.
+**Now.** When a free cut of Ask has passed all its looks, `sureCut` reads the photo itself:
+- A line that wavers while an edge the photo plainly shows runs beside it is named, with its place. Where there is no edge far and
+  wide, white on white, nobody can say that the line is wrong, and nothing is said.
+- A place shut in by the thing that has the very color of an even ground, as the gap in a loop of cord, is shown to the small model
+  that looks at cuts already. If it sees ground, the place is named.
 
-**What it costs.** Most often under half a second in a worker of its own, and at most one more question to the small model.
+The person reads it as a doubt under the result, and the model that writes the program reads it too.
 
-**What still may not.** Nothing is bought, nothing is sent that Ask did not send before, and no cut is refused by this check:
-it mends or it names. The cuts of a set do not run through it.
+**It changes no pixel.** A first version also gave eaten parts back and took old ground out, by color. On 26 fresh wishes it
+spoiled three good cuts (the opening of a handle filled, the foot of a bottle and the laces of a white shoe bitten) and saved
+none. Asking a small model first did not prevent it: it called the laces ground.
 
-**Tried and left out.** Asking the small model whether a small opening is gloss: on nine cuts it rightly closed one and wrongly
-closed another, a true opening before a wooden table. Gloss that was opened as a hole is therefore still not seen.
+**What it costs.** Most often under half a second in a worker of its own, and now and then one more question to the small model.
 
-**Open.** On a ground that is neither even nor smooth only the line is measured. A line that is wrong but smooth, along a real
-edge inside the thing, is not seen.
+**What still may not.** Nothing is bought, no kind of photo is sent that was not sent before, and no cut is refused by this check.
+The cuts of a set do not run through it, and neither does an outline that the model traced by hand in its program.
+
+**Open.** A line that is wrong but smooth is not seen, nor gloss that was opened as a hole.
