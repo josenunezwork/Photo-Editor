@@ -44,7 +44,8 @@ function edgesOf(photo: Picture): Edges {
 function shapeOf(corners: QuadCorners, photo: Picture): number {
   const h = homographyFromUnitSquare(corners)!, long = Math.max(photo.width, photo.height), x = photo.width / 2, y = photo.height / 2;
   const one = [h[0] - x * h[6], h[3] - y * h[6], h[6]] as const, other = [h[1] - x * h[7], h[4] - y * h[7], h[7]] as const;
-  const square = -(one[0] * other[0] + one[1] * other[1]) / (one[2] * other[2]), lens = square > (long * 0.8) ** 2 && square < (long * 5) ** 2 ? Math.sqrt(square) : long * 1.5;
+  // Both pairs of edges must run together clearly for that. Where one pair is nearly parallel, an ordinary lens is the better guess.
+  const both = one[2] * other[2], square = -(one[0] * other[0] + one[1] * other[1]) / both, lens = Math.abs(both) > 0.004 && square > 0 ? held(Math.sqrt(square), long * 0.7, long * 2.5) : long * 1.1;
   return Math.hypot(one[0] / lens, one[1] / lens, one[2]) / Math.hypot(other[0] / lens, other[1] / lens, other[2]);
 }
 
@@ -63,7 +64,8 @@ function onFlat(photo: Picture, given: readonly Corner[], logo: Picture, how: Pr
     const [tl, tr, br, bl] = given as [Corner, Corner, Corner, Corner], edges = edgesOf(photo), tall = (far(tl, bl) + far(tr, br)) / 2, wide = (far(tl, tr) + far(bl, br)) / 2;
     // An edge is never looked for beyond the middle of the face.
     const [upper, lower] = edgePair(edges, [tl, tr], [br, bl], Math.min(reachOf(photo), tall * 0.45), tall), [right, left] = edgePair(edges, [tr, br], [bl, tl], Math.min(reachOf(photo), wide * 0.45), wide), sides = [upper, right, lower, left];
-    if (sides.filter(Boolean).length < 2) throw new Error(`${CALL}: the edges of this face are not where you say. Look at the small picture again and give ${FLAT} of the face itself, not of the place for the logo. If they cannot be seen, answer with did: 'ask'. Cloth, or a bag without straight edges, is on: 'cloth'.`);
+    // The short sides alone do not tell how a face lies.
+    if (sides.filter(Boolean).length < 2 || !(wide >= tall ? upper ?? lower : right ?? left)) throw new Error(`${CALL}: the edges of this face are not where you say. Look at the small picture again and give ${FLAT} of the face itself, not of the place for the logo. If they cannot be seen, answer with did: 'ask'. Cloth, or a bag without straight edges, is on: 'cloth'.`);
     // An edge that something hides runs about as the one opposite.
     const lines = sides.map((side, n): Segment => {
       const a = given[n]!, b = given[(n + 1) % 4]!, other = sides[(n + 2) % 4];

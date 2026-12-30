@@ -71,14 +71,18 @@ export function edgeLine(edges: Edges, a: Corner, b: Corner, reach: number): Seg
 }
 
 /** The long edges of a face lie nearly parallel in a photo, 3 degrees more or less, and its short ones need not: so opposite ones are chosen together. `across`: how far apart they lie. */
-const TILT = 3 * Math.PI / 180, CHOICES = 10;
+const TILT = 3 * Math.PI / 180, CHOICES = 10, SAME = 0.6, SLIP = 10 * Math.PI / 180;
 export function edgePair(edges: Edges, one: Segment, other: Segment, reach: number, across: number): readonly [Segment | null, Segment | null] {
-  const all = [one, other].map(([a, b]) => near(edges, a, b, reach, CHOICES)) as [readonly Found[], readonly Found[]], [first, second] = all, slant = ({ line: [a, b] }: Found): number => Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const all = [one, other].map(([a, b]) => near(edges, a, b, reach, CHOICES)) as [readonly Found[], readonly Found[]], [first, second] = all, slant = ([a, b]: Segment): number => Math.atan2(b[1] - a[1], b[0] - a[0]);
+  // Seen from near they run together, and then the corners that were read off do so, too; a little of it is only a slip of the eye.
+  const turned = (a: Segment, b: Segment): number => { const turn = slant(a) - slant(b); return turn - Math.PI * Math.round(turn / Math.PI); }, read = turned(one, other), said = Math.abs(read) > SLIP ? read : 0;
   const tilt = TILT * Math.max(1, across / Math.max(1, Math.hypot(one[1][0] - one[0][0], one[1][1] - one[0][1]))) ** 2;
   let most = 0, pair: readonly [Found | undefined, Found | undefined] = [first[0], second[0]];
   for (const a of first) for (const b of second) {
-    const turn = slant(a) - slant(b), apart = Math.abs(turn - Math.PI * Math.round(turn / Math.PI)), score = a.score * b.score * Math.exp(-((apart / tilt) ** 2));
+    const turn = turned(a.line, b.line), apart = Math.max(0, turn - Math.max(0, said), Math.min(0, said) - turn), score = a.score * b.score * Math.exp(-((apart / tilt) ** 2));
     if (score > most) { most = score; pair = [a, b]; }
   }
+  // Where something hides one of them, a line of that thing finds a weak one beside the clear edge that runs like it. Then only the clearest counts.
+  if (pair[0] && pair[1] && (pair[0].score < first[0]!.score * SAME || pair[1].score < second[0]!.score * SAME)) pair = first[0]!.score >= second[0]!.score ? [first[0], undefined] : [undefined, second[0]];
   return [pair[0] ? sharpened(edges, pair[0]) : null, pair[1] ? sharpened(edges, pair[1]) : null];
 }
