@@ -234,7 +234,7 @@ function oneByOne(all: readonly Real[]): Real[][] {
 }
 
 /** Of a refusal so many letters tell why; the ways on stand in the first one already. */
-const WHY = 260, WAYS_ON = ' Go the free ways first';
+const WHY = 260, WAYS_ON = / (?:Go the free ways first|What it found is not lost)/u;
 /** A program stops at its first refusal, and its writer has few turns: so with that one they hear how the other steps of the same program went. */
 function withOthers(failure: ProgramBoxError, asked: readonly Step[]): ProgramBoxError {
   const whyOf = ({ said }: Step): string => { const why = said.split(WAYS_ON)[0]!; return why.length > WHY ? `${why.slice(0, why.lastIndexOf(' ', WHY))} …` : why; };

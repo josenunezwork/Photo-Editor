@@ -26,6 +26,7 @@ import { endInWords, isEmptied, isUntouched, withoutHeld } from './neverOut';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
 import { namesAPlace, thingsOf } from './unasked';
 import { isMany, isRefusedIn, unmadeIn, unmadeSaid, withoutThem, type Without } from './withoutOne';
+import { refusedOn } from './wrongIn';
 
 export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   /** Of an earlier sentence about the same files: what was done then is not done again. */
@@ -150,6 +151,12 @@ function cannotClear({ steps }: Memory): string | null {
 }
 
 /** What its writer reads and sees of a result that would be sent back. `isWorse`: than one before it, whose close pictures are worth the room more. */
+/** What refused cuts found, on the small photo that their writer knows: who mends a mask must see it. */
+const MOST_REFUSED = 2;
+async function refusedCuts({ detail }: ProgramBoxError, { steps }: Memory, photo: RoadJob['photo'], jpeg: RoadJob['jpeg']): Promise<SeenPicture[]> {
+  const all = [...steps.values()].filter(({ nearly, of, said, state }) => state === 'refused' && nearly && nearly.is !== 'other' && !of.startsWith('what ') && detail.includes(said.slice(0, 60))).slice(-MOST_REFUSED);
+  return (await Promise.all(all.map(async ({ nearly, of, words }) => { const from = await photo(of); if (!from) return []; const now = refusedOn(from, nearly!.thing); return [{ jpeg: await jpeg(now), width: now.width, height: now.height, shows: `${of} again, just as large, with a pink line round what the refused cutOut of “${words}” found` }]; }))).flat();
+}
 async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean, before: ReadonlySet<Step>, more = ''): Promise<Look> {
   const bad = seen.filter(({ looked }) => looked.doubts?.length), close = bad.flatMap(({ looked: { doubts, name } }) => doubts!.flatMap(({ place, why }) => (place ? [{ pixels: pairOf(place), shows: `${name} close, inside ${said(place.box)}: ${why}` }] : []))).slice(0, MOST_SHOWN);
   const shown = [...bad.slice(0, isWorse ? 1 : 2).map(({ finished: { name, now } }) => ({ pixels: view(now, '').pixels, shows: `${name}, the whole of it` })), ...(isWorse ? [] : close)];
@@ -197,6 +204,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         try { return await runInPasses(text, passes); }
         catch (error) {
           if (error instanceof NotDrawnYet) early = text;
+          if (error instanceof ProgramBoxError && pictures.length) error.pictures = await refusedCuts(error, memory, photo, jpeg);
           if (!isMany(files) || !(error instanceof ProgramBoxError) || error.code !== 'program') throw error;
           // Its writer took what stood before the mistake for saved, and made only the one photo again.
           if (!isLast || judged.length || !isRefusedIn(memory)) throw text.includes('savePicture') ? new ProgramBoxError(error.code, `${error.detail} ${ALL_LOST}`, error.line, error.printed) : error;

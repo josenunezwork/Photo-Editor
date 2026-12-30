@@ -78,24 +78,31 @@ export function toEdge(photo: Picture, cover: Cover, size: Size, by: number, fro
   for (let p = 0; p < side.length; p += 1) if (!side[p]) { const x = p % width; if (x > 0 && side[p - 1]) seeds.push(p - 1); if (x < width - 1 && side[p + 1]) seeds.push(p + 1); if (p >= width && side[p - width]) seeds.push(p - width); if (p < side.length - width && side[p + width]) seeds.push(p + width); }
   seeds.forEach(round);
   for (; level < LEVELS; level += 1) { const here = waits[level]!; for (let n = 0; n < here.length; n += 1) round(here[n]!); }
-  return rimByColor(data, side, size, at);
+  return rimByColor(data, side, size, at, cover);
 }
 /** So far from the line a pixel is sure, and so far those are looked for. */
 const SURE = 2, LOOKS = 5;
 /** Below this difference of the two sides their colors say nothing. */
 const LEAST_APART = 20;
-function rimByColor(data: Uint8ClampedArray, side: Uint8Array, { height, width }: Size, at: (p: number) => number): Cover {
+function rimByColor(data: Uint8ClampedArray, side: Uint8Array, { height, width }: Size, at: (p: number) => number, was: Cover): Cover {
   const out = new Uint8Array(side.length), isLine = (p: number, by: number): boolean => { const x = p % width, y = (p - x) / width; for (let v = Math.max(0, y - by); v <= Math.min(height - 1, y + by); v += 1) for (let u = Math.max(0, x - by); u <= Math.min(width - 1, x + by); u += 1) if (side[v * width + u] !== side[p]) return true; return false; };
-  const rim = new Uint8Array(side.length);
+  const rim = new Uint8Array(side.length), soft: number[] = [];
   for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) {
     if (side[p] === 1) out[p] = 255;
+    if (was[p] !== 0 && was[p] !== 255 && (was[p]! >= HALF) === (side[p] === 1)) soft.push(p);
     if (x < width - 1 && side[p + 1] !== side[p]) { rim[p] = 1; rim[p + 1] = 1; }
     if (y < height - 1 && side[p + width] !== side[p]) { rim[p] = 1; rim[p + width] = 1; }
   }
+  /** The line is where it was, a few pixels round this one. */
+  const stood = (p: number): boolean => { const x = p % width, y = (p - x) / width; for (let v = Math.max(0, y - SURE); v <= Math.min(height - 1, y + SURE); v += 1) for (let u = Math.max(0, x - SURE); u <= Math.min(width - 1, x + SURE); u += 1) { const q = v * width + u; if ((was[q]! >= HALF) !== (side[q] === 1)) return false; } return true; };
+  for (const p of soft) if (!rim[p] && stood(p)) out[p] = was[p]!;
   for (let p = 0; p < side.length; p += 1) {
     if (!rim[p]) continue;
     const x = p % width, y = (p - x) / width, sum = [[0, 0, 0, 0], [0, 0, 0, 0]];
-    let own = 0, all = 0;
+    let own = 0, all = 0, isMoved = false;
+    for (let v = Math.max(0, y - 1); v <= Math.min(height - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(width - 1, x + 1); u += 1) { const q = v * width + u; if ((was[q]! >= HALF) !== (side[q] === 1)) isMoved = true; }
+    // Where the line did not move, its rim was right, and as soft as it was.
+    if (!isMoved) { out[p] = was[p]!; continue; }
     for (let v = Math.max(0, y - LOOKS); v <= Math.min(height - 1, y + LOOKS); v += 1) for (let u = Math.max(0, x - LOOKS); u <= Math.min(width - 1, x + LOOKS); u += 1) {
       const q = v * width + u;
       if (Math.abs(u - x) <= 1 && Math.abs(v - y) <= 1) { all += 1; own += side[q] === 1 ? 1 : 0; }
