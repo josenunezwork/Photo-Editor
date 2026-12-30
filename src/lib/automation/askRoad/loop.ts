@@ -3,7 +3,7 @@
  * then a program for the goals of the next turn alone. What it makes is looked at and saved, and the next one starts from that and
  * never from the photo again. After each step all goals so far are checked anew. When a goal of an earlier step does not hold in
  * the end, the work goes back to the state before that step, once. A wish of one step, or one that a single program makes as well,
- * goes down the plain road (road.ts).
+ * goes down the plain road (road.ts). `takeOneFirst` goes down that road with every wish, and here only after nothing came of it.
  */
 import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import type { SeenPicture } from '@/lib/automation/program/programTask';
@@ -27,6 +27,8 @@ export interface LoopJob extends Omit<RoadJob, 'mustBe' | 'run'> {
   readonly desk: RecordDesk<Pixels>;
   /** Of an earlier start that was stopped. It is used only when wish, photos and saved pictures are the same ones. */
   readonly record?: AskRecord | null;
+  /** What came of the wish in one, when that was tried already: its end, or its error. It is not tried in one again then. */
+  readonly wasInOne?: () => RoadEnd;
 }
 export interface LoopEnd extends RoadEnd { /** Null when it was made in one. */ readonly record: AskRecord | null }
 
@@ -129,7 +131,7 @@ async function resumed(job: LoopJob, given: readonly SavedFile[]): Promise<AskRe
 
 export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
   const { desk, files, made, memory = newMemory(), photo, seen, signal, task, wish } = job, { paid } = memory;
-  const inOne = async (goals: readonly Draft[] | null): Promise<LoopEnd> => ({ ...await takeRoad({ ...job, memory, run: (text, tools) => job.run(text, tools, files), ...(goals ? { mustBe: ({ results }) => missedByScript(goals, goals.map((_, n) => n), results).map(({ why }) => why) } : {}) }), record: null });
+  const inOne = async (goals: readonly Draft[] | null): Promise<LoopEnd> => ({ ...job.wasInOne?.() ?? await takeRoad({ ...job, memory, run: (text, tools) => job.run(text, tools, files), ...(goals ? { mustBe: ({ results }) => missedByScript(goals, goals.map((_, n) => n), results).map(({ why }) => why) } : {}) }), record: null });
   if (!mayHaveSteps(wish) || !files.some(isPhoto)) return inOne(null);
   const given = await givenFiles(job);
   let record = await resumed(job, given);
@@ -228,4 +230,22 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
     if (!cause || ends.length > 1 || !mayGoBack(work) || paid.isRefused) return finish();
     await goBack(cause.goal, cause.why);
   }
+}
+
+/**
+ * In one first, and step by step only when nothing came of that. On 43 new wishes a loop from the start made as many right as one
+ * program did, for up to three times the price; but where one program had come to nothing it made some right. So this loses nothing.
+ */
+export async function takeOneFirst(job: LoopJob): Promise<LoopEnd> {
+  const { files, memory = newMemory(), run, signal } = job;
+  if (await resumed(job, await givenFiles(job))) return takeLoop(job);
+  let first: RoadEnd | null = null, slip: unknown = null;
+  try { first = await takeRoad({ ...job, memory, run: (text, tools) => run(text, tools, files) }); } catch (error) { if (signal.aborted || !isSlip(error)) throw error; slip = error; }
+  if (first && (first.outcome.answer?.did !== 'refuse' || first.outcome.results.length)) return { ...first, record: null };
+  try {
+    const end = await takeLoop({ ...job, memory, wasInOne: () => { if (first) return first; throw slip; } });
+    if (!first || end.outcome.results.length || end.outcome.answer?.did === 'ask') return end;
+  } catch (error) { if (!first || signal.aborted) throw error; }
+  // Neither way made it. What the first one said was about the whole wish.
+  return { ...first, record: null };
 }

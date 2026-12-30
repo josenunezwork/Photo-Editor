@@ -2,9 +2,9 @@
  * Takes jobs down the whole road: write, passes with the photo tools, look, mend (docs/adr/2208-one-wish-one-program-and-the-program-calls-the-photo-tools.md). It writes nothing
  * but its folder.
  *
- *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app] [--shell <folder of a desktop.json>] [--no-sam] [--stages]
+ *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app] [--shell <folder of a desktop.json>] [--no-sam] [--stages | --stages-after]
  *
- * `--stages` makes a wish with several steps step by step (askRoad/loop.ts); what each step saved and the record lie in ID/saved, and a run that finds them there goes on from them.
+ * `--stages` makes a wish with several steps step by step (askRoad/loop.ts); what each step saved and the record lie in ID/saved, and a run that finds them there goes on from them. `--stages-after` does so only when nothing came of the wish in one.
  * Every program is written by the model of the app, and looked at when the app looks (writerGears.ts). `--writer turns` lets the small model
  * write the first two and always looks: answers that were saved that way are only found again with it. `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one, and ID-2.js to ID-6.js the next; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
  * anew, without `--painter` nothing is drawn anew. `--stop-at-price` ends a job where the person would see the price of its first
@@ -26,7 +26,7 @@ import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { imagine } from '@/lib/automation/askRoad/imagine';
-import { takeLoop } from '@/lib/automation/askRoad/loop';
+import { takeLoop, takeOneFirst } from '@/lib/automation/askRoad/loop';
 import { cardOf, newMemory, printOf } from '@/lib/automation/askRoad/passes';
 import { recordIn } from '@/lib/automation/askRoad/record';
 import { takeRoad } from '@/lib/automation/askRoad/road';
@@ -43,7 +43,7 @@ import { answersIn, askClaude, localTools, paintBy, takeSecrets } from './chainP
 import { Purse } from './purse';
 import { openShellModels } from './shellModels';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, stages: { type: 'boolean', default: false } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, stages: { type: 'boolean', default: false }, 'stages-after': { type: 'boolean', default: false } } });
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
 const isApp = args.writer === 'app', gear = gearOf('claude');
 if (!args.jobs || !args.out) throw new Error('Usage: runRoad.ts -- --jobs <folder> --out <folder>');
@@ -125,7 +125,7 @@ await Promise.all(list.map(async (id) => {
   };
   try {
     const about = await inTurn(() => lookAtFiles(looking, files, true)), lists = files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => `${name}:\n${readFileSync(join(home, 'in', name), 'utf8').slice(0, 2000)}`).join('\n');
-    const record = args.stages && existsSync(join(kept, 'record.json')) ? recordIn(readFileSync(join(kept, 'record.json'), 'utf8')) : null, inKept = (print: string): string => join(kept, `${print}.png`);
+    const record = (args.stages || args['stages-after']) && existsSync(join(kept, 'record.json')) ? recordIn(readFileSync(join(kept, 'record.json'), 'utf8')) : null, inKept = (print: string): string => join(kept, `${print}.png`);
     const road: Parameters<typeof takeLoop>[0] = {
       made, record, seen: (names) => inTurn(() => lookAtFiles(looking, names, true)),
       desk: {
@@ -174,7 +174,7 @@ await Promise.all(list.map(async (id) => {
         return outcome;
       }); },
     };
-    const end = args.stages ? await takeLoop(road) : await takeRoad({ ...road, run: (program, still) => road.run(program, still, files) });
+    const end = args['stages-after'] ? await takeOneFirst(road) : args.stages ? await takeLoop(road) : await takeRoad({ ...road, run: (program, still) => road.run(program, still, files) });
     await keep(end.outcome, desk);
     answered = end.outcome.answer?.say ?? '';
     const doubts = end.looks.flatMap(({ doubts: found, name }) => (found === null ? [`${name}: nobody could say`] : found.map(({ place, why }) => `${name}${place ? ` at ${[place.box.left, place.box.top, place.box.right, place.box.bottom].join(', ')}` : ''}: ${why}`)));

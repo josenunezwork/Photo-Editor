@@ -6,7 +6,7 @@ import { WriterError } from '@/lib/automation/program/writeProgram';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
 import { GOALS_PAGE } from './goals';
-import { takeLoop, type LoopJob } from './loop';
+import { takeLoop, takeOneFirst, type LoopJob } from './loop';
 import { newMemory, printOf, type Step } from './passes';
 import type { AskRecord } from './record';
 
@@ -159,5 +159,32 @@ describe('the loop of a wish with several steps', () => {
     const gone = job({ cut: CUT, lay: LAID }, ['cut', 'lay'], [], { record });
     await takeLoop(gone.mine);
     expect(gone.ran.length).toBe(2);
+  });
+});
+
+describe('in one first', () => {
+  const NO: ProgramBoxOutcome = { printed: '', results: [], answer: { did: 'refuse', say: 'I did not make this picture.', value: null } };
+
+  it('asks for no list and makes no steps when one program makes it, or asks back', async () => {
+    const { mine, ran, records } = job({ whole: LAID }, ['whole']), { outcome, record } = await takeOneFirst(mine);
+    expect([ran.length, records.length, record, outcome.results[0]!.name]).toEqual([1, 0, null, 'jar.png']);
+    const back = job({ which: { ...NO, answer: { did: 'ask', say: 'Which jar?', value: null } } }, ['which', 'KEEP']);
+    expect([(await takeOneFirst(back.mine)).outcome.answer!.say, back.records.length]).toEqual(['Which jar?', 0]);
+  });
+
+  it('goes step by step when it was refused, or died of mistakes in its programs', async () => {
+    const no = job({ no: NO, cut: CUT, lay: LAID }, ['no', 'KEEP', 'cut', 'lay']), end = await takeOneFirst(no.mine);
+    expect([no.ran.map(({ program }) => program.trim()), end.record!.end!.is, end.outcome.results.length]).toEqual([['no', 'cut', 'lay'], 'whole', 1]);
+    const ran: string[] = [], run: LoopJob['run'] = (program) => { ran.push(program.trim()); return program.startsWith('slip') ? Promise.reject(new ProgramBoxError('program', 'align is not bottom')) : Promise.resolve(program.startsWith('cut') ? CUT : LAID); };
+    const slips = job({}, ['slip 1', 'slip 2', 'slip 3', 'cut', 'lay'], [], { run });
+    expect([(await takeOneFirst(slips.mine)).record!.end!.is, ran]).toEqual(['whole', ['slip 1', 'slip 2', 'slip 3', 'cut', 'lay']]);
+  });
+
+  it('gives the first answer when the steps come to nothing, too, and never tries it in one a second time', async () => {
+    const no = job({ no: NO, 'not this': { ...NO, answer: { did: 'refuse', say: 'No first step.', value: null } } }, ['no', 'KEEP', 'not this', 'KEEP']), end = await takeOneFirst(no.mine);
+    expect([no.ran.length, end.outcome.answer!.say, end.record]).toEqual([2, 'I did not make this picture.', null]);
+    // One step is all there is: the list says so, and the answer stays.
+    const single = job({ no: NO }, ['no', 'KEEP'], [], {}, JSON.stringify({ points: [{ what: 'The jar is on white.', work: 'picture', check: {} }] }));
+    expect([(await takeOneFirst(single.mine)).outcome.answer!.say, single.ran.length]).toEqual(['I did not make this picture.', 1]);
   });
 });
