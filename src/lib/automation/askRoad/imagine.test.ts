@@ -4,7 +4,7 @@ import { blank, cut } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
 import type { Thing, ToolPorts } from './contract';
-import { imagine } from './imagine';
+import { imagine, sentOf } from './imagine';
 
 type Rgb = readonly [number, number, number];
 const GREEN: Rgb = [60, 140, 70], SKIN: Rgb = [220, 170, 140], JAR: Rgb = [40, 40, 70];
@@ -55,4 +55,14 @@ it('draws all that is clear, and leaves the photo beside it as it is', async () 
   expect(clear).toBe(0);
   expect(near(at(made.made, 380, 150), at(alone, 380, 150))).toBeLessThan(14);
   expect(at(made.made, 200, 150)).toEqual(at(wide, 200, 150));
+});
+
+it('names what changed and what was left as it was in the same small pixels that its writer reads places off', async () => {
+  const large = ({ bottom, left, right, top }: Box): Box => ({ left: left * 4, top: top * 4, right: right * 4, bottom: bottom * 4 }), other: Box = { left: 104, top: 119, right: 112, bottom: 127 };
+  const photo = scene(1600, 1200, [[large(jar), JAR], [large(finger), SKIN]]), drawn = scene(1600, 1200, [[large(jar), JAR], [large(other), SKIN]]);
+  const made = await imagine({ photo, words: 'Take the finger away.', see: [], keep: [], at: large(finger) }, ports(cut(drawn, sentOf(large(finger), photo))), new AbortController().signal);
+  if (!made.ok) throw new Error(made.say);
+  const [, left] = /Left as it was[^[]*\[(\d+),/u.exec(made.said) ?? [], [, changed] = /changed \[(\d+),/u.exec(made.said) ?? [], by = 640 / 1600;
+  expect(Math.abs(Number(left) - other.left * 4 * by)).toBeLessThan(12);
+  expect(Math.abs(Number(changed) - finger.left * 4 * by)).toBeLessThan(12);
 });

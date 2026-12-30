@@ -15,13 +15,13 @@ They work outside this program and are remembered: when you write it again, a st
 `recolor(thing, '#2f6b46')` a thing of one color in another, its light and shade stay · `recolor(photo, thing, '#2f6b46')` where it stands in the photo
 
 **Which way**
-- Something in a photo goes, comes or changes, or what is behind or below it does: one `imagine`, with `keep` for the goods beside it.
+- Something in a photo goes, comes or changes, or what is behind or below it does: one `imagine`, with `keep` for the goods beside it, but not for a thing that a hand holds.
+- A hand holds the thing and goes: the thing leans just as it was held, and nothing is below it. Never `keep` it. `cutOut` the thing; one `imagine` takes the hand and the thing away and shows a level place to stand on there; read off the small picture how many degrees its foot rises to the right, and lay `turn(thing, degrees)` there with `shadow` and `stand`, as large as it was. A frame on a wall: `imagine` alone, and its words say that it hangs level.
 - A thing on an even ground, put together with others, moved or made larger: `cutOut`, a `fill` of that color, `shadow`, `stand`. So it stays the real one.
 - One thing in place of another, or like the one in another photo: `imagine` with `see`.
 - One thing in several colors: `recolor` or one `imagine` for each color, then the whole pictures side by side.
 - Wider or taller than the photo: an empty file of that size, the photo in it so large that all that matters is whole, `imagine` for the clear parts, lettering last.
 - Something covers a part of a thing you need whole: `imagine` it away first, then `cutOut` from that picture.
-- What was held hangs in the air and mostly askew once the hand is gone. Say in the same words on what it stands now and that it stands level, or cut it out and set it down.
 - Words, numbers and prices are `words(…)`, exactly as the person or the list has them, large enough to read, with room to every edge.
 A photo that is changed keeps its own size, unless another was named. Reckon places from what the things measure, and leave at least 4 % of the picture free at every edge.
 

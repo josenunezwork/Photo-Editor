@@ -28,6 +28,8 @@ export interface TakeAsk {
   readonly keep?: Uint8Array;
   /** One small question to a small model, and its answer as it came; asked once more when it refuses something. Without it all that changed is taken but what was only drawn anew. */
   readonly sort?: SortPlaces;
+  /** How a place is named in `say`; its own pixels when nothing else is said. */
+  readonly tell?: (place: Box) => string;
 }
 export type SortPlaces = (ask: { readonly page: string; readonly words: string; readonly picture: Pixels }) => Promise<string>;
 export interface TakenPlace { readonly n: number; readonly box: Box; readonly taken: boolean; readonly why: string }
@@ -44,11 +46,11 @@ const OTHER = { ok: false, why: 'other', say: 'The image model drew another pict
 const OUTSIDE = 3;
 /** Gaps this narrow do not lead out of a place. */
 const SLIT = 8;
-const told = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].join(', ')}]`;
+const inPixels = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].join(', ')}]`;
 const smaller = ({ height, width }: Size, edge: number): Size => { const by = Math.min(1, edge / Math.max(width, height)); return { width: Math.max(1, Math.round(width * by)), height: Math.max(1, Math.round(height * by)) }; };
 const pixelsOf = (of: Planes): Pixels => { const out = blank(of[0].width, of[0].height); for (let p = 0; p < of[0].of.length; p += 1) { for (let c = 0; c < 3; c += 1) out.data[p * 4 + c] = of[c]!.of[p]!; out.data[p * 4 + 3] = 255; } return out; };
 
-export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk): Promise<Taken> {
+export async function takeOver({ at, drawn, keep, photo, sort, tell = inPixels, words }: TakeAsk): Promise<Taken> {
   if (Math.abs(drawn.width / drawn.height / (photo.width / photo.height) - 1) > MOST_OFF_SHAPE) return { ok: false, why: 'shape', say: `The drawing has another shape: ${drawn.width.toString()} × ${drawn.height.toString()} for a photo of ${photo.width.toString()} × ${photo.height.toString()}.` };
   const size = smaller(photo, EDGE), small = smaller(photo, COARSE), { height, width } = size, clear = clearIn(photo, size), was = planesOf(photo, size), loose = planesOf(drawn, size);
   const lie = lieOf([planesOf(photo, small), planesOf(drawn, small)], [was, loose]), laid = loose.map((of) => made(of, (p) => { const x = p % width, [u, v] = lie.at(x, (p - x) / width); return sharply(of.of, width, height, 1, 0, u, v); })) as unknown as Planes, isOut = Uint8Array.from(laid[0].of, (_, p) => { const x = p % width, [u, v] = lie.at(x, (p - x) / width); return u < -OUTSIDE || v < -OUTSIDE || u > width - 1 + OUTSIDE || v > height - 1 + OUTSIDE ? 1 : 0; });
@@ -84,7 +86,7 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
     verdict = verdict.map((one) => { const here = open.includes(one.n) ? heard(one.n) : undefined; return here ? { ...one, taken: here.wanted, why: here.see } : one; });
     if (said.length) verdict = verdict.map((one) => { const by = verdict[(goesWith[one.n] ?? 0) - 1]; return one.taken && by ? { ...one, taken: by.taken, why: by.taken ? 'the light and shadow of the place beside it' : by.why } : one; });
   }
-  if (!clear && !verdict.some(({ taken }) => taken)) return { ok: false, why: 'same', say: `Nothing that was wanted was done: ${verdict.map(({ box, why }) => `${told(box)} ${why}`).join('; ')}.` };
+  if (!clear && !verdict.some(({ taken }) => taken)) return { ok: false, why: 'same', say: `Nothing that was wanted was done: ${verdict.map(({ box, why }) => `${tell(box)} ${why}`).join('; ')}.` };
   const isTaken = [false, ...verdict.map(({ taken }) => taken)];
   const area = width * height, fitting = (place: readonly number[]): boolean => { let fits = 0; for (const p of place) if (real.weight.of[p]! > 0.5) fits += 1; return fits > place.length * 0.3; };
   let wanted = closed(places.at.map((n, p) => (isTaken[n] || clear?.[p] ? 1 : 0)), width, area * 0.05, (place) => place.length > area * 0.0015 && (fitting(place) || place.length > area * 0.004 && place.every((p) => change.much.of[p]! < 0.7)));
@@ -97,9 +99,9 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
   for (let p = 3; p < layer.data.length; p += 4) if (layer.data[p]) covered += 1;
   const large = (one: Box): Box => within({ left: one.left * kx, top: one.top * ky, right: one.right * kx, bottom: one.bottom * ky }, photo), letters = drawnLetters(now, wanted, reals.map((one) => one.real.weight)).map(large), enlarged = Math.max(1, photo.width / drawn.width);
   const say = [
-    ...(verdict.some(({ taken }) => !taken) ? [`Left as it was, though the image model had drawn it anew: ${verdict.filter(({ taken }) => !taken).map(({ box: one, why }) => `${told(one)} (${why})`).join(', ')}.`] : []),
+    ...(verdict.some(({ taken }) => !taken) ? [`Left as it was, though the image model had drawn it anew: ${verdict.filter(({ taken }) => !taken).map(({ box: one, why }) => `${tell(one)} (${why})`).join(', ')}.`] : []),
     ...(from ? ['A thing stands elsewhere now; where its lines were found again, its pixels are the photo\'s own.'] : []),
-    ...(letters.length ? [`Lettering at ${letters.map(told).join(', ')} was drawn by the image model, not taken from the photo: compare it.`] : []),
+    ...(letters.length ? [`Lettering at ${letters.map((one) => tell(one)).join(', ')} was drawn by the image model, not taken from the photo: compare it.`] : []),
     ...(enlarged > 1.3 ? [`The photo is larger than what the model draws: what is new is ${Math.round(100 / enlarged).toString()} % as sharp. Naming a place ("at") sends only that part, as sharp as the photo.`] : []),
   ];
   return { ok: true, left: box.left, top: box.top, layer, places: verdict, letters, covers: covered / (photo.width * photo.height), enlarged, say };

@@ -50,7 +50,8 @@ export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, s
   const part = sized(full, fits.size), { patch: drawn, usd: cost } = await ports.paint({ part, hole: new Uint8Array(part.width * part.height).fill(1), whole: true, asDrawn: true, others: see.map((one) => scaled(opaque(one), MOST_EDGE)), words: drawWords('', words, see.length > 0), attempt: 1, shape: fits.shape }, signal);
   usd += cost;
   const inside: Box | null = at && { left: at.left - area.left, top: at.top - area.top, right: at.right - area.left, bottom: at.bottom - area.top };
-  const taken = await takeOver({ photo: here, drawn, words, keep: staying(keep, area, here), ...(inside ? { at: inside } : {}), sort: async ({ page, picture, words: question }) => {
+  const tell = (box: Box): string => told({ left: box.left + area.left, top: box.top + area.top, right: box.right + area.left, bottom: box.bottom + area.top }, photo);
+  const taken = await takeOver({ photo: here, drawn, words, tell, keep: staying(keep, area, here), ...(inside ? { at: inside } : {}), sort: async ({ page, picture, words: question }) => {
     const { text, usd: asked } = await ports.ask({ for: 'changes', model: 'small', page, words: question, pictures: [picture] }, signal);
     usd += asked;
     return text;
@@ -61,6 +62,6 @@ export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, s
   lay(done, taken.layer, taken.left, taken.top);
   const data = photo.data.slice(), wide = here.width;
   for (let y = area.top; y < area.bottom; y += 1) data.set(done.data.subarray((y - area.top) * wide * 4, (y - area.top + 1) * wide * 4), (y * photo.width + area.left) * 4);
-  const changed = taken.places.flatMap(({ box, taken: is, why }) => (is ? [`${told({ left: box.left + area.left, top: box.top + area.top, right: box.right + area.left, bottom: box.bottom + area.top }, photo)} ${why}`] : []));
+  const changed = taken.places.flatMap(({ box, taken: is, why }) => (is ? [`${tell(box)} ${why}`] : []));
   return { ok: true, usd, made: { width: photo.width, height: photo.height, data }, said: [`imagine “${words}”: ${changed.length ? `changed ${changed.join('; ')}` : 'drew what was clear'}. Every other pixel is as it was.`, ...taken.say].join(' ') };
 };
