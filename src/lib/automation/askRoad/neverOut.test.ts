@@ -50,4 +50,7 @@ it('holds back a mended mask on a new ground while a look still faults its edge,
   expect(withoutHeld(torn, judged({ ...over, looks: torn.looks })).outcome.answer?.did).toBe('refuse');
   expect(withoutHeld(clean, judged({ ...over, looks: clean.looks })).outcome.results).toHaveLength(1);
   expect(withoutHeld(torn, judged({ ...over, program: 'recolor(photo, mask.cut("tube"), "#fff")', looks: torn.looks })).outcome.results).toHaveLength(1);
+  // In the photo itself only a part that kept its old color holds it back.
+  const half = end(['a.png'], [{ place: null, why: 'The left end stayed beige.', isMissed: true } as Doubt]);
+  expect(withoutHeld(half, judged({ ...over, program: 'recolor(photo, mask.cut("tube"), "#fff")', looks: half.looks })).outcome.answer?.did).toBe('refuse');
 });

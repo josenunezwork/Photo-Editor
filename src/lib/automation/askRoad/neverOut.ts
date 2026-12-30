@@ -71,8 +71,8 @@ function heldFor(name: string, { canPaint, emptied, looks, memory, program, unto
   if (missed) return NOTHING_DONE(missed.why);
   const drawn = doubts.length ? tracedByHand(wish, program, used, memory) : null, hand = drawn && isMadeOf(name, drawn.step.of, memory) ? drawn : null, worst = hand && (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts[0] : undefined));
   if (hand && worst) return noCleanCut(hand.step.words, worst.why, canPaint);
-  // A refused cut that was mended as a mask is no better than its look says: on a new ground a fault at its edge is seen at once.
-  const mended = used.find(({ made, nearly, of, state, tool }) => tool === 'cutOut' && state === 'done' && made && nearly && isMadeOf(name, of, memory)), flaw = mended && LAID.test(program) ? doubts.find((one) => one.isMissed === true || isOfEdge(one)) : undefined;
+  // A refused cut that was mended as a mask is no better than its look says: a part that was not reached counts anywhere, and on a new ground a fault at its edge is seen at once.
+  const mended = used.find(({ made, nearly, of, state, tool }) => tool === 'cutOut' && state === 'done' && made && nearly && isMadeOf(name, of, memory)), flaw = mended && (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts.find(isOfEdge) : undefined));
   return mended && flaw ? noCleanCut(mended.words, flaw.why, canPaint) : null;
 }
 
