@@ -354,7 +354,7 @@ function fillCover(width: number, height: number, at: (x: number, y: number) => 
 }
 /** The color of ink that is lighter than its ground, where its own light falls off evenly: the color of the ground says nothing about it. Beyond the old words it stays as it was at their end. */
 function lightOf(solid: readonly number[], w: number, value: (p: number, c: number) => number): (p: number, c: number) => number {
-  const xs = solid.map((p) => p % w), from = Math.min(...xs), to = Math.max(from + 1, ...xs), at = (x: number): number => held((x - from) / (to - from), 0, 1), some = solid.filter((_, n) => n % Math.ceil(solid.length / 4000) === 0);
+  const from = solid.reduce((least, p) => Math.min(least, p % w), w), to = solid.reduce((most, p) => Math.max(most, p % w), from + 1), at = (x: number): number => held((x - from) / (to - from), 0, 1), some = solid.filter((_, n) => n % Math.ceil(solid.length / 4000) === 0);
   const fits = [0, 1, 2].map((c) => { const middles = [0, 1].map((half) => some.filter((p) => (at(p % w) > 0.5 ? 1 : 0) === half)).map((part) => (part.length > 20 ? { x: median(part.map((p) => at(p % w))), y: median(part.map((p) => value(p, c))) } : null)), [a, b] = middles; return a && b ? { a: a.y - (b.y - a.y) / (b.x - a.x) * a.x, b: (b.y - a.y) / (b.x - a.x) } : { a: median(some.map((p) => value(p, c))), b: 0 }; });
   return (p, c) => Math.max(0, fits[c]!.a + fits[c]!.b * at(p % w));
 }
