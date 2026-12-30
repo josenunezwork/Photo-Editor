@@ -10,6 +10,9 @@ import { blankPicture, checkedPicture, cut, fill, inRange, readColor, resize, ty
 import { inLight } from './placeLight';
 import { turnTo } from './levelTurn';
 import { row } from './layout';
+import * as lettering from './lettering/lettering';
+import { post, sheet } from './lettering/sheet';
+import { typeset } from './lettering/type';
 import { widen } from './ground';
 import { newGround, type GroundOptions } from './newGround';
 import { known, photoTools } from './photoTools';
@@ -153,9 +156,18 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (typeof text !== 'string' || !text.trim()) throw new Error('words needs at least one letter.');
     inRange(size, 4, 4000, 'size', 'It is the height of the letters in pixels: words(text, { size: 48 }).');
     readColor(color);
-    const made = folder.letters(text, { size: size!, color, font, bold });
+    const made = folder.letters(/courier|mono/iu.test(font) ? text : typeset(text), { size: size!, color, font, bold });
     if (!made) throw new Error(`The font “${font}” is not on this Mac. Helvetica, Arial, Georgia, Times New Roman and Courier New are.`);
     return cut(made);
+  };
+  const { letters } = folder, lettered = {
+    write: (photo: Picture, text: Parameters<typeof lettering.write>[2], how?: lettering.Write) => lettering.write(letters, photo, text, how),
+    badge: (photo: Picture, text: string, how?: lettering.Badge) => lettering.badge(letters, photo, text, how),
+    price: (photo: Picture, text: string, how?: lettering.Price) => lettering.price(letters, photo, text, how),
+    measured: (photo: Picture, thing: lettering.Kept, sizes: lettering.Sizes) => lettering.measured(letters, photo, thing, sizes),
+    pointed: (photo: Picture, list: readonly lettering.Pointer[], how?: Parameters<typeof lettering.pointed>[3]) => lettering.pointed(letters, photo, list, how),
+    sheet: (photos: readonly Picture[], how?: Parameters<typeof sheet>[2]) => sheet(letters, photos, how),
+    post: (photo: Picture, lines: string | readonly string[], how?: Parameters<typeof post>[3]) => post(letters, photo, lines, how),
   };
   const answer = (input: Partial<Answer>): void => {
     const { did = 'done', say, value = null } = input ?? {}, wrong = Object.keys(input ?? {}).find((name) => !['did', 'say', 'value'].includes(name));
@@ -192,7 +204,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, straight, recolor, clear, inLight, learnLook, withLook, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,
+      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, straight, recolor, clear, inLight, ...lettered, learnLook, withLook, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
     },
   };

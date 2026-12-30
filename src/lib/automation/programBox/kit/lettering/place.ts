@@ -1,0 +1,83 @@
+/** Where on a photo lettering has room: on calm ground, off everything that has to stay free, in line with an edge or the middle of something. */
+import type { Box, Picture } from '../pictures';
+import { wider } from './paint';
+import type { Block } from './type';
+
+/** How restless and how bright each part of a photo is, summed up so that any box is answered at once. */
+export class Calm {
+  readonly cell: number;
+  private readonly cols: number;
+  private readonly rows: number;
+  private readonly sums: readonly Float64Array[];
+  constructor({ data, height, width }: Picture) {
+    this.cell = Math.max(1, Math.max(width, height) / 160);
+    this.cols = Math.max(1, Math.floor(width / this.cell)); this.rows = Math.max(1, Math.floor(height / this.cell));
+    const { cell, cols, rows } = this, light = new Float64Array(cols * rows), rough = new Float64Array(cols * rows), step = Math.max(1, cell / 5);
+    for (let row = 0; row < rows; row += 1) for (let col = 0; col < cols; col += 1) {
+      let sum = 0, squares = 0, count = 0;
+      for (let y = row * cell; y < (row + 1) * cell - 0.01; y += step) for (let x = col * cell; x < (col + 1) * cell - 0.01; x += step) {
+        const at = (Math.min(height - 1, Math.floor(y)) * width + Math.min(width - 1, Math.floor(x))) * 4, one = (data[at]! * 0.299 + data[at + 1]! * 0.587 + data[at + 2]! * 0.114) / 255;
+        sum += one; squares += one * one; count += 1;
+      }
+      light[row * cols + col] = sum / count; rough[row * cols + col] = Math.sqrt(Math.max(0, squares / count - (sum / count) ** 2));
+    }
+    for (let row = rows - 1; row >= 0; row -= 1) for (let col = cols - 1; col >= 0; col -= 1) { const at = row * cols + col; rough[at] = rough[at]! + (col ? Math.abs(light[at]! - light[at - 1]!) : 0) + (row ? Math.abs(light[at]! - light[at - cols]!) : 0); }
+    this.sums = [rough, light, light.map((one) => one * one)].map((from) => {
+      const out = new Float64Array((cols + 1) * (rows + 1));
+      for (let row = 0; row < rows; row += 1) { let line = 0; for (let col = 0; col < cols; col += 1) { line += from[row * cols + col]!; out[(row + 1) * (cols + 1) + col + 1] = out[row * (cols + 1) + col + 1]! + line; } }
+      return out;
+    });
+  }
+  /** `rough`: 0.01 is a wall, 0.05 a carpet, over 0.1 leaves; `uneven`: how far its light goes apart. `all`: the sum of roughness. */
+  at(box: Box): { readonly rough: number; readonly uneven: number; readonly all: number } {
+    const { cell, cols, rows } = this, held = (value: number, most: number): number => Math.min(most, Math.max(0, Math.round(value / cell)));
+    const left = Math.min(held(box.left, cols), cols - 1), right = Math.max(left + 1, held(box.right, cols)), top = Math.min(held(box.top, rows), rows - 1), bottom = Math.max(top + 1, held(box.bottom, rows)), count = (right - left) * (bottom - top);
+    const [all, light, squares] = this.sums.map((sum) => sum[bottom * (cols + 1) + right]! - sum[top * (cols + 1) + right]! - sum[bottom * (cols + 1) + left]! + sum[top * (cols + 1) + left]!) as [number, number, number];
+    return { all, rough: all / count, uneven: Math.sqrt(Math.max(0, squares / count - (light / count) ** 2)) };
+  }
+}
+
+export const meet = (one: Box, other: Box): boolean => one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom;
+export const around = (all: readonly Box[]): Box => ({ left: Math.min(...all.map(({ left }) => left)), top: Math.min(...all.map(({ top }) => top)), right: Math.max(...all.map(({ right }) => right)), bottom: Math.max(...all.map(({ bottom }) => bottom)) });
+
+export interface Wanted {
+  readonly blocks: readonly Block[];
+  /** Largest and smallest height of the main letters, in pixels. */
+  readonly most: number; readonly least: number;
+  /** A word for the place: 'top left', 'bottom', 'right', 'middle'. */
+  readonly at?: string | undefined;
+  /** What a block needs around its letters, in heights of its letters: for a badge or a tag. */
+  readonly pad?: readonly [number, number];
+  readonly isCorner?: boolean;
+  /** How much a restless ground matters. */
+  readonly calm?: number;
+}
+export interface Found extends Box { readonly block: Block; readonly unit: number }
+
+export const marginOf = ({ height, width }: { readonly width: number; readonly height: number }): number => Math.round(Math.min(width, height) * 0.06);
+const PLACE = /^(?:(top|bottom|middle)(?: (left|right))?|left|right)$/u;
+
+export function findPlace(photo: Picture, calm: Calm, keep: readonly Box[], { at, blocks, calm: matters = 1, isCorner = false, least, most, pad: [padX, padY] = [0, 0] }: Wanted): Found | null {
+  if (at !== undefined && !PLACE.test(at)) throw new Error(`at is 'top', 'bottom', 'left', 'right', 'middle', 'top left' and so on, not '${at}'. Leave it out and the calmest free place is taken.`);
+  const { height, width } = photo, margin = marginOf(photo), free = margin * 0.45, held = keep.map((box) => wider(box, free)), thing = keep.length ? around(keep) : null, spots = [...Array(11).keys()].map((n) => n / 10);
+  const [middleX, middleY] = thing ? [(thing.left + thing.right) / 2, (thing.top + thing.bottom) / 2] : [width / 2, height / 2];
+  let best: Found | null = null, top = -Infinity;
+  for (const block of blocks) for (let part = 1; most * part >= least - 0.01; part -= 0.08) {
+    const unit = most * part, w = (block.width + padX * 2) * unit, h = (block.height + padY * 2) * unit, right = width - margin - w, bottom = height - margin - h;
+    if (right < margin || bottom < margin) continue;
+    const inX = (x: number): boolean => x >= margin - 1 && x <= right + 1, inY = (y: number): boolean => y >= margin - 1 && y <= bottom + 1;
+    const xs = [margin, right, (width - w) / 2, ...(isCorner ? [] : [middleX - w / 2, ...(thing ? [(thing.left - w) / 2, (thing.right + width - w) / 2, thing.left] : []), ...spots.map((n) => margin + (right - margin) * n)])].filter(inX);
+    const ys = [margin, bottom, ...(isCorner && !at ? [] : [(height - h) / 2, middleY - h / 2, ...(thing ? [(thing.top - h) / 2, (thing.bottom + height - h) / 2] : []), ...spots.map((n) => margin + (bottom - margin) * n)])].filter(inY);
+    for (const [nx, x] of xs.entries()) for (const y of ys) {
+      const box = { left: x, top: y, right: x + w, bottom: y + h }, cx = (x + w / 2) / width, cy = (y + h / 2) / height;
+      if (at?.includes('top') && cy > 0.42 || at?.includes('bottom') && cy < 0.58 || at?.includes('left') && cx > 0.46 || at?.includes('right') && cx < 0.54 || at?.startsWith('middle') && Math.abs(cy - 0.5) > 0.12) continue;
+      if (held.some((one) => meet(one, box))) continue;
+      const here = calm.at(box), near = calm.at(wider(box, free)), isMiddle = Math.abs(cx * width - width / 2) < 2 || Math.abs(cx * width - middleX) < 2, isLeft = Math.abs(x - margin) < 2, isRight = Math.abs(x - right) < 2, isBetween = thing !== null && (nx === 4 || nx === 5);
+      const line = { left: isLeft ? 0.16 : thing && Math.abs(x - thing.left) < 2 ? 0.1 : 0, center: isMiddle ? 0.16 : isBetween ? 0.12 : -0.12, right: isRight ? 0.1 : -0.1 }[block.align];
+      const upright = Math.abs(cy * height - middleY) < 2 && !isMiddle ? 0.08 : Math.abs(y - margin) < 2 || Math.abs(y - bottom) < 2 ? 0.05 : 0;
+      const score = part * 0.9 - matters * (5 * here.rough + 2.5 * near.rough + 1.6 * here.uneven) + (isCorner ? (isLeft || isRight ? 0.1 : 0) + (cy < 0.5 ? 0.04 : 0) : line + upright);
+      if (score > top) { top = score; best = { ...box, block, unit }; }
+    }
+  }
+  return best;
+}
