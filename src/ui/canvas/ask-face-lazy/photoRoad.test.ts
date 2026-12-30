@@ -108,6 +108,15 @@ it('lays one picture made of the open photo over it, and sends nothing of anothe
   expect([fake.sent.length - asked, of('done').at(-1)!.words]).toEqual([0, 'The photo has changed. Ask again.']);
 });
 
+it.each([['its own size', HAND, null, false], ['another size', HAND.replace('savePicture(done', 'savePicture(resize(done, {width: 160, height: 120})'), { width: 160, height: 120 }, true]] as const)('a result in %s: the lit place is taken back only when the canvas is another one', async (_name, says, frame, isTakenBack) => {
+  fake.says = [says, says, says];
+  await begun(null);
+  await until('plans');
+  work!.agree(0.5);
+  await until('done');
+  expect([fake.drafts[0]!.at(-1), of('touching').some(({ places }) => places.length === 0)]).toEqual([expect.objectContaining({ frame }), isTakenBack]);
+});
+
 it('goes the plain way without an engine, without the pictures, and with too many photos', async () => {
   const PLAIN = "answer({say: 'There are 3.'});";
   for (const [can, files, pictures] of [[false, ['a.jpg'], true], [true, ['a.jpg'], false], [true, Array.from({ length: 9 }, (_, at) => `${at.toString()}.jpg`), true]] as const) {

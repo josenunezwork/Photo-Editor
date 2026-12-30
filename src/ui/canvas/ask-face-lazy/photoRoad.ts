@@ -184,5 +184,7 @@ export async function takePhotoRoad({ agree, ask, desk, files, live, look, page,
   signal.throwIfAborted();
   const { answer, printed, results } = end.outcome, laid = flat !== null && own ? overOpen(results, flat, own) : { results, frame: null, hidesPhoto: false, lies: null };
   const seen = results.filter(({ kind }) => kind === 'picture').length + (flat !== null && results.some(({ kind }) => kind === 'layer') ? 1 : 0);
+  // On a canvas of another size, or with the photo out of sight, the place that was lit is somewhere else.
+  if (laid.frame !== null || laid.hidesPhoto) send({ kind: 'touching', places: [] });
   return { program: end.program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, notes: drawn.has(end.outcome) ? [COPY.drew] : [], doubts: [...doubtsOf(end.looks, names, seen, laid.lies), ...end.doubts.map((why) => ({ why }))] };
 }
