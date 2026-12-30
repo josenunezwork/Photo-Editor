@@ -10,15 +10,15 @@ import type { SalientObjectProbability } from '@/lib/segmentation/salientObjectM
 import { preparedForStrong, STRONG_MODEL_FILE, STRONG_RUNTIME_FILE, strongProbability, type PinnedFile } from '@/lib/segmentation/strongCutterModel';
 import { SALIENT_OBJECT_SIZE as SIZE } from '@/lib/segmentation/salientObjectModel';
 
-import { loadSalientObjectModelBytes as loadPinned } from './objectSegmentationRuntime';
-import type { FromStrongWorker, ToStrongWorker } from './strongCutterClient';
+import { loadSalientObjectModelBytes as loadPinned, openModelCache } from './objectSegmentationRuntime';
+import type { FromStrongWorker, StrongFetched, ToStrongWorker } from './strongCutterClient';
 
 const NOT_HERE = 'The stronger cut-out model is not on this device.';
 /** Nothing is fetched here but on a press: a file that is not here, or came to harm, is only missed. */
 const refuse: typeof fetch = () => Promise.reject(new Error(NOT_HERE));
 const say = (message: FromStrongWorker): void => { self.postMessage(message); };
 
-async function bringFiles(signal: AbortSignal): Promise<void> {
+async function bringFiles(signal: AbortSignal): Promise<StrongFetched> {
   let before = 0;
   const total = STRONG_MODEL_FILE.byteLength + STRONG_RUNTIME_FILE.byteLength, one = async (file: PinnedFile): Promise<void> => {
     await loadPinned({ signal, onProgress: (progress) => { if (progress) say({ progress: { loaded: before + progress.loaded, total } }); } }, file);
@@ -27,6 +27,9 @@ async function bringFiles(signal: AbortSignal): Promise<void> {
   // The small one first: where its address is closed, nobody waits for the large one.
   await one(STRONG_RUNTIME_FILE);
   await one(STRONG_MODEL_FILE);
+  // It is read from the store at every start, so one that could not be stored is not here.
+  const cache = await openModelCache(caches), kept = await Promise.all([STRONG_RUNTIME_FILE, STRONG_MODEL_FILE].map(({ url }) => cache?.match(url)));
+  return kept.every(Boolean) ? 'here' : 'no-room';
 }
 
 let opened: Promise<ort.InferenceSession> | null = null;
@@ -90,6 +93,6 @@ self.onmessage = ({ data }: MessageEvent<ToStrongWorker | ObjectSegmentationCont
   else if (data.kind === 'stop') fetching?.abort();
   else {
     const mine = fetching = new AbortController();
-    bringFiles(mine.signal).then(() => { say({ fetched: true }); }, () => { say({ fetched: false }); });
+    bringFiles(mine.signal).then((fetched) => { say({ fetched }); }, () => { say({ fetched: 'failed' }); });
   }
 };

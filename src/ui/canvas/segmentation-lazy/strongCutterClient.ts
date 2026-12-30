@@ -7,7 +7,8 @@ import { LOCAL_MODEL_CACHE } from './objectSegmentationRuntime';
 import type { FinderConnection } from './objectSegmentationFinders';
 
 export type ToStrongWorker = { readonly kind: 'fetch' | 'stop' };
-export type FromStrongWorker = { readonly progress: { readonly loaded: number; readonly total: number } } | { readonly fetched: boolean } | { readonly busy: 1 | -1 } | { readonly broke: true };
+export type StrongFetched = 'here' | 'failed' | /** It came, and could not be kept. */ 'no-room';
+export type FromStrongWorker = { readonly progress: { readonly loaded: number; readonly total: number } } | { readonly fetched: StrongFetched } | { readonly busy: 1 | -1 } | { readonly broke: true };
 
 /** Its memory goes back this long after the last photo; a set asks again sooner. */
 const RESTS_MS = 15_000;
@@ -70,8 +71,8 @@ export async function strongSegment(source: { readonly width: number; readonly h
   try { return await port.model(signal).segmentObject(source); } catch (error) { if (!signal.aborted) isBroken = true; throw error; } finally { line.disconnect(); }
 }
 
-/** Call only in the person's press. False: it did not come. What came whole stays, so a second press fetches only the rest. */
-export function fetchStrong(onProgress: (progress: { readonly loaded: number; readonly total: number }) => void, signal: AbortSignal): Promise<boolean> {
+/** Call only in the person's press. What came whole stays, so a second press fetches only the rest. */
+export function fetchStrong(onProgress: (progress: { readonly loaded: number; readonly total: number }) => void, signal: AbortSignal): Promise<StrongFetched> {
   signal.throwIfAborted();
   const one = start();
   clearTimeout(one.rest);
@@ -79,7 +80,7 @@ export function fetchStrong(onProgress: (progress: { readonly loaded: number; re
     const id = last += 1, done = (act: () => void): void => { one.worker.removeEventListener('message', hear); signal.removeEventListener('abort', halt); one.failures.delete(id); restSoon(one); act(); };
     const hear = ({ data }: MessageEvent<FromStrongWorker>): void => { if ('progress' in data) onProgress(data.progress); else if ('fetched' in data) done(() => { resolve(data.fetched); }); };
     const halt = (): void => { one.worker.postMessage({ kind: 'stop' } satisfies ToStrongWorker); done(() => { reject(signal.reason as Error); }); };
-    one.failures.set(id, () => { done(() => { resolve(false); }); });
+    one.failures.set(id, () => { done(() => { resolve('failed'); }); });
     one.worker.addEventListener('message', hear);
     signal.addEventListener('abort', halt, { once: true });
     one.worker.postMessage({ kind: 'fetch' } satisfies ToStrongWorker);

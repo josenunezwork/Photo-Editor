@@ -16,7 +16,7 @@ const MODEL = OBJECT_MODEL_ASK_COPY, megabytes = (isStrong = false): number => M
 const COPY = {
   engine: 'The image engine of this app is off. Claude looks at the result through it.', engineDraws: 'The image engine of this app is off. Pictures are drawn through it.', engineToo: 'The image engine of this app is turned on, too: Claude looks at the result through it.', starting: 'Turning on the image engine', failed: 'The image engine couldn’t start. Try again.',
   byHand: 'Without it, edges are traced by hand.', unseen: 'Without it, nobody checks the result before you see it.', undrawn: 'Without it, no picture is drawn.', neither: 'Without them, edges are traced by hand and nobody checks the result.', on: 'Turn On', both: 'Download and Turn On',
-  better: `A better finder is here: it cuts out more things right, on your device (${String(megabytes(true))} MB, once).`, spare: 'Without it, the finder you have does it.',
+  better: `A better finder is here: it cuts out more things right, on your device (${String(megabytes(true))} MB, once).`, noRoom: 'There isn’t enough free space on this device to keep the finder. Make some room, then try again.', spare: 'Without it, the finder you have does it.',
   setModel: (isStrong?: boolean) => `A finder cuts the products out on your device (${String(megabytes(isStrong))} MB, once).`, setEngine: 'The image engine of this app is turned on: Claude looks at the results through it.', setDownload: 'Download and Send', setSpare: 'Send Without It', setOn: 'Turn On and Send',
 } as const;
 
@@ -51,7 +51,8 @@ async function fetchStronger(onStep: (words: string) => void, signal: AbortSigna
   const failed = (): string => (navigator.onLine ? MODEL.failed : MODEL.offline);
   try {
     const { fetchStrong } = await import('@/ui/canvas/segmentation-lazy/strongCutterClient');
-    return await fetchStrong((progress) => { onStep(MODEL.cutoutFinderDownloading(progress)); }, signal) ? null : failed();
+    const came = await fetchStrong((progress) => { onStep(MODEL.cutoutFinderDownloading(progress)); }, signal);
+    return came === 'here' ? null : came === 'no-room' ? COPY.noRoom : failed();
   } catch { signal.throwIfAborted(); return failed(); }
 }
 
