@@ -26,6 +26,8 @@ const LAST = 0.7, NEARER = 0.12;
 const SEEN = 0.004, BLACK = 0.95;
 /** It has to explain that much more than a slope of light does, beside its like so much; to stand out so far from the grain; and to lie along so much of the rim. */
 const CLEARLY = 12, BESIDE = 4, OUT = 3.5, ALONG = 0.08;
+/** A dark one that stands far out of the grain counts beside another, though a slope of light would do nearly as well: explained so much, so dark, so far out. */
+const PLAIN = [0.5, 0.04, 9] as const;
 /** One that ends sooner than that is the rim of the thing, that stands out of its mark: it goes with it. */
 const SLIVER = 0.2;
 /** So much lighter than the ground as a whole, or so many times what it varies, is something else. */
@@ -129,7 +131,7 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
     if (!best || !flat) return none;
     const total = sure.reduce((sum, w) => sum + w, 0), dark = -best.by[4]!, gain = (flat.left - best.left) / Math.max(1e-9, best.left) * total / 9;
     varied.push(Math.sqrt(best.left / total));
-    if (dark < SEEN || dark > BLACK || best.end > LAST || gain < BESIDE || dark < OUT * Math.sqrt(best.left / total)) return none;
+    if (dark < SEEN || dark > BLACK || best.end > LAST || (gain < BESIDE && !(gain > PLAIN[0] && dark > PLAIN[1] && dark > PLAIN[2] * Math.sqrt(best.left / total))) || dark < OUT * Math.sqrt(best.left / total)) return none;
     const own3 = [0, 1, 2].map((c) => -(fit(own.map((q) => light[q * 3 + c]!), best!.g)?.by[4] ?? -dark));
     const past = own.filter((q) => rim.far(q) / long >= best!.end * 0.9).map((q) => lightIn(calm, q)).sort((a, b) => a - b);
     if (past.length < 10) return none;
@@ -172,8 +174,8 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
 }
 
 const lightIn = (of: Plane, q: number): number => (of[q * 3]! + of[q * 3 + 1]! + of[q * 3 + 2]!) / 3;
-/** One smooth light through most of what is open. `over`: how far a cell lies above it, 1 where it is no ground any more. `room`: how much lighter it may get. */
-function surfaceOf(calm: Plane, open: Uint8Array, wide: number, high: number): { readonly over: (q: number) => number; readonly room: (q: number) => number } {
+/** One smooth light through most of what is open; what is darker than it counts `darker` times less. `over`: how far a cell lies above it, 1 where it is no ground any more. `room`: how much lighter it may get. */
+export function surfaceOf(calm: Plane, open: Uint8Array, wide: number, high: number, darker = DARKER): { readonly over: (q: number) => number; readonly room: (q: number) => number; /** Lighter or darker than it, as a step of a logarithm. */ readonly off: (q: number) => number; readonly spread: number } {
   const some: number[] = [], every = Math.max(1, Math.floor(open.length / 4000));
   for (let q = 0; q < open.length; q += every) if (open[q]) some.push(q);
   const row = (q: number): number[] => { const x = (q % wide) / wide * 2 - 1, y = Math.floor(q / wide) / high * 2 - 1; return [1, x, y, x * x, y * y, x * y]; }, rows = some.map(row);
@@ -181,14 +183,14 @@ function surfaceOf(calm: Plane, open: Uint8Array, wide: number, high: number): {
   const at = (one: readonly number[]): number => one.reduce((sum, value, i) => sum + value * (by?.[i] ?? 0), 0);
   for (let round = 0; round < 10; round += 1) {
     const all = Array.from({ length: 6 }, () => new Float64Array(7));
-    rows.forEach((one, n) => { const w = round ? 1 / (1 + (offs[n]! * (offs[n]! < 0 ? DARKER : 1) / spread / 1.5) ** 2) ** 2 : 1; for (let i = 0; i < 6; i += 1) { for (let j = 0; j < 6; j += 1) all[i]![j]! += w * one[i]! * one[j]!; all[i]![6]! += w * one[i]! * lightIn(calm, some[n]!); } });
+    rows.forEach((one, n) => { const w = round ? 1 / (1 + (offs[n]! * (offs[n]! < 0 ? darker : 1) / spread / 1.5) ** 2) ** 2 : 1; for (let i = 0; i < 6; i += 1) { for (let j = 0; j < 6; j += 1) all[i]![j]! += w * one[i]! * one[j]!; all[i]![6]! += w * one[i]! * lightIn(calm, some[n]!); } });
     for (let i = 1; i < 6; i += 1) all[i]![i]! += rows.length * 1e-3;
     by = solved(all);
-    if (!by) return { over: () => 0, room: () => Infinity };
+    if (!by) return { over: () => 0, room: () => Infinity, off: () => 0, spread: Infinity };
     offs = rows.map((one, n) => lightIn(calm, some[n]!) - at(one));
     spread = 1.5 * (offs.map(Math.abs).sort((a, b) => a - b)[offs.length >> 1] ?? 0) + 1e-3;
   }
-  return { over: (q) => (lightIn(calm, q) - at(row(q))) / Math.max(LIGHTER, ABOVE * spread), room: (q) => at(row(q)) + 2 * spread - lightIn(calm, q) };
+  return { over: (q) => (lightIn(calm, q) - at(row(q))) / Math.max(LIGHTER, ABOVE * spread), room: (q) => at(row(q)) + 2 * spread - lightIn(calm, q), off: (q) => lightIn(calm, q) - at(row(q)), spread };
 }
 
 /** The mean of what is known right around each cell. */

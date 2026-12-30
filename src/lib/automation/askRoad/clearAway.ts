@@ -8,10 +8,12 @@ import { lightShadow, takeShadow } from '@/lib/fill/widerHole';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { scaled } from '@/lib/automation/askChain/picture';
+import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { lightRound } from '@/lib/automation/programBox/kit/lightBack';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { acrossEdge } from './acrossEdge';
+import { carryLight } from './carriedLight';
 import { keptThings, ownIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, ToolPorts } from './contract';
 import { evenHole } from './evenGround';
@@ -38,6 +40,9 @@ const THIN = 'Letters, a line, a scratch or a small mark go here too, to the pix
 
 /** A step of light at the edge of a filling runs out over so much of the photo's long side. */
 const SEAM = 0.006;
+
+/** So much of the ground beside a thing goes with it where it had to get its light back. */
+const RIM = 0.003;
 
 /** Two fillings with hard edges that near in number are told apart by how strange they look. */
 const ROUGHER = 0.05;
@@ -90,12 +95,15 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
     let roles = asked;
     // The soft shadow round it gets its light back; what is left of a hard one goes with the thing.
     const lit = isLit ? lightRound(image, roles) : null;
+    // Right beside the thing its shadow is so dark, and mixed with its rim, that this ground is no use.
+    if (lit?.missing) widen(roles, image, Math.max(2, Math.round(RIM * Math.max(photo.width, photo.height))));
     if (way === 'lit') lightShadow(image, roles, ANYWHERE);
     takeShadow(image, roles);
     const even = evenHole(image, roles), light = even && fillSmooth(image, even), filled = light ?? await fill(image, roles.slice(), signal);
     if (even && light) roles = even;
     signal.throwIfAborted();
     if (!filled) return null;
+    if (!light) carryLight(image, filled, roles);
     const seamless = softSeam(image, filled, roles, Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height))));
     for (let p = roles.indexOf(FILL_HOLE); p >= 0; p = roles.indexOf(FILL_HOLE, p + 1)) { const x = (p % image.width) + left, y = Math.floor(p / image.width) + top, to = (y * photo.width + x) * 4; laid[Math.min(small.height - 1, Math.floor((y + 0.5) * by)) * small.width + Math.min(small.width - 1, Math.floor((x + 0.5) * by))] = 1; for (let c = 0; c < 3; c += 1) now.data[to + c] = seamless[p * 4 + c]!; }
     if (way === 'lit' || lit?.missing) for (let row = 0; row < image.height; row += 1) for (let n = 0; n < image.width; n += 1) if (roles[row * image.width + n] === FILL_KNOWN) { const from = (row * image.width + n) * 4; now.data.set(image.data.subarray(from, from + 3), ((row + top) * photo.width + n + left) * 4); }
@@ -103,6 +111,8 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
   }
   return { picture: now, filled: laid };
 }
+/** The hole, wider by so many pixels all around. */
+function widen(roles: Uint8Array, { height, width }: Pixels, by: number): void { const far = stepsTo((p) => roles[p] === FILL_HOLE, width, height, by + 1); for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_KNOWN && far[p]! <= by) roles[p] = FILL_HOLE; }
 /** Whether a shadow lies beside the upper part of the thing, too. */
 function hasMoreShade(small: Pixels, mark: Mark, stays: Mark): boolean {
   const { components, labels } = holesIn(mark, small.width, small.height);
