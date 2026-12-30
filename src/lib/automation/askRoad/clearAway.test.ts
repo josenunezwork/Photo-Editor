@@ -1,0 +1,48 @@
+import { expect, it, vi } from 'vitest';
+
+import type { Pixels } from '@/lib/automation/askChain/types';
+import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
+
+import { clearAway } from './clearAway';
+import type { ClearAsk, ToolPorts } from './contract';
+
+const WIDE = 240, HIGH = 160, GROUND = [150, 120, 90], THING = [30, 60, 170];
+/** A blue block from 100, 60 to 140, 100 on a brown ground with a little grain, and a red one that touches it on the right. */
+const photo = (): Pixels => {
+  const data = new Uint8ClampedArray(WIDE * HIGH * 4);
+  for (let p = 0; p < WIDE * HIGH; p += 1) { const x = p % WIDE, y = Math.floor(p / WIDE), grain = (x * 7 + y * 13) % 5, isIn = y >= 60 && y < 100; data.set([...(isIn && x >= 100 && x < 140 ? THING : isIn && x >= 140 && x < 180 ? [190, 30, 30] : GROUND.map((one) => one + grain)), 255], p * 4); }
+  return { width: WIDE, height: HIGH, data };
+};
+const fill: NonNullable<ToolPorts['fill']> = ({ data }, roles) => { const out = data.slice(); roles.forEach((role, p) => { if (role === FILL_HOLE) out.set([...GROUND, 255], p * 4); }); return Promise.resolve(out); };
+const sees = (is: (r: number, b: number) => boolean): ToolPorts['cutout'] => ({ data, height, width }) => Promise.resolve(Uint8Array.from({ length: width * height }, (_, p) => (is(data[p * 4]!, data[p * 4 + 2]!) ? 255 : 0)));
+const clear = (over: Partial<ClearAsk>, ports: Partial<ToolPorts> = {}): ReturnType<typeof clearAway> => clearAway({ photo: photo(), places: [], things: [], keep: [], ...over }, { cutout: sees(() => false), fill, ...ports } as ToolPorts, new AbortController().signal);
+const at = ({ data }: Pixels, x: number, y: number): number[] => [...data.subarray((y * WIDE + x) * 4, (y * WIDE + x) * 4 + 3)];
+/** Drawn by eye: some pixels short of the block at its left and top. */
+const SHORT = [103, 63, 139, 63, 139, 99, 103, 99, 103, 80];
+
+it('takes the rim that an outline left out, and lets the thing beside it stand', async () => {
+  const done = await clear({ places: [SHORT], keep: [[140, 58, 182, 102]] });
+  if (!done.ok) throw new Error(done.say);
+  expect([at(done.made, 101, 80), at(done.made, 120, 61), at(done.made, 150, 80), at(done.made, 20, 20)]).toEqual([GROUND, GROUND, [190, 30, 30], at(photo(), 20, 20)]);
+});
+
+it('goes on from no thing that is named as staying', async () => {
+  const seen = vi.fn(fill);
+  await clear({ places: [SHORT], keep: [[140, 58, 182, 102]] }, { fill: seen });
+  const [part, roles] = seen.mock.calls[0]!, count = (role: number): number => roles.reduce((sum, is, p) => sum + Number(is === role && part.data[p * 4]! > 180), 0);
+  expect([count(FILL_KNOWN), count(FILL_IGNORED) > 1000]).toEqual([0, true]);
+});
+
+it('keeps the filling that is most like the ground around it', async () => {
+  let times = 0;
+  // Of its two marks the first gets a green filling.
+  const bad: typeof fill = async (part, roles, signal) => { times += 1; const out = (await fill(part, roles, signal))!; if (times === 1) roles.forEach((role, p) => { if (role === FILL_HOLE) out.set([40, 200, 40, 255], p * 4); }); return out; };
+  const done = await clear({ places: [SHORT], keep: [[140, 58, 182, 102]] }, { fill: bad, cutout: sees((r, b) => b > r) });
+  if (!done.ok) throw new Error(done.say);
+  expect([times > 1, at(done.made, 120, 80)]).toEqual([true, GROUND]);
+});
+
+it('says that a picture is needed where the ground cannot go on', async () => {
+  const nothing = await clear({ places: [SHORT] }, { fill: undefined }), all = await clear({ places: [[0, 0, WIDE, HIGH - 20]] }), little = await clear({ places: [SHORT] }, { fill: () => Promise.resolve(null) });
+  expect([nothing, all, little].map((one) => !one.ok && one.say.includes('`imagine` is the way here'))).toEqual([true, true, true]);
+});

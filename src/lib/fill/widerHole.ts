@@ -48,8 +48,8 @@ export function takeCells({ width, height }: Size, state: Uint8Array, view: Hole
   }
 }
 
-/** Takes the shadow that the mark left out into the hole: changes `state`. Whether there was one. */
-export function takeShadow(image: TextureFillImage, state: Uint8Array): boolean {
+/** Takes the shadow that the mark left out into the hole: changes `state`. Whether there was one. `foot`: as of `shadowBeside`. */
+export function takeShadow(image: TextureFillImage, state: Uint8Array, foot?: number): boolean {
   const { width, height, data } = image, box = holesOf(state, null, width).get(0), long = box ? Math.max(box.x1 - box.x0, box.y1 - box.y0) : 0;
   if (!box || long < LEAST_LONG) return false;
   const f = Math.max(1, long / CELLS), x0 = Math.max(0, box.x0 - AROUND * long), y0 = Math.max(0, box.y0 - AROUND * long);
@@ -65,7 +65,7 @@ export function takeShadow(image: TextureFillImage, state: Uint8Array): boolean 
     rgba[q * 4] = r / n ** 2; rgba[q * 4 + 1] = g / n ** 2; rgba[q * 4 + 2] = b / n ** 2;
     hole[q] = Number(2 * inside >= n ** 2); closed[q] = Number(other > 0);
   }
-  const shadow = shadowBeside(rgba, w, h, hole, closed);
+  const shadow = shadowBeside(rgba, w, h, hole, closed, foot);
   if (!shadow) return false;
   takeCells(image, state, { x: x0, y: y0, w: w * f, h: h * f }, shadow, w);
   return true;

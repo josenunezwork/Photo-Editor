@@ -40,7 +40,13 @@ export function stepsFrom(marked: Uint8Array, wide: number, high: number, most: 
  * The mark with what it left out: a sliver of the thing, the dark line under it, its narrow shadow. Beside the mark a cell goes
  * too when nothing a little farther out looks like it; what goes on out there, like the plate the thing touches, stays. Of what is named as staying only the thing's own colors go.
  */
-export function wholeMark(photo: Pixels, mark: Uint8Array, stays: Uint8Array, isDrawn: boolean): Uint8Array {
+export const wholeMark = (photo: Pixels, mark: Uint8Array, stays: Uint8Array, isDrawn: boolean): Uint8Array => marked(photo, mark, stays, isDrawn).whole;
+/** Of an outline drawn by eye what is the thing itself, and no ground drawn along with it. */
+export function ownIn(photo: Pixels, mark: Uint8Array): Uint8Array {
+  const { by, own, wide } = marked(photo, mark, new Uint8Array(mark.length), true);
+  return mark.map((is, p) => Number(is && own[Math.floor(Math.floor(p / photo.width) / by) * wide + Math.floor((p % photo.width) / by)]));
+}
+function marked(photo: Pixels, mark: Uint8Array, stays: Uint8Array, isDrawn: boolean): { readonly whole: Uint8Array; readonly own: Uint8Array; readonly by: number; readonly wide: number } {
   const { height, width } = photo, off = Math.max(STEPS, Math.max(width, height) * (isDrawn ? OFF_DRAWN : OFF_CUT)), cells = cellsOf(photo, Math.max(1, Math.round(off / STEPS))), { by, colors, high, wide } = cells;
   const inside = new Uint8Array(wide * high), kept = new Uint8Array(wide * high);
   stays.forEach((is, p) => { if (is) kept[Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by)] = 1; });
@@ -80,5 +86,5 @@ export function wholeMark(photo: Pixels, mark: Uint8Array, stays: Uint8Array, is
   // The cells beside what was added show a little of it, too.
   const added = Uint8Array.from(goes, (is, at) => Number(is && !inside[at])), beside = stepsFrom(added, wide, high, 1), out = mark.slice();
   for (let p = 0; p < out.length; p += 1) { const at = Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by); if (added[at] || (beside[at] === 1 && !kept[at] && (inside[at] || far[at]! <= STEPS + 1))) out[p] = 1; }
-  return out;
+  return { whole: out, own, by, wide };
 }

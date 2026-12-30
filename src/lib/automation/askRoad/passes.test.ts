@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { NoAnswer } from '@/lib/automation/askChain/types';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
-import type { CutOut, Imagine } from './contract';
+import type { ClearAway, CutOut, Imagine } from './contract';
 import { darker, photos, run, thing } from './kitRun.harness';
 import { cardOf, goingOn, newMemory, NotDrawnYet, runInPasses, type PassJob, type PassPlan } from './passes';
 
@@ -201,4 +201,13 @@ it('pays one outline for one thing, also when a program asks for it twice at onc
   await runInPasses(program('the jar', 'the jar with its lid'), job({ memory, cutOut: vi.fn(buys), ports: { paint } as never }));
   await runInPasses(program('the whole jar', 'the black jar'), job({ memory: goingOn(memory), cutOut: vi.fn(buys), ports: { paint } as never }));
   expect(paint).toHaveBeenCalledTimes(1);
+});
+
+it('clears a place for nothing before a picture is drawn, on the pixels it is handed, and remembers it', async () => {
+  const memory = newMemory(), order: string[] = [], clear = vi.fn<ClearAway>(({ photo }) => { order.push('clear'); const data = photo.data.slice(); data[0] = 9; return Promise.resolve({ ok: true, made: { ...photo, data }, said: 'clear: 1 place', usd: 0 }); });
+  const PROGRAM = `const photo = await readPicture('a.jpg'); const bare = await clear(photo, [[5, 5], [40, 6], [22, 40]]); const done = await imagine(bare, 'Take the hand away'); ${END}`;
+  const mine = job({ memory, clear, imagine: vi.fn<Imagine>((ask, ...rest) => { order.push(`draw on ${ask.photo.data[0]!.toString()}`); return darker(ask, ...rest); }) });
+  await runInPasses(PROGRAM, mine);
+  await runInPasses(PROGRAM.replace("say: 'x'", "say: 'y'"), mine);
+  expect([order, clear.mock.calls[0]![0].places]).toEqual([['clear', 'draw on 9'], [[5, 5, 40, 6, 22, 40]]]);
 });

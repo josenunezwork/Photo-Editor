@@ -59,8 +59,8 @@ function slopeOf(light: Float32Array, list: readonly number[], w: number, mx: nu
   return { at, spread };
 }
 
-/** The cells of the shadow beside `hole` in a small picture of the photo around it, or null when there is none to be told. Nothing is told of `closed` cells. */
-export function shadowBeside(rgba: ArrayLike<number>, w: number, h: number, hole: Uint8Array, closed?: Uint8Array): Uint8Array | null {
+/** The cells of the shadow beside `hole` in a small picture of the photo around it, or null when there is none to be told. Nothing is told of `closed` cells. `foot`: from which share of the mark's height on it may begin; 0 where a wall behind the thing may have it, too. */
+export function shadowBeside(rgba: ArrayLike<number>, w: number, h: number, hole: Uint8Array, closed?: Uint8Array, foot = FOOT): Uint8Array | null {
   const n = w * h, near = (q: number): number[] => { const x = q % w, out: number[] = []; if (x > 0) out.push(q - 1); if (x < w - 1) out.push(q + 1); if (q >= w) out.push(q - w); if (q + w < n) out.push(q + w); return out; };
   // The light of every cell, evened out over its neighbors outside the hole.
   const light = [0, 1, 2].map((c) => {
@@ -96,7 +96,7 @@ export function shadowBeside(rgba: ArrayLike<number>, w: number, h: number, hole
   const all = new Uint8Array(n), asked = new Uint8Array(n);
   let isAny = false;
   for (let start = 0; start < n; start += 1) {
-    if (far[start] !== RIM + 1 || hard[start] || asked[start] || Math.floor(start / w) < y0 + FOOT * (y1 - y0)) continue;
+    if (far[start] !== RIM + 1 || hard[start] || asked[start] || Math.floor(start / w) < y0 + foot * (y1 - y0)) continue;
     const mx = start % w, my = Math.floor(start / w);
     for (let y = Math.max(0, my - STRETCH); y <= Math.min(h - 1, my + STRETCH); y += 1) for (let x = Math.max(0, mx - STRETCH); x <= Math.min(w - 1, mx + STRETCH); x += 1) if (far[y * w + x] === RIM + 1) asked[y * w + x] = 1;
     // The ground here: what can be reached over no edge.
@@ -109,7 +109,7 @@ export function shadowBeside(rgba: ArrayLike<number>, w: number, h: number, hole
     for (const q of piece) { for (let c = 0; c < 3; c += 1) off[q * 3 + c] = slopes[c]!.at(q) - light[c]![q]!; dark[q] = (off[q * 3]! + off[q * 3 + 1]! + off[q * 3 + 2]!) / 3; }
     const isShade = (q: number): boolean => { const d = dark[q]!, by = ALIKE * d + 0.02 + varies; return own[q] === 1 && Math.abs(off[q * 3]! - d) < by && Math.abs(off[q * 3 + 1]! - d) < by && Math.abs(off[q * 3 + 2]! - d) < by; };
     let seed = -1;
-    for (const q of piece) if (far[q]! <= RIM + 2 && Math.floor(q / w) >= y0 + FOOT * (y1 - y0) && Math.max(Math.abs((q % w) - mx), Math.abs(Math.floor(q / w) - my)) <= 2 * STRETCH && isShade(q) && (seed < 0 || dark[q]! > dark[seed]!)) seed = q;
+    for (const q of piece) if (far[q]! <= RIM + 2 && Math.floor(q / w) >= y0 + foot * (y1 - y0) && Math.max(Math.abs((q % w) - mx), Math.abs(Math.floor(q / w) - my)) <= 2 * STRETCH && isShade(q) && (seed < 0 || dark[q]! > dark[seed]!)) seed = q;
     if (seed < 0 || all[seed] || dark[seed]! < Math.max(DARK, CLEARLY * varies)) continue;
     const ends = Math.max(SEEN, BARELY * varies, FAINT * dark[seed]!), shade = [seed], taken = new Uint8Array(n);
     taken[seed] = 1;
