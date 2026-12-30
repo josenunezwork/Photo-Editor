@@ -76,6 +76,7 @@ const TROUBLE_MS = 60_000;
 type Painter = 'gemini' | 'agy';
 const NEVER_STOPS = new AbortController().signal;
 const NO_ROOM = 'The spending limit of the engine leaves no room for this picture.';
+const NO_AGY = 'Pictures through Antigravity are switched off in this engine.';
 const NOT_TWICE = 'It counts as paid, and only a new attempt is sent.';
 
 const refused = (status: number, say: string, more: object = {}): Reply => ({ status, body: { say, ...more } });
@@ -257,7 +258,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
   }
   /** Why nothing can be painted that way, or null. */
   async function noPaint(by: Painter, signal: AbortSignal): Promise<string | null> {
-    if (by === 'agy') { if (!agy) return 'Pictures through Antigravity are switched off in this engine.'; const no = await noBooks(signal); return no ?? agy.why(signal); }
+    if (by === 'agy') { if (!agy) return NO_AGY; const no = await noBooks(signal); return no ?? agy.why(signal); }
     if (google === 'off') return 'Paid pictures are switched off in this engine.';
     if (google === 'no key') return 'The engine has no Gemini key, so nothing can be painted.';
     if (agy && googleRest && Date.now() < googleRest.until) return googleRest.say;
@@ -371,7 +372,9 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
     const send: SendPicture = async (one) => {
       try {
         if (!maySend) throw unsent('It was never sent.');
-        const reply = await (question.by === 'agy' && agy ? agy.paint(one, isKept) : spend(one, isKept));
+        // The yes was for one way: the other never takes its place.
+        if (question.by === 'agy' && !agy) throw unsent(NO_AGY);
+        const reply = await (question.by === 'agy' ? agy!.paint(one, isKept) : spend(one, isKept));
         ({ isGuess = false, usd } = reply);
         return reply;
       } catch (error) {

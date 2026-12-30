@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -115,6 +115,16 @@ it('sends nothing where agy is not chosen, signed out, of another version, or th
   await vi.waitFor(async () => { expect((await one.call('GET', `paint/${key}`)).body.say).toContain('names a file'); });
   expect(await agy.calls()).toHaveLength(0);
   expect((await readdir(join(desk, 'chain-paint'))).filter((name) => name === `${key}.json`)).toEqual([]);
+});
+
+it('an engine that has only a key sends nothing by it of a question that was agreed for agy, whatever lies on its disk', async () => {
+  const { google, post } = net(200), means = { google, maxCostMicros: 2_000_000 }, key = await paintKey(asked), kept = join(desk, 'chain-paint', `${key}.json`);
+  await mkdir(join(desk, 'chain-paint'), { recursive: true });
+  await writeFile(kept, '{}');
+  expect(await engine(means).paint()).toMatchObject({ status: 409, body: { lost: true, usd: 0 } });
+  await rm(kept);
+  expect(await engine(means).paint()).toMatchObject({ status: 409, body: { say: expect.stringContaining('switched off') as string } });
+  expect(post).not.toHaveBeenCalled();
 });
 
 it('writes down agy as the one that got it, and no money', async () => {
