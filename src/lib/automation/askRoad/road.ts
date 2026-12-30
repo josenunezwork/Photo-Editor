@@ -5,6 +5,7 @@
  */
 import { view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { gainOf } from '@/lib/automation/askLook/better';
 import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { signsOf as measuredIn } from '@/lib/automation/askLook/signs';
@@ -90,15 +91,21 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false;
   /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
   const look = async (question: Omit<ModelAsk, 'model'>): Promise<string> => { try { return (await ports.ask({ ...question, model: 'small' }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return ''; throw error; } };
-  /** The one with the fewest faults, and of two alike the newer one. */
-  const bestSoFar = (): (typeof judged)[number] | undefined => [...judged].reverse().sort((one, two) => faultsOf(one.looks) - faultsOf(two.looks))[0];
-  const best = (): RoadEnd => { const { looks, outcome, program: text } = bestSoFar()!; return { looks, outcome, program: text, doubts: [], memory }; };
+  /** The best so far, with its pictures. */
+  let standing: { readonly one: (typeof judged)[number]; readonly finished: readonly Finished[] } | null = null;
+  /** A doubt can be wrong, and then its mend costs a good result: a newer one takes the place only when the same judge finds it better side by side, or cannot tell and has less against it. */
+  const isBetter = async (one: (typeof judged)[number], finished: readonly Finished[]): Promise<boolean> => {
+    if (!standing) return true;
+    const old = standing, gains = await Promise.all(finished.map((now, n) => { const before = old.finished.find(({ name }) => name === now.name) ?? old.finished[n]; return before ? gainOf(wish, before, now, look) : 0; })), gain = gains.reduce((sum, each) => sum + each, 0);
+    return gain > 0 || (gain === 0 && faultsOf(one.looks) < faultsOf(old.one.looks));
+  };
+  const best = (): RoadEnd => { const { looks, outcome, program: text } = standing!.one; return { looks, outcome, program: text, doubts: [], memory }; };
   let end: WrittenProgram;
   try {
     end = await writeProgram({
       look: 'always', onStep: onStage, page, pictures, signal, task,
       // A mend that made it worse, or came to nothing, is not mended again: the next one starts from the best there is.
-      startFrom: () => { const one = bestSoFar(); return one && one !== last ? one.number : null; },
+      startFrom: () => (standing && standing.one !== last ? standing.one.number : null),
       run: async (text) => {
         const stands = standsBy;
         program = text; usesTools = false; isPlain = false; last = null; early = null; standsBy = false;
@@ -117,10 +124,11 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
           return { finished: one, looked: small ? { ...looked, doubts: [{ place: null, why: small }, ...looked.doubts ?? []] } : looked };
         })), mine = { program, outcome, number, looks: seen.map(({ looked }) => looked) };
         judged.push(mine);
+        if (await isBetter(mine, finished)) standing = { one: mine, finished };
         // A sign that eyes cannot settle, like a copy that nobody needs, is its writer's to answer.
         if (glanced && told.length && !faultsOf(mine.looks)) return glanced;
         last = mine;
-        return sentBack(seen, memory, jpeg, bestSoFar() !== mine);
+        return sentBack(seen, memory, jpeg, standing?.one !== mine);
       },
       ask: async (prompt, seen, stop) => {
         // Nobody is asked what is known: nothing was found, no program is left, or no look is due.

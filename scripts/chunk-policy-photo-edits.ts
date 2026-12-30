@@ -707,6 +707,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askChain/types.ts',
     'src/lib/automation/askChain/wholeness.ts',
     'src/lib/automation/askChain/words.ts',
+    'src/lib/automation/askLook/better.ts',
     'src/lib/automation/askLook/done.ts',
     'src/lib/automation/askLook/look.ts',
     'src/lib/automation/askLook/pairs.ts',
