@@ -11,7 +11,7 @@ import { wrapped } from './kit';
 import { howEven, standsOut, usualOf, type Evenness, type Trait } from './measure';
 import { looksSheet, onStrong, photosSheet } from './sheets';
 import { threeThatDiffer } from './three';
-import type { Box, Own, PhotoFacts, Pixels, RunOne, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
+import type { Box, Own, PhotoFacts, Pixels, RunOne, SetAsk, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
 import { LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
 
 /** Raised when the cut, the light or the helpers give another picture than before, so that no result of an older app is taken for one of this. */
@@ -47,6 +47,13 @@ function isFoundAt({ facts, height, not, width }: PhotoFacts, box: Box): boolean
 export async function runSet({ files, lists, words }: SetJob, page: string, ports: SetPorts, signal: AbortSignal, tell: (event: SetEvent) => void = () => undefined): Promise<SetEnd> {
   const goesOn = (): void => { if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
   const known = new Map<string, PhotoFacts>(), sorted = new Map<string, Sorted>(), leave = new Map<string, string>(), owns = new Map<string, Own>();
+  /** An answer that nobody can read is asked for once more; the words are kind and the form is not. */
+  const asked = async <T>(ask: SetAsk, read: (text: string) => T, isNone: (said: T) => boolean): Promise<T> => {
+    const said = read(await ports.ask(ask, signal));
+    if (!isNone(said)) return said;
+    goesOn();
+    return read(await ports.ask({ ...ask, words: `${ask.words}\n\nAnswer with the JSON alone: no other word before or after it.` }, signal));
+  };
   for (const one of await each(files, 1, async (name) => { goesOn(); return ports.know(name, {}, signal); })) known.set(one.name, one);
   const readable = files.filter((name) => known.get(name)!.not !== 'unread');
   for (const name of files) if (known.get(name)!.not === 'unread') leave.set(name, whyNot('unread'));
@@ -54,7 +61,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   await each(inParts(readable, ON_SORT), AT_ONCE, async (names) => {
     goesOn();
     const sheet = photosSheet(await Promise.all(names.map((name) => ports.small({ name }, 250))));
-    const said = sortedIn(await ports.ask({ for: 'sort', page: SORT_PAGE, words: `The sheet shows ${countNoun(names.length, 'photo')}, numbered 1 to ${names.length.toString()}. What is each?`, pictures: [sheet] }, signal));
+    const said = await asked({ for: 'sort', page: SORT_PAGE, words: `The sheet shows ${countNoun(names.length, 'photo')}, numbered 1 to ${names.length.toString()}. What is each?`, pictures: [sheet] }, sortedIn, ({ size }) => size === 0);
     // One that got no answer is taken for what the device says it is.
     for (const [n, name] of names.entries()) sorted.set(name, said.get(n + 1) ?? { is: 'product', what: 'the product', lies: false, box: null });
   });
@@ -72,7 +79,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   /** What one photo needs for itself, said by somebody who sees it, and what came of it so far. */
   const askOwn = async (name: string, why: string): Promise<ReturnType<typeof ownIn>> => {
     const photo = known.get(name)!, was = made.get(name), small = await ports.small({ name }, OWN_EDGE);
-    return ownIn(await ports.ask({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what was cut out of it, on a strong color that shows its holes; the third is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [onStrong(await ports.small({ aloneIn: was.made.kept }, OWN_EDGE)), await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, signal), photo, photo.width / small.width);
+    return asked({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what was cut out of it, on a strong color that shows its holes; the third is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [onStrong(await ports.small({ aloneIn: was.made.kept }, OWN_EDGE)), await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, (text) => ownIn(text, photo, photo.width / small.width), (one) => one === null);
   };
   // One thing among others gets its box before anything else: its size counts for the size of all.
   const amid = readable.filter((name) => sorted.get(name)!.is === 'amid' && !leave.has(name));
@@ -135,7 +142,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     await each(inParts(names, ON_LOOK), AT_ONCE, async (some) => {
       goesOn();
       const shown = await Promise.all(some.map(async (name): Promise<readonly [Pixels, Pixels, Pixels]> => { const { kept } = made.get(name)!.made; return [await ports.small({ name }, OWN_EDGE), await ports.small({ aloneIn: kept }, OWN_EDGE), await ports.small({ kept }, OWN_EDGE)]; }));
-      const said = seenIn(await ports.ask({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'row')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}. Is each right one right?`, pictures: [looksSheet(shown)] }, signal));
+      const said = await asked({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'row')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}. Is each right one right?`, pictures: [looksSheet(shown)] }, seenIn, ({ size }) => size === 0);
       // Nobody has seen it, so nobody says that it is right.
       for (const [n, name] of some.entries()) out.set(name, said.get(n + 1) ?? { ok: false, see: 'nobody has looked at it', bad: 1 });
     });

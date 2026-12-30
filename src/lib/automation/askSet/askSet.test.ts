@@ -96,6 +96,11 @@ describe('one sentence for a whole set', () => {
     const { rows } = await runSet(job, 'page', desk({ ask: ({ for: what }) => (what === 'look' ? 'I cannot see that.' : undefined) }).ports, on());
     expect(rows.every(({ state }) => state === 'check')).toBe(true);
   });
+  it('asks once more when an answer cannot be read', async () => {
+    let looks = 0;
+    const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', desk({ ask: ({ for: what }) => (what === 'look' && (looks += 1) === 1 ? 'The first one is fine.' : undefined) }).ports, on());
+    expect(looks).toBe(2); expect(rows.every(({ state }) => state === 'good')).toBe(true);
+  });
 });
 
 it('shows its writer the photos that differ most, and always the same ones', () => {
