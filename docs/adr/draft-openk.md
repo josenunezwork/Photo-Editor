@@ -22,7 +22,8 @@ shadow; and a cut that had lost half a rim was used because one look at its outl
    photo part by part. Both must be content. The second costs about a fifth of a cent.
 6. **The floor under a heel is dark.** A shadow no longer leaves a bright strip below what ends a little higher than the foot.
 7. **What leaned in the given photo may lean.** The look at the finished picture called a boot that leans on its fellow a fault,
-   and the next program wanted to buy a picture that bends it. A real float is still named (5 of 5 looks).
+   and the next program wanted to buy a picture that bends it. A real float is still named (5 of 5 looks). An added
+   label may no longer cover a corner of the thing: that was asked of words alone.
 
 ## What it costs a person
 Point 5 is stricter: a doubtful free cut goes to the paid outline (about 7 cents) more often. The price stands on the card
