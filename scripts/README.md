@@ -61,7 +61,6 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `docs-pictures/take.ts` | `docs:pictures` | Takes the manual's pictures again in the real app and puts them into `docs/screenshots/`: all of them, or the ones named. `-- --serve dev` starts the app for it, `-- --url URL` uses a running driver build; `--media DIR` puts them in another folder. Leaves `.tmp/docs-pictures/sheet.png` with every picture on it. The steps that lead to each picture are in `docs-pictures/pictures/`. Plays on the README film's stage, so it needs the same photos, model files and ffmpeg. See [the pictures of the manual](../docs/screenshots/README.md). |
 | `check-bundle-budget.ts` | *(no npm alias; `npx vite-node scripts/check-bundle-budget.ts [dist]`, run by `gate`, `verify:full`, and CI)* | Experience-tied bundle guards (ADR 0162): start-up and offline hard ceilings, per-change alarms vs merge base (`scripts/bundle-baseline.json` + one-shot `scripts/bundle-growth-allowances.json`), per-chunk and static-closure first-use caps, top-15 source-file growth attribution (only against a base that still lists its parts), plus fail-closed shape, WASM, and offline static-import fences. Method: [ADR 0162](../docs/adr/0162-experience-tied-bundle-guards.md). |
 | `worker-closure-guard.ts` | *(imported by `check-bundle-budget.ts`)* | Walks every emitted Web Worker's full transitive static-import closure (including `assets/`), banning page/UI chunks, React/DOM/`.tsx` sourcemap sources, and per-worker evaluated-closure byte regressions. |
-| `check-startup-timing.ts` | *(manual; `npx vite-node scripts/check-startup-timing.ts [dist]`)* | Runs 5 cold throttled Chromium loads (`4x CPU`, `20 Mbps / 40 ms RTT`) against `vite preview` and asserts median usable Hub and FCP thresholds (ADR 0162). |
 | `bundleMeasure/` | *(on-demand measurement harnesses; see `scripts/bundleMeasure/README.md`)* | Reproducible static bundle analyzer, source diff generator, and 7-run cold/warm/offline/first-use CDP timing scripts used to derive and recalibrate ADR 0162 thresholds. Kept out of the gate. |
 | `chunk-policy-boot-colocation.ts` | *(imported by `chunk-policy.ts`)* | Exact domain modules co-located into the editor boot graph. |
 | `chunk-policy-photo-edits.ts` | *(imported by `chunk-policy.ts`)* | The edits of one photo that are stored just after the install. |
@@ -145,7 +144,6 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | `ai-treatment-run.ts` | `automation:ai-treatment-run` | AI Treatment planning and the guarded local runner. |
 | `provider-deadline.ts` | *(imported)* | The 60-second whole-attempt deadline every live attempt shares. |
 | `provider-cassette-io.ts` | *(imported)* | Node-side I/O for recorded provider cassettes. |
-| `provider-cassette-corpus-claims.ts` | *(imported)* | Owns every sentence that claims the cassette corpus is empty. |
 
 ## Marketplace batch
 

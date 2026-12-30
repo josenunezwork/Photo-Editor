@@ -49,7 +49,7 @@ export function installPageInstrumentation(): void {
   const marks: PageMarks = { armed: null, triggers: {}, ends: {}, draws: 0, lastDrawFrame: 0, expected: 0 };
   w.__speedbench = marks;
 
-  // 1. Usable Hub, as scripts/check-startup-timing.ts defines it: #project-hub with an enabled start button,
+  // 1. Usable Hub: #project-hub with an enabled start button,
   //    stamped in the next animation frame.
   const checkHub = (): void => {
     if (marks.hubFrame !== undefined) return;

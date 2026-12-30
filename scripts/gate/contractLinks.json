@@ -47,18 +47,6 @@
       "scopes": ["fast", "gate"]
     },
     {
-      "test": "src/ui/dialogs/dialogTitles.contract.test.ts",
-      "reason": "Scans every .tsx under src/ (including tests) for Title Case on Dialog and ConfirmDialog.",
-      "include": ["^src/.*\\.tsx$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "src/ui/automation/agentRun/creative/partner/testing/strictRenderBacklog.test.ts",
-      "reason": "Scans every test file under src/ to prevent new Ask set mounts outside StrictMode.",
-      "include": ["^src/.*\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "src/ui/canvas/segmentation-lazy/desktopNativeSegmentation.test.ts",
       "reason": "Runs git grep across automation, project, segmentation and script trees (including tests) so only editor actions reach native models.",
       "include": ["^(?:src/lib/automation|src/automationRuntime|src/ui/projects|src/ui/automation|scripts|src/lib/segmentation)/"],
@@ -119,20 +107,6 @@
       "include": ["^src/.*\\.[cm]?[jt]sx?$"],
       "exclude": ["\\.test\\."],
       "scopes": ["gate"]
-    },
-    {
-      "test": "src/ui/displayNumber.contract.test.ts",
-      "reason": "Scans src/ui and src/lib/shell sources for irregular countNoun calls.",
-      "include": ["^src/(?:ui|lib/shell)/.*\\.tsx?$"],
-      "exclude": ["\\.test\\."],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "scripts/boundaryClaims.contract.test.ts",
-      "reason": "Walks src/ and GitHub workflows to enforce UI-neutral automation, parity-decision and Cloudflare boundaries.",
-      "include": ["^src/.*\\.tsx?$", "^\\.github/workflows/.*\\.ya?ml$"],
-      "exclude": ["\\.(?:test|spec)\\.tsx?$"],
-      "scopes": ["fast", "gate"]
     },
     {
       "test": "scripts/catalogue/pngWasmEncoder.parity.test.ts",

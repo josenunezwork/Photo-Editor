@@ -448,7 +448,6 @@
     "scripts/project-analysis-gemini-canary.ts",
     "scripts/project-target-criteria-gemini-canary-cli.ts",
     "scripts/project-target-criteria-gemini-canary.ts",
-    "scripts/provider-cassette-corpus-claims.ts",
     "scripts/provider-cassette-io.ts",
     "scripts/provider-deadline.ts",
     "scripts/psd-package-aliases.ts",

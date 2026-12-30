@@ -19,11 +19,9 @@ import { cassetteEvidenceFromReplayReportV1, evaluateAgentRunEvidenceLadder } fr
 import {
   appendCiStatusSummary,
   CASSETTE_CORPUS_UNGATED_NOTICE_V1,
-  type CiStatusNoticeV1,
-} from './provider-cassette-corpus-claims';
-import {
   productionReplayRunnerDependencies,
   runCassetteReplayCanaries,
+  type CiStatusNoticeV1,
   type ReplayRunnerDependenciesV1,
 } from './run-cassette-replay-canaries';
 
