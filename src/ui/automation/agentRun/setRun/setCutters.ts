@@ -9,11 +9,13 @@ import { atOnceHere } from './atOnceHere';
 
 /** A cut is with its finder for about half of its time. */
 const FINDER_SHARE = 2;
+/** They all wait for the one stronger model: more of them side by side only hold their photos in memory. */
+const STRONG_CUTS = 5;
 
 /** `mark` goes to the name of each photo, so that a cut kept by one model is not taken for one of the other. */
 export async function setCutters(sam: SamFinder | null): Promise<{ readonly atOnce: SideBySide; readonly know: SetHands['know']; readonly mark: string; readonly close: () => void }> {
   const [{ objectFinders }, strong] = await Promise.all([import('@/ui/canvas/segmentation-lazy/objectSegmentationFinders'), import('@/ui/canvas/segmentation-lazy/strongCutterClient').then(async (one) => (await one.isStrongHere() ? one : null)).catch(() => null), primeDeviceMemoryFromHost()]);
-  const atOnce = atOnceHere(), finders = objectFinders(Math.ceil(atOnce.cuts / FINDER_SHARE));
+  const here = atOnceHere(), atOnce = strong ? { ...here, cuts: Math.min(here.cuts, STRONG_CUTS) } : here, finders = objectFinders(Math.ceil(atOnce.cuts / FINDER_SHARE));
   // The stronger model is one for all of them: it holds about 4 GB while it works, and a photo is with it for a third of a second.
   const know = knowCutAside({ most: atOnce.cuts, connect: (onFailure) => (strong && !strong.isStrongBroken() ? strong.connectStrong(onFailure) : finders.connect(onFailure)), sam });
   return {

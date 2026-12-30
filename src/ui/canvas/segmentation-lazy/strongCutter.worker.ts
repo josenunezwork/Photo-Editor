@@ -42,8 +42,9 @@ async function open(): Promise<ort.InferenceSession> {
   // Given by hand, it looks for no file of its own.
   ort.env.wasm.wasmBinary = runtime.buffer as ArrayBuffer;
   ort.env.wasm.numThreads = 1;
-  // Its buffers go at the end of each run: 3.9 GB at the most instead of 5.3, and next to nothing between two photos, for 30 ms more.
-  const session = await ort.InferenceSession.create(model, { executionProviders: [{ name: 'webgpu', storageBufferCacheMode: 'lazyRelease' }] });
+  // A buffer goes once the steps that used it are through. With 4 steps waiting on the card instead of 16 that is soon: 3.5 GB at
+  // the most instead of 5.1, next to nothing between two photos, for a twentieth of a second more.
+  const session = await ort.InferenceSession.create(model, { executionProviders: [{ name: 'webgpu', storageBufferCacheMode: 'lazyRelease' }], extra: { ep: { webgpuexecutionprovider: { maxNumPendingDispatches: '4' } } } });
   // A graphics card can take every step and still answer nonsense: a disc on a pale ground tells at each start.
   if (!isDisc(await look(session, disc()))) { await session.release(); throw new Error('This device does not run the stronger cut-out model correctly.'); }
   return session;
