@@ -22,10 +22,9 @@ account and no upload, and it works offline.
 It is becoming a workshop. You fix one picture by hand, by clicking on a thing, or by saying what
 you want. The app does the same to a whole shop's worth of photos and shows you the doubtful ones.
 
-Everything below works today and was filmed in the real app, except the part called
-[In the works](#in-the-works). The results were made on the computer
-itself; only the two image engine clips used online models. Waits are cut, and some parts play
-faster. The photos were made for this page, so no real people, products or brands appear.
+Everything below was filmed in the real app. The newest part, [In the works](#in-the-works), is off
+by default. The results were made on the computer itself; only the two image engine clips and the
+clips under In the works used online models. Waits are cut, and some parts play faster. The photos were made for this page, so no real people, products or brands appear.
 
 ## Edit in layers
 
@@ -188,15 +187,28 @@ Words behind a mountain, one curves layer for the dusk, and the photo underneath
 
 ## In the works
 
-Not in the app yet: Ask writes a program for wishes no command covers, and you watch it work.
-The part of the photo it has in hand lights up, the steps are told in plain words, and new layers
-land where they belong. Stop gives back exactly what was there, and nothing changes until you press
-Keep. It is being built for the Mac app, with your own connected model.
+A stronger [Ask](./docs/manual/ask.md) is new, off by default and only in the Mac app, and it still
+makes mistakes, so look at the results before you press Keep. You switch it on in Preferences, under
+Ask, as [New Ask](./docs/manual/preferences-and-shell.md).
 
-This is an early version, and the model's answer was recorded for the film. The window will be named
-Ask.
+Claude, with your own sign-in, writes a small program for your wish, and the program runs closed off
+on your Mac. Ask says who gets your words and small pictures before you send them. No paid image
+model was used in these clips.
 
-<p><img src="./docs/readme/clip-ask-live.webp" alt="A mug on a wooden table with a logo and a price tag on the photo. The wish asks for a second, small logo and a paler copy of the price. The steps appear one by one while the logo and then the price light up. Both new layers land on the photo, and Keep is ready." width="800" loading="lazy" /></p>
+One sentence takes a mug off the kitchen table and puts it on a new ground:
+
+<p><img src="./docs/readme/clip-ask-one-photo.webp" alt="A mug of coffee with a spoon on a wooden kitchen table, open in the Mac app. “Put the mug on a plain pale blue ground with a soft shadow, without the table and the spoon” is typed in Ask. After a cut in the wait, the same mug stands on pale blue with a soft shadow, and Keep is pressed." width="800" loading="lazy" /></p>
+<br>
+
+One sentence gives a set of product photos the same look. The photo whose edge went wrong is set
+apart, with the reason, and is not kept with the others:
+
+<p><img src="./docs/readme/clip-ask-one-look.webp" alt="A project of twelve product photos on different backgrounds. One sentence asks for the same light gray ground, size and soft shadow. A card says what goes to Claude, and Send is pressed. The products come back alike. A candle that stood on fur has a ragged edge: it is set apart as Needs a look, and the others are kept." width="800" loading="lazy" /></p>
+<br>
+
+One sentence numbers a whole project, and one Undo takes it all back:
+
+<p><img src="./docs/readme/clip-ask-number.webp" alt="A project of twelve product photos. One sentence asks for numbers from 1 to 12 in round white badges. The numbers appear in the top left corners, and Keep puts them into the project. Then Undo Keep is chosen in the Edit menu, and all the badges are gone again." width="800" loading="lazy" /></p>
 <br>
 
 ## Run it
