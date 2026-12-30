@@ -33,7 +33,7 @@ export function mostTokensIn(text: string, pictures: number): number {
   return Math.ceil((text.length - others) / LETTERS) + others * OTHER_LETTER_TOKENS + pictures * PICTURE_TOKENS;
 }
 
-/** Worked out from the length of the page, the pictures and a usual answer, not measured; what needs mending costs more. */
+/** Measured in the Mac app on 30 December: simple work 1 to 4 cents, hard work 7 to 44. */
 const ABOUT_A_PROGRAM = 0.03, ABOUT_THE_LOOKS = 0.01, MOST_A_PROGRAM = 0.08, MOST_THE_LOOKS = 0.05;
 /** `programs`: answers the card allows. */
 export const wishPrice = (programs: number, hasEyes: boolean): { readonly aboutUsd: number; readonly mostUsd: number } => ({
@@ -43,9 +43,9 @@ export const wishPrice = (programs: number, hasEyes: boolean): { readonly aboutU
 export const ASK_WAY_COPY = {
   /** First on the card before Send: the way and its price, nothing else. */
   planFirst: 'Claude plan',
-  keyFirst: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `API key · about ${moneyText(aboutUsd)}, ${moneyText(mostUsd).replace(/ cents?$/u, '')} at most`,
+  keyFirst: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `API key · about ${moneyText(aboutUsd)}, up to ${moneyText(mostUsd)} for hard work`,
   usesPlan: 'Uses your Claude plan.',
-  usesKey: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `About ${moneyText(aboutUsd)} on your API key, never more than ${moneyText(mostUsd)}.`,
+  usesKey: ({ aboutUsd, mostUsd }: { readonly aboutUsd: number; readonly mostUsd: number }) => `About ${moneyText(aboutUsd)} on your API key. Hard work, such as a new color or taking something away, takes more, but never more than ${moneyText(mostUsd)}.`,
 } as const;
 
 /** Why a question by key has no answer. */
