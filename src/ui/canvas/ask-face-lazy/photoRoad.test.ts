@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import type { AskFaceEvent, AskRoadRun } from '@/lib/automation/askFace/askFace';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
+import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
 import type { ModelAsk, PaintAsk } from '@/lib/automation/askChain/types';
 import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { photos, run as runInKit } from '@/lib/automation/askRoad/kitRun.harness';
@@ -255,4 +256,22 @@ it('a drawing that comes when its photo is closed already is paid, and stays as 
   work!.agree(0.5);
   await until('done');
   expect(offered()).toEqual([1, 'The photo has changed. Ask again.', ['a-new.png'], 1]);
+});
+
+it('of many files, too, what is said of photos is looked at again: the card says so before, and without the pictures nothing of it goes out', async () => {
+  const nine = Array.from({ length: 9 }, (_, at) => `${at.toString()}.jpg`), SAYS = "answer({say: 'A flame burns in 1.jpg.', value: ['1.jpg']});", doubted = JSON.stringify({ see: 'The wick is not lit.', right: 'A' }), pages: string[] = [];
+  fake.eyes = ({ page, words }: ModelAsk) => { pages.push(page); const count = (words.match(/^\d+\. /gmu) ?? []).length; return Promise.resolve({ usd: 0, ms: 1, text: page === WHO_PAGE ? doubted : JSON.stringify({ photos: Array.from({ length: count }, (_, n) => ({ see: 'No flame.', right: 'not named', ok: n !== 0 })) }) }); };
+  for (const name of nine) photos[name] = photos['a.jpg']!;
+  try {
+    fake.says = [SAYS];
+    const told = await begun(nine.map(file), false);
+    await until('done');
+    expect([told.includes('looks at it close up'), pages, of('did')[0]!.doubts]).toEqual([false, [], []]);
+    events.length = 0; fake.says = [SAYS, SAYS]; fake.sent = [];
+    expect(await begun(nine.map(file))).toMatch(/Claude looks at it close up[\s\S]*the photos you gave once more, small/u);
+    await until('done');
+    // Six and three photos, one question about each doubt, and the same for the one program that was written after it. The second doubt does not hold.
+    expect(pages.map((page) => (page === TOLD_PAGE ? 'all' : 'one'))).toEqual(['all', 'all', 'one', 'one', 'all', 'all', 'one', 'one']);
+    expect([fake.sent.length, fake.sent[1]!.includes('The wick is not lit.'), of('did')[0]!.doubts!.map(({ name }) => name), of('did')[0]!.lines[0]]).toEqual([2, true, ['0.jpg'], 'A flame burns in 1.jpg.']);
+  } finally { for (const name of nine) delete photos[name]; }
 });

@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { NoAnswer, NotSent, type ModelAsk } from '@/lib/automation/askChain/types';
 import { BETTER_PAGE } from '@/lib/automation/askLook/better';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
+import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
 
 import type { CutOut, Imagine } from './contract';
 import { files, photos, run, thing } from './kitRun.harness';
@@ -145,10 +146,10 @@ it('looks close at a picture that needed no photo tool, too, and lets an answer 
   const { asked, mine } = job({ writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});")] });
   await takeRoad(mine);
   expect([mine.glance.mock.calls.length, asked.map(({ page }) => page === WALK_PAGE), mine.write.mock.calls.length]).toEqual([0, [true], 1]);
-  // A strong writer is not looked at for a simple change, and for a drawing it is.
+  // Of a strong writer only its drawings go back to it; what nobody has seen yet is looked at once before the person gets it.
   const { asked: plain, mine: strong } = job({ look: 'never', writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});")] }), { asked: drawn, mine: paints } = job({ look: 'never', writes: [js(HAND)] });
   await takeRoad(strong); await takeRoad(paints);
-  expect([strong.glance.mock.calls.length, plain.length, paints.glance.mock.calls.length, drawn.length]).toEqual([1, 0, 0, 2]);
+  expect([strong.glance.mock.calls.length, plain.length, paints.glance.mock.calls.length, drawn.length]).toEqual([1, 1, 0, 2]);
   for (const [look, writes, count] of [['always', [js("answer({say: 'There are 3.'});"), 'KEEP'], 2], ['never', [js("answer({say: 'There are 3.'});")], 1]] as const) {
     const { asked: none, mine: words } = job({ look, writes: [...writes] });
     await takeRoad(words);
@@ -174,4 +175,21 @@ it('draws no more pictures than were agreed, and says so to the writer', async (
   await takeRoad(mine).catch(() => undefined);
   expect((mine.ports as unknown as { paint: ReturnType<typeof vi.fn> }).paint.mock.calls.length).toBe(3);
   expect(promptOf(mine, 1)).toContain('3 pictures');
+});
+
+it('has what is said of photos looked at once more: a doubt goes back once, the better answer counts, and silence is no doubt', async () => {
+  const says = (name: string): string => js(`answer({say: 'A flame burns in ${name}.', value: ['${name}']});`), read = async (writes: string[], walks: (string | null)[]) => {
+    const { mine } = job({ look: 'never', writes }), pages: string[] = [];
+    mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: ({ page }: ModelAsk) => { pages.push(page); const text = walks.shift(); return text === null || text === undefined ? Promise.reject(new NoAnswer('It took too long.')) : Promise.resolve({ usd: 0, ms: 1, text }); } } as never;
+    const end = await takeRoad(mine);
+    return { mine, pages, end, doubts: end.looks.map(({ doubts, name }) => [name, doubts![0]!.why]) };
+  };
+  const wrong = JSON.stringify({ photos: [{ see: 'No flame.', right: 'not named', ok: false }, { see: 'A flame.', right: 'named', ok: true }] }), right = JSON.stringify({ photos: [{ see: 'No flame.', right: 'x', ok: true }, { see: 'A flame.', right: 'x', ok: true }] }), holds = JSON.stringify({ see: 'The wick is not lit.', right: 'A' });
+  const mended = await read([says('a.jpg'), says('b.jpg')], [wrong, holds, right]);
+  expect([mended.pages, promptOf(mended.mine, 1).includes('The wick is not lit.'), mended.end.outcome.answer?.value, mended.doubts, mended.end.notes]).toEqual([[TOLD_PAGE, WHO_PAGE, TOLD_PAGE], true, ['b.jpg'], [], []]);
+  // The second program is no better, or none came: the first stands, with its doubt.
+  const kept = await read([says('a.jpg'), says('a.jpg')], [wrong, holds, wrong, holds]);
+  expect([kept.end.outcome.answer?.value, kept.doubts, kept.mine.write.mock.calls.length]).toEqual([['a.jpg'], [['a.jpg', 'The wick is not lit.']], 2]);
+  const silent = await read([says('a.jpg')], [null]);
+  expect([silent.doubts, silent.end.notes, silent.mine.write.mock.calls.length]).toEqual([[], ['Not looked at a second time: a.jpg, b.jpg.'], 1]);
 });

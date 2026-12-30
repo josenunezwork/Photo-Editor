@@ -33,23 +33,25 @@ const MOST_REMARKS = 6, MOST_CLOSE = 4;
 type Question = Omit<ModelAsk, 'model'>;
 
 /** The doubts that hold, in the words of the second one. All of them when there is no clear answer. */
-export async function weighed(wish: string, { before, given, name, now }: Pick<Finished, 'before' | 'given' | 'name' | 'now'>, doubts: readonly Doubt[], { files, others }: { /** What the person gave. */ readonly files: readonly string[]; /** What else was made. */ readonly others: readonly string[] }, ask: (question: Question) => Promise<string | null>): Promise<readonly Doubt[]> {
+export async function weighed(wish: string, finished: Pick<Finished, 'before' | 'given' | 'name' | 'now' | 'turned'>, doubts: readonly Doubt[], { files, others }: { /** What the person gave. */ readonly files: readonly string[]; /** What else was made. */ readonly others: readonly string[] }, ask: (question: Question) => Promise<string | null>): Promise<readonly Doubt[]> {
   if (doubts.length === 0) return doubts;
+  if (doubts.length > MOST_REMARKS) return (await Promise.all([doubts.slice(0, MOST_REMARKS), doubts.slice(MOST_REMARKS)].map((some) => weighed(wish, finished, some, { files, others }, ask)))).flat();
+  const { before, given, name, now, turned } = finished;
   const called = files.map((name) => name.split('/').at(-1)!.replace(/\.[^.]*$/u, '')).filter((name) => /\p{L}{3}/u.test(name) && wish.toLowerCase().includes(name.toLowerCase()));
-  const some = doubts.slice(0, MOST_REMARKS), pictures: Pixels[] = [], shown: string[] = [], show = (pixels: Pixels, words: string): number => { pictures.push(pixels); shown.push(`Picture ${pictures.length.toString()}: ${words}.`); return pictures.length; };
+  const pictures: Pixels[] = [], shown: string[] = [], show = (pixels: Pixels, words: string): number => { pictures.push(pixels); shown.push(`Picture ${pictures.length.toString()}: ${words}.`); return pictures.length; };
   if (given) show(view(given, '', undefined, MOST_EDGE).pixels, 'what they gave, small, on one sheet');
   if (before) show(view(before, '', undefined, MOST_EDGE).pixels, 'the one this comes from, as it was given');
   show(view(now, '', undefined, MOST_EDGE).pixels, `the finished one, “${oneLine(name)}”, ${dimensionText(now.width, now.height)}`);
   let close = 0;
-  const lines = some.map(({ place, why }, n) => {
+  const lines = doubts.map(({ place, why }, n) => {
     const pair = place && close < MOST_CLOSE ? pairOf(place) : null;
     if (pair) close += 1;
     return `${(n + 1).toString()}. ${why}${pair ? ` (picture ${show(pair, `the place of remark ${(n + 1).toString()}, close${place!.before ? ', before on the left, now on the right' : ''}`).toString()})` : ''}`;
   });
-  const answer = await ask({ for: 'result', page: WEIGH_PAGE, pictures, words: [`The person said: ${quoted(wish)}`, `Their files: ${namesOf(files, 20)}.${called.length ? ` Where they say ${called.map((name) => `“${oneLine(name)}”`).join(', ')}, they mean the ${called.length === 1 ? 'file' : 'files'} of that name, not words to be written.` : ''}`, shown.join('\n'), others.length ? `The program also made: ${namesOf(others, 20)}.` : 'The program made nothing else.', `The remarks:\n${lines.join('\n')}`].join('\n\n') });
+  const answer = await ask({ for: 'result', page: WEIGH_PAGE, pictures, words: [`The person said: ${quoted(wish)}`, `Their files: ${namesOf(files, 20)}.${called.length ? ` Where they say ${called.map((name) => `“${oneLine(name)}”`).join(', ')}, they mean the ${called.length === 1 ? 'file' : 'files'} of that name, not words to be written.` : ''}`, shown.join('\n'), ...(turned ? [turned] : []), others.length ? `The program also made: ${namesOf(others, 20)}.` : 'The program made nothing else.', `The remarks:\n${lines.join('\n')}`].join('\n\n') });
   let said: unknown = null;
   try { said = (JSON.parse(answer!.slice(answer!.indexOf('{'), answer!.lastIndexOf('}') + 1)) as { remarks?: unknown }).remarks; } catch { /* No clear answer. */ }
-  if (!Array.isArray(said) || said.length !== some.length || !said.every((one): one is Record<string, unknown> => isRecord(one) && typeof one.holds === 'boolean')) return doubts;
+  if (!Array.isArray(said) || said.length !== doubts.length || !said.every((one): one is Record<string, unknown> => isRecord(one) && typeof one.holds === 'boolean')) return doubts;
   const all = said;
-  return some.flatMap((doubt, n) => (all[n]!.holds ? [{ ...doubt, why: typeof all[n]!.see === 'string' && all[n]!.see.trim() ? all[n]!.see.trim().slice(0, 240) : doubt.why }] : []));
+  return doubts.flatMap((doubt, n) => (all[n]!.holds ? [{ ...doubt, why: typeof all[n]!.see === 'string' && all[n]!.see.trim() ? all[n]!.see.trim().slice(0, 240) : doubt.why }] : []));
 }

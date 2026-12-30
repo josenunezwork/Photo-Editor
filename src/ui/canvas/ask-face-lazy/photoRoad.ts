@@ -3,13 +3,15 @@
  * (askRoad/road.ts). Here stands what the app lends it: the photos themselves, the engine, the price before a picture is paid,
  * and what somebody who looked close still doubts. programRoad.ts decides when it is taken.
  */
-import { WALK_PAGE, type Looked } from '@/lib/automation/askLook/look';
+import { WALK_PAGE, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import type { AskFaceDoubt, AskFaceEvent, AskPlan } from '@/lib/automation/askFace/askFace';
-import { NoAnswer, type Box, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { TOLD_PAGE } from '@/lib/automation/askLook/told';
+import { NoAnswer, type Box, type ModelAsk, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { cutOut } from '@/lib/automation/askRoad/cutOut';
 import { imagine } from '@/lib/automation/askRoad/imagine';
 import { goingOn, newMemory, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
-import { takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
+import { finishedIn, MOST_LOOKED_AT } from '@/lib/automation/askRoad/finishedIn';
+import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
 import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { isPicture, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { SEEN_EDGE } from '@/lib/automation/programBox/kit/photoTools';
@@ -17,19 +19,21 @@ import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import type { ProgramTask } from '@/lib/automation/program/programTask';
-import { WriterError, type AskWriter } from '@/lib/automation/program/writeProgram';
+import { WriterError, type AskWriter, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import type { WriterGear } from '@/lib/automation/program/writerGears';
+import { engineAsk } from '@/lib/automation/generalImage/chainClient';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { readForProgram } from '@/ui/canvas/program-box-lazy/programBoxResults';
 import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, jpegOf, type Glance } from '@/ui/canvas/program-box-lazy/programGlance';
+import { unpacked } from '@/ui/canvas/program-box-lazy/packedPictures';
 import type { ProgramLive } from '@/ui/canvas/program-box-lazy/programLive';
 
 import { photoPorts, readOpenPhoto } from './photoPorts';
 
 const LISTED = new Intl.ListFormat('en', { type: 'conjunction', style: 'long' });
 const COPY = {
-  looks: (who: string, hasLists: boolean) => `When a photo tool cuts something out or draws, ${who} looks at it close up before you see the result, through the engine on this Mac and with your own sign-in: it gets your words, small pictures of what you gave, close views of the things that are cut out and of the places that changed${hasLists ? ', and the beginning of your lists' : ''}.`,
+  looks: (who: string, hasLists: boolean) => `Before you see the result, ${who} looks at it close up, through the engine on this Mac and with your own sign-in: it gets your words, what was made or said, the photos you gave once more, small, close views of the things that are cut out and of the places that changed${hasLists ? ', and the beginning of your lists' : ''}.`,
   draws: 'If a picture has to be drawn, or an edge cannot be found on this Mac, you see the price first. Only after your yes Google gets the photo that changes, or the part of it, other photos it has to look at, and the words for the change. All of them stand beside the price.',
   plan: (count: number) => (count === 1 ? 'The image model draws one picture for this.' : `The image model draws ${countNoun(count, 'picture')} for this.`), planEdge: (count: number) => (count === 1 ? 'The image model has to find an edge that this Mac cannot find.' : `The image model has to find ${String(count)} edges that this Mac cannot find.`), planBoth: (count: number) => `The image model draws ${countNoun(count, 'picture')} for this, some only to find an edge that this Mac cannot find.`,
   gets: ({ at, isAgain, of, others, tool, words }: Paying) => `Google gets ${tool === 'cutOut' ? `the part of ${of} around ${words}` : `${at ? `a part of ${of}` : of}${others.length > 0 ? `, together with ${LISTED.format(others)}` : ''}`}, with these words: “${words}”${isAgain ? ' It was paid before, and its picture was lost on the way.' : ''}`,
@@ -61,7 +65,7 @@ export const LOOKER = 'Claude';
 /** For the bar, which may not import it itself: the photo tools would be loaded with it, and the two would wait for each other. */
 export { MOST_EDGE } from '@/lib/automation/askChain/shown';
 /** What leaves beside the program's own turns, in words. */
-export const photoSends = ({ canPaint }: PhotoWay, files: readonly File[] | null): string => [COPY.looks(LOOKER, files?.some(isList) ?? false), ...(canPaint ? [COPY.draws] : [])].join('\n');
+export const photoSends = (way: PhotoWay | null, files: readonly File[] | null): string => [COPY.looks(LOOKER, files?.some(isList) ?? false), ...(way?.canPaint ? [COPY.draws] : [])].join('\n');
 
 /** Each photo is decoded once while there is room: a program runs several times. One that could not be read is read again. */
 const HELD_BYTES = 512 * 1024 * 1024;
@@ -161,6 +165,29 @@ export const photoDesk = (files: readonly File[] | null, document: Document | nu
   }),
 });
 
+const listsIn = async (files: readonly File[]): Promise<string> => (await Promise.all(files.filter(isList).map(async (file) => `${file.name}:\n${(await file.slice(0, 2000).text()).trim()}`))).join('\n');
+const jpegFrom = ({ data, height, width }: Pixels): Promise<Uint8Array<ArrayBuffer>> => jpegOf({ width, height, bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
+const isLook = ({ page }: Pick<ModelAsk, 'page'>): boolean => page === WALK_PAGE || page === TOLD_PAGE;
+
+/** The second look at what a program made of files without the photo tools. Only the photos a finished picture may come from are read for it. */
+export async function lookOverFiles({ ask, desk, files, first, live, page, pictures, port, run, send, signal, task, wish }: Pick<PhotoJob, 'ask' | 'desk' | 'live' | 'page' | 'port' | 'send' | 'signal' | 'task' | 'wish'> & { readonly files: readonly File[]; readonly first: WrittenProgram; readonly pictures: Glance['pictures']; readonly run: (program: string) => Promise<ProgramBoxOutcome> }): Promise<Pick<PhotoEnd, 'doubts' | 'notes' | 'outcome' | 'program'>> {
+  const names = files.map(({ name }) => name), photos = names.filter(isPicture), lists = await listsIn(files), engine = askInLanes(engineAsk), step = (one: Parameters<ProgramLive['step']>[0]): void => { if (!signal.aborted) live.step(one); };
+  const { doubts, looks, notes = [], outcome, program } = await seenAgain({
+    files: names, first, lists, page, photo: desk.photo, pictures, signal, task, wish, run, onStage: step, jpeg: jpegFrom,
+    ask: eyesOf((one, stop) => { if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return engine(one, stop); }, signal),
+    write: (prompt, shown) => ask(prompt, shown, signal), glance: (made) => glanceAtOutcome(made, null, files, port, signal),
+    finished: async ({ results }) => {
+      const from = sourcesOf(results.map(({ name }) => name), names), made: Finished[] = [];
+      for (const one of results.filter(({ kind }) => kind === 'picture').slice(0, MOST_LOOKED_AT) as Picture[]) {
+        const file = one.packed ? await unpacked(one.packed.file) : null, plain = file && 'data' in file ? { ...one, packed: undefined, bytes: file.data, width: file.width, height: file.height } : one, source = from(one.name);
+        made.push(...await finishedIn({ answer: null, printed: '', results: [plain] }, source ? [source] : photos.slice(0, MOST_PHOTOS), desk.photo, lists));
+      }
+      return made;
+    },
+  });
+  return { program, outcome, notes, doubts: [...doubtsOf(looks, names, 0, null), ...doubts.map((why) => ({ why }))] };
+}
+
 export interface PhotoJob {
   readonly way: PhotoWay;
   readonly desk: PhotoDesk;
@@ -191,11 +218,11 @@ export interface PhotoEnd { readonly program: string; readonly outcome: ProgramB
 
 export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document, files, live, look, onStands, page, port, read, run, send, signal, task, way: { canPaint, flat, look: { pictures }, look: { open } }, wish }: PhotoJob): Promise<PhotoEnd> {
   const names = flat === null ? files!.map(({ name }) => name) : [flat], own = flat === null ? null : await desk.photo(flat), ports = await photoPorts(canPaint), memory = desk.memory ? goingOn(desk.memory) : newMemory();
-  const lists = (await Promise.all((files ?? []).filter(isList).map(async (file) => `${file.name}:\n${(await file.slice(0, 2000).text()).trim()}`))).join('\n');
+  const lists = await listsIn(files ?? []);
   if (flat !== null && !own) throw new ProgramBoxError('input');
   /** The steps of the photo tools that a result was made with. */
   const madeWith = new WeakMap<ProgramBoxOutcome, readonly Step[]>();
-  const endOf = async ({ doubts, looks, outcome, program }: Pick<RoadEnd, 'doubts' | 'looks' | 'outcome' | 'program'>): Promise<PhotoEnd> => {
+  const endOf = async ({ doubts, looks, notes, outcome, program }: Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program'>): Promise<PhotoEnd> => {
     const { answer, printed, results } = outcome, laid: Laid = document && flat !== null && own ? overOpen(results, flat, own, document) : { results, frame: null, hidesPhoto: false, isSame: false, picture: null, lies: null }, steps = madeWith.get(outcome) ?? [];
     // On a canvas of another size, or with the photo out of sight, the place that was lit is somewhere else.
     if (laid.frame !== null || laid.hidesPhoto) send({ kind: 'touching', places: [] });
@@ -205,8 +232,8 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
       if (source && was && isSamePicture(one as Picture, was)) same.push({ name: source, why: /[^.]*$/u.exec(source)![0].toLowerCase() === /[^.]*$/u.exec(one.name)![0].toLowerCase() ? COPY.same : COPY.sameKind });
     }
     return {
-      program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own) : null), notes: [...(steps.some(({ tool }) => tool === 'imagine') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : [])],
-      doubts: [...same, ...doubtsOf(looks, names, seen, laid.lies), ...(steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...[...new Set(steps.flatMap(({ doubt }) => doubt ?? []))].map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
+      program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own) : null), notes: [...(steps.some(({ tool }) => tool === 'imagine') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
+      doubts: [...same, ...doubtsOf(looks, names, notes ? 0 : seen, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...[...new Set(steps.flatMap(({ doubt }) => doubt ?? []))].map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
     };
   };
   desk.memory = memory;
@@ -223,12 +250,12 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
   };
   const end = await takeRoad({
     wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, imagine, signal, look, pictures, task,
-    jpeg: ({ data, height, width }) => jpegOf({ width, height, bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }),
+    jpeg: jpegFrom,
     // Money that is gone is told, also when its picture comes after Stop.
     agree: (plan) => agree(planWords(plan)), onSpent: (usd) => { send({ kind: 'spent', usd }); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
-      ...ports, ask: (one, stop) => { leaves(); if (one.page === WALK_PAGE) send({ kind: 'checking', words: COPY.checks }); return ports.ask(one, stop); },
+      ...ports, ask: (one, stop) => { leaves(); if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return ports.ask(one, stop); },
       ...(ports.paint ? { paint: (one: PaintAsk, stop: AbortSignal) => { leaves(); return ports.paint!(one, stop); } } : {}),
     },
     read,

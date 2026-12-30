@@ -1,6 +1,7 @@
 /** The finished pictures of a program, each beside the given photo it still is: what the one who looks at them is handed. */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Finished } from '@/lib/automation/askLook/look';
+import { turnedFrom } from '@/lib/automation/askLook/turned';
 import { sheetOf, smaller } from '@/lib/automation/programBox/kit/sheet';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { CAREFUL, signsOf } from '@/lib/automation/programBox/seenWords';
@@ -41,8 +42,8 @@ export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly
   return results.flatMap((one) => (one.kind === 'picture' && !one.packed ? [one] : [])).slice(0, MOST_LOOKED_AT).map(({ bytes, height, laid, name, width }) => {
     const now: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, [best] = given.map((was) => ({ was, ...leftOf(was, now) })).sort((a, b) => b.share - a.share);
     // The only photo in its own size, and nothing laid on it: it is that photo, however much its light has moved.
-    const isIt = best !== undefined && given.length === 1 && best.was.width === width && best.was.height === height && !laid?.length, before = best && (isIt || best.share >= LEAST_LEFT) ? best.was : null;
-    const drift = before && Math.abs(best!.shift) >= MOVED ? `A program measured: the whole of “${name}” is about ${Math.abs(best!.shift).toString()} of 255 ${best!.shift < 0 ? 'darker' : 'lighter'} than the photo, not only the place that was changed. Unless they asked for another light, that is wrong.` : '';
-    return { name, now, before, given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift].filter(Boolean).join('\n\n'), ...(laid ? { laid } : {}) };
+    const isIt = best !== undefined && given.length === 1 && best.was.width === width && best.was.height === height && !laid?.length, turn = laid?.length ? undefined : given.flatMap((was) => { const words = turnedFrom(was, now); return words ? [{ was, words }] : []; })[0], before = turn?.was ?? (best && (isIt || best.share >= LEAST_LEFT) ? best.was : null);
+    const drift = before && !turn && Math.abs(best!.shift) >= MOVED ? `A program measured: the whole of “${name}” is about ${Math.abs(best!.shift).toString()} of 255 ${best!.shift < 0 ? 'darker' : 'lighter'} than the photo, not only the place that was changed. Unless they asked for another light, that is wrong.` : '';
+    return { name, now, before, given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift].filter(Boolean).join('\n\n'), ...(turn ? { turned: turn.words } : {}), ...(laid ? { laid } : {}) };
   });
 }

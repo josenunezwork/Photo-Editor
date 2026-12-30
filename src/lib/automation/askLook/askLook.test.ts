@@ -8,6 +8,7 @@ import { lookAt, WALK_PAGE } from './look';
 import { pairOf } from './pairs';
 import { signsOf } from './signs';
 import { lookAtTold, toldOf } from './told';
+import { turnedFrom } from './turned';
 import { weighed } from './weighed';
 
 type Color = readonly [number, number, number, number?];
@@ -98,12 +99,13 @@ describe('what is said of photos', () => {
     expect(toldOf(given, { ...done, say: 'Two.', value: 2 }, [])).toEqual([]);
     expect(toldOf(given, done, [{ kind: 'picture', name: 'c.jpg', width: 1, height: 1, quality: null, bytes: new Uint8Array(4) }])).toEqual([]);
   });
-  it('is in doubt only when a second one, asked alone, sees the same fault; without a clear answer nobody has looked', async () => {
-    const photos = toldOf(given, done, []), look = (says: (string | null)[]) => lookAtTold({ wish: 'Where is a flame?', answer: done, photos, lists: '', read: () => drawn(20, 20, () => WALL), ask: () => Promise.resolve(says.shift() ?? null) });
+  it('is in doubt only when a second one, asked alone, sees the same fault; what nobody looked at is named, and is no doubt', async () => {
+    const photos = toldOf(given, done, []), look = (says: (string | null)[], broken = '') => lookAtTold({ wish: 'Where is a flame?', answer: done, photos, lists: '', read: (name) => Promise.resolve(name === broken ? null : drawn(20, 20, () => WALL)), ask: () => Promise.resolve(says.shift() ?? null) });
     const first = JSON.stringify({ photos: [{ see: 'No flame.', right: 'not named', ok: false }, { see: 'A bag.', right: 'not named', ok: true }] });
-    expect(await look([first, JSON.stringify({ see: 'The wick is not lit.', right: 'A' })])).toEqual([{ name: 'a.jpg', why: 'The wick is not lit.' }]);
-    expect(await look([first, JSON.stringify({ see: 'It is lit.', right: 'B' })])).toEqual([]);
-    expect(await look([null])).toBeNull();
+    expect(await look([first, JSON.stringify({ see: 'The wick is not lit.', right: 'A' })])).toEqual({ doubts: [{ name: 'a.jpg', why: 'The wick is not lit.' }], unseen: [] });
+    expect(await look([first, JSON.stringify({ see: 'It is lit.', right: 'B' })])).toEqual({ doubts: [], unseen: [] });
+    expect(await look([null])).toEqual({ doubts: [], unseen: ['a.jpg', 'b.jpg'] });
+    expect(await look([JSON.stringify({ photos: [{ see: 'A flame.', right: 'named', ok: true }] })], 'b.jpg')).toEqual({ doubts: [], unseen: ['b.jpg'] });
   });
 });
 
@@ -112,4 +114,13 @@ it('keeps a doubt that nobody weighed', async () => {
   expect(await weigh(JSON.stringify({ remarks: [{ see: 'A pale ring is there.', holds: true }, { see: 'Fine.', holds: false }] }))).toEqual([{ place: null, why: 'A pale ring is there.' }]);
   expect(await weigh('{"remarks": []}')).toEqual(doubts);
   expect(await weigh(null)).toEqual(doubts);
+});
+
+it('knows a photo that was turned or mirrored, and tells whoever weighs a doubt about it', async () => {
+  // Light at the left, a dark block at the top.
+  const photo = drawn(80, 60, (x, y) => (y < 20 && x > 50 ? [20, 20, 20, 255] : [240 - x * 2, 200, 180, 255])), turned = drawn(60, 80, (x, y) => { const at = ((59 - x) * 80 + y) * 4; return [photo.data[at]!, photo.data[at + 1]!, photo.data[at + 2]!, 255]; }), lighter = { ...photo, data: photo.data.map((one, n) => (n % 4 === 3 ? one : one + 12)) };
+  expect([turnedFrom(photo, turned)?.includes('a quarter to the right'), turnedFrom(photo, photo), turnedFrom(photo, lighter)]).toEqual([true, null, null]);
+  let words = '';
+  await weighed('Stand them upright', { before: photo, given: null, name: 'a.jpg', now: turned, turned: turnedFrom(photo, turned)! }, [{ place: null, why: 'It lies on its side.' }], { files: ['a.jpg'], others: [] }, (question) => { ({ words } = question); return Promise.resolve(null); });
+  expect(words).toContain('done on purpose');
 });

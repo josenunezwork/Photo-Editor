@@ -47,12 +47,14 @@ const draftWords = (words: string): string => (words === PROGRAM_BOX_COPY.change
 
 const page = Object.values(import.meta.glob<string>('/src/lib/automation/programBox/kit/PAGE.md', { eager: true, query: '?raw', import: 'default' }))[0] ?? '';
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
-interface Seen { readonly files: readonly File[] | null; readonly document: Document | null; readonly look: Glance; readonly writer: ProgramWriter; readonly port: ProgramBoxPort; /** With the photo tools; null where they cannot be had, and for many files. */ readonly photos: PhotoWay | null }
+interface Seen { readonly files: readonly File[] | null; readonly document: Document | null; readonly look: Glance; readonly writer: ProgramWriter; readonly port: ProgramBoxPort; /** With the photo tools; null where they cannot be had, and for many files. */ readonly photos: PhotoWay | null; /** Somebody else can look at what was made of files, or said of them, before the person sees it. */ readonly hasEyes: boolean }
 /** A result as it stands: what the face shows, and what Keep keeps. */
 interface Result { readonly program: string; readonly over: readonly File[] | null; readonly results: readonly ProgramBoxResult[]; readonly outcome: ProgramBoxOutcome; readonly lines: readonly string[]; readonly doubts: readonly AskFaceDoubt[]; readonly draft: ProgramBoxDraft | null; readonly isFirstThree: boolean;
   /** Files it had not come to, when it ended early. */ readonly others?: readonly File[]; /** What Keep has put into Downloads already. */ readonly saved: Set<ProgramBoxResult>; /** The whole picture behind its new layer: a file, when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null; /** Its layers are on the photo. */ isLaid?: boolean }
+/** What a turn came to. `notes`: for the person, beside what the program says. */
+type Ended = PhotoEnd | (WrittenProgram & { readonly notes?: readonly string[] }) | Awaited<ReturnType<typeof import('./photoRoad').lookOverFiles>>;
 /** One turn while it runs: what is finished in it outlives its end. */
-interface Turn { readonly over: readonly File[] | null; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<PhotoEnd>) | null }
+interface Turn { readonly over: readonly File[] | null; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<Ended>) | null }
 
 const unsavedFile = ({ over }: Pick<Result, 'over'>, result: ProgramBoxResult): UnsavedFile => ({ result, from: result.kind === 'move' ? over?.find(({ name }) => name === result.from) ?? null : null, subject: over });
 /** What a result is without its layers. */
@@ -92,15 +94,15 @@ export function programRoad(actions: CanvasActions): AskRoad {
       // A file that cannot be looked at is no reason to say that nobody is connected.
       const look: Glance = await (over ? glanceAtFiles(over, port, signal) : document ? glanceAtOpen(document) : Promise.resolve(null)).catch(() => null) ?? { words: 'Nothing could be read.', pictures: [], open: null };
       if (signal.aborted) return null;
-      const can = over === files ? await (await import('./photoPorts')).photoToolsCan(signal).catch(() => null) : null, road = can?.ask ? await import('./photoRoad') : null;
-      const photos = await road?.photoWay(files, document, can!.paint && usePaidImageGenerationPreference.getState().choice !== false, port, signal).catch(() => null) ?? null;
+      const can = await (await import('./photoPorts')).photoToolsCan(signal).catch(() => null), road = can?.ask ? await import('./photoRoad') : null;
+      const photos = over === files ? await road?.photoWay(files, document, can!.paint && usePaidImageGenerationPreference.getState().choice !== false, port, signal).catch(() => null) ?? null : null, hasEyes = photos !== null || (road !== null && files !== null);
       if (signal.aborted) return null;
-      const mine: Seen = { files, document: files ? null : document, look, writer, port, photos }, shown = (photos ?? mine).look.pictures;
+      const mine: Seen = { files, document: files ? null : document, look, writer, port, photos, hasEyes }, shown = (photos ?? mine).look.pictures;
       seen = mine;
-      const { leastEdge = null } = photos?.look ?? {}, isWhole = photos ? leastEdge !== null && leastEdge <= road!.MOST_EDGE : look.isWhole === true;
+      const { leastEdge = null } = (photos ?? mine).look, isWhole = hasEyes ? leastEdge !== null && leastEdge <= road!.MOST_EDGE : look.isWhole === true;
       return {
-        short: `${COPY.short(writerName(writer), shown.length)}${photos && writer.id !== 'claude' ? COPY.looksToo(road!.LOOKER) : ''}`, pictures: shown.map(({ jpeg }) => jpeg),
-        full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [PROGRAM_BOX_COPY.marked] : []), ...(photos && pictures ? [road!.photoSends(photos, files)] : [])].join('\n'),
+        short: `${COPY.short(writerName(writer), shown.length)}${hasEyes && shown.length > 0 && writer.id !== 'claude' ? COPY.looksToo(road!.LOOKER) : ''}`, pictures: shown.map(({ jpeg }) => jpeg),
+        full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [PROGRAM_BOX_COPY.marked] : []), ...(hasEyes && pictures && shown.length > 0 ? [road!.photoSends(photos, files)] : [])].join('\n'),
         text: wish => `${writer.id === 'claude' ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(photos && wish.pictures ? road!.photoPage(page, photos.canPaint) : page, taskFor(mine, wish, []), [], PROGRAMS_FOR_A_WISH)}`,
       };
     },
@@ -154,7 +156,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   };
   /** A turn ended before its end. What it finished stands; else the result from before; `words` say why, and are all there is when there is nothing. */
   const endEarly = (was: Turn | null, words: string | null, error: unknown = null): void => {
-    const some = was && finishedOf(was, error);
+    const some = was && (!was.stands || stood) && finishedOf(was, error);
     if (some) { was.before?.draft?.drop(); show(some, words, true); return; }
     // What was paid in a turn that is stopped is remembered; it takes the place of nothing the person had.
     if (was?.stands && !stood) { void standing(was, was.stands); return; }
@@ -164,10 +166,10 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     send(words === null ? { kind: 'done', how: 'stopped' } : { kind: 'done', how: 'gave up', words });
   };
   /** The result that a turn on the photo road had in hand: it is made, perhaps paid, and only its look or its mend is missing. */
-  const standing = async (was: Turn, end: () => Promise<PhotoEnd>): Promise<void> => {
+  const standing = async (was: Turn, end: () => Promise<Ended>): Promise<void> => {
     const mine = stop;
     send({ kind: 'started', who: null });
-    const one = await end().then(made => resultOf(was, made, made, mine.signal)).catch(() => null);
+    const one = await end().then(made => resultOf(was, made, 'isSame' in made ? made : null, mine.signal)).catch(() => null);
     if (mine !== stop) { if (one && typeof one !== 'string') one.draft?.drop(); return; }
     was.stands = null;
     if (one && typeof one !== 'string') { was.before?.draft?.drop(); show(one, COPY.soFar, true); } else endEarly(was, one);
@@ -180,7 +182,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   };
 
   /** A finished run as the person sees it, its layers lying on the photo as a draft. In words: why it cannot be shown. */
-  const resultOf = async ({ goesOn, isFirstThree, over, record: { looked, stoppedAt, unread } }: Turn, { doubts, outcome, program }: WrittenProgram | PhotoEnd, made: PhotoEnd | null, signal: AbortSignal): Promise<Result | string> => {
+  const resultOf = async ({ goesOn, isFirstThree, over, record: { looked, stoppedAt, unread } }: Turn, { doubts, notes = [], outcome, program }: Ended, made: PhotoEnd | null, signal: AbortSignal): Promise<Result | string> => {
     const { document } = useEditorStore.getState(), { answer, printed } = outcome, results = [...goesOn?.results ?? [], ...outcome.results], layers = outcome.results.filter((one): one is LayerResult => one.kind === 'layer');
     if (made?.isSame) return COPY.noChange;
     const isGone = layers.length > 0 && (!document || document !== seen?.document), draft = isGone ? TROUBLE.changed : document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, signal, hinder, { frame: made?.frame ?? null, hidesPhoto: made?.hidesPhoto ?? false }) : null;
@@ -189,7 +191,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       const files = [...results.filter(({ kind }) => kind !== 'layer'), ...(made?.picture ? [made.picture] : [])];
       return files.length === 0 ? draftWords(draft) : { program, over: goesOn?.over ?? over, results: files, outcome: { ...outcome, results: files }, lines: [draftWords(draft), COPY.filesStay], doubts: made?.doubts ?? [], draft: null, picture: null, isFirstThree, saved: goesOn?.saved ?? new Set() };
     }
-    const lines = [answer ? plainSay(answer.say) : printed, ...(layers.length > 0 && seen?.look.isMarked ? [PROGRAM_BOX_COPY.onlyMarked] : []), ...(made?.notes ?? []), ...notesOf(results), ...(over ? recordOf(over, new Set([...looked, ...results.flatMap(one => (one.kind === 'move' ? [one.from] : []))]), unread, [], answer?.say, stoppedAt) : []), ...(over && results.length > 0 ? [COPY.originals] : [])].filter(Boolean);
+    const lines = [answer ? plainSay(answer.say) : printed, ...(layers.length > 0 && seen?.look.isMarked ? [PROGRAM_BOX_COPY.onlyMarked] : []), ...notes, ...notesOf(results), ...(over ? recordOf(over, new Set([...looked, ...results.flatMap(one => (one.kind === 'move' ? [one.from] : []))]), unread, [], answer?.say, stoppedAt) : []), ...(over && results.length > 0 ? [COPY.originals] : [])].filter(Boolean);
     return { program, over: goesOn?.over ?? over, results, outcome: { ...outcome, results }, lines: results.length === 0 && lines.length === 0 ? [NOTHING_CAME] : lines, doubts: doubts.map(why => (typeof why === 'string' ? { why } : why)), draft, picture: made?.picture ?? null, isFirstThree, saved: goesOn?.saved ?? new Set() };
   };
 
@@ -224,13 +226,21 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
           read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; },
         });
       }
-      const written = made ?? (leaving
+      let written: Ended = made ?? (leaving
         ? await writeProgram({ ask: leaving.ask, look: gearOf(writer.id).look, lookAt: outcome => glanceAtOutcome(outcome, leaving.open, over ?? [], port, signal), page, pictures, signal, task, run: text => run(text), onStep: (step) => { if (!signal.aborted) says.step(step); } })
         : { program: before!.program, outcome: await run(before!.program), doubts: [] });
       if (signal.aborted) return;
       const { answer } = written.outcome;
       if (answer?.did === 'ask') { now = null; question = { asked: answer.say, program: written.program }; send({ kind: 'asks', question: answer.say }); return; }
       if (answer?.did === 'refuse') { fail(plainSay(answer.say), mine); return; }
+      if (!made && leaving && over && seen.hasEyes && look.pictures.length > 0 && wish.pictures) {
+        const road = await import('./photoRoad'), first = written as WrittenProgram;
+        desk ??= road.photoDesk(wish.files, null, closed.signal);
+        was.stands = () => Promise.resolve(first);
+        written = await road.lookOverFiles({ ask: leaving.ask, desk, files: over, first, live: says, page, pictures: look.pictures, port, run: text => run(text), send, signal, task, wish: [wish.words, ...answers.map(({ said }) => said)].join('\n') });
+        was.stands = null;
+        if (signal.aborted) return;
+      }
       const one = await resultOf(was, written, made, signal);
       if (signal.aborted) { if (typeof one !== 'string') one.draft?.drop(); return; }
       if (typeof one === 'string') { was.stands = null; fail(one, mine); return; }
@@ -266,7 +276,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       if (priced && hasPaid() && !now?.stands) { priced(false); return; }
       endEarly(halt(), null);
     },
-    holds: () => stood !== null || now?.stands != null || (now !== null && !now.isFirstThree && now.finished.forPerson(now.over?.map(({ name }) => name) ?? []).length > 0) || hasPaid(),
+    holds: () => stood !== null || (now?.stands != null && !now.isFirstThree) || (now !== null && !now.isFirstThree && now.finished.forPerson(now.over?.map(({ name }) => name) ?? []).length > 0) || hasPaid(),
     still(words) {
       if (refuses(words)) return;
       answers = [...answers, question ? { asked: question.asked, said: words } : { asked: `${COPY.wrong}\n${last?.program ?? ''}`, said: words }];
@@ -296,10 +306,10 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     },
     drop() { stands = false; closed.abort(); halt(); last?.draft?.drop(); stood?.draft?.drop(); last = null; stood = null; },
     leave() {
-      const was = halt(), some = was && finishedOf(was, null), files = [some, stood].flatMap(one => (one ? asFiles(one).map(result => unsavedFile(one, result)) : []));
+      const was = halt(), some = was && !was.stands && finishedOf(was, null), files = [some, stood].flatMap(one => (one ? asFiles(one).map(result => unsavedFile(one, result)) : []));
       if (files.length > 0) leaveBehind([...filesLeftBehind(), ...files.filter(({ result }) => result !== onTheWay?.result)]);
       // Made, perhaps paid, and not looked at yet: its photo may be gone, so it goes on as a file.
-      if (was?.stands) void was.stands().then(({ isSame, outcome: { results }, picture }) => { if (!isSame) leaveBehindToo([...results.filter(({ kind }) => kind !== 'layer'), ...(picture ? [picture] : [])].map(result => unsavedFile(was, result))); }, () => undefined);
+      if (was?.stands && !was.isFirstThree) void was.stands().then((end) => { const { outcome: { results } } = end, { isSame, picture } = 'isSame' in end ? end : { isSame: false, picture: null }; if (!isSame) leaveBehindToo([...results.filter(({ kind }) => kind !== 'layer'), ...(picture ? [picture] : [])].map(result => unsavedFile(was, result))); }, () => undefined);
       this.drop();
     },
   };

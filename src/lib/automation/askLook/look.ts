@@ -56,6 +56,8 @@ export interface Finished {
   readonly given: Pixels | null;
   /** What our program read of the file, which a picture does not show or shows wrongly. */
   readonly known: string;
+  /** It is a given photo that was turned or mirrored (turned.ts), in words. */
+  readonly turned?: string;
   /** Where things and words were laid on it. */
   readonly laid?: readonly Box[];
 }
@@ -90,7 +92,7 @@ function reachesOver(laid: readonly Box[]): Box[] {
   return laid.flatMap((over, n) => laid.slice(0, n).flatMap((under) => { const part = both(over, under), share = size(part) / size(over); return size(over) < size(under) && share > 0.02 && share < 0.98 ? [part] : []; }));
 }
 
-function walkOver(wish: string, { before, given, known, laid = [], name, now }: Finished): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
+function walkOver(wish: string, { before, given, known, laid = [], name, now, turned }: Finished): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
   const shown = view(now, '', undefined, MOST_EDGE - FRAME * 2), seen = [...(given ? [{ pixels: given, words: 'the given pictures, small, on one sheet' }] : []), ...(before ? [{ pixels: before, words: 'the one this comes from, as it was given' }] : [])];
   const placeOf = (at: unknown): Place | null => {
     if (!Array.isArray(at) || at.length !== 4 || !at.every((one) => typeof one === 'number' && Number.isFinite(one))) return null;
@@ -101,7 +103,7 @@ function walkOver(wish: string, { before, given, known, laid = [], name, now }: 
   return {
     question: {
       for: 'result', page: WALK_PAGE, pictures: [...seen.map(({ pixels }) => view(pixels, '', undefined, MOST_EDGE).pixels), framed(shown.pixels)],
-      words: [`The person said: ${quoted(wish)}`, `The finished picture is “${name}”, ${dimensionText(now.width, now.height)}. ${[...seen.map(({ words }) => words), 'the finished one, in the red frame'].map((words, n) => `Picture ${(n + 1).toString()}: ${words}.`).join(' ')}`, over, known && `${KNOWN}\n${known}`].filter(Boolean).join('\n\n'),
+      words: [`The person said: ${quoted(wish)}`, `The finished picture is “${name}”, ${dimensionText(now.width, now.height)}. ${[...seen.map(({ words }) => words), 'the finished one, in the red frame'].map((words, n) => `Picture ${(n + 1).toString()}: ${words}.`).join(' ')}`, over, turned, known && `${KNOWN}\n${known}`].filter(Boolean).join('\n\n'),
     },
     read: (answer) => {
       const raw = answered(answer), [asked, stands, whole, first] = ['asked', 'stands', 'whole', 'first'].map((part) => (raw ? saidIn(raw[part]) : null));

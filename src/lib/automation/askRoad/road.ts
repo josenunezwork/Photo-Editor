@@ -5,16 +5,18 @@
  */
 import { view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { lookAgain } from '@/lib/automation/askLook/again';
 import { gainOf } from '@/lib/automation/askLook/better';
 import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { signsOf as measuredIn } from '@/lib/automation/askLook/signs';
 import { breakerFor } from '@/lib/automation/crafts/providerBreaker';
 import type { Look } from '@/lib/automation/program/programLook';
-import { keptIn, PROGRAMS_AFTER_A_LOOK, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
+import { keptIn, picturesFor, programIn, promptFor, PROGRAMS_AFTER_A_LOOK, type EarlierTry, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
 import { writeProgram, WriterError, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
-import { signsOf } from '@/lib/automation/programBox/seenWords';
+import { namesOf } from '@/lib/automation/programBox/manyNames';
+import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
 import type { ToolPorts } from './contract';
 import { finishedIn, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
@@ -43,7 +45,7 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   /** Hears of what stands so far, each time that changes: who stops now keeps this, and what was paid for it. Without `looks` nobody has looked yet. */
   readonly onStands?: (stands: Omit<RoadEnd, 'memory'>) => void;
 }
-export interface RoadEnd extends WrittenProgram { /** Of each finished picture that was looked at close; what is still in doubt is told to the person. */ readonly looks: readonly Looked[]; readonly memory: Memory }
+export interface RoadEnd extends WrittenProgram { /** Of each finished picture that was looked at close; what is still in doubt is told to the person. */ readonly looks: readonly Looked[]; readonly memory: Memory; /** For the person, after a second look: what nobody looked at again. Without it there was none. */ readonly notes?: readonly string[] }
 
 /** Programs the small model writes before the large one is asked. */
 const BY_THE_SMALL = 2;
@@ -68,7 +70,41 @@ function lane<A extends unknown[], T>(most: number, work: (...all: A) => Promise
 }
 /** One that is busy is asked again a little later: nobody mends a program for that. One that stays away is let be for a while. */
 const breaker = (): ReturnType<typeof breakerFor> => breakerFor((error) => (error instanceof NotSent ? { kind: 'busy', afterMs: error.afterMs } : null));
-const inLanes = ({ ask, cutout, paint, ...more }: ToolPorts): ToolPorts => ({ ...more, cutout: lane(1, cutout), ask: lane(4, breaker()(ask)), ...(paint ? { paint: lane(4, breaker()(paint)) } : {}) });
+export const askInLanes = (ask: ToolPorts['ask']): ToolPorts['ask'] => lane(4, breaker()(ask));
+const inLanes = ({ ask, cutout, paint, ...more }: ToolPorts): ToolPorts => ({ ...more, cutout: lane(1, cutout), ask: askInLanes(ask), ...(paint ? { paint: lane(4, breaker()(paint)) } : {}) });
+
+/** Without an answer nobody has looked: that is told, and the result is not lost with it. */
+export const eyesOf = (ask: ToolPorts['ask'], signal: AbortSignal) => async (question: Omit<ModelAsk, 'model'>): Promise<string | null> => { try { return (await ask({ ...question, model: 'small' }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return null; throw error; } };
+
+const NOT_AGAIN = (names: readonly string[]): string => `Not looked at a second time: ${namesOf(names, 5)}.`;
+export interface AgainOver extends Pick<RoadJob, 'glance' | 'jpeg' | 'lists' | 'onStage' | 'page' | 'pictures' | 'signal' | 'task' | 'wish'> {
+  readonly first: WrittenProgram; readonly files: readonly string[]; readonly photo: RoadJob['photo'];
+  readonly ask: ReturnType<typeof eyesOf>; readonly write: (prompt: string, pictures: readonly SeenPicture[]) => Promise<string>; readonly run: (program: string) => Promise<ProgramBoxOutcome>;
+  readonly finished: (outcome: ProgramBoxOutcome) => Promise<readonly Finished[]>;
+}
+/** The second look at a result that nobody has looked at close yet (askLook/again.ts), and one more program when it finds something. A finished result is never lost by it. */
+export async function seenAgain({ ask, files, finished, first, glance, jpeg, lists, onStage, page, photo, pictures, run, signal, task, wish, write }: AgainOver): Promise<Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program'>> {
+  try {
+    const { looks, one, signs, told, unseen } = await lookAgain({
+      wish, files, lists, first, kept: first.doubts, finished, photo, ask,
+      signsIn: async (outcome) => signsOf((await glance(outcome, 1)).words).map(signForPerson),
+      anew: async (doubt, close): Promise<WrittenProgram | null> => {
+        const earlier: EarlierTry[] = [{ program: first.program, happened: doubt, pictures: close && pictures.length ? [{ jpeg: await jpeg(close), width: close.width, height: close.height }] : [] }];
+        try {
+          onStage('mending');
+          const program = programIn(await write(promptFor(page, task, earlier, 1), picturesFor(pictures, earlier)));
+          if (program === '') return null;
+          onStage('running');
+          return { program, outcome: await run(program), doubts: [] };
+        } catch (error) { if (signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer)) throw error; return null; }
+      },
+    });
+    return { program: one.program, outcome: one.outcome, doubts: signs, looks: [...looks.filter(({ doubts }) => doubts?.length), ...told.doubts.map(({ name, why }): Looked => ({ name, doubts: [{ place: null, why }], close: { places: [], isPair: false, ground: null } }))], notes: unseen.length ? [NOT_AGAIN(unseen)] : [] };
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return { ...first, looks: [], notes: [NOT_AGAIN(first.outcome.results.length ? first.outcome.results.map(({ name }) => name) : files)] };
+  }
+}
 
 /** What its writer reads and sees of a result that would be sent back. `isWorse`: than one before it, whose close pictures are worth the room more. */
 async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean): Promise<Look> {
@@ -89,8 +125,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   const { files, glance, jpeg, lists, look: gear, memory = newMemory(), onStage, onStands, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
   const judged: (Omit<RoadEnd, 'doubts' | 'memory'> & { /** Of its program, as the writer knows it. */ readonly number: number })[] = [];
   let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false;
-  /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
-  const look = async (question: Omit<ModelAsk, 'model'>): Promise<string | null> => { try { return (await ports.ask({ ...question, model: 'small' }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return null; throw error; } };
+  const look = eyesOf(ports.ask, signal);
   /** The best so far, with its pictures. */
   let standing: { readonly one: (typeof judged)[number]; readonly finished: readonly Finished[] } | null = null;
   /** A doubt can be wrong, and then its mend costs a good result: a newer one takes the place only when less was found against it, and the same judge, who sees both side by side, does not like the older one better. */
@@ -150,5 +185,14 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
     if (!judged.length || signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer)) throw error;
     return best();
   }
-  return judged.some(({ outcome }) => outcome === end.outcome) ? best() : { ...end, looks: [], memory };
+  if (judged.some(({ outcome }) => outcome === end.outcome)) return best();
+  const plain: RoadEnd = { ...end, looks: [], memory };
+  if (end.outcome.answer?.did !== 'done') return plain;
+  onStands?.(plain);
+  const seen = await seenAgain({
+    ask: look, files, first: end, glance, jpeg, lists, onStage, page, photo, pictures, signal, task, wish,
+    finished: (outcome) => finishedIn(together(outcome), files, photo, lists), run: (text) => runInPasses(text, { ...job, ports, memory }),
+    write: (prompt, shown) => write(prompt, shown, written >= BY_THE_SMALL ? 'large' : 'small', signal),
+  });
+  return { ...seen, memory };
 }
