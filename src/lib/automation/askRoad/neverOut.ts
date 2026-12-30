@@ -14,12 +14,21 @@ import { nameOf } from './unasked';
 
 /** A pixel is another one from so many of 255 on, which saving does not do; and less than this share of them is no change that a person sees. */
 const OTHER = 24, SEEN = 0.0002;
+/** A gentle change of light moves no pixel that far, but all of an area to one side; what saving does to it evens out. Areas so many to a side, and so many of 255. */
+const AREAS = 24, MOVED = 3.5;
 /** Whether it is a given photo as it was. Alone that is no fault: the photo may have been right already. */
 export const isUntouched = (now: Pixels, given: readonly Pixels[]): boolean => given.some((one) => {
   if (one.width !== now.width || one.height !== now.height) return false;
+  const sums = new Float64Array(AREAS * AREAS * 4), { height, width } = now;
   let other = 0;
-  for (let at = 0; at < now.data.length; at += 4) if ([0, 1, 2, 3].some((c) => Math.abs(one.data[at + c]! - now.data[at + c]!) > OTHER)) other += 1;
-  return other < SEEN * now.width * now.height;
+  for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) {
+    const area = (Math.floor(y * AREAS / height) * AREAS + Math.floor(x * AREAS / width)) * 4;
+    let isOther = false;
+    for (let c = 0; c < 4; c += 1) { const by = now.data[at + c]! - one.data[at + c]!; sums[area + c]! += by; if (by > OTHER || by < -OTHER) isOther = true; }
+    if (isOther) other += 1;
+  }
+  const most = MOVED * width * height / AREAS ** 2;
+  return other < SEEN * width * height && !sums.some((sum) => Math.abs(sum) > most);
 });
 
 /** What a look says of a picture whose thing is not there any more. */

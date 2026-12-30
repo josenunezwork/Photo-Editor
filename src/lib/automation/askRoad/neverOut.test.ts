@@ -22,6 +22,8 @@ it('never hands out an empty picture, or one that a look calls blank, and says s
 it('never hands out the photo as it was with words that something was done, but lets one stand that was right already', () => {
   const saved = plain((x) => (x > 20 && x < 80 ? [x * 2 + 3, 42, 90] : [240, 240, 240])), left = end(['a.png'], [{ place: null, why: 'The writing is still on the mug.', isMissed: true } as Doubt]), untouched = new Set(['a.png']);
   expect([isUntouched(saved, [photo]), isUntouched(white, [photo])]).toEqual([true, false]);
+  // Warmer by a little everywhere: no pixel is far from what it was, and yet something was done.
+  expect(isUntouched({ ...photo, data: photo.data.map((one, n) => (n % 4 === 0 ? one + 9 : n % 4 === 2 ? one - 9 : one)) }, [photo])).toBe(false);
   expect(withoutHeld(left, judged({ looks: left.looks, untouched })).outcome.answer?.say).toMatch(/^It was not done, and your photo is as it was: the writing/u);
   expect(withoutHeld(end(['a.png']), judged({ untouched })).outcome.results.length).toBe(1);
 });
