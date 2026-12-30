@@ -21,7 +21,7 @@ export interface ToldProduct extends Pick<Box, 'left' | 'top'> {
 /** Enlarged more than this it is softer than the others, which one sees; the person is told and decides. The size of a set is chosen a little below it, so that no usual photo gets there; past `MOST_LARGER` the size is too large for the set, and a single photo is told to be very soft; past `NEVER_LARGER` nothing of it can be seen any more, and it is not made. */
 export const SOFT = 1.8, MOST_LARGER = 3, NEVER_LARGER = 5;
 
-export const SET_KIT = `const told__ = JSON.parse(await readText('${TOLD}')), own__ = told__.own || {}, placed__ = {}, laid__ = {}, answer__ = answer, newFile__ = newFile;
+export const SET_KIT = `const told__ = JSON.parse(await readText('${TOLD}')), own__ = told__.own || {}, placed__ = {}, laid__ = {}, answer__ = answer, newFile__ = newFile, given__ = files.filter((name) => !['${CUT}', '${TOLD}'].includes(name)), photos__ = files.photos.filter((name) => given__.includes(name));
 const blank__ = (width, height, left, top) => ({width, height, left, top, data: new Uint8ClampedArray(width * height * 4)});
 const cutOut = async () => {
   if (told__.none) throw new Error(told__.none);
@@ -73,7 +73,7 @@ const lower__ = (at, height) => Math.round((at || 0) + (own__.lower || 0) * heig
 `;
 
 /** A doc of the kit lets nobody change it, so the program gets one that passes everything on. */
-const WATCH = `{ const newFile = (size) => {
+const WATCH = `{ const files = Object.freeze(Object.assign(given__, {photos: Object.freeze(photos__)})), newFile = (size) => {
   const doc = newFile__(size), add = (p, how = {}) => {
     const left = Math.round(how.left ?? p.left ?? 0), top = Math.round(how.top ?? p.top ?? 0), y = p.set__ || p.shade__ ? lower__(top, size.height) : top;
     if (p.set__) { Object.assign(placed__, {left, top: y, right: left + p.width, bottom: y + p.height}); laid__.p = p; }
