@@ -46,7 +46,7 @@ export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, s
   let usd = 0;
   const no = (say: string): Tooled<Pixels> => ({ ok: false, usd, say: `imagine “${words}”: ${say}` });
   if (!ports.paint) return no('there is no image model here. Do it with the kit, or let `answer` say that it cannot be done.');
-  const area = sentOf(at, photo), here = cut(photo, area), full = opaque(here), fits = wholePart(here);
+  const area = sentOf(at, photo), here = cut(photo, area), full = opaque(here), fits = wholePart(here, ports.by);
   if (!fits) return no('the picture is too long and narrow for the image model. Name one place of it with `at`.');
   const part = sized(full, fits.size), { patch: drawn, usd: cost } = await ports.paint({ part, hole: new Uint8Array(part.width * part.height).fill(1), whole: true, asDrawn: true, others: see.map((one) => scaled(opaque(one), MOST_EDGE)), words: drawWords('', words, see.length > 0), attempt: 1, shape: fits.shape }, signal);
   usd += cost;

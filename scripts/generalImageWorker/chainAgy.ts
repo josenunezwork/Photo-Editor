@@ -3,6 +3,7 @@
  * (agyImageService.ts); here stand only the books of a job in steps and what the person is told.
  */
 import { randomBytes } from 'node:crypto';
+import { PLAN_SHAPES } from '@/lib/automation/askChain/part';
 import { AGY_IMAGE_NOMINAL_CEILING_MICROS } from '@/lib/shell/agyPlan';
 import { GENERAL_IMAGE_SERVICE_FAILURE_COPY } from '@/lib/automation/generalImage/errors';
 import { AGY_IMAGE_EXECUTION_REVISION, createAgyImageService, type AgyImageService } from './agyImageService';
@@ -48,7 +49,7 @@ export function agyPainter(agy: Pick<AgyImageService, 'draw' | 'status'>, { call
   };
 
   async function paint({ height, key, others, png, shape, whole, width, words }: Parameters<SendPicture>[0], isKept: Promise<void>): ReturnType<SendPicture> {
-    const missing = await why(never);
+    const missing = (PLAN_SHAPES as readonly string[]).includes(shape) ? await why(never) : 'Antigravity does not draw in this shape.';
     if (missing !== null) throw told(missing, { notSent: true, isRefusal: true });
     const assignmentId = `chain-${key.slice(0, 24)}-${randomBytes(6).toString('hex')}`, images = [png, ...others].map((bytes) => ({ bytes, extension: 'png' as const }));
     let isBegun = false, free: () => void;
