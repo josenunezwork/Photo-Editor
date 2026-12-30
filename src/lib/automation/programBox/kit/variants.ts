@@ -459,6 +459,8 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
   const unique = nameColumn(tools.names, columns, all), cell = (row: ListRow, column: string): string => row[columns.find((one) => plain(one) === plain(column)) ?? ''] ?? '';
   const nameOf = (row: ListRow, at: number): string => { const number = (at + 1).toString().padStart(2, '0'); return safe(typeof name === 'function' ? String(name(row, at + 1)) : name && !holes.length ? cell(row, name) : name ? name.replaceAll(/\{([^}]+)\}/gu, (_, column: string) => (column === 'number' ? number : cell(row, column))) : unique ? row[unique] ?? '' : number) || number; };
   const looks = new Map<Caution, string[]>(), left = new Map<string, string[]>(), made: Variant[] = [], wrong: { name: string; why: string }[] = [], taken = new Set<string>(), told = new Set<string>(patterns.flatMap(({ made: one, notes }) => [...notes, ...(one?.notes ?? [])]));
+  /** They are kept to the end for the overview, which shows many of them smaller. */
+  const toShow = rows.length * patterns.length, edge = toShow > 300 ? 240 : toShow > 60 ? 420 : 900;
   let photo: { name: string; picture: Promise<Picture> } | null = null;
   const photoNamed = (wanted: string): Promise<Picture> => { if (photo?.name !== wanted) photo = { name: wanted, picture: tools.readPicture(wanted) }; return photo.picture; }, note = <K>(notes: Map<K, string[]>, key: K, own: string): void => { notes.set(key, [...notes.get(key) ?? [], own]); };
   for (const [at, row] of rows.entries()) for (const { made: one, size } of patterns) {
@@ -476,7 +478,7 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
     if (!kinds.includes('psd')) for (const sentence of doc.noted) told.add(sentence);
     await tools.makeRoom?.();
     if (!faults.length) { for (const caution of new Set(cautions.includes('cut') ? cautions.filter((other) => other !== 'busy') : cautions)) note(looks, caution, own); for (const layer of empty) note(left, layer, own); }
-    const small = resize(shown, { width: 900, height: 900, fit: 'inside' }), by = small.width / picture.width;
+    const small = resize(shown, { width: edge, height: edge, fit: 'inside' }), by = small.width / picture.width;
     made.push({ name: own, row, size: one.size, faults, picture: small.width < picture.width ? small : picture, places: places.map((place) => ({ left: place.left * by, top: place.top * by, right: place.right * by, bottom: place.bottom * by })) });
   }
   const not = patterns.filter(({ why }) => why !== null), count = rows.length * patterns.length, done = made.length - wrong.length, some = (names: readonly string[]): string => `${names.slice(0, 30).join(', ')}${names.length > 30 ? ` and ${(names.length - 30).toString()} more` : ''}`, stays = placedIn(first.all()).filter(({ layer }) => layer.kind === 'text' && !pairs.some((pair) => pair.layer.record === layer.record)).map(({ layer }) => `“${layer.name}” (${inLine(layer.text ?? '').slice(0, 40)})`);
