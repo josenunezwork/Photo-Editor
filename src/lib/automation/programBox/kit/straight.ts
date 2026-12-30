@@ -16,9 +16,9 @@ function sampleRgb(photo: Picture, x: number, y: number): readonly [number, numb
 }
 
 /** Finds where the straight edge from `a` to `b` really runs by fitting a line through the strongest color steps within `reach`. */
-export function findEdge(photo: Picture, a: Corner, b: Corner, reach: number): Segment | null {
+function findEdge(photo: Picture, a: Corner, b: Corner, reach: number): Segment {
   const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  if (long < 1) return null;
+  if (long < 1) return [a, b];
   const dx = (b[0] - a[0]) / long, dy = (b[1] - a[1]) / long, nx = -dy, ny = dx;
   const sideMean = (x: number, y: number, sign: number, from: number): readonly [number, number, number] => {
     let r = 0, g = 0, bl = 0;
@@ -50,7 +50,7 @@ export function findEdge(photo: Picture, a: Corner, b: Corner, reach: number): S
       if (near > most) { most = near; slope = k; intercept = m; }
     }
   }
-  if (most < 20) return null;
+  if (most < 20) { slope = 0; intercept = 0; }
   const point = (t: number): Corner => {
     const off = slope * t + intercept;
     return [a[0] + dx * t + nx * off, a[1] + dy * t + ny * off];
@@ -76,7 +76,7 @@ export function straight(photo: Named, corners: readonly Corner[], size: Straigh
   const height = inRange(size?.height, 1, 30_000, `${place}height`, 'It is in pixels.');
 
   const reach = Math.max(6, Math.round(Math.max(source.width, source.height) * 0.018));
-  const sides = checked.map((one, n): Segment => findEdge(source, one, checked[(n + 1) % 4]!, reach) ?? [one, checked[(n + 1) % 4]!]);
+  const sides = checked.map((one, n) => findEdge(source, one, checked[(n + 1) % 4]!, reach));
   const refined = checked.map((one, n): Corner => {
     const found = meet(sides[(n + 3) % 4]!, sides[n]!);
     return Number.isFinite(found[0]) && Number.isFinite(found[1]) && Math.hypot(found[0] - one[0], found[1] - one[1]) < reach * 2.5 ? found : one;

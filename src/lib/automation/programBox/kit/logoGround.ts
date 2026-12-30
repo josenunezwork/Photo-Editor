@@ -53,7 +53,9 @@ export function freeLogo(logo: Picture, ground?: LogoGround): Picture {
     labels.forEach((label, p) => { if (label && !isSign[whole.labels[p]!]) goes[label] = 1; });
   }
 
-  const out = data.slice(), base = matte.map((one) => LINEAR[one]!), isGone = (p: number): boolean => goes[labels[p]!] === 1;
+  const out = data.slice(), base = matte.map((one) => LINEAR[one]!), isGone = (p: number): boolean => goes[labels[p]!] === 1, farOf = (p: number): number => base.reduce((sum, one, c) => sum + (LINEAR[data[p * 4 + c]!]! - one) ** 2, 0);
+  // What a JPEG leaves round lettering is not ink: far paler than the ink itself, and with none beside it.
+  const inks = Array.from({ length: 20_000 }, (_, n) => Math.floor((n + 0.5) / 20_000 * width * height)).filter((p) => !flat[p]).map(farOf).sort((a, b) => a - b), noise = (inks[inks.length >> 1] ?? 0) * 0.02;
   for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) {
     if (isGone(p)) { out[p * 4 + 3] = 0; continue; }
     // A pixel at the edge is a mix of the ground and the ink next to it: only its ink stays.
@@ -62,10 +64,11 @@ export function freeLogo(logo: Picture, ground?: LogoGround): Picture {
       if (x + dx < 0 || y + dy < 0 || x + dx >= width || y + dy >= height) continue;
       const q = p + dy * width + dx;
       if (isGone(q)) { atEdge = true; continue; }
-      const far = base.reduce((sum, one, c) => sum + (LINEAR[data[q * 4 + c]!]! - one) ** 2, 0);
+      const far = farOf(q);
       if (far > most) { most = far; ink = q; }
     }
     if (!atEdge || !most) continue;
+    if (most < noise) { out[p * 4 + 3] = 0; continue; }
     const share = base.reduce((sum, one, c) => sum + (LINEAR[data[p * 4 + c]!]! - one) * (LINEAR[data[ink * 4 + c]!]! - one), 0) / most;
     if (share >= 0.97) continue;
     out.set([0, 1, 2].map((c) => encodeLinear(LINEAR[data[ink * 4 + c]!]!)), p * 4);
