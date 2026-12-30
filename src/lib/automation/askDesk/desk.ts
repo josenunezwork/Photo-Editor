@@ -13,6 +13,7 @@ import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun'
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { isRecord } from '@/lib/guards';
 
+import { rimView } from './rimPlaces';
 import { BESIDE_EDGE, difference, placeOf, ruled, VIEW_EDGE } from './ruled';
 
 type Outside = Exclude<ProgramBoxResult, { kind: 'layer' | 'move' | 'picture' }>;
@@ -24,9 +25,11 @@ export interface DeskFiles { readonly names: readonly string[]; readonly read: (
 export interface DeskJob extends Omit<PassJob, 'isLast' | 'run' | 'standsBy' | 'without'> {
   readonly files: readonly string[];
   readonly run: (program: string, tools: ProgramBoxTools, desk: DeskFiles) => Promise<ProgramBoxOutcome>;
+  /** Whether each run shows the rim of what it kept, enlarged where it is worst. */
+  readonly rims?: boolean;
 }
 
-const MOST_HELD = 1_500_000_000, MOST_LOOKS = 6;
+const MOST_HELD = 1_500_000_000, MOST_LOOKS = 6, MOST_RIMS = 2;
 const DIED: Readonly<Partial<Record<ProgramBoxError['code'], string>>> = {
   time: 'It ran longer than a minute and was ended. Do less in one program, or work on a part, or on a smaller copy.',
   memory: 'It needed too much memory. Work on a part, or on a smaller copy.',
@@ -116,12 +119,23 @@ export class Desk {
     }
     const names = this.take(caught), gone = this.makeRoom();
     return {
-      ...(trouble ? { isError: true as const } : {}), pictures: [],
+      ...(trouble ? { isError: true as const } : {}), pictures: this.job.rims ? await this.rims(names) : [],
       words: [
         trouble ? `${trouble}\n${names.length ? `Kept before that: ${names.map((name) => this.saysOf(name)).join(' · ')}. ` : ''}What was kept earlier is still there.` : `It ran to its end in ${since()}.${names.length ? ` Kept: ${names.map((name) => this.saysOf(name)).join(' · ')}` : ''}`,
         ...(printed ? [`It printed:\n${printed}`] : !trouble && !names.length ? ['It kept and printed nothing.'] : []), ...(gone.length ? [`Too much was kept, so the oldest is gone: ${gone.join(', ')}.`] : []),
       ].join('\n'),
     };
+  }
+
+  /** The rims of what was just kept, a finished picture before a cut, two at most. */
+  private async rims(names: readonly string[]): Promise<Shown[]> {
+    const out: Shown[] = [], photos = (await Promise.all(this.job.files.slice(0, 4).map((name) => this.job.photo(name)))).filter((one): one is Pixels => one !== null);
+    for (const name of [...names].sort((a, b) => Number(/^result/iu.test(b)) - Number(/^result/iu.test(a)))) {
+      const kept = this.pictures.get(name);
+      if (!kept || out.length >= MOST_RIMS) continue;
+      for (const photo of photos) { const view = rimView(kept.pixels, kept.facts, photo); if (view) { out.push({ pixels: view.pixels, shows: `${name}: ${view.shows}` }); break; } }
+    }
+    return out;
   }
 
   /** A given photo or a kept picture, by its name with or without an ending. */

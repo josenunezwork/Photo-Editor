@@ -183,7 +183,7 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     if (exact && isCutOff) break;
     if (exact) before = ports.bought?.of(asked, reaches, words) ?? null;
     if (before && !before.cover) { why.push(`The image model was paid for its outline before (“${before.words}”), and nothing could be read from what it drew.`); break; }
-    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: by, sam: ports.sam ?? null }, signal);
+    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye: ports.isOwnJudge ? null : eye, find: by, sam: ports.sam ?? null }, signal);
     const endsThere = one.ok && one.report.cutOff.length > 0;
     isCutOff = endsThere;
     if (one.ok) reaches = boxOf(one);
@@ -199,7 +199,7 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
       if (before && look.read && !look.read.isRight && (look.read.isIt || names(look.read.inside, words))) doubt = look.read.faults;
       else if (look.read && !look.read.isRight) { no(look.read.isIt ? 'it' : 'other', `A look at its outline says: ${look.read.see}.`); continue; }
       if (look.read?.isSolid) pixels = solid(photo, one);
-    } else if (one.use === 'look') {
+    } else if (one.use === 'look' && !ports.isOwnJudge) {
       // Which thing it is and whether it is whole are asked side by side: the second answer counts only for the very outline it was asked about.
       const early = compared(photo, asked, one), said = readWhole(early.small, early.cover, words, eye, signal);
       said.catch(() => undefined);
@@ -216,6 +216,7 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     const said = `${saidOf(words, made)}${before ? `. That outline was bought for “${before.words}” and is not paid again` : ''}`;
     // The finders share their mistakes and a look is small: last, the photo itself says whether the edge can be right.
     const fault = exact ? '' : sureCut({ photo, one });
+    if (ports.isOwnJudge && one.use === 'look') { const wrong = wrongIn(photo, made, null); return { ok: true, usd, made, said: `${said}. Nobody has looked at it yet but you: see whether all of it is there and nothing else, along its rim${wrong.length ? `. In the photo's own pixels a program doubts: ${toldWrong(wrong)}` : ''}${fault ? `. It was measured: ${fault}` : ''}` }; }
     if (fault) return { ok: true, usd, made, said: `${said}. It was measured: ${fault}. Look at it there. The person reads of it beside the result, so \`answer\` says nothing of it`, doubt: `Please look close: ${fault}.` };
     return doubt ? { ok: true, usd, made, said: `${said}. A look at it says: ${doubt}. Look yourself: if that is so, go another way than cutOut; if not, use it. Either way let \`answer\` say it`, doubt: `The outline of ${words} was bought once and not again. A look at it found: ${doubt}.` } : { ok: true, usd, made, said };
   }

@@ -152,7 +152,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       if (typeof given.program !== 'string' || !given.program.trim()) return { words: 'run needs a program.', pictures: [], isError: true };
       const ran = await desk.run(given.program), views = Array.isArray(given.look) && given.look.length ? await desk.look(given.look) : null;
       onStands?.(standing() ?? endOf(outcomeOf([], 'refuse', ''), []));
-      return views ? { ...ran, words: [ran.words, views.words].filter(Boolean).join('\n'), pictures: views.pictures } : ran;
+      return views ? { ...ran, words: [ran.words, views.words].filter(Boolean).join('\n'), pictures: [...ran.pictures, ...views.pictures] } : ran;
     }
     if (name === 'look') return desk.look(given.views ?? given);
     if (name === 'finish') return finish(given);
