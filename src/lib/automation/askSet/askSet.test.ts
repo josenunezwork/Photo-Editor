@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 
-import { howEven, measureSetPhoto, standsOut, usualOf } from './measure';
+import { howEven, isOddSize, measureSetPhoto, standsOut, usualOf } from './measure';
 import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
 import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
 import { runSet, withEdges } from './runSet';
@@ -34,6 +34,10 @@ describe('what makes a set', () => {
     const same = [0, 1, 2, 3].map(() => factsOf({ box: [100, 100, 300, 340] })), odd = factsOf({ box: [100, 40, 300, 280] }), dark = factsOf({ box: [100, 100, 300, 340], ground: 150 }), usual = usualOf([...same, odd, dark]);
     expect(howEven(same).all).toBe(1); expect(howEven([...same, odd, dark]).all).toBeCloseTo(4 / 6);
     expect(standsOut(odd, usual)[0]!.words).toBe('stands higher than the others'); expect(standsOut(dark, usual)[0]!.trait).toBe('ground');
+  });
+  it('takes one smaller product for a mistake only where the others are of one size', () => {
+    const mug = factsOf({ box: [100, 100, 300, 340] }), small = factsOf({ box: [120, 150, 280, 340] }), pen = factsOf({ box: [180, 200, 220, 300] });
+    expect([isOddSize(small, [mug, mug, mug, mug, small]), isOddSize(mug, [mug, mug, mug, mug, small]), isOddSize(pen, [mug, mug, small, pen])]).toEqual([true, false, false]);
   });
 });
 

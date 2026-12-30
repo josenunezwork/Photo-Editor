@@ -1,0 +1,35 @@
+# The new Ask gives what is good, names what is not, and hands out no empty picture, no torn outline and no silent end
+
+Status: proposed, lane widefix, 30 December 2026. It works only in the new Ask, which is off unless a person turns it on.
+
+## What was decided
+- **A refused cut is kept, and at the end somebody looks once more** (`askRoad/goodEnough.ts`). The strict look refuses for any flaw. When no
+  cutter passed, the small model sees the photo and the refused cut on a strong flat ground and says good, small or bad. Good goes out;
+  small goes out with the flaw named. A cut that holds a neighbor never does. Loose crumbs are taken off first, and where the look
+  saw holes, the same cut with its holes filled is asked about first (`withoutHoles.ts`). One question more, only after a refusal.
+- **An outline by hand is not handed out when a look faulted it** on a new ground, or missed what was asked (`neverOut.ts`). The photo stays,
+  the person reads what was wrong and what helps: a photo where it lies free, their own cut with Quick Selection, a hard edge from an image model.
+- **An empty picture never goes out.** That is measured, not asked: 99.7 % one color where the photo shows more. Neither does one of which
+  a look says that the thing is gone or the page is blank, whatever else it answered.
+- **A set gives its good photos and names the others** (`withoutOne.ts`). One photo that cannot be cut no longer ends all: in the last try the
+  program runs without it. A photo of which nothing was made without a word is a fault that its writer hears.
+- **"The backgrounds stay" is no wish for cut-outs**: such a set is not sent through the machinery for one look (`setRunWords.ts`).
+- **A crop is held against what the photo is about** (`cropCuts.ts`): its box is found in the photo and in the crop. Cut off, the writer hears it and
+  the person too if it stays, unless they asked for a part. A side the photo itself ends counts only at the top, where a head is.
+- **A box around what goes is an eye's box** (`acrossEdge.ts`). The corner of a neighbor in it stays, the end of the thing that sticks out goes.
+  Both need a hard edge against the ground there; on rock, water and folds the rule holds back. Where what stays was drawn over what goes, only that stays
+  which hangs together with the rest of it (`clearMark.ts`).
+- **On an even ground the light runs through from edge to edge** (`programBox/kit/clear.ts`): a curve fitted right around the place, and what it leaves over at the edges
+  run out over it. Grain is taken only from pieces without an edge. That ended the smudges on mugs.
+- **A rest is cleared on top.** "A small m is still there" used to refuse the whole filling; now its writer clears the rest on the picture that was made.
+- **Every end has words**: what happened, that the photo is as it was, and what to do.
+
+## What it rests on
+PROOF
+
+## What was tried and dropped
+- Filling an even ground from the app's side as well: the box takes those places first, so it was a second copy of the same thing.
+- Running the light through without the fitted curve: right on the mug, but it flattened a round highlight by 11 steps of 255.
+
+## What stays weak
+WEAK

@@ -64,12 +64,14 @@ export function acrossEdge(photo: Pixels, mark: Uint8Array): Across | null {
   };
   const border = far.reduce((sum, step) => sum + Number(step === 1), 0), room = inside.reduce((sum, is) => sum + is, 0), outer = new Set<number>(), stays = new Uint8Array(wide * high), ends = new Uint8Array(wide * high), loose: number[][] = [];
   let crumbs = 0;
+  const broad = new Set<number>(), rims = new Uint8Array(wide * high);
   far.forEach((step, at) => {
     if (!step || step === 255 || !isThing[at] || outer.has(at)) return;
     const piece = pieceOf(at, false, outer), over = piece.flatMap((one) => (far[one] === 1 ? beside(one, cells).filter((to) => inside[to] && isThing[to] && off(one, to) < GOES_ON) : []));
     const most = piece.reduce((sum, one) => Math.max(sum, far[one]!), 0);
     if (!over.length) { crumbs += 1; if (most <= FAR + LETTER) loose.push(piece); return; }
     if (most > FAR) {
+      for (const one of piece) broad.add(one);
       if (piece.filter((one) => far[one] === 1).length > CORNER * border) return;
       const corner = [...new Set(over)], own = piece.filter((one) => corner.some((to) => Math.max(Math.abs(one % wide - to % wide), Math.abs(Math.floor(one / wide) - Math.floor(to / wide))) < AROUND)), few = own.filter((_, n) => n % Math.max(1, Math.ceil(own.length / 200)) === 0), isOwn = (one: number): boolean => few.some((to) => off(one, to) < OWN), found = new Set(corner.filter(isOwn));
       for (const one of found) for (const to of beside(one, cells)) if (inside[to] && isThing[to] && !found.has(to) && isOwn(to)) found.add(to);
@@ -82,11 +84,13 @@ export function acrossEdge(photo: Pixels, mark: Uint8Array): Across | null {
     if (piece.length < LEAST) return;
     if (within >= piece.length && isEdged(new Set(piece), false)) for (const one of piece) ends[one] = 1; else loose.push(piece);
   });
-  if (crumbs > ROUGH) ends.fill(0);
-  if (!stays.includes(1) && !ends.includes(1)) return null;
+  // A thing that lies right at the edge of the box has its thin rim outside of it, where plain ground begins right behind that.
+  for (const at of far.keys()) if (inside[at] && isThing[at] && !stays[at]) for (const to of beside(at, cells)) if (far[to] === 1 && !broad.has(to) && beside(to, cells).flatMap((one) => (far[one] === 2 ? [one, ...beside(one, cells)] : [])).every((one) => far[one]! < 2 || !isThing[one])) rims[to] = 1;
+  if (crumbs > ROUGH) { ends.fill(0); rims.fill(0); }
+  if (!stays.includes(1) && !ends.includes(1) && !rims.includes(1)) return null;
   const near = stepsFrom(ends, wide, high, LETTER);
   for (const piece of loose) if (piece.some((one) => near[one] !== 255)) for (const one of piece) ends[one] = 1;
   // The soft rim of an end goes with it.
   const rim = stepsFrom(ends, wide, high, 1);
-  return { neighbors: mark.map((is, p) => Number(is && stays[cellOf(p)])), ends: mark.map((is, p) => Number(!is && rim[cellOf(p)] !== 255)) };
+  return { neighbors: mark.map((is, p) => Number(is && stays[cellOf(p)])), ends: mark.map((is, p) => Number(!is && (rim[cellOf(p)] !== 255 || rims[cellOf(p)]! > 0))) };
 }

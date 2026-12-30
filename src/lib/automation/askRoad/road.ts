@@ -125,9 +125,11 @@ const faultIn = (step: Step, looks: readonly Looked[]): string | null => looks.f
 /** Something of what was to go is still there. Then the filling is no bad one, it only did not reach that far, and the rest can be taken away on top of it. */
 const REST = /\b(?:remnants?|left ?overs?|left over|remains?|remaining|residue|traces?|fragments?|still (?:visible|there|shows?|left|in place|partly)|(?:is|are|was|were) (?:still )?left\b)/iu;
 const STILL_THERE = (why: string): string => `clear: it was filled, but something of what was to go is still there, says somebody who looked at it: ${why} Take that away too: \`clear\` once more on the picture it made, with a box of its own around the rest and some ground on each side.`;
+/** A picture or an outline was paid for. The cent for a look at a free cut-out is no reason to hand out what is bad. */
+const hasBought = ({ outlines, paid }: Memory): boolean => paid.pictures > 0 || [...outlines.values()].some((all) => all.length > 0);
 /** A filling is free, so it is never kept with a fault in it: the photo stays as it is, and the person hears what a clean one needs. What was paid for, and the good ones of many, stay with their doubts. */
 function withoutBadFill(end: RoadEnd, filled: readonly Step[]): RoadEnd {
-  const { outcome } = end, why = outcome.results.length === 1 && ![...end.memory.steps.values()].some(({ usd }) => usd > 0) ? filled.map((step) => faultIn(step, end.looks)).find((one) => one !== null) : undefined;
+  const { outcome } = end, why = outcome.results.length === 1 && !hasBought(end.memory) ? filled.map((step) => faultIn(step, end.looks)).find((one) => one !== null) : undefined;
   return why ? { ...end, looks: [], outcome: { ...outcome, results: [], answer: { did: 'refuse', value: null, say: NOT_CLEAN(why) } } } : end;
 }
 
