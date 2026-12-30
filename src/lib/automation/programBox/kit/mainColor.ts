@@ -13,8 +13,8 @@ const HUES = 24, BESIDE = 2, NOISE = 0.2;
 /** Of the strength of the main color, a pixel with less than the first has none of it and one with more than the second is all of it. One stronger than the main color itself varies is a thing of its own, like a brown boot on pink paper: so much above it at least, and so many times what nine of ten pixels stay within. */
 const NONE = 0.15, ALL = 0.45, ABOVE = 0.35, TIMES = 1.6, WITHIN = 0.9;
 
-/** A ground hangs together. An island of its color that is smaller than this share of it lies on a thing, as print or a flower does; its soft rim is so wide. */
-const ISLAND = 0.05, RIM = 2;
+/** A ground hangs together. An island of its color that is smaller than this share of it is a gap that it shows through, or print and flowers on a thing: only who sees the photo can tell. Below the second share it is a speck, and stays. The soft rim is so wide. */
+const ISLAND = 0.05, SPECK = 0.004, RIM = 2, MOST_NAMED = 8;
 
 /** The picture in a place of a photo, or null when this is no place. */
 export function pictureIn(photo: Named, place: unknown): Named | null {
@@ -23,8 +23,8 @@ export function pictureIn(photo: Named, place: unknown): Named | null {
   return isOutline(place) ? traced(photo, 'this place', place) : null;
 }
 
-/** What has the main color of it. */
-export function ofMainColor(part: Named, labOf: (r: number, g: number, b: number) => Lab): Named {
+/** What has the main color of it. `gaps`: boxes in which it shows through a thing, in the pixels of the photo that `part` is of. */
+export function ofMainColor(part: Named, photo: Named, gaps: unknown, labOf: (r: number, g: number, b: number) => Lab): Named {
   const { data } = part, weights = new Float64Array(HUES), all: { readonly hue: number; readonly a: number; readonly b: number }[] = [];
   const colorAt = (at: number): { readonly a: number; readonly b: number } => { const [l, a, b] = labOf(data[at]!, data[at + 1]!, data[at + 2]!), light = Math.max(l, NOISE); return { a: a / light, b: b / light }; };
   let seen = 0;
@@ -49,16 +49,25 @@ export function ofMainColor(part: Named, labOf: (r: number, g: number, b: number
     const one = colorAt(at), share = (one.a * a + one.b * b) / strong;
     is[at / 4] = Math.min(1, Math.max(0, (share - NONE) / (ALL - NONE)), Math.max(0, 1 + (most - share) / ABOVE));
   }
-  const kept = groundOf(is, part.width, part.height);
+  const kept = groundOf(is, part, [part.left - photo.left, part.top - photo.top], gapsIn(gaps));
   for (let p = 0; p < is.length; p += 1) out[p * 4 + 3] = out[p * 4 + 3]! * is[p]! * kept[p]!;
   return { ...part, data: out };
 }
-/** 1 where the ground and its rim are, 0 on islands. */
-function groundOf(is: Float32Array, width: number, height: number): Uint8Array {
-  const { labels } = labelComponents(Uint8Array.from(is, (one) => Number(one > 0.5)), width, height, 4), sizes = new Map<number, number>(), out = new Uint8Array(is.length);
-  for (const label of labels) if (label) sizes.set(label, (sizes.get(label) ?? 0) + 1);
-  const least = [...sizes.values()].reduce((most, one) => Math.max(most, one), 0) * ISLAND;
-  for (let p = 0; p < out.length; p += 1) out[p] = Number(labels[p]! > 0 && sizes.get(labels[p]!)! >= least);
+const gapsIn = (gaps: unknown): readonly number[][] | null => {
+  if (gaps === undefined || gaps === null) return null;
+  const all = boxIn(gaps) ? [boxIn(gaps)] : Array.isArray(gaps) ? gaps.map(boxIn) : [null];
+  if (all.includes(null)) throw new Error('recolor(photo, box, color, {gaps}): `gaps` is a list of boxes, seen(photo, [left, top, right, bottom]), or [] when there are none.');
+  return all as number[][];
+};
+/** 1 where the ground and its rim are, 0 on islands that are no gaps. */
+function groundOf(is: Float32Array, { height, width }: Named, [offX, offY]: readonly [number, number], gaps: readonly number[][] | null): Uint8Array {
+  const { components, labels } = labelComponents(Uint8Array.from(is, (one) => Number(one > 0.5)), width, height, 4), out = new Uint8Array(is.length);
+  const most = components.reduce((all, { pixels }) => Math.max(all, pixels), 0), islands = components.filter(({ pixels }) => pixels < most * ISLAND && pixels >= most * SPECK).sort((one, other) => other.pixels - one.pixels);
+  const boxOf = ({ box: { height: high, width: wide, x, y } }: (typeof components)[number]): number[] => [x + offX, y + offY, x + wide + offX, y + high + offY];
+  if (!gaps && islands.length) throw new Error(`recolor(photo, box, color): that color also lies by itself in ${islands.length === 1 ? 'one place' : `${islands.length.toString()} places`}, in the photo's own pixels: ${islands.slice(0, MOST_NAMED).map((one) => `[${boxOf(one).join(', ')}]`).join(', ')}. Look at the photo: where the ground shows through a gap, as in a handle or a loop, give those boxes, {gaps: [[…], […]]}; print, flowers and the like on a thing stay when they are not named; {gaps: []} when none is a gap.`);
+  const isGap = (one: (typeof components)[number]): boolean => { const [l, t, r, b] = boxOf(one) as [number, number, number, number], x = (l + r) / 2, y = (t + b) / 2; return (gaps ?? []).some(([left, top, right, bottom]) => x >= left! && x <= right! && y >= top! && y <= bottom!); };
+  const goes = new Set(components.filter((one) => one.pixels >= most * ISLAND || isGap(one)).map(({ id }) => id));
+  for (let p = 0; p < out.length; p += 1) out[p] = Number(goes.has(labels[p]!));
   for (let turn = 0; turn < RIM; turn += 1) {
     const was = out.slice();
     for (let p = 0; p < out.length; p += 1) if (!was[p] && is[p]! > 0 && is[p]! <= 0.5 && ((p % width && was[p - 1]) || (p % width < width - 1 && was[p + 1]) || was[p - width] || was[p + width])) out[p] = 1;

@@ -148,7 +148,7 @@ export function recolor(photo: Named, place: readonly number[] | readonly (reado
 export function recolor(first: Named, second: Named | string | readonly number[] | readonly (readonly number[])[], third?: string | RecolorOptions, fourth?: RecolorOptions): Named {
   if (typeof second === 'string' && typeof third !== 'string') { const thing = checkedPicture(first), { parts, rest } = keptParts(third ?? {}, thing); return rest === thing ? recolorAlone(first, second) : partsBack(recolorOnPhoto(first, rest, second), first, parts); }
   const place = typeof third === 'string' ? pictureIn(first, second) : null;
-  if (typeof third === 'string' && place) { const { parts, rest } = keptParts(fourth ?? {}, place); return partsBack(recolorOnPhoto(first, ofMainColor(rest, rgbToOklab), third), first, parts); }
+  if (typeof third === 'string' && place) { const { parts, rest } = keptParts(fourth ?? {}, place); return partsBack(recolorOnPhoto(first, ofMainColor(rest, first, fourth?.gaps, rgbToOklab), third), first, parts); }
   if (typeof third === 'string') { const thing = checkedPicture(second as Named), { parts, rest } = keptParts(fourth ?? {}, thing); return partsBack(recolorOnPhoto(first, rest === thing ? second as Named : rest, third, thing), first, parts); }
   throw new Error("recolor takes (thing, '#rrggbb') or (photo, thing, '#rrggbb'), and then {keep: [what stays]}.");
 }

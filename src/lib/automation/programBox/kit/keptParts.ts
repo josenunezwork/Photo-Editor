@@ -2,7 +2,7 @@
 import { change, checkedPicture, readColor, type Picture } from './pictures';
 import type { Named } from './setting';
 
-export interface RecolorOptions { readonly keep?: Named | string | readonly (Named | string)[] }
+export interface RecolorOptions { readonly keep?: Named | string | readonly (Named | string)[]; /** Only with a place: where the ground shows through a thing. */ readonly gaps?: unknown }
 type Tone = readonly [number, number, number];
 
 /** A print is told by its color where that is so much nearer than the color of the thing, in all its light and shade. */
