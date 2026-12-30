@@ -3,6 +3,7 @@ import { Check } from 'lucide-react';
 
 import type { AskFaceDoubt, AskFaceNew } from '@/lib/automation/askFace/askFace';
 import type { AskLivePicture, AskLiveTile } from '@/lib/automation/askLive/askLiveEvents';
+import { isList } from '@/lib/automation/programBox/manyNames';
 import { AskLivePictureView } from '@/ui/canvas/ask-live-lazy/AskLivePictureView';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 
@@ -56,8 +57,9 @@ export function AskFaceTable({ bottom, doubts, fresh, isOver, left, onAnswer, on
   useEffect(() => { inHand.current?.scrollIntoView?.({ block: 'nearest' }); }, [hand]);
   // What a person has to look at now stands at the top.
   useEffect(() => { if ((hasDoubts || isOver) && scroll.current) scroll.current.scrollTop = 0; }, [hasDoubts, isOver]);
-  const made = tiles.filter(({ is }) => is === 'made'), untouched = tiles.filter(({ is }) => is !== 'made'), isMixed = isOver && !few && made.length > 0 && untouched.length > 0;
-  const lots = isMixed ? [{ name: COPY.untouched(untouched.length), of: untouched }, { name: COPY.changed(made.length), of: made }].sort((one, other) => one.of.length - other.of.length) : [{ name: '', of: tiles }];
+  // A list of colors or prices that pictures were made by was used: nothing had to be done with it.
+  const made = tiles.filter(({ is }) => is === 'made'), untouched = tiles.filter(({ is, name }) => is !== 'made' && (!isList(name) || made.some((one) => isList(one.name)))), isMixed = isOver && !few && made.length > 0 && untouched.length > 0;
+  const lots = isMixed ? [{ name: COPY.untouched(untouched.length), of: untouched }, { name: COPY.changed(made.length), of: made }].sort((one, other) => one.of.length - other.of.length) : [{ name: '', of: isOver && made.length ? tiles.filter((one) => made.includes(one) || untouched.includes(one)) : tiles }];
   return (
     <div className="absolute inset-0 z-[8] bg-canvas" data-ask-face-table={tiles.length} style={{ paddingBottom: bottom }}>
     <div className="h-full overflow-y-auto px-6 py-5" ref={scroll}>
