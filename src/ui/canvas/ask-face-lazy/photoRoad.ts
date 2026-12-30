@@ -267,6 +267,7 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
       madeWith.set(outcome, [...steps]);
       return outcome;
     },
+    onMended: (was, now) => { madeWith.set(now, madeWith.get(was) ?? []); },
     onStands: (one) => { fresh = []; if (!signal.aborted) onStands(() => endOf(one)); },
     ...(own && flat !== null ? { together: (outcome: ProgramBoxOutcome) => together(outcome, flat, own) } : {}),
   }).catch((error: unknown) => {

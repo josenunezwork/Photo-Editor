@@ -8,6 +8,7 @@ import { CAREFUL, signsOf } from '@/lib/automation/programBox/seenWords';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { lightMoved } from './lightMoved';
+import { shadowThere } from './shadowThere';
 
 /** More than these are not looked at one by one; that is told, never passed over. */
 export const MOST_LOOKED_AT = 6;
@@ -34,6 +35,12 @@ function lightSaid(name: string, was: Pixels, now: Pixels): string {
   return `A program measured: ${isGround ? 'the ground' : 'the larger part'} of “${name}” is ${much} than in the photo, and ${isGround ? 'what stands on it' : 'the rest'} has the light it had: the picture as a whole did not get ${by < 0 ? 'darker' : 'lighter'}. Where they asked for another color there, that is right; where they did not, it is wrong.`;
 }
 
+/** A plain shadow is passed over by whoever looks at the whole. Measured is only that one is there, not that it is a good one. */
+function shadowSaid(name: string, was: Pixels | null, now: Pixels): string {
+  const by = shadowThere(was, now);
+  return by === null ? '' : `A program measured: below the foot of what stands in “${name}” the ground is now up to ${by.toString()} of 255 darker than elsewhere. So a shadow is there: do not say that it is missing. Whether it looks right is yours to see.`;
+}
+
 /** Somebody who names a size, or wants it small, gets it. */
 const NAMES_A_SIZE = /\d{3}|\b(?:small|half|quarter|shrink|reduce|resize|thumb|icon|web|e?-?mail)/iu;
 /** A program that worked on a small copy hands back a small photo, and nobody asked for that. */
@@ -52,6 +59,6 @@ export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly
     // The only photo in its own size, and nothing laid on it: it is that photo, however much its light has moved.
     const isIt = best !== undefined && given.length === 1 && best.was.width === width && best.was.height === height && !laid?.length, turn = laid?.length ? undefined : given.flatMap((was) => { const words = turnedFrom(was, now); return words ? [{ was, words }] : []; })[0], before = turn?.was ?? (best && (isIt || best.share >= LEAST_LEFT) ? best.was : null);
     const drift = before && !turn ? lightSaid(name, before, now) : '';
-    return { name, now, before, given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift].filter(Boolean).join('\n\n'), ...(turn ? { turned: turn.words } : {}), ...(laid ? { laid } : {}) };
+    return { name, now, before, given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift, shadowSaid(name, turn ? null : before, now)].filter(Boolean).join('\n\n'), ...(turn ? { turned: turn.words } : {}), ...(laid ? { laid } : {}) };
   });
 }
