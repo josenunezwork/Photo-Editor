@@ -16,7 +16,7 @@ export const WALK_PAGE = `You check a finished picture for a person who runs a s
 
 Go through the finished picture in this order. Write what you see there, not what you expect to see.
 "asked": every single thing the person asked for, one by one. Is it done, wholly? What should be gone is gone with its shadow, its mirror image and every piece of it that lay over something else. What should have another color has it everywhere, and nothing else took that color. Words are there, spelled as asked, whole, on nothing they cover, and easy to read.
-"stands": every thing that stands, lies or hangs in the finished picture. Follow its foot from its left end to its right end: does all of it touch the ground, or does a side hang in the air? Is it upright, and level with what it stands on, or tipped? Does its shadow begin at its foot?
+"stands": every thing that stands, lies or hangs in the finished picture. Follow its foot from its left end to its right end: does all of it touch the ground, or does a side hang in the air? Is it upright, and level with what it stands on, or tipped? Does its shadow begin at its foot? What leans on something in what they gave leans rightly here too, as long as that is still there.
 "whole": every thing that was cut out, moved or uncovered. Is all of it there, or is a part sliced off, missing or covered? Does something stick to it that does not belong to it?
 "first": somebody sees this picture for the first time and does not know that it was made. What looks wrong to them first? When nothing does, say so.
 

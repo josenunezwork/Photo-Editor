@@ -21,6 +21,8 @@ import { opaque } from './opaque';
 const LEAST_SIDE = 16;
 /** Light on the ground, and no thing: it has no edge that anybody could cut along, least of all for money. */
 const LIGHT = /^(?:(?:the|its|their|a|an|only|soft|pale|faint|whole)\s+)*(?:reflections?|mirror images?|mirroring|shadows?|shine|glow)\b/iu;
+/** The same named along with a thing: the thing alone is cut out. */
+const WITH_LIGHT = /,?\s+(?:and|with|plus|including|(?:together|along) with)\s+(?:(?:the|its|their|a|an|all|soft|pale|faint|whole)\s+)*(?:reflections?|mirror images?|shadows?|shine|glow)(?=$|[,.]|\s+(?:on|in|under|below|beneath|beside|behind|from|and)\b).*$/iu;
 const MAGENTA = [214, 0, 170];
 /** The long side of the copy that is compared part by part. */
 const COPY = 1000;
@@ -70,8 +72,8 @@ function solid(photo: Pixels, { left, pixels, report: { cutOff }, top }: CutThin
 
 const saidOf = (words: string, { box, cutOff, exact, foot }: Thing): string => `cutOut “${words}”: ${(box.right - box.left).toString()} × ${(box.bottom - box.top).toString()} at [${[box.left, box.top].join(', ')}], stands on y ${foot.toString()}${cutOff.length ? `, cut off by the photo itself at the ${cutOff.join(' and the ')}` : ''}${exact ? '; its edge came from the image model' : ''}`;
 
-export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
-  const asked = within(box, photo), why: string[] = [];
+export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal) => {
+  const asked = within(box, photo), why: string[] = [], words = given.replace(WITH_LIGHT, '');
   if (asked.right - asked.left < LEAST_SIDE || asked.bottom - asked.top < LEAST_SIDE) return { ok: false, usd: 0, say: `cutOut “${words}”: The box holds nothing of the picture. A box is [left, top, right, bottom].` };
   if (LIGHT.test(words)) return { ok: false, usd: 0, say: `cutOut “${words}”: that is light on the ground and no thing with an edge. \`recolor(photo, thing, color)\` changes it along with its thing, \`shadow\` makes a new one, and \`imagine\` takes one away.` };
   let usd = 0;

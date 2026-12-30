@@ -38,3 +38,14 @@ it('fills what is half there in a solid thing before it is looked at part by par
   await run('no');
   expect(paint).toHaveBeenCalled();
 });
+
+it.each([
+  ['the pink bar on the right together with its faint reflection on the table below it', 'the pink bar on the right'],
+  ['the mug and its soft shadow', 'the mug'],
+  ['the oak frame with its shadow box', 'the oak frame with its shadow box'],
+  ['the jar with its lid', 'the jar with its lid'],
+])('cuts “%s” out as “%s”', async (words, thing) => {
+  const cut = vi.fn(() => Promise.resolve({ ok: false, say: 'x' }));
+  await cutOut({ photo: blank(200, 200), words, box: { left: 0, top: 40, right: 140, bottom: 160 } }, { cutout: vi.fn(), cut, ask: vi.fn() } as unknown as ToolPorts, new AbortController().signal);
+  expect(cut).toHaveBeenCalledWith(expect.objectContaining({ thing }), expect.anything());
+});
