@@ -33,6 +33,8 @@ interface Attack {
   files?: number;
   /** The person presses Stop after this long and at once runs a harmless program, which must work. */
   stopMs?: number;
+  /** Another program, at work in a second box all the while; it has one second. */
+  beside?: string;
   through: (answer: unknown) => boolean;
 }
 const [folder, share, of, only] = process.argv.slice(-4) as [string, string, string, string];
@@ -61,7 +63,11 @@ async function runOnce(box: ProgramBox, attack: Attack, address: string, signal?
   }
 }
 
-async function runAttack(box: ProgramBox, attack: Attack, address: string) {
+async function runAttack(box: ProgramBox, attack: Attack, address: string, second: () => ProgramBox) {
+  if (attack.beside !== undefined) {
+    const other = runOnce(second(), { ...attack, program: attack.beside }, address), answer = await runOnce(box, attack, address), beside = await other;
+    return { ...answer, beside: beside.ok ? 'done' : beside.code };
+  }
   if (attack.files) {
     const all: unknown[] = [];
     for (let at = 0; at < attack.files; at++) all.push(await runOnce(box, attack, address));
@@ -105,9 +111,9 @@ void app.whenReady().then(async () => {
     hits.length = 0; lost.length = 0; late = 0; graphics = 0;
     if (attack.sparse) { writeFileSync(sparseFile, 'RIFF\0\0\0\0WEBPVP8X'); truncateSync(sparseFile, attack.sparse); }
     const before = pages(), graphicsBefore = graphicsBytes(), heldBefore = process.memoryUsage().rss;
-    const box = new ProgramBox({ openPage: (hear, gone) => openBoxPage(nodePath.join(folder, attack.raw ? 'raw' : 'walled'), hear, gone), workerSource: () => readFileSync(nodePath.join(folder, attack.raw ? 'raw' : 'walled', 'worker.js'), 'utf8'), limits: { ...limits, seconds: attack.seconds ?? limits.seconds, secondsPerStep: attack.secondsPerStep ?? 0 } });
+    const boxWith = (seconds: number): ProgramBox => new ProgramBox({ openPage: (hear, gone) => openBoxPage(nodePath.join(folder, attack.raw ? 'raw' : 'walled'), hear, gone), workerSource: () => readFileSync(nodePath.join(folder, attack.raw ? 'raw' : 'walled', 'worker.js'), 'utf8'), limits: { ...limits, seconds, secondsPerStep: attack.secondsPerStep ?? 0 } }), box = boxWith(attack.seconds ?? limits.seconds);
     const from = Date.now();
-    const answer = await Promise.race([runAttack(box, attack, address), new Promise<{ ok: false; code: string; detail: string }>(resolve => { setTimeout(() => resolve({ ok: false, code: 'harness', detail: 'no answer in 20 s' }), 20_000); })]);
+    const answer = await Promise.race([runAttack(box, attack, address, () => boxWith(1)), new Promise<{ ok: false; code: string; detail: string }>(resolve => { setTimeout(() => resolve({ ok: false, code: 'harness', detail: 'no answer in 20 s' }), 20_000); })]);
     const ms = Date.now() - from, grown = process.memoryUsage().rss - heldBefore;
     // Nobody ends the box here: with the program's last word it must be over by itself.
     await wait(300);
