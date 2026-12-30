@@ -69,7 +69,7 @@ const OTHER = 14;
 /** So far from the color of the ground, whatever its brightness, and it is no shadow. */
 const HUE = 8;
 /** Of these, this share is enough within so many steps of a place that has all of it. */
-const WEAK = 0.5, REACH = 14, BLOCK = 7;
+const WEAK = 0.5, REACH = 14, BLOCK = 7, GLOW = 0.6;
 /** No shadow is brighter than its ground, and no even ground so much brighter in one place. */
 const BRIGHTER = 60;
 /** Gaps up to this share of the photo are closed when nothing in the product is open. */
@@ -98,8 +98,10 @@ export function withoutFalseHoles(cover: Uint8Array, photo: Pixels, ground: Rgb 
     }
     /** What is left of the places where `by` is passed when all that is thinner than `thick` steps to each side goes. */
     const thicker = (by: number, thick: number): ((p: number) => boolean) => { const deep = stepsTo((p) => otherBy[p]! <= by, wide, high, thick + 1), whole = stepsTo((p) => deep[p]! > thick, wide, high, thick + 1); return (p) => whole[p]! <= thick && otherBy[p]! > by; };
-    const isSeed = thicker(1, 3), isWeak = thicker(WEAK, 1), reach = stepsTo(isSeed, wide, high, REACH + 1);
-    const whole = Uint8Array.from(small, (v, p) => (v >= SOLID || (reach[p]! <= REACH && isWeak(p)) ? 1 : 0)), around = shareAround(whole, wide, BLOCK);
+    const isSeed = thicker(1, 3), isWeak = thicker(WEAK, 1), reach = stepsTo(isSeed, wide, high, REACH + 1), apart = (p: number): number => Math.max(...ground.map((v, c) => Math.abs(v - data[p * 4 + c]!)));
+    // A glow or a soft shadow beside the thing has a hint of its hue, and far less of its color.
+    const seeds = Array.from(small.keys()).filter(isSeed).map(apart).sort((l, r) => l - r), least = (seeds[Math.floor(seeds.length / 4)] ?? 0) * GLOW;
+    const whole = Uint8Array.from(small, (v, p) => (v >= SOLID || (reach[p]! <= REACH && isWeak(p) && apart(p) > least) ? 1 : 0)), around = shareAround(whole, wide, BLOCK);
     // A photo keeps its colors in blocks, so a thing's hue ends in steps: its edge goes through the middle of them.
     for (let p = 0; p < small.length; p += 1) if (small[p]! < SOLID && reach[p]! <= REACH && !isBeside(p) && around[p]! > 0.5) fill(p);
     // Parts of what is not covered: those that reach the edge of the photo are the ground itself.
