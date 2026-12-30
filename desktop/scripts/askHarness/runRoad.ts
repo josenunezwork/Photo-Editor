@@ -54,14 +54,15 @@ const sentFrom = new WeakMap<PaintAsk, { readonly photo: Pixels; readonly area: 
 const told: Imagine = (ask, ports, signal) => imagine(ask, { ...ports, ...(ports.paint ? { paint: (one, stop) => { sentFrom.set(one, { photo: ask.photo, area: sentOf(ask.at, ask.photo) }); return ports.paint!(one, stop); } } : {}) }, signal);
 
 /** Pictures that were paid for before: for each question the one of the same photo whose words are nearest, and each only once. The edge of a cut-out was never among them. */
-function drawingsOf(id: string, note: (line: string) => void): ((ask: PaintAsk) => Promise<Painted>) | null {
+function drawingsOf(id: string, note: (line: string) => void, halt: AbortController): ((ask: PaintAsk) => Promise<Painted>) | null {
   if (!cases) return null;
   const left = cases.filter(({ job }) => job === id);
   return (question) => {
     const { words } = question, from = sentFrom.get(question);
     if (!from) return Promise.resolve({ patch: { width: 1, height: 1, data: new Uint8ClampedArray(4) }, placed: 'unknown', shift: 0, usd: 0, isNew: false });
     const [best] = left.filter(({ photo }) => apart(pixelsOf(photo), from.photo) < 9).sort((one, other) => likeness(words, other.words) - likeness(words, one.words));
-    if (!best) return Promise.reject(new Error('No picture that was paid for before fits this question.'));
+    // Without its picture a job says nothing about the road, so it ends here and asks nobody for a way around.
+    if (!best) { halt.abort(new Error('No picture that was paid for before fits this question.')); return Promise.reject(halt.signal.reason as Error); }
     left.splice(left.indexOf(best), 1);
     note(`laid the picture ${best.id}, asked for with: “${best.words.slice(0, 160)}”`);
     const all = pixelsOf(best.drawn), { area, photo } = from, x = all.width / photo.width, y = all.height / photo.height;
@@ -87,10 +88,10 @@ const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree
 
 const NO_WRITER = 'Nobody was asked for a program.', isPhoto = (name: string): boolean => /\.(?:jpe?g|png|webp)$/iu.test(name);
 await Promise.all(list.map(async (id) => {
-  const home = join(jobs, id), { files, words: wish } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; words: string }, desk = join(out, id), from = Date.now(), memory = newMemory(), seen = new Map<string, Pixels>(), signal = AbortSignal.timeout(Number(args.minutes) * 60_000);
+  const home = join(jobs, id), { files, words: wish } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; words: string }, desk = join(out, id), from = Date.now(), memory = newMemory(), seen = new Map<string, Pixels>(), halt = new AbortController(), signal = AbortSignal.any([halt.signal, AbortSignal.timeout(Number(args.minutes) * 60_000)]);
   mkdirSync(desk, { recursive: true });
   const photo = (name: string): Promise<Pixels | null> => { if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
-  const drawn = drawingsOf(id, (line) => { note(line); });
+  const drawn = drawingsOf(id, (line) => { note(line); }, halt);
   const timed = async <T,>(work: () => Promise<T>): Promise<T> => { const start = Date.now(); try { return await work(); } finally { note(`the box worked for ${((Date.now() - start) / 1000).toFixed(1)} s`); } };
   const readFile = async (name: string): Promise<ProgramBoxGiven> => { const own = await photo(name); return own ? { width: own.width, height: own.height, data: new Uint8Array(own.data.buffer, own.data.byteOffset, own.data.byteLength) } : { bytes: new Uint8Array(readFileSync(join(home, 'in', name))) }; };
   const log: string[] = [], since = (): string => `${((Date.now() - from) / 1000).toFixed(1)} s`, note = (line: string): void => { log.push(`${since()} ${line}`); writeFileSync(join(desk, 'log.txt'), `${log.join('\n')}\n\n${cardOf(memory)}\n`); };

@@ -4,13 +4,13 @@
  * (program/writeProgram.ts); here stands who is asked, and when nobody needs to be.
  */
 import { view } from '@/lib/automation/askChain/shown';
-import { NoAnswer, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import type { Look } from '@/lib/automation/program/programLook';
 import { keptIn, PROGRAMS_AFTER_A_LOOK, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
 import { writeProgram, WriterError, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
-import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { signsOf } from '@/lib/automation/programBox/seenWords';
 
 import type { ToolPorts } from './contract';
@@ -31,8 +31,10 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   readonly write: (prompt: string, pictures: readonly SeenPicture[], who: 'small' | 'large', signal: AbortSignal) => Promise<string>;
   /** The look at an answer, a list, layers or very many pictures, and at a program that only looked. */
   readonly glance: WishJob['lookAt'];
-  /** Whether such a look goes to the writer, or only a sign that our own code finds. */
+  /** Whether such a look goes to the writer, or only a sign that our own code finds; and whether a picture that no photo tool had a hand in is looked at close, too. */
   readonly look: WishJob['look'];
+  /** New layers as the picture they make on the open photo, for whoever looks close. */
+  readonly together?: (outcome: ProgramBoxOutcome) => ProgramBoxOutcome;
   readonly jpeg: (picture: Pixels) => Promise<Uint8Array<ArrayBuffer>>;
   readonly onStage: WishJob['onStep'];
 }
@@ -44,6 +46,8 @@ const BY_THE_SMALL = 2;
 const WHOLE = 2;
 /** Close pictures of faults that go to the writer. */
 const MOST_SHOWN = 4;
+/** A busy one is asked so often. */
+const MOST_TRIES = 3;
 
 const faultsOf = (looks: readonly Looked[]): number => looks.reduce((all, { doubts }) => all + (doubts ?? []).reduce((sum, { isMissed, place }) => sum + (place && !isMissed ? 1 : WHOLE), 0), 0);
 const said = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
@@ -57,7 +61,12 @@ function lane<A extends unknown[], T>(most: number, work: (...all: A) => Promise
     try { return await work(...all); } finally { const next = waiting.shift(); if (next) next(); else free += 1; }
   };
 }
-const inLanes = ({ ask, cutout, paint }: ToolPorts): ToolPorts => ({ cutout: lane(1, cutout), ask: lane(4, ask), ...(paint ? { paint: lane(4, paint) } : {}) });
+const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((done, fail) => { const stop = (): void => { clearTimeout(timer); fail(signal.reason as Error); }, timer = setTimeout(() => { signal.removeEventListener('abort', stop); done(); }, ms); signal.addEventListener('abort', stop, { once: true }); });
+/** One that is busy is asked again a little later: nobody mends a program for that. */
+const patient = <A, T>(work: (ask: A, signal: AbortSignal) => Promise<T>) => async (ask: A, signal: AbortSignal): Promise<T> => {
+  for (let n = 1; ; n += 1) try { return await work(ask, signal); } catch (error) { if (!(error instanceof NotSent) || n >= MOST_TRIES) throw error; await pause(error.afterMs * n, signal); }
+};
+const inLanes = ({ ask, cutout, paint }: ToolPorts): ToolPorts => ({ cutout: lane(1, cutout), ask: lane(4, patient(ask)), ...(paint ? { paint: lane(4, patient(paint)) } : {}) });
 
 /** What its writer reads and sees of a result that would be sent back. */
 async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg']): Promise<Look> {
@@ -75,7 +84,7 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
 }
 
 export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
-  const { files, glance, jpeg, lists, look: gear, memory = newMemory(), onStage, page, photo, pictures, signal, task, wish, write } = job, ports = inLanes(job.ports);
+  const { files, glance, jpeg, lists, look: gear, memory = newMemory(), onStage, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
   const judged: (Omit<RoadEnd, 'doubts' | 'memory'>)[] = [];
   let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false;
   /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
@@ -92,10 +101,10 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         catch (error) { if (error instanceof NotDrawnYet) early = text; throw error; }
       },
       lookAt: async (outcome) => {
-        // A picture is looked at close, whether or not a photo tool had a hand in it. Many of them are the work of one simple rule: a glance at a sheet.
-        const count = outcome.results.filter(({ kind }) => kind === 'picture').length;
-        if (outcome.answer?.did !== 'done' || count === 0 || (!usesTools && count > MOST_LOOKED_AT)) { const seen = await glance(outcome); isPlain = outcome.answer !== null && gear === 'never' && !signsOf(seen.words).length; return seen; }
-        const finished = await finishedIn(outcome, files, photo, lists), given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
+        // What a photo tool made is looked at close, always: its faults are small, and no sign tells of them. Many pictures without one are the work of one simple rule: a glance at a sheet.
+        const shown = together(outcome), count = shown.results.filter(({ kind }) => kind === 'picture').length;
+        if (outcome.answer?.did !== 'done' || count === 0 || (!usesTools && (gear !== 'always' || count > MOST_LOOKED_AT))) { const seen = await glance(outcome); isPlain = outcome.answer !== null && gear === 'never' && !signsOf(seen.words).length; return seen; }
+        const finished = await finishedIn(shown, files, photo, lists), given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
           const looked = await lookAt(wish, one, look), small = tooSmall(one.now, given, wish);
           return { finished: one, looked: small ? { ...looked, doubts: [{ place: null, why: small }, ...looked.doubts ?? []] } : looked };
         }));

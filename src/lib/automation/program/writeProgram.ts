@@ -34,9 +34,9 @@ export type AskWriter = (prompt: string, pictures: readonly SeenPicture[], signa
 
 export interface WriterConsent { readonly grant: object | null; readonly runId: string; readonly documentId: string; readonly writer: DesktopCliSourceV1 }
 /** Call it in the click itself: without one the grant is null and nothing is sent. */
-export function consentToWrite(writer: DesktopCliSourceV1, documentId: string): WriterConsent {
+export function consentToWrite(writer: DesktopCliSourceV1, documentId: string, look: WriterGear['look'] = gearOf(writer.id).look): WriterConsent {
   const runId = newId();
-  return { runId, documentId, writer, grant: mintDesktopCliProviderGrantV1({ descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId, documentId, sourceId: writer.id, billing: writer.billing, maxTurns: turnsFor(gearOf(writer.id).look) } }) };
+  return { runId, documentId, writer, grant: mintDesktopCliProviderGrantV1({ descriptor: { version: DESKTOP_CLI_PROVIDER_GRANT_V1, runId, documentId, sourceId: writer.id, billing: writer.billing, maxTurns: turnsFor(look) } }) };
 }
 
 /** What the bridge to the person's own model is given, besides the text and the pictures. */

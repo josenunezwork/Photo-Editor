@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { NoAnswer, type ModelAsk, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer, NotSent, type ModelAsk, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
-import { chainCan, chainEngineAt, engineAsk, enginePaint, packedHole, paintKey, unpackedHole } from './chainClient';
+import { setEngineLinkGiver } from '@/lib/shell/engineOffer';
+import { chainCan, engineAsk, enginePaint, packedHole, paintKey, unpackedHole } from './chainClient';
 import { bytesToBase64 } from './pixels';
 
 const on = new AbortController().signal, W = 24, H = 16;
@@ -33,8 +34,8 @@ async function over<T>(work: Promise<T>): Promise<T> {
 }
 const POST = 'POST /v1/chain/paint', GET = 'GET /v1/chain/paint/key';
 
-beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); chainEngineAt(`http://127.0.0.1:48732#${'a'.repeat(64)}`); });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); chainEngineAt(null); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); setEngineLinkGiver(() => Promise.resolve(`http://127.0.0.1:48732#${'a'.repeat(64)}`)); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); setEngineLinkGiver(null); });
 
 it('packs a hole and gives it back', () => {
   expect(unpackedHole(packedHole(paintAsk.hole), W * H)).toEqual(paintAsk.hole);
@@ -42,11 +43,11 @@ it('packs a hole and gives it back', () => {
 });
 
 it('without an engine it says so and nothing can be asked', async () => {
-  chainEngineAt(null);
+  setEngineLinkGiver(null);
   expect(await chainCan()).toMatchObject({ ask: false, paint: false, say: expect.stringContaining('not running') as string });
   await expect(engineAsk(asked, on)).rejects.toBeInstanceOf(NoAnswer);
   await expect(enginePaint(paintAsk, on)).rejects.toBeInstanceOf(NoAnswer);
-  chainEngineAt(`http://127.0.0.1:48732#${'a'.repeat(64)}`);
+  setEngineLinkGiver(() => Promise.resolve(`http://127.0.0.1:48732#${'a'.repeat(64)}`));
   engine({});
   expect(await chainCan()).toMatchObject({ ask: false, paint: false });
 });
@@ -59,6 +60,12 @@ it('sends its pictures as JPEG, and passes on what the engine says is missing', 
   const no = await engineAsk(asked, on).catch((error: unknown) => error);
   expect(no).toBeInstanceOf(NoAnswer);
   expect(no).toMatchObject({ message: 'The claude command is not signed in.' });
+});
+
+it('says that nothing was sent when the engine is busy, so that the same may be asked again', async () => {
+  engine({ 'POST /v1/chain/ask': [[429, { code: 'busy' }]], [POST]: [[429, { code: 'busy' }]] });
+  await expect(engineAsk(asked, on)).rejects.toBeInstanceOf(NotSent);
+  await expect(over(enginePaint(paintAsk, on))).rejects.toBeInstanceOf(NotSent);
 });
 
 it('asks for the picture by its key until it is there', async () => {
@@ -75,7 +82,7 @@ it('after a cut connection it goes on asking for the key and never sends a secon
 
 it('gives up in words when the question never arrived, and when the engine is gone', async () => {
   engine({ [POST]: ['cut'], [GET]: [[404, {}]] });
-  await expect(over(enginePaint(paintAsk, on))).rejects.toThrow('Nothing was sent.');
+  await expect(over(enginePaint(paintAsk, on))).rejects.toSatisfy((error: Error) => error instanceof NotSent && error.message.includes('Nothing was sent.'));
   const { calls } = engine({ [POST]: [[202, {}]], [GET]: ['cut'] });
   await expect(over(enginePaint(paintAsk, on))).rejects.toBeInstanceOf(NoAnswer);
   expect(calls.filter(({ what }) => what === POST)).toHaveLength(1);

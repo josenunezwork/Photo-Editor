@@ -2,9 +2,10 @@
  * The page's side of a job in steps: its questions go to the local engine, which alone holds the keys. A picture question is
  * sent once and then only asked for by its key, so that neither a cut connection nor a reload pays for it again.
  */
-import { NoAnswer, type ChainPorts, type Painted, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer, NotSent, type ChainPorts, type Painted, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { isRecord } from '@/lib/guards';
+import { engineLink } from '@/lib/shell/engineOffer';
 
 export interface ChainCan { readonly ask: boolean; readonly paint: boolean; readonly say: string }
 
@@ -36,13 +37,11 @@ export function unpackedHole(bits: Uint8Array, pixels: number): Uint8Array | nul
   return bits.length === Math.ceil(pixels / 8) ? Uint8Array.from({ length: pixels }, (_, p) => (bits[p >> 3]! >> (p & 7)) & 1) : null;
 }
 
-let engineAt: string | null = null;
-/** Told by whoever holds the connection: this layer may not look into it. Null when there is none. */
-export function chainEngineAt(address: string | null): void { engineAt = address; }
-
 async function gateway() {
-  if (engineAt === null) throw new NoAnswer(NOT_RUNNING);
-  return (await import('./client')).createGeneralImageWorkerTransport(engineAt).request;
+  // Looked up for every question: the engine may have been started anew since, with another link.
+  const link = await engineLink();
+  if (link === null) throw new NoAnswer(NOT_RUNNING);
+  return (await import('./client')).createGeneralImageWorkerTransport(link).request;
 }
 /** Null: the engine did not answer at all. */
 const statusOf = (error: unknown): number | null => (isRecord(error) && typeof error.status === 'number' ? error.status : null);
@@ -50,7 +49,7 @@ const statusOf = (error: unknown): number | null => (isRecord(error) && typeof e
 function told(error: unknown): Error {
   const { say, unusable, usd } = isRecord(error) ? error : {}, status = statusOf(error);
   const words = typeof say === 'string' && say ? say : status === 429 ? 'The engine is busy. Try again in a moment.' : status === 404 ? 'This engine is too old for jobs in steps. Restart it.' : 'The engine did not take the question.';
-  return Object.assign(unusable === true || status === 400 ? new Error(words) : new NoAnswer(words), typeof usd === 'number' ? { usd } : {});
+  return Object.assign(status === 429 ? new NotSent(words) : unusable === true || status === 400 ? new Error(words) : new NoAnswer(words), typeof usd === 'number' ? { usd } : {});
 }
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((done, fail) => {
@@ -123,7 +122,8 @@ export const enginePaint: NonNullable<ChainPorts['paint']> = async (ask, signal)
       if (status === 409) throw told(error);
       if (status === 404) {
         heard = Date.now();
-        if ((unknown += 1) >= MOST_UNKNOWN || isIn) throw new NoAnswer(isIn ? 'The engine does not know this picture question any more.' : 'The connection to the engine broke before the picture question was there. Nothing was sent.');
+        if (isIn) throw new NoAnswer('The engine does not know this picture question any more.');
+        if ((unknown += 1) >= MOST_UNKNOWN) throw new NotSent('The connection to the engine broke before the picture question was there. Nothing was sent.');
       } else if (Date.now() - heard > SILENT_MS) throw new NoAnswer('The engine cannot be reached any more. If the picture was asked for, its reply is kept there and costs nothing the next time.', { cause: error });
     }
     if (isRecord(got) && 'patch' in got) return painted(got, ask);

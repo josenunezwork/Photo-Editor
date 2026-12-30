@@ -5,7 +5,7 @@ import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/progra
 
 import type { CutOut, Imagine } from './contract';
 import { darker, photos, run, thing } from './kitRun.harness';
-import { cardOf, goingOn, newMemory, NotDrawnYet, NotSent, runInPasses, type PassJob, type PassPlan } from './passes';
+import { cardOf, goingOn, newMemory, NotDrawnYet, runInPasses, type PassJob, type PassPlan } from './passes';
 
 const job = (over: Partial<PassJob> = {}): PassJob & { cutOut: ReturnType<typeof vi.fn<CutOut>>; imagine: ReturnType<typeof vi.fn<Imagine>> } => ({
   wish: 'Take the hand away', run, photo: (name: string) => Promise.resolve(photos[name] ?? null), memory: newMemory(), ports: {} as PassJob['ports'], signal: new AbortController().signal,
@@ -73,11 +73,7 @@ it('gives a mistake back before the drawing is paid, and pays when its writer st
   expect(mine.imagine).toHaveBeenCalledTimes(1);
 });
 
-it('asks a busy tool again, and says a refusal to the program', async () => {
-  let n = 0;
-  const mine = job({ cutOut: vi.fn<CutOut>((...all) => { n += 1; return n === 1 ? Promise.reject(new NotSent('busy', 1)) : thing(...all); }) });
-  await runInPasses(`const photo = await readPicture('a.jpg'), done = ${CUT}; ${END}`, mine);
-  expect(n).toBe(2);
+it('says a refusal to the program', async () => {
   const wrong = job({ cutOut: vi.fn<CutOut>(() => Promise.resolve({ ok: false, usd: 0, say: 'It is cut off.' })) });
   await expect(runInPasses(`const photo = await readPicture('a.jpg'), done = ${CUT}; ${END}`, wrong)).rejects.toMatchObject({ detail: 'It is cut off.' });
   expect(wrong.cutOut).toHaveBeenCalledTimes(1);
@@ -105,7 +101,8 @@ it('pays nothing after a no, says so to the program, and may ask again with the 
 });
 
 it('tells the program when no picture came, and counts what that cost', async () => {
-  const memory = newMemory(), paint = vi.fn(() => Promise.reject(Object.assign(new NoAnswer('The model gave no picture. It says: no.'), { usd: 0.01 })));
+  // One never came; the other did, and cannot be used.
+  const memory = newMemory(), paint = vi.fn(() => Promise.reject(Object.assign(paint.mock.calls.length > 1 ? new Error('The reply is blank.') : new NoAnswer('The model gave no picture. It says: no.'), { usd: 0.01 })));
   await expect(runInPasses(TWO, job({ memory, imagine: vi.fn(paying), ports: { paint } as never }))).rejects.toMatchObject({ detail: expect.stringContaining('The model gave no picture') });
-  expect([paint.mock.calls.length, Math.round(memory.paid.usd * 100), cardOf(memory).split('\n').length]).toEqual([2, 2, 2]);
+  expect([paint.mock.calls.length, Math.round(memory.paid.usd * 100), cardOf(memory).split('\n').length, cardOf(memory).includes('The reply is blank.')]).toEqual([2, 2, 2, true]);
 });

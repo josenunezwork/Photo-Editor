@@ -1,10 +1,11 @@
 import { expect, it, vi } from 'vitest';
 
-import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
+import { NoAnswer, NotSent, type ModelAsk } from '@/lib/automation/askChain/types';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
 
 import type { CutOut, Imagine } from './contract';
 import { files, photos, run, thing } from './kitRun.harness';
+import { newMemory } from './passes';
 import { takeRoad, type RoadJob } from './road';
 
 const HAND = "const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); savePicture(done, 'new.png'); answer({say: 'The hand is gone.'});";
@@ -60,6 +61,17 @@ it('hands the result over when nobody can look at it, and says so', async () => 
   expect([end.outcome.answer?.say, end.looks[0]!.doubts]).toEqual(['The hand is gone.', null]);
 });
 
+it('asks a busy engine again, for a look and for a picture, and pays once', async () => {
+  const { mine } = job({ writes: [js(HAND)] }), { ask } = mine.ports as unknown as { ask: RoadJob['ports']['ask'] }, busy = { ask: 0, paint: 0 }, memory = newMemory();
+  mine.ports = {
+    cutout: vi.fn(), ask: (...all: Parameters<typeof ask>) => { busy.ask += 1; return busy.ask === 1 ? Promise.reject(new NotSent('busy', 1)) : ask(...all); },
+    paint: () => { busy.paint += 1; return busy.paint === 1 ? Promise.reject(new NotSent('busy', 1)) : Promise.resolve({ usd: 0.06 }); },
+  } as never;
+  mine.imagine.mockImplementation(async (one, ports, signal) => { await ports.paint!({} as never, signal); return spot(one, ports, signal); });
+  const end = await takeRoad({ ...mine, memory });
+  expect([end.looks[0]!.doubts, busy, memory.paid.pictures, memory.paid.usd]).toEqual([[], { ask: 3, paint: 2 }, 1, 0.06]);
+});
+
 it('finds without eyes that a photo came back much smaller', async () => {
   const { mine } = job({ writes: [js(HAND.replace('savePicture(done,', 'savePicture(resize(done, {width: 40}),')), js(HAND)] }), end = await takeRoad(mine);
   expect(promptOf(mine, 1)).toContain("the photo's own size");
@@ -82,6 +94,10 @@ it('looks close at a picture that needed no photo tool, too, and lets an answer 
   const { asked, mine } = job({ writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});")] });
   await takeRoad(mine);
   expect([mine.glance.mock.calls.length, asked.map(({ page }) => page === WALK_PAGE), mine.write.mock.calls.length]).toEqual([0, [true], 1]);
+  // A strong writer is not looked at for a simple change, and for a drawing it is.
+  const { asked: plain, mine: strong } = job({ look: 'never', writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});")] }), { asked: drawn, mine: paints } = job({ look: 'never', writes: [js(HAND)] });
+  await takeRoad(strong); await takeRoad(paints);
+  expect([strong.glance.mock.calls.length, plain.length, paints.glance.mock.calls.length, drawn.length]).toEqual([1, 0, 0, 2]);
   for (const [look, writes, count] of [['always', [js("answer({say: 'There are 3.'});"), 'KEEP'], 2], ['never', [js("answer({say: 'There are 3.'});")], 1]] as const) {
     const { asked: none, mine: words } = job({ look, writes: [...writes] });
     await takeRoad(words);

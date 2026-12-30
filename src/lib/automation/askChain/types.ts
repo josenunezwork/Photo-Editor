@@ -104,6 +104,8 @@ export interface ModelAnswer { readonly text: string; readonly usd: number; read
 
 /** No answer can come for now: the credit is used up, the key is refused, the net is gone. What was done is kept. */
 export class NoAnswer extends Error {}
+/** The one asked was busy, and nothing left this Mac: the very same question may be asked again after a while. */
+export class NotSent extends NoAnswer { constructor(message: string, readonly afterMs = 4000) { super(message); } }
 
 /** What goes to an image model: a part of a picture, never all of a large one; what of it may change (1 in `hole`); words. A new `attempt` is a new, paid question. */
 export interface PaintAsk { readonly part: Pixels; readonly hole: Uint8Array; /** 1 where nothing may change, whatever the model drew there. It ends a little inside of what stays: the edge of a mask is off by some pixels, and light from what goes lies on it. */ readonly keep?: Uint8Array; readonly words: string; readonly attempt: number; /** Width to height of `part`, as the model names it. */ readonly shape: string; /** All of `part` was sent with a wish and not with a place: what the model really changed is the hole. */ readonly whole?: boolean; /** Other photos the model must see. */ readonly others?: readonly Pixels[]; /** The picture is wanted as the model drew it, in its own size, and is not laid over `part`. It is no other question: a paid reply serves both. */ readonly asDrawn?: boolean }
