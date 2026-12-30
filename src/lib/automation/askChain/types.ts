@@ -23,6 +23,8 @@ export const ASKED_FOR = ['steer', 'mask', 'changes', 'result', 'hunt', 'desk'] 
 export type AskFor = (typeof ASKED_FOR)[number];
 /** The sheet of close pairs in a `changes` question, and a view with its ruler in a `desk` question, is this large at most; every other picture stays under `MOST_EDGE` of `shown`. The engine holds to both. */
 export const CHANGES_EDGE = 1480;
+/** A question of the desk holds the whole conversation so far; any other one is one look, with twelve pictures and 60,000 letters at most (chainService.ts). */
+export const MOST_DESK_PICTURES = 36, MOST_DESK_WORDS = 120_000;
 /** Of two questions only the page is the same, never the pictures. The `claude` command keeps all of both for the next one, at a quarter more; with a page of fewer characters than this nothing of it is ever read again. */
 export const PAGE_WORTH_KEEPING = 4000;
 export interface ModelAsk { readonly for: AskFor; /** `lead`: whoever works at the desk (askDesk/takeDesk.ts); nothing else is asked of it. */ readonly model: 'small' | 'large' | 'lead'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }

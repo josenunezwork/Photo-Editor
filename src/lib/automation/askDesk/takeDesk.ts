@@ -275,13 +275,14 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
   const { model, onTurn, page, signal, talk } = task;
   const freshEye: DeskTask['freshEye'] = async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: textIn(blocks), usd }; };
   const desk = await atDesk({ freshEye, ...task, mostShown: task.mostShown ?? talk.mostShown });
-  let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0, failed = 0, wasHeard = false, { stronger } = task;
+  let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0, failed = 0, wasHeard = false, asked = model, { stronger } = task;
   for (let count = 0; count < (task.limits.steps ?? MOST_TURNS); count += 1) {
     signal.throwIfAborted();
-    turns = withoutOld(turns);
-    const isHelped = stronger !== undefined && desk.isStuck();
+    const isHelped = stronger !== undefined && desk.isStuck(), who = isHelped ? stronger! : model;
+    turns = withoutOld(turns, who !== asked);
+    asked = who;
     let answer;
-    try { answer = await talk({ page, tools: DESK_TOOLS, turns, model: isHelped ? stronger! : model }, signal); }
+    try { answer = await talk({ page, tools: DESK_TOOLS, turns, model: who }, signal); }
     catch (error) {
       if (signal.aborted || isOver(error)) throw error;
       const { usd } = desk.pay(paidIn(error));

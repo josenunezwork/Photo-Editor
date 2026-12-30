@@ -147,7 +147,9 @@ export const DESKTOP_AI_MIN_TIMEOUT_MS = 1000;
 export const DESKTOP_AI_MAX_TIMEOUT_MS = 600_000;
 /** One wish with the person's own key never costs more, whatever the page says. */
 export const DESKTOP_MOST_WISH_USD = 2;
-const MOST_ASK_WAY_IMAGES = 12, MOST_ASK_WAY_TEXT = 180_000;
+/** As many as a question of the desk holds (`MOST_DESK_PICTURES`; talkInWords.test.ts holds the two together). */
+export const MOST_ASK_WAY_IMAGES = 36;
+const MOST_ASK_WAY_TEXT = 180_000;
 export interface DesktopAskWayState { readonly chosen: AskWay | null; readonly hasKey: boolean; /** The last four characters, when they are plain. */ readonly hint: string | null }
 /** `wish`: all questions of one wish have it, and share `mostUsd`. `once`: the key was offered on the card of this wish and taken there. */
 export interface DesktopAskWayRequest {

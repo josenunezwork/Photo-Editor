@@ -5,7 +5,7 @@
 // - Every wish has a purse: what its questions can cost at most is set aside before they leave, and nothing is sent past it.
 // - A refusal is one word of `KEY_TROUBLES`; nothing the other side wrote crosses IPC.
 
-import { apiAddress, askByKey, isSendableKey, keyDeps, WishPurse, type KeyContent } from '../../scripts/claudeKey/claudeByKey';
+import { apiAddress, askByKey, inPlaces, isSendableKey, keyDeps, WishPurse, type KeyContent } from '../../scripts/claudeKey/claudeByKey';
 import { readAskWay, writeAskWay } from '../../scripts/claudeKey/askWayChoice';
 import { DESKTOP_MOST_WISH_USD, type DesktopAskWayAnswer, type DesktopAskWayRequest, type DesktopAskWayState } from '../../src/lib/platform/host/desktopBridgeContract';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from './ipcRouter';
@@ -42,7 +42,7 @@ export function askWayHandlers(context: Pick<SectionContext, 'emit' | 'isPackage
     try {
       const key = await store.get('claude').catch(() => null);
       if (key === null) return { why: 'no-key', usd: 0 };
-      const content: KeyContent[] = [...images.map((bytes, at): KeyContent => ({ type: 'image', source: { type: 'base64', media_type: MEDIA[kinds[at]!], data: Buffer.from(bytes).toString('base64') } })), { type: 'text', text: prompt }];
+      const content = inPlaces(prompt, images.map((bytes, at): KeyContent => ({ type: 'image', source: { type: 'base64', media_type: MEDIA[kinds[at]!], data: Buffer.from(bytes).toString('base64') } })));
       const answer = await askByKey(deps ??= keyDeps(env), key, {
         model, system, content, ...(effort ? { effort } : {}), ...(pieces ? { onPiece: (text: string) => { if (text !== '') context.emit('askWay.wrote', { runId, text }); } } : {}),
       }, purseOf(wish, mostUsd), stop.signal, timeoutMs);

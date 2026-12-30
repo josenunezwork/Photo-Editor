@@ -20,18 +20,37 @@ export type Talk = ((ask: TalkAsk, signal: AbortSignal) => Promise<TalkAnswer>) 
 export const callsIn = (blocks: readonly Block[]): ToolCall[] => blocks.flatMap((one) => (one.type === 'tool_use' && typeof one.id === 'string' && typeof one.name === 'string' ? [{ id: one.id, name: one.name, input: one.input }] : []));
 export const textIn = (blocks: readonly Block[]): string => blocks.flatMap((one) => (one.type === 'text' && typeof one.text === 'string' ? [one.text] : [])).join('\n').trim();
 
-/** So many pictures stay in the conversation at most, and so many are left when the old ones go. Each time that happens the rest is read anew at the full price, so they go together. */
-export const MOST_PICTURES = 18, LEFT_PICTURES = 6;
-const GONE: Said = { is: 'words', text: '(This view was taken out to make room. Look again if you need it.)' };
+/**
+ * What was said stays letter for letter as it is, for the provider reads it again at a tenth of the price up to the first place that
+ * changed, and everything behind that anew. So old pictures and long old words go seldom and all together: when there are more than
+ * this, or when another model goes on, who has read nothing yet. Measured on two long talks: half the price of small steps.
+ */
+export const MOST_PICTURES = 24, LEFT_PICTURES = 6, MOST_LETTERS = 60_000;
+/** So many of the last steps keep their words when that happens, and so many letters stay of each part of an older one. */
+const WHOLE_STEPS = 4, SHORT = 280;
+export const TAKEN_OUT = '(This view was taken out to make room. Look again if you need it.)';
+const GONE: Said = { is: 'words', text: TAKEN_OUT };
 /** A thought is signed for the very conversation it stood in. Once something before it was taken out it is refused, so the old thoughts go with the old pictures; what was said and called stays. */
 const isLasting = ({ type }: Block): boolean => type !== 'thinking' && type !== 'redacted_thinking';
-const picturesIn = (said: readonly Said[]): number => said.filter(({ is }) => is === 'picture').length;
-export function withoutOld(turns: readonly Turn[], first = 1): readonly Turn[] {
-  const count = turns.reduce((sum, turn, n) => sum + (n < first || turn.by === 'model' ? 0 : picturesIn(turn.said) + turn.replies.reduce((all, one) => all + picturesIn(one.said), 0)), 0);
-  if (count <= MOST_PICTURES) return turns;
+const partsOf = (turn: Turn): readonly Said[] => (turn.by === 'model' ? [] : [...turn.replies.flatMap(({ said }) => said), ...turn.said]), picturesIn = (turn: Turn): number => partsOf(turn).filter(({ is }) => is === 'picture').length;
+const lettersIn = (turn: Turn): number => (turn.by === 'model' ? JSON.stringify(turn.blocks.filter(isLasting)).length : partsOf(turn).reduce((sum, one) => sum + (one.is === 'words' ? one.text.length : 0), 0));
+const shortened = (text: string, rest: string): string => (text.length <= SHORT + rest.length + 8 ? text : `${text.slice(0, SHORT)}${rest.replace('#', (text.length - SHORT).toString())}`);
+const shortBlock = (block: Block): Block => {
+  if (block.type === 'text' && typeof block.text === 'string') return { ...block, text: shortened(block.text, ' …') };
+  const { input } = block;
+  return typeof input === 'object' && input !== null && 'program' in input && typeof input.program === 'string' ? { ...block, input: { ...input, program: shortened(input.program, '\n// … # more letters') } } : block;
+};
+
+/** `isNew`: whoever is asked next has read nothing of it. */
+export function withoutOld(turns: readonly Turn[], isNew = false): readonly Turn[] {
+  const later = turns.slice(1), count = later.reduce((sum, turn) => sum + picturesIn(turn), 0);
+  if (count <= (isNew ? LEFT_PICTURES : MOST_PICTURES) && later.reduce((sum, turn) => sum + lettersIn(turn), 0) <= (isNew ? MOST_LETTERS / 4 : MOST_LETTERS)) return turns;
   // Nobody has seen those of the newest turn yet.
-  const last = turns.at(-1), newest = last?.by === 'desk' && turns.length > first ? picturesIn(last.said) + last.replies.reduce((all, one) => all + picturesIn(one.said), 0) : 0;
-  let over = count - Math.max(LEFT_PICTURES, newest);
-  const thin = (said: readonly Said[]): readonly Said[] => said.map((one) => (one.is === 'picture' && over > 0 ? (over -= 1, GONE) : one));
-  return turns.map((turn, n) => (turn.by === 'model' ? { ...turn, blocks: turn.blocks.filter(isLasting) } : n < first || over <= 0 ? turn : { ...turn, said: thin(turn.said), replies: turn.replies.map((one) => ({ ...one, said: thin(one.said) })) }));
+  let over = count - Math.max(LEFT_PICTURES, picturesIn(turns.at(-1)!));
+  const steps = turns.flatMap((turn, n) => (turn.by === 'model' ? [n] : [])), whole = steps.at(-WHOLE_STEPS) ?? 0;
+  const thin = (said: readonly Said[], n: number): readonly Said[] => said.map((one) => (one.is === 'picture' ? (over > 0 ? (over -= 1, GONE) : one) : n < whole ? { ...one, text: shortened(one.text, ' … # more letters were printed here.') } : one));
+  return turns.map((turn, n) => {
+    if (turn.by === 'model') { const lasting = turn.blocks.filter(isLasting); return { ...turn, blocks: n < whole ? lasting.map(shortBlock) : lasting }; }
+    return n === 0 ? turn : { ...turn, replies: turn.replies.map((one) => ({ ...one, said: thin(one.said, n) })), said: thin(turn.said, n) };
+  });
 }
