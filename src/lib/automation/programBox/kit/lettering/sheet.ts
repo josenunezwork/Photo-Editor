@@ -71,15 +71,17 @@ export function sheet(letters: Letters, photos: readonly Picture[], { color = '#
 export interface Post extends Free { readonly width?: number; readonly height?: number }
 /** The photo above, the words on a strip in a pale tone of its ground: a price stands on the right, on one line with the first words. */
 export function post(letters: Letters, photo: Picture, lines: string | readonly string[], how: Post = {}): Picture {
-  const called = "post(photo, ['Back in stock', '$32'], {keep, width: 1080, height: 1080})", { color, height = 1080, width = 1080 } = how, words = (Array.isArray(lines) ? lines as readonly string[] : [lines as string]).map((one) => typeset(String(one).trim())).filter(Boolean);
+  const called = "write(photo, ['Back in stock', '$32'], {as: 'strip', keep, width: 1080, height: 1080})", { color } = how, words = (Array.isArray(lines) ? lines as readonly string[] : [lines as string]).map((one) => typeset(String(one).trim())).filter(Boolean);
   if (!words.length) throw new Error(`${called} needs its words.`);
   const from: Desk = deskOf(letters, photo, how, called), { tones, type } = from, price = words.length > 1 && isAmount(words.at(-1)!) ? words.at(-1)! : null, said = price ? words.slice(0, -1) : words;
+  // Without a size the photo stays whole and as wide as it is, and the strip comes below it.
+  const share = 0.17 + 0.045 * (said.length - 1), width = how.width ?? (how.height === undefined ? photo.width : 1080), below = photo.height + width * share, height = how.height ?? (how.width === undefined ? Math.round(below >= width ? below : photo.height / (1 - share)) : 1080);
   inRange(width, 200, 12_000, 'width'); inRange(height, 200, 12_000, 'height');
   // Boxes read off a small picture are often a little narrow: some air around them, so that no heel or handle is cut off.
   const near = from.things.length ? around(from.things) : null, airX = near ? (near.right - near.left) * 0.06 : 0, airY = near ? (near.bottom - near.top) * 0.06 : 0, thing = near && { left: Math.max(0, near.left - airX), right: Math.min(photo.width, near.right + airX), top: Math.max(0, near.top - airY), bottom: Math.min(photo.height, near.bottom + airY) };
-  const most = Math.min(height * 0.32, Math.min(width, height) * (0.17 + 0.045 * (said.length - 1))), margin = Math.round(width * 0.06), rim = Math.round(photo.height * 0.12), [h, s] = toHsl(mean([...samples(photo, { left: 0, top: 0, right: photo.width, bottom: rim }), ...samples(photo, { left: 0, top: photo.height - rim, right: photo.width, bottom: photo.height })]));
+  const most = Math.min(height * 0.32, Math.min(width, height) * share), margin = Math.round(width * 0.06), rim = Math.round(photo.height * 0.12), [h, s] = toHsl(mean([...samples(photo, { left: 0, top: 0, right: photo.width, bottom: rim }), ...samples(photo, { left: 0, top: photo.height - rim, right: photo.width, bottom: photo.height })]));
   // The strip gives way a little before the photo would have to leave its frame.
-  const fits = (share: number): boolean => { const high = height - most * share, isWide = photo.width / photo.height > width / high; return !thing || (isWide ? thing.right - thing.left <= photo.height * width / high : thing.bottom - thing.top <= photo.width * high / width); };
+  const fits = (part: number): boolean => { const high = height - most * part, isWide = photo.width / photo.height > width / high; return !thing || (isWide ? thing.right - thing.left <= photo.height * width / high : thing.bottom - thing.top <= photo.width * high / width); };
   const strip = Math.round(most * ([1, 0.92, 0.84, 0.78].find(fits) ?? 1)), high = height - strip;
   const paper = color ? readColor(color) : fromHsl(h, Math.min(s * 1.2, 0.5), 0.935), ink = lightOf(paper) > 0.3 ? tones.dark : tones.light, out = fill(width, height, colorText(paper)), room = width - margin * 2;
   lay(out, framed(photo, width, high, thing, colorText(paper)).picture, 0, 0);

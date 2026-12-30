@@ -2,9 +2,10 @@ import { expect, it } from 'vitest';
 
 import { blankPicture, type Picture } from '@/lib/automation/programBox/kit/pictures';
 
-import { badge, measured, pointed, price, write, type Letters } from './lettering';
-import { post, sheet } from './sheet';
+import type { Letters } from './lettering';
+import { sheet } from './sheet';
 import { typeset } from './type';
+import { pointAt, writeAs } from './ways';
 
 const W = 640, H = 480, GOODS = [220, 140, 420, 400] as const;
 /** Every letter is a bar, and what was set is written down. */
@@ -25,7 +26,7 @@ const onGoods = (x: number, y: number): boolean => x >= GOODS[0] && x < GOODS[2]
 
 it('lays words, prices, badges and sizes beside the goods, never on them, and leaves the photo as large as it was', () => {
   const from = photo(), before = from.data.slice(), keep = [...GOODS];
-  for (const made of [write(letters, from, ['Autumn at home', 'from Monday'], { keep }), write(letters, from, [['Tea', '$3'], ['Coffee', '$4']], { keep }), price(letters, from, 'Now $24', { keep, was: 'Was $30' }), price(letters, from, '$24.00', { keep, tag: true }), badge(letters, from, '30% off', { keep }), badge(letters, from, 'New', { keep }), measured(letters, from, keep, { height: '28 cm', width: '12 cm' })]) {
+  for (const made of [writeAs(letters, from, ['Autumn at home', 'from Monday'], { keep }), writeAs(letters, from, [['Tea', '$3'], ['Coffee', '$4']], { keep }), writeAs(letters, from, 'Now $24', { keep, was: 'Was $30' }), writeAs(letters, from, '$24.00', { as: 'tag', keep }), writeAs(letters, from, '30% off', { as: 'badge', keep }), writeAs(letters, from, 'New', { as: 'badge', keep }), pointAt(letters, from, [{ to: keep, height: '28 cm', width: '12 cm' }], { as: 'sizes' })]) {
     expect([made.width, made.height, changed(from, made, onGoods)]).toEqual([W, H, 0]);
     expect(changed(from, made, () => true)).toBeGreaterThan(100);
   }
@@ -33,7 +34,7 @@ it('lays words, prices, badges and sizes beside the goods, never on them, and le
 });
 
 it('keeps off what a step before has set', () => {
-  const from = photo(), first = badge(letters, from, 'New', { keep: [...GOODS], at: 'top left' }), second = write(letters, first, 'Hello', { at: 'top left' });
+  const from = photo(), first = writeAs(letters, from, 'New', { as: 'badge', keep: [...GOODS], at: 'top left' }), second = writeAs(letters, first, 'Hello', { at: 'top left' });
   const differ = (one: Picture, other: Picture, p: number): boolean => [0, 1, 2].some((n) => one.data[p * 4 + n] !== other.data[p * 4 + n]), all = [...Array(W * H).keys()], badged = all.filter((p) => differ(from, first, p));
   const touched = badged.filter((p) => differ(first, second, p)).length;
   expect(badged.length).toBeGreaterThan(100);
@@ -43,21 +44,28 @@ it('keeps off what a step before has set', () => {
 
 it('sets every word it was given, with the marks print has, and says why when there is no room', () => {
   set.length = 0;
-  pointed(letters, photo(), [{ to: [300, 200], say: 'Brass arm' }, { to: [360, 350], say: "Potter's mark" }], { keep: [...GOODS] });
+  pointAt(letters, photo(), [{ to: [300, 200], say: 'Brass arm' }, { to: [360, 350], say: "Potter's mark" }], { keep: [...GOODS] });
   sheet(letters, [photo(), photo()], { labels: ['Before', 'After'] });
-  post(letters, photo(), ["It's back", '$32'], { keep: [...GOODS] });
+  writeAs(letters, photo(), ["It's back", '$32'], { as: 'strip', keep: [...GOODS] });
   const all = set.join(' ');
   for (const word of ['Brass', 'arm', 'Potter’s', 'mark', 'Before', 'After', 'It’s', 'back', '$32']) expect(all).toContain(word);
   expect(['It\'s', '"New"', 'Summer of \'62', '5\'10"', "rock 'n' roll", "'til May", '€18,50'].map(typeset)).toEqual(['It’s', '“New”', 'Summer of ’62', '5\'10"', 'rock ’n’ roll', '’til May', '€18,50']);
-  expect(() => write(letters, photo(), 'Hello')).toThrow(/needs keep/u);
-  expect(() => write(letters, photo(), 'Hello', { keep: [0, 0, W, H] })).toThrow(/no free place/u);
+  expect(() => writeAs(letters, photo(), 'Hello')).toThrow(/needs keep/u);
+  expect(() => writeAs(letters, photo(), 'Hello', { keep: [0, 0, W, H] })).toThrow(/no free place/u);
 });
 
 it('shows the goods whole in a post, also when the place read for them is a little too narrow', () => {
   const from = photo(), narrow = [GOODS[0] + 10, GOODS[1] + 10, GOODS[2] - 8, GOODS[3] - 10] as const, isRed = ({ data }: Picture, p: number): boolean => data[p * 4]! - data[p * 4 + 2]! > 80;
-  for (const [width, height] of [[1080, 1080], [400, 1000], [1000, 400]] as const) {
-    const made = post(letters, from, ['Back in stock'], { keep: [...narrow], width, height }), red = [...Array(width * height).keys()].filter((p) => isRed(made, p)), xs = red.map((p) => p % width), ys = red.map((p) => Math.floor(p / width));
+  for (const [width, height] of [[1080, 1080], [400, 1000], [1000, 400], [W, undefined]] as const) {
+    const made = writeAs(letters, from, ['Back in stock'], { as: 'strip', keep: [...narrow], width, ...(height ? { height } : {}) }), red = [...Array(made.width * made.height).keys()].filter((p) => isRed(made, p)), xs = red.map((p) => p % width), ys = red.map((p) => Math.floor(p / width));
     const wide = xs.reduce((one, other) => Math.max(one, other)) - xs.reduce((one, other) => Math.min(one, other)) + 1, tall = ys.reduce((one, other) => Math.max(one, other)) - ys.reduce((one, other) => Math.min(one, other)) + 1;
     expect(wide / tall).toBeCloseTo((GOODS[2] - GOODS[0]) / (GOODS[3] - GOODS[1]), 1);
   }
+});
+
+it('puts a strip below a photo that stays whole when no size is named, and says how to call it when the call is wrong', () => {
+  const from = photo(), made = writeAs(letters, from, 'Sale ends Sunday', { as: 'strip', keep: [...GOODS] });
+  expect([made.width, made.height > H, changed(from, { ...made, height: H }, onGoods)]).toEqual([W, true, 0]);
+  expect(() => writeAs(letters, from, 'New', { as: 'label' as never, keep: [] })).toThrow(/as is 'title', 'caption', 'badge'/u);
+  expect(() => pointAt(letters, from, [{ to: [300, 200], say: 'Arm' }], { as: 'sizes', keep: [] })).toThrow(/height: '28 cm'/u);
 });

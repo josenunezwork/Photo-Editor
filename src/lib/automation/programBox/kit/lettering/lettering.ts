@@ -104,7 +104,7 @@ function setBlock(desk: Desk, { block, unit }: Pick<Found, 'block' | 'unit'>, le
     shape(desk.out, { left: from, right: to, top: y - thick, bottom: y + thick }, color, line(from, y, to, y, thick));
   }
 }
-const noRoom = (called: string): Error => new Error(`${called}: there is no free place for these words beside what has to stay free. Give keep only what must not be covered, shorten the words, or take post(photo, lines), which puts them on a strip under the photo.`);
+const noRoom = (called: string): Error => new Error(`${called}: there is no free place for these words beside what has to stay free. Give keep only what must not be covered, shorten the words, or take write(photo, lines, {as: 'strip', keep}), which puts them on a strip under the photo.`);
 function find(desk: Desk, called: string, wanted: Wanted): Found {
   const found = findPlace(desk.out, desk.calm, desk.keep, wanted);
   if (!found) throw noRoom(called);
@@ -114,7 +114,7 @@ function find(desk: Desk, called: string, wanted: Wanted): Found {
 /** Large is large, also where no part of the photo is calm. Where there is only room for small words, the program hears of it. */
 function findLarge(desk: Desk, called: string, wanted: Wanted): Found {
   const found = [0.08, 0.055].reduce<Found | null>((one, least) => one ?? findPlace(desk.out, desk.calm, desk.keep, { ...wanted, least: desk.size * least }), null);
-  if (!found) throw new Error(`${called}: no free place here is large enough for big words. Give a slanting or round thing in keep as an outline, seen(photo, [[x, y], …]), so that its empty corners are free, and leave out at; or take post(photo, lines, {keep, width: photo.width, height: …}), which sets them large on a strip under the photo.`);
+  if (!found) throw new Error(`${called}: no free place here is large enough for big words. Give a slanting or round thing in keep as an outline, seen(photo, [[x, y], …]), so that its empty corners are free, and leave out at; or take write(photo, lines, {as: 'strip', keep}), which sets them large on a strip under the photo.`);
   return found;
 }
 
@@ -157,7 +157,7 @@ function patchTones({ out, tones }: Desk, box: Box, color: string | undefined): 
 
 export interface Badge extends Free { readonly shape?: 'round' | 'label' }
 export function badge(letters: Letters, photo: Picture, text: string, how: Badge = {}): Picture {
-  const called = 'badge(photo, words, {keep})', desk = deskOf(letters, photo, how, called), words = wordsOf(text, called), offer = offerRows(words, true), isRound = how.shape ? how.shape === 'round' : offer.length > 0;
+  const called = "write(photo, words, {as: 'badge', keep})", desk = deskOf(letters, photo, how, called), words = wordsOf(text, called), offer = offerRows(words, true), isRound = how.shape ? how.shape === 'round' : offer.length > 0;
   if (how.shape !== undefined && how.shape !== 'round' && how.shape !== 'label') throw new Error(`shape is 'round' or 'label', not ${String(how.shape)}.`);
   const plain = (lines: readonly string[]): Row[] => lines.map((one) => ({ cells: [{ text: one, size: 1, weight: 600 }] }));
   // In a circle the corners of the words count, in a label their sides.
@@ -178,7 +178,7 @@ export function badge(letters: Letters, photo: Picture, text: string, how: Badge
 
 export interface Price extends Free { /** The price before, struck through. */ readonly was?: string; /** On a paper tag. */ readonly tag?: boolean; readonly big?: boolean }
 export function price(letters: Letters, photo: Picture, text: string, how: Price = {}): Picture {
-  const called = "price(photo, '$24.00', {keep})", desk = deskOf(letters, photo, how, called), words = wordsOf(text, called).split(/\s+/u), main = Math.max(0, words.findIndex(isAmount)), { big = false, tag = false, was } = how;
+  const called = "write(photo, '$24.00', {as: 'price', keep})", desk = deskOf(letters, photo, how, called), words = wordsOf(text, called).split(/\s+/u), main = Math.max(0, words.findIndex(isAmount)), { big = false, tag = false, was } = how;
   const now = words.map((one, n): Cell => (n === main ? { text: one, size: 1, weight: 600, role: 'accent' } : { text: one, size: 0.46, weight: 500 })), before = was === undefined ? [] : wordsOf(was, called).split(/\s+/u).map((one): Cell => ({ text: one, size: 0.46, weight: 500, isStruck: isAmount(one) }));
   const lines: Row[] = [...(before.length ? [{ cells: before }] : []), { cells: now, gap: 0.12 }], own = how.color ? readColor(how.color) : null;
   if (tag) {
@@ -217,7 +217,7 @@ function atEdges({ data, height, width }: Picture, box: Box): Box {
 
 export interface Sizes extends Omit<Free, 'keep' | 'at'> { readonly height?: string; readonly width?: string; readonly keep?: Free['keep'] }
 export function measured(letters: Letters, photo: Picture, thing: Kept, { height, width, ...how }: Sizes): Picture {
-  const called = "measured(photo, thing, {height: '28 cm', width: '12 cm'})";
+  const called = "point(photo, [{to: thing, height: '28 cm', width: '12 cm'}], {as: 'sizes'})";
   if (height === undefined && width === undefined) throw new Error(`${called} needs one of the two sizes.`);
   const all = boxesOf(thing), [given] = all.length === 12 ? [around(all)] : all;
   if (!given || all.length > 1 && all.length !== 12) throw new Error(`${called} takes one thing: what cutOut gave of it, or seen(photo, [left, top, right, bottom]).`);
@@ -320,12 +320,18 @@ function besideEach(desk: Desk, given: readonly Point[], own?: Rgb): Box[] | nul
 export interface Pointer { readonly to: readonly number[]; readonly say: string }
 /** Names with a fine line to the part they name, in columns beside the thing; bare numbers lie on the parts themselves. */
 export function pointed(letters: Letters, photo: Picture, list: readonly Pointer[], how: Omit<Free, 'at'> = {}): Picture {
-  const called = "pointed(photo, [{to: seen(photo, [x, y]), say: 'Brass arm'}], {keep})";
+  const called = "point(photo, [{to: seen(photo, [x, y]), say: 'Brass arm'}], {keep})";
   if (!Array.isArray(list) || !list.length || !(list as readonly Pointer[]).every(({ to }) => Array.isArray(to) && to.length === 2 && to.every((one) => Number.isFinite(one)))) throw new Error(`${called}: every entry needs its point.`);
   const points = (list as readonly Pointer[]).map(({ say, to: [x, y] }) => ({ x: inRange(x, 0, photo.width, 'x of a point'), y: inRange(y, 0, photo.height, 'y of a point'), say: wordsOf(say, called) })), isNumbers = points.every(({ say }) => /^\d{1,3}$/u.test(say));
   const desk = deskOf(letters, photo, isNumbers ? { ...how, keep: how.keep ?? [] } : how, called), { out, type } = desk, margin = marginOf(out), own = how.color ? readColor(how.color) : undefined;
   if (isNumbers) {
-    const unit = desk.size * 0.034, r = unit * 1.02, boxes = points.map(({ x, y }): Box => { const cx = clamp(x, r + 4, out.width - r - 4), cy = clamp(y, r + 4, out.height - r - 4); return { left: cx - r, right: cx + r, top: cy - r, bottom: cy + r }; });
+    const unit = desk.size * 0.034, r = unit * 1.02, boxAt = (x: number, y: number): Box => { const cx = clamp(x, r + 4, out.width - r - 4), cy = clamp(y, r + 4, out.height - r - 4); return { left: cx - r, right: cx + r, top: cy - r, bottom: cy + r }; };
+    // On a large thing the number lies on it; a small one, like the head of a lamp, it would hide: there it lies close beside, where least is to be seen.
+    const boxes = points.map(({ x, y }, at): Box => {
+      const on = boxAt(x, y), others = points.filter((_, n) => n !== at).map((one) => wider(boxAt(one.x, one.y), r * 0.3)), most = desk.calm.at(on).over;
+      const ways = [...Array(16).keys()].map((n) => boxAt(x + Math.cos(n * Math.PI / 8) * r * 1.9, y + Math.sin(n * Math.PI / 8) * r * 1.9)).filter((box) => !others.some((one) => meet(one, box))).map((box) => ({ box, over: desk.calm.at(box).over })).sort((one, other) => one.over - other.over);
+      return most > 0.05 && ways.filter(({ over }) => over < most * 0.3).length >= 6 ? ways[0]!.box : on;
+    });
     const ground = own ?? desk.tones.dark, ink: Rgb = lightOf(ground) > 0.35 ? desk.tones.dark : [255, 255, 255];
     for (const [n, box] of boxes.entries()) {
       const block = type.block([{ cells: [{ text: points[n]!.say, size: 1, weight: 600 }] }], 'center'), cx = (box.left + box.right) / 2, cy = (box.top + box.bottom) / 2, one = disc(cx, cy, r);

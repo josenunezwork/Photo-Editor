@@ -10,9 +10,9 @@ import { blankPicture, checkedPicture, cut, fill, inRange, readColor, resize, ty
 import { inLight } from './placeLight';
 import { turnTo } from './levelTurn';
 import { row } from './layout';
-import * as lettering from './lettering/lettering';
-import { post, sheet } from './lettering/sheet';
+import { sheet } from './lettering/sheet';
 import { typeset } from './lettering/type';
+import { pointAt, writeAs, type Ways } from './lettering/ways';
 import { widen } from './ground';
 import { newGround, type GroundOptions } from './newGround';
 import { known, photoTools } from './photoTools';
@@ -161,13 +161,9 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     return cut(made);
   };
   const { letters } = folder, lettered = {
-    write: (photo: Picture, text: Parameters<typeof lettering.write>[2], how?: lettering.Write) => lettering.write(letters, photo, text, how),
-    badge: (photo: Picture, text: string, how?: lettering.Badge) => lettering.badge(letters, photo, text, how),
-    price: (photo: Picture, text: string, how?: lettering.Price) => lettering.price(letters, photo, text, how),
-    measured: (photo: Picture, thing: lettering.Kept, sizes: lettering.Sizes) => lettering.measured(letters, photo, thing, sizes),
-    pointed: (photo: Picture, list: readonly lettering.Pointer[], how?: Parameters<typeof lettering.pointed>[3]) => lettering.pointed(letters, photo, list, how),
+    write: (photo: Picture, text: Parameters<typeof writeAs>[2], how?: Ways) => writeAs(letters, photo, text, how),
+    point: (photo: Picture, list: Parameters<typeof pointAt>[2], how?: Parameters<typeof pointAt>[3]) => pointAt(letters, photo, list, how),
     sheet: (photos: readonly Picture[], how?: Parameters<typeof sheet>[2]) => sheet(letters, photos, how),
-    post: (photo: Picture, lines: string | readonly string[], how?: Parameters<typeof post>[3]) => post(letters, photo, lines, how),
   };
   const answer = (input: Partial<Answer>): void => {
     const { did = 'done', say, value = null } = input ?? {}, wrong = Object.keys(input ?? {}).find((name) => !['did', 'say', 'value'].includes(name));
