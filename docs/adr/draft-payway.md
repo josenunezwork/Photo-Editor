@@ -9,7 +9,8 @@ This changes one sentence of ADR 2198 ("A key for a paid service is not used for
 - One saved choice, *Claude plan* or *API key* (`ask-way.json` in the app's folder), holds for the app and for `npm run ask`.
 - With the key, the writer and the small looks go straight to Claude's Messages API, up to twelve side by side, fewer when Claude says
   there are too many. The page and the pictures are kept there for a few minutes (prompt caching), which makes the next question cheaper.
-- Before Send the card says "Uses your Claude plan" or the price on the key and the most it can come to.
+- Before Send the card begins with "Claude plan", or with "API key", its price and the most it can come to; then who gets what.
+- The choice stands first in Power while the new Ask is on. What only the image engine uses is closed below it; with the new Ask off, Power is as before.
 
 ## What still may not happen
 - Nothing goes from the plan to the key by itself. Nobody having chosen means the plan. The key becomes the choice only by a press: on it, or by
@@ -21,5 +22,7 @@ This changes one sentence of ADR 2198 ("A key for a paid service is not used for
 - A model without a price in `KEY_PRICES` is not asked with a key; so the largest model writes only on the plan.
 
 ## Limits
-- The command line cannot read the key the app keeps: only the app can decrypt it. It takes `ANTHROPIC_API_KEY` from the environment.
+- The command line cannot read the key the app keeps: only the app can decrypt it. Another program
+  would need the key of the keychain in plain text, or a door in the app through which every program on this Mac could spend the person's money.
+  So it takes `ANTHROPIC_API_KEY` from the environment.
 - Pictures by an image model go the way they went before, with their own price.
