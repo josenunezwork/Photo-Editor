@@ -32,13 +32,16 @@ const SOLID = 0.9;
 /** A closed walk round one part or opening: x, y, x, y, along the sides of the pixels. `area` is negative for an opening. */
 interface Ring { readonly points: Int32Array; readonly area: number }
 
+/** The cover at a place, and none outside of the photo. */
+const coverAt = (mask: Uint8Array, w: number, h: number, x: number, y: number): number => x < 0 || y < 0 || x >= w || y >= h ? 0 : mask[Math.floor(y) * w + Math.floor(x)]!;
+
 /** Every ring round pixels of at least 128, with the inside on the right hand. */
 function ringsOf(mask: Uint8Array, w: number, h: number): Ring[] {
-  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x]! >= 128;
+  const inside = (x: number, y: number) => coverAt(mask, w, h, x, y) >= 128;
   const seen = new Uint8Array(w * h), rings: Ring[] = [];
   for (let sy = 0; sy < h; sy++) for (let sx = 0; sx < w; sx++) {
     // Each ring has a topmost side that runs to the right along the upper side of an inside pixel, or to the left under a pixel above an opening.
-    if (mask[sy * w + sx]! < 128 || seen[sy * w + sx] || inside(sx, sy - 1)) continue;
+    if (!inside(sx, sy) || seen[sy * w + sx] || inside(sx, sy - 1)) continue;
     const points: number[] = [];
     let x = sx, y = sy, d = 0, twice = 0;
     do {
@@ -98,22 +101,21 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   // Read a little further than a point may move, for the colors on both sides of it.
   const deep = Math.round((4 + 3 * cell) / FINE), wide = m + 2 * deep, lab = new Float32Array(n * wide * 3);
   for (let i = 0; i < n; i++) for (let j = 0; j < wide; j++) readLab(photo, x[i]! + nx[i]! * (j - mid - deep) * FINE, y[i]! + ny[i]! * (j - mid - deep) * FINE, lab, (i * wide + j) * 3);
-  // The step of color over three pixels across, evened out with the two neighbors along the way.
-  const step = new Float32Array(n * m), span = 3, most = new Float32Array(n);
+  // The step of color over three pixels across (three half pixels to each side, of three numbers each), evened out with the two neighbors along the way.
+  const step = new Float32Array(n * m);
   for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
     let sum = 0;
     for (let c = 0; c < 3; c++) {
       let v = 0;
       for (const [k, part] of [[(i - 1 + n) % n, 0.25], [i, 0.5], [(i + 1) % n, 0.25]] as const) {
         const at = (k * wide + deep + j) * 3 + c;
-        v += part * (lab[at + span * 3]! + lab[at + span * 3 - 3]! - lab[at - span * 3]! - lab[at - span * 3 + 3]!) / 2;
+        v += part * (lab[at + 9]! + lab[at + 6]! - lab[at - 9]! - lab[at - 6]!) / 2;
       }
       sum += v * v;
     }
     step[i * m + j] = Math.sqrt(sum);
-    most[i] = Math.max(most[i]!, step[i * m + j]!);
   }
-  const usual = Math.max(CLEAR, most.slice().sort()[Math.floor(n * 0.6)]!);
+  const usual = Math.max(CLEAR, Float32Array.from(x, (_, i) => Math.max(...step.subarray(i * m, i * m + m))).sort()[Math.floor(n * 0.6)]!);
   // What a place of the line gives up must look like the ground beside the old outline, and what it takes like the product: the
   // strongest step can also be a stripe of the product's own, or the far side of a cable.
   const was = Int16Array.from(x, (_, i) => Math.max(0, Math.min(m - 1, Math.round(((px[i]! - x[i]!) * nx[i]! + (py[i]! - y[i]!) * ny[i]!) / FINE) + mid)));
@@ -121,8 +123,7 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   const thick = Float32Array.from(x, (_, i) => {
     let last = 0;
     for (let d = 2; d <= deep * 4 && d - last <= 2 * cell / FINE; d++) {
-      const u = Math.floor(px[i]! - nx[i]! * d * FINE), v = Math.floor(py[i]! - ny[i]! * d * FINE);
-      if (u >= 0 && v >= 0 && u < photo.width && v < photo.height && mask[v * photo.width + u]! >= 128) last = d;
+      if (coverAt(mask, photo.width, photo.height, px[i]! - nx[i]! * d * FINE, py[i]! - ny[i]! * d * FINE) >= 128) last = d;
     }
     return last;
   });
@@ -133,25 +134,22 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   }), 4));
   // The product's color from deeper in than a strip of contact shadow that the old outline took along, and from the middle of a thin part.
   const product = beside(i => -Math.min(deep, thick[i]! * 0.65), i => -Math.min(deep * 0.6, thick[i]! * 0.35)), ground = beside(() => Math.round((1 + cell / 2) / FINE), () => Math.round((3 + cell) / FINE));
-  // Where the outline already stands on a hard edge of the photo, what it gives up and is no ground is a border of the thing, however little it looks like the rest of it.
-  const held = smoothed(Float32Array.from(x, (_, i) => { for (let j = Math.max(0, was[i]! - STOOD); j <= Math.min(m - 1, was[i]! + STOOD); j++) if (step[i * m + j]! >= 2 * CLEAR) return 1; return 0; }), 4);
-  const wavers = smoothed(Float32Array.from(x, (_, i) => {
-    let sum = 0, count = 0;
-    for (let j = Math.round((1 + cell / 2) / FINE); j <= Math.round((3 + cell) / FINE); j++, count++) { const at = (i * wide + Math.max(0, Math.min(wide - 1, deep + was[i]! + j))) * 3; sum += Math.hypot(lab[at]! - ground[0]![i]!, lab[at + 1]! - ground[1]![i]!, lab[at + 2]! - ground[2]![i]!); }
-    return sum / Math.max(1, count);
-  }), 4);
   const against = new Float32Array(n * m), votes = new Float32Array(n * m);
   for (let i = 0; i < n; i++) {
     const bright = Math.max(product[0]![i]!, ground[0]![i]!) + 5, dark = Math.min(product[0]![i]!, ground[0]![i]!) - 5;
+    let wavers = 0, border = Infinity;
     const count = (to: number, from: number, way: 1 | -1) => {
       const at = (i * wide + deep + from) * 3, far = (side: Float32Array[]) => Math.hypot(lab[at]! - side[0]![i]!, lab[at + 1]! - side[1]![i]!, lab[at + 2]! - side[2]![i]!), a = far(product), b = far(ground);
-      const isBorder = way < 0 && b > NO_GROUND + WAVERS * wavers[i]! && held[i]! >= 0.5, like = isBorder ? Math.min(-0.5, (a - b) / (a + b + 4)) : (a - b) / (a + b + 4);
+      const like = Math.min(b > border ? -0.5 : 1, (a - b) / (a + b + 4));
+      wavers += b;
       votes[i * m + to] = votes[i * m + from]! + way * like;
       // Lighter than both is a rim that catches light, and what is darker than both beyond the old outline is shadow.
       against[i * m + to] = against[i * m + from]! + way * (lab[at]! > bright ? Math.min(-0.5, like) : way > 0 && lab[at]! < dark ? Math.max(0.5, like) : like);
     };
-    for (let j = was[i]! - 1; j >= 0; j--) count(j, j + 1, -1);
     for (let j = was[i]! + 1; j < m; j++) count(j, j - 1, 1);
+    // Where the outline already stands on a hard edge of the photo, what it gives up and is no ground is a border of the thing, however little it looks like the rest of it. How far the ground itself wavers was read on the way out.
+    if (step.subarray(i * m, i * m + m).some((v, j) => v >= 2 * CLEAR && Math.abs(j - was[i]!) <= STOOD)) border = NO_GROUND + WAVERS * wavers / (m - was[i]!);
+    for (let j = was[i]! - 1; j >= 0; j--) count(j, j + 1, -1);
   }
   // A step too faint to be an edge hardly counts: there the line runs smoothly along the old outline.
   const pull = (v: number) => v < CLEAR ? v * v / CLEAR : v;
@@ -169,7 +167,7 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
     }
     [before, now] = [now, before];
   }
-  let j = before.indexOf(before.reduce((a, b) => Math.min(a, b)));
+  let j = before.indexOf(Math.min(...before));
   const off = new Float32Array(n), half = Math.floor(n / 2);
   for (let i = 2 * n - 1; i > 0; i--) {
     if (i >= half && i < half + n) off[i % n] = (j - mid) * FINE;
@@ -177,10 +175,7 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   }
   const even = smoothed(off, 1.5);
   // Hard or soft, stretch by stretch: hair, fur, blur and glass keep the cover they came with.
-  const part = (v: number) => Math.max(0, Math.min(1, v)), cover = (i: number, j: number) => {
-    const u = Math.floor(x[i]! + nx[i]! * (j - mid) * FINE), v = Math.floor(y[i]! + ny[i]! * (j - mid) * FINE);
-    return u < 0 || v < 0 || u >= photo.width || v >= photo.height ? 0 : mask[v * photo.width + u]! / 255;
-  };
+  const part = (v: number) => Math.max(0, Math.min(1, v)), cover = (i: number, j: number) => coverAt(mask, photo.width, photo.height, x[i]! + nx[i]! * (j - mid) * FINE, y[i]! + ny[i]! * (j - mid) * FINE) / 255;
   // `line` is below 0 where a hard line explains the photo's colors clearly better than the cut-out does.
   const [fade, line, within, beyond] = [0, 0, 0, 0].map(() => new Float32Array(n)) as [Float32Array, Float32Array, Float32Array, Float32Array];
   for (let i = 0; i < n; i++) {
@@ -243,10 +238,10 @@ function hasGround({ width: w, height: h, rgba }: Photo): boolean {
   const rim = Math.max(3, Math.round(Math.min(w, h) * 0.03));
   let all = 0, white = 0;
   for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
-    if (y >= rim && y < h - rim && x >= rim && x < w - rim) continue;
+    if (Math.min(x, y, w - 1 - x, h - 1 - y) >= rim) continue;
     const p = (y * w + x) * 4;
     if (rgba[p + 3]! < 128) return false;
-    all++; if (Math.min(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!) >= WHITE) white++;
+    all++; white += +(Math.min(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!) >= WHITE);
   }
   return white < all * WHITE_RIM;
 }
@@ -267,14 +262,11 @@ export function outlineAtFullSize(photo: Photo, mask: Uint8Array, grid = FOUND_O
   if (!lines.length) return null;
   const drawn = filled(lines, w, h), trust = new Float32Array(w * h), away = new Uint8Array(w * h).fill(255), near = reach + Math.ceil(cell);
   for (const { x, y, counts } of lines) for (let i = 0; i < x.length; i++) {
-    const value = counts[i]!;
     for (let v = Math.max(0, Math.floor(y[i]! - near)); v <= Math.min(h - 1, y[i]! + near); v++) for (let u = Math.max(0, Math.floor(x[i]! - near)); u <= Math.min(w - 1, x[i]! + near); u++) {
       // The nearest point of all lines speaks for a pixel.
       const k = v * w + u, d = Math.hypot(u + 0.5 - x[i]!, v + 0.5 - y[i]!) / near * 254;
-      if (d <= 254 && d < away[k]!) { away[k] = d; trust[k] = value; }
+      if (d <= 254 && d < away[k]!) { away[k] = d; trust[k] = counts[i]!; }
     }
   }
-  const out = mask.slice();
-  for (let i = 0; i < out.length; i++) if (trust[i]) out[i] = Math.round(mask[i]! + (drawn[i]! - mask[i]!) * trust[i]!);
-  return out;
+  return mask.map((v, i) => trust[i] ? Math.round(v + (drawn[i]! - v) * trust[i]!) : v);
 }
