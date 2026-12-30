@@ -141,15 +141,18 @@ function wallShadow(thing: Named, strength: number, toRight: number): Shadow {
 const FLAT = 0.16;
 /** What ends higher than the foot by less than this share of the height stands on the floor too, farther back: the heel of a shoe, a hind leg. */
 const BACK = 0.2;
+/** Seen from a little above, a foot is flat below, or nearly so, for a little way on one side: one that rises faster is the round of a ball. */
+const FLAT_FOOT = 0.35, WAY = 0.03;
 /** Where the floor lies under each column: at the foot that stands there, and between two feet on the line from one to the other. What lies lower on both sides of it is a belly, and what rises faster than one to one is the side of the thing. */
 function floorUnder(data: Uint8ClampedArray, width: number, height: number, foot: number): Float32Array {
   const under = Float32Array.from({ length: width }, (_, x) => { let y = foot; while (y > 0 && data[((y - 1) * width + x) * 4 + 3]! < 128) y -= 1; return y; }), floor = new Float32Array(width).fill(-1), stands: number[] = [];
   const right = under.slice(), rightRise = under.slice();
   for (let x = width - 2; x >= 0; x -= 1) { right[x] = Math.max(right[x]!, right[x + 1]!); rightRise[x] = Math.max(rightRise[x]!, rightRise[x + 1]! - 1); }
+  const step = Math.max(2, Math.round(width * WAY)), isFlat = (x: number): boolean => [x - step, x + step].some((beside) => beside >= 0 && beside < width && Math.abs(under[beside]! - under[x]!) <= step * FLAT_FOOT);
   for (let x = 0, left = 0, leftRise = 0; x < width; x += 1) {
     const at = under[x]!;
     left = Math.max(left, at); leftRise = Math.max(leftRise - 1, at);
-    if (at > foot - height * BACK && at >= Math.min(left, right[x]!) - 1 && at >= Math.max(leftRise, rightRise[x]!) - 1) { floor[x] = at; stands.push(x); }
+    if (at > foot - height * BACK && isFlat(x) && at >= Math.min(left, right[x]!) - 1 && at >= Math.max(leftRise, rightRise[x]!) - 1) { floor[x] = at; stands.push(x); }
   }
   for (let n = 0; n <= stands.length; n += 1) {
     const from = stands[n - 1], to = stands[n], first = from ?? -1, last = to ?? width, start = floor[from ?? to ?? 0]!, end = floor[to ?? from ?? 0]!;

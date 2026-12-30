@@ -157,3 +157,8 @@ it('takes the side of a thing that widens upward for no foot: its shadow stays d
   expect(alpha(158, 392)).toBeGreaterThan(25);
   expect(Math.max(...Array.from({ length: 60 }, (_, n) => alpha(200 + n, 300)))).toBeLessThan(5);
 });
+
+it('leaves the shadow of a round thing on the floor, below where it curves up', () => {
+  const ball = painted(300, 300, (x, y) => [200, 90, 60, Number(Math.hypot(x - 150, y - 150) < 149)]), shade = kit().shadow(ball), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
+  expect([alpha(70, 285) > 35, alpha(240, 285) > 35]).toEqual([true, true]);
+});
