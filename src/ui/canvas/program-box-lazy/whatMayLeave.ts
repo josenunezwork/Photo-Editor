@@ -58,9 +58,9 @@ export interface WhatMayLeave { readonly open: OpenSample | null; /** Every ques
 export function fixWhatMayLeave(document: Document | null, open: OpenSample | null, sendsPictures: boolean, ask: AskWriter, check: (document: Document) => void = checkStillOpen): WhatMayLeave {
   return {
     open: document ? open : null,
-    ask: async (prompt, pictures, signal) => {
+    ask: async (prompt, pictures, signal, who) => {
       if (document) check(document);
-      return ask(prompt, sendsPictures ? pictures : [], signal);
+      return ask(prompt, sendsPictures ? pictures : [], signal, who);
     },
   };
 }

@@ -5,6 +5,7 @@
  */
 import { WALK_PAGE, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import type { AskFaceDoubt, AskFaceEvent, AskPlan } from '@/lib/automation/askFace/askFace';
+import { CHECK_PAGE } from '@/lib/automation/askLook/checked';
 import { TOLD_PAGE } from '@/lib/automation/askLook/told';
 import { NoAnswer, type Box, type ModelAsk, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { clearAwayAside } from '@/lib/automation/askRoad/clearAwayAside';
@@ -20,6 +21,7 @@ import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeD
 import { isPicture, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { SEEN_EDGE } from '@/lib/automation/programBox/kit/photoTools';
 import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { wholeList } from '@/lib/automation/programBox/seenWords';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import type { ProgramTask } from '@/lib/automation/program/programTask';
@@ -31,7 +33,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { readForProgram } from '@/ui/canvas/program-box-lazy/programBoxResults';
-import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, jpegOf, type Glance } from '@/ui/canvas/program-box-lazy/programGlance';
+import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, jpegOf, wordsIn, type Glance } from '@/ui/canvas/program-box-lazy/programGlance';
 import { unpacked } from '@/ui/canvas/program-box-lazy/packedPictures';
 import type { ProgramLive } from '@/ui/canvas/program-box-lazy/programLive';
 
@@ -180,17 +182,18 @@ export const photoDesk = (files: readonly File[] | null, document: Document | nu
   }),
 });
 
-const listsIn = async (files: readonly File[]): Promise<string> => (await Promise.all(files.filter(isList).map(async (file) => `${file.name}:\n${(await file.slice(0, 2000).text()).trim()}`))).join('\n');
+const listsIn = async (files: readonly File[]): Promise<string> => (await Promise.all(files.filter(isList).map(async (file) => `${file.name}:\n${wholeList(await file.text())}`))).join('\n');
 const jpegFrom = ({ data, height, width }: Pixels): Promise<Uint8Array<ArrayBuffer>> => jpegOf({ width, height, bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
-const isLook = ({ page }: Pick<ModelAsk, 'page'>): boolean => page === WALK_PAGE || page === TOLD_PAGE;
+const isLook = ({ page }: Pick<ModelAsk, 'page'>): boolean => page === WALK_PAGE || page === TOLD_PAGE || page === CHECK_PAGE;
 
 /** The second look at what a program made of files without the photo tools. Only the photos a finished picture may come from are read for it. */
 export async function lookOverFiles({ ask, desk, files, first, live, page, pictures, port, run, send, signal, task, wish }: Pick<PhotoJob, 'ask' | 'desk' | 'live' | 'page' | 'port' | 'send' | 'signal' | 'task' | 'wish'> & { readonly files: readonly File[]; readonly first: WrittenProgram; readonly pictures: Glance['pictures']; readonly run: (program: string) => Promise<ProgramBoxOutcome> }): Promise<Pick<PhotoEnd, 'doubts' | 'notes' | 'outcome' | 'program'>> {
   const names = files.map(({ name }) => name), photos = names.filter(isPicture), lists = await listsIn(files), engine = askInLanes(engineAsk), step = (one: Parameters<ProgramLive['step']>[0]): void => { if (!signal.aborted) live.step(one); };
   const { doubts, looks, notes = [], outcome, program } = await seenAgain({
     files: names, first, lists, page, photo: desk.photo, pictures, signal, task, wish, run, onStage: step, jpeg: jpegFrom,
+    decide: eyesOf(engine, signal, 'large'), wordsIn: () => wordsIn(files, port, signal),
     ask: eyesOf((one, stop) => { if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return engine(one, stop); }, signal),
-    write: (prompt, shown) => ask(prompt, shown, signal), glance: (made) => glanceAtOutcome(made, null, files, port, signal),
+    write: (prompt, shown, who) => ask(prompt, shown, signal, who), glance: (made) => glanceAtOutcome(made, null, files, port, signal),
     finished: async ({ results }) => {
       const from = sourcesOf(results.map(({ name }) => name), names), made: Finished[] = [];
       for (const one of results.filter(({ kind }) => kind === 'picture').slice(0, MOST_LOOKED_AT) as Picture[]) {
@@ -285,7 +288,7 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     },
     read,
     glance: (outcome) => glanceAtOutcome(outcome, open, files ?? [], port, signal, own && flat !== null ? { name: flat, photo: own } : null),
-    write: (prompt, shown, _who, stop) => ask(prompt, shown, stop),
+    write: (prompt, shown, who, stop) => ask(prompt, shown, stop, who), ...(files ? { wordsIn: () => wordsIn(files, port, signal) } : {}),
     run: async (text, tools) => {
       const steps = new Set<Step>();
       const outcome = await run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) steps.add(step); return given; } });

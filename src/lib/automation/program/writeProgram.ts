@@ -29,8 +29,12 @@ export class WriterError extends Error {
 
 const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 
+/** `large`: the next model, for what the first one did not get right in two programs, or could not settle after somebody doubted it. */
+export type Who = 'small' | 'large';
 /** Sends one text with its pictures to a model, and gives back what it says. Throws a `WriterError`. */
-export type AskWriter = (prompt: string, pictures: readonly SeenPicture[], signal: AbortSignal) => Promise<string>;
+export type AskWriter = (prompt: string, pictures: readonly SeenPicture[], signal: AbortSignal, who?: Who) => Promise<string>;
+/** Programs the first model writes before the next one is asked. */
+export const BY_THE_SMALL = 2;
 
 export interface WriterConsent { readonly grant: object | null; readonly runId: string; readonly documentId: string; readonly writer: DesktopCliSourceV1 }
 /** Call it in the click itself: without one the grant is null and nothing is sent. */
@@ -40,8 +44,8 @@ export function consentToWrite(writer: DesktopCliSourceV1, documentId: string, l
 }
 
 /** What the bridge to the person's own model is given, besides the text and the pictures. */
-export function howToAsk(writerId: string): { readonly model?: string; readonly effort?: 'low' | 'medium' | 'high'; readonly system?: string } {
-  const { effort, model } = gearOf(writerId);
+export function howToAsk(writerId: string, who: Who = 'small'): { readonly model?: string; readonly effort?: 'low' | 'medium' | 'high'; readonly system?: string } {
+  const { effort, model: first, next } = gearOf(writerId), model = who === 'large' ? next?.model ?? first : first;
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(writerId === 'claude' ? { system: WRITER_SYSTEM } : {}) };
 }
 
@@ -49,7 +53,7 @@ export function howToAsk(writerId: string): { readonly model?: string; readonly 
 const OFFLINE_MS = 12_000;
 
 /** `onPiece` hears the answer while it is written, where the person's model gives it in pieces. */
-export const askConnected = (ai: PlatformAiSection, { documentId, grant, runId, writer }: WriterConsent, onPiece?: (piece: string) => void): AskWriter => async (prompt, pictures, signal) => {
+export const askConnected = (ai: PlatformAiSection, { documentId, grant, runId, writer }: WriterConsent, onPiece?: (piece: string) => void): AskWriter => async (prompt, pictures, signal, who) => {
   if (prompt.length > DESKTOP_CLI_PROVIDER_MAX_PROMPT_LENGTH_V1) throw new WriterError('too-long');
   if (signal.aborted) throw new WriterError('cancelled');
   if (!consumeDesktopCliProviderGrantV1(grant, { runId, documentId, source: writer }).ok) throw new WriterError('consent');
@@ -59,7 +63,7 @@ export const askConnected = (ai: PlatformAiSection, { documentId, grant, runId, 
   signal.addEventListener('abort', cancel, { once: true });
   const deafen = onPiece && ai.onWrote?.((piece) => { if (piece.runId === turn && !signal.aborted) onPiece(piece.text); });
   try {
-    const reply = await settling.run({ runId: turn, id: writer.id, prompt, timeoutMs: DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, ...howToAsk(writer.id), ...(onPiece ? { pieces: true as const } : {}), ...(pictures.length > 0 ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
+    const reply = await settling.run({ runId: turn, id: writer.id, prompt, timeoutMs: DESKTOP_CLI_PROVIDER_TIMEOUT_MS_V1, ...howToAsk(writer.id, who), ...(onPiece ? { pieces: true as const } : {}), ...(pictures.length > 0 ? { images: pictures.map(({ jpeg }) => jpeg) } : {}) });
     if (signal.aborted) throw new WriterError('cancelled');
     if (isAway && !reply.ok) throw new WriterError('offline');
     if (!reply.ok) throw new WriterError(reply.code === 'timeout' || reply.code === 'cancelled' || reply.code === 'offline' ? reply.code : 'failed');
@@ -101,7 +105,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
     const isCheck = answered.size > 0;
     onStep(answered.has(earlier.length) ? 'looking' : earlier.length > 0 ? 'mending' : 'writing');
     let text: string;
-    try { text = await ask(promptFor(page, task, earlier, left, [...answered.keys()], startFrom?.() ?? null), picturesFor(pictures, earlier), signal); } catch (error) { return asItIs(error); }
+    try { text = await ask(promptFor(page, task, earlier, left, [...answered.keys()], startFrom?.() ?? null), picturesFor(pictures, earlier), signal, !isCheck && earlier.length >= BY_THE_SMALL ? 'large' : 'small'); } catch (error) { return asItIs(error); }
     const kept = isCheck ? keptIn(text) : null;
     // A number nobody gave means the last one that came to an answer.
     if (kept !== null) return answered.get(kept) ?? [...answered.values()].at(-1)!;

@@ -19,6 +19,10 @@ export function signForPerson(sign: string): string {
  */
 export const asData = (words: string): string => words.replace(/^(?=#|```|Careful: )/gmu, ' ');
 
+const MOST_OF_A_LIST = 16_000;
+/** A list for whoever checks what was made of it: whole, or as much as fits, and then it says so. */
+export const wholeList = (text: string): string => (text.length <= MOST_OF_A_LIST ? text.trimEnd() : `${text.slice(0, MOST_OF_A_LIST)}\n(only the first ${MOST_OF_A_LIST.toString()} of ${text.length.toString()} letters: what stands further down is not known here, and no fault)`);
+
 const MOST_LINES = 60, MOST_LETTERS = 4000;
 /** A list as a writer sees it: whole while it is short, else its beginning, and that there is more. */
 export function beginningOf(text: string): string {

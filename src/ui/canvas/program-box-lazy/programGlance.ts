@@ -1,7 +1,7 @@
 /** The little a writer sees of the open photo or the chosen files: words, and one small picture. The window shows both before anything is sent. */
 
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
-import { lookAtFiles, lookAtOutcome, type Look, type LookTools } from '@/lib/automation/program/programLook';
+import { lookAtFiles, lookAtOutcome, wordsInFiles, type Look, type LookTools } from '@/lib/automation/program/programLook';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { asData } from '@/lib/automation/programBox/seenWords';
 import { encodeInWorker } from '@/lib/export/encoderWorker';
@@ -59,6 +59,9 @@ export async function glanceAtFiles(files: readonly File[], port: ProgramBoxPort
   // How large a Photoshop file is only the box knows: under the edge nothing was made smaller.
   return { ...look, open: null, leastEdge: least, isWhole: files.length === 1 && edge > 0 && (photo === null ? edge < EDGE : edge >= photo) };
 }
+
+/** Every word in several Photoshop files, for whoever checks an answer about them. */
+export const wordsIn = (files: readonly File[], port: ProgramBoxPort, signal: AbortSignal): Promise<string> => wordsInFiles(toolsFor(port, files, signal), files.map(({ name }) => name));
 
 /** What a program made, for its writer; new layers lie on the open photo as the card showed it. */
 export const glanceAtOutcome = (outcome: Parameters<typeof lookAtOutcome>[2], open: OpenSample | null, files: readonly File[], port: ProgramBoxPort, signal: AbortSignal, flat: FlatPhoto | null = null): Promise<Look> => lookAtOutcome(toolsFor(port, files, signal, flat), flat ? [flat.name] : files.map(({ name }) => name), outcome, open);

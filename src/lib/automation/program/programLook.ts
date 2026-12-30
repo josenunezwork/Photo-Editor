@@ -7,7 +7,7 @@ import type { ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult } from '@/lib
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { groupsOf, isPicture, MANY, MOST_SEEN, movesInWords, namesOf, numbersFor, sourcesOf, touchedBy } from '@/lib/automation/programBox/manyNames';
-import { leftOverIn } from '@/lib/automation/programBox/leftOver';
+import { leftOverIn, listsAsPhotos } from '@/lib/automation/programBox/leftOver';
 import type { SeenPicture } from './programTask';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { asData, beginningOf, CAREFUL, signsOf } from '@/lib/automation/programBox/seenWords';
@@ -32,6 +32,14 @@ async function look({ jpeg, port, signal }: LookTools, files: readonly string[],
 
 /** `each`: every one of a few photos as a picture of its own, for a writer that reads places off them. */
 export const lookAtFiles = (tools: LookTools, files: readonly string[], each = false): Promise<Look> => look(tools, files, each ? 'await showGiven({each: true});' : 'await showGiven();', tools.readFile);
+
+/** Every word in several Photoshop files, a line for each: a writer sees one of many alike, and whoever checks its answer needs all. Empty for one file, which is told whole. */
+export async function wordsInFiles({ port, readFile, signal }: Pick<LookTools, 'port' | 'readFile' | 'signal'>, files: readonly string[]): Promise<string> {
+  const many = files.filter((name) => isPhotoshop(name));
+  if (many.length < 2) return '';
+  const { results } = await runProgramInBox(port, { folder: { files: many, open: null }, readFile, program: `const lines = []; for (const name of files) { try { const doc = await openFile(name); lines.push(name + ': ' + doc.all().filter((one) => one.text !== null || !one.shown).map((one) => one.path + (one.shown ? '' : ' (not seen)') + (one.text === null ? '' : ' “' + one.text.replace(/\\s+/g, ' ') + '”')).join(', ')); } catch { lines.push(name + ': cannot be read'); } } saveFile(lines.join('\\n'), 'words.txt');` }, signal);
+  return results.flatMap((one) => (one.kind === 'file' ? [new TextDecoder().decode(one.bytes)] : [])).join('\n');
+}
 
 const isTable = (name: string): boolean => /\.(?:csv|tsv|txt)$/iu.test(name);
 const isPhotoshop = (name: string): boolean => /\.ps[db]$/iu.test(name), endingOf = (name: string): string => /\.[^./]+$/u.exec(name)?.[0] ?? '';
@@ -93,12 +101,13 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
     const file = await tools.readFile(name), sign = file && 'bytes' in file ? leftOverIn({ name, text: new TextDecoder().decode(file.bytes) }, names, left, answer?.say) : null;
     if (sign) ours.push(`${CAREFUL}${sign}`);
   }
+  ours.push(...listsAsPhotos(given, answer, results).map((sign) => `${CAREFUL}${sign}`));
   return {
     // The signs stand at the end of what the box tells, so what the app adds comes before them.
     words: [
       answer ? `It ran to its end. It answered ${JSON.stringify(answer)}.` : 'It ended without `answer`, so nothing it made is kept.',
       printed ? `It printed:\n${asData(printed)}` : '',
-      results.length > 0 ? `What came out, compared by program with what was given:\n${[asData(said.join('\n')), seen.words, ...ours].filter(Boolean).join('\n')}` : 'It made no file and changed nothing.',
+      results.length > 0 ? `What came out, compared by program with what was given:\n${[asData(said.join('\n')), seen.words, ...ours].filter(Boolean).join('\n')}` : ['It made no file and changed nothing.', ...ours].join('\n'),
     ].filter(Boolean).join('\n'),
     pictures: seen.pictures,
   };
