@@ -1,5 +1,5 @@
 /**
- * The two photo tools a program may call (docs/adr/2208-one-wish-one-program-and-the-program-calls-the-photo-tools.md): pixels in, pixels and facts out. They hold no state and
+ * The photo tools a program may call (docs/adr/2208-one-wish-one-program-and-the-program-calls-the-photo-tools.md): pixels in, pixels and facts out. They hold no state and
  * know no card; `passes.ts` decides when one is called, and remembers what it gave.
  */
 import type { ChainPorts, Box, ModelAsk, Pixels } from '@/lib/automation/askChain/types';
@@ -21,6 +21,8 @@ export interface ToolPorts {
   readonly by?: 'agy';
   /** Outlines of this photo that are paid for already in this wish. */
   readonly bought?: BoughtOutlines;
+  /** The app's own fill: what is a hole in `roles` (lib/fill/fillRoles.ts) drawn from the ground around it, free, on this Mac. Null when there is too little of that. */
+  readonly fill?: (part: Pixels, roles: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<Uint8ClampedArray | null>;
   /** Asks the small model to look at close pictures. */
   readonly ask: ChainPorts['ask'];
 }
@@ -48,13 +50,24 @@ export interface ImagineAsk {
   /** Only this place is sent and changed. */
   readonly at: Box | null;
 }
+export interface ClearAsk {
+  readonly photo: Pixels;
+  /** Boxes as left, top, right, bottom, and outlines as x, y, x, y, drawn around what goes. */
+  readonly places: readonly (readonly number[])[];
+  /** Things of this very photo that go. */
+  readonly things: readonly Thing[];
+  /** What stands close by and stays: nothing is copied from it, and what goes does not take of it along. */
+  readonly keep: readonly (Thing | readonly number[])[];
+}
 /** `said`: one line for the writer. A refusal says which step would mend it. */
 export type Tooled<T> =
-  | { readonly ok: true; readonly made: T; readonly said: string; readonly usd: number; /** For the person, whoever looked: what our own code knows to be uncertain. */ readonly doubt?: string }
+  | { readonly ok: true; readonly made: T; readonly said: string; readonly usd: number; /** For the person, whoever looked: what our own code knows to be uncertain. */ readonly doubt?: string; /** The place that it filled. */ readonly at?: Box }
   | { readonly ok: false; readonly say: string; readonly usd: number };
 export type CutOut = (ask: CutOutAsk, ports: ToolPorts, signal: AbortSignal) => Promise<Tooled<Thing>>;
 /** What it makes is as large as the photo; what nobody asked to change is the photo's own. */
 export type Imagine = (ask: ImagineAsk, ports: ToolPorts, signal: AbortSignal) => Promise<Tooled<Pixels>>;
+/** The photo without what was named, and without its shadow. */
+export type ClearAway = (ask: ClearAsk, ports: ToolPorts, signal: AbortSignal) => Promise<Tooled<Pixels>>;
 
 /** One question, and once more when nobody can read the answer. */
 export async function askTwice<T>(ports: ToolPorts, one: ModelAsk, read: (answer: string) => T | null, signal: AbortSignal): Promise<{ readonly read: T | null; readonly usd: number }> {

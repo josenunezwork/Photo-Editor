@@ -59,8 +59,8 @@ function slopeOf(light: Float32Array, list: readonly number[], w: number, mx: nu
   return { at, spread };
 }
 
-/** The cells of the shadow beside `hole` in a small picture of the photo around it, or null when there is none to be told. Nothing is told of `closed` cells. */
-export function shadowBeside(rgba: ArrayLike<number>, w: number, h: number, hole: Uint8Array, closed?: Uint8Array): Uint8Array | null {
+/** The cells of the shadow beside `hole` in a small picture of the photo around it, or null when there is none to be told. Nothing is told of `closed` cells. `foot`: from which share of the mark's height on it may begin; 0 where a wall behind the thing may have it, too. `missing`: gets the light each of its cells lacks, three colors as steps of a logarithm. */
+export function shadowBeside(rgba: ArrayLike<number>, w: number, h: number, hole: Uint8Array, closed?: Uint8Array, foot = FOOT, missing?: Float32Array): Uint8Array | null {
   const n = w * h, near = (q: number): number[] => { const x = q % w, out: number[] = []; if (x > 0) out.push(q - 1); if (x < w - 1) out.push(q + 1); if (q >= w) out.push(q - w); if (q + w < n) out.push(q + w); return out; };
   // The light of every cell, evened out over its neighbors outside the hole.
   const light = [0, 1, 2].map((c) => {
@@ -96,7 +96,7 @@ export function shadowBeside(rgba: ArrayLike<number>, w: number, h: number, hole
   const all = new Uint8Array(n), asked = new Uint8Array(n);
   let isAny = false;
   for (let start = 0; start < n; start += 1) {
-    if (far[start] !== RIM + 1 || hard[start] || asked[start] || Math.floor(start / w) < y0 + FOOT * (y1 - y0)) continue;
+    if (far[start] !== RIM + 1 || hard[start] || asked[start] || Math.floor(start / w) < y0 + foot * (y1 - y0)) continue;
     const mx = start % w, my = Math.floor(start / w);
     for (let y = Math.max(0, my - STRETCH); y <= Math.min(h - 1, my + STRETCH); y += 1) for (let x = Math.max(0, mx - STRETCH); x <= Math.min(w - 1, mx + STRETCH); x += 1) if (far[y * w + x] === RIM + 1) asked[y * w + x] = 1;
     // The ground here: what can be reached over no edge.
@@ -109,7 +109,7 @@ export function shadowBeside(rgba: ArrayLike<number>, w: number, h: number, hole
     for (const q of piece) { for (let c = 0; c < 3; c += 1) off[q * 3 + c] = slopes[c]!.at(q) - light[c]![q]!; dark[q] = (off[q * 3]! + off[q * 3 + 1]! + off[q * 3 + 2]!) / 3; }
     const isShade = (q: number): boolean => { const d = dark[q]!, by = ALIKE * d + 0.02 + varies; return own[q] === 1 && Math.abs(off[q * 3]! - d) < by && Math.abs(off[q * 3 + 1]! - d) < by && Math.abs(off[q * 3 + 2]! - d) < by; };
     let seed = -1;
-    for (const q of piece) if (far[q]! <= RIM + 2 && Math.floor(q / w) >= y0 + FOOT * (y1 - y0) && Math.max(Math.abs((q % w) - mx), Math.abs(Math.floor(q / w) - my)) <= 2 * STRETCH && isShade(q) && (seed < 0 || dark[q]! > dark[seed]!)) seed = q;
+    for (const q of piece) if (far[q]! <= RIM + 2 && Math.floor(q / w) >= y0 + foot * (y1 - y0) && Math.max(Math.abs((q % w) - mx), Math.abs(Math.floor(q / w) - my)) <= 2 * STRETCH && isShade(q) && (seed < 0 || dark[q]! > dark[seed]!)) seed = q;
     if (seed < 0 || all[seed] || dark[seed]! < Math.max(DARK, CLEARLY * varies)) continue;
     const ends = Math.max(SEEN, BARELY * varies, FAINT * dark[seed]!), shade = [seed], taken = new Uint8Array(n);
     taken[seed] = 1;
@@ -137,10 +137,16 @@ export function shadowBeside(rgba: ArrayLike<number>, w: number, h: number, hole
     }
     depths.sort((a, b) => a - b);
     if (depths.length < TOUCHES || (there >= THERE * depths.length && inside < HARDLY_BRIGHTER * beside) || depths[depths.length >> 1]! > DEEPEST) continue;
-    for (const q of shade) all[q] = 1;
+    for (const q of shade) { all[q] = 1; if (missing) for (let c = 0; c < 3; c += 1) missing[q * 3 + c] = Math.max(missing[q * 3 + c]!, off[q * 3 + c]!); }
     isAny = true;
   }
   if (!isAny) return null;
+  // Up to the thing, and a little under it, the light lacks as much as beside there.
+  if (missing) for (let round = 0; round < RIM + MARGIN; round += 1) {
+    const has = (q: number): boolean => missing[q * 3]! > 0 || missing[q * 3 + 1]! > 0 || missing[q * 3 + 2]! > 0, more: (readonly [number, number[]])[] = [];
+    for (let q = 0; q < n; q += 1) if (!has(q) && (hole[q] || far[q]! <= RIM)) { const beside = near(q).filter(has); if (beside.length) more.push([q, [0, 1, 2].map((c) => beside.reduce((sum, p) => sum + missing[p * 3 + c]!, 0) / beside.length)]); }
+    for (const [q, mean] of more) mean.forEach((one, c) => { missing[q * 3 + c] = one; });
+  }
   for (let round = 0; round < MARGIN; round += 1) { const rim: number[] = []; all.forEach((is, q) => { if (is) for (const p of near(q)) if (!hole[p] && !all[p] && !hard[p]) rim.push(p); }); for (const p of rim) all[p] = 1; }
   return all;
 }

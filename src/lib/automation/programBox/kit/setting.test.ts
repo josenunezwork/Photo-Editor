@@ -10,13 +10,15 @@ interface Names {
   newFile(size: { width: number; height: number }): Doc;
   turn(picture: Picture, degrees: number, how?: { level?: boolean }): Picture;
   cut(picture: Picture, place: readonly number[]): Picture;
-  stand(thing: Picture, how: { centerX: number; foot: number; height?: number }): Picture;
+  stand(thing: Picture, how?: { centerX?: number; foot?: number; height?: number }): Picture;
+  newGround(photo: Picture, things: Picture | readonly Picture[], color: string, how?: { on?: 'wall' | false }): Picture;
+  traced(photo: Picture, name: string, points: readonly (readonly [number, number])[]): Picture;
   tallest(thing: Picture): number;
   shadow(thing: Picture, how?: { on?: 'wall' }): Picture;
   arrange(things: readonly Picture[], how: Record<string, unknown>): Picture[];
   straight(photo: Picture, corners: readonly (readonly [number, number])[], size: { width: number; height: number }): Picture;
   recolor(thing: Picture, color: string): Picture;
-  recolor(photo: Picture, thing: Picture, color: string): Picture;
+  recolor(photo: Picture, thing: Picture, color: string, how?: { keep: readonly (Picture | string)[] }): Picture;
 }
 const kit = (): Names => makeCommands({ names: [], open: null, results: [], letters: () => null, print: () => undefined, read: () => Promise.resolve(null), readLayer: () => Promise.reject(new Error('none')) } as KitFolder).names as unknown as Names;
 /** A picture painted by a rule: a color with its cover, 0 to 1. */
@@ -214,4 +216,52 @@ it('enlarges past 1.3 times with edges as sharp as the plain way has at 1.3, upr
   const plain = stand(step, { centerX: 300, foot: 400, height: 208 }), large = stand(step, { centerX: 300, foot: 400, height: 256 });
   expect([large.width, large.height, soft(large) <= soft(plain)]).toEqual([256, 256, true]);
   expect([near(pixel(large, 200, 60), [220, 220, 220], 6), near(pixel(large, 200, 200), [220, 160, 160], 6), pixel(large, 128, 128)[3]]).toEqual([true, true, 255]);
+});
+
+it('puts a new ground behind a thing that keeps its size, its place and its pixels, also at the edge of the photo', () => {
+  const photo = painted(400, 300, (x) => [90 + x % 7, 80, 70, 1]), jar = painted(80, 120, (x, y) => [150 + x % 9, 40 + y % 5, 30, 1], { left: 60, top: 100 }), cutOff = { ...painted(50, 90, () => [20, 60, 90, 1], { left: 350, top: 210 }), cutOff: ['right', 'bottom'] };
+  const now = kit().newGround(photo, [jar, cutOff], '#f0f0ee');
+  expect([now.width, now.height, pixel(now, 60, 100), pixel(now, 139, 219), pixel(now, 399, 299), pixel(now, 5, 5)]).toEqual([400, 300, pixel(jar, 0, 0), pixel(jar, 79, 119), [20, 60, 90, 255], [240, 240, 238, 255]]);
+  expect(pixel(now, 100, 224)[0]).toBeLessThan(225);
+  expect(pixel(kit().newGround(photo, jar, '#f0f0ee', { on: false }), 100, 224)).toEqual([240, 240, 238, 255]);
+  expect(() => kit().newGround(photo, { ...jar, left: 390 }, '#f0f0ee')).toThrow(/does not lie in that photo/u);
+});
+
+it('leaves a thing where and as large as it is when no number is given', () => {
+  const { height, left, top, width } = kit().stand(painted(80, 120, () => [150, 40, 30, 1], { left: 60, top: 100 }));
+  expect([left, top, width, height]).toEqual([60, 100, 80, 120]);
+});
+
+it('finds the edge of a thing near an outline that is a few pixels off', () => {
+  const photo = painted(300, 300, (x, y) => (Math.hypot(x - 150, y - 150) < 80 ? [190 + (x + y) % 5, 150, 60, 1] : [120, 80, 70 + x % 4, 1])), points = Array.from({ length: 24 }, (_, n): readonly [number, number] => { const by = n / 24 * Math.PI * 2, far = 80 + (n % 2 ? 2 : -2); return [150 + Math.cos(by) * far, 150 + Math.sin(by) * far]; });
+  const one = kit().traced(photo, 'the disk', points), wrong = one.data.filter((_, at) => at % 4 === 3).reduce((sum, cover, p) => { const x = p % one.width + one.left, y = Math.floor(p / one.width) + one.top, far = Math.hypot(x - 150, y - 150); return sum + Number(far < 78.5 ? cover < 200 : far > 81.5 && cover > 55); }, 0);
+  expect([Math.abs(one.width - 160) <= 4, wrong < 40]).toEqual([true, true]);
+});
+
+it('gives a thing a new color and leaves what is to stay on it to the pixel', () => {
+  const isPatch = (x: number, y: number): boolean => x >= 90 && x < 130 && y >= 80 && y < 110, cap = (x: number, y: number): Rgb => (isPatch(x, y) ? (x + y) % 9 < 3 ? [60, 58, 55] : [240, 238, 232] : [96 + x % 5, 90, 70]);
+  const photo = painted(220, 180, (x, y) => (x >= 50 && x < 170 && y >= 40 && y < 150 ? [...cap(x, y), 1] : [250, 250, 250, 1])), thing = painted(120, 110, (x, y) => [...cap(x + 50, y + 40), 1], { left: 50, top: 40 }), patch = painted(40, 30, (x, y) => [...cap(x + 90, y + 80), 1], { left: 90, top: 80 });
+  const now = kit().recolor(photo, thing, '#27375A', { keep: [patch] });
+  for (const [x, y] of [[90, 80], [100, 95], [129, 109]] as const) expect(pixel(now, x, y)).toEqual(pixel(photo, x, y));
+  expect(near(pixel(now, 60, 60), [39, 55, 90], 14)).toBe(true);
+});
+
+it('keeps a print by its color, about as somebody sees it, and refuses one that has the color of the thing', () => {
+  const isPrint = (x: number, y: number): boolean => x % 12 < 4 && y > 40 && y < 80, shirt = painted(140, 120, (x, y) => (isPrint(x, y) ? [30, 58, 138, 1] : [140 - y % 20, 124 - y % 20, 170 - y % 20, 1])), now = kit().recolor(shirt, shirt, '#5B6B3A', { keep: ['#2b4680'] });
+  expect([pixel(now, 24, 60), pixel(now, 29, 60)[1]! > pixel(now, 29, 60)[2]! + 20]).toEqual([[30, 58, 138, 255], true]);
+  expect(() => kit().recolor(shirt, shirt, '#5B6B3A', { keep: ['#80709a'] })).toThrow(/cannot be told apart/u);
+  // The pink cheek of a red berry stays, the same pink where the light runs along its edge does not.
+  const berry = painted(180, 180, (x, y) => (Math.hypot(x - 110, y - 110) < 12 || x < 2 ? [248, 128, 140, 1] : [222, 34, 40, 1])), pink = kit().recolor(berry, berry, '#4F8FB0', { keep: ['#f8808c'] });
+  expect([pixel(pink, 110, 110), pixel(pink, 1, 60)[0]! < 190]).toEqual([[248, 128, 140, 255], true]);
+});
+
+it('gives a pixel that print and cloth share only the share of the cloth in the new color, and takes no gleam away from the print for one', () => {
+  // Stripes of three pixels with half a pixel on both sides; far below them a gleam, which is as much a mixture by its color.
+  const cloth: Rgb = [240, 120, 70], print: Rgb = [250, 238, 226], mixed = (share: number): Rgb => [0, 1, 2].map((c) => Math.round(print[c]! * share + cloth[c]! * (1 - share))) as unknown as Rgb;
+  const scarf = (x: number, y: number): Rgb => (y >= 50 ? mixed(x > 40 && x < 80 && y > 70 && y < 90 ? 0.4 : 0) : mixed([1, 1, 1, 0.5][x % 12] ?? (x % 12 === 11 ? 0.5 : 0)));
+  const photo = painted(200, 160, (x, y) => (x >= 40 && x < 160 && y >= 30 && y < 130 ? [...scarf(x - 40, y - 30), 1] : [250, 250, 250, 1])), thing = painted(120, 100, (x, y) => [...scarf(x, y), 1], { left: 40, top: 30 });
+  const now = kit().recolor(photo, thing, '#2F7F83', { keep: ['#f8ecdf'] }), at = (x: number, y: number): readonly number[] => pixel(now, x + 40, y + 30), teal = at(7, 20);
+  expect([near(at(1, 20), print, 2), near(teal, [47, 127, 131], 14)]).toEqual([true, true]);
+  expect(near(at(3, 20), [0, 1, 2].map((c) => (print[c]! + teal[c]!) / 2), 14)).toBe(true);
+  expect(at(60, 80)[0]! < at(60, 80)[2]! + 10).toBe(true);
 });

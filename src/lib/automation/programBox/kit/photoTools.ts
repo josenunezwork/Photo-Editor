@@ -1,20 +1,26 @@
 /**
- * The two commands that work outside of the box: `cutOut` and `imagine`. A program asks, the app does it and remembers it
+ * The commands that work outside of the box: `cutOut`, `imagine`, and `clear` where the ground is not even. A program asks, the app does it and remembers it
  * (askRoad/passes.ts). In a first pass the app may answer with a stand-in; a program cannot tell, and need not.
  */
+import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
 import { checkedPicture, type Box, type Picture } from './pictures';
 import { rememberKept } from './standing';
 
 /** Where a picture came from, as the app knows it. A stand-in is never real. */
 export type PictureRef = { readonly file: string } | { readonly step: string } | { readonly standIn: true };
+export type PhotoTool = 'cutOut' | 'imagine' | 'clear';
 /** One question: `own` goes along only when the program changed the picture or made it. */
 export interface ToolQuestion {
-  readonly tool: 'cutOut' | 'imagine';
+  readonly tool: PhotoTool;
   readonly words: string;
   readonly of: PictureRef | { readonly own: { readonly width: number; readonly height: number } };
   readonly box: Box | null;
   readonly see: readonly PictureRef[];
   readonly keep: readonly PictureRef[];
+  /** For `clear`: boxes as left, top, right, bottom, and outlines as x, y, x, y. */
+  readonly places?: readonly (readonly number[])[];
+  /** For `clear`: what stays close by, in the same way; what cutOut gave of it is in `see`. */
+  readonly keepPlaces?: readonly (readonly number[])[];
 }
 export interface ToolGiven { readonly header: Readonly<Record<string, unknown>>; readonly payload: Uint8ClampedArray<ArrayBuffer> }
 export type AskTool = (question: ToolQuestion, own: Uint8ClampedArray<ArrayBuffer> | null) => Promise<ToolGiven>;
@@ -51,10 +57,15 @@ function wordsFrom(value: unknown, called: string): string {
 
 /** In all recorded programs places on the small picture reached at most 8 % past its edge, and real pixels at least 19 %. */
 const PAST = 1.12;
-/** A place or a point read off the small picture of a photo, in the photo's own pixels. */
-export function seen(photo: Picture, at: readonly number[]): number[] {
+const isOutline = (value: unknown): value is number[][] => Array.isArray(value) && value.length >= 3 && value.every((one) => numbers(one, 2));
+/** A place, a point or an outline read off the small picture of a photo, in the photo's own pixels. */
+export function seen(photo: Picture, at: readonly number[] | readonly (readonly number[])[]): number[] | number[][] {
+  if (isOutline(at)) { const all = seenAt(photo, at.flat()); return at.map((_, n) => all.slice(n * 2, n * 2 + 2)); }
+  if (!numbers(at, 4) && !numbers(at, 2)) throw new Error('seen(photo, [left, top, right, bottom]), seen(photo, [x, y]) or an outline, seen(photo, [[x, y], [x, y], [x, y]]): numbers read off the small picture.');
+  return seenAt(photo, at);
+}
+function seenAt(photo: Picture, at: readonly number[]): number[] {
   const { height, width } = checkedPicture(photo), by = Math.max(1, Math.max(width, height) / SEEN_EDGE);
-  if (!numbers(at, 4) && !numbers(at, 2)) throw new Error('seen(photo, [left, top, right, bottom]) or seen(photo, [x, y]): numbers read off the small picture.');
   // What lies far outside of the small picture can only be real pixels already. A little past its edge is where a thing goes on that the photo cut off.
   const isReal = at.some((one, n) => one > (n % 2 ? height : width) / by * PAST);
   return at.map((one, n) => Math.round(Math.min(n % 2 ? height : width, Math.max(0, one * (isReal ? 1 : by)))));
@@ -73,7 +84,7 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
   const listOf = (value: unknown, called: string, most: number): PictureRef[] => {
     const all = value === undefined ? [] : Array.isArray(value) ? value as Picture[] : [value as Picture];
     if (all.length > most) throw new Error(`\`${called}\` holds at most ${most.toString()}.`);
-    return all.map((one) => { const ref = refOf(checkedPicture(one)); if (!ref || (called === 'keep' && 'file' in ref)) throw new Error(called === 'keep' ? '`keep` takes what cutOut gave, as it gave it: not moved into another picture, resized or recolored.' : '`see` takes given photos and what cutOut or imagine gave, as they are.'); return ref; });
+    return all.map((one) => { const ref = refOf(checkedPicture(one)); if (!ref || (called === 'keep' && 'file' in ref)) throw new Error(called === 'keep' ? '`keep` and `clear` take what cutOut gave, as it gave it: not moved into another picture, resized or recolored.' : '`see` takes given photos and what cutOut or imagine gave, as they are.'); return ref; });
   };
   const imagine = async (photo: Picture, words: string, { at, keep, see }: { at?: unknown; keep?: unknown; see?: unknown } = {}): Promise<Picture> => {
     const of = checkedPicture(photo), ref = refOf(of);
@@ -84,5 +95,27 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     const made = { width: of.width, height: of.height, left: of.left || 0, top: of.top || 0, data };
     return known(rememberKept(of, made, keep === undefined ? [] : [keep].flat() as CutThing[]), typeof header.step === 'string' ? { step: header.step } : { standIn: true });
   };
-  return { seen, cutOut: (photo: Picture, words: string, box: unknown) => awaited(cutOut(photo, words, box), 'cutOut'), imagine: (photo: Picture, words: string, how?: { at?: unknown; keep?: unknown; see?: unknown }) => awaited(imagine(photo, words, how), 'imagine') };
+  /** Boxes, outlines and cut things, one of them or a list. */
+  const marksOf = (value: unknown, called: string): { readonly boxes: number[][]; readonly outlines: number[][]; readonly things: unknown[] } => {
+    const all = numbers(value, 4) || isOutline(value) || !Array.isArray(value) ? [value] : value as unknown[], boxes = all.filter((one): one is number[] => numbers(one, 4)), outlines = all.filter(isOutline).map((one) => one.flat()), things = all.filter((one) => typeof one === 'object' && one !== null && 'data' in one);
+    if (!all.length || all.length > MOST_KEEP || boxes.length + outlines.length + things.length < all.length) throw new Error(`clear(photo, what, {keep}): ${called} is a box, seen(photo, [left, top, right, bottom]), an outline, seen(photo, [[x, y], [x, y], [x, y]]), what cutOut gave of this photo, or a list of at most ${MOST_KEEP.toString()} of these.`);
+    return { boxes, outlines, things };
+  };
+  /** On an even ground the ground's own light goes on, in here. Elsewhere the app fills it from what lies around. */
+  const clear = (photo: Picture, what: unknown, { keep }: { keep?: unknown } = {}): Picture | Promise<Picture> => {
+    const of = checkedPicture(photo), goes = marksOf(what, 'what goes'), stays = keep === undefined || keep === null ? { boxes: [], outlines: [], things: [] } : marksOf(keep, '`keep`'), left: number[][] = [];
+    let now = of;
+    for (const box of goes.boxes) { try { now = clearEven(now, box); } catch (error) { if (!(error as Error).message.includes(NO_WAY)) throw error; left.push(box); } }
+    let outlines = goes.outlines;
+    // Drawn, on an even ground: all of it in one go, for a shadow is often drawn by itself. Where the ground's own light does not do, the app tries.
+    if (outlines.length && !stays.things.length) { try { now = clearDrawn(now, outlines, [...stays.boxes.map(([l, t, r, b]) => [l!, t!, r!, t!, r!, b!, l!, b!]), ...stays.outlines]); outlines = []; } catch { /* The app says why, if it cannot either. */ } }
+    const places = [...left, ...outlines];
+    if (!places.length && !goes.things.length) return now;
+    const ref = refOf(now), filled = ask({ tool: 'clear', words: 'clear', of: ref ?? { own: { width: now.width, height: now.height } }, box: null, see: listOf(stays.things, 'keep', MOST_KEEP), keep: listOf(goes.things, 'keep', MOST_KEEP), places, keepPlaces: [...stays.boxes, ...stays.outlines] }, ref ? null : now.data);
+    return awaited(filled.then(({ header, payload }): Picture => {
+      failed(header);
+      return known({ width: of.width, height: of.height, left: of.left || 0, top: of.top || 0, data: header.same === true ? now.data.slice() : payload }, typeof header.step === 'string' ? { step: header.step } : { standIn: true });
+    }), 'clear');
+  };
+  return { seen, clear, cutOut: (photo: Picture, words: string, box: unknown) => awaited(cutOut(photo, words, box), 'cutOut'), imagine: (photo: Picture, words: string, how?: { at?: unknown; keep?: unknown; see?: unknown }) => awaited(imagine(photo, words, how), 'imagine') };
 }

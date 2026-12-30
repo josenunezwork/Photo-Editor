@@ -31,6 +31,7 @@ vi.mock('@/lib/automation/askRoad/imagine', () => ({ imagine: (async ({ photo, w
   const { usd } = await ports.paint!({ words } as PaintAsk, signal);
   return { ok: true, usd, said: 'drawn', made: { ...photo, data: photo.data.map((one, n) => { const x = Math.floor(n / 4) % photo.width, y = Math.floor(n / 4 / photo.width); return n % 4 !== 3 && x >= 20 && x < 50 && y >= 15 && y < 45 ? one - 90 : one; }) } };
 }) satisfies Imagine }));
+vi.mock('@/lib/automation/askRoad/clearAwayAside', () => ({ clearAwayAside: () => ({ photo }: { photo: { data: Uint8ClampedArray } }) => Promise.resolve({ ok: true, usd: 0, said: 'filled', at: { left: 20, top: 15, right: 50, bottom: 45 }, made: { ...photo, data: photo.data.map((one, n) => (n % 4 !== 3 && Math.floor(n / 4) % 80 >= 20 && Math.floor(n / 4) % 80 < 50 && n / 320 >= 15 && n / 320 < 45 ? one - 90 : one)) } }) }));
 vi.mock('@/lib/export/encoderWorker', () => ({ encodeInWorker: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) }) }));
 vi.mock('@/ui/canvas/program-box-lazy/programBoxResults', async original => ({ ...await original<object>(), readForProgram: ({ name }: File) => Promise.resolve(photos[name] ? { ...photos[name], data: new Uint8Array(photos[name].data) } : null) }));
 vi.mock('@/ui/canvas/program-box-lazy/programBoxDraft', async original => ({ ...await original<object>(), openProgramBoxDraft: (...all: unknown[]) => { fake.drafts.push(all); const document = all[1] as Document; return Promise.resolve({ document, after: { ...document, ...(all.at(-1) as { frame: { width: number; height: number } | null }).frame }, show: () => undefined, keep: () => null, drop: () => undefined }); } }));
@@ -135,6 +136,19 @@ it('shows what is still wrong as a close pair of that file, and pays nothing twi
   work!.still('The ring stays, too', 0);
   await until('done', 2);
   expect([paint.mock.calls.length, fake.sent.at(-1)!.includes('The ring stays, too'), of('spent').at(-1)?.usd, of('done')[1]!.how]).toEqual([1, true, 0.06, 'finished']);
+});
+
+it('says first that an outline was drawn by hand, when the cut-out was refused', async () => {
+  fake.eyes = eyes(true); fake.can = { ask: true, paint: false, say: '' };
+  fake.says = [
+    "const photo = await readPicture('a.jpg'); savePicture(await cutOut(photo, 'the silver ring', [10, 10, 60, 50]), 'a-new.png'); answer({say: 'Cut out.'});",
+    "const photo = await readPicture('a.jpg'), line = [[20, 15], [50, 15], [50, 45], [20, 45]]; savePicture(change(photo, (r, g, b, a, x, y) => (x > line[0][0] && x < line[1][0] && y > line[0][1] && y < line[2][1] ? [0, 0, 0, a] : [r, g, b, a])), 'a-new.jpg'); answer({say: 'Done.'});",
+  ];
+  await begun([file('a.jpg')]);
+  await until('done');
+  const whys = of('did')[0]!.doubts!.map(({ why }) => why);
+  expect(whys[0]).toBe('No cut-out tool could get the silver ring, so its outline was drawn by hand. Look at the edge all the way around.');
+  expect(whys.slice(1).join(' ')).toContain('a finger is left');
 });
 
 it('pays nothing when the person stops at the price', async () => {
@@ -380,4 +394,22 @@ it('goes the plain way after Not Now: nothing is fetched, and no cut-out is offe
   work!.goWithout();
   await until('done');
   expect([fake.fetched, (fake.cut as ReturnType<typeof vi.fn>).mock.calls.length, of('plans').length, fake.sent[0]!.includes('await cutOut('), fake.sent[1]!.includes('await cutOut(')]).toEqual([0, 0, 1, true, false]);
+});
+
+it('shows nothing of a filling in which somebody who looked found a fault: the photo stays, and the words say what it needs', async () => {
+  const fill = "const photo = await readPicture('a.jpg'); const done = await clear(photo, seen(photo, [[20, 15], [50, 15], [50, 45], [20, 45]])); savePicture(done, 'a-new.jpg'); answer({say: 'The hand is gone.'});";
+  Object.assign(fake, { says: [fill, fill, fill], eyes: eyes(true) });
+  await begun([file('a.jpg')]);
+  await until('done');
+  expect([of('did').length, of('done')[0]!.words]).toEqual([0, expect.stringContaining('It could not be taken away cleanly, so your photo is as it was. a finger is left.')]);
+});
+
+it('shows nothing of a bad filling either when the person says no to the picture that is offered instead', async () => {
+  const start = "const photo = await readPicture('a.jpg'); ", end = " savePicture(done, 'a-new.jpg'); answer({say: 'The hand is gone.'});";
+  Object.assign(fake, { says: [`${start}const done = await clear(photo, seen(photo, [[20, 15], [50, 15], [50, 45], [20, 45]]));${end}`, `${start}const done = await imagine(photo, 'Take the hand away');${end}`], eyes: eyes(true) });
+  await begun([file('a.jpg')]);
+  await until('plans');
+  work!.stop();
+  await until('done');
+  expect([paint.mock.calls.length, of('did').length, of('done')[0]!.words]).toEqual([0, 0, expect.stringContaining('It could not be taken away cleanly, so your photo is as it was.')]);
 });

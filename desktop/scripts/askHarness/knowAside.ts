@@ -21,7 +21,7 @@ export interface KnowAside { readonly atOnce: SideBySide; know(path: string, ask
 export function knowAside(masks: string, sam: SamFinder | null = null, made: (name: string, by: string) => void = () => undefined): KnowAside {
   const atOnce = sideBySide(availableParallelism(), totalmem()), free: ChildProcess[] = [], all = new Set<ChildProcess>(), inTurn = places(atOnce.cuts);
   const start = (): ChildProcess => {
-    const child = fork(fileURLToPath(new URL('../../../node_modules/vite-node/vite-node.mjs', import.meta.url)), [fileURLToPath(new URL('./knowChild.ts', import.meta.url)), '--', masks], { serialization: 'advanced', env: { ...process.env, GIMPSHOP_OBJECT_MODEL_THREADS: atOnce.threads.toString() } });
+    const child = fork(fileURLToPath(new URL('../../../node_modules/vite-node/vite-node.mjs', import.meta.url)), [fileURLToPath(new URL('./knowChild.ts', import.meta.url)), '--', masks], { serialization: 'advanced', env: { ...process.env, GIMPSHOP_OBJECT_MODEL_THREADS: '4' } });
     all.add(child);
     return child;
   };
