@@ -26,6 +26,10 @@ adjustment layer anywhere meant no finished picture at all. Every wish for "one 
 **The finished picture** is the one stored in the file; only the changed places are drawn anew. Words are first drawn as they were
 and compared with the pixels in the file: where the two are not alike, the kit does not draw the new ones and says why.
 
+**From a flat picture.** `layered(photo, {words})` makes the pattern where only a finished .jpg is left: the model reads the words and gives their boxes, code
+finds ground, product, plates, font and color, and compares the result with the picture. A font that is not on this Mac stays a picture, and a product on
+uneven ground stays in the photo; both are said.
+
 **What the model sees.** The pattern once, and of each file only what differs, enlarged and numbered. A set of several sizes is shown
 whole, because a cut-out among whole pictures was taken for a picture with something missing. It may ask for up to three large (`LARGE 3 17`); that
 counts as one of its programs, so nobody is asked more often than the card says. Cells are 320 pixels: on 40 variants with 8 planted faults Haiku found, in one
