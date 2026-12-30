@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { useEditorStore } from '@/state/editorStore';
@@ -7,18 +8,26 @@ import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold'
 
 import { AskFace } from './AskFace';
 import { askRoads } from './askRoads';
+import { NewAskCard } from './NewAskCard';
 
 const ProgramBoxWindow = lazy(async () => ({ default: (await import('@/ui/canvas/program-box-lazy/ProgramBoxWindow')).ProgramBoxWindow }));
 
-/** Ask in the Mac app (lazyPhotoControls.tsx, behind `--program-box`). What only the older window has is one press away in it. */
+/** Ask in the Mac app (lazyPhotoControls.tsx, behind its setting). What only the older window has is one press away in it. */
 export function AskFaceWindow() {
   const open = useProgramBoxWindow(state => state.open), wish = useProgramBoxWindow(state => state.wish);
-  const older = useProgramBoxWindow(state => state.older);
+  const older = useProgramBoxWindow(state => state.older), /** Never in the place of work that is there. */ isNew = useProgramBoxWindow(state => state.isNew && !state.isAlive);
   if (older) return <Suspense fallback={null}><ProgramBoxWindow /></Suspense>;
+  if (open && isNew) return <FirstTime />;
   return open ? <Opened key={wish} wish={wish} /> : null;
 }
 
-const setAlive = (isAlive: boolean): void => useProgramBoxWindow.setState({ isAlive });
+function FirstTime() {
+  const host = document.getElementById('canvas-workspace');
+  return host ? createPortal(<section aria-label="Ask" className="absolute bottom-3 left-1/2 z-[9] w-[calc(100%-24px)] max-w-[560px] -translate-x-1/2 rounded-dialog bg-panel p-4 text-primary shadow-xl" data-automation-workspace-host="true"><NewAskCard /></section>, host) : null;
+}
+
+/** Turned off meanwhile: what was in the bar could be finished, and then it goes. */
+const setAlive = (isAlive: boolean): void => useProgramBoxWindow.setState(({ on, open }) => ({ isAlive, open: open && (on || isAlive) }));
 function Opened({ wish }: { readonly wish: string }) {
   usePhotoSheetPreviewHold();
   const actions = useCanvasActions(), road = useMemo(() => (actions ? askRoads.make(actions) : null), [actions]);

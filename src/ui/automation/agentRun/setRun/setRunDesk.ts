@@ -5,6 +5,7 @@ import type { SetRow } from '@/lib/automation/askSet/types';
 import { chainCan, engineAsk } from '@/lib/automation/generalImage/chainClient';
 import { decodeBlobToImageData } from '@/lib/export/exportFormats';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { askSetGridSnapshot, publishAskSetGridResults, subscribeAskSetGrid, type AskSetGridPublication, type AskSetGridResults, type AskSetGridTile } from '@/ui/projects/askSetGridBridge';
 
 import { askParts } from './setRunAskParts';
@@ -138,6 +139,7 @@ export function closeSetRun(job: SetRunJob): void {
   closeGrid = null;
   job.drop();
   useSetRunDesk.setState({ job: null });
+  useProgramBoxWindow.setState({ set: null });
 }
 /** Opens the card; it sends nothing. */
 export function openSetRun(projectId: string, refs: readonly LibraryDocumentRef[], words: string): SetRunJob {
@@ -146,5 +148,6 @@ export function openSetRun(projectId: string, refs: readonly LibraryDocumentRef[
   const job = createSetRun({ projectId, leftOut: refs.filter(({ id }) => unsaved.has(id)).length, words, photos: all.map((ref, at) => ({ name: `${(at + 1).toString().padStart(3, '0')}.jpg`, ref })) }, tools);
   closeGrid = onGrid(job);
   useSetRunDesk.setState({ job });
+  useProgramBoxWindow.setState({ set: { isSent: () => job.useView.getState().show !== 'card', close: () => closeSetRun(job) } });
   return job;
 }

@@ -2,11 +2,11 @@ import { create } from 'zustand';
 
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 
-/** Layer ▸ Ask About Files…, and Ask's door to it: `on` only in the Mac app when it was started with `--program-box`; without it there is neither. */
-export const useProgramBoxWindow = create<{ readonly on: boolean; readonly asked: boolean; readonly open: boolean; /** There is work in the bar, or a result that waits for Keep: another wish does not take its place. */ readonly isAlive: boolean; /** The older window: saved buttons, a program written by hand, and the choice between several models. */ readonly older: boolean; /** What the person asked for in Ask. */ readonly wish: string; /** The last such wish whose result was kept, and in which photo. */ readonly kept: { readonly wish: string; readonly documentId: string } | null }>(() => ({ on: false, asked: false, open: false, isAlive: false, older: false, wish: '', kept: null }));
-/** Asks the Mac app once whether it was started with the switch. */
+/** Layer ▸ Ask About Files…, and Ask's door to it: `on` only in the Mac app, by its setting (NewAskPreference.tsx) or `--program-box`; without it there is neither. */
+export const useProgramBoxWindow = create<{ readonly on: boolean; /** The card about it was not read yet. */ readonly isNew: boolean; /** The set on a project's grid that is not closed yet: it outlives turning this off once it was sent. */ readonly set: { readonly isSent: () => boolean; readonly close: () => void } | null; readonly asked: boolean; readonly open: boolean; /** There is work in the bar, or a result that waits for Keep: another wish does not take its place. */ readonly isAlive: boolean; /** The older window: saved buttons, a program written by hand, and the choice between several models. */ readonly older: boolean; /** What the person asked for in Ask. */ readonly wish: string; /** The last such wish whose result was kept, and in which photo. */ readonly kept: { readonly wish: string; readonly documentId: string } | null }>(() => ({ on: false, isNew: false, set: null, asked: false, open: false, isAlive: false, older: false, wish: '', kept: null }));
+/** Asks the Mac app once whether it is on. */
 export function askProgramBoxSwitch(): void {
-  void getPlatformHost().programBox?.status({}).then((reply) => { if (reply.ok && reply.value.on) useProgramBoxWindow.setState({ on: true }); });
+  void getPlatformHost().programBox?.status({}).then((reply) => { if (reply.ok && reply.value.on) useProgramBoxWindow.setState({ on: true, isNew: !reply.value.isKnown }); });
 }
 const openWith = (wish: string): void => useProgramBoxWindow.setState(({ isAlive, open }) => (open && isAlive ? {} : { asked: true, open: true, older: false, wish }));
 export const openProgramBoxWindow = (): void => openWith('');

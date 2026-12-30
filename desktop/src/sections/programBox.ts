@@ -1,6 +1,6 @@
-// The `programBox` section: a closed process for a program that Ask wrote, on one file at a time. Off unless the app was
-// started with `--program-box`; the app's page can ask whether it is on, and cannot turn it on. When it is off, nothing
-// of it is opened or read. What may and may not happen: docs/adr/draft-codebox.md.
+// The `programBox` section: a closed process for a program that Ask wrote, on one file at a time. On by the person's choice in
+// Preferences (newAskChoice.ts) or, for tests, by starting the app with `--program-box`. When it is off, nothing of it is
+// opened or read. What may and may not happen: docs/adr/draft-codebox.md and docs/adr/draft-askswitch.md.
 
 import { readFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
@@ -9,12 +9,14 @@ import * as nodePath from 'node:path';
 import { PROGRAM_BOX_LIMITS } from '../../../src/lib/automation/programBox/programBox';
 import { openBoxPage } from '../codeBox/electron';
 import { ProgramBox } from '../codeBox/host';
+import { NEW_ASK_BY_DEFAULT, readNewAskChoice, writeNewAskChoice, type NewAskChoice } from '../newAskChoice';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
 
 export const PROGRAM_BOX_SWITCH = 'program-box';
 
 export interface ProgramBoxSectionDeps {
-  readonly on: () => boolean;
+  /** Started with `--program-box`: on whatever the person chose, and without the card about it. */
+  readonly isForced: () => boolean;
   readonly box: () => Pick<ProgramBox, 'start' | 'step' | 'end'>;
 }
 
@@ -27,7 +29,7 @@ function electronDeps(): ProgramBoxSectionDeps {
   const folder = nodePath.join(__dirname, '..', 'codeBox');
   let source: string | null = null;
   return {
-    on: () => app.commandLine.hasSwitch(PROGRAM_BOX_SWITCH),
+    isForced: () => app.commandLine.hasSwitch(PROGRAM_BOX_SWITCH),
     box: () => new ProgramBox({
       openPage: (hear, gone) => openBoxPage(folder, hear, gone),
       workerSource: () => (source ??= readFileSync(nodePath.join(folder, 'worker.js'), 'utf8')),
@@ -36,22 +38,34 @@ function electronDeps(): ProgramBoxSectionDeps {
   };
 }
 
-export function createSection(_context: SectionContext, deps?: ProgramBoxSectionDeps): DesktopSection {
-  const { on, box: open } = deps ?? electronDeps();
+export function createSection({ userDataPath }: SectionContext, deps?: ProgramBoxSectionDeps): DesktopSection {
+  const { isForced, box: open } = deps ?? electronDeps(), path = nodePath.join(userDataPath, 'new-ask.json');
+  let choice: NewAskChoice | null = null, /** It was on since the page was loaded: what was begun then may end, though it is off now. */ mayEnd = false;
+  const chosen = (): NewAskChoice => (choice ??= readNewAskChoice(path)), isOn = (): boolean => isForced() || (chosen().on ?? NEW_ASK_BY_DEFAULT);
+  const status = () => ({ on: isOn(), isForced: isForced(), isKnown: isForced() || chosen().isKnown });
+  const change = (part: Partial<NewAskChoice>) => {
+    const next = { ...chosen(), ...part };
+    try { writeNewAskChoice(path, next); } catch { throw new DesktopSectionError('failed'); }
+    mayEnd ||= isOn();
+    choice = next;
+    return status();
+  };
   let box: ReturnType<ProgramBoxSectionDeps['box']> | null = null;
   const opened = () => {
-    if (!on()) throw new DesktopSectionError('unavailable');
+    if (!isOn() && !mayEnd) throw new DesktopSectionError('unavailable');
     return (box ??= open());
   };
   const end = (): null => { box?.end(); return null; };
   return {
     handlers: {
-      'programBox.status': () => ({ on: on() }),
+      'programBox.status': status,
+      'programBox.choose': ({ on }) => change({ on }),
+      'programBox.known': () => change({ isKnown: true }),
       'programBox.start': ({ frame }) => opened().start(frame),
       'programBox.step': ({ frame }) => opened().step(frame),
       'programBox.end': end,
     },
     stop: () => { end(); },
-    pageGone: () => { end(); },
+    pageGone: () => { mayEnd = false; end(); },
   };
 }

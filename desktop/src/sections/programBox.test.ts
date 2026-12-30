@@ -1,0 +1,70 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as nodePath from 'node:path';
+
+import { afterEach, beforeEach, expect, it } from 'vitest';
+
+import type { SectionContext } from '../ipcRouter';
+import { NEW_ASK_BY_DEFAULT } from '../newAskChoice';
+import { createSection } from './programBox';
+
+let folder = '';
+beforeEach(() => { folder = mkdtempSync(nodePath.join(tmpdir(), 'new-ask-')); });
+afterEach(() => { rmSync(folder, { recursive: true, force: true }); });
+
+const file = (): string => nodePath.join(folder, 'new-ask.json');
+/** The app as it starts on this data folder. */
+function start(isForced = false) {
+  let ran = 0, opened = 0;
+  const answer = () => { ran += 1; return Promise.resolve({ frame: null, failed: null }); };
+  const section = createSection({ userDataPath: folder } as SectionContext, { isForced: () => isForced, box: () => { opened += 1; return { start: answer, step: answer, end: () => undefined } as never; } });
+  const call = (channel: string, request: unknown = {}): unknown => (section.handlers as Record<string, (request: unknown) => unknown>)[channel]!(request);
+  return { call, on: () => (call('programBox.status') as { on: boolean }).on, pageGone: () => section.pageGone?.(), ran: () => ran, opened: () => opened, run: () => call('programBox.start', { frame: new Uint8Array(1) }) };
+}
+
+it('keeps what the person chose over a restart, and the default for who never chose', () => {
+  const first = start();
+  expect(first.call('programBox.status')).toEqual({ on: NEW_ASK_BY_DEFAULT, isForced: false, isKnown: false });
+  first.call('programBox.known');
+  expect(start().call('programBox.status')).toEqual({ on: NEW_ASK_BY_DEFAULT, isForced: false, isKnown: true });
+  expect(JSON.parse(readFileSync(file(), 'utf8'))).toEqual({ on: null, isKnown: true });
+  for (const on of [true, false]) {
+    first.call('programBox.choose', { on });
+    expect(start().call('programBox.status')).toEqual({ on, isForced: false, isKnown: true });
+  }
+});
+
+it('stays off where the stored choice cannot be read', () => {
+  for (const damaged of ['', '{"on":tr', 'null', '{}', '{"on":"yes"}']) {
+    writeFileSync(file(), damaged);
+    expect(start().on(), damaged).toBe(false);
+  }
+});
+
+it('runs nothing while it is off, and lets what was begun end when it goes off', () => {
+  start().call('programBox.choose', { on: false });
+  const app = start();
+  expect(() => app.run()).toThrow('unavailable');
+  expect(app.opened()).toBe(0);
+  app.call('programBox.choose', { on: true });
+  void app.run();
+  app.call('programBox.choose', { on: false });
+  expect(app.on()).toBe(false);
+  void app.run();
+  expect(app.ran()).toBe(2);
+  app.pageGone();
+  expect(() => app.run()).toThrow();
+});
+
+it('changes nothing when the choice cannot be stored', () => {
+  mkdirSync(file());
+  const app = start(), was = app.on();
+  expect(() => app.call('programBox.choose', { on: !was })).toThrow();
+  expect(app.on()).toBe(was);
+});
+
+it('is on without the first card when it was started so, whatever was chosen', () => {
+  start().call('programBox.choose', { on: false });
+  expect(start(true).call('programBox.status')).toEqual({ on: true, isForced: true, isKnown: true });
+  expect(start().on()).toBe(false);
+});

@@ -782,6 +782,11 @@ const engineStatus: Parse<DesktopEngineStatus> = input => (isEngineStatus(input)
 const providerOnly: Parse<{ readonly provider: DesktopKeyProvider }> = input => (
   hasExactKeys(input, ['provider']) && isKeyProvider(input.provider) ? { provider: input.provider } : undefined
 );
+/** `isForced`: started with `--program-box`. `isKnown`: the person has read the card about the new Ask. */
+const newAskState: Parse<{ readonly on: boolean; readonly isForced: boolean; readonly isKnown: boolean }> = input => (
+  hasExactKeys(input, ['on', 'isForced', 'isKnown']) && typeof input.on === 'boolean' && typeof input.isForced === 'boolean' && typeof input.isKnown === 'boolean'
+    ? { on: input.on, isForced: input.isForced, isKnown: input.isKnown } : undefined
+);
 const loginState: Parse<{ readonly openAtLogin: boolean }> = input => (
   hasExactKeys(input, ['openAtLogin']) && typeof input.openAtLogin === 'boolean' ? { openAtLogin: input.openAtLogin } : undefined
 );
@@ -1256,15 +1261,21 @@ export const DESKTOP_CHANNELS = Object.freeze({
   'engine.startSandbox': { section: 'engine', request: empty, response: engineSetup },
   'login.get': { section: 'login', request: empty, response: loginState },
   'login.set': { section: 'login', request: loginState, response: loginState },
-  // A closed process for a program on one file at a time (docs/adr/draft-codebox.md). Off unless the app was started with
-  // `--program-box`. Frames are opaque here: `programBox.ts` checks everything a program gives back.
+  // A closed process for a program on one file at a time (docs/adr/draft-codebox.md). `choose` answers a person's click on the
+  // setting only (docs/adr/draft-askswitch.md). Frames are opaque here: `programBox.ts` checks everything a program gives back.
   'programBox.status': {
     section: 'programBox',
     request: empty,
-    response: (input: unknown): { readonly on: boolean } | undefined => (
+    response: newAskState,
+  },
+  'programBox.choose': {
+    section: 'programBox',
+    request: (input: unknown): { readonly on: boolean } | undefined => (
       hasExactKeys(input, ['on']) && typeof input.on === 'boolean' ? { on: input.on } : undefined
     ),
+    response: newAskState,
   },
+  'programBox.known': { section: 'programBox', request: empty, response: newAskState },
   'programBox.start': { section: 'programBox', request: boxFrame, response: boxAnswer },
   'programBox.step': { section: 'programBox', request: boxFrame, response: boxAnswer },
   'programBox.end': { section: 'programBox', request: empty, response: nothing },
