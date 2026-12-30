@@ -20,3 +20,11 @@ it('takes a runner that broke off for no answer, but stops when it was told to s
   stop.abort();
   await expect(sam.inBox(part, box, stop.signal)).rejects.toThrow();
 });
+
+it('lets cuts that run side by side wait for each other, also after one that broke off', async () => {
+  let open = 0, most = 0, asked = 0;
+  const runner = { segment: async () => { asked += 1; open += 1; most = Math.max(most, open); const isFirst = asked === 1; await new Promise((done) => { setTimeout(done, 5); }); open -= 1; if (isFirst) throw new Error('gone'); return { masks: [] } as unknown as Sam31Response; } }, { signal } = new AbortController();
+  const all = await Promise.all([samThingFinder(runner).inBox(part, box, signal), samThingFinder(runner).byName(part, 'jar', signal), samThingFinder(runner).inBox(part, box, signal)]);
+  expect(most).toBe(1);
+  expect(all.map((one) => one?.outlines.length ?? null)).toEqual([null, 0, 0]);
+});

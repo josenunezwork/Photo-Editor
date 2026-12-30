@@ -9,8 +9,19 @@ import { samWordFinder } from './samWordFinder';
 
 interface Runner { segment(request: Sam31Request, signal: AbortSignal): Promise<Sam31Response> }
 
+/** The runner takes one question at a time and refuses a second one: cuts made side by side wait here for their turn. */
+const turns = new WeakMap<Runner, Promise<unknown>>();
+function inTurn(runner: Runner): Runner {
+  return { segment: (request, signal) => {
+    const mine = (turns.get(runner) ?? Promise.resolve()).then(() => { signal.throwIfAborted(); return runner.segment(request, signal); });
+    turns.set(runner, mine.catch(() => undefined));
+    return mine;
+  } };
+}
+
 /** The image worker's SAM as `cutOut` asks it: by name and by box. One that breaks off or does not start gave no answer, and the tool goes on without it. */
-export function samThingFinder(runner: Runner): SamFinder {
+export function samThingFinder(oneAtATime: Runner): SamFinder {
+  const runner = inTurn(oneAtATime);
   const raster = ({ data, height, width }: Pixels) => ({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
   const orNothing = async (ask: Promise<WordFinds | null>, signal: AbortSignal): Promise<WordFinds | null> => { try { return await ask; } catch { signal.throwIfAborted(); return null; } };
   let asked = 0;
