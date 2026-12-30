@@ -7,7 +7,7 @@ const EDGE = 600;
 /** So far from the smooth light of the ground, of 255, begins a thing or a shadow; more where the ground is rough, and past the second it is no even ground. */
 const OFF = 4, UNEVEN = 10;
 /** Of a thing that goes this much lies in the box; of one that stays no more than that, and no more than that beside what goes. */
-const GOES = 0.8, STAYS = 0.25;
+const GOES = 0.7, STAYS = 0.25;
 const NO_WAY = '`imagine` is the way here.';
 
 interface Small { readonly width: number; readonly height: number; readonly by: number; readonly data: Float32Array }
