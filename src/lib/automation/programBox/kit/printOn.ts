@@ -166,11 +166,11 @@ function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: P
 const WHOLE = { at: [0.5, 0.5], share: 1 } as const, ROLLED = 0.95;
 export interface Face { readonly point: Laid['point']; readonly shareAt: OnLogo; readonly shape: number }
 /** `corners` as printOn takes them, in pixels of the photo from its own upper left corner. */
-export function faceOf(photo: Picture, corners: readonly Corner[], on: 'flat' | 'round'): Face {
-  const { onLogo, point, shape } = on === 'round' ? onRound(photo, corners, photo, { on }, true) : onFlat(photo, corners, photo, { on }, true);
+export function faceOf(photo: Picture, corners: readonly Corner[], on: 'flat' | 'round' | 'asGiven'): Face {
+  const { onLogo, point, shape } = on === 'round' ? onRound(photo, corners, photo, { on }, true) : onFlat(photo, corners, photo, { on: on === 'flat' ? on : 'cloth' }, true);
   return { point, shape, shareAt: onLogo };
 }
-export const cornersIn = (photo: Picture, corners: unknown, on: 'flat' | 'round', called: string): Corner[] => {
+export const cornersIn = (photo: Picture, corners: unknown, on: 'flat' | 'round' | 'asGiven', called: string): Corner[] => {
   if (!Array.isArray(corners) || corners.length !== (on === 'round' ? 6 : 4) || corners.some((one) => !Array.isArray(one) || one.length !== 2 || !one.every((part) => typeof part === 'number' && Number.isFinite(part)))) throw new Error(`${called} needs ${on === 'round' ? ROUND : FLAT}, as seen(photo, [[x, y], …]).`);
   return (corners as [number, number][]).map(([x, y]): Corner => [x - (photo.left || 0), y - (photo.top || 0)]);
 };

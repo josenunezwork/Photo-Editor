@@ -7,7 +7,7 @@ import { cornersIn, faceOf, keptInFront, type PrintOptions } from './printOn';
 import type { Corner } from './straight';
 
 /** Plain numbers, so that a stage can write it down and open the same form again. */
-export type Form = { readonly flat: readonly Corner[] } | { readonly round: readonly Corner[] };
+export type Form = { readonly flat: readonly Corner[] } | { readonly round: readonly Corner[] } | { /** These corners to the pixel, no edge looked for: for the kit's own use. */ readonly asGiven: readonly Corner[] };
 type Place = readonly number[] | readonly (readonly number[])[];
 export interface Opened {
   readonly picture: Picture;
@@ -50,10 +50,10 @@ function detailKept(before: Picture, after: Picture): Float32Array {
   return both.map((one, p) => held((one + 0.5) / (own[p]! + 0.5), 0, 1.3));
 }
 
-const isPoints = (place: Place): place is readonly (readonly number[])[] => Array.isArray(place[0]);
-function carried(place: Place, move: (one: Corner) => Corner | null): number[] | number[][] {
+const isPoints = (place: Place): place is readonly (readonly number[])[] => Array.isArray(place[0]), isNothing = (place: Place | null | undefined): place is null | undefined => place === null || typeof place !== 'object' || !('length' in place);
+function carried(place: Place | null | undefined, move: (one: Corner) => Corner | null): number[] | number[][] {
   const one = ([x, y]: readonly number[]): Corner => { const found = move([x!, y!]); if (!found) throw new Error(`${CALL}: this place lies beside the form.`); return found; };
-  if (!Array.isArray(place) || !(isPoints(place) ? place.every((each) => each.length === 2) : place.length === 2 || place.length === 4)) throw new Error(`${CALL}: at takes a point, a box or an outline, as seen(photo, …) gives them.`);
+  if (isNothing(place) || (isPoints(place) ? !place.every((each) => each.length === 2) : place.length !== 2 && place.length !== 4)) throw new Error(`${CALL}: at takes a point, a box or an outline, as seen(photo, …) gives them.`);
   if (isPoints(place)) return place.map((each) => one(each).map(Math.round));
   if (place.length === 2) return one(place).map(Math.round);
   const [l, t, r, b] = place as readonly [number, number, number, number], all = [[l, t], [(l + r) / 2, t], [r, t], [r, (t + b) / 2], [r, b], [(l + r) / 2, b], [l, b], [l, (t + b) / 2]].map(one), xs = all.map(([x]) => x), ys = all.map(([, y]) => y);
@@ -61,8 +61,8 @@ function carried(place: Place, move: (one: Corner) => Corner | null): number[] |
 }
 
 export function openForm(photo: Picture, form: Form): Opened {
-  const of = checkedPicture(photo), kinds = Object.keys(form ?? {}), on = kinds[0] as 'flat' | 'round';
-  if (kinds.length !== 1 || (on !== 'flat' && on !== 'round')) throw new Error(`${CALL}: a form is {flat: the 4 corners of a face} or {round: 6 points on the outline of a body}.`);
+  const of = checkedPicture(photo), kinds = Object.keys(form ?? {}), on = kinds[0] as 'flat' | 'round' | 'asGiven';
+  if (kinds.length !== 1 || !['flat', 'round', 'asGiven'].includes(on)) throw new Error(`${CALL}: a form is {flat: the 4 corners of a face} or {round: 6 points on the outline of a body}.`);
   const { point, shape, shareAt } = faceOf(of, cornersIn(of, (form as Record<string, readonly Corner[]>)[on], on, `through(photo, {${on}: …})`), on);
   const long = (all: readonly Corner[]): number => all.slice(1).reduce((sum, [x, y], n) => sum + Math.hypot(x - all[n]![0], y - all[n]![1]), 0), steps = [0, 0.25, 0.5, 0.75, 1];
   const wide = Math.max(...[0, 0.5, 1].map((v) => long(steps.map((u) => point(u, v))))), high = Math.max(...[0, 0.5, 1].map((u) => long(steps.map((v) => point(u, v)))));
