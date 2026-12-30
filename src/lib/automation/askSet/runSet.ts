@@ -30,7 +30,8 @@ export interface SetEnd { readonly program: string; readonly three: readonly str
 async function each<T, R>(all: readonly T[], most: number, work: (one: T, at: number) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(all.length);
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(most, all.length) }, async () => { for (;;) { const at = next; next += 1; if (at >= all.length) return; out[at] = await work(all[at]!, at); } }));
+  // One that fails ends them all: nobody hears of what the others would still ask and pay.
+  await Promise.all(Array.from({ length: Math.min(most, all.length) }, async () => { for (;;) { const at = next; next += 1; if (at >= all.length) return; try { out[at] = await work(all[at]!, at); } catch (error) { next = all.length; throw error; } } }));
   return out;
 }
 const inParts = <T>(all: readonly T[], most: number): T[][] => Array.from({ length: Math.ceil(all.length / most) }, (_, n) => all.slice(n * most, (n + 1) * most));

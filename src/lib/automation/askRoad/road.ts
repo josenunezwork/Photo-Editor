@@ -52,6 +52,8 @@ const MOST_SHOWN = 4;
 const MOST_TRIES = 3;
 
 const faultsOf = (looks: readonly Looked[]): number => looks.reduce((all, { doubts }) => all + (doubts ?? []).reduce((sum, { isMissed, place }) => sum + (place && !isMissed ? 1 : WHOLE), 0), 0);
+/** Between two results: one that nobody saw is no better than one with a real fault. */
+const riskOf = (looks: readonly Looked[]): number => faultsOf(looks) + looks.filter(({ doubts }) => doubts === null).length * WHOLE;
 const said = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
 
 /** At most so many at once: the model on this Mac takes much memory, and a provider sends too many back. */
@@ -90,8 +92,8 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   const judged: (Omit<RoadEnd, 'doubts' | 'memory'>)[] = [];
   let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false;
   /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
-  const look = async (question: Omit<ModelAsk, 'model'>): Promise<string> => { try { return (await ports.ask({ ...question, model: 'small' }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return ''; throw error; } };
-  const best = (): RoadEnd => ({ ...[...judged].reverse().sort((one, two) => faultsOf(one.looks) - faultsOf(two.looks))[0]!, doubts: [], memory });
+  const look = async (question: Omit<ModelAsk, 'model'>): Promise<string | null> => { try { return (await ports.ask({ ...question, model: 'small' }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return null; throw error; } };
+  const best = (): RoadEnd => ({ ...[...judged].reverse().sort((one, two) => riskOf(one.looks) - riskOf(two.looks))[0]!, doubts: [], memory });
   let end: WrittenProgram;
   try {
     end = await writeProgram({

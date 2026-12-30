@@ -74,6 +74,13 @@ describe('one sentence for a whole set', () => {
     const next = desk({ kept }), { rows } = await runSet(job, 'page', next.ports, on());
     expect(next.ran).toHaveLength(2); expect(rows.every(({ state }) => state === 'good')).toBe(true);
   });
+  it('asks nothing more for a set once one question has failed', async () => {
+    let asks = 0;
+    const many = Array.from({ length: 120 }, (_, n) => `${n.toString()}.jpg`), { ports } = desk(), ask: SetPorts['ask'] = async (...all) => { asks += 1; if (asks === 1) throw new Error('It took too long.'); await new Promise((done) => { setTimeout(done, 1); }); return ports.ask(...all); };
+    await expect(runSet({ ...job, files: many }, 'page', { ...ports, ask }, on())).rejects.toThrow('too long');
+    await new Promise((done) => { setTimeout(done, 40); });
+    expect(asks).toBeLessThanOrEqual(4);
+  });
   it('gives a photo that came out wrong one more try of its own, and keeps the better one', async () => {
     let looks = 0;
     const { ports, asked } = desk({ ask: ({ for: what, words }) => { if (what === 'own') return '{"box": [1, 1, 7, 7], "turn": 3}'; if (what !== 'look') return undefined; looks += 1; return looks === 1 ? '[{"n":1,"ok":false,"see":"the handle is missing","bad":3},{"n":2,"ok":true},{"n":3,"ok":true}]' : words.includes('1 row') ? '[{"n":1,"ok":true}]' : undefined; } });

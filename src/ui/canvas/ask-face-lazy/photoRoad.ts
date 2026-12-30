@@ -61,16 +61,16 @@ export const LOOKER = 'Claude';
 /** What leaves beside the program's own turns, in words. */
 export const photoSends = ({ canPaint }: PhotoWay, files: readonly File[] | null): string => [COPY.looks(LOOKER, files?.some(isList) ?? false), ...(canPaint ? [COPY.draws] : [])].join('\n');
 
-/** Each photo is decoded once while there is room: a program runs several times. */
+/** Each photo is decoded once while there is room: a program runs several times. One that could not be read is read again. */
 const HELD_BYTES = 512 * 1024 * 1024;
 function held(read: (name: string) => Promise<Pixels | null>): (name: string) => Promise<Pixels | null> {
-  const all = new Map<string, Pixels | null>();
+  const all = new Map<string, Pixels>();
   let room = HELD_BYTES;
   return async (name) => {
     const known = all.get(name);
-    if (known !== undefined) return known;
+    if (known) return known;
     const photo = await read(name), bytes = photo?.data.byteLength ?? 0;
-    if (bytes <= room) { room -= bytes; all.set(name, photo); }
+    if (photo && bytes <= room) { room -= bytes; all.set(name, photo); }
     return photo;
   };
 }
