@@ -120,6 +120,7 @@ src/
       askLive/        # what a person sees while Ask works: one stream of events, and the plan read out of a program
       generalImage/   # explicit task assets, sandbox protocol, and candidate admission
         sources/      # closed LayerProgram Source plugins and matte-clamped execution seam
+      imagine/        # takes over from a picture an image model drew only what was wanted; the rest stays the photo's
       core/           # shared parsers, canonical data/digests, budgets, witnesses
       askChain/       # one wish as one program: pictures in pieces, their reports, and the job's journal
       askLive/        # what a person sees while Ask works, as one stream of events

@@ -24,7 +24,7 @@ const STRONG = 45;
 /** So much stronger is a small place on one side than on the other when a thing is only there: a crumb, however well the rim of the plate beside it fits. */
 const GONE = 2, SEEN = 5;
 /** So far apart, of 255, may red, green and blue drift while a thing stays the same; past that, in so much of a place, it has another color, however well its lines fit. And from the last on a pixel counts as strong. */
-const TINTED = 14, MOST_TINTED = 0.2, STRONG_TINT = 30;
+const TINTED = 14, MOST_TINTED = 0.2, STRONG_TINT = 30, GLARE = 245;
 
 interface Bit { at: number[]; box: { left: number; top: number; right: number; bottom: number }; size: number; isRedrawn: boolean }
 
@@ -79,8 +79,11 @@ function isOnOneSide(was: Pixels, now: Pixels, place: readonly number[]): boolea
   const [one, other] = [was, now].map(({ data }) => { let sum = 0, square = 0; for (const p of place) { const light = data[p * 4]! * 0.3 + data[p * 4 + 1]! * 0.59 + data[p * 4 + 2]! * 0.11; sum += light; square += light * light; } return Math.sqrt(Math.max(0, square / place.length - (sum / place.length) ** 2)); }) as [number, number];
   return Math.max(one, other) > SEEN && Math.max(one, other) > Math.min(one, other) * GONE;
 }
-/** How differently red, green and blue went: 0 when it only became brighter or darker. */
-function tintAt(was: Uint8ClampedArray, now: Uint8ClampedArray, at: number): number { const r = now[at]! - was[at]!, g = now[at + 1]! - was[at + 1]!, b = now[at + 2]! - was[at + 2]!; return Math.max(r, g, b) - Math.min(r, g, b); }
+/** How differently red, green and blue went: 0 when it only became brighter or darker, and in a glare, where the brightest of them can go no further. */
+function tintAt(was: Uint8ClampedArray, now: Uint8ClampedArray, at: number): number {
+  const r = now[at]! - was[at]!, g = now[at + 1]! - was[at + 1]!, b = now[at + 2]! - was[at + 2]!;
+  return Math.max(was[at]!, was[at + 1]!, was[at + 2]!) > GLARE && Math.max(now[at]!, now[at + 1]!, now[at + 2]!) > GLARE ? 0 : Math.max(r, g, b) - Math.min(r, g, b);
+}
 
 /** An outline of the old thing that lies against the new one is a part of that change, however well its lines seem to fit. */
 const AGAINST = 6, TOUCHES = 12, LIKE = 0.7;
