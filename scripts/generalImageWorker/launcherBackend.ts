@@ -322,6 +322,7 @@ function createSingleModelBackend(options: Readonly<{
       ...cli,
       executablePath: options.executable ?? '',
       ...(approved ? { executableProfile: { version: 'approved at launch', bytes: approved.bytes, sha256: approved.sha256 } } : {}),
+      ...(approved?.followsInstall ? { profileFollowsInstall: true } : {}),
     });
   }
   if (options.provider === 'codex-cli') {

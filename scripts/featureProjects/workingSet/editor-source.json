@@ -278,6 +278,7 @@
     "scripts/generalImageWorker/claudeCliProcess.ts",
     "scripts/generalImageWorker/claudeCliProtocol.ts",
     "scripts/generalImageWorker/claudeCliProvider.ts",
+    "scripts/generalImageWorker/claudeSignature.ts",
     "scripts/generalImageWorker/codexCliProcess.ts",
     "scripts/generalImageWorker/codexCliProtocol.ts",
     "scripts/generalImageWorker/codexCliProvider.ts",

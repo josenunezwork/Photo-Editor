@@ -89,6 +89,10 @@ export function engineProblemSentence(problem: GeneralImageEngineProblem, option
     case 'cli-not-accepted':
       if (engineProblemToolOutdated(problem)) return `${name} is too old for this engine. ${desktop ? `Update it, ${RESTART}` : `Run ${tool?.update} in Terminal, restart the engine`}, then send again.`;
       return `This engine accepts only one version of ${name ?? 'its command-line tool'}, and a different one is installed. Restarting as before won’t help: start the engine set to accept the installed version, then send again.${desktop || !problem.pin ? '' : leftOut(problem)}`;
+    case 'cli-not-signed':
+      return `The ${name ?? 'command-line tool'} on this Mac isn’t from ${name ? 'Anthropic' : 'its maker'}, so nothing was sent to it. Install ${name ?? 'it'} from ${name ? 'Anthropic' : 'its maker'}, then send again.`;
+    case 'cli-answer-unknown':
+      return `${name ?? 'The engine’s command-line tool'} was updated and answers in a way this version doesn’t know yet. Update this app, or ${desktop ? `open ${ACCOUNTS} and choose another for Thinking` : 'restart the engine with a different model'}.`;
     case 'usage-limit': {
       const who = name ?? 'The model';
       if (problem.until !== undefined && problem.until <= now) return `${who}’s usage limit has reset, so you can send this request now.`;

@@ -12,7 +12,7 @@ import { codexCliEnvironment } from './codexCliProcess';
 import { CLAUDE_CLI_MAX_STRUCTURED_OUTPUT_ATTEMPTS, diagnoseClaudeFailureStream, type ClaudeCliFailureDiagnostic } from './claudeCliProtocol';
 
 export interface ClaudeCliExecutableProfile { readonly version: string; readonly bytes: number; readonly sha256: string }
-/** The installed CLI pin (2.1.340); a different binary is refused until its profile is reviewed. */
+/** The reviewed build: the only one approved where no signature is checked, and the lowest version where one is (claudeSignature.ts). */
 export const CLAUDE_CLI_PROFILE: ClaudeCliExecutableProfile = Object.freeze({ version: '2.1.340', bytes: 309_636_336, sha256: '20acc3551e32efebaca0a3baba9902a3215545fe0b50fa692de593b3fb31b91f' });
 export const CLAUDE_CLI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as const);
 export type ClaudeCliEffort = typeof CLAUDE_CLI_EFFORTS[number];
@@ -31,6 +31,8 @@ export interface VerifiedClaudeExecutable {
   readonly identity: string;
   /** The approved build these bytes were verified as (size, sha256, version line); set only by a check that proved all three. */
   readonly build?: string;
+  /** The version of a build approved by Anthropic's signature. */
+  readonly signedVersion?: string;
 }
 /** A build other than the approved one. The message carries what was found and how to approve it at launch, so a routine CLI update is not a silent "provider unavailable". */
 export class PlannerExecutableProfileError extends Error {
