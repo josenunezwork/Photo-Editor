@@ -1,6 +1,16 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { RgbaImage, Size } from '@/lib/marketplace/types';
-import { UPSCALE_PREDICTION_TILE_LENGTH, UPSCALE_TILE_SIZE, renderGeneralImageRgbUpscaleRgba, renderGeneralImageUpscaleRgba, wrapRgbaUpscaler, type GeneralImageRgbaUpscaler, type GeneralImageUpscaler } from './upscaleRaster';
+import {
+  UPSCALE_PREDICTION_TILE_LENGTH,
+  UPSCALE_RGB_CONTEXT,
+  UPSCALE_RGB_TILE_SIZE,
+  UPSCALE_TILE_SIZE,
+  renderGeneralImageRgbUpscaleRgba,
+  renderGeneralImageUpscaleRgba,
+  wrapRgbaUpscaler,
+  type GeneralImageRgbaUpscaler,
+  type GeneralImageUpscaler,
+} from './upscaleRaster';
 
 interface Disposable { delete(): void }
 interface UpscaleTensor extends Disposable { data(): Promise<ArrayBufferView> }
@@ -39,6 +49,26 @@ export interface PinnedRemoteUpscaleModel {
   readonly channels: 3;
   readonly scale: 4;
 }
+
+/**
+ * Target compact Real-ESRGAN-class model (`realesr-general-x4v3`, SRVGGNetCompact, BSD-3-Clause).
+ * Official upstream releases publish only PyTorch `.pth` weights; offline conversion via
+ * `scripts/bench/convertSrvggToTflite.py` emits a ~4.87 MB FP32 `.tflite` that requires immutable
+ * remote hosting plus CSP `connect-src` and `APPROVED_REMOTE_MODEL_ARTIFACTS` pinning.
+ */
+export const ENHANCED_UPSCALE_MODEL_SPEC = /* @__PURE__ */ Object.freeze({
+  id: 'realesr-general-x4v3-srvgg-160-f32-v1',
+  architecture: 'SRVGGNetCompact',
+  licence: 'BSD-3-Clause',
+  upstreamRepo: 'https://github.com/xinntao/Real-ESRGAN',
+  upstreamReleaseTag: 'v0.2.5.0',
+  upstreamFileName: 'realesr-general-x4v3.pth',
+  paramCount: 1_213_296,
+  tileSize: UPSCALE_RGB_TILE_SIZE,
+  context: UPSCALE_RGB_CONTEXT,
+  channels: 3 as const,
+  scale: 4 as const,
+});
 
 /** Remains `null` until the converted `.tflite` is hosted and its URL + SHA-256 are pinned. */
 export const DEFAULT_ENHANCED_UPSCALE_MODEL: PinnedRemoteUpscaleModel | null = null;
