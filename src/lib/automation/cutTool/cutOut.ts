@@ -52,6 +52,8 @@ export type Cut = (CutThing & {
 const ROOM = 0.08, MORE_ROOM = 0.3, WIDENED = 2;
 /** So many steps of the finder's grid from its outline a thing's inside begins; there what is less than solid is pale, unless it is quite clear, and pale spots are small below this share of it. */
 const RIM = 4, SOLID = 230, QUITE_CLEAR = 20, SPOTS = 0.05;
+/** From this doubt on SAM's cut is only one of several: it took a pale ground for the thing, or hollowed out a jar, while the free finder had it right. */
+const SAM_DOUBTS = 0.65;
 /** So much of what SAM saw a clean cut by the old way must have. */
 const HOLDS = 0.97;
 /** The long side of the small picture that tells its light. */
@@ -87,8 +89,8 @@ export async function cutOut({ box, exact, exactFor = 'refused', eye, find, phot
         isClean(colors, wider ? Math.max(most, sameAs(colors, wider)) : most);
       }
     }
-    // Beside a doubtful cut by SAM only a clean one counts that has all of what SAM saw: the old way's own doubt weighs less than it should.
-    const first = bySam && tried[0]?.report.by === 'sam' && tried[0].use === 'look' ? tried.find((one) => one.use === 'yes' && holds(one, tried[0]!)) ?? tried[0] : null, best = first ?? (tried.length ? tried.reduce((least, one) => (one.report.doubt < least.report.doubt ? one : least)) : null);
+    // Beside a cut by SAM with little doubt only a clean one counts that has all of what SAM saw: the old way's own doubt weighs less than it should.
+    const first = bySam && tried[0]?.report.by === 'sam' && tried[0].use === 'look' && tried[0].report.doubt < SAM_DOUBTS ? tried.find((one) => one.use === 'yes' && holds(one, tried[0]!)) ?? tried[0] : null, best = first ?? (tried.length ? tried.reduce((least, one) => (one.report.doubt < least.report.doubt ? one : least)) : null);
     return best && last(best);
   };
   let made = await free();
