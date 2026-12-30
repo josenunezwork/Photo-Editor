@@ -60,7 +60,7 @@ export function isNativeProgramStart(start: Uint8Array): boolean {
 
 export const DESKTOP_ERROR_CODES = Object.freeze([
   'bad-request', 'bad-reply', 'unavailable', 'cancelled', 'denied', 'not-found', 'exists',
-  'too-large', 'not-configured', 'port-busy', 'failed',
+  'too-large', 'not-configured', 'port-busy', 'offline', 'failed',
   // A grant whose folder was moved, deleted or replaced: offer "pick the folder again".
   'gone',
   // The saved list of linked folders is damaged and could not be read.

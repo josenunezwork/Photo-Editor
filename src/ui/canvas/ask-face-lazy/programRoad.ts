@@ -41,12 +41,12 @@ const COPY = {
 
 /** What went wrong, for the person. They asked for a result; that a program made it is nobody's news here. */
 const TROUBLE: Readonly<Record<WriterTrouble | ProgramBoxError['code'], string>> = {
-  consent: 'Nothing was sent. Press the button again.', 'too-long': 'This is too much to send at once. Choose fewer files or use fewer words.', timeout: 'No answer came in two minutes. Nothing has changed.', cancelled: 'Stopped.',
+  consent: 'Nothing was sent. Press the button again.', 'too-long': 'This is too much to send at once. Choose fewer files or use fewer words.', timeout: 'No answer came in two minutes. Nothing has changed.', offline: writerTrouble('offline'), cancelled: 'Stopped.',
   'no-program': 'No usable answer came back. Say it in other words, then try again.', 'not-kept': PROGRAM_BOX_COPY.notMended, changed: 'The photo has changed. Ask again.', failed: writerTrouble('failed'), program: PROGRAM_BOX_COPY.notMended, result: PROGRAM_BOX_COPY.notMended,
   time: 'This took too long and was stopped.', memory: 'This needed too much memory and was stopped.', crashed: 'The work ended unexpectedly. Nothing has changed.', reply: 'The work ended unexpectedly. Nothing has changed.', input: 'This is too much at once, or cannot be read.', busy: 'Something else is still at work. Try again in a moment.', unavailable: 'The work could not begin. Try again.',
 };
 /** These end a wish by themselves, whatever the image model said before. */
-const OF_ITS_OWN: ReadonlySet<string> = new Set(['cancelled', 'changed', 'consent', 'too-long']);
+const OF_ITS_OWN: ReadonlySet<string> = new Set(['cancelled', 'changed', 'consent', 'offline', 'too-long']);
 const NOTHING_CAME = 'It finished, and nothing had to be changed.';
 const draftWords = (words: string): string => (words === PROGRAM_BOX_COPY.changed ? TROUBLE.changed : words);
 

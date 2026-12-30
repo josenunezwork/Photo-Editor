@@ -17,7 +17,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi, beforeEach } 
 import { parseRequest, parseResponse, type DesktopPhotosReply } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { CODEX_CONFIG_OVERRIDES, CODEX_TOOLS_PROBE_ARGS, codexToolsProbeArgs, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import type { SectionContext } from '../ipcRouter';
-import { claudePieces, claudeStreamResult, CODEX_TOOLS_OFF, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, planRun, type AiDeps, type SpawnLike } from './ai';
+import { claudeIsOffline, claudePieces, claudeStreamResult, CODEX_TOOLS_OFF, createSection, imageExtension, KILL_GRACE_MS, MAX_IN_FLIGHT, MAX_STDOUT_BYTES, planRun, type AiDeps, type SpawnLike } from './ai';
 import { parseHelperLine, PHOTOS_TEMP_PREFIX, type PhotosDeps, createSection as createSection2 } from './photos';
 
 // Every CLI here is a tiny /bin/sh stub in its own temp folder: no live CLI and no paid call is ever made.
@@ -155,6 +155,14 @@ describe('ai.run', () => {
     expect(cancel(runId(1))).toBeNull();
     expect(await codeOf(pending)).toBe('cancelled');
     expect(cancel(runId(99))).toBeNull();
+  }, 10_000);
+
+  it('ends a claude that nobody answers and calls it offline, and lets one that is only told to wait go on', async () => {
+    const tried = (status: number | null) => JSON.stringify({ type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, error_status: status, error: 'unknown' });
+    const isOffline = claudeIsOffline(), five = `${Array.from({ length: 5 }, () => tried(null)).join('\n')}\n`;
+    expect([isOffline(`${tried(null)}\n${tried(null)}\n${tried(529)}\n`), isOffline(five.slice(0, 300)), isOffline(five.slice(300))]).toEqual([false, false, true]);
+    const path = stub('no-net', `for i in 1 2 3 4 5; do echo '${tried(null)}'; done\nsleep 30`), { run } = setup({ kind: 'claude', id: 'claude', path, version: '1' });
+    expect(await codeOf(run({ id: 'claude' }))).toBe('offline');
   }, 10_000);
 
   it('a crash answers the code only: stderr never crosses and nothing is logged', async () => {
