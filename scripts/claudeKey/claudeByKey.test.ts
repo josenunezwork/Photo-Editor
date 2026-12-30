@@ -192,3 +192,20 @@ it('goes on with the plan’s usual model when only the larger one is used up, a
   await expect(made).resolves.toMatchObject({ program: '4()' });
   expect(whom).toEqual(['small', 'small', 'large', 'small']);
 });
+
+it('halves the pace once for a burst of refusals, sends them again in turn, and answers all without passing the purse', async () => {
+  let now = 0, most = 0, count = 0;
+  const lanes = new Lanes(), purse = new WishPurse(0.1), deps = over(async () => {
+    const isBurst = (count += 1) <= KEYS_AT_ONCE;
+    now += 1; if (!isBurst) most = Math.max(most, now);
+    await new Promise((done) => { setTimeout(done, 1); });
+    now -= 1;
+    return isBurst ? new Response('', { status: 429 }) : good();
+  }, { lanes });
+  const all = await Promise.all(Array.from({ length: 30 }, () => askByKey(deps, KEY, { ...question, model: 'claude-haiku-5-5' }, purse, new AbortController().signal, 5000)));
+  expect([all.filter(({ is }) => is === 'answer').length, count, lanes.pace]).toEqual([30, 30 + KEYS_AT_ONCE, 1]);
+  // Half, and one more after each ten answers.
+  expect(most).toBeGreaterThanOrEqual(KEYS_AT_ONCE / 2);
+  expect(most).toBeLessThanOrEqual(KEYS_AT_ONCE / 2 + 3);
+  expect(purse.spentUsd).toBeLessThanOrEqual(0.1);
+});

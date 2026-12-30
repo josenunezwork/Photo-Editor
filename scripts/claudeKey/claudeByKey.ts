@@ -63,17 +63,21 @@ export class Lanes {
   private readonly waiting: (() => void)[] = [];
   constructor(private readonly cap = KEYS_AT_ONCE) { this.most = cap; }
   get atOnce(): number { return this.most; }
-  async enter(signal: AbortSignal): Promise<void> {
+  /** Changes with every slowing down. */
+  pace = 0;
+  /** `first`: before all who wait, for one that was sent back. */
+  async enter(signal: AbortSignal, first = false): Promise<void> {
     signal.throwIfAborted();
     if (this.going < this.most) { this.going += 1; return; }
     await new Promise<void>((done, fail) => {
       const next = (): void => { signal.removeEventListener('abort', stop); done(); }, stop = (): void => { this.waiting.splice(this.waiting.indexOf(next), 1); fail(signal.reason as Error); };
-      this.waiting.push(next);
+      if (first) this.waiting.unshift(next); else this.waiting.push(next);
       signal.addEventListener('abort', stop, { once: true });
     });
   }
   leave(): void { this.going -= 1; this.fill(); }
-  slower(): void { this.most = Math.max(1, Math.floor(this.most / 2)); this.good = 0; }
+  /** `sentAt`: the pace when the refused question left. Those that left together slow it down once. */
+  slower(sentAt: number): void { if (sentAt !== this.pace) return; this.pace += 1; this.most = Math.max(1, Math.floor(this.most / 2)); this.good = 0; }
   answered(): void { this.good += 1; if (this.good >= 10 && this.most < this.cap) { this.most += 1; this.good = 0; this.fill(); } }
   private fill(): void { while (this.going < this.most && this.waiting.length > 0) { this.going += 1; this.waiting.shift()!(); } }
 }
@@ -100,46 +104,50 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
   if (!isKeyModel(model)) return none('failed');
   if (!isSendableKey(key)) return none('key-refused');
   const late = AbortSignal.timeout(timeoutMs), stop = AbortSignal.any([signal, late]), ended = (usd = 0): KeyAnswer => none(signal.aborted ? 'cancelled' : 'timeout', usd);
-  try { await lanes.enter(stop); } catch { return ended(); }
-  try {
-    const inUsd = usdFor(model, { fresh: 0, read: 0, written: mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), content.filter(({ type }) => type === 'image').length), out: 0 });
-    const room = (): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - inUsd) * 1e6 / KEY_PRICES[model].out));
+  const inUsd = usdFor(model, { fresh: 0, read: 0, written: mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), content.filter(({ type }) => type === 'image').length), out: 0 });
+  const room = (): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - inUsd) * 1e6 / KEY_PRICES[model].out));
+  /** One question, once. With `waitMs` it was sent back for nothing, and may go again after that. */
+  const once = async (tries: number): Promise<KeyAnswer & { readonly waitMs?: number }> => {
     let out = room();
     // What others have set aside mostly comes back: it is waited for before this one is cut short or refused.
     while (out < MOST_OUT && purse.isHeld) { try { await purse.changed(stop); } catch { return ended(); } out = room(); }
     if (out < LEAST_OUT) return none('limit');
-    const most = inUsd + usdFor(model, { fresh: 0, read: 0, written: 0, out }), settle = purse.hold(most);
+    const most = inUsd + usdFor(model, { fresh: 0, read: 0, written: 0, out }), settle = purse.hold(most), sentAt = lanes.pace, waitMs = WAIT_MS * 2 ** (tries - 1);
     /** Until the other side has said what it counted, anything that left may have cost all of it. */
     let real = most;
-    const free = (answer: KeyAnswer): KeyAnswer => { real = 0; return answer; };
     try {
       const body = JSON.stringify({ model, max_tokens: out, stream: true, ...(system ? { system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }] } : {}), ...(effort ? { output_config: { effort } } : {}), messages: [{ role: 'user', content: keptPictures(content) }] });
-      for (let tries = 1; ; tries += 1) {
-        let response: Response;
-        try {
-          response = await send(`${address}/v1/messages`, { method: 'POST', redirect: 'error', credentials: 'omit', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body, signal: stop });
-        } catch (error) {
-          if (stop.aborted) return ended(most);
-          if (!NEVER_LEFT.has(codeOf(error))) return none('offline', most);
-          if (tries >= TRIES) return free(none('offline'));
-          try { await wait(WAIT_MS * 2 ** (tries - 1), stop); } catch { return free(ended()); }
-          continue;
-        }
-        if (response.ok) {
-          const said = await heard(response, model, stop, key, onPiece);
-          if (said.usd !== null) real = said.usd;
-          if (said.text === null) return stop.aborted ? ended(real) : none(said.isCut ? 'too-long' : said.isBusy ? 'busy' : 'failed', real);
-          lanes.answered();
-          return { is: 'answer', text: said.text, usd: real };
-        }
-        const why = await whyNot(response);
-        if (response.status === 429) lanes.slower();
-        if (why !== 'busy' || tries >= TRIES) return free(none(why));
-        const after = Number(response.headers.get('retry-after'));
-        try { await wait(Math.min(MOST_WAIT_MS, after > 0 ? after * 1000 : WAIT_MS * 2 ** (tries - 1)), stop); } catch { return free(ended()); }
+      let response: Response;
+      try {
+        response = await send(`${address}/v1/messages`, { method: 'POST', redirect: 'error', credentials: 'omit', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body, signal: stop });
+      } catch (error) {
+        if (stop.aborted) return ended(most);
+        if (!NEVER_LEFT.has(codeOf(error))) return none('offline', most);
+        real = 0;
+        return { ...none('offline'), waitMs };
       }
+      if (response.ok) {
+        const said = await heard(response, model, stop, key, onPiece);
+        if (said.usd !== null) real = said.usd;
+        if (said.text === null) return stop.aborted ? ended(real) : none(said.isCut ? 'too-long' : said.isBusy ? 'busy' : 'failed', real);
+        lanes.answered();
+        return { is: 'answer', text: said.text, usd: real };
+      }
+      const why = await whyNot(response), after = Number(response.headers.get('retry-after'));
+      if (response.status === 429) lanes.slower(sentAt);
+      real = 0;
+      return why === 'busy' ? { ...none(why), waitMs: Math.min(MOST_WAIT_MS, after > 0 ? after * 1000 : waitMs) } : none(why);
     } finally { settle(real); }
-  } finally { lanes.leave(); }
+  };
+  for (let tries = 1; ; tries += 1) {
+    try { await lanes.enter(stop, tries > 1); } catch { return ended(); }
+    try {
+      const { waitMs, ...answer } = await once(tries);
+      if (waitMs === undefined || tries >= TRIES) return answer;
+      // Its money is free again, its place is not: nobody else is sent into the same refusal.
+      try { await wait(waitMs, stop); } catch { return ended(); }
+    } finally { lanes.leave(); }
+  }
 }
 
 /** The pictures of a wish go along with each of its questions: they are kept with the page. */
