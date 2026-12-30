@@ -34,8 +34,9 @@ second was new, and its wishes were fixed after those mends.
 - In the first set the look had found a fault in 9 of the 10 wrong ones on main and 6 of the 11 on the branch, and in none of the 15 right ones.
 - Of the second set the eight right and two wrong ones ran once more after the last mends of the fill. The six that main had right were
   right again, both wrong ones now refuse; one more was wrong and one refused, because the model wrote another program.
-- In the Mac app on a temporary home, with a photo of 24 million pixels: before, the page was busy for 4.8 seconds at a stretch, now for 0.13 at most in a whole Ask
-  (the window stood still once for 0.4 seconds). Keep and Undo work.
+- In the Mac app on a temporary home, with a photo of 24 million pixels: before, the page was busy for 4.8 seconds at a stretch, now for 0.13 in an Ask that
+  succeeded and 0.29 in one that was refused (the window stood still for 0.45 at most, before the fill began; while filling never over 0.15).
+  Keep and Undo work, and a refusal leaves the photo as it was.
 
 ## What it is not
 - It is careful more than clever: most of the gain is that it says no. Without an image model 14 of 24 wishes end without a result.
