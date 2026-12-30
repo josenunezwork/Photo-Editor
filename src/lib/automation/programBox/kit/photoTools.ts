@@ -51,10 +51,15 @@ function wordsFrom(value: unknown, called: string): string {
 
 /** In all recorded programs places on the small picture reached at most 8 % past its edge, and real pixels at least 19 %. */
 const PAST = 1.12;
-/** A place or a point read off the small picture of a photo, in the photo's own pixels. */
-export function seen(photo: Picture, at: readonly number[]): number[] {
+const isOutline = (value: unknown): value is number[][] => Array.isArray(value) && value.length >= 3 && value.every((one) => numbers(one, 2));
+/** A place, a point or an outline read off the small picture of a photo, in the photo's own pixels. */
+export function seen(photo: Picture, at: readonly number[] | readonly (readonly number[])[]): number[] | number[][] {
+  if (isOutline(at)) { const all = seenAt(photo, at.flat()); return at.map((_, n) => all.slice(n * 2, n * 2 + 2)); }
+  if (!numbers(at, 4) && !numbers(at, 2)) throw new Error('seen(photo, [left, top, right, bottom]), seen(photo, [x, y]) or an outline, seen(photo, [[x, y], [x, y], [x, y]]): numbers read off the small picture.');
+  return seenAt(photo, at);
+}
+function seenAt(photo: Picture, at: readonly number[]): number[] {
   const { height, width } = checkedPicture(photo), by = Math.max(1, Math.max(width, height) / SEEN_EDGE);
-  if (!numbers(at, 4) && !numbers(at, 2)) throw new Error('seen(photo, [left, top, right, bottom]) or seen(photo, [x, y]): numbers read off the small picture.');
   // What lies far outside of the small picture can only be real pixels already. A little past its edge is where a thing goes on that the photo cut off.
   const isReal = at.some((one, n) => one > (n % 2 ? height : width) / by * PAST);
   return at.map((one, n) => Math.round(Math.min(n % 2 ? height : width, Math.max(0, one * (isReal ? 1 : by)))));
