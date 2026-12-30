@@ -6,4 +6,7 @@ const SET = /\b(?:all|every|each|everything|these|those|them|they|both|whole|set
 /** One photo is the measure, or an earlier wish is: the set on the device does that, for nothing. */
 const LIKE_ONE = /#\s?\d|\b(?:photo|picture|image|number|no\.?) ?\d|\b(?:like|as|to|than) (?:the )?(?:first|last|second|third|this|that|before)\b|\bagain\b|\bundo\b|\bkeep\b/iu;
 
-export const asksForOneLook = (words: string): boolean => !LIKE_ONE.test(words) && (TOGETHER.test(words) || (SAME.test(words) && GROUND.test(words) && SET.test(words)));
+/** The ground stays, so nothing is cut out and set anew: a light, a color or a crop for all is a program's work on each photo, and a look at cut-outs would doubt each for nothing. */
+const GROUND_STAYS = /\b(?:back ?grounds?|backdrops?|grounds?|shadows?|rest|everything else)\b[^.,;]{0,24}\b(?:stays?|remains?|unchanged|untouched|as (?:it|they) (?:is|are|was|were))\b|\b(?:leave|without (?:touching|changing))\b[^.,;]{0,24}\b(?:back ?grounds?|backdrops?|grounds?)\b/iu;
+
+export const asksForOneLook = (words: string): boolean => !LIKE_ONE.test(words) && !GROUND_STAYS.test(words) && (TOGETHER.test(words) || (SAME.test(words) && GROUND.test(words) && SET.test(words)));

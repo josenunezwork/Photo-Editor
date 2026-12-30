@@ -53,3 +53,15 @@ it('holds the edge of a thing that stays where it was drawn too small, also insi
   if (!done.ok) throw new Error(done.say);
   expect([at(done.made, 120, 80), at(done.made, 142, 80), at(done.made, 144, 70)]).toEqual([GROUND, [190, 30, 30], [190, 30, 30]]);
 });
+
+/** A yellow bar comes down from far outside into the box around the blue block, whose own end sticks out at the left. */
+it('leaves the corner of a neighbor in the box, takes the end that sticks out of it', async () => {
+  const now = photo(), paint = (l: number, t: number, r: number, b: number, color: readonly number[]): void => { for (let y = t; y < b; y += 1) for (let x = l; x < r; x += 1) now.data.set([...color, 255], (y * WIDE + x) * 4); };
+  paint(180 - 40, 60, 180, 100, GROUND);
+  paint(126, 0, 160, 66, [230, 220, 40]);
+  paint(84, 74, 110, 84, THING);
+  const done = await clear({ photo: now, places: [[94, 52, 146, 108]] });
+  if (!done.ok) throw new Error(done.say);
+  const isGround = (color: number[]): boolean => color.every((one, c) => Math.abs(one - GROUND[c]!) < 12);
+  expect([at(done.made, 134, 58), isGround(at(done.made, 88, 79)), isGround(at(done.made, 115, 85))]).toEqual([[230, 220, 40], true, true]);
+});

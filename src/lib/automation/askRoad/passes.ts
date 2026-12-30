@@ -13,7 +13,7 @@ import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun'
 import { isRecord } from '@/lib/guards';
 
 import { boughtIn, mayBeOne, type BoughtOutline } from './boughtOutlines';
-import type { ClearAway, CutOut, Imagine, Thing, Tooled, ToolPorts } from './contract';
+import type { ClearAway, CutOut, Imagine, Nearly, Thing, Tooled, ToolPorts } from './contract';
 import { freeFirst } from './freeFirst';
 
 /** Runs of one program: cut-outs, a drawing, one on top of it, the result, and one more. */
@@ -46,6 +46,8 @@ export interface Step {
   made: Lifted | { readonly picture: Pixels } | null;
   /** What the person has to look at, whatever anybody says of the result. */
   doubt?: string;
+  /** Of a cut that was refused: what there was. */
+  nearly?: Nearly;
   said: string;
   usd: number;
   ms: number;
@@ -111,6 +113,8 @@ export interface PassJob {
   readonly standsBy?: boolean;
   /** No program can follow this one: it is not sent another way any more. */
   readonly isLast?: boolean;
+  /** The last try over many photos: what is refused gets a stand-in, and its photo is noted here, with '' for one that nobody can name. */
+  readonly without?: Map<string, Step | null>;
   /** Told whenever a step changes. */
   readonly onStep?: (step: Step) => void;
 }
@@ -219,7 +223,7 @@ function oneByOne(all: readonly Real[]): Real[][] {
 }
 
 export async function runInPasses(program: string, job: PassJob): Promise<ProgramBoxOutcome> {
-  const { memory: { outlines, prints, steps }, onStep, photo, signal, standsBy = false, wish } = job, now = Date.now();
+  const { memory: { outlines, prints, steps }, onStep, photo, signal, standsBy = false, wish, without } = job, now = Date.now();
   /** The picture itself, and its print; null when it is a stand-in, or a step that is not done. */
   const really = async (ref: PictureRef): Promise<{ readonly pixels: Pixels; readonly print: string; readonly said: string; readonly from: readonly string[]; readonly lifted: Lifted | null } | null> => {
     if ('standIn' in ref) return null;
@@ -239,6 +243,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
   for (let pass = 1; ; pass += 1) {
     const noted = new Map<string, Real>();
     let gave: 'nothing' | 'drawing' | 'cut-out' = 'nothing', isOpen = false;
+    without?.clear();
     const answer: ProgramBoxTools['answer'] = async (question) => {
       const { box, keep, keepPlaces = [], of, own, places = [], see, tool, words } = question;
       const refused = wordsRefused(words, program, wish);
@@ -258,7 +263,11 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       if (kept.some((one) => one!.lifted!.on.width !== main.pixels.width || one!.lifted!.on.height !== main.pixels.height)) return { header: { refused: tool === 'clear' ? 'clear takes things away from the very photo they were cut out of, and this picture has another size.' : '`keep` holds things of the very photo that imagine changes. Let imagine change that photo first, and lay it into another picture afterwards.' } };
       // What decides the answer decides the key: the place counts for a drawing, too.
       const key = await hex(JSON.stringify([tool, words, box, ...(tool === 'clear' ? [places, keepPlaces] : [])]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), before = steps.get(key);
-      if (before?.state === 'refused') return { header: { refused: before.said } };
+      if (before?.state === 'refused') {
+        if (!without) return { header: { refused: before.said } };
+        for (const name of 'file' in of ? [of.file] : main.from.length === 1 ? main.from : ['']) without.set(name, before);
+        return standIn();
+      }
       if (before?.state === 'done' && before.made) {
         if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
@@ -283,6 +292,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     // What is free comes first: what a program does with a real outline may be something else.
     const free = [...noted.values()].filter(({ step }) => step.tool !== 'imagine'), todo = free.length ? free : [...noted.values()];
     if (failure && !free.length && !standsBy) throw new NotDrawnYet(failure);
+    if (!todo.length && outcome && without?.size) return outcome;
     // Nothing is paid that no run is left to use.
     if (!todo.length || pass >= MOST_PASSES) throw failure ?? new ProgramBoxError('program', isOpen && !todo.length ? 'Its steps wait for each other without end' : `It needs more than ${MOST_PASSES.toString()} rounds of cutOut, clear and imagine. Ask for what does not depend on another picture at once, one after the other in the program.`);
     for (const round of oneByOne(todo)) {
@@ -293,7 +303,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         try {
           const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at, ...(job.ports.by === 'agy' && step.tool === 'imagine' ? { sharp: sharpOf(step.at, of) } : {}) }, step.key)));
           step.usd += usd;
-          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; } else { step.said = did.say; step.state = 'refused'; }
+          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; } else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {
           step.state = 'noted';
           // The program can do without it, or say so: that is for its writer to decide.

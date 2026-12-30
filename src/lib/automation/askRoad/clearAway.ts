@@ -9,6 +9,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
+import { acrossEdge } from './acrossEdge';
 import { keptThings, ownIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, ToolPorts } from './contract';
 import { boxOf, judged, type FillFault } from './fillFaults';
@@ -109,16 +110,16 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   const no = (say: string) => ({ ok: false, say: `clear: ${say}`, usd: 0 }) as const;
   if (!fill) return no(`the ground here is not even. ${NO_WAY}`);
   const small = scaled(photo, PLAN), by = small.width / photo.width, size = small.width * small.height, empty = (): Mark => new Uint8Array(size), draw = (mark: Mark, place: readonly number[]): Mark => { markPlace(mark, small, place.map((one) => one * by)); return mark; };
-  const exact = empty(), lifted = empty(), named = empty(), cutKept = empty(), outlines: Mark[] = [], traces: (Mark | null)[] = [];
+  const exact = empty(), lifted = empty(), named = empty(), cutKept = empty(), aside = empty(), outlines: Mark[] = [], traces: (Mark | null)[] = [];
   for (const one of keep) if ('pixels' in one) markThing(cutKept, small, one, by); else draw(named, one);
   // A box round a thing has its own room; an outline and a cut-out may miss some of it.
-  for (const place of places) if (place.length === 4) draw(exact, place); else outlines.push(draw(empty(), place));
+  for (const place of places) if (place.length === 4) { const one = draw(empty(), place), over = acrossEdge(small, one); for (let p = 0; p < size; p += 1) { if (one[p] || over?.ends[p]) exact[p] = 1; if (over?.neighbors[p]) aside[p] = 1; } } else outlines.push(draw(empty(), place));
   for (const one of things) markThing(lifted, small, one, by);
   const asked = join(size, exact, lifted, ...outlines);
   const beside = empty();
   for (const one of outlines) { const seen = await tracedMark(small, one, { cutout }, signal); traces.push(seen && join(size, seen.thing, ownIn(small, one))); seen?.beside.forEach((is, p) => { if (is && !asked[p]) beside[p] = 1; }); }
   // Drawn by eye or only seen, a neighbor's own colors say where it ends; what was cut out ends where it was cut.
-  const stays = join(size, cutKept, keptThings(small, join(size, named, beside), asked));
+  const { bare, stays: held } = keptThings(small, join(size, named, beside), asked), stays = join(size, cutKept, held, aside), barred = stays.map((is, p) => Number(is && (!bare[p] || cutKept[p] || aside[p])));
   signal.throwIfAborted();
   const whole = (mark: Mark, isDrawn: boolean): Mark => (mark.includes(1) ? wholeMark(small, mark, stays, isDrawn) : mark), cuts = whole(lifted, false), seen = traces.filter((one) => one !== null);
   // As it was drawn, and as the free finder sees it: which of the two gives the better ground shows only when it is there.
@@ -127,8 +128,8 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   if (!area) return no('this place is empty or lies outside of the photo.');
   if (area > MOST * size) return no(`it covers so much of the photo that too little is left to go on from. ${NO_WAY}`);
   const drawn: { readonly picture: Pixels; readonly view: Pixels; readonly place: Mark }[] = [], ways: (readonly [Mark, Way])[] = marks.map((mark) => [mark, 'foot']);
-  if (hasMoreShade(small, last, stays)) ways.push(...marks.map((mark) => [mark, 'lit'] as const));
-  for (const [mark, way] of ways) { const picture = await filledIn(photo, small, mark, stays, way, fill, signal), view = picture && scaled(picture, PLAN); if (picture && view && !drawn.some((other) => isSame(other.view, view))) drawn.push({ picture, view, place: changedBy(small, [view], mark) }); }
+  if (hasMoreShade(small, last, barred)) ways.push(...marks.map((mark) => [mark, 'lit'] as const));
+  for (const [mark, way] of ways) { const picture = await filledIn(photo, small, mark, barred, way, fill, signal), view = picture && scaled(picture, PLAN); if (picture && view && !drawn.some((other) => isSame(other.view, view))) drawn.push({ picture, view, place: changedBy(small, [view], mark) }); }
   if (!drawn.length) return no(`there is too little ground around it to go on from. ${NO_WAY}`);
   const all = join(size, ...drawn.map(({ place }) => place)), says = judged(small, drawn, stays), made = drawn.map((one, n) => ({ ...one, says: says[n]! }));
   const sound = made.filter(({ says }) => !says.faults.length);

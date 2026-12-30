@@ -12,6 +12,12 @@ const GOES = 0.7, STAYS = 0.25;
 const DRAWN = 0.018, OTHERS = 0.02, THING = 5;
 /** A shadow leaves at least so much of the light, and of each color alike, within so much of 255. */
 const SHADE = 0.45, ALIKE = 12;
+/** The light is run through the place in so many cells at the long side. */
+const COARSE = 75;
+/** So wide a ring around it, in shares of the place, tells the curve of the light. */
+const NEAR = 0.05;
+/** Of the pieces with grain so many are asked, and those that vary more than this many times the usual have an edge in them. */
+const PIECES = 160, EDGED = 1.5;
 /** Ends what is said where the ground is not even. */
 export const NO_WAY = '`imagine` is the way here.';
 
@@ -128,15 +134,9 @@ export function clear(photo: Picture, box: readonly number[], drawn: readonly (r
   for (let at = 0; at < gone.length; at += 1) if (rim[at] && !gone[at]) { whole += 1; if (!map[at]) samples.push(at); }
   if (samples.length < Math.max(24, whole * 0.5)) throw new Error(`clear: too little bare ground lies around this box. ${NO_WAY}`);
 
-  // What the smooth light leaves over along the rim fades toward the middle.
-  const cell = Math.max(1, Math.ceil(Math.max(wide, high) / 60)), across = Math.ceil(wide / cell) + 1, down = Math.ceil(high / cell) + 1, rest = new Float32Array(across * down * 3);
-  const beside = samples.map((at) => { const x = at % wide, y = Math.floor(at / wide); return { x, y, by: [0, 1, 2].map((c) => small.data[at * 3 + c]! - light(x, y, c)) }; });
-  for (let j = 0; j < down; j += 1) for (let i = 0; i < across; i += 1) {
-    let all = 0;
-    const sum = [0, 0, 0];
-    for (const one of beside) { const near = 1 / ((one.x - i * cell) ** 2 + (one.y - j * cell) ** 2 + 2); all += near; for (let c = 0; c < 3; c += 1) sum[c]! += one.by[c]! * near; }
-    for (let c = 0; c < 3; c += 1) rest[(j * across + i) * 3 + c] = sum[c]! / all;
-  }
+  // The light right around it has its own curve, on a mug or a ball: that one goes through, and what it leaves over at the edges runs out from edge to edge.
+  const isBare = (at: number): boolean => !map[at] && !gone[at], round = wider(gone, wide, high, Math.max(4, Math.round(Math.max(wide, high) * NEAR))), near = [...round.keys()].filter((at) => round[at] && isBare(at)), few = near.filter((_, n) => n % Math.max(1, Math.ceil(near.length / 3000)) === 0), rows = few.map((at) => termsAt(at % wide / wide, Math.floor(at / wide) / high)), curves = [0, 1, 2].map((c) => solve(rows, few.map((at) => small.data[at * 3 + c]!)));
+  const curve = Float32Array.from({ length: wide * high * 3 }, (_, n) => { const at = Math.floor(n / 3), terms = termsAt(at % wide / wide, Math.floor(at / wide) / high), by = curves[n % 3]!; return terms.reduce((sum, one, i) => sum + one * by[i]!, 0); }), run = runThrough({ ...small, data: small.data.map((one, n) => one - curve[n]!) }, isBare, (at) => Boolean(gone[at])).map((one, n) => one + curve[n]!);
   const mixed = (of: ArrayLike<number>, long: number, many: number, stride: number, offset: number, u: number, v: number): number => {
     const i = Math.min(long - 1, Math.max(0, Math.floor(u))), j = Math.min(many - 1, Math.max(0, Math.floor(v))), i2 = Math.min(long - 1, i + 1), j2 = Math.min(many - 1, j + 1), a = Math.min(1, Math.max(0, u - i)), b = Math.min(1, Math.max(0, v - j)), get = (x: number, y: number): number => of[(y * long + x) * stride + offset]!;
     return (get(i, j) * (1 - a) + get(i2, j) * a) * (1 - b) + (get(i, j2) * (1 - a) + get(i2, j2) * a) * b;
@@ -147,11 +147,34 @@ export function clear(photo: Picture, box: readonly number[], drawn: readonly (r
     if (share1 <= 0) continue;
     const to = (y * width + x) * 4;
     for (let c = 0; c < 3; c += 1) {
-      const now = light(u, v, c) + mixed(rest, across, down, 3, c, u / cell, v / cell) + grain[((y - place.top) * across1 + x - place.left) * 3 + c]!;
+      const now = mixed(run, wide, high, 3, c, u, v) + grain[((y - place.top) * across1 + x - place.left) * 3 + c]!;
       out[to + c] = now * share1 + data[to + c]! * (1 - share1);
     }
   }
   return { width, height, left: atX, top: atY, data: out };
+}
+
+/** The light of the bare places around, run through all that is open from edge to edge: on a round mug as on a table. First in large cells, then in these, for the edge itself. */
+function runThrough({ data, height, width }: Small, isBare: (at: number) => boolean, isOpen: (at: number) => boolean): Float32Array {
+  const out = data.slice(), by = Math.max(1, Math.ceil(Math.max(width, height) / COARSE)), wide = Math.ceil(width / by), high = Math.ceil(height / by), cells = new Float32Array(wide * high * 3), bare = new Uint32Array(wide * high), open = new Uint8Array(wide * high), usual = [0, 0, 0];
+  let all = 0;
+  for (let at = 0; at < width * height; at += 1) { const cell = Math.floor(Math.floor(at / width) / by) * wide + Math.floor(at % width / by); if (isBare(at)) { bare[cell]! += 1; all += 1; for (let c = 0; c < 3; c += 1) { cells[cell * 3 + c]! += data[at * 3 + c]!; usual[c]! += data[at * 3 + c]!; } } else if (isOpen(at)) open[cell] = 1; }
+  for (let cell = 0; cell < bare.length; cell += 1) for (let c = 0; c < 3; c += 1) cells[cell * 3 + c] = bare[cell] ? cells[cell * 3 + c]! / bare[cell]! : usual[c]! / Math.max(1, all);
+  const settle = (of: Float32Array, long: number, places: readonly number[], isAny: (at: number) => boolean, rounds: number, faster: number): void => {
+    const beside = places.map((at) => [at % long ? at - 1 : -1, at % long < long - 1 ? at + 1 : -1, at - long, at + long].filter((to) => to >= 0 && to * 3 < of.length && isAny(to)));
+    for (let round = 0; round < rounds; round += 1) places.forEach((at, n) => { const near = beside[n]!; if (near.length) for (let c = 0; c < 3; c += 1) { let sum = 0; for (const to of near) sum += of[to * 3 + c]!; of[at * 3 + c]! += faster * (sum / near.length - of[at * 3 + c]!); } });
+  };
+  settle(cells, wide, [...open.keys()].filter((cell) => open[cell] && !bare[cell]), (cell) => Boolean(bare[cell]! || open[cell]), 400, 1.85);
+  const places: number[] = [];
+  for (let at = 0; at < width * height; at += 1) if (isOpen(at)) {
+    places.push(at);
+    const u = Math.max(0, Math.min(wide - 1, (at % width + 0.5) / by - 0.5)), v = Math.max(0, Math.min(high - 1, (Math.floor(at / width) + 0.5) / by - 0.5)), l = Math.floor(u), t = Math.floor(v);
+    let share = 0; const sum = [0, 0, 0];
+    for (const [x, y, part] of [[l, t, (1 - u + l) * (1 - v + t)], [l + 1, t, (u - l) * (1 - v + t)], [l, t + 1, (1 - u + l) * (v - t)], [l + 1, t + 1, (u - l) * (v - t)]] as const) { const cell = y * wide + x; if (part > 0 && (bare[cell] || open[cell])) { share += part; for (let c = 0; c < 3; c += 1) sum[c]! += part * cells[cell * 3 + c]!; } }
+    for (let c = 0; c < 3; c += 1) out[at * 3 + c] = share ? sum[c]! / share : usual[c]! / Math.max(1, all);
+  }
+  settle(out, width, places, (at) => isBare(at) || isOpen(at), by * 6, 1);
+  return out;
 }
 
 /** The grain of bare places, in pieces laid over each other so that it stays as strong as it was. */
@@ -169,6 +192,9 @@ function grainFrom({ data, width }: Picture, { bottom, left, right, top }: Box, 
     places.length = 0;
   }
   if (!places.length) return out;
+  // A piece with the end of a letter or the edge of a light in it would stand there again and again.
+  const some = places.filter((_, n) => n % Math.max(1, Math.ceil(places.length / PIECES)) === 0).map((place) => ({ place, off: unrest(data, width, place, long) })), usual = some.map(({ off }) => off).sort((a, b) => a - b)[some.length >> 2]!;
+  places.splice(0, places.length, ...some.filter(({ off }) => off <= usual * EDGED + 0.2).map(({ place }) => place));
   const lap = Math.floor(long / 3), step = long - lap, up = (at: number): number => (at < lap ? (at + 0.5) / lap : at >= step ? (long - at - 0.5) / lap : 1), mid = (long - 1) / 2, spread = long * long * (long * long - 1) / 12;
   let seed = 7;
   const next = (): number => { seed = (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9) | 0; return ((seed ^ (seed >>> 13)) >>> 0) / 0x1_0000_0000; };
@@ -184,4 +210,15 @@ function grainFrom({ data, width }: Picture, { bottom, left, right, top }: Box, 
     }
   }
   return out;
+}
+
+/** How much the light of a piece of the photo goes up and down in it, in the means of its strips across and down. */
+function unrest(data: ArrayLike<number>, width: number, [left, top]: readonly [number, number], long: number): number {
+  const strip = Math.max(2, long >> 3), many = Math.floor(long / strip);
+  let most = 0;
+  for (const isDown of [false, true]) {
+    const means = Array.from({ length: many }, (_, n) => { let sum = 0; for (let i = n * strip; i < (n + 1) * strip; i += 1) for (let j = 0; j < long; j += 1) sum += data[((top + (isDown ? i : j)) * width + left + (isDown ? j : i)) * 4 + 1]!; return sum / strip / long; });
+    for (let n = 1; n + 1 < many; n += 1) most = Math.max(most, Math.abs(means[n - 1]! + means[n + 1]! - 2 * means[n]!));
+  }
+  return most;
 }
