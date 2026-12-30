@@ -12,8 +12,8 @@ the new part does not know the light and the shadows around it.
 layer that is clear wherever the photo stays. The photo itself is never written to.
 - The drawing is laid over the photo first: moved, scaled and bent by code, and its tone evened out.
 - What changed is found by code. What was only drawn anew is not taken.
-- If several places changed, one small question goes to a small model: which of them were asked for. What it says no to stays
-  the photo's. If nobody answers, all that changed is taken; a person sees too much sooner than something missing.
+- If several places changed, one small question goes to a small model: which of them were asked for. When it
+  says no to one, it is asked once more with the places the other way round, and only what it refuses twice stays the photo's. If nobody answers, all that changed is taken; a person sees too much sooner than something missing.
 - Inside a place that is taken, things that stayed get the photo's own pixels under the light that was drawn, also when they
   stand elsewhere now, as long as they are not more than a quarter larger. So lettering stays the real one.
 - Lettering that is the model's own is named, so that whoever called can compare it.
@@ -22,7 +22,7 @@ layer that is clear wherever the photo stays. The photo itself is never written 
   here.
 
 ## What may be sent
-Nothing by this code: it has no network and no key. The one question is handed to whoever called, as words and one picture of
+Nothing by this code: it has no network and no key. The question, at most twice, is handed to whoever called, as words and one picture of
 close pairs, up to 992 by 1,480 pixels, cut out of the photo and the drawing. Whoever sends it must have told the person so.
 The app does not call this yet. Nothing is stored.
 
