@@ -15,25 +15,40 @@ const lightOf = (r: number, g: number, b: number): number => r * 0.3 + g * 0.59 
 /** 1 where the part goes on from the pixels that are plainly it (`sure`); null where that would run away, or adds nothing. */
 export function foldsOf({ data, height, width }: { readonly data: Uint8ClampedArray; readonly width: number; readonly height: number }, sure: Uint8Array, own: Tone): Uint8Array | null {
   const count = width * height, soft = new Float32Array(count * 3), light = lightOf(...own), [red, blue] = [own[0] - own[1], own[2] - own[1]];
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-    const p = y * width + x;
-    if (data[p * 4 + 3]! < 128) continue;
-    let many = 0, r = 0, g = 0, b = 0;
-    for (let v = Math.max(0, y - 1); v <= Math.min(height - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(width - 1, x + 1); u += 1) { const at = (v * width + u) * 4; if (data[at + 3]! >= 128) { many += 1; r += data[at]!; g += data[at + 1]!; b += data[at + 2]!; } }
-    soft[p * 3] = r / many; soft[p * 3 + 1] = g / many; soft[p * 3 + 2] = b / many;
+  // The mean of three by three, by sums of three over one another.
+  const three = new Int32Array((width + 2) * 4);
+  for (let y = 0; y < height; y += 1) {
+    three.fill(0);
+    for (let v = Math.max(0, y - 1); v <= Math.min(height - 1, y + 1); v += 1) for (let x = 0, at = v * width * 4, to = 4; x < width; x += 1, at += 4, to += 4) if (data[at + 3]! >= 128) { three[to]! += data[at]!; three[to + 1]! += data[at + 1]!; three[to + 2]! += data[at + 2]!; three[to + 3]! += 1; }
+    for (let x = 0, p = y * width, at = 4; x < width; x += 1, p += 1, at += 4) {
+      if (data[p * 4 + 3]! < 128) continue;
+      const many = three[at - 1]! + three[at + 3]! + three[at + 7]!;
+      for (let c = 0; c < 3; c += 1) soft[p * 3 + c] = (three[at + c - 4]! + three[at + c]! + three[at + c + 4]!) / many;
+    }
   }
-  const lights = Float32Array.from({ length: count }, (_, p) => lightOf(soft[p * 3]!, soft[p * 3 + 1]!, soft[p * 3 + 2]!));
+  const lights = new Float32Array(count);
+  for (let p = 0; p < count; p += 1) lights[p] = lightOf(soft[p * 3]!, soft[p * 3 + 1]!, soft[p * 3 + 2]!);
   const isLike = (p: number): boolean => { const by = lights[p]! / Math.max(1, light); return data[p * 4 + 3]! >= 128 && by >= DARKEST && lights[p]! <= light + GLEAM && Math.abs(soft[p * 3]! - soft[p * 3 + 1]! - red * Math.min(1.2, by)) <= TINT && Math.abs(soft[p * 3 + 2]! - soft[p * 3 + 1]! - blue * Math.min(1.2, by)) <= TINT; };
   // Each stretch of small steps by itself: one that nowhere has the light of the part is another gray, however near its brightest pixels come.
   const out = new Uint8Array(count), isSeen = new Uint8Array(count), isRim = (p: number): boolean => p % width === 0 || p % width === width - 1 || p < width || p >= count - width;
-  let plain = 0, more = 0, rim = 0, moreRim = 0;
+  // All stretches one after the other; each pixel is in one of them at most.
+  const all = new Int32Array(count);
+  let plain = 0, more = 0, rim = 0, moreRim = 0, from = 0;
   for (let start = 0; start < count; start += 1) {
     if (!sure[start] || isSeen[start] || !isLike(start)) continue;
-    const all = [start];
-    isSeen[start] = 1;
-    for (const p of all) { const x = p % width; for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < count && !isSeen[q] && Math.abs(lights[q]! - lights[p]!) <= STEP && isLike(q)) { isSeen[q] = 1; all.push(q); } }
-    if (all.filter((p) => Math.abs(lights[p]! - light) <= Math.max(SAME, light * ALIKE)).length < all.length * OWN) continue;
-    for (const p of all) { out[p] = 1; const is = Number(isRim(p)); if (sure[p]) { plain += 1; rim += is; } else { more += 1; moreRim += is; } }
+    let end = from, alike = 0;
+    const goTo = (q: number, light1: number): void => { if (!isSeen[q] && Math.abs(lights[q]! - light1) <= STEP && isLike(q)) { isSeen[q] = 1; all[end] = q; end += 1; } };
+    isSeen[start] = 1; all[end] = start; end += 1;
+    for (let n = from; n < end; n += 1) {
+      const p = all[n]!, x = p % width, at = lights[p]!;
+      if (x > 0) goTo(p - 1, at);
+      if (x < width - 1) goTo(p + 1, at);
+      if (p >= width) goTo(p - width, at);
+      if (p + width < count) goTo(p + width, at);
+      if (Math.abs(at - light) <= Math.max(SAME, light * ALIKE)) alike += 1;
+    }
+    if (alike >= (end - from) * OWN) for (let n = from; n < end; n += 1) { const p = all[n]!, is = Number(isRim(p)); out[p] = 1; if (sure[p]) { plain += 1; rim += is; } else { more += 1; moreRim += is; } }
+    from = end;
   }
   // What lies plainly inside and yet runs out to the edge of the picture there is the ground.
   return !more || more > plain * MOST || (rim === 0 && moreRim > 0) ? null : out;
