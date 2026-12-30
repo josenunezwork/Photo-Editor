@@ -73,7 +73,7 @@ const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 export interface Answer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
 
 /** `said` is asked once, when the program has ended: it throws when the new names do not fit together. */
-export function makeCommands(folder: KitFolder): { readonly names: Record<string, unknown>; readonly said: () => Answer | null; readonly unfinished: Unfinished; /** Runs the lines that begin with `photo`: when the program has been read to its end. */ readonly runLines: () => Promise<void> } {
+export function makeCommands(folder: KitFolder): { readonly names: Record<string, unknown>; readonly said: () => Answer | null; readonly unfinished: Unfinished; /** Runs the lines that begin with `photo`: when the program has been read to its end. */ readonly runLines: () => Promise<void>; /** Names that only this program is given. */ readonly namesFor: (program: string) => Promise<Record<string, unknown>> } {
   const { awaited, ...unfinished } = watched();
   let said: Answer | null = null;
   /** Saved with nothing in them. Any other result that holds nothing has left the box. */
@@ -264,5 +264,5 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       ...(onDesk ?? {}),
   };
   const lines = photoChains(names as unknown as ChainCommands);
-  return { said: () => { checkNames(folder); return said; }, unfinished, runLines: () => lines.end(() => said !== null), names: { ...lines.names, ...names } };
+  return { said: () => { checkNames(folder); return said; }, unfinished, runLines: () => lines.end(() => said !== null), namesFor: lines.before, names: { ...lines.names, ...names } };
 }

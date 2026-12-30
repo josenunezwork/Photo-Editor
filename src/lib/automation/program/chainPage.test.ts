@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs';
 
 import { expect, it } from 'vitest';
 
+import { run } from '@/lib/automation/askRoad/kitRun.harness';
 import { photoChains, type ChainCommands } from '@/lib/automation/programBox/kit/photoChain';
 import { cut, fill, type Picture } from '@/lib/automation/programBox/kit/pictures';
+import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { fixLight } from '@/lib/automation/programBox/kit/fixLight';
 import { seen } from '@/lib/automation/programBox/kit/photoTools';
 
@@ -52,6 +54,30 @@ it('a thing that the photo ends at the bottom stands on that edge of a new pictu
   };
   expect(await stood([])).toEqual([{ centerX: 800, foot: 1424, height: 1248 }, ['Ground', 'Shadow', 'Thing']]);
   expect(await stood(['bottom'])).toEqual([{ centerX: 800, foot: 1600, height: 1248 }, ['Ground', 'Thing']]);
+});
+
+const noTools = { answer: () => Promise.reject(new Error('nobody is asked')) } as unknown as ProgramBoxTools;
+const made = async (program: string): Promise<{ readonly width: number; readonly data: Uint8Array }> => { const [first] = (await run(program, noTools, ['a.jpg'])).results as unknown as [{ readonly width: number; readonly bytes: Uint8Array }]; return { width: first.width, data: first.bytes }; };
+
+it('a thing keeps the color it was given when it comes on a new ground', async () => {
+  const { data, width } = await made("photo.find('the square', [[20, 15], [60, 15], [60, 45], [20, 45]]).color('#2f6b46').ground('#ffffff', {on: false})"), at = (x: number, y: number): number[] => [...data.slice((y * width + x) * 4, (y * width + x) * 4 + 3)];
+  expect(at(5, 5)).toEqual([255, 255, 255]);
+  const [red, green] = at(40, 30) as [number, number];
+  expect(green - red).toBeGreaterThan(25);
+});
+
+it('`photo` is the photo for a command, too, where the program has read none', async () => {
+  const { width } = await made("savePicture(cut(photo, {left: 0, top: 0, right: 30, bottom: 30}), 'b.png'); answer({say: 'x'})");
+  expect(width).toBe(30);
+  const { width: own } = await made("const photo = fill(12, 12, '#ffffff'); savePicture(photo, 'b.png'); answer({say: 'x'})");
+  expect(own).toBe(12);
+});
+
+it('words stay off the thing that the line is for, and ask for `keep` where there is none', async () => {
+  let keep: unknown;
+  await runLine("photo.find('the vase', [10, 10, 90, 90]).write('New', {as: 'badge'})", ['a.jpg'], { write: (of: Picture, _: string, how: { keep: unknown }) => { ({ keep } = how); return of; } });
+  expect(keep).toMatchObject([{ width: 200, left: 300 }]);
+  await expect(runLine("photo.write('New', {as: 'badge'})")).rejects.toThrow('needs `keep`');
 });
 
 it('a line that does nothing, or names a photo among several by `photo`, stops and says what to write', async () => {

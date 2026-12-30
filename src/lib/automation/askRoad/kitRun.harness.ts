@@ -21,7 +21,7 @@ export const run = async (program: string, tools: ProgramBoxTools, names: readon
     read: (name) => Promise.resolve(photos[name] ? { ...photos[name], data: photos[name].data.slice(), left: 0, top: 0 } as Picture : new TextEncoder().encode('Miller,12') as Uint8Array<ArrayBuffer>),
     ask: async (question, own) => { const size = 'own' in question.of ? question.of.own : null, given = await tools.answer({ ...question, own: size && own ? { ...size, data: new Uint8Array(own) } : null } as ProgramBoxQuestion); return { header: given.header, payload: new Uint8ClampedArray(given.data ?? []) as Uint8ClampedArray<ArrayBuffer> }; },
   };
-  const { names: commands, runLines, said } = makeCommands(folder);
+  const { names: usual, namesFor, runLines, said } = makeCommands(folder), commands = { ...usual, ...await namesFor(program) };
   try { await new makeFunction(...Object.keys(commands), `"use strict"; return (async () => {${program}\n})()`)(...Object.values(commands)); await runLines(); } catch (error) { throw new ProgramBoxError('program', (error as Error).message); }
   return { results: folder.results, answer: said(), printed: lines.join('\n') };
 };

@@ -232,11 +232,11 @@ async function start(header: Record<string, unknown>): Promise<void> {
     outgoing = [];
     const still = header.still as { readonly now: number; readonly seed: number } | undefined;
     if (still) holdStill(still);
-    const { names, runLines, said, unfinished } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed, still !== undefined));
+    const { names, namesFor, runLines, said, unfinished } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed, still !== undefined));
     if (PROGRAM_BOX_INNER_WALL) closeInnerWall();
     else Object.assign(globalThis, { post: (word: string) => (names.answer as (what: unknown) => void)({ say: word }), sendResult: (result: KitResult) => outgoing.push(result) });
     // As globals, the commands give way to a program's own names: as parameters, `const row = …` would not even start.
-    const { console: printer, ...commands } = names;
+    const { console: printer, ...commands } = { ...names, ...await namesFor(String(header.program)) };
     for (const [name, value] of Object.entries(commands)) Object.defineProperty(globalThis, name, { value, writable: false, configurable: false });
     // The engine reads the text as the body of one function, so a program cannot close the function around it.
     await new makeFunction('console', `"use strict";${String(header.program)}\n`)(printer);

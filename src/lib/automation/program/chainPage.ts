@@ -24,6 +24,7 @@ export const CHAIN_EXAMPLES: readonly (readonly [wish: string, line: string])[] 
   ['The plate in the middle a little lighter, softly', 'photo.only({cx: 320, cy: 240, r: 120}, {soft: 20}).light(0.3)'],
   ['Take the coin away', 'photo.only([[292, 300], [318, 288], [346, 298], [350, 326], [322, 342], [294, 330]]).away()'],
   ['Our logo on the bag', "photo.print('logo.png', [[220, 180], [420, 186], [414, 380], [214, 372]], {on: 'cloth'})"],
+  ['On white, 1200 by 1200, with New on it', "photo.find('the vase', [100, 40, 500, 440]).ground('#ffffff', {width: 1200, height: 1200}).write('New', {as: 'badge'})"],
   ['Put 30% off on it', "photo.write('30% off', {as: 'badge', keep: [130, 90, 480, 420]})"],
   ['Write Spring Sale and below it Until Sunday', "photo.write(['Spring Sale', 'Until Sunday'], {keep: [130, 90, 480, 420]})"],
   ['On the label it should say Honey Oat, not Amber Vanilla', "photo.reword([190, 220, 420, 260], 'Amber Vanilla', 'Honey Oat').say('The label says Honey Oat now. Please make sure that the picture matches what you sell.')"],
@@ -40,12 +41,12 @@ const CALLS = [
   "`.part('#e2702a', place)` all that has this color there, about as you see it: letters, stripes, a pattern, one figure of several. Without a place in all of the photo",
   '`.only(place, {soft: 20})` the next steps change nothing outside of it; `soft` lets them fade out over so many pixels',
   '**What.** Each step works on what stands before it, and a line may have several',
-  "`.color('#2f6b46', {keep})` light, folds and shine stay. After `find` a thing, after `part` that color, after `only` a cloth, wall or table with things on it. `keep`: what has another color by that color, print, leather, metal; by an outline close around it only what has more colors, a label or a picture; or a list",
+  "`.color('#2f6b46', {keep})` light, folds and shine stay, and so does by itself what has another color: print, leather, metal, a zipper. After `find` a thing, after `part` that color, after `only` a cloth, wall or table with things on it. `keep` only for what would go along: a label or a window by an outline close round it, fine white print by its color, or a list",
   "`.ground('#ffffff', {on, width, height})` a plain new ground after `find`, with a soft shadow, the thing as large and where it was; `on: 'wall'` for what hangs or lies seen from above, `on: false` without shadow. `'transparent'` for none. With `width` and `height` a picture of that size, the thing large in its middle",
   '`.light(0.4)` brighter: 0.3 a touch, 0.6 clearly, 0.9 much too dark, below 0 darker. `.light({white: place})` takes a tint out by a place that is white in truth',
   '`.away({keep})` the ground goes on in its place, free. After `only` with an outline of 8 to 40 points close around the thing and its shadow, or a box for something small. `keep`: places of what stands near. Not for what hides a part of something else: there `await imagine(…)`, below',
   "`.print('logo.png', corners, {on, size, at, keep})` a logo or label from a file, along the face and in its light. `on: 'flat'` (box, card, book) with the 4 corners of that whole face, `'cloth'` (bag, shirt, cushion) with 4 corners of the free cloth as it leans: top left, top right, bottom right, bottom left. `'round'` (mug, bottle, candle) with 6 points on its straight body: top left, top middle, top right, bottom right, bottom middle, bottom left. `size`: 'small', 'medium', 'large'; `at: 'spot'` when they name a spot. No logo file: ask for it",
-  "`.write(lines, {as, at, keep, was, width, height})` their words exactly as they gave them, a title and lines below it. `keep`, always: what nothing may lie on, goods, faces and print, or a list, `[]` when there is none. `as`: 'badge', 'price' with `was`, 'tag', 'caption', 'strip'; `at: 'top right'`, `color: '#c62828'` and for a badge `shape: 'round'` only when they name them",
+  "`.write(lines, {as, at, keep, was, width, height})` their words exactly as they gave them, a title and lines below it. `keep`: what nothing may lie on, goods, faces and print, or a list, `[]` when there is none; not needed after `find`, whose thing stays free. `as`: 'badge', 'price' with `was`, 'tag', 'caption', 'strip'; `at: 'top right'`, `color: '#c62828'` and for a badge `shape: 'round'` only when they name them",
   "`.reword(place, 'old words', 'new words')` one printed line on a thing, the old words as they are printed, the box close around that line; '' takes it off · `.turn(degrees, {level: true})` clockwise, about what it leans; its own lines then stand upright and level",
   "`.save('name.jpg')` only when they name a file or want several: else it is saved beside the photo. What was done is said by itself, in English. `.say('…')` in its place, one short sentence, when they write another language, and when something could not be done as they asked",
 ];
@@ -62,7 +63,7 @@ export function chainPage(page: string): string {
     FIRST, CALLS.join('\n'),
     `**Examples**\n${CHAIN_EXAMPLES.map(([wish, line]) => `- ${wish}: \`${line}\``).join('\n')}`,
     `**Asking, refusing, answering a question.** Only then you write \`answer\` yourself, and no line that changes something:\n${always.join('\n')}`,
-    `# When no line does it\nThen write a program with these commands, in which you read, save and \`answer\` yourself. Lines that begin with \`photo\` may stand in it; they run at its end.\n${rest}`,
+    `# When no line does it\nThen write a program with these commands, in which you save and \`answer\` yourself; \`photo\` is the photo there, too, read already. Lines that begin with \`photo\` may stand in it; they run at its end.\n${rest}`,
   ].join('\n\n');
 }
 /** For a program that stopped: what its wish needs of the commands, explained. */
