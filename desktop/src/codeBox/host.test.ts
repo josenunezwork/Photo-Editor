@@ -57,6 +57,14 @@ describe('the program box', () => {
     box.end();
   });
 
+  it('opens a second page when the first does not open, and says so after that', async () => {
+    const opens = (fails: number) => { let tries = 0; const box = new ProgramBox({ workerSource: () => 'worker', openPage: (hear) => ((tries += 1) <= fails ? Promise.reject(new Error('ten seconds')) : Promise.resolve({ post: message => { queueMicrotask(() => { hear('mount' in message ? { mounted: true } : { reply: packBoxFrame({ say: 'done' }) }); }); }, resident: () => 1000, kill: () => undefined })) }); return { box, tried: () => tries }; };
+    const once = opens(1), never = opens(9);
+    expect([(await once.box.start(packBoxFrame({ op: 'start' }))).failed, once.tried()]).toEqual([null, 2]);
+    expect([(await never.box.start(packBoxFrame({ op: 'start' }))).failed, never.tried()]).toEqual(['unavailable', 2]);
+    once.box.end();
+  });
+
   it('does not count the time the app needs to read a layer', async () => {
     const { box } = fakePage([packBoxFrame({ say: 'want', layer: 7 }), packBoxFrame({ say: 'done' })]);
     const results = runProgramInBox(box, { folder, program: '', readFile, readLayer: () => new Promise(resolve => { setTimeout(() => resolve(new Uint8Array(8)), 60_000); }) });
