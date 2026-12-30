@@ -55,7 +55,7 @@ export function runProgramOver({ document, finished, inFront, isWish, live, over
   looked.clear(); unread.clear(); stoppedAt.clear(); layers.clear();
   const once = (names: readonly string[]): Promise<ProgramBoxOutcome> => runProgramInBox(port, {
     folder: { files: desk ? [...names, ...desk.names] : names, open }, program, ...(photos ? { tools: photos.tools } : {}),
-    pack: async (made) => { if (desk) { desk.onResult(made); return made; } const { inHand } = finished, held = await pictures.pack(mark ? insideMark(made, mark, photos?.flat ? await photos.photo(photos.flat) : null) : made); finished.add(held, inHand); return held; },
+    pack: async (made) => { if (desk) { desk.onResult(made); return made; } const { inHand } = finished, read = finished.takeRead(), held = { ...await pictures.pack(mark ? insideMark(made, mark, photos?.flat ? await photos.photo(photos.flat) : null) : made), read }; finished.add(held, inHand); return held; },
     readFile: async (name) => {
       const kept = desk?.read(name);
       if (kept) return kept;

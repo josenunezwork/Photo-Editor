@@ -16,10 +16,12 @@ import { packCut, unpackCut, type KeptCut } from './keptCuts';
 import { lookAtCuts, viewOf, type CutView } from './lookAtCut';
 import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
 import { places, type SideBySide } from './sideBySide';
-import type { PhotoFacts, Pixels, RunOne, SetPorts } from './types';
+import { PhotoGone, Unanswered, type PhotoFacts, type Pixels, type RunOne, type SetAsk, type SetPorts } from './types';
 import { SOFT_WORDS, VERY_SOFT_WORDS, whyNot } from './words';
 
 export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
+/** The cutter broke off, twice: that says nothing about the photo. */
+class CutBroke extends Error { constructor(options?: ErrorOptions) { super('Cutting it out broke off.', options); this.name = 'CutBroke'; } }
 export interface SetHands {
   readonly box: ProgramBoxPort;
   /** Tells the bytes of this photo apart from those of any other. */
@@ -30,9 +32,11 @@ export interface SetHands {
   /** Keeps a result, and small the product alone as it went into it. Gives the name it is kept under. */
   readonly keep: (name: string, hash: string, picture: Pixels, alone: Pixels | null) => Promise<string>;
   readonly kept: (kept: string, isAlone: boolean) => Promise<Pixels>;
+  /** Throws `Unanswered` where the same question may get its answer the next time. */
   readonly ask: SetPorts['ask'];
   readonly record: SetPorts['record'];
-  readonly unread?: (name: string, error: unknown) => void;
+  /** Hears why a cut failed, before it is tried once more. */
+  readonly cutFailed?: (name: string, error: unknown) => void;
   /** Cuts a photo out and measures it (`knowCut`), several at once: in workers, or in processes of their own. */
   readonly know: (ask: KnowAsk, photo: () => Promise<Pixels>, signal: AbortSignal) => Promise<KeptCut>;
   readonly atOnce?: SideBySide;
@@ -44,7 +48,9 @@ export interface SetHands {
   readonly timed: <T>(step: SetStep, work: () => Promise<T>) => Promise<T>;
 }
 
-const ALONE = 640, AGAIN = 'This is a second look: go over every part of it.', stillThere = (fault: string): string => ` An earlier cut had this fault: “${fault}” Answer "no" where it is still there, whatever the thing is called.`;
+/** So many questions in a row without an answer: then it is not the question. */
+const MOST_SILENT = 5;
+const ALONE = 640, /** Small copies held at once: about a hundred megabytes. */ MOST_COPIES = 100, AGAIN = 'This is a second look: go over every part of it.', stillThere = (fault: string): string => ` An earlier cut had this fault: “${fault}” Answer "no" where it is still there, whatever the thing is called.`;
 /** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
 const BOX_AGAIN = 2;
 const isOfMac = (error: unknown): boolean => error instanceof ProgramBoxError && ['crashed', 'reply', 'busy', 'unavailable'].includes(error.code);
@@ -75,15 +81,46 @@ export function setPorts(hands: SetHands): SetPorts {
   const mended = new Map<string, KeptCut>();
   /** Whole photos opened for a look at once. */
   const opening = places(2);
-  const load = (name: string): Promise<Pixels> => timed('reading', () => hands.load(name));
+  const reading = async <T>(name: string, work: () => Promise<T>): Promise<T> => { try { return await work(); } catch (cause) { throw new PhotoGone(name, { cause }); } };
+  const load = (name: string): Promise<Pixels> => reading(name, () => timed('reading', () => hands.load(name)));
+  const cutting = async (ask: KnowAsk, photo: () => Promise<Pixels>, signal: AbortSignal): Promise<KeptCut> => {
+    for (let isAgain = false; ; isAgain = true) try { return await timed('cutting', () => hands.know(ask, photo, signal)); } catch (cause) {
+      signal.throwIfAborted();
+      if (cause instanceof PhotoGone) throw cause;
+      hands.cutFailed?.(ask.name, cause);
+      signal.throwIfAborted();
+      if (isAgain) throw new CutBroke({ cause });
+    }
+  };
+  let silent = 0, /** Something ended the set: no question gets a second try. */ isOver = false;
+  const ask = (one: SetAsk, signal: AbortSignal): Promise<string> => timed('asking', async () => {
+    for (let isAgain = false; ; isAgain = true) try { const said = await hands.ask(one, signal); silent = 0; return said; } catch (error) {
+      signal.throwIfAborted();
+      if (!(error instanceof Unanswered)) { isOver = true; throw error; }
+      if (!isAgain && !isOver) continue;
+      silent += 1;
+      throw silent > MOST_SILENT ? new Error(error.message, { cause: error }) : error;
+    }
+  });
+  /** Whole photos opened for a small picture at once: beside those of a look, so that neither waits for the other. */
+  const shrinking = places(2), copies = new Map<string, Promise<Pixels>>();
+  const smallCopy = (name: string): Promise<Pixels> => {
+    const copy = copies.get(name) ?? shrinking(async () => smaller(await load(name), ALONE));
+    copies.delete(name);
+    copies.set(name, copy);
+    copy.catch(() => { if (copies.get(name) === copy) copies.delete(name); });
+    for (const oldest of copies.keys()) { if (copies.size <= MOST_COPIES) break; copies.delete(oldest); }
+    return copy;
+  };
   const kept = async (name: string, how: KnowAsk['how'], signal: AbortSignal): Promise<KeptCut> => {
-    const print = await hands.print(name), id = cutId(print, how), before = mended.get(id) ?? cuts.get(id);
+    const print = await reading(name, () => hands.print(name)), id = cutId(print, how), before = mended.get(id) ?? cuts.get(id);
     // Two photos of the same bytes are one cut under two names.
     if (before) return { ...before, facts: { ...before.facts, name } };
     const under = pending.get(id);
-    if (under) return under.then((one) => ({ ...one, facts: { ...one.facts, name } }));
+    // The other one is gone, and this one may be there.
+    if (under) return under.then((one) => ({ ...one, facts: { ...one.facts, name } }), (error: unknown) => { if (error instanceof PhotoGone && error.photo !== name) return kept(name, how, signal); throw error; });
     const ask = { name, print, how }, photo = (): Promise<Pixels> => load(name), key = `${MADE_BY.toString()} ${id}`, making = (async (): Promise<KeptCut> => {
-      const made = await hands.keptCuts?.get(key) ?? await timed('cutting', () => hands.know(ask, photo, signal));
+      const made = await hands.keptCuts?.get(key) ?? await cutting(ask, photo, signal);
       cuts.set(id, made);
       await hands.keptCuts?.put(key, made);
       return { ...made, facts: { ...made.facts, name } };
@@ -96,15 +133,15 @@ export function setPorts(hands: SetHands): SetPorts {
     know: async (name, how, signal): Promise<PhotoFacts> => {
       try { return (await kept(name, how, signal)).facts; } catch (error) {
         signal.throwIfAborted();
-        hands.unread?.(name, error);
-        return { name, print: '', width: 0, height: 0, facts: null, product: null, not: 'unread', sides: [] };
+        return { name, print: '', width: 0, height: 0, facts: null, product: null, not: error instanceof CutBroke ? 'busy' : 'unread', sides: [] };
       }
     },
-    small: async (from, edge) => smaller('name' in from ? await hands.load(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
-    ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
+    // Every size comes from the same copy, so that whoever goes on asks with the very same pictures.
+    small: async (from, edge) => smaller('name' in from ? await smallCopy(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
+    ask,
     async look(all, signal, isAgain = false) {
       // The very same question would be answered from what is kept.
-      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page: EYE_PAGES[page], words: isAgain ? `${words}\n${AGAIN}${all[0]?.fault ? stillThere(all[0].fault) : ''}` : words, pictures }, stop));
+      const eye: CutEye = ({ page, pictures, words }, stop) => ask({ for: 'cut', page: EYE_PAGES[page], words: isAgain ? `${words}\n${AGAIN}${all[0]?.fault ? stillThere(all[0].fault) : ''}` : words, pictures }, stop);
       const seen = await Promise.all(all.map((one) => opening(async () => {
         const { known: { cover, facts: { facts }, product }, photo } = await know(one.name, one.own ?? {}, signal);
         return { one, view: product && !bringsItsCut(photo) ? viewOf(photo, cover, facts?.isEven ? facts.ground : null) : null };
@@ -124,7 +161,9 @@ export function setPorts(hands: SetHands): SetPorts {
       }));
     },
     async run(program, name, { lies, own }, signal): Promise<RunOne> {
-      const { known, photo } = await know(name, own ?? {}, signal), { box: _box, near: _near, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
+      const cut = await know(name, own ?? {}, signal).catch((error: unknown) => { if (error instanceof CutBroke) return null; throw error; });
+      if (!cut) return { made: null, why: whyNot('busy'), isProgram: false, isMac: true };
+      const { known, photo } = cut, { box: _box, near: _near, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
       const all = new Map<string, () => ProgramBoxGiven>([[`photo/${name}`, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
       try {
         const once = (): ReturnType<typeof runProgramInBox> => runProgramInBox(hands.box, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal);

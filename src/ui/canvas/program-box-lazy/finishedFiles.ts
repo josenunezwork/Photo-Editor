@@ -16,10 +16,13 @@ export class FinishedFiles {
   private best = newTry();
   private now = newTry();
   private readonly finished = new Set<string>();
+  private since: string[] = [];
 
-  startTry(): void { this.best = this.most; this.now = newTry(); }
+  startTry(): void { this.best = this.most; this.now = newTry(); this.since = []; }
   /** The program asks for this file. */
-  comesTo(name: string): void { this.now.inHand = name; this.now.looked.add(name); }
+  comesTo(name: string): void { this.now.inHand = name; this.now.looked.add(name); this.since.push(name); }
+  /** What it asked for since this was asked last: what the result that comes now was made of. */
+  takeRead(): readonly string[] { const read = this.since; this.since = []; return read; }
   /** `at`: the file it had in hand when this one came. */
   add(result: ProgramBoxResult, at: string | null): void {
     if (result.kind === 'layer') return;
@@ -50,7 +53,7 @@ export class FinishedFiles {
    * `unsure`: it had read them, and nothing tells whether it was done with them.
    */
   notReached(given: readonly string[]): { readonly others: readonly string[]; readonly unsure: readonly string[] } {
-    const { at, done, made } = this.most, from = sourcesOf(made.map(({ name }) => name), given, { anyKind: true });
+    const { at, done, made } = this.most, from = sourcesOf(made, given, { anyKind: true });
     // A list beside photos is no work of its own: the program needs it again.
     const helps = (name: string): boolean => !isPicture(name) && given.some(isPicture), named = made.map(({ name }) => { const source = from(name); return source === null || helps(source) ? null : source; });
     const byName = new Set(named.filter(name => name !== null)), byHand = new Set(at.filter(name => name !== null));

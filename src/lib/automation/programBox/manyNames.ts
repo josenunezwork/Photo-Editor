@@ -1,6 +1,7 @@
 /** Folders of more files than anyone reads one by one, in words: which result comes from which file, files that are alike as a group, and what was left alone. Used in the closed box and around it. */
 import { countNoun } from '@/lib/shell/copyFormat';
 import { oneLine } from './fileNames';
+import { sourcesSeen, type Made } from './filesInHand';
 import type { ProgramBoxResult } from './programBox';
 
 /** More pictures than this are shown small, forty on a sheet, each with its number. */
@@ -19,14 +20,15 @@ const last = (name: string): string => name.split('/').at(-1)!, bare = (name: st
 const stemOf = (name: string): string => ` ${bare(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 
 /**
- * For each result the given file it comes from: the one whose name stands in its name as whole words, or the only one there is.
+ * For each result the given file it comes from. Of a picture the app's own record tells it (filesInHand.ts); without one it is the file whose name stands in its name as whole words, or the only one there is.
  * A name that is a number alone stands in many others (“page-1”): behind other words it counts only when most of such files are met.
  * `anyKind`: a PNG may come from a Photoshop file, too; without it only what can be compared is named.
  */
-export function sourcesOf(made: readonly string[], given: readonly string[], { anyKind = false } = {}): (result: string) => string | null {
+export function sourcesOf(made: readonly Made[], given: readonly string[], { anyKind = false } = {}): (result: string) => string | null {
+  const pictures = given.filter(isPicture), seen = pictures.length > 1 ? sourcesSeen(made, pictures) : new Map<string, string | null>();
   const stems = new Map(given.map(name => [name, stemOf(name)])), numbers = given.filter(name => /^ \d+ $/u.test(stems.get(name)!)), isNumber = new Set(numbers);
   let areNumbered: boolean | null = null;
-  const mostAreMet = (): boolean => { const words = made.map(stemOf); return numbers.filter(name => words.some(one => one.includes(stems.get(name)!))).length * 2 > numbers.length; };
+  const mostAreMet = (): boolean => { const words = made.map(one => stemOf(typeof one === 'string' ? one : one.name)); return numbers.filter(name => words.some(one => one.includes(stems.get(name)!))).length * 2 > numbers.length; };
   const namedIn = (result: string, among: readonly string[]): string | null => {
     const words = stemOf(result), named = among.filter((name) => { const stem = stems.get(name)!; return words.includes(stem) && (!isNumber.has(name) || words.startsWith(stem) || (areNumbered ??= mostAreMet())); });
     const [longest] = [...named].sort((a, b) => stems.get(b)!.length - stems.get(a)!.length);
@@ -37,7 +39,8 @@ export function sourcesOf(made: readonly string[], given: readonly string[], { a
   };
   const photoshop = given.filter(name => PHOTOSHOP.test(name)), others = given.filter(name => !PHOTOSHOP.test(name));
   return (result) => {
-    const [like, unlike] = PHOTOSHOP.test(result) ? [photoshop, others] : [others, photoshop];
+    const [like, unlike] = PHOTOSHOP.test(result) ? [photoshop, others] : [others, photoshop], source = seen.get(result);
+    if (source !== undefined) return source !== null && (anyKind || like.includes(source)) ? source : null;
     return namedIn(result, like) ?? (anyKind ? namedIn(result, unlike) : null) ?? (like.length === 1 ? like[0]! : null);
   };
 }
@@ -70,7 +73,7 @@ export function movesInWords(moves: readonly Move[]): string[] {
 
 /** The given files that results came from. */
 export function touchedBy(results: readonly ProgramBoxResult[], given: readonly string[]): ReadonlySet<string> {
-  const from = sourcesOf(results.map(({ name }) => name), given, { anyKind: true });
+  const from = sourcesOf(results, given, { anyKind: true });
   return new Set(results.flatMap(one => (one.kind === 'layer' ? [] : [one.kind === 'move' ? one.from : from(one.name) ?? ''])));
 }
 

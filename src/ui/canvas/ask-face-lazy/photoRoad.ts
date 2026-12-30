@@ -165,8 +165,8 @@ function paidPicture(outcome: ProgramBoxOutcome, steps: readonly Step[], flat: s
 
 const bitmap = ({ data, height, width }: Pixels) => (): Promise<ImageBitmap> => createImageBitmap(new ImageData(new Uint8ClampedArray(data), width, height));
 /** Each under the name of the photo it was made of. `lies`: the picture that lies on the open photo as it is, so a place in it is a place there. */
-function doubtsOf(looks: readonly Looked[], given: readonly string[], made: readonly string[], lies: string | null): AskFaceDoubt[] {
-  const from = sourcesOf(looks.map(({ name }) => name), given), all = looks.flatMap(({ doubts, name }): AskFaceDoubt[] => (doubts === null ? [{ name: from(name) ?? name, why: COPY.nobody }] : doubts.map(({ place, why }) => ({
+function doubtsOf(looks: readonly Looked[], results: readonly ProgramBoxResult[], given: readonly string[], made: readonly string[], lies: string | null): AskFaceDoubt[] {
+  const from = sourcesOf(results, given), all = looks.flatMap(({ doubts, name }): AskFaceDoubt[] => (doubts === null ? [{ name: from(name) ?? name, why: COPY.nobody }] : doubts.map(({ place, why }) => ({
     name: from(name) ?? name, why, ...(place ? { picture: bitmap(place.now), ...(place.before ? { before: bitmap(place.before) } : {}), ...(name === lies ? { box: { left: place.box.left, top: place.box.top, width: place.box.right - place.box.left, height: place.box.bottom - place.box.top } } : {}) } : {}),
   }))));
   // A photo of which nothing was made has a doubt, too, and is no picture that somebody looked at.
@@ -210,7 +210,7 @@ export async function lookOverFiles({ ask, desk, files, first, live, page, pictu
     ask: eyesOf((one, stop) => { if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return engine(one, stop); }, signal),
     write: (prompt, shown, who) => ask(prompt, shown, signal, who), glance: (made) => glanceAtOutcome(made, null, files, port, signal),
     finished: async ({ results }) => {
-      const from = sourcesOf(results.map(({ name }) => name), names), made: Finished[] = [];
+      const from = sourcesOf(results, names), made: Finished[] = [];
       for (const one of results.filter(({ kind }) => kind === 'picture').slice(0, MOST_LOOKED_AT) as Picture[]) {
         const file = one.packed ? await unpacked(one.packed.file) : null, plain = file && 'data' in file ? { ...one, packed: undefined, bytes: file.data, width: file.width, height: file.height } : one, source = from(one.name);
         made.push(...await finishedIn({ answer: null, printed: '', results: [plain] }, source ? [source] : photos.slice(0, MOST_PHOTOS), desk.photo, lists));
@@ -218,7 +218,7 @@ export async function lookOverFiles({ ask, desk, files, first, live, page, pictu
       return made;
     },
   });
-  return { program, outcome, notes, doubts: [...doubtsOf(looks, names, [], null), ...doubts.map((why) => ({ why }))] };
+  return { program, outcome, notes, doubts: [...doubtsOf(looks, outcome.results, names, [], null), ...doubts.map((why) => ({ why }))] };
 }
 
 export interface PhotoJob {
@@ -261,7 +261,7 @@ export async function takePhotoRoad({ agree: agreed, ask, checkStillOpen, desk, 
     const { answer, printed, results } = outcome, laid: Laid = document && flat !== null && own ? overOpen(results, flat, own, document) : { results, frame: null, hidesPhoto: false, isSame: false, picture: null, lies: null }, steps = used ?? madeWith.get(outcome) ?? [];
     // On a canvas of another size, or with the photo out of sight, the place that was lit is somewhere else.
     if (laid.frame !== null || laid.hidesPhoto) send({ kind: 'touching', places: [] });
-    const made = [...results.flatMap(({ kind, name }) => (kind === 'picture' ? [name] : [])), ...(flat !== null && results.some(({ kind }) => kind === 'layer') ? [flat] : [])], from = sourcesOf(results.map(({ name }) => name), names), same: AskFaceDoubt[] = [];
+    const made = [...results.flatMap(({ kind, name }) => (kind === 'picture' ? [name] : [])), ...(flat !== null && results.some(({ kind }) => kind === 'layer') ? [flat] : [])], from = sourcesOf(results, names), same: AskFaceDoubt[] = [];
     if (flat === null) for (const one of results) {
       const source = one.kind === 'picture' && !one.packed ? from(one.name) : null, was = source ? await desk.photo(source) : null;
       if (source && was && isSamePicture(one as Picture, was)) same.push({ name: source, why: /[^.]*$/u.exec(source)![0].toLowerCase() === /[^.]*$/u.exec(one.name)![0].toLowerCase() ? COPY.same : COPY.sameKind });
@@ -269,7 +269,7 @@ export async function takePhotoRoad({ agree: agreed, ask, checkStillOpen, desk, 
     const edges = edgeOnce(results.length > 0 ? tracedByHand(wish, program, steps, { steps: new Map(stepsIn([...memory.steps.values()], names, gone).map((step) => [step.key, step])) }, before) : null, steps, looks, (picture, file) => names.length === 1 || from(picture) === file, laid.lies);
     return {
       program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own, isPlan) : null), notes: [...(steps.some(({ state, tool }) => tool === 'imagine' && state === 'done') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
-      doubts: [...same, ...(edges.byHand ? [{ why: edges.byHand }] : []), ...doubtsOf(looks, names, notes ? [] : made, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...edges.steps.map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
+      doubts: [...same, ...(edges.byHand ? [{ why: edges.byHand }] : []), ...doubtsOf(looks, results, names, notes ? [] : made, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...edges.steps.map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
     };
   };
   desk.memory = memory;

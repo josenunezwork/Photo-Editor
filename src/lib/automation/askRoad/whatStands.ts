@@ -7,7 +7,7 @@ import type { Box, Size } from '@/lib/automation/askChain/types';
 import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
 import { inPhoto } from '@/lib/automation/askLook/partOf';
 import { isPicture, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
-import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { isBetterThanNo } from './bestLeft';
@@ -44,7 +44,7 @@ const isMissedWhole = ({ doubts }: Looked): boolean => doubts?.some(({ isMissed,
 
 /** The photos whose pictures are not among those that are left. */
 export function goneIn(all: ProgramBoxOutcome, left: ProgramBoxOutcome, files: readonly string[]): ReadonlySet<string> {
-  const from = sourcesOf(picturesIn(all), files.filter(isPicture)), stay = new Set(picturesIn(left).map(from));
+  const from = sourcesOf(all.results, files.filter(isPicture)), stay = new Set(picturesIn(left).map(from));
   return new Set(picturesIn(all).flatMap((name) => { const source = from(name); return source === null || stay.has(source) ? [] : [source]; }));
 }
 /** The steps without those that worked only on photos whose pictures were left out: of these nothing is told. A thing that was cut out of another photo and laid into this one is no such step. */
@@ -54,7 +54,7 @@ export const stepsIn = (steps: readonly Step[], files: readonly string[], gone: 
 export function withOthers<S extends { readonly finished: Pick<Finished, 'name'>; readonly looked: Looked }>(one: Judgement, seen: readonly S[], old: { readonly one: Judgement; readonly seen: readonly S[] } | null, files: readonly string[]): { readonly one: Judgement; readonly seen: readonly S[] } {
   const photos = files.filter(isPicture), { answer, results } = one.outcome, names = picturesIn(one.outcome), same = { one, seen };
   if (!old || photos.length < 2 || answer?.did !== 'done' || !names.length || [...results, ...old.one.outcome.results].some(({ kind }) => kind === 'layer')) return same;
-  const before = picturesIn(old.one.outcome), from = sourcesOf(names, photos), was = sourcesOf(before, photos), made = new Set(names.map(from));
+  const before = picturesIn(old.one.outcome), from = sourcesOf(results, photos), was = sourcesOf(old.one.outcome.results, photos), made = new Set(names.map(from));
   if (made.has(null) || before.some((name) => was(name) === null)) return same;
   const missing = before.filter((name) => !made.has(was(name)) && !names.includes(name)), isBad = (name: string): boolean => old.one.emptied.has(name) || old.one.looks.some((look) => look.name === name && isMissedWhole(look));
   const kept = new Set(missing.filter((name) => !isBad(name))), left = missing.filter(isBad), sources = [...new Set([...kept].map((name) => was(name)!))];
@@ -83,17 +83,17 @@ export function besideOthers<T extends Bare>(later: T, old: Bare | null | undefi
 export function losesGood(one: Bare, old: Bare, files: readonly string[]): boolean {
   const photos = files.filter(isPicture), names = picturesIn(one.outcome), before = picturesIn(old.outcome);
   if (photos.length < 2 || names.length >= before.length) return false;
-  const was = sourcesOf(before, photos), isBad = (name: string): boolean => old.looks.some((look) => look.name === name && isMissedWhole(look)), good = before.filter((name) => !names.includes(name) && !isBad(name));
+  const was = sourcesOf(old.outcome.results, photos), isBad = (name: string): boolean => old.looks.some((look) => look.name === name && isMissedWhole(look)), good = before.filter((name) => !names.includes(name) && !isBad(name));
   // Which is told apart from a mended one of several by the names of the others: those say their photo.
-  const isSheet = before.some((name) => was(name) === null && isBad(name)) && good.every((name) => was(name) !== null), from = sourcesOf(names, photos), made = new Set(names.map(from));
+  const isSheet = before.some((name) => was(name) === null && isBad(name)) && good.every((name) => was(name) !== null), from = sourcesOf(one.outcome.results, photos), made = new Set(names.map(from));
   return good.some((name) => { const source = was(name); return source === null || made.has(null) || !made.has(source); }) && !isSheet;
 }
 
 /** The older picture that a new one is to be better than. */
-export function olderOf(name: string, now: readonly Finished[], old: readonly Finished[], files: readonly string[]): Finished | undefined {
+export function olderOf(name: string, now: readonly Finished[], old: readonly Finished[], files: readonly string[], /** The results that they are. */ made: { readonly now: readonly ProgramBoxResult[]; readonly old: readonly ProgramBoxResult[] }): Finished | undefined {
   const same = old.find((one) => one.name === name), photos = files.filter(isPicture);
   if (same || photos.length < 2) return same ?? old[now.findIndex((one) => one.name === name)];
-  const source = sourcesOf(now.map((one) => one.name), photos)(name), was = sourcesOf(old.map((one) => one.name), photos);
+  const source = sourcesOf(made.now, photos)(name), was = sourcesOf(made.old, photos);
   return (source === null ? undefined : old.find((one) => was(one.name) === source)) ?? (old.length === now.length ? old[now.findIndex((one) => one.name === name)] : undefined);
 }
 
@@ -128,7 +128,7 @@ export function isIn({ at, made, places }: Step, { place }: Doubt): boolean {
   return (places?.length ? places : at ? [at] : []).some((one) => there.some(({ box }) => isSamePlace(one, box)));
 }
 /** The looks at pictures of the photo that the step worked on. Where nobody can say which photo that is, only that of a picture that is alone, or any (`orUnknown`). */
-export function looksOf(step: Step, looks: readonly Looked[], files: readonly string[], orUnknown = false): readonly Looked[] {
-  const photos = files.filter(isPicture), from = sourcesOf(looks.map(({ name }) => name), photos), own = photos.filter((photo) => isStepOf(step, photo));
+export function looksOf(step: Step, looks: readonly Looked[], files: readonly string[], made: readonly ProgramBoxResult[], orUnknown = false): readonly Looked[] {
+  const photos = files.filter(isPicture), from = sourcesOf(made, photos), own = photos.filter((photo) => isStepOf(step, photo));
   return photos.length < 2 ? looks : looks.filter(({ name }) => { const source = from(name); return source !== null && own.length && !own.includes(source) ? false : orUnknown || looks.length === 1 || (source !== null && own.length === 1); });
 }

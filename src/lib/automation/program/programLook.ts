@@ -71,7 +71,7 @@ function foldersOf(results: readonly ProgramBoxResult[], given: readonly string[
 export async function lookAtOutcome(tools: LookTools, given: readonly string[], { answer, printed, results }: ProgramBoxOutcome, open: { readonly picture: ProgramBoxGiven; readonly width: number } | null = null): Promise<Look> {
   const handed = new Map<string, () => Promise<ProgramBoxGiven | null>>(), rows: object[] = [], said: string[] = [], layers: object[] = [], layerNames: string[] = [];
   const hand = (folder: string, name: string, read: () => Promise<ProgramBoxGiven | null>): string => { const as = `${folder}/${handed.size.toString()}${endingOf(name)}`; handed.set(as, read); return as; };
-  const comesFrom = sourcesOf(results.map(({ name }) => name), given), made = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop'), isLook = !answer && made.length > 0 && made.length <= SHEETS_TO_LOOK_AT && made.every(one => one.kind === 'picture' && comesFrom(one.name) === null);
+  const comesFrom = sourcesOf(results, given), named = sourcesOf(results.map(({ name }) => name), given), made = results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop'), isLook = !answer && made.length > 0 && made.length <= SHEETS_TO_LOOK_AT && made.every(one => one.kind === 'picture' && named(one.name) === null);
   const pixels = (one: Extract<ProgramBoxResult, { kind: 'picture' | 'layer' }>) => () => (one.packed ? tools.unpack?.(one.packed.file) ?? Promise.resolve(null) : Promise.resolve({ width: one.width, height: one.height, data: one.bytes }));
   said.push(...movesInWords(results.flatMap(one => (one.kind === 'move' ? [one] : []))));
   for (const result of results) {
