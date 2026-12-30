@@ -144,10 +144,13 @@ async function showMany({ names, openFile, print, readPicture, readText, saveFil
 }
 
 /** Said when little of a picture is painted: small in the sheet, an empty one looks like a finished one. */
-function clearShare({ data }: Picture): string {
+function clearPart({ data }: Picture): number {
   let clear = 0;
   for (let at = 3; at < data.length; at += 4) if (data[at]! < 8) clear += 1;
-  const share = clear / (data.length / 4);
+  return clear / (data.length / 4);
+}
+function clearShare(picture: Picture): string {
+  const share = clearPart(picture);
   return share > 0.6 ? `, ${Math.floor(share * 100).toString()} % of it is clear and empty` : '';
 }
 interface Difference { readonly isSame: boolean; readonly words: string; /** Where, when it is a small part of the picture. */ readonly part: Box | null }
@@ -218,6 +221,7 @@ export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[],
       if (from) same.push({ name: row.name, from });
       inFiles.push(...signs);
       if (row.layers && change?.isSame) inFiles.push(UNSEEN_LAYERS);
+      if (after && !row.isLook && !row.layers && !PHOTOSHOP.test(row.name) && clearPart(after) > 0.93) inFiles.push(`${row.name} is almost all empty: ${sizeOf(after)}, and what is in it is small and far apart. Lay it close together and cut the rest away.`);
       if (row.isLook && after) {
         looks.push([onSquares(smaller(after, LOOK)), row.name]);
         lines.push(`${row.name}: ${sizeOf(after)}, shown${Math.max(after.width, after.height) > LOOK ? ` at ${LOOK.toString()} pixels` : ' as large as it is'}.`);

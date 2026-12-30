@@ -9,14 +9,15 @@ import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 const fake = vi.hoisted(() => ({ says: [] as string[] }));
 const pixels = { width: 8, height: 8, left: 0, top: 0, data: new Uint8ClampedArray(256).fill(200) };
 vi.mock('./chainPorts', () => ({ askClaude: () => () => Promise.resolve({ text: fake.says.shift() ?? 'not json' }) }));
-vi.mock('./wishFolder', () => ({ filesIn: () => ['a.jpg'] }));
+vi.mock('./wishFolder', () => ({ filesIn: () => ['a.jpg'], readGiven: () => null }));
 vi.mock('./finished', () => ({ finishedOf: function* (_given: string, results: readonly { readonly name: string }[]) { for (const { name } of results) yield { name, from: 'a.jpg', change: '', now: pixels, before: pixels, given: null, known: '' }; } }));
+import { Purse } from './purse';
 import { secondLook } from './secondLook';
 
 const answer = (ok: boolean, see: string): string => JSON.stringify({ asked: [{ what: 'the logo is gone', see, ok }], stands: [], whole: [], first: { see: 'Nothing looks wrong.', ok: true } });
 const bad = answer(false, 'A rest of the logo is left.'), good = answer(true, 'It is gone.');
 const made = (...names: string[]): ProgramBoxOutcome => ({ printed: '', answer: { did: 'done', say: 'Done.', value: null }, results: names.map(name => ({ kind: 'picture', name, width: 8, height: 8, quality: null, bytes: new Uint8Array(256) })) });
-const look = (first: ProgramBoxOutcome, second: ProgramBoxOutcome) => secondLook({ wish: 'Take the logo off', given: '', first, opened: new Set(), asker: '', env: {}, desk: mkdtempSync(join(tmpdir(), 'look-')), anew: () => Promise.resolve(second) });
+const look = (first: ProgramBoxOutcome, second: ProgramBoxOutcome) => secondLook({ wish: 'Take the logo off', given: '', first, opened: new Set(), asker: '', env: {}, purse: new Purse(join(tmpdir(), 'look-test.jsonl'), { claude: 0, pictures: 0 }), signsIn: () => Promise.resolve([]), kept: [], desk: mkdtempSync(join(tmpdir(), 'look-')), anew: () => Promise.resolve(second) });
 beforeEach(() => { fake.says = []; });
 
 it('takes the second result only when it was looked at and nothing is missing', async () => {
