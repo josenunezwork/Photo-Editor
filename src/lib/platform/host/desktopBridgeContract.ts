@@ -41,7 +41,7 @@ export const DESKTOP_MAX_IMAGE_EDGE = 65_535;
 export const DESKTOP_MAX_TOKEN_LENGTH = 512;
 
 /** The agy versions `engine.configure` lets make pictures: `AGY_IMAGE_VERSIONS` in `agyPlan.ts`, which the shell may not import (`agyPlan.test.ts` holds them equal). */
-export const DESKTOP_AGY_IMAGE_VERSIONS: readonly string[] = Object.freeze(['1.6.4']);
+export const DESKTOP_AGY_IMAGE_VERSIONS: readonly string[] = Object.freeze(['1.6.4', '1.6.6']);
 /** How long agy may take to say its version. The shell and the engine use this one limit, so neither calls an agy unreadable that the other reads. */
 export const DESKTOP_AGY_VERSION_WAIT_MS = 15_000;
 /**

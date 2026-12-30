@@ -24,6 +24,7 @@ import type { ProgramTask } from '@/lib/automation/program/programTask';
 import { WriterError, type AskWriter, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import type { WriterGear } from '@/lib/automation/program/writerGears';
 import { engineAsk } from '@/lib/automation/generalImage/chainClient';
+import { AGY_PLAN_CARD } from '@/lib/shell/agyPlan';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -32,14 +33,16 @@ import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, jpegOf, type Glance } fro
 import { unpacked } from '@/ui/canvas/program-box-lazy/packedPictures';
 import type { ProgramLive } from '@/ui/canvas/program-box-lazy/programLive';
 
-import { photoPorts, readOpenPhoto } from './photoPorts';
+import { photoPorts, readOpenPhoto, type PhotoToolsCan } from './photoPorts';
 
 const LISTED = new Intl.ListFormat('en', { type: 'conjunction', style: 'long' });
 const COPY = {
   looks: (who: string, hasLists: boolean) => `Before you see the result, ${who} looks at it close up, through the engine on this Mac and with your own sign-in: it gets your words, what was made or said, the photos you gave once more, small, close views of the things that are cut out and of the places that changed${hasLists ? ', and the beginning of your lists' : ''}.`,
   draws: 'If a picture has to be drawn, or an edge cannot be found on this Mac, you see the price first. Only after your yes Google gets the photo that changes, or the part of it, other photos it has to look at, and the words for the change. All of them stand beside the price.',
+  drawsByPlan: 'If a picture has to be drawn, or an edge cannot be found on this Mac, you are asked first. Only after your yes Google gets the photo that changes, or the part of it, other photos it has to look at, and the words for the change, through your Antigravity sign-in and with your Antigravity plan.',
+  softer: (sharp: number) => (sharp >= 0.95 ? '' : ` What is new comes back ${sharp < 0.5 ? 'much ' : ''}softer than your photo.`),
   plan: (count: number) => (count === 1 ? 'The image model draws one picture for this.' : `The image model draws ${countNoun(count, 'picture')} for this.`), planEdge: (count: number) => (count === 1 ? 'The image model has to find an edge that this Mac cannot find.' : `The image model has to find ${String(count)} edges that this Mac cannot find.`), planBoth: (count: number) => `The image model draws ${countNoun(count, 'picture')} for this, some only to find an edge that this Mac cannot find.`,
-  gets: ({ at, isAgain, of, others, tool, words }: Paying) => `Google gets ${tool === 'cutOut' ? `the part of ${of} around ${words}` : `${at ? `a part of ${of}` : of}${others.length > 0 ? `, together with ${LISTED.format(others)}` : ''}`}, with these words: “${words}”${isAgain ? ' It was paid before, and its picture was lost on the way.' : ''}`,
+  gets: ({ at, isAgain, of, others, sharp = 1, tool, words }: Paying, isPlan: boolean) => `Google gets ${tool === 'cutOut' ? `the part of ${of} around ${words}` : `${at ? `a part of ${of}` : of}${others.length > 0 ? `, together with ${LISTED.format(others)}` : ''}`}${isPlan ? ', through your Antigravity sign-in' : ''}, with these words: “${words}”${isAgain ? (isPlan ? ' It was sent before, and no picture came back.' : ' It was paid before, and its picture was lost on the way.') : ''}${COPY.softer(sharp)}`,
   cuts: (words: string) => `Cutting out ${words}`, draws1: 'Drawing the change', clears: 'Filling the place from what is around it', checks: 'Looking at it close up', drew: 'An image model drew what is new in it.',
   hidden: 'Your own layers are still there, hidden under the new one.', asFile: 'It has another size than your photo, and a mask in your photo is made for the old one. So it is a new file, and your photo stays as it is.', same: 'Nothing is changed in this picture: it is the same as the one you gave.', sameKind: 'Only the kind of file is new. The picture itself is the same as the one you gave.',
   nobody: 'Nobody could look at this one close up. Please look yourself.', rest: (count: number) => `Nobody has looked at the other ${countNoun(count, 'picture')} close up. Please look yourself.`, layer: 'Ask',
@@ -52,15 +55,16 @@ export const photoPage = (page: string, canPaint: boolean): string => `${page.tr
 /** The most photos of one wish: each is a picture of its own beside the text, so that places can be read off it. */
 export const MOST_PHOTOS = 8;
 /** `flat`: the name of the open photo as a file; null over files. */
-export interface PhotoWay { readonly canPaint: boolean; readonly look: Glance; readonly flat: string | null }
+export interface PhotoWay { readonly canPaint: boolean; /** Pictures go through the person's own Antigravity. */ readonly by?: PhotoToolsCan['by']; readonly look: Glance; readonly flat: string | null }
 const flatName = (name: string): string => { const line = oneLine(name).replaceAll('/', '-'); return /\.(?:png|jpe?g|webp|tiff?)$/iu.test(line) ? line : `${line.replace(/\.\w+$/u, '') || 'photo'}.png`; };
 
 /** Null: too many photos, or none; then the wish goes the plain way. */
-export async function photoWay(files: readonly File[] | null, document: Document | null, canPaint: boolean, port: ProgramBoxPort, signal: AbortSignal): Promise<PhotoWay | null> {
-  if (files) { const count = files.filter(({ name }) => isPicture(name)).length; return count > 0 && count <= MOST_PHOTOS ? { canPaint, flat: null, look: await glanceAtFiles(files, port, signal, true) } : null; }
+export async function photoWay(files: readonly File[] | null, document: Document | null, canPaint: boolean, port: ProgramBoxPort, signal: AbortSignal, by?: PhotoToolsCan['by']): Promise<PhotoWay | null> {
+  const paints = { canPaint, ...(canPaint && by ? { by } : {}) };
+  if (files) { const count = files.filter(({ name }) => isPicture(name)).length; return count > 0 && count <= MOST_PHOTOS ? { ...paints, flat: null, look: await glanceAtFiles(files, port, signal, true) } : null; }
   if (!document) return null;
   const flat = flatName(document.name), look = await glanceAtOpen(document, { name: flat, edge: SEEN_EDGE });
-  return look.open ? { canPaint, flat, look } : null;
+  return look.open ? { ...paints, flat, look } : null;
 }
 const isList = ({ name }: File): boolean => /\.(?:csv|txt)$/iu.test(name);
 /** Who looks close: the engine on this Mac asks nobody else (chainService.ts), whoever writes the program. */
@@ -68,7 +72,7 @@ export const LOOKER = 'Claude';
 /** For the bar, which may not import it itself: the photo tools would be loaded with it, and the two would wait for each other. */
 export { MOST_EDGE } from '@/lib/automation/askChain/shown';
 /** What leaves beside the program's own turns, in words. */
-export const photoSends = (way: PhotoWay | null, files: readonly File[] | null): string => [COPY.looks(LOOKER, files?.some(isList) ?? false), ...(way?.canPaint ? [COPY.draws] : [])].join('\n');
+export const photoSends = (way: PhotoWay | null, files: readonly File[] | null): string => [COPY.looks(LOOKER, files?.some(isList) ?? false), ...(way?.canPaint ? [way.by ? COPY.drawsByPlan : COPY.draws] : [])].join('\n');
 
 /** Each photo is decoded once while there is room: a program runs several times. One that could not be read is read again. */
 const HELD_BYTES = 512 * 1024 * 1024;
@@ -129,17 +133,17 @@ function together(outcome: ProgramBoxOutcome, flat: string, photo: Pixels): Prog
   return { ...outcome, results: [...outcome.results.filter(({ kind }) => kind !== 'layer'), { kind: 'picture', name: flat, width, height, quality: null, bytes: new Uint8Array(data.buffer), laid }] };
 }
 
-/** A paid drawing of the open photo as a file. */
-const drawnFile = (steps: readonly Step[], flat: string): Picture | null => {
-  const drawn = steps.flatMap(({ made, usd }) => (usd > 0 && made && 'picture' in made ? [made.picture] : [])).at(-1);
+/** A drawing of the open photo as a file. One on the person's own plan cost no money. */
+const drawnFile = (steps: readonly Step[], flat: string, isPlan: boolean): Picture | null => {
+  const drawn = steps.flatMap(({ made, usd }) => ((usd > 0 || isPlan) && made && 'picture' in made ? [made.picture] : [])).at(-1);
   return drawn ? { kind: 'picture', name: newName(flat), width: drawn.width, height: drawn.height, quality: null, bytes: new Uint8Array(drawn.data.buffer, drawn.data.byteOffset, drawn.data.byteLength) } : null;
 };
 const newName = (flat: string): string => flat.replace(/\.\w+$/u, '-new.png');
 /** New layers with a paid drawing in them, as one picture: their photo may be gone before they can lie on it. Where they mix in another way, the drawing itself. */
-function paidPicture(outcome: ProgramBoxOutcome, steps: readonly Step[], flat: string, photo: Pixels): Picture | null {
-  if (!steps.some(({ usd }) => usd > 0) || !outcome.results.some(({ kind }) => kind === 'layer')) return null;
+function paidPicture(outcome: ProgramBoxOutcome, steps: readonly Step[], flat: string, photo: Pixels, isPlan: boolean): Picture | null {
+  if (!steps.some(({ tool, usd }) => usd > 0 || (isPlan && tool === 'imagine')) || !outcome.results.some(({ kind }) => kind === 'layer')) return null;
   const whole = together(outcome, flat, photo).results.at(-1);
-  return whole?.kind === 'picture' && whole.laid ? { kind: 'picture', name: newName(flat), width: whole.width, height: whole.height, quality: null, bytes: whole.bytes } : drawnFile(steps, flat);
+  return whole?.kind === 'picture' && whole.laid ? { kind: 'picture', name: newName(flat), width: whole.width, height: whole.height, quality: null, bytes: whole.bytes } : drawnFile(steps, flat, isPlan);
 }
 
 const bitmap = ({ data, height, width }: Pixels) => (): Promise<ImageBitmap> => createImageBitmap(new ImageData(new Uint8ClampedArray(data), width, height));
@@ -151,9 +155,10 @@ function doubtsOf(looks: readonly Looked[], given: readonly string[], pictures: 
   return looks.length > 0 && pictures > looks.length ? [...all, { why: COPY.rest(pictures - looks.length) }] : all;
 }
 
-function planWords({ aboutUsd, mostUsd, pictures }: PassPlan): AskPlan {
+function planWords({ aboutUsd, mostUsd, pictures }: PassPlan, isPlan: boolean): AskPlan {
   const edges = pictures.filter(({ tool }) => tool === 'cutOut').length;
-  return { aboutUsd, mostUsd, words: edges === 0 ? COPY.plan(pictures.length) : edges === pictures.length ? COPY.planEdge(edges) : COPY.planBoth(pictures.length), gets: pictures.map(COPY.gets).join('\n') };
+  const words = edges === 0 ? COPY.plan(pictures.length) : edges === pictures.length ? COPY.planEdge(edges) : COPY.planBoth(pictures.length);
+  return { aboutUsd, mostUsd, words: isPlan ? words.replace(/\.$/u, ', with your Antigravity plan.') : words, gets: [...pictures.map((one) => COPY.gets(one, isPlan)), ...(isPlan ? [AGY_PLAN_CARD] : [])].join('\n') };
 }
 
 /** What is known from sentence to sentence of one wish: what was drawn and cut out, and what that cost. */
@@ -218,16 +223,16 @@ export interface PhotoJob {
   readonly checkStillOpen: () => void;
   readonly live: ProgramLive;
   readonly send: (event: AskFaceEvent) => void;
-  /** Before a cut-out or a look: what this Mac lacks for it is offered first. False: the person goes on without it. */
-  readonly ready: (what: 'cut' | 'look') => Promise<boolean>;
+  /** Before a cut-out, a picture or a look: what this Mac lacks for it is offered first. False: the person goes on without it. */
+  readonly ready: (what: 'cut' | 'draw' | 'look') => Promise<boolean>;
   /** Waits for the press under the price. */
   readonly agree: (plan: AskPlan) => Promise<boolean>;
   readonly signal: AbortSignal;
 }
 export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean; /** Nothing at all is changed on the open photo, whatever the program says. */ readonly isSame: boolean; /** The whole picture that the new layer was made of: a file, for when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null }
 
-export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document, files, live, look, onStands, page, port, read, ready, run, send, signal, task, way: { canPaint, flat, look: { pictures }, look: { open } }, wish }: PhotoJob): Promise<PhotoEnd> {
-  const names = flat === null ? files!.map(({ name }) => name) : [flat], own = flat === null ? null : await desk.photo(flat), ports = await photoPorts(canPaint), memory = desk.memory ? goingOn(desk.memory) : newMemory();
+export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document, files, live, look, onStands, page, port, read, ready, run, send, signal, task, way: { by, canPaint, flat, look: { pictures }, look: { open } }, wish }: PhotoJob): Promise<PhotoEnd> {
+  const names = flat === null ? files!.map(({ name }) => name) : [flat], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   const lists = await listsIn(files ?? []);
   if (flat !== null && !own) throw new ProgramBoxError('input');
   /** The steps of the photo tools that a result was made with. */
@@ -242,7 +247,7 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
       if (source && was && isSamePicture(one as Picture, was)) same.push({ name: source, why: /[^.]*$/u.exec(source)![0].toLowerCase() === /[^.]*$/u.exec(one.name)![0].toLowerCase() ? COPY.same : COPY.sameKind });
     }
     return {
-      program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own) : null), notes: [...(steps.some(({ tool }) => tool === 'imagine') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
+      program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own, isPlan) : null), notes: [...(steps.some(({ tool }) => tool === 'imagine') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
       doubts: [...same, ...doubtsOf(looks, names, notes ? 0 : seen, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...[...new Set(steps.flatMap(({ doubt }) => doubt ?? []))].map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
     };
   };
@@ -262,7 +267,13 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, clear: clearAwayAside(), eyes: lookAside(), imagine, signal, look, pictures, task,
     jpeg: jpegFrom,
     // Money that is gone is told, also when its picture comes after Stop.
-    agree: (plan) => agree(planWords(plan)), onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
+    agree: async (plan) => {
+      if (!await ready('draw') || !await agree(planWords(plan, isPlan))) return false;
+      // The last thing said may be about the engine.
+      const [{ tool, words } = { tool: 'imagine', words: '' }] = plan.pictures;
+      send({ kind: 'saying', words: tool === 'cutOut' ? COPY.cuts(words) : COPY.draws1 });
+      return true;
+    }, onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
       ...ports, cutout: async (part, stop) => { if (!await ready('cut')) throw new NoAnswer('The cut-out model is not on this Mac.'); return ports.cutout(part, stop); },
@@ -283,7 +294,7 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     ...(own && flat !== null ? { together: (outcome: ProgramBoxOutcome) => together(outcome, flat, own) } : {}),
   }).catch((error: unknown) => {
     // The photo is gone before the program could go on with what was drawn: what is paid goes to the person as it came.
-    const file = flat !== null && error instanceof WriterError && error.code === 'changed' ? drawnFile(fresh, flat) : null;
+    const file = flat !== null && error instanceof WriterError && error.code === 'changed' ? drawnFile(fresh, flat, isPlan) : null;
     if (!file) throw error;
     const outcome: ProgramBoxOutcome = { answer: null, printed: '', results: [file] };
     madeWith.set(outcome, fresh);

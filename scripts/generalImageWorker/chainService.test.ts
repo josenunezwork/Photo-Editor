@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import jpeg from 'jpeg-js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ASKED_FOR, type PaintAsk, type Pixels } from '@/lib/automation/askChain/types';
+import { sortQuestion } from '@/lib/automation/imagine/sort';
 import { packedHole, paintKey } from '@/lib/automation/generalImage/chainClient';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
@@ -96,6 +97,17 @@ it('takes every kind of question the app asks', async () => {
   await start({ claude: await command(`console.log(${JSON.stringify(result())});`) });
   for (const what of ASKED_FOR) expect([what, (await said(call('ask', question({ for: what })))).status]).toEqual([what, 200]);
   expect((await said(call('ask', question({ for: 'anything' })))).status).toBe(400);
+});
+
+it('takes the sheet of close pairs at every size the app makes it, for that question and for no other', async () => {
+  await start({ claude: await command(`console.log(${JSON.stringify(result())});`) });
+  const photo = { width: 40, height: 30, data: new Uint8ClampedArray(4800).fill(200) }, box = { left: 10, top: 10, right: 20, bottom: 20 };
+  const sheets = Array.from({ length: 12 }, (_, last) => sortQuestion('Clear it.', photo, photo, Array.from({ length: last + 1 }, (_one, k) => ({ n: k + 1, box })), new Uint8Array(1200)).picture);
+  const largest = sheets.reduce((most, one) => (Math.max(one.width, one.height) > Math.max(most.width, most.height) ? one : most)), pictures = [{ jpeg: small(largest.width, largest.height) }];
+  expect(Math.max(largest.width, largest.height)).toBeGreaterThan(1000);
+  expect((await said(call('ask', question({ for: 'changes', pictures })))).status).toBe(200);
+  expect((await said(call('ask', question({ for: 'result', pictures })))).status).toBe(400);
+  expect((await said(call('ask', question({ for: 'changes', pictures: [{ jpeg: small(1481, 8) }] })))).status).toBe(400);
 });
 
 it('refuses another model, a large picture and too many, and starts nothing', async () => {

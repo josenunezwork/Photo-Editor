@@ -547,3 +547,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2229 | [Draft: Ask follows every edge before it says done](2229-draft-ask-follows-every-edge-before-it-says-done.md) |
 | 2230 | [Ask: a wish of one step comes out right more often, by better tools](2230-ask-a-wish-of-one-step-comes-out-right-more-often-by-better.md) |
 | 2231 | [SAM goes first and gives way where it doubts itself most, and the measuring runners have it too](2231-sam-goes-first-and-gives-way-where-it-doubts-itself-most-and.md) |
+| 2232 | [Ask's pictures may go through the person's own Antigravity](2232-ask-s-pictures-may-go-through-the-person-s-own-antigravity.md) |

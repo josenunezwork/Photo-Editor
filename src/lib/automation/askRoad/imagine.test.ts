@@ -4,7 +4,8 @@ import { blank, cut, sized } from '@/lib/automation/askChain/picture';
 import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types';
 
 import type { Thing, ToolPorts } from './contract';
-import { imagine, sentOf } from './imagine';
+import { sentOf } from '@/lib/automation/askChain/shown';
+import { imagine } from './imagine';
 
 type Rgb = readonly [number, number, number];
 const GREEN: Rgb = [60, 140, 70], SKIN: Rgb = [220, 170, 140], JAR: Rgb = [40, 40, 70];

@@ -2,11 +2,14 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync, readFileSync } from 'node:fs';
 import jpeg from 'jpeg-js';
 import { isRecord } from '@/lib/guards';
+import { PLAN_SHAPES, wholePart, type PartShape } from '@/lib/automation/askChain/part';
+import { sized } from '@/lib/automation/askChain/picture';
+import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { DESKTOP_AGY_VERSION_WAIT_MS } from '@/lib/platform/host/desktopBridgeContract';
 import { AGY_IMAGE_NOMINAL_CEILING_MICROS, AGY_PLAN_RESULT, agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { GENERAL_IMAGE_SERVICE_FAILURE_COPY, type GeneralImageServiceFailureReason } from '@/lib/automation/generalImage/errors';
-import { GEMINI_IMAGE_DEFAULT_MODEL, geminiMaskBox, planGeminiRequest } from '@/lib/automation/generalImage/paidImagePlan';
+import { canvasTable, GEMINI_IMAGE_DEFAULT_MODEL, geminiMaskBox, planGeminiRequest } from '@/lib/automation/generalImage/paidImagePlan';
 import { detectPaidPatchKind } from '@/lib/automation/generalImage/paidPatchPrompt';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImageImageReceipt, GeneralImageImageServiceDescriptor, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
@@ -14,7 +17,7 @@ import { AGY_CLI_DEFAULT_EXECUTABLE, AGY_CLI_PROFILE, verifyAgyExecutable, type 
 import { AGY_IMAGE_SIGNED_OUT, AGY_IMAGE_WALL_MS, AgyImageFailure, type AgyImageFailureReason, agyImagePromptNamesFile, agySignedIn, runAgyImageCall, sweepAgyImageFolders, type AgyImageCall, type AgyImageInput } from './agyImageProcess';
 import { PlannerExecutableProfileError, recheckClaudeExecutable } from './claudeCliProcess';
 import { HOMEBREW_TREE, resolveOwnPath } from './codexCliProcess';
-import { createGeminiFrameMapping, mapGeminiFullFrame } from './geminiFrameMapping';
+import { createGeminiFrameMapping, mapGeminiFullFrame, prepareGeminiFullFrame } from './geminiFrameMapping';
 import { readGeminiPngGeometry } from './geminiHardMask';
 import { createGeminiFullFrameImageService, GEMINI_IMAGE_MIN_RESERVATION_MICROS } from './geminiImageService';
 import { decodeGeminiJpeg, readGeminiJpegGeometry } from './geminiJpegDecode';
@@ -81,20 +84,49 @@ function readBody(raw: string): RequestBody {
   return { model: body.model, prompt: words.join('\n'), images, canvas, ...(typeof ratio === 'string' ? { aspectRatio: ratio } : {}) };
 }
 
-async function onCanvas(bytes: Uint8Array, canvas: Size, signal: AbortSignal): Promise<Buffer> {
+const NO_SUCH_SHAPE = 'Antigravity does not draw in this shape.';
+/** The canvas agy draws for one of the borrowed plan: its own, or that of the nearest shape its tool takes. Null when none is near. */
+function canvasDrawn(canvas: Size): Size & { readonly ratio?: string } | null {
+  const { oneK } = canvasTable(GEMINI_IMAGE_DEFAULT_MODEL), own = oneK.find(({ height, width }) => width === canvas.width && height === canvas.height);
+  if (!own || PLAN_SHAPES.includes(own.ratio as PartShape)) return own ?? canvas;
+  const near = wholePart(own, 'agy')?.shape;
+  return oneK.find(({ ratio }) => ratio === near) ?? null;
+}
+const isSame = (one: Size, other: Size): boolean => one.width === other.width && one.height === other.height;
+function squeezed(pixels: Uint8Array, from: Size, to: Size): Uint8Array {
+  const mapping = createGeminiFrameMapping(from.width, from.height, to.width, to.height);
+  return mapping ? prepareGeminiFullFrame(pixels, mapping) : new Uint8Array(sized({ ...from, data: new Uint8ClampedArray(pixels) }, to).data);
+}
+/** The photo and its mask, squeezed alike onto the canvas agy draws. */
+async function asDrawn(body: RequestBody, signal: AbortSignal): Promise<{ readonly body: RequestBody; readonly drawn: Size }> {
+  const { canvas } = body, drawn = canvasDrawn(canvas);
+  if (!drawn) throw new ImageServiceFailure('input', 'notSent', NO_SUCH_SHAPE);
+  if (isSame(drawn, canvas)) return { body, drawn };
+  const images: AgyImageInput[] = [];
+  for (const image of body.images) {
+    const isPng = image.extension === 'png', size = isPng ? readGeminiPngGeometry(image.bytes) : readGeminiJpegGeometry(image.bytes);
+    if (!size || !isSame(size, canvas)) { images.push(image); continue; }
+    const data = squeezed(isPng ? (await decodePngPixels(image.bytes)).data : await decodeGeminiJpeg(image.bytes, size.width, size.height, signal), canvas, drawn);
+    images.push({ ...image, bytes: isPng ? encodeRgba8Png({ width: drawn.width, height: drawn.height, data }) : jpeg.encode({ data, width: drawn.width, height: drawn.height }, REPLY_JPEG_QUALITY).data });
+  }
+  const prompt = ['x', ' by '].reduce((words, by) => words.replaceAll(`${String(canvas.width)}${by}${String(canvas.height)}`, `${String(drawn.width)}${by}${String(drawn.height)}`), body.prompt);
+  return { body: { ...body, images, prompt, ...(drawn.ratio ? { aspectRatio: drawn.ratio } : {}) }, drawn };
+}
+
+async function onCanvas(bytes: Uint8Array, canvas: Size, drawn: Size, signal: AbortSignal): Promise<Buffer> {
   const undecodable = (why: string) => new AgyImageFailure('no-image', true, `agy’s image ${why}.`);
   const png = readGeminiPngGeometry(bytes), size = png ?? readGeminiJpegGeometry(bytes);
   if (!size) throw undecodable('could not be read');
   if (size.width * size.height > MAX_REPLY_PIXELS) throw undecodable('is larger than expected');
-  const change = size.width / size.height / (canvas.width / canvas.height);
+  const change = size.width / size.height / (drawn.width / drawn.height);
   if (Math.max(change, 1 / change) > MAX_REPLY_ASPECT_CHANGE) throw undecodable('has another shape than the one sent');
   if (!png && size.width === canvas.width && size.height === canvas.height) return Buffer.from(bytes);
-  const mapping = createGeminiFrameMapping(canvas.width, canvas.height, size.width, size.height);
-  if (!mapping) throw undecodable('has another shape than the one sent');
+  const mapping = isSame(drawn, canvas) ? createGeminiFrameMapping(canvas.width, canvas.height, size.width, size.height) : null;
+  if (!mapping && isSame(drawn, canvas)) throw undecodable('has another shape than the one sent');
   let pixels: Uint8Array;
   try { pixels = png ? (await decodePngPixels(bytes)).data : await decodeGeminiJpeg(bytes, size.width, size.height, signal); }
   catch { throw undecodable('could not be read'); }
-  return Buffer.from(jpeg.encode({ data: mapGeminiFullFrame(pixels, mapping), width: canvas.width, height: canvas.height }, REPLY_JPEG_QUALITY).data);
+  return Buffer.from(jpeg.encode({ data: mapping ? mapGeminiFullFrame(pixels, mapping) : squeezed(pixels, size, canvas), width: canvas.width, height: canvas.height }, REPLY_JPEG_QUALITY).data);
 }
 
 function notBilled<T extends object>(target: T): T {
@@ -139,8 +171,11 @@ function areaTooLarge({ source: photo, mask, prompt, patchKind }: GeneralImageSe
   }).envelope?.focus;
 }
 
+/** Pictures and words for a picture as agy draws it. Whoever asks lays it over the photo and keeps every other pixel. */
+export interface AgyDrawing { readonly images: readonly AgyImageInput[]; readonly words: string; readonly shape: string }
 export type AgyImageService = GeneralImageImageService & {
   usable(): Promise<boolean>;
+  draw(drawing: AgyDrawing, signal: AbortSignal): Promise<{ readonly bytes: Uint8Array; readonly mimeType: string }>;
 };
 
 export function createAgyImageService(options: AgyImageServiceOptions = {}): AgyImageService {
@@ -204,24 +239,44 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Agy
     return executable.path;
   }
 
+  const run = (executable: VerifiedClaudeExecutable, { aspectRatio, images, prompt }: Pick<RequestBody, 'aspectRatio' | 'images' | 'prompt'>, signal: AbortSignal): Promise<Uint8Array> =>
+    runAgyImageCall({ ...options.process, program: () => program(executable, signal), images, prompt, ...(aspectRatio ? { aspectRatio } : {}), signal });
+
+  /** Which file and which sign-in, checked for each picture. */
+  async function readyFor(prompt: string, signal: AbortSignal): Promise<VerifiedClaudeExecutable> {
+    if (agyImagePromptNamesFile(prompt)) throw new ImageServiceFailure('input', 'notSent', GENERAL_IMAGE_SERVICE_FAILURE_COPY['names-local-file'], undefined, 'names-local-file');
+    try { return await ready(signal, true); }
+    catch (error) { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); }
+  }
+
+  async function draw({ images, shape, words }: AgyDrawing, signal: AbortSignal): Promise<{ readonly bytes: Uint8Array; readonly mimeType: string }> {
+    const executable = await readyFor(words, signal);
+    try {
+      const bytes = await run(executable, { images, prompt: words, aspectRatio: shape }, signal), png = readGeminiPngGeometry(bytes), size = png ?? readGeminiJpegGeometry(bytes);
+      if (!size) throw new AgyImageFailure('no-image', true, 'agy’s image could not be read.');
+      if (size.width * size.height > MAX_REPLY_PIXELS) throw new AgyImageFailure('no-image', true, 'agy’s image is larger than expected.');
+      return { bytes, mimeType: png ? 'image/png' : 'image/jpeg' };
+    } catch (error) {
+      // What cannot be told counts as sent.
+      throw error instanceof AgyImageFailure ? processFailure(error) : notBilled(new ImageServiceFailure('unknown', 'sent', undefined, undefined, undefined, receiptOf(undefined)));
+    }
+  }
+
   async function imageEdit(request: GeneralImageServiceRequest, signal: AbortSignal): Promise<GeneralImageServiceResult> {
     if (JSON.stringify(request.imageService) !== JSON.stringify(descriptor)) throw new ImageServiceFailure('input', 'notSent', 'The agy image request names another service.');
-    if (agyImagePromptNamesFile(request.prompt)) throw new ImageServiceFailure('input', 'notSent', GENERAL_IMAGE_SERVICE_FAILURE_COPY['names-local-file'], undefined, 'names-local-file');
-    let executable: VerifiedClaudeExecutable;
-    try { executable = await ready(signal, true); }
-    catch (error) { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); }
+    const executable = await readyFor(request.prompt, signal);
     // Capture the outer context so the worker's audit log and repeat check see agy, not the borrowed Gemini endpoint.
     const outside = AsyncLocalStorage.snapshot();
     let ended = null as unknown, sent = false, canvas = null as Size | null;
     const fetcher = (async (_url: unknown, init?: RequestInit) => {
       if (init?.method !== 'POST') return Response.json({ models: [{ name: `models/${GEMINI_IMAGE_DEFAULT_MODEL}` }] });
       try {
-        const raw = String(init.body), body = readBody(raw);
+        const raw = String(init.body), asked = readBody(raw), { body, drawn } = await asDrawn(asked, signal);
         const markPosted = await outside(admitImageRequest, IMAGE_ESCALATION_RECIPIENTS.agy, raw);
         markPosted();
         sent = true;
-        const reply = await runAgyImageCall({ ...options.process, program: () => program(executable, signal), images: body.images, prompt: body.prompt, ...(body.aspectRatio ? { aspectRatio: body.aspectRatio } : {}), signal });
-        const image = await onCanvas(reply, body.canvas, signal);
+        const reply = await run(executable, body, signal);
+        const image = await onCanvas(reply, asked.canvas, drawn, signal);
         return Response.json({ status: 'completed', model: body.model, steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: image.toString('base64') }] }] });
       } catch (error) { ended = error; throw error; }
     }) as typeof fetch;
@@ -231,13 +286,14 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Agy
       requestTimeoutMs: PIPELINE_WAIT_MS, regionalTimeoutMs: PIPELINE_WAIT_MS,
     });
     const sizes = {
-      onSize: (size: Size) => { canvas = size; outside(reportImageDispatchSize, size.width, size.height); },
+      onSize: (size: Size) => { canvas = canvasDrawn(size); const { height, width } = canvas ?? size; outside(reportImageDispatchSize, width, height); },
       onUploadStarting: () => { outside(reportImageUploadStarting); },
     };
     try {
       const borrowed = await pipeline.status(signal);
       const { chargedMicros: _charged, costStatus: _status, usage: _usage, disclosure, ...result } = await withPostedImageRequests(new Map(), false, () => withImageDispatchSize(sizes, () => withImageEscalationAudit(borrowed, async (body, auditSignal) => {
-        if (canvas && Math.min(canvas.width / body.crop.width, canvas.height / body.crop.height) < 1 && !keepsOwnDetail(request)) throw tooSoft();
+        if (!canvas) throw new ImageServiceFailure('input', 'notSent', NO_SUCH_SHAPE);
+        if (Math.min(canvas.width / body.crop.width, canvas.height / body.crop.height) < 1 && !keepsOwnDetail(request)) throw tooSoft();
         await outside(recordImageEscalation, { ...body, recipient: IMAGE_ESCALATION_RECIPIENTS.agy, executionRevision: descriptor.executionRevision, quotedMicros: 0 }, auditSignal);
         return true;
       }, () => pipeline.imageEdit({ ...request, imageService: borrowed, maxCostMicros: borrowed.maxCostMicrosPerCall }, signal))));
@@ -255,5 +311,6 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Agy
     async status(signal: AbortSignal) { await ready(signal, false); return descriptor; },
     usable: () => allowed(new AbortController().signal).then(() => true, () => false),
     imageEdit: (request: GeneralImageServiceRequest, signal: AbortSignal) => imageEdit(request, signal),
+    draw,
   });
 }

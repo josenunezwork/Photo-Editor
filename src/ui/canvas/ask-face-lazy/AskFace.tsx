@@ -182,7 +182,7 @@ export function AskFace({ at, begun = null, firstFiles = null, firstWish, onAliv
       ) : null}
       {phase === 'plans' && plan ? (
         <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1" role="status"><p className={LINE}>{plan.words}</p><p className={`numeric ${SMALL} max-h-20 overflow-y-auto text-secondary`}>{priceLine(plan)}</p></div>
+          <div className="min-w-0 flex-1" role="status"><p className={LINE}>{plan.words}</p><p className={`numeric ${SMALL} max-h-32 overflow-y-auto whitespace-pre-line text-secondary`}>{priceLine(plan)}</p></div>
           <button className={BUTTON_GHOST} onClick={plan.offer ? () => { send({ kind: 'agreed' }); run.current?.goWithout(); } : aside} type="button">{plan.offer?.no ?? COPY.back}</button>
           <button className={BUTTON_ASK_LARGE} onClick={agree} type="button">{plan.offer ? plan.offer.yes : plan.files !== undefined && plan.mostUsd <= 0 ? COPY.doAll(plan.files + live.tiles.length) : COPY.send}</button>
         </div>

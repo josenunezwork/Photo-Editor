@@ -49,6 +49,9 @@ ${body}
 }
 const gone = (path: string) => access(path).then(() => false, () => true);
 
+/** The second is what the gate runs in inside the Mac app. */
+const PROGRAMS = process.platform === 'darwin' ? ['node', 'osascript'] as const : ['node'] as const;
+
 describe('agy image call', () => {
   it('sends the pictures from a private folder, refuses every other tool, and removes the folder', async () => {
     const agy = await fakeAgy(`
@@ -78,6 +81,14 @@ describe('agy image call', () => {
     const never = await fakeAgy(`edits(); ${NO_ROOM}`);
     await expect(never.run()).rejects.toMatchObject({ reason: 'no-picture', sent: true });
     expect(await never.calls()).toBe(4);
+  });
+
+  it('asks once more when the gate refused a call with a miscopied word, and no third time', async () => {
+    const slip = `gate('invoke_subagent', agent()); const isRight = gate('generate_image', given(call < RIGHT ? { Prompt: 'Remove the "red" bell.\\nKeep the wall.' } : {})); reply(isRight ? make() : 'denied');`;
+    const mended = await fakeAgy(slip.replace('RIGHT', '2')), never = await fakeAgy(slip.replace('RIGHT', '9'));
+    expect(Buffer.from(await mended.run()).toString()).toBe('picture');
+    await expect(never.run()).rejects.toMatchObject({ reason: 'no-image', sent: false });
+    expect([await mended.calls(), await never.calls()]).toEqual([2, 2]);
   });
 
   it('takes a reply for a reason to ask again only when one image call was let through and left no picture', async () => {
@@ -177,7 +188,7 @@ describe('agy image call', () => {
     }
   });
 
-  it('lets agy use its image tool once, on the given pictures only, and no other tool', async () => {
+  it.each(PROGRAMS)('lets agy use its image tool once, on the given pictures only, and no other tool (%s)', async (gateBy) => {
     const agy = await fakeAgy(`
       const other = path.join(root, 'other.jpg'), asked = {
         command: gate('run_command', { CommandLine: 'ls' }), otherAgent: gate('invoke_subagent', agent({ TypeName: 'browser' })), manyAgents: gate('invoke_subagent', { Subagents: [agent(), agent()] }),
@@ -186,7 +197,7 @@ describe('agy image call', () => {
         unknownPath: gate('generate_image', given({ ReferencePath: other })), namedPath: gate('generate_image', given({ ImageName: '../other' })), otherWords: gate('generate_image', given({ Prompt: 'Something else' })),
         edit: gate('generate_image', given({ Prompt: given().Prompt.replace(/\\n/g, ' ') })), secondEdit: gate('generate_image', given()) };
       fs.writeFileSync(path.join(root, 'asked.json'), JSON.stringify(asked)); reply(make());`);
-    await agy.run();
+    await agy.run(undefined, { gateBy, prompt: 'Nimm den „roten“ Ball weg 🎈, it\'s "red".\nKeep the wall. \\u0041' });
     const asked = JSON.parse(await readFile(join(agy.root, 'asked.json'), 'utf8')) as Record<string, boolean>;
     expect(Object.keys(asked).filter(name => asked[name])).toEqual(['agent', 'edit']);
   });
@@ -214,11 +225,14 @@ describe('agy image call', () => {
       await expect((await fakeAgy(body)).run()).rejects.toMatchObject(unchecked);
     });
 
-    it('treats a refused call as unsent and a broken gate as a refusal', async () => {
+    it.each(PROGRAMS)('treats a refused call as unsent and a broken gate, or one that cannot write, as a refusal (%s)', async (gateBy) => {
       const other = await fakeAgy(`gate('generate_image', given({ ImagePaths: [path.join(root, 'other.jpg')] })); reply('denied');`);
-      await expect(other.run()).rejects.toMatchObject({ reason: 'no-image', sent: false });
+      await expect(other.run(undefined, { gateBy })).rejects.toMatchObject({ reason: 'no-image', sent: false });
       const broken = await fakeAgy(`fs.writeFileSync('.agents/gate.cjs', 'syntax error here'); fs.writeFileSync(path.join(root, 'asked.json'), JSON.stringify(gate('invoke_subagent', agent()))); reply(make());`);
-      await expect(broken.run()).rejects.toMatchObject({ reason: 'unconfirmed' });
+      await expect(broken.run(undefined, { gateBy })).rejects.toMatchObject({ reason: 'unconfirmed' });
+      const full = await fakeAgy(`fs.rmSync('.agents/gate.jsonl'); fs.mkdirSync('.agents/gate.jsonl'); fs.writeFileSync(path.join(root, 'asked.json'), JSON.stringify(gate('invoke_subagent', agent()))); reply(make());`);
+      await expect(full.run(undefined, { gateBy })).rejects.toMatchObject({ reason: 'unconfirmed' });
+      expect(JSON.parse(await readFile(join(full.root, 'asked.json'), 'utf8'))).toBe(false);
       expect(JSON.parse(await readFile(join(broken.root, 'asked.json'), 'utf8'))).toBe(false);
     });
   });

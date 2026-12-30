@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { access, chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +9,7 @@ import { PICTURE_LIMIT_REST_MS, PICTURE_NO_ROOM_REST_MS } from '@/lib/shell/pict
 import { sentPhotoShare } from '@/lib/automation/generalImage/sentPhotoShare';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageServiceRequest } from '@/lib/automation/generalImage/types';
 import { AGY_IMAGE_EXECUTION_REVISION, AGY_IMAGE_NOMINAL_CEILING_MICROS, createAgyImageService } from './agyImageService';
+import { playedAgy } from './agyPlayed.testHarness';
 import { IMAGE_NO_ROOM_COOLDOWN_MS, IMAGE_PROVIDER_COOLDOWN_MS } from './imageProviderFallback';
 import { IMAGE_ESCALATION_RECIPIENTS, withImageEscalationAudit } from './imageEscalationReceipt';
 import { ImageServiceFailure, isImageNoRoomRefusal, isImageQuotaRefusal } from './imageServiceFailure';
@@ -20,44 +20,13 @@ import { withPostedImageRequests, type PostedImageRequests } from './postedImage
 const { isNative } = vi.hoisted(() => ({ isNative: vi.fn(async (_path: string) => true) }));
 vi.mock('./nativeProgram', () => ({ isNativeProgram: isNative }));
 
-const ID = '11111111-2222-4333-8444-555555555555';
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 
-async function fakeAgy(body: string, signedIn = true, asksGate = true, version = '1.6.4', choiceFile?: string) {
-  const root = await realpath(await mkdtemp(join(tmpdir(), 'gia-agy-service-'))), path = join(root, 'agy'), results = join(root, 'brain');
-  roots.push(root);
-  await mkdir(join(results, ID), { recursive: true });
-  const script = `#!${process.execPath}
-const fs = require('fs'), path = require('path'), root = ${JSON.stringify(root)}, folder = path.join(${JSON.stringify(results)}, ${JSON.stringify(ID)});
-const args = process.argv.slice(2);
-if (args[0] === '--version') { console.log('${version}'); process.exit(0); }
-if (args[0] === 'login') fs.writeFileSync(path.join(root, 'asked-sign-in'), '');
-if (args[0] === 'login') process.exit(${signedIn ? '0' : '1'});
-fs.appendFileSync(path.join(root, 'calls'), JSON.stringify(process.cwd()) + '\\n');
-const reply = response => process.stdout.write(JSON.stringify({ event: 'result', result: { conversation_id: ${JSON.stringify(ID)}, status: 'SUCCESS', response } }) + '\\n');
-/** Asks this call's gate the way agy does before a tool call, and says whether it allowed it. */
-const hook = (event, input) => {
-  const entry = JSON.parse(fs.readFileSync('.agents/hooks.json', 'utf8'))['gimpshop-image-gate'][event]?.[0], command = (entry?.hooks?.[0] ?? entry)?.command;
-  return command ? JSON.parse(require('child_process').execFileSync('/bin/sh', ['-c', command], { input: JSON.stringify({ hookEventName: event, ...input }), encoding: 'utf8' })) : {};
-};
-const gate = (name, args = {}) => hook('PreToolUse', { toolCall: { name, args } }).decision === 'allow';
-const turn = JSON.parse(fs.readFileSync(0, 'utf8')), brief = turn.message.content;
-const given = (more = {}) => ({ ImagePaths: fs.readdirSync('.').filter(name => name.startsWith('image-')).sort().map(name => path.join(process.cwd(), name)),
-  Prompt: JSON.parse(brief.split('Prompt (a JSON string): ')[1]), ImageName: 'edit', AspectRatio: '4:3', ...more });
-const agent = (more = {}) => ({ TypeName: 'image-generator', Role: 'Image Editor', Prompt: 'Call generate_image once.', ...more });
-const edits = () => gate('invoke_subagent', agent()) && gate('generate_image', given());
-if (${String(asksGate)}) hook('PreInvocation', { invocationNum: 0 });
-if (${String(asksGate)}) edits();
-${body}
-`;
-  await writeFile(path, script);
-  await chmod(path, 0o700);
-  const profile = { version: 'test', versionLine: version, bytes: (await stat(path)).size, sha256: createHash('sha256').update(script).digest('hex') };
-  const said: string[] = [];
-  const service = createAgyImageService({ onUnavailable: reason => { said.push(reason); }, executablePath: path, executableProfile: profile, ...(choiceFile === undefined ? {} : { choiceFile }), process: { resultRoot: results, retryWaitMs: 1, killGraceMs: 100 } });
-  const calls = () => readFile(join(root, 'calls'), 'utf8').then(text => text.trim().split('\n').map(line => JSON.parse(line) as string), () => []);
-  return { root, service, calls, said };
+async function fakeAgy(...played: Parameters<typeof playedAgy>) {
+  const agy = await playedAgy(...played);
+  roots.push(agy.root);
+  return agy;
 }
 
 const WIDTH = 512, HEIGHT = 400, BOX = { x: 312, y: 216, w: 48, h: 40 };
@@ -97,7 +66,7 @@ describe('agy image service', () => {
   });
 
   it.each([
-    ['1.7.0', /^Antigravity 1\.7\.0 hasn’t been checked with this app, so it can’t make pictures here\. Checked versions: 1\.6\.4\.$/],
+    ['1.7.0', /^Antigravity 1\.7\.0 hasn’t been checked with this app, so it can’t make pictures here\. Checked versions: 1\.6\.4 and 1\.6\.6\.$/],
     ['1.6.40', /^Antigravity 1\.6\.40 hasn’t/],
     ['1.6.4 beta', /^This version of Antigravity hasn’t/],
     ['1.5.15', /^Antigravity 1\.5\.15 hasn’t/],
@@ -283,6 +252,24 @@ describe('agy image service', () => {
       expect({ name, dispatch: failure.dispatch, reason: failure.reason, calls: (await agy.calls()).length, recorded: record.mock.calls.length, rests: isImageQuotaRefusal(failure) || isImageNoRoomRefusal(failure) })
         .toEqual({ name, dispatch: sent ? 'sent' : 'notSent', reason: sent ? undefined : 'agy-too-soft', calls: sent ? 1 : 0, recorded: sent ? 1 : 0, rests: false });
     }
+  });
+
+  it('asks for a photo in 5:4, 4:5 or 21:9 in the nearest shape agy’s tool takes, and lays it back where it was; one far longer is not sent', async () => {
+    const BACK = `const file = 'image-1.png', bytes = fs.readFileSync(file);
+fs.writeFileSync(path.join(root, 'asked'), JSON.stringify([/AspectRatio "([^"]+)"/.exec(brief)[1], bytes.readUInt32BE(16), bytes.readUInt32BE(20), /Return exactly (\\d+ by \\d+)/.exec(brief)[1]]));
+fs.copyFileSync(file, path.join(folder, 'edit_1.png')); reply(path.join(folder, 'edit_1.png'));`;
+    for (const [width, height, asked] of [[1000, 800, ['4:3', 1152, 864, '1152 by 864']], [800, 1000, ['3:4', 864, 1152, '864 by 1152']], [1200, 514, ['16:9', 1344, 756, '1344 by 756']]] as const) {
+      const agy = await fakeAgy(BACK), imageService = await agy.service.status(never()), rgba = new Uint8Array(width * height * 4).fill(255);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rgba.fill(Math.hypot(x - width * 0.7, y - height * 0.3) < 90 ? 40 : 200, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      const source = { ...encodeGeneralImagePixels(width, height, rgba)!, id: 'source', name: 'source', role: 'source' } as GeneralImageAsset;
+      const made = await agy.service.imageEdit({ ...plain(width, height, 'Replace the background with a plain studio backdrop'), source, imageService }, never()), output = decodeGeneralImagePixels(made.pixels)!;
+      let far = 0;
+      for (let at = 0; at < rgba.length; at += 4) if (Math.abs(rgba[at]! - output[at]!) > 60) far++;
+      expect({ asked: JSON.parse(await readFile(join(agy.root, 'asked'), 'utf8')) as unknown, size: [made.pixels.width, made.pixels.height], isInPlace: far < 700 }).toEqual({ asked, size: [width, height], isInPlace: true });
+    }
+    const long = await fakeAgy(BACK), imageService = await long.service.status(never());
+    expect(await failureOf(long.service.imageEdit({ ...plain(1600, 400, 'Warm up the lighting'), imageService }, never()))).toMatchObject({ dispatch: 'notSent', message: 'Antigravity does not draw in this shape.' });
+    expect(await long.calls()).toHaveLength(0);
   });
 
   describe('gives the real reason at every size of a marked area around what a crop can hold', () => {
