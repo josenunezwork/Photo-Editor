@@ -28,6 +28,7 @@ import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '
 import { SEEN_EDGE, wholeList } from '@/lib/automation/programBox/seenWords';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+import { photoGuide } from '@/lib/automation/program/photoGuide';
 import { isPatternSet, type ProgramTask } from '@/lib/automation/program/programTask';
 import { WriterError, type AskWriter, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import type { WriterGear } from '@/lib/automation/program/writerGears';
@@ -65,7 +66,7 @@ const COPY = {
 
 const [photoTools = ''] = Object.values(import.meta.glob<string>('/src/lib/automation/programBox/kit/PHOTO.md', { eager: true, query: '?raw', import: 'default' }));
 /** The commands with the photo tools, as they were measured (runRoad.ts). */
-export const photoPage = (page: string, canPaint: boolean): string => `${page.trim()}\n\n${photoTools.trim()}${canPaint ? '' : '\n\nNo image model is there for this wish: `imagine` refuses, and a hard edge cannot be had. Do it with the other commands, or let `answer` say what is missing.'}`;
+export const photoPage = (page: string, canPaint: boolean): string => photoGuide(page, photoTools, canPaint);
 
 /** Whether what is hard goes to the desk: beside a mark nothing may change, and there nobody is told where it lies. */
 const hasDesk = ({ asks, look }: { readonly asks?: number; readonly look: Pick<Glance, 'isMarked'> }): boolean => asks !== undefined && look.isMarked !== true;
@@ -73,7 +74,7 @@ const hasDesk = ({ asks, look }: { readonly asks?: number; readonly look: Pick<G
 export async function deskTextOf(way: PhotoWay, page: string): Promise<(task: ProgramTask, wish: string) => string | null> {
   if (!hasDesk(way)) return () => null;
   const { hardText } = await import('./hardRoad');
-  return (task, wish) => (hardKind(wish) ? hardText(photoPage(page, way.canPaint), way.canPaint, task) : null);
+  return (task, wish) => (hardKind(wish) ? hardText(photoPage(page, true), way.canPaint, task) : null);
 }
 
 /** The most photos of one wish: each is a picture of its own beside the text, so that places can be read off it. */
@@ -343,7 +344,7 @@ export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, 
     const before = first && { ...first, used: first.used ?? madeWith.get(first.outcome) ?? [] }, joined = <T extends Omit<Weighed, 'memory'>>(one: T): T => { const all = besideFirst(one, before, names); madeWith.set(all.outcome, [...new Set([...used, ...(all === one ? [] : all.used ?? [])])]); return { ...all, used: madeWith.get(all.outcome)! }; };
     const { isStep, takeHardRoad } = await import('./hardRoad'), made = await takeHardRoad({
       ...(leftUsd ? { leftUsd: leftUsd() } : {}),
-      ...job, about: task, memory, handed, canPaint, wish, waited: waits.ms,
+      ...job, page: photoPage(page, true), about: task, memory, handed, canPaint, wish, waited: waits.ms,
       ask: (one, stop) => { if (isStep(one)) send({ kind: 'saying', words: COPY.onStep(steps += 1) }); return job.ports.ask(one, stop); },
       run: async (text, tools, kept) => run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }, kept),
       // A finished picture of the short way stays what stands until the desk has one that somebody looked at.

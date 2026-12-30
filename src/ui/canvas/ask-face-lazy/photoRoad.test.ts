@@ -8,6 +8,7 @@ import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
 import { NoAnswer, type ModelAsk, type PaintAsk } from '@/lib/automation/askChain/types';
 import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { photos, run as runInKit } from '@/lib/automation/askRoad/kitRun.harness';
+import { writerPage } from '@/lib/automation/program/writerPage';
 import type { ProgramBoxJob } from '@/lib/automation/programBox/programBoxRun';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { createBlankDocument, type Document } from '@/model/Document';
@@ -258,7 +259,7 @@ it('goes the plain way without an engine, without the pictures, and with too man
 });
 
 it('tells its writer when no image model is there, or the person does not pay for pictures', async () => {
-  expect([photoPage('THE PAGE', true).includes('No image model'), photoPage('THE PAGE', false).includes('No image model')]).toEqual([false, true]);
+  expect([photoPage('THE PAGE', true).includes('No image model'), writerPage(photoPage('THE PAGE', false), new Set(['Take away and add'])).includes('No image model')]).toEqual([false, true]);
   usePaidImageGenerationPreference.setState({ choice: false });
   fake.says = ["answer({say: 'Nothing here can draw that.', did: 'refuse'});"];
   expect(await begun([file('a.jpg')])).not.toContain('Google');
