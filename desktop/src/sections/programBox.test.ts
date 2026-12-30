@@ -68,3 +68,12 @@ it('is on without the first card when it was started so, whatever was chosen', (
   expect(start(true).call('programBox.status')).toEqual({ on: true, isForced: true, isKnown: true });
   expect(start().on()).toBe(false);
 });
+
+it('is on for who never touched the setting, also with an older data folder, and stays off for who turned it off', () => {
+  writeFileSync(nodePath.join(folder, 'window-state.json'), '{}');
+  expect(start().on()).toBe(true);
+  start().call('programBox.known');
+  expect(start().on()).toBe(true);
+  start().call('programBox.choose', { on: false });
+  expect(start().on()).toBe(false);
+});
