@@ -27,7 +27,7 @@ it('pays only by a press on Send, says the price before it, and lets a file in d
   fireEvent.keyDown(wish, { key: 'Enter' });
   expect(begin).toHaveBeenCalledTimes(1);
   act(() => { send({ kind: 'started', who: 'Claude', files: ['a.csv', 'b.csv'] }); send({ kind: 'plans', plan: { words: 'Paint two pictures.', aboutUsd: 0.12, mostUsd: 0.5, gets: 'Google gets both.' } }); });
-  expect(screen.getByText('About 12 cents, never more than 50 cents. Google gets both.')).toBeTruthy();
+  expect(screen.getByText('About 12 cents. Ask begins no picture that takes this past 50 cents. Google gets both.')).toBeTruthy();
   // The keyboard stands on the bar: a held Enter buys nothing.
   expect(document.activeElement?.getAttribute('data-ask-face')).toBe('plans');
   expect(run.agree).not.toHaveBeenCalled();

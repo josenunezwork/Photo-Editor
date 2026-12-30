@@ -38,6 +38,8 @@ interface Work { readonly got: Promise<Going>; waiting: number }
 /** For all painters of this process, so two of them over one folder also send once. */
 const going = new Map<string, Work>();
 class NobodyWaits extends NoAnswer {}
+/** Asked, and no reply is there. Only a new attempt is sent, and that is paid anew. */
+const lost = (say: string, cause?: unknown): NoAnswer => Object.assign(new NoAnswer(say, { cause }), { isLost: true });
 
 const sha = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const bytesOf = ({ data }: Pixels): Uint8Array<ArrayBuffer> => new Uint8Array(data.buffer, data.byteOffset, data.length);
@@ -103,7 +105,7 @@ async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPic
   const { attempt, part: { height, width }, words } = ask, facts = { width, height, words, attempt };
   const fromDisk = async (): Promise<Going | null> => {
     const kept = await keptReply(folder, key);
-    if (kept === 'asked') throw new NoAnswer(LOST);
+    if (kept === 'asked') throw lost(LOST);
     return kept && { reply: kept, isUntold: !await isTold(folder, key) };
   };
   const before = await fromDisk();
@@ -116,7 +118,7 @@ async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPic
     // Another process was faster.
     const other = await fromDisk();
     if (other) return other;
-    throw new NoAnswer(LOST);
+    throw lost(LOST);
   }
   if (!isWanted()) { await rm(join(folder, `${key}.json`), { force: true }); await syncFolder(folder); }
   // Whoever asks from here on would find nothing sent, so this is the last look before it leaves.
@@ -125,7 +127,7 @@ async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPic
   // Never the signal of who asks: what has left is paid, so its reply is waited for and kept.
   try { reply = await send({ png, width, height, words, shape: ask.shape, key, whole: ask.whole === true, others: (ask.others ?? []).map((one) => encodeRgba8PngFastBytes({ width: one.width, height: one.height, data: bytesOf(one) })) }, new AbortController().signal); } catch (error) {
     const say = error instanceof Error ? error.message : String(error);
-    if (!isRecord(error) || error.notSent !== true) throw new NoAnswer(`The picture question may have reached the model, but no reply came: ${say} It counts as paid; only a new attempt is sent.`, { cause: error });
+    if (!isRecord(error) || error.notSent !== true) throw lost(`The picture question may have reached the model, but no reply came: ${say} It counts as paid; only a new attempt is sent.`, error);
     await rm(join(folder, `${key}.json`), { force: true });
     await syncFolder(folder);
     throw new NoAnswer(`The picture question was not sent: ${say}`, { cause: error });

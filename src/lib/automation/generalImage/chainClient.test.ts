@@ -101,6 +101,25 @@ it('tells a refusal from a picture that cannot be used, with what either cost', 
   await expect(over(enginePaint(paintAsk, on))).rejects.toMatchObject({ usd: 0.03 });
 });
 
+it('says of every refusal whether it cost something, and takes a paid picture in which nothing is as it was', async () => {
+  const costs = async (): Promise<unknown> => over(enginePaint(paintAsk, on)).then(() => 'came', (error: { usd?: number; isLost?: boolean }) => [error.usd ?? 'nobody knows', error.isLost === true]);
+  const refusedAtTheDoor = engine({ [POST]: [[409, { say: 'There is no key.' }]] });
+  expect([await costs(), refusedAtTheDoor.calls.length]).toEqual([[0, false], 1]);
+  engine({ [POST]: [[202, {}]], [GET]: [[409, { say: 'Its reply is gone.', usd: 0, lost: true }]] });
+  expect(await costs()).toEqual([0, true]);
+  engine({ [POST]: [[202, {}]], [GET]: ['cut'] });
+  expect(await costs()).toEqual(['nobody knows', false]);
+  setEngineLinkGiver(() => Promise.resolve(null));
+  expect(await costs()).toEqual([0, false]);
+  setEngineLinkGiver(() => Promise.resolve(`http://127.0.0.1:48732#${'a'.repeat(64)}`));
+  const stopped = new AbortController(), { calls } = engine({ [POST]: [[202, {}]] });
+  stopped.abort(new Error('Stop'));
+  await expect(enginePaint(paintAsk, stopped.signal)).rejects.toMatchObject({ usd: 0 });
+  expect(calls).toHaveLength(0);
+  engine({ [POST]: [[202, {}]], [GET]: [[200, { ...done, placed: 'other' }]] });
+  expect(await costs()).toBe('came');
+});
+
 it('Stop ends the waiting at once', async () => {
   engine({ [POST]: [[202, {}]], [GET]: [[202, {}]] });
   const stop = new AbortController(), painting = enginePaint(paintAsk, stop.signal);

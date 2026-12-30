@@ -333,7 +333,8 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
   /** Works without anybody waiting. `maySend` is false for one that only reads what is on disk. */
   function start(key: string, question: PaintAsk, home: string, maySend: boolean): void {
     const job: Job = { question, done: null, isTold: false, isUnsent: false };
-    let usd = 0, over!: () => void;
+    /** What it cost; null when nobody can know: it left, and no reply came. */
+    let usd: number | null = 0, over!: () => void;
     const isKept = new Promise<void>((done) => { over = done; });
     const send: SendPicture = async (one) => {
       try {
@@ -342,7 +343,8 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
         ({ usd } = reply);
         return reply;
       } catch (error) {
-        if (isRecord(error)) { job.isUnsent = error.notSent === true; usd = typeof error.usd === 'number' ? error.usd : 0; }
+        const is = isRecord(error) ? error : {};
+        job.isUnsent = is.notSent === true; usd = typeof is.usd === 'number' ? is.usd : null;
         throw error;
       }
     };
@@ -351,9 +353,11 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
       const png = encodeRgba8PngFastBytes({ width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.length) });
       return { status: 200, body: { patch: Buffer.from(png).toString('base64'), ...rest } };
     }).catch((error: unknown): Reply => {
+      // Paid earlier, and told to nobody yet.
+      if (isRecord(error) && typeof error.usd === 'number') usd = error.usd;
       // An error of the file system names folders, which are nobody's business.
-      const isDisk = isRecord(error) && 'syscall' in error, say = isDisk || !(error instanceof Error) ? `The engine could not keep its record of paid pictures.${usd ? ` ${NOT_TWICE}` : ''}` : error.message;
-      return refused(409, say, { ...(usd ? { usd } : {}), ...(error instanceof NoAnswer || isDisk ? {} : { unusable: true }) });
+      const isDisk = isRecord(error) && 'syscall' in error, say = isDisk || !(error instanceof Error) ? `The engine could not keep its record of paid pictures.${usd === 0 ? '' : ` ${NOT_TWICE}`}` : error.message;
+      return refused(409, say, { ...(usd === null ? {} : { usd }), ...(isRecord(error) && error.isLost === true ? { lost: true } : {}), ...(error instanceof NoAnswer || isDisk ? {} : { unusable: true }) });
     }).then((reply) => {
       job.done = reply;
       over();
@@ -394,8 +398,7 @@ export function createChainRoutes({ calls, ledger, ledgerPath, means, slot }: Ch
       if (folder !== null) { jobs.delete(key); start(key, question, folder, true); }
     } else if (job?.done && job.isTold) {
       // Asked again: the same answer, and its cost was told.
-      const { usd: _told, ...body } = job.done.body;
-      job.done = { status: job.done.status, body: job.done.status === 200 ? { ...body, usd: 0, isNew: false } : body };
+      job.done = { status: job.done.status, body: { ...job.done.body, usd: 0, ...(job.done.status === 200 ? { isNew: false } : {}) } };
     }
     return there;
   }

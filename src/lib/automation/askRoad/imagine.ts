@@ -6,7 +6,7 @@
 import { wholePart } from '@/lib/automation/askChain/part';
 import { cut, scaled, sized, whole } from '@/lib/automation/askChain/picture';
 import { MOST_EDGE, roomy, told } from '@/lib/automation/askChain/shown';
-import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
+import { NoAnswer, type Box, type Pixels, type Size } from '@/lib/automation/askChain/types';
 import { drawWords } from '@/lib/automation/askChain/words';
 import { away } from '@/lib/automation/imagine/plane';
 import { takeOver } from '@/lib/automation/imagine/takeOver';
@@ -51,9 +51,12 @@ export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, s
   usd += cost;
   const inside: Box | null = at && { left: at.left - area.left, top: at.top - area.top, right: at.right - area.left, bottom: at.bottom - area.top };
   const taken = await takeOver({ photo: here, drawn, words, keep: staying(keep, area, here), ...(inside ? { at: inside } : {}), sort: async ({ page, picture, words: question }) => {
-    const { text, usd: asked } = await ports.ask({ for: 'changes', model: 'small', page, words: question, pictures: [picture] }, signal);
-    usd += asked;
-    return text;
+    // The drawing is paid: when nobody can say which changes were wanted, all of them count, and the close look follows.
+    try {
+      const { text, usd: asked } = await ports.ask({ for: 'changes', model: 'small', page, words: question, pictures: [picture] }, signal);
+      usd += asked;
+      return text;
+    } catch (error) { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return ''; }
   } });
   signal.throwIfAborted();
   if (!taken.ok) return no(`${taken.say}${taken.why === 'other' ? ' Say what stays exactly where it is and as it is, or name one place with `at`.' : ''}`);

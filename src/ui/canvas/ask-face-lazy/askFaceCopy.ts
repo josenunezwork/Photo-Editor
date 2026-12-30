@@ -14,8 +14,8 @@ export const ASK_FACE_COPY = {
   didNothing: 'Nothing had to be changed.',
 } as const;
 
-/** “About 12 cents, never more than 50 cents. Google gets the photo.” */
+/** “About 12 cents. Ask begins no picture that takes this past 50 cents. Google gets the photo.” No image model takes a limit for a single picture, so none is promised. */
 export function priceLine({ aboutUsd, gets, mostUsd }: AskPlan): string {
-  const price = mostUsd <= 0 ? '' : aboutUsd >= mostUsd ? `Never more than ${moneyText(mostUsd)}.` : `About ${moneyText(aboutUsd)}, never more than ${moneyText(mostUsd)}.`;
+  const price = mostUsd <= 0 ? '' : `About ${moneyText(aboutUsd)}. Ask begins no picture that takes this past ${moneyText(mostUsd)}.`;
   return [price, gets].filter(Boolean).join(' ');
 }

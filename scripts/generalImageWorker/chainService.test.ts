@@ -178,7 +178,8 @@ it('counts a question whose reply was lost as paid, and never sends it again', a
   await call('paint', paintBody());
   expect((await finished(key)).body.say).toContain('counts as paid');
   await call('paint', paintBody());
-  expect((await finished(key)).status).toBe(409);
+  // It was counted when it left: asked again it costs nothing, and says that its reply is lost.
+  expect(await finished(key)).toMatchObject({ status: 409, body: { lost: true, usd: 0 } });
   expect(post).toHaveBeenCalledTimes(1);
   expect(service?.allUnconfirmedHolds?.()).toHaveLength(1);
 }, 30_000);
@@ -190,7 +191,7 @@ it('sends a refused question again, and says why it was refused', async () => {
   await call('paint', paintBody());
   const no = await finished(key);
   expect(no).toMatchObject({ status: 409, body: { say: expect.stringContaining('out of order') as string } });
-  expect(no.body).not.toHaveProperty('usd');
+  expect(no.body).toMatchObject({ usd: 0 });
   await call('paint', paintBody());
   expect((await finished(key)).status).toBe(200);
   expect(post).toHaveBeenCalledTimes(2);
@@ -206,6 +207,6 @@ it('without a key or with too low a limit it says so and sends nothing', async (
   const { google, post } = door(() => Promise.resolve(reply()));
   await start({ google, maxCostMicros: 1000 });
   await call('paint', paintBody());
-  expect((await finished(await paintKey(asked))).body.say).toContain('could cost more');
+  expect((await finished(await paintKey(asked))).body).toMatchObject({ usd: 0, say: expect.stringContaining('could cost more') as string });
   expect(post).not.toHaveBeenCalled();
 }, 30_000);
