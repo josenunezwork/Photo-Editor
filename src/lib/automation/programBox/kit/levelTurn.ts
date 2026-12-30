@@ -1,4 +1,5 @@
 /** Turns a picture until its own long straight lines stand upright and level. An angle that was read off a small picture is a few degrees wrong; the lines are not. */
+import { outlineAngle } from './outlineAngle';
 import { checkedPicture, resize, turn, type Picture } from './pictures';
 
 /** Degrees to each side of the named angle that are tried, first and then finer; the longer side it is measured on; and the most edge points. Where the lines still come together better at the end of that, it goes on, up to so far from the named angle. */
@@ -67,6 +68,13 @@ function finest(points: readonly EdgePoint[], near: number): number {
 
 /** The angle near `degrees` at which its straight lines stand upright and level; `degrees` itself where it has none. */
 export function levelAngle(picture: Picture, degrees: number): number {
+  const byLines = lineAngle(picture, degrees), own = isWhole(picture) ? null : outlineAngle(picture);
+  // The lines of a pattern may come together at an angle that is not the one of the thing.
+  if (own === null || Math.abs(own - byLines) <= REACH || Math.abs(own - byLines) >= 90 - REACH || (degrees !== 0 && Math.abs(own - degrees) > FARTHEST)) return byLines;
+  const points = edgePoints(picture), near = Array.from({ length: ALONG * 2 / STEP + 1 }, (_, n) => own - ALONG + n * STEP).map((angle) => ({ angle, much: together(points, angle) })).reduce((most, one) => (one.much > most.much ? one : most));
+  return finest(points, near.angle);
+}
+function lineAngle(picture: Picture, degrees: number): number {
   const points = edgePoints(checkedPicture(picture));
   if (isWhole(picture)) return points.length ? finest(points, middleAngle(points, degrees)) : degrees;
   let best = { angle: degrees, much: 0 };

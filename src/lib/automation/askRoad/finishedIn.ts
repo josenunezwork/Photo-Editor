@@ -44,8 +44,8 @@ function shadowSaid(name: string, was: Pixels | null, now: Pixels): string {
   return by === null ? '' : `A program measured: below the foot of what stands in “${name}” the ground is now up to ${by.toString()} of 255 darker than elsewhere. So a shadow is there: do not say that it is missing. Whether it looks right is yours to see.`;
 }
 
-/** Somebody who names a size, or wants it small, gets it. */
-const NAMES_A_SIZE = /\d{3}|\b(?:small|half|quarter|shrink|reduce|resize|thumb|icon|web|e?-?mail)/iu;
+/** Somebody who names a size, wants it small, or wants only a part of the photo gets it. */
+const NAMES_A_SIZE = /\d{3}|\b(?:small|half|quarter|shrink|reduce|resize|thumb|icon|web|e?-?mail|crop|trim|zoom)/iu;
 /** A program that worked on a small copy hands back a small photo, and nobody asked for that. */
 export function tooSmall({ height, width }: Pixels, given: readonly Pixels[], wish: string): string | null {
   const from = NAMES_A_SIZE.test(wish) ? undefined : given.find((one) => width < one.width * 0.7 && Math.abs(width / height - one.width / one.height) < 0.02);

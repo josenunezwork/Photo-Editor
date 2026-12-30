@@ -2,8 +2,9 @@
  * Takes jobs down the whole road: write, passes with the photo tools, look, mend (docs/adr/2208-one-wish-one-program-and-the-program-calls-the-photo-tools.md). It writes nothing
  * but its folder.
  *
- *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app] [--shell <folder of a desktop.json>] [--no-sam]
+ *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app] [--shell <folder of a desktop.json>] [--no-sam] [--stages]
  *
+ * `--stages` makes a wish with several steps in stages (askRoad/stages.ts); what each saved and its record lie in ID/saved, and a run that finds them there goes on from them.
  * Every program is written by the model of the app, and looked at when the app looks (writerGears.ts). `--writer turns` lets the small model
  * write the first two and always looks: answers that were saved that way are only found again with it. `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one, and ID-2.js to ID-6.js the next; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
  * anew, without `--painter` nothing is drawn anew. `--stop-at-price` ends a job where the person would see the price of its first
@@ -27,6 +28,8 @@ import { pairOf } from '@/lib/automation/askLook/pairs';
 import { imagine } from '@/lib/automation/askRoad/imagine';
 import { cardOf, newMemory } from '@/lib/automation/askRoad/passes';
 import { takeRoad } from '@/lib/automation/askRoad/road';
+import { takeStages } from '@/lib/automation/askRoad/stages';
+import { recordIn } from '@/lib/automation/askRoad/wishRecord';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
 import { programIn } from '@/lib/automation/program/programTask';
 import { gearOf } from '@/lib/automation/program/writerGears';
@@ -40,7 +43,7 @@ import { answersIn, askClaude, localTools, paintBy, takeSecrets } from './chainP
 import { Purse } from './purse';
 import { openShellModels } from './shellModels';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, stages: { type: 'boolean', default: false } } });
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
 const isApp = args.writer === 'app', gear = gearOf('claude');
 if (!args.jobs || !args.out) throw new Error('Usage: runRoad.ts -- --jobs <folder> --out <folder>');
@@ -105,7 +108,8 @@ const NO_WRITER = 'Nobody was asked for a program.', isPhoto = (name: string): b
 await Promise.all(list.map(async (id) => {
   const home = join(jobs, id), { files, words: wish } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; words: string }, desk = join(out, id), from = Date.now(), memory = newMemory(), seen = new Map<string, Pixels>(), halt = new AbortController(), signal = AbortSignal.any([halt.signal, AbortSignal.timeout(Number(args.minutes) * 60_000)]);
   mkdirSync(desk, { recursive: true });
-  const photo = (name: string): Promise<Pixels | null> => { if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
+  const made = new Map<string, Pixels>(), kept = join(desk, 'saved');
+  const photo = (name: string): Promise<Pixels | null> => { const own = made.get(name); if (own) return Promise.resolve(own); if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
   const drawn = drawingsOf(id, (line) => { note(line); }, halt);
   const timed = async <T,>(work: () => Promise<T>): Promise<T> => { const start = Date.now(); try { return await work(); } finally { note(`the box worked for ${((Date.now() - start) / 1000).toFixed(1)} s`); } };
   const readFile = async (name: string): Promise<ProgramBoxGiven> => { const own = await photo(name); return own ? { width: own.width, height: own.height, data: new Uint8Array(own.data.buffer, own.data.byteOffset, own.data.byteLength) } : { bytes: new Uint8Array(readFileSync(join(home, 'in', name))) }; };
@@ -121,7 +125,17 @@ await Promise.all(list.map(async (id) => {
   };
   try {
     const about = await inTurn(() => lookAtFiles(looking, files, true)), lists = files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => `${name}:\n${readFileSync(join(home, 'in', name), 'utf8').slice(0, 2000)}`).join('\n');
-    const end = await takeRoad({
+    const text = args.stages && existsSync(join(kept, 'record.json')) ? readFileSync(join(kept, 'record.json'), 'utf8') : null, record = text === null ? null : recordIn(text, wish, files);
+    for (const { name } of record?.photos.flatMap(({ saved }) => saved) ?? []) made.set(name, pixelsOf(join(kept, name)));
+    const road: Parameters<typeof takeStages>[0] = {
+      made, record, seen: (names) => inTurn(() => lookAtFiles(looking, names, true)),
+      onSaved: async (now) => {
+        mkdirSync(kept, { recursive: true });
+        for (const { name } of now.photos.flatMap(({ saved }) => saved)) if (!existsSync(join(kept, name))) { const { data, height, width } = made.get(name)!; await saveHandImage(join(kept, name), width, height, data); }
+        writeFileSync(join(kept, 'record.json.new'), JSON.stringify(now, null, 1)); renameSync(join(kept, 'record.json.new'), join(kept, 'record.json'));
+        const [one] = now.photos, last = one?.stages.at(-1);
+        note(last ? `stage ${one!.stages.length.toString()} of ${now.plan.length.toString()} is ${last.state}: ${one!.ticks.map(({ state, why }, n) => `${(n + 1).toString()} ${state}${why ? ` (${why})` : ''}`).join('; ')}` : `the points: ${now.points.map(({ check, what, work }) => `[${work}] ${what} ${JSON.stringify(check)}`).join(' | ')}; stages ${JSON.stringify(now.plan)}`);
+      },
       // The one who started this run said yes to its pictures; a reply that was lost is not paid a second time.
       agree: (plan) => {
         note(`the price: about $${plan.aboutUsd.toFixed(2)} for ${plan.pictures.map(({ of, tool, words }) => `${tool} of ${of}: “${words}”`).join('; ')}`);
@@ -148,13 +162,14 @@ await Promise.all(list.map(async (id) => {
         if (args['first-only']) { writeFileSync(join(desk, 'program-1.js'), programIn(text)); throw new NoAnswer('Only the first program was asked for.'); }
         return text;
       },
-      run: (text, still) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); } return inTurn(async () => {
-        const outcome = await timed(() => runProgramInBox(box.port, { folder: { files, open: null }, program: text, tools: still, readFile }, signal)).catch((error: unknown) => { if (error instanceof ProgramBoxError) note(`program ${written.toString()} was sent back: ${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}`); throw error; });
+      run: (text, still, names) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); } return inTurn(async () => {
+        const outcome = await timed(() => runProgramInBox(box.port, { folder: { files: names, open: null }, program: text, tools: still, readFile }, signal)).catch((error: unknown) => { if (error instanceof ProgramBoxError) note(`program ${written.toString()} was sent back: ${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}`); throw error; });
         // What each program made, so that who chose between them can be judged, too.
         if (outcome.answer?.did === 'done') await keep(outcome, join(desk, `program-${written.toString()}`));
         return outcome;
       }); },
-    });
+    };
+    const end = args.stages ? await takeStages(road) : await takeRoad({ ...road, run: (program, still) => road.run(program, still, files) });
     await keep(end.outcome, desk);
     answered = end.outcome.answer?.say ?? '';
     const doubts = end.looks.flatMap(({ doubts: found, name }) => (found === null ? [`${name}: nobody could say`] : found.map(({ place, why }) => `${name}${place ? ` at ${[place.box.left, place.box.top, place.box.right, place.box.bottom].join(', ')}` : ''}: ${why}`)));
