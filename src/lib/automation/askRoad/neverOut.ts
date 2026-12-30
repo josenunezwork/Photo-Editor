@@ -48,9 +48,9 @@ const NOTHING_DONE = (why: string): string => `It was not done, and your photo i
 /** A new ground, or a new picture that the thing is laid into: there every fault of its outline is seen. A color or a light in the photo itself hides more. */
 const LAID = /\b(?:newGround|newFile|arrange|stand)\s*\(/u;
 /** The photos that a tool was asked about. */
-const photosIn = ({ steps }: Memory): readonly string[] => [...new Set([...steps.values()].map(({ of }) => of).filter(isPicture))];
-/** Whether a step worked on this photo, or on a picture that was made of it. */
-export const isStepOf = ({ from, of }: Pick<Step, 'from' | 'of'>, source: string): boolean => of === source || (!isPicture(of) && from.includes(source));
+const photosIn = ({ steps }: Memory): readonly string[] => [...new Set([...steps.values()].flatMap(({ from, of }) => (from.includes(of) && isPicture(of) ? [of] : [])))];
+/** Whether a step worked on this photo, or on a picture that was made of it: that one is told in words (“a picture made of cup.jpg”), which end like a name. */
+export const isStepOf = ({ from, of }: Pick<Step, 'from' | 'of'>, source: string): boolean => of === source || (!from.includes(of) && from.includes(source));
 export interface Judged { readonly wish: string; readonly program: string; readonly used: readonly Step[]; readonly memory: Memory; readonly looks: readonly Looked[]; /** The names of the pictures in which nothing is left. */ readonly emptied: ReadonlySet<string>; /** The names of those that are a given photo as it was. */ readonly untouched: ReadonlySet<string>; readonly canPaint: boolean; /** The given ones, where there are several: a cut that failed in one photo says nothing of a picture made of another. */ readonly files?: readonly string[]; /** The program of a picture that is not of this one. */ readonly programOf?: ReadonlyMap<string, string>; /** Pictures that are held back for another reason. */ readonly also?: ReadonlyMap<string, string> }
 /** Why a finished picture is not handed out, for the person; null when it is. */
 function heldFor(name: string, { canPaint, emptied, looks, memory, files = photosIn(memory), program, untouched, used, wish }: Judged): string | null {

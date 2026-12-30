@@ -17,6 +17,7 @@ import { goingOn, newMemory, type Memory, type PassPlan, type Paying, type Step 
 import { finishedIn, MOST_LOOKED_AT } from '@/lib/automation/askRoad/finishedIn';
 import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
 import { tracedByHand } from '@/lib/automation/askRoad/tracedByHand';
+import { stepsIn } from '@/lib/automation/askRoad/whatStands';
 import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { isPicture, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
@@ -249,7 +250,7 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
   if (flat !== null && !own) throw new ProgramBoxError('input');
   /** The steps of the photo tools that a result was made with. */
   const madeWith = new WeakMap<ProgramBoxOutcome, readonly Step[]>();
-  const endOf = async ({ doubts, looks, notes, outcome, program, used }: Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program' | 'used'>): Promise<PhotoEnd> => {
+  const endOf = async ({ doubts, gone = new Set(), looks, notes, outcome, program, used }: Pick<RoadEnd, 'doubts' | 'gone' | 'looks' | 'notes' | 'outcome' | 'program' | 'used'>): Promise<PhotoEnd> => {
     const { answer, printed, results } = outcome, laid: Laid = document && flat !== null && own ? overOpen(results, flat, own, document) : { results, frame: null, hidesPhoto: false, isSame: false, picture: null, lies: null }, steps = used ?? madeWith.get(outcome) ?? [];
     // On a canvas of another size, or with the photo out of sight, the place that was lit is somewhere else.
     if (laid.frame !== null || laid.hidesPhoto) send({ kind: 'touching', places: [] });
@@ -258,9 +259,9 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
       const source = one.kind === 'picture' && !one.packed ? from(one.name) : null, was = source ? await desk.photo(source) : null;
       if (source && was && isSamePicture(one as Picture, was)) same.push({ name: source, why: /[^.]*$/u.exec(source)![0].toLowerCase() === /[^.]*$/u.exec(one.name)![0].toLowerCase() ? COPY.same : COPY.sameKind });
     }
-    const edges = edgeOnce(results.length > 0 ? tracedByHand(wish, program, steps, memory, before) : null, steps, looks, (picture, file) => names.length === 1 || from(picture) === file, laid.lies);
+    const edges = edgeOnce(results.length > 0 ? tracedByHand(wish, program, steps, { steps: new Map(stepsIn([...memory.steps.values()], names, gone).map((step) => [step.key, step])) }, before) : null, steps, looks, (picture, file) => names.length === 1 || from(picture) === file, laid.lies);
     return {
-      program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own, isPlan) : null), notes: [...(steps.some(({ tool }) => tool === 'imagine') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
+      program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own, isPlan) : null), notes: [...(steps.some(({ state, tool }) => tool === 'imagine' && state === 'done') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
       doubts: [...same, ...(edges.byHand ? [{ why: edges.byHand }] : []), ...doubtsOf(looks, names, notes ? [] : made, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...edges.steps.map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
     };
   };

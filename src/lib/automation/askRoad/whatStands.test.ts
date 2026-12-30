@@ -44,6 +44,9 @@ it('keeps the good pictures of the other photos beside a mend that made only one
   expect((kept.end.outcome.results.find(({ name }) => name === 'jar-new.jpg') as { bytes: Uint8Array }).bytes[0]).toBe(201 - 120);
   const unnamed = await road({ writes: [make(NAMES), make(['jar.jpg'], () => 'new.png')], finds: [{ 'jar-new.jpg': [spot] }] });
   expect(unnamed.names).toEqual(fresh(...NAMES));
+  // One that was left out because it was wrong is still asked for.
+  const left = await road({ wish: 'Make all white', writes: [make(NAMES), make(['cup.jpg', 'pot.jpg'], undefined, 120), make(NAMES, undefined, 130)], finds: [{ 'jar-new.jpg': [miss] }] });
+  expect([left.names, left.say, left.write.mock.calls.length]).toEqual([fresh(...NAMES), 'Made it white.', 3]);
   // A sheet that is made again takes the place of what lay beside it.
   const sheet = await road({ writes: [make([...NAMES, 'cup.jpg'].slice(1), (name) => (name === 'cup.jpg' ? 'sheet.png' : name)), make(['cup.jpg'], () => 'sheet.png')], finds: [{ 'sheet.png': [miss] }] });
   expect(sheet.names).toEqual(['sheet.png']);
@@ -71,6 +74,9 @@ it('compares a place only in a picture of the same size: a doubt about a title t
   const on = (size: string): string => js(`const photo = await readPicture('cup.jpg'); savePicture(${size.replace('IT', 'await clear(photo, seen(photo, [[20, 15], [50, 15], [50, 45], [20, 45]]))')}, 'cup.jpg'); answer({say: 'Gone.'});`), finds = [{ 'cup-new.jpg': [at('The title is hard to read.', box(22, 18, 40, 40))] }];
   const larger = await road({ clear, files: ['cup.jpg'], writes: [on('resize(IT, {width: 200})')], finds }), same = await road({ clear, files: ['cup.jpg'], writes: [on('IT')], finds });
   expect([larger.names, larger.end.looks[0]!.doubts!.length, same.names]).toEqual([fresh('cup.jpg'), 1, []]);
+  // Cropped first and filled then: the place is that in the picture, and not in the photo.
+  const cropped = js("const whole = await readPicture('cup.jpg'); const photo = {left: 0, top: 0, width: 60, height: 50, data: new Uint8ClampedArray(12000)}; for (let y = 0; y < 50; y += 1) for (let n = 0; n < 240; n += 1) photo.data[y * 240 + n] = whole.data[((y + 5) * 80 + 10) * 4 + n]; savePicture(await clear(photo, seen(photo, [[20, 15], [50, 15], [50, 45], [20, 45]])), 'cup.jpg'); answer({say: 'Gone.'});");
+  expect((await road({ clear, files: ['cup.jpg'], writes: [cropped], finds: [{ 'cup-new.jpg': [at('A smear shows.', box(22, 17, 40, 40))] }] })).names).toEqual([]);
   // Two stamps in opposite corners: what lies between them was never filled.
   const two: ClearAway = async (...all) => ({ ...await clear(...all), at: box(0, 0, 80, 60), places: [box(0, 0, 10, 10), box(70, 50, 80, 60)] }) as never;
   expect((await road({ clear: two, files: ['cup.jpg'], writes: [on('IT')], finds })).names).toEqual(fresh('cup.jpg'));
@@ -86,6 +92,10 @@ it('asks its writer to mend an outline drawn by hand before the picture is refus
 
 it('says which steps the pictures were made with that are handed out, and not those of one left out', async () => {
   const memory = newMemory(), draws = js(`for (const name of ${JSON.stringify(NAMES)}) { const photo = await readPicture(name); savePicture(await imagine(photo, 'A cat in ' + name), name); } answer({say: 'Drawn.'});`);
-  const { end } = await road({ memory, imagine: ({ photo }) => Promise.resolve({ ok: true, usd: 0.05, said: 'drawn', made: { ...photo, data: photo.data.map((one, n) => (n % 4 === 3 ? one : one - 50)) } }), writes: [draws, no], finds: [{ 'jar-new.jpg': [miss] }] });
-  expect(end.used!.map(({ of }) => of)).toEqual(['cup.jpg', 'pot.jpg']);
+  const imagine: RoadJob['imagine'] = ({ photo }) => Promise.resolve({ ok: true, usd: 0.05, said: 'drawn', made: { ...photo, data: photo.data.map((one, n) => (n % 4 === 3 ? one : one - 50)) } });
+  const { end } = await road({ memory, imagine, writes: [draws, no], finds: [{ 'jar-new.jpg': [miss] }] });
+  expect([end.used!.map(({ of }) => of), [...end.gone!]]).toEqual([['cup.jpg', 'pot.jpg'], ['jar.jpg']]);
+  // A picture that the program had changed before it was drawn on is told in words, and is of its photo all the same.
+  const changed = await road({ imagine, read: () => ['cup.jpg'], writes: [draws.replace('savePicture', 'photo.data[0] = 7; savePicture'), make(['jar.jpg'], undefined, 120)], finds: [{ 'jar-new.jpg': [spot] }] });
+  expect([changed.names, changed.end.used!.length]).toEqual([fresh(...NAMES), 3]);
 });

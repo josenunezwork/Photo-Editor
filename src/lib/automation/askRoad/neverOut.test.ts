@@ -34,7 +34,7 @@ it('gives the good ones of several and names the one that is held back', () => {
 });
 
 it('holds an outline by hand only against the photo it was drawn on', () => {
-  const memory = newMemory(), step = (of: string, words: string, state: string): Step => ({ ...cut, of, words, state }) as unknown as Step, good = step('a.jpg', 'the wooden ring', 'done');
+  const memory = newMemory(), step = (of: string, words: string, state: string): Step => ({ ...cut, of, from: [of], words, state }) as unknown as Step, good = step('a.jpg', 'the wooden ring', 'done');
   memory.steps.set('1', good); memory.steps.set('2', step('b.jpg', 'the silver ring', 'refused'));
   const both = end(['rings/a.png', 'rings/b.png']), looks = ['rings/a.png', 'rings/b.png'].map((name) => ({ name, doubts: [{ place: null, why: 'A gray strip is left.' }], close: { places: [], isPair: false, ground: null } })) as unknown as Judged['looks'];
   const { outcome } = withoutHeld({ ...both, looks }, judged({ wish: 'All rings on white.', memory, looks, used: [good], program: 'newGround(photo, traced(photo, "ring", [[1, 1], [9, 1], [9, 9], [1, 9]]), "#fff")' }));

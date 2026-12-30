@@ -40,12 +40,13 @@ export interface SeenOne { readonly finished: Finished; readonly looked: Looked 
 const picturesIn = ({ results }: ProgramBoxOutcome): string[] => results.flatMap(({ kind, name }) => (kind === 'picture' ? [name] : []));
 const isMissedWhole = ({ doubts }: Looked): boolean => doubts?.some(({ isMissed, place }) => isMissed && !place) ?? false;
 
-/** The steps that what is handed out was made with: of photos whose pictures were left out nothing is told. */
-export function stepsIn(steps: readonly Step[], { results }: ProgramBoxOutcome, files: readonly string[]): readonly Step[] {
-  const photos = files.filter(isPicture), names = picturesIn({ results } as ProgramBoxOutcome), from = sourcesOf(names, photos), sources = names.map(from);
-  if (photos.length < 2 || !names.length || sources.includes(null)) return steps;
-  return steps.filter((step) => sources.some((source) => isStepOf(step, source!)) || !photos.some((photo) => isStepOf(step, photo)));
+/** The photos whose pictures are not among those that are left. */
+export function goneIn(all: ProgramBoxOutcome, left: ProgramBoxOutcome, files: readonly string[]): ReadonlySet<string> {
+  const from = sourcesOf(picturesIn(all), files.filter(isPicture)), stay = new Set(picturesIn(left).map(from));
+  return new Set(picturesIn(all).flatMap((name) => { const source = from(name); return source === null || stay.has(source) ? [] : [source]; }));
 }
+/** The steps without those that worked only on photos whose pictures were left out: of these nothing is told. A thing that was cut out of another photo and laid into this one is no such step. */
+export const stepsIn = (steps: readonly Step[], files: readonly string[], gone: ReadonlySet<string>): readonly Step[] => (gone.size ? steps.filter((step) => { const own = files.filter((file) => isStepOf(step, file)); return !own.length || own.some((file) => !gone.has(file)); }) : steps);
 
 /** The same result with the good pictures of all photos that it made nothing of, each with its look. Only where every name says which photo it is of. */
 export function withOthers(one: Judgement, seen: readonly SeenOne[], old: { readonly one: Judgement; readonly seen: readonly SeenOne[] } | null, files: readonly string[]): { readonly one: Judgement; readonly seen: readonly SeenOne[] } {
@@ -100,23 +101,24 @@ export function besideNo<T extends { readonly looks: readonly Looked[]; readonly
   return { ...end, looks: end.looks.filter(({ name }) => !unmade.includes(name)), outcome: { ...end.outcome, answer: { ...answer, say: say.trim() } } };
 }
 
-/** Where a doubt lies, and in a picture of which size: after a crop a place of the picture is another one in the photo, and the steps know only that. */
-export const withPlaces = (looked: Looked, { now, part }: Finished, photo: Size | undefined): Looked => ({ ...looked, doubts: looked.doubts && looked.doubts.map((doubt) => (doubt.place ? { ...doubt, place: { ...doubt.place, ...(part && photo ? { was: inPhoto(doubt.place.box, part), on: photo } : { on: now }) } } : doubt)) });
+/** Where a doubt lies, and in a picture of which size: after a crop a place of the picture is another one in the photo, and a step knows the one or the other. */
+export const withPlaces = (looked: Looked, { now, part }: Finished, photo: Size | undefined): Looked => ({ ...looked, doubts: looked.doubts && looked.doubts.map((doubt) => (doubt.place ? { ...doubt, place: { ...doubt.place, on: now, ...(part && photo ? { was: inPhoto(doubt.place.box, part), wasOn: photo } : {}) } } : doubt)) });
 
-/** So much of the smaller of two boxes lies in the other one: the box of a look is often larger than a stamp, and seldom exact. */
-const SAME = 0.4;
+/** So much of the smaller of two boxes lies in the other one: the box of a look is often larger than a stamp, seldom exact, and half outside when the fault is the edge of the filling. */
+const SAME = 0.3;
 const isSamePlace = (one: Box, other: Box): boolean => {
   const area = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top);
   return area({ left: Math.max(one.left, other.left), top: Math.max(one.top, other.top), right: Math.min(one.right, other.right), bottom: Math.min(one.bottom, other.bottom) }) >= SAME * Math.max(1, Math.min(area(one), area(other)));
 };
 /** Whether a doubt lies where the step worked. In a picture of another size the same numbers are another place. */
 export function isIn({ at, made, places }: Step, { place }: Doubt): boolean {
-  const box = place?.was ?? place?.box, on = place?.on, picture = made && 'picture' in made ? made.picture : null;
-  if (!box || (on && picture && (on.width !== picture.width || on.height !== picture.height))) return false;
-  return (places?.length ? places : at ? [at] : []).some((one) => isSamePlace(one, box));
+  if (!place) return false;
+  // A program may crop first and fill then, or the other way round.
+  const picture = made && 'picture' in made ? made.picture : null, there = [{ box: place.box, on: place.on }, ...(place.was ? [{ box: place.was, on: place.wasOn }] : [])].filter(({ on }) => !on || !picture || (on.width === picture.width && on.height === picture.height));
+  return (places?.length ? places : at ? [at] : []).some((one) => there.some(({ box }) => isSamePlace(one, box)));
 }
-/** The looks at pictures of the photo that the step worked on. Where no name says it, only that of a picture that is alone, or any (`orUnknown`). */
+/** The looks at pictures of the photo that the step worked on. Where nobody can say which photo that is, only that of a picture that is alone, or any (`orUnknown`). */
 export function looksOf(step: Step, looks: readonly Looked[], files: readonly string[], orUnknown = false): readonly Looked[] {
-  const photos = files.filter(isPicture), from = sourcesOf(looks.map(({ name }) => name), photos);
-  return photos.length < 2 ? looks : looks.filter(({ name }) => { const source = from(name); return source === null ? orUnknown || looks.length === 1 : isStepOf(step, source); });
+  const photos = files.filter(isPicture), from = sourcesOf(looks.map(({ name }) => name), photos), own = photos.filter((photo) => isStepOf(step, photo));
+  return photos.length < 2 ? looks : looks.filter(({ name }) => { const source = from(name); return source !== null && own.length && !own.includes(source) ? false : orUnknown || looks.length === 1 || (source !== null && own.length === 1); });
 }
