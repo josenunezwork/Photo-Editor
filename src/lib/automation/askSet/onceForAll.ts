@@ -25,7 +25,7 @@ import { NOBODY_LOOKED, whyNot } from './words';
 const MADE_BY = 1;
 const SMALL = 640, ON_SHEET = 4, ON_GLANCE = 8;
 /** What one piece of the work may take: the writing, and one photo that was sent back. */
-export const ONCE_LIMITS = { write: { usd: 6, ms: 25 * 60_000, steps: 60 }, mend: { usd: 1.5, ms: 8 * 60_000, steps: 30 } } as const;
+export const ONCE_LIMITS = { write: { usd: 3, ms: 20 * 60_000, steps: 40 }, mend: { usd: 0.6, ms: 6 * 60_000, steps: 14 } } as const;
 
 type DeskWork = Pick<DeskTask, 'agree' | 'clear' | 'cutOut' | 'eyes' | 'imagine' | 'model' | 'page' | 'ports' | 'stronger' | 'talk'>;
 export interface OnceHands extends Pick<SetPorts, 'record'> {
@@ -111,13 +111,13 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
   const begun = await hands.program.get(programKey);
   const write = async (): Promise<ForAll> => {
     const about = `The sheet shows ${countNoun(there.length, 'photo')}, each with its number. Yours are ${two.map((name) => `${number.get(name)!.toString()} (${name})`).join(' and ')}.${groups.length > 1 ? ` By their looks they fall into ${groups.length.toString()} groups: ${groups.map((all) => all.map((name) => number.get(name)!.toString()).join(', ')).join(' | ')}.` : ' They are all much alike.'}`, memories = new Map(two.map((name) => [name, newMemory()]));
-    const { beside, last } = forAllTool(two, async (program, name) => (await runAlone(program, name, memories.get(name)!)).made, { pixels: photosSheet(there.map(({ small }) => small)), shows: about }, (one) => { void hands.program.put(programKey, { ...one, isDone: false }); });
+    const { beside, last } = forAllTool(two, async (program, name) => (await runAlone(program, name, memories.get(name)!)).made, { pixels: photosSheet(there.map(({ small }) => small)), shows: about }, (one) => { void hands.program.put(programKey, { ...one, isDone: false }); }, begun);
     // The two are open all the while: every program reads them.
     const open = new Map<string, Promise<Pixels>>(), photo = (name: string): Promise<Pixels | null> => { if (!two.includes(name)) return Promise.resolve(null); const one = open.get(name) ?? hands.load(name); open.set(name, one); return one; };
     try {
       const end = await takeDesk({
         ...work, wish: words, files: two, lists: listed, photo, memory: newMemory(), signal, limits: ONCE_LIMITS.write, page: `${work.page}${FOR_ALL_PAGE}`, run: (program, tools, desk) => hands.run(program, two, tools, desk), onTurn: hands.onTurn, beside,
-        ...(begun ? { handed: `This set was begun before and broken off. This program did both photos already. Give it to \`forAll\` first, look, and only mend it.\n\`\`\`js\n${begun.program}\n\`\`\`\nIts note: ${begun.note}` } : {}),
+        ...(begun ? { handed: `This set was begun before and broken off. This program did both photos already. Call \`forAll\` with \`mends: []\` first: that runs it as it is. Look, and only mend it.\n\`\`\`js\n${begun.program}\n\`\`\`\nIts note: ${begun.note}` } : {}),
       }), one = last();
       if (one) return one;
       throw new SetError('no-program', end.outcome.answer?.say || 'It did not come to a program that does these photos. Nothing has changed. Say it in other words, then try again.');
@@ -181,7 +181,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
       const end = await takeDesk({
         ...work, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? own : null), memory: newMemory(), signal, limits: ONCE_LIMITS.mend, run: (program, tools, desk) => hands.run(program, [name], tools, desk), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
         ...(was ? { beside: { lies: [{ name: 'result', pixels: was }] } } : {}),
-        handed: `This photo is one of a set of ${files.length.toString()}, and one program did them all. ${was ? `What it made of this one lies here as \`result\`. Whoever looked over the set sent it back: ${why}. Look there first, enlarged; mend that and keep all that is right.` : `It made nothing of this one: ${why}`} It must look like the others of its set: the same colors, ground, shadow, margins and size as the program gives them at its top. A \`run\` here may use its parts, with \`keep\` for \`savePicture\` and without \`answer\`.\nIts note: ${set.note}\n\`\`\`js\n${set.program}\n\`\`\``,
+        handed: `This photo is one of a set of ${files.length.toString()}, and one program did them all. ${was ? `What it made of this one lies here as \`result\`. Whoever looked over the set sent it back: ${why}. Look there first, enlarged; mend that alone, in few steps, and keep all that is right.` : `It made nothing of this one: ${why}`} It must look like the others of its set: the same colors, ground, shadow, margins and size as the program gives them at its top. A \`run\` here may use its parts, with \`keep\` for \`savePicture\` and without \`answer\`.\nIts note: ${set.note}\n\`\`\`js\n${set.program}\n\`\`\``,
       }).catch((error: unknown) => { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer) return null; throw error; }), one = end?.outcome.results.find((made) => made.kind === 'picture');
       if (!end || one?.kind !== 'picture') return;
       const doubts = [...end.looks.flatMap(({ doubts: all }) => (all === null ? [NOBODY_LOOKED] : all.map(({ why: seen }) => seen))), ...end.doubts], say = doubts.join('; ').slice(0, 300), kept: MadeOne = { made: { name, facts: null, kept: await hands.keep(name, key.slice(0, 8), { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer, one.bytes.byteOffset, one.bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> }) }, say };

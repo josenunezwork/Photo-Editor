@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { scaled } from '@/lib/automation/askChain/picture';
 import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import { mended } from '@/lib/automation/askDesk/forAll';
 import type { Talk } from '@/lib/automation/askDesk/talk';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
@@ -71,6 +72,12 @@ describe('a wish worked out once for many photos', () => {
   it('reads numbers that are there, and takes no words for a yes', () => {
     expect(backIn('Here: {"back": [{"n": 2, "why": "a rim"}, {"n": 9}]}', 8)).toEqual(new Map([[2, 'a rim']]));
     expect(backIn('All are fine.', 8)).toBeNull();
+  });
+
+  it('takes the lines that change in place of the whole program, all of them or none', () => {
+    expect(mended('a = 1; b = 2;', [{ old: 'a = 1', new: 'a = $&' }, { old: 'b = 2', new: 'b = 4' }])).toEqual({ program: 'a = $&; b = 4;' });
+    expect(mended('a = 1; b = 1;', [{ old: ' = 1', new: ' = 3' }])).toMatchObject({ wrong: expect.stringContaining('more than once') as string });
+    expect(mended('a = 1;', [{ old: 'a = 1', new: 'a = 3' }, { old: 'c', new: 'd' }])).toMatchObject({ wrong: expect.stringContaining('nowhere') as string });
   });
 
   it('names the one whose ground is not the one of the others', () => {
