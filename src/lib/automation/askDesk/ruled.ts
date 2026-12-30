@@ -48,9 +48,22 @@ function lineOver(shown: Pixels, mask: Pixels, box: Box): void {
   draw(FAINT, FAINT_LINE, isFar);
   draw(HALF, LINE);
 }
-/** One view with its ruler in a dark band above and on the left; `line`: a mask of the same size whose rim is drawn over it. */
-export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels): Pixels {
-  const part = onGreen(cut(from, box)), long = Math.max(part.width, part.height), by = Math.min(MOST_TIMES, edge / long);
+/** So much of the darkest and of the lightest is given up, and at most so many times the contrast. */
+const GIVEN_UP = 0.1, MOST_CONTRAST = 8;
+/** The same with its contrast raised: a patch, a ring or a straight seam in a filled place, too faint to be noticed, stands out. */
+export function strong(from: Pixels): Pixels {
+  const { data } = from, count = new Uint32Array(256), lightAt = (at: number): number => Math.round(data[at]! * 0.3 + data[at + 1]! * 0.59 + data[at + 2]! * 0.11), out = new Uint8ClampedArray(data);
+  let all = 0, low = 0, high = 255;
+  for (let at = 0; at < data.length; at += 4) if (data[at + 3]) { count[lightAt(at)]! += 1; all += 1; }
+  for (let sum = count[0]!; low < 255 && sum <= all * GIVEN_UP; sum += count[low]!) low += 1;
+  for (let sum = count[255]!; high > 0 && sum <= all * GIVEN_UP; sum += count[high]!) high -= 1;
+  const by = Math.min(MOST_CONTRAST, 255 / Math.max(1, high - low)), middle = (low + high) / 2;
+  if (by > 1) for (let at = 0; at < out.length; at += 4) for (let c = 0; c < 3; c += 1) out[at + c] = (data[at + c]! - middle) * by + 127.5;
+  return { width: from.width, height: from.height, data: out };
+}
+/** One view with its ruler in a dark band above and on the left; `line`: a mask of the same size whose rim is drawn over it; `isStrong`: with its contrast raised. */
+export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels, isStrong = false): Pixels {
+  const own = cut(from, box), part = onGreen(isStrong ? strong(own) : own), long = Math.max(part.width, part.height), by = Math.min(MOST_TIMES, edge / long);
   const shown = by <= 1 ? scaled(part, edge) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) });
   if (line) lineOver(shown, line, box);
   const out = blank(shown.width + SIDE, shown.height + BAND), kx = shown.width / part.width, ky = shown.height / part.height;

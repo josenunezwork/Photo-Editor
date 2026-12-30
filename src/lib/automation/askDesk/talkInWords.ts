@@ -20,7 +20,7 @@ const HOW = `**How you call a tool here.** What stands last is the newest: answe
 \`\`\`js
 const photo = await readPicture('mug.jpg');
 \`\`\`
-or {"tool": "look", "views": [{"of": "mug.jpg", "at": [100, 80, 600, 500], "line": "mask"}, {"of": "result", "against": "mug.jpg"}]}
+or {"tool": "look", "views": [{"of": "mug.jpg", "at": [100, 80, 600, 500], "line": "mask"}, {"of": "result", "against": "mug.jpg"}, {"of": "result", "at": [100, 80, 600, 500], "strong": true}]}
 or {"tool": "finish", "pictures": [{"kept": "result", "as": "mug.png"}], "say": "what was done", "open": "what is not right"}
 or {"tool": "ask", "question": "one question"}`;
 

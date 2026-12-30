@@ -185,7 +185,7 @@ export class Desk {
     for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) { const a = pixels.data[(y * pixels.width + x) * 4 + 3]!; if (a) out.data.set([255, 255, 255, a], ((y + top) * size.width + x + left) * 4); }
     return out;
   }
-  /** One or several views: `{of, at, against, line}` each. */
+  /** One or several views: `{of, at, against, line, strong}` each. */
   async look(input: unknown): Promise<DeskReply> {
     const wanted = Array.isArray(input) ? input as unknown[] : [input], all = wanted.slice(0, MOST_LOOKS), pictures: Shown[] = [], words: string[] = [], left: unknown[] = wanted.slice(MOST_LOOKS), most = this.job.mostShown ?? MOST_SHOWN;
     for (const one of all) {
@@ -196,7 +196,7 @@ export class Desk {
         const { against, at, line, of } = isRecord(one) ? one : { of: one, at: undefined, against: undefined, line: undefined }, now = await this.pictureOf(of), place = Array.isArray(at) && at.length === 4 && at.every((value) => typeof value === 'number' && Number.isFinite(value)) ? at as number[] : null, box = placeOf(place, now.pixels), where = `${now.name}, ${place ? `the place ${boxText(box)}` : `the whole, ${dimensionText(now.pixels.width, now.pixels.height)}`}`;
         const edge = all.length > 2 ? BESIDE_EDGE : VIEW_EDGE;
         if (typeof line === 'string' && line) pictures.push({ pixels: ruled(now.pixels, box, edge, await this.lineOf(line, now.pixels)), shows: `${where}, with the rim of ${line} as a line in magenta${NOT_SHARP}` });
-        else if (against === undefined || against === null || against === '') pictures.push({ pixels: ruled(now.pixels, box, edge), shows: where });
+        else if (against === undefined || against === null || against === '') pictures.push(isRecord(one) && one.strong === true ? { pixels: ruled(now.pixels, box, edge, undefined, true), shows: `${where}, its contrast raised` } : { pixels: ruled(now.pixels, box, edge), shows: where });
         else {
           const was = await this.pictureOf(against);
           if (was.pixels.width !== now.pixels.width || was.pixels.height !== now.pixels.height) {

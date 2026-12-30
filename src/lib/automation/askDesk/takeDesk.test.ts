@@ -73,6 +73,19 @@ describe('the desk', () => {
     expect(end.doubts.join()).toContain('before it was finished');
   });
   const kept = (name: string, level: number) => (_text: string, desk: DeskFiles): void => { for (const result of picture(name, 1, flat(level, 40))) desk.onResult(result); };
+  it('runs a program that came between the marks of a code block', async () => {
+    const ran: string[] = [], { task: one } = task([call('run', { program: '```js\nkeep(1)\n```' }), call('run', { program: 'const a = `x`;' }), call('ask', { question: 'Which?' })], (text) => { ran.push(text); });
+    await takeDesk(one);
+    expect(ran).toEqual(['keep(1)', 'const a = `x`;']);
+  });
+  it('lets the stronger one mend what was seen late, while there is still room for it', async () => {
+    const by: (string | undefined)[] = [], says = ['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A black rest"}]}', '{"faults":[]}', '{"faults":[]}'];
+    let level = 150;
+    const { task: one } = task([...Array.from({ length: 5 }, () => call('run', { program: 'x', look: [{ of: 'result' }] })), call('finish', done), call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], (_text, desk) => { for (const result of picture('result', 1, flat(level -= 10, 40))) desk.onResult(result); }, { usd: 0.1, ms: 60_000 });
+    const end = await takeDesk({ ...one, stronger: 'lead', talk: (...all) => { by.push(all[0].model); return one.talk(...all); }, freshEye: () => Promise.resolve({ text: says.shift()!, usd: 0 }) });
+    expect(by).toEqual([...Array.from({ length: 6 }, () => 'small'), 'lead', 'lead']);
+    expect(end.looks).toMatchObject([{ doubts: [] }]);
+  });
   const show = call('run', { program: 'x', look: [{ of: 'result' }] }), clean = '{"faults":[]}', rim = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}';
   const eye = (...says: string[]): DeskTask['freshEye'] => () => Promise.resolve({ text: says.shift() ?? clean, usd: 0 });
   it('asks once more after an answer that did not come, and gives the best state when none comes again', async () => {

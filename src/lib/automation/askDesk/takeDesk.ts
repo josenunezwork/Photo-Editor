@@ -41,7 +41,7 @@ export interface DeskTask extends DeskJob {
 }
 export interface DeskEnd extends Weighed { readonly usd: number; readonly turns: number; /** It did not finish by itself. */ readonly isCutOff: boolean }
 
-const VIEW = { type: 'object', properties: { of: { type: 'string', description: 'A given photo or a kept picture, by its name.' }, at: { type: 'array', items: { type: 'number' }, description: 'Only this place, enlarged: [left, top, right, bottom] in its own pixels. Without it the whole.' }, against: { type: 'string', description: 'Another one of the same size, such as the given photo: shows that, this and what differs.' }, line: { type: 'string', description: 'A kept mask or a thing cut out of it: its rim is drawn over the picture as a line, to see whether it runs where the thing ends.' } }, required: ['of'] };
+const VIEW = { type: 'object', properties: { of: { type: 'string', description: 'A given photo or a kept picture, by its name.' }, at: { type: 'array', items: { type: 'number' }, description: 'Only this place, enlarged: [left, top, right, bottom] in its own pixels. Without it the whole.' }, against: { type: 'string', description: 'Another one of the same size, such as the given photo: shows that, this and what differs.' }, line: { type: 'string', description: 'A kept mask or a thing cut out of it: its rim is drawn over the picture as a line, to see whether it runs where the thing ends.' }, strong: { type: 'boolean', description: 'With its contrast raised: shows a patch, a seam or a ring in a filled place that is too faint to notice.' } }, required: ['of'] };
 export const DESK_TOOLS: readonly Tool[] = [
   { name: 'run', description: 'Runs one JavaScript program over the photos and what is kept. It gives back what it printed, what it kept, or its mistake with the line.', input_schema: { type: 'object', properties: { program: { type: 'string', description: 'The body of an async function.' }, look: { type: 'array', items: VIEW, description: 'Up to six views of what it kept, shown at once with the answer.' } }, required: ['program'] } },
   { name: 'look', description: 'Shows given photos and kept pictures, whole or a place enlarged, or two of them against each other.', input_schema: { type: 'object', properties: { views: { type: 'array', items: VIEW, description: 'Up to six.' } }, required: ['views'] } },
@@ -52,7 +52,7 @@ export const DESK_TOOLS: readonly Tool[] = [
 export const saidOf = (reply: DeskReply): Said[] => [...(reply.words ? [{ is: 'words', text: reply.words } as const] : []), ...reply.pictures.flatMap(({ pixels, shows }: Shown): Said[] => [{ is: 'words', text: shows }, { is: 'picture', pixels }])];
 const MOST_TURNS = 80, EARLY = 0.7, LATE = 0.88, WORDLESS = 2;
 /** What is not right goes back while so little of the money and time is used, and so often at most. */
-const /** Looks by the large model, for one request, and up to which share of the money. */ MOST_STRICT = 2, STRICT_ROOM = 0.75, ROOM = 0.6, MOST_BACK = 3, MOST_NO = 2, MOST_LOOKED_AT = 4, MOST_CLOSE = 4;
+const /** Looks by the large model, for one request, and up to which share of the money. */ MOST_STRICT = 2, STRICT_ROOM = 0.75, /** Up to here it may go back once more: what is left is enough for a mend and a look. */ ROOM = 0.75, /** From here on a fault that somebody saw is for the stronger one, for the first one has had its time. */ HALF = 0.5, MOST_BACK = 3, MOST_NO = 2, MOST_LOOKED_AT = 4, MOST_CLOSE = 4;
 const NO_CLOSE = { places: [], isPair: false, ground: null };
 const boxText = ({ bottom, left, right, top }: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
 const plainName = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?)$/iu, '');
@@ -171,7 +171,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const given = isRecord(input) ? input : {};
     if (name === 'run') {
       if (typeof given.program !== 'string' || !given.program.trim()) return { words: 'run needs a program.', pictures: [], isError: true };
-      const ran = await desk.run(given.program), views = Array.isArray(given.look) && given.look.length ? await desk.look(given.look) : null;
+      const ran = await desk.run(unfenced(given.program)), views = Array.isArray(given.look) && given.look.length ? await desk.look(given.look) : null;
       tell();
       return views ? { ...ran, words: [ran.words, views.words].filter(Boolean).join('\n'), pictures: views.pictures } : ran;
     }
@@ -196,13 +196,15 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       return `About ${Math.round(used * 100).toString()} % of the money or time is used. Bring it to an end: mend only what the owner would send back.`;
     },
     isLast: () => isLast,
-    isStuck: () => seenBacks > 1 || noes > 0,
+    isStuck: () => seenBacks > 1 || noes > 0 || (seenBacks > 0 && share() >= HALF),
     pay: (more) => { usd += more; count += 1; desk.newTurn(); return { usd, turn: count }; },
     best: bestThere,
     nothing: () => wordsOnly('refuse', 'It did not come to a good end in the time and for the money that was agreed to, so your photo is as it was.', true),
   };
 }
 
+/** A program that came between the marks of a code block: they are no program, and it never ran for them. */
+export const unfenced = (program: string): string => /^\s*```[a-z]*[^\S\n]*\n([\s\S]*?)\n?\s*```\s*$/iu.exec(program)?.[1] ?? program;
 /** What a turn did, in a line. */
 export const lineOf = (blocks: readonly Block[]): string => `${textIn(blocks).replace(/\s+/gu, ' ').slice(0, 400)}${callsIn(blocks).map(({ input, name }) => ` [${name} ${JSON.stringify(input).slice(0, name === 'run' ? 160 : 400)}]`).join('')}`;
 
