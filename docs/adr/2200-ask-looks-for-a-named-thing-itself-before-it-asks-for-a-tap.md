@@ -1,4 +1,4 @@
-# ADR draft — Ask looks for a named thing itself before it asks for a tap
+# ADR 2200 — Ask looks for a named thing itself before it asks for a tap
 
 - Status: accepted
 - Date: 2026-12-29

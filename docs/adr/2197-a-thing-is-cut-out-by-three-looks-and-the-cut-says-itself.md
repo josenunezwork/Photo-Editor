@@ -1,4 +1,4 @@
-# A thing is cut out by three looks, and the cut says itself whether it can be used
+# ADR 2197 — A thing is cut out by three looks, and the cut says itself whether it can be used
 
 Status: draft. The tools are in `src/lib/automation/cutTool/`; nothing in the app calls them yet. Decided by lane askcut on
 29 December 2026.

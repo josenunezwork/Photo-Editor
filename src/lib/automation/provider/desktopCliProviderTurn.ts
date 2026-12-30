@@ -37,7 +37,7 @@ import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
  *
  * Kept rule 3: this module and the recording compile (`recorded/recordedModelCompile.ts`, which spends this same grant;
  * docs/adr/0275-draft-adr-a-recorded-automation-may-ask-the-person-s-own.md) are the only renderer callers of `host.ai.run` (pinned by its test), with
- * one more behind the Mac app's program switch: the writer of a program for a wish (`program/writeProgram.ts`, docs/adr/draft-askdoor.md),
+ * one more behind the Mac app's program switch: the writer of a program for a wish (`program/writeProgram.ts`, docs/adr/2198-a-model-the-person-has-connected-may-write-a-program-for-a.md),
  * which spends this grant, too. No MCP or agent tool reaches any of them: the grant needs a person's click.
  */
 

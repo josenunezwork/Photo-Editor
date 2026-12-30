@@ -677,8 +677,11 @@ describe('pooled batch conversion', () => {
         waiting.push(() => { active -= 1; resolve({ file: new File([ref.id], name), width: 10, height: 10 }); });
       });
     });
-    const drain = async () => {
-      for (let round = 0; round < 50; round += 1) {
+    /** Downloads start no more than nine in a second, so a run that waits its turn is drained until it is over. */
+    const drain = async (until?: Promise<unknown>) => {
+      let isOver = until === undefined;
+      void until?.finally(() => { isOver = true; });
+      for (let round = 0; round < 50 || !isOver; round += 1) {
         await new Promise(resolve => setTimeout(resolve, 0));
         waiting.splice(0).reverse().forEach(release => release());
       }
@@ -733,7 +736,7 @@ describe('pooled batch conversion', () => {
     vi.spyOn(encoding, 'downloadBlob').mockImplementation(() => undefined);
     const downloads = heldConversions();
     const delivered = run('downloads', folder().directory).result;
-    await downloads.drain();
+    await downloads.drain(delivered);
     expect((await delivered)?.summary.succeeded).toBe(8);
     expect(downloads.peak()).toBe(1);
   });

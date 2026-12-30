@@ -3,7 +3,7 @@
  * gear says so, what came out goes back, too, before it counts (writerGears.ts). The app and the runner that measures models
  * both call `writeProgram`; they differ only in who is asked.
  *
- * In the app that is the model the person has connected (docs/adr/draft-askdoor.md). This is the third caller of the desktop
+ * In the app that is the model the person has connected (docs/adr/2198-a-model-the-person-has-connected-may-write-a-program-for-a.md). This is the third caller of the desktop
  * turn's grant (desktopCliProviderTurn.ts): it is minted only in the person's click on the window that shows what is sent, for
  * one wish, one photo and one model, and each turn is spent before it leaves.
  */

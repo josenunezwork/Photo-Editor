@@ -1,4 +1,4 @@
-# A wish is told only what it needs
+# ADR 2206 — A wish is told only what it needs
 
 Status: accepted. Decided by the lane askpage on 29 December 2026, on the owner's word "half the tokens for the same results".
 

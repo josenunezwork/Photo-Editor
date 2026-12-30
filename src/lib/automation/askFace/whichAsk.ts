@@ -1,4 +1,4 @@
-/** Which Ask takes a typed sentence while the new Ask is on: `earlier` is the Ask panel's own way (docs/adr/draft-askdoor.md). No model is asked for it. */
+/** Which Ask takes a typed sentence while the new Ask is on: `earlier` is the Ask panel's own way (docs/adr/2198-a-model-the-person-has-connected-may-write-a-program-for-a.md). No model is asked for it. */
 export type WhichAsk = 'new' | 'earlier' | 'wait';
 
 /** Read right before the sentence goes. What only the panel understands (undo, export, a set, a question about its own work) it has taken before. */

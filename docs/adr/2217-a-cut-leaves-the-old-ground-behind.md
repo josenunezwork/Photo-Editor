@@ -1,4 +1,4 @@
-# A cut leaves the old ground behind
+# ADR 2217 — A cut leaves the old ground behind
 
 Status: draft. Lane edgeclean, 29 and 30 December 2026. Every cut by `cutTool` changes at its edge: one photo, a set, and Ask.
 

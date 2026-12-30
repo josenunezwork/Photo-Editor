@@ -1,4 +1,4 @@
-# A program that Ask wrote may run in a closed box in the Mac app
+# ADR 2215 — A program that Ask wrote may run in a closed box in the Mac app
 
 Status: draft, a prototype behind a switch that is off. Decided by lane codebox on 29 December 2026 on the owner's order
 to let Ask reach for code where code helps. It goes live only if lane askcode finds that it helps enough.

@@ -1,4 +1,4 @@
-# A model the person has connected may write a program for a wish
+# ADR 2198 — A model the person has connected may write a program for a wish
 
 Status: draft, behind the switch of draft-codebox.md (`--program-box`), which is off. Decided by lane askdoor on 29 December 2026,
 on the owner's order that Ask should reach for code where it has no command.

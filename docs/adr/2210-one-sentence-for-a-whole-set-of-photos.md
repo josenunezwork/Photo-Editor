@@ -1,4 +1,4 @@
-# One sentence for a whole set of photos
+# ADR 2210 — One sentence for a whole set of photos
 
 Status: proposed, off (no caller in the app yet). Lane askset, 29 December 2026.
 

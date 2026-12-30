@@ -1,4 +1,4 @@
-# One shared place for the program box
+# ADR 2218 — One shared place for the program box
 
 Status: draft. Decided by the owner on 29 December 2026, carried out by lane joinask.
 Amends the platform seam (`src/lib/platform/host/platformSeam.contract.test.ts`).

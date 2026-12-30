@@ -1,6 +1,6 @@
 // The `programBox` section: a closed process for a program that Ask wrote, on one file at a time. On by the person's choice in
 // Preferences (newAskChoice.ts) or, for tests, by starting the app with `--program-box`. When it is off, nothing of it is
-// opened or read. What may and may not happen: docs/adr/draft-codebox.md and docs/adr/draft-askswitch.md.
+// opened or read. What may and may not happen: docs/adr/2215-a-program-that-ask-wrote-may-run-in-a-closed-box-in-the-mac.md and docs/adr/2213-the-new-ask-has-a-setting-in-the-mac-app.md.
 
 import { readFileSync } from 'node:fs';
 import { totalmem } from 'node:os';

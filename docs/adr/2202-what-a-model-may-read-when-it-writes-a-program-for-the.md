@@ -1,4 +1,4 @@
-# What a model may read when it writes a program for the program box
+# ADR 2202 — What a model may read when it writes a program for the program box
 
 Status: draft, a developer's tool. What the app itself sends: draft-askdoor.md. Decided by lane askharness on 29 December 2026,
 on the owner's order to measure any model on the same wishes.

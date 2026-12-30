@@ -1,4 +1,4 @@
-# A cut is held against the colors of its ground before it calls itself good
+# ADR 2216 — A cut is held against the colors of its ground before it calls itself good
 
 Status: draft. `cutOut` does this for whoever calls it; the small eye and the paid outline are optional ports, and nothing in the app hands it either. Decided by lane cutedge on 29 December 2026.
 

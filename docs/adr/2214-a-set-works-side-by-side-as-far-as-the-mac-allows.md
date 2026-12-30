@@ -1,4 +1,4 @@
-# A set works side by side, as far as the Mac allows
+# ADR 2214 — A set works side by side, as far as the Mac allows
 
 Status: accepted (decided by the lane, 29 December 2026; the owner asked for big projects first, with the same results for no more money)
 

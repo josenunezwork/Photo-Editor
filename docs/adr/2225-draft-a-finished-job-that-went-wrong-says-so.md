@@ -1,4 +1,4 @@
-# Draft: a finished job that went wrong says so
+# ADR 2225 — Draft: a finished job that went wrong says so
 
 Status: draft, lane saysdone, 29 December 2026. The signs of our own code (1, 2) work wherever `writeProgram` does. The second look (3, 4) is in the app since the leader's decision of the same night (`askLook/again.ts`, called by both roads of Ask and by `runWishes.ts --looker`).
 

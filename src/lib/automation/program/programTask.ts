@@ -127,7 +127,7 @@ export function keptIn(text: string): number | null {
 }
 
 const STOPPED = 'It stopped';
-/** What a failure says to the writer: the kit's own sentence and what the program printed. Who may read it: docs/adr/draft-askharness.md. */
+/** What a failure says to the writer: the kit's own sentence and what the program printed. Who may read it: docs/adr/2202-what-a-model-may-read-when-it-writes-a-program-for-the.md. */
 export function happenedIn(error: ProgramBoxError, printed: string): string {
   const seen = printed ? ` It printed:\n${asData(printed)}` : ' It printed nothing.';
   const why = { time: `It took too long and was stopped: a program has ${countNoun(PROGRAM_BOX_LIMITS.seconds, 'second')}, and as long again after each new file it reads. Work on smaller pictures, or look at some of the files first.`, memory: 'It took more memory than this Mac can give it and was stopped. Keep fewer pictures at once, or smaller ones.', result: `Its result was refused: ${error.detail}.`, input: `This is too much for one program: ${countNoun(PROGRAM_BOX_LIMITS.files, 'file')} at most, and 480 MB for each.` }[error.code as 'time'] ?? asData(error.detail);

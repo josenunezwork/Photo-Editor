@@ -1,4 +1,4 @@
-# Ask keeps its word: one yes for what the card names, and nothing made is lost
+# ADR 2224 — Ask keeps its word: one yes for what the card names, and nothing made is lost
 
 Status: proposed, off (only in the Mac app started with `--program-box`). Lane roadfix, 29 December 2026. Builds on `draft-askroad.md`.
 
