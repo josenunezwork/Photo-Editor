@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { doneNote, doubtsOf, type DoneNote, type MadeFile } from '@/lib/automation/askLook/done';
 import { lookAt, type Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
-import { lookAtTold, toldOf, type ToldDoubt } from '@/lib/automation/askLook/told';
+import { lookAtTold, MOST_TOLD, toldOf, type ToldDoubt } from '@/lib/automation/askLook/told';
 import { weighed } from '@/lib/automation/askLook/weighed';
 import { NoAnswer, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { isList } from '@/lib/automation/programBox/manyNames';
@@ -25,7 +25,7 @@ import { finishedOf } from './finished';
 import type { Purse } from './purse';
 import { filesIn, readGiven } from './wishFolder';
 
-interface Seen { readonly outcome: ProgramBoxOutcome; readonly looks: readonly Looked[]; readonly made: readonly MadeFile[]; /** Of photos an answer speaks of; null when nobody could tell. */ readonly told: readonly ToldDoubt[] | null; /** What our own code still finds odd. */ readonly signs: readonly string[]; /** What has a doubt, and what nobody could look at. */ readonly inDoubt: number }
+interface Seen { readonly outcome: ProgramBoxOutcome; readonly looks: readonly Looked[]; readonly made: readonly MadeFile[]; /** Of photos an answer speaks of; null when nobody could tell. */ readonly told: readonly ToldDoubt[] | null; /** Photos beyond the first ones, which nobody looked at again. */ readonly beyond: number; /** What our own code still finds odd. */ readonly signs: readonly string[]; /** What has a doubt, and what nobody could look at. */ readonly inDoubt: number }
 interface Asked {
   readonly wish: string; readonly given: string; readonly first: ProgramBoxOutcome; readonly opened: ReadonlySet<string>;
   /** The file that asks the small model, what it finds in its surroundings (the key), and where questions, pictures and doubts are kept. */ readonly asker: string; readonly env: NodeJS.ProcessEnv; readonly purse: Purse; readonly desk: string;
@@ -58,7 +58,7 @@ export async function secondLook({ anew, asker, desk, env, first, given, kept, o
     const comesFrom = sourcesOf(names, givenNames), photos = toldOf(givenNames, outcome.answer!, outcome.results, lists);
     for (const result of outcome.results) if (!made.some(({ name }) => name === result.name)) made.push({ name: result.name, from: result.kind === 'move' ? result.from : comesFrom(result.name), change: result.kind === 'move' ? 'a new name' : 'new' });
     const told = photos.length ? await lookAtTold({ wish, answer: outcome.answer!, photos, lists, read: photoOf, ask: asked }) : [];
-    return { outcome, looks, made, told, signs, inDoubt: looks.filter(({ doubts }) => doubts === null || doubts.length > 0).length + signs.length + (told?.length ?? 1) };
+    return { outcome, looks, made, told, beyond: Math.max(0, photos.length - MOST_TOLD), signs, inDoubt: looks.filter(({ doubts }) => doubts === null || doubts.length > 0).length + signs.length + (told?.length ?? 1) };
   };
   const picturesIn = ({ results }: ProgramBoxOutcome): number => results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop').length;
   let best = await seeAll(first, kept), madeAnew = false;
@@ -75,6 +75,6 @@ export async function secondLook({ anew, asker, desk, env, first, given, kept, o
     return { name, why, picture: file };
   }));
   const more = [...best.signs.map((why) => ({ name: '', why, picture: null })), ...(best.told ?? []).map(({ name, why }) => ({ name, why, picture: null }))];
-  const words = [note.words, ...best.signs, ...(best.told ?? []).map(({ name, why }) => `Please look at ${name}: ${why}`), ...(best.told ? [] : ['Nobody has looked at the photos a second time.'])].filter(Boolean).join('\n');
+  const words = [note.words, ...best.signs, ...(best.told ?? []).map(({ name, why }) => `Please look at ${name}: ${why}`), ...(best.told ? [] : ['Nobody has looked at the photos a second time.']), ...(best.beyond ? [`Only the first ${MOST_TOLD.toString()} photos were looked at a second time.`] : [])].filter(Boolean).join('\n');
   return { outcome: best.outcome, rests: { ...note, words, doubts: [...doubts, ...more] }, look: best.inDoubt ? 'doubt' : madeAnew ? 'mended' : 'fine', usd };
 }
