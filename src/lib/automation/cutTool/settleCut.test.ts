@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 
-import { blank } from '@/lib/automation/askChain/picture';
+import { blank, cut } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import type { CutEye, CutEyeAsk } from './cutEye';
@@ -56,6 +56,7 @@ it('asks for the paid outline once, for a doubtful cut only where that was wishe
   const exact = vi.fn((part: Pixels) => finds((x, y) => plate(x, y) && !hole(x, y))(part, signal)), eye = says('thing', 'no'), whole = says('thing');
   await cutOut({ ...ask, eye, exact }, signal);
   await cutOut({ ...ask, eye: whole, exact, exactFor: 'doubtful' }, signal);
+  await cutOut({ ...ask, photo: cut(photo, { left: 0, top: 0, right: W, bottom: 200 }), box: { ...BOX, bottom: 200 }, exact, exactFor: 'doubtful' }, signal);
   expect(exact).not.toHaveBeenCalled();
   expect(await cutOut({ ...ask, exact, exactFor: 'doubtful' }, signal)).toMatchObject({ use: 'yes', report: { by: 'exact' } });
   expect(exact).toHaveBeenCalledTimes(1);

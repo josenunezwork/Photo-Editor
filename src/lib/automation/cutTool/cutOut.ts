@@ -88,7 +88,7 @@ export async function cutOut({ box, exact, exactFor = 'refused', eye, find, phot
     return best && last(best);
   };
   let made = await free();
-  // Where the photo itself ends the thing no paid outline is let in: it would be money for nothing.
+  // Where the photo itself ends the thing no paid outline is let in: it would be money for nothing. That it only reaches the end says less: a wrong cut does.
   if (exact && made?.use !== 'yes' && !made?.report.cutOff.length && (exactFor === 'doubtful' || tried.every(({ use }) => use === 'no'))) {
     const area = roomy(asked, 0.25, photo), clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked), how: Finish | null = mine && { photo, thing, asked, one: { ...mine, area, grid: GRID }, agrees: null, by: 'exact' }, raw = how && finished(how);
     signal.throwIfAborted();
