@@ -113,25 +113,35 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     return one;
   };
 
+  /** What a close look at each cut found plainly wrong with it. */
+  const flaws = new Map<string, string | null>(), isOver = new AbortController();
+  // One place is left for the writer of the program.
+  const lookAtCuts = async (names: readonly string[]): Promise<void> => { await each(names, AT_ONCE - 1, async (name) => { goesOn(); isOver.signal.throwIfAborted(); flaws.set(name, await ports.fault(name, owns.get(name) ?? null, sorted.get(name)!.what, signal)); }); };
+  // While the program is written: so the set hardly takes longer. One that ends without a program asks no further.
+  const lookedAtCuts = lookAtCuts(ready);
+  lookedAtCuts.catch(() => undefined);
+
   const about = setAbout(words, files.map((name) => ({ ...known.get(name)!, not: ready.includes(name) ? null : 'look' as const })), ready.filter((name) => sorted.get(name)!.lies).length, three, lists);
   const pictures = await Promise.all(three.map((name) => ports.small({ name }, OWN_EDGE)));
-  let program = '', wrong = 'You gave no whole ```js block.', earlier = '';
-  for (let left = PROGRAMS; ; left -= 1) {
-    if (left === 0) throw new SetError('no-program', 'It did not work, and mending it did not help. Nothing has changed. Say it in other words, then try again.', { cause: wrong });
-    program = programIn(await ports.ask({ for: 'program', page: `${page}\n\n${SET_PAGE}`, words: `# ${about}${earlier}`, pictures }, signal));
-    goesOn();
-    if (program) {
-      const tried: RunOne[] = [];
-      for (const name of three) tried.push(await run(program, name));
-      const faults = tried.flatMap((one) => (one.made === null ? [one] : [])), ofProgram = faults.find(({ isProgram }) => isProgram);
-      // Another program would not run either, so none is asked for.
-      if (faults.filter(({ isMac }) => isMac).length * 2 > three.length) throw new SetError('too-busy', 'This Mac is too busy right now. Start it again later: nothing is asked or made twice.');
-      // One photo that is too small is the photo's fault; two of three are the size's.
-      if (!ofProgram && faults.length * 2 <= three.length) break;
-      wrong = (ofProgram ?? faults[0]!).why;
+  const written = async (): Promise<string> => {
+    for (let left = PROGRAMS, wrong = 'You gave no whole ```js block.', earlier = ''; ; left -= 1) {
+      if (left === 0) throw new SetError('no-program', 'It did not work, and mending it did not help. Nothing has changed. Say it in other words, then try again.', { cause: wrong });
+      const program = programIn(await ports.ask({ for: 'program', page: `${page}\n\n${SET_PAGE}`, words: `# ${about}${earlier}`, pictures }, signal));
+      goesOn();
+      if (program) {
+        const tried: RunOne[] = [];
+        for (const name of three) tried.push(await run(program, name));
+        const faults = tried.flatMap((one) => (one.made === null ? [one] : [])), ofProgram = faults.find(({ isProgram }) => isProgram);
+        // Another program would not run either, so none is asked for.
+        if (faults.filter(({ isMac }) => isMac).length * 2 > three.length) throw new SetError('too-busy', 'This Mac is too busy right now. Start it again later: nothing is asked or made twice.');
+        // One photo that is too small is the photo's fault; two of three are the size's.
+        if (!ofProgram && faults.length * 2 <= three.length) return program;
+        wrong = (ofProgram ?? faults[0]!).why;
+      }
+      earlier = `\n\n## The program you wrote before\n\`\`\`js\n${program}\n\`\`\`\nIt stopped: ${wrong}\nWrite the whole program anew.`;
     }
-    earlier = `\n\n## The program you wrote before\n\`\`\`js\n${program}\n\`\`\`\nIt stopped: ${wrong}\nWrite the whole program anew.`;
-  }
+  };
+  const program = await written().catch((error: unknown) => { isOver.abort(); throw error; });
   tell({ kind: 'wrote', three });
 
   let done = 0;
@@ -152,6 +162,8 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
       // Nobody has seen it, so nobody says that it is right.
       for (const [n, name] of some.entries()) out.set(name, said.get(n + 1) ?? { ok: false, see: 'nobody has looked at it', bad: 1 });
     });
+    // What the close look at the cut has found stays, also where this one, three to a sheet, does not see it.
+    for (const [name, one] of out) { const flaw = flaws.get(name); if (flaw && one.bad < 2) out.set(name, { ok: false, see: flaw, bad: 2 }); }
     return out;
   };
   const oddOnes = (): Map<string, string> => {
@@ -160,6 +172,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     for (const [name, { made: { facts } }] of made) if (!facts) out.set(name, 'the product is not where it should be');
     return out;
   };
+  await lookedAtCuts;
   const seen = await look(ready.filter((name) => made.has(name))), odd = oddOnes();
   for (const [name, { bad, ok, see }] of seen) if (!ok && bad >= 2) toMend.set(name, see);
   for (const [name, why] of odd) if (!toMend.has(name)) toMend.set(name, why);
@@ -182,7 +195,9 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     const one = await run(program, name);
     if (one.made) made.set(name, one); else { second.set(name, one.why); back(name); }
   }
-  const redone = files.filter((name) => again.includes(name) && !second.has(name)), seenAgain = await look(redone), oddNow = oddOnes();
+  const redone = files.filter((name) => again.includes(name) && !second.has(name));
+  await lookAtCuts(redone);
+  const seenAgain = await look(redone), oddNow = oddOnes();
   for (const name of redone) {
     const now = seenAgain.get(name)!, before = seen.get(name), was = first.get(name);
     // The one with less wrong counts, not the newer one.

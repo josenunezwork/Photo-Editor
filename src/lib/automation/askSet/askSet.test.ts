@@ -48,8 +48,9 @@ function desk(over: { readonly run?: SetPorts['run']; readonly ask?: (ask: SetAs
       ask: (ask) => {
         asked.push(ask.for);
         const many = Number(/shows (\d+)/u.exec(ask.words)?.[1] ?? 0), all = (of: object): string => JSON.stringify(Array.from({ length: many }, (_, n) => ({ n: n + 1, ...of })));
-        return Promise.resolve(over.ask?.(ask) ?? { sort: all({ is: 'product', what: 'a ring', lies: false }), program: '```js\nanswer({say: "x"});\n```', look: all({ ok: true }), own: '{"leave": "hopeless"}' }[ask.for]);
+        return Promise.resolve(over.ask?.(ask) ?? { sort: all({ is: 'product', what: 'a ring', lies: false }), program: '```js\nanswer({say: "x"});\n```', look: all({ ok: true }), cut: "", own: '{"leave": "hopeless"}' }[ask.for]);
       },
+      fault: () => Promise.resolve(null),
       run: over.run ?? ((_program, name, { own }) => { ran.push(name); return Promise.resolve({ made: { name, facts: USUAL, kept: `${name}${own ? '.own' : ''}.jpg` }, say: '' }); }),
       record: { get: (key) => Promise.resolve(kept.get(key) ?? null), put: (key, one) => { kept.set(key, one); return Promise.resolve(); } },
     },

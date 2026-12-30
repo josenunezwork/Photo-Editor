@@ -6,9 +6,9 @@ import { isRecord } from '@/lib/guards';
 
 import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
 import { measureSetPhoto } from './measure';
-import { knowPhoto, type KnownPhoto } from './photoFacts';
+import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
 import { packCut, unpackCut, type KeptCut } from './keptCuts';
-import { cutProduct, type CutHands } from './productCut';
+import { cutProduct, lookAtCut, type CutHands } from './productCut';
 import type { Box, Own, PhotoFacts, Pixels, RunOne, SetPorts } from './types';
 import { SOFT_WORDS, whyNot } from './words';
 
@@ -82,6 +82,10 @@ export function setPorts(hands: SetHands): SetPorts {
     },
     small: async (from, edge) => smaller('name' in from ? await hands.load(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
     ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
+    async fault(name, own, thing, signal) {
+      const { known, photo } = await know(name, own ?? {}, signal);
+      return bringsItsCut(photo) ? null : lookAtCut(photo, known.cover, thing, ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words, pictures }, stop)), signal);
+    },
     async run(program, name, { lies, own }, signal): Promise<RunOne> {
       const { known, photo } = await know(name, own ?? {}, signal), { box: _box, near: _near, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
       const all = new Map<string, () => ProgramBoxGiven>([[`photo/${name}`, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
