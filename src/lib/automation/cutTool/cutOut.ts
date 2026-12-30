@@ -145,7 +145,7 @@ export async function cutByMask({ box, eye, photo, reaches, thing }: Pick<CutAsk
 
 /** Once more, by a finder that is told where the thing lies: what `samLooks` makes of its outlines, and nothing of the first try. */
 async function byOther({ eye, find, photo, sam, thing }: CutAsk, asked: Box, signal: AbortSignal): Promise<Cut> {
-  const one = sam ? await samLooks(photo, asked, thing, sam, find, signal) : null, how: Finish | null = one && { photo, thing, asked, one, agrees: one.agrees, by: 'sam' }, made = how && finished(how);
+  const one = sam ? await samLooks(photo, asked, thing, sam, find, signal, true) : null, how: Finish | null = one && { photo, thing, asked, one, agrees: one.agrees, by: 'sam' }, made = how && finished(how);
   return made ? chosen(await settled(made, how, [], eye ?? null, finished, signal)) : { ok: false, say: `A second finder did not see “${thing}” there either.` };
 }
 

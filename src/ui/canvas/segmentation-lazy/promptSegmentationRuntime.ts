@@ -5,6 +5,8 @@ import {
   REFINE_SAME_OBJECT, REFINE_TILE_AGREES, bestCandidateFor, deepestPoint, keepMarkJoined, maskBounds, mergeRefineTiles, pasteRefinePlane, refineBand, refineCropRect, refineTiles, resizeBinaryMask, snapMaskEdge,
   type RefineRect, type RefineTileAnswer,
 } from '@/lib/segmentation/sam2EdgeRefine';
+import { encodeBoxPrompt, type PromptBox } from '@/lib/segmentation/sam2BoxPrompt';
+import type { Sam2PromptConstants } from '@/lib/segmentation/sam2PromptEncode';
 import { settleStrands } from '@/lib/selection/strandEdge';
 import { fillSmallHoles, removeSmallIslands } from '@/lib/segmentation/sam2MaskSelection';
 import { loadWasmOnce } from './createLiteRtWorker';
@@ -207,6 +209,8 @@ export interface VisitedPicture {
   /** What the encoder makes of it: 64 x 64 places, one plane of them for each of its 256 numbers. */
   readonly map: Float32Array;
   decode(points: readonly PromptPoint[], read: ReadOutlines): Promise<void>;
+  /** The three raw outlines of what lies in a box, in pixels of the picture. */
+  inBox(box: PromptBox): Promise<{ readonly logits: Float32Array; readonly iou: Float32Array }>;
 }
 
 const shapeKey = (shape: ArrayLike<number>) => Array.from(shape).join('x');
@@ -592,7 +596,7 @@ export class PromptSegmentationRuntime {
     });
     try {
       const map = await this.enqueue(async () => new Float32Array(await embedding.byShape.get(shapeKey(PROMPT_OBJECT_MODEL.tensors.imageEmbedding))!.data()));
-      return await work({ map, decode: (points, read) => this.decodeInTurns(() => embedding, points, frame.width, frame.height, read, signal) });
+      return await work({ map, decode: (points, read) => this.decodeInTurns(() => embedding, points, frame.width, frame.height, read, signal), inBox: box => this.enqueue(async () => { signal?.throwIfAborted(); const state = await this.ready(signal); return this.runDecoder(state, embedding, encodeBoxPrompt(state.constants as Sam2PromptConstants, box, frame.width, frame.height), signal); }) });
     } finally { embedding.outputs.forEach(output => output.delete()); }
   }
 

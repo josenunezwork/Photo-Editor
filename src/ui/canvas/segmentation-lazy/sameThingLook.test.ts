@@ -19,6 +19,7 @@ const finder = {
   visit: (_frame, work) => work({
     map: Float32Array.from({ length: 256 * 64 * 64 }, (_, at) => (at < 64 * 64 && isThing((at >> 6) * 4 * THING_PLANE + (at % 64) * 4) ? 1 : 0)),
     decode: async (points, read) => { const logits = Float32Array.from({ length: CELLS }, (_, cell) => (isThing(cell) ? 4 : -4)); points.forEach((_, index) => read(index, logits, Float32Array.of(0.95))); },
+    inBox: () => Promise.reject(new Error('Not asked here.')),
   }),
 } as Pick<PromptSegmentationRuntime, 'visit'> as PromptSegmentationRuntime;
 /** The people model, whose six classes are nothing, hair, a body's skin, a face, clothes and other: how much it sees of each in a photo, and in an outline alone on grey. */

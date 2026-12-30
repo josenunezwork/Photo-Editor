@@ -1,4 +1,5 @@
 import { BehindHole } from './behindHole';
+import { readBox } from './boxReading';
 import { LocalSegmentationRuntime } from './localSegmentationRuntime';
 import { lookForPhotoThings } from './photoThingsLook';
 import { PromptSegmentationRuntime, promptUnavailableReason } from './promptSegmentationRuntime';
@@ -80,6 +81,11 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
       const { at, frame, print, wasmUrl } = request, finder = runtimeFor(wasmUrl);
       const found = at ? await thingUnderPoint(finder, peopleFor(wasmUrl), print, frame, at, signal) : await findSameThing(finder, peopleFor(wasmUrl), print, frame, signal);
       post({ id, kind: 'same-thing', found });
+      return;
+    }
+    case 'in-box': {
+      const outlines = await readBox(runtimeFor(request.wasmUrl), request.frame, request.box, signal);
+      post({ id, kind: 'in-box', outlines }, outlines.map(({ alpha }) => alpha.buffer as ArrayBuffer));
       return;
     }
     case 'behind-hole': {

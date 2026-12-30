@@ -3,9 +3,10 @@ import { createLiteRtWorker } from './createLiteRtWorker';
 import { fillModelYes } from '@/lib/segmentation/fillModelChoice';
 import { needsConnection } from '@/lib/segmentation/modelStart';
 import { promptObjectModelAllowed } from '@/lib/segmentation/promptObjectModelChoice';
+import type { PromptBox } from '@/lib/segmentation/sam2BoxPrompt';
 import type { ThingPrint } from '@/lib/segmentation/sameThing';
 import type {
-  PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptRefinedMask, PromptSegmentationReply, PromptSegmentationRequest, PromptThing, PromptThings, PromptUnavailableReason, SameThingFound,
+  PromptBoxOutline, PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptRefinedMask, PromptSegmentationReply, PromptSegmentationRequest, PromptThing, PromptThings, PromptUnavailableReason, SameThingFound,
 } from './promptSegmentationProtocol';
 
 export type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptOutcome, PromptPoint, PromptUnavailableReason } from './promptSegmentationProtocol';
@@ -230,6 +231,13 @@ export class PromptSegmentationClient {
     const { at, frame, print } = options;
     const reply = await this.request(id => ({ kind: 'same-thing', id, wasmUrl: this.wasmUrl(), frame, print, ...(at ? { at } : {}) }), options);
     return reply.kind === 'same-thing' ? { ok: true, value: reply.found } : failure(reply);
+  }
+
+  /** The readings of what lies in a box of a picture, the likeliest first (about 0.2 s). The resident photo stays. Never downloads. */
+  async inBox(options: { frame: PromptFrame; box: PromptBox; signal?: AbortSignal }): Promise<PromptOutcome<readonly PromptBoxOutline[]>> {
+    const { box, frame } = options;
+    const reply = await this.request(id => ({ kind: 'in-box', id, wasmUrl: this.wasmUrl(), frame, box }), options);
+    return reply.kind === 'in-box' ? { ok: true, value: reply.outlines } : failure(reply);
   }
 
   /**

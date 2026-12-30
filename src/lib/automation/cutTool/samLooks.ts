@@ -43,6 +43,8 @@ const BITE = 14, GOES_ON = 0.25;
 const FAINT = 8, BIT = 0.001;
 /** The free finder's mean cover, of 255, from which it is sure that a place is thing. */
 const SOLID = 200;
+/** What it covers less than this is half sure; and half the width of a half-sure band that is no soft edge any more, in cells of its grid. */
+const HALF_SURE = 235, PALE = 1.5;
 
 interface Reading { readonly cover: Uint8Array; /** Where SAM wavered. */ readonly torn: Uint8Array; readonly score: number; readonly weight: number; readonly isNamed: boolean }
 export interface SamFound extends Found { /** How far SAM's own two ways, or the free finder, say the same. */ readonly agrees: number; /** The free finder saw something with it that SAM did not count to it. */ readonly isLeftOut: boolean }
@@ -54,7 +56,7 @@ export async function placesNamed(photo: Pixels, thing: string, sam: SamFinder, 
 }
 
 /** The thing as SAM sees it, with the finest rim that is to be had; null where SAM is silent. */
-export async function samLooks(photo: Pixels, asked: Box, thing: string, sam: SamFinder, find: (part: Pixels, signal: AbortSignal) => Promise<Uint8Array>, signal: AbortSignal): Promise<SamFound | null> {
+export async function samLooks(photo: Pixels, asked: Box, thing: string, sam: SamFinder, find: (part: Pixels, signal: AbortSignal) => Promise<Uint8Array>, signal: AbortSignal, isAgain = false): Promise<SamFound | null> {
   const area = roomy(asked, ROOM, photo), part = cut(photo, area), small = scaled(part, SEES), by = small.width / part.width;
   const box: Box = { left: (asked.left - area.left) * by, top: (asked.top - area.top) * by, right: (asked.right - area.left) * by, bottom: (asked.bottom - area.top) * by };
   const inBox = await sam.inBox(small, box, signal);
@@ -74,7 +76,7 @@ export async function samLooks(photo: Pixels, asked: Box, thing: string, sam: Sa
   // Its first and its third answer to a box say the same only where it does not waver between a part and the whole.
   const boxed = readings.filter((one) => !one.isNamed), twice = boxed.length === WHOLES.length && boxed.every(({ score }) => score >= CERTAIN) ? sameCover(boxed[0]!.cover, boxed[1]!.cover, small.width) : 0;
   const others = readings.filter((one) => one.isNamed !== best.isNamed).map((one) => sameCover(one.cover, best.cover, small.width));
-  return { ...own, grid: FINDER_GRID, cover: drawn(own, free, part, small, asked), agrees: Math.max(twice, ...others, free ? sameAs(own, free) : 0), isLeftOut };
+  return { ...own, grid: FINDER_GRID, cover: drawn(own, free, part, small, asked, isAgain), agrees: Math.max(twice, ...others, free ? sameAs(own, free) : 0), isLeftOut };
 }
 
 const coverAt = (cover: Uint8Array, from: Size, to: Size): Uint8Array => { const gray: Pixels = { width: from.width, height: from.height, data: new Uint8ClampedArray(cover.length * 4) }; cover.forEach((value, p) => { gray.data[p * 4 + 3] = value; }); const { data } = sized(gray, to); return Uint8Array.from({ length: to.width * to.height }, (_, p) => data[p * 4 + 3]!); };
@@ -167,11 +169,11 @@ function sameCover(one: Uint8Array, other: Uint8Array, width: number): number {
 }
 
 /** SAM's thing with the openings in which the free finder sees the ground, and the free finder's rim where that is the same rim. */
-function drawn({ area, cover: line }: Found, free: Found | null, part: Pixels, small: Pixels, asked: Box): Uint8Array {
+function drawn({ area, cover: line }: Found, free: Found | null, part: Pixels, small: Pixels, asked: Box, isAgain: boolean): Uint8Array {
   if (!free) return line;
   const { height, width } = part, cover = line.slice(), near = grown(cover.map((value) => Number(value < 128)), width, height, Math.ceil(THIN * Math.max(width, height))), open = openIn(free, part, area, asked).map((value, p) => value & near[p]!), beside = grown(open, width, height, 2);
   for (let p = 0; p < cover.length; p += 1) if (beside[p]) cover[p] = Math.min(cover[p]!, free.cover[p]!);
-  const best = withFreeRim(line, cover, free.cover, width, height, Math.ceil(BAND * width / small.width));
+  const best = withFreeRim(line, cover, free.cover, width, height, Math.ceil(BAND * width / small.width), isAgain ? paleOf(free.cover, width, height) : null);
   // A strand that hangs on nothing is a bit of the old ground.
   const pieces = labelComponents(best.map((value) => Number(value > FAINT)), width, height), most = pieces.components.reduce((n, { pixels }) => Math.max(n, pixels), 0), bits = new Set(pieces.components.filter(({ pixels }) => pixels < most * BIT).map(({ id }) => id));
   const whole = best.map((value, p) => (value <= FAINT || bits.has(pieces.labels[p]!) ? 0 : value));
@@ -182,13 +184,18 @@ function drawn({ area, cover: line }: Found, free: Found | null, part: Pixels, s
   return whole.map((value, p) => (stays[p] ? value : opened[p]!));
 }
 
+/** Where the free finder is half sure over more than its own soft step, it draws no rim: a cut that was refused would keep its see-through band. */
+function paleOf(free: Uint8Array, width: number, height: number): Uint8Array {
+  return grown(free.map((value) => Number(value <= FAINT * 3 || value >= HALF_SURE)), width, height, Math.ceil(PALE * Math.max(width, height) / FINDER_GRID)).map((value) => 1 - value);
+}
+
 /**
  * The free finder draws on a grid four times as fine as SAM's: along SAM's line its rim is the better one, hair and links and all. That
  * holds only where it ends within the band as SAM does. Where it goes on past it, into the tray under the candle, or
  * has nothing yet inside of it, as in white on white, it tells of another edge, and SAM's own stays.
  */
-function withFreeRim(line: Uint8Array, own: Uint8Array, free: Uint8Array, width: number, height: number, band: number): Uint8Array {
+function withFreeRim(line: Uint8Array, own: Uint8Array, free: Uint8Array, width: number, height: number, band: number, pale: Uint8Array | null): Uint8Array {
   const on = line.map((value) => Number(value >= 128)), off = on.map((value) => 1 - value), out = grown(on, width, height, band), into = grown(off, width, height, band), farOut = grown(on, width, height, band + 2), farInto = grown(off, width, height, band + 2);
-  const other = on.map((_, p) => Number((farOut[p] && !out[p] && free[p]! >= 128) || (farInto[p] && !into[p] && free[p]! < 128))), doubt = evenOut(Float32Array.from(grown(other, width, height, band * 2)), width, height, band);
+  const other = on.map((_, p) => Number(pale?.[p] === 1 || (farOut[p] && !out[p] && free[p]! >= 128) || (farInto[p] && !into[p] && free[p]! < 128))), doubt = evenOut(Float32Array.from(grown(other, width, height, band * 2)), width, height, band);
   return own.map((value, p) => (out[p] && into[p] ? Math.round(value * doubt[p]! + free[p]! * (1 - doubt[p]!)) : value));
 }
