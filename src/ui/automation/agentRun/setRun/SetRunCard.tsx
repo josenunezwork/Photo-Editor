@@ -14,7 +14,7 @@ const WORKING = energyView('working'), LINE = 'break-words text-[13px] leading-5
 /** Under the person's sentence: how many photos, what goes to Claude and what it costs; then how far it is. The results are on the grid. */
 export function SetRunCard({ job }: { readonly job: SetRunJob }) {
   const { looks } = askParts();
-  const { end, isUnderWay, show, step, trouble, usd } = job.useView(), project = useLibraryStore(({ projects }) => projects.find(({ id }) => id === job.projectId)?.name ?? ''), [seconds, setSeconds] = useState(0);
+  const { end, isUnderWay, replaces, show, step, trouble, usd } = job.useView(), project = useLibraryStore(({ projects }) => projects.find(({ id }) => id === job.projectId)?.name ?? ''), [seconds, setSeconds] = useState(0);
   useEffect(() => {
     if (show !== 'working') return undefined;
     const from = Date.now(), timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - from) / 1000)), 1000);
@@ -27,6 +27,7 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
       <p data-set-run-title="true" className={`${LINE} font-medium`}>{COPY.title(job.photos.length, project)}</p>
       <p className={LINE}>{COPY.goes}</p>
       <p data-set-run-price="true" className={LINE}>{isUnderWay ? COPY.again : COPY.price(job.photos.length)}</p>
+      {replaces === null ? null : <p data-set-run-replaces="true" className={LINE}>{COPY.replaces(replaces)}</p>}
       {job.leftOut > 0 ? <p className={NOTE}>{COPY.leftOut(job.leftOut)}</p> : null}
       {said}
       <div data-ask-pill-avoid="true" className="grid gap-1">

@@ -21,6 +21,9 @@ result that is not wanted and a wish that failed were said in different words on
 6. **One price line.** "About 1 cent of your Claude plan, never more than 9 cents." Five cents before the limit no question
    is sent any more, because up to four may be on their way.
 7. **The same words:** Back, Send, Stop, Keep, Undo, Discard, and the same sentence when no program came to a result.
+8. **No unkept set goes without a word.** Other words on a project whose last set is not kept discard it: the card says so,
+   with that set's words, before Send. The same words after a photo changed discard nothing, and what is known of the other
+   photos is not asked again. What nobody kept for seven days goes when Ask opens, also with the switch off by then.
 
 ## What still differs, on purpose
 - The bar lies under the open photo or the chosen files. A set has its card in Ask and its results on the project's grid,

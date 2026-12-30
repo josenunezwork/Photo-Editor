@@ -17,7 +17,7 @@ import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { mostCentsFor, SET_RUN_COPY as COPY } from './setRunCopy';
 import { setPhotos } from './setRunPhotos';
-import { findSet, forgetSet, saveSet, setRunStore } from './setRunStore';
+import { findSet, forgetSet, saveSet, setRunStore, type SetRow } from './setRunStore';
 
 export const MOST_PHOTOS = 100;
 /** The engine takes four questions at a time. */
@@ -33,6 +33,8 @@ export interface SetPhoto { readonly name: string; readonly ref: LibraryDocument
 export interface SetRunView {
   readonly show: 'card' | 'working' | 'stopped' | 'ended';
   readonly isUnderWay: boolean;
+  /** The words of another set of this project that is not kept yet: Send discards it, and the card says so before. */
+  readonly replaces: string | null;
   readonly step: string;
   readonly done: number;
   /** Names of the photos that are made. */
@@ -45,6 +47,8 @@ export interface SetRunStart { readonly projectId: string; readonly photos: read
 export type SetRunJob = ReturnType<typeof createSetRun>;
 
 const lockName = (projectId: string): string => `${scopedResourceName(PROCESS_RESOURCE_NAMES.askSetJob)}:${projectId}`;
+/** The person's words of a set that was begun; empty when nobody can read them. */
+const sentenceOf = ({ words }: SetRow): string => { try { const [said] = JSON.parse(words) as unknown[]; return typeof said === 'string' ? said : ''; } catch { return ''; } };
 const isNoRoom = (error: unknown): boolean => isRecord(error) && error.name === 'QuotaExceededError';
 /** The run and the engine say what is wrong in plain words; a fault of the code or of the browser says it in its own. */
 const isForAPerson = (error: unknown): error is Error => error instanceof Error && error.message !== '' && ![TypeError, RangeError, ReferenceError, DOMException].some((kind) => error instanceof kind);
@@ -57,13 +61,13 @@ const orStopped = <T>(work: Promise<T>, signal: AbortSignal): Promise<T> => new 
 
 export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>) {
   const { photos, projectId, words } = start, store = setRunStore(projectId), refs = new Map(photos.map(({ name, ref }) => [name, ref])), files = setPhotos(refs, store);
-  const useView = create<SetRunView>(() => ({ show: 'card', isUnderWay: false, step: '', done: 0, made: new Set(), usd: 0, trouble: null, end: null })), set = useView.setState, view = useView.getState;
+  const useView = create<SetRunView>(() => ({ show: 'card', isUnderWay: false, replaces: null, step: '', done: 0, made: new Set(), usd: 0, trouble: null, end: null })), set = useView.setState, view = useView.getState;
   /** The same words for the same photos in the same versions. */
   const what = JSON.stringify([words, photos.map(({ name, ref: { id, revisionAtAdd, source } }) => [name, id, source.kind === 'snapshot' ? source.tileDocumentId : null, revisionAtAdd ?? null])]);
   const cuts = new Map<string, KeptCut>(), held = new Map<string, string>(), pending = new Map<string, Promise<string>>(), ms: Partial<Record<SetStep, number>> = {}, gone = new AbortController();
   let stop = new AbortController(), last: Promise<unknown> = Promise.resolve(), isDropped = false, hasNoModel = false, going = 0;
   const free: (() => void)[] = [];
-  void findSet(projectId).then((row) => { if (row?.words === what) set({ isUnderWay: true, usd: Math.max(view().usd, row.usd) }); }).catch(() => undefined);
+  void findSet(projectId).then((row) => { if (row?.words === what) set({ isUnderWay: true, usd: Math.max(view().usd, row.usd) }); else if (row && row.usd > 0 && sentenceOf(row) !== words) set({ replaces: sentenceOf(row) }); }).catch(() => undefined);
 
   /** Kept with the set: a window that was closed in the middle goes on with what was paid, and with the limit on it. */
   const remember = (): Promise<void> => saveSet({ id: projectId, words: what, at: Date.now(), usd: view().usd }).catch(() => undefined);
@@ -100,8 +104,8 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
 
   async function run(signal: AbortSignal): Promise<void> {
     const row = await findSet(projectId).catch(() => null);
-    // Another set of this project, or other versions of its photos: nothing of it is of use here.
-    if (row && row.words !== what) await forgetSet(projectId).catch(() => undefined);
+    // Another set of this project: the card has said that it goes. Where only a photo has changed, what is known of the others still holds.
+    if (row && sentenceOf(row) !== words) await forgetSet(projectId).catch(() => undefined);
     if (row?.words === what) set({ usd: Math.max(view().usd, row.usd) });
     await remember();
     const [tool, { setPorts }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('@/lib/automation/cutTool/samCutFinder')]), sam = await samCutFinder(), ports = setPorts({

@@ -9,6 +9,7 @@ vi.mock('@/lib/automation/askSet/runSet', async (original) => ({ ...await origin
 
 import { SET_RUN_COPY } from './setRunCopy';
 import { createSetRun, type SetTools } from './setRunJob';
+import { findSet, forgetOldSets, saveSet, SET_RUN_DB_NAME, setRunStore } from './setRunStore';
 import { asksForOneLook } from './setRunWords';
 
 /** The browser's locks as one page after the other sees them. */
@@ -25,8 +26,8 @@ function locks() {
 const ref = (id: string): LibraryDocumentRef => ({ id, title: id, source: { kind: 'snapshot', tileDocumentId: `tile-${id}`, fidelity: 'editable' } }) as unknown as LibraryDocumentRef;
 const question = (words: string): SetAsk => ({ for: 'look', page: 'page', words, pictures: [] });
 let count = 0;
-function job(ask: SetTools['ask'], projectId = `project-${(count += 1).toString()}`) {
-  return createSetRun({ projectId, leftOut: 0, words: 'one look', photos: [{ name: '001.jpg', ref: ref('a') }, { name: '002.jpg', ref: ref('b') }] }, () => Promise.resolve({ box: {} as SetTools['box'], page: '', ask }));
+function job(ask: SetTools['ask'], projectId = `project-${(count += 1).toString()}`, words = 'one look', second = 'b') {
+  return createSetRun({ projectId, leftOut: 0, words, photos: [{ name: '001.jpg', ref: ref('a') }, { name: '002.jpg', ref: ref(second) }] }, () => Promise.resolve({ box: {} as SetTools['box'], page: '', ask }));
 }
 const end = { program: '', three: [], rows: [], say: 'Done.' };
 
@@ -72,6 +73,34 @@ describe('one look for a set', () => {
     // It is one set: what the other window paid is told here, and counts for the limit.
     expect(there.useView.getState()).toMatchObject({ show: 'ended', usd: 0.01 });
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('says before Send that a set with other words goes, and takes what is known along when only a photo changed', async () => {
+    const ask = vi.fn(async () => ({ text: 'a ring', usd: 0.01 }));
+    held.runSet.mockImplementation(async (_job, _page, ports, signal) => { await ports.ask(question('what is this?'), signal); return end; });
+    await job(ask, 'again').send();
+    const changed = job(ask, 'again', 'one look', 'another version');
+    await changed.send();
+    expect(changed.useView.getState()).toMatchObject({ show: 'ended', replaces: null });
+    expect(ask).toHaveBeenCalledTimes(1);
+    await saveSet({ ...(await findSet('again'))!, usd: 0.01 });
+    const other = job(ask, 'again', 'all on blue');
+    await vi.waitFor(() => { expect(other.useView.getState().replaces).toBe('one look'); });
+    expect(await findSet('again')).toMatchObject({ usd: 0.01 });
+    await other.send();
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('forgets a set that nobody kept for seven days, and no younger one', async () => {
+    // The hook that every start of Ask runs looks for the database by this name, to load nothing where there is none.
+    expect(SET_RUN_DB_NAME).toBe('gimpshop-ask-set');
+    const day = 24 * 60 * 60 * 1000, now = Date.now();
+    await saveSet({ id: 'old', words: '[]', at: now - 8 * day, usd: 0.02 });
+    await setRunStore('old').putAnswer('key', 'an answer');
+    await saveSet({ id: 'young', words: '[]', at: now - 6 * day, usd: 0.02 });
+    await setRunStore('young').putAnswer('key', 'an answer');
+    await forgetOldSets(now);
+    expect([await setRunStore('old').answer('key'), await setRunStore('young').answer('key')]).toEqual([null, 'an answer']);
   });
 
   it('says in plain words why it stopped, and never in those of the code', async () => {

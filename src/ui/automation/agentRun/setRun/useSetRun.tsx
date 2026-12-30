@@ -11,6 +11,8 @@ const never = (): (() => void) => () => undefined, nothing = (): null => null;
 /** Hears a sentence that asks for one look over a set. The one part of it that Ask always loads: with the switch off it takes no sentence, shows nothing and loads nothing. */
 export function useSetRun(targets: () => Parameters<Hears>[1]) {
   const isOn = useProgramBoxWindow(({ on }) => on), [parts, setParts] = useState<Parts | null>(null), store = parts?.useSetRunDesk;
+  // A set not kept goes after seven days, also when the switch is off by now. Where none was ever made, nothing is loaded.
+  useEffect(() => { void (globalThis as { readonly indexedDB?: Partial<IDBFactory> }).indexedDB?.databases?.().then(async (all) => { if (all.some(({ name }) => name === 'gimpshop-ask-set')) await (await import('./setRunStore')).forgetOldSets(); }).catch(() => undefined); }, []);
   useEffect(() => {
     // On a project no canvas has asked for it yet.
     if (!isOn) return askProgramBoxSwitch();

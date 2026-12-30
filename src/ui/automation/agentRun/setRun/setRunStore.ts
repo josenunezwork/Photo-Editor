@@ -18,11 +18,15 @@ const read = <T>(part: (typeof PARTS)[number], key: IDBValidKey): Promise<T | nu
 const write = (part: (typeof PARTS)[number], key: IDBValidKey, value: unknown): Promise<void> => db.transact(part, 'readwrite', async (tx) => { await idbRequestResult(tx.objectStore(part).put(value, key), 'Not stored.'); });
 function erase(tx: IDBTransaction, id: string): void { tx.objectStore('sets').delete(id); for (const part of PARTS) tx.objectStore(part).delete(IDBKeyRange.bound([id], [id, []])); }
 
+/** Those past their seven days go, whoever looks. */
+const liveSets = async (tx: IDBTransaction, now: number): Promise<SetRow[]> => {
+  const all = await idbRequestResult(tx.objectStore('sets').getAll() as IDBRequest<SetRow[]>, 'Not read.');
+  return all.filter((one) => { const isLive = now - one.at <= KEPT_MS; if (!isLive) erase(tx, one.id); return isLive; });
+};
+export const forgetOldSets = (now = Date.now()): Promise<void> => db.transact(ALL, 'readwrite', async (tx) => { await liveSets(tx, now); });
 /** `id` is the project's. */
 export const findSet = (id: string, now = Date.now()): Promise<SetRow | null> => db.transact(ALL, 'readwrite', async (tx) => {
-  const all = await idbRequestResult(tx.objectStore('sets').getAll() as IDBRequest<SetRow[]>, 'Not read.');
-  for (const one of all) if (now - one.at > KEPT_MS) erase(tx, one.id);
-  const mine = all.find((one) => one.id === id && now - one.at <= KEPT_MS);
+  const mine = (await liveSets(tx, now)).find((one) => one.id === id);
   return mine ? { ...mine, usd: Number.isFinite(mine.usd) ? mine.usd : 0 } : null;
 });
 export const saveSet = (row: SetRow): Promise<void> => db.transact('sets', 'readwrite', async (tx) => { await idbRequestResult(tx.objectStore('sets').put(row), 'Not stored.'); });

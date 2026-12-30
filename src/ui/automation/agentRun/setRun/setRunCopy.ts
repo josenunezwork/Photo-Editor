@@ -13,6 +13,7 @@ export const SET_RUN_COPY = {
   goes: 'Your words and small pictures of these photos and of the results go to your own Claude account. The photos themselves stay on this Mac, and so do their names.',
   price: (photos: number) => `About ${moneyText(centsFor(photos) / 100)} of your Claude plan, never more than ${moneyText(mostCentsFor(photos) / 100)}. It takes ${minutes(photos)}.`,
   again: 'This set was begun before. It goes on where it was: what Claude has answered is not asked again.',
+  replaces: (words: string) => `An earlier set of this project is not kept yet${words ? `: “${words}”` : ''}. Send discards it. To go on with it, say its words again.`,
   leftOut: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} changes that are not saved yet, and ${count === 1 ? 'is' : 'are'} left out.`,
   send: 'Send', back: 'Back', stop: 'Stop', goOn: 'Go On', drop: 'Discard',
   tooMany: (most: number) => `One look works for up to ${countNoun(most, 'photo')} at a time. Select fewer on the grid, then say it again.`,
