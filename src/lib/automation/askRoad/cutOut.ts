@@ -36,7 +36,7 @@ A pixel or two at the edge does not matter; a missing handle, a piece of the gro
 const WHICH = `You look at one thing in a photo. The first picture is the photo there, the second the same with a thin pink outline around what a program found.
 Say what lies inside the pink outline, and whether that is the thing that was asked for. Somebody else checks how well the outline follows its edge: a rough edge, a nick or a sliver of the ground does not matter here. What a thing holds, wears or has printed on it belongs to it.
 Answer with one JSON object and nothing else, in this order:
-{"inside": "each separate thing that lies inside the pink outline, as you see it yourself", "is": "it" when that is the thing that was asked for, "other" when it is another thing, "larger" when the outline holds a larger thing of which only a piece was asked for, "more" when it is that thing and a second one that was not asked for lies inside as well, "part" when a piece of it is outside, "solid": true, or false when one can see through the thing}`;
+{"inside": "each separate thing that lies inside the pink outline, as you see it yourself", "is": "it" when that is the thing that was asked for, "other" when it is another thing, "larger" when the outline holds a larger thing of which only a piece was asked for, "more" when it is that thing and beside it a second one that the words do not name and that does not belong to it, "part" when a piece of it is outside, "made of": "its material, in a few words", "clear": true when any part of it is clear glass, clear plastic, gauze, lace, mesh or open wire, false for cloth, leather, metal, wood, card and all else}`;
 
 const NOBODY = 'Nobody could say whether its outline is right.';
 
@@ -55,7 +55,7 @@ function readWhich(answer: string): WhichLook | null {
   let raw: unknown;
   try { raw = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { return null; }
   if (!isRecord(raw) || typeof raw.is !== 'string') return null;
-  return { isIt: raw.is === 'it', isSolid: raw.solid === true, inside: String(raw.inside).slice(0, 300) };
+  return { isIt: raw.is === 'it', isSolid: raw.clear === false, inside: String(raw.inside).slice(0, 300) };
 }
 
 const boxOf = ({ left, pixels: { height, width }, top }: Laid): Box => ({ left, top, right: left + width, bottom: top + height });

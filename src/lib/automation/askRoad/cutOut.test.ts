@@ -10,7 +10,7 @@ async function asksForAnOutline(look: { whole: boolean; only: boolean }): Promis
   const photo = blank(200, 200), pixels = blank(120, 100), paint = vi.fn(() => Promise.resolve({ patch: blank(1, 1), usd: 0.06 }));
   photo.data.fill(255); pixels.data.fill(255);
   const free = { ok: true, use: 'look', say: ['x'], thing: 'drum', left: 0, top: 50, pixels, report: { cutOff: ['left'], unsureInside: 0, foot: null, box: { left: 0, top: 50, right: 120, bottom: 150 } } };
-  const ports = { cutout: vi.fn(), cut: () => Promise.resolve(free), paint, ask: ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: JSON.stringify(page.startsWith('You check') ? { why: 'y', whole: look.whole ? 'yes' : 'no', only: look.only ? 'yes' : 'no' } : { inside: 'a drum', is: 'it', solid: true }) }) } as unknown as ToolPorts;
+  const ports = { cutout: vi.fn(), cut: () => Promise.resolve(free), paint, ask: ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: JSON.stringify(page.startsWith('You check') ? { why: 'y', whole: look.whole ? 'yes' : 'no', only: look.only ? 'yes' : 'no' } : { inside: 'a drum', is: 'it', clear: false }) }) } as unknown as ToolPorts;
   await cutOut({ photo, words: 'the drum', box: { left: 0, top: 40, right: 140, bottom: 160 } }, ports, new AbortController().signal);
   return paint.mock.calls.length > 0;
 }
@@ -34,7 +34,7 @@ it('fills what is half there in a solid thing before it is looked at part by par
   // A speck of its print that was taken for ground, and what is half there beside it.
   const speck = (30 * 120 + 60) * 4 + 3; pixels.data[speck] = 0; pixels.data[speck + 8] = 120;
   const free = { ok: true, use: 'look', say: ['x'], thing: 'soap', left: 40, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
-  const run = (whole: string) => cutOut({ photo, words: 'the soap', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), paint, ask: ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: JSON.stringify(page.includes('"whole": "yes"') ? { why: 'a corner is missing', whole, only: 'yes' } : { inside: 'soap', is: page.includes('"larger"') ? 'it' : true, see: 'y', whole: true, only: true, solid: true }) }) } as unknown as ToolPorts, new AbortController().signal);
+  const run = (whole: string) => cutOut({ photo, words: 'the soap', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), paint, ask: ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: JSON.stringify(page.includes('"whole": "yes"') ? { why: 'a corner is missing', whole, only: 'yes' } : { inside: 'soap', is: page.includes('"larger"') ? 'it' : true, see: 'y', whole: true, only: true, solid: true, clear: false }) }) } as unknown as ToolPorts, new AbortController().signal);
   const good = await run('yes');
   expect([...[inside, speck, speck + 8].map((at) => good.ok && good.made.pixels.data[at]), paint.mock.calls.length]).toEqual([255, 255, 255, 0]);
   await run('no');
@@ -68,7 +68,7 @@ it('refuses a free cut of another thing, and one nobody could compare part by pa
   const photo = blank(200, 200), pixels = blank(120, 100);
   photo.data.fill(255); pixels.data.fill(255);
   const free = { ok: true, use: 'look', say: ['x'], thing: 'drum', left: 40, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
-  const made = async (is: string, second: string): Promise<boolean> => (await cutOut({ photo, words: 'the drum', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), ask: ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: page.startsWith('You check') ? second : JSON.stringify({ inside: 'a drum', is, solid: true }) }) } as unknown as ToolPorts, new AbortController().signal)).ok;
+  const made = async (is: string, second: string): Promise<boolean> => (await cutOut({ photo, words: 'the drum', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), ask: ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: page.startsWith('You check') ? second : JSON.stringify({ inside: 'a drum', is, clear: false }) }) } as unknown as ToolPorts, new AbortController().signal)).ok;
   const yes = '{"why":"nothing","whole":"yes","only":"yes"}';
   expect([await made('it', yes), await made('other', yes), await made('larger', yes), await made('it', 'I cannot tell')]).toEqual([true, false, false, false]);
 });
