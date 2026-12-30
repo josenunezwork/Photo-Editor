@@ -27,7 +27,7 @@ it('never hands out the photo as it was with words that something was done, but 
 
 it('gives the good ones of several and names the one that is held back', () => {
   const { outcome } = withoutHeld(end(['a.png', 'b.png']), judged({ emptied: new Set(['a.png']) }));
-  expect([outcome.results.map(({ name }) => name), outcome.answer?.did, outcome.answer?.say.includes('Left out: a.png')]).toEqual([['b.png'], 'done', true]);
+  expect([outcome.results.map(({ name }) => name), outcome.answer?.did, outcome.answer?.say.startsWith('1 of 2 pictures came out well. Left out: a.png')]).toEqual([['b.png'], 'done', true]);
 });
 
 it('holds an outline by hand only against the photo it was drawn on', () => {

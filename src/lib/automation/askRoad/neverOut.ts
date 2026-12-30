@@ -81,7 +81,8 @@ export function withoutHeld<T extends { readonly outcome: ProgramBoxOutcome; rea
   const left = results.filter(({ name }) => !held.has(name)), [[, why]] = [...held] as [[string, string]];
   // What is no picture tells of pictures that are not there any more.
   if (!left.some(({ kind }) => kind === 'picture')) return { ...end, looks: [], outcome: { ...end.outcome, results: [], answer: { did: 'refuse', value: null, say: why } } };
-  return { ...end, looks: end.looks.filter(({ name }) => !held.has(name)), outcome: { ...end.outcome, results: left, answer: { ...answer, say: `${ended(answer.say)} Left out: ${[...held].map(([name, said]) => `${name}. ${said}`).join(' ')}` } } };
+  // The program's own words are of all of them, and not true any more.
+  return { ...end, looks: end.looks.filter(({ name }) => !held.has(name)), outcome: { ...end.outcome, results: left, answer: { ...answer, say: `${left.filter(({ kind }) => kind === 'picture').length.toString()} of ${results.filter(({ kind }) => kind === 'picture').length.toString()} pictures came out well. Left out: ${[...held].map(([name, said]) => `${name}. ${said}`).join(' ')}` } } };
 }
 
 /** Nothing came of any program: what stood in the way, and what to do, never silence. */
