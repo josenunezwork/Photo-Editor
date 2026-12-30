@@ -105,6 +105,8 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     if (!mine) { mine = send(ask, key, tool).finally(() => { pending.delete(key); }); pending.set(key, mine); mine.catch(() => undefined); }
     return orStopped(mine, signal);
   }
+  /** A photo that cannot be read costs itself alone. */
+  const orGone = <T>(read: (name: string) => Promise<T>) => (name: string): Promise<T> => read(name).catch((cause: unknown) => { throw new PhotoGone(name, { cause }); });
   const timed = async <T>(step: SetStep, work: () => Promise<T>): Promise<T> => { const from = performance.now(); try { return await work(); } finally { ms[step] = (ms[step] ?? 0) + performance.now() - from; } };
   function heard(event: SetEvent): void {
     if (event.kind === 'cut') set({ step: work === 'once' ? COPY.once.reads(event.done, event.of) : COPY.steps.cut(event.done, event.of) });
@@ -133,7 +135,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     const job = { words, files: photos.map(({ name }) => name), lists: [] }, tellOf = (event: SetEvent): void => { if (!signal.aborted) heard(event); };
     const making = work === 'look' ? runSet(job, tool.page, ports, signal, tellOf) : (async () => {
       const [{ onceForAll }, { onceHands }] = await Promise.all([import('@/lib/automation/askSet/onceForAll'), import('./onceHands')]);
-      return onceForAll(job, await onceHands({ words, page: tool.page, asks: tool.asks, box: tool.box, store, ports, files: { ...files, load: (name) => files.load(name).catch((cause: unknown) => { throw new PhotoGone(name, { cause }); }) }, ask: async (one, given) => ({ text: await asked(one, given, tool), usd: 0, ms: 0 }) }), signal, tellOf);
+      return onceForAll(job, await onceHands({ words, page: tool.page, asks: tool.asks, box: tool.box, store, ports, files: { ...files, load: orGone(files.load), print: orGone(files.print) }, ask: async (one, given) => ({ text: await asked(one, given, tool), usd: 0, ms: 0 }) }), signal, tellOf);
     })();
     const end = await orStopped(making, signal).finally(close);
     set({ show: 'ended', end, step: '' });
