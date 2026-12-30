@@ -34,6 +34,17 @@ it('lays nothing back that came along with a kept thing, and keeps its inside to
   expect(at(made.made, 20, 20)).toEqual(at(held, 20, 20));
 });
 
+it('keeps the inside of frosted glass, too, whose cover is not quite full everywhere', async () => {
+  const pixels = cut(held, jar), thing: Thing = { box: jar, pixels, foot: jar.bottom, cutOff: [], exact: false };
+  for (let p = 0; p < pixels.width * pixels.height; p += 1) if (p % 7 === 0) pixels.data[p * 4 + 3] = 246;
+  // Drawn anew, the glass came out paler in its middle.
+  const paler = scene(400, 300, [[jar, JAR], [{ left: 175, top: 110, right: 235, bottom: 200 }, [120, 122, 150]]]);
+  const made = await imagine({ photo: held, words: 'Take the finger away. The jar stays as it is.', see: [], keep: [thing], at: null }, ports(paler), new AbortController().signal);
+  if (!made.ok) throw new Error(made.say);
+  for (const [x, y] of [[180, 115], [200, 150], [230, 195]] as const) expect(at(made.made, x, y)).toEqual(at(held, x, y));
+  expect(near(at(made.made, 130, 145), at(alone, 130, 145))).toBeLessThan(14);
+});
+
 it('draws all that is clear, and leaves the photo beside it as it is', async () => {
   const wide = scene(400, 300, [[jar, JAR]]);
   for (let p = 0; p < 400 * 300; p += 1) if (p % 400 >= 330) wide.data.fill(0, p * 4, p * 4 + 4);

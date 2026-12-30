@@ -16,11 +16,13 @@ import { opaque } from './opaque';
 
 /** So far inside of its outline, as a share of its short side, a thing that stays is itself for sure: nearer to it a piece of what held it may have come along. */
 const RIM = 0.1;
+/** A cover below this is outside of the thing. Frosted glass is not fully covered everywhere, and stays all the same. */
+const OUTSIDE = 128;
 /** 1 where nothing may change. */
 function staying(keep: readonly Thing[], { left, top }: Box, { height, width }: Size): Uint8Array {
   const out = new Uint8Array(width * height);
   for (const { box, pixels: { data, height: high, width: wide } } of keep) {
-    const rim = Math.max(3, Math.round(Math.min(wide, high) * RIM)), far = away((p) => data[p * 4 + 3] !== 255, wide, high, rim + 1);
+    const rim = Math.max(3, Math.round(Math.min(wide, high) * RIM)), far = away((p) => data[p * 4 + 3]! < OUTSIDE, wide, high, rim + 1);
     for (let y = rim; y < high - rim; y += 1) for (let x = rim; x < wide - rim; x += 1) {
       const u = x + box.left - left, v = y + box.top - top;
       if (far[y * wide + x]! > rim && u >= 0 && v >= 0 && u < width && v < height) out[v * width + u] = 1;
