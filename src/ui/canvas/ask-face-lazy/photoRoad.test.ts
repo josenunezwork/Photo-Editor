@@ -12,6 +12,8 @@ import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGeneratio
 import { createBlankDocument, type Document } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 
 const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
@@ -36,6 +38,7 @@ vi.mock('./photoPorts', async original => ({ ...await original<object>(), readOp
 import { photoPage } from './photoRoad';
 import { programRoad } from './programRoad';
 
+const CLOSED = 'The photo this was for is closed, so nothing was laid on it.';
 const HAND = "const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); savePicture(done, 'a-new.jpg'); answer({say: 'The hand is gone.'});";
 const fine = { see: 'x', ok: true }, eyes = (bad: boolean) => vi.fn((one: ModelAsk) => Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify(one.page === WALK_PAGE ? { asked: [fine], stands: [], whole: [fine], first: fine } : { close: Array.from({ length: Number(/(\d+) close-up/u.exec(one.words)?.[1] ?? 0) }, () => (bad ? { see: 'a finger is left', ok: false } : fine)) }) }));
 const paint = vi.fn(() => Promise.resolve({ usd: 0.06 })), file = (name: string): File => new File(['x'], name);
@@ -53,6 +56,7 @@ async function begun(files: readonly File[] | null, pictures = true): Promise<st
 beforeEach(() => {
   Object.assign(fake, { can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], eyes: eyes(false), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null });
   events.length = 0;
+  useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   usePaidImageGenerationPreference.setState({ choice: null });
   useEditorStore.getState().setDocument({ ...createBlankDocument(80, 60), name: 'a.jpg' });
   useEditorStore.setState({ resourceBridge: { captureCompositeSample: () => ({ width: 80, height: 60, data: photos['a.jpg']!.data }) } as never });
@@ -108,7 +112,7 @@ it('lays one picture made of the open photo over it, and sends nothing of anothe
   work!.still('The ring, too', 0);
   await until('done', 2);
   // Its layer fits no other photo; the picture was paid, so it stays as a file.
-  expect([fake.sent.length - asked, of('did').at(-1)!.lines[0], of('did').at(-1)!.keeps]).toEqual([0, 'The photo has changed. Ask again.', ['a-new.jpg']]);
+  expect([fake.sent.length - asked, of('did').at(-1)!.lines[0], of('did').at(-1)!.keeps]).toEqual([0, CLOSED, ['a-new.jpg']]);
 });
 
 it('sends and pays nothing of a photo that has changed while its price stood there', async () => {
@@ -118,7 +122,7 @@ it('sends and pays nothing of a photo that has changed while its price stood the
   work!.agree(0.5);
   await until('done');
   await new Promise((done) => { setTimeout(done, 30); });
-  expect([paint.mock.calls.length, of('done').map(({ words }) => words)]).toEqual([0, ['The photo has changed. Ask again.']]);
+  expect([paint.mock.calls.length, of('done').map(({ words }) => words)]).toEqual([0, [CLOSED]]);
 });
 
 it('Stop while somebody looks gives the drawing that is paid, and says that nobody has looked', async () => {
@@ -234,7 +238,39 @@ it('a paid drawing laid as a layer stays as a file when its photo is closed whil
   other();
   goOn();
   await until('done');
-  expect(offered()).toEqual([1, 'The photo has changed. Ask again.', ['a-new.png'], 1]);
+  expect(offered()).toEqual([1, CLOSED, ['a-new.png'], 1]);
+});
+
+/** Another photo in front; this one lies open in its tab, as it was. */
+const aside = (): (() => void) => {
+  const { captureDocumentSession, document } = useEditorStore.getState();
+  useDocumentTabsStore.setState({ tabs: [{ ...createEmptyDocumentTab('mine'), session: captureDocumentSession() }, createEmptyDocumentTab('other')], activeTabId: 'other' });
+  other();
+  return () => { useEditorStore.setState({ document }); };
+};
+it('goes on for its own photo while another one is in front, and lays the result there and nowhere else', async () => {
+  let back = (): void => undefined;
+  paint.mockImplementationOnce(() => { back = aside(); return Promise.resolve({ usd: 0.06 }); });
+  await begun(null);
+  await until('plans');
+  work!.agree(0.5);
+  await vi.waitFor(() => { expect(JSON.stringify(of('saying'))).toContain('It is ready'); });
+  expect([fake.drafts.length, of('done').length]).toEqual([0, 0]);
+  const own = useDocumentTabsStore.getState().tabs[0]!.session!.document;
+  back();
+  await until('done');
+  expect([fake.drafts.length, fake.drafts[0]![1] === own, of('done')[0]!.how]).toEqual([1, true, 'finished']);
+});
+
+it('sends what the person says about a photo aside for that photo, and says so when it is closed', async () => {
+  await begun(null);
+  await until('plans');
+  aside();
+  work!.agree(0.5);
+  await vi.waitFor(() => { expect(paint).toHaveBeenCalledTimes(1); });
+  useDocumentTabsStore.setState({ tabs: [createEmptyDocumentTab('other')] });
+  await until('done');
+  expect(offered().slice(0, 2)).toEqual([1, CLOSED]);
 });
 
 it('a paid drawing in a layer that mixes in its own way stays as a file, too', async () => {
@@ -246,7 +282,7 @@ it('a paid drawing in a layer that mixes in its own way stays as a file, too', a
   other();
   work!.still('The ring, too', 0);
   await until('done', 2);
-  expect(offered()).toEqual([1, 'The photo has changed. Ask again.', ['a-new.png'], 1]);
+  expect(offered()).toEqual([1, CLOSED, ['a-new.png'], 1]);
 });
 
 it('a drawing that comes when its photo is closed already is paid, and stays as a file', async () => {
@@ -255,7 +291,7 @@ it('a drawing that comes when its photo is closed already is paid, and stays as 
   await until('plans');
   work!.agree(0.5);
   await until('done');
-  expect(offered()).toEqual([1, 'The photo has changed. Ask again.', ['a-new.png'], 1]);
+  expect(offered()).toEqual([1, CLOSED, ['a-new.png'], 1]);
 });
 
 it('of many files, too, what is said of photos is looked at again: the card says so before, and without the pictures nothing of it goes out', async () => {
