@@ -207,7 +207,7 @@ function runInto(photo: Picture, place: Box, small: Small, isBare: (at: number) 
 /** The light in a piece: the mean of each of its cells, so large that grain is none of it. */
 const CELLS = 4;
 function meansOf(data: Picture['data'], width: number, [left, top]: readonly [number, number], long: number): Float32Array {
-  const means = new Float32Array(CELLS * CELLS * 3), many = new Uint16Array(CELLS * CELLS);
+  const means = new Float32Array(CELLS * CELLS * 3), many = new Uint32Array(CELLS * CELLS);
   for (let v = 0; v < long; v += 1) for (let u = 0; u < long; u += 1) { const cell = Math.floor(v / long * CELLS) * CELLS + Math.floor(u / long * CELLS), at = ((top + v) * width + left + u) * 4; many[cell]! += 1; for (let c = 0; c < 3; c += 1) means[cell * 3 + c]! += data[at + c]!; }
   return means.map((sum, n) => sum / Math.max(1, many[Math.floor(n / 3)]!));
 }
