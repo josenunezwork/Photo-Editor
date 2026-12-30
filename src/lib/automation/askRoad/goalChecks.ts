@@ -51,12 +51,14 @@ export function missedByScript(goals: readonly Draft[], numbers: readonly number
   });
 }
 
-/** A thing that was to be set straight and still leans, in what a turn saved. */
+/** A thing that was to be set straight and still leans, in what a turn saved. A program may save the thing as it was cut out beside the straight one: then nothing is wrong. */
 export function stillLeans(goals: readonly Draft[], numbers: readonly number[], results: ProgramBoxOutcome['results']): { readonly goal: number; readonly why: string }[] {
-  return numbers.flatMap((goal) => (goals[goal]!.check.isLevel ? results.flatMap((one) => {
-    const angle = one.kind === 'picture' && !one.packed ? outlineAngle({ width: one.width, height: one.height, data: one.bytes }) : null;
-    return angle !== null && Math.abs(angle) >= LEANS ? [{ goal, why: `“${one.name}” still leans: by its outline it is to be turned by ${Math.round(angle).toString()} degrees more, clockwise, to lie level.` }] : [];
-  }) : []));
+  const level = numbers.filter((goal) => goals[goal]!.check.isLevel);
+  if (!level.length) return [];
+  const seen = results.flatMap((one) => { const angle = one.kind === 'picture' && !one.packed ? outlineAngle({ width: one.width, height: one.height, data: one.bytes }) : null; return angle === null ? [] : [{ angle, name: one.name }]; });
+  if (!seen.length || seen.some(({ angle }) => Math.abs(angle) < LEANS)) return [];
+  const { angle, name } = seen.reduce((least, one) => (Math.abs(one.angle) < Math.abs(least.angle) ? one : least));
+  return level.map((goal) => ({ goal, why: `“${name}” still leans: by its outline it is to be turned by ${Math.round(angle).toString()} degrees more, clockwise, to lie level.` }));
 }
 
 /** Both are looked at in so many cells each way. Within `OFF` of 255 a cell is the same; of the thing so much may be under a word or a badge, and so much in one piece may be otherwise. */

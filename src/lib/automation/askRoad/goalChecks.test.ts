@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
-import { missedByScript, spoiledIn } from './goalChecks';
+import { missedByScript, spoiledIn, stillLeans } from './goalChecks';
 import { goalsIn, mayHaveSteps, planOf, type Draft } from './goals';
 
 const paint = (width: number, height: number, color: (x: number, y: number) => readonly number[]): Pixels => ({ width, height, data: Uint8ClampedArray.from({ length: width * height * 4 }, (_, n) => color((n >> 2) % width, Math.floor((n >> 2) / width))[n % 4]!) });
@@ -38,6 +38,11 @@ describe('the goals of a wish', () => {
     expect(planOf([draft('thing'), draft('picture')])).toBeNull();
     expect(planOf([draft('thing'), draft('thing'), draft('picture')])!.map(({ turn }) => turn)).toEqual([1, 1, 3]);
     expect(planOf([draft('away'), draft('thing'), draft('thing'), draft('picture'), draft('file')])!.map(({ turn }) => turn)).toEqual([1, 2, 2, 3, 3]);
+  });
+  it('finds that a saved thing still leans, but not when the straight one lies beside it', () => {
+    const leaning = paint(200, 200, (x, y) => { const u = (x - 100) * 0.8 + (y - 100) * 0.6, v = (y - 100) * 0.8 - (x - 100) * 0.6; return Math.abs(u) < 70 && Math.abs(v) < 35 ? [90, 60, 40, 255] : [0, 0, 0, 0]; }), saved = (name: string, { data, height, width }: Pixels) => ({ kind: 'picture' as const, name, width, height, quality: null, bytes: new Uint8Array(data) }), goals = [draft('thing', { isLevel: true })];
+    expect(stillLeans(goals, [0], [saved('card.png', leaning)])[0]!.why).toMatch(/still leans: .* by -?37 degrees/u);
+    expect(stillLeans(goals, [0], [saved('card-cut.png', leaning), saved('card.png', CARD)])).toEqual([]);
   });
   it('holds finished files against size, name and ground', () => {
     const goals = [draft('picture', { size: [240, 240], name: 'lamp.jpg', ground: '#ffffff' })], file = (name: string, { data, height, width }: Pixels) => [{ kind: 'picture' as const, name, width, height, quality: null, bytes: new Uint8Array(data) }];
