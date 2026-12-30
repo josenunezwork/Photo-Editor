@@ -50,7 +50,7 @@ export function flooded(photo: Picture, spot: readonly [number, number], given: 
   found[start] = 1;
   const to = (q: number): void => { if (!found[q] && isFree[q] && off(q, start) <= DRIFTS) { found[q] = 1; queue.push(q); } };
   // A spot beside an edge or on a grain begins all the same.
-  for (let v = -1; v <= 1; v += 1) for (let u = -1; u <= 1; u += 1) { const q = start + v * w + u; if (q >= 0 && q < found.length) to(q); }
+  for (let v = -1; v <= 1; v += 1) for (let u = -1; u <= 1; u += 1) { const x = start % w + u, y = Math.floor(start / w) + v; if (x >= l && x < r && y >= t && y < b) to(y * w + x); }
   for (let n = 0; n < queue.length; n += 1) { const p = queue[n]!, x = p % w, y = (p - x) / w; if (x > l) to(p - 1); if (x < r - 1) to(p + 1); if (y > t) to(p - w); if (y < b - 1) to(p + w); }
   if (queue.length < LEAST_PLACE) throw new Error('flood([x, y]): there is no even place there, but a pattern, a rough stuff or an edge. Begin at a smoother spot, or take an outline, or a rough cutOut of what lies there.');
   // One step on, and closed where grain left holes: on the copy that costs nothing.
