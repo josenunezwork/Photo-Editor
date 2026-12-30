@@ -11,7 +11,7 @@ const room = (over: (x: number, y: number) => readonly number[] | null = () => n
   for (let p = 0; p < WIDE * HIGH; p += 1) { const x = p % WIDE, y = Math.floor(p / WIDE), grain = (x * 7 + y * 13) % 5; data.set([...(over(x, y) ?? (y < 110 ? WALL : TABLE)).map((one) => one + grain), 255], p * 4); }
   return { width: WIDE, height: HIGH, data };
 };
-const inHole = (x: number, y: number): boolean => x >= 100 && x < 200 && y >= 70 && y < 150, mask = (is: (x: number, y: number) => boolean): Uint8Array => Uint8Array.from({ length: WIDE * HIGH }, (_, p) => Number(is(p % WIDE, Math.floor(p / WIDE)))), nothing = new Uint8Array(WIDE * HIGH);
+const inHole = (x: number, y: number): boolean => x >= 100 && x < 200 && y >= 70 && y < 150, mask = (is: (x: number, y: number) => boolean): Uint8Array<ArrayBuffer> => Uint8Array.from({ length: WIDE * HIGH }, (_, p) => Number(is(p % WIDE, Math.floor(p / WIDE)))), nothing = new Uint8Array(WIDE * HIGH);
 const says = (view: Pixels, stays = nothing): string[] => judged(room(), [{ view, place: mask(inHole) }], stays)[0]!.faults.map(({ what }) => what);
 
 it('takes a filling that goes on as the ground does', () => { expect(says(room())).toEqual([]); });
