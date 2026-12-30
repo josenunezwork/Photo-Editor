@@ -87,7 +87,8 @@ The home folder and system folders are refused with a message, as they are for a
 
 The packaged app carries the local image engine: `scripts/buildEngine.mjs` (part of
 `npm --prefix desktop run build`) bundles `scripts/generalImageWorker/engine.ts` into one ES module and
-copies the tracked, non-test helper files it reads beside it into `.tmp/desktop-engine`, which the app
+copies the tracked, non-test helper files it reads beside it into `.tmp/desktop-engine` (its `.mjs` worker
+is bundled too, for there is no `node_modules` beside the engine), which the app
 holds as `Contents/Resources/engine` (about 5 MB: a 4 MB bundle and under 1 MB of helpers). **Start
 Engine** starts it as an Electron utility process ("Creative Gates Image Engine") that ends with the app; it
 never starts on its own. It sees only `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_ALL`, `TMPDIR`, a system

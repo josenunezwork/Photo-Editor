@@ -3,7 +3,7 @@
  * number. It is only asked when there is more than one place and code cannot tell.
  */
 import { blank, cut, wider, within } from '@/lib/automation/askChain/picture';
-import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
+import { CHANGES_EDGE, type Box, type Pixels, type Size } from '@/lib/automation/askChain/types';
 import { isRecord } from '@/lib/guards';
 import { away, planesOf, soft } from './plane';
 
@@ -47,7 +47,7 @@ function lifted(both: readonly Pixels[], n: number, at: Uint8Array): number {
   return Math.min(MOST_LIFT, Math.max(1, BRIGHT / Math.max(1, top)));
 }
 
-const LONGEST = 1480, GAP = 8, RED = [255, 0, 60, 255];
+const LONGEST = CHANGES_EDGE, GAP = 8, RED = [255, 0, 60, 255];
 /** A line two pixels wide around the changed pixels of place `n`, a little outside of them, and what lies outside of it pale and blurred. `area` of the photo is what `on` shows. */
 function outlined(on: Pixels, n: number, at: Uint8Array, width: number, area: Box): void {
   const kx = (area.right - area.left) / on.width, ky = (area.bottom - area.top) / on.height, far = away((p) => { const x = p % on.width; return at[(area.top + Math.floor(((p - x) / on.width + 0.5) * ky)) * width + area.left + Math.floor((x + 0.5) * kx)] === n; }, on.width, on.height, 9);

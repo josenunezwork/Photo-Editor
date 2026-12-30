@@ -6,6 +6,8 @@
 const UNSEEN = 'This app doesn’t charge for it and can’t see whether Google counts it as plan usage or AI credits.';
 /** Before a picture: on the Power screen, the Send card and beside a hold. */
 export const AGY_PLAN_USE = `Uses your Antigravity plan. ${UNSEEN}`;
+/** The same with the terms, in few words: on Ask's card before each picture. */
+export const AGY_PLAN_CARD = `Your own Antigravity rules and hooks apply. Google may review and use what is sent unless you opt out in Antigravity’s settings. ${UNSEEN}`;
 /** Added to a finished picture's summary. */
 export const AGY_PLAN_RESULT = `Made by Google with your Antigravity plan. ${UNSEEN}`;
 /** After one or more calls, whether or not each gave a picture. */
@@ -31,7 +33,7 @@ export function usedAgyPlan(view: Readonly<{ imageReceipts?: readonly Parameters
  * the gate shows only inside a real turn, so a version is added here by hand after such a try is recorded; every other
  * one, the planner's reviewed 1.5.15 included, is refused before anything is sent.
  */
-export const AGY_IMAGE_VERSIONS: readonly string[] = Object.freeze(['1.6.4']);
+export const AGY_IMAGE_VERSIONS: readonly string[] = Object.freeze(['1.6.4', '1.6.6']);
 /** Why this installed version makes no pictures, or null when it may. */
 export function agyImageVersionRefusal(version: string | null | undefined): string | null {
   if (version && AGY_IMAGE_VERSIONS.includes(version)) return null;

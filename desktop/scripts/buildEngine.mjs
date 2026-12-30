@@ -4,7 +4,8 @@
 // `Contents/Resources/engine/`. Plain node and desktop's own esbuild; nothing is downloaded.
 //
 // - Helpers: tracked, non-test `scripts/generalImageWorker/*.py` and `*.mjs` (pythonPreludes.ts and the
-//   native runners read them next to the bundle; geminiJpegDecode.ts starts the `.mjs` worker).
+//   native runners read them next to the bundle; geminiJpegDecode.ts starts the `.mjs` worker). The
+//   `.mjs` ones are bundled too: the app has no `node_modules` beside the engine to import from.
 // - Runtime: tracked, non-test `runtime/general-image-worker/*` (lamaNativeRunner.ts reads it at
 //   `<bundle>/../../runtime/general-image-worker`).
 // - It refuses held-out paths and fails on any esbuild warning about an import it could not bind.
@@ -63,15 +64,16 @@ export function engineLayout(root, files) {
   return {
     out,
     bundle: nodePath.join(out, ENGINE_BUNDLE),
-    copies: files.map(path => ({ from: nodePath.join(root, path), to: nodePath.join(out, path) })),
+    copies: files.filter(path => !path.endsWith('.mjs')).map(path => ({ from: nodePath.join(root, path), to: nodePath.join(out, path) })),
+    workers: files.filter(path => path.endsWith('.mjs')).map(path => ({ from: nodePath.join(root, path), to: nodePath.join(out, path) })),
   };
 }
 
-/** The esbuild options for the bundle. */
-export function engineBuildOptions(root) {
+/** The esbuild options for the bundle, or for one worker that ships beside it. */
+export function engineBuildOptions(root, { from, to } = { from: nodePath.join(root, ENGINE_ENTRY), to: nodePath.join(root, ENGINE_OUT, ENGINE_BUNDLE) }) {
   return {
-    entryPoints: [nodePath.join(root, ENGINE_ENTRY)],
-    outfile: nodePath.join(root, ENGINE_OUT, ENGINE_BUNDLE),
+    entryPoints: [from],
+    outfile: to,
     bundle: true,
     platform: 'node',
     format: 'esm',
@@ -100,9 +102,10 @@ async function main() {
   rmSync(layout.out, { recursive: true, force: true });
 
   const { build } = await import('esbuild');
-  const result = await build(engineBuildOptions(root));
-  const bad = importWarnings(result.warnings);
-  for (const warning of result.warnings) process.stderr.write(`buildEngine: esbuild warning [${warning.id}] ${warning.text}\n`);
+  const results = await Promise.all([build(engineBuildOptions(root)), ...layout.workers.map(worker => build(engineBuildOptions(root, worker)))]);
+  const warnings = results.flatMap(result => result.warnings);
+  const bad = importWarnings(warnings);
+  for (const warning of warnings) process.stderr.write(`buildEngine: esbuild warning [${warning.id}] ${warning.text}\n`);
   if (bad.length > 0) throw new Error(`buildEngine: ${String(bad.length)} unresolved import warning(s)`);
 
   let copied = 0;
@@ -111,8 +114,8 @@ async function main() {
     copyFileSync(from, to);
     copied += statSync(to).size;
   }
-  const bundled = statSync(layout.bundle).size;
-  process.stdout.write(`buildEngine: bundle ${String(bundled)} bytes, ${String(files.length)} helper files ${String(copied)} bytes, total ${String(bundled + copied)} bytes\n`);
+  const bundled = [layout.bundle, ...layout.workers.map(({ to }) => to)].reduce((sum, path) => sum + statSync(path).size, 0);
+  process.stdout.write(`buildEngine: bundle ${String(bundled)} bytes, ${String(layout.copies.length)} helper files ${String(copied)} bytes, total ${String(bundled + copied)} bytes\n`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === nodePath.resolve(process.argv[1])) {

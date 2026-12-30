@@ -7,6 +7,7 @@ import { samCutFinder } from '@/lib/automation/cutTool/samCutFinder';
 import { chainCan, engineAsk, enginePaint, type ChainCan } from '@/lib/automation/generalImage/chainClient';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { readPixelOnlyDocumentOutput } from '@/lib/pixelOutput';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import type { Lacks } from '@/lib/shell/askLacks';
 import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
@@ -18,15 +19,21 @@ import { isDeclined, isEngineOff, lacksModel } from './cutterHere';
 
 export interface PhotoToolsCan extends ChainCan { /** The engine is off: the first question to it offers to turn it on. */ readonly isEngineOff: boolean }
 
+/** What the engine will draw with once it is on, by the person's saved choice. The engine itself decides again before each picture. */
+async function drawsOnceOn(): Promise<Pick<ChainCan, 'by' | 'paint'>> {
+  const setup = await getPlatformHost().engine?.setup({}).catch(() => null), chosen = setup?.ok ? setup.value.pictures?.chosen : null;
+  return chosen === 'agy' ? { paint: true, by: 'agy' } : { paint: chosen === 'gemini' };
+}
+
 /** What is missing here and can be had is offered once a wish needs it (photoRoad.ts). After Not Now a wish goes the plain way. */
 export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal): Promise<PhotoToolsCan> {
   const [can, isOff, model] = await Promise.all([chainCan(signal), isEngineOff(), lacksModel()]), canStart = !can.ask && isOff && hasClaude, lacks: Lacks = { model, engine: canStart };
-  return { ...can, ask: (can.ask || canStart) && !isDeclined(lacks), isEngineOff: canStart };
+  return { ...can, ...(canStart ? await drawsOnceOn() : {}), ask: (can.ask || canStart) && !isDeclined(lacks), isEngineOff: canStart };
 }
 
-export const photoPorts = async (canPaint: boolean): Promise<ToolPorts> => ({
+export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by']): Promise<ToolPorts> => ({
   ask: engineAsk, sam: await samCutFinder(), cut: cutOutAside(),
-  ...(canPaint ? { paint: enginePaint } : {}),
+  ...(canPaint ? by ? { by, paint: (one, signal) => enginePaint({ ...one, by }, signal) } : { paint: enginePaint } : {}),
   async cutout({ data, height, width }, signal) {
     const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal })
       ?? await pageObjectSegmentation().model(signal).segmentObject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }).catch(() => { signal.throwIfAborted(); return null; });

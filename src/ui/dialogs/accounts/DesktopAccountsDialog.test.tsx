@@ -455,7 +455,7 @@ describe('Power screen choices', () => {
 
     it('says that a chosen version the app was not checked with makes no pictures, names it, and gives the next step', async () => {
       await open(ON, ON, { version: '1.7.0' });
-      expect(card('pictures').textContent).toContain('Antigravity 1.7.0 hasn’t been checked with this app, so it can’t make pictures here. Checked versions: 1.6.4.');
+      expect(card('pictures').textContent).toContain('Antigravity 1.7.0 hasn’t been checked with this app, so it can’t make pictures here. Checked versions: 1.6.4 and 1.6.6.');
       expect(card('pictures').textContent).toContain(COPY.picturesOffRefused);
       expect(row('[data-cli-row="agy"]').querySelector('[data-power-badge="pictures"]')).toBeNull();
       expect(card('pictures').querySelector('[data-power-line]')?.getAttribute('data-power-line')).toBe('warn');

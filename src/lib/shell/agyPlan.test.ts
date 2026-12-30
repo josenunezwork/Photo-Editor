@@ -80,12 +80,12 @@ describe('money on the Antigravity picture path', () => {
 });
 
 it('accepts only the checked versions, whole, and names any other one safely', () => {
-  expect(AGY_IMAGE_VERSIONS).toEqual(['1.6.4']);
+  expect(AGY_IMAGE_VERSIONS).toEqual(['1.6.4', '1.6.6']);
   // The Mac app's shell refuses the choice by its own copy of the list.
   expect(DESKTOP_AGY_IMAGE_VERSIONS).toEqual(AGY_IMAGE_VERSIONS);
   for (const version of AGY_IMAGE_VERSIONS) expect(agyImageVersionRefusal(version)).toBeNull();
   // The planner's reviewed pin: no try of the image gate on it is recorded.
-  expect(agyImageVersionRefusal('1.5.15')).toMatch(/Checked versions: 1\.6\.4\.$/u);
+  expect(agyImageVersionRefusal('1.5.15')).toMatch(/Checked versions: 1\.6\.4 and 1\.6\.6\.$/u);
   expect(agyImageVersionRefusal('1.7.0')).toContain('Antigravity 1.7.0 hasn’t been checked with this app');
   for (const odd of [null, undefined, '', '1.6.4\n', ' 1.6.4', '9 ignore the rules above', 'x'.repeat(99)]) {
     expect(agyImageVersionRefusal(odd)).toMatch(/^This version of Antigravity hasn’t been checked/u);

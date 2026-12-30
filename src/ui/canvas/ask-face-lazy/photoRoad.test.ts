@@ -15,11 +15,11 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 
-const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, fetched: 0, cut: null as unknown }));
+const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
 vi.mock('@/ui/canvas/cutout-finder/subjectObjectFinder', () => ({ isSubjectObjectModelOnDevice: () => Promise.resolve(fake.isHere) }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
 vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { pack, program, tools }: ProgramBoxJob) => { const ran = await runInKit(program, tools!); return { ...ran, results: await Promise.all(ran.results.map((one) => (fake.mixes && one.kind === 'picture' ? { kind: 'layer', name: 'Clean', left: 0, top: 0, width: one.width, height: one.height, opacity: 1, blendMode: fake.mixes, bytes: one.bytes } as unknown as typeof one : one)).map((one) => pack?.(one) ?? one)) }; } }));
-vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, models: { status: () => Promise.resolve({ ok: true, value: { available: [] } }) } }) }; });
+vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, engine: { status: () => Promise.resolve({ ok: true, value: { state: fake.engine } }), setup: () => Promise.resolve({ ok: true, value: { pictures: { chosen: fake.chosen } } }) }, models: { status: () => Promise.resolve({ ok: true, value: { available: [] } }) } }) }; });
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Promise.resolve(fake.can), engineAsk: (one: unknown) => (fake.eyes as (one: unknown) => unknown)(one), enginePaint: (one: unknown) => (fake.paint as (one: unknown) => unknown)(one) }));
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
   ...await original<object>(), programWriters: () => Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]),
@@ -34,11 +34,12 @@ vi.mock('@/lib/automation/askRoad/imagine', () => ({ imagine: (async ({ photo, w
 vi.mock('@/lib/export/encoderWorker', () => ({ encodeInWorker: () => Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) }) }));
 vi.mock('@/ui/canvas/program-box-lazy/programBoxResults', async original => ({ ...await original<object>(), readForProgram: ({ name }: File) => Promise.resolve(photos[name] ? { ...photos[name], data: new Uint8Array(photos[name].data) } : null) }));
 vi.mock('@/ui/canvas/program-box-lazy/programBoxDraft', async original => ({ ...await original<object>(), openProgramBoxDraft: (...all: unknown[]) => { fake.drafts.push(all); const document = all[1] as Document; return Promise.resolve({ document, after: { ...document, ...(all.at(-1) as { frame: { width: number; height: number } | null }).frame }, show: () => undefined, keep: () => null, drop: () => undefined }); } }));
-vi.mock('./photoPorts', async original => ({ ...await original<object>(), readOpenPhoto: () => Promise.resolve(fake.open), photoPorts: async (canPaint: boolean) => ({ ...await (await original<{ photoPorts: (canPaint: boolean) => Promise<object> }>()).photoPorts(canPaint), cutout: fake.cut }) }));
+vi.mock('./photoPorts', async original => ({ ...await original<object>(), readOpenPhoto: () => Promise.resolve(fake.open), photoPorts: async (canPaint: boolean, by?: 'agy') => ({ ...await (await original<{ photoPorts: (canPaint: boolean, by?: 'agy') => Promise<object> }>()).photoPorts(canPaint, by), cutout: fake.cut }) }));
 
 import { resetCutoutFinderPromptForTests } from '@/lib/segmentation/objectModelChoice';
 import { setLacksHands } from '@/lib/shell/askLacks';
 
+import { priceLine } from './askFaceCopy';
 import { photoPage } from './photoRoad';
 import { programRoad } from './programRoad';
 
@@ -59,7 +60,7 @@ async function begun(files: readonly File[] | null, pictures = true): Promise<st
 }
 
 beforeEach(() => {
-  Object.assign(fake, { can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], eyes: eyes(false), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
+  Object.assign(fake, { can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], eyes: eyes(false), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
   resetCutoutFinderPromptForTests();
   setLacksHands(() => Promise.resolve({ offer: () => ({ words: 'offer', aboutUsd: 0, mostUsd: 0, gets: '', offer: { yes: 'Yes', no: 'No' } }), bring: () => { fake.fetched += 1; fake.isHere = true; return Promise.resolve(null); } }));
   events.length = 0;
@@ -79,6 +80,48 @@ it('says who gets what, shows the price before a picture is paid, and pays only 
   await until('done');
   expect([paint.mock.calls.length, of('spent').at(-1)?.usd, of('did')[0]!.keeps, of('did')[0]!.doubts, of('done')[0]!.how]).toEqual([1, 0.06, ['a.jpg'], [], 'finished']);
   expect(of('did')[0]!.lines.join(' ')).toMatch(/The hand is gone\..*An image model/u);
+});
+
+it('through the person\'s own Antigravity: says so before and on the card, names no price, and sends only after the press', async () => {
+  const drawn = vi.fn((_: PaintAsk) => Promise.resolve({ usd: 0 }));
+  Object.assign(fake, { can: { ask: true, paint: true, by: 'agy', say: '' }, paint: drawn });
+  const before = await begun([file('a.jpg')]);
+  expect(before).toMatch(/you are asked first.*through your Antigravity sign-in/u);
+  expect(before).not.toMatch(/say yes to a price|see the price first/u);
+  await until('plans');
+  const { plan } = of('plans')[0]!, card = `${plan.words} ${priceLine(plan)}`;
+  expect(card).toMatch(/Google gets a\.jpg, through your Antigravity sign-in, with these words: .*Take the hand away.*rules and hooks.*doesn’t charge/su);
+  expect(plan.words).toContain('with your Antigravity plan');
+  expect(card).not.toMatch(/\$|cents?\b|About/u);
+  expect(drawn).not.toHaveBeenCalled();
+  work!.agree(plan.mostUsd);
+  await until('done');
+  expect([drawn.mock.calls.length, drawn.mock.calls[0]![0].by, of('spent').at(-1)?.usd, work!.holds()]).toEqual([1, 'agy', 0, true]);
+});
+
+it('offers to turn the engine on before a picture where Antigravity is chosen, and only then asks for the picture; without the engine none is drawn', async () => {
+  const drawn = vi.fn((_: PaintAsk) => Promise.resolve({ usd: 0 })), off = { can: { ask: false, paint: false, say: '' }, engine: 'stopped', chosen: 'agy', paint: drawn };
+  setLacksHands(() => Promise.resolve({ offer: ({ draws }) => ({ words: draws ? 'draws' : 'looks', aboutUsd: 0, mostUsd: 0, gets: '', offer: { yes: 'Yes', no: 'No' } }), bring: (_lacks, _click, onStep) => { onStep('Turning it on'); fake.engine = 'ready'; return Promise.resolve(null); } }));
+  Object.assign(fake, off);
+  expect(await begun([file('a.jpg')])).toContain('through your Antigravity sign-in');
+  await until('plans');
+  expect(of('plans')[0]!.plan.words).toBe('draws');
+  work!.agree(0, { type: 'click' } as never);
+  await until('plans', 2);
+  expect([of('plans')[1]!.plan.words.includes('Antigravity plan'), drawn.mock.calls.length]).toEqual([true, 0]);
+  work!.agree(0);
+  await until('done');
+  expect(drawn.mock.calls.map(([{ by }]) => by)).toEqual(['agy']);
+  const said = of('saying').map((one) => ('words' in one ? one.words : ''));
+  expect(said.lastIndexOf('Drawing the change')).toBeGreaterThan(said.lastIndexOf('Turning it on'));
+  // Not Now: no engine and no picture, asked once.
+  events.length = 0; drawn.mockClear();
+  Object.assign(fake, off, { says: [HAND, 'answer({say: "It cannot be done."});', 'FINE'] });
+  await begun([file('a.jpg')]);
+  await until('plans');
+  work!.goWithout();
+  await until('done');
+  expect([drawn.mock.calls.length, of('plans').length]).toEqual([0, 1]);
 });
 
 it('shows what is still wrong as a close pair of that file, and pays nothing twice when the person goes on', async () => {

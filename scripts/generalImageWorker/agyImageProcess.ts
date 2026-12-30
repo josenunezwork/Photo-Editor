@@ -44,6 +44,7 @@ export interface AgyImageCall {
   readonly retryWaitMs?: number;
   readonly killGraceMs?: number;
   readonly resultRoot?: string;
+  readonly gateBy?: GateProgram;
 }
 
 const FILE_WORDS: readonly RegExp[] = [
@@ -57,11 +58,24 @@ export function agyImagePromptNamesFile(prompt: string): boolean {
 
 const GATE_FOLDER = '.agents', GATE_RECORD = 'gate.jsonl';
 const READY = 'ready', ALLOWED = 'allowed ', FINISHED = 'finished ', IMAGE_TOOL = 'generate_image';
+export type GateProgram = 'node' | 'osascript';
+/** In the Mac app `process.execPath` is the app itself, which never runs as Node (electron-builder.yml), so the gate runs in the JavaScript of macOS there. */
+export const gateProgram = (): GateProgram => process.versions.electron === undefined ? 'node' : 'osascript';
+/** What the gate reads and writes with. `once` fails when its name was taken before; a hand that fails refuses the call. */
+const GATE_HANDS: Readonly<Record<GateProgram, string>> = {
+  node: `const fs = require('fs'), read = () => fs.readFileSync(0, 'utf8'), add = line => fs.appendFileSync(record, line, { mode: 0o600 });
+const once = name => fs.closeSync(fs.openSync(record + '.' + name, 'wx', 0o600)), say = text => { process.stdout.write(text); };`,
+  osascript: `ObjC.bindFunction('fopen', ['void *', ['char *', 'char *']]); ObjC.bindFunction('fputs', ['int', ['char *', 'void *']]); ObjC.bindFunction('fclose', ['int', ['void *']]);
+const read = () => ObjC.unwrap($.NSString.alloc.initWithDataEncoding($.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile, $.NSUTF8StringEncoding));
+const add = line => { const file = $.fopen(record, 'a'), put = $.fputs(line, file); if ($.fclose(file) !== 0 || put < 0) throw new Error('Not written.'); };
+const once = name => { if (!$.NSFileManager.defaultManager.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(record + '.' + name, false, $(), null)) throw new Error('Taken.'); }, say = text => text;`,
+};
 // agy goes ahead when a workspace hook cannot run, so the gate records every call first and readGate—never agy's own words—decides what was sent.
-export function agyImageGate(imagePaths: readonly string[], prompt: string, record: string): string {
-  return `const fs = require('fs');
+export function agyImageGate(imagePaths: readonly string[], prompt: string, record: string, by: GateProgram = 'node'): string {
+  return `const record = ${JSON.stringify(record)};
+${GATE_HANDS[by]}
 const paths = ${JSON.stringify(JSON.stringify(imagePaths))}, words = text => text.trim().replace(/\\s+/g, ' '), prompt = words(${JSON.stringify(prompt)});
-const note = line => fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify(line) + '\\n', { mode: 0o600 });
+const note = line => add(JSON.stringify(line) + '\\n');
 const only = (args, names) => Object.entries(args).every(([name, value]) => names.includes(name) && (name === 'ImagePaths' || typeof value === 'string'));
 function refusal(name, args) {
   if (name === 'invoke_subagent') return only(args, ['Prompt', 'Role', 'TypeName']) && args.TypeName === 'image-generator' ? '' : 'Only one image-generator subagent may be used.';
@@ -72,28 +86,28 @@ function refusal(name, args) {
 }
 let answer = { decision: 'deny', reason: 'The call could not be checked.' };
 try {
-  const { hookEventName, toolCall } = JSON.parse(fs.readFileSync(0, 'utf8'));
+  const { hookEventName, toolCall } = JSON.parse(read());
   if (hookEventName === 'PreInvocation') { answer = {}; note('${READY}'); }
   else if (hookEventName === 'PostToolUse') { answer = {}; note('${FINISHED}' + toolCall.name); }
   else {
     let deny = refusal(toolCall.name, toolCall.args);
     if (!deny) {
-      try { fs.closeSync(fs.openSync(${JSON.stringify(record)} + '.' + toolCall.name, 'wx', 0o600)); }
+      try { once(toolCall.name); }
       catch { deny = 'Only one attempt is allowed.'; }
     }
     note((deny ? 'refused ' : '${ALLOWED}') + toolCall.name);
     answer = deny ? { decision: 'deny', reason: deny } : { decision: 'allow' };
   }
 } catch { /* A tool call is refused. */ }
-process.stdout.write(JSON.stringify(answer));
+say(JSON.stringify(answer));
 `;
 }
 const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-async function writeGate(directory: string, imagePaths: readonly string[], prompt: string): Promise<string> {
+export async function writeGate(directory: string, imagePaths: readonly string[], prompt: string, by: GateProgram = gateProgram()): Promise<string> {
   const folder = join(directory, GATE_FOLDER), record = join(folder, GATE_RECORD), gate = join(folder, 'gate.cjs');
   await mkdir(folder, { mode: 0o700 });
-  await writeFile(gate, agyImageGate(imagePaths, prompt, record), { flag: 'wx', mode: 0o600 });
-  const run = `${quoted(process.execPath)} ${quoted(gate)}`;
+  await writeFile(gate, agyImageGate(imagePaths, prompt, record, by), { flag: 'wx', mode: 0o600 });
+  const run = `${by === 'node' ? quoted(process.execPath) : '/usr/bin/osascript -l JavaScript'} ${quoted(gate)}`;
   const hook = (command: string) => ({ type: 'command', command, timeout: 30 });
   await writeFile(join(folder, 'hooks.json'), JSON.stringify({ 'gimpshop-image-gate': {
     PreInvocation: [hook(run)],
@@ -106,7 +120,7 @@ async function writeGate(directory: string, imagePaths: readonly string[], promp
  * Whether a picture was sent, from the gate's own record; null when the record cannot tell. That is so when the gate never
  * ran, let more than one image call through, or did not see an image call that agy finished.
  */
-async function readGate(record: string): Promise<boolean | null> {
+export async function readGate(record: string): Promise<boolean | null> {
   const lines = (await readFile(record, 'utf8').catch(() => '')).split('\n');
   const count = (line: string) => lines.filter(entry => entry === JSON.stringify(line)).length;
   const allowed = count(ALLOWED + IMAGE_TOOL);
@@ -153,7 +167,7 @@ function guardChild(pid: number, folder: string): () => void {
   return () => { guard.kill('SIGKILL'); };
 }
 
-async function runChild(call: Readonly<{ path: string; args: readonly string[]; cwd: string; signal: AbortSignal; deadline: number; killGraceMs: number; input?: string; started?: (pid: number) => void }>): Promise<ChildOutcome> {
+export async function runChild(call: Readonly<{ path: string; args: readonly string[]; cwd: string; signal: AbortSignal; deadline: number; killGraceMs: number; input?: string; started?: (pid: number) => void }>): Promise<ChildOutcome> {
   const child = spawn(call.path, [...call.args], { cwd: call.cwd, env: agyCliEnvironment(), detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
   const pid = child.pid;
   if (pid !== undefined) call.started?.(pid);
@@ -264,7 +278,7 @@ async function attempt(call: AgyImageCall, deadline: number): Promise<Uint8Array
       await writeFile(path, image.bytes, { flag: 'wx', mode: 0o600 });
       paths.push(path);
     }
-    const record = await writeGate(directory, paths, call.prompt);
+    const record = await writeGate(directory, paths, call.prompt, call.gateBy);
     const program = await call.program();
     const startedAt = Date.now(), seconds = Math.max(1, Math.floor((deadline - performance.now()) / 1000) - 5);
     const outcome = await runChild({
@@ -273,14 +287,19 @@ async function attempt(call: AgyImageCall, deadline: number): Promise<Uint8Array
       signal: call.signal, deadline, killGraceMs: call.killGraceMs ?? KILL_GRACE_MS,
     });
     if (outcome.ended === 'spawn-error') throw new AgyImageFailure('failed', false, 'agy could not be started.');
-    return await readOutcome(outcome, await readGate(record), startedAt, call.resultRoot ?? AGY_IMAGE_RESULT_ROOT);
+    try { return await readOutcome(outcome, await readGate(record), startedAt, call.resultRoot ?? AGY_IMAGE_RESULT_ROOT); }
+    catch (error) {
+      // agy's small model now and then miscopies a word of the Prompt; the gate refused that call, so nothing has left.
+      const isMiscopied = error instanceof AgyImageFailure && error.reason === 'no-image' && !error.sent && (await readFile(record, 'utf8')).includes(JSON.stringify(`refused ${IMAGE_TOOL}`));
+      throw isMiscopied ? new AgyImageFailure('no-image', false, error.message, true) : error;
+    }
   } finally {
     await rm(directory, { recursive: true, force: true });
     (unguard as (() => void) | null)?.();
   }
 }
 
-async function readOutcome(outcome: ChildOutcome, sent: boolean | null, startedAt: number, resultRoot: string): Promise<Uint8Array> {
+export async function readOutcome(outcome: ChildOutcome, sent: boolean | null, startedAt: number, resultRoot: string): Promise<Uint8Array> {
   const envelope = streamResult(outcome.stdout), result = isRecord(envelope) ? envelope : {};
   const made = await picturesMade(result.conversation_id, resultRoot);
   if (sent === null || !sent && made) throw new AgyImageFailure('unconfirmed', true, AGY_IMAGE_UNCHECKED);
@@ -313,8 +332,8 @@ export async function runAgyImageCall(call: AgyImageCall): Promise<Uint8Array> {
     catch (error) {
       if (!(error instanceof AgyImageFailure)) throw error;
       sent ||= error.sent;
-      if (!error.again || tries === MAX_TRIES || deadline - performance.now() - wait < MIN_TRY_MS) {
-        if (error.again && error.reason === 'no-image' && tries > 1) throw new AgyImageFailure('no-picture', sent, `agy made no image in ${String(tries)} tries.`);
+      if (!error.again || tries === (error.reason === 'no-image' && !error.sent ? 2 : MAX_TRIES) || deadline - performance.now() - wait < MIN_TRY_MS) {
+        if (error.again && error.sent && error.reason === 'no-image' && tries > 1) throw new AgyImageFailure('no-picture', sent, `agy made no image in ${String(tries)} tries.`);
         throw new AgyImageFailure(error.reason, sent, error.message);
       }
     }

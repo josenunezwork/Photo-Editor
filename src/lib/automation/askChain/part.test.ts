@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { MOST_PART, PART_SHAPES, partFor, wholePart } from './part';
+import { MOST_PART, PART_SHAPES, partFor, PLAN_SHAPES, wholePart } from './part';
 import { apart, blank, enlarged, scaled } from './picture';
 
 const PHOTO = { width: 1600, height: 1067 };
@@ -29,6 +29,9 @@ it('takes all of a photo in the nearest shape, and makes small what was made lar
   expect(wholePart({ width: 4000, height: 3000 })).toEqual({ shape: '4:3', by: 0.512, size: { width: 2048, height: 1536 } });
   // A banner is squeezed a little, so that its sides are in it; a ribbon is refused.
   expect([wholePart({ width: 1200, height: 450 }), wholePart({ width: 4000, height: 400 })]).toEqual([{ shape: '21:9', by: 1, size: { width: 1200, height: 514 } }, null]);
+  // Antigravity's tool takes fewer shapes, and refuses a call with another one.
+  expect(PLAN_SHAPES).toEqual(['1:1', '4:3', '3:4', '3:2', '2:3', '16:9', '9:16']);
+  expect([wholePart({ width: 1000, height: 800 }, 'agy'), wholePart({ width: 1200, height: 514 }, 'agy')]).toEqual([{ shape: '4:3', by: 1, size: { width: 1067, height: 800 } }, { shape: '16:9', by: 1, size: { width: 1200, height: 675 } }]);
   const photo = blank(300, 200);
   for (let p = 0; p < 60_000; p += 1) { const x = p % 300, y = (p - x) / 300; photo.data.set(x >= 60 && x < 90 && y >= 60 && y < 90 ? [40, 40, 40, 255] : [200, 180, 150, 255], p * 4); }
   expect(Math.max(...apart(scaled(enlarged(photo, { width: 600, height: 400 }), 300), photo))).toBeLessThan(60);
