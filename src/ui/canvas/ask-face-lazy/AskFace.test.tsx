@@ -77,6 +77,9 @@ it('puts what was not touched apart, counts what is saved, and has nothing to ke
   render(<AskFace firstWish="Sort them" onClose={onClose} road={road} />);
   await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: names.map(file) } }); await Promise.resolve(); });
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  // Three first, and one of them was not touched.
+  act(() => { send({ kind: 'started', who: 'Claude', files: names.slice(0, 3) }); for (const name of ['a.csv', 'b.csv']) send({ kind: 'made', name, from: name }); send({ kind: 'plans', plan: { words: 'These three first.', aboutUsd: 0, mostUsd: 0, gets: '', files: 2 } }); });
+  expect(screen.getAllByText('Not changed')).toHaveLength(1);
   act(() => {
     send({ kind: 'started', who: 'Claude', files: names }); for (const name of names) send({ kind: 'touching', places: [{ file: name }] });
     for (const name of ['a.csv', 'b.csv']) send({ kind: 'made', name, from: name });

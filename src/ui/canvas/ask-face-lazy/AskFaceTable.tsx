@@ -49,7 +49,7 @@ export function AskFaceCaption({ children }: { readonly children: string }) {
 /** The files as a light table over the canvas: what waits is dim, what is in hand is lit, what is done has a tick. In doubt stands first, large, before and now; then the smaller lot of what was changed and what was not. */
 export function AskFaceTable({ bottom, doubts, isOver, left, onAnswer, sources, tiles }: {
   readonly tiles: readonly AskLiveTile[]; readonly sources: ReadonlyMap<string, AskLivePicture>; /** Only those still to be answered. */ readonly doubts: readonly AskFaceDoubt[];
-  /** Files the person leaves out. */ readonly left: ReadonlySet<string>; readonly onAnswer: (index: number, isFine: boolean) => void; /** Room for the bar. */ readonly bottom: number; /** Nothing is in hand any more. */ readonly isOver: boolean;
+  /** Files the person leaves out. */ readonly left: ReadonlySet<string>; readonly onAnswer: (index: number, isFine: boolean) => void; /** Room for the bar. */ readonly bottom: number; /** Nothing is in hand: it is done, or waits for the person. */ readonly isOver: boolean;
 }) {
   const inHand = useRef<HTMLLIElement>(null), hand = isOver ? undefined : tiles.find(({ is }) => is === 'read')?.name, few = tiles.length <= 3, asked = new Set(doubts.map(({ name }) => name));
   const scroll = useRef<HTMLDivElement>(null), hasDoubts = doubts.length > 0;
@@ -92,7 +92,7 @@ export function AskFaceTable({ bottom, doubts, isOver, left, onAnswer, sources, 
                     {load ? <WhenNear box="absolute inset-0" className={`h-full w-full object-contain transition-opacity duration-150 motion-reduce:transition-none ${(is === 'waiting' && !isOver) || isOut ? 'opacity-35' : ''}`} isAsked={false} label="" load={load} name={name} picture={picture ? 'made' : 'given'} /> : <FileName name={name} />}
                     {is === 'made' && !few && !isOut && !asked.has(name) ? <span className="mo-light absolute bottom-1 right-1 grid h-4 w-4 place-items-center rounded-full bg-black text-white"><Check aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={3} /></span> : null}
                   </span>
-                  {few ? <span className="truncate text-center text-[12px] leading-4 text-on-canvas">{name}</span> : null}
+                  {few ? <span className="text-center text-[12px] leading-4 text-on-canvas"><span className="block truncate">{name}</span>{isOver && is !== 'made' ? COPY.notChanged : null}</span> : null}
                 </li>
               );
             })}

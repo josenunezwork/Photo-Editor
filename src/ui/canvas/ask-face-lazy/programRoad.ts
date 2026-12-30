@@ -28,7 +28,7 @@ import { programLive, type ProgramLive } from '@/ui/canvas/program-box-lazy/prog
 
 const COPY = {
   short: (who: string, pictures: number) => `${who} gets your words and ${pictures > 1 ? 'small pictures' : pictures === 1 ? 'a small picture' : 'the names'}, with your own sign-in.`,
-  originals: 'Your originals have not changed.', three: 'These three first. Do they look right?', rest: (count: number) => `The other ${countNoun(count, 'file')} ${count === 1 ? 'is' : 'are'} done the same way, on this Mac. No extra cost.`,
+  originals: 'Your originals have not changed.', three: 'These three first. Do they look right?', threeNothing: 'Nothing had to be done with the first three. Go on with the others?', rest: (count: number) => `The other ${countNoun(count, 'file')} ${count === 1 ? 'is' : 'are'} done the same way, on this Mac. No extra cost.`,
   lastAgain: 'That did not work. This is the result from before.', notThis: 'Ask does not do this to a picture of a person.', wrong: 'Your program ran, and the person looked at its result. What is still wrong with it? Your program was:',
 } as const;
 
@@ -97,7 +97,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     one.draft?.show(true);
     if (isChanged()) { lose(); return; }
     says?.made({ ...one.outcome, results: one.results });
-    if (one.isFirstThree && wish.files) { send({ kind: 'plans', plan: { words: note ?? COPY.three, aboutUsd: 0, mostUsd: 0, gets: COPY.rest(wish.files.length - (one.over?.length ?? 0)), files: wish.files.length - (one.over?.length ?? 0) } }); return; }
+    if (one.isFirstThree && wish.files) { send({ kind: 'plans', plan: { words: note ?? (one.results.length > 0 ? COPY.three : COPY.threeNothing), aboutUsd: 0, mostUsd: 0, gets: COPY.rest(wish.files.length - (one.over?.length ?? 0)), files: wish.files.length - (one.over?.length ?? 0) } }); return; }
     send({ kind: 'did', lines: [...(note ? [note] : []), ...one.lines, ...(hindered ? [hindered] : [])], doubts: one.doubts.map(why => ({ why })), keeps: fromWhich(one) });
     send({ kind: 'done', how: 'finished' });
     stands = true;
