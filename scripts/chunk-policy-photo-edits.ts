@@ -770,6 +770,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/bestLeft.ts',
     'src/lib/automation/askRoad/boughtOutlines.ts',
     'src/lib/automation/askRoad/carriedLight.ts',
+    'src/lib/automation/askRoad/grainBack.ts',
     'src/lib/automation/askRoad/clearAway.ts',
     'src/lib/automation/askRoad/clearAwayAside.ts',
     'src/lib/automation/askRoad/clearMark.ts',

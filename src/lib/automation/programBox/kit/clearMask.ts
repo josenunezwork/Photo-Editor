@@ -75,7 +75,7 @@ function grainOf(rest: Plane, known: Uint8Array, width: number, height: number):
 
 /** The photo without what `cover` holds, 0 to 255 for each of its pixels; what `kept` holds stays to the pixel, and is no ground to go by. */
 export function clearCover(given: Picture, cover: Uint8Array, box: Box, kept: Uint8Array | null = null): Picture {
-  const photo = withoutShade(given, (p) => cover[p]! >= 40, (p) => kept !== null && kept[p]! >= CLEAR);
+  const photo = withoutShade(given, box, (p) => cover[p]! >= 40, (p) => kept !== null && kept[p]! >= CLEAR);
   const left = Math.max(0, box.left - ROOM), top = Math.max(0, box.top - ROOM), right = Math.min(photo.width, box.right + ROOM), bottom = Math.min(photo.height, box.bottom + ROOM), width = right - left, height = bottom - top, goes = new Uint8Array(width * height), color = new Float32Array(width * height * 3), at = (p: number): number => (Math.floor(p / width) + top) * photo.width + p % width + left;
   for (let p = 0; p < goes.length; p += 1) {
     const q = at(p);

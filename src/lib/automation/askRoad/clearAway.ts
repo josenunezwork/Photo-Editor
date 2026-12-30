@@ -18,6 +18,7 @@ import { keptThings, ownIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, ToolPorts } from './contract';
 import { evenHole } from './evenGround';
 import { boxOf, judged, type FillFault } from './fillFaults';
+import { grainBack } from './grainBack';
 import { softSeam } from './softSeam';
 import { strangenessOf } from './strange';
 import { tracedMark } from './tracedMark';
@@ -103,7 +104,7 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
     if (even && light) roles = even;
     signal.throwIfAborted();
     if (!filled) return null;
-    if (!light) carryLight(image, filled, roles);
+    if (!light) { carryLight(image, filled, roles); grainBack(image, filled, roles); }
     const seamless = softSeam(image, filled, roles, Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height))));
     for (let p = roles.indexOf(FILL_HOLE); p >= 0; p = roles.indexOf(FILL_HOLE, p + 1)) { const x = (p % image.width) + left, y = Math.floor(p / image.width) + top, to = (y * photo.width + x) * 4; laid[Math.min(small.height - 1, Math.floor((y + 0.5) * by)) * small.width + Math.min(small.width - 1, Math.floor((x + 0.5) * by))] = 1; for (let c = 0; c < 3; c += 1) now.data[to + c] = seamless[p * 4 + c]!; }
     if (way === 'lit' || lit?.missing) for (let row = 0; row < image.height; row += 1) for (let n = 0; n < image.width; n += 1) if (roles[row * image.width + n] === FILL_KNOWN) { const from = (row * image.width + n) * 4; now.data.set(image.data.subarray(from, from + 3), ((row + top) * photo.width + n + left) * 4); }

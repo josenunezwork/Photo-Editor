@@ -8,7 +8,7 @@ import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
 import { stepsTo } from '@/lib/pixelOps/stepsTo';
 import { CLEAR } from './clearGround';
 import { nearestSet } from './maskPixels';
-import type { Picture } from './pictures';
+import type { Box, Picture } from './pictures';
 
 /** A shadow reaches so many times as far as the thing is thick from its middle, and some pixels; and never past that share of its length. */
 const REACH = 1.5, SOME = 12, MOST_REACH = 0.6;
@@ -24,8 +24,8 @@ const ENDS = [0.12, 0.18, 0.25, 0.33, 0.42, 0.53, 0.66, 0.8], STAYS = [-0.6, 0, 
 const LAST = 0.7, NEARER = 0.12;
 /** Missing light, as steps of a logarithm: less than that is not seen, and more is a thing or a fold. */
 const SEEN = 0.004, BLACK = 0.95;
-/** It has to explain that much more than a slope of light does, beside its like so much; to stand out so far from the grain; and to lie along so much of the rim. */
-const CLEARLY = 12, BESIDE = 4, OUT = 3.5, ALONG = 0.08;
+/** It has to explain that much more than a slope of light does, beside its like so much; to stand out so far from the grain; and to lie along so much of the rim: more of it on ground that varies more than that by itself, where veins and boards look like short shadows. */
+const CLEARLY = 12, BESIDE = 4, OUT = 3.5, ALONG = [0.08, 0.18] as const, UNEVEN = 0.02;
 /** A dark one that stands far out of the grain counts beside another, though a slope of light would do nearly as well: explained so much, so dark, so far out. */
 const PLAIN = [0.5, 0.04, 9] as const;
 /** One that ends sooner than that is the rim of the thing, that stands out of its mark: it goes with it. */
@@ -40,6 +40,8 @@ const LIGHTEST = 0.8;
 const GRAY = 0.2;
 /** A step across two cells that is the edge of something else, and a color so far from the ground's own. */
 const HARD = 0.12, OTHER = 0.18;
+/** It is one if so large a share of the way is made in those two cells of what is made in so many to each side. */
+const JUMP = 0.6, FARTHER = 3;
 
 export interface Round { /** The light that is missing right beside the mark, as a share of the light there. */ readonly missing: number; /** How far the ground varies by itself. */ readonly varies: number }
 
@@ -74,10 +76,18 @@ export function lightRound(image: Pixels, roles: Uint8Array): Round | null {
   if (told?.missing) for (let y = 0; y < high; y += 1) { const to = (y + y0) * width + x0; image.data.set(part.subarray(y * wide * 4, (y + 1) * wide * 4), to * 4); roles.set(own.subarray(y * wide, (y + 1) * wide), to); }
   return told;
 }
-/** The photo with the shadow given its light back that lies beside what goes; the same photo where there is none. Nothing of what stays changes. */
-export function withoutShade(photo: Picture, isGoing: (p: number) => boolean, isStaying: (p: number) => boolean): Picture {
-  const roles = Uint8Array.from({ length: photo.width * photo.height }, (_, p) => (isGoing(p) ? FILL_HOLE : isStaying(p) || photo.data[p * 4 + 3]! < CLEAR ? FILL_IGNORED : FILL_KNOWN)), now = { ...photo, data: photo.data.slice() };
-  return lightRound(now, roles)?.missing ? now : photo;
+/** The photo with the shadow given its light back that lies beside what goes; the same photo where there is none. Nothing of what stays changes. All that goes lies in `place`; only that and the ground around it is read, for a photo may be far larger. */
+export function withoutShade(photo: Picture, place: Box, isGoing: (p: number) => boolean, isStaying: (p: number) => boolean): Picture {
+  const room = Math.ceil(MOST_REACH * Math.max(place.right - place.left, place.bottom - place.top)) + SOME * 2, left = Math.max(0, place.left - room), top = Math.max(0, place.top - room), width = Math.min(photo.width, place.right + room) - left, height = Math.min(photo.height, place.bottom + room) - top, data = new Uint8ClampedArray(width * height * 4), roles = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) {
+    const from = (y + top) * photo.width + left;
+    data.set(photo.data.subarray(from * 4, (from + width) * 4), y * width * 4);
+    for (let x = 0; x < width; x += 1) roles[y * width + x] = isGoing(from + x) ? FILL_HOLE : isStaying(from + x) || photo.data[(from + x) * 4 + 3]! < CLEAR ? FILL_IGNORED : FILL_KNOWN;
+  }
+  if (!lightRound({ width, height, data }, roles)?.missing) return photo;
+  const now = { ...photo, data: photo.data.slice() };
+  for (let y = 0; y < height; y += 1) now.data.set(data.subarray(y * width * 4, (y + 1) * width * 4), ((y + top) * photo.width + left) * 4);
+  return now;
 }
 function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, right, bottom]: readonly [number, number, number, number]): Round | null {
   // How thick the thing is: the way from its middle to its rim.
@@ -92,7 +102,9 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
   const calm = evened(light, open, wide, high), nearest = nearestSet(hole, { width: wide, height: high }), rim = { ...nearest, far: (q: number): number => Math.sqrt(nearest.far(q)) }, near = (q: number): number[] => { const x = q % wide; return [x ? q - 1 : -1, x < wide - 1 ? q + 1 : -1, q - wide, q + wide].filter((p) => p >= 0 && p < size); };
   // The ground is what one gets to from the mark over no edge, and of its color: a box beside the thing is none.
   const tints = [0, 1].map((c) => { const all: number[] = []; for (let q = 0; q < size; q += 3) if (open[q]) all.push(calm[q * 3 + c]! - calm[q * 3 + c + 1]!); return all.sort((a, b) => a - b)[all.length >> 1] ?? 0; });
-  const isHard = (q: number): boolean => { const x = q % wide; return [[x ? q - 1 : q, x < wide - 1 ? q + 1 : q], [q >= wide ? q - wide : q, q + wide < size ? q + wide : q]].some(([a, b]) => open[a!] && open[b!] && [0, 1, 2].some((c) => Math.abs(calm[a! * 3 + c]! - calm[b! * 3 + c]!) > HARD)); };
+  const onward = (q: number, step: number): number => { let at = q; for (let n = 0; n < FARTHER; n += 1) { const next = at + step, x = next % wide; if (next < 0 || next >= size || !open[next] || Math.abs(x - at % wide) > 1) break; at = next; } return at; };
+  // An edge is a jump between two sides that are calm; a deep shadow goes on getting lighter.
+  const isHard = (q: number): boolean => { const x = q % wide; return [[x ? q - 1 : q, x < wide - 1 ? q + 1 : q, 1], [q >= wide ? q - wide : q, q + wide < size ? q + wide : q, wide]].some(([a, b, step]) => open[a!] && open[b!] && [0, 1, 2].some((c) => { const by = Math.abs(calm[a! * 3 + c]! - calm[b! * 3 + c]!); return by > HARD && by > JUMP * Math.abs(calm[onward(q, -step!) * 3 + c]! - calm[onward(q, step!) * 3 + c]!); })); };
   // And nothing lighter than it: a white vase beside the thing would make its gray wall a shadow.
   const usual = surfaceOf(calm, open, wide, high), isGround = (q: number): boolean => open[q] === 1 && usual.over(q) < 1 && tints.every((tint, c) => Math.abs(calm[q * 3 + c]! - calm[q * 3 + c + 1]! - tint) < OTHER) && !isHard(q), ground = new Uint8Array(size), reached: number[] = [];
   for (let q = 0; q < size; q += 1) if (rim.far(q) <= 3 + RIM / by && isGround(q)) { ground[q] = 1; reached.push(q); }
@@ -144,7 +156,7 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
   for (const one of stretches) if (!sureOnes.includes(one)) one.dark = 0;
   const found = sureOnes;
   if (!stretches.length) return null;
-  if (found.length < Math.max(2, stretches.length * ALONG)) return { missing: 0, varies };
+  if (found.length < Math.max(2, stretches.length * (varies > UNEVEN ? ALONG[1] : ALONG[0]))) return { missing: 0, varies };
   const all = found.reduce((sum, { dark }) => sum + dark, 0), tint = [0, 1, 2].map((c) => Math.min(1 + GRAY, Math.max(1 - GRAY, found.reduce((sum, one) => sum + one.tint[c]! * one.dark, 0) / all)));
   const slivers = found.filter(({ end }) => end < SLIVER).map((one) => ({ ...one }));
   for (const one of found) if (one.end < SLIVER) one.dark = 0;
