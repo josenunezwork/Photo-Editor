@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
 import { NoAnswer, PAGE_WORTH_KEEPING, type ChainPorts, type ModelAsk, type ModelAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import type { Said, Talk, Turn } from '@/lib/automation/askDesk/talk';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
 import { pageAndTask } from '@/lib/automation/program/programTask';
 
@@ -49,6 +50,25 @@ export function askClaude({ asker, desk, effort, env, purse }: AskOptions): Chai
     const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = ((fresh + written * 1.25 + read * 0.1) * inPrice + out * outPrice) / 1e6;
     hold.settle(usd, { for: what, model: name, ...said.usage });
     return { text: said.text, usd, ms: Date.now() - from };
+  };
+}
+
+/** One more turn of a conversation with tools (askDesk/takeDesk.ts), over the same kind of command: it takes the whole request on stdin. The page, the tools and all that was said before are read from the provider's memory. */
+export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions, 'asker'> & { readonly asker: string }): Talk {
+  mkdirSync(desk, { recursive: true });
+  const known = new WeakMap<Pixels, Promise<unknown>>(), mine = process.pid.toString();
+  let count = 0;
+  const shown = (pixels: Pixels): Promise<unknown> => { const before = known.get(pixels); if (before) return before; const now = jpeg(pixels, join(desk, `${mine}-view-${(count += 1).toString().padStart(3, '0')}.jpg`)).then((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })); known.set(pixels, now); return now; };
+  const parts = (said: readonly Said[]): Promise<unknown[]> => Promise.all(said.map((one) => (one.is === 'words' ? { type: 'text', text: one.text } : shown(one.pixels))));
+  const messageOf = async (turn: Turn): Promise<{ role: string; content: unknown[] }> => (turn.by === 'model' ? { role: 'assistant', content: [...turn.blocks] } : { role: 'user', content: [...await Promise.all(turn.replies.map(async ({ id, isError, said }) => ({ type: 'tool_result', tool_use_id: id, ...(isError && said.every((one) => one.is === 'words') ? { is_error: true } : {}), content: await parts(said) }))), ...await parts(turn.said)] });
+  return async ({ model, page, tools, turns }, signal) => {
+    const from = Date.now(), { in: inPrice, most, name, out: outPrice } = MODELS[model], messages = await Promise.all(turns.map(messageOf)), mark = { cache_control: { type: 'ephemeral' } };
+    for (const { content } of messages.filter(({ role }) => role === 'user').slice(-2)) Object.assign(content, { [content.length - 1]: { ...content.at(-1) as object, ...mark } });
+    const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, max_tokens: 16_000, system: [{ type: 'text', text: page, ...mark }], tools, output_config: { effort }, messages }), signal, env)) as { content?: { type: string }[]; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
+    if (!said.content || !said.usage) { if (!said.maybe) hold.settle(0, { none: said.none }); throw new NoAnswer(said.none ?? 'Claude gave no answer.'); }
+    const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = ((fresh + written * 1.25 + read * 0.1) * inPrice + out * outPrice) / 1e6;
+    hold.settle(usd, { for: 'desk', model: name, ...said.usage });
+    return { blocks: said.content, usd, ms: Date.now() - from, isCut: said.stop === 'max_tokens' };
   };
 }
 

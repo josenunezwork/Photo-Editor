@@ -43,6 +43,9 @@ function printOf({ data }: Picture): number {
 export function known<T extends Picture>(picture: T, ref: PictureRef): T { handed.set(picture, { ref, print: printOf(picture) }); return picture; }
 const refOf = (picture: Picture): PictureRef | null => { const one = handed.get(picture); return one && one.print === printOf(picture) ? one.ref : null; };
 
+/** The step it still is, when nobody wrote into it. */
+export const stepOf = (picture: Picture): string | null => { const ref = refOf(picture); return ref && 'step' in ref ? ref.step : null; };
+
 const numbers = (values: unknown, count: number): values is number[] => Array.isArray(values) && values.length === count && values.every((one) => typeof one === 'number' && Number.isFinite(one));
 function boxFrom(value: unknown, called: string): Box {
   const [left, top, right, bottom] = numbers(value, 4) ? value : typeof value === 'object' && value !== null ? ['left', 'top', 'right', 'bottom'].map((name) => (value as Record<string, unknown>)[name]) : [];
@@ -66,6 +69,8 @@ export function seen(photo: Picture, at: readonly number[] | readonly (readonly 
   // Programs write `box.left` as well; of a bare list that is nothing, every comparison with it is false, and they changed no pixel without a word.
   return at.length === 4 ? Object.defineProperties(place, { left: { value: left }, top: { value: top }, right: { value: right }, bottom: { value: bottom } }) : place;
 }
+/** Where every picture is shown with a ruler in its own pixels there is nothing to reckon. */
+export const seenAsIs = (_photo: Picture, at: unknown): unknown => (numbers(at, 4) ? Object.assign([...at], { left: at[0], top: at[1], right: at[2], bottom: at[3] }) : at);
 function seenAt(photo: Picture, at: readonly number[]): number[] {
   const { height, width } = checkedPicture(photo), by = Math.max(1, Math.max(width, height) / SEEN_EDGE);
   // What lies far outside of the small picture can only be real pixels already. A little past its edge is where a thing goes on that the photo cut off.

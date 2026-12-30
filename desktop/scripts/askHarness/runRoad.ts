@@ -5,6 +5,7 @@
  *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app] [--shell <folder of a desktop.json>] [--no-sam] [--stages | --stages-after]
  *
  * `--stages` makes a wish with several steps step by step (askRoad/loop.ts); what each step saved and the record lie in ID/saved, and a run that finds them there goes on from them. `--stages-after` does so only when nothing came of the wish in one.
+ * `--desk <talker.mjs>[:large]`: the free way instead (askDesk/takeDesk.ts), the model leading one conversation with tools; `--desk-usd` is the most of it, `--effort` how long it thinks.
  * Every program is written by the model of the app, and looked at when the app looks (writerGears.ts). `--writer turns` lets the small model
  * write the first two and always looks: answers that were saved that way are only found again with it. `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one, and ID-2.js to ID-6.js the next; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
  * anew, without `--painter` nothing is drawn anew. `--stop-at-price` ends a job where the person would see the price of its first
@@ -35,6 +36,8 @@ import { takeLoop, takeOneFirst } from '@/lib/automation/askRoad/loop';
 import { cardOf, newMemory, printOf } from '@/lib/automation/askRoad/passes';
 import { recordIn } from '@/lib/automation/askRoad/record';
 import { takeRoad } from '@/lib/automation/askRoad/road';
+import { deskPage } from '@/lib/automation/askDesk/page';
+import { takeDesk } from '@/lib/automation/askDesk/takeDesk';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
 import { programIn } from '@/lib/automation/program/programTask';
 import { gearOf } from '@/lib/automation/program/writerGears';
@@ -47,15 +50,16 @@ import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 import { openBox } from './boxPort';
 import { factsOf } from './wishFolder';
 import { fillHere } from './fillHere';
-import { answersIn, askClaude, localTools, paintBy, takeSecrets } from './chainPorts';
+import { answersIn, askClaude, localTools, paintBy, takeSecrets, talkClaude } from './chainPorts';
 import { openMadeTruth, PLAYED_SORTS, playedPainter, savedFirst, type PlayedReply } from './playedPainter';
 import { Purse } from './purse';
 import { openShellModels } from './shellModels';
 import { isNearTruth, scoreAgainstTruth } from './truthScore';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, stages: { type: 'boolean', default: false }, 'stages-after': { type: 'boolean', default: false }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, stages: { type: 'boolean', default: false }, 'stages-after': { type: 'boolean', default: false }, desk: { type: 'string' }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' } } });
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
-const isApp = args.writer === 'app', gear = gearOf('claude');
+const isApp = args.writer === 'app', gear = gearOf('claude'), [talker, talks = 'small'] = (args.desk ?? '').split(':');
+if (args.desk !== undefined && talks !== 'small' && talks !== 'large') throw new Error('--desk is a file, and may end in :small or :large.');
 const [paintWay, whosePaint = 'google', paintSort = 'mixed'] = (args.paint ?? '').split(':');
 if (args.paint !== undefined && (paintWay !== 'played' || !['google', 'agy'].includes(whosePaint) || !['mixed', ...PLAYED_SORTS].includes(paintSort) || args.painter || args.cases)) throw new Error('--paint is played, played:google or played:agy, and may end in :good, :usual or :bad. It goes with neither --painter nor --cases.');
 if (args.replies !== undefined && !args.paint) throw new Error('--replies goes with --paint played.');
@@ -101,7 +105,7 @@ function drawingsOf(id: string, note: (line: string) => void, halt: AbortControl
   };
 }
 
-const shell = args.shell ? await openShellModels(args.shell) : null, tools = shell ? { cutout: shell.cutout, close: () => { void shell.close(); } } : localTools(), sam = args['no-sam'] ? null : shell?.sam ?? null, box = await openBox(), asker = args.asker ? askClaude({ asker: resolve(args.asker), env, desk: join(out, 'asked'), effort: 'low', purse }) : null, painter = args.painter ? paintBy(resolve(args.painter), join(beside, 'paid'), env, purse) : null;
+const shell = args.shell ? await openShellModels(args.shell) : null, tools = shell ? { cutout: shell.cutout, close: () => { void shell.close(); } } : localTools(), sam = args['no-sam'] ? null : shell?.sam ?? null, box = await openBox(), asker = args.asker ? askClaude({ asker: resolve(args.asker), env, desk: join(out, 'asked'), effort: 'low', purse }) : null, talk = talker ? talkClaude({ asker: resolve(talker), env, desk: join(out, 'asked'), effort: args.effort, purse }) : null, painter = args.painter ? paintBy(resolve(args.painter), join(beside, 'paid'), env, purse) : null;
 const only = args.only?.split(','), list = readdirSync(jobs).filter((id) => (only ? only.includes(id) : /^J\d+$/u.test(id)));
 /** The model on this Mac gives the same outline for the same pixels, and takes long on a busy Mac: what it found once lies in <out>/../covers. */
 const covers = join(beside, shell ? 'covers-mac' : 'covers');
@@ -190,7 +194,9 @@ await Promise.all(list.map(async (id) => {
         return outcome;
       }); },
     };
-    const end = args['stages-after'] ? await takeOneFirst(road) : args.stages ? await takeLoop(road) : await takeRoad({ ...road, run: (program, still) => road.run(program, still, files) });
+    const runDesk: Parameters<typeof takeDesk>[0]['run'] = (program, still, kept) => { passes += 1; written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), program); return inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...files, ...kept.names], open: null }, program, tools: still, readFile: (name) => { const own = kept.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name), pack: (one) => { kept.onResult(one); return Promise.resolve(one); } }, signal))); };
+    const toDesk = (): ReturnType<typeof takeDesk> => takeDesk({ ...road, run: runDesk, photo: (name) => photo(name), page: deskPage(readFileSync(join(KIT, '../../askDesk/DESK.md'), 'utf8'), page, Boolean(drawn ?? playing ?? painter)), model: talks as 'small' | 'large', talk: talk!, limits: { usd: Number(args['desk-usd']), ms: (Number(args.minutes) - 0.5) * 60_000 }, onTurn: note });
+    const end = talk ? await toDesk().then((one) => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }) : args['stages-after'] ? await takeOneFirst(road) : args.stages ? await takeLoop(road) : await takeRoad({ ...road, run: (program, still) => road.run(program, still, files) });
     await keep(end.outcome, desk);
     answered = end.outcome.answer?.say ?? '';
     const shown = end.outcome.results.flatMap((one) => (one.kind === 'picture' ? [{ width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes) }] : []))[0], score = real && shown ? scoreAgainstTruth(shown, real) : null;
