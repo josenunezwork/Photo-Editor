@@ -32,19 +32,20 @@ function rimColor(picture: Pixels): readonly number[] | null {
   const color = [0, 1, 2].map((c) => middle(ring.map((at) => data[at + c]!))), even = ring.filter((at) => color.every((v, c) => Math.abs(data[at + c]! - v) <= 12)).length;
   return even >= ring.length * 0.85 ? color : null;
 }
-const MOST = 2 / 3;
+const MOST = 2 / 3, /** So much another shape shows; less is a pixel more or less. */ OTHER_SHAPE = 0.02;
+const isShape = (one: Size, other: Size): boolean => Math.abs(Math.log((one.width * other.height) / (one.height * other.width))) <= OTHER_SHAPE;
 /** What nearly all results have in common, and which of them do not: the program meant it to be the same. Nothing is said where the results differ anyway. */
-export function oddOnesIn(results: readonly { readonly name: string; readonly size: Size; readonly small: Pixels }[]): Map<string, string> {
+export function oddOnesIn(results: readonly { readonly name: string; /** Of the photo it was made from. */ readonly own: Size; readonly small: Pixels }[]): Map<string, string> {
   const odd = new Map<string, string>();
   if (results.length < 4) return odd;
-  const say = (name: string, what: string): void => { odd.set(name, [odd.get(name), what].filter(Boolean).join(', ')); }, sizes = new Map<string, string[]>();
-  for (const { name, size } of results) { const key = `${size.width.toString()} × ${size.height.toString()}`; sizes.set(key, [...sizes.get(key) ?? [], name]); }
-  const usual = [...sizes].reduce((best, one) => (one[1].length > best[1].length ? one : best));
-  if (usual[1].length >= results.length * MOST) for (const [key, names] of sizes) if (key !== usual[0]) for (const name of names) say(name, 'its size is not the one of the others');
+  const say = (name: string, what: string): void => { odd.set(name, [odd.get(name), what].filter(Boolean).join(', ')); }, alike = results.map(({ small }) => results.filter((one) => isShape(one.small, small))), usual = alike.reduce((best, one) => (one.length > best.length ? one : best));
+  // Where each has the shape of its own photo, another shape is no fault of the program.
+  const isGiven = usual.some(({ own, small }) => !isShape(own, small));
+  if (usual.length >= results.length * MOST) for (const one of results) if (!usual.includes(one) && (isGiven || !isShape(one.own, one.small))) say(one.name, 'its shape is not that of the others');
   const rims = results.map(({ name, small }) => ({ name, color: rimColor(small) })), plain = rims.flatMap(({ color }) => (color ? [color] : []));
   if (plain.length < results.length * MOST) return odd;
   const color = [0, 1, 2].map((c) => middle(plain.map((one) => one[c]!))), off = (one: readonly number[]): number => Math.max(...one.map((v, c) => Math.abs(v - color[c]!)));
   if (plain.filter((one) => off(one) <= 5).length < results.length * MOST) return odd;
-  for (const { color: own, name } of rims) if (!own || off(own) > 8) say(name, 'its ground is not the one of the others');
+  for (const { color: own, name } of rims) if (!own || off(own) > 8) say(name, 'its ground is not that of the others');
   return odd;
 }

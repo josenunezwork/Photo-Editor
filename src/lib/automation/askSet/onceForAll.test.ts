@@ -70,7 +70,7 @@ describe('a wish worked out once for many photos', () => {
 
   it('keeps the first result, to be looked at, where a photo that was sent back got no better', async () => {
     const { hands } = shop({ back: (count) => `{"back": [{"n": ${count.toString()}, "why": "a rim"}]}` }), end = await go(hands), check = end.rows.filter(({ state }) => state === 'check');
-    expect(check.map(({ why }) => why)).toEqual(['a rim', 'a rim']);
+    expect(check.map(({ why }) => why)).toEqual(['A rim', 'A rim']);
     expect(check.every(({ kept }) => kept !== null)).toBe(true);
   });
 
@@ -110,9 +110,18 @@ describe('a wish worked out once for many photos', () => {
     expect(mended('a = 1;', [{ old: 'a = 1', new: 'a = 3' }, { old: 'c', new: 'd' }])).toMatchObject({ wrong: expect.stringContaining('nowhere') as string });
   });
 
+  it('names the one of another shape, but not where each keeps the shape of its photo or a pixel is missing', () => {
+    const of = (width: number, height: number): Pixels => ({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(222) }), square = { width: 60, height: 60 }, long = { width: 60, height: 80 };
+    const with4 = (one: Pixels, own: { width: number; height: number }, others = square): string[] => [...oddOnesIn(names.map((name, n) => (n === 4 ? { name, own, small: one } : { name, own: others, small: of(60, 60) }))).keys()];
+    expect(with4(of(60, 80), long)).toEqual([]);
+    expect(with4(of(60, 80), square)).toEqual(['4.jpg']);
+    expect(with4(of(60, 80), long, long)).toEqual(['4.jpg']);
+    expect(with4(of(640, 639), square)).toEqual([]);
+  });
+
   it('names the one whose ground is not the one of the others', () => {
-    const all = names.map((name, n) => ({ name, size: { width: 60, height: 60 }, small: plain(n === 4 ? [180, 170, 150] : [222, 222, 221]) }));
+    const all = names.map((name, n) => ({ name, own: { width: 60, height: 60 }, small: plain(n === 4 ? [180, 170, 150] : [222, 222, 221]) }));
     expect([...oddOnesIn(all).keys()]).toEqual(['4.jpg']);
-    expect(oddOnesIn(names.map((name, n) => ({ name, size: { width: 60, height: 60 }, small: plain([25 * n, 90, 90]) }))).size).toBe(0);
+    expect(oddOnesIn(names.map((name, n) => ({ name, own: { width: 60, height: 60 }, small: plain([25 * n, 90, 90]) }))).size).toBe(0);
   });
 });

@@ -182,7 +182,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     for (let tries = 0; tries < 2 && !back; tries += 1) try { goesOn(); back = backIn((await work.ports.ask(tries ? { ...ask, words: `${ask.words}\nThe JSON alone, no word before or after it.` } : ask, signal)).text, pairs.length); } catch (error) { goesOn(); if (isOverPrice(error)) break; if (!(error instanceof NoAnswer)) throw error; }
     if (back) for (const [n, { name }] of pairs.entries()) verdicts.set(name, back.get(n + 1) ?? '');
   };
-  const oddNow = async (): Promise<Map<string, string>> => oddOnesIn((await Promise.all([...stands].map(async ([name, { one }]) => { const small = await orGone(() => hands.small({ kept: one.made.kept }, SMALL)); return small ? [{ name, size: small, small }] : []; }))).flat());
+  const oddNow = async (): Promise<Map<string, string>> => oddOnesIn((await Promise.all([...stands].map(async ([name, { one }]) => { const small = await orGone(() => hands.small({ kept: one.made.kept }, SMALL)); return small ? [{ name, own: smallOf.get(name)!, small }] : []; }))).flat());
   // Photos that are alike stand on one sheet: there one that is not like the others shows.
   const odd = await oddNow();
   await Promise.all(inParts(groups.flat().filter((name) => stands.has(name)), ON_GLANCE).map((some) => glance(some, odd)));
@@ -233,7 +233,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
   const oddAtEnd = await oddNow(), rows = files.map((name): SetRow => {
     const now = stands.get(name), row = { name, before: null, after: null, own: null };
     if (!now) return { ...row, state: 'alone', why: left.get(name) ?? again.get(name) ?? whyNot('look'), kept: null };
-    const why = verdicts.has(name) ? verdicts.get(name)! || (oddAtEnd.get(name) ?? '') : NOBODY_LOOKED;
+    const said = verdicts.has(name) ? verdicts.get(name)! || (oddAtEnd.get(name) ?? '') : NOBODY_LOOKED, why = `${said.slice(0, 1).toUpperCase()}${said.slice(1)}`;
     return { ...row, state: why ? 'check' : 'good', why, kept: now.one.made.kept };
   });
   const none = howEven([]), count = (state: SetRow['state']): number => rows.filter((one) => one.state === state).length, good = count('good'), check = count('check'), alone = count('alone');
