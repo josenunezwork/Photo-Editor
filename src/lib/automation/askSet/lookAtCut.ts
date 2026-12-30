@@ -50,7 +50,7 @@ export function viewOf(photo: Pixels, cover: Uint8Array, ground: Rgb | null): Cu
 
 /** `wrong`: what is plainly wrong with the cut, in a few words; null when nothing is, or nobody could say. `opened`: the cover without the old ground that still showed in its openings, when there was some. */
 /** For a "no" that comes with "nothing" as its reason. */
-const inWords = (wrong: string | null): string | null => wrong && wrong.replace(/^nothing\W*$/iu, 'a look at its cut was not sure of it');
+const inWords = (wrong: string | null): string | null => wrong && wrong.replace(/^nothing(?:\W*| (?:is )?wrong\b.*)$/isu, 'a look at its cut was not sure of it');
 export interface CutLook { readonly wrong: string | null; readonly opened: Uint8Array | null }
 export interface CutToLookAt { readonly view: CutView; /** The product in words. */ readonly thing: string; /** The photo and its cover in their own size, asked for only when an opening is to be cleared. */ readonly inFull: () => Promise<{ readonly photo: Pixels; readonly cover: Uint8Array }> }
 

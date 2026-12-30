@@ -40,6 +40,8 @@ describe('the close look at a cut of a set', () => {
     const { cover, photo } = plate(), pages: string[] = [], one = { view: viewOf(photo, cover, WHITE)!, thing: 'a plate', inFull: () => Promise.resolve({ photo, cover }) };
     expect(await lookAtCuts([one], ({ page }) => { pages.push(page); return Promise.resolve('{"why": "Nothing.", "whole": "no", "only": "yes"}'); }, on(), true)).toEqual([{ wrong: 'a look at its cut was not sure of it', opened: null }]);
     expect(pages).toHaveLength(1); expect(pages[0]).not.toContain('"places"');
+    const why = async (said: string): Promise<string | null> => (await lookAtCuts([one], () => Promise.resolve(JSON.stringify({ why: said, whole: 'no', only: 'yes' })), on(), true))[0]!.wrong;
+    expect(await why('Nothing wrong: the rim and the lid are there.')).toBe('a look at its cut was not sure of it'); expect(await why('Nothing extra came along, but a leg is missing.')).toContain('a leg is missing');
   });
   it('gives each of several cuts its own answer, and asks for each alone when the common answer cannot be read', async () => {
     const { cover, photo } = plate(), three = [1, 2, 3].map(() => ({ view: viewOf(photo, cover, null)!, thing: 'a plate', inFull: () => Promise.resolve({ photo, cover }) })), asked: number[] = [], fine = '{"why": "nothing", "whole": "yes", "only": "yes"}';
