@@ -1,4 +1,4 @@
-/** The photos of a set as they were when the person pressed Send, and what this Mac does with them: reading, cutting out, keeping the results. */
+/** The photos of a set as they were when the person pressed Send, and what this Mac does with them: reading them and keeping the results. */
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { printOf } from '@/lib/automation/askChain/picture';
 import type { SetHands } from '@/lib/automation/askSet/setPorts';
