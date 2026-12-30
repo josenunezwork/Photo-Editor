@@ -1,11 +1,11 @@
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-/** By trial: a set of 60 photos took 13 cents and two of 20 took 2 and 4, with a close look at each cut. */
-export const centsFor = (photos: number): number => Math.max(1, Math.round(0.7 + photos * 0.2));
+/** By trial: a set of 60 photos took 14 cents and two of 20 took 2 and 4, with a close look at each cut. */
+export const centsFor = (photos: number): number => Math.max(1, Math.round(0.7 + photos * 0.22));
 /** Said on the card. No question is sent from five cents below it: up to four are answered at that moment. */
 export const mostCentsFor = (photos: number): number => centsFor(photos) * 2 + 7;
-const minutes = (photos: number): string => (photos <= 20 ? 'one or two minutes' : `about ${Math.max(3, Math.round(photos / 12)).toString()} minutes`);
+const minutes = (photos: number): string => (photos <= 20 ? 'two to five minutes' : `about ${Math.max(5, Math.round(photos / 6)).toString()} minutes`);
 
 export const SET_RUN_COPY = {
   region: 'One look for the set',

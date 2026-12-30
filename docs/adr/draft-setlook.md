@@ -20,8 +20,11 @@ called such a cut clean when its finder had never seen the drum. Single photos h
 7. **Asking does not wait for cutting.** Each dozen is sorted and looked at while the next is being cut out.
 8. What only holds a thing up for the photo is no longer a part of its name, or the look takes a clear stand for the product.
 
-A set therefore calls fewer photos good, and costs about three times as many tokens. The price said before a set starts follows
-that, and so does the amount at which it stops itself.
+## What it costs
+Sixty photos, before and after run side by side, nothing answered before: 40 called good, now 25; 348 seconds, now 625;
+3 cents, now 14; 36 questions, now 128. The price said before a set starts follows that, and so does the amount at which it
+stops itself. The time is more than was wanted. The Mac was very busy during both.
+Of the 92 new questions 38 are about single places, 17 about a second try and most others about whole cuts.
 
 ## Turned down
 - **Only the cuts that doubt themselves.** The worst ones, a missing cymbal and a clear stand, were called clean by the cutter.
