@@ -40,6 +40,12 @@ it('says so when something in front of it came along', async () => {
   expect(made).toMatchObject({ ok: true, use: 'look', report: { past: { side: 'bottom' } } });
 });
 
+it('counts a little past the bottom, where what stands in front has its foot, and not a little past a side', async () => {
+  const use = async (box: Box): Promise<string> => { const made = await cutOut({ photo: photoOf(inside(THING)), thing: 'box', box, find: seesRed }, signal); return made.ok ? made.use : made.say; };
+  expect(await use({ ...ROUND, bottom: THING.bottom - 6 })).toBe('look');
+  expect(await use({ ...ROUND, right: THING.right - 4 })).toBe('yes');
+});
+
 it('goes by the colors where the finder sees only the print, and asks for a look', async () => {
   const made = await cutOut({ photo: photoOf(inside(THING), inside({ left: 140, top: 100, right: 170, bottom: 130 })), thing: 'book', box: ROUND, find: seesYellow }, signal);
   if (!made.ok) throw new Error(made.say);

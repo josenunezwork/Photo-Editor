@@ -57,7 +57,7 @@ export function readCut({ agrees, area, asked, byModel, clean, cover: full, ends
   const box: Box = first ? { left: Math.round(area.left + first.report.box.left * by), top: Math.round(area.top + first.report.box.top * by), right: Math.round(area.left + first.report.box.right * by), bottom: Math.round(area.top + first.report.box.bottom * by) } : area;
   const holes = labelComponents(cover.map((value) => Number(value < 128)), photo.width, photo.height, 4).components.filter(({ touchesFrame }) => !touchesFrame).length;
   const stands = footOf(cover, photo.width), report: Omit<CutReport, 'doubt'> = {
-    box, cutOff: ends, touches, pieces: first?.report.pieces ?? 0, loose, holes, unsureInside: first?.report.unsureInside ?? 1, ...rimOf(photo, scaled(clean, EDGE), cover), empty: mostOf(asked, box, 1), past: mostOf(asked, box, -1), agrees, shadow: first?.report.shadow ?? 'unknown',
+    box, cutOff: ends, touches, pieces: first?.report.pieces ?? 0, loose, holes, unsureInside: first?.report.unsureInside ?? 1, ...rimOf(photo, scaled(clean, EDGE), cover), empty: mostOf(asked, box, 1), past: pastOf(asked, box), agrees, shadow: first?.report.shadow ?? 'unknown',
     foot: stands && { y: Math.round(area.top + stands.y * by), left: Math.round(area.left + stands.left * by), right: Math.round(area.left + stands.right * by), tilt: stands.tilt },
   };
   const { doubt, say, use } = judged(report, thing, byModel);
@@ -68,6 +68,12 @@ export function readCut({ agrees, area, asked, byModel, clean, cover: full, ends
 function mostOf(asked: Box, box: Box, way: 1 | -1): CutReport['empty'] {
   const wide = asked.right - asked.left, high = asked.bottom - asked.top;
   return ([['left', (box.left - asked.left) / wide], ['top', (box.top - asked.top) / high], ['right', (asked.right - box.right) / wide], ['bottom', (asked.bottom - box.bottom) / high]] as const).map(([side, share]) => ({ side, share: Math.max(0, share * way) })).reduce((most, one) => (one.share > most.share ? one : most));
+}
+
+/** Below the box first: see LOWER. */
+function pastOf(asked: Box, box: Box): CutReport['past'] {
+  const below = (box.bottom - asked.bottom) / (asked.bottom - asked.top);
+  return below > LOWER ? { side: 'bottom', share: below } : mostOf(asked, box, -1);
 }
 
 /** Along the rim: where between the colors inside and outside does the photo change over? */
@@ -128,6 +134,8 @@ function footOf(cover: Uint8Array, width: number): { readonly y: number; readonl
 
 /** Each kind of doubt: how large it is before somebody has to look, and from where on the cut cannot be used. Read off 23 real cuts; those that are clean keep a wide distance. */
 export const SURE = 0.975;
+/** What stands in front of a thing has its foot lower in the picture: past the bottom of the box counts much sooner than past a side. */
+const LOWER = 0.025;
 const LOOK = { agrees: SURE, past: 0.07, pieces: 3, unsure: 0.02, empty: 0.13, beside: 0.35 }, REFUSE = { agrees: 0.72, unsure: 0.12, empty: 0.25 };
 const share = (value: number): string => `${Math.round(value * 100).toString()} %`;
 
@@ -138,7 +146,7 @@ function judged(report: Omit<CutReport, 'doubt'>, thing: string, byModel: boolea
   if (empty.share > LOOK.empty) tell(empty.share * 2, empty.share > REFUSE.empty, `Only a part of “${thing}” was found: ${share(empty.share)} of the box stays empty at the ${empty.side}. Give a box close around all of it.`);
   if (unsureInside > LOOK.unsure) tell(unsureInside * 3, unsureInside > REFUSE.unsure, `It is half see-through in ${share(unsureInside)} of its inside: glass, or a part that was not told from the ground.`);
   if (agrees !== null && agrees < LOOK.agrees) tell((1 - agrees) * 1.5, agrees < REFUSE.agrees, `Two looks at it agree on only ${share(agrees)}: something beside it was taken for a part of it, or a part is missing.`);
-  if (past.share > LOOK.past) tell(past.share, false, `It reaches ${share(past.share)} past the ${past.side} of the box: something in front of it or beside it may have come along.`);
+  if (past.share > (past.side === 'bottom' ? LOWER : LOOK.past)) tell(past.share, false, `It reaches ${share(past.share)} past the ${past.side} of the box: something in front of it or beside it may have come along.`);
   if (pieces >= LOOK.pieces) tell(0.1, false, `It lies there in ${pieces.toString()} pieces: something between them was not found.`);
   if (touches.length) tell(0.3, false, `It runs into something beside it at the ${touches.join(' and the ')}.`);
   if (beside > LOOK.beside) tell(0.1, false, `Other things lie against ${share(beside)} of its outline: one of them may hide a part of it.`);
