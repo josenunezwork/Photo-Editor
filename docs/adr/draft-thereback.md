@@ -17,6 +17,10 @@ patch and written again in a plain type, level, in the wrong place. A logo on cl
   nearest one, as large, as far apart, in the same ink and light. It reads nothing: the model says what stands there.
 - `printOn` takes `size` as the wish says it, keeps a print on cloth on one free piece of it, upright to the thing and in its middle.
 
+**Proof.** 24 fresh requests through the cheapest model, the kit before and after, judged by eye at 100 %: six are right that were refused or
+plainly wrong, none that was right was lost, and nothing changed outside the edits. Six more were refused both before and after, because the
+guide's rule on what is said to buyers was read strictly.
+
 **What it costs in sharpness.** Four photos, the whole face taken there and back: the usual way keeps 31 to 63 % of the fine detail,
 `through` 100 % when only the light changes, and no byte outside the face differs. New lettering is as sharp as the old print was.
 

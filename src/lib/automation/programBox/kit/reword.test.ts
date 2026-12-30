@@ -64,6 +64,12 @@ describe('reword', () => {
     for (const [x, y] of [[185, 132], [215, 162]] as const) expect(Math.abs(made.data[(y * 420 + x) * 4]! - 230)).toBeLessThan(14);
   });
 
+  it('takes off what it cannot recognize, but says so', () => {
+    const said: string[] = [], made = reword(photoOf(LINES), PLACE, 'HASTE', '', {}, letters, (words) => { said.push(words); });
+    expect(darkIn(made, 155, 128, 272, 167)).toBe(0);
+    expect(said.join()).toContain('was not recognized');
+  });
+
   it('follows the lean of the print, whatever lean was said', () => {
     const photo = photoOf(LINES, TURN), made = reword(photo, [[150, 128], [275, 128], [275, 170], [150, 170]], 'BOLD', 'TEA', {}, letters, none), want = photoOf([LINES[0]!, { text: 'TEA', x: 170, y: 130 }, LINES[2]!], TURN);
     let unlike = 0;

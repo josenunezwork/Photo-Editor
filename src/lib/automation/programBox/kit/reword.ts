@@ -193,6 +193,7 @@ function rewordLevel(of: Picture, { beside, letters: pieces, line: { bottom: b, 
     for (let c = 0; c < 3; c += 1) now[p * 3 + c] = goes[p] ? under(p, c) + (from === undefined ? 0 : held(value(from, c) - under(from, c), -usual * 3 - 3, usual * 3 + 3)) : value(p, c);
   }
   if (!text.trim()) {
+    if (!pieces) warn(`“${old}” was not recognized, so whatever stood in that place was taken off. Look whether it was the words and nothing else.`);
     for (let p = 0; p < goes.length; p += 1) if (goes[p]) { const to = ((y0 + Math.floor(p / w)) * W + x0 + p % w) * 4; for (let c = 0; c < 3; c += 1) out.data[to + c] = Math.round(held(now[p * 3 + c]!, 0, 255)); }
     return out;
   }
