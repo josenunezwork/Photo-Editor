@@ -15,6 +15,7 @@ import { showCameOut, showGiven, type LookTools } from './looks';
 import { areas, change, cut, fill, measure, resize, turn, type Picture } from './pictures';
 import * as own from './ownPlaces';
 import { signsInFile, signsInWords } from './signs';
+import { leftOverIn } from '@/lib/automation/programBox/leftOver';
 import { arrange, isScene, things } from './things';
 
 const pixels = (color: string) => { const { data, height, width } = fill(20, 10, color); return { width, height, data }; };
@@ -135,6 +136,25 @@ it('gives a sign of copies without a change, of new words nobody sees, of what r
   other.one('Words').setText('New words');
   other.one('Dot').remove();
   expect(signsInFile('new.psd', doc, other)).toEqual([expect.stringContaining('“Off/Words” cannot be seen'), expect.stringContaining('of 3 layers that were seen, new.psd has 1 left')]);
+});
+
+it('gives a sign when things that lay apart lie on each other, and when words that only Photoshop can draw will run off the page', async () => {
+  const apart = kit.newFile({ width: 200, height: 100 }), other = kit.newFile({ width: 200, height: 100 });
+  for (const [one, top] of [[apart, 60], [other, 12]] as const) { one.add(fill(40, 20, '#ff0000'), { name: 'Cup', left: 10, top: 10 }); one.add(fill(40, 20, '#0000ff'), { name: 'Jug', left: 12, top }); }
+  expect(signsInFile('new.psd', apart, other)).toEqual([expect.stringMatching(/lie on each other now and did not before: .*Cup.*Jug|Jug.*Cup/u)]);
+  other.one('Jug').clipping = true;
+  expect(signsInFile('new.psd', apart, other)).toEqual([]);
+  const long = await kit.openFile('a.psd');
+  long.one('Words').setText('New SALE 20% off everything until the last day of the month');
+  expect(signsInFile('new.psd', doc, long)).toEqual([expect.stringContaining('“Words” are too long for their place')]);
+});
+
+it('says when photos got no name and rows of the list went to none, and is silent when the names are not from the list', () => {
+  const list = { name: 'list.csv', text: 'number,article\n1,Red Mug\n5,Blue Bag\n6,Pink Vase\n' }, named = [{ from: '001.jpg', name: 'red-mug.jpg' }];
+  expect(leftOverIn(list, named, ['005.jpg', 'list.csv'])).toMatch(/^1 photo got no name from list\.csv \(005\.jpg\), and 2 rows of it went to no photo \(5,Blue Bag \| 6,Pink Vase\)/u);
+  expect(leftOverIn(list, named, ['list.csv'])).toBeNull();
+  expect(leftOverIn(list, named, ['005.jpg'], 'I left 005.jpg. There is no photo of the blue bag and the pink vase.')).toBeNull();
+  expect(leftOverIn({ name: 'prices.csv', text: 'photo,price\n101,20\n102,30\n' }, [{ from: '101.jpg', name: 'cheap/101.jpg' }], ['102.jpg'])).toBeNull();
 });
 
 it('never saves over a file that was handed in', () => {

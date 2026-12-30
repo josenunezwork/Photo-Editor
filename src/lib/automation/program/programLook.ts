@@ -90,7 +90,7 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
   // Only a list that is there as words: names come from it or they do not.
   const names = results.flatMap(one => ((one.kind === 'move' || one.kind === 'picture') && answer?.did === 'done' ? [{ name: one.name, from: one.kind === 'move' ? one.from : comesFrom(one.name) }] : [])), ours: string[] = [];
   if (names.length > 0 && left.some(isPicture)) for (const name of given.filter(isTable).slice(0, 4)) {
-    const file = await tools.readFile(name), sign = file && 'bytes' in file ? leftOverIn({ name, text: new TextDecoder().decode(file.bytes) }, names, left) : null;
+    const file = await tools.readFile(name), sign = file && 'bytes' in file ? leftOverIn({ name, text: new TextDecoder().decode(file.bytes) }, names, left, answer?.say) : null;
     if (sign) ours.push(`${CAREFUL}${sign}`);
   }
   return {
