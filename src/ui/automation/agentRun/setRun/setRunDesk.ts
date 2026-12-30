@@ -5,7 +5,9 @@ import type { SetRow } from '@/lib/automation/askSet/types';
 import { FEWEST_ASKS, places } from '@/lib/automation/askSet/sideBySide';
 import { chainCan, engineAsk } from '@/lib/automation/generalImage/chainClient';
 import type { LibraryDocumentRef } from '@/lib/library/types';
+import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
+import { isEngineOff } from '@/ui/canvas/ask-face-lazy/cutterHere';
 import { askSetGridSnapshot, publishAskSetGridResults, subscribeAskSetGrid, type AskSetGridPublication, type AskSetGridResults, type AskSetGridTile } from '@/ui/projects/askSetGridBridge';
 
 import { askParts } from './setRunAskParts';
@@ -20,9 +22,11 @@ interface Desk { readonly job: SetRunJob | null; readonly canAsk: boolean; reado
 export const useSetRunDesk = create<Desk>(() => ({ job: null, canAsk: false, isComing: false }));
 
 const boxHere = async () => (await import('@/lib/automation/program/programBoxPort')).programBoxPort();
+/** Claude is connected, and only the engine is off: the card says so, and its Send turns it on. */
+const canTurnOn = async (): Promise<boolean> => await isEngineOff() && (await (await import('@/lib/automation/program/writeProgram')).programWriters(getPlatformHost().ai)).some(({ id }) => id === 'claude');
 /** Only where the Mac app has its box, and the engine a Claude to ask. */
 export async function lookWhatIsHere(): Promise<void> {
-  const can = await boxHere() !== null && (await chainCan()).ask;
+  const can = await boxHere() !== null && ((await chainCan()).ask || await canTurnOn());
   if (useSetRunDesk.getState().canAsk !== can) useSetRunDesk.setState({ canAsk: can });
 }
 
