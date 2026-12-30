@@ -37,7 +37,7 @@ export type Taken =
 
 /** Everything is compared at this long edge; the layer itself has the photo's own size. */
 const EDGE = 1400, COARSE = 320;
-const MOST_OFF_SHAPE = 0.05, MOST_CHANGED = 0.985, MOST_PLACES = 12;
+const MOST_OFF_SHAPE = 0.05, MOST_PLACES = 12;
 
 const OTHER = { ok: false, why: 'other', say: 'The image model drew another picture: hardly anything lies where it lay in the photo.' } as const;
 /** So many pixels past its edge the edge of the drawing goes on. */
@@ -57,9 +57,8 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
   for (let p = 0; p < isOut.length; p += 1) { if (clear?.[p] && isOut[p]) bare += 1; for (let c = 0; c < 3; c += 1) if (clear?.[p]) was[c]!.of[p] = laid[c]!.of[p]!; else if (isOut[p]) laid[c]!.of[p] = was[c]!.of[p]!; }
   if (bare > width * height * 0.002) return { ok: false, why: 'other', say: 'The drawing does not reach over the whole picture: some of the clear parts would stay empty.' };
   // The tone is told by what did not change, and what changed is found once the tone is right: so twice.
-  const first = changeOf(was, evened(laid, toneOf(laid, was))), share = first.much.of.reduce((sum, one) => sum + (one > 1 ? 1 : 0), 0) / first.much.of.length;
-  if (share > MOST_CHANGED) return OTHER;
-  const tone = share > 0.9 ? SAME_TONE : toneOf(laid, was, (p) => first.much.of[p]! > 1), now = evened(laid, tone), change = changeOf(was, now), a = pixelsOf(was), b = pixelsOf(now);
+  const first = changeOf(was, evened(laid, toneOf(laid, was).slow)), share = first.much.of.reduce((sum, one) => sum + (one > 1 ? 1 : 0), 0) / first.much.of.length;
+  const { flat: tone, slow } = share > 0.9 ? { flat: SAME_TONE, slow: SAME_TONE } : toneOf(laid, was, (p) => first.much.of[p]! > 1), now = evened(laid, tone), change = changeOf(was, evened(laid, slow)), a = pixelsOf(was), b = pixelsOf(now);
   const places = placesIn(change, a, b, MOST_PLACES);
   if (!places.all.length && !clear) return { ok: false, why: 'same', say: 'Nothing was done: the drawing is the same as the photo.' };
 
@@ -70,8 +69,8 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
     return { n: one.n, box, taken: !one.isRedrawn && !isBeside, why: one.isRedrawn ? 'the same thing, only drawn anew' : isBeside ? 'outside of the named place' : 'changed' };
   });
   // A place where only light and shadow are others now goes with the one it lies against: the shadow of what was taken away.
-  const real = realIn(was, now, (p) => !clear?.[p]), goesWith = besides(places.at, places.all.map(({ isRedrawn, n, size: of }) => !isRedrawn && n > 1 && of < width * height * 0.05), real, width);
-  if (share > 0.9 && real.weight.of.reduce((sum, one) => sum + one, 0) < width * height * 0.01) return OTHER;
+  const real = realIn(was, now, (p) => !clear?.[p]), goesWith = besides(places.at, places.all.map(({ isRedrawn, n, size: of }) => (isRedrawn ? 'none' : n > 1 && of < width * height * 0.05 ? 'goes' : 'leads')), real, width);
+  if (share > 0.9 && real.weight.of.reduce((sum, one) => sum + one, 0) < width * height * 0.01 && !fitTogether(real) && !movedIn(was, now, (p) => real.fits.of[p]! < 0.5)) return OTHER;
   // Asked twice at most; when nobody can say, all of it counts: a person sees too much sooner than something missing.
   const open = verdict.filter(({ n, taken }) => taken && !goesWith[n]);
   if (sort && open.length > 1) {
@@ -90,7 +89,6 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
   // Where a thing moved, white on white is a chance and not the same: nothing of the old place stays inside.
   if (from) { const near = away((p) => wanted[p] === 1, width, height, SLIT + 1), round = closed(wanted.map((_, p) => (near[p]! <= SLIT ? 1 : 0)), width, area * 0.3, (place) => place.length > area * 0.0015 && fitting(place)), inside = away((p) => round[p] === 0, width, height, SLIT + 2); wanted = wanted.map((is, p) => (is || inside[p]! > SLIT + 1 ? 1 : 0)); wanted = closed(wanted, width, area * 0.2, (place) => place.length > area * 0.0015 && fitting(place)); const seen = was.map((of) => made(of, (p) => { const x = p % width, to = from(x, (p - x) / width); return to ? sharply(of.of, width, height, 1, 0, to[0], to[1]) : 0; })) as unknown as Planes; reals.push({ from, real: realIn(seen, now, (p) => { const x = p % width; return wanted[p] === 1 && from(x, (p - x) / width) !== null; }) }); }
   const cover = coverOf(wanted, was, now, change, isKept);
-  (globalThis as { peek?: (of: object) => void }).peek?.({ size, was, now, change, places, wanted, cover, real, moved: reals[1] });
   const { box, layer } = laidOn({ photo, drawn, size, cover, reals, tone: (c, v, x, y) => tone(c, v, x, y), at: lie.at });
   let covered = 0;
   for (let p = 3; p < layer.data.length; p += 4) if (layer.data[p]) covered += 1;
@@ -104,16 +102,23 @@ export async function takeOver({ at, drawn, keep, photo, sort, words }: TakeAsk)
   return { ok: true, left: box.left, top: box.top, layer, places: verdict, letters, covers: covered / (photo.width * photo.height), enlarged, say };
 }
 
-/** For each place its number in `at`, which others it lies against when hardly more than the light on it is another; 0 for all others. Only of places that `may`. */
-function besides(at: Uint8Array, may: readonly boolean[], real: Real, width: number): number[] {
+/** Whether most of the lines that both have lie on each other: a thin chain on a new ground is hardly anything of the picture and yet lies where it lay. */
+function fitTogether({ fits, lined }: Real): boolean {
+  let all = 0, good = 0;
+  for (let p = 0; p < lined.length; p += 1) if (lined[p]) { all += 1; if (fits.of[p]! > 0.6) good += 1; }
+  return good > lined.length * 0.004 && good > all * 0.5;
+}
+
+/** For each place its number in `at`, which others it lies against when hardly more than the light on it is another; 0 for all others. A place `goes` or `leads`; what was only drawn anew does neither. */
+function besides(at: Uint8Array, may: readonly ('goes' | 'leads' | 'none')[], real: Real, width: number): number[] {
   const reach = Math.max(4, Math.round(width / 175)), fits = may.map(() => 0), lined = may.map(() => 0), next = may.map(() => new Map<number, number>());
   for (let p = 0; p < at.length; p += 1) {
     const k = at[p]! - 1;
-    if (k < 0 || !may[k]) continue;
+    if (k < 0 || may[k] !== 'goes') continue;
     if (real.lined[p]) { lined[k]! += 1; fits[k]! += real.fits.of[p]!; }
-    for (const q of [p - reach, p + reach, p - reach * width, p + reach * width]) { const other = at[q] ?? 0; if (other && other !== k + 1 && !may[other - 1]) next[k]!.set(other, (next[k]!.get(other) ?? 0) + 1); }
+    for (const q of [p - reach, p + reach, p - reach * width, p + reach * width]) { const other = at[q] ?? 0; if (other && may[other - 1] === 'leads') next[k]!.set(other, (next[k]!.get(other) ?? 0) + 1); }
   }
-  return [0, ...may.map((is, k) => { const [best] = [...next[k]!].sort((one, other) => other[1] - one[1]); return is && best && best[1] > 12 && fits[k]! > lined[k]! * 0.5 ? best[0] : 0; })];
+  return [0, ...may.map((is, k) => { const [best] = [...next[k]!].sort((one, other) => other[1] - one[1]); return is === 'goes' && best && best[1] > 12 && fits[k]! > lined[k]! * 0.5 ? best[0] : 0; })];
 }
 
 /** 1 where the photo is clear, two pixels further than that; null when it is nowhere. */

@@ -11,6 +11,8 @@ import { lightOf, linesOf, made, sharply, type Plane, type Planes } from './plan
 export type From = (x: number, y: number) => readonly [number, number] | null;
 /** So many corners must agree, and it must have moved by at least so many pixels to count as moved. */
 const AGREE = 12, FAR = 3;
+/** Drawn larger than 1 / this of its size in the photo, the drawing is sharper than what the photo has. */
+const LARGER = 0.8;
 const EDGE = 900;
 
 const gray = (of: Planes): GrayFloatImage => { const light = lightOf(of), by = Math.min(1, EDGE / Math.max(light.width, light.height)), width = Math.round(light.width * by), height = Math.round(light.height * by); return { width, height, data: Float32Array.from({ length: width * height }, (_, p) => { const x = p % width, y = (p - x) / width; return sharply(light.of, light.width, light.height, 1, 0, (x + 0.5) / by - 0.5, (y + 0.5) / by - 0.5) / 255; }) }; };
@@ -21,10 +23,9 @@ export function movedIn(was: Planes, now: Planes, isNew: (p: number) => boolean)
   const a = only(one), b = only(other);
   if (a.keypoints.length < AGREE || b.keypoints.length < AGREE) return null;
   const { hIJ, inliers } = matchFeaturePair(0, 1, a, b, one, other, { minOverlap: 0.01, enableOutlineFallback: false });
-  if (process.env.DEBUG) console.log("MOVED", a.keypoints.length, b.keypoints.length, inliers.length, hIJ?.map((v) => +v.toFixed(3)).join(" "));
   if (!hIJ || inliers.length < AGREE) return null;
   const [cos, sin, dx, dy] = turned(inliers.map(({ x1, x2, y1, y2 }) => [x2 / other.width * width, y2 / other.height * height, x1 / one.width * width, y1 / one.height * height] as const));
-  if (inliers.reduce((sum, { x1, x2, y1, y2 }) => sum + Math.hypot(x1 - x2, y1 - y2), 0) / inliers.length / one.width * width < FAR || Math.hypot(cos, sin) < 0.4 || Math.hypot(cos, sin) > 2.5) return null;
+  if (inliers.reduce((sum, { x1, x2, y1, y2 }) => sum + Math.hypot(x1 - x2, y1 - y2), 0) / inliers.length / one.width * width < FAR || Math.hypot(cos, sin) < LARGER || Math.hypot(cos, sin) > 2.5) return null;
   const rough = (x: number, y: number): readonly [number, number] => [cos * x - sin * y + dx, sin * x + cos * y + dy], light = lightOf(was), seen = made(light, (p) => { const x = p % width, [u, v] = rough(x, (p - x) / width); return sharply(light.of, width, height, 1, 0, u, v); });
   const off = followed(linesOf(seen, 10), linesOf(lightOf(now), 10), isNew);
   return (x, y) => { const by = off(x, y); if (!by) return null; const [u, v] = rough(x + by[0], y + by[1]); return u >= 0 && v >= 0 && u <= width - 1 && v <= height - 1 ? [u, v] : null; };
