@@ -15,7 +15,7 @@ import type { Box, Own, PhotoFacts, Pixels, RunOne, SetAsk, SetEvent, SetFacts, 
 import { LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
 
 /** Raised when the cut, the light or the helpers give another picture than before, so that no result of an older app is taken for one of this. */
-const MADE_BY = 1;
+const MADE_BY = 2;
 /** Programs a set may cost before one runs on the three. */
 const PROGRAMS = 3;
 const ON_SORT = 12, ON_LOOK = 3, OWN_EDGE = 640;

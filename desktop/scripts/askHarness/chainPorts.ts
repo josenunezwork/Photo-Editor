@@ -5,11 +5,11 @@ import { join } from 'node:path';
 
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
 import { NoAnswer, type ChainPorts, type ModelAsk, type ModelAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import { coverAt } from '@/lib/automation/askSet/coverAt';
 
 import { saveHandImage } from '../../../scripts/hand/io';
 import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
-import { resize } from '@/lib/automation/programBox/kit/pictures';
 import type { Purse } from './purse';
 
 /** Haiku and Sonnet only: dollars for a million tokens in and out, list prices of 29 December 2026. A cached token costs a tenth to read, a quarter more to write. */
@@ -93,11 +93,7 @@ export function localTools(): Pick<ChainPorts, 'cutout'> & { close(): void } {
   const model = openLocalObjectModel({ fetch: () => Promise.reject(new Error('The cut-out model is not on this Mac.')) });
   return {
     async cutout({ data, height, width }) {
-      const found = await model.segmentObject({ width, height, rgba: new Uint8Array(data) }), gray = new Uint8ClampedArray(found.width * found.height * 4);
-      found.alpha.forEach((value, p) => { gray.fill(value, p * 4, p * 4 + 3); gray[p * 4 + 3] = 255; });
-      const large = resize({ width: found.width, height: found.height, left: 0, top: 0, data: gray }, { width, height, fit: 'stretch' }), cover = new Uint8Array(width * height);
-      for (let p = 0; p < cover.length; p += 1) cover[p] = large.data[p * 4]!;
-      return cover;
+      return coverAt(await model.segmentObject({ width, height, rgba: new Uint8Array(data) }), { width, height });
     },
     close: () => { model.close(); },
   };
