@@ -94,6 +94,19 @@ it('shows what is still wrong as a close pair of that file, and pays nothing twi
   expect([paint.mock.calls.length, fake.sent.at(-1)!.includes('The ring stays, too'), of('spent').at(-1)?.usd, of('done')[1]!.how]).toEqual([1, true, 0.06, 'finished']);
 });
 
+it('says first that an outline was drawn by hand, when the cut-out was refused', async () => {
+  fake.eyes = eyes(true); fake.can = { ask: true, paint: false, say: '' };
+  fake.says = [
+    "const photo = await readPicture('a.jpg'); savePicture(await cutOut(photo, 'the hand', [10, 10, 60, 50]), 'a-new.png'); answer({say: 'Cut out.'});",
+    "const photo = await readPicture('a.jpg'), line = [[20, 15], [50, 15], [50, 45], [20, 45]]; savePicture(change(photo, (r, g, b, a, x, y) => (x > line[0][0] && x < line[1][0] && y > line[0][1] && y < line[2][1] ? [0, 0, 0, a] : [r, g, b, a])), 'a-new.jpg'); answer({say: 'Done.'});",
+  ];
+  await begun([file('a.jpg')]);
+  await until('done');
+  const whys = of('did')[0]!.doubts!.map(({ why }) => why);
+  expect(whys[0]).toBe('No cut-out tool could get the hand, so its outline was drawn by hand. Look at the edge all the way around.');
+  expect(whys.slice(1).join(' ')).toContain('a finger is left');
+});
+
 it('pays nothing when the person stops at the price', async () => {
   await begun([file('a.jpg')]);
   await until('plans');
