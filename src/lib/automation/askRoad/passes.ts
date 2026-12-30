@@ -221,6 +221,16 @@ function oneByOne(all: readonly Real[]): Real[][] {
   return rounds;
 }
 
+/** Of a refusal so many letters tell why; the ways on stand in the first one already. */
+const WHY = 260, WAYS_ON = ' Go the free ways first';
+/** A program stops at its first refusal, and its writer has few turns: so with that one they hear how the other steps of the same program went. */
+function withOthers(failure: ProgramBoxError, asked: readonly Step[]): ProgramBoxError {
+  const whyOf = ({ said }: Step): string => { const why = said.split(WAYS_ON)[0]!; return why.length > WHY ? `${why.slice(0, why.lastIndexOf(' ', WHY))} …` : why; };
+  const no = asked.filter(({ said, state }) => state === 'refused' && said !== '' && !failure.detail.includes(said.slice(0, 60))), done = asked.filter(({ state, tool }) => state === 'done' && tool === 'cutOut');
+  if (!no.length) return failure;
+  return new ProgramBoxError(failure.code, `${failure.detail}\nRefused in the same program, so change these too, all in one go:\n${no.map((step) => `- ${whyOf(step)}`).join('\n')}${done.length ? `\nDone, and there again for the same words and box: ${done.map(({ words }) => `“${words}”`).join(', ')}.` : ''}`, failure.line, failure.printed);
+}
+
 export async function runInPasses(program: string, job: PassJob): Promise<ProgramBoxOutcome> {
   const { memory: { outlines, prints, steps }, onStep, photo, signal, standsBy = false, wish } = job, now = Date.now();
   /** The picture itself, and its print; null when it is a stand-in, or a step that is not done. */
@@ -239,12 +249,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
   };
   const withBought = (print: string, ports: ToolPorts): ToolPorts => { const all = outlines.get(print) ?? []; outlines.set(print, all); return { ...ports, bought: boughtIn(all) }; };
 
-  const mine = new Set<Step>();
-  /** A program stops at the first step that is refused. Its writer hears of the others at once: each would cost one more program. */
-  const withOthers = (error: ProgramBoxError): ProgramBoxError => {
-    const others = [...mine].filter(({ said, state }) => state === 'refused' && said !== '' && !error.detail.includes(said.slice(0, 60)));
-    return others.length ? new ProgramBoxError(error.code, `${error.detail}\nIt would have stopped here, too, so go another way for all of them at once:\n${others.map(({ said }) => `- ${said}`).join('\n')}`, error.line, error.printed) : error;
-  };
+  const asked = new Set<Step>();
   for (let pass = 1; ; pass += 1) {
     const noted = new Map<string, Real>();
     let gave: 'nothing' | 'drawing' | 'cut-out' = 'nothing', isOpen = false;
@@ -267,17 +272,17 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       if (kept.some((one) => one!.lifted!.on.width !== main.pixels.width || one!.lifted!.on.height !== main.pixels.height)) return { header: { refused: tool === 'clear' ? 'clear takes things away from the very photo they were cut out of, and this picture has another size.' : '`keep` holds things of the very photo that imagine changes. Let imagine change that photo first, and lay it into another picture afterwards.' } };
       // What decides the answer decides the key: the place counts for a drawing, too.
       const key = await hashOf(JSON.stringify([tool, words, box, ...(tool === 'clear' ? [places, keepPlaces] : [])]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), before = steps.get(key);
+      if (before) asked.add(before);
       if (before?.state === 'refused') return { header: { refused: before.said } };
       if (before?.state === 'done' && before.made) {
         if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
         return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key }, data: bytesOf(pixels) };
       }
-      if (before) mine.add(before);
       const free = tool === 'imagine' && !before && !job.isLast && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
       if (free !== null) return { header: { refused: free } };
       const step: Step = before ?? { key, tool, words, ...(tool === 'clear' ? { takes: kept.map((one) => one!.print) } : {}), of: main.said, from: [...new Set([main, ...others, ...kept].flatMap((one) => one!.from))], at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
-      steps.set(key, step); mine.add(step);
+      steps.set(key, step); asked.add(step);
       if (!before) onStep?.(step);
       noted.set(key, { step, isMade: 'step' in of, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
         ? job.cutOut({ photo: main.pixels, words, box: box! }, ports, signal)
@@ -289,7 +294,8 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     let outcome: ProgramBoxOutcome | null = null, failure: ProgramBoxError | null = null;
     try { outcome = await job.run(program, { now, seed: 1, answer }); } catch (error) { if (!(error instanceof ProgramBoxError) || error.code !== 'program') throw error; failure = error; }
     signal.throwIfAborted();
-    if (gave === 'nothing') { if (failure) throw withOthers(failure); return outcome!; }
+    if (failure) failure = withOthers(failure, [...asked]);
+    if (gave === 'nothing') { if (failure) throw failure; return outcome!; }
     // What is free comes first: what a program does with a real outline may be something else.
     const free = [...noted.values()].filter(({ step }) => step.tool !== 'imagine'), todo = free.length ? free : [...noted.values()];
     if (failure && !free.length && !standsBy) throw new NotDrawnYet(failure);

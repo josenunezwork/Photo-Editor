@@ -87,6 +87,12 @@ it('says a refusal to the program', async () => {
   expect(wrong.cutOut).toHaveBeenCalledTimes(1);
 });
 
+it('tells a writer of all that was refused in one program, and of what is there already', async () => {
+  const asked = job({ cutOut: vi.fn<CutOut>((ask, ...rest) => (ask.words === 'the jar' ? thing(ask, ...rest) : Promise.resolve({ ok: false, usd: 0, say: `cutOut could not get “${ask.words}”: it is cut off. Go the free ways first: with another box.` }))) });
+  const failed = runInPasses(`const photo = await readPicture('a.jpg'), jar = ${CUT}, cup = await cutOut(photo, 'the cup', [0, 0, 30, 30]), lid = await cutOut(photo, 'the lid', [50, 50, 70, 70]), done = photo; ${END}`, asked);
+  await expect(failed).rejects.toMatchObject({ detail: 'cutOut could not get “the cup”: it is cut off. Go the free ways first: with another box.\nRefused in the same program, so change these too, all in one go:\n- cutOut could not get “the lid”: it is cut off.\nDone, and there again for the same words and box: “the jar”.' });
+});
+
 /** A tool that pays for its picture, as the real one does. */
 const paying: Imagine = async (ask, ports, signal) => { const { usd } = await ports.paint!({ words: ask.words, attempt: 1 } as never, signal); return { ...await darker(ask, ports, signal), usd }; };
 const TWO = `const photo = await readPicture('a.jpg'); const one = await imagine(photo, 'the jar in green'), done = await imagine(photo, 'the jar in navy', {at: [5, 5, 40, 40]}); ${END}`;

@@ -3,13 +3,11 @@ import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import type { CutThing } from './photoTools';
 import { checkedPicture, inRange, type Picture } from './pictures';
+import { pulledLine } from './pulledLine';
+import { APART, far, mainOf, nearest, toneOf, type Tone } from './tones';
 
-/** Of the longer side of the thing: so far from the line its edge may lie. Both sides are read in a strip three times as wide. */
-const OFF = 0.03, LEAST_OFF = 3;
-/** From this distance on two colors are told apart; with less the line itself is the edge. */
-const APART = 14;
-/** So many colors each side has at most, and so many pixels tell them. Light counts less than hue: a thing has its shadows. */
-const COLORS = 6, SAMPLES = 3000, LIGHT = 0.5;
+/** Of the longer side of the thing: so far from the pulled line the colors still decide. Both sides are read in a strip three times as wide. */
+const OFF = 0.006, LEAST_OFF = 2;
 const MOST_POINTS = 200;
 
 /** Cover of a polygon, by the middle of each pixel. */
@@ -28,27 +26,14 @@ function sums(of: Float32Array, width: number, height: number): (x: number, y: n
   return (x, y, by) => { const l = Math.max(0, x - by), r = Math.min(width, x + by + 1), t = Math.max(0, y - by) * row, b = Math.min(height, y + by + 1) * row; return all[b + r]! - all[t + r]! - all[b + l]! + all[t + l]!; };
 }
 
-type Tone = readonly [number, number, number];
-const toneOf = (r: number, g: number, b: number): Tone => [(r * 0.3 + g * 0.59 + b * 0.11) * LIGHT, (r - g) * 0.8, (b - g) * 0.8];
-const far = (one: Tone, other: Tone): number => Math.hypot(one[0] - other[0], one[1] - other[1], one[2] - other[2]);
-const nearest = (tone: Tone, all: readonly Tone[]): number => all.reduce((best, one, n) => (far(tone, one) < far(tone, all[best]!) ? n : best), 0);
-/** The main colors of some pixels, started from those that lie farthest apart. */
-function mainOf(all: readonly Tone[]): Tone[] {
-  const some = all.filter((_, n) => n % Math.max(1, Math.floor(all.length / SAMPLES)) === 0), out: Tone[] = some.length ? [some[some.length >> 1]!] : [];
-  while (out.length < COLORS && out.length < some.length) { const next = some.reduce((best, one) => (far(one, out[nearest(one, out)]!) > far(best, out[nearest(best, out)]!) ? one : best)); if (far(next, out[nearest(next, out)]!) < APART) break; out.push(next); }
-  let means = out;
-  for (let turn = 0; turn < 6; turn += 1) { const sum = means.map(() => [0, 0, 0, 0]); for (const one of some) { const into = sum[nearest(one, means)]!; for (let c = 0; c < 3; c += 1) into[c]! += one[c]!; into[3]! += 1; } means = means.flatMap((_, n) => { const [a, b, c, count] = sum[n]!; return count! > some.length * 0.01 ? [[a! / count!, b! / count!, c! / count!] as const] : []; }); }
-  return means;
-}
-
 export function traced(photo: Picture, name: string, points: unknown): CutThing {
   const place = '`traced(photo, \'the blouse\', seen(photo, [[x, y], [x, y], …]))`: ', { data, height: high, left: atX, top: atY, width: wide } = checkedPicture(photo);
   if (typeof name !== 'string' || name.trim().length < 3) throw new Error(`${place}it needs a name for the thing.`);
   if (!Array.isArray(points) || points.length < 3 || points.length > MOST_POINTS || points.some((one: unknown) => !Array.isArray(one) || one.length !== 2 || one.some((value) => !Number.isFinite(value)))) throw new Error(`${place}it needs 3 to ${MOST_POINTS.toString()} points [x, y] round the thing, one after the other.`);
   const all = (points as readonly (readonly [number, number])[]).map(([x, y]) => [Math.round(Math.min(wide, Math.max(0, x))), Math.round(Math.min(high, Math.max(0, y)))] as const), xs = all.map(([x]) => x), ys = all.map(([, y]) => y);
-  const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), off = Math.max(LEAST_OFF, Math.round(inRange(size, 8, 30_000, `${place}the outline`, 'It is too small.') * OFF)), room = off * 5;
+  const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), off = Math.max(LEAST_OFF, Math.round(inRange(size, 8, 30_000, `${place}the outline`, 'It is too small.') * OFF)), room = Math.max(off * 5, Math.round(size * 0.12));
   const left = Math.max(0, Math.min(...xs) - room), top = Math.max(0, Math.min(...ys) - room), width = Math.min(wide, Math.max(...xs) + room) - left, height = Math.min(high, Math.max(...ys) + room) - top;
-  const mask = inside(all.map(([x, y]) => [x - left, y - top] as const), width, height), full = sums(Float32Array.from(mask), width, height), pixels = new Uint8ClampedArray(width * height * 4);
+  const mask = inside(pulledLine(photo, all).map(([x, y]) => [x - left, y - top] as const), width, height), full = sums(Float32Array.from(mask), width, height), pixels = new Uint8ClampedArray(width * height * 4);
   // Sure on one side of the line or the other; between them the colors decide.
   const side = new Int8Array(width * height), boxOf = (x: number, y: number, by: number): number => (Math.min(width, x + by + 1) - Math.max(0, x - by)) * (Math.min(height, y + by + 1) - Math.max(0, y - by)), box3 = (p: number): number => boxOf(p % width, Math.floor(p / width), off * 3);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const has = full(x, y, off); side[y * width + x] = has >= boxOf(x, y, off) ? 1 : has === 0 ? -1 : 0; }
