@@ -20,7 +20,7 @@ export function withoutThem(outcome: ProgramBoxOutcome, files: readonly string[]
   const from = sourcesOf(results.map(({ name }) => name), photos), left = results.filter((one) => { const source = 'from' in one && typeof one.from === 'string' ? one.from : from(one.name); return source !== null && !without.has(source); });
   if (!left.some(({ kind }) => kind === 'picture')) return null;
   const done = new Set(left.map(({ name }) => from(name))).size, named = [...without].map(([name, step]) => `${name}, because ${whyOf(step)}`).join('; ');
-  return { ...outcome, results: left, answer: { ...answer, say: `Done for ${done.toString()} of ${countNoun(photos.length, 'photo')}. Not done: ${named}. ${without.size === 1 ? 'That photo is as it was. Ask for it' : 'Those photos are as they were. Ask for them'} alone, or cut the thing out there with Quick Selection (Q).` } };
+  return { ...outcome, results: left, answer: { ...answer, say: `Done for ${countNoun(done, 'photo')}. Not done: ${named}. ${without.size === 1 ? 'That photo is as it was. Ask for it' : 'Those photos are as they were. Ask for them'} alone, or cut the thing out there with Quick Selection (Q).` } };
 }
 
 const ALL = /\b(?:all|every\w*|each|these|those|them|both|whole)\b/iu;

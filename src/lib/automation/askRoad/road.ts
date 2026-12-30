@@ -89,7 +89,7 @@ const inLanes = ({ ask, cutout, paint, ...more }: ToolPorts): ToolPorts => ({ ..
 /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
 export const eyesOf = (ask: ToolPorts['ask'], signal: AbortSignal, model: ModelAsk['model'] = 'small') => async (question: Omit<ModelAsk, 'model'>): Promise<string | null> => { try { return (await ask({ ...question, model }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return null; throw error; } };
 
-const NOT_CLEAN = (why: string): string => `It could not be taken away cleanly, so your photo is as it was. ${why.replace(/[.\s]*$/u, '.')} What lies behind it has to be drawn there by an image model.`;
+const NOT_CLEAN = (why: string): string => `It could not be taken away cleanly, so your photo is as it was. ${why.replace(/[.\s]*$/u, '.')} ${REST.test(why) ? 'Ask for what is left by itself, and say where it is.' : 'What lies behind it has to be drawn there by an image model.'}`;
 const NOT_AGAIN = (names: readonly string[]): string => `Not looked at a second time: ${namesOf(names, 5)}.`;
 export interface AgainOver extends Pick<RoadJob, 'glance' | 'jpeg' | 'lists' | 'onStage' | 'page' | 'pictures' | 'signal' | 'task' | 'wish'> {
   readonly first: WrittenProgram; readonly files: readonly string[]; readonly photo: RoadJob['photo'];
@@ -122,6 +122,9 @@ export async function seenAgain({ ask, files, finished, first, glance, jpeg, lis
 
 /** Whether somebody who looked close found a fault in a place that `clear` filled. */
 const faultIn = (step: Step, looks: readonly Looked[]): string | null => looks.flatMap(({ doubts }) => doubts ?? []).find((doubt) => isIn(step, doubt))?.why ?? null;
+/** Something of what was to go is still there. Then the filling is no bad one, it only did not reach that far, and the rest can be taken away on top of it. */
+const REST = /\b(?:remnants?|left ?overs?|left over|remains?|remaining|residue|traces?|fragments?|still (?:visible|there|shows?|left|in place|partly)|(?:is|are|was|were) (?:still )?left\b)/iu;
+const STILL_THERE = (why: string): string => `clear: it was filled, but something of what was to go is still there, says somebody who looked at it: ${why} Take that away too: \`clear\` once more on the picture it made, with a box of its own around the rest and some ground on each side.`;
 /** A filling is free, so it is never kept with a fault in it: the photo stays as it is, and the person hears what a clean one needs. What was paid for, and the good ones of many, stay with their doubts. */
 function withoutBadFill(end: RoadEnd, filled: readonly Step[]): RoadEnd {
   const { outcome } = end, why = outcome.results.length === 1 && ![...end.memory.steps.values()].some(({ usd }) => usd > 0) ? filled.map((step) => faultIn(step, end.looks)).find((one) => one !== null) : undefined;
@@ -206,7 +209,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         if (isMended) onMended?.(outcome, result);
         judged.push(mine);
         // The same filling is not handed out again: its place needs another outline, or a drawing.
-        for (const step of filled) { const why = faultIn(step, mine.looks); if (why) { step.state = 'refused'; step.said = `clear: it was filled, and somebody who looked at it says: ${why} So it was not used. \`imagine\` is the way here.`; } }
+        for (const step of filled) { const why = faultIn(step, mine.looks); if (why && REST.test(why)) step.said = STILL_THERE(why); else if (why) { step.state = 'refused'; step.said = `clear: it was filled, and somebody who looked at it says: ${why} So it was not used. \`imagine\` is the way here.`; } }
         const after = seen.map((one) => one.finished);
         if (await isBetter(mine, after)) standing = { one: mine, finished: after };
         onStands?.(bestOf());

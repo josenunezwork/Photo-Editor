@@ -9,7 +9,7 @@ import { FILL_HOLE, FILL_KNOWN } from '@/lib/fill/fillRoles';
 const STEP = 42;
 
 /** The mean of what lies within `by` pixels, across and down, of three colors and their weight. */
-function blurred(sums: Float32Array, width: number, height: number, by: number): Float32Array {
+export function blurred(sums: Float32Array, width: number, height: number, by: number): Float32Array {
   const out = new Float32Array(sums.length), then = new Float32Array(sums.length);
   const along = (from: Float32Array, to: Float32Array, lines: number, length: number, line: number, step: number): void => {
     for (let l = 0; l < lines; l += 1) for (let c = 0; c < 4; c += 1) {
