@@ -2,6 +2,7 @@
  * Work on a photo in another form of it, where the work is easy: a face at a slant seen from the front, a round body rolled out. Only what the work
  * changed comes back. Every other pixel is the photo's own, to the byte, for nothing is ever read from the form where it was not changed.
  */
+import { edgeCarried, onPlain } from './clearGround';
 import { checkedPicture, type Picture } from './pictures';
 import { cornersIn, faceOf, keptInFront, type PrintOptions } from './printOn';
 import type { Corner } from './straight';
@@ -104,9 +105,10 @@ function carried(place: Place | null | undefined, move: (one: Corner) => Corner 
 }
 
 export function openForm(photo: Picture, form: Form): Opened {
-  const of = checkedPicture(photo), kinds = Object.keys(form ?? {}).filter((kind) => kind !== 'bow'), on = kinds[0] as 'flat' | 'round' | 'asGiven';
+  // Its edges show against a plain ground; its light goes on under what is clear.
+  const of = edgeCarried(checkedPicture(photo)), { picture: plain } = onPlain(photo), kinds = Object.keys(form ?? {}).filter((kind) => kind !== 'bow'), on = kinds[0] as 'flat' | 'round' | 'asGiven';
   if (kinds.length !== 1 || !['flat', 'round', 'asGiven'].includes(on)) throw new Error(`${CALL}: a form is {flat: the 4 corners of a face} or {round: 6 points on the outline of a body}.`);
-  const face = faceOf(of, cornersIn(of, (form as Record<string, readonly Corner[]>)[on], on, `through(photo, {${on}: …})`), on);
+  const face = faceOf(plain, cornersIn(plain, (form as Record<string, readonly Corner[]>)[on], on, `through(photo, {${on}: …})`), on);
   const bow = 'bow' in form && form.bow || 0, bent = (u: number): number => bow * (2 * u - 1) ** 2, { shape } = face;
   const point = (u: number, v: number): Corner => face.point(u, v + bent(u)), shareAt = (x: number, y: number): Corner | null => { const share = face.shareAt(x, y); return share && [share[0], share[1] - bent(share[0])]; };
   const long = (all: readonly Corner[]): number => all.slice(1).reduce((sum, [x, y], n) => sum + Math.hypot(x - all[n]![0], y - all[n]![1]), 0), steps = [0, 0.25, 0.5, 0.75, 1];

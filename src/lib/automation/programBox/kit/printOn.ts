@@ -2,6 +2,7 @@
 import { applyHomography, homographyFromUnitSquare, invertHomography, type QuadCorners } from '@/lib/homography';
 import { deltaE2000Lab, encodeLinear, median, SRGB8_TO_LINEAR as LINEAR, srgb8ToLab } from '@/lib/marketplace/color';
 import { boxBlurExtrapolated } from '@/lib/pixelOps/scalarFieldFilter';
+import { edgeCarried, onPlain } from './clearGround';
 import { freeLogo, type LogoGround } from './logoGround';
 import { checkedPicture, cut, inkBox, inRange, resize, type Picture } from './pictures';
 import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
@@ -204,7 +205,7 @@ export function keptInFront(of: Picture, out: Picture, keep: PrintOptions['keep'
 
 /** `warn` says what its writer has to look at. */
 export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[], how: PrintOptions, warn: (words: string) => void): Picture {
-  const of = checkedPicture(photo), place = `\`${CALL}\`: `, { on } = how ?? {};
+  const of = edgeCarried(checkedPicture(photo)), place = `\`${CALL}\`: `, { on } = how ?? {};
   if (on !== 'flat' && on !== 'round' && on !== 'cloth') throw new Error(`${CALL}: on is 'flat' (box, card, book), 'round' (mug, bottle, candle) or 'cloth' (bag, shirt, cushion).`);
   const count = on === 'round' ? 6 : 4;
   if (!Array.isArray(corners) || corners.length !== count || corners.some((one) => !Array.isArray(one) || one.length !== 2)) throw new Error(`${CALL} on: '${on}' needs ${on === 'round' ? ROUND : on === 'flat' ? `${FLAT} of the face itself` : `${FLAT} of the piece of cloth, leaning as it leans`}, as seen(photo, [[x, y], …]).`);
@@ -218,7 +219,7 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
 
   const free = freeLogo(checkedPicture(logo), how.ground), box = inkBox(free);
   if (!box) throw new Error(`${CALL}: this logo is empty.`);
-  const own = cut(free, box), laid = on === 'round' ? onRound(of, given, own, how) : onFlat(of, given, own, how);
+  const own = cut(free, box), { picture: plain } = onPlain(checkedPicture(photo)), laid = on === 'round' ? onRound(plain, given, own, how) : onFlat(plain, given, own, how);
   const x0 = Math.max(0, Math.floor(Math.min(...laid.outline.map(([x]) => x))) - 2), y0 = Math.max(0, Math.floor(Math.min(...laid.outline.map(([, y]) => y))) - 2);
   const w = Math.min(of.width, Math.ceil(Math.max(...laid.outline.map(([x]) => x))) + 3) - x0, h = Math.min(of.height, Math.ceil(Math.max(...laid.outline.map(([, y]) => y))) + 3) - y0;
   if (w < 4 || h < 4) throw new Error(`${CALL}: that place lies outside of the photo.`);

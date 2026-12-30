@@ -1,6 +1,7 @@
 /** A picture with clear ground: under what is clear lies a color that nobody sees, mostly black. Here it is kept from being read as ground, and what goes there leaves clear ground behind. */
 import { encodeLinear, SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 import { cellsOf, type Stay } from './clearKept';
+import { nearestSet } from './maskPixels';
 import type { Box, Picture } from './pictures';
 import { patches } from './things';
 
@@ -43,6 +44,15 @@ export function offPlain(photo: Picture, before: Picture, made: Picture, ground:
     out.data[at + 3] = share * 255;
   }
   return out;
+}
+/** The picture with the nearest color that is to be seen under what is clear, for whatever reads the light of a thing up to its edge. It looks the same. */
+export function edgeCarried(photo: Picture): Picture {
+  if (!hasClear(photo)) return photo;
+  const { height, width } = photo, data = photo.data.slice(), isSeen = Uint8Array.from({ length: width * height }, (_, p) => Number(data[p * 4 + 3]! > 127));
+  if (!isSeen.includes(1)) return photo;
+  const { dx, dy } = nearestSet(isSeen, { width, height });
+  for (let p = 0; p < isSeen.length; p += 1) if (data[p * 4 + 3]! < CLEAR) { const from = (p + dy[p]! * width + dx[p]!) * 4; data[p * 4] = data[from]!; data[p * 4 + 1] = data[from + 1]!; data[p * 4 + 2] = data[from + 2]!; }
+  return { ...photo, data };
 }
 /** What is clear, as a thing that has to stay: no ground to go by, and never painted. */
 export function clearPart(photo: Picture): Picture {

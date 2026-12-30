@@ -88,3 +88,9 @@ describe('freeLogo', () => {
     expect(at(freeLogo(painted(100, 100, (x, y) => (Math.max(Math.abs(x - 50), Math.abs(y - 50)) === 47 ? RED : [255, 255, 255, 255]))), 50, 50)[3]).toBe(255);
   });
 });
+
+it('prints at the edge of a cut-out in the same light, whatever color lies under what is clear', () => {
+  const box = (under: number): Picture => { const data = new Uint8ClampedArray(200 * 160 * 4); for (let p = 0; p < 32_000; p += 1) data.set(p % 200 >= 60 ? [90, 120, 100, 255] : [under, under, under, 0], p * 4); return { width: 200, height: 160, left: 0, top: 0, data }; };
+  const logo: Picture = { width: 40, height: 40, left: 0, top: 0, data: new Uint8ClampedArray(6400).map((_, n) => [20, 20, 230, 255][n % 4]!) }, shown = [0, 255].map((under) => printOn(box(under), logo, [[45, 50], [130, 50], [130, 110], [45, 110]], { on: 'flat' }, () => undefined).data.map((one, n, all) => (all[n - n % 4 + 3] ? one : 0)));
+  expect(shown[0]).toEqual(shown[1]);
+});
