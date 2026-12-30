@@ -9,7 +9,7 @@ import { ENGINE_FAILURE_COPY as COPY, ENGINE_PROBLEM_FIX_COPY as FIX_COPY, engin
  * path can reach the sentence.
  */
 export const ENGINE_FAILURE_KINDS = Object.freeze([
-  'offline', 'interrupted', 'signed-out', 'missing', 'updated', 'outdated', 'not-accepted', 'key', 'sandbox', 'page-address', 'usage-limit', 'refused', 'recovering', 'timed-out', 'paused',
+  'offline', 'interrupted', 'signed-out', 'missing', 'updated', 'outdated', 'not-accepted', 'not-signed', 'answer-unknown', 'key', 'sandbox', 'page-address', 'usage-limit', 'refused', 'recovering', 'timed-out', 'paused',
 ] as const);
 export type EngineFailureKind = typeof ENGINE_FAILURE_KINDS[number];
 
@@ -88,6 +88,8 @@ export function engineFailureView(failure: EngineFailure, options: EngineFailure
     case 'outdated': return view(COPY.outdated, action('check-again'), options.restarts === true ? action('restart-engine') : null,
       { note: COPY.outdatedSteps, command: engineProblemToolUpdate('claude-cli') });
     case 'not-accepted': return fix(COPY.notAccepted);
+    case 'not-signed': return view(COPY.notSigned, action('check-again'), null, { note: COPY.notSignedSteps });
+    case 'answer-unknown': return view(COPY.answerUnknown, options.desktop === true ? action('open-power') : null, null, { note: options.desktop === true ? COPY.otherPlan : COPY.otherModel });
     case 'key': return fix(COPY.key);
     case 'sandbox': return fix(COPY.sandbox);
     case 'page-address': return fix(COPY.pageAddress);
@@ -122,6 +124,8 @@ export function engineFailureFromProblem(problem: GeneralImageEngineProblem): En
     case 'cli-missing': return { kind: 'missing' };
     case 'cli-updated': return { kind: 'updated' };
     case 'cli-not-accepted': return { kind: engineProblemToolOutdated(problem) ? 'outdated' : 'not-accepted' };
+    case 'cli-not-signed': return { kind: 'not-signed' };
+    case 'cli-answer-unknown': return { kind: 'answer-unknown' };
     case 'key-missing':
     case 'key-refused': return { kind: 'key' };
     case 'sandbox-down': return { kind: 'sandbox' };

@@ -42,6 +42,8 @@ export function engineProblemFix(problem: GeneralImageEngineProblem, { desktop, 
       return command ? [{ kind: 'copy-command', command, label: ENGINE_PROBLEM_FIX_COPY.copySignIn }] : [];
     }
     case 'cli-missing':
+    case 'cli-not-signed':
+    case 'cli-answer-unknown':
     case 'sandbox-down':
       return desktop ? [OPEN_ACCOUNTS] : [];
     case 'key-missing':

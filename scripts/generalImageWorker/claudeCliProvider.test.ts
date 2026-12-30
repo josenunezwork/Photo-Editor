@@ -7,13 +7,13 @@ import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors
 import { parseGeneralImageModelReceipt, parseGeneralImageModelRoutingPolicy } from '@/lib/automation/generalImage/modelRouting';
 import { formatGeneralImageProviderStateHeader } from '@/lib/automation/generalImage/providerState';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest, type GeneralImageModelRoute } from '@/lib/automation/generalImage/types';
-import { CLAUDE_CLI_NOT_SIGNED_IN, CLAUDE_CLI_TOO_OLD, CLAUDE_CLI_USAGE_LIMIT, createClaudeCliGeneralImageProviderBackend, createClaudeCliRoutingPolicy, type ClaudeCliGeneralImageProviderOptions, type ClaudeCliTurnDiagnostic } from './claudeCliProvider';
+import { CLAUDE_CLI_NOT_SIGNED_IN, CLAUDE_CLI_TOO_OLD, CLAUDE_CLI_UNKNOWN_ANSWER, CLAUDE_CLI_USAGE_LIMIT, createClaudeCliGeneralImageProviderBackend, createClaudeCliRoutingPolicy, type ClaudeCliGeneralImageProviderOptions, type ClaudeCliTurnDiagnostic } from './claudeCliProvider';
 import { diagnoseClaudeFailureStream, projectClaudeRequest } from './claudeCliProtocol';
-import { executableIdentity, runClaudeCliProcess, verifyClaudeExecutable, type ClaudeProcessResult, type VerifiedClaudeExecutable } from './claudeCliProcess';
+import { executableIdentity, PlannerExecutableChangedError, PlannerExecutableProfileError, recheckClaudeExecutable, runClaudeCliProcess, verifyClaudeExecutable, type ClaudeProcessResult, type VerifiedClaudeExecutable } from './claudeCliProcess';
 import { UnsentModelTurnError } from './unsentModelTurnError';
 
 vi.mock('./claudeCliProtocol', async importOriginal => { const actual = await importOriginal<typeof import('./claudeCliProtocol')>(); return { ...actual, projectClaudeRequest: vi.fn(actual.projectClaudeRequest) }; });
-vi.mock('./claudeCliProcess', async importOriginal => ({ ...await importOriginal<typeof import('./claudeCliProcess')>(), verifyClaudeExecutable: vi.fn(), runClaudeCliProcess: vi.fn() }));
+vi.mock('./claudeCliProcess', async importOriginal => ({ ...await importOriginal<typeof import('./claudeCliProcess')>(), verifyClaudeExecutable: vi.fn(), recheckClaudeExecutable: vi.fn(), runClaudeCliProcess: vi.fn() }));
 
 const MODEL = 'claude-fable-5-2';
 const policy = createClaudeCliRoutingPolicy();
@@ -34,7 +34,7 @@ function stream(answer: unknown = finish, model = MODEL, usage: Record<string, n
 const processReceipt = { pid: 7, exitCode: 0, seconds: 1, stdoutBytes: 1, stderrBytes: 0, signalFailures: 0, groupAbsent: true, workspaceRemoved: true, retainedWorkspace: null, failure: null } as const;
 const success = (stdout: Uint8Array = stream()): ClaudeProcessResult => ({ stdout, receipt: processReceipt });
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
-const backend = (options: Partial<ClaudeCliGeneralImageProviderOptions> = {}) => createClaudeCliGeneralImageProviderBackend({ executablePath: '/fixture/claude', workerId: 'worker', ...options });
+const backend = (options: Partial<ClaudeCliGeneralImageProviderOptions> = {}) => createClaudeCliGeneralImageProviderBackend({ executablePath: '/fixture/claude', workerId: 'worker', signature: null, ...options });
 const turn = (role: 'planner' | 'critic', route: GeneralImageModelRoute, value: GeneralImageModelRequest = request) => ({ ...value, role, routing: { route, reason: route } }) as unknown as GeneralImageModelRequest;
 const signal = () => new AbortController().signal;
 beforeEach(() => { vi.mocked(verifyClaudeExecutable).mockResolvedValue(identity); vi.mocked(runClaudeCliProcess).mockResolvedValue(success()); });
@@ -193,6 +193,56 @@ describe('Claude CLI planner/critic backend with injected process results', () =
     expect(told.mock.calls).toEqual([[CLAUDE_CLI_TOO_OLD]]);
     const status = await provider.status(signal());
     expect(status.providerReady).toBe(true); expect(status).not.toHaveProperty('engineProblem'); expect(status).not.toHaveProperty('providerState');
+  });
+  describe('approved by signature', () => {
+    // Any file will do: the signature is the port's word, and the identity recheck is mocked.
+    const executablePath = process.execPath, launched = { version: 'approved at launch', bytes: 1, sha256: '0'.repeat(64) };
+    const signed = (version = '9.0.0', good = true) => ({ signedByAnthropic: vi.fn(async () => good), versionLine: vi.fn(async () => `${version} (Claude Code)\n`) });
+    const changed = () => vi.mocked(recheckClaudeExecutable).mockRejectedValueOnce(new PlannerExecutableChangedError());
+
+    it('checks one unchanged file once, and takes an update within the same turn', async () => {
+      const signature = signed(), provider = backend({ executablePath, signature });
+      await provider.status(signal()); await provider.propose(request, signal());
+      expect(signature.signedByAnthropic).toHaveBeenCalledTimes(1);
+      changed();
+      await expect(provider.propose(request, signal())).resolves.toMatchObject({ proposal: finish.proposal });
+      expect(signature.signedByAnthropic).toHaveBeenCalledTimes(2); expect(verifyClaudeExecutable).not.toHaveBeenCalled();
+    });
+    it.each([['not from Anthropic', signed('9.0.0', false), 'cli-not-signed'], ['too old', signed('2.1.339'), 'cli-not-accepted']] as const)('names a Claude that is %s before anything is sent', async (_name, signature, kind) => {
+      const provider = backend({ executablePath, signature });
+      expect(await provider.status(signal())).toMatchObject({ providerReady: false, engineProblem: { kind, tool: 'claude-cli' } });
+      await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'model-provider-unavailable', receipt: null, problem: { kind } });
+      expect(runClaudeCliProcess).not.toHaveBeenCalled();
+    });
+    it('asks no signature of a build passed at launch, and keeps an unsigned one that was installed at launch only while it is that build', async () => {
+      const signature = signed('9.0.0', false);
+      expect((await backend({ executablePath, signature, executableProfile: launched }).status(signal())).providerReady).toBe(true);
+      expect(signature.signedByAnthropic).not.toHaveBeenCalled();
+      const provider = backend({ executablePath, signature, executableProfile: launched, profileFollowsInstall: true });
+      expect((await provider.status(signal())).providerReady).toBe(true);
+      changed(); vi.mocked(verifyClaudeExecutable).mockRejectedValueOnce(new PlannerExecutableProfileError('Different.', executablePath, 2, null));
+      expect(await provider.status(signal())).toMatchObject({ providerReady: false, engineProblem: { kind: 'cli-not-signed' } });
+    });
+    const frames = (change: (frame: Record<string, unknown>) => unknown) => Buffer.from(Buffer.from(stream()).toString().split('\n').map(line => JSON.stringify(change(JSON.parse(line) as Record<string, unknown>))).join('\n'));
+    const renamed = frames(frame => frame.type === 'result' ? { ...frame, type: 'final' } : frame);
+    const reworded = frames(frame => frame.type === 'result' ? { ...frame, is_error: undefined } : frame);
+    it.each([['a renamed last frame', renamed], ['a missing field', reworded], ['no JSON', Buffer.from('Here is your answer')], ['nothing', Buffer.alloc(0)]])('refuses %s from a newer version as an unknown form, once and without asking again', async (_name, stdout) => {
+      const told = vi.fn(), provider = backend({ executablePath, signature: signed(), onUnavailable: told });
+      vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(success(stdout));
+      // Only this reason ends the request; a malformed answer would be asked for again.
+      await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'provider-refused', problem: { kind: 'cli-answer-unknown', tool: 'claude-cli' } });
+      expect(runClaudeCliProcess).toHaveBeenCalledTimes(1); expect(told.mock.calls).toEqual([[CLAUDE_CLI_UNKNOWN_ANSWER]]);
+      expect((await provider.status(signal())).providerReady).toBe(true);
+    });
+    it('names an option a newer version dropped the same way, and leaves the model\u2019s own failure and a known version as they were', async () => {
+      const provider = backend({ executablePath, signature: signed() });
+      vi.mocked(runClaudeCliProcess).mockResolvedValueOnce({ stdout: new Uint8Array(), receipt: { ...processReceipt, exitCode: 1 }, failureDiagnostic: { ...diagnoseClaudeFailureStream(new Uint8Array(), MODEL), cliCause: 'too-old' } });
+      await expect(provider.propose(request, signal())).rejects.toMatchObject({ problem: { kind: 'cli-answer-unknown' } });
+      vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(success(frames(frame => frame.type === 'result' ? { ...frame, is_error: true, subtype: 'error_max_turns' } : frame)));
+      await expect(provider.propose(request, signal())).rejects.toMatchObject({ reason: 'output-incomplete', problem: null });
+      vi.mocked(runClaudeCliProcess).mockResolvedValueOnce(success(reworded));
+      await expect(backend({ executablePath, signature: signed('2.1.340') }).propose(request, signal())).rejects.toMatchObject({ reason: 'output-incomplete', problem: null });
+    });
   });
   it('latches uncertain cleanup and refuses later proposals or readiness', async () => {
     vi.mocked(runClaudeCliProcess).mockResolvedValueOnce({ ...success(), receipt: { ...processReceipt, failure: 'cleanup-uncertain', workspaceRemoved: false, retainedWorkspace: '/fixture/owned' } });

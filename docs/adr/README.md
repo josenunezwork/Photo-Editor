@@ -508,3 +508,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2190 | [Draft ADR — Destinations width sizing and persisted over-cap status](2190-draft-adr-destinations-width-sizing-and-persisted-over-cap.md) |
 | 2191 | [Draft ADR (xnsets) — Finished photo sets give back journal room, full journals roll over, and damaged files stay untouched until the person sets them aside](2191-draft-adr-xnsets-finished-photo-sets-give-back-journal-room.md) |
 | 2192 | [Draft ADR: Restoring a version keeps the photo's current name and Keep-forever pin](2192-draft-adr-restoring-a-version-keeps-the-photo-s-current-name.md) |
+| 2193 | [Draft ADR: on macOS every Claude that Anthropic signed is approved](2193-draft-adr-on-macos-every-claude-that-anthropic-signed-is.md) |
