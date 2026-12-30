@@ -104,7 +104,9 @@ export async function lookAgain<T extends Made>({ about, anew, ask, cameOut, dec
     // The next model knew the doubt and came to the same: that settles it. The first one only insists.
     if (twin && who === 'large') return { ...twin, told: { ...twin.told, doubts: [] }, checked: [] };
     if (twin) continue;
-    const now = await see(next, true);
+    // A look at the mend that broke off says nothing: what was found in the one before stays told.
+    const now = await see(next, true).catch(() => null);
+    if (!now) continue;
     all.push(now);
     if (inDoubt(now) < inDoubt(best) || (who === 'large' && inDoubt(now) === inDoubt(best))) best = now;
   }

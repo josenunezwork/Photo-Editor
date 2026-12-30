@@ -15,7 +15,7 @@ const again = (first: Made, next: Partial<Record<'small' | 'large', Made | null>
   const asked: string[] = [], anew = vi.fn((_from: Made, _doubt: string, _close: unknown, who: 'small' | 'large') => { asked.push(who); return Promise.resolve(next[who] ?? null); });
   const ask = ({ page, words }: { readonly page: string; readonly words: string }): Promise<string | null> => Promise.resolve(page === CHECK_PAGE ? JSON.stringify({ faults: wrong.some((one) => words.includes(`now: ${one}.`)) ? [{ name: '1.psd', why: 'The price is not the one in the list.' }] : [] }) : null);
   const decide = ({ page }: { readonly page: string }): Promise<string | null> => Promise.resolve(page === SURE_PAGE ? JSON.stringify({ faults: [{ shows: '', real: confirms }] }) : null);
-  return { asked, anew, end: lookAgain<Made>({ wish: 'New prices, please.', files, lists: 'prices.csv:\n1;5', first, kept: [], finished: () => Promise.resolve([]), photo: () => Promise.resolve(null), ask, decide, anew, about: () => Promise.resolve(''), cameOut: ({ answer }) => Promise.resolve(`now: ${answer!.say}.`) }) };
+  return { asked, anew, end: lookAgain<Made>({ wish: 'New prices, please.', files, lists: 'prices.csv:\n1;5', first, kept: [], finished: () => Promise.resolve([]), photo: () => Promise.resolve(null), ask, decide, anew, about: () => Promise.resolve(''), cameOut: ({ answer }) => (answer!.say === 'broken' ? Promise.reject(new Error('The box is closed.')) : Promise.resolve(`now: ${answer!.say}.`)) }) };
 };
 
 describe('what code made, checked a second way', () => {
@@ -34,6 +34,11 @@ describe('what code made, checked a second way', () => {
     const { checked, one } = await again(made('four'), { small: null, large: made('which?', 'ask') }, ['four']).end;
     expect(one.program).toBe('four');
     expect(checked).toEqual([{ name: '1.psd', why: 'The price is not the one in the list.' }]);
+  });
+  it('keeps telling the fault when the look at the mend breaks off', async () => {
+    const run = again(made('four'), { small: made('broken') }, ['four']);
+    const { checked, one } = await run.end;
+    expect([one.program, checked.length, run.asked]).toEqual(['four', 1, ['small', 'large']]);
   });
   it('is asked about lists and exceptions, not about one short order', () => {
     const { outcome } = made('five');
