@@ -14,6 +14,7 @@ import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun'
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { isRecord } from '@/lib/guards';
 
+import { ALL_FACTS, isFrom, outsideFacts, placeFacts, rimFacts, signFacts, Ways, type Facts } from './facts';
 import { BESIDE_EDGE, difference, placeOf, ruled, VIEW_EDGE } from './ruled';
 
 type Outside = Exclude<ProgramBoxResult, { kind: 'layer' | 'move' | 'picture' }>;
@@ -27,9 +28,11 @@ export interface DeskJob extends Omit<PassJob, 'isLast' | 'run' | 'standsBy' | '
   readonly run: (program: string, tools: ProgramBoxTools, desk: DeskFiles) => Promise<ProgramBoxOutcome>;
   /** So many pictures go with one answer of the desk: what is over it would be gone before anybody saw it. */
   readonly mostShown?: number;
+  /** Which free facts are told; all, when it says nothing. */
+  readonly facts?: Partial<Facts>;
 }
 
-const MOST_HELD = 1_500_000_000, MOST_LOOKS = 6, MOST_SHOWN = 12;
+const MOST_HELD = 1_500_000_000, MOST_LOOKS = 6, MOST_SHOWN = 12, MOST_MEASURED = 3;
 const DIED: Readonly<Partial<Record<ProgramBoxError['code'], string>>> = {
   time: 'It ran longer than a minute and was ended. Do less in one program, or work on a part, or on a smaller copy.',
   memory: 'It needed too much memory. Work on a part, or on a smaller copy.',
@@ -48,7 +51,9 @@ export class Desk {
   readonly programs: string[] = [];
   /** Pictures that were shown since the last answer of whoever leads. */
   private shown = 0;
-  constructor(private readonly job: DeskJob) {}
+  private readonly ways = new Ways();
+  private readonly facts: Facts;
+  constructor(private readonly job: DeskJob) { this.facts = { ...ALL_FACTS, ...job.facts }; }
   newTurn(): void { this.shown = 0; }
 
   private files(onResult: DeskFiles['onResult']): DeskFiles {
@@ -138,16 +143,31 @@ export class Desk {
       if (isStandIn || error instanceof NotDrawnYet) caught.splice(0, caught.length, ...Desk.sure(caught));
       trouble = error.code === 'program' ? `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}` : DIED[error.code] ?? `The box could not run it (${error.code}${error.detail ? `: ${error.detail}` : ''}).`;
     }
-    const names = this.take(caught), gone = this.makeRoom(names);
+    const names = this.take(caught), gone = this.makeRoom(names), facts = await this.measured(names).catch((error: unknown) => { if (this.job.signal.aborted) throw error; return [] as string[]; });
     return {
       ...(trouble ? { isError: true as const } : {}), pictures: [],
       words: [
         trouble ? `${trouble}\n${names.length ? `Kept before that: ${names.map((name) => this.saysOf(name)).join(' · ')}. ` : ''}What was kept earlier is still there.${isKilled ? ' What this program kept after it last read a photo or called a photo tool is lost.' : ''}` : `It ran to its end in ${since()}.${names.length ? ` Kept: ${names.map((name) => this.saysOf(name)).join(' · ')}` : ''}`,
-        ...(printed ? [`It printed:\n${printed}`] : !trouble && !names.length ? ['It kept and printed nothing.'] : []), ...(gone.length ? [`Too much was kept, so the oldest is gone: ${gone.join(', ')}.`] : []),
+        ...(printed ? [`It printed:\n${printed}`] : !trouble && !names.length ? ['It kept and printed nothing.'] : []), ...(gone.length ? [`Too much was kept, so the oldest is gone: ${gone.join(', ')}.`] : []), ...facts,
       ].join('\n'),
     };
   }
 
+  /** What is measured, for nothing, on what a program just kept: at the most three lines, and none when nothing is found. */
+  private async measured(names: readonly string[]): Promise<string[]> {
+    if (!this.facts.rim && !this.facts.outside) return [];
+    const made = names.flatMap((name) => { const one = this.pictures.get(name); return one && !one.facts.isMask ? [{ name, one }] : []; }).slice(-MOST_MEASURED), lines: string[] = [];
+    if (!made.length) return [];
+    const photos = (await Promise.all(this.job.files.slice(0, MOST_SHOWN).map(async (name) => ({ name, pixels: await this.job.photo(name) })))).flatMap(({ name, pixels }) => (pixels ? [{ name, pixels }] : []));
+    for (const { name, one: { facts: { left, top }, pixels } } of made) {
+      const box = { left, top, right: left + pixels.width, bottom: top + pixels.height };
+      if (!/^result/iu.test(name)) { const thing = this.facts.rim ? this.thing(`${KEPT}${name}.png`, { width: box.right, height: box.bottom }) : null, from = thing && photos.find((photo) => isFrom(photo.pixels, { box, pixels })); if (from) lines.push(rimFacts(name, from.pixels, { box, pixels })); continue; }
+      const own = photos.find((photo) => photo.pixels.width === pixels.width && photo.pixels.height === pixels.height && isFrom(photo.pixels, { box, pixels })) ?? (photos.length === 1 ? photos[0]! : null);
+      if (this.facts.outside && own) lines.push(outsideFacts(name, own.name, own.pixels, pixels));
+      if (this.facts.rim) lines.push(signFacts(name, own && own.pixels, pixels));
+    }
+    return lines.filter(Boolean).slice(0, 3);
+  }
   /** A given photo or a kept picture, by its name with or without an ending. */
   private async pictureOf(name: unknown): Promise<{ readonly name: string; readonly pixels: Pixels; readonly kept: KeptPicture | null }> {
     const wanted = typeof name === 'string' ? name : '', own = this.pictures.get(wanted) ?? this.pictures.get(plain(wanted));
@@ -188,6 +208,7 @@ export class Desk {
             pictures.push({ pixels: ruled(was.pixels, box, BESIDE_EDGE), shows: `${was.name}, the same place` }, { pixels: ruled(now.pixels, box, BESIDE_EDGE), shows: where }, { pixels: ruled(picture, box, BESIDE_EDGE), shows: 'what differs, lightest where it is most' });
           }
         }
+        if (place) words.push(...[this.facts.place ? `${where}: ${placeFacts(now.pixels, box)}` : '', this.facts.twice && now.kept ? this.ways.again(now.name, box, this.programs) : ''].filter((text) => text && !text.endsWith(': ')));
         if (now.kept) now.kept.isSeen = true;
       } catch (error) { if (this.job.signal.aborted) throw error; words.push(error instanceof Error ? error.message : String(error)); }
       this.shown += pictures.length - before;
