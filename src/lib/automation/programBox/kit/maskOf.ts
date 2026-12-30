@@ -17,7 +17,18 @@ const FLAW = 0.01;
 /** With less of it left than this share, more went than anybody meant. */
 const LEAST_LEFT = 0.1;
 const isPoint = (value: unknown): value is Spot => Array.isArray(value) && value.length === 2 && value.every((one) => Number.isFinite(one));
-const join = (one: Uint8Array, two: Uint8Array): Uint8Array => { const out = new Uint8Array(one.length); for (let p = 0; p < out.length; p += 1) out[p] = Math.max(one[p]!, two[p]!); return out; };
+/** Two covers as one. Where both are there in part and lie on opposite sides, each has its own share of the pixel, and the shares add up: else the new ground would show as a line between a jar and its lid. A rim that both have is one rim. */
+function join(one: Uint8Array, two: Uint8Array, width: number): Uint8Array {
+  const out = new Uint8Array(one.length), slope = (of: Uint8Array, p: number, x: number): readonly [number, number] => [(x < width - 1 ? of[p + 1]! : of[p]!) - (x ? of[p - 1]! : of[p]!), (of[p + width] ?? of[p]!) - (of[p - width] ?? of[p]!)];
+  for (let p = 0; p < out.length; p += 1) {
+    const a = one[p]!, b = two[p]!;
+    out[p] = Math.max(a, b);
+    if (!a || !b || a === 255 || b === 255) continue;
+    const x = p % width, [u, v] = slope(one, p, x), [s, t] = slope(two, p, x);
+    if (u * s + v * t < 0) out[p] = Math.min(255, a + b);
+  }
+  return out;
+}
 
 export class Mask {
   readonly width: number;
@@ -60,7 +71,7 @@ export class Mask {
   grow(px: number): Mask { return this.on(Math.ceil(inRange(px, 0.1, 500, 'grow(px)')) + 2, (cover, size) => grown(cover, size, px)); }
   shrink(px: number): Mask { return this.on(1, (cover, size) => shrunk(cover, size, inRange(px, 0.1, 500, 'shrink(px)'))); }
   soften(px: number): Mask { return this.on(Math.ceil(inRange(px, 1, 200, 'soften(px)')) + 2, (cover, size) => softened(cover, size, px)); }
-  join(what: unknown): Mask { return new Mask(this.photo, join(this.data, maskOf(this.photo, what).data)); }
+  join(what: unknown): Mask { return new Mask(this.photo, join(this.data, maskOf(this.photo, what).data, this.width)); }
   without(what: unknown): Mask {
     const off = maskOf(this.photo, what).data, out = new Uint8Array(off.length);
     for (let p = 0; p < out.length; p += 1) out[p] = Math.min(this.data[p]!, 255 - off[p]!);

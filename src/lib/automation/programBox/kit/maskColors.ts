@@ -34,12 +34,13 @@ const DRIFTS = 32;
 const ROUGHER = 1.6, LEAST_STEP = 4, MOST_APART = 12, BESIDE = 8;
 /** From a spot up to the next edge. It goes through no gap that is not three steps of the copy wide, and then lies down on the edge in the photo itself. */
 export function flooded(photo: Picture, spot: readonly [number, number], given: number | null, where: Box): Cover {
-  const { data, height, width } = photo, by = Math.max(1, Math.max(width, height) / WAY), w = Math.ceil(width / by), h = Math.ceil(height / by), small = new Float32Array(w * h * 3), many = new Uint32Array(w * h), out = new Uint8Array(width * height);
+  const { data, height, width } = photo, by = Math.max(1, Math.max(width, height) / WAY), w = Math.floor((width - 1) / by) + 1, h = Math.floor((height - 1) / by) + 1, small = new Float32Array(w * h * 3), many = new Uint32Array(w * h), out = new Uint8Array(width * height);
   // Of a large photo every second or third pixel is enough for a mean, and each step of the copy still gets two by two of them.
   const each = Math.max(1, Math.floor(by / 2));
   const column = Uint16Array.from({ length: width }, (_, x) => Math.min(w - 1, Math.floor(x / by)));
   for (let y = 0; y < height; y += each) for (let x = 0, at = y * width * 4, row = Math.min(h - 1, Math.floor(y / by)) * w; x < width; x += each, at += 4 * each) { const q = row + column[x]!; small[q * 3]! += light(data, at); small[q * 3 + 1]! += red(data, at); small[q * 3 + 2]! += blue(data, at); many[q]! += 1; }
-  for (let q = 0; q < many.length; q += 1) for (let c = 0; c < 3; c += 1) small[q * 3 + c]! /= many[q]! * SCALE;
+  // A last row or column that got no pixel is as the one before it.
+  for (let q = 0; q < many.length; q += 1) { const from = many[q] ? q : q % w && many[q - 1] ? q - 1 : q - w; for (let c = 0; c < 3; c += 1) small[q * 3 + c] = from === q ? small[q * 3 + c]! / (many[q]! * SCALE) : small[from * 3 + c]!; if (from !== q) many[q] = 1; }
   const off = (p: number, q: number): number => Math.hypot(small[p * 3]! - small[q * 3]!, small[p * 3 + 1]! - small[q * 3 + 1]!, small[p * 3 + 2]! - small[q * 3 + 2]!), edge = new Uint8Array(w * h), start = Math.min(h - 1, Math.floor(spot[1] / by)) * w + column[spot[0]]!;
   const stepAt = (x: number, y: number): number => { const p = y * w + x; return Math.max(off(x ? p - 1 : p, x < w - 1 ? p + 1 : p), off(y ? p - w : p, y < h - 1 ? p + w : p)); };
   const usual = (): number => { const all: number[] = [], u = start % w, v = (start - u) / w; for (let y = Math.max(0, v - BESIDE); y <= Math.min(h - 1, v + BESIDE); y += 1) for (let x = Math.max(0, u - BESIDE); x <= Math.min(w - 1, u + BESIDE); x += 1) all.push(stepAt(x, y)); return all.sort((one, other) => one - other)[Math.floor(all.length * 0.9)]!; };
@@ -129,21 +130,28 @@ function rimByColor(data: Uint8ClampedArray, side: Uint8Array, { height, width }
       const into = sum[side[q] === 1 ? 0 : 1]!, from = at(q);
       into[0]! += data[from]!; into[1]! += data[from + 1]!; into[2]! += data[from + 2]!; into[3]! += 1;
     }
-    const share = shareOf(data, at(p), sum);
+    const share = within(shareAlong(data, at(p), sum));
     out[p] = Math.round(255 * (share ?? own / all));
   }
   return out;
 }
-/** How much of the first color is in a pixel that lies between two; null when they are too alike. */
-function shareOf(data: Uint8ClampedArray, at: number, [one, two]: readonly (readonly number[])[]): number | null {
+/** How much of the first color is in a pixel that lies between two, as it is reckoned: below 0 it lies beyond the second. Null when they are too alike. */
+function shareAlong(data: Uint8ClampedArray, at: number, [one, two]: readonly (readonly number[])[]): number | null {
   if (!one![3] || !two![3]) return null;
   let dot = 0, long = 0;
   for (let c = 0; c < 3; c += 1) { const b = two![c]! / two![3], d = one![c]! / one![3] - b; dot += (data[at + c]! - b) * d; long += d * d; }
-  return long < LEAST_APART * LEAST_APART ? null : Math.min(1, Math.max(0, dot / long));
+  return long < LEAST_APART * LEAST_APART ? null : dot / long;
 }
+const within = (share: number | null): number | null => (share === null ? null : Math.min(1, Math.max(0, share)));
+/** Beyond the ground by this share, or so far off the line between the two, a color is neither of them nor a mixture: a border, a cord, a printed line at the rim. */
+const BEYOND = -0.1, ASIDE = 40;
+/** With less of a pixel covered than this, its own color cannot be reckoned from it. */
+const LEAST_COVER = 0.3;
 
 /** So deep inside the rim nothing of the old ground is left in a color; and past this the nearest such pixel says nothing of this one. */
 const DEEP = 2, FAR = 24;
+/** From this cover on a pixel is all thing. */
+const SOLID = 250 / 255;
 /** The thing by itself, as large as the mask's window: where its rim still holds some of the ground behind it, that is taken out. */
 export function withoutGround(photo: Picture, cover: Cover, size: Size, from: Box): Uint8ClampedArray<ArrayBuffer> {
   const { height, width } = size, { data } = photo, out = new Uint8ClampedArray(cover.length * 4), at = (p: number): number => ((Math.floor(p / width) + from.top) * photo.width + p % width + from.left) * 4;
@@ -157,7 +165,13 @@ export function withoutGround(photo: Picture, cover: Cover, size: Size, from: Bo
     const x = p % width, a = (((p - x) / width + from.top) * photo.width + x + from.left) * 4, to = p * 4;
     out[to] = data[a]!; out[to + 1] = data[a + 1]!; out[to + 2] = data[a + 2]!; out[to + 3] = cover[p]!;
     if (inside[p] || toOutside.far(p) > FAR * FAR) continue;
-    const ground = mean(outside, step(toOutside, p)), isNear = toInside.far(p) <= FAR * FAR, thing = isNear ? mean(inside, step(toInside, p)) : null, share = thing ? shareOf(data, a, [thing, ground]) : cover[p]! / 255;
+    const ground = mean(outside, step(toOutside, p)), isNear = toInside.far(p) <= FAR * FAR, thing = isNear ? mean(inside, step(toInside, p)) : null, along = thing ? shareAlong(data, a, [thing, ground]) : cover[p]! / 255, share = within(along);
+    if (thing && along !== null && (along < BEYOND || Math.hypot(...[0, 1, 2].map((c) => { const b = ground[c]! / ground[3]!; return data[a + c]! - b - along * (thing[c]! / thing[3]! - b); })) > ASIDE)) {
+      // It stays as it is; only where it is covered in part, that part of the ground goes.
+      const own = Math.max(LEAST_COVER, cover[p]! / 255);
+      if (own < SOLID) for (let c = 0; c < 3; c += 1) out[to + c] = (data[a + c]! - (1 - own) * (ground[c]! / ground[3]!)) / own;
+      continue;
+    }
     if (share === null || share >= 1) continue;
     // With a color to go to, the share of the ground is replaced by it; in a hair or a thread there is none, and the ground is reckoned out.
     for (let c = 0; c < 3; c += 1) { const b = ground[c]! / ground[3]!; out[to + c] = thing ? data[a + c]! + (1 - share) * (thing[c]! / thing[3]! - b) : (data[a + c]! - (1 - share) * b) / Math.max(0.2, share); }

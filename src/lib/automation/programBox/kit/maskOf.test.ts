@@ -53,3 +53,30 @@ describe('a mask is mended with small tools', () => {
     expect(() => good.withoutThin(300)).toThrow('smaller');
   });
 });
+
+/** A photo with a color for each pixel, and a cover for each. */
+const drawn = (width: number, height: number, color: (x: number, y: number) => number, cover: (x: number, y: number) => number): { photo: Picture; mask: Mask } => {
+  const data = new Uint8ClampedArray(width * height * 4), of = new Uint8Array(width * height);
+  for (let p = 0; p < of.length; p += 1) { const x = p % width, y = (p - x) / width, c = color(x, y); data.set([c, c, c, 255], p * 4); of[p] = cover(x, y); }
+  const photo = { width, height, left: 0, top: 0, data } as Picture;
+  return { photo, mask: new Mask(photo, of) };
+};
+
+it('joins two pieces that share a line without a seam, and leaves a rim they both have as soft as it was', () => {
+  const { photo, mask: left } = drawn(60, 40, () => 90, (x, y) => (y < 5 || y > 34 || x < 5 ? 0 : x < 30 ? 255 : x === 30 ? 110 : 0)), right = drawn(60, 40, () => 90, (x, y) => (y < 5 || y > 34 || x > 54 ? 0 : x > 30 ? 255 : x === 30 ? 145 : 0)).mask;
+  expect(left.join(right).data[20 * 60 + 30]).toBe(255);
+  const soft = drawn(60, 40, () => 90, (x) => (x < 30 ? 255 : x === 30 ? 128 : 0)).mask;
+  expect(soft.join(new Mask(photo, soft.data.slice())).data[20 * 60 + 30]).toBe(128);
+});
+
+it('floods from the last rows of a photo of 1920 by 1080 as from any other', () => {
+  const { mask } = drawn(1920, 1080, (x, y) => (x > 700 && x < 1200 && y > 300 && y < 800 ? 215 : 240), () => 0);
+  for (const y of [1020, 1072, 1079]) expect(mask.flood([200, y]).size / (1920 * 1080)).toBeCloseTo(1 - 499 * 499 / (1920 * 1080), 1);
+});
+
+it('keeps a thin border of the thing its own color when the old ground goes out of the rim', () => {
+  for (const [thing, border, ground] of [[250, 40, 185], [60, 235, 200]] as const) for (const wide of [1, 2, 3]) {
+    const inside = (x: number, y: number, by: number): boolean => x >= 20 + by && y >= 20 + by && x < 80 - by && y < 80 - by, { mask } = drawn(100, 100, (x, y) => (inside(x, y, wide) ? thing : inside(x, y, 0) ? border : ground), (x, y) => (inside(x, y, 0) ? 255 : 0)), cut = mask.cut('the card');
+    expect(cut.data[(30 * cut.width + 0) * 4]).toBe(border);
+  }
+});
