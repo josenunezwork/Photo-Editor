@@ -233,6 +233,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'heic-lazy/export-webp.js': onlineOnce('saving WebP below 100% quality in Safari'),
   'heic-lazy/webp_enc_simd.wasm': onlineOnce('saving WebP below 100% quality in Safari'),
   // The samples: 95 to 580 kB a picture, and most people open them once or never.
+  'menu-rare-lazy/menu-rare-fill-rest.js': onlineOnce(SEGMENTATION_MODEL),
   'menu-rare-lazy/sample-photo-dog.jpg': onlineOnce('the sample photo'),
   'menu-rare-lazy/sample-product-backpack.jpg': onlineOnce(SAMPLE_PROJECT),
   'menu-rare-lazy/sample-product-bowl.jpg': onlineOnce(SAMPLE_PROJECT),
