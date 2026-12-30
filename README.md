@@ -82,6 +82,22 @@ editable as a layer mask.
 <p><img src="./docs/readme/clip-cutout.webp" alt="A portrait of a woman with long curly hair in front of a terracotta wall. Select Subject finds her, the Hair Brush is painted along the outer curls, the sleeve is mended with a brush, and the backdrop turns white, blue and then deep teal. Close up, single curls stand out against the teal." width="800" loading="lazy" /></p>
 <br>
 
+## Several shots, one photo
+
+[Photographic Merge](./docs/manual/layers.md#merge-layers) makes one photo out of dark, normal
+and bright shots. A shot that does not belong is named and left out, and a slider goes from Natural
+to Strong.
+
+<p><img src="./docs/readme/clip-exposures.webp" alt="A mountain lake whose sky is burnt white, with four shots in the Layers panel: normal, bright, dark, and a mug of coffee. In Photographic Merge the coffee shot is named and left out, and Tone balance goes from Natural to Strong. After Keep, the sky is rosy and blue. The new layer is switched off and on to compare." width="800" loading="lazy" /></p>
+<br>
+
+[Panorama](./docs/manual/documents-and-files.md#start-with-an-empty-canvas) joins overlapping shots and keeps
+walls and shelves straight. (For these two clips, the computer made the shots out of one picture
+each.)
+
+<p><img src="./docs/readme/clip-panorama.webp" alt="Three upright shots of a living room with a green sofa. In the left and right shots the painting and the walls lean. The shots are selected, Panorama is chosen, and they become one wide photo in which the painting, the table, the lamp and the wall stand straight." width="800" loading="lazy" /></p>
+<br>
+
 ## One design, every size
 
 [Same in Another Size](./docs/manual/transform-and-crop.md#the-same-picture-in-other-sizes) turns

@@ -13,6 +13,7 @@ import { BOX_EDGE, cutOutInBox, OUTLINE_EDGE, sharpenCut } from '@/lib/selection
 import { cutoutEdgeTiles } from '@/lib/selection/cutoutEdgeColor';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
+import { cleaned, lineOnWhite } from './cleanEdge';
 import type { CutEye } from './cutEye';
 import { BY_COLORS, readCut, SURE, type CutReport } from './cutReport';
 import { FINDER_GRID as GRID, meant, openIn, roomy, sameAs, type Found } from './found';
@@ -201,7 +202,7 @@ function withoutFlecks(cover: Uint8Array, width: number, height: number): Uint8A
 }
 /** The outline on the photo's own edge, and the report. */
 export function finished({ agrees, asked, by, cover: known, one: { area, cover: rough, filled = 0, grid, isLeftOut = false, loose }, photo, thing, unclear }: Finish): Kept | null {
-  const part = cut(photo, area), size: Size = part, rgba = new Uint8Array(part.data.buffer), cover = withoutFlecks(known ?? outlineAtFullSize({ ...size, rgba }, rough, grid) ?? rough, size.width, size.height), box = boxOf(cover, size.width, 1);
+  const part = cut(photo, area), size: Size = part, rgba = new Uint8Array(part.data.buffer), cover = withoutFlecks(known ?? cleaned(part, outlineAtFullSize({ ...size, rgba }, rough, grid) ?? lineOnWhite(part, rough, grid) ?? rough, grid), size.width, size.height), box = boxOf(cover, size.width, 1);
   if (!box) return null;
   const alpha = cutCover(cover, size.width, box), covered = (from: Pixels): Pixels => { const out = cut(from, box); for (let p = 0; p < alpha.length; p += 1) out.data[p * 4 + 3] = Math.round(out.data[p * 4 + 3]! * alpha[p]! / 255); return out; };
   const cleanRim = (): Pixels => {

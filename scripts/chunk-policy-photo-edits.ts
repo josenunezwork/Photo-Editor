@@ -741,6 +741,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/passes.ts',
     'src/lib/automation/askRoad/road.ts',
     'src/lib/automation/crafts/providerBreaker.ts',
+    'src/lib/automation/cutTool/cleanEdge.ts',
     'src/lib/automation/cutTool/cutEye.ts',
     'src/lib/automation/cutTool/cutOut.ts',
     'src/lib/automation/cutTool/cutOutAside.ts',
