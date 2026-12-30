@@ -1,4 +1,5 @@
 import { isRecord } from '@/lib/guards';
+import { PICTURE_PRICE } from '@/lib/automation/askChain/picturePrice';
 import type { GeneralImageImageUsage } from '@/lib/automation/generalImage/types';
 /**
  * Standard USD prices reviewed 2026-11-16 (GPT Image 2.6 on 2026-11-17). Dollars per million tokens equal micro-dollars per token.
@@ -37,7 +38,7 @@ export const IMAGE_PRICES = Object.freeze({
   // max_output_tokens ("not supported for this model", live 2026-12-08), so the request cannot cap its output: the
   // pre-check keeps the same output and thinking allowance as 2.1, and settlement accepts reported usage up to the model's
   // own output limit, so a reply larger than the allowance is charged at its real cost (an overage) rather than hidden.
-  'gemini-nano-banana-3': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 131_072, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS, image1K: 33_600, image2K: 50_400,
+  'gemini-nano-banana-3': Object.freeze({ ...PICTURE_PRICE, imageOutput: 30, maxInput: 131_072, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS,
     maxSettledOutput: GEMINI_NANO_BANANA_3_OUTPUT_TOKEN_LIMIT, maxSettledThought: GEMINI_NANO_BANANA_3_OUTPUT_TOKEN_LIMIT,
     // Measured live allowances (>3x observed max: minimal 327-1,174, medium 669-1,639 thought tokens).
     // Non-image output was 0 on live calls; 1,536 extra output tokens are budgeted above the image price.
