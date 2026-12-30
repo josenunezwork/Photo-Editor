@@ -8,6 +8,8 @@ import { lastLook } from '@/lib/automation/askLook/edges';
 import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import { mendedAt } from '@/lib/automation/askLook/mended';
 
+import { compared, type Compared } from './finishedIn';
+
 export type Asks = (question: Omit<ModelAsk, 'model'>) => Promise<string | null>;
 /** `known`: what the look is told besides; `canMend`: whether a mend can go back to where the picture came from. */
 export interface LookStart { readonly wish: string; readonly one: Finished; readonly known: string; readonly pictures: number; readonly given: readonly Pixels[]; readonly canMend: boolean }
@@ -23,7 +25,7 @@ export async function lookOver({ canMend, given, known, one, pictures, wish }: L
 }
 export const gain = ({ before, now, wish }: GainStart, small: Asks): Promise<number> => gainOf(wish, before, now, async (question) => await small(question) ?? '');
 
-/** Both, in the page or aside. */
-export interface LookPort { readonly over: (start: LookStart, small: Asks, large: Asks, signal: AbortSignal) => Promise<LookedOver>; readonly gain: (start: GainStart, small: Asks, signal: AbortSignal) => Promise<number> }
-export const lookHere: LookPort = { over: lookOver, gain };
-export type LookWork = { readonly over: LookStart } | { readonly gain: GainStart };
+/** All of it, in the page or aside. */
+export interface LookPort { readonly compare: (all: Parameters<typeof compared>, signal: AbortSignal) => Promise<Compared[]>; readonly over: (start: LookStart, small: Asks, large: Asks, signal: AbortSignal) => Promise<LookedOver>; readonly gain: (start: GainStart, small: Asks, signal: AbortSignal) => Promise<number> }
+export const lookHere: LookPort = { compare: (all) => Promise.resolve(compared(...all)), over: lookOver, gain };
+export type LookWork = { readonly compare: Parameters<typeof compared> } | { readonly over: LookStart } | { readonly gain: GainStart };

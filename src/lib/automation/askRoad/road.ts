@@ -18,7 +18,7 @@ import { namesOf } from '@/lib/automation/programBox/manyNames';
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
 import type { ToolPorts } from './contract';
-import { finishedIn, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
+import { finishedIn, type Compare, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
 import { lookHere, type LookPort } from './overLook';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
 
@@ -141,6 +141,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   const judged: (Omit<RoadEnd, 'doubts' | 'memory'> & { /** Of its program, as the writer knows it. */ readonly number: number; /** As it came, before anything was mended in it. */ readonly ran: ProgramBoxOutcome; /** What `clear` filled for it. */ readonly filled: readonly Step[] })[] = [];
   let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false, filled: Step[] = [];
   const look = eyesOf(ports.ask, signal), decide = eyesOf(ports.ask, signal, 'large');
+  const compare: Compare = (...all) => eyes.compare(all, signal);
   /** The best so far, with its pictures. */
   let standing: { readonly one: (typeof judged)[number]; readonly finished: readonly Finished[] } | null = null;
   /** A doubt can be wrong, and then its mend costs a good result: a newer one takes the place only when less was found against it, and the same judge, who sees both side by side, does not like the older one better. */
@@ -171,7 +172,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         const shown = together(outcome), isMade = outcome.answer?.did === 'done' && shown.results.some(({ kind }) => kind === 'picture'), isClose = isMade && (usesTools || (gear === 'always' && shown.results.filter(({ kind }) => kind === 'picture').length <= MOST_LOOKED_AT));
         const glanced = isClose ? null : await glance(outcome, number), told = signsOf(glanced?.words ?? ''), isTold = ({ name }: { readonly name: string }): boolean => told.some((sign) => sign.includes(name));
         if (glanced && !isMade) { isPlain = outcome.answer !== null && gear === 'never' && !told.length; return glanced; }
-        const finished = await finishedIn({ ...shown, results: [...shown.results.filter(isTold), ...shown.results.filter((one) => !isTold(one))] }, files, photo, lists);
+        const finished = await finishedIn({ ...shown, results: [...shown.results.filter(isTold), ...shown.results.filter((one) => !isTold(one))] }, files, photo, lists, compare);
         if (glanced && !told.length && !judged.length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
         const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
           // A layer lies on the photo, and only the picture of both was looked at: there is nothing to put back.
@@ -212,7 +213,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   onStands?.(plain);
   const seen = await seenAgain({
     ask: look, files, first: end, glance, jpeg, lists, onStage, page, photo, pictures, signal, task, wish,
-    finished: (outcome) => finishedIn(together(outcome), files, photo, lists), run: (text) => runInPasses(text, { ...job, ports, memory }),
+    finished: (outcome) => finishedIn(together(outcome), files, photo, lists, compare), run: (text) => runInPasses(text, { ...job, ports, memory }),
     write: (prompt, shown) => write(prompt, shown, written >= BY_THE_SMALL ? 'large' : 'small', signal),
   });
   return { ...seen, memory };

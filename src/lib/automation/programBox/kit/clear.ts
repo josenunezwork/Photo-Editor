@@ -113,6 +113,10 @@ export function clear(photo: Picture, box: readonly number[], drawn: readonly (r
       const x = at % wide, y = Math.floor(at / wide), left = [0, 1, 2].map((c) => small.data[at * 3 + c]! / Math.max(1, light(x, y, c))), share = (left[0]! + left[1]! + left[2]!) / 3;
       if (share < SHADE || share > 1 || left.some((one, c) => Math.abs(one - share) * light(x, y, c) > ALIKE)) { others += 1; if (isBeside && offs[at]! > UNEVEN * 2) alone[map[at]!]! += 1; }
     }
+    // What runs from one side of the place to the other, where nothing was drawn, is a line of the ground, like the back edge of a table; soft light that falls off to both sides is less.
+    const ends = [0, 1, 2, 3].map(() => new Set<number>());
+    map.forEach((label, at) => { const x = at % wide, y = Math.floor(at / wide); if (isGoing[label] && !near[at] && offs[at]! > UNEVEN * 2) [x === 0, x === wide - 1, y === 0, y === high - 1].forEach((is, side) => { if (is) ends[side]!.add(label); }); });
+    if ([0, 2].some((side) => [...ends[side]!].some((label) => ends[side + 1]!.has(label)))) throw new Error(`clear: a line of the ground runs behind it. ${NO_WAY}`);
     if (others > Math.max(least, all * OTHERS) || alone.some((one) => one > THING)) throw new Error(`clear: something else stands beside what was drawn. ${NO_WAY}`);
   }
 

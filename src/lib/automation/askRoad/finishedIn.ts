@@ -52,13 +52,23 @@ export function tooSmall({ height, width }: Pixels, given: readonly Pixels[], wi
 /** What the kit said of a thing that leans or hangs in this picture (programBox/kit/standing.ts). */
 export const standingIn = (printed: string, name: string): string[] => signsOf(printed).flatMap((sign) => { const start = `${CAREFUL}in ${name} `; return sign.startsWith(start) ? [sign.slice(start.length)] : []; });
 
-export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly string[], photo: (name: string) => Promise<Pixels | null>, lists: string): Promise<Finished[]> {
-  const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), sheet = given.length ? sheetOf(given.slice(0, ON_SHEET).map((one) => smaller({ ...one, left: 0, top: 0 }, EDGE)), EDGE) : null;
-  return results.flatMap((one) => (one.kind === 'picture' && !one.packed ? [one] : [])).slice(0, MOST_LOOKED_AT).map(({ bytes, height, laid, name, width }) => {
+type Shown = Extract<ProgramBoxOutcome['results'][number], { kind: 'picture' }>;
+/** What a finished picture is held against, for the eyes. `before`: which of the given photos it comes from. */
+export interface Compared { readonly before: number | null; readonly given: Pixels | null; readonly known: string; readonly turned?: string }
+/** The arithmetic of it: seconds on large photos, so the app has it done away from the window (overLook.ts). */
+export function compared(pictures: readonly Pick<Shown, 'bytes' | 'height' | 'laid' | 'name' | 'width'>[], given: readonly Pixels[], lists: string): Compared[] {
+  const sheet = given.length ? sheetOf(given.slice(0, ON_SHEET).map((one) => smaller({ ...one, left: 0, top: 0 }, EDGE)), EDGE) : null;
+  return pictures.map(({ bytes, height, laid, name, width }) => {
     const now: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, [best] = given.map((was) => ({ was, share: leftOf(was, now) })).sort((a, b) => b.share - a.share);
     // The only photo in its own size, and nothing laid on it: it is that photo, however much its light has moved.
     const isIt = best !== undefined && given.length === 1 && best.was.width === width && best.was.height === height && !laid?.length, turn = laid?.length ? undefined : given.flatMap((was) => { const words = turnedFrom(was, now); return words ? [{ was, words }] : []; })[0], before = turn?.was ?? (best && (isIt || best.share >= LEAST_LEFT) ? best.was : null);
     const drift = before && !turn ? lightSaid(name, before, now) : '';
-    return { name, now, before, given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift, shadowSaid(name, turn ? null : before, now)].filter(Boolean).join('\n\n'), ...(turn ? { turned: turn.words } : {}), ...(laid ? { laid } : {}) };
+    return { before: before && given.indexOf(before), given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift, shadowSaid(name, turn ? null : before, now)].filter(Boolean).join('\n\n'), ...(turn ? { turned: turn.words } : {}) };
   });
+}
+export type Compare = (...all: Parameters<typeof compared>) => Promise<Compared[]>;
+export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly string[], photo: (name: string) => Promise<Pixels | null>, lists: string, compare: Compare = (...all) => Promise.resolve(compared(...all))): Promise<Finished[]> {
+  const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), pictures = results.flatMap((one) => (one.kind === 'picture' && !one.packed ? [one] : [])).slice(0, MOST_LOOKED_AT);
+  if (!pictures.length) return [];
+  return (await compare(pictures, given, lists)).map(({ before, ...more }, n) => { const { bytes, height, laid, name, width } = pictures[n]!; return { ...more, name, now: { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, before: before === null ? null : given[before]!, ...(laid ? { laid } : {}) }; });
 }

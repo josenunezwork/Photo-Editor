@@ -264,7 +264,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       if (signal.aborted) return;
       const { answer } = written.outcome;
       if (answer?.did === 'ask') { now = null; question = { asked: answer.say, program: written.program }; send({ kind: 'asks', question: [refusal(), answer.say].filter(Boolean).join(' ') }); return; }
-      if (answer?.did === 'refuse') { fail(refusal() ?? plainSay(answer.say), mine); return; }
+      // It ran to its end and stands by none of what it made on the way.
+      if (answer?.did === 'refuse') { was.stands = null; fail(refusal() ?? plainSay(answer.say), mine); return; }
       if (!made && leaving && over && seen.hasEyes && look.pictures.length > 0 && wish.pictures) {
         const road = await import('./photoRoad'), first = written as WrittenProgram;
         desk ??= road.photoDesk(wish.files, null, closed.signal);

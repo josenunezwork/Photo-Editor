@@ -59,3 +59,7 @@ it('takes no small thing along that stands beside the outline', () => {
 it('leaves it to the app where another thing hangs together with what was drawn', () => {
   expect(() => clearDrawn(ground((x, y) => (isIn(x, y, [150, 90, 190, 130]) ? [180, 90, 60] : bottle(x, y))), [OUTLINE])).toThrow(/imagine/u);
 });
+it('leaves it to the app where a line of the ground runs behind what was drawn', () => {
+  const table = (x: number, y: number): readonly number[] | null => (isIn(x, y, [30, 30, 270, 205]) ? [40, 60, 80] : y >= 110 && y < 116 ? [140, 134, 128] : null);
+  expect(() => clearDrawn(ground(table), [[28, 28, 272, 28, 272, 207, 28, 207]])).toThrow(/imagine/u);
+});

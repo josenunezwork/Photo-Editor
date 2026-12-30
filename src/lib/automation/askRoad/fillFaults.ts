@@ -11,7 +11,7 @@ export interface FillFault { readonly what: 'edge' | 'patch' | 'thing'; /** Left
 
 /** So much around the place is looked at, in pixels of the plan. */
 const ROOM = 60;
-/** An edge counts from this step of 255 on, and from so many times what the ground around has; a long one from twice that. */
+/** An edge counts from this step of 255 on, and from so many times what the ground around has; a long one from twice what the ground has. */
 const STEP = 14, OVER = 1.6, LONG = 2;
 /** It arrives at the hole this straight, runs on in the same line on the other side, and is met with that much of its step. */
 const ARRIVES = 0.55, SAME_LINE = 0.996, SAME_STEP = 0.8, MET = 0.3;
@@ -59,8 +59,8 @@ class Looked {
 interface Arrival { readonly x: number; readonly y: number; readonly along: readonly [number, number]; readonly over: readonly [number, number]; readonly by: readonly number[]; readonly step: number }
 
 /** The edges of the photo that run into the hole. */
-function arrivalsOf(seen: Looked): { readonly all: Arrival[]; readonly least: number } {
-  const { across, down, high, hole, steps, wide } = seen, inner = seen.wider(4), outer = seen.wider(5), around = seen.wider(30), usual = [...steps].filter((_, p) => around[p] && !outer[p]).sort((a, b) => a - b), least = Math.max(STEP, OVER * (usual[Math.floor(usual.length * 0.7)] ?? 0)), near = seen.sums(hole, 8), all: Arrival[] = [];
+function arrivalsOf(seen: Looked): { readonly all: Arrival[]; readonly least: number; readonly long: number } {
+  const { across, down, high, hole, steps, wide } = seen, inner = seen.wider(4), outer = seen.wider(5), around = seen.wider(30), usual = [...steps].filter((_, p) => around[p] && !outer[p]).sort((a, b) => a - b), rough = OVER * (usual[Math.floor(usual.length * 0.7)] ?? 0), least = Math.max(STEP, rough), near = seen.sums(hole, 8), all: Arrival[] = [];
   outer.forEach((is, p) => {
     const x = p % wide, y = Math.floor(p / wide);
     if (!is || inner[p] || steps[p]! <= least || x < 8 || y < 8 || x >= wide - 8 || y >= high - 8) return;
@@ -71,13 +71,13 @@ function arrivalsOf(seen: Looked): { readonly all: Arrival[]; readonly least: nu
     const to = Math.sign(way);
     all.push({ x, y, along: [-over[1] * to, over[0] * to], over, by: [0, 1, 2].map((c) => across[c]![p]! * over[0] + down[c]![p]! * over[1]), step: steps[p]! });
   });
-  return { all, least };
+  return { all, least, long: Math.max(STEP, LONG * rough) };
 }
 /** A long edge that the photo has on both sides of a hole: where it begins, its way and length, the direction across it, its step in three colors. */
 interface Through { readonly x: number; readonly y: number; readonly far: number; readonly way: readonly [number, number]; readonly over: readonly [number, number]; readonly by: readonly number[] }
 const dot = (a: readonly number[], b: readonly number[]): number => a.reduce((sum, one, n) => sum + one * b[n]!, 0);
 function throughEdges(seen: Looked): Through[] {
-  const { all, least } = arrivalsOf(seen), long = all.filter(({ step }) => step >= LONG * least), out: Through[] = [];
+  const { all, long: least } = arrivalsOf(seen), long = all.filter(({ step }) => step >= least), out: Through[] = [];
   long.forEach((one, n) => {
     for (const other of long.slice(n + 1)) {
       const far = Math.hypot(other.x - one.x, other.y - one.y), way = [(other.x - one.x) / far, (other.y - one.y) / far] as const;
