@@ -20,11 +20,11 @@ export function namedIn(wish: string): GoalCheck {
   return { ...(size ? { size: [Number(size[1]), Number(size[2])] as const } : shape && Number(shape[1]) && Number(shape[2]) ? { shape: [Number(shape[1]), Number(shape[2])] as const } : SQUARE.test(wish) ? { shape: [1, 1] as const } : {}), ...(ground ? { ground } : {}) };
 }
 
-export interface HandOver { readonly wish: string; readonly files: readonly string[]; readonly photo: (name: string) => Promise<Pixels | null>; readonly lists: string; readonly memory: Memory; readonly compare?: Compare }
+export interface HandOver { readonly wish: string; readonly files: readonly string[]; readonly photo: (name: string) => Promise<Pixels | null>; readonly lists: string; readonly memory: Memory; readonly compare?: Compare; /** How many pictures there are with those that stand from before. */ readonly made?: number }
 /** `never`: with this it does not go out at all. */
 export interface Fault { readonly name: string; readonly why: string; readonly never?: true }
 
-export async function faultsIn(outcome: ProgramBoxOutcome, { compare, files, lists, memory, photo, wish }: HandOver): Promise<{ readonly faults: Fault[]; readonly finished: readonly Finished[]; readonly given: readonly Pixels[] }> {
+export async function faultsIn(outcome: ProgramBoxOutcome, { compare, files, lists, made = 0, memory, photo, wish }: HandOver): Promise<{ readonly faults: Fault[]; readonly finished: readonly Finished[]; readonly given: readonly Pixels[] }> {
   const pictures = outcome.results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), check = namedIn(wish), faults: Fault[] = [], given = (await Promise.all(files.filter(isPicture).slice(0, 12).map(photo))).filter((one) => one !== null);
   if (check.size || check.shape || check.ground) for (const { why } of missedByScript([{ what: wish, work: 'picture', check }], [0], outcome.results)) faults.push({ name: pictures[0]?.name ?? '', why: `${why[0]!.toUpperCase()}${why.slice(1)}.` });
   const finished = await finishedIn(outcome, files, photo, lists, compare);
@@ -38,7 +38,7 @@ export async function faultsIn(outcome: ProgramBoxOutcome, { compare, files, lis
       if (found.things.length) for (const { why } of unaskedIn(wish, given[0]!, one.now, { ...found, laid: one.laid })) faults.push({ name: one.name, why });
     }
   }
-  const photos = files.filter(isPicture);
-  if (photos.length > 1 && EACH.test(wish) && pictures.length > 1 && pictures.length < photos.length) faults.push({ name: '', why: `They gave ${photos.length.toString()} photos and only ${pictures.length.toString()} are finished.` });
+  const photos = files.filter(isPicture), all = Math.max(made, pictures.length);
+  if (photos.length > 1 && EACH.test(wish) && all > 1 && all < photos.length) faults.push({ name: '', why: `They gave ${photos.length.toString()} photos and only ${all.toString()} are finished.` });
   return { faults, finished, given };
 }

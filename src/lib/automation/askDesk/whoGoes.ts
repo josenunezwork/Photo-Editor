@@ -8,6 +8,7 @@
  */
 import type { PassJob, Paying } from '@/lib/automation/askRoad/passes';
 import type { RoadEnd } from '@/lib/automation/askRoad/road';
+import { losesGood } from '@/lib/automation/askRoad/whatStands';
 import { WriterError } from '@/lib/automation/program/writeProgram';
 
 import { isOver } from './isOver';
@@ -59,13 +60,14 @@ class WantsPicture extends WriterError { constructor() { super('failed'); this.n
 
 export interface Ways {
   readonly wish: string;
+  readonly files?: readonly string[];
   readonly signal: AbortSignal;
   /** The short way, with this `agree` in place of the question to the person. It throws: a plain no would count as the person's own, and the desk could not ask any more. */
   readonly road: (agree: PassJob['agree']) => Promise<RoadEnd>;
   /** `first`: what the road made already, when it made something. */
   readonly desk: (handed: string, first: RoadEnd | null) => Promise<Weighed & { readonly isCutOff?: boolean }>;
 }
-export async function roadOrDesk({ desk, road, signal, wish }: Ways): Promise<RoadEnd> {
+export async function roadOrDesk({ desk, files = [], road, signal, wish }: Ways): Promise<RoadEnd> {
   const mustEnd = (error: unknown): boolean => signal.aborted || isOver(error), wanted: Paying[] = [];
   /** Null: it came to a picture that has to be paid, and had made nothing before. */
   const short = (): Promise<RoadEnd | null> => road(({ pictures }) => { wanted.push(...pictures); return Promise.reject(new WantsPicture()); }).catch((error: unknown) => { if (error instanceof WantsPicture && !signal.aborted) return null; throw error; });
@@ -88,5 +90,5 @@ export async function roadOrDesk({ desk, road, signal, wish }: Ways): Promise<Ro
   if (!hasFirst) return second.isCutOff && !second.outcome.results.length ? first : second;
   if (second.isUnseen || !second.outcome.results.length) return second.outcome.answer?.did === 'ask' ? second : first;
   // The one with less against it; of two alike the one that took more care.
-  return againstOf(second) > againstOf(first) ? first : second;
+  return againstOf(second) > againstOf(first) || losesGood(second, first, files) ? first : second;
 }

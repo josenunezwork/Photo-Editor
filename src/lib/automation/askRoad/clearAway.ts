@@ -158,6 +158,6 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   const sound = made.filter(({ says }) => !says.faults.length);
   if (!sound.length) return no(`${SAYS[made[0]!.says.faults[0]!.what]} ${whereIn(small, made[0]!.says.faults[0]!)}, so it was not used. ${NO_WAY}`);
   const views = sound.map(({ view }) => view), strange = sound.length > 1 ? strangenessOf(views, all) : [0], best = sound.reduce((least, { says }, n) => { const by = says.rough - sound[least]!.says.rough; return by < -ROUGHER || (by <= ROUGHER && (strange[n] ?? Infinity) < (strange[least] ?? Infinity)) ? n : least; }, 0);
-  const [left, top, right, bottom] = boxOf(sound[best]!.place, small).map((one) => one / by) as [number, number, number, number];
-  return { ok: true, at: { left, top, right, bottom }, made: sound[best]!.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around`, usd: 0 };
+  const { place } = sound[best]!, [left, top, right, bottom] = boxOf(place, small).map((one) => one / by) as [number, number, number, number], apart = holesIn(place, small.width, small.height).components.map(({ box: { height, width, x, y } }) => ({ left: x / by, top: y / by, right: (x + width) / by, bottom: (y + height) / by }));
+  return { ok: true, at: { left, top, right, bottom }, places: apart, made: sound[best]!.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around`, usd: 0 };
 };

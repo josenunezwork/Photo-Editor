@@ -10,6 +10,7 @@ import type { DeskFiles } from './desk';
 import { namedIn } from './handOver';
 import { takeDesk, type DeskTask } from './takeDesk';
 import { LEFT_PICTURES, MOST_PICTURES, withoutOld, type Block, type Turn } from './talk';
+import { besideFirst } from './tries';
 
 const flat = (level: number, spot = 0): Pixels => { const data = new Uint8ClampedArray(40 * 30 * 4).fill(255); for (let at = 0; at < data.length; at += 4) { const is = at / 4 % 40 < 10 ? spot || level : level; data[at] = is; data[at + 1] = is; data[at + 2] = is; } return { width: 40, height: 30, data }; };
 const picture = (name: string, n: number, one: Pixels): ProgramBoxResult[] => [
@@ -116,6 +117,18 @@ describe('the desk', () => {
     const stood: string[] = [], { task: one } = task([call('run', { program: 'mask' }), call('run', { program: 'result', look: [{ of: 'result' }] }), call('finish', done), call('finish', { ...done, say: 'That is a shadow.' })], (text, desk) => { kept(text, 120)(text, desk); });
     await takeDesk({ ...one, freshEye: eye(rim), onStands: ({ isUnseen, outcome }) => { stood.push(`${outcome.results.length.toString()}${isUnseen ? ' unseen' : ''}`); } });
     expect(stood).toEqual(['1 unseen', '1']);
+  });
+  it('keeps the good picture of one photo when only that of the other is handed in again', async () => {
+    let level = 150;
+    const two = { pictures: [{ kept: 'one', as: 'a.jpg' }, { kept: 'two', as: 'b.jpg' }], say: 'Both.' }, only = { pictures: [{ kept: 'two', as: 'b.jpg' }], say: 'The second again.' }, looks = [{ of: 'one' }, { of: 'two' }];
+    const { task: one } = task([call('run', { program: 'x', look: looks }), call('finish', two), call('run', { program: 'y', look: looks }), call('finish', only)], (text, desk) => { if (text === 'x') kept('one', 120)(text, desk); kept('two', level -= 20)(text, desk); });
+    const end = await takeDesk({ ...one, files: ['a.jpg', 'b.jpg'], isCompared: false, freshEye: eye(clean, rim) });
+    expect(end.outcome.results.map((result) => [result.name, (result as { readonly bytes: Uint8Array }).bytes[60]])).toEqual([['b-new.jpg', 110], ['a-new.jpg', 120]]);
+    expect(end.looks.map(({ name }) => name)).toEqual(['b-new.jpg', 'a-new.jpg']);
+    // Beside the pictures of the short way it is the same.
+    const first = { ...end, outcome: { ...end.outcome, results: end.outcome.results.slice(1) }, looks: end.looks.slice(1) }, made = { ...end, outcome: { ...end.outcome, results: end.outcome.results.slice(0, 1) }, looks: end.looks.slice(0, 1) };
+    expect(besideFirst(made, first, ['a.jpg', 'b.jpg']).outcome.results.map(({ name }) => name)).toEqual(['b-new.jpg', 'a-new.jpg']);
+    expect(besideFirst(made, first, ['b.jpg'])).toBe(made);
   });
   it('takes the same picture under another name or with other words as a new answer', async () => {
     const { task: one } = task([show, call('finish', done), call('finish', { ...done, say: 'That is a shadow, not a rim.', open: 'a faint shadow' })], kept('result', 120)), end = await takeDesk({ ...one, freshEye: eye(rim) });

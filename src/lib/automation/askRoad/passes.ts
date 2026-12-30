@@ -38,6 +38,8 @@ export interface Step {
   readonly from: readonly string[];
   /** The place it names there. */
   at: Box | null;
+  /** The places that it filled, each by itself. */
+  places?: readonly Box[];
   /** Of `clear`: the steps whose things it was to take away. */
   readonly takes?: readonly string[];
   state: 'noted' | 'doing' | 'done' | 'refused';
@@ -335,7 +337,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         try {
           const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at, ...(job.ports.by === 'agy' && step.tool === 'imagine' ? { sharp: sharpOf(step.at, of) } : {}) }, step.key)));
           step.usd += usd;
-          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; }
+          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
           // A second step that finds nothing to do must not take the good first one with it.
           else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && isRough) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {
