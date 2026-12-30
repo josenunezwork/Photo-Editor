@@ -47,7 +47,7 @@ For each piece look yourself, along every edge in it, whether or not the remark 
 "see": what is really there, for the person: one plain sentence of at most 16 words that says what and where in the whole picture. No words of the checker. With "none", two words.
 "flaw": what the program did wrong there:
 - "plain": a careful shop owner sees it at once in this piece
-- "slight": it is surely there and surely from the program, but thin, pale or small
+- "slight": it is surely there and surely from the program, but thin, pale or small. Fine, even steps along an edge whose line is right are "slight", too: they are the pixels of a small photo, enlarged. Only a bite, a bump, a tooth or a crumb that breaks the line is more
 - "none"
 Flaws of the program are: a line, haze or glow in the color of the old ground or of the old thing, round a thing or caught in its gaps; an edge that is chewed, bitten, stepped or has loose crumbs or lines beside it, where the real thing is smooth; a rest, a ghost outline or a smeared patch of what was to go; the new color on a part that should not have it, or the old color left on a part; a shadow that is torn into crumbs, or cut off in a straight or hard line.
 It is "none" when
