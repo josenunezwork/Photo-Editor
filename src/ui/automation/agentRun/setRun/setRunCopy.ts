@@ -2,8 +2,8 @@ import type { SideBySide } from '@/lib/automation/askSet/sideBySide';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { countNoun } from '@/lib/shell/copyFormat';
 
-/** By trial: four sets of 60 photos took 13 to 15 cents and two of 20 took 3, with a close look at each cut. */
-export const centsFor = (photos: number): number => Math.max(1, Math.round(0.7 + photos * 0.22));
+/** By trial, with a close look at each cut: a set of 60 photos took 9 cents and one of 20 took 2.5. */
+export const centsFor = (photos: number): number => Math.max(1, Math.round(photos * 0.15));
 /** Said on the card. No question is sent from five cents below it: what is under way at that moment is still answered. */
 export const mostCentsFor = (photos: number): number => centsFor(photos) * 2 + 7;
 /** `cuts`: photos this Mac cuts out at once, each about six a minute; `asks`: questions at once, each photo has about two of six seconds (60 photos took 278 seconds with four questions at once). The slower of the two counts, for they run side by side. */

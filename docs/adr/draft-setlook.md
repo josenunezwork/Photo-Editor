@@ -31,7 +31,7 @@ Sixty photos, before this and now, run side by side with the signed-in command, 
 2.2 seconds waited for each first cut: 281, 256, 290 and 298 seconds before; 262, 263, 246 and 278 now
 (the last pair with all of the above). 3 cents before, 13 to 15 now; 37 to 41 questions before, 124 to 149 now. The command wrote each picture into a cache that nobody reads again: without that the same sets took 9 cents.
 So for a question whose page has fewer than 4,000 characters nothing is kept (`PAGE_WORTH_KEEPING`): only the page is the same in two questions.
-The long page of the program's writer is kept as before. On twenty photos a question then cost 0.064 cents, not 0.095.
+The long page of the program's writer is kept as before. On twenty photos a question then cost 0.064 cents, not 0.095. Sixty photos: 9.0 cents for 123 questions in 180 seconds, on a Mac that cuts several at once. The card says 9.
 
 ## Turned down
 - **Only the cuts that doubt themselves.** The worst ones, a missing cymbal and a clear stand, were called clean by the cutter.
