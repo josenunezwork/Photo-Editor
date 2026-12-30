@@ -54,8 +54,10 @@ const EDGE = 90, RIM = 0.22;
 const HAS_SAY = 0.7;
 /** Less alike than this nothing repeats; another count that fits better by this much is the right one. */
 const LEAST_LIKE = 0.3, BETTER = 0.03;
-/** The corners may take in a frame, but not a part of the next cell. */
-const ROOM = 0.35, MOST_GAP = 0.3;
+/** The corners may lie so far inside of the things or outside of them, in cells; and so much of a cell may be a gap. */
+const INSIDE = 0.35, OUTSIDE = 0.65, MOST_GAP = 0.3;
+/** Corners this near to the edge of the photo only say that the things go on there, not where one begins: shares of the photo. */
+const AT_EDGE = 0.015;
 interface Size { readonly wide: number; readonly high: number; readonly pad: number }
 
 /** The steps of light in one cell and its rim, seen from the front; -1 beyond the photo. */
@@ -76,12 +78,19 @@ function likeness(one: Float32Array, usual: Float32Array, { high, pad, wide }: S
   return n < wide * high * 0.35 ? -1 : own < 1e-6 || other < 1e-6 ? 0 : (ab / n - a * b / n / n) / Math.sqrt(own * other);
 }
 
+/** Across and down: does the photo cut off what lies at the first side, and at the last? */
+type Cuts = readonly [across: readonly [boolean, boolean], down: readonly [boolean, boolean]];
+function cutsOf({ height, width }: Picture, corners: readonly Point[]): Cuts {
+  const all = (which: readonly number[], isThere: (point: Point) => boolean): boolean => which.every((n) => isThere(corners[n]!));
+  return [[all([0, 3], ([x]) => x < width * AT_EDGE), all([1, 2], ([x]) => x > width * (1 - AT_EDGE))], [all([0, 1], ([, y]) => y < height * AT_EDGE), all([2, 3], ([, y]) => y > height * (1 - AT_EDGE))]];
+}
+
 interface Laid { readonly view: View; readonly likes: readonly number[]; readonly like: number; /** How many columns and rows lie between the given corners. */ readonly room: Point; /** Where a column or a row lies beside its place in even steps. */ readonly byColumn: readonly number[]; readonly byRow: readonly number[] }
-function laid(photo: Picture, corners: readonly Point[], columns: number, rows: number, edge = EDGE): Laid {
-  const [a, b, c, d] = corners as readonly [Point, Point, Point, Point], realWide = (far(a, b) + far(d, c)) / 2 / columns, realHigh = (far(a, d) + far(b, c)) / 2 / rows, scale = Math.min(1.5, edge / Math.max(realWide, realHigh));
+function laid(photo: Picture, corners: readonly Point[], columns: number, rows: number, begin?: View): Laid {
+  const [a, b, c, d] = corners as readonly [Point, Point, Point, Point], realWide = (far(a, b) + far(d, c)) / 2 / columns, realHigh = (far(a, d) + far(b, c)) / 2 / rows, scale = Math.min(1.5, EDGE / Math.max(realWide, realHigh)), cuts = cutsOf(photo, corners);
   const wide = Math.max(12, Math.round(realWide * scale)), high = Math.max(12, Math.round(realHigh * scale)), pad = Math.round(Math.min(wide, high) * RIM), size: Size = { wide, high, pad };
   const spots = Array.from({ length: rows * columns }, (_, n) => [n % columns, Math.floor(n / columns)] as const);
-  let view = fitted(cornersOf(columns, rows), corners, [1, 1, 1, 1]), room: Point = [columns, rows], likes: number[] = [], moves: Point[] = [];
+  let view = begin ?? fitted(cornersOf(columns, rows), corners, [1, 1, 1, 1]), room: Point = [columns, rows], likes: number[] = [], moves: Point[] = [];
   const hasSay = (n: number): boolean => likes[n]! >= Math.max(0.2, median(likes) * HAS_SAY);
   for (let round = 0; round < 6; round += 1) {
     const all = spots.map(([column, row]) => stepsOf(photo, view, column, row, size)), usual = new Float32Array(all[0]!.length);
@@ -100,7 +109,8 @@ function laid(photo: Picture, corners: readonly Point[], columns: number, rows: 
     if (from.length < 8) break;
     // Alike is alike wherever a cell begins: only the given corners say where that is.
     const next = fitted(from, to, weights), there = back(next), ends = cornersOf(columns, rows), given = corners.map((one) => at(there, one[0], one[1])) as [Point, Point, Point, Point], off = given.map(([x, y], n) => [x - ends[n]![0], y - ends[n]![1]] as const);
-    const now = further(next, off.reduce((sum, [x]) => sum + x / 4, 0), off.reduce((sum, [, y]) => sum + y / 4, 0)), moved = Math.max(...ends.map(([x, y]) => far(at(now, x, y), at(view, x, y))));
+    const shift = (key: 0 | 1, first: readonly number[], last: readonly number[]): number => { const [isCutFirst, isCutLast] = cuts[key], sure = isCutFirst === isCutLast ? [...first, ...last] : isCutFirst ? last : first; return sure.reduce((sum, n) => sum + off[n]![key] / sure.length, 0); };
+    const now = further(next, shift(0, [0, 3], [1, 2]), shift(1, [0, 1], [3, 2])), moved = Math.max(...ends.map(([x, y]) => far(at(now, x, y), at(view, x, y))));
     view = now; room = [(given[1][0] + given[2][0] - given[0][0] - given[3][0]) / 2, (given[2][1] + given[3][1] - given[0][1] - given[1][1]) / 2];
     if (moved < 0.3) break;
   }
@@ -145,13 +155,25 @@ const DRAWN = 240, AROUND = 0.16;
 const OFF = 0.12, SPOT_OFF = 0.2;
 
 export function gridOf(given: Picture, corners: readonly Point[], columns: number, rows: number): Grid {
-  const photo = checkedPicture(given), found = laid(photo, corners, columns, rows);
+  const photo = checkedPicture(given), counts = [columns, rows] as const, cuts = cutsOf(photo, corners), isCut = cuts.map(([first, last]) => first || last);
+  let found = laid(photo, corners, columns, rows);
   const fits = ([c, r]: readonly [number, number], least: number): boolean => c > 0 && r > 0 && (c !== columns || r !== rows) && c * r > 1 && laid(photo, corners, c, r).like >= least;
-  const beside: readonly (readonly [number, number])[] = columns * rows > 3 ? [...(columns > 1 ? [[columns + 1, rows], [columns - 1, rows]] as const : []), ...(rows > 1 ? [[columns, rows + 1], [columns, rows - 1]] as const : [])] : [];
-  const nearBy = found.like < LEAST_LIKE ? undefined : beside.find((one) => fits(one, found.like + BETTER)), right = found.like < LEAST_LIKE || nearBy ? [countedIn(photo, corners)].find((one) => fits(one, Math.max(LEAST_LIKE, found.like))) ?? nearBy : undefined;
+  const isNear = ({ room }: Laid, key: 0 | 1): boolean => { const extra = room[key] - counts[key]; return extra >= (isCut[key] ? -1 : -INSIDE) && extra <= (isCut[key] ? 1 : OUTSIDE); };
+  let right: readonly [number, number] | undefined;
+  if (found.like >= LEAST_LIKE && columns * rows > 3) for (const key of [0, 1] as const) for (const more of [1, -1]) {
+    const other = [columns + (key ? 0 : more), rows + (key ? more : 0)] as const;
+    if (right || counts[key] < 2) continue;
+    const beside = laid(photo, corners, ...other);
+    if (beside.like <= found.like + BETTER) continue;
+    // The step is now known. Corners that lie rough, or where the photo cuts things off, may still mean the given count at that step.
+    const [isCutFirst, isCutLast] = cuts[key], start = isCutFirst === isCutLast ? more / 2 : isCutFirst ? more : 0, again = laid(photo, corners, columns, rows, further(beside.view, key ? 0 : start, key ? start : 0));
+    if (again.like > found.like && isNear(again, key)) found = again; else right = other;
+  }
+  if (right || found.like < LEAST_LIKE) right = [countedIn(photo, corners)].find((one) => fits(one, Math.max(LEAST_LIKE, found.like))) ?? right;
   if (right) throw new Error(`gridOf: between these four corners there are ${right[0].toString()} across and ${right[1].toString()} down, not ${columns.toString()} and ${rows.toString()}. Look at them once more, count, and give the outer corners of just those.`);
   if (found.like < LEAST_LIKE) throw new Error('gridOf: nothing repeats like that between these four corners. It is for things of one kind, one like the other, in straight rows; give the outer corners of all of them: upper left, upper right, lower right, lower left.');
-  for (const [room, count, way] of [[found.room[0], columns, 'across'], [found.room[1], rows, 'down']] as const) if (Math.abs(room - count) > ROOM) throw new Error(`gridOf: these four corners take in ${room.toFixed(1)} ${way}, not ${count.toString()}. Give the outer corners of just the ${count.toString()}, or count one more, also one that the edge of the photo cuts off.`);
+  const extra = counts.map((count, key) => found.room[key]! - count);
+  for (const key of [0, 1] as const) if (!isNear(found, key)) throw new Error(`gridOf: these four corners take in ${found.room[key].toFixed(1)} ${key ? 'down' : 'across'}, not ${counts[key].toString()}. Give the outer corners of just the ${counts[key].toString()}, or count one more, also one that the edge of the photo cuts off.`);
   const { byColumn, byRow, likes } = found, spots = likes.map((like, n) => ({ column: n % columns, row: Math.floor(n / columns), like })), sure = spots.filter(({ like }) => like >= found.like * HAS_SAY), size = Math.max(...corners.map((one, n) => far(one, corners[(n + 1) % 4]!) / (n % 2 ? rows : columns)));
   let view = found.view;
   const on = ({ column, row }: { readonly column: number; readonly row: number }, u: number, v: number): Point => at(view, column + byColumn[column]! + u, row + byRow[row]! + v);
@@ -169,8 +191,9 @@ export function gridOf(given: Picture, corners: readonly Point[], columns: numbe
     return steps[best]! > Math.max(0.12, median(steps) * 2.5) ? (best + first) / side : 0;
   };
   // The corners are those of the first and the last thing, so what is missing to full steps is the gap between two of them.
-  const [across, down] = ([[found.room[0], columns, true], [found.room[1], rows, false]] as const).map(([room, count, isUpright]) => {
-    const half = Math.min(MOST_GAP, Math.max(0, count - room)) / 2, from = half + lineBy(isUpright, half, 0, 1, [OFF, OFF]), to = 1 - half + lineBy(isUpright, 1 - half, 0, 1, [OFF, OFF]);
+  const [across, down] = ([0, 1] as const).map((key) => {
+    // Corners that lie well outside of the things leave open where the first one begins.
+    const half = isCut[key] ? 0 : Math.min(MOST_GAP, Math.max(0, -extra[key]!)) / 2, off = Math.max(OFF, isCut[key] ? 0 : extra[key]! / 2), from = half + lineBy(!key, half, 0, 1, [off, off]), to = 1 - half + lineBy(!key, 1 - half, 0, 1, [off, off]);
     return { from, long: Math.min(1, to - from) };
   }) as [{ from: number; long: number }, { from: number; long: number }];
   begins = [across.from, down.from];

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { gridOf } from './ownPlaces';
-import { change, fill, type Picture } from './pictures';
+import { change, cut, fill, type Picture } from './pictures';
 
 const COLUMNS = 5, ROWS = 3, WIDE = 640, HIGH = 420;
 /** A wall of doors seen from the side: columns get narrower and lower to the right. */
@@ -42,6 +42,16 @@ describe('gridOf', () => {
     expect(Math.max(...spots.map(({ number, place }) => farthest(place, WINDOW, number)))).toBeLessThan(5);
     const row = grid.cut(grid.cells.filter((cell) => cell.row === 2), { without: spots }), alphaAt = (u: number, v: number): number => { const [x, y] = onWall(u, v); return row.data[((Math.floor(y) - row.top) * row.width + Math.floor(x) - row.left) * 4 + 3]!; };
     expect([alphaAt(0.15, 1.5), alphaAt(0.55, 1.5), alphaAt(3.9, 1.5), alphaAt(3.55, 1.5)]).toEqual([255, 0, 255, 0]);
+  });
+
+  it('takes corners that lie well outside, and things that the photo cuts off', () => {
+    const far = gridOf(photo, corners.map(([x, y], n) => [x + (n === 0 || n === 3 ? -20 : 9), y] as const), { columns: COLUMNS, rows: ROWS });
+    expect(Math.max(...far.cells.map(({ number, place }) => farthest(place, [0, 0, 1, 1], number)))).toBeLessThan(8);
+    const off = 90, rest = cut(photo, { left: off, top: 0, right: WIDE, bottom: HIGH }), ends = corners.map(([x, y], n) => [n === 0 || n === 3 ? 0 : x - off, y] as const);
+    for (const columns of [COLUMNS, COLUMNS - 1]) {
+      const cells = gridOf(rest, ends, { columns, rows: ROWS }).cells.filter(({ column }) => column > 1).map(({ column, place, row }) => farthest(place.map(([x, y]) => [x + off, y] as const), [0, 0, 1, 1], (row - 1) * COLUMNS + column + COLUMNS - columns));
+      expect(Math.max(...cells)).toBeLessThan(8);
+    }
   });
 
   it('names the right count, and says when nothing repeats', () => {

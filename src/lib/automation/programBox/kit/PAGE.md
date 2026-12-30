@@ -57,8 +57,8 @@ answer({say: 'The logo is in the lower right corner.'});
 `things(photo)` → what stands on its even ground, row by row, without shadows: boxes with `number color name picture`
 
 ## Things in rows
-`const grid = gridOf(photo, seen(photo, [upper left, upper right, lower right, lower left]), {columns: 6, rows: 3})` → like things in rows and columns, also seen from the side (doors, drawers, windows, tiles, cards). You give the four outer corners `[x, y]` of all of them together and count them, with those the edge of the photo cuts off; it finds where each lies. Never reckon such places yourself
-`grid.cells` row by row: boxes with `number column row`, and `place`, the four corners · `grid.same(seen(photo, [left, top, right, bottom]))` → the same spot in every cell, in that order, read off one of them: the window of each door, the place for its number.
+`const grid = gridOf(photo, seen(photo, [upper left, upper right, lower right, lower left]), {columns: 6, rows: 3})` → like things built in rows and columns, also seen from the side: doors, drawers, windows, tiles, a printed pattern. You count them and give the four outer corners `[x, y]` of all of them together, roughly: a wall seen from the side is no upright box. It finds where each lies; never reckon such places yourself. Not for what was laid down by hand, each a little askew: that is `things(photo)`
+`grid.cells` row by row: boxes with `number column row`, and `place`, the four corners · `grid.same(seen(photo, [left, top, right, bottom]))` → the same spot in every cell, in that order, read off one of them: the window of each door, the place for its number
 `grid.cut(cells, {without: spots})` → these, or spots, as one thing with exact edges: `recolor(photo, grid.cut(spots), '#2f6b46')`. No `partOf`, no `cutOut` for them
 
 ## Cut and place
