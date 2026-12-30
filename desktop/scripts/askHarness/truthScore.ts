@@ -1,5 +1,5 @@
 /** How far a finished picture of a made case is from the truth. Free, the same each time; it knows nothing of taste. */
-import { sized } from '@/lib/automation/askChain/picture';
+import { boxOf, cut, cutCover, sized, wider, within } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { placeOf, type MadeTruth } from './playedPainter';
@@ -43,21 +43,29 @@ const apart = (a: Planes, b: Planes, p: number): number => Math.max(Math.abs(a[0
 const mean = (values: readonly number[]): number => values.reduce((sum, one) => sum + one, 0) / Math.max(1, values.length);
 const under = (values: number[], share: number): number => values.length ? values.sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * share))]! : 0;
 const EDGE = 1000;
+/** A thing on a ground of one color may stand anywhere on it: only what lies around it is held against the truth. */
+function aroundThing(all: MadeTruth): MadeTruth {
+  const { differs, photo, thing, truth } = all, box = thing && boxOf(Uint8Array.from({ length: thing.width * thing.height }, (_, p) => thing.data[p * 4 + 3]!), thing.width);
+  if (!box) return all;
+  const room = within(wider(box, Math.round(Math.max(box.right - box.left, box.bottom - box.top) * 0.06)), truth);
+  return { ...all, photo: cut(photo, room), truth: cut(truth, room), differs: cutCover(differs, truth.width, room) };
+}
 
 /** Null when the result does not show the truth's picture at all, so that there is nothing to hold it against. */
-export function scoreAgainstTruth(result: Pixels, { differs, made, photo, truth }: MadeTruth): TruthScore | null {
+export function scoreAgainstTruth(result: Pixels, given: MadeTruth): TruthScore | null {
+  const { differs, made, photo, truth } = given.made.kind === 'bare' ? aroundThing(given) : given;
   // In a wider picture the program chose where the photo stands.
   const isWider = made.kind === 'wider', stands = isWider ? placeOf(photo, result) : null;
-  const lie = isWider ? stands && { ...stands, tx: stands.tx - made.at[0] * stands.sx, ty: stands.ty - made.at[1] * stands.sy } : Math.abs(result.width / result.height / (truth.width / truth.height) - 1) < 0.03 ? { sx: result.width / truth.width, sy: result.height / truth.height, tx: 0, ty: 0 } : placeOf(truth, result);
+  const lie = isWider ? stands && { ...stands, tx: stands.tx - made.at[0] * stands.sx, ty: stands.ty - made.at[1] * stands.sy } : made.kind !== 'bare' && Math.abs(result.width / result.height / (truth.width / truth.height) - 1) < 0.03 ? { sx: result.width / truth.width, sy: result.height / truth.height, tx: 0, ty: 0 } : placeOf(truth, result);
   if (!lie) return null;
   const by = Math.min(1, EDGE / Math.max(truth.width, truth.height)), size = { width: Math.round(truth.width * by), height: Math.round(truth.height * by) }, { height, width } = size, count = width * height;
   const seen = sized(result, { width: Math.max(1, Math.round(result.width / lie.sx * by)), height: Math.max(1, Math.round(result.height / lie.sy * by)) }), left = Math.round(lie.tx / lie.sx * by), top = Math.round(lie.ty / lie.sy * by);
   const inFrame = (from: Pixels, x0: number, y0: number): { pixels: Pixels; is: Uint8Array } => { const out: Pixels = { ...size, data: new Uint8ClampedArray(count * 4) }, is = new Uint8Array(count); for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const u = x + x0, v = y + y0, p = y * width + x; if (u < 0 || v < 0 || u >= from.width || v >= from.height) continue; is[p] = 1; out.data.set(from.data.subarray((v * from.width + u) * 4, (v * from.width + u) * 4 + 4), p * 4); } return { pixels: out, is }; };
-  const mine = inFrame(seen, left, top), right = sized(truth, size), given = inFrame(sized(photo, { width: Math.round(photo.width * by), height: Math.round(photo.height * by) }), -Math.round(made.at[0] * by), -Math.round(made.at[1] * by));
+  const mine = inFrame(seen, left, top), right = sized(truth, size), before = inFrame(sized(photo, { width: Math.round(photo.width * by), height: Math.round(photo.height * by) }), -Math.round(made.at[0] * by), -Math.round(made.at[1] * by));
   const gray: Pixels = { width: truth.width, height: truth.height, data: new Uint8ClampedArray(differs.length * 4).fill(255) };
   differs.forEach((value, p) => { gray.data[p * 4] = value; });
   const share = Float32Array.from({ length: count }, (() => { const small = sized(gray, size); return (_: unknown, p: number) => small.data[p * 4]!; })()), around = soft(soft(share, width, 6), width, 6), wide = soft(soft(share, width, 14), width, 14);
-  const fineR = planes(mine.pixels, 0), fineT = planes(right, 0), lightR = planes(mine.pixels, 1), lightT = planes(right, 1), broadR = planes(mine.pixels, 4), broadT = planes(right, 4), broadP = planes(given.pixels, 4);
+  const fineR = planes(mine.pixels, 0), fineT = planes(right, 0), lightR = planes(mine.pixels, 1), lightT = planes(right, 1), broadR = planes(mine.pixels, 4), broadT = planes(right, 4), broadP = planes(before.pixels, 4);
   const places: number[] = [], joins: number[] = [];
   let changed = 0, still = 0, detailR = 0, detailT = 0, others = 0, moved = 0;
   for (let y = 5; y < height - 5; y += 1) for (let x = 5; x < width - 5; x += 1) {
@@ -66,7 +74,7 @@ export function scoreAgainstTruth(result: Pixels, { differs, made, photo, truth 
     if (share[p]! > 128) {
       const from = apart(broadR, broadT, p);
       places.push(from);
-      if (given.is[p] && apart(broadP, broadT, p) > 20) { changed += 1; if (apart(broadR, broadP, p) < from * 0.6) still += 1; }
+      if (before.is[p] && apart(broadP, broadT, p) > 20) { changed += 1; if (apart(broadR, broadP, p) < from * 0.6) still += 1; }
       detailR += (fineR[1][p]! - lightR[1][p]!) ** 2; detailT += (fineT[1][p]! - lightT[1][p]!) ** 2;
     } else if (wide[p]! < 1) { others += 1; if (apart(lightR, lightT, p) > 12) moved += 1; }
     if (around[p]! > 60 && around[p]! < 195) {

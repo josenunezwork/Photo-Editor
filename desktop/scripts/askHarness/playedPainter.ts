@@ -19,8 +19,8 @@ export type PlayedBy = 'google' | 'agy';
 export type PlayedSort = 'good' | 'usual' | 'bad';
 export const PLAYED_SORTS: readonly PlayedSort[] = ['good', 'usual', 'bad'];
 /** `at`: where the photo's left top corner lies in the truth. `thing`: words of which a question must hold one. */
-interface Made { readonly kind: 'remove' | 'hidden' | 'add' | 'wider' | 'bare'; readonly at: readonly [number, number]; readonly thing: string }
-export interface MadeTruth { readonly made: Made; readonly photo: Pixels; readonly truth: Pixels; /** The thing alone, clear around it. */ readonly thing: Pixels | null; /** 255 where the truth is not the photo, in the truth's frame. */ readonly differs: Uint8Array }
+interface Made { readonly kind: 'remove' | 'hidden' | 'add' | 'wider' | 'bare'; readonly at: readonly [number, number]; readonly thing: string; /** What else in the photo has a known outline, in truth/other.png. */ readonly other?: string }
+export interface MadeTruth { readonly made: Made; readonly photo: Pixels; readonly truth: Pixels; /** The thing alone, clear around it. */ readonly thing: Pixels | null; /** Another thing of the photo, alone. */ readonly other: Pixels | null; /** 255 where the truth is not the photo, in the truth's frame. */ readonly differs: Uint8Array }
 
 export const pixelsAt = (path: string): Pixels => { const { data, height, width } = loadHandImage(path).photo; return { width, height, data: data as Uint8ClampedArray<ArrayBuffer> }; };
 
@@ -28,12 +28,12 @@ export const pixelsAt = (path: string): Pixels => { const { data, height, width 
 export function openMadeTruth(home: string): MadeTruth | null {
   const { files, made } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; made?: Made };
   if (!made) return null;
-  const photo = pixelsAt(join(home, 'in', files[0]!)), truth = pixelsAt(join(home, 'truth', 'truth.png')), path = join(home, 'truth', 'thing.png'), [left, top] = made.at, raw = new Uint8Array(truth.width * truth.height).fill(255);
+  const photo = pixelsAt(join(home, 'in', files[0]!)), truth = pixelsAt(join(home, 'truth', 'truth.png')), alone = (name: string): Pixels | null => { const path = join(home, 'truth', name); return existsSync(path) ? pixelsAt(path) : null; }, [left, top] = made.at, raw = new Uint8Array(truth.width * truth.height).fill(255);
   for (let y = 0; y < photo.height; y += 1) for (let x = 0; x < photo.width; x += 1) {
     const a = (y * photo.width + x) * 4, p = (y + top) * truth.width + x + left;
     raw[p] = Math.max(Math.abs(photo.data[a]! - truth.data[p * 4]!), Math.abs(photo.data[a + 1]! - truth.data[p * 4 + 1]!), Math.abs(photo.data[a + 2]! - truth.data[p * 4 + 2]!)) > 1 ? 255 : 0;
   }
-  return { made, photo, truth, thing: existsSync(path) ? pixelsAt(path) : null, differs: grown(raw, truth.width, 3) };
+  return { made, photo, truth, thing: alone('thing.png'), other: alone('other.png'), differs: grown(raw, truth.width, 3) };
 }
 
 /** 255 up to `by` pixels around each 255, and softly out over as many again. */
@@ -200,7 +200,8 @@ export function playedPlan(seed: string, given: PlayedSort | 'mixed'): PlayedPla
 }
 
 /** The part as it was sent, with the truth where the truth differs, drawn as a real one draws. `lie`: where the made photo lies in the part. */
-export function playedPicture({ made, photo, thing, truth, differs }: MadeTruth, part: Pixels, lie: Lie, words: string, size: Size, by: PlayedBy, { miss, seed, sort }: PlayedPlan): Pixels {
+export function playedPicture(all: MadeTruth, part: Pixels, lie: Lie, words: string, size: Size, by: PlayedBy, { miss, seed, sort }: PlayedPlan): Pixels {
+  const { differs, made, photo, truth } = all, thing = KEYED.test(words) ? outlined(all, words) : all.thing;
   const next = seeded(`${seed} picture`), faults = FAULTS[by][sort], long = Math.max(size.width, size.height), key = KEYED.exec(words)?.[1] as keyof typeof KEY_COLORS | undefined, fx = size.width / part.width, fy = size.height / part.height;
   const sx = lie.sx * fx, sy = lie.sy * fy, own = forReading(part, fx, fy), before = forReading(truth, sx, sy), layer = thing && forReading(thing, sx, sy), mask = forReading(asPixels(differs, truth), sx, sy);
   const far = from(next, faults.shift) * long / 1000 * (miss === 'off' ? 1.8 : 1), turn = next() * Math.PI * 2, grow = (next() - 0.5) * far * 0.8 / long, dx = Math.cos(turn) * far * 0.7, dy = Math.sin(turn) * far * 0.7;
@@ -256,11 +257,17 @@ const NONE = 'there is no image model here.';
 export interface PlayedReply { readonly key: string; readonly by: PlayedBy; readonly sort: PlayedSort; readonly miss: PlayedMiss | null; readonly words: string; readonly lie: Lie }
 export interface PlayedOptions { readonly truth: MadeTruth; readonly by: PlayedBy; readonly sort: PlayedSort | 'mixed'; readonly seed: string; /** Hears of each one, so that no result is taken for a real one's. */ readonly onPlayed: (reply: PlayedReply) => void; /** Why there is none. */ readonly onNone: (why: string) => void; /** What this part was cut from, where the caller knows it: a small place is found by that and not by its looks. */ readonly whence?: (part: Pixels) => { readonly photo: Pixels; readonly area: Box } | null }
 const none = (say = NONE): NoAnswer => Object.assign(new NoAnswer(say), { notSent: true });
+/** What the question is about: the words of the step alone, without what is asked of every picture. */
+const about = (words: string): string => { const what = /^Edit [^.]*\. (?:Keep (.*?), exactly where it is|([\s\S]*?)\nDo only this)/u.exec(words); return what?.[1] ?? what?.[2] ?? words; };
+/** The thing whose outline is asked for: of two that are named, the one named first. */
+function outlined({ made, other, thing }: MadeTruth, words: string): Pixels | null {
+  const said = about(words), at = (names: string | undefined): number => { const found = names === undefined ? -1 : said.search(new RegExp(names, 'iu')); return found < 0 ? Infinity : found; }, mine = at(made.thing), its = at(made.other);
+  return mine < its ? thing : its < Infinity ? other : null;
+}
 /** Whether the truth answers these words; null when it does, else why not. */
-export function unfit({ made, thing }: MadeTruth, words: string): string | null {
-  const isKey = KEYED.test(words), of = new RegExp(made.thing, 'iu'), what = /^Edit [^.]*\. (?:Keep (.*?), exactly where it is|([\s\S]*?)\nDo only this)/u.exec(words), said = what?.[1] ?? what?.[2] ?? words;
-  if (isKey && !thing) return 'no outline of it is known';
-  return of.test(said) ? null : `the made truth is about “${made.thing}”`;
+export function unfit(truth: MadeTruth, words: string): string | null {
+  if (KEYED.test(words)) return outlined(truth, words) ? null : 'no outline of it is known';
+  return new RegExp(truth.made.thing, 'iu').test(about(words)) ? null : `the made truth is about “${truth.made.thing}”`;
 }
 /** Sends nothing anywhere. */
 export function playedPainter({ by, onNone, onPlayed, seed, sort, truth, whence }: PlayedOptions): SendPicture {
