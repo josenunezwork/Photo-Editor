@@ -6,8 +6,6 @@ import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { buildCollateralRegions } from './collateralGate';
 import { evaluateIdentityGate, identityErodeRadius, IDENTITY_GATE_HARD_RULES, IDENTITY_GATE_REASONS, IDENTITY_GATE_THRESHOLDS, skimageCanny, type IdentityInstance } from './identityGate';
 
-// 128 px synthetic scene written by __fixtures__/identityGate/make-golden.py: a textured blue product with a lettering plate
-// (rows 8..72, cols 8..80), a skin-tone person (cols 88..122) and a background; golden.json is identity_score.py's output.
 const DIR = path.join(__dirname, '__fixtures__', 'identityGate'), W = 128, H = 128, N = W * H;
 const png = async (name: string) => new Uint8Array((await decodePngPixels(fs.readFileSync(path.join(DIR, name + '.png')))).data);
 const maskOf = async (name: string) => { const rgba = await png(name), m = new Uint8Array(N); for (let i = 0; i < N; i++) m[i] = rgba[i * 4]! > 127 ? 1 : 0; return m; };
@@ -122,9 +120,6 @@ describe('identity gate', () => {
     const pw = 160, ph = 200, pn = pw * ph;
     const base = new Uint8Array(pn * 4);
     const personMask = new Uint8Array(pn);
-    // Cool grey warehouse background [175, 182, 188], person bbox x=[50..110), y=[20..180)
-    // Head y=[20..65) with warm skin [222, 178, 148], dark hair cap y=[20..30), eyes/brows/mouth contrast features
-    // Shirt y=[65..130) khaki [192, 185, 142], trousers y=[130..180) navy [35, 52, 76]
     for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
       const i = y * pw + x;
       let r = 175, g = 182, b = 188;
@@ -133,7 +128,6 @@ describe('identity gate', () => {
         if (y < 30) { r = 52; g = 40; b = 32; }
         else if (y < 65) {
           r = 222; g = 178; b = 148;
-          // Facial features: left/right eyes, nose bridge, mouth
           const leftEye = x >= 63 && x <= 73 && y >= 40 && y <= 45;
           const rightEye = x >= 87 && x <= 97 && y >= 40 && y <= 45;
           const mouth = x >= 70 && x <= 90 && y >= 55 && y <= 58;
@@ -147,7 +141,6 @@ describe('identity gate', () => {
     const inst: IdentityInstance[] = [{ kind: 'person', mask: personMask, id: 'person-0' }];
     const clone = () => new Uint8Array(base);
 
-    // 1. Acceptable gentle luminance match (-7% brightness, neutral WB) + 2px outer edge blend -> MUST PASS
     const gentle = clone();
     for (let y = 20; y < 180; y++) for (let x = 50; x < 110; x++) {
       const i = (y * pw + x) * 4;
@@ -166,7 +159,6 @@ describe('identity gate', () => {
     expect(gentleResult.pass).toBe(true);
     expect(gentleResult.failures).toEqual([]);
 
-    // 2. Ashen grey skin (Attempt B failure mode: whole-person cooling + desaturation) -> MUST FAIL with plain skin reasons
     const greySkin = clone();
     for (let y = 20; y < 180; y++) for (let x = 50; x < 110; x++) {
       const i = (y * pw + x) * 4;
@@ -181,7 +173,6 @@ describe('identity gate', () => {
     expect(greyResult.failures).toContain('person-identity');
     expect(greyResult.reasons).toEqual(expect.arrayContaining([IDENTITY_GATE_REASONS.personToneShifted, IDENTITY_GATE_REASONS.personGreyed]));
 
-    // 3. Pure hue shift on head (greenish cast, same luminance) -> MUST FAIL with personToneShifted
     const hueShift = clone();
     for (let y = 30; y < 65; y++) for (let x = 50; x < 110; x++) {
       const i = (y * pw + x) * 4;
@@ -192,7 +183,6 @@ describe('identity gate', () => {
     expect(hueResult.failures).toContain('person-identity');
     expect(hueResult.reasons).toContain(IDENTITY_GATE_REASONS.personToneShifted);
 
-    // 4. Edge-band smear (defringe reaching 6px into hair/clothes/skin) -> MUST FAIL with 'edges smeared into the subject'
     const smeared = clone();
     for (let y = 20; y < 180; y++) for (let x = 50; x < 110; x++) {
       const distEdge = Math.min(x - 50, 109 - x, y - 20, 179 - y);
@@ -208,7 +198,6 @@ describe('identity gate', () => {
     expect(smearResult.failures).toContain('person-identity');
     expect(smearResult.reasons).toContain(IDENTITY_GATE_REASONS.edgesSmeared);
 
-    // 5. Facial feature geometry change (shifted/wiped eyes & mouth) -> MUST FAIL with 'facial features shifted'
     const shiftedFace = clone();
     for (let y = 32; y < 62; y++) for (let x = 55; x < 105; x++) {
       const i = (y * pw + x) * 4;
@@ -246,7 +235,6 @@ describe('identity gate', () => {
           mask[i] = 1;
           if (y < 60) {
             [r, g, b] = faceRgb;
-            // Subtle eyes so face structure exists without dominating the head area.
             if (((x >= 46 && x <= 53) || (x >= 67 && x <= 74)) && y >= 36 && y <= 40) { r = 30; g = 28; b = 26; }
           } else {
             r = 85; g = 92; b = 104;
@@ -256,7 +244,6 @@ describe('identity gate', () => {
       }
       const inst: IdentityInstance[] = [{ kind: 'person', mask, id: `person-${label}` }];
 
-      // Damaging cooling + greying applied inside the person region.
       const damaged = new Uint8Array(base);
       for (let y = 20; y < 160; y++) for (let x = 35; x < 85; x++) {
         const p = (y * pw + x) * 4;
@@ -270,7 +257,6 @@ describe('identity gate', () => {
       expect(dmgResult.pass, `${label}: damaging transform must fail`).toBe(false);
       expect(dmgResult.failures, `${label}: must fail person-identity`).toContain('person-identity');
 
-      // Gentle luminance harmonisation (-7% brightness, neutral WB) -> must pass for every complexion/tint.
       const gentle = new Uint8Array(base);
       for (let y = 20; y < 160; y++) for (let x = 35; x < 85; x++) {
         const p = (y * pw + x) * 4;
@@ -283,7 +269,6 @@ describe('identity gate', () => {
       expect(gentleResult.failures, `${label}: gentle must have no failures`).toEqual([]);
     }
 
-    // Explicit faceBox overrides the default top-28% band (e.g., a person holding something overhead).
     const fbBase = new Uint8Array(pn * 4);
     const fbMask = new Uint8Array(pn);
     for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
@@ -298,7 +283,6 @@ describe('identity gate', () => {
       fbBase.set([r, g, b, 255], i * 4);
     }
     const fbShifted = new Uint8Array(fbBase);
-    // Shift ONLY the face region at y=[70..105) by ~4.0 Lab ab (strict head fails >= 3.0, body average would dilute/pass).
     for (let y = 70; y < 105; y++) for (let x = 35; x < 85; x++) {
       const p = (y * pw + x) * 4;
       fbShifted[p] = 188; fbShifted[p + 1] = 148; fbShifted[p + 2] = 124;
@@ -318,20 +302,18 @@ describe('identity gate', () => {
     const pw = 160, ph = 220, pn = pw * ph;
     const base = new Uint8Array(pn * 4);
     const mask = new Uint8Array(pn);
-    // Person bbox x=[40..120) (w=80), y=[20..200) (h=180); head band y=[20..70)
     for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
       const i = y * pw + x;
       let r = 172, g = 178, b = 184;
       if (x >= 40 && x < 120 && y >= 20 && y < 200) {
         mask[i] = 1;
-        if (y < 78) { r = 218; g = 172; b = 142; } // head + neck
-        else { r = 185; g = 176; b = 138; }        // shirt/body
+        if (y < 78) { r = 218; g = 172; b = 142; }
+        else { r = 185; g = 176; b = 138; }
       }
       base.set([r, g, b, 255], i * 4);
     }
     const inst: IdentityInstance[] = [{ kind: 'person', mask, id: 'person-0' }];
 
-    // 1. Half-face damage: apply cooling/greying ONLY to x < 72 inside head (left ~40% of head; right side & body untouched).
     const halfFace = new Uint8Array(base);
     for (let y = 24; y < 68; y++) for (let x = 44; x < 72; x++) {
       const p = (y * pw + x) * 4;
@@ -345,7 +327,6 @@ describe('identity gate', () => {
     expect(halfRes.pass).toBe(false);
     expect(halfRes.failures).toContain('person-identity');
 
-    // 2. Single damaged body patch (20x20 greyed hand patch in body while rest of body is untouched) -> MUST FAIL locally.
     const handPatch = new Uint8Array(base);
     for (let y = 120; y < 142; y++) for (let x = 52; x < 74; x++) {
       const p = (y * pw + x) * 4;
@@ -355,19 +336,15 @@ describe('identity gate', () => {
     expect(patchRes.pass).toBe(false);
     expect(patchRes.failures).toContain('person-identity');
 
-    // 3. Simultaneous near-limit shift (ab ~2.5, hue ~4.6 deg, chroma loss ~10% — each individually below 3.0 / 5.5 / 12%,
-    //    but combined norm > 1.0) -> MUST FAIL.
     const nearAllThree = new Uint8Array(base);
     for (let y = 20; y < 78; y++) for (let x = 40; x < 120; x++) {
       const p = (y * pw + x) * 4;
-      // Shifts [218, 172, 142] slightly cooler/pinker/paler: dab ~2.5, hue ~4.8 deg, closs ~10%
       nearAllThree[p] = 214; nearAllThree[p + 1] = 170; nearAllThree[p + 2] = 148;
     }
     const nearAllRes = evaluateIdentityGate({ source: base, candidate: nearAllThree, width: pw, height: ph, instances: inst });
     expect(nearAllRes.pass).toBe(false);
     expect(nearAllRes.failures).toContain('person-identity');
 
-    // 4. Abrupt jaw seam: pure luminance jump (-14 RGB) ending abruptly at y=58 (inside head/neck, zero chroma/hue shift) -> MUST FAIL with seam.
     const jawSeam = new Uint8Array(base);
     for (let y = 20; y < 58; y++) for (let x = 40; x < 120; x++) {
       const p = (y * pw + x) * 4;
@@ -378,7 +355,6 @@ describe('identity gate', () => {
     expect(seamRes.failures).toContain('person-identity');
     expect(seamRes.reasons.some(r => r === IDENTITY_GATE_REASONS.personSeam)).toBe(true);
 
-    // 5. Truly subtle, smoothly feathered shift well inside combined budget -> MUST PASS.
     const subtle = new Uint8Array(base);
     for (let y = 20; y < 200; y++) for (let x = 40; x < 120; x++) {
       const p = (y * pw + x) * 4;
@@ -395,15 +371,14 @@ describe('identity gate', () => {
     const pw = 180, ph = 200, pn = pw * ph;
     const base = new Uint8Array(pn * 4);
     const mask = new Uint8Array(pn);
-    // Rich multi-colour scene background (walls, coloured props, floor) + person at x=[60..120), y=[24..184).
     for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
       const i = y * pw + x;
       let r = 165, g = 172, b = 178;
-      if (y < 60 && x < 50) { r = 195; g = 88; b = 62; }        // warm red/orange crate
-      else if (y < 60 && x >= 130) { r = 68; g = 115; b = 186; } // blue wall sign
-      else if (y >= 60 && y < 130 && x < 50) { r = 78; g = 148; b = 82; } // green foliage/bin
-      else if (y >= 60 && y < 130 && x >= 130) { r = 212; g = 186; b = 74; } // yellow helmet/bin
-      else if (y >= 130) { r = 118 + (x % 20); g = 122 + (x % 15); b = 128 + (x % 12); } // concrete floor
+      if (y < 60 && x < 50) { r = 195; g = 88; b = 62; }
+      else if (y < 60 && x >= 130) { r = 68; g = 115; b = 186; }
+      else if (y >= 60 && y < 130 && x < 50) { r = 78; g = 148; b = 82; }
+      else if (y >= 60 && y < 130 && x >= 130) { r = 212; g = 186; b = 74; }
+      else if (y >= 130) { r = 118 + (x % 20); g = 122 + (x % 15); b = 128 + (x % 12); }
       if (x >= 60 && x < 120 && y >= 24 && y < 184) {
         mask[i] = 1;
         if (y < 36) { r = 46; g = 36; b = 30; }
@@ -459,7 +434,6 @@ describe('identity gate', () => {
       expect(failRes.failures, `${name} + Attempt B local damage must fail person-identity`).toContain('person-identity');
     }
 
-    // Uniform B&W + 6px edge smear on the person -> must fail on residual edge smear.
     const bwSmeared = transformFrame((r, g, b) => { const y = 0.299 * r + 0.587 * g + 0.114 * b; return [y, y, y]; });
     for (let y = 24; y < 184; y++) for (let x = 60; x < 120; x++) {
       const distEdge = Math.min(x - 60, 119 - x, y - 24, 183 - y);
@@ -475,7 +449,6 @@ describe('identity gate', () => {
   });
 
   it('never skips a small 40 px-tall person under erosion: checks the whole small region with relative shift and carries a plain note', () => {
-    // 1000x500 frame -> identityErodeRadius = 4 px, so a 40x6 (240 px) person vanishes completely under erosion.
     const pw = 1000, ph = 500, pn = pw * ph;
     const base = new Uint8Array(pn * 4);
     const smallMask = new Uint8Array(pn);
@@ -485,7 +458,7 @@ describe('identity gate', () => {
       if (y < 200 && x < 300) { r = 190; g = 92; b = 68; }
       else if (y >= 250 && x >= 600) { r = 74; g = 122; b = 185; }
       if (x >= 497 && x < 503 && y >= 220 && y < 260) {
-        smallMask[i] = 1; // 6 x 40 = 240 px person, vanishes under 4 px erosion
+        smallMask[i] = 1;
         r = y < 232 ? 216 : 92;
         g = y < 232 ? 172 : 104;
         b = y < 232 ? 142 : 122;
@@ -494,7 +467,6 @@ describe('identity gate', () => {
     }
     const inst: IdentityInstance[] = [{ kind: 'person', mask: smallMask, id: 'small-worker' }];
 
-    // 1. Local cooling/greying on the small person -> MUST FAIL (not skipped!), and carry a plain note.
     const damaged = new Uint8Array(base);
     for (let y = 220; y < 260; y++) for (let x = 497; x < 503; x++) {
       const p = (y * pw + x) * 4;
@@ -508,7 +480,6 @@ describe('identity gate', () => {
     expect(dmgRes.failures).toContain('person-identity');
     expect(dmgRes.notes?.some(n => /small person/i.test(n))).toBe(true);
 
-    // 2. Uniform global warm shift on the whole frame -> MUST PASS for the small person too, with the plain note.
     const warm = new Uint8Array(base);
     for (let i = 0; i < pn; i++) {
       const p = i * 4;
@@ -535,8 +506,6 @@ describe('identity gate', () => {
     const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
     const base = new Uint8Array(pn * 4);
     const mask = new Uint8Array(pn);
-    // Rich warehouse-like scene with person on the right half x=[150..210), y=[24..180)
-    // so distant left quarter x=[0..60) is completely outside the person's local ring.
     for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
       const i = y * pw + x;
       let r = 160 + ((x * 3 + y) % 18) - 9;
@@ -573,7 +542,6 @@ describe('identity gate', () => {
       return out;
     };
 
-    // 1. Clean horizontal gradient (-50 across width) -> PASS; + person damage -> FAIL.
     const gradient = new Uint8Array(base.length);
     for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
       const p = (y * pw + x) * 4;
@@ -585,7 +553,6 @@ describe('identity gate', () => {
     const gradDmgRes = evaluateIdentityGate({ source: base, candidate: addPersonDamage(gradient), width: pw, height: ph, instances: inst });
     expect(gradDmgRes.pass, 'horizontal gradient + person damage must fail').toBe(false);
 
-    // 2. Clean quadratic vignette (corners -55) -> PASS; + person damage -> FAIL.
     const vignette = new Uint8Array(base.length);
     const cx = pw / 2, cy = ph / 2;
     for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
@@ -598,7 +565,6 @@ describe('identity gate', () => {
     const vigDmgRes = evaluateIdentityGate({ source: base, candidate: addPersonDamage(vignette), width: pw, height: ph, instances: inst });
     expect(vigDmgRes.pass, 'vignette + person damage must fail').toBe(false);
 
-    // 3. Uniform grayscale with a 56.25% person against a neutral grey wall -> PASS.
     const gn = 192;
     const neutralSrc = new Uint8Array(gn * gn * 4);
     const neutralCand = new Uint8Array(gn * gn * 4);
@@ -606,7 +572,7 @@ describe('identity gate', () => {
     for (let y = 0; y < gn; y++) for (let x = 0; x < gn; x++) {
       const i = y * gn + x;
       if (x >= 42 && x < 150) {
-        bigMask[i] = 1; // 108 / 192 = 56.25%
+        bigMask[i] = 1;
         neutralSrc.set([153, 99, 73, 255], i * 4);
         neutralCand.set([109, 109, 109, 255], i * 4);
       } else {
@@ -618,7 +584,6 @@ describe('identity gate', () => {
     const neutralRes = evaluateIdentityGate({ source: neutralSrc, candidate: neutralCand, width: gn, height: gn, instances: [{ kind: 'person', mask: bigMask, id: 'big-person' }] });
     expect(neutralRes.pass, '56.25% person uniform grayscale on neutral wall must pass').toBe(true);
 
-    // 4. Person damage + matching shift painted ONLY on a distant quarter (x < 60) -> FAIL (ring is unchanged).
     const distantShift = addPersonDamage(base);
     for (let y = 0; y < ph; y++) for (let x = 0; x < 60; x++) {
       const p = (y * pw + x) * 4;
@@ -632,7 +597,6 @@ describe('identity gate', () => {
     expect(distantRes.pass, 'person damage + distant quarter shift must fail').toBe(false);
     expect(distantRes.failures).toContain('person-identity');
 
-    // 5. Background-only "make the wall blue" -> PASS (person is unchanged).
     const blueWall = new Uint8Array(base);
     for (let i = 0; i < pn; i++) {
       if (mask[i]) continue;
@@ -644,7 +608,6 @@ describe('identity gate', () => {
     const wallRes = evaluateIdentityGate({ source: base, candidate: blueWall, width: pw, height: ph, instances: inst });
     expect(wallRes.pass, 'background-only blue wall must pass').toBe(true);
 
-    // 6. Regional greying: person greyed together with their whole surroundings (x >= 80), leaving left strip in colour -> PASS with plain note.
     const regionalGray = new Uint8Array(base);
     for (let y = 0; y < ph; y++) for (let x = 80; x < pw; x++) {
       const p = (y * pw + x) * 4;
@@ -670,8 +633,6 @@ describe('identity gate', () => {
     expect(heldRes.notes).toContain('people could not be checked');
     expect(heldRes.reasons).toContain('people could not be checked');
 
-    // 8. Tight 95.8% frame-filling person (2-px non-person border -> ring unusable, falls back to uniform border allowance):
-    // uniform grayscale passes, local person shift fails.
     const bfSrc = new Uint8Array(gn * gn * 4);
     const bfMask = new Uint8Array(gn * gn);
     const bfGray = new Uint8Array(gn * gn * 4);
@@ -696,7 +657,6 @@ describe('identity gate', () => {
 
   it('applies one strict threshold across the whole person (no head/body split): catches subtle face casts upright, rotated 90°, with raised arms, seated, wearing a hat, on headless crops, and on a child beside an adult', () => {
     const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-    // Upright standing person in 120x200 frame: bbox x=[36..84), y=[20..180); face at y=[26..62), x=[44..76).
     const pw = 120, ph = 200;
     const makePose = (w: number, h: number, personFn: (x: number, y: number) => boolean, faceFn: (x: number, y: number) => boolean, cast: readonly [number, number, number]) => {
       const src = new Uint8Array(w * h * 4);
@@ -719,13 +679,11 @@ describe('identity gate', () => {
       }
       return { src, cand, mask };
     };
-    const subtleCast: readonly [number, number, number] = [-4, 0, +4]; // Lab ab ~2.7, hue ~4.0°, closs ~10% -> combined > 1.0 under strict (3.0/5.5/12%), < 1.0 under loose body (5.5/10/24%)
+    const subtleCast: readonly [number, number, number] = [-4, 0, +4];
 
-    // 1. Upright
     const up = makePose(pw, ph, (x, y) => x >= 36 && x < 84 && y >= 20 && y < 180, (x, y) => x >= 44 && x < 76 && y >= 26 && y < 62, subtleCast);
     expect(evaluateIdentityGate({ source: up.src, candidate: up.cand, width: pw, height: ph, instances: [{ kind: 'person', mask: up.mask }] }).pass, 'upright subtle face cast must fail').toBe(false);
 
-    // 2. Rotated 90° and 180° (face is completely outside top 28% of mask bbox) -> MUST FAIL.
     const rotW = ph, rotH = pw;
     const rotSrc = new Uint8Array(rotW * rotH * 4), rotCand = new Uint8Array(rotW * rotH * 4), rotMask = new Uint8Array(rotW * rotH);
     const flipSrc = new Uint8Array(pw * ph * 4), flipCand = new Uint8Array(pw * ph * 4), flipMask = new Uint8Array(pw * ph);
@@ -742,7 +700,6 @@ describe('identity gate', () => {
     expect(evaluateIdentityGate({ source: rotSrc, candidate: rotCand, width: rotW, height: rotH, instances: [{ kind: 'person', mask: rotMask }] }).pass, '90°-rotated subtle face cast must fail').toBe(false);
     expect(evaluateIdentityGate({ source: flipSrc, candidate: flipCand, width: pw, height: ph, instances: [{ kind: 'person', mask: flipMask }] }).pass, '180°-rotated subtle face cast must fail').toBe(false);
 
-    // 3. Raised arms extending 90 px above the head (face is at y=[116..152), far below top 28%!)
     const raH = 290;
     const raised = makePose(
       pw, raH,
@@ -752,18 +709,15 @@ describe('identity gate', () => {
     );
     expect(evaluateIdentityGate({ source: raised.src, candidate: raised.cand, width: pw, height: raH, instances: [{ kind: 'person', mask: raised.mask }] }).pass, 'raised-arm subtle face cast must fail').toBe(false);
 
-    // 4. Seated (cropped waist) and tall hat
     const seated = makePose(pw, 120, (x, y) => x >= 36 && x < 84 && y >= 16 && y < 110, (x, y) => x >= 44 && x < 76 && y >= 22 && y < 58, subtleCast);
     expect(evaluateIdentityGate({ source: seated.src, candidate: seated.cand, width: pw, height: 120, instances: [{ kind: 'person', mask: seated.mask }] }).pass, 'seated subtle face cast must fail').toBe(false);
     const hat = makePose(pw, 230, (x, y) => (x >= 36 && x < 84 && y >= 60 && y < 210) || (x >= 46 && x < 74 && y >= 10 && y < 60), (x, y) => x >= 44 && x < 76 && y >= 66 && y < 102, subtleCast);
     expect(evaluateIdentityGate({ source: hat.src, candidate: hat.cand, width: pw, height: 230, instances: [{ kind: 'person', mask: hat.mask }] }).pass, 'tall-hat subtle face cast must fail').toBe(false);
 
-    // 5. Headless crop (torso/hand patch cast fails; unchanged passes)
     const headless = makePose(pw, 140, (x, y) => x >= 36 && x < 84 && y >= 10 && y < 130, (x, y) => x >= 44 && x < 76 && y >= 70 && y < 106, subtleCast);
     expect(evaluateIdentityGate({ source: headless.src, candidate: headless.cand, width: pw, height: 140, instances: [{ kind: 'person', mask: headless.mask }] }).pass, 'headless crop subtle cast must fail').toBe(false);
     expect(evaluateIdentityGate({ source: headless.src, candidate: headless.src, width: pw, height: 140, instances: [{ kind: 'person', mask: headless.mask }] }).pass, 'headless crop unchanged must pass').toBe(true);
 
-    // 6. Child beside adult (two instances: subtle cast on small child fails; control passes)
     const cw = 200, ch = 200;
     const adultMask = new Uint8Array(cw * ch), childMask = new Uint8Array(cw * ch);
     const cSrc = new Uint8Array(cw * ch * 4), cCand = new Uint8Array(cw * ch * 4);
@@ -785,7 +739,6 @@ describe('identity gate', () => {
 
   it('catches hairline bright outlines and off-axis outer edge damage as edges damaged while passing a correct 2-px defringe and uniform 5-px matte rim removal', () => {
     const clamp8 = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-    // 1. Hairline +110 RGB on ~150 pixels within 2 px of top silhouette above hairline -> MUST FAIL as 'edges damaged'.
     const hw = 180, hh = 240, hn = hw * hh;
     const hSrc = new Uint8Array(hn * 4);
     const hMask = new Uint8Array(hn);
@@ -794,9 +747,9 @@ describe('identity gate', () => {
       let r = 182, g = 184, b = 180;
       if (x >= 55 && x < 125 && y >= 24 && y < 220) {
         hMask[i] = 1;
-        if (y < 44) { r = 64; g = 54; b = 46; } // dark hair
-        else if (y < 86) { r = 214; g = 170; b = 142; } // face
-        else { r = 52; g = 74; b = 104; } // torso
+        if (y < 44) { r = 64; g = 54; b = 46; }
+        else if (y < 86) { r = 214; g = 170; b = 142; }
+        else { r = 52; g = 74; b = 104; }
       }
       hSrc.set([r, g, b, 255], i * 4);
     }
@@ -818,7 +771,6 @@ describe('identity gate', () => {
     expect(hairRes.failures).toContain('person-identity');
     expect(hairRes.reasons).toContain(IDENTITY_GATE_REASONS.edgesDamaged);
 
-    // 2. Off-axis chromatic outline (+70 green, -50 red/blue) within 2 px of silhouette -> MUST FAIL as 'edges damaged'.
     const offAxis = new Uint8Array(hSrc);
     for (let y = 24; y < 80; y++) for (let x = 55; x < 125; x++) {
       const distEdge = Math.min(x - 55, 124 - x, y - 24, 219 - y);
@@ -833,7 +785,6 @@ describe('identity gate', () => {
     expect(offRes.pass, 'off-axis outer edge damage must fail').toBe(false);
     expect(offRes.reasons).toContain(IDENTITY_GATE_REASONS.edgesDamaged);
 
-    // 3. Correct 2-px defringe on a pale-fringed cut-out AND 4. Uniform 5-px matte rim removal -> BOTH MUST PASS.
     for (const rimWidth of [2, 5]) {
       const dw = 200, dh = 200, dn = dw * dh;
       const dSrc = new Uint8Array(dn * 4);
@@ -847,11 +798,11 @@ describe('identity gate', () => {
           dMask[i] = 1;
           const depth = R - distFromCenter;
           if (depth <= rimWidth) {
-            dSrc.set([235, 235, 235, 255], i * 4); // pale white matte fringe in source
+            dSrc.set([235, 235, 235, 255], i * 4);
           } else {
-            dSrc.set([40, 60, 140, 255], i * 4); // clean subject interior
+            dSrc.set([40, 60, 140, 255], i * 4);
           }
-          dCand.set([40, 60, 140, 255], i * 4); // matte rim cleanly removed to subject interior
+          dCand.set([40, 60, 140, 255], i * 4);
         } else {
           dSrc.set([60, 70, 60, 255], i * 4);
           dCand.set([60, 70, 60, 255], i * 4);
@@ -880,7 +831,6 @@ describe('identity gate', () => {
 
   it('subtracts dilate(targetMask, 3) from protected product-hue metrics and skips wholly-targeted instances (< 64 untargeted px)', async () => {
     const s = await scene();
-    // 1. Sub-region edit wholly inside targetMask (< 50% of product): untargeted product metric stays below threshold.
     const subTarget = new Uint8Array(N);
     const candSub = new Uint8Array(s.source);
     for (let y = 24; y < 44; y++) for (let x = 24; x < 44; x++) {
@@ -894,7 +844,6 @@ describe('identity gate', () => {
     expect(subRes.measured).toContain('product-hue');
     expect(subRes.metrics.products!.de_p95).toBeLessThan(IDENTITY_GATE_THRESHOLDS.productHueDeP95);
 
-    // 2. Untargeted hue drift outside dilate(targetMask, 3) is measured and only vetoes when productHue is explicitly hard.
     const candDrift = new Uint8Array(candSub);
     for (let y = 52; y < 68; y++) for (let x = 52; x < 72; x++) {
       const i = y * W + x;
@@ -910,7 +859,6 @@ describe('identity gate', () => {
     expect(driftHard.pass).toBe(false);
     expect(driftHard.failures).toContain('product-hue');
 
-    // 3. Protected product wholly covered by targetMask (< 64 untargeted pixels remaining): product-hue skipped, passes.
     const fullRes = evaluateIdentityGate({ source: s.source, candidate: await s.cand('hue'), width: W, height: H, instances: s.instances('protected'), targetMask: s.product });
     expect(fullRes.pass).toBe(true);
     expect(fullRes.failures).toEqual([]);

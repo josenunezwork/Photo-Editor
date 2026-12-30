@@ -12,7 +12,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILD_STAMP, buildEnvironment, buildInputDigest, writeBuildStamp } from './buildStamp.mjs';
 
-/** rolldown-vite is opt-in: see `ROLLDOWN_DEFAULT_REASON`. */
 export const ROLLDOWN_BY_DEFAULT = false;
 // Measured 2026-12-10 on rolldown-vite 7.3.1: it rejects `onlyExplicitManualChunks` and `sourcemapExcludeSources`, so
 // chunk routing changes (220 Vite chunk names missing, 322 new), first-use closures fail the bundle guard, and the hidden
@@ -64,13 +63,11 @@ function main() {
     return;
   }
   const before = buildInputDigest(root);
-  // Terser's result for an unchanged chunk and Tailwind's scan of an unchanged file are reused (scripts/build-cache.ts); the emitted bytes are the same.
   const result = spawnSync(process.execPath, [BUILD_HEAP_FLAG, builder.bin, 'build'], { cwd: root, stdio: 'inherit', env: { GIMPSHOP_BUILD_CACHE: '1', ...process.env } });
   const status = result.status ?? 1;
   if (status === 0) {
     const after = buildInputDigest(root);
     const env = buildEnvironment(process.env);
-    // Pins measure the bundle Vite ships; a rolldown dist is never offered to `--reuse-dist`.
     if (builder.name !== 'vite') console.log('rolldown-vite dist is not stamped for pin reuse');
     else if (after === before) writeBuildStamp(root, { inputs: after, dist: env.GIMPSHOP_BUILD_OUT_DIR, env });
     else console.log('build inputs changed during the build; the dist is not stamped for reuse');

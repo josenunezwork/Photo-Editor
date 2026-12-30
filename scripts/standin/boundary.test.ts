@@ -14,20 +14,11 @@ import { loadStandinScenario } from './scenario';
 const ROOT = join(import.meta.dirname ?? __dirname, '..', '..');
 const STANDIN = join(ROOT, 'scripts', 'standin');
 const OWN_FILES = readdirSync(STANDIN).filter(name => name.endsWith('.ts') && !name.endsWith('.test.ts')).map(name => join(STANDIN, name));
-/**
- * The engine's entry points: what `npm run standin:engine` loads and what a run starts in-process. The walk follows
- * their imports, so every stand-in file the engine can reach is held to the no-outbound rule below.
- */
 const ENTRIES = [join(STANDIN, 'engine.ts'), join(STANDIN, 'backend.ts')];
-/**
- * The scripted run's own files that the engine never loads: the run (it starts and polls the dev server on loopback),
- * the page helper and the page seed (they run in the dev page). They may make loopback requests, never another host.
- */
 let engineGraph: ReturnType<typeof moduleGraph> | null = null;
 const engineFiles = () => (engineGraph ??= moduleGraph(ENTRIES)).files;
 const HARNESS_FILES = () => OWN_FILES.filter(file => !engineFiles().has(file));
 
-/** Modules that read credentials, launch the keyed engine, or call a model or image provider: never loaded. */
 const FORBIDDEN_FILES: readonly RegExp[] = [
   /^scripts\/general-image-worker\.ts$/,
   /^scripts\/engine-launch\.mjs$/,
@@ -39,21 +30,11 @@ const FORBIDDEN_FILES: readonly RegExp[] = [
   /credential/i,
   /ai-keys/,
 ];
-/**
- * The one file whose name matches `/credential/i` and which holds none: it rejects logo PNGs that contain a token,
- * and the engine reaches it through the shared method code. A full path, compared exactly, never a pattern.
- * `allowedFileProblems` holds the file to what earned the exception.
- */
 const ALLOWED_FILE = 'src/lib/automation/generalImage/methodCredentialSafePng.ts';
 const ALLOWED_FILE_IMPORTS = ['./methodRecipeTypes', '@/lib/automation/core/planningGoalSafety', '@/lib/image/plainPng'];
 const ALLOWED_FILE_MAX_LINES = 40;
 const forbiddenFiles = (files: readonly string[]) =>
   files.filter(file => file !== ALLOWED_FILE && FORBIDDEN_FILES.some(pattern => pattern.test(file)));
-/**
- * CLI process and protocol helpers the shipped service itself loads (for constants and request shapes) without
- * calling them unless it is given a model or authoring transport, which the stand-in never passes. Allowed only when
- * the service's own graph already holds them, so the stand-in adds none.
- */
 const SERVICE_CARRIED: readonly RegExp[] = [
   /^scripts\/generalImageWorker\/(?:agy|claude|codex)Cli[A-Za-z]*\.ts$/,
   /^scripts\/generalImageWorker\/[A-Za-z]*Provider\.ts$/,
@@ -75,10 +56,8 @@ function resolveImport(from: string, specifier: string, overlay: Overlay): strin
   return candidates.find(candidate => /\.(?:ts|tsx|mjs|js|json)$/.test(candidate) && (overlay.has(candidate) || existsSync(candidate))) ?? null;
 }
 
-/** Specifiers of the files on disk, parsed once: the walks below share almost every module. Overlay text is never stored. */
 const parsedOnDisk = new Map<string, string[]>();
 
-/** The specifiers a module loads at run time: value imports, re-exports, `import()` and `require()`; `import type` is erased. */
 function runtimeSpecifiers(file: string, overlay: Overlay): string[] {
   if (overlay.has(file)) return parseSpecifiers(file, overlay.get(file)!);
   let specifiers = parsedOnDisk.get(file);
@@ -100,10 +79,6 @@ function parseSpecifiers(file: string, text: string): string[] {
   return found;
 }
 
-/**
- * Every module the stand-in can load at run time, and every package it names. An import whose bindings are all
- * `type` is still followed, so the walk can only over-count.
- */
 function moduleGraph(entries: readonly string[], overlay: Overlay = NO_OVERLAY): { files: Set<string>; packages: Set<string>; unresolved: string[] } {
   const files = new Set<string>();
   const packages = new Set<string>();
@@ -124,7 +99,6 @@ function moduleGraph(entries: readonly string[], overlay: Overlay = NO_OVERLAY):
   return { files, packages, unresolved };
 }
 
-/** Why the allowed file no longer deserves its exception; empty while it is the small check it was allowed as. */
 function allowedFileProblems(overlay: Overlay = NO_OVERLAY): string[] {
   const file = join(ROOT, ALLOWED_FILE);
   const text = sourceOf(file, overlay);
@@ -144,7 +118,6 @@ describe('the stand-in engine boundary', () => {
   it('imports no launcher, credential or provider module, directly or through the service', () => {
     const graph = moduleGraph(ENTRIES);
     const files = [...graph.files].map(file => relative(ROOT, file));
-    // The walk reached the real service; a walk that stopped early would pass vacuously.
     expect(files).toContain('scripts/generalImageWorker/service.ts');
     expect(files.length).toBeGreaterThan(200);
     expect(graph.unresolved).toEqual([]);
@@ -160,7 +133,6 @@ describe('the stand-in engine boundary', () => {
   });
 
   it('allows one credential-named file, which stays small and imports nothing forbidden', () => {
-    // An exception the engine no longer needs is removed, not kept.
     expect([...engineFiles()].map(file => relative(ROOT, file))).toContain(ALLOWED_FILE);
     expect(allowedFileProblems()).toEqual([]);
   });
@@ -182,7 +154,6 @@ describe('the stand-in engine boundary', () => {
     const withText = (added: string) => new Map([[file, `${readFileSync(file, 'utf8')}\n${added}\n`]]);
     const launcher = withText("import '../../../../scripts/generalImageWorker/launcherCredentials';");
     expect(allowedFileProblems(launcher)).toContain('reaches scripts/generalImageWorker/launcherCredentials.ts');
-    // The engine's own walk goes through the allowed file, so the main rule catches it too.
     expect(forbiddenFiles([...moduleGraph(ENTRIES, launcher).files].map(path => relative(ROOT, path)))).toContain('scripts/generalImageWorker/launcherCredentials.ts');
     expect(allowedFileProblems(withText("import 'openai';"))).toEqual(['new import openai', 'reaches openai']);
     expect(allowedFileProblems(withText("import { readFileSync } from 'node:fs';"))).toEqual(['new import node:fs']);
@@ -191,7 +162,6 @@ describe('the stand-in engine boundary', () => {
 
   it('names no outbound request API in its own files', () => {
     const reached = OWN_FILES.filter(file => engineFiles().has(file));
-    // Every engine file is walked; a list that lost one would pass vacuously.
     expect(reached.map(file => relative(STANDIN, file)).sort()).toEqual(expect.arrayContaining(['backend.ts', 'engine.ts', 'identify.ts', 'journal.ts', 'pictures.ts', 'scenario.ts']));
     for (const file of reached) {
       const text = readFileSync(file, 'utf8');
@@ -265,7 +235,6 @@ describe('the stand-in engine at run time', () => {
     });
     expect(await call('/v1/status')).toBe(200);
     expect(await call('/v1/delivery-gate/status')).toBe(200);
-    // Sends 1 and 2 plan, 3 and 4 fail (two-failures); a fifth is planned again. Each reaches the scripted backend.
     expect(await Promise.all(['a', 'b', 'c', 'd', 'e'].map(id => call('/v1/turn', planTurn(id))))).toEqual([200, 200, 502, 502, 200]);
     expect(await call('/v1/spend/ledger?assignmentId=asg-a')).toBe(200);
     expect(running.journal.entries().filter(entry => entry.sent)).toHaveLength(5);

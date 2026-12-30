@@ -1,5 +1,3 @@
-// CLI half of the speed bench: `npm run catalogue:release` (offline Prepare then Method, the documented
-// release route) over the same inputs, staged under neutral names in a private temp folder.
 import { spawn } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -22,7 +20,6 @@ export interface CliStage {
   readonly inputDir: string;
 }
 
-/** Copies the inputs (untimed) as photo-01.jpg … into a fresh temp folder the bench owns. */
 export async function stageCliInputs(inputs: readonly InputPhoto[]): Promise<CliStage> {
   const root = await mkdtemp(join(tmpdir(), 'speedbench-cli-'));
   const inputDir = join(root, 'in');
@@ -32,12 +29,10 @@ export async function stageCliInputs(inputs: readonly InputPhoto[]): Promise<Cli
 }
 
 export async function removeCliStage(stage: CliStage): Promise<void> {
-  // Only the folder mkdtemp made for this run; it holds copies, never originals.
   if (!stage.root.startsWith(join(tmpdir(), 'speedbench-cli-'))) throw new Error('Refusing to remove a folder the bench did not create.');
   await rm(stage.root, { recursive: true, force: true });
 }
 
-/** Reads the release CLI's own JSON line and refuses anything but a complete, local, $0 run. */
 export function parseReleaseSummary(stdout: string, exitCode: number): { released: number; held: number } {
   const line = stdout.trim().split(/\r?\n/u).reverse().find(candidate => candidate.startsWith('{'));
   if (!line) throw new Error(`catalogue:release printed no JSON summary (exit ${exitCode.toString()}).`);
@@ -51,11 +46,9 @@ export interface CliRunOptions {
   readonly repoRoot: string;
   readonly stage: CliStage;
   readonly runIndex: number;
-  /** Extra environment, for example NODE_OPTIONS=--cpu-prof for the profiled run. */
   readonly env?: Readonly<Record<string, string>>;
 }
 
-/** One timed run: spawn → exit, with a fresh output folder so nothing is resumed. */
 export async function runCliOnce(options: CliRunOptions): Promise<CliRunResult> {
   const outDir = join(options.stage.root, `out-${options.runIndex.toString()}`);
   const args = ['run', '--silent', 'catalogue:release', '--', '--in', options.stage.inputDir, '--out', outDir];
@@ -80,7 +73,6 @@ export async function runCliOnce(options: CliRunOptions): Promise<CliRunResult> 
   }
 }
 
-/** .cpuprofile files written by --cpu-prof into a folder. */
 export async function listCpuProfiles(dir: string): Promise<string[]> {
   return (await readdir(dir)).filter(name => name.endsWith('.cpuprofile')).sort().map(name => join(dir, name));
 }

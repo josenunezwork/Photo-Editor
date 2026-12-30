@@ -1,6 +1,3 @@
-// Makes the small WebP pictures the README's opening carries inside itself: out of the film photos, and out of what the app
-// made of them, taken from the filmed page where a mark says that it lies.
-//   node scripts/readme-film/intro/pictures.mjs <folder of the takes> <film photos folder> <work folder>
 import { chromium } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -11,11 +8,6 @@ if (!work) throw new Error('Give three folders: the takes, the film photos, and 
 const PAGE_WIDTH = 1280;
 const WIDE = { width: 960, height: 640, quality: 0.78 };
 const TILE = { width: 300, height: 300, quality: 0.82 };
-/**
- * `box` is the square cut out of a photo: left edge as a share of its width, top edge of its height, side of its width. A
- * product's square is the one the app cut out, so it stays in its place when the white comes. Where that square is wider
- * than the photo, the photo's own edge goes on.
- */
 const LIST = [
   { name: 'lake', photo: 'alpine-lake', ...WIDE },
   { name: 'dusk', take: 'peak', mark: 'dusk', ...WIDE },
@@ -30,24 +22,20 @@ const LIST = [
     .map(([name, mark]) => ({ name: `${name}-white`, take: 'shop', mark, square: true, ...TILE })),
 ];
 
-/** The square in the middle of a tile, inside the tile's own round corners. */
 function middle({ x, y, width, height }) {
   const side = Math.min(width, height) * 0.975;
   return { x: x + (width - side) / 2, y: y + (height - side) / 2, width: side, height: side };
 }
 
-/** The file that shows the picture, and where on the page the picture lies in it. */
 async function find({ photo, take, mark, square }) {
   if (photo) return { file: join(photos, `${photo}.jpg`) };
   const dir = join(takes, take, 'frames');
   const { frames, marks } = JSON.parse(await readFile(join(dir, 'frames.json'), 'utf8'));
   const found = marks.find((entry) => entry.label === mark);
   if (!found?.at) throw new Error(`Take "${take}" has no mark "${mark}" that says where its picture lies.`);
-  // The page sends a frame only when it changes.
   return { file: join(dir, frames.filter((frame) => frame.t <= found.t).sort((a, b) => a.t - b.t).at(-1).file), at: square ? middle(found.at) : found.at };
 }
 
-/** Runs in the page. */
 async function shrink({ source, at, box, pageWidth, width, height, quality }) {
   const image = new Image(); image.src = source; await image.decode();
   const scale = image.naturalWidth / pageWidth;

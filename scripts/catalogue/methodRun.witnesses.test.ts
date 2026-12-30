@@ -31,7 +31,6 @@ import { parseArgs } from './args';
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
 
-/** One synthetic product on white with the same bottom-right shop badge on every photo. */
 function badgePhoto(x: number, rgb: readonly [number, number, number]) {
   const w = 600, h = 600, rgba = new Uint8Array(w * h * 4).fill(255);
   for (let y = 60; y < 500; y++) for (let px = x; px < x + 260; px++) rgba.set([...rgb, 255], (y * w + px) * 4);
@@ -60,8 +59,6 @@ it('refuses witness sources that leave out a photo the run processes', async () 
 });
 
 describe('renderHolds', () => {
-  // Reconstructions of two released defects, with no photo: an outline framed against a speck left where a corner
-  // mark was erased, and a strap the outline only half believed in.
   const W = 200, H = 200, size = { width: W, height: H };
   const body = (x: number, y: number) => x >= 40 && x < 100 && y >= 60 && y < 140;
 
@@ -87,9 +84,7 @@ describe('renderHolds', () => {
     it('holds a half-covered patch and passes a soft edge', () => {
       const edge = new Float32Array(W * H), patch = new Float32Array(W * H);
       for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
-        // A three-pixel ramp at the right edge is an ordinary soft edge.
         edge[y * W + x] = body(x, y) ? 1 : body(x - 3, y) ? 0.5 : 0;
-        // A strap-sized block at half coverage is not.
         patch[y * W + x] = body(x, y) ? 1 : x >= 100 && x < 115 && y >= 70 && y < 120 ? 0.5 : 0;
       }
       expect(softPatchShare(edge, size)).toBe(0);
@@ -97,7 +92,6 @@ describe('renderHolds', () => {
       const base = { cutoutMethod: 'plain-background', framedBySourceBounds: true, speck: () => false, output: size };
       expect(outlineRenderHolds({ ...base, outputAlpha: patch })[0]).toMatch(/^outline-soft-patch/u);
       expect(outlineRenderHolds({ ...base, outputAlpha: edge })).toEqual([]);
-      // A line drawn over the patch does not settle it.
       expect(outlineRenderHolds({ ...base, outputAlpha: edge, undrawn: { alpha: patch, size } })[0]).toMatch(/^outline-soft-patch/u);
     });
 
@@ -111,7 +105,6 @@ describe('renderHolds', () => {
       const speck = () => { asked += 1; return true; };
       const base = { cutoutMethod: 'plain-background', framedBySourceBounds: true, speck, output: size, outputAlpha: clean };
       expect(outlineRenderHolds(base)).toEqual(['outline-speck-sets-framing']);
-      // A linked crop places the frame from a fixed transform: the speck did not set it.
       expect(outlineRenderHolds({ ...base, framedBySourceBounds: false })).toEqual([]);
       expect(asked).toBe(1);
       for (const cutoutMethod of ['none', 'alpha-input']) expect(outlineRenderHolds({ ...base, cutoutMethod, outputAlpha: patch })).toEqual([]);
@@ -251,7 +244,6 @@ describe('toneMatch', () => {
         Math.abs(samples[2]!.subjectLuminance! - plan.targetLuminance!),
       );
 
-      // Unclipped highlight patch (`252..254`) must never clip to `255`.
       const hiIdx = (60 * darkWarm.width + 100) * 4;
       expect(toned[hiIdx]).toBeLessThanOrEqual(254);
       expect(toned[hiIdx + 1]).toBeLessThanOrEqual(254);
@@ -279,7 +271,6 @@ describe('deriveSetTarget', () => {
 type Rgb3 = readonly [number, number, number];
 const EDGE = 250;
 
-/** Synthetic sample measured on a 250 px downscale; `source` is the full-size header dimension it stands for. */
 function sample(id: string, options: {
   readonly bg: Rgb3;
   readonly fg?: Rgb3;
@@ -341,11 +332,9 @@ describe('deriveSetTarget', () => {
     expect(deriveSetTarget(fiveWarm({ width: 1600, height: 1600 })).target).toMatchObject({ width: 1600, height: 1600, whenTooSmall: 'needs-check' });
     expect(deriveSetTarget(fiveWarm({ width: 2400, height: 2400 })).target).toMatchObject({ width: 2000, height: 2000 });
     expect(deriveSetTarget(fiveWarm({ width: 1400, height: 1400 })).target).toMatchObject({ width: 1200, height: 1200 });
-    // Thumbnails alone: smallest canvas, every source keeps its size.
     const thumbs = deriveSetTarget(fiveWarm({ width: 320, height: 320 }));
     expect(thumbs.target).toMatchObject({ width: 1000, height: 1000, whenTooSmall: 'keep-size' });
     expect(thumbs.cohortFit.smallSourceCount).toBe(5);
-    // Portrait samples get a 4:5 canvas.
     expect(deriveSetTarget(fiveWarm({ width: 1600, height: 2000 })).target).toMatchObject({ width: 1600, height: 2000 });
   });
 

@@ -1,12 +1,4 @@
-/**
- * What becomes of each thing a Photoshop file can hold. Makes one small file per feature (`photoshopCases.ts`), draws it from
- * its layers with the editor's own reader and renderer in headless Chromium, writes it back and reads it again, and compares
- * with the flattened picture in the file. With psd-tools installed it is drawn by that too, as an independent judge.
- *
- *   npx vite-node scripts/bench/compat/photoshopFeatures.ts [-- --python <python with psd-tools>] [--dir <folder of own .psd files>]
- *
- * Numbers are the mean difference per channel in steps of 255, on what lies on black. Output: `.tmp/bench/photoshop/`.
- */
+// npx vite-node scripts/bench/compat/photoshopFeatures.ts [-- --python <python with psd-tools>] [--dir <folder of own .psd files>]
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, parse, resolve } from 'node:path';
@@ -34,7 +26,6 @@ export interface Drawn {
   readonly toldOnSave?: readonly string[];
 }
 
-/** Runs in the page, so it must not use anything from outside. */
 async function drawInPage(b64: string): Promise<Drawn> {
   const load = <T>(path: string) => (0, eval)(`import(${JSON.stringify(path)})`) as Promise<T>;
   const { loadPhotoshop } = await load<typeof import('@/lib/project/photoshopLoader')>('/src/lib/project/photoshopLoader.ts');
@@ -139,7 +130,6 @@ async function main(): Promise<void> {
     for (const file of files) {
       const { name } = parse(file);
       let result: Drawn = { error: 'not run' };
-      // The first imports may make Vite optimize dependencies and load the page anew.
       for (let attempt = 0; attempt < 4; attempt += 1) {
         try { result = await page.evaluate(drawInPage, readFileSync(join(folder, file)).toString('base64')); break; }
         catch (error) { result = { error: String(error).split('\n')[0]! }; await page.waitForTimeout(1500); }
@@ -147,7 +137,7 @@ async function main(): Promise<void> {
       const ours = fromB64(result.drawn), hasPicture = own !== undefined || known.has(name);
       const inFile = hasPicture ? fromB64(result.inFile) : null;
       let judge: Uint8Array | null = null;
-      try { judge = python && !judged[name]?.error ? new Uint8Array(readFileSync(join(folder, `${name}.judge.rgba`))) : null; } catch { /* It drew nothing. */ }
+      try { judge = python && !judged[name]?.error ? new Uint8Array(readFileSync(join(folder, `${name}.judge.rgba`))) : null; } catch {}
       if (ours) writeFileSync(join(folder, `${name}.ours.rgba`), ours);
       rows.push({
         name, area: areas.get(name) ?? '', oursToFile: difference(ours, inFile), judgeToFile: difference(judge, inFile), oursToJudge: difference(ours, judge),

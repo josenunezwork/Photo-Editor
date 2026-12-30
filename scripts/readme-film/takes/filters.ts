@@ -1,10 +1,8 @@
-// Every filter as a picture of the open photo; Glow is picked, turned up, and switched off and on again.
 import type { Stage } from '../stage';
 import type { Clip, Still, Take } from './types';
 
 const tile = (s: Stage, name: string) => s.page.locator('[data-filter-tile]').filter({ has: s.page.getByText(name, { exact: true }) });
 
-/** The tiles have their pictures, the ones below the fold included. Smooth Skin has none where there is no face. */
 async function wallComplete(s: Stage): Promise<void> {
   await s.page.waitForFunction(() => {
     const tiles = [...document.querySelectorAll('[data-filter-tile]')];
@@ -13,7 +11,6 @@ async function wallComplete(s: Stage): Promise<void> {
   await s.pause(450);
 }
 
-/** Rolls the wall down, or up again, in the small steps of a hand on a wheel. */
 async function roll(s: Stage, distance: 54 | -54): Promise<void> {
   for (let step = 0; step < 8; step += 1) {
     await s.page.mouse.wheel(0, distance);
@@ -84,7 +81,6 @@ export const clips: Record<string, Clip> = {
   filters: {
     file: 'clip-filters.webp', width: 1280, fps: 12, quality: 52, segments: [
       { take: 'filters', from: 'start', to: 'opening' },
-      // A whole wall of small pictures on the move is heavy, so it rolls down quickly and its way back up is left out.
       { take: 'filters', from: 'wall', to: 'scroll' },
       { take: 'filters', from: 'scroll', to: 'scroll+0.75', seconds: 0.5 },
       { take: 'filters', from: 'scroll+0.75', to: 'strong' },

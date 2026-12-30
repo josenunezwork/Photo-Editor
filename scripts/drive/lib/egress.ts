@@ -1,7 +1,5 @@
-// The network guard of `app:drive`. Chromium is launched with every non-loopback connection pointed at a
-// proxy in this process, and the proxy refuses any host not on the run's allow list. It sits below the page,
-// so workers, service workers, WebSockets and beacons cannot go round it (Playwright's request routing misses
-// some of those), and a dead proxy means no connection rather than a direct one.
+// Blocks egress via a process-local proxy rather than Playwright routing, which misses some workers, service workers, WebSockets, and beacons.
+// A dead proxy fails closed with no connection instead of falling back to direct network access.
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect, type LookupFunction, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
@@ -9,10 +7,7 @@ import type { Duplex } from 'node:stream';
 import { isDriveLoopbackHost, isLocalRequestUrl } from './guards';
 import type { NetLogAsk } from './netLog';
 
-/**
- * Hosts Chrome itself contacts, for connections the net log ties to no request (push messaging) and for a run
- * whose net log was not read. Do not add a host that pages also load from: the net log tells those apart.
- */
+// Hosts Chrome itself contacts; never add a host that pages also load from, or page egress to it will bypass blocking.
 const BROWSER_OWN_HOSTS: ReadonlySet<string> = new Set([
   'accounts.google.com', 'android.clients.google.com', 'clients2.google.com', 'clients4.google.com',
   'content-autofill.googleapis.com', 'edgedl.me.gvt1.com', 'mtalk.google.com', 'optimizationguide-pa.googleapis.com',
@@ -22,11 +17,10 @@ const BROWSER_OWN_HOSTS: ReadonlySet<string> = new Set([
 
 interface Target { readonly hostname: string; readonly text: string }
 
-/** Who asked for an address: `type` is Playwright's resource type or the net log's; `askedBy` is host and path. */
 export interface BlockedDetail { readonly address: string; readonly type: string; readonly askedBy: string | null }
 interface PageTarget extends Target { readonly type: string; readonly askedBy: string | null }
 
-/** Host and path only: a query string or user info can carry a key. */
+// Keep host and path only: query strings and userinfo can carry credentials or keys.
 function targetOf(raw: string): Target | null {
   try {
     const url = new URL(raw);
@@ -37,7 +31,6 @@ function targetOf(raw: string): Target | null {
   }
 }
 
-/** What tried to leave the machine during one run, and the hosts it may reach. */
 export class EgressLog {
   readonly allowHosts: readonly string[];
   private readonly page: PageTarget[] = [];
@@ -52,36 +45,31 @@ export class EgressLog {
     return this.allowHosts.includes(hostname);
   }
 
-  /** A request the page, a worker or a WebSocket was seen making. */
   seen(url: string, type = 'request', askedBy: string | null = null): void {
     const target = isLocalRequestUrl(url) ? null : targetOf(url);
     if (target) this.page.push({ ...target, type, askedBy: askedBy === null ? null : targetOf(askedBy)?.text ?? null });
   }
 
-  /** Adds what Chromium's net log says: page requests Playwright missed, and the ones Chrome made itself. */
   explain(asks: readonly NetLogAsk[]): void {
     for (const ask of asks) {
       if (ask.by === 'page') this.seen(ask.url, ask.type, ask.initiator);
       else {
         const target = targetOf(ask.url);
-        // Chrome's autofill lookups encode the page's forms in the path.
+        // Chrome autofill lookups encode page form contents in the URL path, so long segments must be redacted.
         if (target) this.browser.push({ ...target, text: target.text.replace(/[^/]{41,}/gu, '...') });
       }
     }
   }
 
-  /** A connection the proxy refused. For https it knows the host only. */
   refuse(url: string): void {
     const target = targetOf(url);
     if (target) this.refused.push(target);
   }
 
-  /** Blocked attempts as host + path, each once. A proxy entry is dropped when the page entry says more. */
   blocked(): string[] {
     return this.blockedDetails().map((detail) => detail.address);
   }
 
-  /** `blocked()` with what each request was and who made it, as far as the run could tell. */
   blockedDetails(): BlockedDetail[] {
     const page = this.page.filter((target) => !this.allows(target.hostname));
     const hosts = new Set(page.map((target) => target.hostname));
@@ -93,7 +81,6 @@ export class EgressLog {
     return [...details.values()];
   }
 
-  /** Requests to allowed hosts, as host + path. */
   allowed(): string[] {
     return [...new Set(this.page.filter((target) => this.allows(target.hostname)).map((target) => target.text))];
   }
@@ -113,14 +100,12 @@ export class EgressLog {
   }
 }
 
-/** One line for the end of a run. */
 export function blockedHostsLine(blocked: readonly string[]): string {
   if (blocked.length === 0) return 'blocked hosts: none';
   const hosts = [...new Set(blocked.map((text) => text.split('/')[0]!))];
   return `blocked hosts: ${hosts.join(', ')} (${blocked.length.toString()} address(es); --allow-host <host> lets one through)`;
 }
 
-/** Text the page wrote (console, errors) with the query of every URL in it removed. */
 export function withoutUrlQueries(text: string): string {
   return text.replace(/\b((?:https?|wss?):\/\/[^\s'"?#]*)[?#][^\s'"]*/giu, '$1');
 }
@@ -130,7 +115,6 @@ export interface EgressProxy {
   close(): Promise<void>;
 }
 
-/** Starts the proxy on a free loopback port. `lookup` is for tests: it stands in for DNS on allowed hosts. */
 export async function startEgressProxy(log: EgressLog, lookup?: LookupFunction): Promise<EgressProxy> {
   const sockets = new Set<Duplex>();
   const track = (socket: Duplex): void => {
@@ -142,7 +126,6 @@ export async function startEgressProxy(log: EgressLog, lookup?: LookupFunction):
 
   const server = createServer((incoming: IncomingMessage, response: ServerResponse) => {
     const target = URL.canParse(incoming.url ?? '') ? new URL(incoming.url!) : null;
-    // Dropped, not answered: a 403 would reach the page as if the outside server had replied.
     if (!target || target.protocol !== 'http:' || !mayReach(target.hostname)) {
       if (target) log.refuse(target.href);
       incoming.socket.destroy();
@@ -159,7 +142,6 @@ export async function startEgressProxy(log: EgressLog, lookup?: LookupFunction):
     incoming.pipe(outgoing);
   });
   server.on('connection', track);
-  // https and every WebSocket arrive as CONNECT host:port.
   server.on('connect', (incoming: IncomingMessage, client: Socket, head: Buffer) => {
     const raw = `https://${incoming.url ?? ''}`;
     const target = URL.canParse(raw) ? new URL(raw) : null;
@@ -231,7 +213,6 @@ export interface WatchedContext {
   on(event: 'page', listener: (page: WatchedPage) => void): unknown;
 }
 
-/** Records what the pages ask for, with paths. Recording only: the proxy does the blocking. */
 export function watchEgress(context: WatchedContext, log: EgressLog): void {
   const watchPage = (page: WatchedPage): void => { page.on('websocket', (socket) => log.seen(socket.url(), 'websocket')); };
   context.on('request', (request) => {

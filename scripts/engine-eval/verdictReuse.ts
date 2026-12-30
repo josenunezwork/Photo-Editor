@@ -40,10 +40,6 @@ function hasCompleteChecks(task: EvalTaskDefinition, judge: JudgeResult | null |
   return task.rubric.every(({ id }) => typeof byId.get(id)?.pass === 'boolean');
 }
 
-/**
- * Checks whether a saved verdict satisfies the target judge policy and split mode before reuse.
- * Qualification mode requires complete dual-judge evidence so held-out keep rules stay fail-closed.
- */
 export function verdictMatchesPolicy(
   task: EvalTaskDefinition,
   record: EvalTaskRunRecord,
@@ -129,11 +125,6 @@ interface IndexedBaselineEntry extends BaselineVerdictEntry {
   cachedIdentity?: Promise<{ readonly imageHash: string; readonly rubricHash: string } | null>;
 }
 
-/**
- * Reuses error-free verdicts when a candidate output is byte-identical (exact source, result,
- * optional original RGBA pixels and rubric binding) to a registered baseline trial or an already
- * judged repeat in the same run.
- */
 export function createVerdictReuseStore(options: { readonly baselineEntries?: readonly BaselineVerdictEntry[] } = {}) {
   const byTaskPhoto = new Map<string, IndexedBaselineEntry[]>();
   const addBaselineEntries = (entries: readonly BaselineVerdictEntry[]) => {
@@ -309,10 +300,6 @@ export function createVerdictReuseStore(options: { readonly baselineEntries?: re
 
 export type VerdictReuseStore = ReturnType<typeof createVerdictReuseStore>;
 
-/**
- * Summarizes verdict reuse deterministically from completed trial receipts so stopped and resumed
- * runs report the same totals as an uninterrupted run.
- */
 export function summarizeVerdictReuse(
   trials: readonly { readonly item: EvalQueueItem; readonly record: EvalTaskRunRecord | null }[],
 ): VerdictReuseSummary {

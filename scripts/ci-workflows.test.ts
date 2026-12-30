@@ -35,13 +35,11 @@ interface Workflow {
 }
 
 const { load } = createRequire(import.meta.url)('js-yaml') as { load(source: string): Workflow };
-// A job that calls another workflow has no steps of its own.
 const workflow = (name: string) => {
   const config = load(readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8'));
   for (const job of Object.values(config.jobs)) job.steps ??= [];
   return config;
 };
-/** Runs a github-script verdict step against made-up job results; returns the failure it reported, or null. */
 async function verdict(job: WorkflowJob, needs: Record<string, { result: string; outputs?: Record<string, string> }>) {
   let failure: string | null = null;
   const core = { info() {}, notice() {}, setFailed(message: string) { failure = message; } };
@@ -67,6 +65,14 @@ describe('automatic verification workflows', () => {
     },
   );
 
+  it('publishes through Cloudflare, never a GitHub Pages workflow', () => {
+    const workflowsDir = new URL('../.github/workflows/', import.meta.url);
+    const offenders = readdirSync(workflowsDir)
+      .filter((file) => /\.ya?ml$/u.test(file))
+      .filter((file) => /actions\/deploy-pages@/u.test(readFileSync(new URL(file, workflowsDir), 'utf8')));
+    expect(offenders, 'Cloudflare is the canonical host; do not add a GitHub Pages publisher').toEqual([]);
+  });
+
   it('requires static checks, unit shards and hosted database proof for the merge verdict', () => {
     expect(ci.on).toHaveProperty('workflow_dispatch');
     expect(ci.concurrency.group).toBe('ci-${{ github.event_name }}-${{ github.ref }}');
@@ -82,7 +88,6 @@ describe('automatic verification workflows', () => {
   });
 
   it('has no lighter mode of the full proof: not on push, and red when any job was skipped', async () => {
-    // A push run with the heavy shards skipped would have the same name and sha as the proof a release looks for.
     expect(Object.keys(ci.on).sort()).toEqual(['pull_request', 'schedule', 'workflow_call', 'workflow_dispatch']);
     expect((ci.on.schedule as { cron: string }[]).map(entry => entry.cron)).toEqual(['23 8,20 * * *']);
     for (const name of ['static', 'unit', 'hosted-database']) expect(ci.jobs[name]).not.toHaveProperty('if');
@@ -97,7 +102,6 @@ describe('automatic verification workflows', () => {
 
   it('keeps the push checks a separate workflow that cannot be taken for that proof', async () => {
     expect(push.on).toHaveProperty('push');
-    // deploy.yml follows a workflow by its display name, so no other file may carry it.
     const names = readdirSync(new URL('../.github/workflows/', import.meta.url)).map(file => workflow(file.replace(/\.ya?ml$/u, '')).name);
     expect(names.filter(name => name === 'CI')).toEqual(['CI']);
     expect(push.jobs['related-tests']!.strategy?.matrix.shard).toEqual([1, 2]);
@@ -136,7 +140,6 @@ describe('automatic verification workflows', () => {
   it('requires successful CI for the selected SHA and checks the same build that it publishes', () => {
     const deploy = staticDeploy.jobs.deploy;
     expect(deploy.needs).toEqual(['qualify', 'full-ci']);
-    // Both ways in need a green full run; a skipped or failed one leaves neither.
     expect(deploy.if).toBe("!cancelled() && needs.qualify.result == 'success' && (needs.qualify.outputs.proven == 'true' || needs.full-ci.result == 'success')");
     expect(staticDeploy.jobs['full-ci']).toEqual({
       needs: 'qualify', if: "needs.qualify.outputs.proven == 'false'", uses: './.github/workflows/ci.yml', steps: [],
@@ -153,7 +156,6 @@ describe('automatic verification workflows', () => {
     expect(order[0]).toBeGreaterThanOrEqual(0);
     for (let index = 1; index < order.length; index++) expect(order[index]).toBeGreaterThan(order[index - 1]);
     expect(deploy.steps.filter(step => step.run === 'npm run build')).toHaveLength(1);
-    // A step that may fail quietly or be skipped is not a check.
     expect(deploy).not.toHaveProperty('continue-on-error');
     for (const index of order) {
       expect(deploy.steps[index]).not.toHaveProperty('continue-on-error');
@@ -213,7 +215,6 @@ describe('automatic verification workflows', () => {
         expect(decide(run({}), run({ id: 2, created_at: '2026-12-22T20:23:00Z', ...over }))).toBe('blocked');
       }
       expect(decide(run({ conclusion: 'failure' }), run({ id: 2, created_at: '2026-12-22T20:23:00Z' }))).toBe('proven');
-      // An older run that was started again after the green one, and is red or still running now.
       for (const over of [{ conclusion: 'failure' }, { status: 'in_progress', conclusion: null }]) {
         expect(decide(run({ ...over, run_started_at: '2026-12-22T21:00:00Z' }), run({ id: 2, created_at: '2026-12-22T20:23:00Z' }))).toBe('blocked');
       }

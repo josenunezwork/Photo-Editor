@@ -156,7 +156,6 @@ describe('parseChunkEvaluationArgs', () => {
   it('keeps the full mode and its dist resolution when no flag is given', () => {
     expect(parseChunkEvaluationArgs([], {})).toEqual({ staticOnly: false, dist: resolve('dist') });
     expect(parseChunkEvaluationArgs(['dist-agentic'], {})).toEqual({ staticOnly: false, dist: resolve('dist-agentic') });
-    // Full mode never read GIMPSHOP_BUILD_OUT_DIR; it stays that way.
     expect(parseChunkEvaluationArgs([], { GIMPSHOP_BUILD_OUT_DIR: 'dist-x' })).toEqual({ staticOnly: false, dist: resolve('dist') });
   });
 

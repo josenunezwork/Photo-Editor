@@ -7,7 +7,7 @@ const FLAGS = ['--disable-background-networking', '--disable-component-update', 
 const require = createRequire(import.meta.url);
 let completed = false, ownedBrowserPid = 0;
 const stop = () => {
-  if (ownedBrowserPid) try { process.kill(-ownedBrowserPid, 'SIGKILL'); } catch { /* The owned group may already have exited. */ }
+  if (ownedBrowserPid) try { process.kill(-ownedBrowserPid, 'SIGKILL'); } catch {}
   // Playwright's pinned exit hook also owns startup processes before CDP registration.
   process.exit(1);
 };

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createPrepareMarkGuard, type PrepareMarkGuardCache } from './prepareMarkGuard';
 
-// Three products sharing one corner badge (so the set learns it), plus a clean photo with no badge.
 function photo(variant: number, badge = true) {
   const width = 1000, height = 1000;
   const data = new Uint8Array(width * height * 4).fill(252);
@@ -45,7 +44,6 @@ describe('mark guard resume cache', () => {
     await first.close();
     expect(firstDecoded.count).toBe(3);
     expect([...files.keys()].filter(name => name.startsWith('set-'))).toHaveLength(1);
-    // Only the "nothing to clean" answer is stored; the marked photo is checked again on resume.
     expect([...files.keys()].filter(name => name.startsWith('source-'))).toHaveLength(1);
 
     const second = await learned(cache, secondDecoded);

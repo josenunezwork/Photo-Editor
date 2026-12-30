@@ -1,15 +1,4 @@
-// Shows that a refactor of batch release changed nothing: the same rows, words and exit codes, and byte-equal pictures.
-//   npx vite-node scripts/catalogue/proof/releaseSame.ts --before CHECKOUT --after CHECKOUT --work DIR
-//     [--photos DIR]... [--sample N] [--parts calls,made,photos,runner] [--jobs N]
-// `--before` is a clean checkout of the old code, `--after` the changed one; both may be the same. `--work` is a folder
-// outside both, new or from an earlier run with the same `--before`, whose results are then used again.
-//   calls   every call the release tests make to the functions that build a report, made again on the new code; it
-//           reaches the paid and second outlines, which a run without a provider cannot
-//   made    `catalogue:release` over generated photos: first run, resume, changed photos, refusals, recursive, every free option
-//   photos  the same over each `--photos` folder (at most N of its photos, spread evenly), then resumed
-//   runner  the 270 generated cases of scripts/bench/replaySame, review and Keep (only when named: about 15 minutes a side)
-// Not reached: a shop's logo that is replaced or kept, and a shadow that is added. A change there needs its own cases.
-// Sends nothing and passes no provider key on. Exit 0: EQUAL. 1: DIFFERENT. 2: it could not tell.
+// npx vite-node scripts/catalogue/proof/releaseSame.ts --before CHECKOUT --after CHECKOUT --work DIR [--photos DIR]... [--sample N] [--parts calls,made,photos,runner] [--jobs N]
 import { execFileSync, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -77,7 +66,6 @@ async function madePhotos() {
   await draw(made, 'feet.jpg', 'white on black feet', 'grey', 2);
   await draw(made, 'small.jpg', 'floor shadow', 'white', 0.8);
   await draw(made, 'tiny.jpg', 'floor shadow', 'grey', 0.3);
-  // These four are held, for four reasons, with a draft from Prepare or from Method.
   await draw(made, 'cables.jpg', 'cables', 'cream', 1.2);
   await draw(made, 'edge.jpg', 'brushed edge', 'white', 1.2);
   await draw(made, 'hair.jpg', 'loose hair', 'cream', 1.2);
@@ -90,7 +78,6 @@ async function madePhotos() {
   await draw(join(input, 'versions'), 'first.jpg', 'floor shadow', 'white', 2);
   await draw(join(input, 'versions'), 'second.jpg', 'floor shadow', 'white', 2, 'mirror');
 }
-/** The folder whose photos change between two runs. Both sides use the same path, one after the other. */
 const change = (names: Readonly<Record<string, string>>) => async () => {
   await rm(changing, { recursive: true, force: true });
   await mkdir(changing, { recursive: true });
@@ -145,7 +132,6 @@ async function releases(at: Side, chains: readonly (readonly Step[])[], say: (li
   }));
 }
 
-/** Runs the old release tests with the pure functions wrapped (`releaseSameRecorder.ts`). */
 async function recordCalls() {
   const files = execFileSync('git', ['grep', '-lE', String.raw`(from|import\() ?'\.{1,2}/release'`, '--', 'scripts/catalogue/*.test.ts'], { cwd: before.checkout, encoding: 'utf8' })
     .split('\n').filter(name => name && !/\.(?:heavy|process)\.test\.ts$/u.test(name));
@@ -204,7 +190,6 @@ const said = (part: Part) => (part === 'made' ? madeSteps(String) : part === 'ph
 async function clear(part: Part, at: Side) {
   for (const name of [...outputs(part), ...said(part).map(step => `said/${step}.json`), ...(part === 'runner' ? ['runner.json'] : part === 'calls' ? ['calls.json'] : [])]) await rm(join(at.root, name), { recursive: true, force: true });
 }
-/** Two workers finish photos in another order each time. */
 const inAnyOrder = (text: string) => text.replace(/\[\d+\/(\d+)\]/gu, '[$1]').split('\n').sort().join('\n');
 const placesOf = (at: Side): Places => [[at.root, '<out>'], [at.checkout, '<checkout>']];
 async function comparePart(part: Part) {

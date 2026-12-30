@@ -208,7 +208,6 @@ describe('layout gestures and resumable optional scope', () => {
       if (kind !== 'frame') expect(await page.locator('.draft-region').count()).toBe(1);
       else expect(await page.locator('.hero-frame').getAttribute('y')).not.toBe('0');
       if (open) {
-        // A stale event payload must not override the actual open disclosure state.
         await page.locator('#layout').dispatchEvent('toggle', { oldState: 'open', newState: 'closed' });
       } else await page.locator('#layout').evaluate(e => new Promise<void>(resolve => {
         e.addEventListener('toggle', () => resolve(), { once: true }); (e as HTMLDetailsElement).open = false;
@@ -234,7 +233,6 @@ describe('layout gestures and resumable optional scope', () => {
     await page.locator('#layout').evaluate(e => new Promise<void>(resolve => {
       e.addEventListener('toggle', () => resolve(), { once: true }); (e as HTMLDetailsElement).open = false;
     }));
-    // Synchronous selection dispatch forces the native queued toggle to run after both changes.
     const afterOpen = await page.locator('#layout').evaluate(e => new Promise(resolve => {
       e.addEventListener('toggle', event => resolve({ trusted: event.isTrusted,
         active: document.getElementById('layout-edit')!.getAttribute('aria-pressed'), focus: document.activeElement?.id }), { once: true });

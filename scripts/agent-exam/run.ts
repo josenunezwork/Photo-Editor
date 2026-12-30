@@ -1,15 +1,4 @@
-/**
- * The exam: how well an AI program drives the open editor by commands. Run by hand; it starts a browser and programs.
- *   GIMPSHOP_FAST_BUILD=1 VITE_GIMPSHOP_DRIVER=true npx vite build --outDir .tmp/agent-exam-dist
- *   npx vite preview --port 8112 --strictPort --host 127.0.0.1 --outDir .tmp/agent-exam-dist
- *   npx vite-node scripts/agent-exam/run.ts --photos <folder> --out <folder> [--model haiku] [--only id,id] [--at-once 3]
- *   … --hard        the forty hard jobs of hardTasks.ts instead of the sixty
- *   … --places      the twenty-four jobs about one place in a photo (placeTasks.ts); with --no-map, without the numbered map
- *   … --prove       with --hard: runs the right and the wrong solution of hardSolutions.ts and says what each check answers
- *   … --replay    with --out: does again, without a program, what the first record of each task did, and checks and pictures it
- *   … --rehearse    no program: opens every task, and says which checks are already true before anything was done
- * The records in --out hold every call and answer, but no picture. `--photos` needs the files named in tasks.ts.
- */
+// npx vite-node scripts/agent-exam/run.ts --photos <folder> --out <folder> [--model haiku] [--only id,id] [--at-once 3]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -30,20 +19,17 @@ const here = dirname(fileURLToPath(import.meta.url));
 const url = option('--url', 'http://127.0.0.1:8112/'), model = option('--model', 'haiku'), only = option('--only', '');
 const photos = option('--photos', '').replace(/^~/u, homedir()), out = option('--out', '');
 const isHard = process.argv.includes('--hard');
-/** The two commands of the map are not found, read or run: what programs could do before them. */
 const hidden = process.argv.includes('--no-map') ? /^editor\.select\.(?:parts|photo-map)$/u : null;
 const chosen = (process.argv.includes('--places') ? PLACE_TASKS : isHard ? HARD_TASKS : TASKS).filter((task) => only === '' || only.split(',').includes(task.id));
 const LONGEST = 900_000;
 
 const SYSTEM = 'You operate a photo editor for a person, with the tools of the server "editor". One photo is open. Do what the person asks, all of it and nothing else, then call `done`. '
   + 'Find a command, read what it wants, run it, and check the result before you go on. Nobody can answer questions or click anything. If something cannot be done, leave the photo as it was and say so in `done`.'
-  // The line about the map in the guide that every program gets (agentPlaybook.ts).
   + (hidden ? '' : ' The main thing in a photo as a whole, or all behind it, is editor.select.subject. To change one other place, or one part of a thing, run editor.select.photo-map with picture true: it numbers the parts. One thing in light and shadow often has several numbers: name them all. '
     + 'Then run editor.select.parts with a sum such as 12 + 13 - 4 and picture true, look at what is selected, and run the edit itself. A shadow, a glow or a patch of light has no sharp edge: end the sum with grow and soft, each a hundredth of the photo\'s width, such as grow 25, soft 25. Never guess pixel coordinates.');
 
 const open = (bench: Bench, task: Task) => bench.open(typeof task.photo === 'string' ? join(photos, task.photo) : task.photo, task.start ?? [], { folder: photos, ...(hidden ? { hidden } : {}), ...task.desk });
 
-/** What a check may read besides the open photo: what the program said, the files it saved, and every other open photo. */
 async function rest(desk: Desk, task: Task, said: string): Promise<Rest> {
   const names = [...(task.desk?.open ?? []), ...(task.desk?.project ?? [])];
   if (names.length === 0) return { said, files: await desk.saved(), photos: new Map() };
@@ -55,11 +41,9 @@ async function rest(desk: Desk, task: Task, said: string): Promise<Rest> {
   return { said, files: await desk.saved(), photos: photos_ };
 }
 
-/** Runs the program with the seven tools and no others, in an empty folder, without the settings of this computer. */
 function runProgram(ask: string, folder: string): Promise<{ turns: number; text: string; problem: string }> {
   const servers = join(folder, 'servers.json');
   writeFileSync(servers, JSON.stringify({ mcpServers: { editor: { command: process.execPath, args: [join(here, 'tools.ts')], env: { EXAM_FOLDER: folder, ...(isHard ? { EXAM_HARD: 'yes' } : {}) } } } }));
-  // Only what a program needs to start: it signs in with the login of this computer and never with a key from the surroundings.
   const env = Object.fromEntries(['HOME', 'USER', 'LOGNAME', 'PATH', 'SHELL', 'TMPDIR', 'LANG', 'TERM'].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]])));
   return new Promise((resolve) => {
     const child = spawn(join(homedir(), '.local/bin/claude'), ['-p', ask, '--model', model, '--system-prompt', SYSTEM, '--strict-mcp-config', '--mcp-config', servers,
@@ -85,7 +69,6 @@ async function sit(bench: Bench, task: Task): Promise<Result> {
   let summary = '';
   const folder = mkdtempSync(join(tmpdir(), 'agent-exam-'));
   let over = false;
-  /** Answers the calls that `tools.ts` lays into the folder, one after the other. */
   const answerCalls = async () => {
     for (let number = 1; !over;) {
       const name = join(folder, String(number));
@@ -112,7 +95,6 @@ async function sit(bench: Bench, task: Task): Promise<Result> {
   } finally { over = true; rmSync(folder, { recursive: true, force: true }); await desk.close(); }
 }
 
-/** Runs both solutions made by hand: the check has to take the one and refuse the other. */
 async function prove(task: Task): Promise<void> {
   const answers: string[] = [];
   for (const which of ['right', 'wrong'] as const) {
@@ -137,7 +119,6 @@ async function prove(task: Task): Promise<void> {
   console.log(`${task.id}\n  ${answers.join('\n  ')}`);
 }
 
-/** Does again what a program did, so that a check can be mended, or a picture looked at, without another run. */
 async function replay(task: Task): Promise<void> {
   const file = join(out, `${task.id}.${model}.1.json`);
   if (!existsSync(file)) { console.log(`${task.id}: no record`); return; }

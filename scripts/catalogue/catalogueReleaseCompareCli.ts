@@ -26,7 +26,6 @@ async function readReport(path: string, name: 'A' | 'B'): Promise<unknown> {
   catch { throw new Error(`${name}: ${path} is not JSON.`); }
 }
 
-/** Runs the comparison for `argv`; prints through `print` and returns the exit code. */
 export async function catalogueReleaseCompareCommand(argv: readonly string[], print: (line: string) => void = line => console.log(line)): Promise<number> {
   const args = argv.filter(arg => arg !== '--');
   if (args.includes('--help') || args.includes('-h')) { print(RELEASE_COMPARE_USAGE); return 0; }

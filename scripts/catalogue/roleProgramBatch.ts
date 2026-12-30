@@ -147,7 +147,6 @@ function checksResidualOverlays(template: RoleProgram): boolean {
 function residualOverlayDoubt({ width, height, data }: Raster): Doubt | null {
   const finding = detectOverlayText({ width, height, rgba: data });
   if (finding?.confidence !== 'high') return null;
-  // An in-bounds colored line alone can be printed product text. Point at the first high-confidence box.
   const box = finding.boxes[finding.kinds[0] === 'in-bounds-coloured-text' ? 1 : 0];
   return {
     layerId: 'remove-overlay-text',
@@ -222,9 +221,7 @@ export function roleBatchWorker() {
 export async function runRoleProgramBatch(input: {
   program: unknown; assets: string; destination: string; names: readonly string[];
   dryRun: boolean; resume: boolean; log: (message: string) => void;
-  /** Render every photo again, whatever the folder already holds. */
   fresh?: boolean;
-  /** Without `resume`, continue a folder that this same program made and refuse one made with another. */
   continueSame?: boolean;
   concurrency?: number; jobs?: number;
 }): Promise<RoleBatchResult | null> {
@@ -297,11 +294,9 @@ export async function runRoleProgramBatch(input: {
     const needsSet = shouldLearnMarks || needsToneSync;
     const contextConfig = batchDigest({ template, sources: needsSet ? sources : [] });
 
-    // Stdout carries the result JSON, so progress about lost workers goes to stderr.
     const losses = new WorkerLosses(), tally = emptyTally();
     const workers = Array.from({ length: workerCount }, () => new PersistentPhotoWorker<RoleBatchWork, RoleBatchReply>('role', undefined, undefined, losses));
     const photoRetries = new Map<string, number>();
-    /** Photos whose worker died on every try while the set was planned, with the reason; they are not sent again to render. */
     const setAside = new Map<string, string>();
     const send = async (worker: PersistentPhotoWorker<RoleBatchWork, RoleBatchReply>, work: RoleBatchWork) => {
       const before = worker.retryCount, { name } = work.source;
@@ -363,15 +358,12 @@ export async function runRoleProgramBatch(input: {
         const path = '.role-set.bin';
         await batchWrite(out, path, encoded);
         const outputs = [{ path, sha256: hash(encoded) }], result = { context: path };
-        // A set planned without some photos (their marks and tone are missing) serves this run only. The next run plans
-        // again; if the plan then differs, every photo is rendered with the new one.
         if (setAside.size) return { result, outputs, status: 'failed', reason: 'Planned without: ' + [...setAside.keys()].join(', ') };
         return { result, outputs, status: 'completed', reason: null };
       }, !input.fresh);
       if (!contextReceipt.result || !('context' in contextReceipt.result)) throw new Error(contextReceipt.reason ?? 'Cannot prepare catalogue set');
       const contextBytes = await batchRead(join(out, contextReceipt.result.context));
       context = deserialize(contextBytes) as RoleProgramCatalogueContext;
-      // Older receipts did not check for text across the rendered frame.
       config = batchDigest({
         context: hash(contextBytes), template,
         ...(checksResidualOverlays(template) ? { residualOverlayCheck: 1 } : {}),

@@ -66,9 +66,7 @@ async function waitForServer(url, timeoutMs = 15000) {
     try {
       const res = await fetch(url);
       if (res.ok) return;
-    } catch {
-      // Server still starting; retry until timeout.
-    }
+    } catch {}
     await new Promise((r) => setTimeout(r, 150));
   }
   throw new Error(`Server at ${url} did not start`);
@@ -103,7 +101,6 @@ function summarizeMainThreadTrace(events) {
   const evalModEvents = mainEvents
     .filter((e) => e.name === 'v8.evaluateModule')
     .sort((a, b) => a.ts - b.ts);
-  // First v8.evaluateModule on CrRendererMain is the linked boot ESM graph (entry + 15 modulepreloads).
   const bootEvalModuleMs = evalModEvents.length > 0 ? evalModEvents[0].dur / 1000 : 0;
   const allEvalModuleMs = evalModEvents.reduce((s, e) => s + e.dur / 1000, 0);
   const compileCodeMs = mainEvents
@@ -231,7 +228,6 @@ try {
             }
           });
 
-          // --- PASS 1: COLD (NO SW, CACHE DISABLED) ---
           await cdp.send('Tracing.start', {
             categories: 'devtools.timeline,v8.execute',
             transferMode: 'ReturnAsStream',
@@ -259,7 +255,7 @@ try {
             const atPoint = (tMs) => {
               const done = resources.filter((r) => r.responseEnd <= tMs + 1);
               return {
-                requests: done.length + 1, // +1 for document
+                requests: done.length + 1,
                 encodedBytes: (nav?.encodedBodySize ?? 0) + done.reduce((s, r) => s + r.encodedBodySize, 0),
                 transferBytes: (nav?.transferSize ?? 0) + done.reduce((s, r) => s + r.transferSize, 0),
                 decodedBytes: (nav?.decodedBodySize ?? 0) + done.reduce((s, r) => s + r.decodedBodySize, 0),
@@ -279,14 +275,12 @@ try {
 
           const coldTrace = summarizeMainThreadTrace(await readTraceEvents(cdp));
 
-          // Wait for Service Worker precache completion (Time-to-offline-ready)
           const swOffline = await page.evaluate(async () => {
             while (!navigator.serviceWorker.controller) {
               await new Promise((r) => setTimeout(r, 20));
             }
             const controllerMs = performance.now();
             const manifest = await (await fetch('./precache-manifest.json')).json();
-            // The worker keeps the page once, as `./`, and never answers yes for its second name.
             const absUrls = manifest.filter((u) => u !== './index.html').map((u) => new URL(u, location.origin + '/').href);
             while (true) {
               const ok = await new Promise((resolve) => {
@@ -322,7 +316,6 @@ try {
             totalColdWireBytes,
           });
 
-          // --- PASS 2: WARM (SERVICE WORKER INSTALLED & CONTROLLING) ---
           await cdp.send('Network.setCacheDisabled', { cacheDisabled: false });
           reqs.clear();
           navStartCdpTs = null;
@@ -407,7 +400,6 @@ try {
       };
     }
 
-    // --- Isolated Entry vs Preloads V8 Evaluation Split (blank same-origin page) ---
     for (const profile of PROFILES) {
       const preloadEvalSamples = [];
       const entryOnlyEvalSamples = [];
@@ -422,7 +414,6 @@ try {
           await cdp.send('Emulation.setCPUThrottlingRate', { rate: profile.cpuRate });
           await page.goto(`${ORIGIN}/__blank__`);
 
-          // 1. Preload all 15 boot chunks (without entry) and measure V8 eval
           await cdp.send('Tracing.start', { categories: 'devtools.timeline,v8.execute', transferMode: 'ReturnAsStream' });
           await page.evaluate(async (files) => {
             await Promise.all(files.map((f) => import('/' + f)));
@@ -430,7 +421,6 @@ try {
           const preloadTrace = summarizeMainThreadTrace(await readTraceEvents(cdp));
           preloadEvalSamples.push(preloadTrace.allEvalModuleMs);
 
-          // 2. Now import entry chunk (whose static boot deps are already evaluated!) -> isolates entry-only eval!
           await cdp.send('Tracing.start', { categories: 'devtools.timeline,v8.execute', transferMode: 'ReturnAsStream' });
           await page.evaluate(async (entry) => {
             await import('/' + entry);

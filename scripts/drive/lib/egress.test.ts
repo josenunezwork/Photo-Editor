@@ -16,7 +16,6 @@ afterEach(async () => {
   open.server = null;
 });
 
-/** Stands in for the outside: every allowed name resolves here, and `hits` shows what got through. */
 async function outside(): Promise<{ port: number; hits: string[]; lookup: LookupFunction }> {
   const hits: string[] = [];
   const server = createServer((incoming, response) => { hits.push(`${incoming.headers.host ?? ''}${incoming.url ?? ''}`); response.end('outside'); });
@@ -29,7 +28,6 @@ async function outside(): Promise<{ port: number; hits: string[]; lookup: Lookup
   return { port: (server.address() as { port: number }).port, hits, lookup };
 }
 
-/** A plain http request the way Chromium sends one to its proxy: the absolute URL on the request line. */
 function viaProxy(port: number, url: string): Promise<string> {
   return new Promise((resolve) => {
     const sent = request({ host: '127.0.0.1', port, path: url, headers: { host: new URL(url).host } }, (reply) => {
@@ -42,7 +40,6 @@ function viaProxy(port: number, url: string): Promise<string> {
   });
 }
 
-/** An https request or a WebSocket, from a page or any worker: CONNECT, then bytes through the tunnel. */
 function tunnel(port: number, authority: string, inner = ''): Promise<string> {
   return new Promise((resolve) => {
     const socket = connect(port, '127.0.0.1', () => socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`));

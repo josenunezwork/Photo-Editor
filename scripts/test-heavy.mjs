@@ -1,9 +1,5 @@
 #!/usr/bin/env node
 // @ts-check
-// Runs the heavy tier: `*.heavy.test.ts(x)` files, which the default Vitest configuration leaves out.
-//   npm run test:heavy                      every heavy test (nightly, `gate:full`)
-//   npm run test:heavy -- --changed [base]  only heavy tests a change since [base] (default origin/main) can affect
-//   npm run test:heavy -- --list [...]      print the files and run nothing
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,7 +9,7 @@ import { matchingContractTests } from './gate/contractLinks.mjs';
 import { LANDING_PINS } from './gate/landingPins.mjs';
 import { referencedFiles } from './gate/relatedTests.mjs';
 
-const PIN_FILES = new Set([...LANDING_PINS, 'scripts/gate/contractLinks.json', 'scripts/bundle-growth-allowances.json']);
+const PIN_FILES = new Set([...LANDING_PINS, 'scripts/gate/contractLinks.json']);
 
 /** @param {string[]} args */
 const git = (...args) => {
@@ -30,7 +26,6 @@ const git = (...args) => {
  * @param {{ tests: string[], changed: string[], root?: string }} input
  */
 export function relatedHeavyTests({ tests, changed, root = process.cwd() }) {
-  // Pins and the test registry change with nearly every landing, and no heavy case judges them.
   const wanted = new Set(changed.filter(file => !PIN_FILES.has(file)));
   const linked = new Set(matchingContractTests(changed));
   /** @type {Map<string, Set<string>>} */
@@ -57,7 +52,6 @@ export function relatedHeavyTests({ tests, changed, root = process.cwd() }) {
 export function onlyReportTimeouts(output) {
   const caught = Number(/Vitest caught (\d+) unhandled errors?/.exec(output)?.[1] ?? 0);
   const timeouts = output.match(/^Error: \[vitest-worker\]: Timeout calling "onTaskUpdate"/gm)?.length ?? 0;
-  // `2 passed (3)`: the third file never reported, so it is not known to have passed.
   const files = /^ *Test Files +(.*) \((\d+)\)$/m.exec(output);
   const count = (/** @type {string} */ state) => Number(new RegExp(`(\\d+) ${state}`).exec(files?.[1] ?? '')?.[1] ?? 0);
   return caught > 0 && timeouts === caught && count('passed') > 0 && count('failed') === 0
@@ -88,7 +82,7 @@ function killTree(pid) {
   const rows = spawnSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' }).stdout.trim().split('\n').map(row => row.trim().split(/\s+/).map(Number));
   const tree = [pid];
   for (const parent of tree) for (const [child, of] of rows) if (of === parent && child) tree.push(child);
-  for (const id of tree) try { process.kill(id, 'SIGKILL'); } catch { /* already gone */ }
+  for (const id of tree) try { process.kill(id, 'SIGKILL'); } catch {}
 }
 
 async function main() {
@@ -111,8 +105,7 @@ async function main() {
   const run = spawn('npx', ['vitest', 'run', ...files, '--maxWorkers=2', '--reporter=default', '--reporter=json', `--outputFile.json=${report}`],
     { stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, HEAVY_TESTS: '1', NO_COLOR: '1' } });
   let output = '', stalled = false;
-  // A test stuck in a synchronous loop blocks Vitest's own timeout, so silence is judged from outside.
-  // Waiting for a machine-wide test slot is not a stall until it has lasted six times as long.
+  // Synchronous infinite loops block Vitest's internal timeout, so detect stalls externally; allow 6x silence while waiting for a machine test slot.
   let waits = 0;
   const stall = () => {
     if (output.trimEnd().split('\n').at(-1)?.startsWith('heavy: waiting for') && ++waits < 6) { timer = setTimeout(stall, stallMs); return; }
@@ -135,7 +128,7 @@ async function main() {
   process.exitCode = code;
   if (stalled) console.log(`Heavy tests: STALL, no output for ${stallMs / 1000} s; stopped.`);
   const failed = failedHeavyFiles(files, written, process.cwd());
-  // The landing gate reads these lines to name what broke.
+  // Exact 'FAIL heavy-tests: <file>' format is parsed by the landing gate.
   for (const file of failed) console.log(`FAIL heavy-tests: ${file}`);
   if (!failed.length) console.log(`FAIL heavy-tests: vitest exit ${code} with every file passed (an error outside the tests, above)`);
 }

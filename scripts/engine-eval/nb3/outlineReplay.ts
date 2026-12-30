@@ -1,9 +1,4 @@
-/**
- * Offline ($0) replay of the saved Nano Banana 3 cutout probe replies through `admitPaidOutline`, scored against the
- * probes' truth mattes. No data is committed; point it at the private probe folder:
- *
- *   npx vite-node scripts/engine-eval/nb3/outlineReplay.ts -- <root>/cutout [out.json]
- */
+// Usage: npx vite-node scripts/engine-eval/nb3/outlineReplay.ts -- <root>/cutout [out.json]
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

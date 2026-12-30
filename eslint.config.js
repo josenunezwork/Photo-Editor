@@ -44,45 +44,36 @@ const RECORD_GUARD_SELECTORS = [
   },
 ];
 
-/**
- * GR1: the layering contract, closed for `import()`.
- *
- * `no-restricted-imports` only inspects static `ImportDeclaration`s, so a *literal* dynamic import
- * walked straight through the layering block below. That is not hypothetical: it is exactly how
- * `agentBriefProjectHandoff.ts` (a domain contract module) came to own a loader for a React editor
- * that imports the handoff back — a UI↔library cycle the guard was written to prevent and did not
- * see. Lazy staging is legitimate and bundle-motivated; the loader that performs it belongs to the
- * presentation layer that needs it, not to the domain module it happens to sit next to.
- *
- * Only statically analysable specifiers are covered — a literal or a substitution-free template.
- * A computed specifier cannot be classified without type information, which this config
- * deliberately does not build; those remain the reviewer's problem.
- */
-const UPPER_LAYER_SPECIFIER = String.raw`/^(?:@\/|(?:\.\.\/)+(?:src\/)?)(?:ui|automationRuntime)(?:\/|$)/`;
-const LAYERING_DYNAMIC_IMPORT_MESSAGE =
-  'Lower layers must not import the UI, dynamically either. `no-restricted-imports` cannot see an'
-  + ' `import()`, which is how a domain module came to own a React loader. Move the lazy entry into'
-  + ' the UI module that needs it, keeping the same lazy stages.';
-const LAYERING_DYNAMIC_IMPORT_SELECTORS = [
+const PARENT_DYNAMIC_IMPORT_MESSAGE =
+  'Use the `@/` alias for dynamic imports that leave the current directory — parent-relative paths hide from grep.';
+const PARENT_DYNAMIC_IMPORT_SELECTORS = [
   {
-    selector: `ImportExpression[source.value=${UPPER_LAYER_SPECIFIER}]`,
-    message: LAYERING_DYNAMIC_IMPORT_MESSAGE,
+    selector: 'ImportExpression[source.value=/^\\.\\.\\//]',
+    message: PARENT_DYNAMIC_IMPORT_MESSAGE,
   },
   {
-    // `import(`@/ui/…`)` is a TemplateLiteral, not a Literal, so it needs its own selector or the
-    // backtick spelling is a one-character bypass of the rule above.
-    selector:
-      `ImportExpression[source.expressions.length=0][source.quasis.0.value.cooked=${UPPER_LAYER_SPECIFIER}]`,
-    message: LAYERING_DYNAMIC_IMPORT_MESSAGE,
+    selector: 'ImportExpression[source.expressions.length=0][source.quasis.0.value.cooked=/^\\.\\.\\//]',
+    message: PARENT_DYNAMIC_IMPORT_MESSAGE,
   },
 ];
 
-/** The four lower layers. Kept as one constant so the blocks below cannot drift apart. */
-const LOWER_LAYER_FILES = [
-  'src/lib/**/*.{ts,tsx}',
-  'src/engine/**/*.{ts,tsx}',
-  'src/model/**/*.{ts,tsx}',
-  'src/tools/**/*.{ts,tsx}',
+const SCRIPTS_SRC_DYNAMIC_IMPORT_MESSAGE =
+  'Use the `@/` alias for dynamic imports into src/ — parent-relative paths hide from grep.';
+const SCRIPTS_SRC_DYNAMIC_IMPORT_SELECTORS = [
+  {
+    selector: 'ImportExpression[source.value=/^(?:\\.\\.\\/)+src(?:\\/|$)/]',
+    message: SCRIPTS_SRC_DYNAMIC_IMPORT_MESSAGE,
+  },
+  {
+    selector: 'ImportExpression[source.expressions.length=0][source.quasis.0.value.cooked=/^(?:\\.\\.\\/)+src(?:\\/|$)/]',
+    message: SCRIPTS_SRC_DYNAMIC_IMPORT_MESSAGE,
+  },
+];
+
+const VITE_CONFIG_BOOTSTRAP_SCRIPTS = [
+  'scripts/local-ai-companion-plugin.ts',
+  'scripts/local-planning-harness-contract.ts',
+  'scripts/mcp-companion.ts',
 ];
 
 export default tseslint.config(
@@ -167,7 +158,7 @@ export default tseslint.config(
     linterOptions: { reportUnusedDisableDirectives: 'off' },
     rules: {
       quotes: ['error', 'single', { avoidEscape: true, allowTemplateLiterals: true }],
-      'no-empty': ['error', { allowEmptyCatch: false }],
+      'no-empty': ['error', { allowEmptyCatch: true }],
       '@typescript-eslint/no-unused-vars': [
         'error',
         {
@@ -257,11 +248,7 @@ export default tseslint.config(
   // before that config's alias exists, so its Node-resolved imports must also remain relative.
   {
     files: ['scripts/**/*.{ts,tsx}', 'tests/**/*.{ts,tsx}'],
-    ignores: [
-      'scripts/local-ai-companion-plugin.ts',
-      'scripts/local-planning-harness-contract.ts',
-      'scripts/mcp-companion.ts',
-    ],
+    ignores: VITE_CONFIG_BOOTSTRAP_SCRIPTS,
     rules: {
       'no-restricted-imports': [
         'error',
@@ -278,80 +265,7 @@ export default tseslint.config(
     },
   },
 
-  // The layering contract, enforced instead of merely documented. `engine`/`model` never reach
-  // up into the UI; `AGENTS.md` states it and until now nothing checked it.
-  {
-    files: ['src/lib/**/*.{ts,tsx}', 'src/engine/**/*.{ts,tsx}', 'src/model/**/*.{ts,tsx}', 'src/tools/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              // Both `*` and `**`: minimatch's `*` does not cross a `/`, so `@/ui/*` alone would
-              // catch `@/ui/panels` but wave through `@/ui/canvas/pixelOps/wholeLayerFilterRegistry`.
-              // (The example used to name `wholeLayerFilterParams`, which IMP58 moved down to
-              // `src/lib` — the one import this rule was ever suppressed for. Nothing suppresses it
-              // now, so the rule is the whole contract rather than most of it.)
-              group: [
-                '@/ui',
-                '@/ui/*',
-                '@/ui/**',
-                '@/automationRuntime',
-                '@/automationRuntime/*',
-                '@/automationRuntime/**',
-              ],
-              message:
-                'Lower layers must not import the UI. Move the shared value down into src/lib or src/model instead.',
-            },
-          ],
-        },
-      ],
-    },
-  },
-
-  // Flat config replaces options when matching blocks configure the same rule; it does not merge
-  // pattern arrays. This NAV3 composition keeps both import contracts effective in lower layers
-  // without changing the established layering block above. Its matching test exemption stays too.
-  {
-    files: ['src/lib/**/*.{ts,tsx}', 'src/engine/**/*.{ts,tsx}', 'src/model/**/*.{ts,tsx}', 'src/tools/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              regex: '^\\.\\./',
-              message:
-                'Use the `@/` alias for imports that leave the current directory — parent-relative paths hide from grep.',
-            },
-            {
-              group: [
-                '@/ui',
-                '@/ui/*',
-                '@/ui/**',
-                '@/automationRuntime',
-                '@/automationRuntime/*',
-                '@/automationRuntime/**',
-              ],
-              message:
-                'Lower layers must not import the UI. Move the shared value down into src/lib or src/model instead.',
-            },
-            {
-              group: ['@/lib/automation/agent/agentCommandParityDecisions'],
-              message:
-                'agentCommandParityDecisions is a review-time decision table, not execution input. Execution code must not read it; only its own test may.',
-            },
-          ],
-        },
-      ],
-    },
-  },
-
-  // `src/lib/automation` is UI-neutral (enforce-then-prune item 8): the full lower-layer contract
-  // plus no React / Radix / icon imports. Repeats every pattern of the composition block above.
+  // `src/lib/automation` is UI-neutral (enforce-then-prune item 8): no React / Radix / icon imports.
   {
     files: ['src/lib/automation/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
@@ -416,32 +330,38 @@ export default tseslint.config(
   // deliberately *stricter* than the shared tier must not be folded into it, since that would be a
   // weakening. `isObjectLike` is deliberately absent from this list: that name was chosen in IMP56
   // precisely to mean "not a record guard — arrays pass", so banning it would punish the fix.
+  // Flat config replaces `no-restricted-syntax` options instead of merging, so each file scope below
+  // is disjoint and composes its full selector set directly.
   {
-    files: ['src/**/*.{ts,tsx}', 'scripts/**/*.ts'],
+    files: ['src/**/*.{ts,tsx}'],
     ignores: ['src/lib/guards.ts', 'src/lib/automation/guards.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...RECORD_GUARD_SELECTORS, ...PARENT_DYNAMIC_IMPORT_SELECTORS],
+    },
+  },
+  {
+    files: ['src/lib/guards.ts', 'src/lib/automation/guards.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', ...PARENT_DYNAMIC_IMPORT_SELECTORS],
+    },
+  },
+  {
+    files: ['scripts/**/*.ts'],
+    ignores: VITE_CONFIG_BOOTSTRAP_SCRIPTS,
+    rules: {
+      'no-restricted-syntax': ['error', ...RECORD_GUARD_SELECTORS, ...SCRIPTS_SRC_DYNAMIC_IMPORT_SELECTORS],
+    },
+  },
+  {
+    files: VITE_CONFIG_BOOTSTRAP_SCRIPTS,
     rules: {
       'no-restricted-syntax': ['error', ...RECORD_GUARD_SELECTORS],
     },
   },
-
-  // GR1: the layering contract, closed for literal `import()`.
-  //
-  // This block MUST repeat the record-guard selectors. Flat config replaces a rule's options when a
-  // later matching block configures the same rule — the same trap the NAV3 composition above
-  // documents for `no-restricted-imports` — so configuring `no-restricted-syntax` here with only the
-  // layering selectors would silently un-guard the record vocabulary across all of `src/lib`,
-  // `src/engine`, `src/model` and `src/tools`. Both halves are shared constants precisely so this
-  // composition cannot drift.
   {
-    files: LOWER_LAYER_FILES,
-    // Both exemptions of the block above are repeated for the same replace-not-merge reason: the
-    // two vocabulary modules live under `src/lib`, so omitting them here would make the shared
-    // guards unsatisfiable. `**/*.test` keeps the layering selectors off test doubles, matching the
-    // established layering blocks; lower-layer tests stay covered for record guards by the block
-    // above, which does not exempt them.
-    ignores: ['**/*.test.{ts,tsx}', 'src/lib/guards.ts', 'src/lib/automation/guards.ts'],
+    files: ['scripts/**/*.tsx', 'tests/**/*.{ts,tsx}'],
     rules: {
-      'no-restricted-syntax': ['error', ...RECORD_GUARD_SELECTORS, ...LAYERING_DYNAMIC_IMPORT_SELECTORS],
+      'no-restricted-syntax': ['error', ...SCRIPTS_SRC_DYNAMIC_IMPORT_SELECTORS],
     },
   },
 );

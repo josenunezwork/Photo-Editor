@@ -81,9 +81,7 @@ async function tryReclaimStaleLock(lockPath: string): Promise<void> {
   try {
     await rename(lockPath, stalePath);
     await unlink(stalePath).catch(() => undefined);
-  } catch {
-    // Another process already moved or released the lock.
-  }
+  } catch {}
 }
 
 export async function withCrossProcessFileLock<T>(
@@ -192,11 +190,6 @@ export interface ReserveBudgetInput {
   readonly note?: string;
 }
 
-/**
- * Enforces a cumulative admission ceiling across tasks, parallel workers, and judge calls.
- * Reservations check settled plus held spend before dispatch. Settlement records provider charges even above the hold.
- * Cross-process mutations serialize under an exclusive lock file and atomic temp-file rename.
- */
 export class EvalBudgetTracker {
   private budgetMicros: number;
   private readonly settledStopMicros: number | null;
@@ -226,7 +219,6 @@ export class EvalBudgetTracker {
     try {
       const text = await readFile(ledgerPath, 'utf8');
       const parsed = parseLedgerSnapshotText(text, ledgerPath);
-      // Any in-flight hold left behind by a crashed prior run remains held fail-closed.
       return new EvalBudgetTracker({
         budgetMicros: Math.min(budgetMicros, parsed.budgetMicros ?? budgetMicros),
         ledgerPath,
@@ -336,7 +328,6 @@ export class EvalBudgetTracker {
     });
   }
 
-  /** Keeps the full hold when a request may have reached the provider without a verified charge. */
   settleFailClosed(callId: string, note?: string): void {
     const index = this.entries.findIndex(entry => entry.callId === callId);
     if (index < 0) throw new Error(`Unknown budget callId "${callId}".`);
@@ -351,7 +342,6 @@ export class EvalBudgetTracker {
     });
   }
 
-  /** Releases a hold only when the provider request is guaranteed not to have been dispatched. */
   releaseUnsent(callId: string, note?: string): void {
     const index = this.entries.findIndex(entry => entry.callId === callId);
     if (index < 0) throw new Error(`Unknown budget callId "${callId}".`);
@@ -393,7 +383,6 @@ export class EvalBudgetTracker {
   private async writeToDiskUnlocked(): Promise<void> {
     if (!this.ledgerPath) return;
     await writeEvalJsonAtomic(this.ledgerPath, this.snapshot());
-    // Judge calls are also counted, not capped, in the shared record. Image calls go through a worker, whose ledger has them.
     const run = spendRunKey(dirname(this.ledgerPath));
     for (const entry of this.entries.filter(item => item.kind === 'judge' && !this.loaded.includes(item))) {
       await recordSpend(machineSpendLogPath(), { event: entry.status === 'held' ? 'reserved' : entry.status === 'released' ? 'released' : 'settled', tool: 'eval-judge',
@@ -403,7 +392,6 @@ export class EvalBudgetTracker {
     this.loaded = this.entries;
   }
 
-  /** Reloads the latest persisted ledger state under lock so cross-process holds and settlements are visible. */
   async refresh(): Promise<BudgetLedgerSnapshot> {
     return await this.runLocked(async () => {
       await this.reloadFromDiskUnlocked();
@@ -411,7 +399,6 @@ export class EvalBudgetTracker {
     });
   }
 
-  /** Atomically checks the shared cap across processes, records a hold, and persists before returning. */
   async reserveAtomic(input: ReserveBudgetInput): Promise<string> {
     return await this.runLocked(async () => {
       await this.reloadFromDiskUnlocked();
@@ -463,7 +450,6 @@ export class EvalBudgetTracker {
     }
   }
 
-  /** Atomically settles a held reservation across processes and persists the updated ledger. */
   async settleAtomic(callId: string, actualMicros: number, note?: string): Promise<void> {
     await this.runLocked(async () => {
       await this.reloadFromDiskUnlocked();
@@ -472,7 +458,6 @@ export class EvalBudgetTracker {
     });
   }
 
-  /** Atomically settles a held reservation fail-closed (retaining full hold) and persists the ledger. */
   async settleFailClosedAtomic(callId: string, note?: string): Promise<void> {
     await this.runLocked(async () => {
       await this.reloadFromDiskUnlocked();
@@ -481,7 +466,6 @@ export class EvalBudgetTracker {
     });
   }
 
-  /** Atomically releases an unsent hold across processes and persists the ledger. */
   async releaseUnsentAtomic(callId: string, note?: string): Promise<void> {
     await this.runLocked(async () => {
       await this.reloadFromDiskUnlocked();
@@ -490,7 +474,6 @@ export class EvalBudgetTracker {
     });
   }
 
-  /** A dispatched call without a final receipt keeps its entire hold. Other scopes may still be running. */
   async closeAttempt(orphanedCalls: readonly string[] = []): Promise<BudgetLedgerSnapshot> {
     return this.runLocked(async () => {
       await this.reloadFromDiskUnlocked();

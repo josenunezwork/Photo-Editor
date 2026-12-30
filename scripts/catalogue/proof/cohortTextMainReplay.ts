@@ -1,4 +1,3 @@
-/** Compare the base removal engine on the same local planted catalogue rasters. */
 import { execFile } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

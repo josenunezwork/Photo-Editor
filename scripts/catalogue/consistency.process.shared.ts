@@ -6,7 +6,6 @@ import { promisify } from 'node:util';
 import { expect } from 'vitest';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 
-// Shared fixtures for the consistency.process*.test.ts siblings (split so gate shards run them side by side).
 export async function fixture(background = [255, 255, 255]) {
   const root = await mkdtemp(join(tmpdir(), 'consistency-')), input = join(root, 'input');
   await mkdir(join(input, 'product-a'), { recursive: true });

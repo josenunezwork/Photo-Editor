@@ -44,7 +44,6 @@ export async function execute(options: Options, checkStop: () => void = () => {}
         if (folder) {
           checkStop(); await writeExclusive(folder, name + '.gimpshop', archive);
           await writeExclusive(folder, name + '.inventory.json', json(inventory));
-          // Read back every file, including native member structure, before advancing the subset.
           compareArchive(await read(join(options.out, name + '.gimpshop'), ARCHIVE_LIMITS.maxCompressedBytes), archive);
         } else {
           archive = await read(join(options.out, name + '.gimpshop'), ARCHIVE_LIMITS.maxCompressedBytes);
@@ -65,7 +64,6 @@ export async function execute(options: Options, checkStop: () => void = () => {}
     demand(await companionIdentity() === companion && await workingSetIdentity() === implementation, 'companion changed during working set');
     const receipt = { version: 3, status, selected: options.selected, approvalDigest: options.digest, reviewDigest: v.reviewDigest,
       companion, implementation, environment, files: entries };
-    // Close every acquired resource before publishing the sole completion envelope.
     await editor.close(); editor = undefined; checkStop();
     for (const entry of entries) {
       demand(sha256(await read(join(options.out, entry.archive), ARCHIVE_LIMITS.maxCompressedBytes)) === entry.archiveSha256, 'native output changed before completion');

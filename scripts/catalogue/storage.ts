@@ -60,7 +60,7 @@ export async function candidate(root: string, path: string, bytes: Buffer): Prom
   const pending = path + '.pending-' + randomUUID();
   await writeFile(pending, bytes, { flag: 'wx', flush: true });
   try {
-    // A link publishes complete bytes without replacing an earlier immutable candidate.
+    // Uses link() rather than rename() so an existing immutable file is never overwritten.
     await link(pending, path);
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;

@@ -1,26 +1,12 @@
-/**
- * Background departure E of a removal draft: over the patches the removal touched, the mean of
- * (1 - the highest cosine similarity to any untouched-background patch of the photo before the edit), on early
- * patch tokens of a frozen image model (DINOv2 ViT-S/14, output of its first block). High E means the fill does not
- * look like anything already in the surrounding background. Pure: no I/O, no model; embedNativeRunner.ts makes the
- * tokens and backgroundDepartureEval.ts runs it on a draft-choice bank.
- *
- * Ported from the offline q1 study's features.py (crop_box, inside_grid, the E line of scores). Choices made in the
- * port: Python's round() is half-to-even, so pythonRound() reproduces it; similarities are summed in float64 from
- * float32 tokens (the study used a float32 matmul, a difference of about 1e-7).
- */
 import type { PixelRect, Raster } from '@/lib/automation/generalImage/layerProgramTypes';
 
 export const BACKGROUND_DEPARTURE_FACTOR = 2.5;
 export const BACKGROUND_DEPARTURE_MIN_SIDE = 224;
-/** Patch grid of a 518 x 518 input at patch size 14. */
 export const BACKGROUND_DEPARTURE_GRID = 37;
-/** Transformer blocks run before the tokens are read: 1 is the output of the first block. */
 export const BACKGROUND_DEPARTURE_BLOCK = 1;
 
 export interface DepartureCrop { readonly x: number; readonly y: number; readonly side: number }
 
-/** Python 3 round(): nearest integer, halves to even. */
 export function pythonRound(value: number): number {
   const floor = Math.floor(value), rest = value - floor;
   if (rest < 0.5) return floor;
@@ -28,11 +14,6 @@ export function pythonRound(value: number): number {
   return floor % 2 === 0 ? floor : floor + 1;
 }
 
-/**
- * The square crop E reads: centred on the matte's roi, side = factor x the roi's larger side (at least `minSide`),
- * clamped to the photo's shorter side and shifted to lie inside the photo. The same crop serves the before image and
- * every draft of a case.
- */
 export function departureCrop(width: number, height: number, roi: PixelRect,
   factor = BACKGROUND_DEPARTURE_FACTOR, minSide = BACKGROUND_DEPARTURE_MIN_SIDE): DepartureCrop {
   if (!(width > 0 && height > 0 && roi.width > 0 && roi.height > 0)) throw new RangeError('Empty photo or roi.');
@@ -42,11 +23,6 @@ export function departureCrop(width: number, height: number, roi: PixelRect,
   return { x: Math.min(Math.max(x, 0), width - side), y: Math.min(Math.max(y, 0), height - side), side };
 }
 
-/**
- * Which patches of the crop's grid the removal touched: patch (i, j) covers crop pixels
- * [j*side/grid, (j+1)*side/grid) x [i*side/grid, (i+1)*side/grid) and is inside when any matte pixel with alpha > 0
- * falls in it. Matte pixels outside the crop never count. Returns grid*grid flags, row-major.
- */
 export function insidePatches(matte: Readonly<{ roi: PixelRect; alpha: Uint8Array }>, crop: DepartureCrop,
   grid = BACKGROUND_DEPARTURE_GRID): Uint8Array {
   const { roi, alpha } = matte;
@@ -66,7 +42,6 @@ export function insidePatches(matte: Readonly<{ roi: PixelRect; alpha: Uint8Arra
   return inside;
 }
 
-/** The crop's RGB bytes (alpha dropped), side*side*3, row-major. */
 export function cropRgb(raster: Raster, crop: DepartureCrop): Uint8Array {
   const { side } = crop;
   if (crop.x < 0 || crop.y < 0 || crop.x + side > raster.width || crop.y + side > raster.height) throw new RangeError('Crop leaves the raster.');
@@ -80,11 +55,6 @@ export function cropRgb(raster: Raster, crop: DepartureCrop): Uint8Array {
   return out;
 }
 
-/**
- * E for one draft. `before` and `draft` are L2-normalised token grids (patches x dim, row-major), `inside` the flags
- * from insidePatches. The background keys are the before tokens of the patches not inside. Null when there is no
- * inside patch or no background patch (the study scored such a case NaN).
- */
 export function backgroundDeparture(before: Float32Array, draft: Float32Array, inside: Uint8Array, dim: number): number | null {
   const patches = inside.length;
   if (dim <= 0 || before.length !== patches * dim || draft.length !== patches * dim) throw new RangeError('Token grids do not match the patch flags.');
@@ -107,7 +77,6 @@ export function backgroundDeparture(before: Float32Array, draft: Float32Array, i
   return total / count;
 }
 
-/** AUROC of `score` (high = bad) against `bad`, ties counted half. NaN when either class is empty. */
 export function auroc(scores: readonly number[], bad: readonly boolean[]): number {
   const order = scores.map((value, index) => ({ value, bad: bad[index] })).sort((a, b) => a.value - b.value);
   let rankSum = 0, positives = 0;
@@ -123,10 +92,6 @@ export function auroc(scores: readonly number[], bad: readonly boolean[]): numbe
   return (rankSum - positives * (positives + 1) / 2) / (positives * negatives);
 }
 
-/**
- * Recall of `score >= t` on bad items at the lowest observed threshold t whose share of good items with score >= t is
- * at most `fpr` (the study's rule, with its 1e-12 slack so a rate given as a fraction such as 29/70 matches exactly).
- */
 export function recallAtFpr(scores: readonly number[], bad: readonly boolean[], fpr: number):
   Readonly<{ recall: number; fpr: number; threshold: number }> {
   const good = scores.filter((_, i) => !bad[i]), worse = scores.filter((_, i) => bad[i]);

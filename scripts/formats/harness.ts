@@ -1,11 +1,3 @@
-/**
- * Runs inside the headless page served by the worktree's Vite dev server and drives the editor's
- * own open path the way File > Open and a canvas drop route a file: Photoshop candidates through
- * the lazy PSD loader, everything `isSupportedImageFile` admits through `openImageFile`. Returns
- * the decoded pixels and, for layered files, the layer count; it judges nothing. Must stay
- * self-contained: Playwright serialises this function into the page.
- */
-
 export interface FormatsHarnessInput {
   readonly name: string;
   readonly type: string;
@@ -18,9 +10,7 @@ export interface FormatsHarnessResult {
   readonly width?: number;
   readonly height?: number;
   readonly layers?: number;
-  /** Straight RGBA8, base64. */
   readonly pixels?: string;
-  /** PNG export of the opened pixels, opened again through the same path. */
   readonly roundTrip?: { readonly width: number; readonly height: number; readonly pixels: string } | { readonly error: string };
 }
 

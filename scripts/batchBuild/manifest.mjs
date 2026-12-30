@@ -1,28 +1,19 @@
 // @ts-check
-// What a set of built batch files was made from, and whether that is still what is on disk. Built files belong to one commit
-// (checkout.mjs) and are used only when that commit, the installed packages, Vite's evaluated settings, Node and the
-// environment are the ones recorded. The files themselves are compared too, which also finds what git was told to overlook.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join, posix } from 'node:path';
 
 export const BUILDS_FOLDER = 'node_modules/.cache/gimpshop-batch';
 const MANIFEST = 'manifest.json';
-/** What run.mjs starts a worker from: where each module is, their code, and their source maps. */
 export const [INDEX_FILE, CODE_FILE, MAPS_FILE] = /** @type {const} */ (['modules.json', 'modules.code', 'modules.maps']);
-/** The end of every line that says a batch does without its built files. */
 export const SOURCE_INSTEAD = 'This run reads the source instead, which starts slower.';
 const RUNNING = 'running';
 const SCHEMA = 'gimpshop-batch-build-v4';
-/** Complete builds kept besides those a live run uses: this one, and the one before for switching back and forth. */
 const KEPT_BUILDS = 2;
-/** Read by the builders or by package resolution without being in any module graph. A missing one is recorded as missing. */
 const ALWAYS = ['package.json',
   '.env', '.env.local', '.env.development', '.env.development.local',
   ...['build', 'checkout', 'editorPage', 'manifest', 'run', 'sourceRoute', 'workers'].map(name => `scripts/batchBuild/${name}.mjs`)];
-/** What says which packages are installed. A build without either is not made. */
 const LOCKFILES = ['package-lock.json', 'node_modules/.package-lock.json'];
-/** Read for the files beside and below them, where there are any. */
 const BESIDE = ['package.json', 'tsconfig.json', 'jsconfig.json'];
 
 /**
@@ -123,7 +114,6 @@ export function staleReason(root, folder, commit, env, settingsNow) {
   try { manifest = JSON.parse(readFileSync(join(folder, MANIFEST), 'utf8')); } catch { return 'it was not finished'; }
   if (manifest === null || typeof manifest !== 'object') return 'its record is damaged';
   if (manifest.schema !== SCHEMA) return 'it was made by another version';
-  // Built files name the checkout they were made in. A copied node_modules brings them along, and they would run that one.
   if (manifest.root !== realpathSync(root)) return 'it was made in another folder';
   if (manifest.commit !== commit) return 'another commit is checked out';
   if (manifest.node !== process.version || manifest.arch !== process.arch) return 'Node changed';
@@ -180,7 +170,6 @@ export function pruneBuilds(root) {
   let finished = 0;
   for (const folder of buildFolders(root)) {
     if (existsSync(join(folder, MANIFEST)) && ++finished <= KEPT_BUILDS) continue;
-    // Another run may be deleting the same one, and a folder that stays costs only disk.
     try { if (!inUse(folder)) rmSync(folder, { recursive: true, force: true }); } catch { continue; }
   }
 }

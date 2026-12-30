@@ -1,4 +1,3 @@
-/** Evaluation-only observations injected by guardCensus.vite.ts. */
 export const guardTraceKey = 'gimpshop.engineGuardTrace';
 
 export interface ProbeDescriptor {

@@ -59,7 +59,6 @@ export async function main(args: readonly string[], env: NodeJS.ProcessEnv = pro
       console.log(`Recorded ${outcome.recorded.length} answer(s).`);
       for (const { source, why } of outcome.refused) console.error(`Not recorded: ${source} (${why})`);
     }
-    // The person's answers stand above a named reviewer's, so the reports may say something else now.
     await refreshNamed(await releaseRoot(await batchInput(parsed.release)));
     const written = await writeReleaseReview(parsed.release);
     if (!written.length) console.error('No release folder with a report was found.');

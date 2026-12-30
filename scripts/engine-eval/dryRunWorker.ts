@@ -29,7 +29,6 @@ function offlineBackend(): GeneralImageWorkerBackend {
     async imageEdit() { throw new ImageServiceFailure('input', 'notSent', 'Paid image editing is disabled in dry-run.'); },
     async propose(request, signal) {
       await runWorkerRaster(signal, () => prepareGeneralImageModelContract(request));
-      // The same simulated upstream wait applies in both benchmark modes.
       await delay(300, undefined, { signal });
       const requirements = request.requirements.map(item => item.id);
       const proposal = request.layerProgram

@@ -139,7 +139,6 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
       body: body === null ? null : JSON.stringify(body),
     });
 
-    // Open a task grant via /v1/turn first.
     const modelRequest = {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-ref-1',
@@ -173,7 +172,6 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
     expect((await call('turn', modelRequest)).status).toBe(200);
     expect(vi.mocked(backend.propose).mock.calls.at(-1)?.[0].imageServicesAllowed).toBe(true);
 
-    // 1. Disclosed approvedReference with matching digest succeeds and reaches backend intact.
     const okRes = await call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-ref-1',
@@ -198,7 +196,6 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
     expect(received[0]!.approvedReference?.asset.id).toBe(refAsset.id);
     expect(received[0]!.approvedReferenceDigests).toEqual([refDigest]);
 
-    // 2. Undisclosed approvedReference (disclosed: false) fails closed before backend.imageEdit.
     const undisclosedRes = await call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-ref-1',
@@ -220,7 +217,6 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
     expect(undisclosedRes.status).toBe(409);
     expect(received).toHaveLength(1);
 
-    // 3. Tampered digest fails closed on the worker before backend.imageEdit is called.
     const wrongDigest = 'f'.repeat(64);
     const tamperedRes = await call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
@@ -392,7 +388,6 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
       maxCostMicros: 150_000,
     };
 
-    // 1. Valid same-photo crop passes service verification and reaches backend intact.
     const okRes = await call('image-edit', {
       ...baseBody,
       samePhotoReference: {
@@ -408,7 +403,6 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
     expect(received[0]!.samePhotoReference?.pixelSha256).toBe(cropDigest);
     expect(received[0]!.samePhotoReference?.sourcePixelSha256).toBe(sourceDigest);
 
-    // 2. Cross-photo pixels fail closed at HTTP 422 before backend.imageEdit.
     const crossPhotoRes = await call('image-edit', {
       ...baseBody,
       samePhotoReference: {
@@ -422,7 +416,6 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
     expect(await crossPhotoRes.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
     expect(received).toHaveLength(1);
 
-    // 3. Mismatched sourcePixelSha256 fails closed at HTTP 422 before backend.imageEdit.
     const badSourceRes = await call('image-edit', {
       ...baseBody,
       samePhotoReference: {
@@ -436,7 +429,6 @@ describe('generalImageWorker /v1/image-edit approvedReference verification (ADR 
     expect(await badSourceRes.json()).toMatchObject({ kind: 'input', dispatch: 'notSent' });
     expect(received).toHaveLength(1);
 
-    // 4. Cross-photo approvedReference on cropOnly: true is still refused before backend.imageEdit.
     const approvedOnCropRes = await call('image-edit', {
       ...baseBody,
       approvedReference: {

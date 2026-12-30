@@ -67,7 +67,6 @@ beforeAll(async () => {
 
 afterEach(() => { delete process.env.GIMPSHOP_JPEG_DECODER; });
 
-/** main's `redecode` for JPEG, verbatim: the oracle. */
 function mainRedecode(bytes: Uint8Array) {
   const decoded = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 100, maxMemoryUsageInMB: 2048 });
   return { width: decoded.width, height: decoded.height, rgba: decoded.data };
@@ -115,7 +114,6 @@ function job(format: 'png' | 'jpeg', bytes?: Uint8Array): QualifyOutputJob {
   };
 }
 
-/** The outcome main produced: GIMPSHOP_JPEG_DECODER=js sends redecodeForCheck straight to `redecode`. */
 function mainOutcome(input: QualifyOutputJob) {
   process.env.GIMPSHOP_JPEG_DECODER = 'js';
   try { return qualifyOutputOutcome(input); } finally { delete process.env.GIMPSHOP_JPEG_DECODER; }
@@ -177,11 +175,6 @@ it('a header outside the gate (12-bit precision) skips the fast decoder and deci
   expect(outcome).toEqual(mainOutcome(input));
 });
 
-/**
- * A 160 px product card whose clear ring (4-20 px outside the product) is a textured grey `drop` levels below the white
- * backdrop: outerHaloP95Luma climbs about 0.4 per level, so the cells walk the halo check across its 3.5 limit.
- * The ring carries +-3 level noise per channel, so libjpeg and jpeg-js decode it a little differently.
- */
 function haloCell(drop: number): QualifyOutputJob {
   const size = 160, lo = 56, hi = 104;
   const rgba = new Uint8Array(size * size * 4).fill(255);
@@ -206,7 +199,6 @@ function haloCell(drop: number): QualifyOutputJob {
   };
 }
 
-/** Every halo limit of both tiers (outer luma, outer chroma, edge residual). */
 const HALO_LIMITS = [
   ['outerHaloP95Luma', [TIER_THRESHOLDS.marketplaceCard.outerHaloP95Luma, TIER_THRESHOLDS.strictNative.outerHaloP95Luma]],
   ['outerHaloP95Chroma', [TIER_THRESHOLDS.marketplaceCard.outerHaloP95Chroma, TIER_THRESHOLDS.strictNative.outerHaloP95Chroma]],
@@ -237,7 +229,6 @@ it('verdicts, holds and every check outcome match main on cells across the halo 
       expect(f.feasibilityStatus, `drop ${drop}`).toBe(m.feasibilityStatus);
       expect(f.checks.map((c) => [c.check, c.passed]), `drop ${drop}`).toEqual(m.checks.map((c) => [c.check, c.passed]));
     } else {
-      // Inside the band a tier may only move from held to pass (the fast read is lighter), never the other way.
       for (const tier of ['marketplaceCard', 'strictNative'] as const) {
         expect(RANK[f.tierVerdicts[tier]]!, `drop ${drop} ${tier}`).toBeLessThanOrEqual(RANK[m.tierVerdicts[tier]]!);
       }
@@ -246,20 +237,14 @@ it('verdicts, holds and every check outcome match main on cells across the halo 
   }
   expect(fastDecodes).toBe(17);
   expect(maxShift).toBeLessThan(DECODER_BAND);
-  // The fast decoder's pixels really differ from jpeg-js here (a few levels), so the equalities above are not vacuous.
   expect(shifted).toBeGreaterThan(0);
   expect(outside).toBeGreaterThanOrEqual(10);
-  // The walk crosses the edge: the halo check passes on the light cells and fails on the dark ones.
   expect(halo[0]).toBe(true);
   expect(halo[16]).toBe(false);
   console.info(`halo edge cells: ${outside} of 17 outside the band; luma moved on ${shifted}; max halo metric shift ${maxShift.toFixed(3)}`);
 });
 
 describe('exportImage.mozjpeg', () => {
-// pf-mozjpeg: CLI MozJPEG high-compression encoding, web-delivery-v4 (progressive) and
-// web-delivery-v4-baseline (single-scan baseline trellis) contract versions, progressive
-// inspectSource admission + rejection guards, and Rust/JS fallback proof. Synthetic pixels only.
-
 
 const roots: string[] = [];
 
@@ -387,7 +372,6 @@ describe('web-delivery-v4 / v4-baseline contracts and CLI MozJPEG export', () =>
       expect(parsePolicy(JSON.parse(json(p)))).toEqual(p);
     }
 
-    // Mutated / mixed codec+version or weakened floor must still be refused.
     expect(() => parsePolicy({ ...v3, version: 'web-delivery-v4' })).toThrow('unsupported');
     expect(() => parsePolicy({ ...v4Prog, scan: 'baseline' })).toThrow('unsupported');
     expect(() => parsePolicy({ ...v4Base, whole: 37 })).toThrow('unsupported');
@@ -407,7 +391,6 @@ describe('web-delivery-v4 / v4-baseline contracts and CLI MozJPEG export', () =>
         const b4Base = v4Base.files[quality]!;
         const b4Prog = v4Prog.files[quality]!;
 
-        // v4-baseline stays strict-baseline-compatible (SOF0, single interleaved scan, 4:4:4).
         expect(inspectSource(b4Base).format).toBe('jpeg');
         expect(sampling444(b4Base)).toBe('4:4:4');
         expect(jpegSamplingFactors(b4Base)).toEqual([0x11, 0x11, 0x11]);
@@ -415,7 +398,6 @@ describe('web-delivery-v4 / v4-baseline contracts and CLI MozJPEG export', () =>
         expect(scanLayout(b4Base).scans).toHaveLength(1);
         expect(scanLayout(b4Base).scans[0]!.ids).toEqual([1, 2, 3]);
 
-        // v4 progressive writes SOF2 4:4:4, refused by default inspectSource and admitted only with allowProgressive.
         expect(() => inspectSource(b4Prog)).toThrow('jpeg-unsupported-marker');
         expect(inspectSource(b4Prog, { allowProgressive: true })).toEqual({ format: 'jpeg', width: size, height: size });
         expect(sampling444(b4Prog, { allowProgressive: true })).toBe('4:4:4');
@@ -423,11 +405,9 @@ describe('web-delivery-v4 / v4-baseline contracts and CLI MozJPEG export', () =>
         expect(scanLayout(b4Prog).frames).toEqual([0xc2]);
         expect(scanLayout(b4Prog).scans.length).toBeGreaterThan(1);
 
-        // Byte savings: progressive <= baseline < v3 optimized Huffman (on every class and quality).
         expect(b4Base.length, `${kind} q${quality} v4-base < v3`).toBeLessThan(b3.length);
         expect(b4Prog.length, `${kind} q${quality} v4-prog <= v4-base`).toBeLessThanOrEqual(b4Base.length);
 
-        // Two independent decoders (strict jpeg-js + fast libjpeg WASM/native).
         for (const buf of [b4Base, b4Prog]) {
           const dec1 = jpeg.decode(buf, { useTArray: true, formatAsRGBA: true, tolerantDecoding: false });
           const dec2 = decodeJpegRgbaFast(buf);
@@ -450,24 +430,20 @@ describe('web-delivery-v4 / v4-baseline contracts and CLI MozJPEG export', () =>
     const rustRef = encodeOutput(pixels, size, size, 'jpeg', 92, wasm);
     const jsRef = encodeOutput(pixels, size, size, 'jpeg', 92, null);
 
-    // Forced load failure -> Rust WASM fallback.
     setMozjpegCliLoaderForTests(() => null);
     const fallbackRust = encodeOutput(pixels, size, size, 'jpeg', 92, wasm, { mozjpeg: 'progressive' });
     expect(fallbackRust.encoder.name).toBe(JPEG_WASM_ENCODER_NAME);
     expect(Buffer.from(fallbackRust.bytes).equals(Buffer.from(rustRef.bytes))).toBe(true);
 
-    // Forced load failure + no Rust WASM -> jpeg-js fallback.
     const fallbackJs = encodeOutput(pixels, size, size, 'jpeg', 92, null, { mozjpeg: 'progressive' });
     expect(fallbackJs.encoder.name).toBe('jpeg-js');
     expect(Buffer.from(fallbackJs.bytes).equals(Buffer.from(jsRef.bytes))).toBe(true);
 
-    // Forced runtime failure inside MozJPEG -> Rust WASM fallback.
     setMozjpegCliLoaderForTests(() => ({ encodeRgba8: () => null }));
     const fallbackTrap = encodeOutput(pixels, size, size, 'jpeg', 92, wasm, { mozjpeg: 'baseline' });
     expect(fallbackTrap.encoder.name).toBe(JPEG_WASM_ENCODER_NAME);
     expect(Buffer.from(fallbackTrap.bytes).equals(Buffer.from(rustRef.bytes))).toBe(true);
 
-    // GIMPSHOP_JPEG_ENCODER=js forces jpeg-js fallback.
     setMozjpegCliLoaderForTests(null);
     process.env.GIMPSHOP_JPEG_ENCODER = 'js';
     const envJs = encodeOutput(pixels, size, size, 'jpeg', 92, undefined, { mozjpeg: 'progressive' });
@@ -492,7 +468,6 @@ describe('web-delivery-v4 / v4-baseline contracts and CLI MozJPEG export', () =>
       const bytes = realProgressive();
       const acScan = scanLayout(bytes).scans.find((s) => s.ss >= 1)!;
       expect(acScan).toBeDefined();
-      // Rewrite AC scan header from 1 component (length 8) to 2 components (length 10).
       const before = bytes.subarray(0, acScan.offset);
       const after = bytes.subarray(acScan.offset + 2 + acScan.length);
       const badScan = Buffer.from([0xff, 0xda, 0x00, 0x0a, 0x02, 0x01, 0x00, 0x02, 0x00, acScan.ss, acScan.se, (acScan.ah << 4) | acScan.al]);
@@ -503,7 +478,7 @@ describe('web-delivery-v4 / v4-baseline contracts and CLI MozJPEG export', () =>
       const bytes = realProgressive();
       const dcScan = scanLayout(bytes).scans[0]!;
       const mutated = Buffer.from(bytes);
-      mutated[dcScan.offset + 5 + dcScan.ids.length * 2 + 1] = 63; // Se=63 with Ss=0 is invalid in progressive
+      mutated[dcScan.offset + 5 + dcScan.ids.length * 2 + 1] = 63;
       expect(() => inspectSource(mutated, { allowProgressive: true })).toThrow('jpeg-invalid-scan');
     });
 
@@ -511,17 +486,15 @@ describe('web-delivery-v4 / v4-baseline contracts and CLI MozJPEG export', () =>
       const bytes = realProgressive();
       const acScan = scanLayout(bytes).scans.find((s) => s.ss >= 1)!;
       const mutated = Buffer.from(bytes);
-      mutated[acScan.offset + 5 + acScan.ids.length * 2 + 2] = 0x20; // Ah=2, Al=0 (must be Ah=Al+1)
+      mutated[acScan.offset + 5 + acScan.ids.length * 2 + 2] = 0x20;
       expect(() => inspectSource(mutated, { allowProgressive: true })).toThrow('jpeg-invalid-scan');
     });
 
     it('refuses truncated progressive stream missing final DC/AC refinement down to Al=0', () => {
       const bytes = realProgressive();
       const scans = scanLayout(bytes).scans;
-      // Truncate immediately before the first scan and append EOI -> no DC scan covered.
       const noScans = Buffer.concat([bytes.subarray(0, scans[0]!.offset), Buffer.from([0xff, 0xd9])]);
       expect(() => inspectSource(noScans, { allowProgressive: true })).toThrow('jpeg-trailing-or-empty');
-      // Mutate DC scan Al from 0 to 1 (unrefined DC at EOI).
       const dcScan = scans[0]!;
       const unrefinedDc = Buffer.from(bytes);
       unrefinedDc[dcScan.offset + 5 + dcScan.ids.length * 2 + 2] = 0x01;
@@ -551,7 +524,7 @@ describe('web-delivery-v4 / v4-baseline contracts and CLI MozJPEG export', () =>
       const sof2 = bytes.indexOf(Buffer.from([0xff, 0xc2]));
       expect(sof2).toBeGreaterThan(0);
       const subsampled = Buffer.from(bytes);
-      subsampled[sof2 + 11] = 0x22; // 4:2:0 Y sampling factor
+      subsampled[sof2 + 11] = 0x22;
       expect(() => sampling444(subsampled, { allowProgressive: true })).toThrow('jpeg-sampling-not-444');
     });
   });

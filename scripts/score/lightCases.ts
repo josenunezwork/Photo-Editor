@@ -3,27 +3,21 @@
  * known beforehand, because the fault is put into a good photo by arithmetic. Photos are named, never kept in git.
  */
 export type Point = readonly [number, number];
-/** Left, top, right, bottom as fractions of the photo. */
 export type Box = readonly [number, number, number, number];
 
-/** What happens to the light before the camera rounds it to 8 bits: each channel becomes `light ** power * gain + veil`. */
 export interface Damage {
   readonly gain?: readonly [number, number, number];
   readonly power?: readonly [number, number, number];
   readonly veil?: readonly [number, number, number];
-  /** One side of the photo, the left one unless `edge` says otherwise, lies in shade: this share of its light is left. */
   readonly shade?: number;
-  /** Where the shade ends at the top and at the bottom, and how soft it is, all in widths. */
   readonly edge?: Readonly<{ side: 'left' | 'right'; top: number; bottom: number; soft: number }>;
-  /** The thing inside this outline stands against the light: this share of its light is left. */
   readonly backlit?: Readonly<{ outline: readonly Point[]; share: number }>;
 }
 export type Kind = 'dark 1 stop' | 'dark 2 stops' | 'too bright' | 'yellow lamp' | 'blue shade' | 'green tubes' | 'foggy' | 'half in shade' | 'faded print' | 'backlit' | 'two faults' | 'tint' | 'tint and haze' | 'tint and dark' | 'still too bright' | 'nothing wrong';
 export type Half = 'work' | 'count' | 'new' | 'auto' | 'auto work' | 'side' | 'tints';
-export interface Case { readonly photo: string; readonly half: Half; readonly kind: Kind; readonly damage: Damage; readonly large: boolean; readonly say?: string; /** Said once the first answer was kept. */ readonly then?: string; readonly subject?: Subject; readonly face?: Box }
+export interface Case { readonly photo: string; readonly half: Half; readonly kind: Kind; readonly damage: Damage; readonly large: boolean; readonly say?: string; readonly then?: string; readonly subject?: Subject; readonly face?: Box }
 
 interface Subject { readonly name: string; readonly at: Point; readonly outline: readonly Point[] }
-/** Outlines drawn by hand, in hundredths. */
 const outline = (...hundredths: number[]): Point[] => Array.from({ length: hundredths.length / 2 }, (_, i) => [hundredths[i * 2]! / 100, hundredths[i * 2 + 1]! / 100]);
 const SUBJECTS: Readonly<Record<string, Subject>> = {
   'portrait-curls': { name: 'her face', at: [0.6, 0.45], outline: outline(57, 13, 62, 11, 68, 14, 74, 19, 78, 26, 80, 36, 84, 46, 85, 58, 85, 68, 88, 75, 91, 87, 92, 110, 35, 110, 37, 86, 40, 72, 43, 69, 41, 62, 43, 54, 41, 47, 44, 40, 44, 32, 48, 22, 52, 16) },
@@ -35,13 +29,11 @@ const SUBJECTS: Readonly<Record<string, Subject>> = {
   'navy-backpack': { name: 'the backpack', at: [0.5, 0.6], outline: outline(48, 20, 50, 13, 54, 9, 58, 12, 58, 19, 63, 22, 66, 40, 68, 60, 69, 78, 66, 82, 63, 91, 57, 92, 46, 90, 33, 86, 32, 75, 31, 60, 32, 52, 34, 45, 34, 31, 39, 22) },
   'beach-dog': { name: 'the dog', at: [0.63, 0.48], outline: outline(46, 32, 52, 35, 57, 38, 62, 35, 64, 28, 70, 27, 77, 28, 77, 34, 74, 40, 73, 50, 74, 60, 73, 69, 69, 70, 66, 64, 64, 71, 59, 71, 56, 63, 54, 52, 52, 46, 48, 40) },
 };
-/** Skin a person looks at first. */
 const FACES: Readonly<Record<string, Box>> = {
   'portrait-curls': [0.53, 0.28, 0.67, 0.56], 'portrait-day': [0.53, 0.28, 0.67, 0.56], 'woman-dark-skin': [0.33, 0.27, 0.62, 0.58],
   'man-dark-skin': [0.31, 0.22, 0.69, 0.58], 'freckles-fair-skin': [0.29, 0.24, 0.7, 0.62], 'seaside-1960s': [0.53, 0.26, 0.58, 0.36],
 };
 
-/** Both halves show other things: near twins (two mugs on one table, two lamps on one desk) stay in the same half. */
 const DAMAGED: Readonly<Record<'work' | 'count', readonly string[]>> = {
   work: ['alpine-lake', 'bath-bottle', 'brunch', 'cat-bowl', 'cat-cushion', 'clay-mug', 'coral-shoe', 'green-sofa', 'cat-sneaker', 'desk-lamp', 'portrait-curls', 'mug-spoon', 'linen-lamp', 'ribbed-vase', 'woman-dark-skin'],
   count: ['beach-dog', 'box-sneakers', 'candle-fur', 'cat-basket', 'cat-candle', 'cat-lamp', 'cat-mug', 'city-rain', 'floor-backpack', 'freckles-fair-skin', 'knit-sneaker', 'man-dark-skin', 'navy-backpack', 'seaside-1960s', 'steel-bottle'],
@@ -51,7 +43,6 @@ const GOOD: Readonly<Record<'work' | 'count', readonly string[]>> = {
   count: ['candle-amber', 'sneaker', 'watch-desk', 'cream-headphones', 'blue-candle'],
 };
 
-/** Every fault in two strengths, taken in turn. */
 const FAULTS: Readonly<Record<Exclude<Kind, 'backlit' | 'two faults' | 'tint' | 'tint and haze' | 'tint and dark' | 'still too bright' | 'nothing wrong'>, readonly [Damage, Damage]>> = {
   'dark 1 stop': [{ gain: [0.5, 0.5, 0.5] }, { gain: [0.42, 0.42, 0.42] }],
   'yellow lamp': [{ gain: [1.3, 1, 0.5] }, { gain: [1.2, 1, 0.65] }],
@@ -88,9 +79,7 @@ export function lightCases(): Case[] {
   return cases;
 }
 
-/** A way a person takes: words to Ask (with a click on the thing if Ask wants one, or the named button of its answer), or a menu command. */
 export type Road = Readonly<{ say: string; then?: string; press?: string }> | Readonly<{ command: string }>;
-/** The first thing a person says to Ask about each fault. */
 export const FIRST_ROAD: Readonly<Record<Kind, (one: Case) => Road>> = {
   'dark 1 stop': () => ({ say: 'it’s too dark' }),
   'dark 2 stops': () => ({ say: 'it’s too dark' }),

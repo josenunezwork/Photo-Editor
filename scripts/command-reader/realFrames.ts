@@ -1,7 +1,3 @@
-/**
- * How real people put a wish, from `realFrames.txt`: `# command id`, then `people frame`, a frame with gaps like {thing},
- * or `people = word or pair`. No sentence of a person is in it; the gaps are filled here, from lists of our own.
- */
 import { readFileSync } from 'node:fs';
 import { sameAction, type Said } from './sentences';
 
@@ -15,7 +11,7 @@ const GAPS: Readonly<Record<string, readonly string[]>> = {
   words: 'Happy Birthday|Open Daily|Summer Sale|Team Lunch|Thank You|For Rent|The Millers|Room 4|Class of 2024|Welcome Home|Fresh Bread|No Parking'.split('|'),
 };
 
-export interface Frame extends Said { /** How often it is seen in one round: more when more people said it. */ readonly times: number }
+export interface Frame extends Said { readonly times: number }
 
 export function readRealFrames(): Frame[] {
   let id = '';

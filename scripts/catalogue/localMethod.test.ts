@@ -11,7 +11,6 @@ import * as runner from '@/lib/automation/generalImage/methodLocalRunner';
 // `sourceOwned` only skips the runner's defensive copy of the pixels, so it does not change the result; any other
 // option does and bypasses the memo. `memoStats` lets a case prove the memo is live (it silently went dead once).
 const memoStats = vi.hoisted(() => ({ hits: 0, misses: 0 }));
-// Cases that run the real runner on a real photo: alone they take up to ~25 s, more on a loaded Mac or a CI runner.
 const REAL_RUN_TIMEOUT_MS = 120_000;
 vi.mock('@/lib/automation/generalImage/methodLocalRunner', async importOriginal => {
   const original = await importOriginal<typeof import('@/lib/automation/generalImage/methodLocalRunner')>();
@@ -129,7 +128,6 @@ describe('catalogue keep-size after a smaller frame', () => {
   };
   const isKeepSize = (method: unknown) => (method as { artifact?: { whenTooSmall?: string } }).artifact?.whenTooSmall === 'keep-size';
   type RunResult = Awaited<ReturnType<typeof runner.runLocalMethod>>;
-  // Delegates every run to the real runner except the numbered call, so one stage's verdict can be replaced.
   const replaceRun = (callIndex: number, replace: (real: RunResult) => RunResult) => {
     const real = runner.runLocalMethod;
     let calls = 0;
@@ -222,7 +220,6 @@ describe('catalogue keep-size after a smaller frame', () => {
     const control = await prepareCatalogueMethod({ bytes, method: { ...method, artifact: {
       ...method.artifact, targetProfile: { ...method.artifact.targetProfile, width: edge, height: edge },
     } } });
-    // The control asks for the run the passing pass already made, so the memo must answer it.
     expect(memoStats.hits).toBe(hits + 1);
     if (result.status !== 'checks-passed' || control.status !== 'checks-passed') throw new Error('Missing candidate.');
     expect(result.candidate).toEqual(control.candidate);

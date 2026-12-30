@@ -30,7 +30,6 @@ const failuresOf = async (dist: string): Promise<string> => {
   finally { vi.restoreAllMocks(); }
 };
 
-// Each probe reuses a browser tab (ProbeTab), so these hold what a new browser context used to give for free.
 describe('chunk evaluation probes', () => {
   it('starts every probe without the globals, modules or local data of the one before', async () => {
     const leave = `

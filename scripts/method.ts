@@ -124,7 +124,7 @@ function requiredFlag(flags: ReadonlyMap<string, string>, name: string) {
   return value;
 }
 
-// Matches METHOD_BUDGET.maxUtf8Bytes in projectMethodSynthesis, the size the app lets a role method reach.
+// Must match METHOD_BUDGET.maxUtf8Bytes in projectMethodSynthesis.
 const ROLE_METHOD_FILE_MAX_BYTES = 250_000;
 
 async function readPortableMethod(path: string): Promise<unknown> {
@@ -136,14 +136,12 @@ async function readPortableMethod(path: string): Promise<unknown> {
   }
   const method: unknown = JSON.parse(text);
   const schema = typeof method === 'object' && method !== null && 'schema' in method ? method.schema : undefined;
-  // Only role methods may exceed the look limit.
   if (methodBytes.length > GENERAL_IMAGE_METHOD_PORTABLE_FILE_MAX_BYTES && schema !== 'project-role-method-v1') {
     throw new Error('Method file exceeds the size limit.');
   }
   return method;
 }
 
-/** Names a saved file this command cannot run instead of leaking an internal token. */
 function rejectUnrunnableMethodSchema(method: unknown): void {
   const schema = typeof method === 'object' && method !== null && 'schema' in method ? method.schema : undefined;
   if (typeof schema !== 'string') return;
@@ -223,7 +221,6 @@ async function main() {
     const { runAuditSetCommand } = await import('./catalogue/auditSet');
     try { await runAuditSetCommand(args); }
     catch (error) {
-      // Same refusal as `catalogue:prepare audit-set`: one message prefix and exit 2, not the generic exit 1 below.
       console.error('Catalogue preparation refused: ' + (error instanceof Error ? error.message : String(error)));
       process.exitCode = 2;
     }
@@ -435,7 +432,7 @@ async function main() {
   exit.accepted();
   const json = flags.has('--json');
   let resumed = 0;
-  // Everything a stopped run still needs is loaded before Ctrl+C is taken: a terminal's Ctrl+C also ends the compiler that loads modules here.
+  // Preload cleanup modules before installing the Ctrl+C handler: terminal Ctrl+C also kills the compiler that loads modules.
   const [{ continueMethodRun }, { noSharedLogoNote, shadowsLeftOutNote, smallPhotosNote }, { writeMethodProofSheet }, { secondOutlineForMethodRun }, escalation] = await Promise.all([
     import('./catalogue/methodContinue'), import('./catalogue/methodVerdict'), import('./catalogue/proofSheet'), import('./catalogue/methodSecondOutline'),
     flags.has('--escalate') ? import('./catalogue/methodEscalate') : null, import('@/lib/automation/generalImage/roleProgram'),
@@ -490,13 +487,11 @@ async function main() {
     console.log(JSON.stringify({ type: 'summary', ...totals, resumed, photos: receipt.rows.map(photoSummary),
       ...(proofSheet ? { proofSheet } : {}), ...(escalationPlan ? { escalationPlan } : {}), ...reviewed }));
   }
-  // Last, so it is the line a person is left with.
   for (const note of notes) console.error(note);
   if (secondLine) console.error(secondLine);
   process.exitCode = receipt.needsCheck ? 2 : 0;
 }
 
-/** Settles when the command has done everything, its exit code included; it never rejects. */
 export const ended: Promise<void> = review.run(main).catch(error => {
   exit.threw(error);
   console.error(error instanceof Error ? formatErrorMessage(error) : 'Method run failed.');

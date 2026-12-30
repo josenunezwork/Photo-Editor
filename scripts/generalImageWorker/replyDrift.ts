@@ -1,29 +1,15 @@
-/**
- * The reply's own colour drift: how far its levels sit from the photo's on ground it was never asked to change. An image
- * model returns the whole picture a few levels warmer, cooler or darker, and not evenly. Every rule that asks "did the
- * reply change this?" must judge the difference that is left after this one. A limit on the raw difference passes one
- * reply and refuses the next by a hair, for a colour shift nobody sees.
- */
-
 /** Box radius the levels are averaged over, so grain and carrier noise do not count as colour. */
 const MEAN_RADIUS = 3;
-/** Side of one measured tile, per 1024 of the long side. Each tile answers with the median of its ground. */
 const TILE_PER_1024 = 32;
-/** A tile answers only when at least this share of it is ground. */
 const TILE_GROUND = 0.25;
-/** Tiles to each side whose median is taken, so a shadow the reply lifted beside the zone is outvoted. */
 const TILE_REACH = 3;
-/** The drift at one place may differ from the whole picture's by this many levels; more is a change, not drift. */
 const LOCAL_LIMIT = 3;
 
 export interface ReplyDrift {
-  /** Reply minus photo, in levels, per channel and pixel. */
   readonly planes: readonly [Float32Array, Float32Array, Float32Array];
-  /** The middle of the drift over the whole ground, per channel. */
   readonly overall: readonly [number, number, number];
 }
 
-/** Box mean of `value(i)` over radius `r`, through an integral image. */
 export function boxMean(value: (i: number) => number, width: number, height: number, r: number): Float32Array {
   const w1 = width + 1, integral = new Float64Array(w1 * (height + 1)), out = new Float32Array(width * height);
   for (let y = 0; y < height; y++) {
@@ -42,7 +28,6 @@ export function boxMean(value: (i: number) => number, width: number, height: num
 
 const median = (values: number[]) => values.length ? values.sort((a, b) => a - b)[values.length >> 1]! : 0;
 
-/** Read outside `zone` only, on opaque ground: inside it the reply was asked to change the picture. */
 export function measureReplyDrift(input: Readonly<{ source: Uint8Array; generated: Uint8Array; zone: Uint8Array; width: number; height: number }>): ReplyDrift {
   const { source, generated, zone, width, height } = input;
   const ground = (i: number) => !zone[i] && source[i * 4 + 3] === 255;
@@ -58,7 +43,6 @@ export function measureReplyDrift(input: Readonly<{ source: Uint8Array; generate
   const one = (c: number): [Float32Array, number] => {
     const plane = boxMean(i => generated[i * 4 + c]! - source[i * 4 + c]!, width, height, MEAN_RADIUS);
     const overall = median(samples.flatMap(at => at.map(i => plane[i]!)));
-    // A pixel further off than drift can be was changed: counted in, a wide faint shadow would be taken for drift.
     const tiles = samples.map(at => {
       const drifted = at.map(i => plane[i]!).filter(value => Math.abs(value - overall) <= LOCAL_LIMIT);
       return drifted.length >= enough ? median(drifted) : NaN;

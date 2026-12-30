@@ -1,28 +1,19 @@
-/** Compares a mended photo with the photo as it was: fine detail, flat areas, halos and color, each apart. */
 import type { Pixels } from './detailDamage';
 
 export interface Reading {
-  /** Share of the true fine detail that is there, on edges and on texture: 1 is all of it, above 1 is drawn stronger than it was. */
   readonly edges: number;
   readonly texture: number;
-  /** What is there in texture and on edges but was not in the photo, in steps of 255. */
   readonly invented: number;
-  /** Grain left in the flat areas beyond the photo's own, in steps of 255; and color blotches there. */
   readonly grain: number;
   readonly blotches: number;
-  /** Dots of another color or tone left standing in calm places, per ten thousand pixels. */
   readonly specks: number;
-  /** Rims beside strong edges past the tones of the photo there (the worst fiftieth), in steps of 255. */
   readonly halo: number;
-  /** Change of color and of light over larger areas, in steps of 255. */
   readonly color: number;
-  /** How different it looks from the photo as it was: 0 is the same. */
   readonly apart: number;
 }
 
 type Plane = Float32Array;
 
-/** A Gaussian of `sigma`, sides held at the edge. */
 function soft(plane: Plane, width: number, height: number, sigma: number): Plane {
   const reach = Math.ceil(sigma * 3), weights = Float32Array.from({ length: 2 * reach + 1 }, (_, i) => Math.exp(-((i - reach) ** 2) / (2 * sigma * sigma)));
   const total = weights.reduce((a, b) => a + b, 0);
@@ -54,7 +45,6 @@ function planesOf({ data }: Pixels): readonly [tone: Plane, warm: Plane, green: 
   return [tone, warm, green];
 }
 
-/** What the comparison needs of the photo as it was, worked out once. */
 export interface Known { readonly width: number; readonly height: number; readonly tone: Plane; readonly fine: Plane; readonly colors: readonly Plane[]; readonly place: Uint8Array; readonly steep: Plane }
 const FLAT = 1, TEXTURE = 2, EDGE = 3, BESIDE = 4;
 
@@ -87,7 +77,6 @@ export function know(photo: Pixels): Known {
   return { width, height, tone, fine, colors, place, steep };
 }
 
-/** Two pictures are alike where their steepness is: the mean and the spread of that likeness (Xue and others, 2014) become one number. */
 function unlike(known: Known, tone: Plane): number {
   const steep = steepness(tone, known.width, known.height), calm = 170;
   let sum = 0, squares = 0, n = 0;
@@ -111,7 +100,6 @@ export function compare(known: Known, now: Pixels): Reading {
   const extra = (at: number) => { const { cross, own, now: all, n } = sums[at]!; return n > 500 ? Math.sqrt(Math.max(0, all - cross * cross / own) / n) : 0; };
   const flat = sums[FLAT]!;
   const grain = flat.n > 500 ? Math.sqrt(Math.max(0, flat.now - 2 * flat.cross + flat.own) / flat.n) : 0;
-  // Blotches are color that changes over a few pixels; what changes over many is a cast.
   let blotch = 0, blotchCount = 0, cast = 0, castCount = 0;
   const drifts = [less(tone, known.tone), ...colors.map((plane, c) => less(plane, known.colors[c]!))].map((plane, c) => {
     const wide = soft(plane, width, height, 12);
@@ -121,7 +109,6 @@ export function compare(known: Known, now: Pixels): Reading {
     if (place[i] === FLAT) { blotch += drifts[1]!.near![i]! ** 2 + drifts[2]!.near![i]! ** 2; blotchCount += 1; }
     if (i % 7 === 0) { cast += Math.sqrt(drifts.reduce((sum, { wide }) => sum + wide[i]! ** 2, 0)); castCount += 1; }
   }
-  // A dot is what a small blur leaves of a pixel far from its photo, where that photo is calm.
   const dots = [less(tone, known.tone), ...colors.map((plane, c) => less(plane, known.colors[c]!))].map((plane, c) => { const wide = drifts[c]!.wide; return soft(plane, width, height, 0.7).map((value, i) => value - wide[i]!); });
   let speck = 0, calm = 0;
   for (let i = 0; i < place.length; i += 1) {

@@ -344,7 +344,6 @@ function rgbToLab(r8: number, g8: number, b8: number): readonly [number, number,
 }
 
 function namedColourDirectionalChroma(L: number, a: number, b: number, colour: NamedRemovalColour): number {
-  // Measures positive projection along the named colour's CIE Lab axis matching service.ts chroma gates.
   switch (colour) {
     case 'red':
       return a > 0 && b > -10 && L > 12 && L < 95 ? a : 0;

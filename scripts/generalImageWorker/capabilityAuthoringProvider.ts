@@ -1,11 +1,3 @@
-/**
- * Model adapters for turn-by-turn `project-capability-v1` authoring (`POST /v1/capability/author`).
- *
- * Supports OpenAI Responses API (`openai`), Codex CLI (`codex-cli`), and Antigravity CLI (`agy-cli`).
- * Every adapter re-validates the strict turn request before any outbound byte, includes sample
- * thumbnails ONLY when `turn.shareThumbnails === true`, exposes zero image-generation or tool
- * authority, and returns structured `{ source, setReducerSource? }` proposals plus settled usage.
- */
 import { Buffer } from 'node:buffer';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
 import { isRecord } from '@/lib/guards';
@@ -103,7 +95,6 @@ export interface ParsedCapabilityProposal {
   readonly setReducerSource?: string;
 }
 
-/** Strict parser for the model's JSON proposal `{ source, setReducerSource? }`. */
 export function parseCapabilityAuthoringProposal(raw: unknown): ParsedCapabilityProposal | null {
   const rec = readExactDataRecord(raw, { required: ['source'], optional: ['setReducerSource'] });
   if (!rec || typeof rec.source !== 'string') return null;
@@ -162,7 +153,6 @@ function decodeDataUrlBytes(dataUrl: string): { readonly mimeType: 'image/png' |
   };
 }
 
-/** OpenAI Responses API adapter: text/JSON only, no image generation, preflight token/cost bound before paid dispatch. */
 export function createOpenAICapabilityAuthor(options: {
   readonly key: string;
   readonly fetcher?: typeof fetch;
@@ -317,7 +307,6 @@ export function createOpenAICapabilityAuthor(options: {
         return {
           proposal,
           actualMicros,
-          // The call records the name the provider sent; a reply from another model keeps the whole reservation.
           model: recordableModelName(responseModel ?? (redirected ? sentModel : null)) ?? model,
           exceededTokenLimits,
           ...(usage ? { usage } : {}),
@@ -332,7 +321,6 @@ export function createOpenAICapabilityAuthor(options: {
   };
 }
 
-/** Codex CLI subscription adapter (`OpenAI via Codex`); settles at $0 metered cost with nominal reservation. */
 export function createCodexCliCapabilityAuthor(options: {
   readonly executablePath?: string;
   readonly executableProfile?: CodexCliExecutableProfile;
@@ -400,7 +388,6 @@ export function createCodexCliCapabilityAuthor(options: {
   };
 }
 
-/** Antigravity CLI subscription adapter (`Google via Antigravity`); settles at $0 metered cost with nominal reservation. */
 export function createAgyCliCapabilityAuthor(options: {
   readonly executablePath?: string;
   readonly executableProfile?: AgyCliExecutableProfile;
@@ -465,7 +452,6 @@ export function createAgyCliCapabilityAuthor(options: {
         );
       }
       let proposal: unknown = null;
-      // A permission denial or any non-answer turn reads as no proposal.
       const extracted = result.receipt.permissionDenials > 0 ? null : readAgyAcpAnswer(result.stdout, result.expectedIds).text;
       if (extracted && extracted.length <= 65_536) {
         try { proposal = JSON.parse(extracted); } catch { /* Invalid JSON settles at $0 and returns proposal-rejected. */ }

@@ -41,7 +41,6 @@ function processExists(pid: number): boolean {
   catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
 }
 
-/** SQLite serializes admission across worker processes. The oldest committed ticket gets the next available slot. */
 export class WorkerComputePool {
   readonly slots: number;
   private readonly db: DatabaseSync;
@@ -115,14 +114,12 @@ export class WorkerComputePool {
       uncertain = error instanceof WorkerComputeCleanupUncertainError || error instanceof SamCleanupUncertainError;
       throw error;
     } finally {
-      // A running operation returns only after work has drained. Aborting a caller cannot release work still on the host.
       if (uncertain) this.db.prepare("UPDATE tickets SET state = 'uncertain' WHERE id = ?").run(id);
       else this.db.prepare('DELETE FROM tickets WHERE id = ?').run(id);
     }
   }
 
   private enter(id: number | bigint): boolean {
-    // One statement makes the capacity test and FIFO promotion atomic across processes.
     const promoted = this.db.prepare(`
       UPDATE tickets SET state = 'active'
       WHERE id = ? AND state = 'queued'
@@ -172,12 +169,10 @@ export class WorkerComputePool {
     `).all();
   }
 
-  /** The worker serializes its SAM child. Record its PID before waiting on it so an exited child can be reclaimed. */
   noteSamChild(pid: number): void {
     this.db.prepare("UPDATE tickets SET external_pid = ? WHERE owner = ? AND kind = 'sam' AND state = 'active'").run(pid, this.owner);
   }
 
-  /** Called only once Docker has verified that this worker's listening-port namespace contains no old jobs. */
   reconcileDocker(): void {
     this.transaction(() => {
       this.sweepDeadWorkers();
@@ -185,7 +180,6 @@ export class WorkerComputePool {
     });
   }
 
-  /** Called only once this worker's own runner has proved its own containers gone; it says nothing about any other worker's. */
   reclaimRecoveredDocker(): void {
     this.transaction(() => {
       this.db.prepare("DELETE FROM tickets WHERE owner = ? AND kind = 'docker' AND state = 'uncertain'").run(this.owner);
@@ -203,7 +197,6 @@ export class WorkerComputePool {
   }
 }
 
-/** Managed workers have private TMPDIRs. A stable per-user path keeps their host limit shared. */
 export function openHostWorkerComputePool(namespace: string, slots?: number): WorkerComputePool {
   const uid = process.getuid?.();
   if (uid === undefined) throw new Error('The host compute pool requires a local Unix user.');
@@ -230,7 +223,6 @@ export function runWorkerDockerBranch<T>(pool: WorkerComputePool, signal: AbortS
   return pool.run('docker', signal, () => workerCompute.exit(operation));
 }
 
-/** Provider adapters use this only around local work, outside network and CLI dispatch. */
 export function runWorkerRaster<T>(signal: AbortSignal, operation: () => T | Promise<T>): Promise<T> {
   const pool = workerCompute.getStore();
   if (pool) return pool.run('raster', signal, operation);

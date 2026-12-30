@@ -1,8 +1,3 @@
-/**
- * Test support: stand-in `agy` and `codex` executables for the look author's signed-in CLI adapters. Each one
- * answers `--version`, records what a turn received beside itself, and replies from `answer.txt` in the same
- * folder, so a test can change the reply between turns and read back exactly what was sent. No model is called.
- */
 import { createHash } from 'node:crypto';
 import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,14 +6,12 @@ export interface FakeMethodAuthorCli {
   readonly path: string;
   readonly profile: { readonly bytes: number; readonly sha256: string; readonly versionLine: string };
   setAnswer(text: string): Promise<void>;
-  /** One entry per turn that reached the executable. */
   turns(): Promise<readonly FakeMethodAuthorTurn[]>;
 }
 export interface FakeMethodAuthorTurn {
   readonly argv: readonly string[];
   readonly model?: string;
   readonly text: string;
-  /** Base64 image payloads in the order they were sent. */
   readonly images: readonly string[];
 }
 
@@ -48,10 +41,6 @@ ${body}
   };
 }
 
-/**
- * An ACP stdio server. The answer file selects the turn: `HANG` never replies, `TOOL` asks for a tool permission
- * before answering `{}`, `AUTH` exits as a signed-out CLI does, and anything else is sent back as the message.
- */
 export function installFakeAgyCli(root: string, versionLine = '9.9.9'): Promise<FakeMethodAuthorCli> {
   return install(root, 'fake-agy', versionLine, `
 const send = value => console.log(JSON.stringify({ jsonrpc: '2.0', ...value }));
@@ -75,7 +64,6 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 });`);
 }
 
-/** A one-shot `codex exec` stand-in: it writes the answer file to the `-o` path the runner names. */
 export function installFakeCodexCli(root: string, versionLine = 'codex-cli 9.9.9'): Promise<FakeMethodAuthorCli> {
   return install(root, 'fake-codex', versionLine, `
 let input = '';

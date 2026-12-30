@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 // @ts-check
-//   node scripts/gate/merge-branch.mjs <branch> [...]     merges each into the branch checked out here, in that order
-// When only the pin files (landingPins.mjs) conflict, takes main's copy of them and commits the merge.
-// Exit 0: every branch is merged. Exit 1: a merge stopped; one with conflicts stays open and its files are named.
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,7 +33,7 @@ function mergeBranch(root, branch) {
     git('-C', root, 'add', '--', file);
   }
   if (byHand.length) return `these files conflict, and the merge is left open:\n${byHand.map(file => `    ${file}`).join('\n')}\n  Resolve them, git add them, then git commit --no-edit`;
-  // Without strip, a commit that opens no editor keeps git's "# Conflicts:" lines in its message.
+  // Without --cleanup=strip, a --no-edit commit keeps git's "# Conflicts:" lines in its message.
   git('commit', '--no-edit', '--cleanup=strip');
   console.log(`${branch}: took main's copy of ${settled.join(' and ')}.`);
   return null;

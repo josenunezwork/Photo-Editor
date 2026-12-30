@@ -6,7 +6,6 @@ import { boundedGeminiJson } from './geminiProviderRouting';
 import { ANSWERED_AS_ANOTHER_MODEL_MESSAGE, answeredModelName, createAnsweredModelGuard, recordableModelName } from './answeredModel';
 
 const { reserveMicros } = PROJECT_METHOD_AUTHORING;
-/** A separate Responses route has no image broker, tools, task targets or implicit retry. */
 export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeof fetch }): MethodAuthorTransport {
   const fetcher = options.fetcher ?? fetch;
   const answered = createAnsweredModelGuard();
@@ -33,7 +32,6 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
         const headers = { Authorization: `Bearer ${options.key}`, 'Content-Type': 'application/json' };
         const post = async (endpoint: string, value: unknown, maximum = 512 * 1024) => {
           signal.throwIfAborted();
-          // Recheck immediately before each image-bearing send, including token-count preflight.
           prepareMethodAuthoringContract(admission, images, endpoint.endsWith('/input_tokens') ? 'preflight' : 'generation');
           if (endpoint.endsWith('/responses')) {
             await onPaidDispatch?.();
@@ -55,7 +53,6 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
         let actualMicros: number | null = null;
         let exceededTokenLimits = false;
         let usage: MethodAuthorUsage | undefined;
-        // Keep observed overages truthful; token limits are an admission bound, not a billing assertion.
         if (isRecord(raw) && responseModel && raw.service_tier === 'default' && isRecord(raw.usage)) {
           const details = raw.usage.input_tokens_details;
           const reported = details === undefined || isRecord(details) ? parseProviderUsage(raw.usage, model, 10_000_000, 10_000_000) : null;
@@ -73,7 +70,6 @@ export function createOpenAIMethodAuthor(options: { key: string; fetcher?: typeo
           const outputText = typeof raw.output_text === 'string' ? raw.output_text : Array.isArray(output) ? output.flatMap(item => isRecord(item) && item.type === 'message' && Array.isArray(item.content) ? item.content.flatMap(p => isRecord(p) && p.type === 'output_text' && typeof p.text === 'string' ? [p.text] : []) : []).join('') : '';
           if (closed && outputText.length <= 150000) { try { result = JSON.parse(outputText); } catch { /* The ledger settles reported usage even when the proposal is malformed. */ } }
         }
-        // The call records the name the provider sent; a reply from another model keeps the whole reservation.
         return { method: result, actualMicros, model: recordableModelName(responseModel ?? (redirected ? sentModel : null)) ?? model, exceededTokenLimits, ...(usage ? { usage } : {}) };
       } catch (error) {
         if (paidDispatch || error instanceof MethodAuthoringBeforePaidDispatch) throw error;

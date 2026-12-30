@@ -1,17 +1,8 @@
-/**
- * The synthetic pattern every file in `tests/fixtures/formats/` encodes, and the
- * expectations the scorer checks it against. Generated pixels only; no photographs.
- *
- * A 64×48 image (landscape, so a dropped orientation or a transposed decode is
- * visible in the size alone) split into four quadrants of distinct colours, so a
- * flip or a rotation moves a known colour to a known corner.
- */
 export const PATTERN_WIDTH = 64;
 export const PATTERN_HEIGHT = 48;
 
 export type Rgb = readonly [number, number, number];
 
-/** Top-left, top-right, bottom-left, bottom-right. */
 export const QUADRANT_COLOURS: readonly [Rgb, Rgb, Rgb, Rgb] = [
   [220, 40, 40],
   [40, 180, 60],
@@ -25,7 +16,6 @@ export function quadrantColour(x: number, y: number, width = PATTERN_WIDTH, heig
   return QUADRANT_COLOURS[bottom * 2 + right];
 }
 
-/** Straight RGBA8 pattern pixels. */
 export function patternRgba(width = PATTERN_WIDTH, height = PATTERN_HEIGHT): Uint8Array<ArrayBuffer> {
   const data = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y += 1) {
@@ -38,7 +28,6 @@ export function patternRgba(width = PATTERN_WIDTH, height = PATTERN_HEIGHT): Uin
   return data;
 }
 
-/** Points sampled by the scorer: the centre of each quadrant. */
 export function samplePoints(width = PATTERN_WIDTH, height = PATTERN_HEIGHT): readonly { x: number; y: number; expected: Rgb }[] {
   const xs = [Math.floor(width / 4), Math.floor((width * 3) / 4)];
   const ys = [Math.floor(height / 4), Math.floor((height * 3) / 4)];
@@ -48,9 +37,7 @@ export function samplePoints(width = PATTERN_WIDTH, height = PATTERN_HEIGHT): re
 export interface CorpusEntry {
   readonly file: string;
   readonly kind: string;
-  /** Mean absolute per-channel error allowed at the sample points (lossy codecs, CMYK and wide-gamut round trips). */
   readonly tolerance: number;
-  /** Layer count a layered format must open with; omitted for flat files. */
   readonly layers?: number;
 }
 

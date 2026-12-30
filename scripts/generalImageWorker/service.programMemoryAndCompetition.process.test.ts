@@ -25,9 +25,6 @@ import { createGeneralImageWorkerService, type GeneralImageComputeRunner, type G
 import { WorkerComputePool } from './computePool';
 import { GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 
-// The rank cases need a removal pair that reaches the pairwise ranker. Since cx/w5-tie, `compareRemovalDrafts` keeps the
-// incumbent at $0 when both drafts score clean, and both drafts on this synthetic panel do (penalty ~0.2), so those cases
-// turn only a 'clean' verdict into 'tie' and record every real verdict. The clean rule is pinned in removalDraftSignals.test.ts.
 const removalCompare = vi.hoisted(() => ({ cleanAsTie: false, decisions: [] as string[] }));
 vi.mock('@/lib/automation/generalImage/sources/removalDraftSignals', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/sources/removalDraftSignals')>();
@@ -146,7 +143,6 @@ function makePhotoAsset(options: {
   }
   const captions = options.captions ?? 0;
   if (captions >= 1) {
-    // Centered top-margin caption, clear of the outer border band and product.
     const cx0 = Math.round(width * 0.36);
     const cx1 = Math.round(width * 0.64);
     for (let y = 12; y < 20; y += 1) {
@@ -159,7 +155,6 @@ function makePhotoAsset(options: {
     }
   }
   if (captions >= 2) {
-    // Centered bottom-margin second caption, clear of the outer border band and product.
     const cx0 = Math.round(width * 0.36);
     const cx1 = Math.round(width * 0.64);
     for (let y = height - 20; y < height - 12; y += 1) {
@@ -420,35 +415,28 @@ describe('real loopback worker path: program memory safety, slider steering safe
       return { kept, snap };
     };
 
-    // 1. Keep with 'look' verdict MUST NOT admit to memory!
     reviewMode = 'look';
     const lookRes = await runAndKeep(darkPhoto1, 'Brighten the product.', true);
     expect(lookRes.kept.status).toBe('published');
     expect(memory.list()).toHaveLength(0);
 
-    // 2. Clean Keep on Photo 1 admits an unqualified entry (1 distinct photo -> NOT eligible for 0-plan-token reuse).
     reviewMode = 'clean';
     await runAndKeep(darkPhoto1, 'Brighten the product.');
     expect(memory.list()).toHaveLength(1);
     const planCountAfterPhoto1 = seenPlanRequests.length;
 
-    // Photo 2 still plans, with the symbolic steps and a static label.
     await runAndKeep(darkPhoto2, 'Brighten the product.');
     expect(seenPlanRequests.length).toBe(planCountAfterPhoto1 + 1);
     const photo2Plan = seenPlanRequests[seenPlanRequests.length - 1]!;
     expect(photo2Plan.layerProgram?.startingProgram?.intent[0]?.say).toBe(COPY.rememberedStep(1));
 
-    // Now qualified on 2 distinct photos!
     expect(memory.list()[0]?.qualifiedPhotoHashes).toHaveLength(2);
     const planCountAfterPhoto2 = seenPlanRequests.length;
 
-    // 4. Adversarial bright Photo 3: MUST NOT blast Photo 1's +1.0 EV at 0 plan tokens -> falls back to Plan!
     await runAndKeep(brightPhoto3, 'Brighten the product.');
     expect(seenPlanRequests.length).toBe(planCountAfterPhoto2 + 1);
     const planCountAfterBright = seenPlanRequests.length;
 
-    // 5. Moderately dim Photo 4: qualified memory runs at ZERO plan tokens with adapted scene-normalized EV,
-    //    AND when visual review flags 'look', recordFailure demotes it so the next run cannot auto-run at 0 tokens!
     reviewMode = 'look';
     const dimRes = await runAndKeep(dimPhoto4, 'Brighten the product.', true);
     expect(seenPlanRequests.length).toBe(planCountAfterBright);
@@ -456,7 +444,6 @@ describe('real loopback worker path: program memory safety, slider steering safe
     expect(memory.list()[0]?.consecutiveFailures).toBe(1);
     expect(memory.list()[0]?.failureCount).toBe(1);
 
-    // 6. Unrelated request on a plain-backdrop photo must NOT receive a startingProgram from the raised near-match bar.
     reviewMode = 'clean';
     const planCountBeforeUnrelated = seenPlanRequests.length;
     await runAndKeep(darkPhoto2, 'Recolour the jacket to emerald green.');
@@ -560,22 +547,18 @@ describe('real loopback worker path: program memory safety, slider steering safe
       return snap;
     };
 
-    // Qualify on 2 distinct single-caption warm-backdrop photos.
     await runAndKeep(warm1, [244, 224, 198]);
     await runAndKeep(warm2, [240, 220, 194]);
     expect(memory.list()).toHaveLength(1);
     expect(memory.list()[0]?.qualifiedPhotoHashes).toHaveLength(2);
     const plansAfterQual = planRequests.length;
 
-    // 1. Different backdrop colour (cool blue [194, 212, 238]): 0-plan-token memory MUST adapt to cool1's backdrop RGB, NOT warm1's [244, 224, 198]!
     const coolSnap = await runAndKeep(cool1, [194, 212, 238]);
     expect(planRequests.length).toBe(plansAfterQual);
     const coolOut = decodeGeneralImagePixels(coolSnap.candidates[coolSnap.candidates.length - 1]!.pixels)!;
-    // Check inside the cleaned top-center caption area (x=80, y=16): must match cool1's blue backdrop, not warm1's tan!
     const capOff = (16 * 160 + 80) * 4;
     expect(coolOut[capOff + 2]!).toBeGreaterThan(coolOut[capOff]! + 15);
 
-    // 2. Two-caption photo: selection='one' MUST NOT widen into a union of both captions -> falls back to Plan!
     await runAndKeep(twoCaptions, [210, 220, 232]);
     expect(planRequests.length).toBe(plansAfterQual + 1);
   });
@@ -653,7 +636,6 @@ describe('real loopback worker path: program memory safety, slider steering safe
     expect(beforeSteer.layerProgramVerdict?.doubts[0]?.note).toContain('Highlight edge');
     const callsBeforeSteer = gateSpy.mock.calls.length;
 
-    // 1. Slider nudge with passing deliveryGate MUST preserve the prior 'look' doubt (NEVER turn 'look' into 'clean').
     const okSteer = await controller.steerLayerProgram!({
       kind: 'adjust-param',
       layerId: 'tone-1',
@@ -670,7 +652,6 @@ describe('real loopback worker path: program memory safety, slider steering safe
     expect(afterSteer.candidates.at(-1)?.pixels).toMatchObject({ width: 144, height: 80 });
     expect(afterSteer.candidates.at(-1)?.pixels.rgbaBase64).not.toBe(beforeSteer.candidates.at(-1)?.pixels.rgbaBase64);
 
-    // 2. Slider nudge when deliveryGate fails on person-identity MUST veto (phase: 'partial', delivery: null).
     gateFail = true;
     const vetoedSteer = await controller.steerLayerProgram!({
       kind: 'adjust-param',

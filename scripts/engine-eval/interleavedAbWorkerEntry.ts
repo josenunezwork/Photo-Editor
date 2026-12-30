@@ -1,4 +1,3 @@
-// Copied into each exported arm by runInterleavedAb.ts. Probes the arm's actual packers before loading its worker.
 import { createHash } from 'node:crypto';
 import { readFile, realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -114,7 +113,6 @@ async function start() {
     const pair = await new Promise<string>(accept => process.once('message', value => accept(String(value))));
     process.disconnect?.();
     process.argv = [process.argv[0]!, 'scripts/engine-eval/interleavedAbTrialRunner.entry.ts', ...args, '--attach', pair];
-    // interleavedAbArms.ts copies this entry into each arm checkout at run time, so it is not in the tree.
     const trialRunner = join(dirname(fileURLToPath(import.meta.url)), 'interleavedAbTrialRunner.entry.ts');
     await import(/* @vite-ignore */ trialRunner);
     return;

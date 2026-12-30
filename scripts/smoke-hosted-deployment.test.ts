@@ -156,7 +156,6 @@ describe('smoke-hosted-functions', () => {
       });
 
       await expect(smokeHostedFunctions(environment, fetchImplementation)).resolves.toBeUndefined();
-      // 4 preflights + 4 unauthenticated-POST probes + 1 denied preflight + 1 webhook probe.
       expect(fetchImplementation).toHaveBeenCalledTimes(10);
     });
 

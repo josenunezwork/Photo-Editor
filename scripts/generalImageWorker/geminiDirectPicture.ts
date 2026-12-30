@@ -1,7 +1,3 @@
-/**
- * The call behind a direct picture: the person's words and their photo, as JPEG, to one fixed recipient, and the reply
- * laid into the photo (`laidInReply.ts`). No planner, no mask picture and no wording of ours beyond the place of a mark.
- */
 import { Buffer } from 'node:buffer';
 import { setImmediate } from 'node:timers/promises';
 import { DIRECT_PICTURE_SERVICE, directPictureWords } from '@/lib/automation/generalImage/directPicture';
@@ -36,20 +32,16 @@ import { admitImageRequest } from './postedImageRequests';
 
 const INTERACTIONS = IMAGE_ESCALATION_RECIPIENTS.gemini;
 const MODEL = DIRECT_PICTURE_SERVICE.model;
-/** Measured replies take 11 to 16 seconds. */
 const REPLY_TIMEOUT_MS = 90_000;
 const UPLOADED_AFTER_MS = 1_500;
 
 export interface GeminiDirectPictureOptions {
-  /** The image service's own door to Google, opened with the same key. */
   readonly google: GeminiInteractions;
-  /** Shared with that service, so one reply from another model stops both. */
   readonly answered: AnsweredModelGuard;
   readonly replyTimeoutMs?: number;
 }
 export type DirectPictureCall = (request: DirectPictureRequest, signal: AbortSignal) => Promise<GeneralImageServiceResult>;
 
-/** JPEG has no transparency: what is see-through is sent, and compared, as white. Fresh bytes; alpha is 255. */
 function onWhite(rgba: Uint8Array): Uint8Array {
   const flat = new Uint8Array(rgba);
   for (let at = 0; at < flat.length; at += 4) {
@@ -61,7 +53,6 @@ function onWhite(rgba: Uint8Array): Uint8Array {
   return flat;
 }
 
-/** Readies the photo for its reply, once: what was sent, with the photo's own transparency. */
 function layInto(photo: Uint8Array, original: Uint8Array, width: number, height: number): () => ReturnType<typeof prepareLayIn> {
   let ready: ReturnType<typeof prepareLayIn> | null = null;
   return () => {
@@ -77,7 +68,6 @@ const both = (one: LaidInRect | null, other: LaidInRect | null): LaidInRect | nu
   left: Math.max(one.left, other.left), top: Math.max(one.top, other.top), right: Math.min(one.right, other.right), bottom: Math.min(one.bottom, other.bottom),
 } : one ?? other);
 
-/** What a reply cost, and what the ledger is told about it. */
 interface Settled { readonly receipt: GeneralImageImageReceipt; readonly evidence: AdapterSettlementEvidence }
 interface Quote { readonly boundMicros: number; readonly reservedMicros: number; readonly disclosure: GeneralImageImageReceipt['disclosure'] }
 
@@ -95,14 +85,13 @@ const reported = (actual: NonNullable<ReturnType<typeof geminiImageActualCost>>,
   evidence: { quoteMicros: boundMicros, reportedUsage: { ...actual, costStatus: 'actual' } },
 });
 
-/** A reply that is an error: free where Google documents it (400 and 5xx without usage), else its usage, else one picture. */
 function settleError(status: number, payload: unknown, rawText: string | null, google: GeminiInteractions, quote: Quote): Settled {
   const usage = isRecord(payload) ? payload.usage ?? (isRecord(payload.error) ? payload.error.usage : undefined) : undefined;
   const ours = !isRecord(payload) || payload.model === undefined || isAnsweredAsModel(MODEL, payload.model);
   const actual = ours ? geminiImageActualCost(MODEL, usage, '2K') : null;
   if (actual) return reported(actual, quote);
   if (usage !== undefined) return atMost(quote, true);
-  // https://ai.google.dev/gemini-api/docs/billing: "If your request fails with a 400 or 500 error, you won't be charged".
+  // Google billing docs guarantee no charge only on 400 and 5xx errors; other 4xx statuses settle at the quote.
   if (status !== 400 && status < 500) return withoutPicture(quote);
   const upstreamFailure = google.failureOf(status, payload, rawText);
   const { reservedMicros, disclosure } = quote;
@@ -112,7 +101,6 @@ function settleError(status: number, payload: unknown, rawText: string | null, g
   };
 }
 
-/** A completed reply: its reported usage, or the whole bound when that cannot be read. */
 function settleReply(payload: unknown, quote: Quote): Settled {
   const usage = isRecord(payload) ? payload.usage : undefined;
   const ours = isRecord(payload) && isAnsweredAsModel(MODEL, payload.model);
@@ -160,7 +148,7 @@ export function createGeminiDirectPicture(options: GeminiDirectPictureOptions): 
       store: false, tools: [], generation_config: { thinking_level: 'minimal', tool_choice: 'none' },
       response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: '2K' },
     });
-    // Stop gets a turn before anything is recorded or sent.
+    // Yield so a pending Stop gets a turn before anything is recorded or sent.
     await setImmediate();
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     const markPosted = await admitImageRequest(INTERACTIONS, body);
@@ -179,7 +167,6 @@ export function createGeminiDirectPicture(options: GeminiDirectPictureOptions): 
     const upstream = new AbortController();
     const timer = setTimeout(() => { upstream.abort(); }, options.replyTimeoutMs ?? REPLY_TIMEOUT_MS);
     timer.unref?.();
-    // The wait is long; the photo's half of the lay-in is done in it, once the upload is through.
     const layIn = layInto(prepared.photo, prepared.pixels, width, height);
     const early = setTimeout(() => { try { layIn(); } catch { /* It is tried again, and its fault told, when the reply is in. */ } }, UPLOADED_AFTER_MS);
     early.unref?.();

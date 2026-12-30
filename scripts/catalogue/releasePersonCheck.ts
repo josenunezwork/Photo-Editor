@@ -23,55 +23,31 @@ import { LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 
 type Frame = { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
 
-/**
- * What the release-level person check found on one original about to be released:
- * - `clear`: the bundled person model found no person;
- * - `set-aside`: its mask lay on the product and SAM 3.1 confidently saw no person or animal (a selfie-model false alarm),
- *   or, where no SAM 3.1 is set up, the person model itself found no hair and no skin on a thing that stands free;
- * - `person`: a person is kept, so the photo is held as a lifestyle photo;
- * - `unavailable`: the check itself failed, so the photo is held rather than released unchecked.
- */
 export interface ReleasePersonReading {
   readonly verdict: 'clear' | 'set-aside' | 'person' | 'unavailable';
-  /** Share of the working frame the person mask covers. */
   readonly personShare?: number;
-  /** SAM 3.1's answer: true sees a person or live animal, null could not say. Absent when not asked (no mask, or no SAM). */
   readonly samSeesPerson?: boolean | null;
   readonly error?: string;
 }
 
-/** A reading worth keeping: the check answered, and SAM 3.1 did not fail to. */
 export const decisiveReading = (reading: ReleasePersonReading): boolean => reading.verdict !== 'unavailable' && reading.samSeesPerson !== null;
 
-/** The held reason a person reading gives a row, or null when the row may be released. */
 export function releasePersonHoldReason(reading: ReleasePersonReading | undefined): string | null {
   if (!reading) return null;
   return reading.verdict === 'person' ? LIFESTYLE_SOURCE_HOLD : reading.verdict === 'unavailable' ? 'person-check-unavailable' : null;
 }
 
 export interface ReleasePersonPorts {
-  /** The bundled person model on the Method's working grid (`openLocalPersonModel`). */
   readonly segmentPeople: LocalObjectModelPorts['segmentPeople'];
-  /** The object model's product plane; absent, a person mask cannot be measured against the product and is kept. */
   readonly segmentObject?: LocalObjectModelPorts['segmentObject'];
-  /** Whether SAM 3.1 confidently sees a person or live animal in the frame; null when it cannot say. */
   readonly samSeesPerson?: (source: Frame) => Promise<boolean | null>;
-  /** The second reading where there is no SAM 3.1. */
   readonly readBodyShare?: LocalObjectModelPorts['readBodyShare'];
 }
 
-/**
- * Below this share of the frame a person mask is a speck, not a hand: set aside when SAM 3.1 confidently sees no person
- * or animal. Measured: product specks 0.0012 (batchrun headphones2-v23); persons 0.128 to 0.887 (20 calibration photos).
- */
+// Measured: product specks ~0.0012 vs real persons 0.128-0.887 across 20 calibration photos.
+// Below 0.01 a person mask is treated as a speck and set aside when SAM sees no person or animal.
 export const RELEASE_PERSON_SPECK_SHARE = 0.01;
 
-/**
- * One original: the person model on the source, then Method's own corroboration (`withCorroboratedPeople`): a mask lying
- * almost wholly on the product is set aside only when SAM 3.1 confidently finds no person or animal. Without SAM the person
- * model is read again (`isThingAlone`); without the object model the mask keeps the hold. The models take no alpha channel, so a transparent photo is shown to them on
- * white: given its raw colours they saw the product on whatever is hidden under the clear pixels.
- */
 export async function readReleasePerson(original: Frame, ports: ReleasePersonPorts): Promise<ReleasePersonReading> {
   const source = hasTransparency(original.rgba)
     ? { width: original.width, height: original.height, rgba: flattenStraightAlphaOverColor(original.rgba, [255, 255, 255]) } : original;
@@ -81,8 +57,7 @@ export async function readReleasePerson(original: Frame, ports: ReleasePersonPor
   const area = people ? people.reduce((sum, value) => sum + Number(value >= 128), 0) : 0;
   if (!people || !area) return { verdict: 'clear' };
   const personShare = area / people.length;
-  // A shop's own cutout has no room behind it, so a speck there is print on the product, not somebody in a scene. SAM is
-  // not asked: it also answers yes to a printed animal (fish drawn on a box held a kit with nobody in it).
+  // Skip SAM on cutouts: SAM answers yes to printed animals on product packaging (such as fish drawn on a box).
   if (personShare < RELEASE_PERSON_SPECK_SHARE && isCutoutPhoto(original.rgba)) return { verdict: 'set-aside', personShare };
   const { segmentObject, readBodyShare } = ports;
   if (!segmentObject) return { verdict: 'person', personShare };
@@ -98,8 +73,6 @@ export async function readReleasePerson(original: Frame, ports: ReleasePersonPor
     });
     return { verdict: thing ? 'set-aside' : 'person', personShare };
   }
-  // SAM first: it answers in about 0.2 s where the object model takes about 5 s, and any answer but a confident "no"
-  // keeps the mask whatever the product measures, so the object model runs only when its measure can still matter.
   const samSeesPerson = await ports.samSeesPerson(source).catch(() => null);
   if (samSeesPerson !== false) return { verdict: 'person', personShare, samSeesPerson };
   // A speck SAM confidently calls no person is set aside wherever it lies (a 0.12% speck by a corner badge held a plain
@@ -108,10 +81,6 @@ export async function readReleasePerson(original: Frame, ports: ReleasePersonPor
   return { verdict: await keepsPerson(async () => samSeesPerson) ? 'person' : 'set-aside', personShare, samSeesPerson };
 }
 
-/**
- * SAM 3.1 asked for a person and an animal, read with Method's own confidence floor (`confidentExclusions`). It calls a
- * figurine an animal too, so an animal that is wholly a toy or sculpture is the product and does not count.
- */
 export async function samSeesPersonOrAnimal(port: MethodSamPort, source: Frame): Promise<boolean | null> {
   try {
     const { raster } = downscaleForSam(source);
@@ -133,7 +102,6 @@ export async function samSeesPersonOrAnimal(port: MethodSamPort, source: Frame):
   }
 }
 
-/** Reads one original at a time; a reading it cannot make is `unavailable`, never thrown. */
 export interface ReleasePersonReader {
   read(source: string): Promise<ReleasePersonReading>;
   close(): Promise<void>;
@@ -142,10 +110,6 @@ export interface ReleasePersonReader {
 const unavailable = (error: unknown): ReleasePersonReading =>
   ({ verdict: 'unavailable', error: error instanceof Error ? error.message.split('\n', 1)[0]! : String(error) });
 
-/**
- * The check over `sources` on up to `workers` readers at once, each taking the next photo as it finishes one. The map
- * lists the sources in the order given, whatever order the readers finished in, so the result equals a serial run.
- */
 export async function runReleasePersonPool(sources: readonly string[], workers: number,
   open: () => ReleasePersonReader): Promise<Map<string, ReleasePersonReading>> {
   const readings: ReleasePersonReading[] = [];
@@ -167,14 +131,8 @@ export async function runReleasePersonPool(sources: readonly string[], workers: 
   return new Map(sources.map((source, index) => [source, readings[index]!]));
 }
 
-/**
- * The person check in this process. Models load on first need: the object model only for a photo with a person mask,
- * SAM 3.1 only for a mask lying on the product. With `sharedSegmenter` (a worker's line to the parent's shared SAM 3.1 child)
- * no child of its own is started. With `lent` the models and the decoder are the caller's, already loaded, and stay open.
- */
 export function openReleasePersonReader(input: string, method: unknown, sharedSegmenter?: MethodSamPort, lent?: {
   readonly support: () => Promise<Pick<CatalogueSubjectSupport, 'segmenter' | 'objectModel'>>;
-  /** Runs the person model where it is loaded; absent, this process loads the bundled one. */
   readonly runModel?: LocalModelRun;
   readonly decoder: () => Promise<BrowserColorDecoder>;
 }): ReleasePersonReader {
@@ -196,7 +154,6 @@ export function openReleasePersonReader(input: string, method: unknown, sharedSe
   return {
     async read(source) {
       try {
-        // The file first: a photo that cannot be read fails on its own account, before any model is loaded.
         const bytes = new Uint8Array(await batchRead(join(input, source), 128 * 1024 ** 2));
         const { ports } = await (opened ??= open());
         const decoded = await decodeSourceSrgbOrRaw(bytes, lent?.decoder ?? (() => decoder ??= startBrowserColorDecoder()));
@@ -212,11 +169,6 @@ export function openReleasePersonReader(input: string, method: unknown, sharedSe
   };
 }
 
-/**
- * Parent to worker: a photo to read (`sharedSam`: SAM 3.1 is asked of the parent, not a child of the worker's own), or
- * the answer to a SAM 3.1 request the worker made while reading. Worker to parent: the reading, or a SAM 3.1 request
- * (`segment`) and its withdrawal (`segment-cancel`). A reading carries no `kind`.
- */
 export type WorkerRequest =
   | { readonly type: 'read'; readonly input: string; readonly method: unknown; readonly source: string; readonly sharedSam?: true }
   | { readonly type: 'segmented'; readonly id: number; readonly response: MethodSamResponse }
@@ -230,7 +182,6 @@ const isSegment = (message: WorkerMessage): message is WorkerSegment => 'kind' i
 const forkPersonWorker = () => fork(fileURLToPath(new URL('../../node_modules/vite-node/vite-node.mjs', import.meta.url)),
   [fileURLToPath(import.meta.url), '--release-person-worker'], { serialization: 'advanced', stdio: ['ignore', 'ignore', 'inherit', 'ipc'], execArgv: [] });
 
-/** A worker that exits this many times running without one answer is not started again: each start costs 35-45 s. */
 export const RELEASE_PERSON_WORKER_EXITS = 2;
 
 /**
@@ -244,7 +195,6 @@ export function forkReleasePersonReader(input: string, method: unknown, start: (
   let child: ChildProcess | undefined;
   let exited: Promise<void> = Promise.resolve();
   let exits = 0;
-  /** The photo being read, as the shared port's budget key: one fresh object per read, never the photo's bytes. */
   let job: object = {};
   const serve = (started: ChildProcess, port: SharedMethodSamPort) => {
     const segments = new Map<number, AbortController>();
@@ -303,17 +253,13 @@ export function forkReleasePersonReader(input: string, method: unknown, start: (
  * workers only help with a child per `RELEASE_PERSON_WORKERS_PER_CHILD` of them.
  */
 export const RELEASE_PERSON_MAX_WORKERS = 8;
-/** Workers per shared SAM 3.1 child: 4 (8 on two children was the fastest arm; 8 on one, and one each, were slower). */
 export const RELEASE_PERSON_WORKERS_PER_CHILD = SAM_PERSON_WORKERS_PER_CHILD;
 /**
  * One worker's person model and object model: 1,682 MB peak running both on a 4:5 1K photo, rounded up. Its SAM 3.1
  * is a shared child (`RELEASE_PERSON_SAM_BYTES`). Measured 2026-12-10 (`ps` RSS every 100 ms).
  */
 const RELEASE_PERSON_WORKER_BYTES = 1.75 * 1024 ** 3;
-/**
- * One shared SAM 3.1 child: 4.47-5.05 GiB peak `top` footprint (MPS memory included) across the w-samscale person arms
- * (2026-12-10), rounded up to a quarter GiB. It was 7 GiB (w-personsamshare: 6,908 MB RSS at load).
- */
+// One shared SAM 3.1 child peaked at 4.47-5.05 GiB including MPS memory, rounded up to 5.25 GiB.
 const RELEASE_PERSON_SAM_BYTES = 5.25 * 1024 ** 3;
 
 /**
@@ -328,25 +274,13 @@ export function releasePersonWorkerCount(jobs: number, count: number, available 
 
 type SubjectSupport = { readonly support: { readonly segmenter?: MethodSamPort }; close(): Promise<void> };
 export interface ReleasePersonCheckOptions {
-  /** Opens this process's subject support (`openCatalogueSubjectSupport`); tests substitute a fake SAM 3.1. */
   readonly openSupport?: (method: unknown) => Promise<SubjectSupport>;
   readonly fork?: () => ChildProcess;
   readonly workers?: number;
-  /** Workers per shared SAM 3.1 child (`shareMethodSegmenters`); the bench varies it, the release uses the default. */
   readonly perChild?: number;
-  /** Method's workers with their models still loaded, when a Method run came just before. */
   readonly kept?: KeptMethodWorkers;
 }
 
-/**
- * The release's person check over the originals about to be released, on `releasePersonWorkerCount` worker processes.
- * One worker, or one photo, reads in this process. On several workers this process keeps the one SAM 3.1 child they
- * all ask (`shareMethodSegmenters`, as Method's workers share theirs), started on the first request; without an
- * installed SAM 3.1 each worker reads as it always has.
- *
- * After a Method run its own open workers read instead (`kept`), so no model is loaded twice. A photo they give no
- * answer for, or that their SAM 3.1 could not judge, is then read as above on fresh models.
- */
 export async function runReleasePersonCheck(input: string, method: unknown, sources: readonly string[], jobs = 1,
   options: ReleasePersonCheckOptions = {}): Promise<Map<string, ReleasePersonReading>> {
   const { kept, ...fresh } = options;
@@ -378,7 +312,6 @@ export async function runReleasePersonCheck(input: string, method: unknown, sour
   }
 }
 
-/** A worker's end of the IPC channel: `process` in a forked worker; tests pass an in-process pair. */
 export interface ReleasePersonWorkerChannel {
   readonly connected: boolean;
   send(message: WorkerMessage, callback?: (error: Error | null) => void): unknown;
@@ -386,11 +319,6 @@ export interface ReleasePersonWorkerChannel {
   on(event: 'message', listener: (request: WorkerRequest) => void): unknown;
 }
 
-/**
- * The worker loop: reads each photo the parent sends, one at a time. A read marked `sharedSam` asks the parent for
- * SAM 3.1 over the channel (`segment`, answered by `segmented` or `segment-failed`); a request the reader aborts is
- * withdrawn (`segment-cancel`), and a refused one fails, which `samSeesPersonOrAnimal` reads as "cannot say".
- */
 export function serveReleasePersonWorker(channel: ReleasePersonWorkerChannel,
   open: (input: string, method: unknown, segmenter?: MethodSamPort) => ReleasePersonReader = openReleasePersonReader) {
   let reader: ReleasePersonReader | undefined;

@@ -1,21 +1,13 @@
-/**
- * How far a saved picture is from the one it was made of, as a person sees it. The two are taken apart into fine, middle and
- * broad detail; at each a difference counts by how much of it the eye still sees there, and less where the picture is busy
- * itself (grain hides a block, an even sky does not). Light and color apart. 1 is about where a person begins to see it at 100 %.
- */
-export interface Apart { readonly light: number; readonly color: number; readonly all: number; /** The same in the worst hundredth of the picture. */ readonly worst: number }
+export interface Apart { readonly light: number; readonly color: number; readonly all: number; readonly worst: number }
 
 const LEVELS = 5;
-/** What is just seen in each band, in OKLab, finest first: the eye is weak for the finest, and for color weaker still. */
 const SEEN_LIGHT = [0.022, 0.009, 0.006, 0.005, 0.006], SEEN_COLOR = [0.05, 0.02, 0.011, 0.007, 0.006];
-/** How much of what the picture has there itself has to be passed before a difference shows. */
 const HIDES = 0.3;
 const TILE = 32;
 
 interface Plane { readonly w: number; readonly h: number; readonly v: Float32Array }
 export interface Prepared { readonly width: number; readonly height: number; readonly bands: readonly (readonly Plane[])[]; readonly busy: readonly (readonly Plane[])[] }
 
-/** The room's light on the screen: without it a step from black to almost black would count as if everybody saw it. */
 const GLARE = 0.004;
 const LINEAR = Float32Array.from({ length: 256 }, (_, code) => { const v = code / 255; return (GLARE + (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)) / (1 + GLARE); });
 const ROOT = Float32Array.from({ length: 4097 }, (_, at) => Math.cbrt(at / 4096));
@@ -33,7 +25,6 @@ function planes(data: Uint8Array | Uint8ClampedArray, w: number, h: number): Pla
   return [L, a, b].map((v) => ({ w, h, v }));
 }
 
-/** 1 4 6 4 1 both ways. */
 function blur({ w, h, v }: Plane): Plane {
   const across = new Float32Array(v.length), out = new Float32Array(v.length);
   for (let y = 0; y < h; y += 1) {
@@ -50,14 +41,12 @@ function blur({ w, h, v }: Plane): Plane {
   return { w, h, v: out };
 }
 
-/** Every second pixel of an already blurred plane. */
 function halve({ w, h, v }: Plane): Plane {
   const hw = (w + 1) >> 1, hh = (h + 1) >> 1, out = new Float32Array(hw * hh);
   for (let y = 0; y < hh; y += 1) for (let x = 0; x < hw; x += 1) out[y * hw + x] = v[y * 2 * w + x * 2]!;
   return { w: hw, h: hh, v: out };
 }
 
-/** What each size of detail holds, finest first; the last holds the rest. */
 function split(plane: Plane): Plane[] {
   const bands: Plane[] = [];
   let now = plane;
@@ -76,7 +65,6 @@ export function prepare(data: Uint8Array | Uint8ClampedArray, width: number, hei
   return { width, height, bands, busy };
 }
 
-/** `data` has the size of the prepared original. */
 export function apart(known: Prepared, data: Uint8Array | Uint8ClampedArray): Apart {
   const now = planes(data, known.width, known.height).map(split);
   const across = Math.ceil(known.width / TILE), tiles = [0, 1].map(() => new Float64Array(across * Math.ceil(known.height / TILE)));
@@ -84,7 +72,6 @@ export function apart(known: Prepared, data: Uint8Array | Uint8ClampedArray): Ap
     const seen = channel ? SEEN_COLOR : SEEN_LIGHT, sum = tiles[channel ? 1 : 0]!;
     for (let level = 0; level < LEVELS; level += 1) {
       const { w, h, v } = known.bands[channel]![level]!, other = now[channel]![level]!.v, step = TILE >> level, floor = seen[level]!;
-      // Where the picture is lively in light, a difference in color hides too.
       const busy = known.busy[channel]![level]?.v, light = channel ? known.busy[0]![level]?.v : undefined;
       for (let y = 0; y < h; y += 1) {
         const row = ((y / step) | 0) * across;

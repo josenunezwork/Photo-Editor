@@ -100,7 +100,6 @@ function medianColor(image: RgbaImage): RGB {
   return [median(histograms[0]), median(histograms[1]), median(histograms[2])];
 }
 
-/** RMS of a five-point luminance Laplacian on the same pixel grid for each crop. */
 function edgeEnergy({ width, height, data }: RgbaImage): number {
   let sum = 0;
   for (let y = 1; y < height - 1; y += 1) {
@@ -114,7 +113,6 @@ function edgeEnergy({ width, height, data }: RgbaImage): number {
   return Math.sqrt(sum / Math.max(1, (width - 2) * (height - 2)));
 }
 
-/** The white catalogue backdrop provides a framing proxy for products that contrast with it. */
 function margins(image: RgbaImage, inset: number): Reading {
   const { width, height, data } = image;
   const cols = new Uint32Array(width);
@@ -128,7 +126,6 @@ function margins(image: RgbaImage, inset: number): Reading {
       }
     }
   }
-  // Ignore isolated dust without treating a dark studio backdrop as empty space.
   const rowHit = (n: number) => n >= Math.max(1, Math.ceil(width * 0.01));
   const colHit = (n: number) => n >= Math.max(1, Math.ceil(height * 0.01));
   const x0 = cols.findIndex(colHit);

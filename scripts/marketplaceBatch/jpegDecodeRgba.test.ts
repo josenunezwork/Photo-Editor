@@ -10,7 +10,6 @@ vi.mock('./jpegDecodeRgba', async importOriginal => {
   return { ...real, decodeJpegRgba: (...args: Parameters<typeof real.decodeJpegRgba>) => { calls.count++; return real.decodeJpegRgba(...args); } };
 });
 
-/** Counts `new Uint8Array(length)` calls of exactly `length` while `run` executes. */
 function countAllocations(length: number, run: () => void): number {
   const Original = globalThis.Uint8Array;
   let seen = 0;
@@ -19,7 +18,6 @@ function countAllocations(length: number, run: () => void): number {
   return seen;
 }
 
-// jpeg-js is the reference: decodeJpegRgba must return its exact bytes, or throw where it throws.
 function reference(bytes: Uint8Array, mb = 2048): { ok: true; width: number; height: number; data: Uint8Array } | { ok: false; error: string } {
   try { const r = jpeg.decode(bytes, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 100, maxMemoryUsageInMB: mb }); return { ok: true, width: r.width, height: r.height, data: r.data }; }
   catch (e) { return { ok: false, error: (e as Error).message }; }
@@ -37,15 +35,11 @@ function expectSame(bytes: Uint8Array, label: string, mb = 2048): void {
   } else if (!a.ok && !b.ok) expect(b.error, label).toBe(a.error);
 }
 
-/** Seeded generator (mulberry32) so the corpus is the same on every run. */
 function rng(seed: number): () => number {
   let s = seed >>> 0;
   return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-// 146 tiny synthetic files made once with Pillow and libjpeg-turbo's cjpeg (seed 20261210): baseline and progressive,
-// 4:4:4 / 4:2:2 / 4:2:0, 1x1 and odd sizes, greyscale, Adobe CMYK (transform 0) and YCCK (transform 2), RGB carrying an
-// Adobe transform 0 / 1 marker, restart intervals (cjpeg -restart, also with 2x1 and progressive), and two truncated files.
 const corpus = JSON.parse(readFileSync(new URL('./jpegDecodeRgba.corpus.json', import.meta.url), 'utf8')) as Record<string, string>;
 
 describe('decodeJpegRgba matches jpeg-js byte for byte', () => {
@@ -89,7 +83,6 @@ describe('decodeJpegRgba matches jpeg-js byte for byte', () => {
   });
 
   it('decodeSource reaches the vendored decoder and returns the same RGBA as jpeg-js', () => {
-    // The default JPEG backend is mozjpeg WASM (jpegWasmDecode.ts); this checks the jpeg-js route it falls back to.
     vi.stubEnv('GIMPSHOP_JPEG_DECODER', 'js');
     const names = Object.keys(corpus).filter(n => /^\d+-(rgb-s[012]-(base|prog)|grey-base)-(17x15|33x20)$/.test(n));
     expect(names.length).toBeGreaterThanOrEqual(6);

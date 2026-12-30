@@ -282,7 +282,6 @@ describe('catalogue source consistency and correction', () => {
 
   it('flattens plain and gradient studio sweeps to white while preserving contact shadows and multi-piece subjects', () => {
     const source = photo([242, 240, 236], [90, 55, 40], 20);
-    // Add a second product piece and a soft contact shadow under both pieces.
     for (let y = 25; y < 55; y++) for (let x = 58; x < 78; x++) source.rgba.set([90, 55, 40, 255], (y * 100 + x) * 4);
     for (let y = 60; y < 65; y++) for (let x = 20; x < 50; x++) source.rgba.set([220, 218, 214, 255], (y * 100 + x) * 4);
     const matte = cutout(source);
@@ -296,7 +295,6 @@ describe('catalogue source consistency and correction', () => {
     expect(result.operations.backgroundMethod).toBe('shadow-preserving-field');
     expect(result.grades.background).toMatchObject({ applied: true, confidence: 'medium' });
     expect([...result.image!.rgba.slice(0, 4)]).toEqual([255, 255, 255, 255]);
-    // Verify the contact shadow remains darker than white underneath the placed first piece rather than being erased.
     let darkestShadow = 255;
     for (let y = 60; y < 76; y++) for (let x = 15; x < 45; x++) {
       const r = result.image!.rgba[(y * 100 + x) * 4]!;
@@ -304,7 +302,6 @@ describe('catalogue source consistency and correction', () => {
     }
     expect(darkestShadow).toBeLessThan(248);
 
-    // Smooth warm lighting falloff exceeding global border threshold is recognized as a plain sweep and flattened to white.
     const gradient = photo([252, 240, 226], [85, 110, 65], 32);
     for (let y = 0; y < 80; y++) for (let x = 0; x < 100; x++) {
       if (x >= 32 && x < 62 && y >= 20 && y < 60) continue;
@@ -351,7 +348,6 @@ describe('catalogue source consistency and correction', () => {
     const size = 400, rgba = new Uint8Array(size * size * 4), smooth = (v: number) => { const t = Math.max(0, Math.min(1, v)); return t * t * (3 - 2 * t); };
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const dim = 40 * Math.exp(-(((x - 360) / 70) ** 2) - ((y - 220) / 80) ** 2);
-      // White cloth between dark parts; its right side melts into the darker backdrop.
       const cloth = y >= 180 && y < 300 && x >= 110 ? smooth((290 - x) / 30) : 0;
       const dark = x >= 110 && x < 270 && y >= 90 && y < 350 && (y < 180 || y >= 300);
       rgba.set(dark ? [60, 40, 40, 255] : [Math.round(238 - dim - 16 * cloth), Math.round(239 - dim - 13 * cloth), Math.round(235 - dim - 4 * cloth), 255], (y * size + x) * 4);
@@ -384,7 +380,6 @@ describe('catalogue source consistency and correction', () => {
 
   it('normalizes plain-sweep background while retaining full-frame placement when a subject touches the source border', () => {
     const hanging = photo([232, 230, 236], [40, 35, 35], 44);
-    // Extend a chain-like stem to the top frame border so shrinking to margin would sever it in mid-air.
     for (let y = 0; y < 20; y++) for (let x = 48; x < 52; x++) hanging.rgba.set([160, 130, 70, 255], (y * 100 + x) * 4);
     const matte = cutout(hanging);
     const m = measure(hanging, matte);
@@ -394,7 +389,6 @@ describe('catalogue source consistency and correction', () => {
     expect(result.grades.framing.applied).toBe(false);
     expect(result.status).toBe('corrected-partly');
     expect(result.withheld).toContain('Full frame retained on normalized white background: subject touches source border');
-    // This target gives the subject-bounds layout >2x enlargement but the retained frame only 1.5x.
     const larger = correct(hanging, setTarget([m, m]), { ...policy, width: 150, height: 150 }, matte, m);
     expect(larger.operations.transform.scale).toBe(1.5);
     expect(larger.operations).toMatchObject({ enlargement: 1.5 });
@@ -720,7 +714,6 @@ describe('non-mark foreground frame containment', () => {
 
 describe('catalogue --keep-tone', () => {
   it('leaves every solid product pixel as it was on a gray sweep, whatever the peers ask for', () => {
-    // A mid-gray backdrop, a soft cast shadow that the sweep counts as product, and a crisp pale gray product.
     const size = 200, rgba = new Uint8Array(size * size * 4).fill(255);
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const inside = x >= 70 && x < 130 && y >= 60 && y < 130;
@@ -734,10 +727,8 @@ describe('catalogue --keep-tone', () => {
     expect(kept.operations).toMatchObject({ mode: 'plain-background', exposureEv: 0 });
     const at = (x: number, y: number) => [...kept.image!.rgba.slice((Math.round(y * scale + translateY) * 200 + Math.round(x * scale + translateX)) * 4).slice(0, 3)];
     for (const [x, y] of [[80, 70], [100, 95], [120, 120], [100, 122]] as const) expect(at(x, y)).toEqual([150, 150, 152]);
-    // On a gray backdrop the switch cannot prove that no pale part went white, so a person is asked to look.
     expect(kept.status).toBe('corrected-partly');
     expect(kept.withheld).toContain(KEEP_TONE_UNSURE_REASON);
-    // The shadow still fades into the white backdrop instead of keeping its gray outline.
     expect(at(100, 152)[0]).toBeGreaterThan(rgba[(152 * size + 100) * 4]! + 20);
   });
 });

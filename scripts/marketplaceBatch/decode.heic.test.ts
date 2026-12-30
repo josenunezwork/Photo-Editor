@@ -1,8 +1,3 @@
-/**
- * HEIC/HEIF in the batch decoder: the container sniff, the header size read for the folder canvas, and the
- * route through the editor's own `decodeHeic`. The decoder is stood in for the routing cases; one case decodes a
- * tiny synthetic flat-colour HEIC (made with heif-enc from a generated 64x48 PNG) through the real libheif.
- */
 import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
 import { iccProfileForNclx } from '@/lib/image/nclxColorProfile';
@@ -19,7 +14,6 @@ vi.mock('@/lib/image/foreignImageDecode', async importOriginal => {
 const { decodeSourceSrgb, heicHeaderSize, sniffHeic } = await import('./decode');
 const { ForeignImageDecodeError } = await import('@/lib/image/foreignImageDecode');
 
-/** 64x48 flat (200, 60, 40), HEVC quality 90. Synthetic: no photo content. */
 const FLAT_HEIC = Buffer.from('AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAX1tZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAAA5waXRtAAAAAAABAAAAImlsb2MAAAAAREAAAQABAAAAAAGhAAEAAAAAAAAAHgAAACNpaW5mAAAAAAABAAAAFWluZmUCAAAAAAEAAGh2YzEAAAAA/WlwcnAAAADdaXBjbwAAAHZodmNDAQNwAAAAAAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQAqQgEBA3AAAAMAkAAAAwAAAwAeoCCBBZbq5Ka5uAhoMCAAAAMAIAAAAwAhYgABAAZEAcFzwIkAAAATY29scm5jbHgAAQANAAaAAAAAFGlzcGUAAAAAAAAAQAAAAEAAAAAoY2xhcAAAAEAAAAABAAAAMAAAAAEAAAAAAAAAAv////AAAAACAAAAEHBpeGkAAAAAAwgICAAAABhpcG1hAAAAAAAAAAEAAQWBAgMFhAAAACZtZGF0AAAAGigBrwY4iS58L+5cf//+XT/Zf0Z5MzUwnOM/', 'base64');
 
 const box = (type: string, body: Uint8Array) => {
@@ -36,7 +30,6 @@ const ispe = (width: number, height: number) => {
   new DataView(body.buffer).setUint32(8, height);
   return box('ispe', body);
 };
-/** An ftyp box with the given brands, then the given boxes (enough header for the sniff and the size read). */
 const heif = (brands: readonly string[], ...rest: Uint8Array[]) => {
   const ftyp = box('ftyp', ascii(brands[0]! + '\0\0\0\0' + brands.slice(1).join('')));
   return new Uint8Array(Buffer.concat([ftyp, ...rest]));
@@ -61,7 +54,6 @@ describe('batch decoder HEIC', () => {
 
   it('reads the header size from the largest ispe property, so thumbnails and tiles do not win', () => {
     expect(heicHeaderSize(heif(['heic', 'mif1'], box('meta', new Uint8Array(Buffer.concat([ispe(320, 240), ispe(4032, 3024), ispe(512, 512)])))))).toEqual({ width: 4032, height: 3024 });
-    // The coded size: HEVC pads 48 rows to one 64 px block and the file crops it back (clean aperture) on decode.
     expect(heicHeaderSize(FLAT_HEIC)).toEqual({ width: 64, height: 64 });
     expect(heicHeaderSize(heif(['heic', 'mif1']))).toBeNull();
     expect(heicHeaderSize(heif(['avif', 'mif1'], ispe(10, 10)))).toBeNull();
@@ -95,7 +87,6 @@ describe('batch decoder HEIC', () => {
     if (!result.ok) throw new Error(result.reason);
     expect(result.source).toMatchObject({ format: 'heic', width: 2, height: 2, orientation: 1, alphaInput: false });
     expect(result.source.colorProfile).toBeTruthy();
-    // P3 green lies outside sRGB: the converted red channel is pushed to 0 and green rises.
     expect(result.source.rgba[0]).toBe(0);
     expect(result.source.rgba[1]).toBeGreaterThan(200);
   });

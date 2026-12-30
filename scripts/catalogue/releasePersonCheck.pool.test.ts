@@ -18,7 +18,6 @@ function fakeReaders(fail?: string) {
     return {
       async read(source) {
         state.reads++; state.inFlight++; state.maxInFlight = Math.max(state.maxInFlight, state.inFlight);
-        // Later photos finish first, so the map order cannot come from completion order.
         await new Promise(resolve => setTimeout(resolve, 20 - source.length));
         state.inFlight--;
         if (source === fail) throw new Error('reader crashed\n at stack');
@@ -42,7 +41,6 @@ describe('release person check pool', () => {
     expect(parallel.state).toMatchObject({ opened: 3, closed: 3, maxInFlight: 3, reads: sources.length });
     expect([...many.keys()]).toEqual(sources);
     expect([...many.entries()]).toEqual([...one.entries()]);
-    // Each photo carries its own reading, not a neighbour's.
     expect([...many.entries()]).toEqual(sources.map(source => [source, reading(source)]));
   });
 
@@ -75,7 +73,6 @@ describe('release person check pool', () => {
 describe('an animal in the photo', () => {
   const SIZE = 64;
   const source = { width: SIZE, height: SIZE, rgba: new Uint8Array(SIZE * SIZE * 4).fill(255) };
-  /** One detection over columns `x0` to `x1` of the top half. */
   const seen = (x0: number, x1: number, score = 0.9) => ({ score, alpha8Base64: bytesToBase64(Uint8Array.from({ length: SIZE * SIZE },
     (_, i) => i < SIZE * SIZE / 2 && i % SIZE >= x0 && i % SIZE < x1 ? 255 : 0)) });
   const sees = (byNoun: Record<string, ReturnType<typeof seen>[]>) =>
@@ -99,7 +96,6 @@ describe('an animal in the photo', () => {
 describe('something taken for a person, with no second model', () => {
   const SIZE = 100, thing = (x0: number) => Uint8Array.from({ length: SIZE * SIZE }, (_, i) => (i % SIZE >= x0 && i % SIZE < 60 && i > 20 * SIZE && i < 80 * SIZE ? 255 : 0));
   const source = { width: SIZE, height: SIZE, rgba: new Uint8Array(SIZE * SIZE * 4).fill(255) };
-  /** `bodies`: hair and skin in the photo, then in the cut-out alone. */
   const verdict = async (x0: number, ...bodies: number[]) => (await readReleasePerson(source, {
     segmentPeople: async () => thing(x0), segmentObject: async () => ({ width: SIZE, height: SIZE, alpha: thing(x0) }), readBodyShare: async () => bodies.shift()! })).verdict;
 

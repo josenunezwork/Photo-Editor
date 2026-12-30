@@ -12,7 +12,6 @@ export function buildBaselineFromAnalysis(analysis, commit, nodeVersion, zlibVer
     chunksByStem[key] = (chunksByStem[key] ?? 0) + c.gzipBytes;
   }
 
-  // Round source attribution to integer bytes for deterministic, compact storage
   const roundMap = (m) => {
     const entries = Object.entries(m)
       .map(([src, bytes]) => [src, Math.round(bytes)])

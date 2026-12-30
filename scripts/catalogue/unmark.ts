@@ -1,8 +1,3 @@
-/**
- * Removes a corner logo shared by at least three distinct photos in a folder, leaving every other pixel untouched.
- * Photos without the shared logo are copied byte for byte; photos where the corner around the logo is not a plain
- * background (or touches the product) are held instead of guessed. Runs on this device only.
- */
 import { readdir } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
@@ -30,7 +25,6 @@ const CORNERS: readonly BrandMarkCorner[] = ['bottom-right', 'bottom-left', 'top
 const SUPPORTED_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 const BASE_PAD = 4, FEATHER_PX = 3, JPEG_QUALITY = 95, SMALL_CACHE_MAX_BYTES = 48 * 1024 * 1024;
 const PW = BRAND_MARK_PATCH.width, PH = BRAND_MARK_PATCH.height;
-/** Raise when a change to what is learned or cleaned makes earlier results stale. */
 const UNMARK_VERSION = 'unmark-v1';
 const DAMAGED_REASON = 'The file cannot be read as a picture. It may be damaged.';
 
@@ -38,7 +32,6 @@ export interface UnmarkOptions { readonly input: string; readonly out: string; r
 export interface UnmarkPhotoReport { readonly file: string; readonly action: 'removed' | 'unchanged' | 'held'; readonly hadLogo: boolean; readonly corners: readonly BrandMarkCorner[]; readonly reason?: string }
 export interface UnmarkSummary { readonly leftOutPhotos: number; readonly total: number; readonly removed: number; readonly unchanged: number; readonly held: number; readonly hadLogo: readonly string[]; readonly leftOut: readonly string[]; readonly rows: readonly UnmarkPhotoReport[]; readonly out: string }
 
-/** Parses CLI flags for `catalogue:unmark`. Accepts `--in` (or `--input`), `--out`, and optional `--corner`. */
 export function parseUnmarkArgs(args: readonly string[]): UnmarkOptions {
   const given = new Map<string, string>(), flat: string[] = [];
   for (const arg of args) {
@@ -118,7 +111,6 @@ function countDistinctProducts(fingerprints: readonly Uint8Array[], indices: rea
   return count;
 }
 
-/** Resamples `box` to `PW × PH` RGBA (compositing alpha over white) and flags cells that stand out from the corner backdrop as ink. */
 function samplePatch(image: BrandMarkRaster, box: BrandMarkBox, backdropRgb?: readonly [number, number, number] | null) {
   const patch = new Uint8Array(PW * PH * 4), ink = new Uint8Array(PW * PH);
   let opaqueCells = 0;
@@ -177,10 +169,6 @@ function bestShiftedScore(a: Uint8Array, b: Uint8Array, inkA: Uint8Array, inkB: 
   return best;
 }
 
-/**
- * Walks an outer corner edge starting at the corner vertex (`samples[0]`) and keeps the longest smooth plain prefix
- * so a product shadow touching the far end of the corner window never hides a logo sitting on a plain corner.
- */
 function measureCornerEdgePrefix(samples: readonly (readonly [number, number, number])[], minPlainLen: number) {
   const n = samples.length;
   if (n < minPlainLen) return { plain: false, med: [255, 255, 255] as [number, number, number], slope: [0, 0, 0] as [number, number, number] };
@@ -212,7 +200,6 @@ function measureCornerEdgePrefix(samples: readonly (readonly [number, number, nu
 
 interface DetachedMark { readonly corner: BrandMarkCorner; readonly box: BrandMarkBox; readonly backdropRgb: readonly [number, number, number] | null }
 
-/** Finds detached corner mark candidates on any plain opaque corner (light, mid, dark or sweep) or transparent corner. */
 function proposeCornerCandidates(image: BrandMarkRaster, cornerFilter?: BrandMarkCorner): readonly DetachedMark[] {
   const { width, height, rgba } = image;
   const cw = Math.max(24, Math.round(width * BRAND_MARK_RULES.cornerWidth));
@@ -226,7 +213,6 @@ function proposeCornerCandidates(image: BrandMarkRaster, cornerFilter?: BrandMar
     const hSamples: [number, number, number][] = [], vSamples: [number, number, number][] = [];
     let edgeTotal = 0, edgeClear = 0, edgeOpaque = 0;
 
-    // Walk outward from the corner vertex (d = 0 at the vertex) so plain-prefix checks anchor at the corner itself.
     for (let d = 0; d < cw; d++) {
       const x = isRight(corner) ? width - 1 - d : d, p = (outerY * width + x) * 4;
       edgeTotal++;
@@ -272,7 +258,6 @@ function proposeCornerCandidates(image: BrandMarkRaster, cornerFilter?: BrandMar
     });
     if (!parts.length) continue;
 
-    // Cluster nearby detached strokes (e.g. separate letters of a bare-text wordmark) and pick the primary mark.
     const linkGap = Math.max(10, Math.round(u * 0.035));
     const parent = Int32Array.from({ length: parts.length }, (_, i) => i);
     const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]!]!; x = parent[x]!; } return x; };
@@ -360,7 +345,6 @@ function detectMarksOnWorking(working: BrandMarkRaster, templates: readonly Corn
         if (s.correlation >= BRAND_MARK_RULES.matchCorrelation && s.difference <= BRAND_MARK_RULES.matchDifference && s.correlation > bestCorr) { bestCorr = s.correlation; bestBox = cand.box; }
       }
     }
-    // Probe learned anchor placements so logos on busy corners or touching the product are caught and held.
     if (!bestBox) {
       for (const t of forCorner) for (const a of t.anchors) {
         const bw = Math.round(a.useMinEdge ? u * a.wf : working.width * a.wf), bh = Math.round(a.useMinEdge ? u * a.hf : working.height * a.hf);
@@ -418,7 +402,6 @@ function refineFullResBox(source: BrandMarkRaster, smallBox: BrandMarkBox, worki
   return tw >= mapped.width * 0.5 && th >= mapped.height * 0.5 ? { x: minX, y: minY, width: tw, height: th } : mapped;
 }
 
-/** True when the photo's frame border is predominantly transparent (cutout PNG/WebP). */
 function isTransparentCutout(working: BrandMarkRaster): boolean {
   const { width: w, height: h, rgba } = working, n = w * h;
   let borderTotal = 0, borderClear = 0, opaque = 0;
@@ -430,10 +413,6 @@ function isTransparentCutout(working: BrandMarkRaster): boolean {
   return borderTotal > 0 && borderClear >= borderTotal * 0.75 && opaque <= n * 0.92;
 }
 
-/**
- * Checks in a local neighborhood on `working` that foreground components overlapping `box` stay strictly inside `box`
- * (+6 working px slack) and never merge with the product or a nearby shadow/texture.
- */
 function isBoxLocallyDetached(working: BrandMarkRaster, source: BrandMarkRaster, box: BoxBounds, plane: LinearPlane | null): boolean {
   const { width: w, height: h, rgba } = working;
   const wx0 = Math.max(0, Math.floor(box.x0 * w / source.width)), wy0 = Math.max(0, Math.floor(box.y0 * h / source.height));
@@ -486,10 +465,6 @@ function fitBoundedPlane(xs: readonly number[], ys: readonly number[], rs: reado
 const evalPlane = (p: LinearPlane, x: number, y: number, c: 0 | 1 | 2) =>
   c === 0 ? p.mr + p.ar * (x - p.mx) + p.br * (y - p.my) : c === 1 ? p.mg + p.ag * (x - p.mx) + p.bg * (y - p.my) : p.mb + p.ab * (x - p.mx) + p.bb * (y - p.my);
 
-/**
- * Verifies the 3-px exterior ring and wider collar around `box` form a genuinely plain backdrop (flat, gradient, or
- * fine studio grain — never scenery, wood planks, fabric weave, or a touching product) and fits an outlier-trimmed plane.
- */
 function verifyRingAndFitFill(source: DecodedSource, working: BrandMarkRaster, box: BoxBounds, allBoxes: readonly BoxBounds[], transparentBackdrop: boolean): RingFillPlan {
   const { width, height, rgba } = source;
   const rx0 = Math.max(0, box.x0 - 3), ry0 = Math.max(0, box.y0 - 3), rx1 = Math.min(width, box.x1 + 3), ry1 = Math.min(height, box.y1 + 3);
@@ -552,7 +527,6 @@ function verifyRingAndFitFill(source: DecodedSource, working: BrandMarkRaster, b
     }
   }
 
-  // Fit on a wider verified-plain outer collar (skipping 2 px on JPEG) with 2.5σ outlier trimming for an untinted match.
   const innerSkip = source.format === 'jpeg' ? 2 : 0, outerSpan = source.format === 'jpeg' ? 12 : 10;
   const cx0 = Math.max(0, box.x0 - outerSpan), cy0 = Math.max(0, box.y0 - outerSpan), cx1 = Math.min(width, box.x1 + outerSpan), cy1 = Math.min(height, box.y1 + outerSpan);
   const ix0 = box.x0 - innerSkip, iy0 = box.y0 - innerSkip, ix1 = box.x1 + innerSkip, iy1 = box.y1 + innerSkip;
@@ -584,7 +558,6 @@ function verifyRingAndFitFill(source: DecodedSource, working: BrandMarkRaster, b
   return { ok: true, transparent: false, box, plane, grainStd };
 }
 
-/** Picks a verified-plain adjacent donor rectangle, preferring horizontal neighbors first so camera depth-of-field blur matches. */
 function findGrainDonor(source: BrandMarkRaster, box: BoxBounds, allBoxes: readonly BoxBounds[], plane: LinearPlane) {
   const { width, height, rgba } = source, bw = box.x1 - box.x0, bh = box.y1 - box.y0, gap = 4;
   const isClean = (r: BoxBounds) => {
@@ -611,7 +584,6 @@ function findGrainDonor(source: BrandMarkRaster, box: BoxBounds, allBoxes: reado
   return null;
 }
 
-/** Extracts zero-mean high-pass grain (pixel minus 15×15 local mean via prefix sums, clamped at ±2.5σ). */
 function extractHighPassGrain(source: BrandMarkRaster, rect: BoxBounds): Float32Array {
   const dw = rect.x1 - rect.x0, dh = rect.y1 - rect.y0, rad = Math.min(7, Math.floor(Math.min(dw, dh) / 3));
   const raw = new Float32Array(dw * dh * 3), horiz = new Float32Array(dw * dh * 3), grain = new Float32Array(dw * dh * 3);
@@ -756,7 +728,6 @@ function cleanPhotoCorners(source: DecodedSource, working: BrandMarkRaster, hits
   return { kind: 'removed' as const, cleanedRgba };
 }
 
-/** What one photo adds to the learning, small enough for its journal row. */
 interface CornerFacts { readonly fingerprint: Uint8Array; readonly candidates: readonly Omit<CornerCandidate, 'photo'>[] }
 const pack = (facts: CornerFacts): string => deflateRawSync(serialize(facts)).toString('base64');
 const unpack = (text: string): CornerFacts => deserialize(inflateRawSync(Buffer.from(text, 'base64'))) as CornerFacts;
@@ -817,7 +788,6 @@ export async function unmarkCatalogue(options: UnmarkOptions, say: (line: string
 
       const templates = canLearn ? learnCornerTemplates(candidates, fingerprints, corner) : [];
       if (!templates.length) say(corner ? `No shared logo in the ${corner} corner was found on at least 3 photos.` : 'No corner logo shared by at least 3 photos was found.');
-      // The logo is learned from the whole folder: one photo more or less can change what is done with every other.
       const logo = batchDigest(templates.map(({ anchors, corner: at, ink, patch }) => ({ anchors, at, ink: hash(ink), patch: hash(patch) })));
 
       const clean = async (file: string, bytes: Uint8Array, sha256: string): Promise<{ readonly report: UnmarkPhotoReport; readonly bytes?: Uint8Array }> => {

@@ -20,7 +20,6 @@ export function importedFiles(seeds, root = ROOT) {
         : specifier.startsWith('/src/') ? specifier.slice(1)
           : relative(root, resolve(root, dirname(file), specifier));
       const candidates = [path, ...['.ts', '.tsx', '.mjs', '.js', '.json', '/index.ts', '/index.tsx'].map(ext => path + ext)];
-      // Keep absent candidates too: a deleted dependency must still trigger its consumers.
       for (const candidate of candidates) {
         if (visited.has(candidate)) continue;
         visited.add(candidate);

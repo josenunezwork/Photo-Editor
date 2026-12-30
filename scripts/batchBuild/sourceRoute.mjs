@@ -1,7 +1,4 @@
 // @ts-check
-// How vite-node reads the source, in one place: the build asks this for every module and every import, a built worker asks
-// it for what the build could not know, and its settings are what the freshness check compares. No rule about which file
-// an import means may be written anywhere else in this folder.
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +31,6 @@ export function settingsDigest(config) {
     value === undefined ? 'undefined' : typeof value === 'function' || value instanceof RegExp ? String(value) : value)).digest('hex');
 }
 
-// Run by built.ts, which must not wait for a promise: prints the digest of the settings as they are now.
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { resolveConfig } = await import('vite');
   console.log(settingsDigest(await resolveConfig(settings(process.argv[2] ?? ''), 'serve')));

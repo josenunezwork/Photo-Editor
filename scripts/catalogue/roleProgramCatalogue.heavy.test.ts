@@ -92,12 +92,10 @@ describe('roleProgramCatalogue pool sizing, PNG encoding, and parallel streaming
     expect(await readFile(join(outParallel, 'set-summary.json'), 'utf8'))
       .toBe(await readFile(join(outSerial, 'set-summary.json'), 'utf8'));
 
-    // Held/outlier photo is isolated under needs-check/ and never in output root; staging is removed
     expect(await access(join(outParallel, '04-small-result.png')).then(() => true, () => false)).toBe(false);
     expect(await access(join(outParallel, 'needs-check', '04-small-result.png')).then(() => true, () => false)).toBe(true);
     expect(await access(join(outParallel, '.role-staging')).then(() => true, () => false)).toBe(false);
 
-    // Lazy raster getter decodes bit-identical RGBA pixels (maxAbsDiff === 0)
     for (let i = 0; i < serial.photos.length; i++) {
       const a = serial.photos[i]!.raster;
       const b = parallel.photos[i]!.raster;
@@ -185,7 +183,6 @@ describe('roleProgramBatch', () => {
     });
     const names = ['01-alpha.png', '02-beta.png', '03-corrupt.png', '04-gamma.png', '05-delta.png'];
 
-    // Reference: serial + pure-JS PNG encoder
     vi.stubEnv('GIMPSHOP_PNG_ENCODER', 'js');
     const outJsSerial = join(dir, 'out-js-serial');
     const serial = (await runRoleProgramBatch({
@@ -193,14 +190,12 @@ describe('roleProgramBatch', () => {
       dryRun: false, resume: false, log: () => {}, concurrency: 1,
     }))!;
 
-    // Parallel + pure-JS PNG encoder (PNG bytes must also be byte-identical to serial JS)
     const outJsParallel = join(dir, 'out-js-parallel');
     const parallelJs = (await runRoleProgramBatch({
       program, assets, destination: outJsParallel, names,
       dryRun: false, resume: false, log: () => {}, concurrency: 3,
     }))!;
 
-    // Parallel + default png-wasm encoder (decoded pixels must be bit-identical; PNG framing may differ)
     vi.unstubAllEnvs();
     const outWasmParallel = join(dir, 'out-wasm-parallel');
     const parallelWasm = (await runRoleProgramBatch({
@@ -218,7 +213,6 @@ describe('roleProgramBatch', () => {
     expect(parallelJs.photos.map(p => p.photoId)).toEqual(expectedOrder);
     expect(parallelWasm.photos.map(p => p.photoId)).toEqual(expectedOrder);
 
-    // Journal rows stay in exact sorted order across parallel runs
     const readKeys = async (root: string) => (await readFile(join(root, 'rows.ndjson'), 'utf8'))
       .trim().split('\n').map(line => (JSON.parse(line) as { key: string }).key);
     const expectedJournalKeys = ['@set', ...names];
@@ -226,7 +220,6 @@ describe('roleProgramBatch', () => {
     expect(await readKeys(outJsParallel)).toEqual(expectedJournalKeys);
     expect(await readKeys(outWasmParallel)).toEqual(expectedJournalKeys);
 
-    // Set summary and per-photo outputSha256 + decoded pixels match bit-for-bit
     expect(await readFile(join(outJsParallel, 'set-summary.json'), 'utf8'))
       .toBe(await readFile(join(outJsSerial, 'set-summary.json'), 'utf8'));
     expect(await readFile(join(outWasmParallel, 'set-summary.json'), 'utf8'))
@@ -251,7 +244,6 @@ describe('roleProgramBatch', () => {
       }
     }
 
-    // Resume reuses completed receipts without appending duplicate rows for succeeded photos
     const journalBeforeResume = await readFile(join(outWasmParallel, 'rows.ndjson'), 'utf8');
     const resumed = (await runRoleProgramBatch({
       program, assets, destination: outWasmParallel, names,
@@ -259,12 +251,10 @@ describe('roleProgramBatch', () => {
     }))!;
     expect(resumed.photos.map(p => p.outputSha256)).toEqual(parallelWasm.photos.map(p => p.outputSha256));
     const resumedKeys = await readKeys(outWasmParallel);
-    // Only the previously failed row (03-corrupt.png) retries on resume; all completed rows and @set are reused
     expect(resumedKeys.filter(k => k === '@set')).toHaveLength(1);
     expect(resumedKeys.filter(k => k === '01-alpha.png')).toHaveLength(1);
     expect(journalBeforeResume.length).toBeGreaterThan(0);
 
-    // CLI path through runCatalogue forwards --jobs
     const programPath = join(dir, 'program.json');
     await writeFile(programPath, JSON.stringify(program));
     const cliOut = join(dir, 'out-cli');

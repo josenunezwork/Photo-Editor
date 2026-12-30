@@ -7,7 +7,6 @@ import { inspectHostedDist } from './inspect-hosted-dist';
 
 const temporaryDirectories: string[] = [];
 
-/** A minimal hosted dist that passes every hosted check. */
 function hostedFixture(): string {
   const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-hosted-dist-'));
   temporaryDirectories.push(dist);

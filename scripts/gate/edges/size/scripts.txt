@@ -1,3 +1,2 @@
-2388 scripts/check-ui-contract.ts
+2087 scripts/check-bundle-budget.ts
 3158 scripts/local-ai-companion-plugin.ts
-4748 scripts/check-bundle-budget.ts

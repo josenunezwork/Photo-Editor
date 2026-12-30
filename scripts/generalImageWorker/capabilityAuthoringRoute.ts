@@ -168,7 +168,7 @@ export function createCapabilityAuthoringRoute(
         try {
           signal.throwIfAborted();
           await ensureDurableJournalDirectory(stateDirectory);
-          // Exclusive directory claim guarantees a confirmed runId is single-use across worker restarts.
+          // Exclusive mkdir (without recursive: true) guarantees a confirmed runId is single-use across worker restarts.
           await mkdir(directory, { mode: 0o700 });
         } catch (error) {
           if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
@@ -252,7 +252,6 @@ export function createCapabilityAuthoringRoute(
         try {
           await persistReceipt(directory, { calls: committedCalls, ledger });
         } finally {
-          // Recorded even when the receipt could not be written: the shared record is then the only trace of the call.
           await recordAuthoringCall(spendLog, 'capability-authoring', sent.runId, call, committedCalls);
         }
       };

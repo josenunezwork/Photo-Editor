@@ -65,7 +65,6 @@ describe('sealed local workflow', () => {
     const pin = sha256(json(scope)), review = { version: 1 as const, kind: 'web-delivery-review' as const, prepared: held, scopePin: pin, ids: [row.id] };
     expect(() => parseDecisions({ version: 1, kind: 'web-delivery-decisions', scopePin: pin, reviewPin: pin, examiner: 'Test only', acceptance: 'local-qa',
       items: [{ id: row.id, candidateSha256: null, decision: 'accept', fitted: true, native: true, rois: true, note: 'Test attempted promotion of an inexact hold.' }] }, review, pin, scope)).toThrow('acceptance-requires-selected-candidate-and-inspection');
-    // The injected failure goes through jpeg-js, so this block forces the JS encoder (encodeOutput reads the setting per call).
     vi.stubEnv('GIMPSHOP_JPEG_ENCODER', 'js');
     const originalEncode = jpeg.encode;
     const encode = vi.spyOn(jpeg, 'encode').mockImplementation((image, quality) => {

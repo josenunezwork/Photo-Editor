@@ -5,7 +5,6 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { createMethodFile } from './methodCreate';
 import { runCatalogueRelease } from './release';
 
-/** A drawn product: a banded box, `h` tall and 0.8h wide, centred on white. */
 function photo(edge: number, h: number) {
   const w = Math.round(h * 0.8), data = new Uint8Array(edge * edge * 4).fill(255);
   const x0 = Math.round((edge - w) / 2), y0 = Math.round((edge - h) / 2);
@@ -48,10 +47,9 @@ describe('release of products past the enlargement limit', () => {
       const stop = async (): Promise<never> => { throw new Error('stopped'); };
       await runCatalogueRelease({ input, out, concurrency: 1, jobs: 1 }, { prepare: stop, method: stop });
       const file = join(out, 'release-run.json'), saved = JSON.parse(await readFile(file, 'utf8'));
-      delete saved.spec.maxEnlargement; // exactly what main saved
+      delete saved.spec.maxEnlargement;
       await writeFile(file, JSON.stringify(saved));
       const error = await runCatalogueRelease({ input, out, concurrency: 1, jobs: 1 }, { prepare: stop, method: stop }).then(() => '', (e: Error) => e.message);
-      // Main resumes it (no refusal). The lane must refuse, and must not blame a Look the owner never touched.
       expect(error).not.toContain('Look or settings changed');
     } finally { await rm(root, { recursive: true, force: true }); }
   }, 60_000);

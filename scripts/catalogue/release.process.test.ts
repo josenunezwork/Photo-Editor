@@ -8,12 +8,10 @@ async function cli(args: string[]) {
   return promisify(execFile)(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/releaseCli.ts', ...args], { timeout: 90_000 })
     .then(result => ({ ...result, code: 0 }), (error: { code: number; stdout: string; stderr: string }) => error);
 }
-// A null exit code means the child was killed (the 90 s timeout, or a signal), not that it chose an exit code; say which.
 const why = (run: { code: number | null; stderr: string; signal?: string | null; killed?: boolean }) =>
   `signal=${run.signal ?? 'none'} killed=${run.killed ?? false}\n${run.stderr}`;
 
 it.concurrent('advertises the release command for --help and -h and exits one for invalid arguments', async () => {
-  // Four independent processes: start them together so the cost is one start-up, not four.
   const [help, shortHelp, late, invalid] = await Promise.all([
     cli(['--help']),
     cli(['-h']),
@@ -50,7 +48,6 @@ it.concurrent('dry-run prints frame and Look settings, summarises on stderr, and
     });
     expect(clean.stderr).toContain('Dry run: 1 photos, frame 2000x2000');
 
-    // Exit codes are an interface: a dry run exits 0 as it always has; the summary says what the real run would do.
     expect(skipped.code, why(skipped)).toBe(0);
     expect(JSON.parse(skipped.stdout)).toMatchObject({ dryRun: true, count: 1, skippedPhotos: 1 });
     expect(skipped.stderr).toContain('1 not read (the real run exits 2 for these)');

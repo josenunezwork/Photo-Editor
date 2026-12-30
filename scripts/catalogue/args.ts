@@ -74,17 +74,12 @@ export function parseArgs(argv: string[]): Options {
     only: [...new Set(only)], shard: match ? { index: Number(match[1]), count: Number(match[2]) } : null };
 }
 
-/** Pins the automatic Prepare session count (1–8) for a caller that must stay inside its own budget. */
 export const PREPARE_CONCURRENCY_ENV = 'GIMPSHOP_PREPARE_CONCURRENCY';
 /** Memory each editor session is sized at: measured about 3.5 GiB per extra session on 142 shop photos, plus headroom. */
 export const PREPARE_SESSION_BYTES = 4 * 1024 ** 3;
-/**
- * More sessions do not finish sooner: on an idle 30-core Mac Studio 8 took 21-24 s against 21 s for 4 (48 synthetic photos), and
- * on a busy 18-core MacBook 63 and 92 s against 74 s (96 photos), holding up to 31 GiB against 19 GiB (2026-12-23).
- */
+// Measured cap: 8 sessions did not beat 4 on 18- or 30-core Macs (21-24 s vs 21 s; 63-92 s vs 74 s) while raising peak RAM from 19 to 31 GiB.
 const PREPARE_AUTO_MAX = 4;
 
-/** What the automatic count reads; absent fields mean this machine now. Readers are called only on the automatic route. */
 export interface PrepareMachine {
   readonly parallelism?: () => number;
   readonly availableBytes?: () => number;
@@ -96,11 +91,6 @@ function sessionCount(name: string, value: number): number {
   return value;
 }
 
-/**
- * An explicit `--concurrency` wins, then the env pin, then the machine: one session per spare CPU and per
- * `PREPARE_SESSION_BYTES` of available memory, at most 4 and at least 1. Available memory is what the OS can hand
- * back (macOS `os.freemem()` leaves out reclaimable cache and reads a fraction of it), as the release sizing reads it.
- */
 export function prepareConcurrency(requested?: number, machine: PrepareMachine = {}): number {
   if (requested !== undefined) return sessionCount('--concurrency', requested);
   const pinned = (machine.env ?? process.env)[PREPARE_CONCURRENCY_ENV];

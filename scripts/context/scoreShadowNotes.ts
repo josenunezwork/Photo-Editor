@@ -1,8 +1,4 @@
-/**
- * Scores shadow notes against the person's later decisions, from a local JSON dump of the app's localStorage
- * (key -> value). Reads only the notes and group-decision keys; prints counts only, never stored values.
- * Usage: vite-node scripts/context/scoreShadowNotes.ts <dump.json> [--json <out.json>]
- */
+// Usage: vite-node scripts/context/scoreShadowNotes.ts <dump.json> [--json <out.json>]
 import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { readContextNotes } from '@/lib/automation/project/context/contextNotesStore';
@@ -38,7 +34,6 @@ export interface ScoreReport {
 
 const EMPTY = scoreShadowNotes([], []);
 
-/** Pure over the parsed dump. A malformed or empty dump gives zeros and a plain message. */
 export function scoreDump(dump: unknown): ScoreReport {
   const none = (message: string): ScoreReport => ({ message, score: EMPTY, notes: 0, decisions: 0, overrides: 'overrides: not in this dump' });
   if (!dump || typeof dump !== 'object' || Array.isArray(dump)) return none('The dump is not a key-to-value object; nothing scored.');
@@ -57,7 +52,6 @@ export function scoreDump(dump: unknown): ScoreReport {
     } catch { /* an unreadable key names no project */ }
   }
   for (const projectId of projects) {
-    // A job's updatedAt is its newest write, so an earlier note in it is dated late: that only ever drops a decision.
     for (const job of readContextNotes(projectId, () => storage).jobs) {
       for (const note of job.notes) notes.push({ ...note, recordedAt: job.updatedAt });
     }
@@ -105,7 +99,7 @@ export function run(argv: readonly string[], out: (line: string) => void = conso
     if (real(jsonPath) === real(path) || sameInode()) { out('Refusing to overwrite the source dump: --json must name a different file.'); return 2; }
   }
   let dump: unknown = null;
-  try { dump = JSON.parse(readFileSync(path, 'utf8')); } catch { /* scored as malformed below */ }
+  try { dump = JSON.parse(readFileSync(path, 'utf8')); } catch {}
   const report = scoreDump(dump);
   out(formatTable(report));
   if (jsonPath) writeFileSync(jsonPath, `${JSON.stringify(report, null, 2)}\n`);

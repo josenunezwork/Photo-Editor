@@ -19,7 +19,6 @@ export function parseVitestTune(value) {
   return parsed;
 }
 
-/** Returns a poolOptions object to merge over the wrapper's, or null when tuning is off. */
 export function vitestTunedPoolOptions(env = process.env) {
   const tune = parseVitestTune(env.GATE_VITEST_TUNE);
   if (!tune) return null;
@@ -29,7 +28,6 @@ export function vitestTunedPoolOptions(env = process.env) {
   };
 }
 
-/** Merges tuned options into a vitest config; returns the config untouched (same object) when off. */
 export function applyVitestTune(config, env = process.env) {
   const tuned = vitestTunedPoolOptions(env);
   if (!tuned) return config;

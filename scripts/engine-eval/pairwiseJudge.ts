@@ -39,7 +39,6 @@ function difference(a: RgbaImage, b: RgbaImage, width: number, height: number) {
   const magnitudes = new Uint8Array(a.width * a.height);
   const data = new Uint8Array(width * height * 4);
   for (let i = 3; i < data.length; i += 4) data[i] = 255;
-  // Pool native differences before shrinking the overview so changes smaller than one display pixel survive.
   for (let y = 0; y < a.height; y++) {
     for (let x = 0; x < a.width; x++) {
       const pixel = y * a.width + x;
@@ -56,7 +55,6 @@ function difference(a: RgbaImage, b: RgbaImage, width: number, height: number) {
     }
   }
 
-  // A sliding sum selects the maximum-energy native window with O(width) working space.
   const windowWidth = Math.min(PEAK_WINDOW, a.width);
   const windowHeight = Math.min(PEAK_WINDOW, a.height);
   const columns = new Uint32Array(a.width);

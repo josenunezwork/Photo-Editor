@@ -21,16 +21,16 @@ export const repoRoot = join(here, '..', '..');
 export const oxlintConfigPath = join(here, 'oxlintrc.json');
 export const oxlintRulesPath = join(here, 'oxlint-rules.txt');
 export const defaultOxlintBin = join(repoRoot, 'node_modules', '.bin', 'oxlint');
-// GIMPSHOP_LINT_BIN_DIR lets the test substitute recording fakes for the real binaries.
 const bin = (name) => join(process.env.GIMPSHOP_LINT_BIN_DIR ?? join(repoRoot, 'node_modules', '.bin'), name);
 
-/** Rules oxlint knows by name but eslint keeps: different semantics, or scoped to a subtree. */
 export const KEEP_IN_ESLINT = new Set([
   // `quotes` is a formatter rule oxlint does not implement; listed for documentation.
   'quotes',
   // Scoped blocks (src only, layering, per-directory options) and plugin rules.
   // oxlint reports 38 test-file findings eslint does not (measured 2026-12-10): stays in eslint.
   'no-unsafe-optional-chaining',
+  // Configured with `{ allowEmptyCatch: true }`, whereas oxlintrc.json carries severities only.
+  'no-empty',
   'no-restricted-imports',
   'no-restricted-syntax',
   'no-console',
@@ -43,8 +43,6 @@ const sevOf = (v) => {
   return s === 2 || s === 'error' ? 'error' : s === 1 || s === 'warn' ? 'warn' : 'off';
 };
 
-/** Parse `<plugin> <rule>` lines (the snapshot's format) into eslint name -> oxlint name. Only the eslint
- * and typescript plugins map onto rules eslint.config.js enables by those names. */
 export function parseOxlintRules(text) {
   const map = new Map();
   for (const line of text.split('\n')) {
@@ -61,7 +59,7 @@ export function parseOxlintRules(text) {
 export function oxlintImplemented(oxlintBin = defaultOxlintBin) {
   const r = spawnSync(oxlintBin, ['--rules', '--format', 'json'], { encoding: 'utf8' });
   let listed = [];
-  try { listed = JSON.parse(r.stdout ?? ''); } catch { /* reported below as an empty list */ }
+  try { listed = JSON.parse(r.stdout ?? ''); } catch {}
   const map = parseOxlintRules(Array.isArray(listed) ? listed.map((rule) => `${rule.scope} ${rule.value}`).join('\n') : '');
   if (map.size === 0) {
     throw new Error(`${oxlintBin} --rules listed no eslint/typescript rules (status ${String(r.status)}${r.error ? `, ${r.error.message}` : ''})`);
@@ -69,18 +67,15 @@ export function oxlintImplemented(oxlintBin = defaultOxlintBin) {
   return map;
 }
 
-/** The snapshot text for a rule map: one `<plugin> <rule>` line per rule, sorted. */
 export function formatOxlintRules(map) {
   const lines = [...map.values()].map((ox) => (ox.startsWith('typescript/') ? `typescript ${ox.slice('typescript/'.length)}` : `eslint ${ox}`)).sort();
   return `# oxlint --rules, eslint and typescript plugins only. Regenerate: node scripts/gate/lint.mjs --write-config\n${lines.join('\n')}\n`;
 }
 
-/** Names oxlint implements, from the committed snapshot (independent of node_modules). */
 export function oxlintSnapshot(path = oxlintRulesPath) {
   return parseOxlintRules(readFileSync(path, 'utf8'));
 }
 
-/** Effective repo-wide eslint rules (severity only) for a plain lower-layer source file. */
 export async function eslintRules() {
   const { ESLint } = await import('eslint');
   const cfg = await new ESLint({ cwd: repoRoot }).calculateConfigForFile(join(repoRoot, 'src/lib/probe.ts'));

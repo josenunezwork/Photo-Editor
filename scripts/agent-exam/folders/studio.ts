@@ -1,7 +1,3 @@
-/**
- * Builds the folders of the jobs from a few cut-out products and measures what came back. One page of a browser draws and
- * reads; nothing of the photo editor is in it. What a shot was built from is known, so its result can be judged by program.
- */
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
@@ -10,33 +6,23 @@ import { chromium, type Browser, type Page } from '@playwright/test';
 export type Rgb = readonly [number, number, number];
 export interface Shot {
   readonly file: string;
-  /** Files of the product folder: a cut-out as PNG, laid on the ground, or a whole photo. */
   readonly of: readonly string[];
   readonly size: readonly [number, number];
-  /** One color, or two from top to bottom. */
   readonly ground?: readonly string[];
-  /** The longer side of the product as a share of the frame, and where its middle lies. */
   readonly fill?: number;
   readonly at?: readonly [number, number];
-  /** Turns the product's color round the wheel, so that one shoe makes several. */
   readonly hue?: number;
-  /** Multiplies light, and each of red, green and blue: a dark room, a yellow lamp. */
   readonly light?: number;
   readonly cast?: Rgb;
   readonly shadow?: boolean;
   readonly logo?: boolean;
-  /** Ends in the middle of the file. */
   readonly damaged?: boolean;
 }
 export type Seen = Readonly<{
   width: number; height: number; kind: string; bytes: number;
-  /** Color of the four corners, and how far they lie apart. */
   ground: Rgb; uneven: number;
-  /** What differs clearly from the ground, as shares of the frame: left, top, right, bottom. */
   box: readonly [number, number, number, number] | null;
-  /** Mean color of the middle of that. */
   own: Rgb;
-  /** The bottom right corner, where the logo of the jobs stands: how much it differs from the ground. */
   corner: number;
   small: Readonly<{ width: number; height: number; data: Uint8ClampedArray }>;
 }>;
@@ -44,7 +30,6 @@ export type Seen = Readonly<{
 const PICTURE = /\.(?:jpe?g|png|webp|avif)$/iu;
 export const plain = (name: string): string => basename(name, extname(name)).normalize('NFC').toLowerCase();
 export const digest = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
-/** Every picture under a folder, without what starts with a dot. */
 export function picturesIn(folder: string): string[] {
   if (!existsSync(folder)) return [];
   return readdirSync(folder).filter((name) => !name.startsWith('.')).sort().flatMap((name) => {
@@ -101,7 +86,6 @@ export class Studio {
     return shot.damaged ? file.subarray(0, Math.round(file.length * 0.18)) : file;
   }
 
-  /** Null when no browser can open the file. */
   see(file: string): Promise<Seen | null> {
     const key = digest(file);
     if (!this.known.has(key)) this.known.set(key, this.read(file));
@@ -143,7 +127,6 @@ export class Studio {
   }
 }
 
-/** Mean difference of two pictures of one shape, 0 to 255, outside the corner where the logo stood when `butCorner`. */
 export function apart(a: Seen, b: Seen, butCorner = false): number {
   if (a.width !== b.width || a.height !== b.height) return 255;
   const { data, height, width } = a.small, u = Math.min(width, height); let sum = 0, n = 0;
@@ -153,11 +136,6 @@ export function apart(a: Seen, b: Seen, butCorner = false): number {
   }
   return sum / n;
 }
-/**
- * What of a picture is neither its product nor its own ground, and what of the product is missing, as shares of the
- * product. `ideal` is the same product, clean, on the same ground; both are laid over each other by their boxes.
- * A shadow is the ground made darker, and is allowed.
- */
 export function strayAndMissing(seen: Seen, ideal: Seen): { readonly stray: number; readonly missing: number } | null {
   if (!seen.box || !ideal.box) return null;
   const RIM = 4, isThing = (at: Seen, x: number, y: number): 0 | 1 | 2 => {
@@ -168,7 +146,6 @@ export function strayAndMissing(seen: Seen, ideal: Seen): { readonly stray: numb
     return most <= 1.02 && most - least < 0.045 ? 1 : 2;
   };
   const near = (at: Seen, x: number, y: number, is: (kind: number) => boolean) => { for (let dy = -RIM; dy <= RIM; dy += 2) for (let dx = -RIM; dx <= RIM; dx += 2) if (is(isThing(at, x + dx, y + dy))) return true; return false; };
-  /** Points of `from` that are surely not in `to`, by the boxes of both. */
   const only = (from: Seen, to: Seen, counts: (kind: number) => boolean) => {
     const [fl, ft, fr, fb] = from.box!, [tl, tt, tr, tb] = to.box!; let n = 0, all = 0;
     for (let y = 0; y < from.small.height; y += 1) for (let x = 0; x < from.small.width; x += 1) {
@@ -182,7 +159,6 @@ export function strayAndMissing(seen: Seen, ideal: Seen): { readonly stray: numb
   const stray = only(seen, ideal, (kind) => kind === 2), missing = only(ideal, seen, (kind) => kind > 0);
   return { stray: stray.n / missing.all, missing: missing.n / missing.all };
 }
-/** How far two colors lie apart for the eye (CIE76). Below 5 a person hardly sees it, above 15 it is another color. */
 export function colorsApart(a: Rgb, b: Rgb): number {
   const lab = (rgb: Rgb) => {
     const [r, g, bl] = rgb.map((byte) => { const v = byte / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }) as [number, number, number];

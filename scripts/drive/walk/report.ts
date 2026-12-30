@@ -1,4 +1,3 @@
-// report.md: what broke, worst first, with the shortest steps in plain words and the command that repeats it. Pure.
 import { FAULT_KINDS, FAULT_WORDS, type FaultKind } from './faults';
 import { sayStep, type WalkStep } from './steps';
 import type { WalkSetting } from './walker';
@@ -6,27 +5,20 @@ import type { WalkSetting } from './walker';
 export interface FaultRecord {
   readonly number: number;
   readonly signature: string;
-  /** The worst way it was met. */
   kind: FaultKind;
   readonly message: string;
   readonly place: string;
-  /** Times met, and minutes of walking until the first. */
   times: number;
   readonly firstMinute: number;
   readonly seed: number;
   readonly setting: Omit<WalkSetting, 'url'>;
-  /** Steps walked before it broke. */
   readonly walked: number;
   steps: readonly WalkStep[];
-  /** What was tried: whether it came back, and how often the shortest list broke when played again at the end. */
   repeats: boolean;
-  /** False until it has been tried again: a run that is stopped meanwhile must not say it did not come back. */
   tried?: boolean;
   broke: number;
   playedAgain: number;
-  /** Settings of the walks it was met in, such as "1280x720 dark". */
   readonly seenIn: string[];
-  /** The last picture of the window, in the fault's folder. */
   picture?: string;
 }
 
@@ -48,7 +40,6 @@ export interface WalkState {
   faults: FaultRecord[];
   slowest: SlowStep[];
   notes: Record<string, number>;
-  /** Why steps did nothing. */
   skips: Record<string, number>;
   kinds: Record<string, number>;
   nextSeed: number;

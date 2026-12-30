@@ -51,15 +51,12 @@ import { inThreadEncoder, releaseEncodePoolSize, startReleaseEncodePool, type Re
 //   5. Row Processing                                  — processRow renders, marks, qualifies and records one planned image.
 //   6. Batch Entry Point                               — Cohort options, bounded cleanup stages and runCatalogue for every batch mode.
 // Search for "── N." to jump. Readers that parse this file as text: none.
-// ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Revisions and Limits ──────────────────────────────────────────────────
 
 const REVISION = 'catalogue-prepare-v1';
-// Bump when shared rendering, encoding or QC can change a saved candidate or verdict.
 const RENDER_REVISION: number = 2;
 const EDITOR_SEPARATION_REVISION = 'editor-cutout-v1';
-// Revisit retained variants that may have used an out-of-bounds or overlapping mark.
 const ASPECT_MARK_SEPARATION_REVISION = 'editor-cutout-v1-aspect-mark-v1';
 const MAX_SOURCE_BYTES = 128 * 1024 ** 2;
 
@@ -112,7 +109,6 @@ function identityFor(
     ...(spec.mark && (spec.mark.mode === 'relative'
       || (spec.stages.separation === 'editor' && reviewsAspectVariantsSeparately(spec)))
       ? { markClearance: 'artwork-alpha-v1' } : {}),
-    // Absent for uncleaned rows, so their fingerprints and exact resumes stay as they were.
     ...(cleanedSourceSha256 ? { markCleanRevision: PREPARE_MARK_CLEAN_REVISION, cleanedSourceSha256 } : {}),
     sourceSha256,
     sourceError,
@@ -120,7 +116,6 @@ function identityFor(
     image: item.image,
     filenames: item.filenames,
   };
-  // Exact resumes can still validate the snapshot fingerprint written by older manifests.
   const fingerprintPayload: Record<string, unknown> = { ...shared, listing: item.listing };
   if (profile.comparableViewApproval) fingerprintPayload.comparableViewApproval = profile.comparableViewApproval;
   if (spec.stages.tone === 'match' && toneAdjustment) {
@@ -203,7 +198,6 @@ async function recoverAttempt(root: string, imageId: string, accept: (row: Image
     if (completed.imageId === imageId && completed.evidenceDirectory === relative(root, work) && await accept(completed)) return completed;
     return;
   }
-  // These two directories are scratch allocated by this runner before publishing row.json.
   const candidates = join(root, 'candidates', intent.fingerprint, attempt);
   const actual = await batchInput(candidates).catch(error => { if (!missing(error)) throw error; });
   if (actual && actual !== candidates) throw new CatalogueUsageError('Unsafe candidate attempt');
@@ -347,7 +341,6 @@ function rowOcclusionCrop(assets: string, row: ImageRow): TriageOcclusionCrop | 
   };
 }
 
-/** The cleaned-source digest a row was rendered from, when its corner vendor mark was removed. */
 // ── 4. Exceptions, Triage Evidence and Relative Marks ────────────────────────
 
 function cleanedSourceOf(row: ImageRow): string | null {
@@ -390,7 +383,6 @@ function triageMarkDetail(root: string, evidenceDirectory: string, output: Outpu
 
 function exceptionSize(entry: ExceptionRow): string | undefined {
   if (isRecord(entry.evidence) && typeof entry.evidence.size === 'string') return entry.evidence.size;
-  // Older graphics receipts encode the size only in the reason.
   if (entry.stage === 'graphics' && entry.reason.startsWith('size-withheld:')) return entry.reason.slice('size-withheld:'.length);
 }
 
@@ -450,7 +442,6 @@ function reportRelativeMarkReview(
   exception(row, 'mark', reviewReason, { size: name, markPolicy: evidence });
 }
 
-/** Why this photo lost the CPU route's cutout process, when it did (pythonChild.ts messages reach the row as text). */
 function lostCutoutProcess(row: ImageRow): string | null {
   if (row.status !== 'error') return null;
   return row.exceptions.find(entry => /^marketplace cutout (?:child (?:exited|timed out|failed to start)|timed out)/iu.test(entry.reason))?.reason ?? null;
@@ -501,7 +492,6 @@ async function processRow(
   const candidateAttempt = join(candidateRoot, attempt);
   await batchJson(work, 'attempt.json', { fingerprint: row.fingerprint });
   await mkdir(candidateAttempt);
-  // A cleaned source is an in-memory PNG whatever the original format was.
   const sourceFile = join(work, 'source' + (cleanedSourceSha256 ? '.png' : extname(item.image.path).toLowerCase()));
   await writeFile(sourceFile, source, { flag: 'wx' });
   let markFile: string | null = null;
@@ -603,7 +593,6 @@ async function processRow(
           if (cropAnchor?.mode === 'independent' && !(baselineMarkBlocked && cropReportedMarkClearance)) {
             exception(row, 'qc', 'crop-anchor:' + cropAnchor.reason, { size: renderedSize.name, cropAnchor });
           }
-          // Variant review defers mark fit from preflight for every row, even when this photo has no crop approval.
           const reviewFixedMark = reviewVariantsSeparately && markBinding && !markBinding.relative;
           let checkedClearance: CheckedMarkClearance | undefined;
           const inkClears = (placement: Rect) => {
@@ -633,7 +622,6 @@ async function processRow(
           let marked: Awaited<ReturnType<typeof markFramedOutput>> | null = null;
           let markPolicy: Awaited<ReturnType<typeof prepareRelativeMark>>['evidence'] | undefined;
           if (relativePlan) {
-            // Crop and baseline receipts describe rejected geometry. The retained frame has its own product matte.
             const prepared = await prepareRelativeMark(relativePlan, (box, placement) =>
               presentationMarkOverlapsSubject(renderedSize.canvasAlpha, renderedSize, box) && !inkClears(placement)
                 ? 'mark-clearance' : null, applyMark);
@@ -717,7 +705,6 @@ async function processRow(
           }
 
           let beforeDetailSha256: string | undefined;
-          // Keep a close-up for the fallback overview and each size that needs its own review.
           if (marked && (row.outputs.length === 0
             || row.exceptions.some(entry => entry.blocking && exceptionSize(entry) === renderedSize.name))) {
             const detail = crop({ width: renderedSize.width, height: renderedSize.height, data: marked.result.unmarked },
@@ -781,7 +768,6 @@ async function processRow(
       row.approvedForRelease = row.status === 'prepared' && allCardPass;
       const { maxEnlargement } = row.presentationSpec;
       const enlargement = Math.max(0, ...rendered.sizes.map(size => size.marketplaceOutput.verdict.rules.find(rule => rule.rule === 'enlargement')?.value ?? 0));
-      // Asked last, so this reason alone marks a picture that is finished and passed every other check.
       if (row.approvedForRelease && maxEnlargement !== undefined && enlargement > maxEnlargement + 1e-6) {
         exception(row, 'qc', `enlargement(needs=${enlargement.toFixed(2)}x,limit=${maxEnlargement.toFixed(2)}x)`, { needs: enlargement, limit: maxEnlargement });
         row.status = 'held';
@@ -881,13 +867,8 @@ interface CohortCatalogueOptions {
     readonly ghostSuppression: boolean; readonly toneHarmonisation: boolean };
 }
 
-/** How long one cleanup step (a child or decoder close, the batch-lock release) may take before it is reported. */
 const CLEANUP_STAGE_MS = 20_000;
 
-/**
- * Runs one named cleanup step under a deadline. A step that does not settle in time is logged by name and rejects, so
- * the caller moves on (and still releases the batch lock) instead of waiting on a promise nothing will resolve.
- */
 function cleanupStage(stage: string, run: () => Promise<void>, log: (line: string) => void, timeoutMs = CLEANUP_STAGE_MS): Promise<void> {
   return new Promise<void>((accept, reject) => {
     const timer = setTimeout(() => {
@@ -934,8 +915,7 @@ export async function runCatalogue(
     }));
     return result;
   }
-  // One machine reading serves the automatic session count and the `Editor sessions` log line, so the line always
-  // explains the count. Available bytes are what the OS can hand back; macOS freemem() alone reads far lower.
+  // Prefer process.availableMemory() over os.freemem(): macOS freemem() reports far less than reclaimable memory.
   const parallelism = availableParallelism(), availableBytes = process.availableMemory?.() ?? freemem();
   const requestedConcurrency = prepareConcurrency(options.concurrency, { parallelism: () => parallelism, availableBytes: () => availableBytes });
   const hero = options.hero ? await readHeroSpec(options.hero) : null;
@@ -989,7 +969,6 @@ export async function runCatalogue(
       toneMode, toneLabels: toneMode === 'none' ? null : sampleLabels(item, approval), markSize,
       ...(approval ? { comparableViewApproval: approval } : {}),
     }, toneAdjustment, cleanedSourceSha256);
-  // Which run an output folder holds. Photo files are left out: a changed photo is prepared again, not a different run.
   const settingsSha256 = hash(canonical({ specSha256, toneMode, input,
     comparableViews: options.comparableViewsPath ? hash(await batchRead(options.comparableViewsPath)) : null }));
   let resume = options.resume;
@@ -1062,7 +1041,6 @@ export async function runCatalogue(
     for (const item of selected) {
       const source = await sourceFor(assets, item), previous = saved.find(row => row.imageId === item.id);
       const approval = verifyComparableView(views?.get(item.image.path), source.sourceSha256);
-      // Dry runs do not decode; a release made from a cleaned copy of this exact file is checked under its recorded key.
       const recordedClean = previous && previous.sourceSha256 === source.sourceSha256 ? cleanedSourceOf(previous) : null;
       const reuse = toneMode === 'none' && previous && await canReuse(item, identify(item, source, null, undefined, recordedClean), previous);
       log(JSON.stringify({
@@ -1088,15 +1066,12 @@ export async function runCatalogue(
   let cleanupFailure: AggregateError | null = null;
   let outcome: Manifest | undefined;
   const losses = new WorkerLosses(log), tally = emptyTally();
-  // The guard's resume answers live beside the stage journals and are keyed by content, so a changed file is a miss.
   const markGuard = createPrepareMarkGuard(planned.length, {
-    // --fresh takes no earlier answer either.
     read: async name => options.fresh ? null : (await batchRead(join(root, 'mark-guard', name), 4 * 1024 ** 2).catch(error => { if (missing(error)) return null; throw error; }))?.toString('utf8') ?? null,
     write: async (name, text) => { await directory(join(root, 'mark-guard')); await batchWrite(join(root, 'mark-guard'), name, text); },
   });
   try {
     const marker = await checkMarker();
-    // A run over some listings (--only) must not relabel a folder whose other photos were made with other settings.
     if (!marker || (marker.settingsSha256 !== settingsSha256 && !options.only.length)) {
       await batchJson(root, 'catalogue.json', { schema: REVISION, assets, settingsSha256 });
     }
@@ -1122,14 +1097,12 @@ export async function runCatalogue(
     if (needsEditor) {
       const startupStart = performance.now();
       const started = await Promise.allSettled(Array.from({ length: concurrency }, async (_, index) => {
-        // Parallel slots also qualify their written outputs in their own child, off this thread.
         const qualify = concurrency > 1 ? startQualifyWorker(reason => log(`Qualify worker ${index + 1} unavailable; qualifying in-process: ${reason}`)) : null;
         if (qualify) qualifiers[index] = qualify;
         await Promise.all([qualify?.warm(), (async () => { sessions[index] = await startSupervisedCatalogueEditorSession(losses); })()]);
       }));
       const failed = started.find(result => result.status === 'rejected');
       if (failed?.status === 'rejected') throw failed.reason;
-      // Parallel slots also encode their candidates and evidence off this thread, which serves every slot.
       if (concurrency > 1) {
         encodePool = startReleaseEncodePool(releaseEncodePoolSize(concurrency, parallelism),
           { onFallback: reason => log(`Release encode: ${reason}; encoding in-process.`) });
@@ -1143,7 +1116,6 @@ export async function runCatalogue(
     const countRetries = (item: PlannedImage, used: number) => {
       if (used) photoRetries.set(item.id, (photoRetries.get(item.id) ?? 0) + used);
     };
-    /** Photos whose worker died on every try during tone planning, with the reason; they are not sent again to render. */
     const setAside = new Map<string, string>();
     const onSession = async <T>(item: PlannedImage, session: CatalogueEditorSession | null | undefined, work: () => Promise<T>): Promise<T> => {
       session?.beginPhoto?.(item.image.path);
@@ -1166,7 +1138,6 @@ export async function runCatalogue(
     const recheckToneSources = async () => {
       const changed = new Set<string>();
       if (!toneApprovals.size) return changed;
-      // Check the measurement snapshot before it can inform other sources' targets.
       for (const item of planned) {
         const approval = toneApprovals.get(item.id);
         if (approval?.status !== 'verified') continue;
@@ -1187,12 +1158,10 @@ export async function runCatalogue(
       const cached = captureIdentities.get(sourceSha256);
       if (cached) return cached;
       const decoded = decodeSource(bytes);
-      // The editor can read formats the CPU decoder declines. Equal files still prove identity.
       const identity = decoded.ok ? decodedToneCaptureIdentity(decoded.source) : 'encoded:' + sourceSha256;
       captureIdentities.set(sourceSha256, identity);
       return identity;
     };
-    // Learn the set's corner marks before tone planning, so tone samples and analyses read the cleaned sources.
     const markGuardStart = performance.now();
     const supportsMarkGuard = (path: string) => /\.(png|jpe?g)$/iu.test(path);
     await markGuard.learn({
@@ -1205,14 +1174,12 @@ export async function runCatalogue(
     const NOT_CLEANED: CleanSourceResult = { bytes: null, cleanedSha256: null, finding: null, findings: [] };
     const cleanMark = async (source: Buffer | null, path: string, slotClean?: CleanSourceOffload): Promise<CleanSourceResult> => {
       if (!source || !supportsMarkGuard(path)) return NOT_CLEANED;
-      // A parallel slot cleans in its own child; the guard serializes whatever it must clean in-process.
       const start = performance.now();
       const result = await markGuard.cleanSource(source, slotClean);
       markGuardChecks++;
       markGuardMs += performance.now() - start;
       return result;
     };
-    // Tone planning cleans each source once; row processing takes that result back while the file is unchanged.
     const MAX_HELD_CLEANED_BYTES = 256 * 1024 ** 2;
     const plannedCleans = new Map<string, { sourceSha256: string; result: CleanSourceResult; retainedBytes: number }>();
     let heldCleanedBytes = 0;
@@ -1265,7 +1232,6 @@ export async function runCatalogue(
               captureIdentity = captureIdentityFor(effective.bytes, effective.sha256);
             } catch (error) {
               toneAnalysisFailed(item, error);
-              // Row processing reports undecodable images and failed cutouts.
             }
           } else {
             const decoded = decodeSource(effective.bytes);
@@ -1318,7 +1284,6 @@ export async function runCatalogue(
             captureIdentity: captureIdentityFor(effective.bytes, effective.sha256) };
         } catch (error) {
           toneAnalysisFailed(item, error);
-          // Corrupt or unreadable sources fail cleanly in processRow with row-scoped exceptions.
           return null;
         }
       });
@@ -1352,7 +1317,6 @@ export async function runCatalogue(
 
     const currentRows = (): ImageRow[] => planned.flatMap(item => rows.get(item.id) ?? []);
     const manifest = (): Manifest => {
-      // The journal and stage receipts carry resume proof. Existing manifest consumers see the same rows on a fresh render.
       const selectedRows = currentRows().map(({ renderFingerprint: _renderFingerprint, ...row }) => row);
       const listingSnapshots = Object.fromEntries([...new Set(selectedRows.map(row => row.listingSnapshotSha256))].map(key => [key, snapshots[key]!]));
       return {
@@ -1427,7 +1391,6 @@ export async function runCatalogue(
           if (preToneMs > 0) row.timingsMs.tone = preToneMs;
           return row;
         };
-        // The row keeps the original file digest; only the rendered source is the cleaned copy.
         const rendered = cleaned.bytes ? Buffer.from(cleaned.bytes.buffer, cleaned.bytes.byteOffset, cleaned.bytes.byteLength) : source;
         const lost = setAside.get(item.id);
         for (let retry = 0; ; retry++) {
@@ -1439,10 +1402,8 @@ export async function runCatalogue(
           }
           await onSession(item, editorSession, () => processRow(item, attempt, rendered, sourceError, root, markBytes, ready.mark, markBinding,
             editorSession, itemToneAdj, cpuCheckpoint, markFindings, cleaned.cleanedSha256, qualifier, encoder));
-          // An editor session retries its own worker. The CPU cutout process fails the whole row, so the row runs again, in a new attempt folder.
           const reason = lostCutoutProcess(attempt);
           if (!reason) {
-            // An editor session may exist only to plan tone here, so it says nothing about the cutout process.
             if (spec.stages.separation === 'marketplace-cpu') losses.answered();
             break;
           }
@@ -1484,10 +1445,8 @@ export async function runCatalogue(
     };
 
     if (concurrency === 1) {
-      // The serial escape and CPU checkpoints publish each row before admitting the next source.
       for (const item of selected) await publish(await processItem(item, sessions[0] ?? null));
     } else {
-      // Slots preserve journal order without making a worker wait for an earlier photo on another session.
       type Outcome = { completion: Completion } | { stopped: true };
       const slots = selected.map(() => {
         let resolve!: (outcome: Outcome) => void;
@@ -1524,7 +1483,6 @@ export async function runCatalogue(
     plannedCleans.clear();
     heldCleanedBytes = 0;
 
-    // A partial resume still republishes retained rows in the manifest.
     const selectedIds = new Set(selected.map(item => item.id));
     for (const item of planned) {
       const row = rows.get(item.id);
@@ -1536,7 +1494,6 @@ export async function runCatalogue(
       } else {
         const cleaned = await cleanMark(source, item.image.path);
         if (!cleaned.findings.length || (cleaned.cleanedSha256 && cleanedSourceOf(row) === cleaned.cleanedSha256)) continue;
-        // A release rendered before this clean still shows the mark, so it is held rather than relabelled.
         findings = cleaned.cleanedSha256
           ? [{ ...cleaned.finding!, reason: 'vendor-mark-present', blocking: true,
             evidence: { ...(isRecord(cleaned.finding!.evidence) ? cleaned.finding!.evidence : {}), retained: 'output-predates-clean' } }]
@@ -1625,7 +1582,6 @@ export async function runCatalogue(
       else cleanupFailure = new AggregateError(cleanupErrors, 'Catalogue cleanup failed');
     }
   }
-  // Thrown after the finally block (not inside it): a cleanup failure surfaces only when the run itself succeeded.
   if (cleanupFailure) throw cleanupFailure;
   return outcome as Manifest;
 }

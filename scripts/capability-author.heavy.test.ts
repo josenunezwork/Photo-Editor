@@ -33,12 +33,6 @@ const SMB_ROOT = devPhotosPath('smb');
 const SMB_MAILBOXES_DIR = join(SMB_ROOT, 'mailboxes');
 const HAS_SMB_FIXTURES = existsSync(SMB_MAILBOXES_DIR);
 
-/**
- * Real-photo authoring tests on the owner's SMB shop catalogue under the strict standard:
- * - Deterministic whole-family split (96 x 96 grayscale correlation >= 0.90 and exact digests kept together)
- * - Tight clear regions over the mailbox doors and full required coverage (so sloppy expanded masks fail)
- * - Disjoint splits, >= 3 distinct held-out photos, >= 1 distinct held-out positive and >= 1 negative.
- */
 describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos', () => {
   async function loadSortedMailboxPhotos(): Promise<{
     readonly raw: readonly CapabilityNamedPhoto[];
@@ -70,11 +64,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     });
   }
 
-  /**
-   * Builds a per-pixel protected mask directly from the photograph: every pixel that is not
-   * near-white studio background (`r < 235 || g < 235 || b < 235`) and not inside `allowedHalo`
-   * (when supplied) is strictly protected with zero false-positive tolerance.
-   */
   function buildPhotoProtectedMask(
     rgba: Uint8Array,
     width: number,
@@ -93,11 +82,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     return prot;
   }
 
-  /**
-   * Strict ground-truth helper for the `MAILBOXES` bottom-right corner mark:
-   * builds `mustCoverBoxes`, per-tile `mustStayClearBoxes`, AND a photo-derived `protectedMask`
-   * covering every non-white product pixel outside the corner-mark box grown by its 12 px halo.
-   */
   function buildStrictCornerMarkExpectation(photo: CapabilityNamedPhoto): CapabilityAuthoringSample {
     const { width, height, rgba, id } = photo;
     const noRepeatedCornerMark = id.startsWith('04-')
@@ -115,8 +99,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       };
     }
 
-    // Extract tight bounding box of dark corner ink inside bottom-right trademark band (x >= 72%, y >= 93.5%)
-    // so the pedestal base in photo 43 (which extends to x=700, y=920) is protected as clear product, not cover.
     const xStart = Math.floor(width * 0.72);
     const yStart = Math.floor(height * 0.935);
     let minX = width;
@@ -154,7 +136,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       height: maxY - minY + 1,
     };
 
-    // Allowed logo halo (12 px around coverBox) leaves the entire mailbox body and photo 43's pedestal protected.
     const logoHalo = 12;
     const allowedLogo = new Uint8Array(width * height);
     const lx0 = Math.max(0, coverBox.x - logoHalo);
@@ -166,9 +147,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     }
     const protectedMask = buildPhotoProtectedMask(rgba, width, height, allowedLogo);
 
-    // Per-tile 36x36 clear boxes over every non-white product surface outside the corner mark's
-    // near-cover safety zone (covering the pedestal base of mailbox 43 and every mailbox body),
-    // plus a top-left studio corner box so even ultra-light products carry clear boxes.
     const margin = CAPABILITY_MASK_NEAR_COVER_MARGIN_PX;
     const gx0 = Math.max(0, coverBox.x - margin);
     const gy0 = Math.max(0, coverBox.y - margin);
@@ -208,12 +186,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     };
   }
 
-  /**
-   * Strict ground-truth helper for the red promotional overlay text (`02`, `03`, `04`, `38`, `39`):
-   * extracts horizontally merged 4x4 coral-red stroke runs (`mustCoverBoxes`), per-tile clear boxes,
-   * AND a photo-derived `protectedMask` covering every non-white product pixel outside the labelled
-   * coral-red text region grown by its 16 px drop-shadow halo.
-   */
   function buildStrictRedOverlayExpectation(photo: CapabilityNamedPhoto): CapabilityAuthoringSample {
     const { width, height, rgba, id } = photo;
     const isRedOverlay = id.startsWith('02-')
@@ -235,7 +207,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     const isCoralRed = (r: number, g: number, b: number): boolean =>
       r >= 132 && r - g >= 40 && r - b >= 45 && g - b <= 20 && b - g <= 14;
 
-    // 0. Build the photo-derived protected mask: every non-white pixel outside coral-red text grown by its 16 px halo.
     const rawRedText = new Uint8Array(width * height);
     for (let i = 0; i < width * height; i += 1) {
       const p = i * 4;
@@ -246,7 +217,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     const allowedTextHalo = dilateBinaryMaskSquare(rawRedText, width, height, 16);
     const protectedMask = buildPhotoProtectedMask(rgba, width, height, allowedTextHalo);
 
-    // 1. Mark 4x4 grid cells solidly inside coral-red text strokes and merge adjacent cells per row.
     const cell = 4;
     const cols = Math.floor(width / cell);
     const rows = Math.floor(height / cell);
@@ -269,7 +239,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       }
     }
 
-    // Keep connected stroke components of >= 10 cells (>= 160 px) so every real red text glyph is covered.
     const visited = new Uint8Array(cols * rows);
     const keep = new Uint8Array(cols * rows);
     const queue = new Int32Array(cols * rows);
@@ -314,8 +283,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       }
     }
 
-    // 2. Collect tight 24x24 clear boxes directly over clean mailbox-door surfaces (non-white product
-    // pixels with zero red ink within a 16 px drop-shadow halo) plus clean studio corners.
     const clearBoxes: CapabilityMaskBox[] = [
       { x: 0, y: 0, width: Math.floor(width * 0.12), height: Math.floor(height * 0.12) },
     ];
@@ -364,10 +331,8 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
   it('authors and proves the corner-logo capability on real SMB mailbox photos under per-box clear scoring and maskMustStayNearCover, and rejects a 36x36 pedestal patch on mailbox 43', async () => {
     const { raw, unique: photos } = await loadSortedMailboxPhotos();
     expect(raw.length).toBeGreaterThanOrEqual(10);
-    expect(raw.length).toBeGreaterThan(photos.length); // 12 and 26 share identical raster bytes
+    expect(raw.length).toBeGreaterThan(photos.length);
 
-    // Confirm passing the un-deduplicated raw catalogue (which contains exact duplicate 12 & 26)
-    // is refused before any author call.
     const rawSplit = splitItemsByFamily(
       raw.map((photo) => ({ ...buildStrictCornerMarkExpectation(photo), photoDigest: computeCapabilityPhotoDigest(photo) })),
       { minHeldOut: CAPABILITY_MIN_HELD_OUT_PHOTOS, classifyPolarity: (item) => classifyExpectedPolarity(item.expected) },
@@ -405,14 +370,11 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       heldOut.map((h) => ({ photo: h.photo, photoDigest: computeCapabilityPhotoDigest(h.photo) })),
     ).length;
 
-    // Reviewer construction #1: adding a 36x36 patch on the pedestal of held-out mailbox 43 inside
-    // a clear box MUST fail BOTH per-box clear scoring (even without maskMustStayNearCover) AND maskMustStayNearCover.
     const mailbox43 = heldOut.find((h) => h.photo.id.startsWith('43-')) ?? all.find((h) => h.photo.id.startsWith('43-'))!;
     const exp43 = mailbox43.expected as Extract<CapabilityAuthoringSample['expected'], { kind: 'mask' }>;
     const pedestalClearBox = exp43.mustStayClearBoxes!.find((b) => b.width === 36 && b.height === 36 && b.y >= 700);
     expect(pedestalClearBox).toBeDefined();
 
-    // Run the real corner-logo capability on mailbox 43 and paint the 36x36 pedestal patch on top of its actual output.
     const edge = CAPABILITY_SET_REDUCTION_EDGE;
     const stacked = new Uint8Array(samples.length * edge * edge * 4);
     for (let i = 0; i < samples.length; i += 1) {
@@ -464,9 +426,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     expect(patchedScoreNearCover.failureReason).toContain('mask-outside-near-cover');
     expect(patchedScoreNearCover.failureReason).toContain('protected-mask-overlap');
 
-    // Negative-control construction: 100x10 (1,000 px) door patch at (640, 45) on negative mailbox 39
-    // passes the corners regionBound and exhausted the old 0.001 empty-mask allowance; under
-    // negativesMustBeEmpty: true AND protectedMask it MUST fail.
     const neg39 = all.find((x) => x.photo.id.startsWith('39-'))!;
     const expNeg39 = neg39.expected as Extract<CapabilityAuthoringSample['expected'], { kind: 'mask' }>;
     const doorPatch39 = new Uint8Array(neg39.photo.width * neg39.photo.height);
@@ -522,7 +481,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       negativesMustBeEmpty: true,
     };
 
-    // Confirm a corner-logo candidate that paints the 100x10 door patch on negative 39 cannot prove.
     const poisonedCornerSource = CORNER_LOGO_CAPABILITY.source.replace(
       /return mask;\s*\}$/,
       `
@@ -629,10 +587,8 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       expect(zeroScore.passed).toBe(false);
     }
 
-    // Reviewer constructions #2 & #3 on real photos 04, 39, and 38:
     const redSess = await openNodeCapabilitySandbox(RED_OVERLAY_CAPABILITY);
     try {
-      // Construction #2: fully masked 24x24 protected product tile added to actual output on 04 and 39 MUST fail.
       for (const prefix of ['04-', '39-']) {
         const entry = all.find((x) => x.photo.id.startsWith(prefix))!;
         const exp = entry.expected as Extract<CapabilityAuthoringSample['expected'], { kind: 'mask' }>;
@@ -659,8 +615,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
         expect(failNear.passed).toBe(false);
       }
 
-      // Construction #3: required coverage (`mustCoverBoxes`) PLUS one fully masked 24x24 protected tile
-      // on mailbox 38 (which stays well under the extra-area cap!) MUST fail per-box clear scoring.
       const entry38 = all.find((x) => x.photo.id.startsWith('38-'))!;
       const exp38 = entry38.expected as Extract<CapabilityAuthoringSample['expected'], { kind: 'mask' }>;
       const tile38 = exp38.mustStayClearBoxes!.find((b) => b.width === 24 && b.height === 24)!;
@@ -683,9 +637,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       expect(fail38PerBox.clearRequired).toBe(0);
       expect(fail38PerBox.failureReason).toContain('clear-box-below-bar');
 
-      // Construction #4: 33,994-pixel connected addition on non-white product door/frame pixels between
-      // the old 24x24 clear tiles on held-out 04 (inside the near-cover region) passed clear-tile-only
-      // scoring without protectedMask, and MUST fail under protectedMask.
       const entry04 = all.find((x) => x.photo.id.startsWith('04-'))!;
       const exp04 = entry04.expected as Extract<CapabilityAuthoringSample['expected'], { kind: 'mask' }>;
       const exec04 = await redSess.executePhoto(entry04.photo);
@@ -719,7 +670,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
           gapAvail04[i] = 1;
         }
       }
-      // Grow a connected component of up to 33,994 non-white door/frame pixels between clear tiles on 04.
       const with33994On04 = exec04.result.mask.slice();
       const vis04 = new Uint8Array(w04 * h04);
       const q04 = new Int32Array(w04 * h04);
@@ -767,8 +717,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       expect(failProtected04.passed).toBe(false);
       expect(failProtected04.failureReason).toContain('protected-mask-overlap');
 
-      // Construction #5: 25x92 rectangle at (384, 156) plus 325x1 line at (376, 172) on mailbox 38
-      // fit between clear tiles inside the near-cover region, passed clear-tile-only scoring, and MUST fail protectedMask.
       const exec38 = await redSess.executePhoto(entry38.photo);
       if (exec38.result.kind !== 'exclusion-mask') throw new Error('Expected exclusion-mask');
       const withRectAndLine38 = exec38.result.mask.slice();
@@ -817,7 +765,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
       negativesMustBeEmpty: true,
     };
 
-    // Confirm a red-overlay candidate emitting the 25x92 rectangle + 325x1 line on mailbox 38 fails authoring.
     const poisonedRedSource = RED_OVERLAY_CAPABILITY.source.replace(
       /return mask;\s*\}$/,
       `
@@ -891,8 +838,6 @@ describe.skipIf(!HAS_SMB_FIXTURES)('capability authoring on real SMB shop photos
     expect(verified.status).toBe('valid');
     expect(verified.valid).toBe(true);
 
-    // Real-photo shifted look-alike check: mailbox 02 plus copies shifted ±20 px on its 1000x1000 canvas
-    // MUST collapse into ONE similarity family in CLI splitting, authoring, and verification.
     const mb02 = photos.find((p) => p.id.startsWith('02-'))!;
     const shiftRealX = (p: CapabilityNamedPhoto, id: string, dx: number): CapabilityNamedPhoto => {
       const out = new Uint8Array(p.width * p.height * 4).fill(255);

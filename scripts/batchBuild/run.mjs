@@ -1,9 +1,4 @@
 // @ts-check
-// Starts a batch worker from a build folder: vite-node's own runner, given the code and the addresses the build took from
-// vite-node's server (build.mjs), so a built worker loads the modules, in the order and with the package rules, that
-// `vite-node <source>` would. What the build could not know, an import whose name is made while running, is read from the
-// source now, as vite-node does. A folder that cannot be opened starts the worker from source.
-//   node scripts/batchBuild/run.mjs <build folder> <worker's .ts file> [arguments]
 import { existsSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -52,7 +47,6 @@ async function runBuilt({ index, code, maps }) {
   const runner = new ViteNodeRunner({
     root: index.root, base: index.base,
     async fetchModule(id) {
-      // `/src/a.ts` or the whole path: vite-node's server keeps a module under its path too.
       const key = normalizeModuleId(toFilePath(id, index.root).path);
       const found = index.modules[key];
       if (found) return found.externalize ? { externalize: found.externalize } : { code: read(code, found.code) };
@@ -69,11 +63,9 @@ async function runBuilt({ index, code, maps }) {
   await runner.executeFile(source);
 }
 
-// What vite-node leaves for the program it runs.
 process.argv = [program, VITE_NODE, ...args];
 process.env.NODE_ENV ??= 'development';
 const build = openBuild();
-// Not awaited, as in vite-node: a rejection ends the process the same way.
 if (build) void runBuilt(build);
 else {
   process.argv.splice(2, 0, source);

@@ -14,7 +14,6 @@ import { shortenSteps } from './shorten';
 import { Dice, sayStep, walkSteps, type WalkStep } from './steps';
 import { Walker, type Broken, type WalkSetting } from './walker';
 
-/** One walk ends after this many steps, so that no document grows without end. */
 const STEPS_IN_A_WALK = 400;
 const SHORTEN_MS = 5 * 60_000;
 const REPLAY_SCHEMA = 'walk-steps-v1';
@@ -30,7 +29,6 @@ const log = (line: string): void => console.log(`${new Date().toTimeString().sli
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 const stamp = (): string => new Date().toISOString().slice(0, 19).replace(/[:T]/gu, '-');
 
-/** Waits while the Mac is busy with other work; the time waited. */
 async function waitForRoom(until: number, busyLoad: number): Promise<number> {
   const start = Date.now();
   let told = false;
@@ -49,7 +47,6 @@ function settingFor(options: WalkOptions, url: string, seed: number): WalkSettin
   return { url, width, height, scheme: dice.chance(0.5) ? 'dark' : 'light', big: dice.chance(0.3) };
 }
 
-/** Most faults need the last few steps, and often some edit before them: the last tool taken and the last drag. */
 function likelyStarts(walked: readonly WalkStep[]): (readonly WalkStep[])[] {
   const before = walked.slice(0, -4).reverse();
   const edit = [before.find((step) => step.do === 'tool'), before.find((step) => step.do === 'stroke')].filter((step) => step !== undefined);
@@ -63,7 +60,6 @@ class WalkRun {
 
   async close(): Promise<void> {
     await this.walker?.close();
-    // The server is left to the caller, who stops it next.
     if (this.serverPid === null) await rm(join(this.dir, 'running'), { force: true });
   }
 
@@ -74,12 +70,10 @@ class WalkRun {
     return this.walker;
   }
 
-  /** night.sh ends what is named here when the walk itself dies. */
   private async noteRunning(): Promise<void> {
     await writeFile(join(this.dir, 'running'), `${this.serverPid?.toString() ?? ''}\n${this.walker?.profileDir ?? ''}\n`);
   }
 
-  /** Walks until the time is up. A walk that cannot start is told and tried again with the next seed. */
   async go(): Promise<void> {
     let failedStarts = 0;
     await this.noteRunning();
@@ -88,7 +82,6 @@ class WalkRun {
       if (Date.now() >= this.until) break;
       const seed = this.state.nextSeed;
       this.state.nextSeed += 1;
-      // Kept before it walks: a seed that takes the whole run down is not walked again by the next start.
       await this.write();
       try {
         await this.oneWalk(seed);
@@ -177,7 +170,6 @@ class WalkRun {
     await this.write();
 
     const start = Date.now();
-    // Waiting for the Mac does not count, and a fault met in the last minute still gets two.
     let until = Math.min(Math.max(this.until, start + 120_000), start + SHORTEN_MS);
     let waited = 0;
     const breaks = async (steps: readonly WalkStep[]): Promise<boolean> => {

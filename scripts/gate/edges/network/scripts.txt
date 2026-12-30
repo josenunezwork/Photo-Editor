@@ -9,7 +9,6 @@ scripts/check-bundle-budget.ts | host:generativelanguage.googleapis.com host:api
 scripts/check-chunk-evaluation.ts | package:http | loopback | Serves a local build on 127.0.0.1 and drops every other connection.
 scripts/check-hosted-readiness.ts | host:supabase.co key | sends-nothing | Reads files and settings: the right hosted address, and no secret in the repository.
 scripts/check-isolation-ready.ts | fetch | deploy-check | Reads the headers of the live site named on the command line.
-scripts/check-startup-timing.ts | fetch | loopback | Polls the preview server it started.
 scripts/gemini-workflow-canary.ts | key | live-check | Sends a fixed 1x1 picture and text to Gemini, only with --live and --allow-remote-content.
 scripts/general-image-worker.ts | key | key-custody | Engine start-up: hands the OpenAI key to the capability author.
 scripts/inspect-client-privacy-dist.ts | host:api.openai.com host:generativelanguage.googleapis.com host:api.anthropic.com host:storage.googleapis.com host:huggingface.co host:hf.co host:firebaseinstallations.googleapis.com host:firebaselogging-pa.googleapis.com | sends-nothing | Names provider and tracking hosts to prove a build does not contain them.

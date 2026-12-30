@@ -1,15 +1,4 @@
-/**
- * Local generative inpainter bake-off ($0, offline). Each model in localGenInpaint.py fills the matte of every case
- * in a draft-choice dump (draftChoiceEval.ts) and the fill is scored against the planted truth with the same
- * `scoreTruth` loss the dump's drafts carry, next to the best existing draft. `--live` runs the same fill on a frozen
- * live capture (source.png + mattes/<layer>.png) for a visual look; it has no truth.
- *
- *   vite-node --script scripts/engine-eval/localGenBake.ts --dump <choicebank> --banks <prepared banks> \
- *     --model moebius --python <venv python> --weights <models dir> --out <private dir>
- *
- * Inputs and outputs hold photo pixels: every path must be absolute, outside the repository and free of
- * held-out names. The weights are never downloaded here.
- */
+// Usage: vite-node --script scripts/engine-eval/localGenBake.ts --dump <choicebank> --banks <prepared banks> --model <model> --python <venv python> --weights <models dir> --out <private dir>
 import { spawn } from 'node:child_process';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
@@ -25,23 +14,17 @@ import { developmentPath } from './removalPhysicsBank';
 import { isEntryModule } from '../lib/isEntryModule';
 
 const here = dirname(fileURLToPath(import.meta.url));
-/** A region error above this many levels is visible (the draft-choice screen). */
 export const VISIBLE_LEVELS = 5;
 
 export interface InpaintRegion {
-  /** Crop on the raster grid handed to the model. */
   readonly box: PixelRect;
-  /** 255 where the model must fill, on `box`. */
   readonly hole: Uint8Array;
 }
 
 export interface RegionOptions {
-  /** Context added on each side, as a share of the hole's longer side. */
   readonly context: number;
   readonly minSide: number;
-  /** Hole dilation in pixels before it reaches the model. */
   readonly dilate: number;
-  /** A crop longer than this whose hole covers less than `sparse` of it is split into tiles. */
   readonly maxSide: number;
   readonly sparse: number;
 }
@@ -60,7 +43,6 @@ function maskBounds(mask: Uint8Array, width: number, height: number, area?: Pixe
   return x1 < 0 ? null : { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
 }
 
-/** Grows `inner` by context into a box of at least minSide, squared where the frame allows, clipped to the frame. */
 function contextBox(inner: PixelRect, width: number, height: number, options: RegionOptions): PixelRect {
   const long = Math.max(inner.width, inner.height);
   const side = Math.max(options.minSide, Math.round(long * (1 + 2 * options.context)));
@@ -95,7 +77,6 @@ function dilate(mask: Uint8Array, width: number, height: number, radius: number)
   return out;
 }
 
-/** Full-frame binary fill mask (255 = fill) from a resolved matte: every pixel with alpha above zero. */
 export function matteMask(matte: ResolvedMatte, width: number, height: number): Uint8Array {
   const mask = new Uint8Array(width * height);
   const { roi } = matte;
@@ -107,10 +88,6 @@ export function matteMask(matte: ResolvedMatte, width: number, height: number): 
   return mask;
 }
 
-/**
- * Splits a fill mask into the crops a model sees. One crop with context normally; a long, sparse mask (scattered
- * crumbs) is cut into tiles of maxSide / 2 so each speck keeps its own resolution.
- */
 export function inpaintRegions(mask: Uint8Array, width: number, height: number,
   options: RegionOptions = DEFAULT_REGION_OPTIONS): InpaintRegion[] {
   const bounds = maskBounds(mask, width, height);
@@ -151,10 +128,6 @@ export function cropRaster(raster: Raster, box: PixelRect): Raster {
   return { width: box.width, height: box.height, data };
 }
 
-/**
- * Writes a model fill (RGB on `box`) into `target` through `weight` (full-frame 0..255): out = target + (fill - target)
- * * weight / 255. Pixels with weight 0 are never touched, so nothing outside the matte changes.
- */
 export function composeFill(target: Raster, box: PixelRect, fill: Raster, weight: Uint8Array): Raster {
   if (fill.width !== box.width || fill.height !== box.height) throw new Error('The fill does not match its crop.');
   const data = target.data.slice();
@@ -169,7 +142,6 @@ export function composeFill(target: Raster, box: PixelRect, fill: Raster, weight
   return { width: target.width, height: target.height, data };
 }
 
-/** Full-frame composite weight from the matte alpha (the soft edge the engine's drafts write through). */
 export function matteWeight(matte: ResolvedMatte, width: number, height: number): Uint8Array {
   const weight = new Uint8Array(width * height);
   const { roi } = matte;
@@ -182,7 +154,6 @@ export function matteWeight(matte: ResolvedMatte, width: number, height: number)
 export interface InpaintResult { readonly fill: Raster; readonly seconds: number; readonly peakRssMiB: number }
 export type Inpainter = (rgb: Raster, hole: Uint8Array, seed: number) => Promise<InpaintResult>;
 
-/** Fills every region in turn; each later region sees the earlier fills as context. */
 export async function fillMatte(before: Raster, mask: Uint8Array, weight: Uint8Array, inpaint: Inpainter,
   options: RegionOptions = DEFAULT_REGION_OPTIONS) {
   let result = before;
@@ -200,7 +171,6 @@ export async function fillMatte(before: Raster, mask: Uint8Array, weight: Uint8A
 export interface BakeRow {
   readonly id: string;
   readonly group: string;
-  /** `native` when truth was scored on the photo grid the dump used; `working` when rescaled to the draft grid. */
   readonly grid: 'native' | 'working';
   readonly loss: number;
   readonly ink: number;
@@ -218,11 +188,9 @@ export interface BakeSummary {
   readonly meanLoss: number;
   readonly meanBestExisting: number;
   readonly meanMain: number;
-  /** Mean of min(new, best existing): the oracle once the new draft joins the pool. */
   readonly meanPoolWithNew: number;
   readonly withinVisible: number;
   readonly existingWithinVisible: number;
-  /** Cases where no existing draft was within the screen and the new draft is. */
   readonly rescued: number;
   readonly improvedVsBest: number;
   readonly worseVsBest: number;
@@ -235,7 +203,6 @@ export interface BakeSummary {
 
 const mean = (values: readonly number[]) => values.length ? values.reduce((a, b) => a + b, 0) / values.length : NaN;
 
-/** Visible = max(ink, shadow) above the screen, the same test draftChoiceEval applies. */
 export function summarizeBake(rows: readonly BakeRow[], margin = 0.5): BakeSummary {
   const existing = rows.map(row => row.bestExisting ?? Infinity);
   const visible = (row: BakeRow) => Math.max(row.ink, row.shadow ?? 0) > VISIBLE_LEVELS;
@@ -266,7 +233,6 @@ async function privatePath(path: string, repository: string, mayCreate = false) 
   return resolved;
 }
 
-/** Long-lived localGenInpaint.py process; one JSON line per request. */
 export function startInpaintWorker(python: string, model: string, weights: string | null, device: string, scratch: string,
   steps = 0) {
   const args = ['-I', join(here, 'localGenInpaint.py'), '--model', model, '--device', device, '--steps', String(steps),
@@ -312,7 +278,6 @@ const binary = (image: Raster) => {
   return { ...image, data };
 };
 
-/** Truth rasters for one dump case, on the dump's grid. Native 4000 px cases are rescaled and marked `working`. */
 async function caseTruth(banks: string, item: DraftChoiceCase) {
   const folder = join(banks, item.truth.id.startsWith('v2-') ? 'v2' : 'v1', item.truth.id);
   const read = async (name: string) => readImageRgba(await developmentPath(join(folder, name + '.png')));
@@ -323,7 +288,6 @@ async function caseTruth(banks: string, item: DraftChoiceCase) {
   return { grid: 'working' as const, clean: scale(clean!), marked: scale(marked!), ink: binary(scale(ink!)), shadow: binary(scale(shadow!)) };
 }
 
-/** scoreTruth needs an exterior that equals the clean photo; a rescaled pair is scored on ink and shadow only. */
 function truthLoss(truth: Awaited<ReturnType<typeof caseTruth>>, result: Raster, roi: PixelRect) {
   if (truth.grid === 'native') return scoreTruth(truth.clean, truth.marked, result, truth.ink, truth.shadow, roi);
   let ink = 0, inkN = 0, shadow = 0, shadowN = 0;
@@ -355,7 +319,6 @@ async function bakeDump(values: Record<string, string | undefined | string[]>, r
       if (!item.view) continue;
       const { before, matte, candidates } = item.view;
       const truth = await caseTruth(banks, item);
-      // Rescore the dump's own drafts with this scorer: on the native grid it must reproduce the stored truth.
       const existing = candidates.map((candidate, index) => {
         const score = truthLoss(truth, candidate.raster, matte.roi);
         if (truth.grid === 'native') scorerDrift = Math.max(scorerDrift, Math.abs(score.loss - item.truth.candidates[index]!.truth.loss));

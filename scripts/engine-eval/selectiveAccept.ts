@@ -15,7 +15,6 @@
  */
 
 export interface AcceptRow {
-  /** The source photo. Every row of one photo must stay on one side of a split. */
   readonly group: string;
   readonly score: number;
   readonly bad: boolean;
@@ -26,13 +25,10 @@ export interface CurvePoint {
   readonly threshold: number;
   readonly accepted: number;
   readonly acceptedBad: number;
-  /** accepted / total rows. */
   readonly coverage: number;
-  /** acceptedBad / accepted, 0 when nothing is accepted. */
   readonly risk: number;
 }
 
-/** One point per distinct score, strictest (highest threshold) first. */
 export function riskCoverageCurve(rows: readonly AcceptRow[]): CurvePoint[] {
   const sorted = [...rows].sort((a, b) => b.score - a.score);
   const points: CurvePoint[] = [];
@@ -52,13 +48,11 @@ export function riskCoverageCurve(rows: readonly AcceptRow[]): CurvePoint[] {
 }
 
 export interface Calibration {
-  /** Accept when score >= threshold. Infinity means accept none; the lowest score means accept all. */
   readonly threshold: number;
   readonly acceptAll: boolean;
   readonly acceptNone: boolean;
   readonly n: number;
   readonly alpha: number;
-  /** The conformal bound at the chosen threshold (1 when nothing is accepted by convention). */
   readonly bound: number;
 }
 
@@ -84,7 +78,6 @@ export function assertNoGroupLeak(train: readonly AcceptRow[], test: readonly Ac
   if (leaked.length > 0) throw new Error(`Split leaks ${leaked.length} photo(s) across sides: ${leaked.slice(0, 3).join(', ')}`);
 }
 
-/** Small seeded generator so splits are reproducible. */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -96,7 +89,6 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-/** Shuffle the photos with the seed and put about testFraction of them (at least one) on the test side. */
 export function groupedSplit(rows: readonly AcceptRow[], testFraction: number, seed: number): { train: AcceptRow[]; test: AcceptRow[] } {
   const groups = [...new Set(rows.map(row => row.group))];
   const random = mulberry32(seed);
@@ -115,7 +107,6 @@ export interface HeldOutResult {
   readonly accepted: number;
   readonly acceptedBad: number;
   readonly total: number;
-  /** Bad among accepted on the held-out rows; 0 when nothing was accepted. */
   readonly risk: number;
   readonly coverage: number;
 }
@@ -132,7 +123,6 @@ export function evaluateThreshold(test: readonly AcceptRow[], threshold: number)
 
 export interface LeaveOneGroupOut {
   readonly folds: ReadonlyArray<{ group: string; threshold: number } & HeldOutResult>;
-  /** Pooled over every held-out group. */
   readonly pooled: HeldOutResult;
 }
 
@@ -160,7 +150,6 @@ export interface FamilyThreshold {
   readonly badRows: number;
 }
 
-/** A family gets its own threshold only with at least minBad bad rows; otherwise the pooled threshold, and it says so. */
 export function calibratePerFamily(rows: readonly AcceptRow[], alpha: number, minBad: number): { pooled: Calibration; families: FamilyThreshold[] } {
   const pooled = calibrateAcceptThreshold(rows, alpha);
   const names = [...new Set(rows.map(row => row.family ?? 'unknown'))].sort();
@@ -181,7 +170,6 @@ export interface Agreement {
   readonly ac1: number | null;
 }
 
-/** Raw agreement, Cohen's kappa and Gwet's AC1 of two boolean verdict columns. Undefined chance terms give null. */
 export function agreement(a: readonly boolean[], b: readonly boolean[]): Agreement {
   if (a.length !== b.length) throw new Error('Verdict columns differ in length.');
   const table = { bothTrue: 0, aOnly: 0, bOnly: 0, bothFalse: 0 };

@@ -1,10 +1,4 @@
-/**
- * The exam of the command line: a program gets a folder of product photos and a sentence. Run by hand; it starts programs.
- *   npx vite-node scripts/agent-exam/folders/run.ts --products <folder> --out <folder> [--model haiku] [--only id,id] [--late] [--at-once 3]
- *   … --rehearse   no program: builds every folder and says what each check answers before anything was done
- *   … --judge <folder of a run>   checks a kept folder again, after a check was mended
- * `--products` holds the cut-outs and photos named in jobs.ts. Folders of the runs stay in --out; no picture goes into git.
- */
+// npx vite-node scripts/agent-exam/folders/run.ts --products <folder> --out <folder> [--model haiku] [--only id,id] [--late] [--at-once 3]
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -39,7 +33,6 @@ async function build(studio: Studio, job: FolderJob, folder: string): Promise<Ma
 function runProgram(ask: string, folder: string, log: string): Promise<{ turns: number; text: string; problem: string }> {
   const servers = `${log}.servers.json`;
   writeFileSync(servers, JSON.stringify({ mcpServers: { desk: { command: process.execPath, args: [join(here, 'tools.ts')], env: { EXAM_JOB: folder, EXAM_LOG: log, EXAM_TREE: tree } } } }));
-  // It signs in with the login of this computer and never with a key from the surroundings.
   const env = { ...Object.fromEntries(['HOME', 'USER', 'LOGNAME', 'PATH', 'SHELL', 'TMPDIR', 'LANG', 'TERM'].flatMap((name) => (process.env[name] === undefined ? [] : [[name, process.env[name]]]))), MCP_TOOL_TIMEOUT: '1000000' };
   return new Promise((settle) => {
     const child = spawn(join(homedir(), '.local/bin/claude'), ['-p', ask, '--model', model, '--system-prompt', systemFor(folder), '--strict-mcp-config', '--mcp-config', servers,
@@ -59,7 +52,6 @@ function runProgram(ask: string, folder: string, log: string): Promise<{ turns: 
   });
 }
 
-// Stopped by hand, it takes its programs along.
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => process.exit(1));
 const studio = await Studio.open(products);
 async function sit(job: FolderJob): Promise<string> {

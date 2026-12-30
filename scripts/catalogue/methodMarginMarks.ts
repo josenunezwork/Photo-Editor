@@ -152,7 +152,6 @@ export async function writeMethodMarginMarks(options: MarginMarkOptions) {
         continue;
       }
       const { width, height, rgba } = decoded.source;
-      // Use the same verified corner clean as project method review before looking for detached marks.
       const cleaned = await cleanCornerMark({ width, height, rgba }, markSet);
       const image = { width, height, rgba: cleaned ?? rgba };
       const proposal = proposeDetachedMarginMarks(image);

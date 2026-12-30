@@ -1,8 +1,3 @@
-/**
- * Judges one colored old photo against its known undamaged original, its damaged neutral print, and its ground-truth
- * outline (plus eyes, teeth, and hair masks on portraits). Pure TypeScript so it runs both inside the browser page and
- * offline in Node (`--read`).
- */
 import { rgbToOklab } from '@/lib/hand/naturalTint';
 import { LINEAR } from '@/lib/hand/patch';
 
@@ -20,35 +15,20 @@ export interface TruthMask {
 }
 
 export interface ColorOldJudged {
-  /** Share of the true thing's interior left uncolored (`0..1`). */
   readonly missing: number;
-  /** Spill outside the true thing relative to the true thing's area (`0..∞`). */
   readonly tooMuch: number;
-  /** Intersection over union of colored region vs true thing (`0..1`). */
   readonly iou: number;
-  /** For skin: 75th-percentile chroma on bright eye-white pixels inside eyes (0 when no eyes mask). */
   readonly eyeChroma: number;
-  /** For skin: median chroma on bright teeth pixels inside mouth (0 when no teeth mask). */
   readonly teethChroma: number;
-  /** For skin: share of hair pixels colored as skin (0 when no hair mask). */
   readonly hairSpill: number;
-  /** Share of boundary pixels with an abrupt hard color cliff over smooth photo luminance or binary edge (`0..1`). */
   readonly hardRim: number;
-  /** 95th-percentile lightness shift `|L_now - L_neutral|` inside the thing, in Oklab L*100 units (0..100). */
   readonly lightDrift: number;
-  /** Median Oklab chroma in middle tones inside the thing. */
   readonly midChroma: number;
-  /** Chosen swatch's Oklab chroma (for checking washed-out / gaudy). */
   readonly targetChroma: number;
-  /** Ratio of highlight chroma to midtone chroma when highlights exist (`null` if no bright highlights in thing). */
   readonly hiRatio: number | null;
-  /** Ratio of shadow chroma to midtone chroma when deep shadows exist (`null` if no deep shadows in thing). */
   readonly loRatio: number | null;
-  /** 90th-percentile Oklab chroma inside the thing (catches neon paint). */
   readonly p90Chroma: number;
-  /** Angular hue error in degrees between rendered midtone hue and chosen swatch hue (`0..180`, 0 when target near-gray). */
   readonly hueErr: number;
-  /** Median chroma outside the thing (catches un-neutralized brown paper cast). */
   readonly paperCast: number;
 }
 
@@ -72,7 +52,6 @@ export function decodeRle(runs: readonly number[], length: number): Uint8Array {
   return out;
 }
 
-/** Approximate Euclidean distance from boundary pixels (two-pass chamfer, matching `pick.ts`). */
 function farFrom(set: (at: number) => boolean, width: number, height: number): Float32Array {
   const far = new Float32Array(width * height);
   for (let i = 0; i < far.length; i += 1) far[i] = set(i) ? 0 : 1e6;
@@ -104,10 +83,6 @@ const percentile = (list: number[], share: number): number => {
   return list[Math.min(list.length - 1, Math.floor((list.length - 1) * share))]!;
 };
 
-/**
- * Measures one colored result against its ground-truth mask, neutral damaged print, and chosen swatch hex.
- * All planes share dimensions `(truth.width, truth.height)` (~512px long edge).
- */
 export function judgeColorOld(
   kind: ColorOldThingKind,
   neutralBefore: Plane,
@@ -124,7 +99,6 @@ export function judgeColorOld(
   };
   const farEdge = farFrom(isEdge, w, h);
 
-  // Exclude bounce-light fringe (alpha <= 26 / 255 ≈ 0.10): real thing color starts around 0.35 (90/255).
   const COLORED_ALPHA = 90;
   const tolIn = kind === 'hair' || kind === 'plant' || kind === 'animal' ? 3.5 : 2;
   const tolOut = kind === 'hair' || kind === 'plant' || kind === 'animal' ? 5 : 3;
@@ -150,7 +124,6 @@ export function judgeColorOld(
   const outsideChromas: number[] = [];
   let sumMidA = 0, sumMidB = 0, cntMid = 0;
 
-  // Eye & teeth pixel lists (for skin)
   const eyePairs: { readonly L: number; readonly C: number }[] = [];
   const teethChromas: number[] = [];
 
@@ -198,8 +171,6 @@ export function judgeColorOld(
     }
   }
 
-  // Fallback for bright objects (e.g. sky / bright fair skin) or dark objects (dark hair / walnut) whose tones sit above 0.72 or below 0.30:
-  // use the middle 30th..70th lightness band of the thing itself so midChroma/hiRatio/loRatio are well-defined!
   if (midChromas.length < Math.max(20, inter * 0.15) && inter >= 30) {
     const Ls: number[] = [];
     for (let i = 0; i < n; i += 1) if (truth[i] && thingAlpha[i]! >= COLORED_ALPHA) Ls.push(Lbef[i]!);
@@ -211,7 +182,6 @@ export function judgeColorOld(
     }
   }
 
-  // Hard-rim measurement along the colored layer's own boundary (`alpha` crossing 128).
   let rimTotal = 0, rimHard = 0;
   for (let y = 2; y < h - 2; y += 1) for (let x = 2; x < w - 2; x += 1) {
     const i = y * w + x;
@@ -219,18 +189,14 @@ export function judgeColorOld(
     const aR = thingAlpha[i + 1]! >= 128, aD = thingAlpha[i + w]! >= 128;
     if (a0 === aR && a0 === aD) continue;
     rimTotal += 1;
-    // Measure 2px transition across the boundary normal (horizontal or vertical)
     const dx = a0 !== aR ? 2 : 0, dy = a0 !== aD ? 2 : 0;
     const j1 = (y - dy) * w + (x - dx), j2 = (y + dy) * w + (x + dx);
     const dAlpha1 = Math.max(Math.abs(thingAlpha[i]! - thingAlpha[i + 1]!), Math.abs(thingAlpha[i]! - thingAlpha[i + w]!)) / 255;
     const dC = Math.hypot(Anow[j2]! - Anow[j1]!, Bnow[j2]! - Bnow[j1]!);
     const dL = Math.abs(Lbef[j2]! - Lbef[j1]!);
-    // Hard rim = either sharp color cliff (dC > 0.025) over smooth photo luminance (dL < 0.030),
-    // OR un-feathered binary cutout step (dAlpha1 > 0.90) on a non-crisp luminance step (dL < 0.08).
     if ((dC > 0.025 && dL < 0.030) || (dAlpha1 > 0.90 && dC > 0.020 && dL < 0.08)) rimHard += 1;
   }
 
-  // Eye sclera chroma: take the brighter half of eye pixels (the white sclera, excluding dark pupil/lash!)
   let eyeChroma = 0;
   if (eyePairs.length >= 6) {
     const lMed = percentile(eyePairs.map((p) => p.L), 0.55);
@@ -282,32 +248,20 @@ export function judgeColorOld(
  * (from bad to good) before running the baseline count on both halves.
  */
 export const COLOR_OLD_BARS = {
-  /** At most 14% of the true thing's interior may be left uncolored (good: 0-9%; visibly incomplete: 23-90%). */
   missing: 0.14,
-  /** At most 12% of the true thing's area may spill outside (good: 0-5%; visibly spilled: 13-26%). */
   tooMuch: 0.12,
-  /** Bright eye-white (sclera) chroma ceiling on skin clicks (clean white sclera <= 0.020; skin-painted: 0.075-0.081). */
   eyeChroma: 0.025,
-  /** Teeth chroma ceiling on skin clicks (clean white teeth <= 0.020; skin-painted: 0.071). */
   teethChroma: 0.025,
-  /** At most 8% of hair pixels may receive skin color (clean hairline: 0-4%; skin-painted hairline: 24%). */
   hairSpill: 0.08,
-  /** At most 20% of the mask rim may show a hard color cliff over smooth tone (clean: 0-12%; gray cutout halo: 21-29%). */
   hardRim: 0.20,
-  /** 95th-percentile lightness shift (Oklab L*100) must stay under 3.5 so light and shade stay intact. */
   lightDrift: 3.5,
-  /** Specular highlights (L > 0.85) and deep shadows (L < 0.25) must lose chroma relative to middle tones (L 0.40-0.76). */
   hiRatio: 0.95,
   loRatio: 0.92,
-  /** 90th-percentile Oklab chroma ceiling (above 0.165 reads as neon paint). */
   p90Chroma: 0.165,
-  /** Hue error ceiling in degrees when target swatch has clear color (C > 0.02). */
   hueErr: 35,
-  /** Un-neutralized brown paper cast ceiling outside the colored thing (Rest of photo stays <= 0.020). */
   paperCast: 0.024,
 } as const;
 
-/** The first thing a person would complain about, or null when the result is right. */
 export function colorOldComplaint(kind: ColorOldThingKind, j: ColorOldJudged): string | null {
   if (j.iou < 0.30) return 'colored the wrong thing';
   if (j.missing > COLOR_OLD_BARS.missing) return 'part of the thing is missing color';

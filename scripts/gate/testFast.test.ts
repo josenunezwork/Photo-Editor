@@ -113,7 +113,6 @@ describe('testFast bounded selection', () => {
     const files: Record<string, string> = {
       'src/state/hub.ts': 'export const hub = 1;\n',
       'src/state/hub.test.ts': "import { hub } from './hub';\nexport const x = hub;\n",
-      // Dynamic import from a source into hub must not pull hub's tests when lazyTarget changes.
       'src/lazyLoader.ts': "export const load = () => import('./state/hub');\n",
       'src/lazyLoader.test.ts': "import { load } from './lazyLoader';\nexport const y = load;\n",
     };
@@ -129,7 +128,6 @@ describe('testFast bounded selection', () => {
     expect(hubResult.selected).not.toContain('src/lazyLoader.test.ts');
     expect(hubResult.hubDamped).toEqual([{ file: 'src/state/hub.ts', total: 56, kept: 40 }]);
 
-    // `--all` lifts the 40-test hub cap.
     const allResult = testFast.selectFastTests({ root, changed: ['src/state/hub.ts'], all: true });
     expect(allResult.selected.length).toBe(56);
   });
@@ -169,10 +167,8 @@ describe('testFast bounded selection', () => {
       'src/leaf.ts': 'export const leaf = 1;\n',
       'src/smallMid.ts': "import { leaf } from './leaf';\nexport const s = leaf;\n",
       'src/smallMidConsumer.test.ts': "import { s } from './smallMid';\nexport const x = s;\n",
-      // 1 non-test importer + 22 test importers: NOT a hub (non-test count <= 20), capped cheapest-first per parent.
       'src/testedParent.ts': "import { leaf } from './leaf';\nexport const p = leaf;\n",
       'src/testedParentHost.ts': "import { p } from './testedParent';\nexport const h = p;\n",
-      // 22 non-test importers: IS a hub (non-test count > 20), so hop-2 stops here.
       'src/nonTestHub.ts': "import { leaf } from './leaf';\nexport const n = leaf;\n",
       'src/nonTestHub.test.ts': "import { n } from './nonTestHub';\nexport const nh = n;\n",
     };
@@ -187,11 +183,9 @@ describe('testFast bounded selection', () => {
     expect(result.selected).not.toContain('src/nonTestHub.test.ts');
     const parentSelected = result.selected.filter((f: string) => f.startsWith('src/parentTests/'));
     expect(parentSelected).toHaveLength(testFast.HOP2_PER_PARENT_LIMIT);
-    // Cheapest (smallest byte size) parent tests win the per-parent cap.
     expect(parentSelected).toContain('src/parentTests/t00.test.ts');
     expect(parentSelected).not.toContain('src/parentTests/t21.test.ts');
 
-    // `--all` lifts both the non-test hub gate and the per-parent cap.
     const allResult = testFast.selectFastTests({ root, changed: ['src/leaf.ts'], all: true });
     expect(allResult.selected).toContain('src/nonTestHub.test.ts');
     expect(allResult.selected.filter((f: string) => f.startsWith('src/parentTests/'))).toHaveLength(22);
@@ -222,19 +216,14 @@ describe('testFast bounded selection', () => {
         "export type { SliderProps } from './Slider';",
         "export { Dialog } from './Dialog';",
       ].join('\n'),
-      // Direct test importing Slider (aliased) from the barrel.
       'src/ui/sliderDirect.test.tsx': "import { Slider as MySlider } from '@/ui/primitives';\nexport const a = MySlider;\n",
-      // Non-test consumer importing Slider from the barrel -> its test should be reached at hop 2.
       'src/ui/FeatureDialog.tsx': "import { Dialog, Slider } from '@/ui/primitives';\nexport const F = [Dialog, Slider];\n",
       'src/ui/FeatureDialog.test.tsx': "import { F } from './FeatureDialog';\nexport const b = F;\n",
-      // Namespace import of the barrel -> matches any export.
       'src/ui/primitivesSurface.test.ts': "import * as primitives from '@/ui/primitives';\nexport const s = primitives;\n",
-      // Unrelated consumer & test importing only Dialog, type-only SliderProps, or mocking the barrel -> must NOT match.
       'src/ui/DialogOnly.tsx': "import { Dialog, type SliderProps } from '@/ui/primitives';\nexport const D = Dialog;\nexport type P = SliderProps;\n",
       'src/ui/DialogOnly.test.tsx': "import { D } from './DialogOnly';\nexport const c = D;\n",
       'src/ui/MockOnly.test.tsx': "vi.mock('@/ui/primitives', () => ({ Dialog: () => null }));\nexport const m = 1;\n",
     };
-    // Add 25 unrelated Dialog consumers so the barrel has > 20 non-test importers and would be blocked without barrel filtering.
     for (let i = 0; i < 25; i++) {
       files[`src/ui/other/d${i}.tsx`] = "import { Dialog } from '@/ui/primitives';\nexport const d = Dialog;\n";
     }
@@ -250,33 +239,28 @@ describe('testFast bounded selection', () => {
 
   it('handles renamed re-exports, wildcard export * barrels, chained barrels, circular barrels, and mixed import+reexport modules', () => {
     const root = makeRepo({
-      // Renamed re-export: `rawFn as publicFn`
       'src/lib/raw.ts': 'export function rawFn() { return 1; }\n',
       'src/lib/index.ts': "export { rawFn as publicFn } from './raw';\n",
       'src/lib/outer.ts': "export { publicFn as outerFn } from './index';\n",
       'src/lib/usesPublic.test.ts': "import { publicFn } from './index';\nexport const a = publicFn;\n",
       'src/lib/usesOuter.test.ts': "import { outerFn } from './outer';\nexport const b = outerFn;\n",
       'src/lib/usesRawName.test.ts': "import { rawFn } from './index';\nexport const c = rawFn;\n",
-      // Wildcard `export * from` barrel
       'src/star/alpha.ts': 'export const ALPHA_CONST = 1;\nexport function alphaRun() { return 2; }\nexport interface AlphaType { x: number }\n',
       'src/star/beta.ts': 'export const BETA_CONST = 2;\n',
       'src/star/typesOnly.ts': 'export interface OnlyType { a: string }\nexport type AliasType = number;\n',
       'src/star/index.ts': "export * from './alpha';\nexport * from './beta';\nexport * from './typesOnly';\n",
       'src/star/usesAlpha.test.ts': "import { alphaRun } from './index';\nexport const a = alphaRun;\n",
       'src/star/usesBeta.test.ts': "import { BETA_CONST } from './index';\nexport const b = BETA_CONST;\n",
-      // Circular `export *` barrels must terminate cleanly
       'src/cycle/leaf.ts': 'export const CYC = 1;\n',
       'src/cycle/a.ts': "export * from './leaf';\nexport * from './b';\n",
       'src/cycle/b.ts': "export * from './a';\n",
       'src/cycle/useCyc.test.ts': "import { CYC } from './b';\nexport const c = CYC;\n",
-      // Mixed module that both imports and re-exports a dependency still exposes its own consumers
       'src/mixed/dep.ts': 'export const dep = 1;\n',
       'src/mixed/host.ts': "import { dep } from './dep';\nexport { dep } from './dep';\nexport const hostFn = () => dep;\n",
       'src/mixed/hostConsumer.test.ts': "import { hostFn } from './host';\nexport const h = hostFn;\n",
     });
 
     expect(testFast.selectFastTests({ root, changed: ['src/lib/raw.ts'] }).selected)
-      // The barrel stays an ordinary parent too, so a test naming another export of it is still selected: never fewer than before.
       .toEqual(['src/lib/usesOuter.test.ts', 'src/lib/usesPublic.test.ts', 'src/lib/usesRawName.test.ts']);
     expect(testFast.selectFastTests({ root, changed: ['src/star/alpha.ts'] }).selected)
       .toEqual(['src/star/usesAlpha.test.ts', 'src/star/usesBeta.test.ts']);
@@ -372,10 +356,8 @@ describe('testFast CLI runner', () => {
     git('add', 'src/base.ts', 'src/base.test.ts');
     git('commit', '-q', '-m', 'init');
 
-    // Clean tree on main with no commits ahead -> empty diff against main.
     expect(testFast.readChangedFilesWithBase(root)).toEqual({ files: [], base: 'main' });
 
-    // Commit a change on a feature branch without origin/main -> falls back to `main`.
     git('checkout', '-q', '-b', 'feat');
     writeFileSync(resolve(root, 'src/base.ts'), 'export const base = 2;\n');
     git('add', 'src/base.ts');
@@ -388,7 +370,6 @@ describe('testFast CLI runner', () => {
     expect(logsMain.join('\n')).toContain('merge-base with main');
     expect(runVitestMain).toHaveBeenCalledWith(['src/base.test.ts'], root);
 
-    // When origin/main exists, prefer origin/main over main.
     const mainSha = execFileSync('git', ['rev-parse', 'main'], { cwd: root, encoding: 'utf8' }).trim();
     git('update-ref', 'refs/remotes/origin/main', mainSha);
     expect(testFast.readChangedFilesWithBase(root)).toEqual({ files: ['src/base.ts'], base: 'origin/main' });
@@ -398,7 +379,6 @@ describe('testFast CLI runner', () => {
     expect(logsOrigin.join('\n')).toContain('merge-base with origin/main');
     expect(runVitestOrigin).toHaveBeenCalledWith(['src/base.test.ts'], root);
 
-    // Uncommitted edits take precedence over merge-base fallback.
     writeFileSync(resolve(root, 'src/dirty.ts'), 'export const dirty = 1;\n');
     expect(testFast.readChangedFilesWithBase(root)).toEqual({ files: ['src/dirty.ts'], base: null });
   });

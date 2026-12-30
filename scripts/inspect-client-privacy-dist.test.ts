@@ -162,8 +162,7 @@ describe('ADR 0046 provider-endpoint and credential rules across build modes', (
     `Shipped artifact exposes an AI-provider browser transport: ${name}`;
   const credentialError = (name: string) =>
     `Shipped artifact embeds a provider credential: ${name}`;
-  // Assembled at runtime so this test file is not itself a fixture that the
-  // key-shape rule would flag if it were ever scanned.
+  // Assembled at runtime so this test file is not flagged by the key-shape credential scanner.
   const openAiKey = `sk-${'A1b2C3d4E5f6G7h8J9k0L1m2'}`;
   const googleKey = `AIza${'Sy'}${'B'.repeat(33)}`;
 
@@ -188,8 +187,6 @@ describe('ADR 0046 provider-endpoint and credential rules across build modes', (
     }
   });
 
-  // Nothing here calls api.anthropic.com, so this asserts the guard covers it
-  // too, not only the two hosts the agentic CSP names.
   it('keeps the Anthropic endpoint a failure in both default artifacts', () => {
     for (const mode of ['standalone', 'hosted'] as const) {
       const dist = fixture(mode);
@@ -199,9 +196,6 @@ describe('ADR 0046 provider-endpoint and credential rules across build modes', (
   });
 
   it('fails a shipped credential in EVERY mode, agentic included', () => {
-    // The user-supplied-key exception never extends to a key in the bundle:
-    // anyone who can read the artifact can steal that one. This is the pin that
-    // keeps the ADR 0046 exception from widening into the thing it excluded.
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const [name, key] of [['openai.js', openAiKey], ['google.js', googleKey]] as const) {
         const dist = fixture(mode);
@@ -215,8 +209,6 @@ describe('ADR 0046 provider-endpoint and credential rules across build modes', (
     const dist = fixture('agentic');
     writeFileSync(
       resolve(dist, 'app.js'),
-      // Words containing the prefix, a hyphenated class name, and a short
-      // token: all common in a real bundle, none of them a key.
       'const a="task-runner-abcdefghijklmnopqrstuvwxyz";const b="disk-cache";const c="sk-abc";'
         + 'const d="AIzaShort";const e="my-task-sk-queue-identifier-value-000000";',
     );

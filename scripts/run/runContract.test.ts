@@ -108,7 +108,6 @@ describe('the next step', () => {
         { steps: [{ ...step, code: 'service-failed' }] }, ...['sends', 'spends', 'a-newer-word'].map(effect => ({ steps: [{ ...step, effect }] }))]) {
         const next = nextStep({ verdict: 'failed', code, ...change })!;
         expect([code, next.kind]).toEqual([code, own.kind === 'free' ? 'sends' : own.kind]);
-        // What has to be repaired first is still said, and so is that the photo can be sent and paid for again.
         expect([code, next.sentence.startsWith(own.sentence), next.sentence !== own.sentence]).toEqual([code, true, own.kind === 'free' || own.kind === 'set-up']);
       }
       for (const change of [{ cost: { usdMicros: 0, requests: 0 } }, { steps: [{ ...step, effect: 'none' }, { ...step, effect: 'files' }] }]) expect(nextStep({ verdict: 'failed', code, ...change })).toBe(own);
@@ -197,10 +196,8 @@ describe('writing a run', () => {
     const kept = async () => (await readdir(at)).sort();
     for (let run = 1; run <= 7; run++) await (await once(`run-${run}`, run, run)).finish();
     expect(await kept()).toEqual(['run-2', 'run-3', 'run-4', 'run-5', 'run-6']);
-    // The same command again: its answers are the ones of run-7, and stay one copy.
     for (let run = 8; run <= 12; run++) await (await once(`run-${run}`, run, 7)).finish();
     expect(await kept()).toEqual(['run-11', 'run-3', 'run-4', 'run-5', 'run-6']);
-    // A name that would lead out of the folder, on a run that was stopped and then started with other settings.
     await (await once('../../out', 13, 8)).stop('The disk is full.');
     await (await once('last', 14, 9, B)).finish();
     expect(await readdir(root)).toEqual(['run-v1']);
@@ -242,13 +239,11 @@ describe('writing a run', () => {
         expect([bytes.equals(await readFile(path)), createHash('sha256').update(bytes).digest('hex')]).toEqual([true, sha256]);
       }
       expect(await request()).not.toContain(key);
-      // The Look changes twice. The first run's request keeps the copy it names; one that no request names goes.
       const copies = async () => (await readdir(join(root, 'out/run-v1/request'))).length;
       expect(await copies()).toBe(2);
       await writeFile(join(root, 'white look.json'), '{"look":2}');
       await run(join(root, 'out'));
       expect(await copies()).toBe(3);
-      // The next run in the folder is not this command's: the request goes with the record it belongs to.
       exitCodes(['run', '--in', 'photos', '--out', 'other']);
       await run(join(root, 'out'));
       expect([await request(), (await readdir(join(root, 'out/run-v1/earlier'))).length]).toEqual([null, 1]);
@@ -275,7 +270,7 @@ describe('writing a run', () => {
 });
 
 describe('the words the tools use today', () => {
-  // The type arguments are the check: a word a tool gains is a compile error here until RUN_OUTCOMES has it.
+  // Keep the generic wrapper: its type parameter forces a compile error if a tool adds a word missing from RUN_OUTCOMES.
   const words = <Word extends string>(group: Readonly<Record<Word, unknown>>) => Object.keys(group);
   it('all have a meaning', () => {
     const o = RUN_OUTCOMES;
@@ -309,7 +304,6 @@ describe('the words the tools use today', () => {
         'corner-mark-residual': true, 'gating-doubt': true,
       }),
       ...reasons<RecordedRunHoldReason>({ 'needs-the-app': true, 'has-a-person': true, 'needs-a-look': true, 'could-not-read': true }),
-      // `vendor-mark-removed` is good news, not a reason.
       ...reasons<Exclude<PrepareMarkFinding['reason'], 'vendor-mark-removed'>>({ 'vendor-mark-present': true, 'overlay-text': true, 'source-mark-check-unavailable': true }),
       ...CONTEXT_HOLD_REASONS.filter(reason => reason !== 'unknown'), ...Object.keys(RECORDED_HOLD_REASON_COPY),
     ];
@@ -398,15 +392,12 @@ describe('a picture that a newer one takes the place of', () => {
       await expect(replaceOutput(root, NAME, bytes('second'), mine)).rejects.toThrow();
       expect([step, await read(root, NAME)]).toEqual([step, 'first']);
     };
-    // The new bytes find no room.
     await writeFile(join(root, '.batch-pending'), '');
     await stopped('new');
     await rm(join(root, '.batch-pending'));
-    // The copy of the old ones finds none.
     await writeFile(join(root, '.replaced-outputs'), '');
     await stopped('old');
     await rm(join(root, '.replaced-outputs'));
-    // Killed after the copy: the next run finds it.
     await replaceOutput(root, NAME, bytes('second'), mine);
     await writeFile(join(root, NAME), 'first');
     await replaceOutput(root, NAME, bytes('second'), mine);

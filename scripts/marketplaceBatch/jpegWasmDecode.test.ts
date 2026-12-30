@@ -1,9 +1,3 @@
-// The fast JPEG decode behind decodeSource: mozjpeg's WASM decoder (the default when the libjpeg-turbo add-on is not
-// built; jpegTurboNative.test.ts covers the add-on), jpeg-js as the fallback. Synthetic baseline, progressive, 4:4:4 and
-// grey JPEGs decode within the IDCT/upsampling delta of jpeg-js; pure white stays 255 (the inexact IDCT of the rejected
-// published libjpeg-turbo add-on gives 254); no backend applies EXIF orientation or an embedded ICC profile itself;
-// truncated files and a decoder that does not load fall back to jpeg-js, whose pixels and refusals
-// are byte-identical to the pre-WASM route.
 import { readFileSync } from 'node:fs';
 import Module, { createRequire } from 'node:module';
 import jpeg from 'jpeg-js';
@@ -52,7 +46,6 @@ const require = createRequire(import.meta.url);
 const W = 96, H = 64;
 const BACKENDS: readonly JpegDecoderBackend[] = ['wasm', 'js'];
 
-/** Smooth gradients plus hard edges, so both IDCT rounding and chroma upsampling show up in the delta. */
 function scene(width = W, height = H): Uint8Array {
   const out = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y += 1) {
@@ -130,8 +123,6 @@ describe('decodeJpegRgbaFast', () => {
       expect(got.data.byteLength).toBe(got.data.buffer.byteLength);
       const d = delta(got.data, reference.data);
       console.log('[jpegWasmDecode delta]', backend, name, JSON.stringify(d));
-      // 4:4:4 and grey differ by IDCT rounding only. Subsampled chroma is upsampled with libjpeg's triangle filter where
-      // jpeg-js replicates, so colour edges move further.
       const subsampled = name === 'baseline420' || name === 'progressive';
       if (backend === 'js') expect(d.max).toBe(0);
       else if (subsampled) { expect(d.max, name + ' ' + JSON.stringify(d)).toBeLessThanOrEqual(64); expect(d.mean).toBeLessThanOrEqual(6); }
@@ -208,7 +199,7 @@ describe('decodeSource through the fast decoder', () => {
     const sof = (bytes: Uint8Array) => { for (let i = 2; i < bytes.length - 1; i += 1) if (bytes[i] === 0xff && bytes[i + 1] === 0xc0) return i; throw new Error('no SOF0'); };
     const twelveBit = src().baseline420.slice(); twelveBit[sof(twelveBit) + 4] = 12;
     const huge = src().baseline420.slice(); const at = sof(huge);
-    huge.set([0x27, 0x10, 0x27, 0x10], at + 5); // 10000 x 10000
+    huge.set([0x27, 0x10, 0x27, 0x10], at + 5);
     for (const backend of BACKENDS) {
       expect(withDecoder(backend, () => decodeSource(twelveBit))).toEqual({ ok: false, reason: 'jpeg-precision-unsupported: 12-bit samples' });
       expect(withDecoder(backend, () => decodeSource(huge))).toEqual({ ok: false, reason: 'too-large' });
@@ -221,8 +212,6 @@ describe('decodeSource through the fast decoder', () => {
 
 describe('the WASM decoder does not load', () => {
   it('decodeSource falls back to jpeg-js, byte-identical to the pre-WASM route', async () => {
-    // Make require('@jsquash/jpeg/codec/dec/mozjpeg_dec.js') throw (a missing or broken install), then load a fresh copy
-    // of the decoder module so its cached instance is empty.
     const loader = Module as unknown as { _load: (request: string, ...rest: unknown[]) => unknown };
     const original = loader._load;
     loader._load = function (request: string, ...rest: unknown[]) {
@@ -268,7 +257,6 @@ describe('jpegWasmDecode.errorReset', () => {
     const rgba = new Uint8ClampedArray(W * H * 4);
     for (let i = 0; i < rgba.length; i += 4) { rgba[i] = i % 251; rgba[i + 1] = (i >> 3) % 253; rgba[i + 2] = 128; rgba[i + 3] = 255; }
     good = new Uint8Array(await encodeJpegWasm({ width: W, height: H, data: rgba, colorSpace: 'srgb' } as unknown as ImageData, { quality: 90, progressive: false }));
-    // The WASM instance is what is tested, so the libjpeg-turbo add-on is skipped even when built.
     process.env.GIMPSHOP_JPEG_DECODER = 'wasm';
   });
 
@@ -277,7 +265,6 @@ describe('jpegWasmDecode.errorReset', () => {
     else process.env.GIMPSHOP_JPEG_DECODER = previous;
   });
 
-  /** A copy whose first DHT claims more than 256 codes: libjpeg's JERR_BAD_HUFF_TABLE, an error_exit (not a warning). */
   function bogusHuffman(bytes: Uint8Array): Uint8Array {
     const out = bytes.slice();
     for (let at = 2; at < out.length - 1; at++) if (out[at] === 0xff && out[at + 1] === 0xc4) { out.fill(0xff, at + 5, at + 5 + 16); return out; }
@@ -316,10 +303,6 @@ describe('jpegWasmDecode.errorReset', () => {
 });
 
 describe('jpegWasmDecode.into', () => {
-// Every WASM decode makes exactly one full-size copy of the pixels: the glue's own copy out of the WASM heap, which is
-// returned as the output buffer. No second copy at any size (above or below the instance reset threshold), for baseline,
-// progressive and grey files, and the bytes equal the copy-every-frame path (main's behaviour before this change).
-
 const require = createRequire(import.meta.url);
 const SIZES = [[48, 32], [96, 64], [160, 120], [257, 131]] as const;
 
@@ -349,7 +332,6 @@ beforeAll(async () => {
   delete process.env.GIMPSHOP_JPEG_DECODER;
 });
 
-// The WASM frame path is what is measured, so the libjpeg-turbo add-on (jpegTurboNative.ts) is skipped even when built.
 beforeEach(() => { process.env.GIMPSHOP_JPEG_DECODER = 'wasm'; });
 
 afterEach(() => {
@@ -360,7 +342,6 @@ afterEach(() => {
   else process.env.GIMPSHOP_JPEG_DECODER = previous;
 });
 
-/** Decodes and counts our own full-size copies: `Uint8Array.prototype.set` calls carrying a whole frame. */
 function decodeCounting(c: Case) {
   const frameBytes = c.width * c.height * 4;
   const set = vi.spyOn(Uint8Array.prototype, 'set');
@@ -386,7 +367,6 @@ describe('one full-size pixel copy per WASM decode', () => {
 
       setJpegWasmLargeFrameView(true);
       const got = decodeCounting(c);
-      // The glue's copy out of the heap is the one copy; ours would be the second.
       expect(got.fullSizeSets, `${c.name}: full-size copies after the glue's`).toBe(0);
       expect(got.copied, c.name).toBe(0);
       expect(got.views, c.name).toBe(1);
@@ -395,7 +375,6 @@ describe('one full-size pixel copy per WASM decode', () => {
       expect(got.out.height).toBe(c.height);
       expect(got.out.data).toBeInstanceOf(Uint8Array);
       expect(Buffer.from(got.out.data).equals(Buffer.from(reference.out.data)), c.name).toBe(true);
-      // releaseReplacedRaster detaches only whole private ArrayBuffers.
       expect(got.out.data.buffer).toBeInstanceOf(ArrayBuffer);
       expect(got.out.data.byteOffset).toBe(0);
       expect(got.out.data.byteLength).toBe(got.out.data.buffer.byteLength);
@@ -414,7 +393,6 @@ describe('one full-size pixel copy per WASM decode', () => {
 });
 
 describe('jpegWasmEncoder', () => {
-  /** Component ids from the frame header and from every scan header. */
   function componentIds(bytes: Uint8Array): { frame: number[]; scans: number[][] } {
     const frame: number[] = [], scans: number[][] = [];
     for (let offset = 2; offset + 4 < bytes.length;) {
@@ -430,7 +408,6 @@ describe('jpegWasmEncoder', () => {
     return { frame, scans };
   }
 
-  /** Marker bytes of every frame header (SOFn) in order; 0xc0 is baseline, 0xc2 progressive. */
   function frameMarkers(bytes: Uint8Array): number[] {
     const markers: number[] = [];
     for (let offset = 2; offset + 4 < bytes.length;) {
@@ -455,9 +432,6 @@ describe('jpegWasmEncoder', () => {
       expect(Array.from(image.bytes.subarray(0, 2))).toEqual([0xff, 0xd8]);
       expect(jpegSamplingFactors(image.bytes)).toEqual([0x11, 0x11, 0x11]);
       expect(frameMarkers(image.bytes)).toEqual([0xc0]);
-      // JFIF component ids 1, 2, 3 (jpeg-encoder writes 0, 1, 2; the wasm renumbers), accepted by the repo's inspector.
-      // One interleaved baseline scan: the only layout the repo's JPEG inspector accepts (optimised Huffman tables would
-      // make jpeg-encoder write one scan per component, which inspectSource refuses as jpeg-invalid-scan).
       expect(componentIds(image.bytes)).toEqual({ frame: [1, 2, 3], scans: [[1, 2, 3]] });
       expect(inspectSource(Buffer.from(image.bytes))).toMatchObject({ format: 'jpeg', width, height });
       const progressive = wasm!.encodeRgba8(pixels, width, height, jpegWasmMode(95, { progressive: true }))!;
@@ -465,7 +439,6 @@ describe('jpegWasmEncoder', () => {
       expect(scans.frame).toEqual([1, 2, 3]);
       expect(scans.scans.length).toBeGreaterThan(1);
       expect(scans.scans.flat().every(id => id >= 1 && id <= 3)).toBe(true);
-      // Low qualities too: jpeg-encoder defaults to 4:2:0 below q90 unless told otherwise.
       for (const quality of [40, 74, 89]) {
         expect(jpegSamplingFactors(encodeOutput(pixels, width, height, 'jpeg', quality, wasm).bytes)).toEqual([0x11, 0x11, 0x11]);
       }
@@ -495,7 +468,6 @@ describe('jpegWasmEncoder', () => {
       expect(jpegEncoderFor({ GIMPSHOP_JPEG_ENCODER: 'js' })).toBeNull();
       expect(jpegEncoderFor({}, () => null)).toBeNull();
       expect(jpegEncoderFor({})).not.toBeNull();
-      // Default route (no argument) is the wasm; a null encoder writes jpeg-js, still 4:4:4.
       expect(encodeOutput(pixels, width, height, 'jpeg', 95).encoder.name).toBe(JPEG_WASM_ENCODER_NAME);
       const js = encodeOutput(pixels, width, height, 'jpeg', 95, null);
       expect(js.encoder).toEqual({ name: 'jpeg-js', quality: 95, subsampling: '4:4:4' });
@@ -587,7 +559,6 @@ describe('colourWasm', () => {
       expect(wasm.transformRgba8(new Uint8Array(200), rgba)).toBe(false);
       expect(Array.from(rgba)).toEqual([10, 20, 30, 255]);
       expect(wasm.decodeWebp(new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3]))).toBeNull();
-      // A CMYK decode needs a CMYK profile.
       expect(wasm.decodeCmykJpeg(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), buildIccProfile(SPACES.srgb))).toBeNull();
     });
   });

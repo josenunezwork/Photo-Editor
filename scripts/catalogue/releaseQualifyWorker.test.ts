@@ -4,7 +4,6 @@ import { inProcessQualifier, startQualifyWorker } from './releaseQualifyWorkerPo
 import type { QualifyOutputJob } from './releaseQualifyWorkerJob';
 import { StageFailure } from './stages';
 
-// Synthetic 96×96 product: a grey square centred on white, with its matte on the output grid.
 function syntheticJob(overrides: Partial<QualifyOutputJob> = {}): QualifyOutputJob {
   const size = 96;
   const rgba = new Uint8Array(size * size * 4).fill(255);

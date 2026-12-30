@@ -270,7 +270,6 @@ it('keeps PNG/JPEG default unchanged while admitting WebP and DNG via opt-in for
     await writeFile(join(input, 'notes.txt'), 'readme');
     await writeFile(join(input, '.DS_Store'), 'junk');
 
-    // Dry-run does not create --out or launch workers and reports matched + skipped counts.
     const dryDefaultOut = join(root, 'dry-default-out');
     const dryDefault = await dryRunReportCatalogue(input, dryDefaultOut, inCapPolicy);
     expect(dryDefault).toMatchObject({
@@ -293,13 +292,11 @@ it('keeps PNG/JPEG default unchanged while admitting WebP and DNG via opt-in for
     expect(dryAll.skippedByReason).toEqual({ 'unsupported-format': 1, 'not-an-image': 1 });
     expect(request).not.toHaveBeenCalled();
 
-    // Default report omits inputFormats from report.json (byte-identical schema).
     await reportCatalogue(input, defaultReport, inCapPolicy);
     const defaultJson = JSON.parse(await readFile(join(defaultReport, 'report.json'), 'utf8')) as Record<string, unknown>;
     expect(defaultJson).not.toHaveProperty('inputFormats');
     expect((defaultJson.rows as { path: string }[]).map(row => row.path)).toEqual(['a.png']);
 
-    // Opt-in webp report -> fix works end to end without failing on .webp in fixCatalogue.
     await reportCatalogue(input, webpReport, inCapPolicy, 'product-groups', false, false, undefined, undefined, 1, 'webp');
     const webpJson = JSON.parse(await readFile(join(webpReport, 'report.json'), 'utf8')) as { inputFormats?: string; rows: { path: string; error: string | null }[] };
     expect(webpJson.inputFormats).toBe('webp');
@@ -307,7 +304,6 @@ it('keeps PNG/JPEG default unchanged while admitting WebP and DNG via opt-in for
     const webpFixSummary = await fixCatalogue(join(webpReport, 'report.json'), webpFix, false, 1);
     expect(webpFixSummary).toMatchObject({ images: 2, fixed: 2, skipped: 0 });
 
-    // Opt-in all formats report -> dryRunFix -> fix works for PNG + WebP + DNG.
     await reportCatalogue(input, allReport, inCapPolicy, 'product-groups', false, false, undefined, undefined, 1, 'all');
     const dryFixOut = join(root, 'dry-fix-out');
     const dryFix = await dryRunFixCatalogue(join(allReport, 'report.json'), dryFixOut);
@@ -316,12 +312,10 @@ it('keeps PNG/JPEG default unchanged while admitting WebP and DNG via opt-in for
     const allFixSummary = await fixCatalogue(join(allReport, 'report.json'), allFix, false, 1);
     expect(allFixSummary).toMatchObject({ images: 3, fixed: 3, skipped: 0 });
 
-    // Tampered inputFormats in report.json is rejected.
     const badReport = join(root, 'bad-report.json');
     await writeFile(badReport, JSON.stringify({ ...webpJson, inputFormats: 'bogus' }));
     await expect(fixCatalogue(badReport, join(root, 'bad-fix'))).rejects.toThrow('Invalid input formats');
 
-    // CLI --dry-run and format flags.
     const cliDryOut = join(root, 'cli-dry-out');
     const cliDry = await runConsistencyCli(['--input', input, '--out', cliDryOut, '--formats', 'all', '--dry-run']);
     expect(cliDry.code, cliDry.stderr).toBe(0);

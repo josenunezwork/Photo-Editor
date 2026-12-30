@@ -1,17 +1,10 @@
-/**
- * Wire-size trim for agy planner and critic turns: opaque photographic overview previews travel as JPEG q92
- * instead of lossless PNG. Overlays, masks, difference maps, review crops, zoom crops and anything with alpha or few colours stay PNG.
- */
 import { Buffer } from 'node:buffer';
 import jpeg from 'jpeg-js';
 import { decodePngDataUrlSync } from './overviewSheet';
 
 export const AGY_PREVIEW_JPEG_QUALITY = 92;
-/** Smaller PNGs are not worth a re-encode and keep tiny fixtures byte-stable. */
 export const AGY_PREVIEW_JPEG_MIN_PNG_BYTES = 48 * 1024;
-/** Flat graphics, masks and annotations have few distinct colours; photographs have thousands. */
 const PHOTO_MIN_DISTINCT_COLOURS = 2048;
-/** The JPEG must be clearly smaller, otherwise the PNG is kept. */
 const MAX_JPEG_TO_PNG_RATIO = 0.7;
 const PHOTO_ROLES = new Set(['source', 'candidate', 'reference']);
 /**
@@ -39,7 +32,6 @@ function previewIdentity(metadata: string): { role: string; assetId: string; cro
   }
 }
 
-/** Returns the JPEG form of a photographic PNG overview, or the input unchanged when it must stay lossless. */
 export function agyWirePreview(metadata: string, image: AgyPreviewImage, options: { readonly shrinkReviewCrops?: boolean } = {}): AgyPreviewImage {
   if (image.mimeType !== 'image/png') return image;
   const identity = previewIdentity(metadata);

@@ -96,7 +96,6 @@ function ignoreDetachedCornerInk(alpha: Uint8Array, source: ProductRaster): Uint
     return (atLeft || atRight) && (atTop || atBottom);
   });
   if (!cornerInk || others.reduce((sum, part) => sum + part.pixels, 0) > product.pixels * 0.05) return null;
-  // Omit disjoint margin ink from the measured matte. The source artwork stays in the hero.
   return Uint8Array.from(alpha, (value, i) => labels[i] === product.id ? value : 0);
 }
 
@@ -159,7 +158,6 @@ export function mergeHeroSpec(derived: PresentationSpec, explicit: unknown): Pre
 export async function readHeroSpec(path: string) {
   const source = await batchInput(path);
   const bytes = await batchRead(source, 128 * 1024 ** 2);
-  // A decoder that fails to start is reported like a refused photo, so the usage-error exit stays the same.
   const decoded = await decodeSourceSrgbOrRaw(bytes)
     .catch((error: unknown) => ({ ok: false as const, reason: error instanceof Error ? error.message : String(error) }));
   if (!decoded.ok) throw new CatalogueUsageError('Hero photo: ' + decoded.reason);

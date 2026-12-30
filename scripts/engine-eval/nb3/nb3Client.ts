@@ -1,18 +1,4 @@
-/**
- * Eval-only Nano Banana 3 request runner for the nb3 probes (cutout alpha, depth/normals, hard-mask
- * graphic, direct upscale). It is NOT a product path: the product calls go through
- * scripts/generalImageWorker/geminiImageService.ts. Conventions copied from that service: v1beta
- * Interactions endpoint, `Api-Revision` header, `store: false`, `tools: []`, key only in the
- * `x-goog-api-key` header, no `max_output_tokens` (documented as unsupported for Nano Banana models).
- *
- * Usage (under the key wrapper, which supplies GEMINI_API_KEY):
- *   npx vite-node scripts/engine-eval/nb3/nb3Client.ts -- <job.json> [--concurrency 3] [--dry-run]
- * job.json = { outDir, ledger, capUsd, calls: [{ id, parts: [...], responseFormat, generationConfig?, thinkingLevel? }] }
- * A part is { text } or { image: <path>, mime?, role?: 'base_image' | 'mask' }.
- *
- * Spend: each call is priced from reported usage at the published Standard rates. Before dispatch the
- * runner refuses any call whose upper-bound quote would push the ledger total past `capUsd`.
- */
+// Usage: npx vite-node scripts/engine-eval/nb3/nb3Client.ts -- <job.json> [--concurrency 3] [--dry-run]
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -24,9 +10,7 @@ const API_REVISION = '2026-05-20';
 export const NB3_MODEL = 'gemini-nano-banana-3';
 const REQUEST_TIMEOUT_MS = 300_000;
 
-/** Published Standard rates, USD per 1M tokens (same as 2.1). */
 export const NB3_RATES = { input: 1.5, textOut: 7.5, imageOut: 30 } as const;
-/** Upper-bound quote used only to refuse a call that could cross the cap (2K image, 4 inputs, 6k thought tokens). */
 const CALL_UPPER_BOUND_USD = (4 * 1100 * NB3_RATES.input + 6000 * NB3_RATES.textOut + 2 * 1680 * NB3_RATES.imageOut) / 1e6;
 
 export interface Nb3Part { readonly text?: string; readonly image?: string; readonly mime?: string; readonly role?: 'base_image' | 'mask' }
@@ -72,7 +56,7 @@ export function ledgerTotalUsd(ledgerPath: string): number {
   let total = 0;
   for (const line of readFileSync(ledgerPath, 'utf8').split('\n')) {
     if (!line.trim()) continue;
-    try { total += num((JSON.parse(line) as Record<string, unknown>).costUsd); } catch { /* skip a torn line */ }
+    try { total += num((JSON.parse(line) as Record<string, unknown>).costUsd); } catch {}
   }
   return total;
 }
@@ -167,14 +151,14 @@ async function runCall(job: Nb3Job, call: Nb3Call, key: string, dryRun: boolean)
   const redacted = JSON.stringify(payload, (k, v: unknown) => (k === 'data' && typeof v === 'string' ? `<${v.length} b64>` : (k === 'signature' && typeof v === 'string' ? `<sig ${v.length}>` : v)), 1);
   await writeFile(join(callDir, 'response.json'), redacted);
   const usage = parseUsage((payload as Record<string, unknown> | null)?.usage);
-  // A failure without usage is treated as unbilled (Google: blocked outputs are not charged); a 200 without usage is priced at the image bound.
+  // Failures without usage are unbilled (Google does not charge blocked outputs); HTTP 200 without usage fails closed at the upper-bound quote.
   const costUsd = usage ? usageCostUsd(usage) : status === 200 ? CALL_UPPER_BOUND_USD : 0;
   const entry = {
     id: call.id, outDir: job.outDir, status, seconds, images: files.length, files, usage, costUsd,
     costBasis: usage ? 'reported-usage-standard-rates' : status === 200 ? 'upper-bound-no-usage' : 'no-usage-unbilled',
     error: status === 200 ? undefined : redacted.slice(0, 600), at: new Date().toISOString(),
   };
-  // No reply at all may still have been billed: the shared record keeps the hold, though this file prices it at zero.
+  // A call with no reply may still have been billed: the shared spend record keeps the hold even though this local ledger records zero.
   try { await appendFile(job.ledger, JSON.stringify(entry) + '\n'); }
   finally { await share(status === 0 ? 'unconfirmed' : 'settled', status === 0 ? reservedMicros : Math.ceil(costUsd * 1e6), entry.at); }
   console.log(`${call.id} status=${status} ${seconds.toFixed(1)}s images=${files.length} cost=$${costUsd.toFixed(4)} total=$${ledgerTotalUsd(job.ledger).toFixed(4)}${status === 200 ? '' : ' ' + redacted.slice(0, 300).replace(/\s+/g, ' ')}`);

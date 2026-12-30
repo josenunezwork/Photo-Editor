@@ -12,13 +12,10 @@ import {
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { deltaE2000Srgb8, percentileSorted } from '@/lib/marketplace/color';
 
-/** Long edges of the hand-built Look canvases (`HAND_BUILT_SIZES`), smallest first. */
 export const SET_TARGET_LONG_EDGES = [1000, 1200, 1600, 2000] as const;
-/** Sources shorter than this never set the canvas size while longer ones exist. */
 export const SET_TARGET_QUALIFYING_LONG_EDGE = 800;
 export const SET_TARGET_MIN_SAMPLES = 3;
 export const SET_TARGET_MAX_SAMPLES = 12;
-/** A backdrop this close (CIEDE2000) to pure white is written as `#ffffff`. */
 const WHITE_SNAP_DE00 = 1;
 
 export interface CatalogueSetTarget {
@@ -57,14 +54,12 @@ function median(values: readonly number[]): number {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
-/** The Look margin a sample shows: the tighter of its horizontal and vertical mean margins (the long axis). */
 function sampleMargin(row: CatalogueSetRowMetrics): number | null {
   const m = row.margins;
   return m ? Math.min((m.left + m.right) / 2, (m.top + m.bottom) / 2) : null;
 }
 
 function shadowFor(set: CatalogueSetMetrics): GeneralImageMethodRecipeShadow {
-  // Remove only when every measurable sample agrees there is no shadow; anything else keeps what the photo has.
   const { styleCounts, measuredCount } = set.shadow;
   return measuredCount > 0 && styleCounts.none === measuredCount && measuredCount === set.count ? 'remove' : 'keep';
 }
@@ -96,7 +91,6 @@ export function deriveSetTarget(
     warnings.push(`${incompatibleSampleIds.length} sample(s) disagree with the rest and were left out: ${incompatibleSampleIds.join(', ')}.`);
   }
 
-  // Canvas: portrait 4:5 only when the samples are clearly portrait; otherwise square.
   const aspect = median(basis.map(s => s.height / Math.max(1, s.width)));
   const portrait = aspect >= 1.2;
   const longEdges = (options.folderLongEdges?.length ? options.folderLongEdges : samples.map(s => Math.max(s.width, s.height)))

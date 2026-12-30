@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 // @ts-check
-// Bounded static test selector for `npm run test:fast` (`verify:quick`).
-// Replaces `vitest run --changed`, which follows source dynamic `import()` edges through
-// store/image hubs and selects ~2,800 tests including photo-walking suites.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
@@ -24,7 +21,6 @@ const SOURCE_FILE = /\.[cm]?[jt]sx?$/;
 const DECLARATION_FILE = /\.d\.[cm]?ts$/;
 const TEST_RELEVANT_CHANGE = /\.(?:[cm]?[jt]sx?|json|css|scss|html|glsl|vert|frag|wgsl|py|sh|wasm|onnx|txt|csv|svg)$/;
 const EXPLICIT_EXT = /\.(?:[cm]?[jt]sx?|json|css|scss|html|glsl|vert|frag|wgsl|py|sh|wasm|onnx|tflite|txt|csv|svg)$/;
-/** Heavy tests (`*.heavy.test.*`) run only through `npm run test:heavy`. */
 const VITEST_TEST_FILE = /^(?!.*\.heavy\.test\.)(?:src\/.*\.test\.tsx?|(?:scripts|tests\/unit)\/.*\.test\.ts)$/;
 const EXTENSIONS = [
   '.ts', '.tsx', '.mts', '.mjs', '.js', '.jsx', '.json',
@@ -286,13 +282,10 @@ function extractDetailedEdges(file, source, root, options = {}) {
     return candidates;
   };
 
-  // Side-effect static imports: `import './setup'` or `import './index.css'`
   for (const match of cleaned.matchAll(/^[ \t]*import[ \t]+['"]((?:@\/|\.{1,2}\/|\/src\/)[^'"\s]+)['"]/gm)) {
     for (const candidate of addLocal(match[1])) directImports.add(candidate);
   }
 
-  // Static value `import ... from '...'` and `export ... from '...'` (no `(` or `;` before `from`,
-  // so dynamic `import('...')` never matches).
   for (const match of cleaned.matchAll(/^[ \t]*(import|export)(?:[ \t]+|(?=[{*]))([^;()]*?)\bfrom[ \t]+['"]((?:@\/|\.{1,2}\/|\/src\/)[^'"\s]+)['"]/gm)) {
     const kind = match[1];
     const clause = match[2].trim();
@@ -319,7 +312,6 @@ function extractDetailedEdges(file, source, root, options = {}) {
     }
   }
 
-  // Worker, stylesheet, and asset URL literals: `new URL('./foo.worker.ts', import.meta.url)`
   for (const match of cleaned.matchAll(/\bnew\s+URL\s*\(\s*['"`]([^'"`\s$]+)['"`]\s*,\s*import\.meta\.url\s*,?\s*\)/g)) {
     for (const candidate of resolveUrlLiteralCandidates(normalizedFile, match[1], root)) {
       targets.add(candidate);
@@ -329,17 +321,14 @@ function extractDetailedEdges(file, source, root, options = {}) {
 
   if (!isTest) return { targets, directImports, importBindings, reexportBindings };
 
-  // Test-side dynamic `import('...')`
   for (const match of cleaned.matchAll(/\bimport\s*\(\s*['"`]((?:@\/|\.{1,2}\/|\/src\/)[^'"`\s$]+)['"`]\s*\)/g)) {
     addLocal(match[1]);
   }
 
-  // Test-side Vitest module mocks / actuals
   for (const match of cleaned.matchAll(/\bvi\.(?:mock|doMock|unmock|importActual|importMock)\s*(?:<[^>]*>)?\s*\(\s*['"`]((?:@\/|\.{1,2}\/|\/src\/)[^'"`\s$]+)['"`]/g)) {
     addLocal(match[1]);
   }
 
-  // Test-side file literals (e.g. spawned scripts, stylesheets, fixtures, JSON configs; omits .md so docs edits stay 0 tests)
   for (const match of cleaned.matchAll(/['"`]([\w@./-]+\.(?:[cm]?[jt]sx?|json|css|scss|py|sh|wasm|onnx|txt|csv))['"`]/g)) {
     const raw = match[1].split(/[?#]/)[0];
     if (!raw) continue;
@@ -712,13 +701,10 @@ export function selectFastTests(options) {
           }
         }
         enqueueBarrel(importer, exportedNames, allSymbols);
-        // The barrel also stays an ordinary parent, so this walk only ever adds tests: a test that reaches the barrel by
-        // a dynamic import or a mock still runs, as it did before barrels were followed by symbol.
       }
       hop1NonTests.add(importer);
     }
 
-    // Follow barrel re-exports transparently, keeping only importers whose clause names the changed file's exports.
     while (barrelQueue.length > 0) {
       const next = barrelQueue.shift();
       if (!next) break;
@@ -844,7 +830,6 @@ export function selectFastTests(options) {
   let finalList = ordered;
   if (!all && ordered.length > totalLimit) {
     cappedFrom = ordered.length;
-    // The cap never drops a changed test, a contract scanner, or a test named after a changed file; only the wider reach is trimmed.
     const protectedTests = ordered.filter(file => changedTests.has(file) || contractTestsBucket.has(file) || exactColocatedAll.has(file));
     const rest = ordered.filter(file => !changedTests.has(file) && !contractTestsBucket.has(file) && !exactColocatedAll.has(file));
     finalList = [...protectedTests, ...rest.slice(0, Math.max(0, totalLimit - protectedTests.length))];

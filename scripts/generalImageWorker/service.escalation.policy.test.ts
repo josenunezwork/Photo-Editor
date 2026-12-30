@@ -190,7 +190,6 @@ it('forwards surgicalCheckpoint pixels as outbound.source while keeping grant so
     expect(seenOutbound).toEqual({ sourceBase64: checkpointPixels.rgbaBase64, hasCheckpointField: false });
     const returned = decodeGeneralImagePixels(body.pixels)!;
     expect(Array.from(returned.subarray(0, 4))).toEqual([42, 44, 46, 255]);
-    // Outside the mask, pixels must keep surgicalCheckpoint [135,138,142], not repaint origSource [210,40,30].
     expect(Array.from(returned.subarray(4, 8))).toEqual([135, 138, 142, 255]);
   } finally {
     await worker.close();

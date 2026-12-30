@@ -1,6 +1,3 @@
-// One shape for every photo (`catalogue:one-shape`): the photo is only scaled and placed, its own backdrop stays, and a
-// plain backdrop is continued where the new shape is wider or taller than the photo. Nothing is cut out and no light or
-// color is changed. A photo whose missing part would have to be invented, or whose product is not found, is held.
 import { isTextPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
 import { planLayout, type LayoutTransform } from '@/lib/marketplace/layout';
@@ -19,34 +16,22 @@ export interface OneShapeResult {
   readonly enlargement: number | null;
   readonly transform: LayoutTransform | null;
   readonly subjectBox: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null;
-  /** Share of the output that is continued backdrop. */
   readonly addedShare: number;
   readonly edges: Partial<Record<Side, BackdropEdge>>;
-  /** Photo pixels on each side that were a faint line along the edge, and are painted over; `null` when there was none. */
   readonly frameLine: Readonly<Record<Side, number>> | null;
 }
 
-/** The product is found on a copy no larger than this. */
 const ANALYSIS_EDGE = 1000;
 const ENLARGEMENT_HELD = 3;
-/** Farther from the middle than this share of the canvas, a person looks. */
 const OFF_CENTRE_LOOK = 0.02;
-/** The clearly visible part spans less of the product's box, or sits farther from its middle, than this: something faint was counted. */
 const VISIBLE_SHARE_LOOK = 0.8, VISIBLE_OFFSET_LOOK = 0.06;
 const EDGE_RMS_MAX = 3.5, EDGE_PEAK_MAX = 16, EDGE_SWING_MAX = 12, EDGE_LINE_MAX = 1, EDGE_BLOTCH_MAX = 1.6;
-/** Where the photo is cropped nothing is continued, so its backdrop may fade more along the new edge. */
 const CUT_SWING_MAX = 16;
-/** Compression leaves a halo this wide, in pixels, around the product: it is not grain to repeat. */
 const HALO = 4;
-/** Mean difference, in sRGB steps, at which the outermost rows of a photo are a line and not its backdrop. */
 const FRAME_LINE_MIN = 1;
-/** Anything along the edge that stands out more than this, in sRGB steps, may be product, lettering or a border: never painted over. */
 const FRAME_LINE_MAX = 8;
-/** A change of color at a join that a person can see, in sRGB steps. */
 const JOIN_LOOK = 3;
-/** The shallowest strip of backdrop that still shows its grain and any line. */
 const STRIP_MIN = 6;
-/** Clear backdrop needed between the product and the edge it is continued from, in canvas pixels. */
 const ROOM_MIN = 1.5;
 
 function analysisCopy(source: DecodedSource): { copy: DecodedSource; step: number } {
@@ -71,7 +56,6 @@ const onWhite = (photo: DecodedSource): DecodedSource => {
   return { ...photo, rgba };
 };
 
-/** A photo that is already cut out says itself where the product is. */
 function alphaSubject({ width, height, rgba }: DecodedSource): { box: Box; whole: Box; objects: Box; mask: Uint8Array; touches: boolean; visible?: ShapeSubject['visible'] } | null {
   const mask = new Uint8Array(width * height);
   let left = width, top = height, right = -1, bottom = -1;
@@ -84,7 +68,6 @@ function alphaSubject({ width, height, rgba }: DecodedSource): { box: Box; whole
   return { box, whole: box, objects: box, mask, touches: left === 0 || top === 0 || right === width - 1 || bottom === height - 1 };
 }
 
-/** The photo without the thin, faint line that some editors and encoders leave along its edge: neither backdrop nor product. */
 function withoutFrameLine({ width, height, rgba }: DecodedSource): Window {
   if (width < 32 || height < 32) return { left: 0, top: 0, right: width, bottom: height };
   const faint = (length: number, index: (along: number, depth: number) => number, lines: number) => {
@@ -124,10 +107,6 @@ function overFrameLine(photo: DecodedSource, frame: Window): Uint8Array {
   return data;
 }
 
-/**
- * The product at the margin and in the middle. When its shadow or lettering would then leave the canvas, the photo is moved,
- * and made smaller if it must be, until everything is in the picture.
- */
 function place(box: Box, whole: Box, photo: DecodedSource, policy: ConsistencyPolicy): { transform: LayoutTransform; offCentre: number; smaller: boolean } {
   const canvas = { width: policy.width, height: policy.height };
   const centred = (targetFill: number) => planLayout(box, photo, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: targetFill }, exportCanvas: canvas });
@@ -141,12 +120,10 @@ function place(box: Box, whole: Box, photo: DecodedSource, policy: ConsistencyPo
     transform: dx || dy ? { ...base, translateX, translateY, placedBox: { left: left + dx, right: right + dx, top: top + dy, bottom: bottom + dy } } : base };
 }
 
-/** Whether a canvas pixel lies on backdrop: a few source pixels from anything else, or outside the photo. */
 function clearance(mask: Uint8Array, width: number, height: number, frame: Window, step: number, { scale, translateX, translateY }: LayoutTransform) {
   const grown = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     if (!mask[y * width + x]) continue;
-    // Only the rim grows; the inside is covered already.
     if (x && y && x < width - 1 && y < height - 1 && mask[y * width + x - 1] && mask[y * width + x + 1] && mask[(y - 1) * width + x] && mask[(y + 1) * width + x]) { grown[y * width + x] = 1; continue; }
     for (let ny = Math.max(0, y - HALO); ny <= Math.min(height - 1, y + HALO); ny++) for (let nx = Math.max(0, x - HALO); nx <= Math.min(width - 1, x + HALO); nx++) grown[ny * width + nx] = 1;
   }
@@ -191,13 +168,11 @@ export function oneShape(photo: DecodedSource, policy: ConsistencyPolicy): OneSh
   let busyCrop = false;
   for (const side of SIDES) {
     if (!gap[side]) {
-      // Nothing is invented here, but faint lettering, a prop or a shadow may be cut by the new edge.
       const cut = edgeQuality(fitEdge(raster, window, side, 4, clear));
       busyCrop ||= cut.rms > EDGE_RMS_MAX || cut.peak > EDGE_PEAK_MAX || cut.swing > CUT_SWING_MAX;
       continue;
     }
     if (room[side] < ROOM_MIN) return held('The product is too close to the edge of the photo to continue the backdrop', edges);
-    // The deepest strip that is plain all through: near the product its soft shadow is not.
     let at = Math.min(depth, Math.floor((side === 'left' || side === 'right' ? window.right - window.left : window.bottom - window.top) / 3));
     let quality = edgeQuality(fitEdge(raster, window, side, at, clear));
     while (!plain(quality) && at > STRIP_MIN) { at = Math.max(STRIP_MIN, at >> 1); quality = edgeQuality(fitEdge(raster, window, side, at, clear)); }

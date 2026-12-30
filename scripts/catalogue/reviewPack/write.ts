@@ -12,19 +12,16 @@ import { AGENTS_MAY_ACCEPT, NOTICE, PERSON_ONLY } from './trust';
 import { whyWithoutPicture, type WithoutPicture } from './noPicture';
 import { readTruths, saveTruth, type PackTruth, type TruthItem } from './truth';
 
-/** Checks per pack: "more than one faulty" says little about a handful of pictures and is far too strict on hundreds, so a large batch gets further packs. */
 export const PACK_PHOTOS = 60;
 const CHECKS = 9;
 export const FEWEST_CHECKS = 6;
 const CLEAN = 2;
-/** Of the faulty ones, how many show something left over from the photo, and how few a pack may have: most stuck pictures fail that way. */
 const LEFTOVER = 4;
 const FEWEST_LEFTOVER = 2;
-/** The one date of every file and folder in a pack, so that none tells when it was made. */
 const FILE_DATE = new Date(Date.UTC(2020, 0, 1));
 
 export const ANSWERS_SCHEMA = 'review-answers-v1';
-/** The reviewer's method, word for word as it was tested, and its digest. A changed word is another reviewer and needs a new test. */
+// Pinned to the tested wording of method.txt; changing any word creates a different reviewer that requires a new blind test before updating this digest.
 export const METHOD_SHA256 = '31e26c94da5243ad924092ad759a4cc05c7ad6e435a495526617ce40637d4add';
 async function readMethodText(): Promise<Uint8Array> {
   const text = await readFile(new URL('./method.txt', import.meta.url));
@@ -34,23 +31,17 @@ async function readMethodText(): Promise<Uint8Array> {
 
 export interface ReviewPackResult {
   readonly notice: string;
-  /** Null when there was nothing to pack. */
   readonly dir: string | null;
   readonly pack?: string;
   readonly items: number;
   readonly pictures: number;
   readonly bytes: number;
-  /** False when too few Ready pictures were left for the hidden checks: then an agent can only suggest. */
   readonly checked: boolean;
-  /** Stuck photos that are not in the pack, by why. */
   readonly leftOut: { readonly personOrRoom: number; readonly noPicture: number; readonly unreadable: number; readonly lookedAtTwice: number; readonly seenByAgent: number; readonly nextPack: number };
-  /** The stuck photos nothing was made for, by reason, and what to do about each. */
   readonly withoutPicture: readonly WithoutPicture[];
-  /** An agent's answers to this pack could not count: it has seen every photo, or failed the checks of this run. */
   readonly personOnly: boolean;
 }
 
-/** Refuses a place where the pack could overwrite or end up among the photos. Run it before the batch. */
 export async function packFolder(dir: string, apart: readonly string[]): Promise<string> {
   const path = refuseHeldOutPath(await outputPath(refuseHeldOutPath(resolve(dir))));
   for (const other of apart) {
@@ -94,7 +85,6 @@ function choose(run: ReviewRun, seed: string, rounds: Awaited<ReturnType<typeof 
 interface Drawn { readonly source: string; readonly sourceSha256: string; readonly photo: Raster; readonly check?: 'clean' | 'faulty';
   readonly candidates: readonly { readonly raster: Raster; readonly from: ReviewCandidate; readonly fault?: Fault }[] }
 
-/** An item as the pack will hold it: only its JPEGs, so that a full pack fits in memory. */
 interface Packed extends Omit<TruthItem, 'item'> { readonly pictures: readonly Uint8Array[] }
 function packed({ source, sourceSha256, photo, check, candidates }: Drawn): Packed {
   const first = packJpeg(photo), rest = candidates.map(({ raster }) => packJpeg(raster));
@@ -102,14 +92,10 @@ function packed({ source, sourceSha256, photo, check, candidates }: Drawn): Pack
     candidates: candidates.map(({ from, fault }, index) => ({ shown: hash(rest[index]!), files: from.files, picture: from.picture.sha256, ...(fault ? { fault } : {}) })) };
 }
 
-/**
- * Writes one pack for a finished run, under its lock. The same run gives the same pack until somebody answers it.
- * `forAgent`: an agent asked for it, so photos it can no longer answer are not sent to its provider again.
- */
 export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: (photo: ReviewPhoto) => Promise<boolean>, log: (line: string) => void, forAgent = false): Promise<ReviewPackResult> {
   const rounds = await readRounds(run.root), truths = await readTruths(run.root);
   const answered = new Set(rounds.map(({ pack }) => pack)), last = truths.at(-1), open = last && !answered.has(last.pack) ? last : null;
-  // A second draw of the checks would let a reviewer compare two packs and see which items changed.
+  // Reuse the open pack's seed: a fresh draw of hidden checks would let a reviewer diff two packs to spot which items are checks.
   const seed = open?.seed ?? randomBytes(16).toString('hex'), random = seeded(seed), reader = pictureReader();
   const { chosen, left, withoutPicture } = choose(run, seed, rounds, await standingAnswers(run, rounds), forAgent);
   if (chosen.length) log(`Review pack: looking for people in ${chosen.length > PACK_PHOTOS ? 'at least ' : ''}${Math.min(chosen.length, PACK_PHOTOS)} stuck photo(s) first, on this device.`);
@@ -151,26 +137,22 @@ export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: 
       stuck.push(packed(drawn));
     }
     if (!stuck.length) return nothing;
-    // Every photo of this pack, and every one a reviewer saw in an earlier one: seen twice, it would name itself.
     const seen = new Set([...now.map(({ photo }) => photo.sourceSha256!), ...truths.flatMap(truth => truth.items.filter(item => !item.check || truth.seed !== seed || answered.has(truth.pack)).map(item => item.sourceSha256))]);
     checks = await drawChecks(run, shapes, seen, {
       fits: async (photo, size) => { const bytes = await bytesOf(...pictureOf(photo, photo.candidates[0]!)); return bytes !== null && canShowAt(bytes, size); },
-      // A release has looked for people in every Ready photo already. A saved Look has not, nor has anything in a stuck one.
       draw: async (photo, size) => (run.kind === 'look' || photo.state === 'stuck') && await showsPerson(photo) ? null : draw({ photo, candidates: photo.candidates }, size),
     }, random);
   } finally { await reader.close(); }
   const checked = checks.length >= FEWEST_CHECKS;
   const contents = mixed(stuck, checks, random);
 
-  // Nothing is written before everything is drawn, or the time between two folders would name the checks.
+  // Draw every item before writing any file so timing between folders does not reveal which items are hidden checks.
   const items = contents.map(({ pictures: _, ...item }, index): TruthItem => ({ item: String(index + 1).padStart(3, '0'), ...item }));
-  // With its number: two packs with the same pictures and no checks would otherwise share one name, and one folder's answers.
   const idOf = (number: number) => hash(canonical([number, items.map(({ item, photo, candidates }) => [item, photo, candidates.map(({ shown }) => shown)])])).slice(0, 32);
   const again = open && !open.changed && idOf(open.number) === open.pack ? open : null, number = again?.number ?? (last?.number ?? 0) + 1, pack = idOf(number);
   const texts = [
     ['method.txt', method],
     ['0-READ-FIRST.txt', howTo(pack, run.kind, personOnly)],
-    // Last: a pack that was stopped half way has no list, so nobody can answer it.
     ['list.json', json({ notice: NOTICE, schema: 'review-pack-v1', pack, method: 'method.txt',
       answers: { candidate: 'the number of the candidate to publish, such as "1"', keep: 'publish none; the photo is better left as it is', none: 'publish none', unsure: 'cannot tell' },
       items: items.map(({ item, candidates }) => ({ item, photo: `${item}/photo.jpg`, candidates: candidates.map((_, index) => `${item}/${index + 1}.jpg`) })) })],
@@ -185,26 +167,19 @@ export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: 
   await mkdir(dir, { recursive: true });
   for (const { item } of items) await mkdir(join(dir, item));
   for (const [path, content] of files) await writeFile(join(dir, path), content, { flag: 'wx' });
-  // Folders after what is in them, and the pack itself last: writing into a folder changes its date.
+  // Reset timestamps on files before their folders and "." last, because writing inside a folder updates its mtime.
   for (const path of [...files.map(([name]) => name), ...items.map(({ item }) => item), '.']) await utimes(join(dir, path), FILE_DATE, FILE_DATE);
   return { notice: NOTICE, dir, pack, items: items.length, pictures: files.length - texts.length, bytes, checked, leftOut: left, withoutPicture, personOnly };
 }
 
-/** `list` in its own order, with the others at places where any is as likely as any other. Spread evenly, two checks would never stand side by side. */
 export function mixed<T>(list: readonly T[], others: readonly T[], random: () => number): T[] {
   const all = Array.from({ length: list.length + others.length }, (_, place) => place), places = new Set(shuffled(all, random).slice(0, others.length));
   let own = 0, other = 0;
   return all.map(place => places.has(place) ? others[other++]! : list[own++]!);
 }
 
-/** What a reviewer sees of a stuck item before looking at the picture itself: how many there are, and how large. */
 interface Shape extends Size { readonly candidates: number }
 
-/**
- * The hidden checks: a few pictures that are fit to publish, and others with a fault. None when there are too few to say
- * anything. Each takes the shape of a stuck item drawn by lot, or a picture of 1,000 px among those of 1,200 would be
- * one. When no Ready picture is large enough for a shape there is no check for it, and never one of another size.
- */
 async function drawChecks(run: ReviewRun, shapes: readonly Shape[], seen: Set<string>, { fits, draw }: {
   readonly fits: (photo: ReviewPhoto, size: Size) => Promise<boolean>; readonly draw: (photo: ReviewPhoto, size: Size) => Promise<Drawn | null>;
 }, random: () => number): Promise<Packed[]> {
@@ -218,7 +193,6 @@ async function drawChecks(run: ReviewRun, shapes: readonly Shape[], seen: Set<st
   const kinds = new Map<Fault, number>(), used = (fault: Fault) => kinds.get(fault) ?? 0;
   const spoil = (drawn: Drawn, check: 'clean' | 'faulty', leftover: boolean, wanted: number): Packed | null => {
     const whole = drawn.candidates[0]!, made: Drawn['candidates'][number][] = check === 'clean' ? [whole] : [];
-    // The wanted sort first, of those the rarest so far, and the commonest leftover before the others: no pack goes without it.
     for (const fault of shuffled(FAULTS, random).sort((a, b) => Number(isLeftover(b) === leftover) - Number(isLeftover(a) === leftover) || used(a) - used(b) || Number(b === COMMONEST) - Number(a === COMMONEST))) {
       if (made.length >= wanted) break;
       const raster = withFault(whole.raster, drawn.photo, fault, random);

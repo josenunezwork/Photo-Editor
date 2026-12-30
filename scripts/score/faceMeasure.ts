@@ -1,8 +1,3 @@
-/**
- * Perceptual measures for face retouching: whether the drawn fault is gone to the eye, and whether pores, beauty marks,
- * lashes, brows, nostrils, lip line, natural skin color (no gray), and face shape stayed intact.
- * On clean (untouched) faces, measures whether anything changed that a person sees.
- */
 import { linearLuma709, linearToSrgbChannel } from '@/lib/color/color';
 import { LINEAR } from '@/lib/hand/patch';
 import { boxBlurPlane } from '@/lib/hand/shape';
@@ -13,35 +8,20 @@ import { FACES, type FaceCase, type FracBox } from './faceCases';
 import type { FaceScene, PixelBox } from './faceScene';
 
 export interface FaceMetrics {
-  /** Weighted mean Lab ΔE of the drawn fault before repair (0 on clean faces). */
   readonly faultBefore: number;
-  /** Weighted mean Lab ΔE of the drawn fault after repair (smoothed at pore scale so re-synthesized grain isn't penalized). */
   readonly faultAfter: number;
-  /** Fraction of the fault remaining (`faultAfter / faultBefore`); 0 is gone, 1 is untouched. */
   readonly leftShare: number;
-  /** 95th-percentile smoothed ΔE inside the fault core — catches half-erased spots or scratch tips. */
   readonly faultPeak: number;
-  /** 95th-percentile smoothed ΔE in the ring just outside the fault — catches dark/bright halos or hard seams. */
   readonly halo: number;
-  /** Change in fine pore/grain energy inside edited skin, in log2 doublings (negative = waxy/blurred). */
   readonly poresLost: number;
-  /** Worst 10th-percentile tile of pore energy ratio over changed skin (catches a localized waxy patch). */
   readonly poresWorst: number;
-  /** Positive chroma drop (CIELAB ΔC loss) inside edited skin — catches skin turning muddy/gray. */
   readonly gray: number;
-  /** Max 95th-percentile ΔE across protected features (brows, eyes/lashes, nostrils, lips, natural marks). */
   readonly features: number;
-  /** Which protected feature changed the most (for failure diagnosis). */
   readonly worstFeature: string;
-  /** 99th-percentile ΔE outside the face box — catches stray edits or face-contour bleed. */
   readonly outside: number;
-  /** Structural edge loss (1 - gradient correlation) on face features/contour — catches face-shape shifts or edge blur. */
   readonly shape: number;
-  /** On clean faces: 99th-percentile smoothed ΔE across the face. */
   readonly cleanBroad: number;
-  /** On clean faces: max tile-mean ΔE across face skin (catches a single falsely removed mole/freckle/glint). */
   readonly cleanSpot: number;
-  /** Under an eye: how far the treated place turned toward green (Lab a*) or yellow (Lab b*), shade left out, 95th percentile. 0 for other faults. */
   readonly greener: number;
   readonly yellower: number;
 }
@@ -54,28 +34,21 @@ export interface FaceMetrics {
  * - Failing clean results had cleanBroad >= 2.9 and cleanSpot >= 6.8 (w17 2.9/6.8, w20 5.9/8.5, w16 3.1/16.1).
  */
 export const FACE_BAR = {
-  /** Drawn fault must drop below this fraction of its original ΔE (unless residual ΔE is already imperceptible <= faultAfter). */
   leftShare: 0.48,
   faultAfter: 2.2,
   faultPeak: 8.5,
   halo: 5.5,
-  /** More negative than this means visibly waxy/blurred pores. */
   poresLost: -0.35,
   poresWorst: -0.60,
-  /** Positive chroma drop beyond this means skin went visibly gray/muddy. */
   gray: 3.8,
-  /** Protected features (brows, eyes/lashes, nostrils, lips, beauty marks). */
   features: 4.5,
   outside: 2.5,
-  /** From here on a place under an eye reads as olive: seen at 200 % on six pairs of eyes. */
   greener: 2,
   shape: 0.06,
-  /** Untouched clean faces: nothing visible changes. */
   cleanBroad: 2.5,
   cleanSpot: 4.8,
 } as const;
 
-/** How much lighter (L*) than the untouched photo the skin under an eye may be before that counts as harm. */
 const OWN_HOLLOW = 5;
 
 const quantile = (values: number[], q: number): number => {
@@ -124,11 +97,6 @@ const labDist = (l0: number, a0: number, b0: number, l1: number, a1: number, b1:
     ? 0
     : deltaE2000Lab({ l: l0, a: a0, b: b0 }, { l: l1, a: a1, b: b1 });
 
-/**
- * Whether lifting the shade under an eye changed the color of the skin there. Shade alone lowers a* and b* too, so every
- * color is compared at the light the result has. A ring may lose its blue or purple down to the color of the cheek below
- * it; skin that is not bluer than that cheek, a warm lid for one, has to stay as it was in the clean photo.
- */
 function colorUnderEyes(one: FaceCase, truth: HandPhoto, before: HandPhoto, result: HandPhoto, faceWidth: number): { greener: number; yellower: number } {
   const { width, height } = result, lm = FACES[one.photo];
   const arcs = one.detail === 'left-under-eye' ? [lm.underEyes[0]] : one.detail === 'right-under-eye' ? [lm.underEyes[1]] : lm.underEyes;
@@ -154,7 +122,6 @@ function colorUnderEyes(one: FaceCase, truth: HandPhoto, before: HandPhoto, resu
     });
     const [clean, old, now] = [truth, before, result].map(planesOf) as [Float32Array[], Float32Array[], Float32Array[]];
     const at = (planes: Float32Array[], i: number) => planes.map((plane) => plane[i]!);
-    // The cheek right below: from just under the ring to a little further down, softened along the line.
     const belowOf = (x: number): number[] => {
       const sum = [0, 0, 0], reach = Math.round(faceWidth * 0.03 / step);
       let count = 0;
@@ -184,12 +151,6 @@ function colorUnderEyes(one: FaceCase, truth: HandPhoto, before: HandPhoto, resu
   return { greener: Math.max(0, quantile(greener, 0.95)), yellower: Math.max(0, quantile(yellower, 0.95)) };
 }
 
-/**
- * Measures `result` against `scene`'s truth and damaged photos.
- * When `beforeRead` is supplied (browser readback taken right before running the tool, at the exact same dimensions
- * as `result`), unchanged-area checks (`features`, `halo`, `outside`, `shape`, `clean*`) compare against `beforeRead`
- * so JPEG encoding and GPU downsampling contribute zero measurement noise.
- */
 export function measureFace(
   one: FaceCase,
   scene: FaceScene,
@@ -222,7 +183,6 @@ export function measureFace(
     return faultMask[(oy - origFaultBox.y0) * origFbw + (ox - origFaultBox.x0)]!;
   };
 
-  // Downsample step for face-wide Lab metrics so 2400px measures in ~150 ms.
   const faceW = faceBox.x1 - faceBox.x0, faceH = faceBox.y1 - faceBox.y0;
   const step = Math.max(1, Math.round(Math.max(faceW, faceH) / 640));
   const truthFace = readLabPlanes(truth, faceBox, step);
@@ -235,7 +195,6 @@ export function measureFace(
   const unchangedSm = refUnchanged === truth ? truthSm : boxBlur3(unchangedFace.lab, fw, fh, smoothR);
   const resSm = boxBlur3(resFace.lab, fw, fh, smoothR);
 
-  // 1. Fault removal & halo (at full result resolution inside faultBox padded for halo).
   let faultBefore = 0, faultAfter = 0, faultPeak = 0, halo = 0;
   if (!isClean && faultBox.x1 > faultBox.x0) {
     const pad = Math.max(8, Math.round(faceWidthPx * 0.035));
@@ -250,7 +209,6 @@ export function measureFace(
     const dF = readLabPlanes(damaged, evalBox, fStep);
     const uF = refUnchanged === damaged ? dF : readLabPlanes(refUnchanged, evalBox, fStep);
     const rF = readLabPlanes(result, evalBox, fStep);
-    // A scratch is finer than a blotch, but on a large photo it is still many pixels wide, and pores that were built anew are no remnant of it.
     const fBlur = one.kind === 'scratch' ? Math.round(faceWidthPx * 0.001) : Math.max(1, Math.round((faceWidthPx * 0.003) / fStep));
     const tSm = boxBlur3(tF.lab, tF.w, tF.h, fBlur);
     const dSm = boxBlur3(dF.lab, dF.w, dF.h, fBlur);
@@ -264,7 +222,6 @@ export function measureFace(
       const i = y * tF.w + x;
       if (m > 0.15) {
         const deDam = labDist(tSm[0][i]!, tSm[1][i]!, tSm[2][i]!, dSm[0][i]!, dSm[1][i]!, dSm[2][i]!);
-        // Lifting a dark ring lifts the eye's own hollow a little too. Lighter by that little is no shadow left; anything beyond it counts.
         const lift = one.kind === 'dark-rings' ? Math.min(OWN_HOLLOW, Math.max(0, rSm[0][i]! - tSm[0][i]!)) : 0;
         const deRes = labDist(tSm[0][i]! + lift, tSm[1][i]!, tSm[2][i]!, rSm[0][i]!, rSm[1][i]!, rSm[2][i]!);
         wSum += m; beforeSum += m * deDam; afterSum += m * deRes;
@@ -280,7 +237,6 @@ export function measureFace(
   }
   const leftShare = faultBefore > 1e-3 ? faultAfter / faultBefore : 0;
 
-  // 2. Protected features (brows, eyes/lashes, nostrils, lips, natural freckles/beard), excluding any drawn fault overlap.
   let features = 0, worstFeature = 'none';
   const featureBoxPixels = (fb: FracBox): PixelBox => ({
     x0: Math.max(0, Math.floor(fb[0] * rw)), y0: Math.max(0, Math.floor(fb[1] * rh)),
@@ -301,7 +257,6 @@ export function measureFace(
     if (p95 > features) { features = p95; worstFeature = name; }
   }
 
-  // 3. Pores / fine texture at full result resolution over the fault/edited zone.
   const poreBox = !isClean && one.tool !== 'smooth-skin' && faultBox.x1 > faultBox.x0 ? faultBox : faceBox;
   const pw = Math.max(1, poreBox.x1 - poreBox.x0), ph = Math.max(1, poreBox.y1 - poreBox.y0);
   const lumaOf = (photo: HandPhoto) => {
@@ -334,10 +289,8 @@ export function measureFace(
   const poresLost = poreRatios.length ? quantile(poreRatios, 0.5) : 0;
   const poresWorst = poreRatios.length ? quantile(poreRatios, 0.1) : 0;
 
-  // 4. Grayness (chroma drop on changed skin) & clean-face metrics & structural shape preservation.
   let graySum = 0, grayN = 0;
   const faceDiffs: number[] = [];
-  // A real pimple of the untouched photo that is healed is no harm done.
   const blemishes = isClean ? (FACES[one.photo].blemishes ?? []).map(([x, y, r]) => [x * rw, y * rh, r * faceWidthPx] as const) : [];
   const onBlemish = (x: number, y: number) => blemishes.some(([bx, by, r]) => Math.hypot(faceBox.x0 + x * step - bx, faceBox.y0 + y * step - by) < r);
   const dFace = isClean ? unchangedFace : readLabPlanes(damaged, faceBox, step);
@@ -355,7 +308,6 @@ export function measureFace(
   const gray = grayN > 20 ? Math.max(0, graySum / grayN) : 0;
   const cleanBroad = isClean ? quantile(faceDiffs, 0.99) : 0;
 
-  // Localized false-removal spot check on clean faces via 2D prefix sum (O(fw*fh), <1 ms).
   let cleanSpot = 0;
   if (isClean) {
     const rawDe = new Float64Array((fw + 1) * (fh + 1));
@@ -379,7 +331,6 @@ export function measureFace(
     }
   }
 
-  // 5. Structural shape preservation: correlation of luminance gradients across the face (outside the fault).
   let gDot = 0, g0Sq = 0, g1Sq = 0;
   for (let y = 1; y < fh - 1; y += 1) for (let x = 1; x < fw - 1; x += 1) {
     const rx = faceBox.x0 + x * step, ry = faceBox.y0 + y * step;
@@ -393,7 +344,6 @@ export function measureFace(
   }
   const shape = g0Sq > 1e-3 && g1Sq > 1e-3 ? Math.max(0, 1 - gDot / Math.sqrt(g0Sq * g1Sq)) : 0;
 
-  // 6. Outside-face change (stray edits on hair/background/clothes; neck directly below the face is allowed to be skin).
   const outDiffs: number[] = [];
   const oStep = Math.max(3, Math.round(Math.max(rw, rh) / 300));
   const padX = Math.round(faceWidthPx * 0.25), padY = Math.round(faceWidthPx * 0.25);
@@ -416,7 +366,6 @@ export function measureFace(
   };
 }
 
-/** First plain-English reason a person would complain, or null when the result is right. */
 export function complaintOf(one: FaceCase, m: FaceMetrics): string | null {
   if (one.kind === 'clean') {
     if (m.features > FACE_BAR.features) return `changed ${m.worstFeature} (${m.features.toFixed(1)})`;

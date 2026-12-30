@@ -41,8 +41,6 @@ export function scoreTruth(clean: Raster, marked: Raster, result: Raster, ink: R
   const shadowMae = insideShadow ? shadowError / (3 * insideShadow) : null;
   const loss = shadowMae === null ? inkMae : (inkMae + shadowMae) / 2;
 
-  // Project native RGB gradients onto the planted edge direction. Absolute projections keep
-  // positive and negative ghosts from cancelling, while equal mark contrast gives 1.
   let projection = 0, weight = 0;
   for (let y = Math.max(1, roi.y); y < Math.min(height - 1, roi.y + roi.height); y++) {
     for (let x = Math.max(1, roi.x); x < Math.min(width - 1, roi.x + roi.width); x++) {
