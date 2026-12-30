@@ -926,6 +926,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-ask-set-once': [
     'src/lib/automation/askDesk/forAll.ts',
     'src/lib/automation/askSet/onceForAll.ts',
+    'src/lib/automation/askSet/oldGround.ts',
     'src/lib/automation/askSet/unlike.ts',
     'src/ui/automation/agentRun/setRun/onceHands.ts',
   ],
