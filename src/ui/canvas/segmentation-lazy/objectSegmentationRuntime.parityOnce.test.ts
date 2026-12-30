@@ -105,6 +105,17 @@ describe('remembering the first-answer check per device', () => {
     expect(lite.cpuCompiles()).toBe(0);
   });
 
+  it('remembers it in the Mac app too, whose page has no web address of its own', async () => {
+    vi.stubGlobal('location', { origin: 'the-app://editor', href: 'the-app://editor/index.html' });
+    const { caches, stored } = fakeCacheStorage();
+    await runtime(fakeLiteRt(), caches).segment(photo(200));
+    // A real cache refuses a key that is no web address.
+    expect([...stored.keys()].map((url) => new URL(url).protocol)).toEqual(['https:']);
+    const second = fakeLiteRt();
+    await runtime(second, caches).segment(photo(200));
+    expect(second.calls).toEqual(['compile:webgpu', 'run:webgpu']);
+  });
+
   const differences: [string, (lite: { adapter?: Record<string, string> }) => void][] = [
     ['the adapter vendor', lite => { lite.adapter = { ...ADAPTER, vendor: 'other' }; }],
     ['the adapter architecture', lite => { lite.adapter = { ...ADAPTER, architecture: 'other' }; }],

@@ -7,11 +7,8 @@ import { primeDeviceMemoryFromHost } from '@/lib/platform/deviceMemoryBudget';
 
 import { atOnceHere } from './atOnceHere';
 
-/** A cut is with its finder for about half of its time. */
-const FINDER_SHARE = 2;
-
 export async function setCutters(sam: SamFinder | null): Promise<{ readonly atOnce: SideBySide; readonly know: SetHands['know']; readonly close: () => void }> {
-  const [{ objectFinders }] = await Promise.all([import('@/ui/canvas/segmentation-lazy/objectSegmentationFinders'), primeDeviceMemoryFromHost()]);
-  const atOnce = atOnceHere(), finders = objectFinders(Math.ceil(atOnce.cuts / FINDER_SHARE));
-  return { atOnce, know: knowCutAside({ most: atOnce.cuts, connect: finders.connect, sam }), close: finders.close };
+  const [{ restingFinder }] = await Promise.all([import('@/ui/canvas/segmentation-lazy/restingFinder'), primeDeviceMemoryFromHost()]);
+  const atOnce = atOnceHere(), finder = restingFinder();
+  return { atOnce, know: knowCutAside({ most: atOnce.cuts, connect: finder.connect, sam }), close: finder.close };
 }

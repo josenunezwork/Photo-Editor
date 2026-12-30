@@ -261,10 +261,11 @@ describe('a set side by side', () => {
     await waits;
     expect(seen).toEqual(['second']);
   });
-  it('never does less than before, and leaves a small Mac its memory', () => {
+  it('cuts out two photos at once on a small Mac, and never so many that a set fills a large one', () => {
     const GB = 1024 ** 3;
-    expect(sideBySide(4, 8 * GB)).toEqual({ cuts: 2, threads: 1, asks: 4 });
-    expect(sideBySide(18, 48 * GB)).toEqual({ cuts: 4, threads: 3, asks: 6 });
-    expect(sideBySide(30, 96 * GB)).toEqual({ cuts: 8, threads: 3, asks: 12 });
+    expect(sideBySide(4, 8 * GB)).toEqual({ cuts: 2, asks: 4 });
+    expect(sideBySide(10, 16 * GB)).toEqual({ cuts: 2, asks: 4 });
+    expect(sideBySide(18, 48 * GB)).toEqual({ cuts: 3, asks: 6 });
+    expect(sideBySide(30, 96 * GB)).toEqual({ cuts: 3, asks: 12 });
   });
 });
