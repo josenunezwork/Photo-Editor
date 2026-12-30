@@ -14,6 +14,7 @@ import { cutByMask, cutOut as cutFree, type CutThing } from '@/lib/automation/cu
 import { lookAtWhole, type CutEye } from '@/lib/automation/cutTool/cutEye';
 import { isRecord } from '@/lib/guards';
 
+import { coverOf, type BoughtOutline } from './boughtOutlines';
 import { askTwice, type CutOut, type Thing } from './contract';
 import { opaque } from './opaque';
 
@@ -31,14 +32,14 @@ Answer with one JSON object and nothing else, in this order:
 {"inside": "what lies inside the pink outline, in a few words", "is": true or false: that is the thing that was asked for, "see": "in a few words: is anything of the thing outside of the outline, is anything else inside it, and where", "whole": true or false: all of the thing is inside the outline, "only": true or false: nothing else is inside it, "solid": true, or false when one can see through the thing}
 A pixel or two at the edge does not matter; a missing handle, a piece of the ground or a second thing does. When the thing that was asked for is not in the picture at all, "is" is false.`;
 
-interface OutlineLook { readonly isRight: boolean; /** Nothing else is inside it. */ readonly isAlone: boolean; readonly isSolid: boolean; readonly see: string }
+interface OutlineLook { /** The thing that was asked for lies in it, whole or not. */ readonly isIt: boolean; readonly isRight: boolean; /** Nothing else is inside it. */ readonly isAlone: boolean; readonly isSolid: boolean; readonly see: string }
 /** Null when nobody can read the answer. */
 function readLook(answer: string): OutlineLook | null {
   let raw: unknown;
   try { raw = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { return null; }
   if (!isRecord(raw) || [raw.is, raw.whole, raw.only].some((one) => typeof one !== 'boolean')) return null;
   const isIt = raw.is === true, see = isIt ? raw.see : `inside it lies ${String(raw.inside)}`;
-  return { isRight: isIt && raw.whole === true && raw.only === true, isAlone: isIt && raw.only === true, isSolid: raw.solid === true, see: String(see).slice(0, 300) };
+  return { isIt, isRight: isIt && raw.whole === true && raw.only === true, isAlone: isIt && raw.only === true, isSolid: raw.solid === true, see: String(see).slice(0, 300) };
 }
 
 const boxOf = ({ left, pixels: { height, width }, top }: Laid): Box => ({ left, top, right: left + width, bottom: top + height });
@@ -89,34 +90,41 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
   /** A cut that calls itself good is looked at too. */
   const eye: CutEye = async (question, stop) => { const { text, usd: cost } = await ports.ask({ for: 'mask', model: 'small', ...question }, stop); usd += cost; return text; };
   /** What is the thing where an image model has made all else one flat color. */
-  const cleared = async (here: Pixels): Promise<Uint8Array | null> => {
+  const cleared = async (here: Pixels, area: Box): Promise<Uint8Array | null> => {
+    if (before) return coverOf(before, area);
     const from = opaque(here), fits = wholePart(from);
     if (!fits) return null;
     const part = sized(from, fits.size), key = keyFor(part), made = await ports.paint!({ part, hole: new Uint8Array(part.width * part.height).fill(1), whole: true, words: keyWords(words, key), attempt: 1, shape: fits.shape }, signal);
     usd += made.usd;
     const cover = made.patch.width === part.width && made.patch.height === part.height ? coverFrom(part, made.patch, key) : null;
-    if (!cover) return null;
+    if (!cover) { ports.bought?.add({ asked, words, area, cover: null }); return null; }
     const gray: Pixels = { width: part.width, height: part.height, data: new Uint8ClampedArray(cover.length * 4) };
     cover.forEach((value, p) => { gray.data[p * 4 + 3] = value; });
     const own = sized(gray, here);
-    return Uint8Array.from({ length: here.width * here.height }, (_, p) => own.data[p * 4 + 3]!);
+    const drawn = Uint8Array.from({ length: here.width * here.height }, (_, p) => own.data[p * 4 + 3]!);
+    ports.bought?.add({ asked, words, area, cover: drawn });
+    return drawn;
   };
   /** Where the photo itself ends the thing an image model cannot find more of it: that would be money for nothing. A cut with something else in it does not say so: what the photo ends may be the other thing. */
-  let isCutOff = false, reaches: Box | null = null;
+  let isCutOff = false, reaches: Box | null = null, before: BoughtOutline | null = null;
   for (const exact of ports.paint ? [false, true] : [false]) {
     if (exact && isCutOff) break;
+    if (exact) before = ports.bought?.of(asked, reaches, words) ?? null;
+    if (before && !before.cover) { why.push(`The image model was paid for its outline before (“${before.words}”), and nothing could be read from what it drew.`); break; }
     const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
     const endsThere = one.ok && one.report.cutOff.length > 0;
     isCutOff = endsThere;
     if (one.ok) reaches = boxOf(one);
     if (!one.ok || one.use === 'no') { why.push(one.ok ? one.say.join(' ') : one.say); continue; }
-    let { pixels } = one;
+    let { pixels } = one, doubt = '';
     // An outline that an image model drew is always looked at. It is paid: when nobody can look now, it stays, and the finished picture is looked at.
     if (exact || one.use === 'look') {
       const look = await askTwice(ports, { for: 'mask', model: 'small', page: PAGE, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readLook, signal).catch((error: unknown) => { if (!exact || signal.aborted || !(error instanceof NoAnswer)) throw error; return { read: null, usd: 0 }; });
       usd += look.usd;
       isCutOff = endsThere && look.read?.isAlone !== false;
-      if (look.read ? !look.read.isRight : !exact) { why.push(look.read ? `A look at its outline says: ${look.read.see}.` : 'Nobody could say whether its outline is right.'); continue; }
+      // A bought outline comes back once more even against a look: that can be wrong. Another thing it is not.
+      if (before && look.read?.isIt && !look.read.isRight) doubt = look.read.see;
+      else if (look.read ? !look.read.isRight : !exact) { why.push(look.read ? `A look at its outline says: ${look.read.see}.` : 'Nobody could say whether its outline is right.'); continue; }
       if (look.read?.isSolid) pixels = solid(photo, one);
       // The look at the outline tells which thing it is, and lets a rim pass that is half gone. The one that compares part by part does not.
       if (!exact) {
@@ -125,7 +133,8 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
       }
     }
     const made: Thing = { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact };
-    return { ok: true, usd, made, said: saidOf(words, made) };
+    const said = `${saidOf(words, made)}${before ? `. That outline was bought for “${before.words}” and is not paid again` : ''}`;
+    return doubt ? { ok: true, usd, made, said: `${said}. A look at it says: ${doubt}. Look yourself: if that is so, go another way than cutOut; if not, use it. Either way let \`answer\` say it`, doubt: `The outline of ${words} was bought once and not again. A look at it found: ${doubt}.` } : { ok: true, usd, made, said };
   }
-  return { ok: false, usd, say: `cutOut could not get “${words}” whole and alone. ${why.join(' Then: ')} Give a box with all of it and a little ground on every side, name what belongs to it, or let \`imagine\` change the photo where it stands.` };
+  return { ok: false, usd, say: `cutOut could not get “${words}” whole and alone. ${why.join(' Then: ')} ${ports.bought?.of(asked, reaches, words) ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.' : 'Give a box with all of it and a little ground on every side, name what belongs to it, or let `imagine` change the photo where it stands.'}` };
 };

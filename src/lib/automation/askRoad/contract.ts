@@ -6,6 +6,8 @@ import type { ChainPorts, Box, ModelAsk, Pixels } from '@/lib/automation/askChai
 import type { Side } from '@/lib/automation/askChain/wholeness';
 import type { CutAsk, cutOut } from '@/lib/automation/cutTool/cutOut';
 
+import type { BoughtOutlines } from './boughtOutlines';
+
 export interface ToolPorts {
   /** Soft cover of what stands out in a photo; free, on this Mac. */
   readonly cutout: ChainPorts['cutout'];
@@ -15,6 +17,8 @@ export interface ToolPorts {
   readonly cut?: typeof cutOut;
   /** Asks the image model: paid, and never twice for one question. Absent without a key. */
   readonly paint?: ChainPorts['paint'];
+  /** Outlines of this photo that are paid for already in this wish. */
+  readonly bought?: BoughtOutlines;
   /** Asks the small model to look at close pictures. */
   readonly ask: ChainPorts['ask'];
 }
