@@ -7,6 +7,7 @@ import type { Talk } from '@/lib/automation/askDesk/talk';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
 import { backIn, inShort, onceForAll, type OnceHands } from './onceForAll';
+import { photosSheet } from './sheets';
 import type { RunOne } from './types';
 import { oddOnesIn, unlikeOf } from './unlike';
 
@@ -15,6 +16,7 @@ const names = Array.from({ length: 10 }, (_, n) => `${n.toString()}.jpg`), GOOD 
 /** A shop with ten photos; its program makes the ground gray, and who looks sends back what `back` says. */
 function shop({ back = () => '{"back": []}', fails = () => false }: { back?: (count: number) => string | null; fails?: (name: string) => boolean } = {}) {
   const photos = new Map(names.map((name, n) => [name, plain([20 * n, 120, 240 - 20 * n])])), kept = new Map<string, Pixels>(), records = new Map<string, RunOne>(), programs = new Map<string, unknown>();
+  const edges: number[] = [];
   let looks = 0, writes = 0;
   const run = vi.fn((_program: string, files: readonly string[]): Promise<ProgramBoxOutcome> => {
     const [name] = files;
@@ -28,7 +30,7 @@ function shop({ back = () => '{"back": []}', fails = () => false }: { back?: (co
     writes += 1;
     return Promise.resolve({ blocks: isSet && turns.length === 1 ? [{ type: 'tool_use', id: 'a', name: 'forAll', input: { program: GOOD, note: 'gray' } }] : isSet ? [{ type: 'tool_use', id: 'b', name: 'finish', input: { pictures: [], say: 'both', open: '' } }] : [{ type: 'tool_use', id: 'c', name: 'finish', input: { pictures: [], say: 'It cannot be done.', open: '' } }], usd: 0.1, ms: 1, isCut: false });
   };
-  const ask = vi.fn(({ words }: { readonly words: string }) => { looks += 1; const said = back(Number(/(\d+) pairs? in all/u.exec(words)?.[1])); return said === null ? Promise.reject(new NoAnswer('no')) : Promise.resolve({ text: said, usd: 0.01, ms: 1 }); });
+  const ask = vi.fn(({ pictures, words }: { readonly pictures: readonly Pixels[]; readonly words: string }) => { edges.push(...pictures.flatMap(({ height, width }) => [width, height])); looks += 1; const said = back(Number(/(\d+) pairs? in all/u.exec(words)?.[1])); return said === null ? Promise.reject(new NoAnswer('no')) : Promise.resolve({ text: said, usd: 0.01, ms: 1 }); });
   const hands: OnceHands = {
     print: (name) => Promise.resolve(`print ${name}`), load: (name) => Promise.resolve(photos.get(name)!), kept: (name) => Promise.resolve(kept.get(name)!),
     small: (one, edge) => Promise.resolve(scaled('name' in one ? photos.get(one.name)! : kept.get('kept' in one ? one.kept : one.aloneIn)!, edge)),
@@ -37,7 +39,7 @@ function shop({ back = () => '{"back": []}', fails = () => false }: { back?: (co
     program: { get: (key) => Promise.resolve((programs.get(key) ?? null) as never), put: (key, one) => { programs.set(key, one); return Promise.resolve(); } },
     work: { page: 'page', model: 'large', talk, agree: () => Promise.resolve(false), cutOut: vi.fn(), imagine: vi.fn(), ports: { ask, cutout: vi.fn() } as never }, run, atOnce: { photos: 2, desks: 2 },
   };
-  return { hands, run, counts: () => ({ looks, writes }) };
+  return { hands, run, edges, counts: () => ({ looks, writes }) };
 }
 const job = { words: 'put them on gray', files: names, lists: [] }, go = (hands: OnceHands, signal = new AbortController().signal, tell?: Parameters<typeof onceForAll>[3]) => onceForAll(job, hands, signal, tell);
 
@@ -50,6 +52,14 @@ describe('a wish worked out once for many photos', () => {
     expect(counts().writes).toBe(writes);
     // Two were tried by the writer, ten made for the set, and none of these again.
     expect(run.mock.calls.length).toBeLessThanOrEqual(2 + names.length + 1);
+  });
+
+  it('shows its sheets no larger than a question takes, however many photos there are', async () => {
+    const { edges, hands } = shop();
+    await go(hands);
+    for (const count of [9, 20, 50, 64]) { const { height, width } = photosSheet(Array.from({ length: count }, () => plain([9, 9, 9], 300))); edges.push(width, height); }
+    expect(edges.length).toBeGreaterThan(8);
+    expect(Math.max(...edges)).toBeLessThanOrEqual(1000);
   });
 
   it('calls nothing right that nobody has looked at', async () => {

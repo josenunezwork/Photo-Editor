@@ -23,7 +23,7 @@ import { NOBODY_LOOKED, whyNot } from './words';
 
 /** Goes up when a program would come out otherwise for the same photo: then nothing that was kept counts. */
 const MADE_BY = 1;
-const SMALL = 640, ON_SHEET = 4, ON_GLANCE = 8;
+const SMALL = 640, ON_SHEET = 2, ON_GLANCE = 8, /** On the sheet for the writer; of more a spread of them. */ MOST_SHOWN = 64;
 /** What one piece of the work may take: the writing, and one photo that was sent back. */
 export const ONCE_LIMITS = { write: { usd: 3, ms: 20 * 60_000, steps: 40 }, mend: { usd: 0.6, ms: 6 * 60_000, steps: 14 } } as const;
 
@@ -118,8 +118,8 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
   const programKey = await hashOf(`once ${MADE_BY.toString()}`, words, listed, ...[...prints.values()].sort());
   const begun = await hands.program.get(programKey);
   const write = async (): Promise<ForAll> => {
-    const about = `The sheet shows ${countNoun(there.length, 'photo')}, each with its number. Yours are ${two.map((name) => `${number.get(name)!.toString()} (${name})`).join(' and ')}.${groups.length > 1 ? ` By their looks they fall into ${groups.length.toString()} groups: ${groups.map((all) => all.map((name) => number.get(name)!.toString()).join(', ')).join(' | ')}.` : ' They are all much alike.'}`, memories = new Map(two.map((name) => [name, newMemory()]));
-    const { beside, last } = forAllTool(two, async (program, name) => (await runAlone(program, name, memories.get(name)!)).made, { pixels: photosSheet(there.map(({ small }) => small)), shows: about }, (one) => { hands.program.put(programKey, { ...one, isDone: false }).catch(() => undefined); }, begun);
+    const by = Math.max(1, there.length / MOST_SHOWN), shown = Array.from({ length: Math.min(there.length, MOST_SHOWN) }, (_, n) => Math.floor(n * by)), about = `The sheet shows ${shown.length < there.length ? `${shown.length.toString()} of ` : ''}${countNoun(there.length, 'photo')}, each with its number. Yours are ${two.map((name) => `${number.get(name)!.toString()} (${name})`).join(' and ')}.${groups.length > 1 ? ` By their looks they fall into ${groups.length.toString()} groups: ${groups.map((all) => all.map((name) => number.get(name)!.toString()).join(', ')).join(' | ')}.` : ' They are all much alike.'}`, memories = new Map(two.map((name) => [name, newMemory()]));
+    const { beside, last } = forAllTool(two, async (program, name) => (await runAlone(program, name, memories.get(name)!)).made, { pixels: photosSheet(shown.map((n) => there[n]!.small), shown.map((n) => n + 1)), shows: about }, (one) => { hands.program.put(programKey, { ...one, isDone: false }).catch(() => undefined); }, begun);
     // The two are open all the while: every program reads them.
     const open = new Map<string, Promise<Pixels>>(), photo = (name: string): Promise<Pixels | null> => { if (!two.includes(name)) return Promise.resolve(null); const one = open.get(name) ?? hands.load(name); open.set(name, one); return one; };
     try {
@@ -167,7 +167,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     const pairs = (await Promise.all(some.map(async (name) => ({ name, pair: await orGone(async () => [smallOf.get(name)!, await hands.small({ kept: stands.get(name)!.one.made.kept }, SMALL)] as const) })))).flatMap(({ name, pair }) => (pair ? [{ name, pair }] : []));
     if (!pairs.length) return;
     const unsure = pairs.flatMap(({ name }, n) => { const why = [stands.get(name)!.doubt, odd.get(name)].filter(Boolean).join('; '); return why ? [`${(n + 1).toString()}: ${why.slice(0, 240)}`] : []; });
-    const ask: ModelAsk = { for: 'steer', model: 'large', page: GLANCE_PAGE, words: `The shop had asked: “${words}”\n${pairs.length > ON_SHEET ? `Two sheets: pairs 1 to ${ON_SHEET.toString()} on the first, the numbers on the second go on from ${(ON_SHEET + 1).toString()}` : 'One sheet'}, ${countNoun(pairs.length, 'pair')} in all.${unsure.length ? `\nNot sure of itself, or odd by measure:\n${unsure.join('\n')}` : ''}`, pictures: inParts(pairs, ON_SHEET).map((all, n) => pairsSheet(all.map(({ pair }) => pair), n * ON_SHEET)) };
+    const ask: ModelAsk = { for: 'steer', model: 'large', page: GLANCE_PAGE, words: `The shop had asked: “${words}”\n${countNoun(Math.ceil(pairs.length / ON_SHEET), 'sheet')}, ${countNoun(pairs.length, 'pair')} in all, numbered through.${unsure.length ? `\nNot sure of itself, or odd by measure:\n${unsure.join('\n')}` : ''}`, pictures: inParts(pairs, ON_SHEET).map((all, n) => pairsSheet(all.map(({ pair }) => pair), n * ON_SHEET)) };
     let back: Map<number, string> | null = null;
     for (let tries = 0; tries < 2 && !back; tries += 1) try { goesOn(); back = backIn((await work.ports.ask(tries ? { ...ask, words: `${ask.words}\nThe JSON alone, no word before or after it.` } : ask, signal)).text, pairs.length); } catch (error) { goesOn(); if (isOverPrice(error)) break; if (!(error instanceof NoAnswer)) throw error; }
     if (back) for (const [n, { name }] of pairs.entries()) verdicts.set(name, back.get(n + 1) ?? '');
