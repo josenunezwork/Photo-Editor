@@ -16,7 +16,7 @@ import type { RgbaImage } from '@/lib/pixelOps/rgbaImage';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import {
-  IDENTITY_HOMOGRAPHY, isSaneHomography, maxCornerDisplacement, rescaleHomography,
+  IDENTITY_HOMOGRAPHY, isSaneHomography, maxCornerDisplacement, rescaleHomography, sampleGrayBilinear,
   type GrayFloatImage,
 } from './featureMatch';
 import {
@@ -26,8 +26,9 @@ import {
 
 const ALIGN_WORK_MAX_EDGE = 720;
 const TILT_WORK_MAX_EDGE = 360;
-/** Beyond a tenth of the long side a fit can look settled and still be many pixels off. */
-const MAX_MOVE = 0.1;
+const SAME_WAY = 0.9;
+/** Beyond this share of the long side a fit can look settled and still be many pixels off. */
+const MAX_MOVE = 0.08;
 
 /** Fast strided 2x2-sample box downsample centered symmetrically on each cell (`< 45 ms` at 24 MP). */
 export function downsampleForExposureAlign(src: RgbaImage, maxLongEdge = ALIGN_WORK_MAX_EDGE): RgbaImage {
@@ -100,17 +101,26 @@ function strongestEdges(pyramid: readonly NgfLevel[]): readonly EdgePoint[] {
     .map((i) => ({ x: ((i % width) + 0.5) / width, y: (Math.floor(i / width) + 0.5) / height }));
 }
 
-/** The reference's edges that this shot shows too, neither blown nor black: next to blown white an edge seems to move. */
-function pickSharedEdges(edges: readonly EdgePoint[], ref: RgbaImage, mov: RgbaImage, backH: Homography): readonly EdgePoint[] {
+/**
+ * The reference's edges that this shot shows too. Next to blown white an edge seems to move, and one that runs another
+ * way here belongs to something that moved: both would pull the fit off.
+ */
+function pickSharedEdges(edges: readonly EdgePoint[], ref: RgbaImage, mov: RgbaImage, refLevel: NgfLevel, movLevel: NgfLevel, backH: Homography): readonly EdgePoint[] {
   const isShown = (img: RgbaImage, x: number, y: number) => {
     const i = (Math.round(y) * img.width + Math.round(x)) * 4;
     const light = Math.max(img.data[i] ?? 0, img.data[i + 1] ?? 0, img.data[i + 2] ?? 0);
     return light > 14 && light < 246;
   };
+  const turn = Math.atan2(backH[3], backH[0]), c = Math.cos(turn), sn = Math.sin(turn);
   return edges.filter((p) => {
-    const at = applyHomography(backH, { x: p.x * ref.width - 0.5, y: p.y * ref.height - 0.5 });
-    return at !== null && at.x >= 0 && at.y >= 0 && at.x < mov.width - 1 && at.y < mov.height - 1
-      && isShown(ref, p.x * ref.width - 0.5, p.y * ref.height - 0.5) && isShown(mov, at.x, at.y);
+    const x = Math.floor(p.x * ref.width), y = Math.floor(p.y * ref.height), i = y * ref.width + x;
+    const at = applyHomography(backH, { x, y });
+    if (!at || at.x < 0 || at.y < 0 || at.x >= mov.width - 1 || at.y >= mov.height - 1) return false;
+    if (!isShown(ref, x, y) || !isShown(mov, at.x, at.y)) return false;
+    const ax = refLevel.gx[i]!, ay = refLevel.gy[i]!;
+    const bx = sampleGrayBilinear(movLevel.gx, mov.width, mov.height, at.x, at.y);
+    const by = sampleGrayBilinear(movLevel.gy, mov.width, mov.height, at.x, at.y);
+    return (c * ax - sn * ay) * bx + (sn * ax + c * ay) * by > SAME_WAY * Math.hypot(ax, ay) * Math.hypot(bx, by);
   });
 }
 
@@ -378,7 +388,7 @@ export function alignExposureBracketStack(
   const edges = strongestEdges(pyramids[refIdx]!);
   // The shot that shows the most tells how this camera tilts; a mostly white one could not.
   const clearestFirst = [...pairMap]
-    .map(([i, entry]) => ({ i, entry, shared: pickSharedEdges(edges, sRef, smalls[i]!, entry.smallBackH) }))
+    .map(([i, entry]) => ({ i, entry, shared: pickSharedEdges(edges, sRef, smalls[i]!, pyramids[refIdx]!.at(-1)!, pyramids[i]!.at(-1)!, entry.smallBackH) }))
     .sort((a, b) => b.shared.length - a.shared.length);
   let tiltPerShift: number | null = null;
   let warpedDone = 0;
@@ -388,26 +398,25 @@ export function alignExposureBracketStack(
     opts.onProgress?.(0.18 + (0.54 * warpedDone) / Math.max(1, clearestFirst.length), `Lining up shot ${warpedDone + 1} of ${clearestFirst.length + 1}…`);
     let fullBackH = IDENTITY_HOMOGRAPHY;
     if (!entry.isIdentity) {
+      const middle = applyHomography(entry.smallBackH, { x: sRef.width / 2, y: sRef.height / 2 });
+      if (!middle || Math.hypot(middle.x - sMov.width / 2, middle.y - sMov.height / 2) > MAX_MOVE * Math.max(sMov.width, sMov.height)) continue;
       // A turned camera also tilts the picture, by many pixels in the corners of a large photo: a tiny copy finds
-      // most of that, the full photo the rest.
-      const tRef = downsampleForExposureAlign(sRef, TILT_WORK_MAX_EDGE);
-      const tMov = downsampleForExposureAlign(sMov, TILT_WORK_MAX_EDGE);
-      let tilted = rescaleHomography(entry.smallBackH, sRef.width, sRef.height, sMov.width, sMov.height, tRef.width, tRef.height, tMov.width, tMov.height);
-      const middle = applyHomography(tilted, { x: tRef.width / 2, y: tRef.height / 2 });
-      if (!middle || Math.hypot(middle.x - tMov.width / 2, middle.y - tMov.height / 2) > MAX_MOVE * Math.max(tMov.width, tMov.height)) continue;
-      const pointsAt = (size: RgbaImage) => shared.map((p) => ({ x: p.x * size.width, y: p.y * size.height }));
-      // Each pass reaches a few percent of the photo. A right fit stands still after that; one that keeps moving, or
-      // that the full photo still pulls far, is wrong, and that shot is left out.
-      let step = 1;
-      for (let pass = 0; pass < 5 && step > 0.003; pass += 1) {
-        const next = opts.refineSubpixel(tRef, tMov, tilted, pointsAt(tRef), tiltPerShift);
-        step = measureCornerStep(tilted, next, tMov, tRef);
-        tilted = next;
+      // most of that, the full photo the rest. A right fit soon stands still; a shot whose fit keeps moving is left out.
+      let fit = entry.smallBackH, fitRef = sRef, fitMov = sMov, step = 1;
+      for (const [ref, mov] of [[downsampleForExposureAlign(sRef, TILT_WORK_MAX_EDGE), downsampleForExposureAlign(sMov, TILT_WORK_MAX_EDGE)], [refImg, src]] as const) {
+        fit = rescaleHomography(fit, fitRef.width, fitRef.height, fitMov.width, fitMov.height, ref.width, ref.height, mov.width, mov.height);
+        const points = shared.map((p) => ({ x: p.x * ref.width, y: p.y * ref.height }));
+        step = 1;
+        for (let pass = 0; pass < 4 && step > 0.004; pass += 1) {
+          const next = opts.refineSubpixel(ref, mov, fit, points, tiltPerShift);
+          step = measureCornerStep(fit, next, mov, ref);
+          fit = next;
+        }
+        fitRef = ref;
+        fitMov = mov;
       }
-      if (step > 0.003) continue;
-      const start = rescaleHomography(tilted, tRef.width, tRef.height, tMov.width, tMov.height, refImg.width, refImg.height, src.width, src.height);
-      const scaled = opts.refineSubpixel(refImg, src, start, pointsAt(refImg), tiltPerShift);
-      if (measureCornerStep(start, scaled, src, refImg) > 0.006) continue;
+      if (step > 0.004) continue;
+      const scaled = fit;
       const fwd = invertHomography(scaled);
       if (!fwd || !isSaneHomography(fwd, src.width, src.height, refImg.width, refImg.height)) continue;
       tiltPerShift ??= measureTiltPerShift(scaled, refImg, src);

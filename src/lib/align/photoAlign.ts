@@ -50,7 +50,7 @@ const TILT_HOLD = 5;
 
 export function refineHomographySubpixel(
   refImg: RgbaImage, srcImg: RgbaImage, initBackH: Homography,
-  inliersRef: readonly { readonly x: number; readonly y: number }[], outline = false, similarityOnly = false, tiltPerShift: number | null = null,
+  inliersRef: readonly { readonly x: number; readonly y: number }[], outline = false, similarityOnly = false, tiltPerShift?: number | null,
 ): Homography {
   const { width: rW, height: rH } = refImg, { width: sW, height: sH } = srcImg;
   const side = Math.max(24, Math.min(64, Math.floor(Math.min(rW, rH) / 6))), half = side >> 1;
@@ -133,7 +133,7 @@ export function refineHomographySubpixel(
   };
   // A camera that turns hardly stretches the photo, and tilts it in step with how far it shifts.
   // Where a shot shows too few edges to tell, the fit keeps to that; clear edges outweigh it.
-  const hold = tiltPerShift === null ? 0 : TILT_HOLD, perShift = tiltPerShift ?? 0;
+  const hold = typeof tiltPerShift === 'number' ? TILT_HOLD : 0, perShift = tiltPerShift ?? 0;
   const tiltTerms = (vec: Float64Array): readonly (readonly [number, readonly (readonly [number, number])[]])[] => {
     const a = vec[0]! * invR, b = vec[3]! * invR, tx = vec[2]! * invR, ty = vec[5]! * invR;
     return [
@@ -159,7 +159,7 @@ export function refineHomographySubpixel(
   };
 
   fitPhotometry(h);
-  const dof = similarityOnly ? 4 : 8;
+  const dof = similarityOnly ? 4 : 8, stride = tiltPerShift === undefined ? 1 : 2;
   const Hm = new Float64Array(dof * dof), gr = new Float64Array(dof), J = new Float64Array(dof);
   let sigma = outline ? 0.025 : 0.05, lambda = 1e-3;
   for (let it = 0; it < 12; it += 1) {
@@ -167,7 +167,7 @@ export function refineHomographySubpixel(
     Hm.fill(0); gr.fill(0);
     const s2 = sigma * sigma;
     let absSum = 0, cnt = 0;
-    for (const p of patches) for (let py = 2; py < p.rh - 2; py += 1) for (let px = 2; px < p.rw - 2; px += 1) {
+    for (const p of patches) for (let py = 2; py < p.rh - 2; py += stride) for (let px = 2; px < p.rw - 2; px += stride) {
       const nx = (p.rx0 + px - rcx) * invR, ny = (p.ry0 + py - rcy) * invR, w = h[6]! * nx + h[7]! * ny + 1;
       if (w <= 0.1) continue;
       const iw = 1 / w, uc = (h[0]! * nx + h[1]! * ny + h[2]!) * iw, vc = (h[3]! * nx + h[4]! * ny + h[5]!) * iw;
