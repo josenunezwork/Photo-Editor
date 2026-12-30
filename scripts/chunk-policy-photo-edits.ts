@@ -820,6 +820,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/kit/places.ts',
     'src/lib/automation/programBox/kit/pulledLine.ts',
     'src/lib/automation/programBox/kit/setting.ts',
+    'src/lib/automation/programBox/kit/shadowOf.ts',
     'src/lib/automation/programBox/kit/sheet.ts',
     'src/lib/automation/programBox/kit/standing.ts',
     'src/lib/automation/programBox/kit/thingTone.ts',
