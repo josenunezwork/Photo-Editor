@@ -73,6 +73,12 @@ record, in agy's own transcript and on the disk:
 - Without `hooks.json` agy did make a picture; with no record of the gate it was thrown away as sent without the usual check. The
   same was said when the gate's program was gone and when its command could not start.
 
+**What the gate runs in.** Until 30 December 2026 the engine inside the Mac app started the gate with the app's own program, which
+never runs as Node there (`runAsNode: false`). So the gate never ran, agy's tool calls were refused, and every picture ended as "may have been
+sent without the usual check". Now the same rules run in the JavaScript of macOS (`/usr/bin/osascript`) when the engine runs in the app, and in
+Node when it was started from a terminal; only reading, noting, taking a name once and answering are written twice. A gate that crashes
+or cannot write still refuses the call. On 1.6.6 the tries above that draw no picture were run again with it, and all held.
+
 ## Google's terms, read 2026-12-24
 
 - [Terms](https://antigravity.google/terms), sections 3 and 5: Google may use what is sent to improve its products, and staff
