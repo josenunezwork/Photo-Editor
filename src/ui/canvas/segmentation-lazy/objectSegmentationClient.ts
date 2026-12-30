@@ -76,7 +76,8 @@ function attachLifecycleListeners(): void {
   if (typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide);
 }
 
-function retireIdleWorker(): void {
+/** Gives the model's memory back when nobody is using it; the next request loads it again from this device. */
+export function retireIdleWorker(): void {
   if (!canRetire()) return;
   const started = worker!;
   const currentPagePort = pagePort;
