@@ -5,18 +5,20 @@
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import jpeg from 'jpeg-js';
-import type { BlendMode, Layer as PsdLayer, LayerColor, LayerEffectsInfo } from 'ag-psd';
+import type { BlendMode, Layer as PsdLayer, LayerColor, LayerEffectsInfo, TextStyle } from 'ag-psd';
 
 import { PSD_TO_EDITOR_BLEND } from '@/lib/project/photoshopMixing';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
 import { joinPsd, type LayerRecord, type PsdParts, type Resource } from './container';
 import { drawLayers, whatCannotBeDrawn, type Drawable } from './draw';
+import { effectsOn } from './effects';
+import { storedPicture } from './finished';
 import { giveResult, quoted, type KitFolder } from './folder';
 import { blankPicture, checkedPicture as checked, colorText, fill, inRange, readColor, resize, type Box, type Picture } from './pictures';
 import { sameTo, stretchMiddle } from './layout';
 import * as records from './records';
-import { wordsDrawnAnew } from './redraw';
+import { wordsDrawnAnew, type Styled, type WordStyle } from './redraw';
 import { noSlip } from './slips';
 import { rememberSigns } from './standing';
 import { checkWhole, rememberLaid, rememberLayer } from './whole';
@@ -24,11 +26,11 @@ import { checkWhole, rememberLaid, rememberLayer } from './whole';
 const LABELS: readonly LayerColor[] = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray'];
 const EFFECTS: ReadonlySet<string> = new Set(['disabled', 'scale', 'dropShadow', 'innerShadow', 'outerGlow', 'innerGlow', 'bevel', 'solidFill', 'satin', 'stroke', 'gradientOverlay', 'patternOverlay']);
 const LAYER_WORDS = {
-  can: 'name hidden opacity fillOpacity blendMode clipping layerColor maskOff (these can be set); kind path parent layers shown left top right bottom width height text fonts fontSize color colors effects adjustment hasMask embedded (read only); move resize put copy copyFor remove picture setPicture draw maskPicture setMask setText setColor setEffects (commands)',
+  can: 'name hidden opacity fillOpacity blendMode clipping layerColor maskOff (these can be set); kind path parent layers shown left top right bottom width height text fonts fontSize color colors effects adjustment hasMask embedded whyOld (read only); move resize put copy copyFor remove picture setPicture draw maskPicture setMask setText setColor setEffects (commands)',
   instead: { visible: 'hidden', children: 'layers (top first)', blend: 'blendMode', mask: 'hasMask, maskPicture() and setMask()', bounds: 'left, top, right, bottom', x: 'left', y: 'top', delete: 'remove()', duplicate: 'copy()', type: 'kind', imageData: 'picture()', canvas: 'picture()', fill: 'color and setColor()', moveTo: 'move({ left, top })', moveBy: 'move({ byX, byY })', font: 'fonts', rename: 'name = …', scale: 'resize({ width })', size: 'resize({ width })', setFontSize: 'resize({ fontSize })' } as Record<string, string>,
 };
 const DOC_WORDS = {
-  can: 'width height dpi layers (read only); all find one list add group crop draw saveCopy (commands)',
+  can: 'width height dpi layers (read only); all find one list add group crop draw saveCopy stored drawables (commands)',
   instead: { children: 'layers (top first)', save: 'saveCopy(path)', resize: 'crop(box), or resize() on pictures', export: 'savePicture(doc.draw(), path)', composite: 'draw()', flatten: 'draw()' } as Record<string, string>,
 };
 const READ_ONLY_INSTEAD: Record<string, string> = { text: 'setText()', color: 'setColor()', colors: 'setColor()', effects: 'setEffects()', left: 'move()', top: 'move()', right: 'move()', bottom: 'move()', width: 'resize({ width })', height: 'resize({ height })', fontSize: 'resize({ fontSize })', parent: 'put()', layers: 'put()' };
@@ -57,7 +59,7 @@ export interface Place { left?: number; top?: number; right?: number; bottom?: n
 export type Wanted = string | RegExp | ((layer: Layer) => unknown) | Partial<Record<'name' | 'kind' | 'path' | 'text' | 'hidden' | 'shown' | 'clipping' | 'blendMode' | 'opacity' | 'hasMask' | 'layerColor' | 'parent' | 'adjustment' | 'color', unknown>>;
 
 const factsKept = new WeakMap<LayerRecord, PsdLayer>();
-const staleRecords = new WeakSet<LayerRecord>();
+const staleRecords = new WeakSet<LayerRecord>(), whyStale = new WeakMap<LayerRecord, string>();
 
 export class Layer {
   /** Bottom first, as in the file. */
@@ -76,7 +78,7 @@ export class Layer {
   }
   /** `isPictureOld`: what the picture shows is no longer what the layer says. */
   private become(record: LayerRecord, isPictureOld = staleRecords.has(this.record)): this {
-    if (isPictureOld) staleRecords.add(record);
+    if (isPictureOld) { staleRecords.add(record); const why = whyStale.get(this.record); if (why) whyStale.set(record, why); }
     this.record = record;
     return this;
   }
@@ -307,6 +309,7 @@ export class Layer {
 
   /** Its picture with mask and Fill in it, without opacity and blend mode: those go beside it. */
   alone(): Picture {
+    if (effectsOn(this.effects ?? undefined).length) throw new Error(`“${this.name}”: it has layer effects, and the open picture takes new layers only as pictures with an opacity and a blend mode. Paint that as a picture of its own: doc.add(picture, { name }).`);
     const { bottom, left, right, top } = this.box, plain: Drawable = { ...this.drawable(), hidden: false, clipping: false, blendMode: 'normal', opacity: 1 }, [why] = whatCannotBeDrawn([plain]);
     if (why) throw new Error(`${why}, and the open picture takes new layers only as pictures with an opacity and a blend mode. Paint that as a picture of its own: doc.add(picture, { name }).`);
     return !this.hasMask && plain.fillOpacity === 1 ? this.picture() : drawLayers(blankPicture(right - left, bottom - top, left, top), [plain]);
@@ -328,7 +331,8 @@ export class Layer {
     return this.become(records.withMask(this.doc.file, this.record, gray));
   }
 
-  setText(text: string): this {
+  /** `inside`: smaller letters, or two lines, until the words fit in there. */
+  setText(text: string, { inside, lines = 2 }: { inside?: Box; lines?: number } = {}): this {
     if (typeof text !== 'string' || !text) throw new Error('setText needs at least one letter. To take the words away use remove() or hidden = true.');
     noSlip(text, this.text ?? '', `the words of “${this.name}”`);
     if (!this.facts.text) throw new Error(`“${this.name}” is a ${this.kind}, not a text layer. Text layers here: ${this.doc.find({ kind: 'text' }).map(({ name }) => `“${name}”`).join(', ') || 'none'}.`);
@@ -336,20 +340,47 @@ export class Layer {
     this.doc.forgetTextIndex();
     const { losesStyle, record } = records.withWords(this.record, text);
     if (losesStyle) this.doc.note(`“${this.name}” had words in several styles. One style has no words any more and is gone.`);
-    return this.withDrawnWords(record, text);
+    return this.withDrawnWords(record, text, inside && { inside, lines });
   }
+  /** Why its new words could not be drawn here; null when its picture shows what it says. */
+  get whyOld(): string | null { return staleRecords.has(this.record) ? whyStale.get(this.record) ?? 'only Photoshop can draw its new words' : null; }
   /** The changed words in the font of the old ones. Where they cannot be drawn here, only Photoshop can, and the notes say so. */
-  private withDrawnWords(record: LayerRecord, now: string): this {
-    const drawn = this.drawnAnew(record, now);
-    return drawn ? this.become({ ...records.withPixels(this.doc.file, record, drawn, false), flags: record.flags }, false) : this.become(record, true);
+  private withDrawnWords(changed: LayerRecord, now: string, fit?: { inside: Box; lines: number }): this {
+    const drawn = this.drawnAnew(changed, now, fit);
+    if ('why' in drawn) { this.become(changed, true); whyStale.set(this.record, drawn.why); return this; }
+    let record = changed;
+    if (drawn.text !== now) ({ record } = records.withWords(record, drawn.text));
+    if (drawn.scale < 1) record = records.withLetterSize(record, drawn.scale, this.runsOf(record).map(({ style }) => ({ fontSize: style.fontSize ?? 12, leading: style.autoLeading === false ? style.leading ?? null : null })));
+    return this.become({ ...records.withPixels(this.doc.file, record, drawn.picture, false), flags: record.flags }, false);
   }
-  private drawnAnew(record: LayerRecord, now: string): Picture | null {
-    const { fonts, text: old } = this, { paragraphStyle, transform = [1, 0, 0, 1, 0, 0] } = this.facts.text!, sizes = new Set(this.styles.flatMap(({ fontSize }) => fontSize ?? [])), align = paragraphStyle?.justification ?? 'left';
-    if (staleRecords.has(this.record) || this.doc.file.depth !== 8 || this.doc.file.mode !== 3 || old === null || fonts.length !== 1 || sizes.size !== 1 || transform[1] || transform[2] || (align !== 'left' && align !== 'center' && align !== 'right')) return null;
-    const { style, styleRuns = [] } = records.readFacts(this.doc.file, [record]).text!, colorOf = (own: typeof style): string | null => { const color = own?.fillColor ?? style?.fillColor; return color && 'r' in color ? colorText([color.r, color.g, color.b]) : null; };
-    const runs = styleRuns.length ? styleRuns.map(({ length, style: own }) => ({ length, color: colorOf(own) })) : [{ length: now.length, color: colorOf(style) }];
-    const stored = records.readPixels(this.doc.file, this.record);
-    return stored?.data.length && runs.every((run): run is { length: number; color: string } => run.color !== null) ? wordsDrawnAnew(this.doc.letters, stored, { old, now, font: fonts[0]!, size: this.fontSize!, runs, align }) : null;
+  /** Each style of the words with all that holds for it, and how many letters have it. */
+  private runsOf(record: LayerRecord): { length: number; style: TextStyle }[] {
+    const { style, styleRuns = [], text } = records.readFacts(this.doc.file, [record]).text!;
+    return styleRuns.length ? styleRuns.map((run) => ({ length: run.length, style: { ...style, ...run.style } })) : [{ length: text.length, style: style ?? {} }];
+  }
+  private drawnAnew(record: LayerRecord, now: string, fit?: { inside: Box; lines: number }): ReturnType<typeof wordsDrawnAnew> {
+    const { text: old } = this, { boxBounds, paragraphStyle, paragraphStyleRuns, shapeType, transform = [1, 0, 0, 1, 0, 0], warp } = this.facts.text!, stored = records.readPixels(this.doc.file, this.record);
+    if (staleRecords.has(this.record) || old === null || !stored?.data.length) return { why: 'the file holds no picture of its old words' };
+    if (this.doc.file.depth !== 8 || this.doc.file.mode !== 3) return { why: 'the colors of the file are not 8-bit RGB' };
+    if (Math.abs(transform[1]!) + Math.abs(transform[2]!) > 0.001 || Math.abs(transform[0]! - transform[3]!) > 0.01 * Math.abs(transform[3]!)) return { why: 'its words are turned or stretched' };
+    if (warp?.style && warp.style !== 'none') return { why: 'its words are bent' };
+    const aligns = new Set((paragraphStyleRuns?.length ? paragraphStyleRuns : [{ style: {} }]).map(({ style }) => ({ ...paragraphStyle, ...style }).justification ?? 'left')), [align] = aligns, by = transform[3]!;
+    if (aligns.size !== 1 || (align !== 'left' && align !== 'center' && align !== 'right')) return { why: 'its lines are set in several ways, or to both edges' };
+    const styles: WordStyle[] = [], styledAs = (from: LayerRecord, text: string): Styled | null => {
+      const of: number[] = [];
+      for (const { length, style } of this.runsOf(from)) {
+        const color = style.fillColor, size = (style.fontSize ?? 12) * by;
+        if (!style.font?.name || !color || !('r' in color) || style.fontCaps === 1 || (style.horizontalScale ?? 1) !== 1 || (style.verticalScale ?? 1) !== 1) return null;
+        const one: WordStyle = { font: style.font.name, size, color: colorText([color.r, color.g, color.b]), leading: style.autoLeading === false && style.leading ? style.leading * by : size * (paragraphStyle?.autoLeading ?? 1.2), tracking: style.tracking ?? 0, isCaps: style.fontCaps === 2, isStruck: style.strikethrough === true, isUnderlined: style.underline === true, bold: style.fauxBold === true, italic: style.fauxItalic === true, raised: (style.baselineShift ?? 0) * by };
+        for (let n = 0; n < length; n += 1) of.push(styles.length);
+        styles.push(one);
+      }
+      while (of.length < text.length) of.push(of.at(-1) ?? 0);
+      return { text, of };
+    };
+    const before = styledAs(this.record, old), after = styledAs(record, now);
+    if (!before || !after) return { why: 'its letters are small capitals, stretched, or of a kind this kit does not read' };
+    return wordsDrawnAnew({ letters: this.doc.letters, ...(this.doc.advance ? { advance: this.doc.advance } : {}) }, stored, { styles, old: before, now: after, align, boxWidth: shapeType === 'box' && boxBounds ? (boxBounds[3]! - boxBounds[1]!) * by : null, ...(fit ? { room: fit.inside, mostLines: fit.lines } : {}) });
   }
   /** Of words, a fill or a shape. Words in several colors need `from`: which of them, or 'all'. */
   setColor(color: string, { from, on }: { from?: string; /** Only these words of a text. */ on?: string | readonly string[] } = {}): this {
@@ -399,7 +430,7 @@ export class Layer {
   drawable(): Drawable {
     const { blendMode, clipping, facts, fillOpacity, hidden, inside, name, record } = this;
     return {
-      blendMode, clipping, facts, fillOpacity, hidden, name, opacity: record.opacity / 255, isStale: staleRecords.has(record),
+      blendMode, clipping, facts, fillOpacity, hidden, name, opacity: record.opacity / 255, isStale: staleRecords.has(record), whyStale: this.whyOld,
       inside: inside && inside.map((layer) => layer.drawable()), coverage: () => this.coverage(),
       pixels: () => records.readPixels(this.doc.file, record) ?? this.plainFill(),
     };
@@ -482,6 +513,7 @@ export class Doc {
     return this;
   }
   get letters(): KitFolder['letters'] { return this.folder.letters; }
+  get advance(): KitFolder['advance'] { return this.folder.advance; }
   freshId(): number { this.nextId += 1; return this.nextId - 1; }
   linkedFiles(): { id: string; name: string; data?: Uint8Array }[] {
     return this.linked ??= readPhotoshopFile(joinPsd({ ...this.file, records: [], resources: [], picture: new Uint8Array(2) }), { skipCompositeImageData: true, skipLayerImageData: true, skipThumbnail: true }).linkedFiles ?? [];
@@ -579,6 +611,11 @@ export class Doc {
     checkWhole(this.width, this.height, inOrder(this.inside));
     return rememberSigns(rememberLaid(drawLayers(blankPicture(this.width, this.height), this.inside.map((layer) => layer.drawable())), inOrder(this.inside)), inOrder(this.inside));
   }
+
+  /** The finished picture that lies in the file, Photoshop's own; null when it holds none. */
+  stored(): Picture | null { return this.path === null ? null : storedPicture(this.file); }
+  /** What the layers in it are for drawing, bottom first. */
+  drawables(): Drawable[] { return this.inside.map((layer) => layer.drawable()); }
 
   /** A copy under a new name. Without a name, for the picture that is open: its new and changed layers, as new layers on top. */
   saveCopy(path?: string): SaveReport {

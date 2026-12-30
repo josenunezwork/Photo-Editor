@@ -96,16 +96,39 @@ function lineOf(error: unknown): number | null {
   return found ? Math.max(1, Number(found[1]) - 2) : null;
 }
 
+const fontText = (family: string, { bold, italic, size, weight }: Lettering): string => `${italic ? 'italic ' : ''}${weight === undefined ? bold ? 'bold ' : '' : `${String(weight)} `}${String(size)}px ${family}`;
+const plainName = (font: string): string => font.replace(/["\\\p{Cc}]/gu, '');
+const onThisMac = new Map<string, boolean>();
+/** A font that is not there is drawn in the one named after it: in two of them words get two widths. */
+function isOnThisMac(font: string): boolean {
+  const known = onThisMac.get(font), probe = new Sheet(1, 1).getContext('2d')!, wide = (family: string): number => { probe.font = `40px ${family}`; return probe.measureText('mmmiiiWW@').width; };
+  if (known !== undefined) return known;
+  const isThere = !['monospace', 'serif'].every(other => wide(`"${font}", ${other}`) === wide(other));
+  onThisMac.set(font, isThere);
+  return isThere;
+}
+function advance(text: string, how: Lettering): number | null {
+  const plain = plainName(how.font);
+  if (!isOnThisMac(plain)) return null;
+  const at = new Sheet(1, 1).getContext('2d')!;
+  at.font = fontText(`"${plain}"`, how);
+  at.letterSpacing = `${String(how.spacing ?? 0)}px`;
+  if (how.unkerned) at.fontKerning = 'none';
+  return at.measureText(text).width;
+}
+
 /** Words set by the browser, black on nothing and then colored, so that soft edges keep their color. Null when the font is not on this Mac. */
-function letters(text: string, { bold, color, font, italic, size, spacing = 0, weight }: Lettering): Picture | null {
-  const plain = font.replace(/["\\\p{Cc}]/gu, ''), lines = text.split('\n'), set = (family: string): string => `${italic ? 'italic ' : ''}${weight === undefined ? bold ? 'bold ' : '' : `${String(weight)} `}${String(size)}px ${family}`;
+function letters(text: string, how: Lettering): Picture | null {
+  const { color, font, size, spacing = 0 } = how;
+  const plain = plainName(font), lines = text.split('\n'), set = (family: string): string => fontText(family, how);
   const probe = new Sheet(1, 1).getContext('2d')!, widths = (family: string): number => { probe.font = set(family); return Math.max(...lines.map(line => probe.measureText(line).width), probe.measureText('mmmiiiWW@').width); };
   if (['monospace', 'serif'].every(other => widths(`"${plain}", ${other}`) === widths(other))) return null;
-  const width = Math.ceil(widths(`"${plain}"`) + size * 2), height = Math.ceil(size * (1.25 * lines.length + 1));
+  const width = Math.ceil(widths(`"${plain}"`) + Math.max(0, spacing) * Math.max(...lines.map(line => line.length)) + size * 2), height = Math.ceil(size * (1.25 * lines.length + 1));
   if (width * height > PROGRAM_BOX_LIMITS.pixels) throw new RangeError('These words are too large for one picture.');
   const at = new Sheet(width, height).getContext('2d', { willReadFrequently: true })!;
   at.font = set(`"${plain}"`);
   at.letterSpacing = `${String(spacing)}px`;
+  if (how.unkerned) at.fontKerning = 'none';
   lines.forEach((line, index) => { at.fillText(line, size, size * (1.25 * index + 1.25)); });
   const data = new Uint8ClampedArray(at.getImageData(0, 0, width, height).data), value = Number.parseInt(color.slice(1), 16);
   for (let pixel = 0; pixel < data.length; pixel += 4) { data[pixel] = value >>> 16; data[pixel + 1] = value >>> 8 & 255; data[pixel + 2] = value & 255; }
@@ -139,7 +162,7 @@ function holdStill({ now, seed }: { readonly now: number; readonly seed: number 
 function openFolder({ files, open }: ProgramBoxFolder, printed: string[], hasTools: boolean): KitFolder {
   let left = PROGRAM_BOX_LIMITS.printedLength - CUT_SHORT.length - 1, isCut = false;
   return {
-    names: files, open, results: outgoing, letters, ...(hasTools ? { ask: askTool } : {}),
+    names: files, open, results: outgoing, letters, advance, ...(hasTools ? { ask: askTool } : {}),
     read: async (name) => {
       const { header, payload } = await ask({ file: name });
       if (header.unread === true) return null;

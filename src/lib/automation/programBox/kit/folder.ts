@@ -7,7 +7,7 @@ import type { AskTool } from './photoTools';
 import type { Picture } from './pictures';
 
 export type KitResult = ProgramBoxResultHead & { readonly bytes: Uint8Array };
-export interface Lettering { readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean; readonly italic?: boolean; /** 400 to 800, in place of `bold`. */ readonly weight?: number; /** Pixels between letters. */ readonly spacing?: number }
+export interface Lettering { readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean; readonly italic?: boolean; /** 400 to 800, in place of `bold`. */ readonly weight?: number; /** Pixels between letters. */ readonly spacing?: number; /** Pairs like “Te” stand as far apart as other letters. */ readonly unkerned?: boolean }
 
 export interface KitFolder {
   /** Files handed in, as `name` or `folder/name`. */
@@ -20,6 +20,8 @@ export interface KitFolder {
   readLayer(id: number): Promise<Uint8Array<ArrayBuffer>>;
   /** Words as a picture, or null when this font is not on the Mac. */
   letters(text: string, how: Lettering): Picture | null;
+  /** How far words reach until the next letter would begin, in pixels; null when this font is not on the Mac. */
+  advance?(text: string, how: Lettering): number | null;
   print(line: string): void;
   /** Asks the app for what works outside of the box (photoTools.ts). Absent where nothing may leave it. */
   readonly ask?: AskTool;

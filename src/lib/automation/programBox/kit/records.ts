@@ -255,6 +255,16 @@ export function withTextColor(record: LayerRecord, color: string, from: string |
   }));
   return withEngine(record, found);
 }
+/** Another size of the letters: of every style its share, and its lines with it. `sizes`: what each style has now. */
+export function withLetterSize(record: LayerRecord, by: number, sizes: readonly { fontSize: number; leading: number | null }[]): LayerRecord {
+  interface Run { StyleSheet?: { StyleSheetData?: Record<string, unknown> } }
+  const found = textBlock(record), { StyleRun } = found.engine.EngineDict;
+  StyleRun.RunArray = (StyleRun.RunArray as Run[]).map((run, index) => {
+    const { fontSize, leading } = sizes[Math.min(index, sizes.length - 1)]!;
+    return { ...run, StyleSheet: { ...run.StyleSheet, StyleSheetData: { ...run.StyleSheet?.StyleSheetData, FontSize: fontSize * by, ...(leading === null ? {} : { Leading: leading * by }) } } };
+  });
+  return withEngine(record, found);
+}
 /** Only `count` letters from `start` on take the color; the styles around them stay. */
 export function withColorOn(record: LayerRecord, color: string, start: number, count: number): LayerRecord {
   interface Run { StyleSheet?: { StyleSheetData?: Record<string, unknown> } }

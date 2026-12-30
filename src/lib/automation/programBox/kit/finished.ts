@@ -1,0 +1,72 @@
+/**
+ * The finished picture that lies in a Photoshop file is Photoshop's own work. What is drawn here is measured against it while the file
+ * is still as it was given; and where nothing changed, its pixels stay.
+ */
+import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
+
+import { joinPsd, type PsdParts } from './container';
+import { drawLayers, type Drawable } from './draw';
+import { effectsOn, reachOf } from './effects';
+import { blankPicture, type Box, type Picture } from './pictures';
+
+/** The finished picture as the file holds it; null when there is none, or only an empty one. */
+export function storedPicture(file: PsdParts): Picture | null {
+  if (file.depth !== 8 || file.mode !== 3 || file.channels < 3) return null;
+  try {
+    const { imageData } = readPhotoshopFile(joinPsd({ ...file, records: [], resources: [] }), { useImageData: true, skipThumbnail: true });
+    if (imageData?.width !== file.width || imageData.height !== file.height) return null;
+    const data = new Uint8ClampedArray(imageData.data), first = data.slice(0, 4);
+    // Programs that write no finished picture leave one color there.
+    for (let at = 4; at < data.length; at += 4) if (data[at] !== first[0] || data[at + 1] !== first[1] || data[at + 2] !== first[2] || data[at + 3] !== first[3]) return { width: file.width, height: file.height, left: 0, top: 0, data };
+    return null;
+  } catch { return null; }
+}
+
+/** Where both differ to the eye: more than a soft edge drawn a little differently. */
+export interface Unlike { /** Share of the canvas, 0 to 1. */ readonly share: number; /** Average difference, 0 to 255. */ readonly mean: number; readonly boxes: readonly Box[] }
+const CELL = 16;
+export function unlike(one: Picture, other: Picture): Unlike {
+  const across = Math.ceil(one.width / CELL), counts = new Uint16Array(across * Math.ceil(one.height / CELL));
+  let sum = 0;
+  for (let at = 0; at < one.data.length; at += 4) {
+    const a = one.data[at + 3]! / 255, b = other.data[at + 3]! / 255, off = Math.max(...[0, 1, 2].map((channel) => Math.abs(one.data[at + channel]! * a + 255 * (1 - a) - other.data[at + channel]! * b - 255 * (1 - b))));
+    sum += off;
+    if (off > 20) counts[Math.floor(at / 4 / one.width / CELL) * across + Math.floor(at / 4 % one.width / CELL)]! += 1;
+  }
+  const boxes: Box[] = [];
+  // A third of a cell: letters set half a pixel beside their place do not fill that.
+  counts.forEach((count, n) => { if (count > CELL * CELL * 0.33) boxes.push({ left: n % across * CELL, top: Math.floor(n / across) * CELL, right: (n % across + 1) * CELL, bottom: (Math.floor(n / across) + 1) * CELL }); });
+  return { share: boxes.length * CELL * CELL / (one.width * one.height), mean: sum / (one.data.length / 4), boxes };
+}
+
+/** All a layer paints, with its effects. */
+export function paintedBox(layer: Drawable, box: Box): Box {
+  const reach = effectsOn(layer.facts.effects).length ? reachOf(layer.facts.effects) : 0;
+  return { left: box.left - reach, top: box.top - reach, right: box.right + reach, bottom: box.bottom + reach };
+}
+
+/** `base` with these places drawn anew from the layers. */
+export function patched(base: Picture, layers: readonly Drawable[], places: readonly Box[]): Picture {
+  const out: Picture = { ...base, data: base.data.slice() };
+  for (const place of joined(places, base)) {
+    const { data, width } = drawLayers(blankPicture(place.right - place.left, place.bottom - place.top, place.left, place.top), layers);
+    for (let y = place.top; y < place.bottom; y += 1) out.data.set(data.subarray((y - place.top) * width * 4, (y - place.top + 1) * width * 4), (y * out.width + place.left) * 4);
+  }
+  return out;
+}
+/** Places that touch become one, all of them inside the canvas. */
+function joined(places: readonly Box[], { height, width }: Picture): Box[] {
+  const all = places.map(({ bottom, left, right, top }) => ({ left: Math.max(0, Math.floor(left)), top: Math.max(0, Math.floor(top)), right: Math.min(width, Math.ceil(right)), bottom: Math.min(height, Math.ceil(bottom)) })).filter(({ bottom, left, right, top }) => right > left && bottom > top);
+  for (let again = true; again;) {
+    again = false;
+    for (let a = 0; a < all.length && !again; a += 1) for (let b = a + 1; b < all.length; b += 1) {
+      const one = all[a]!, two = all[b]!;
+      if (one.left > two.right || two.left > one.right || one.top > two.bottom || two.top > one.bottom) continue;
+      all.splice(b, 1);
+      all[a] = { left: Math.min(one.left, two.left), top: Math.min(one.top, two.top), right: Math.max(one.right, two.right), bottom: Math.max(one.bottom, two.bottom) };
+      again = true;
+      break;
+    }
+  }
+  return all;
+}
