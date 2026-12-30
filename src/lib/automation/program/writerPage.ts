@@ -25,7 +25,8 @@ const OF_COLOR = new RegExp(`#[0-9a-f]{3,6}\\b|\\b(?:in|into|to|make|makes|turn|
 const A_GROUND = /\b(?:(?:an?|the|plain|even|light|dark|pale|soft|warm|very|calm|[a-z]+-)[ -]?)*(?:\w+ ){0,2}(?:back)?ground\b(?:,? ?\(?#[0-9a-f]{3,6}\)?)?/giu;
 const OF_AWAY = /\b(?:remov\w*|away|without|rid|gone|goes?|clean\w*|clear\w*|eras\w*|delet\w*|hide|empty|free|sold|instead|replac\w*|swap\w*|exchang\w*|add|put(?! (?:it|them|that|this)\b)|insert|wide\w*|tall\w*|extend\w*|more (?:space|room|ground)|banner|hands?|holds?|holding|scratch\w*|stains?|dust|crumbs?|cables?|stickers?|reflections?|(?<!cut )out|take|get)\b/iu;
 const OF_TEXT = /[“”"„‘]|\p{Sc}|\b(?:texts?|words?|writ\w*|letter\w*|lettering|prices?|titles?|names?|labels?|badges?|captions?|headings?|headlines?|signs?|numbers?|sale|says?|reads?|spell\w*|fonts?|bold|by \d+|\d+ ?(?:x|×|by) ?\d+|pixels?|px|squares?|banners?|posts?|story|poster|cover|cards?|collages?|sheets?|side by side|next to|rows?|columns?|grid|together|one picture|sizes?|larger|smaller|bigger|small|turn\w*|rotat\w*|straight\w*|level|tilt\w*|crooked|enlarg\w*|close-?up|details?|inset|corners?|circles?|arrows?|measure\w*|cm|mm|inch(?:es)?|how (?:tall|wide|long|high|large|big)|way round|upside|sides?)\b/iu;
-const OF_LOOK = /\b(?:how many|count\w*|which|what|where|same|similar|compar\w*|differen\w*|match\w*|check\w*|find|order|sort\w*|colou?rs|measure\w*|average|all|both|each|every|exactly|rows?|columns?|grid|doors|drawers|windows|tiles|shel(?:f|ves)|lockers?)\b/iu;
+const OF_LOOK = /\b(?:how many|count\w*|which|what|where|same|similar|compar\w*|differen\w*|match\w*|check\w*|find|order|sort\w*|colou?rs|measure\w*|average|all|both|each|every|exactly)\b/iu;
+const OF_ROWS = /\b(?:rows?|columns?|grid|doors|drawers|windows|tiles|shel(?:f|ves)|lockers?|cabinets?|panels|pattern)\b/iu;
 const OF_PLACE = /\b(?:background\w*|behind|backdrop|ground|cut ?-?outs?|cut|transparent\w*|shadows?|alone|white|plain|studio|crop\w*|square\w*|cent(?:er|re)\w*|middle|order|sort\w*|arrang\w*|side by side|next to|together|collage|circle|round|frames?|straight\w*|stands?|room|space|only the|just the|parts?|pieces?|single|separate|each)\b/iu;
 
 /** By the headings of the page. */
@@ -33,6 +34,7 @@ const GROUPS: Readonly<Record<string, (said: Said) => boolean>> = {
   'Files and lists': (said) => isPhotoshop(said) || LIST.test(said.about) || said.photos !== 1,
   Layers: isPhotoshop,
   'Look and measure': (said) => isPhoto(said) && (said.photos !== 1 || OF_LOOK.test(said.words)),
+  'Things in rows': (said) => isPhoto(said) && OF_ROWS.test(said.words),
   'Cut and place': (said) => isPhoto(said) && OF_PLACE.test(said.words),
   'Light and color': (said) => (isPhoto(said) || isPhotoshop(said)) && OF_COLOR.test(said.words.replace(A_GROUND, ' ')),
   'Text and layout': (said) => (isPhoto(said) || isPhotoshop(said)) && OF_TEXT.test(said.words),

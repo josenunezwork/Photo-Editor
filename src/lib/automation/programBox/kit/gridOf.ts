@@ -77,8 +77,8 @@ function likeness(one: Float32Array, usual: Float32Array, { high, pad, wide }: S
 }
 
 interface Laid { readonly view: View; readonly likes: readonly number[]; readonly like: number; /** How many columns and rows lie between the given corners. */ readonly room: Point; /** Where a column or a row lies beside its place in even steps. */ readonly byColumn: readonly number[]; readonly byRow: readonly number[] }
-function laid(photo: Picture, corners: readonly Point[], columns: number, rows: number): Laid {
-  const [a, b, c, d] = corners as readonly [Point, Point, Point, Point], realWide = (far(a, b) + far(d, c)) / 2 / columns, realHigh = (far(a, d) + far(b, c)) / 2 / rows, scale = Math.min(1.5, EDGE / Math.max(realWide, realHigh));
+function laid(photo: Picture, corners: readonly Point[], columns: number, rows: number, edge = EDGE): Laid {
+  const [a, b, c, d] = corners as readonly [Point, Point, Point, Point], realWide = (far(a, b) + far(d, c)) / 2 / columns, realHigh = (far(a, d) + far(b, c)) / 2 / rows, scale = Math.min(1.5, edge / Math.max(realWide, realHigh));
   const wide = Math.max(12, Math.round(realWide * scale)), high = Math.max(12, Math.round(realHigh * scale)), pad = Math.round(Math.min(wide, high) * RIM), size: Size = { wide, high, pad };
   const spots = Array.from({ length: rows * columns }, (_, n) => [n % columns, Math.floor(n / columns)] as const);
   let view = fitted(cornersOf(columns, rows), corners, [1, 1, 1, 1]), room: Point = [columns, rows], likes: number[] = [], moves: Point[] = [];
@@ -108,6 +108,27 @@ function laid(photo: Picture, corners: readonly Point[], columns: number, rows: 
   return { view, room, likes, like: median(likes), byColumn: lineOf(columns, 0), byRow: lineOf(rows, 1) };
 }
 
+/** All of them are drawn this large to be counted. What comes back only once says so much less than what comes back again and again. */
+const COUNTED = 480, ONCE = 0.3;
+/** How many the picture itself speaks for, across and down: the step after which it looks like itself again. */
+function countedIn({ data, height, width }: Picture, corners: readonly Point[]): readonly [columns: number, rows: number] {
+  const [a, b, c, d] = corners as readonly [Point, Point, Point, Point], realWide = (far(a, b) + far(d, c)) / 2, realHigh = (far(a, d) + far(b, c)) / 2, scale = Math.min(1, COUNTED / Math.max(realWide, realHigh)), wide = Math.round(realWide * scale), high = Math.round(realHigh * scale), view = fitted(cornersOf(wide, high), corners, [1, 1, 1, 1]);
+  const light = Float32Array.from({ length: wide * high }, (_, n) => { const [x, y] = at(view, n % wide + 0.5, Math.floor(n / wide) + 0.5), l = Math.floor(x), t = Math.floor(y); return l < 0 || t < 0 || l >= width || t >= height ? -1 : Math.sqrt(lumaOf(data, t * width + l)); });
+  const along = (size: number, others: number, next: number, line: number): number => {
+    // Only the steps across this way: a line that runs along it is the same after any step.
+    const blur = Math.max(1, Math.round(size / 160)), steps = new Float32Array(size * others), last = Math.floor(size * 0.72);
+    for (let o = 0; o < others; o += 1) {
+      const own = Array.from({ length: size - 1 }, (_, i) => { const p = light[o * line + i * next]!, q = light[o * line + (i + 1) * next]!; return p < 0 || q < 0 ? 0 : Math.min(1.2, Math.abs(q - p)); });
+      for (let i = 0; i < size; i += 1) for (let j = Math.max(0, i - blur); j <= Math.min(size - 2, i + blur); j += 1) steps[o * size + i] = steps[o * size + i]! + own[j]!;
+    }
+    const alike = Array.from({ length: last + 1 }, (_, lag) => { let p = 0, q = 0, pp = 0, qq = 0, pq = 0; const n = others * (size - lag); for (let o = 0; o < others; o += 1) for (let i = o * size; i < (o + 1) * size - lag; i += 1) { const one = steps[i]!, other = steps[i + lag]!; p += one; q += other; pp += one * one; qq += other * other; pq += one * other; } return (pq / n - p * q / n / n) / Math.sqrt(Math.max(1e-9, (pp / n - (p / n) ** 2) * (qq / n - (q / n) ** 2))); });
+    const near = (lag: number): number => Math.max(...alike.slice(Math.max(0, Math.round(lag) - 2), Math.round(lag) + 3)), mean = (values: readonly number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length;
+    const worth = (lag: number): number => { const times = Array.from({ length: Math.min(6, Math.floor(last / lag)) }, (_, n) => n + 1); return (mean(times.map((n) => near(n * lag))) - mean(times.map((n) => alike[Math.round((n - 0.5) * lag)]!))) * (1 - ONCE / times.length); };
+    const peaks = alike.flatMap((value, lag) => (lag >= Math.max(4, size / 40) && lag < last && alike.slice(lag - 4, lag + 5).every((one) => one <= value) ? [[Math.round(size / lag), worth(lag)]] : [])) as [number, number][];
+    return peaks.reduce((best, peak) => (peak[1] > best[1] ? peak : best), [1, 0])[0];
+  };
+  return [along(wide, high, 1, wide), along(high, wide, wide, 1)];
+}
 /** Every pixel that a cell lies on, with its share. */
 function over({ height, width }: Picture, { bottom, left, place, right, top }: Cell, tell: (n: number, share: number) => void): void {
   const turned = Math.sign(place.reduce((sum, [x, y], n) => { const [u, v] = place[(n + 1) % place.length]!; return sum + x * v - u * y; }, 0));
@@ -125,7 +146,10 @@ const OFF = 0.12, SPOT_OFF = 0.2;
 
 export function gridOf(given: Picture, corners: readonly Point[], columns: number, rows: number): Grid {
   const photo = checkedPicture(given), found = laid(photo, corners, columns, rows);
-  if (columns * rows > 3) for (const [c, r] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) if (columns + c > 0 && rows + r > 0 && (c ? columns : rows) > 1 && laid(photo, corners, columns + c, rows + r).like > found.like + BETTER) throw new Error(`gridOf: between these four corners there are ${c ? `${(columns + c).toString()} across, not ${columns.toString()}` : `${(rows + r).toString()} down, not ${rows.toString()}`}. Count them once more, and give the outer corners of just those.`);
+  const fits = ([c, r]: readonly [number, number], least: number): boolean => c > 0 && r > 0 && (c !== columns || r !== rows) && c * r > 1 && laid(photo, corners, c, r).like >= least;
+  const beside: readonly (readonly [number, number])[] = columns * rows > 3 ? [...(columns > 1 ? [[columns + 1, rows], [columns - 1, rows]] as const : []), ...(rows > 1 ? [[columns, rows + 1], [columns, rows - 1]] as const : [])] : [];
+  const nearBy = found.like < LEAST_LIKE ? undefined : beside.find((one) => fits(one, found.like + BETTER)), right = found.like < LEAST_LIKE || nearBy ? [countedIn(photo, corners)].find((one) => fits(one, Math.max(LEAST_LIKE, found.like))) ?? nearBy : undefined;
+  if (right) throw new Error(`gridOf: between these four corners there are ${right[0].toString()} across and ${right[1].toString()} down, not ${columns.toString()} and ${rows.toString()}. Look at them once more, count, and give the outer corners of just those.`);
   if (found.like < LEAST_LIKE) throw new Error('gridOf: nothing repeats like that between these four corners. It is for things of one kind, one like the other, in straight rows; give the outer corners of all of them: upper left, upper right, lower right, lower left.');
   for (const [room, count, way] of [[found.room[0], columns, 'across'], [found.room[1], rows, 'down']] as const) if (Math.abs(room - count) > ROOM) throw new Error(`gridOf: these four corners take in ${room.toFixed(1)} ${way}, not ${count.toString()}. Give the outer corners of just the ${count.toString()}, or count one more, also one that the edge of the photo cuts off.`);
   const { byColumn, byRow, likes } = found, spots = likes.map((like, n) => ({ column: n % columns, row: Math.floor(n / columns), like })), sure = spots.filter(({ like }) => like >= found.like * HAS_SAY), size = Math.max(...corners.map((one, n) => far(one, corners[(n + 1) % 4]!) / (n % 2 ? rows : columns)));

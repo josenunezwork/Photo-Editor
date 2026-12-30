@@ -11,7 +11,8 @@ Write the body of an async JavaScript function with these names; import nothing.
 **More commands.** What your task needs is explained below; these work just as they stand here:
 - Files and lists: `await openFile(name)` `await readText(name)` `await fileFacts(name)` `await doubles(files)` `doc.saveCopy(name)` `saveFile(text, name)` `rename(name, newName)`
 - Layers: `doc.find(what)` `doc.one(what)` `doc.all()` `doc.list({show, where})` `doc.group(layers, name)` `doc.crop(box)`, and what a layer can do
-- Look and measure: `measure(picture, place)` `areas(picture, isPart, {min})` `things(photo)` `gridOf(photo, corners, {columns, rows})`
+- Look and measure: `measure(picture, place)` `areas(picture, isPart, {min})` `things(photo)`
+- Things in rows: `gridOf(photo, corners, {columns, rows})`
 - Cut and place: `cut(picture, box, {round})` `arrange(photo, things)`
 - Light and color: `fixLight(photo, {by, white})` `partOf(photo, place, color)` `change(picture, (r, g, b, a, x, y) => [r, g, b, a])` `learnLook(before, after)` `withLook(photo, look)`
 - Text and layout: `words(text, {size, color, font, bold})` `turn(picture, degrees, {level})` `row(pictures, {gap, down, align, color})` `inset(photo, box, {times, round, at})`
@@ -54,6 +55,8 @@ answer({say: 'The logo is in the lower right corner.'});
 `measure(picture)`, or `measure(picture, place)` of a box in it → `{box, filled, color, name, brightness, colors, light}`: painted box or null, painted share 0–1, average color, its `name` ('dark gray'), 0 black–1 white; `colors`: the main ones, each `{color, name, share}`, largest first; `light`: `{dark, middle, bright}`. It reads all pixels: never add them up yourself. Photos differ in light: compare a thing with its surroundings, not with another photo
 `areas(picture, (r, g, b, a, x, y) => true or false, {min: 20})` → separate patches, largest first: boxes with `pixels color name`
 `things(photo)` → what stands on its even ground, row by row, without shadows: boxes with `number color name picture`
+
+## Things in rows
 `const grid = gridOf(photo, seen(photo, [upper left, upper right, lower right, lower left]), {columns: 6, rows: 3})` → like things in rows and columns, also seen from the side (doors, drawers, windows, tiles, cards). You give the four outer corners `[x, y]` of all of them together and count them, with those the edge of the photo cuts off; it finds where each lies. Never reckon such places yourself
 `grid.cells` row by row: boxes with `number column row`, and `place`, the four corners · `grid.same(seen(photo, [left, top, right, bottom]))` → the same spot in every cell, in that order, read off one of them: the window of each door, the place for its number.
 `grid.cut(cells, {without: spots})` → these, or spots, as one thing with exact edges: `recolor(photo, grid.cut(spots), '#2f6b46')`. No `partOf`, no `cutOut` for them

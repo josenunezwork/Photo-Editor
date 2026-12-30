@@ -45,8 +45,9 @@ describe('gridOf', () => {
   });
 
   it('names the right count, and says when nothing repeats', () => {
-    expect(() => gridOf(photo, corners, { columns: COLUMNS - 1, rows: ROWS })).toThrow('5 across, not 4');
-    expect(() => gridOf(photo, corners, { columns: COLUMNS, rows: ROWS + 1 })).toThrow('3 down, not 4');
+    expect(() => gridOf(photo, corners, { columns: COLUMNS - 1, rows: ROWS })).toThrow('5 across and 3 down, not 4 and 3');
+    expect(() => gridOf(photo, corners, { columns: COLUMNS, rows: ROWS + 1 })).toThrow('5 across and 3 down, not 5 and 4');
+    expect(() => gridOf(photo, corners, { columns: 9, rows: 7 })).toThrow('5 across and 3 down, not 9 and 7');
     let last = 7; const noise = change(fill(300, 300, '#808080'), (_r, _g, _b, a) => { last = last * 48271 % 2147483647; return [last % 256, last % 256, last % 256, a]; });
     expect(() => gridOf(noise, [10, 10, 290, 290], { columns: 4, rows: 4 })).toThrow('nothing repeats');
     expect(() => gridOf(photo, corners, {})).toThrow('count how many');
