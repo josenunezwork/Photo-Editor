@@ -10,9 +10,11 @@ part that every finder took for ground, or a line gnawed where the photo has no 
   cut that lies beyond that step is the thing's own and is given back, but only where the fill brings no ground along.
 - A place in the cut that is ground by the same measure is shown to the small model that looks at cuts already, and is taken
   out only when that model sees ground too. Without the model it stays.
+- A place shut in by the thing that has the very color of the ground, as the gap in a loop of cord, is shown to that model too.
+  If it sees ground, the place is named. It is not cut out: its colors run into those of the thing.
 - The line of a mended place is drawn anew from the photo at full size, and its rim is cleaned.
-- A line that wavers where the photo shows no edge cannot be mended this way. The person is told that and where it is, and so
-  is the model that writes the program.
+- A line that wavers off an edge the photo plainly shows beside it cannot be mended this way. The person is told that and where
+  it is, and so is the model that writes the program. Where there is no edge far and wide, white on white, nothing is said.
 
 **What it costs.** Most often under half a second in a worker of its own, and at most one more question to the small model.
 
