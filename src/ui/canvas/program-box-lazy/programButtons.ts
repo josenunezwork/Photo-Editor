@@ -1,5 +1,6 @@
 /** Programs a person kept as buttons. They run again in the program box, and no model is asked. */
 import { isRecord } from '@/lib/guards';
+import { storedText, storeText } from '@/lib/platform/storedList';
 
 /** On the list of kept things through its family `gimpshop:` (localStores.ts), so “erase everything” finds it. */
 const KEY = 'gimpshop:program-buttons-v1';
@@ -27,9 +28,6 @@ export const programButtons = (): readonly ProgramButton[] => readKept()?.button
 export function changeProgramButtons(change: (kept: readonly ProgramButton[]) => readonly ProgramButton[]): boolean {
   const kept = readKept(), next = change(kept?.buttons ?? []);
   if (next.length > MOST) return false;
-  try {
-    if (kept === null) localStorage.setItem(DAMAGED, localStorage.getItem(KEY) ?? '');
-    localStorage.setItem(KEY, JSON.stringify([...next, ...kept?.others ?? []]));
-    return true;
-  } catch { return false; }
+  if (kept === null && !storeText(DAMAGED, storedText(KEY) ?? '', true)) return false;
+  return storeText(KEY, JSON.stringify([...next, ...kept?.others ?? []]), true);
 }

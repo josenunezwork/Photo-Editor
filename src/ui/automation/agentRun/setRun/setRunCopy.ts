@@ -13,7 +13,7 @@ export const SET_RUN_COPY = {
   again: 'This set was begun before. It goes on where it was: what Claude has answered is not asked again.',
   leftOut: (count: number) => `${countNoun(count, 'photo')} ${count === 1 ? 'has' : 'have'} changes that are not saved yet, and ${count === 1 ? 'is' : 'are'} left out.`,
   send: 'Send', dont: 'Don’t Send', stop: 'Stop', goOn: 'Go On', drop: 'Discard',
-  tooMany: (most: number) => `One look works for up to ${most.toString()} photos at a time. Select fewer on the grid, then say it again.`,
+  tooMany: (most: number) => `One look works for up to ${countNoun(most, 'photo')} at a time. Select fewer on the grid, then say it again.`,
   tooFew: 'One look needs at least two photos.',
   steps: { start: 'Cutting out the products', sorted: (fit: number) => `${countNoun(fit, 'photo')} ${fit === 1 ? 'fits' : 'fit'}. Claude is working out the look`, made: (done: number, of: number) => `Making ${done.toString()} of ${of.toString()}`, look: 'Claude is looking at every result', again: 'Mending what is not right yet' },
   stopped: 'Stopped. What is done stays, and is neither asked nor paid again.',
