@@ -173,7 +173,7 @@ function floorUnder(data: Uint8ClampedArray, width: number, height: number, foot
 const LIFTED = 0.07;
 
 /** The soft shadow of a thing that stands on a floor (default) or hangs on a wall (`on: 'wall'`). Add it before the thing. */
-export function shadow(thing: Named, { on, strength = on === 'wall' ? 0.5 : 0.62, toRight = on === 'wall' ? 0.3 : 0.12 }: { readonly on?: 'floor' | 'wall'; readonly strength?: number; readonly toRight?: number } = {}): Shadow {
+export function shadow(thing: Named, { on, strength = on === 'wall' ? 0.5 : 0.72, toRight = on === 'wall' ? 0.3 : 0.12 }: { readonly on?: 'floor' | 'wall'; readonly strength?: number; readonly toRight?: number } = {}): Shadow {
   const { data, height, left, top, width } = checkedPicture(thing);
   inRange(strength, 0, 1, 'shadow(thing, {strength})'); inRange(toRight, -2, 2, 'shadow(thing, {toRight})');
   if (on !== undefined && on !== 'floor' && on !== 'wall') throw new Error(`shadow(thing, { on }) takes 'floor' or 'wall', not ${String(on)}.`);
@@ -192,6 +192,8 @@ export function shadow(thing: Named, { on, strength = on === 'wall' ? 0.5 : 0.62
   }
   blurred(wide, across, down, soft); blurred(near, across, down, Math.max(1, Math.round(soft / 3)));
   const out = new Uint8ClampedArray(across * down * 4);
-  for (let p = 0; p < across * down; p += 1) out[p * 4 + 3] = Math.round(255 * Math.min(0.85, strength * wide[p]! + strength * 0.9 * near[p]!));
+  // The light comes from above and a little from behind: some of the shadow lies in front, where one sees it.
+  const fore = Math.round(soft * 0.8) * across;
+  for (let p = 0; p < across * down; p += 1) out[p * 4 + 3] = Math.round(255 * Math.min(0.85, strength * (p < fore ? 0 : wide[p - fore]!) + strength * 0.6 * near[p]!));
   return markShadow({ width: across, height: down, left: left - from, top: top + foot - up, data: out, name: `Shadow of ${thing.name ?? 'it'}` });
 }

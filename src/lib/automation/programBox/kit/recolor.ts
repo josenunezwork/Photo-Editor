@@ -63,7 +63,7 @@ const carried = ({ cutOff, name }: Named): { readonly name?: string; readonly cu
 /** From this chroma on, in OKLab, a thing has a clear color; a pixel is wholly the thing's from this share of it on; and so much lighter than the middle of the thing, its own strength of color counts in full. */
 const COLORED = 0.05, BLENDED = 0.3, LIT = 0.1;
 /** A thing of a pale or a dark color, still from this chroma on, has a color, too: only what lies on the other side of gray is no part of it, like the leather on a navy bag or the wax in a pale blue jar. */
-const LESS = 0.6, TINGED = 0.02, OTHER = -0.2, SAME = 0.15;
+const LESS = 0.6, TINGED = 0.02, OTHER = -0.7, SAME = -0.2;
 
 function recolorAlone(thing: Named, color: string): Named {
   const source = checkedPicture(thing);
