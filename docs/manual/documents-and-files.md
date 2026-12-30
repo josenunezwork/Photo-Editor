@@ -78,7 +78,7 @@ color. Each photo stays its own layer in its own frame, so you can replace or mo
 
 **File ▸ Make from Photos ▸ New Calendar…** turns 12 or 13 photos into a wall calendar, desk tent or single-page year poster for any year and starting month, kept as one live-layer project whose design can be changed across all pages and exported as pictures or a print-shop PDF with bleed and crop marks.
 
-**File ▸ Make from Photos ▸ Panorama…** joins two to eight overlapping photos, taken from one spot, into one wide picture, automatically choosing a flattening that keeps straight walls, shelves and horizons straight without stretching the ends. After joining, crop the ragged border or fill it on this device, and if a plain or blurred end photo could not be lined up automatically, place it by hand beside its neighbor. In a project, choose the photos first and find it under **More**.
+**File ▸ Make from Photos ▸ Panorama…** joins two to eight overlapping photos, taken from one spot, into one wide picture, keeping walls, shelves and horizons straight without stretching the ends. After joining, crop the ragged border or fill it on this device, and if a plain or blurred end photo could not be lined up automatically, place it by hand beside its neighbor. In a project, choose the photos first and find it under **More**.
 
 Once you have added photos or dates in any of these windows, pressing Escape or clicking outside asks before closing so work is not lost; **Cancel** still closes at once.
 

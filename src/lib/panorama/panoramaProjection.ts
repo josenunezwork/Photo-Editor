@@ -79,22 +79,19 @@ export function projectWorldRayToPanorama(
 ): { readonly X: number; readonly Y: number } | null {
   const p = params ?? (projection === 'planar' ? PLANAR_PARAMS : CYLINDRICAL_PARAMS);
   if (p.d === 0 && p.dv === 0) {
-    if (wz <= 0.1) return null;
-    return { X: (wx / wz) * outF, Y: (wy / wz) * outF };
+    return wz <= 0.1 ? null : { X: (wx / wz) * outF, Y: (wy / wz) * outF };
   }
   const h = Math.hypot(wx, wz);
   if (h < 1e-6) return null;
   const cosT = wz / h;
-  const sinT = wx / h;
   let x: number;
   if (!Number.isFinite(p.d)) {
     x = Math.atan2(wx, wz);
   } else {
     const den = p.d + cosT;
     if (den <= 0.05) return null;
-    x = ((p.d + 1) * sinT) / den;
+    x = ((p.d + 1) * (wx / h)) / den;
   }
-  const sy = paniniSyFactor(cosT, p.d, p.sy);
   let v: number;
   if (p.dv <= 0) {
     v = wy / h;
@@ -103,7 +100,7 @@ export function projectWorldRayToPanorama(
     if (denV <= 1e-6) return null;
     v = ((p.dv + 1) * wy) / denV;
   }
-  return { X: x * outF, Y: sy * v * outF };
+  return { X: x * outF, Y: paniniSyFactor(cosT, p.d, p.sy) * v * outF };
 }
 
 /** Unprojects centered panorama coordinates `(X, Y)` into a leveled 3D world ray `(wx, wy, wz)`. */
@@ -125,28 +122,24 @@ export function unprojectPanoramaToWorldRay(
   const discV = 1 + kv2 * (1 - p.dv * p.dv);
   if (discV < 0) return null;
   const cosP = (-p.dv * kv2 + Math.sqrt(discV)) / (1 + kv2);
-  if (cosP <= 1e-4) return null;
-  return [cosP * col.sinT, kv * (p.dv + cosP), cosP * col.cosT];
+  return cosP <= 1e-4 ? null : [cosP * col.sinT, kv * (p.dv + cosP), cosP * col.cosT];
 }
 
 // ── Angular Span & Full-Frame 2D Corner Stretch ──────────────────────────────
 
 function measureCameraAngularSpan(cameras: readonly CameraModel[]) {
-  let minTheta = Infinity;
-  let maxTheta = -Infinity;
-  let minPhi = Infinity;
-  let maxPhi = -Infinity;
-  let minPitch = Infinity;
-  let maxPitch = -Infinity;
+  let minTheta = Infinity, maxTheta = -Infinity;
+  let minPhi = Infinity, maxPhi = -Infinity;
+  let minPitch = Infinity, maxPitch = -Infinity;
   for (const cam of cameras) {
-    const R = cam.R;
+    const { R, fullWidth: fw, fullHeight: fh, focalFullPx: f } = cam;
     const pitch = Math.atan2(R[5], Math.hypot(R[2], R[8]));
     if (pitch < minPitch) minPitch = pitch;
     if (pitch > maxPitch) maxPitch = pitch;
-    for (const sx of [-cam.fullWidth * 0.5, 0, cam.fullWidth * 0.5]) {
-      for (const sy of [-cam.fullHeight * 0.5, 0, cam.fullHeight * 0.5]) {
-        const dx = sx / cam.focalFullPx;
-        const dy = sy / cam.focalFullPx;
+    for (const sx of [-fw * 0.5, 0, fw * 0.5]) {
+      const dx = sx / f;
+      for (const sy of [-fh * 0.5, 0, fh * 0.5]) {
+        const dy = sy / f;
         const wx = R[0] * dx + R[1] * dy + R[2];
         const wy = R[3] * dx + R[4] * dy + R[5];
         const wz = R[6] * dx + R[7] * dy + R[8];
@@ -162,6 +155,13 @@ function measureCameraAngularSpan(cameras: readonly CameraModel[]) {
   return { minTheta, maxTheta, minPhi, maxPhi, pitchSpan: maxPitch - minPitch };
 }
 
+function paniniDeriv(cosA: number, d: number): number {
+  if (!Number.isFinite(d)) return 1;
+  if (d <= 0) return cosA <= 0.1 ? Infinity : 1 / (cosA * cosA);
+  const den = d + cosA;
+  return den <= 0.05 ? Infinity : ((d + 1) * (d * cosA + 1)) / (den * den);
+}
+
 /**
  * Measures max horizontal (`dX/dtheta`) and full 2D corner vertical (`dY/dphi = S_y(cos theta) * v'(phi)`)
  * scale stretch relative to center across the cropped angular span.
@@ -171,37 +171,25 @@ export function measureProjectionStretch(
   maxTheta: number,
   minPhi: number,
   maxPhi: number,
-  _isMultiRow: boolean,
   p: PanoramaProjectionParams,
-): { readonly maxSX: number; readonly minSX: number; readonly maxSY: number; readonly maxSV: number; readonly maxAny: number } {
+): { readonly minSX: number; readonly maxAny: number } {
   const thM = Math.min(Math.PI * 0.49, Math.max(Math.abs(minTheta), Math.abs(maxTheta)) * 0.96);
   const phM = Math.min(Math.PI * 0.46, Math.max(Math.abs(minPhi), Math.abs(maxPhi)) * 0.94);
-  const dDeriv = (cosA: number, d: number): number => {
-    if (!Number.isFinite(d)) return 1;
-    if (d <= 0) return cosA <= 0.1 ? Infinity : 1 / (cosA * cosA);
-    const den = d + cosA;
-    return den <= 0.05 ? Infinity : ((d + 1) * (d * cosA + 1)) / (den * den);
-  };
-  let maxSX = 1;
-  let minSX = 1;
-  let maxSYHoriz = 1;
-  let maxSV = 1;
+  let maxSX = 1, minSX = 1, maxSYHoriz = 1, maxSV = 1;
   for (let i = 0; i <= 12; i += 1) {
     const cT = Math.cos((thM * i) / 12);
-    const sx = dDeriv(cT, p.d);
+    const sx = paniniDeriv(cT, p.d);
     const sy = paniniSyFactor(cT, p.d, p.sy);
-    if (!Number.isFinite(sx) || !Number.isFinite(sy)) return { maxSX: Infinity, minSX: 0, maxSY: Infinity, maxSV: Infinity, maxAny: Infinity };
+    const sv = paniniDeriv(Math.cos((phM * i) / 12), p.dv);
+    if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(sv)) return { minSX: 0, maxAny: Infinity };
     if (sx > maxSX) maxSX = sx;
     if (sx < minSX) minSX = sx;
     if (sy > maxSYHoriz) maxSYHoriz = sy;
-    const sv = dDeriv(Math.cos((phM * i) / 12), p.dv);
-    if (!Number.isFinite(sv)) return { maxSX: Infinity, minSX: 0, maxSY: Infinity, maxSV: Infinity, maxAny: Infinity };
     if (sv > maxSV) maxSV = sv;
   }
   // Because `Y(theta, phi) = S_y(cos theta) * v(phi)` is separable across planar, Panini, and cylindrical,
   // `maxSYHoriz * maxSV` is the exact maximum vertical stretch `dY/dphi` over the entire 2D `(theta, phi)` frame.
-  const maxSY = maxSYHoriz * maxSV;
-  return { maxSX, minSX, maxSY, maxSV, maxAny: Math.max(maxSX, maxSY) };
+  return { minSX, maxAny: Math.max(maxSX, maxSYHoriz * maxSV) };
 }
 
 /** Keeps an existing Panini projection across manual shot placement only while the widened frame stays stretch-safe. */
@@ -211,16 +199,18 @@ export function preservePanoramaProjectionIfSafe(
 ): SolvedPanoramaGeometry {
   if (baseGeom.projection !== 'panini' || !baseGeom.projectionParams) return nextGeom;
   const span = measureCameraAngularSpan(nextGeom.cameras);
-  const st = measureProjectionStretch(span.minTheta, span.maxTheta, span.minPhi, span.maxPhi, false, baseGeom.projectionParams);
+  const st = measureProjectionStretch(span.minTheta, span.maxTheta, span.minPhi, span.maxPhi, baseGeom.projectionParams);
   if (st.maxAny > MAX_END_STRETCH || st.minSX < 0.72) return nextGeom;
   return { ...nextGeom, projection: projectionKindForParams(baseGeom.projectionParams), projectionParams: baseGeom.projectionParams };
 }
 
 // ── 3D Great-Circle Straight-Edge Chaining & Projection Selection ────────────
 
+type Ray3 = readonly [number, number, number];
+
 interface WorldEdgeChain {
   readonly cams: Set<number>;
-  readonly rays: (readonly [number, number, number])[];
+  readonly rays: Ray3[];
   nx: number;
   ny: number;
   nz: number;
@@ -229,17 +219,23 @@ interface WorldEdgeChain {
   readonly pol: number;
 }
 
-function planeNormal(
-  rA: readonly [number, number, number],
-  rB: readonly [number, number, number],
-): readonly [number, number, number] | null {
-  let nx = rA[1] * rB[2] - rA[2] * rB[1];
-  let ny = rA[2] * rB[0] - rA[0] * rB[2];
-  let nz = rA[0] * rB[1] - rA[1] * rB[0];
+function planeNormal(a: Ray3, b: Ray3): Ray3 | null {
+  const nx = a[1] * b[2] - a[2] * b[1];
+  const ny = a[2] * b[0] - a[0] * b[2];
+  const nz = a[0] * b[1] - a[1] * b[0];
   const len = Math.hypot(nx, ny, nz);
   if (len < 1e-6) return null;
-  if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
-  return [nx / len, ny / len, nz / len];
+  const inv = ny < 0 ? -1 / len : 1 / len;
+  return [nx * inv, ny * inv, nz * inv];
+}
+
+function maxPlaneErr(pn: Ray3, rays: readonly Ray3[]): number {
+  let maxE = 0;
+  for (const r of rays) {
+    const e = Math.abs(pn[0] * r[0] + pn[1] * r[1] + pn[2] * r[2]);
+    if (e > maxE) maxE = e;
+  }
+  return maxE;
 }
 
 function extractCameraStraightEdges(gray: GrayFloatImage, cam: CameraModel, camIdx: number): WorldEdgeChain[] {
@@ -273,9 +269,8 @@ function extractCameraStraightEdges(gray: GrayFloatImage, cam: CameraModel, camI
       const i = row + x;
       const m = mag[i]!;
       if (m < 0.045 || Math.abs(nyArr[i]!) < 0.25) continue;
-      const sx = Math.round(nxArr[i]!);
-      const sy = Math.round(nyArr[i]!);
-      if (m >= mag[i + sy * w + sx]! && m >= mag[i - sy * w - sx]!) {
+      const off = Math.round(nyArr[i]!) * w + Math.round(nxArr[i]!);
+      if (m >= mag[i + off]! && m >= mag[i - off]!) {
         ridge[i] = 1;
         if (m >= 0.068) seeds.push(i);
       }
@@ -303,31 +298,24 @@ function extractCameraStraightEdges(gray: GrayFloatImage, cam: CameraModel, camI
     const tx = -ny0;
     const ty = nx0;
 
-    let count = 0;
-    ptsX[count] = x0;
-    ptsY[count] = y0;
-    count += 1;
+    let count = 1;
+    ptsX[0] = x0;
+    ptsY[0] = y0;
     used[start] = 1;
 
     for (const dir of [1, -1]) {
-      let cx = x0;
-      let cy = y0;
-      let gaps = 0;
+      let cx = x0, cy = y0, gaps = 0;
       while (count < 690) {
         const px = cx + dir * tx;
         const py = cy + dir * ty;
-        let bestI = -1;
-        let bestM = 0;
-        let bestX = px;
-        let bestY = py;
+        let bestI = -1, bestM = 0, bestX = px, bestY = py;
         for (const off of [0, -1, 1]) {
           const rx = Math.round(px + off * nx0);
           const ry = Math.round(py + off * ny0);
           if (rx < 4 || rx >= w - 4 || ry < 4 || ry >= h - 4) continue;
           const ni = ry * w + rx;
-          if (!ridge[ni] || used[ni]) continue;
           // Signed gradient dot keeps one consistent dark-to-light polarity along the edge.
-          if (nxArr[ni]! * nx0 + nyArr[ni]! * ny0 > 0.93 && mag[ni]! > bestM) {
+          if (ridge[ni] && !used[ni] && nxArr[ni]! * nx0 + nyArr[ni]! * ny0 > 0.93 && mag[ni]! > bestM) {
             bestM = mag[ni]!;
             bestI = ni;
             bestX = rx;
@@ -342,9 +330,9 @@ function extractCameraStraightEdges(gray: GrayFloatImage, cam: CameraModel, camI
           cx = bestX;
           cy = bestY;
           gaps = 0;
+        } else if ((gaps += 1) > 2) {
+          break;
         } else {
-          gaps += 1;
-          if (gaps > 2) break;
           cx = px;
           cy = py;
         }
@@ -352,14 +340,11 @@ function extractCameraStraightEdges(gray: GrayFloatImage, cam: CameraModel, camI
     }
     if (count < minSpan * 0.62) continue;
 
-    let mx = 0;
-    let my = 0;
+    let mx = 0, my = 0;
     for (let k = 0; k < count; k += 1) { mx += ptsX[k]!; my += ptsY[k]!; }
     mx /= count;
     my /= count;
-    let cxx = 0;
-    let cxy = 0;
-    let cyy = 0;
+    let cxx = 0, cxy = 0, cyy = 0;
     for (let k = 0; k < count; k += 1) {
       const dx = ptsX[k]! - mx;
       const dy = ptsY[k]! - my;
@@ -370,10 +355,7 @@ function extractCameraStraightEdges(gray: GrayFloatImage, cam: CameraModel, camI
     const ang = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
     const ux = Math.cos(ang);
     const uy = Math.sin(ang);
-    let tMin = Infinity;
-    let tMax = -Infinity;
-    let sqPerp = 0;
-    let maxPerp = 0;
+    let tMin = Infinity, tMax = -Infinity, sqPerp = 0, maxPerp = 0;
     for (let k = 0; k < count; k += 1) {
       const dx = ptsX[k]! - mx;
       const dy = ptsY[k]! - my;
@@ -385,36 +367,37 @@ function extractCameraStraightEdges(gray: GrayFloatImage, cam: CameraModel, camI
       if (p > maxPerp) maxPerp = p;
     }
     const span = tMax - tMin;
-    if (span < minSpan || count < span * 0.60 || Math.sqrt(sqPerp / count) > 0.60 || maxPerp > 1.5) continue;
+    if (span < minSpan || count < span * 0.60 || sqPerp / count > 0.36 || maxPerp > 1.5) continue;
 
     // Fit `perp(u) = c0 + c1*u + c2*u^2` (u in [-1, 1]) so pixel staircase noise is smoothed while real image curvature
     // (such as a cylindrical-world line curving inside a pinhole camera) stays intact.
     const tMid = 0.5 * (tMin + tMax);
     const halfSpan = Math.max(1, 0.5 * span);
-    let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, r0 = 0, r1 = 0, r2 = 0;
+    let s1 = 0, s2 = 0, s3 = 0, s4 = 0, r0 = 0, r1 = 0, r2 = 0;
     for (let k = 0; k < count; k += 1) {
       const dx = ptsX[k]! - mx;
       const dy = ptsY[k]! - my;
       const u = (dx * ux + dy * uy - tMid) / halfSpan;
       const p = -dx * uy + dy * ux;
       const u2 = u * u;
-      s0 += 1; s1 += u; s2 += u2; s3 += u2 * u; s4 += u2 * u2;
+      s1 += u; s2 += u2; s3 += u2 * u; s4 += u2 * u2;
       r0 += p; r1 += u * p; r2 += u2 * p;
     }
     const m00 = s2 * s4 - s3 * s3;
-    const m01 = -(s1 * s4 - s2 * s3);
+    const m01 = s2 * s3 - s1 * s4;
     const m02 = s1 * s3 - s2 * s2;
-    const det = s0 * m00 + s1 * m01 + s2 * m02;
+    const det = count * m00 + s1 * m01 + s2 * m02;
     let c0 = 0, c1 = 0, c2 = 0;
     if (Math.abs(det) > 1e-8) {
       const invDet = 1 / det;
+      const m12 = count * s3 - s1 * s2;
       c0 = (m00 * r0 + m01 * r1 + m02 * r2) * invDet;
-      c1 = (m01 * r0 + (s0 * s4 - s2 * s2) * r1 - (s0 * s3 - s1 * s2) * r2) * invDet;
-      c2 = (m02 * r0 - (s0 * s3 - s1 * s2) * r1 + (s0 * s2 - s1 * s1) * r2) * invDet;
+      c1 = (m01 * r0 + (count * s4 - s2 * s2) * r1 - m12 * r2) * invDet;
+      c2 = (m02 * r0 - m12 * r1 + (count * s2 - s1 * s1) * r2) * invDet;
     }
     if (Math.abs(c2) > 0.58) continue;
 
-    const rays: (readonly [number, number, number])[] = [];
+    const rays: Ray3[] = [];
     for (let bi = 0; bi < 7; bi += 1) {
       const u = -1 + (2 * bi) / 6;
       const t = tMid + u * halfSpan;
@@ -434,19 +417,15 @@ function extractCameraStraightEdges(gray: GrayFloatImage, cam: CameraModel, camI
       rays.push([wx * inv, wy * inv, wz * inv]);
     }
     let t0 = Math.atan2(rays[0]![0], rays[0]![2]);
-    let t1 = Math.atan2(rays[rays.length - 1]![0], rays[rays.length - 1]![2]);
-    if (t0 > t1) {
-      rays.reverse();
-      [t0, t1] = [t1, t0];
-    }
+    let t1 = Math.atan2(rays[6]![0], rays[6]![2]);
+    if (t0 > t1) { rays.reverse(); [t0, t1] = [t1, t0]; }
     if (t1 - t0 < 0.04) continue;
-    const pn = planeNormal(rays[0]!, rays[rays.length - 1]!);
+    const pn = planeNormal(rays[0]!, rays[6]!);
     if (!pn || pn[1] < 0.22) continue;
     const ys0 = rays[0]![1] / Math.max(1e-6, Math.hypot(rays[0]![0], rays[0]![2]));
-    const ys1 = rays[rays.length - 1]![1] / Math.max(1e-6, Math.hypot(rays[rays.length - 1]![0], rays[rays.length - 1]![2]));
+    const ys1 = rays[6]![1] / Math.max(1e-6, Math.hypot(rays[6]![0], rays[6]![2]));
     if (Math.max(Math.abs(ys0), Math.abs(ys1)) < 0.02) continue;
-    const pol = (R[3] * nx0 + R[4] * ny0) >= 0 ? 1 : -1;
-    out.push({ span, chain: { cams: new Set([camIdx]), rays, nx: pn[0], ny: pn[1], nz: pn[2], t0, t1, pol } });
+    out.push({ span, chain: { cams: new Set([camIdx]), rays, nx: pn[0], ny: pn[1], nz: pn[2], t0, t1, pol: R[3] * nx0 + R[4] * ny0 >= 0 ? 1 : -1 } });
   }
   out.sort((a, b) => b.span - a.span);
   return out.slice(0, 26).map((x) => x.chain);
@@ -463,9 +442,7 @@ function chainEdgesAcrossPhotos(chains: WorldEdgeChain[]): WorldEdgeChain[] {
     used[i] = 1;
     const s = sorted[i]!;
     const cur: WorldEdgeChain = { cams: new Set(s.cams), rays: [...s.rays], nx: s.nx, ny: s.ny, nz: s.nz, t0: s.t0, t1: s.t1, pol: s.pol };
-    let grew = true;
-    while (grew) {
-      grew = false;
+    for (;;) {
       let bestJ = -1;
       let bestErr = 0.0042;
       for (let j = 0; j < sorted.length; j += 1) {
@@ -477,26 +454,22 @@ function chainEdgesAcrossPhotos(chains: WorldEdgeChain[]): WorldEdgeChain[] {
         if (Math.abs(cur.nx * cand.nx + cur.ny * cand.ny + cur.nz * cand.nz) < (gap > 0.06 ? 0.9992 : 0.9970)) continue;
         const pn = planeNormal(cur.rays[0]!, cand.rays[cand.rays.length - 1]!);
         if (!pn) continue;
-        let maxE = 0;
-        for (const r of cur.rays) maxE = Math.max(maxE, Math.abs(pn[0] * r[0] + pn[1] * r[1] + pn[2] * r[2]));
-        for (const r of cand.rays) maxE = Math.max(maxE, Math.abs(pn[0] * r[0] + pn[1] * r[1] + pn[2] * r[2]));
+        const maxE = Math.max(maxPlaneErr(pn, cur.rays), maxPlaneErr(pn, cand.rays));
         if (maxE < (gap > 0.06 ? 0.0019 : 0.0042) && maxE < bestErr) {
           bestErr = maxE;
           bestJ = j;
         }
       }
-      if (bestJ >= 0) {
-        used[bestJ] = 1;
-        const add = sorted[bestJ]!;
-        for (const c of add.cams) cur.cams.add(c);
-        for (const r of add.rays) cur.rays.push(r);
-        cur.rays.sort((a, b) => Math.atan2(a[0], a[2]) - Math.atan2(b[0], b[2]));
-        cur.t0 = Math.atan2(cur.rays[0]![0], cur.rays[0]![2]);
-        cur.t1 = Math.atan2(cur.rays[cur.rays.length - 1]![0], cur.rays[cur.rays.length - 1]![2]);
-        const pn = planeNormal(cur.rays[0]!, cur.rays[cur.rays.length - 1]!);
-        if (pn) { cur.nx = pn[0]; cur.ny = pn[1]; cur.nz = pn[2]; }
-        grew = true;
-      }
+      if (bestJ < 0) break;
+      used[bestJ] = 1;
+      const add = sorted[bestJ]!;
+      for (const c of add.cams) cur.cams.add(c);
+      cur.rays.push(...add.rays);
+      cur.rays.sort((a, b) => Math.atan2(a[0], a[2]) - Math.atan2(b[0], b[2]));
+      cur.t0 = Math.atan2(cur.rays[0]![0], cur.rays[0]![2]);
+      cur.t1 = Math.atan2(cur.rays[cur.rays.length - 1]![0], cur.rays[cur.rays.length - 1]![2]);
+      const pn = planeNormal(cur.rays[0]!, cur.rays[cur.rays.length - 1]!);
+      if (pn) [cur.nx, cur.ny, cur.nz] = pn;
     }
     merged.push(cur);
   }
@@ -521,27 +494,29 @@ export function choosePanoramaProjection(
   if (hfovDeg < 68 && !isMultiRow) return geom;
 
   const rawChains: WorldEdgeChain[] = [];
+  let minGrayLong = Infinity;
   for (let c = 0; c < geom.cameras.length; c += 1) {
     const cam = geom.cameras[c]!;
     const g = edgeGrays[cam.shotIndex];
-    if (g) rawChains.push(...extractCameraStraightEdges(g, cam, c));
+    if (!g) continue;
+    minGrayLong = Math.min(minGrayLong, Math.max(g.width, g.height));
+    rawChains.push(...extractCameraStraightEdges(g, cam, c));
   }
+  // Small inputs (< 640 px) carry proportionally coarser per-pixel angular quantization; scale coplanarity tolerance accordingly.
+  const pxScale = Number.isFinite(minGrayLong) ? Math.min(2.6, Math.max(1, 640 / Math.max(1, minGrayLong))) : 1;
+  const gcTol = 0.0020 * pxScale;
   const merged = chainEdgesAcrossPhotos(rawChains);
 
   // Separate genuine 3D straight lines (tight great-circle `n · r = 0` that arch toward the horizon in cylindrical)
   // from cylindrical-world lines (straight in cylindrical `(theta, ySlope)` with larger great-circle error).
   const verified3D: WorldEdgeChain[] = [];
-  let planarEv = 0;
-  let cylEv = 0;
-  let maxSpan = 0;
+  let planarEv = 0, cylEv = 0, maxSpan = 0;
   for (const ch of merged) {
-    if (ch.cams.size < 2) continue;
     const span = ch.t1 - ch.t0;
-    if (span < 0.22) continue;
+    if (ch.cams.size < 2 || span < 0.22) continue;
     const pn = planeNormal(ch.rays[0]!, ch.rays[ch.rays.length - 1]!);
     if (!pn) continue;
-    let maxGC = 0;
-    for (const r of ch.rays) maxGC = Math.max(maxGC, Math.abs(pn[0] * r[0] + pn[1] * r[1] + pn[2] * r[2]));
+    const maxGC = maxPlaneErr(pn, ch.rays);
     const pts = ch.rays.map((r) => [Math.atan2(r[0], r[2]), r[1] / Math.max(1e-6, Math.hypot(r[0], r[2]))] as const);
     const [x0, y0] = pts[0]!;
     const [x1, y1] = pts[pts.length - 1]!;
@@ -549,24 +524,21 @@ export function choosePanoramaProjection(
     const dy = y1 - y0;
     const len = Math.hypot(dx, dy);
     if (len < 1e-6) continue;
-    let maxCyl = 0;
-    let signedMid = 0;
+    let maxCyl = 0, signedMid = 0;
     for (const [x, y] of pts) {
       const t = ((x - x0) * dx + (y - y0) * dy) / (len * len);
       const perp = Math.abs((x - x0) * dy - (y - y0) * dx) / len;
       if (perp > maxCyl) { maxCyl = perp; signedMid = y - (y0 + t * dy); }
     }
-    const arches = 0.5 * (y0 + y1) * signedMid > 0;
-    if (arches && maxGC < 0.0020 && maxCyl > Math.max(0.0010, maxGC * 2.5)) {
+    if (0.5 * (y0 + y1) * signedMid > 0 && maxGC < gcTol && maxCyl > Math.max(0.0010, maxGC * 2.5)) {
       verified3D.push(ch);
       planarEv += span * (maxCyl - maxGC);
       if (span > maxSpan) maxSpan = span;
-    } else if (maxCyl < 0.0022 && maxGC > Math.max(0.0024, maxCyl * 1.5)) {
+    } else if (maxCyl < 0.0022 * pxScale && maxGC > Math.max(0.0024 * pxScale, maxCyl * 1.5)) {
       cylEv += span * (maxGC - maxCyl);
     }
   }
-  const hasEvidence = verified3D.length >= 2 || (!isMultiRow && verified3D.length === 1 && maxSpan >= 0.45);
-  if (!hasEvidence || planarEv <= cylEv * 2.0) return geom;
+  if ((verified3D.length < 2 && (isMultiRow || verified3D.length !== 1 || maxSpan < 0.45)) || planarEv <= cylEv * 2.0) return geom;
 
   const scoreCandidate = (p: PanoramaProjectionParams): number => {
     const proj = projectionKindForParams(p);
@@ -595,9 +567,7 @@ export function choosePanoramaProjection(
       if (len > maxLen) maxLen = len;
     }
     if (bows.length === 0) return Infinity;
-    let wSum = 0;
-    let bSum = 0;
-    let maxLong = 0;
+    let wSum = 0, bSum = 0, maxLong = 0;
     for (const b of bows) {
       const w = b.len * b.len * b.len;
       wSum += w;
@@ -608,23 +578,17 @@ export function choosePanoramaProjection(
   };
 
   const cylScore = scoreCandidate(CYLINDRICAL_PARAMS);
-  const dList = [0, 0.5, 0.75, 1.0, 1.2, 1.5, 1.9, 2.35];
-  const syList = [0, 0.08, 0.18, 0.35, 0.65, 1.0];
-  const dvList = [0, 0.7, 1.0, 1.4, 2.0, 3.0];
-
   let bestParams: PanoramaProjectionParams | null = null;
-  let bestObj = Infinity;
-  let bestRaw = Infinity;
-  for (const dv of dvList) {
-    for (const d of dList) {
-      for (const sy of d === 0 ? [0] : syList) {
+  let bestObj = Infinity, bestRaw = Infinity;
+  for (const dv of [0, 0.7, 1.0, 1.4, 2.0, 3.0]) {
+    for (const d of [0, 0.5, 0.75, 1.0, 1.2, 1.5, 1.9, 2.35]) {
+      for (const sy of d === 0 ? [0] : [0, 0.08, 0.18, 0.35, 0.65, 1.0]) {
         const cand: PanoramaProjectionParams = { d, sy, dv };
-        const st = measureProjectionStretch(minTheta, maxTheta, minPhi, maxPhi, isMultiRow, cand);
+        const st = measureProjectionStretch(minTheta, maxTheta, minPhi, maxPhi, cand);
         if (st.maxAny > MAX_END_STRETCH || st.minSX < 0.72) continue;
         const sc = scoreCandidate(cand);
-        if (!Number.isFinite(sc)) continue;
         const obj = sc + 0.0002 * (st.maxAny - 1) + 0.0005 * dv;
-        if (obj < bestObj) {
+        if (Number.isFinite(sc) && obj < bestObj) {
           bestObj = obj;
           bestRaw = sc;
           bestParams = cand;

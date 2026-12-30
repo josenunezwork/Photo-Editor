@@ -914,7 +914,7 @@ describe('joining photos into a panorama', () => {
     expect(projectionKindForParams({ d: 0, sy: 0, dv: 1.0 })).toBe('panini');
     expect(projectionKindForParams({ d: Infinity, sy: 0, dv: 0 })).toBe('cylindrical');
     // 2D corner vertical stretch catches S_y(cos thM) * v'(phM) on wide tall frames (pan(1,0.08,0) at 120x51.5 deg).
-    const cornerSt = measureProjectionStretch(-60 * Math.PI / 180, 60 * Math.PI / 180, -25.75 * Math.PI / 180, 25.75 * Math.PI / 180, false, { d: 1.0, sy: 0.08, dv: 0 });
+    const cornerSt = measureProjectionStretch(-60 * Math.PI / 180, 60 * Math.PI / 180, -25.75 * Math.PI / 180, 25.75 * Math.PI / 180, { d: 1.0, sy: 0.08, dv: 0 });
     expect(cornerSt.maxAny).toBeGreaterThan(1.55);
     for (const { proj, params } of cases) {
       // Horizon stays at Y = 0 and upright lines stay at constant X across all elevations.
@@ -976,8 +976,53 @@ describe('joining photos into a panorama', () => {
     const chosen = choosePanoramaProjection(baseGeom, grays);
     expect(chosen.projection).toBe('panini');
     expect(chosen.projectionParams).toBeDefined();
-    const st = measureProjectionStretch(-45 * rad, 45 * rad, -18 * rad, 18 * rad, false, chosen.projectionParams!);
+    const st = measureProjectionStretch(-45 * rad, 45 * rad, -18 * rad, 18 * rad, chosen.projectionParams!);
     expect(st.maxAny).toBeLessThanOrEqual(4 / 3 + 1e-6);
+
+    // Small 300px wide flat-wall photos still pick Panini despite coarser pixel quantization (while cylindrical stays cylindrical).
+    const sw = 200;
+    const sh = 300;
+    const sf = 200;
+    const smallWall = yaws.map((yaw) => {
+      const R = rodrigues(0, yaw * rad, 0);
+      const out = new Uint8Array(sw * sh * 4);
+      for (let y = 0; y < sh; y += 1) {
+        for (let x = 0; x < sw; x += 1) {
+          const dx = (x + 0.5 - sw * 0.5) / sf;
+          const dy = (y + 0.5 - sh * 0.5) / sf;
+          const wz = R[6] * dx + R[8];
+          const py = dy / wz;
+          const bar = Math.abs(py + 0.28) < 0.035 || Math.abs(py - 0.28) < 0.035 ? 235 : 55;
+          const p = (y * sw + x) * 4;
+          out[p] = bar; out[p + 1] = bar; out[p + 2] = bar; out[p + 3] = 255;
+        }
+      }
+      return out;
+    });
+    const smallCams = yaws.map((yaw, i) => {
+      const R = rodrigues(0, yaw * rad, 0);
+      return { shotIndex: i, fullWidth: sw, fullHeight: sh, R, Rt: [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]] as const, focalFullPx: sf, k1: 0, planarBackH: null };
+    });
+    const smallBase: SolvedPanoramaGeometry = { ok: true, orderedIndices: [0, 1, 2], excludedIndices: [], projection: 'cylindrical', cameras: smallCams, outputFocalFullPx: sf };
+    expect(choosePanoramaProjection(smallBase, smallWall.map((s) => rgbaToLuminance(s, sw, sh))).projection).toBe('panini');
+    const smallCyl = yaws.map((yaw) => {
+      const R = rodrigues(0, yaw * rad, 0);
+      const out = new Uint8Array(sw * sh * 4);
+      for (let y = 0; y < sh; y += 1) {
+        for (let x = 0; x < sw; x += 1) {
+          const dx = (x + 0.5 - sw * 0.5) / sf;
+          const dy = (y + 0.5 - sh * 0.5) / sf;
+          const wx = R[0] * dx + R[2];
+          const wz = R[6] * dx + R[8];
+          const ys = dy / Math.hypot(wx, wz);
+          const bar = Math.abs(ys + 0.28) < 0.035 || Math.abs(ys - 0.28) < 0.035 ? 235 : 55;
+          const p = (y * sw + x) * 4;
+          out[p] = bar; out[p + 1] = bar; out[p + 2] = bar; out[p + 3] = 255;
+        }
+      }
+      return out;
+    });
+    expect(choosePanoramaProjection(smallBase, smallCyl.map((s) => rgbaToLuminance(s, sw, sh))).projection).toBe('cylindrical');
 
     // Cylindrical-world scenes (single-row and 2x2 multi-row) must stay cylindrical and never false-switch to Panini.
     const renderCylShot = (yawDeg: number, pitchDeg: number) => {
