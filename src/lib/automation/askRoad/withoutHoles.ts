@@ -24,3 +24,14 @@ export function withoutHoles(photo: Pixels, { box, pixels }: Pick<Thing, 'box' |
   }
   return { width, height, data };
 }
+
+/** Pieces that hang in the air and are smaller than this share of the largest one are rests of the ground, or a tip that nobody can place. */
+const CRUMB = 0.004;
+/** The same without what floats loose beside it. */
+export function withoutCrumbs(pixels: Pixels): Pixels {
+  const { height, width } = pixels, { components, labels } = labelComponents(Uint8Array.from({ length: width * height }, (_, p) => Number(pixels.data[p * 4 + 3]! >= 25)), width, height, 8), most = components.reduce((sum, one) => Math.max(sum, one.pixels), 0), loose = new Set(components.filter((one) => one.pixels < most * CRUMB).map(({ id }) => id));
+  if (!loose.size) return pixels;
+  const data = pixels.data.slice();
+  labels.forEach((id, p) => { if (loose.has(id)) data[p * 4 + 3] = 0; });
+  return { width, height, data };
+}

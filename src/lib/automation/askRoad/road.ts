@@ -24,6 +24,7 @@ import { lookHere, type LookPort } from './overLook';
 import { endInWords, isEmptied, withoutHeld } from './neverOut';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
 import { namesAPlace, thingsOf } from './unasked';
+import { isMany, isRefusedIn, unmadeIn, unmadeSaid, withoutThem, type Without } from './withoutOne';
 
 export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   /** Of an earlier sentence about the same files: what was done then is not done again. */
@@ -134,13 +135,14 @@ function cannotClear({ steps }: Memory): string | null {
 }
 
 /** What its writer reads and sees of a result that would be sent back. `isWorse`: than one before it, whose close pictures are worth the room more. */
-async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean): Promise<Look> {
+async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean, more = ''): Promise<Look> {
   const bad = seen.filter(({ looked }) => looked.doubts?.length), close = bad.flatMap(({ looked: { doubts, name } }) => doubts!.flatMap(({ place, why }) => (place ? [{ pixels: pairOf(place), shows: `${name} close, inside ${said(place.box)}: ${why}` }] : []))).slice(0, MOST_SHOWN);
   const shown = [...bad.slice(0, isWorse ? 1 : 2).map(({ finished: { name, now } }) => ({ pixels: view(now, '').pixels, shows: `${name}, the whole of it` })), ...(isWorse ? [] : close)];
   return {
     words: [
       'It ran to its end, but it does not reach the person yet. Somebody who did not make it looked at the result, whole and close, and says that the person would send it back:',
       ...bad.flatMap(({ looked: { doubts, name } }) => doubts!.map(({ hint, place, why }) => `- ${name}${place ? `, inside ${said(place.box)} of its own pixels` : ''}: ${why}${hint ? ` ${hint}` : ''}`)),
+      ...(more ? [more] : []),
       `What the photo tools did:\n${cardOf(memory)}`,
       'Look yourself, find what caused it and cure the cause. What imagine drew wrong: change its words, for the same words give the same picture again; or mend that one place of its picture with a second imagine and `at`. An edge: the words or the box of cutOut. A place, a size, a shadow, lettering: your own numbers. What nobody asked for goes back to how the photo has it: `newGround`, or `stand(thing)` without numbers. Leave the words and boxes of what was right as they are.',
     ].join('\n'),
@@ -175,8 +177,16 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
       run: async (text) => {
         const stands = standsBy, isLast = judged.length ? mends >= PROGRAMS_AFTER_A_LOOK : (runs += 1) >= PROGRAMS_FOR_A_WISH;
         program = text; usesTools = false; isPlain = false; last = null; early = null; standsBy = false; filled = []; used = [];
-        try { return await runInPasses(text, { ...job, ports, memory, standsBy: stands, isLast, run: (one, tools) => job.run(one, { ...tools, answer: async (...asked) => { usesTools = true; const given = await tools.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step?.tool === 'clear' && !filled.includes(step)) filled.push(step); if (step && !used.includes(step)) used.push(step); return given; } }) }); }
-        catch (error) { if (error instanceof NotDrawnYet) early = text; throw error; }
+        const passes: PassJob = { ...job, ports, memory, standsBy: stands, isLast, run: (one, tools) => job.run(one, { ...tools, answer: async (...asked) => { usesTools = true; const given = await tools.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step?.tool === 'clear' && !filled.includes(step)) filled.push(step); if (step && !used.includes(step)) used.push(step); return given; } }) };
+        try { return await runInPasses(text, passes); }
+        catch (error) {
+          if (error instanceof NotDrawnYet) early = text;
+          if (!isLast || judged.length || !isMany(files) || !(error instanceof ProgramBoxError) || error.code !== 'program' || !isRefusedIn(memory)) throw error;
+          // No program is left, and one photo stood in the way: the others are not lost with it. Nothing new is paid for that.
+          const without: Without = new Map(), { paint: _paint, ...free } = ports, rest = await runInPasses(text, { ...passes, ports: free, without }).catch((again: unknown) => { if (signal.aborted || !(again instanceof ProgramBoxError)) throw again; return null; }), left = rest && withoutThem(rest, files, without);
+          if (!left) throw error;
+          return left;
+        }
       },
       lookAt: async (outcome, number) => {
         if (!judged.length && outcome.answer?.did === 'done' && outcome.results.length) onStands?.({ program, outcome, looks: [], doubts: [] });
@@ -192,7 +202,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
           // A layer lies on the photo, and only the picture of both was looked at: there is nothing to put back.
           const own = outcome.results.find((result) => result.kind === 'picture' && !result.packed && !result.laid?.length && result.name === one.name), { looked, now } = await eyes.over({ wish, one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n'), pictures: finished.length, given, canMend: own !== undefined, ...(found?.things.length ? { found } : {}) }, look, decide, signal), small = tooSmall(one.now, given, wish), cut = cuts.get(one.name), signs: Doubt[] = [...(emptied.has(one.name) ? [{ place: null, why: 'Nothing but an empty ground is left in this picture.', isMissed: true as const }] : []), ...(cut ? [{ place: null, ...cut }] : []), ...[...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }))];
           return { finished: now ? { ...one, now } : one, own: now && own ? own : null, looked: signs.length ? { ...looked, doubts: [...signs, ...looked.doubts ?? []] } : looked };
-        })), isMended = seen.some(({ own }) => own), result: ProgramBoxOutcome = isMended ? { ...outcome, results: outcome.results.map((one) => { const now = seen.find(({ own }) => own === one)?.finished.now.data; return now ? { ...one, bytes: new Uint8Array(now.buffer, now.byteOffset, now.byteLength) } : one; }) } : outcome, mine = { program, outcome: result, ran: outcome, number, filled, used, emptied, looks: seen.map(({ looked }) => looked) };
+        })), unmade = unmadeIn(wish, files, outcome), isMended = seen.some(({ own }) => own), result: ProgramBoxOutcome = isMended ? { ...outcome, results: outcome.results.map((one) => { const now = seen.find(({ own }) => own === one)?.finished.now.data; return now ? { ...one, bytes: new Uint8Array(now.buffer, now.byteOffset, now.byteLength) } : one; }) } : outcome, mine = { program, outcome: result, ran: outcome, number, filled, used, emptied, looks: [...seen.map(({ looked }) => looked), ...unmade] };
         if (isMended) onMended?.(outcome, result);
         judged.push(mine);
         // The same filling is not handed out again: its place needs another outline, or a drawing.
@@ -203,7 +213,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         // A sign that eyes cannot settle, like a copy that nobody needs, is its writer's to answer.
         if (glanced && told.length && !faultsOf(mine.looks)) return glanced;
         last = mine;
-        return sentBack(seen.map((one, n) => ({ ...one, looked: forWriter(mine.looks, filled)[n]! })), memory, jpeg, standing?.one !== mine);
+        return sentBack(seen.map((one, n) => ({ ...one, looked: forWriter(mine.looks, filled)[n]! })), memory, jpeg, standing?.one !== mine, unmadeSaid(unmade));
       },
       ask: async (prompt, seen, stop) => {
         // Nobody is asked what is known: nothing was found, no program is left, or no look is due.

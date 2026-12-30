@@ -8,7 +8,7 @@ import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { isRecord } from '@/lib/guards';
 
 import { askTwice, type Nearly, type Thing, type ToolPorts } from './contract';
-import { withoutHoles } from './withoutHoles';
+import { withoutCrumbs, withoutHoles } from './withoutHoles';
 
 export const GOOD_ENOUGH_PAGE = `A program cut one thing out of a photo. Somebody strict found a flaw in it. You decide, as a good product photographer would, whether it can go up in the shop today as it is. The first picture is the photo there, the second the thing alone, on an even ground of one color that is not in the thing.
 
@@ -53,16 +53,16 @@ export async function gradeOf(photo: Pixels, box: Box, words: string, thing: Pic
   return askTwice(ports, { for: 'mask', model: 'small', ...gradeQuestion(photo, box, words, thing) }, readGrade, signal);
 }
 
-/** What a strict look says of holes in a thing, in all its words for them. */
-const HOLES = /\bholes?\b|magenta|see-through|\bthrough\b|cut away|cut out of|missing/iu;
+/** What a strict look says of holes in a thing, in all its words for them; and where it surely means one. In a shiny or green thing the even ground behind a hole is taken for a reflection, so there the filled one is asked about first. */
+const HOLES = /\bholes?\b|magenta|see-through|\bthrough\b|cut away|cut out of|missing/iu, SURE_HOLES = /\bholes?\b|magenta shows|see-through|\bis cut away\b/iu;
 export interface Kept { readonly thing: Thing; readonly grade: 'good' | 'small'; readonly tell: string }
 /** A refused cut that can be handed out all the same, as it is or with its holes filled; null when neither can. */
 export async function keptAfterAll(photo: Pixels, box: Box, words: string, { is, thing, why }: Nearly, ports: ToolPorts, signal: AbortSignal): Promise<{ readonly kept: Kept | null; readonly usd: number }> {
   if (is !== 'it' && is !== 'part') return { kept: null, usd: 0 };
   let usd = 0;
-  for (const again of [false, true]) {
-    const pixels = !again ? thing.pixels : HOLES.test(why) ? withoutHoles(photo, thing) : null;
-    if (!pixels) break;
+  const clean = { ...thing, pixels: withoutCrumbs(thing.pixels) }, filled = HOLES.test(why) ? withoutHoles(photo, clean) : null;
+  for (const pixels of SURE_HOLES.test(why) ? [filled, clean.pixels] : [clean.pixels, filled]) {
+    if (!pixels) continue;
     const one = { ...thing, pixels }, { read, usd: cost } = await gradeOf(photo, box, words, one, ports, signal);
     usd += cost;
     if (read && read.grade !== 'bad') return { kept: { thing: one, grade: read.grade, tell: read.tell }, usd };
