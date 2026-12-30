@@ -54,7 +54,7 @@ const CHECK = [
   '- What they did not name stays as it was: size, ground, shadows, other layers. Steps of 1 or 2 of 255 are rounding.',
   '- If you refused, asked or left something out: do the files really not allow it, or was a test of your own too strict? What only the person can know stays a question.',
 ].join('\n');
-const AGAIN = 'If not, answer with the whole program written anew, in one ```js block; the files are as they were at the start. It may first look, without `answer`.';
+const AGAIN = 'If not, answer with the whole program written anew, in one ```js block; the files are as they were at the start.', MAY_LOOK = 'It may first look, without `answer`.', IS_LAST = 'This is the last one: it must end with `answer`.';
 
 /** What a writer looks at beside the words: the files as given, then the sheet of each program that has one. */
 export const picturesFor = (given: readonly SeenPicture[], earlier: readonly EarlierTry[]): SeenPicture[] => [...given, ...shownOf(given.length, earlier).flat()];
@@ -102,8 +102,8 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
       CHECK,
       from,
       several ? `Compare the results of programs ${answered.join(' and ')}: a later one is not better for being later.` : '',
-      `${triesLeft > 0 ? 'If all of it is right' : 'There is no program left. For the best of them'}, answer with ${several ? `KEEP and its number, like KEEP ${answered[0]!.toString()}` : 'the one word KEEP'}.${triesLeft > 0 ? ` ${AGAIN}` : ''}`,
-    ].filter(Boolean).join('\n') : `${from ? `${from}\n` : ''}${earlier.length ? 'Now write the whole program.' : 'Write the program.'} Answer with one \`\`\`js block and nothing else. ${triesLeft > 1 ? `If it stops with an error, or ends without \`answer\`, you see the error and what it printed, and may write again (${(triesLeft - 1).toString()} more).` : 'This is the last one: it must end with `answer`.'}`,
+      `${triesLeft > 0 ? 'If all of it is right' : 'There is no program left. For the best of them'}, answer with ${several ? `KEEP and its number, like KEEP ${answered[0]!.toString()}` : 'the one word KEEP'}.${triesLeft > 0 ? ` ${AGAIN} ${triesLeft > 1 ? MAY_LOOK : IS_LAST}` : ''}`,
+    ].filter(Boolean).join('\n') : `${from ? `${from}\n` : ''}${earlier.length ? 'Now write the whole program.' : 'Write the program.'} Answer with one \`\`\`js block and nothing else. ${triesLeft > 1 ? `If it stops with an error, or ends without \`answer\`, you see the error and what it printed, and may write again (${(triesLeft - 1).toString()} more).` : IS_LAST}`,
   ].join('\n\n');
   const over = (): number => text().length - MOST_LETTERS;
   if (over() <= 0) return text();

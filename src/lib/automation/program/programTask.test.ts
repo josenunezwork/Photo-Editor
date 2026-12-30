@@ -21,6 +21,11 @@ it('fits into what the bridge carries, whatever was read, written and printed, a
   expect(promptFor(page, { ...task, about: 'a' }, [many], 1).length).toBeLessThanOrEqual(DESKTOP_MAX_AI_PROMPT_LENGTH);
 });
 
+it('lets a mend look first only while another program is left after it', () => {
+  const tried: EarlierTry = { program: 'answer({say: 1})', happened: 'It answered.', pictures: [] }, mend = (left: number): string => promptFor('PAGE', { words: 'Take it away', about: 'a.jpg', pictures: 0 }, [tried], left, [1]);
+  expect([2, 1].map((left) => /without `answer`/u.test(mend(left)))).toEqual([true, false]);
+});
+
 it('tells a wish only of the commands its files call for, and of all when a program stopped', () => {
   const page = readFileSync('src/lib/automation/programBox/kit/PAGE.md', 'utf8'), told = (about: string, words = 'Paint it blue', earlier: readonly EarlierTry[] = []): string => promptFor(page, { words, about, pictures: 1 }, earlier, 1);
   // Each line the table names is there once: a page that changed must not quietly tell every wish all of it.
