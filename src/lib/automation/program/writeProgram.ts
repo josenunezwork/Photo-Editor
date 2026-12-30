@@ -69,7 +69,9 @@ export interface WishJob {
   readonly pictures: readonly SeenPicture[];
   readonly run: (program: string) => Promise<ProgramBoxOutcome>;
   /** What a program made, as its writer sees it. Where nobody looks, our own code still does: a sign that something went wrong goes back once. */
-  readonly lookAt: (outcome: ProgramBoxOutcome) => Promise<Look>;
+  readonly lookAt: (outcome: ProgramBoxOutcome, number: number) => Promise<Look>;
+  /** The number of the program a mend starts from, when somebody knows of a better one than the last; null for the last. */
+  readonly startFrom?: () => number | null;
   readonly look: WriterGear['look'];
   readonly onStep: (step: 'writing' | 'mending' | 'running' | 'looking') => void;
   readonly signal: AbortSignal;
@@ -84,7 +86,7 @@ const NO_ANSWER = 'The app asked the AI once more about this result, and no answ
 const NOT_COMPARED = 'The result could not be compared with what you gave, so nobody has looked for mistakes in it.';
 
 /** The program that counts, with what it gave. Throws the last program's `ProgramBoxError` when none came to an answer, or a `WriterError`. */
-export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, run, signal, task }: WishJob): Promise<WrittenProgram> {
+export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, run, signal, startFrom, task }: WishJob): Promise<WrittenProgram> {
   const doubtsIn = (signs: readonly string[]): string[] => signs.map(signForPerson), earlier: EarlierTry[] = [], answered = new Map<number, WrittenProgram>();
   /** A finished result is never lost because its writer is silent, or the box does not open again: it goes to the person, with what is open about it. */
   const asItIs = (error: unknown): WrittenProgram => { const last = [...answered.values()].at(-1); if (!last || signal.aborted) throw error; return { ...last, doubts: [...unsettled, NO_ANSWER] }; };
@@ -93,7 +95,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
     const isCheck = answered.size > 0;
     onStep(answered.has(earlier.length) ? 'looking' : earlier.length > 0 ? 'mending' : 'writing');
     let text: string;
-    try { text = await ask(promptFor(page, task, earlier, left, [...answered.keys()]), picturesFor(pictures, earlier), signal); } catch (error) { return asItIs(error); }
+    try { text = await ask(promptFor(page, task, earlier, left, [...answered.keys()], startFrom?.() ?? null), picturesFor(pictures, earlier), signal); } catch (error) { return asItIs(error); }
     const kept = isCheck ? keptIn(text) : null;
     // A number nobody gave means the last one that came to an answer.
     if (kept !== null) return answered.get(kept) ?? [...answered.values()].at(-1)!;
@@ -108,7 +110,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
         if (outcome.answer) {
           isLookedAt = look === 'always' || (look === 'worth' && isLookWorth(program, outcome));
           if (!isLookedAt) {
-            const seenByUs = await lookAt(outcome).catch(() => null), signs = signsOf(seenByUs?.words ?? '');
+            const seenByUs = await lookAt(outcome, number).catch(() => null), signs = signsOf(seenByUs?.words ?? '');
             if (signal.aborted) throw new WriterError('cancelled');
             // The one mend after a sign is the last: it counts when it comes to an answer, and what is odd about it is the person's to see.
             if (!seenByUs || signs.length === 0 || answered.size > 0) return { program, outcome, doubts: seenByUs ? doubtsIn(signs) : [NOT_COMPARED] };
@@ -121,7 +123,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
           if (answered.size === 0) left = PROGRAMS_AFTER_A_LOOK;
           answered.set(number, { program, outcome, doubts: [] });
         } else failure = new WriterError('not-kept');
-        ({ pictures: seen, words: happened } = await lookAt(outcome));
+        ({ pictures: seen, words: happened } = await lookAt(outcome, number));
       } catch (error) {
         if (!(error instanceof ProgramBoxError) || signal.aborted || ['cancelled', 'busy', 'unavailable'].includes(error.code)) return asItIs(error);
         failure = error;

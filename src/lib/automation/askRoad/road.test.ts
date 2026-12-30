@@ -54,6 +54,21 @@ it('sends back what was found with its pictures, takes the large model for the t
   expect([end.program.includes('all of it'), end.looks[0]!.doubts!.length]).toEqual([true, 1]);
 });
 
+it('mends the best result again and not the newest, when a mend made it worse or did not run', async () => {
+  const { mine } = job({ finds: [[false, true], [true, true]], writes: [js(HAND), other('all of it'), other('and the ring')] }), end = await takeRoad(mine);
+  expect(promptOf(mine, 1)).not.toContain('start from program');
+  expect(promptOf(mine, 2)).toContain('start from program 1');
+  // The program it starts from is there in full, with what was found in it.
+  expect(promptOf(mine, 2)).toContain(HAND);
+  expect(end.looks[0]!.doubts).toEqual([]);
+  const { mine: broken } = job({ finds: [[false, true]], writes: [js(HAND), js("throw new Error('one')"), other('all of it')] });
+  await takeRoad(broken);
+  expect(promptOf(broken, 2)).toContain('start from program 1');
+  const { mine: better } = job({ finds: [[true, true], [false, true]], writes: [js(HAND), other('all of it'), other('and the ring')] });
+  await takeRoad(better);
+  expect(promptOf(better, 2)).not.toContain('start from program');
+});
+
 it('hands the result over when nobody can look at it, and says so', async () => {
   const { mine } = job({ writes: [js(HAND)] });
   mine.ports = { ask: () => Promise.reject(new NoAnswer('The engine is busy.')), cutout: vi.fn(), paint: vi.fn() } as never;
@@ -103,6 +118,16 @@ it('looks close at a picture that needed no photo tool, too, and lets an answer 
     await takeRoad(words);
     expect([words.glance.mock.calls.length, none.length, words.write.mock.calls.length]).toEqual([1, 0, count]);
   }
+});
+
+it('has a plain picture looked at by somebody else, too, where our own code finds a sign in it', async () => {
+  // A dark block whose hard edge was not in the photo; no photo tool made it, and its writer is strong.
+  const BLOCK = "const photo = await readPicture('a.jpg'); for (let y = 15; y < 45; y += 1) for (let x = 20; x < 50; x += 1) for (let c = 0; c < 3; c += 1) photo.data[(y * photo.width + x) * 4 + c] -= 90; savePicture(photo, 'new.png'); answer({say: 'x'});";
+  const { asked: fine, mine: right } = job({ look: 'never', writes: [js(BLOCK)] }), end = await takeRoad(right);
+  expect([fine.some(({ page }) => page === WALK_PAGE), right.write.mock.calls.length, end.looks[0]!.doubts]).toEqual([true, 1, []]);
+  const { mine: wrong } = job({ look: 'never', finds: [[true]], writes: [js(BLOCK), js(HAND)] }), mended = await takeRoad(wrong);
+  expect(promptOf(wrong, 1)).toContain('a finger is left');
+  expect([mended.outcome.answer?.say, mended.looks[0]!.doubts]).toEqual(['The hand is gone.', []]);
 });
 
 it('draws no more pictures than were agreed, and says so to the writer', async () => {

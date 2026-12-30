@@ -75,8 +75,8 @@ const shortened = (happened: string, most: number): string => (happened.length <
 const MOST_SIGNS = 1_500;
 const partOf = (text: string, most: number): string => (text.length <= most ? text : `${text.slice(0, Math.max(0, most))}\n(the rest is left out for want of room)`);
 
-/** `answered`: the numbers of the programs that came to an answer. When the last one did, its writer keeps one of them or writes again. */
-export function promptFor(page: string, task: ProgramTask, earlier: readonly EarlierTry[], triesLeft: number, answered: readonly number[] = []): string {
+/** `answered`: the numbers of the programs that came to an answer. When the last one did, its writer keeps one of them or writes again. `base`: the number of an earlier one that a mend starts from, because what came after it was worse. */
+export function promptFor(page: string, task: ProgramTask, earlier: readonly EarlierTry[], triesLeft: number, answered: readonly number[] = [], base: number | null = null): string {
   const { about, allFiles, answers = [], keepsPictures = false, pictures: given, reply, words } = task, shown = shownOf(given, earlier);
   const isCheck = earlier.length > 0 && answered.at(-1) === earlier.length, several = answered.length > 1;
   // What stopped may have missed a command that this wish's page does not name.
@@ -87,6 +87,7 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
   };
   /** The most letters of what each program printed, of what is told of the files, and of each program. */
   const room = { printed: Infinity, about: Infinity, programs: earlier.map(() => Infinity) };
+  const from = base === null || base >= earlier.length || triesLeft === 0 ? '' : `Program ${base.toString()} is the best so far; what came after it is worse. To write again, start from program ${base.toString()} as it stands above: mend what was found in it, and leave its words and boxes of what was right as they are, for they give the same pictures again for nothing.`;
   const text = (): string => [
     known,
     '# Your task',
@@ -99,15 +100,16 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
     ...earlier.map(({ happened, program }, index) => `## Program ${(index + 1).toString()}, which you wrote\n\`\`\`js\n${partOf(program, room.programs[index]!)}\n\`\`\`\n${shortened(happened, room.printed)}${sheetOf(index)}`),
     isCheck ? [
       CHECK,
+      from,
       several ? `Compare the results of programs ${answered.join(' and ')}: a later one is not better for being later.` : '',
       `${triesLeft > 0 ? 'If all of it is right' : 'There is no program left. For the best of them'}, answer with ${several ? `KEEP and its number, like KEEP ${answered[0]!.toString()}` : 'the one word KEEP'}.${triesLeft > 0 ? ` ${AGAIN}` : ''}`,
-    ].filter(Boolean).join('\n') : `${earlier.length ? 'Now write the whole program.' : 'Write the program.'} Answer with one \`\`\`js block and nothing else. ${triesLeft > 1 ? `If it stops with an error, or ends without \`answer\`, you see the error and what it printed, and may write again (${(triesLeft - 1).toString()} more).` : 'This is the last one: it must end with `answer`.'}`,
+    ].filter(Boolean).join('\n') : `${from ? `${from}\n` : ''}${earlier.length ? 'Now write the whole program.' : 'Write the program.'} Answer with one \`\`\`js block and nothing else. ${triesLeft > 1 ? `If it stops with an error, or ends without \`answer\`, you see the error and what it printed, and may write again (${(triesLeft - 1).toString()} more).` : 'This is the last one: it must end with `answer`.'}`,
   ].join('\n\n');
   const over = (): number => text().length - MOST_LETTERS;
   if (over() <= 0) return text();
   if (earlier.length > 0) { room.printed = 0; room.printed = Math.max(400, Math.floor(-over() / earlier.length) - 30); }
   // Then the older programs, the oldest first; then what is told of the files; the newest program last, for that is what is mended.
-  for (let index = 0; index < earlier.length - 1 && over() > 0; index += 1) room.programs[index] = 0;
+  for (let index = 0; index < earlier.length - 1 && over() > 0; index += 1) if (index + 1 !== base) room.programs[index] = 0;
   if (over() > 0) room.about = Math.max(1_500, about.length - over() - 60);
   if (over() > 0 && earlier.length > 0) room.programs[earlier.length - 1] = Math.max(0, earlier.at(-1)!.program.length - over() - 60);
   return text();

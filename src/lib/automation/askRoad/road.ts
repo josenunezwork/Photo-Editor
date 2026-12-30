@@ -7,6 +7,7 @@ import { view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
+import { signsOf as measuredIn } from '@/lib/automation/askLook/signs';
 import type { Look } from '@/lib/automation/program/programLook';
 import { keptIn, PROGRAMS_AFTER_A_LOOK, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
 import { writeProgram, WriterError, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
@@ -68,10 +69,10 @@ const patient = <A, T>(work: (ask: A, signal: AbortSignal) => Promise<T>) => asy
 };
 const inLanes = ({ ask, cutout, paint }: ToolPorts): ToolPorts => ({ cutout: lane(1, cutout), ask: lane(4, patient(ask)), ...(paint ? { paint: lane(4, patient(paint)) } : {}) });
 
-/** What its writer reads and sees of a result that would be sent back. */
-async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg']): Promise<Look> {
+/** What its writer reads and sees of a result that would be sent back. `isWorse`: than one before it, whose close pictures are worth the room more. */
+async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean): Promise<Look> {
   const bad = seen.filter(({ looked }) => looked.doubts?.length), close = bad.flatMap(({ looked: { doubts, name } }) => doubts!.flatMap(({ place, why }) => (place ? [{ pixels: pairOf(place), shows: `${name} close, inside ${said(place.box)}: ${why}` }] : []))).slice(0, MOST_SHOWN);
-  const shown = [...bad.slice(0, 2).map(({ finished: { name, now } }) => ({ pixels: view(now, '').pixels, shows: `${name}, the whole of it` })), ...close];
+  const shown = [...bad.slice(0, isWorse ? 1 : 2).map(({ finished: { name, now } }) => ({ pixels: view(now, '').pixels, shows: `${name}, the whole of it` })), ...(isWorse ? [] : close)];
   return {
     words: [
       'It ran to its end, but it does not reach the person yet. Somebody who did not make it looked at the result, whole and close, and says that the person would send it back:',
@@ -85,32 +86,41 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
 
 export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   const { files, glance, jpeg, lists, look: gear, memory = newMemory(), onStage, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
-  const judged: (Omit<RoadEnd, 'doubts' | 'memory'>)[] = [];
+  const judged: (Omit<RoadEnd, 'doubts' | 'memory'> & { /** Of its program, as the writer knows it. */ readonly number: number })[] = [];
   let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false;
   /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
   const look = async (question: Omit<ModelAsk, 'model'>): Promise<string> => { try { return (await ports.ask({ ...question, model: 'small' }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return ''; throw error; } };
-  const best = (): RoadEnd => ({ ...[...judged].reverse().sort((one, two) => faultsOf(one.looks) - faultsOf(two.looks))[0]!, doubts: [], memory });
+  /** The one with the fewest faults, and of two alike the newer one. */
+  const bestSoFar = (): (typeof judged)[number] | undefined => [...judged].reverse().sort((one, two) => faultsOf(one.looks) - faultsOf(two.looks))[0];
+  const best = (): RoadEnd => { const { looks, outcome, program: text } = bestSoFar()!; return { looks, outcome, program: text, doubts: [], memory }; };
   let end: WrittenProgram;
   try {
     end = await writeProgram({
       look: 'always', onStep: onStage, page, pictures, signal, task,
+      // A mend that made it worse, or came to nothing, is not mended again: the next one starts from the best there is.
+      startFrom: () => { const one = bestSoFar(); return one && one !== last ? one.number : null; },
       run: async (text) => {
         const stands = standsBy;
         program = text; usesTools = false; isPlain = false; last = null; early = null; standsBy = false;
         try { return await runInPasses(text, { ...job, ports, memory, standsBy: stands, run: (one, tools) => job.run(one, { ...tools, answer: (...asked) => { usesTools = true; return tools.answer(...asked); } }) }); }
         catch (error) { if (error instanceof NotDrawnYet) early = text; throw error; }
       },
-      lookAt: async (outcome) => {
-        // What a photo tool made is looked at close, always: its faults are small, and no sign tells of them. Many pictures without one are the work of one simple rule: a glance at a sheet.
-        const shown = together(outcome), count = shown.results.filter(({ kind }) => kind === 'picture').length;
-        if (outcome.answer?.did !== 'done' || count === 0 || (!usesTools && (gear !== 'always' || count > MOST_LOOKED_AT))) { const seen = await glance(outcome); isPlain = outcome.answer !== null && gear === 'never' && !signsOf(seen.words).length; return seen; }
-        const finished = await finishedIn(shown, files, photo, lists), given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
-          const looked = await lookAt(wish, one, look), small = tooSmall(one.now, given, wish);
+      lookAt: async (outcome, number) => {
+        // What a photo tool made is looked at close, always: its faults are small. Many pictures without one are the work of one simple rule: a glance at a sheet, and close only where our own code finds a sign, or somebody had a doubt before.
+        const shown = together(outcome), isMade = outcome.answer?.did === 'done' && shown.results.some(({ kind }) => kind === 'picture'), isClose = isMade && (usesTools || (gear === 'always' && shown.results.filter(({ kind }) => kind === 'picture').length <= MOST_LOOKED_AT));
+        const glanced = isClose ? null : await glance(outcome, number), told = signsOf(glanced?.words ?? ''), isTold = ({ name }: { readonly name: string }): boolean => told.some((sign) => sign.includes(name));
+        if (glanced && !isMade) { isPlain = outcome.answer !== null && gear === 'never' && !told.length; return glanced; }
+        const finished = await finishedIn({ ...shown, results: [...shown.results.filter(isTold), ...shown.results.filter((one) => !isTold(one))] }, files, photo, lists);
+        if (glanced && !told.length && !judged.length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
+        const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
+          const looked = await lookAt(wish, { ...one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n') }, look), small = tooSmall(one.now, given, wish);
           return { finished: one, looked: small ? { ...looked, doubts: [{ place: null, why: small }, ...looked.doubts ?? []] } : looked };
-        }));
-        last = { program, outcome, looks: seen.map(({ looked }) => looked) };
-        judged.push(last);
-        return sentBack(seen, memory, jpeg);
+        })), mine = { program, outcome, number, looks: seen.map(({ looked }) => looked) };
+        judged.push(mine);
+        // A sign that eyes cannot settle, like a copy that nobody needs, is its writer's to answer.
+        if (glanced && told.length && !faultsOf(mine.looks)) return glanced;
+        last = mine;
+        return sentBack(seen, memory, jpeg, bestSoFar() !== mine);
       },
       ask: async (prompt, seen, stop) => {
         // Nobody is asked what is known: nothing was found, no program is left, or no look is due.
