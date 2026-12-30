@@ -1,0 +1,29 @@
+/**
+ * All that measures a finished picture around the questions of the last look (askLook): where it changed, its edges, the places
+ * to show, and what a tool can mend there. On a large photo that is seconds of arithmetic, so it has a worker of its own.
+ */
+import type { ModelAsk, Pixels } from '@/lib/automation/askChain/types';
+import { gainOf } from '@/lib/automation/askLook/better';
+import { lastLook } from '@/lib/automation/askLook/edges';
+import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
+import { mendedAt } from '@/lib/automation/askLook/mended';
+
+export type Asks = (question: Omit<ModelAsk, 'model'>) => Promise<string | null>;
+/** `known`: what the look is told besides; `canMend`: whether a mend can go back to where the picture came from. */
+export interface LookStart { readonly wish: string; readonly one: Finished; readonly known: string; readonly pictures: number; readonly given: readonly Pixels[]; readonly canMend: boolean }
+/** `now`: the picture with its faults mended; null when it is as it was. */
+export interface LookedOver { readonly looked: Looked; readonly now: Pixels | null }
+export interface GainStart { readonly wish: string; readonly before: Finished; readonly now: Finished }
+
+export async function lookOver({ canMend, given, known, one, pictures, wish }: LookStart, small: Asks, large: Asks): Promise<LookedOver> {
+  const looked = await lastLook(wish, one, lookAt(wish, { ...one, known }, small), pictures, small, large);
+  if (!canMend) return { looked, now: null };
+  const after = await mendedAt(wish, one, looked, given, large);
+  return { looked: after.looked, now: after.now === one.now ? null : after.now };
+}
+export const gain = ({ before, now, wish }: GainStart, small: Asks): Promise<number> => gainOf(wish, before, now, async (question) => await small(question) ?? '');
+
+/** Both, in the page or aside. */
+export interface LookPort { readonly over: (start: LookStart, small: Asks, large: Asks, signal: AbortSignal) => Promise<LookedOver>; readonly gain: (start: GainStart, small: Asks, signal: AbortSignal) => Promise<number> }
+export const lookHere: LookPort = { over: lookOver, gain };
+export type LookWork = { readonly over: LookStart } | { readonly gain: GainStart };
