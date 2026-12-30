@@ -96,35 +96,23 @@ describe('merge state', () => {
 });
 
 describe('tests that list folders', () => {
-  it('registers one that lists only its own temporary folders, keeping the file\'s order and layout', async () => {
-    const entry = (test: string) => `    {\n      "test": "${test}",\n      "reason": "Lists its own folder."\n    }`;
-    const file = (tests: string[]) => `{\n  "links": [],\n  "nonScanners": [\n${tests.map(entry).join(',\n')}\n  ]\n}\n`;
-    const root = repository();
-    put(root, { [LINKS]: file(['src/b.test.ts', 'src/y.test.ts']), 'src/b.test.ts': OWN, 'src/y.test.ts': OWN, 'src/a.test.ts': OWN, 'src/m.test.ts': OWN, 'src/z.test.ts': OWN });
-    expect((await folderListingTests(root, false)).stops).toEqual(['a', 'm', 'z'].map(name => expect.stringMatching(new RegExp(`^src/${name}\\.test\\.ts: .*Fix: node scripts/ready\\.mjs --fix$`))));
-    expect((await folderListingTests(root, true)).fixed).toHaveLength(3);
-    const written = readFileSync(join(root, LINKS), 'utf8').replaceAll('Lists only temporary folders its own cases make.', 'Lists its own folder.');
-    expect(written).toBe(file(['a', 'b', 'm', 'y', 'z'].map(name => `src/${name}.test.ts`)));
-  });
-
-  it('writes into an empty list, and never registers one that reads the repository', async () => {
+  it('auto-skips tests that list only their own temporary folders and still stops on repo-walking tests', () => {
     const root = repository();
     put(root, { 'src/own.test.ts': OWN, 'src/walks.test.ts': WALKS });
-    const { stops, fixed } = await folderListingTests(root, true);
-    expect(fixed).toEqual([expect.stringMatching(/^src\/own\.test\.ts/)]);
-    expect(stops[0]).toMatch(/^src\/walks\.test\.ts: .*add it under "links"/);
-    expect(JSON.parse(readFileSync(join(root, LINKS), 'utf8')).nonScanners.map((row: { test: string }) => row.test)).toEqual(['src/own.test.ts']);
+    const { stops, fixed } = folderListingTests(root);
+    expect(fixed).toEqual([]);
+    expect(stops).toEqual([expect.stringMatching(/^src\/walks\.test\.ts: .*add it under "links"/)]);
   });
 
-  it('stops on entries a move, a merge or an edit left behind', async () => {
+  it('stops on entries a move, a merge, an edit, or automatic temp-folder skipping left behind', () => {
     const row = (test: string) => ({ test, reason: 'Lists its own folder.' });
     const root = repository();
     put(root, {
       [LINKS]: JSON.stringify({ links: [{ ...row('src/dead.test.ts'), include: ['^gone/'] }], nonScanners: [row('src/moved.test.ts'), row('src/own.test.ts'), row('src/own.test.ts'), row('src/plain.test.ts')] }),
       'src/dead.test.ts': WALKS, 'src/own.test.ts': OWN, 'src/plain.test.ts': 'export {};\n',
     });
-    expect((await folderListingTests(root, false)).stops.map(line => line.slice(LINKS.length + 2, line.indexOf(FIX)))).toEqual([
-      'src/own.test.ts is listed twice.', 'src/moved.test.ts does not exist.', 'src/plain.test.ts no longer lists files.', 'the paths of src/dead.test.ts match no file.',
+    expect(folderListingTests(root).stops.map(line => line.slice(LINKS.length + 2, line.indexOf(FIX)))).toEqual([
+      'src/own.test.ts is listed twice.', 'src/moved.test.ts does not exist.', 'src/own.test.ts lists only its own temporary folders and needs no "nonScanners" entry.', 'src/own.test.ts lists only its own temporary folders and needs no "nonScanners" entry.', 'src/plain.test.ts no longer lists files.', 'the paths of src/dead.test.ts match no file.',
     ]);
   });
 

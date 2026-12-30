@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { isChecked, readRecords, SIZE_ALLOWANCE, SIZE_LIMIT, SIZE_SLACK } from './gate/edges/edges.mjs';
 import { findUnregisteredTreeWalkingTests, isTreeWalkingTestSource, loadContractLinks } from './gate/contractLinks.mjs';
 import { LANDING_PINS } from './gate/landingPins.mjs';
+import { listsOnlyOwnTemporaryFolders } from './ready/ownTemporaryFolders.mjs';
 
 const LINKS = 'scripts/gate/contractLinks.json';
 const EDGES = 'scripts/gate/edges';
@@ -92,42 +93,23 @@ async function editorSourceList(root) {
   return found;
 }
 
-/** Adds an entry beside its neighbour in the alphabet, so two lanes that both add one seldom touch the same lines. */
-function withNonScanner(/** @type {string} */ text, /** @type {string} */ test, /** @type {string} */ reason) {
-  const head = /"nonScanners": \[\n?/.exec(text);
-  if (!head) throw new Error(`${LINKS}: no "nonScanners" list`);
-  const start = head.index + head[0].length;
-  const entry = `    {\n      "test": ${JSON.stringify(test)},\n      "reason": ${JSON.stringify(reason)}\n    }`;
-  const entries = [...text.slice(start).matchAll(/^ {4}\{\n {6}"test": "([^"]+)"/gm)];
-  if (!entries.length) return `${text.slice(0, head.index)}"nonScanners": [\n${entry}\n  ]${text.slice(text.indexOf(']', start) + 1)}`;
-  const next = entries.find(match => match[1] > test);
-  if (next) return `${text.slice(0, start + next.index)}${entry},\n${text.slice(start + next.index)}`;
-  const last = entries[entries.length - 1];
-  const end = text.indexOf('\n    }', start + last.index) + '\n    }'.length;
-  return `${text.slice(0, end)},\n${entry}${text.slice(end)}`;
-}
-
-/** @param {string} root @param {boolean} fix */
-export async function folderListingTests(root, fix) {
+/** @param {string} root */
+export function folderListingTests(root) {
   const found = nothing();
   const path = join(root, LINKS);
   const { links, nonScanners } = loadContractLinks(path);
   const missing = findUnregisteredTreeWalkingTests({ root, links, nonScanners });
   for (const test of missing) {
-    // Loads TypeScript, so only when there is something to judge.
-    const { listsOnlyOwnTemporaryFolders } = await import('./ready/ownTemporaryFolders.mjs');
-    if (!listsOnlyOwnTemporaryFolders(read(root, test))) {
-      found.stops.push(`${test}: lists files and is not in ${LINKS}. Fix: if it reads the repository, add it under "links" with the paths it reads; if it lists only folders its own cases make, add it under "nonScanners" and say so`);
-    } else if (fix) {
-      writeFileSync(path, withNonScanner(readFileSync(path, 'utf8'), test, 'Lists only temporary folders its own cases make.'));
-      found.fixed.push(`${test}: registered under "nonScanners" in ${LINKS}; it lists only temporary folders its own cases make.`);
-    } else found.stops.push(`${test}: lists its own temporary folders and is not in ${LINKS}. Fix: node scripts/ready.mjs --fix`);
+    found.stops.push(`${test}: lists files and is not in ${LINKS}. Fix: if it reads the repository, add it under "links" with the paths it reads; if it lists only folders its own cases make, add it under "nonScanners" and say so`);
   }
   const registered = [...links, ...nonScanners].map(entry => entry.test);
   for (const test of new Set(registered.filter((name, at) => registered.indexOf(name) !== at))) found.stops.push(`${LINKS}: ${test} is listed twice. Fix: remove one entry`);
   for (const test of new Set(registered.filter(name => !existsSync(join(root, name))))) found.stops.push(`${LINKS}: ${test} does not exist. Fix: remove or rename its entry`);
   for (const { test } of nonScanners) {
-    if (existsSync(join(root, test)) && !isTreeWalkingTestSource(read(root, test))) found.stops.push(`${LINKS}: ${test} no longer lists files. Fix: remove its "nonScanners" entry`);
+    if (!existsSync(join(root, test))) continue;
+    const source = read(root, test);
+    if (!isTreeWalkingTestSource(source)) found.stops.push(`${LINKS}: ${test} no longer lists files. Fix: remove its "nonScanners" entry`);
+    else if (listsOnlyOwnTemporaryFolders(source)) found.stops.push(`${LINKS}: ${test} lists only its own temporary folders and needs no "nonScanners" entry. Fix: remove its "nonScanners" entry`);
   }
   const tracked = zeroed(git(root, 'ls-files', '-z'));
   for (const { test, include, exclude } of links) {
@@ -292,7 +274,7 @@ export async function checkReady({ root, base = 'origin/main', fix = false, run 
     return all;
   }
   const changed = changedFiles(root, base);
-  add(await folderListingTests(root, fix));
+  add(folderListingTests(root));
   add(await changedText(root, changed));
   add(await editorSourceList(root));
   const records = edgeRecords(root);
