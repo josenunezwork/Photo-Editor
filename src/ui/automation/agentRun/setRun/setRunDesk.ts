@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 
 import type { SetRow } from '@/lib/automation/askSet/types';
+import { FEWEST_ASKS } from '@/lib/automation/askSet/sideBySide';
 import { chainCan, engineAsk } from '@/lib/automation/generalImage/chainClient';
 import { decodeBlobToImageData } from '@/lib/export/exportFormats';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -25,9 +26,9 @@ export async function lookWhatIsHere(): Promise<void> {
 }
 
 async function tools(): Promise<SetTools> {
-  const [box, { default: page }] = await Promise.all([boxHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]);
+  const [box, { default: page }] = await Promise.all([boxHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]), { asks = FEWEST_ASKS } = await chainCan();
   if (!box) throw new Error('This app has no box for programs.');
-  return { box, page, ask: ({ page: rules, pictures, words }, signal) => engineAsk({ for: 'steer', model: 'small', page: rules, words, pictures }, signal) };
+  return { box, page, asks, ask: ({ page: rules, pictures, words }, signal) => engineAsk({ for: 'steer', model: 'small', page: rules, words, pictures }, signal) };
 }
 
 const THUMB = 512;

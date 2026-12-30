@@ -4,6 +4,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { howEven, measureSetPhoto, standsOut, usualOf } from './measure';
 import { evenLightOf, knowPhoto, roomAround, withoutFalseHoles } from './photoFacts';
+import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
 import { runSet } from './runSet';
 import { threeThatDiffer } from './three';
 import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts } from './types';
@@ -147,5 +148,35 @@ describe('the product alone', () => {
   });
   it('gets a little room, and goes to the end of the photo when it nearly lies there', () => {
     expect(roomAround({ left: 6, top: 40, right: 100, bottom: 90 }, { width: wide, height: tall })).toEqual({ left: 0, top: 34, right: 106, bottom: 96 });
+  });
+});
+
+describe('a set side by side', () => {
+  it('asks about the same parts in whatever order the photos are ready', async () => {
+    const names = ['a', 'b', 'c', 'd', 'e', 'f'], parts: string[] = [], { all, ready } = partsInOrder(names, 2, (name) => name !== 'b', (part) => { parts.push(part.join('')); return Promise.resolve(); });
+    for (const name of ['d', 'a', 'f', 'b']) ready(name);
+    expect(parts).toEqual([]);
+    ready('c');
+    expect(parts).toEqual(['ac']);
+    ready('e');
+    await all();
+    expect(parts).toEqual(['ac', 'de', 'f']);
+  });
+  it('lets one in at a time where it matters, and is not held up by one that never comes', async () => {
+    const turns = oneAfterAnother(), first = turns(), never = turns(), second = turns(), seen: string[] = [];
+    await first.turn();
+    const waits = second.turn().then(() => { seen.push('second'); });
+    never.end();
+    await Promise.resolve();
+    expect(seen).toEqual([]);
+    first.end();
+    await waits;
+    expect(seen).toEqual(['second']);
+  });
+  it('never does less than before, and leaves a small Mac its memory', () => {
+    const GB = 1024 ** 3;
+    expect(sideBySide(4, 8 * GB)).toEqual({ cuts: 2, threads: 1, asks: 4 });
+    expect(sideBySide(18, 48 * GB)).toEqual({ cuts: 4, threads: 3, asks: 6 });
+    expect(sideBySide(30, 96 * GB)).toEqual({ cuts: 8, threads: 3, asks: 12 });
   });
 });

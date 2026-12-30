@@ -7,7 +7,7 @@ import { sha256Bytes } from '@/lib/automation/core/digest';
 import { isRecord } from '@/lib/guards';
 import { engineLink } from '@/lib/shell/engineOffer';
 
-export interface ChainCan { readonly ask: boolean; readonly paint: boolean; readonly say: string }
+export interface ChainCan { readonly ask: boolean; readonly paint: boolean; readonly say: string; /** Questions it takes at once; an engine that does not say takes four. */ readonly asks?: number }
 
 const EVERY_MS = 1500, ASK_MS = 300_000, SEND_MS = 120_000, GET_MS = 60_000;
 /** So long nothing may be heard of the engine before the page gives up waiting. The engine goes on. */
@@ -65,7 +65,7 @@ const viewOf = ({ data }: Pixels): Uint8Array<ArrayBuffer> => new Uint8Array(dat
 export async function chainCan(signal: AbortSignal = new AbortController().signal): Promise<ChainCan> {
   try {
     const got = await (await gateway())('chain/can', null, signal, GET_MS);
-    if (isRecord(got) && typeof got.ask === 'boolean' && typeof got.paint === 'boolean' && typeof got.say === 'string') return { ask: got.ask, paint: got.paint, say: got.say };
+    if (isRecord(got) && typeof got.ask === 'boolean' && typeof got.paint === 'boolean' && typeof got.say === 'string') return { ask: got.ask, paint: got.paint, say: got.say, ...(typeof got.asks === 'number' && got.asks >= 1 ? { asks: Math.floor(got.asks) } : {}) };
     return { ask: false, paint: false, say: 'The engine gave no answer that can be read. Restart it.' };
   } catch (error) {
     signal.throwIfAborted();

@@ -6,16 +6,15 @@ import { isRecord } from '@/lib/guards';
 
 import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
 import { measureSetPhoto } from './measure';
-import { knowCut, type KnowAsk } from './knowCut';
+import type { KnowAsk } from './knowCut';
 import type { KnownPhoto } from './photoFacts';
 import { unpackCut, type KeptCut } from './keptCuts';
-import type { CutHands } from './productCut';
 import { places, type SideBySide } from './sideBySide';
-import type { Box, Own, PhotoFacts, Pixels, RunOne, SetPorts } from './types';
+import type { PhotoFacts, Pixels, RunOne, SetPorts } from './types';
 import { SOFT_WORDS, whyNot } from './words';
 
 export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
-export interface SetHands extends CutHands {
+export interface SetHands {
   readonly box: ProgramBoxPort;
   /** Tells the bytes of this photo apart from those of any other. */
   readonly print: (name: string) => Promise<string>;
@@ -28,8 +27,8 @@ export interface SetHands extends CutHands {
   readonly ask: SetPorts['ask'];
   readonly record: SetPorts['record'];
   readonly unread?: (name: string, error: unknown) => void;
-  /** Cuts a photo out and measures it somewhere else, several at once: in workers, or in processes of their own. Without it that is done here, one after another. */
-  readonly know?: (ask: KnowAsk, photo: () => Promise<Pixels>, signal: AbortSignal) => Promise<KeptCut>;
+  /** Cuts a photo out and measures it (`knowCut`), several at once: in workers, or in processes of their own. */
+  readonly know: (ask: KnowAsk, photo: () => Promise<Pixels>, signal: AbortSignal) => Promise<KeptCut>;
   readonly atOnce?: SideBySide;
   /** Cuts made before in this window: after a stop none is made twice. */
   readonly cuts?: Map<string, KeptCut>;
@@ -58,10 +57,9 @@ function laidOver(picture: Pixels, laid: { readonly width: number; readonly heig
 }
 
 export function setPorts(hands: SetHands): SetPorts {
-  const { timed } = hands, cuts = hands.cuts ?? new Map<string, KeptCut>(), pending = new Map<string, Promise<KeptCut>>(), here = places(1);
+  const { timed } = hands, cuts = hands.cuts ?? new Map<string, KeptCut>(), pending = new Map<string, Promise<KeptCut>>();
   /** The program box takes one program at a time. */
   const inBox = places(1);
-  const cutHere: NonNullable<SetHands['know']> = async (ask, photo, signal) => { const all = await photo(); return here(() => timed('cutting', () => knowCut(all, ask, hands, signal))); };
   const load = (name: string): Promise<Pixels> => timed('reading', () => hands.load(name));
   const kept = async (name: string, how: KnowAsk['how'], signal: AbortSignal): Promise<KeptCut> => {
     const { box, near } = how, print = await hands.print(name), id = `${print}${box ? `-${[box.left, box.top, box.right, box.bottom].join('-')}${near ? '-near' : ''}` : ''}${how.even ? ' even' : ''}${how.solid ? ' solid' : ''}`, before = cuts.get(id);
@@ -69,7 +67,7 @@ export function setPorts(hands: SetHands): SetPorts {
     if (before) return { ...before, facts: { ...before.facts, name } };
     const under = pending.get(id);
     if (under) return under.then((one) => ({ ...one, facts: { ...one.facts, name } }));
-    const ask = { name, print, how }, photo = (): Promise<Pixels> => load(name), making = (hands.know ? timed('cutting', () => hands.know!(ask, photo, signal)) : cutHere(ask, photo, signal)).then((made) => { cuts.set(id, made); return made; }).finally(() => { pending.delete(id); });
+    const ask = { name, print, how }, photo = (): Promise<Pixels> => load(name), making = timed('cutting', () => hands.know(ask, photo, signal)).then((made) => { cuts.set(id, made); return made; }).finally(() => { pending.delete(id); });
     pending.set(id, making);
     return making;
   };

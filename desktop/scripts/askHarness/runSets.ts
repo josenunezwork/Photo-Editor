@@ -19,12 +19,11 @@ import { openBox } from './boxPort';
 import { answersIn, askClaude, takeSecrets } from './chainPorts';
 import { knowAside, readSetPhoto } from './knowAside';
 import { Purse } from './purse';
-import { cutterIn } from './setCuts';
 
 const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { photos: { type: 'string' }, out: { type: 'string' }, wishes: { type: 'string' }, only: { type: 'string' }, answers: { type: 'string' }, masks: { type: 'string' }, effort: { type: 'string', default: 'low' }, asker: { type: 'string' }, cap: { type: 'string', default: '0' } } });
 if (!args.photos || !args.out || !args.wishes) throw new Error('It needs --photos, --out and --wishes.');
 const env = takeSecrets(), photos = resolve(args.photos), out = resolve(args.out), wishes = JSON.parse(readFileSync(args.wishes, 'utf8')) as Record<string, string>, only = args.only?.split(',');
-const page = readFileSync('src/lib/automation/programBox/kit/PAGE.md', 'utf8'), memory = answersIn(resolve(args.answers ?? join(out, 'answers'))), masks = resolve(args.masks ?? join(out, 'masks')), cutter = cutterIn(masks), aside = knowAside(masks), box = await openBox();
+const page = readFileSync('src/lib/automation/programBox/kit/PAGE.md', 'utf8'), memory = answersIn(resolve(args.answers ?? join(out, 'answers'))), masks = resolve(args.masks ?? join(out, 'masks')), aside = knowAside(masks), box = await openBox();
 const claude = askClaude({ asker: args.asker ? resolve(args.asker) : null, env, desk: join(out, 'asked'), effort: args.effort, purse: new Purse(join(out, 'spent.jsonl'), { claude: Number(args.cap), pictures: 0 }) });
 const hash = (...parts: readonly (string | Uint8Array)[]): string => { const sum = createHash('sha256'); for (const part of parts) sum.update(part); return sum.digest('hex').slice(0, 24); };
 const bytesOf = ({ data }: Pixels): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
@@ -44,7 +43,6 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
     box: box.port, timed, hash: (words) => hash(words).slice(0, 8),
     print: (name) => Promise.resolve(hash(readFileSync(join(photos, set, name)))),
     load: (name) => Promise.resolve(readSetPhoto(join(photos, set, name))),
-    cover: (picture, key) => cutter.cover(picture, key),
     atOnce: aside.atOnce, know: (ask, _photo, signal) => aside.know(join(photos, set, ask.name), ask, signal),
     unread: (name, error) => { console.error(set, name, String(error).slice(0, 160)); },
     async keep(name, print, picture, alone) {
@@ -92,5 +90,5 @@ for (const set of readdirSync(photos).filter((name) => wishes[name] !== undefine
     for (const { name, state, why } of end.rows) if (state !== 'good') console.log(`   ${basename(name)} ${state}: ${why}`);
   } catch (error) { console.log(`${set}: ${String(error).slice(0, 400)}`); if (stop.signal.aborted) break; }
 }
-aside.close(); cutter.close(); box.close();
+aside.close(); box.close();
 process.exit(0);

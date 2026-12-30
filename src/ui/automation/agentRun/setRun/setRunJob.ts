@@ -16,18 +16,19 @@ import { OBJECT_MODEL_NOT_ALLOWED } from '@/lib/segmentation/objectModelChoice';
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { mostCentsFor, SET_RUN_COPY as COPY } from './setRunCopy';
+import { setCutters } from './setCutters';
 import { setPhotos } from './setRunPhotos';
 import { findSet, forgetSet, saveSet, setRunStore, type SetRow } from './setRunStore';
 
 export const MOST_PHOTOS = 100;
-/** The engine takes four questions at a time. */
-const AT_ONCE = 4;
 
 export interface SetTools {
   readonly box: ProgramBoxPort;
   readonly page: string;
   /** The one way out of the Mac. */
   readonly ask: (ask: SetAsk, signal: AbortSignal) => Promise<{ readonly text: string; readonly usd: number }>;
+  /** Questions the engine takes at a time. */
+  readonly asks: number;
 }
 export interface SetPhoto { readonly name: string; readonly ref: LibraryDocumentRef }
 export interface SetRunView {
@@ -74,7 +75,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
   const paid = (usd: number): void => { set({ usd: view().usd + usd }); if (!isDropped) void remember(); };
 
   async function send(ask: SetAsk, key: string, tool: SetTools): Promise<string> {
-    if (going >= AT_ONCE) await new Promise<void>((next) => { free.push(next); }); else going += 1;
+    if (going >= tool.asks) await new Promise<void>((next) => { free.push(next); }); else going += 1;
     try {
       gone.signal.throwIfAborted();
       const { text, usd } = await tool.ask(ask, gone.signal);
@@ -108,8 +109,8 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     if (row && sentenceOf(row) !== words) await forgetSet(projectId).catch(() => undefined);
     if (row?.words === what) set({ usd: Math.max(view().usd, row.usd) });
     await remember();
-    const [tool, { setPorts }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('@/lib/automation/cutTool/samCutFinder')]), sam = await samCutFinder(), ports = setPorts({
-      ...files, cuts, sam, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
+    const [tool, { setPorts }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('@/lib/automation/cutTool/samCutFinder')]), { atOnce, close, know } = await setCutters(await samCutFinder()), ports = setPorts({
+      ...files, cuts, know, atOnce: { ...atOnce, asks: tool.asks }, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
       // Without the model no photo can be cut out: that is no fault of the photos, and nothing is asked for them.
       unread: (_name, error) => { if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) { hasNoModel = true; stop.abort(error); } },
       record: {
@@ -117,7 +118,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
         put: (key, one) => store.putRun(key, one),
       },
     });
-    const end = await orStopped(runSet({ words, files: photos.map(({ name }) => name), lists: [] }, tool.page, ports, signal, (event) => { if (!signal.aborted) heard(event); }), signal);
+    const end = await orStopped(runSet({ words, files: photos.map(({ name }) => name), lists: [] }, tool.page, ports, signal, (event) => { if (!signal.aborted) heard(event); }), signal).finally(close);
     set({ show: 'ended', end, step: '' });
   }
 
