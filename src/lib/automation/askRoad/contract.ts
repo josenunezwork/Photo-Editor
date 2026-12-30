@@ -5,6 +5,7 @@
 import type { ChainPorts, Box, ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import type { Side } from '@/lib/automation/askChain/wholeness';
 import type { CutAsk, cutOut } from '@/lib/automation/cutTool/cutOut';
+import type { sureCut } from '@/lib/automation/cutTool/sureCut';
 
 import type { BoughtOutlines } from './boughtOutlines';
 
@@ -15,6 +16,8 @@ export interface ToolPorts {
   readonly sam?: CutAsk['sam'];
   /** The same cutting tool away from the window, where there is a window to keep free. */
   readonly cut?: typeof cutOut;
+  /** The last check of a free cut, away from the window. */
+  readonly sure?: typeof sureCut;
   /** Asks the image model: paid, and never twice for one question. Absent without a key. */
   readonly paint?: ChainPorts['paint'];
   /** Outlines of this photo that are paid for already in this wish. */

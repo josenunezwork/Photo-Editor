@@ -77,6 +77,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/areaMask.worker.js': background('marking an area in Ask'),
   'worker-lazy/cover.worker.js': background('cutting a thing out in Ask'),
   'worker-lazy/cutOut.worker.js': background('cutting a thing out in Ask'),
+  'worker-lazy/sureCut.worker.js': background('checking the edge of a thing cut out in Ask'),
   'worker-lazy/knowCut.worker.js': background('cutting out the photos of a set in Ask'),
   'canvas-extension-lazy/*': background('Ask edits that reach past the canvas edge'),
   'worker-lazy/refinement.worker.js': background('the selection refinement panel'),
