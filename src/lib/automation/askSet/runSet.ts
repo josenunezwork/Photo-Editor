@@ -9,9 +9,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { wrapped } from './kit';
 import { howEven, standsOut, usualOf, type Evenness, type Trait } from './measure';
-import { looksSheet, photosSheet } from './sheets';
+import { looksSheet, onStrong, photosSheet } from './sheets';
 import { threeThatDiffer } from './three';
-import type { Own, PhotoFacts, Pixels, RunOne, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
+import type { Box, Own, PhotoFacts, Pixels, RunOne, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
 import { LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
 
 /** Raised when the cut, the light or the helpers give another picture than before, so that no result of an older app is taken for one of this. */
@@ -35,6 +35,14 @@ async function each<T, R>(all: readonly T[], most: number, work: (one: T, at: nu
 }
 const inParts = <T>(all: readonly T[], most: number): T[][] => Array.from({ length: Math.ceil(all.length / most) }, (_, n) => all.slice(n * most, (n + 1) * most));
 const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+/** The device's own cut is whole and lies where the box is. */
+function isFoundAt({ facts, height, not, width }: PhotoFacts, box: Box): boolean {
+  if (!facts || (not !== null && not !== 'text')) return false;
+  const one = { left: facts.box.left * width, top: facts.box.top * height, right: facts.box.right * width, bottom: facts.box.bottom * height }, size = (b: Box): number => Math.max(0, b.right - b.left) * Math.max(0, b.bottom - b.top);
+  const both = size({ left: Math.max(one.left, box.left), top: Math.max(one.top, box.top), right: Math.min(one.right, box.right), bottom: Math.min(one.bottom, box.bottom) });
+  return both > (size(one) + size(box) - both) * 0.75;
+}
 
 export async function runSet({ files, lists, words }: SetJob, page: string, ports: SetPorts, signal: AbortSignal, tell: (event: SetEvent) => void = () => undefined): Promise<SetEnd> {
   const goesOn = (): void => { if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
@@ -64,14 +72,15 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   /** What one photo needs for itself, said by somebody who sees it, and what came of it so far. */
   const askOwn = async (name: string, why: string): Promise<ReturnType<typeof ownIn>> => {
     const photo = known.get(name)!, was = made.get(name), small = await ports.small({ name }, OWN_EDGE);
-    return ownIn(await ports.ask({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, signal), photo, photo.width / small.width);
+    return ownIn(await ports.ask({ for: 'own', page: OWN_PAGE, words: `The product: ${sorted.get(name)!.what}. The first picture is the photo, ${small.width.toString()} by ${small.height.toString()} pixels${was ? '; the second is what was cut out of it, on a strong color that shows its holes; the third is what came out' : ''}. What is wrong: ${why}.`, pictures: [small, ...(was ? [onStrong(await ports.small({ aloneIn: was.made.kept }, OWN_EDGE)), await ports.small({ kept: was.made.kept }, OWN_EDGE)] : [])] }, signal), photo, photo.width / small.width);
   };
   // One thing among others gets its box before anything else: its size counts for the size of all.
   const amid = readable.filter((name) => sorted.get(name)!.is === 'amid' && !leave.has(name));
   await each(amid, AT_ONCE, async (name) => {
     goesOn();
     const said = await askOwn(name, 'other things are around it');
-    if (said && 'own' in said && said.own.box) owns.set(name, { box: said.own.box, near: true }); else leave.set(name, said && 'leave' in said ? said.leave : whyNot('look'));
+    // What the device found by itself is that very thing: then its cut is the better one, as it saw all around it.
+    if (said && 'own' in said && said.own.box) { if (!isFoundAt(known.get(name)!, said.own.box)) owns.set(name, { box: said.own.box, near: true }); } else leave.set(name, said && 'leave' in said ? said.leave : whyNot('look'));
   });
   for (const name of amid.filter((one) => owns.has(one))) {
     goesOn();
@@ -148,8 +157,8 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
   await each([...toMend], AT_ONCE, async ([name, why]) => {
     goesOn();
     const said = await askOwn(name, why);
-    // A box for one thing among others stays until another one is given.
-    if (said && 'own' in said) { owns.set(name, { ...owns.get(name), ...said.own }); again.push(name); tell({ kind: 'again', name, why }); return; }
+    // A box for one thing among others stays until another one is given; that one gets room around it, or it would come to the same.
+    if (said && 'own' in said) { owns.set(name, said.own.box ? said.own : { ...owns.get(name), ...said.own }); again.push(name); tell({ kind: 'again', name, why }); return; }
     if (!made.has(name)) leave.set(name, said?.leave ?? why);
   });
   // In the order of the photos, whichever answer came first.
