@@ -1,13 +1,16 @@
 # Photo tools
 
-They work outside this program and are remembered: when you write it again, a step with the same words and places is there already and costs nothing.
+These work outside this program and are remembered: written again with the same words and places, a step costs nothing.
 `seen(photo, [left, top, right, bottom])` → that box in the photo's real pixels; also a point `[x, y]`. You give pixels of the small picture of that photo beside this text, just as you see them there; it does the reckoning
 `await cutOut(photo, 'the jar with its lid', seen(photo, [120, 80, 340, 300]))` → that thing alone, with its own pixels, where it lies (`left top width height`), and `foot`, the y on which it stands. The box holds all of it and some ground on every side; the words say which thing it is and what belongs to it, and never name its ground. Free, or 6 cents when its edge is hard, and those only once: for the same thing in other words or another box the same edge comes back. It throws when the thing cannot be had whole
 `traced(photo, 'the blouse', seen(photo, [[x, y], [x, y], …]))` → the same, along your own outline, free: 12 to 60 points close round it, going round what does not belong to it. The colors on both sides find the edge near your line, so mend nothing pixel by pixel. Only when `cutOut` refused it, or for a part of a thing
-`await imagine(photo, 'Take away the hand and its shadow. …', {keep: [jar], see: [other], at: seen(photo, […])})` → the photo, as large as it was, with only that change; every other pixel stays the real one. An image model draws it from your words, for about 6 cents: one call for all that changes in a photo, none where the kit can do it. Say what goes, what comes, what is to be seen there instead, and what stays exactly where it is and as it is. It meets no `#color` and no exact size, and writes no lettering.
- `keep`: things that cutOut gave of this very photo; they stay to the pixel though the change goes right up to them. `see`: up to 4 other photos it must look at, for a thing or a color in them. `at`: only this place is sent and changed: a small thing in a large photo, or one bad place of a picture that imagine gave. Clear parts of a picture are drawn, too: so a photo gets wider
+- Cut and place: `newGround(photo, thing, color, {on})` `stand(thing, {centerX, foot, height})` `tallest(thing)` `shadow(thing, {on})` `arrange(things, {left, top, right, bottom, columns, gap, same, heights})` `straight(photo, corners, {width, height})`
+- Light and color: `recolor(photo, thing, color, {keep})` `inLight(thing, photo)`
+- Take away and add: `await clear(photo, what, {keep})` `await imagine(photo, words, {keep, see, at})`
+A photo that is changed keeps its own size, unless another was named. Reckon places from what the things measure, and leave at least 4 % of the picture free at every edge.
 
-**Setting things.** Pictures with `left top`, ready for doc.add
+## Cut and place
+Pictures with `left top`, ready for doc.add:
 `stand(thing, {centerX, foot, height})` as tall as that, or `width`; its lowest point lies on y = foot
 `newGround(photo, thing, '#f2f2f0')` → the finished picture: that photo on a new even ground, with a soft shadow, the thing exactly where and as large as it was. `thing`: what cutOut gave of it, or a list. `{on: 'wall'}` for what hangs or lies flat seen from above, `{on: false}` for no shadow. Where the photo cuts the thing off (`thing.cutOff` names the sides) it stays at that edge, and `answer` says so. This is the way for every new ground, unless the wish names another size, place or frame
 `stand(thing)` without numbers leaves it where and as large as it is
@@ -15,26 +18,10 @@ They work outside this program and are remembered: when you write it again, a st
 `shadow(thing)` the soft shadow of a thing that stands or lies there; add it before the thing. Never draw a shadow on a plain ground with imagine · `shadow(thing, {on: 'wall'})` of one that hangs
 `arrange(things, {left, top, right, bottom, columns, gap, same, heights})` in rows in that space, as large as it allows, each row on one line, none touching. `same: true` all equally tall; `heights: [24, 9]` as tall as they really are to each other
 `straight(photo, [top left, top right, bottom right, bottom left], {width, height})` a flat thing (card, book, frame, sheet) by its corners, seen from the front. What lies over it must go before, with imagine
-`await clear(photo, what, {keep: [others]})` → the photo without that thing, free and never sent anywhere: the ground around it goes on there, with its light, grain, boards and straight edges. `what`: a box, `seen(photo, [120, 80, 340, 300])`, for a small thing that lies free; an outline, `seen(photo, [[x, y], [x, y], …])`, 8 to 40 points close around a larger one; what `cutOut` gave of it; or a list of these, so that all goes in one call. Its shadow and mirror image on the ground go only when they are inside: draw them in, out to where the ground is as light as elsewhere. A thing that the edge of the photo cuts off is marked right up to that edge. `keep`: boxes or outlines of the other things that touch it or stand near, so that nothing of them is copied into the place or lost. It throws and says why, and is never put into a `try`
-`inLight(stand(thing, {…}), photo)` a thing from one photo that is to stand in another photo, not on an even ground: as dim and as warm as things are at that place. Its shadow from what it gives
-`recolor(thing, '#2f6b46')` a thing of one color in another; its light and shade stay, and so do print and metal on it · `recolor(photo, thing, '#2f6b46')` where it stands in the photo; its light and mirror image on the ground change along, so never cut those out
-`recolor(photo, thing, '#2f6b46', {keep: [patch, '#2b3f8c']})` with all on it that is another stuff and stays to the pixel: a patch or label with its lettering, a cord, a strap, each cut out of the photo first with `cutOut` or `traced`; and a print or lettering by its color, about as you see it: its pixels are found for you. What lies beside the thing needs none
-
-**Which way**
-- A thing goes, and behind it lies only ground (paper, wall, table, floor, cloth, sand, sky, water, also across the edge of a table or a skirting board): `clear`. Never copy pixels over it yourself.
-- A thing goes that hides a part of another thing, of a person or of lettering, or something comes or changes: one `imagine`, with `keep` for the goods beside it, but not for a thing that a hand holds.
-- A hand holds the thing and goes: the thing leans just as it was held, and nothing is below it. Never `keep` it. `cutOut` the thing; one `imagine` takes the hand and the thing away and shows a level place to stand on there; read off the small picture how many degrees its foot rises to the right, and lay `turn(thing, degrees)`, without `level`, there with `shadow` and `stand`, as large as it was. A frame on a wall: `imagine` alone, and its words say that it hangs level.
 - A thing alone, also a round one: `cutOut`. `cut` with places read off the small picture is a few pixels off, and a rim of the old ground stays; what `things` gives is rough where a shadow is hard.
 - A new ground, color or shadow changes that alone: `cutOut`, `newGround`. The thing keeps its size, its place and its sharpness, the photo its frame, also where the photo cuts the thing off.
 - A thing put together with others, moved or made larger because the wish says so: `cutOut`, a `fill` of that color, `shadow`, `stand`. So it stays the real one.
-- One thing in place of another, or like the one in another photo: `imagine` with `see`.
-- A part alone in a new color (stripes, letters, the ground): `change`, each pixel the new color times its own light divided by the mean light of that part. One flat color loses ribs, folds and the shadow.
-- A new color: `recolor`, never `imagine`, and what the wish says stays on the thing goes into `keep`. One thing in several colors: `recolor` for each, then the whole pictures side by side.
-- Wider or taller than the photo: `widen` where its ground is even; else an empty file of that size, the photo in it so large that all that matters is whole, `imagine` for the clear parts, lettering last.
 - Something covers a part of a thing you need whole: `imagine` it away first, then `cutOut` from that picture.
-- Words, numbers and prices are `words(…)`, exactly as the person or the list has them, large enough to read, with room to every edge.
-A photo that is changed keeps its own size, unless another was named. Reckon places from what the things measure, and leave at least 4 % of the picture free at every edge.
-
 ```js
 const photo = await readPicture('table.jpg'), jar = await cutOut(photo, 'the black jar with its lid', seen(photo, [210, 90, 420, 330]));
 savePicture(newGround(photo, jar, '#f2f2f0'), 'jar.png');
@@ -46,3 +33,23 @@ doc.add(shadow(at), {name: 'Shadow'}); doc.add(at, {name: 'Jar'});
 doc.add(title, {name: 'Title', left: Math.round(600 - title.width / 2), top: 1060});
 savePicture(doc.draw(), 'jar-1200.png');
 ```
+
+## Light and color
+`inLight(stand(thing, {…}), photo)` a thing from one photo that is to stand in another photo, not on an even ground: as dim and as warm as things are at that place. Its shadow from what it gives
+`recolor(thing, '#2f6b46')` a thing of one color in another; its light and shade stay, and so do print and metal on it · `recolor(photo, thing, '#2f6b46')` where it stands in the photo; its light and mirror image on the ground change along, so never cut those out
+`recolor(photo, thing, '#2f6b46', {keep: [patch, '#2b3f8c']})` with all on it that is another stuff and stays to the pixel: a patch or label with its lettering, a cord, a strap, each cut out of the photo first with `cutOut` or `traced`; and a print or lettering by its color, about as you see it: its pixels are found for you. What lies beside the thing needs none
+- A part alone in a new color (stripes, letters, the ground): `change`, each pixel the new color times its own light divided by the mean light of that part. One flat color loses ribs, folds and the shadow.
+- A new color: `recolor`, never `imagine`, and what the wish says stays on the thing goes into `keep`. One thing in several colors: `recolor` for each, then the whole pictures side by side.
+
+## Take away and add
+`await imagine(photo, 'Take away the hand and its shadow. …', {keep: [jar], see: [other], at: seen(photo, […])})` → the photo, as large as it was, with only that change; every other pixel stays the real one. An image model draws it from your words, for about 6 cents: one call for all that changes in a photo, none where the kit can do it. Say what goes, what comes, what is to be seen there instead, and what stays exactly where it is and as it is. It meets no `#color` and no exact size, and writes no lettering.
+ `keep`: things that cutOut gave of this very photo; they stay to the pixel though the change goes right up to them. `see`: up to 4 other photos it must look at, for a thing or a color in them. `at`: only this place is sent and changed: a small thing in a large photo, or one bad place of a picture that imagine gave. Clear parts of a picture are drawn, too: so a photo gets wider
+`await clear(photo, what, {keep: [others]})` → the photo without that thing, free and never sent anywhere: the ground around it goes on there, with its light, grain, boards and straight edges. `what`: a box, `seen(photo, [120, 80, 340, 300])`, for a small thing that lies free; an outline, `seen(photo, [[x, y], [x, y], …])`, 8 to 40 points close around a larger one; what `cutOut` gave of it; or a list of these, so that all goes in one call. Its shadow and mirror image on the ground go only when they are inside: draw them in, out to where the ground is as light as elsewhere. A thing that the edge of the photo cuts off is marked right up to that edge. `keep`: boxes or outlines of the other things that touch it or stand near, so that nothing of them is copied into the place or lost. It throws and says why, and is never put into a `try`
+- A thing goes, and behind it lies only ground (paper, wall, table, floor, cloth, sand, sky, water, also across the edge of a table or a skirting board): `clear`. Never copy pixels over it yourself.
+- A thing goes that hides a part of another thing, of a person or of lettering, or something comes or changes: one `imagine`, with `keep` for the goods beside it, but not for a thing that a hand holds.
+- A hand holds the thing and goes: the thing leans just as it was held, and nothing is below it. Never `keep` it. `cutOut` the thing; one `imagine` takes the hand and the thing away and shows a level place to stand on there; read off the small picture how many degrees its foot rises to the right, and lay `turn(thing, degrees)`, without `level`, there with `shadow` and `stand`, as large as it was. A frame on a wall: `imagine` alone, and its words say that it hangs level.
+- One thing in place of another, or like the one in another photo: `imagine` with `see`.
+- Wider or taller than the photo: `widen` where its ground is even; else an empty file of that size, the photo in it so large that all that matters is whole, `imagine` for the clear parts, lettering last.
+
+## Text and layout
+- Words, numbers and prices are `words(…)`, exactly as the person or the list has them, large enough to read, with room to every edge.

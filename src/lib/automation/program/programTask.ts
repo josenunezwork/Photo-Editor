@@ -8,7 +8,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { isList, MOST_SEEN } from '@/lib/automation/programBox/manyNames';
 import { asData, quoted, signsOf } from '@/lib/automation/programBox/seenWords';
 
-import { needsOf, writerPage } from './writerPage';
+import { leftOut, needsOf, writerPage } from './writerPage';
 
 /** Programs a wish may cost before one of them comes to an answer: the first, and two mends. */
 export const PROGRAMS_FOR_A_WISH = 3;
@@ -79,8 +79,8 @@ const partOf = (text: string, most: number): string => (text.length <= most ? te
 export function promptFor(page: string, task: ProgramTask, earlier: readonly EarlierTry[], triesLeft: number, answered: readonly number[] = [], base: number | null = null): string {
   const { about, allFiles, answers = [], keepsPictures = false, pictures: given, reply, words } = task, shown = shownOf(given, earlier);
   const isCheck = earlier.length > 0 && answered.at(-1) === earlier.length, several = answered.length > 1;
-  // What stopped may have missed a command that this wish's page does not name.
-  const known = earlier.some(({ happened }) => happened.startsWith(STOPPED)) ? page.trim() : writerPage(page, needsOf(task));
+  // What stopped may have missed a command that this wish's page does not explain. The page itself stays the same for all of a wish, so that it is paid once.
+  const needs = needsOf(task), known = writerPage(page, needs), rest = earlier.some(({ happened }) => happened.startsWith(STOPPED)) ? leftOut(page, needs) : '';
   const sheetOf = (index: number): string => {
     const some = shown[index]!, first = given + shown.slice(0, index).flat().length + 1, missing = earlier[index]!.pictures.length - some.length, names = some.flatMap(({ shows }) => shows ?? []);
     return `${some.length === 0 ? '' : `\nIts ${some.length === 1 ? 'sheet is' : 'sheets are'} ${called(first, some.length)} beside this text${names.length === some.length ? `: ${names.join('; ')}` : ''}.`}${missing > 0 ? `\nFor want of room ${missing.toString()} of its pictures ${missing === 1 ? 'is' : 'are'} not shown.` : ''}`;
@@ -91,6 +91,7 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
   const text = (): string => [
     known,
     '# Your task',
+    ...(rest ? [`There are these commands, too:\n${rest}`] : []),
     `A person who runs a small shop says: ${quoted(words)}`,
     ...answers.map(({ asked, said }) => `You asked: “${asData(asked)}” They said: “${said}”`),
     ...(reply === undefined ? ['They read only `say`: the whole answer stands in it, in plain words.'] : [`What they expect back: ${reply}. A bare answer goes into \`value\`, in just that form.${/\bpictures?\b/iu.test(reply) ? ' A picture is a .png or .jpg, not a .psd.' : ''}${/^a list\b/iu.test(reply) ? ' A list is an array: [\'one\', \'two\'].' : ''}`]),
