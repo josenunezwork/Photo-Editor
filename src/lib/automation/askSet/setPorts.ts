@@ -34,7 +34,7 @@ export interface SetHands extends CutHands {
   readonly timed: <T>(step: SetStep, work: () => Promise<T>) => Promise<T>;
 }
 
-const ALONE = 640;
+const ALONE = 640, ANEW = 'It was cut out anew. Look at every part of it.';
 /** Small copies that wait for their look: a set is looked at a dozen or two behind the cutting. */
 const VIEWS = 36;
 /** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
@@ -93,8 +93,9 @@ export function setPorts(hands: SetHands): SetPorts {
     },
     small: async (from, edge) => smaller('name' in from ? await hands.load(from.name) : await hands.kept('kept' in from ? from.kept : from.aloneIn, 'aloneIn' in from), edge),
     ask: (ask, signal) => timed('asking', () => hands.ask(ask, signal)),
-    async look(all, signal) {
-      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words, pictures }, stop)), again = (one: (typeof all)[number]): ReturnType<typeof know> => know(one.name, one.own ?? {}, signal);
+    async look(all, signal, isAgain = false) {
+      // The very same question would be answered from what is kept.
+      const eye: CutEye = ({ page, pictures, words }, stop) => timed('asking', () => hands.ask({ for: 'cut', page, words: isAgain ? `${words}\n${ANEW}` : words, pictures }, stop)), again = (one: (typeof all)[number]): ReturnType<typeof know> => know(one.name, one.own ?? {}, signal);
       const seen = await Promise.all(all.map(async (one) => {
         const id = cutId(await hands.print(one.name), one.own ?? {});
         if (!views.has(id)) keepView(id, await again(one));
