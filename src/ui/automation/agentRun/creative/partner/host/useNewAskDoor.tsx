@@ -7,6 +7,7 @@ import { isOneSimpleChange } from '@/lib/automation/agent/creativePartner/oneSim
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import type { AskBegun } from '@/lib/automation/askFace/askFace';
 import { whichAsk, type WhichAsk } from '@/lib/automation/askFace/whichAsk';
+import { isForThePanel, isWorkOnTheFiles } from '@/lib/automation/generalImage/workOnTheFiles';
 import { localResizeDimensions, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { asksForNoChange } from '@/lib/automation/generalImage/noChangeRequest';
 import { sureCommands } from '@/lib/command/askEditorCommands';
@@ -106,11 +107,15 @@ export function useNewAskDoor(panel: PanelNow) {
       isFollowUp: panel.hasOwnWork() || isAssignmentStageActiveV1(view?.execution ?? 'idle') || decision !== undefined && decision !== 'keep-review' && decision !== 'partial' || getAskAreaRawState().pendingRequest !== null,
       hasMarkOrImage: open !== null && (isAskMarkedArea(resolveActiveAskArea(open)) || peekAskReference(open.id, text) !== null),
       isServedHere: open !== null && isOneSimpleChange(text) && (panel.servesHere(text) || askFrameGoesToCard(text) || Boolean(resize && localResizeDimensions(resize, open))),
-      namesItsOwnWay: isExplicitImageEngineRequest(text) || asksForNoChange(text) || isUndressingWish(text) || sureCommands(panel.commands(), text).length > 0
+      namesItsOwnWay: isExplicitImageEngineRequest(text) || (open === null ? isForThePanel(text) : asksForNoChange(text)) || isUndressingWish(text)
+        // On a project's page a tool of the editor (Canvas Size for "a frame around each photo") has no photo to work on.
+        || sureCommands(panel.commands(), text).some(({ enabled }) => open !== null || enabled)
         || open !== null && (readInPlaceWish(text) !== null || hasNamedLayerAskOffer(open, panel.commands(), text)
           || isOnDeviceFollowUp(text, false, []) || splitKeepUndoPrefix(text) !== null || askPhotoReuseRequest(text) !== null),
     });
   };
+  /** On a project's page: work with its photos that the panel would call no photo edit, while the new Ask can take it. */
+  const takesWork = (text: string): boolean => isOn && photo === null && isWorkOnTheFiles(text) && which(text) !== 'earlier';
   const photosOfProject = (): readonly LibraryDocumentRef[] => { const { photos, project } = panel.photosMeant(), chosen = new Set(photos.map(({ id }) => id)); return project?.documents.filter(({ id }) => chosen.has(id)) ?? []; };
   const actions = useCanvasActions(), isNew = useProgramBoxWindow(state => state.isNew), /** The words now in the box go to the bar, and its line says so. */ [goes, setGoes] = useState(false), [looked, setLooked] = useState<Looked | null>(null), [visits, setVisits] = useState(0), lineIsAsked = useRef(false), /** What stands under the box right now, in words the person can read. */ named = useRef<Looked | null>(null), hasLooked = useRef(false);
   const document = useEditorStore(state => (goes && photo !== null ? state.document : null)), of = !goes ? null : photo !== null ? document : printOf(photosOfProject()), isCurrent = looked !== null && looked.of === of;
@@ -146,7 +151,7 @@ export function useNewAskDoor(panel: PanelNow) {
   const open = (text: string, given: readonly File[] | null, begun: AskBegun | null = null): void => { named.current = null; openProgramForWish(text, given, begun); panel.emptyBox(text); };
 
   return {
-    isOn, which,
+    isOn, which, takesWork,
     /** The line under the box while such words stand in it: who gets what with the press. Until it is known, the press only opens the bar. */
     line: (text: string): ReactNode => {
       lineIsAsked.current = !isBarBusy;
