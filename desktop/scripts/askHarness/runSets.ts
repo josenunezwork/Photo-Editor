@@ -42,6 +42,8 @@ process.once('SIGINT', () => { stop.abort(); });
 
 interface Bill { ms: Record<string, number>; asks: Record<string, number>; usd: number; repeated: number; made: number; found: number }
 
+/** The product alone, small, beside each result: for the look at it. */
+const ALONE = 640, aloneOf = (kept: string): string => `${kept}.alone.png`;
 /** How often a box that cuts into the product may grow. */
 const WIDER = 2;
 /** How often the same run is tried again when the box, not the program, gave up: on a busy Mac it stops after some silence. */
@@ -79,7 +81,7 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
       try { return (await know(name, how)).known.facts; } catch (error) { console.error(set, name, String(error).slice(0, 160)); return { name, print: '', width: 0, height: 0, facts: null, product: null, not: 'unread', sides: [] }; }
     },
     small: (from, edge) => {
-      const one = 'kept' in from ? loadHandImage(join(files, from.kept)).photo : load(from.name), by = Math.min(1, edge / Math.max(one.width, one.height));
+      const alone = 'aloneIn' in from ? join(files, aloneOf(from.aloneIn)) : '', one = 'name' in from ? load(from.name) : loadHandImage(alone && existsSync(alone) ? alone : join(files, 'kept' in from ? from.kept : from.aloneIn)).photo, by = Math.min(1, edge / Math.max(one.width, one.height));
       return Promise.resolve(sized({ width: one.width, height: one.height, data: one.data as Uint8ClampedArray<ArrayBuffer> }, { width: Math.max(1, Math.round(one.width * by)), height: Math.max(1, Math.round(one.height * by)) }));
     },
     async ask({ for: what, page: rules, pictures, words }, signal) {
@@ -105,6 +107,10 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
         const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) }, kept = `${name.replace(/\.[^.]*$/u, '')}.${hash(known.facts.print, program, JSON.stringify(own), lies ? 'lies' : '').slice(0, 8)}.jpg`;
         const cover = laid?.kind === 'picture' && isRecord(placed) ? laidOver(picture, laid, Number(placed.left), Number(placed.top)) : null, place = isRecord(placed) && typeof placed.width === 'number' && typeof placed.height === 'number' ? { width: placed.width, height: placed.height } : null;
         await saveHandImage(join(files, kept), made.width, made.height, picture.data, { quality: 92 });
+        if (laid?.kind === 'picture') {
+          const by = Math.min(1, ALONE / Math.max(laid.width, laid.height)), alone = sized({ width: laid.width, height: laid.height, data: new Uint8ClampedArray(laid.bytes) }, { width: Math.max(1, Math.round(laid.width * by)), height: Math.max(1, Math.round(laid.height * by)) });
+          await saveHandImage(join(files, aloneOf(kept)), alone.width, alone.height, alone.data);
+        }
         // The new ground says nothing of the light on the product: that is what the photo's own ground leaves over.
         const facts = cover && measureSetPhoto(picture, cover, place), tint = isRecord(placed) && placed.lit === true ? known.left : known.facts.facts?.tint ?? null;
         return { made: { name, kept, facts: facts && { ...facts, tint } }, say: isRecord(placed) && Number(placed.by) > SOFT ? SOFT_WORDS : '' };

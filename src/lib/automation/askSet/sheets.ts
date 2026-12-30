@@ -20,5 +20,13 @@ function sheet(cells: readonly { readonly picture: Pixels; readonly number: numb
 }
 
 export const photosSheet = (photos: readonly Pixels[]): Pixels => sheet(photos.map((picture, n) => ({ picture, number: n + 1 })), 4, 246);
-/** Before on the left, after on the right; the number stands on both. */
-export const pairsSheet = (pairs: readonly (readonly [Pixels, Pixels])[]): Pixels => sheet(pairs.flatMap(([before, after], n) => [{ picture: before, number: n + 1 }, { picture: after, number: n + 1 }]), 2, 330);
+/** Neither is a color that many things have; of the two the one that the product has less of. */
+const STRONG = [[255, 0, 200], [0, 220, 70]] as const;
+/** On a strong color a hole or a lost part shows, which nobody sees on the light ground of a shop. */
+export function onStrong({ data, height, width }: Pixels): Pixels {
+  const near = STRONG.map((color) => { let count = 0; for (let p = 0; p < data.length; p += 16) if (data[p + 3]! >= 128 && Math.hypot(...color.map((v, c) => v - data[p + c]!)) < 150) count += 1; return count; }), color = STRONG[near[0]! <= near[1]! ? 0 : 1], out = new Uint8ClampedArray(data.length).fill(255);
+  for (let p = 0; p < data.length; p += 4) { const a = data[p + 3]! / 255; for (let c = 0; c < 3; c += 1) out[p + c] = data[p + c]! * a + color[c]! * (1 - a); }
+  return { width, height, data: out };
+}
+/** In each row the photo, what was cut out of it on a strong color, and what came out; the number stands on all three. */
+export const looksSheet = (rows: readonly (readonly [photo: Pixels, alone: Pixels, result: Pixels])[]): Pixels => sheet(rows.flatMap(([photo, alone, result], n) => [photo, onStrong(alone), result].map((picture) => ({ picture, number: n + 1 }))), 3, 330);

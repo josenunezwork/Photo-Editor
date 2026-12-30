@@ -9,7 +9,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { wrapped } from './kit';
 import { howEven, standsOut, usualOf, type Evenness, type Trait } from './measure';
-import { pairsSheet, photosSheet } from './sheets';
+import { looksSheet, photosSheet } from './sheets';
 import { threeThatDiffer } from './three';
 import type { Own, PhotoFacts, Pixels, RunOne, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
 import { LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
@@ -108,8 +108,8 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     const out = new Map<string, Seen>();
     await each(inParts(names, ON_LOOK), AT_ONCE, async (some) => {
       goesOn();
-      const pairs = await Promise.all(some.map(async (name): Promise<readonly [Pixels, Pixels]> => [await ports.small({ name }, OWN_EDGE), await ports.small({ kept: made.get(name)!.made.kept }, OWN_EDGE)]));
-      const said = seenIn(await ports.ask({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'pair')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}. Is each right one right?`, pictures: [pairsSheet(pairs)] }, signal));
+      const shown = await Promise.all(some.map(async (name): Promise<readonly [Pixels, Pixels, Pixels]> => { const { kept } = made.get(name)!.made; return [await ports.small({ name }, OWN_EDGE), await ports.small({ aloneIn: kept }, OWN_EDGE), await ports.small({ kept }, OWN_EDGE)]; }));
+      const said = seenIn(await ports.ask({ for: 'look', page: LOOK_PAGE, words: `The sheet shows ${countNoun(some.length, 'row')}. The products: ${some.map((name, n) => `${(n + 1).toString()}: ${sorted.get(name)!.what}`).join('; ')}. Is each right one right?`, pictures: [looksSheet(shown)] }, signal));
       // Nobody has seen it, so nobody says that it is right.
       for (const [n, name] of some.entries()) out.set(name, said.get(n + 1) ?? { ok: false, see: 'nobody has looked at it', bad: 1 });
     });

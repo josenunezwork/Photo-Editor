@@ -72,8 +72,8 @@ export interface Sorted { readonly is: 'product' | 'person' | 'print' | 'part' |
 export interface SetPorts {
   /** Free, on the device: the product cut out and measured. */
   readonly know: (name: string, how: Pick<Own, 'box' | 'even' | 'solid'>, signal: AbortSignal) => Promise<PhotoFacts>;
-  /** A small picture of the photo, or of what was kept of it (`kept`). */
-  readonly small: (from: { readonly name: string } | { readonly kept: string }, edge: number) => Promise<Pixels>;
+  /** A small picture of the photo, of what was kept of it (`kept`), or of the product alone as it went into that, clear around it (`aloneIn`). */
+  readonly small: (from: { readonly name: string } | { readonly kept: string } | { readonly aloneIn: string }, edge: number) => Promise<Pixels>;
   readonly ask: (ask: SetAsk, signal: AbortSignal) => Promise<string>;
   readonly run: (program: string, name: string, how: { readonly own: Own | null; readonly lies: boolean }, signal: AbortSignal) => Promise<RunOne>;
   readonly record: SetRecord;

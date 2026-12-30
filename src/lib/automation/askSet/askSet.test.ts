@@ -76,7 +76,7 @@ describe('one sentence for a whole set', () => {
   });
   it('gives a photo that came out wrong one more try of its own, and keeps the better one', async () => {
     let looks = 0;
-    const { ports, asked } = desk({ ask: ({ for: what, words }) => { if (what === 'own') return '{"box": [1, 1, 7, 7], "turn": 3}'; if (what !== 'look') return undefined; looks += 1; return looks === 1 ? '[{"n":1,"ok":false,"see":"the handle is missing","bad":3},{"n":2,"ok":true},{"n":3,"ok":true}]' : words.includes('1 pair') ? '[{"n":1,"ok":true}]' : undefined; } });
+    const { ports, asked } = desk({ ask: ({ for: what, words }) => { if (what === 'own') return '{"box": [1, 1, 7, 7], "turn": 3}'; if (what !== 'look') return undefined; looks += 1; return looks === 1 ? '[{"n":1,"ok":false,"see":"the handle is missing","bad":3},{"n":2,"ok":true},{"n":3,"ok":true}]' : words.includes('1 row') ? '[{"n":1,"ok":true}]' : undefined; } });
     // One lot of looks after the other, so that the first answer is for the first three.
     const { rows } = await runSet({ ...job, files: files.slice(0, 3) }, 'page', ports, on());
     expect(asked.filter((one) => one === 'own')).toHaveLength(1); expect(rows[0]).toMatchObject({ state: 'good', kept: '1.jpg.own.jpg', own: { turn: 3 } });

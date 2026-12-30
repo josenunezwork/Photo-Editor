@@ -53,10 +53,23 @@ export function withoutBits(cover: Uint8Array, width: number): { readonly cover:
   return { cover: out, pieces: parts.length - bits.length };
 }
 
+/** For each place of `mask` the share of what is set within `by` steps around it. */
+function shareAround(mask: Uint8Array, wide: number, by: number): Float32Array {
+  const high = mask.length / wide, sums = new Uint32Array((wide + 1) * (high + 1)), out = new Float32Array(mask.length);
+  for (let y = 0; y < high; y += 1) for (let x = 0, row = 0; x < wide; x += 1) { row += mask[y * wide + x]!; sums[(y + 1) * (wide + 1) + x + 1] = sums[y * (wide + 1) + x + 1]! + row; }
+  for (let y = 0; y < high; y += 1) for (let x = 0; x < wide; x += 1) {
+    const l = Math.max(0, x - by), r = Math.min(wide, x + by + 1), t = Math.max(0, y - by), b = Math.min(high, y + by + 1);
+    out[y * wide + x] = (sums[b * (wide + 1) + r]! - sums[t * (wide + 1) + r]! - sums[b * (wide + 1) + l]! + sums[t * (wide + 1) + l]!) / ((r - l) * (b - t));
+  }
+  return out;
+}
+
 /** A hole that shows another color than the ground does shows the product: a light part that the model took for ground. */
 const OTHER = 14;
 /** So far from the color of the ground, whatever its brightness, and it is no shadow. */
 const HUE = 8;
+/** Of these, this share is enough within so many steps of a place that has all of it. */
+const WEAK = 0.5, REACH = 14, BLOCK = 7;
 /** No shadow is brighter than its ground, and no even ground so much brighter in one place. */
 const BRIGHTER = 60;
 /** Gaps up to this share of the photo are closed when nothing in the product is open. */
@@ -76,15 +89,19 @@ export function withoutFalseHoles(cover: Uint8Array, photo: Pixels, ground: Rgb 
   if (!box) return cover;
   const isBeside = (p: number): boolean => { const x = p % wide, y = (p - x) / wide; return x < box.left || x >= box.right || y < box.top || y >= box.bottom; };
   if (ground) {
-    // What has another hue than the ground is no ground and no shadow on it, also where the hole is open to the side. Only what is thick by itself, never the fringe that a photo has along its edges.
-    const light = Math.max(1, luma(ground)), isOther = (p: number): boolean => {
-      if (small[p]! >= SOLID || isBeside(p)) return false;
+    // What has another hue than the ground is no ground and no shadow on it, also where the hole is open to the side. It has to be thick by itself somewhere, or it is the fringe that a photo has along its edges; around such a place less of a difference is enough, so that it ends where the thing ends.
+    const light = Math.max(1, luma(ground)), otherBy = new Float32Array(small.length);
+    for (let p = 0; p < small.length; p += 1) {
+      if (small[p]! >= SOLID || isBeside(p)) continue;
       const rgb = [data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!] as const, k = luma(rgb) / light;
-      return luma(rgb) > light + BRIGHTER || Math.max(...rgb.map((v, c) => Math.abs(v - k * ground[c]!))) > HUE * Math.max(1, k);
-    };
-    const thick = 3, deep = stepsTo((p) => !isOther(p), wide, high, thick + 1), whole = stepsTo((p) => deep[p]! > thick, wide, high, thick + 1), found: number[] = [];
-    for (let p = 0; p < small.length; p += 1) if (whole[p]! <= thick && isOther(p)) found.push(p);
-    found.forEach(fill);
+      otherBy[p] = Math.max((luma(rgb) - light) / BRIGHTER, ...rgb.map((v, c) => Math.abs(v - k * ground[c]!) / (HUE * Math.max(1, k))));
+    }
+    /** What is left of the places where `by` is passed when all that is thinner than `thick` steps to each side goes. */
+    const thicker = (by: number, thick: number): ((p: number) => boolean) => { const deep = stepsTo((p) => otherBy[p]! <= by, wide, high, thick + 1), whole = stepsTo((p) => deep[p]! > thick, wide, high, thick + 1); return (p) => whole[p]! <= thick && otherBy[p]! > by; };
+    const isSeed = thicker(1, 3), isWeak = thicker(WEAK, 1), reach = stepsTo(isSeed, wide, high, REACH + 1);
+    const whole = Uint8Array.from(small, (v, p) => (v >= SOLID || (reach[p]! <= REACH && isWeak(p)) ? 1 : 0)), around = shareAround(whole, wide, BLOCK);
+    // A photo keeps its colors in blocks, so a thing's hue ends in steps: its edge goes through the middle of them.
+    for (let p = 0; p < small.length; p += 1) if (small[p]! < SOLID && reach[p]! <= REACH && !isBeside(p) && around[p]! > 0.5) fill(p);
     // Parts of what is not covered: those that reach the edge of the photo are the ground itself.
     for (const part of partsOf(open(), wide)) {
       if (part.some((p) => p % wide === 0 || p % wide === wide - 1 || p < wide || p >= small.length - wide)) continue;
