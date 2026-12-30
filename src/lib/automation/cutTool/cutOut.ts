@@ -44,6 +44,8 @@ export type Cut = (CutThing & {
 const ROOM = 0.08, MORE_ROOM = 0.3, WIDENED = 2;
 /** So many steps of the finder's grid from its outline a thing's inside begins; there what is less than solid is pale, unless it is quite clear, and pale spots are small below this share of it. */
 const RIM = 4, SOLID = 230, QUITE_CLEAR = 20, SPOTS = 0.05;
+/** So much of what SAM saw a clean cut by the old way must have. */
+const HOLDS = 0.97;
 /** The long side of the small picture that tells its light. */
 const SEEN = 512;
 /** Said with each cut that is not clean where SAM is not there, or did not answer. */
@@ -57,7 +59,7 @@ export async function cutOut({ box, exact, find, photo, sam, thing }: CutAsk, si
   if (isEmpty(asked) || Math.min(asked.right - asked.left, asked.bottom - asked.top) < 8) return { ok: false, say: `The box for “${thing}” lies outside the photo, which is ${dimensionText(photo.width, photo.height)}.` };
   const tried: Kept[] = [], isClean = (one: Found, agrees: number | null, by: CutReport['by'] = one.grid === GRID ? 'finder' : 'colors'): boolean => { const made = finished(photo, thing, asked, one, agrees, by); if (made) tried.push(made); return made?.use === 'yes'; };
   const bySam = sam ? await samLooks(photo, asked, thing, sam, find, signal) : null;
-  if (bySam && (isClean(bySam, bySam.agrees, 'sam') || (tried[0] && tried[0].use !== 'no' && !bySam.isUnsure))) return tried[0]!;
+  if (bySam && isClean(bySam, bySam.agrees, 'sam')) return tried[0]!;
   // Looked for twice, near and with more room. What two looks see alike is sure; where they part, the colors are the third opinion.
   const byModel = await looks(photo, asked, find, signal), same = byModel.length > 1 ? sameAs(byModel[0]!, byModel[1]!) : 0, sure = same >= SURE && byModel.some((one) => isClean(one, same));
   if (!sure) {
@@ -77,12 +79,22 @@ export async function cutOut({ box, exact, find, photo, sam, thing }: CutAsk, si
       if (mine) isClean({ ...mine, area, grid: GRID }, null, 'exact');
     }
   }
-  // Beside a doubtful cut by SAM only a clean one counts: the old way's doubt weighs less than it should.
-  const hint = !sam ? BETTER : bySam ? null : SILENT, first = bySam && tried[0]?.report.by === 'sam' && tried[0].use === 'look' ? tried.find(({ use }) => use === 'yes') ?? tried[0] : null, best = first ?? (tried.length ? tried.reduce((least, one) => (one.report.doubt < least.report.doubt ? one : least)) : null);
+  // Beside a doubtful cut by SAM only a clean one counts that has all of what SAM saw: the old way's own doubt weighs less than it should.
+  const hint = !sam ? BETTER : bySam ? null : SILENT, first = bySam && tried[0]?.report.by === 'sam' && tried[0].use === 'look' ? tried.find((one) => one.use === 'yes' && holds(one, tried[0]!)) ?? tried[0] : null, best = first ?? (tried.length ? tried.reduce((least, one) => (one.report.doubt < least.report.doubt ? one : least)) : null);
   if (!best) return { ok: false, say: `Nothing that stands out was found in the box for “${thing}”. Give a box around all of it.${hint ? ` ${hint}` : ''}` };
   return !hint || best.use === 'yes' || best.report.by === 'exact' ? best : { ...best, say: [...best.say, hint] };
 }
 type Kept = Cut & { readonly ok: true };
+/** Whether a cut has all of what another one has. */
+function holds(one: Kept, other: Kept): boolean {
+  let all = 0, both = 0;
+  for (let p = 3; p < other.pixels.data.length; p += 4) if (other.pixels.data[p]! >= 128) {
+    const at = (p - 3) / 4, x = at % other.pixels.width + other.left - one.left, y = Math.floor(at / other.pixels.width) + other.top - one.top;
+    all += 1;
+    if (x >= 0 && y >= 0 && x < one.pixels.width && y < one.pixels.height && one.pixels.data[(y * one.pixels.width + x) * 4 + 3]! >= 128) both += 1;
+  }
+  return both >= all * HOLDS;
+}
 
 /** The finder's looks at it, near and with more room; print on a thing is ground to the one and not to the other. */
 async function looks(photo: Pixels, asked: Box, find: FindThing, signal: AbortSignal): Promise<readonly Found[]> {

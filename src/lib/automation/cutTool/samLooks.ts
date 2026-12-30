@@ -7,6 +7,7 @@ import { cut, scaled, sized } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { openToGround } from '@/lib/selection/openingsByGround';
 import { evenOut } from '@/lib/selection/subjectEdge';
 import { findNamedThing, readThingName, type WordFinds, type WordOutline } from '@/lib/segmentation/findNamedThing';
 
@@ -27,8 +28,6 @@ const WHOLES = [0, 2];
 const SPECK = 0.003;
 /** Half the side of the square in which it is told whether SAM wavers, in pixels of what it sees; the share of rim in there that no plain edge and no thin chain has; and how much of it must be thing. */
 const WAVERS = 10, TORN = 0.14, ENOUGH = 0.35;
-/** From this share of its rim that was only crumbs SAM is not sure of the thing: the old way is tried as well. */
-const CRUMBLED = 0.35;
 
 /** SAM's own score from which two readings alike need no other witness. */
 const CERTAIN = 0.97;
@@ -42,9 +41,11 @@ const BAND = 5;
 const BITE = 14, GOES_ON = 0.25;
 /** What covers less than this is nothing to the eye, of 255; and the share of the thing below which a loose piece is a bit of the ground. */
 const FAINT = 8, BIT = 0.001;
+/** The free finder's mean cover, of 255, from which it is sure that a place is thing. */
+const SOLID = 200;
 
-interface Reading { readonly cover: Uint8Array; /** Where SAM wavered. */ readonly torn: Uint8Array; readonly score: number; readonly weight: number; readonly isNamed: boolean; /** Its rim was mostly crumbs. */ readonly isCrumbled: boolean }
-export interface SamFound extends Found { /** How far SAM's own two ways, or the free finder, say the same. */ readonly agrees: number; /** The free finder saw something with it that SAM did not count to it. */ readonly isLeftOut: boolean; /** SAM was not sure of the thing at all: other ways should be tried as well. */ readonly isUnsure: boolean }
+interface Reading { readonly cover: Uint8Array; /** Where SAM wavered. */ readonly torn: Uint8Array; readonly score: number; readonly weight: number; readonly isNamed: boolean }
+export interface SamFound extends Found { /** How far SAM's own two ways, or the free finder, say the same. */ readonly agrees: number; /** The free finder saw something with it that SAM did not count to it. */ readonly isLeftOut: boolean }
 
 /** Where in the photo the things stand that the words can mean, in pixels of the photo; none where SAM is silent. */
 export async function placesNamed(photo: Pixels, thing: string, sam: SamFinder, signal: AbortSignal): Promise<readonly Box[]> {
@@ -73,7 +74,7 @@ export async function samLooks(photo: Pixels, asked: Box, thing: string, sam: Sa
   // Its first and its third answer to a box say the same only where it does not waver between a part and the whole.
   const boxed = readings.filter((one) => !one.isNamed), twice = boxed.length === WHOLES.length && boxed.every(({ score }) => score >= CERTAIN) ? sameCover(boxed[0]!.cover, boxed[1]!.cover, small.width) : 0;
   const others = readings.filter((one) => one.isNamed !== best.isNamed).map((one) => sameCover(one.cover, best.cover, small.width));
-  return { ...own, grid: FINDER_GRID, cover: drawn(own, free, part, small, asked), agrees: Math.max(twice, ...others, free ? sameAs(own, free) : 0), isLeftOut, isUnsure: best.isCrumbled };
+  return { ...own, grid: FINDER_GRID, cover: drawn(own, free, part, small, asked), agrees: Math.max(twice, ...others, free ? sameAs(own, free) : 0), isLeftOut };
 }
 
 const coverAt = (cover: Uint8Array, from: Size, to: Size): Uint8Array => { const gray: Pixels = { width: from.width, height: from.height, data: new Uint8ClampedArray(cover.length * 4) }; cover.forEach((value, p) => { gray.data[p * 4 + 3] = value; }); const { data } = sized(gray, to); return Uint8Array.from({ length: to.width * to.height }, (_, p) => data[p * 4 + 3]!); };
@@ -131,7 +132,7 @@ function readingOf({ alpha, score }: WordOutline, photo: Pixels, box: Box, isNam
   const cover = mended.map((_, p) => ((on[p] ? !crumbs.has(parts.labels[p]!) : pin.has(holes.labels[p]!)) ? 255 : 0));
   const { bottom, left, right, top } = rimOf(cover, width), crumbled = 1 - Math.min(1, rimOf(cover, width).length / Math.max(1, rimOf(alpha, width).length));
   const both = Math.max(0, Math.min(right, box.right) - Math.max(left, box.left)) * Math.max(0, Math.min(bottom, box.bottom) - Math.max(top, box.top)), fits = both / ((right - left) * (bottom - top) + (box.right - box.left) * (box.bottom - box.top) - both);
-  return fits > 0 ? { cover, isNamed, isCrumbled: crumbled >= CRUMBLED, score, torn, weight: score * (1 - crumbled / 2) * (0.4 + 0.6 * fits) } : null;
+  return fits > 0 ? { cover, isNamed, score, torn, weight: score * (1 - crumbled / 2) * (0.4 + 0.6 * fits) } : null;
 }
 /** Where SAM wavers its outline is all crumbs: there a place is thing when enough of what is round it is. */
 function whereTorn(alpha: Uint8Array, width: number, height: number): { readonly mended: Uint8Array; readonly torn: Uint8Array } {
@@ -173,7 +174,12 @@ function drawn({ area, cover: line }: Found, free: Found | null, part: Pixels, s
   const best = withFreeRim(line, cover, free.cover, width, height, Math.ceil(BAND * width / small.width));
   // A strand that hangs on nothing is a bit of the old ground.
   const pieces = labelComponents(best.map((value) => Number(value > FAINT)), width, height), most = pieces.components.reduce((n, { pixels }) => Math.max(n, pixels), 0), bits = new Set(pieces.components.filter(({ pixels }) => pixels < most * BIT).map(({ id }) => id));
-  return best.map((value, p) => (value <= FAINT || bits.has(pieces.labels[p]!) ? 0 : value));
+  const whole = best.map((value, p) => (value <= FAINT || bits.has(pieces.labels[p]!) ? 0 : value));
+  // A hole that SAM filled, as the one in the handle of a flask. White print on white has the ground's color too: there the free finder is sure of the thing, and it stays.
+  const opened = openToGround(whole, part, nearest(whole, part, small).map((value) => Number(value >= 128)), small, { x: 0, y: 0, w: small.width, h: small.height }), holes = labelComponents(whole.map((value, p) => Number(value >= 128 && opened[p]! < 128)), width, height), sure = new Float64Array(holes.components.length + 1);
+  whole.forEach((_, p) => { sure[holes.labels[p]!]! += free.cover[p]!; });
+  const solid = new Set(holes.components.filter(({ id, pixels }) => sure[id]! > pixels * SOLID).map(({ id }) => id)), stays = grown(Uint8Array.from(holes.labels, (id) => Number(solid.has(id))), width, height, 2);
+  return whole.map((value, p) => (stays[p] ? value : opened[p]!));
 }
 
 /**
