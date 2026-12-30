@@ -31,10 +31,12 @@ it('fills what is half there in a solid thing before it is looked at part by par
   const photo = blank(200, 200), pixels = blank(120, 100), paint = vi.fn(() => Promise.resolve({ patch: blank(1, 1), usd: 0.06 }));
   photo.data.fill(255); pixels.data.fill(255);
   const inside = (50 * 120 + 60) * 4 + 3; pixels.data[inside] = 210;
+  // A speck of its print that was taken for ground, and what is half there beside it.
+  const speck = (30 * 120 + 60) * 4 + 3; pixels.data[speck] = 0; pixels.data[speck + 8] = 120;
   const free = { ok: true, use: 'look', say: ['x'], thing: 'soap', left: 40, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
   const run = (whole: string) => cutOut({ photo, words: 'the soap', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), paint, ask: ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: JSON.stringify(page.includes('"whole": "yes"') ? { why: 'a corner is missing', whole, only: 'yes' } : { inside: 'soap', is: page.includes('"larger"') ? 'it' : true, see: 'y', whole: true, only: true, solid: true }) }) } as unknown as ToolPorts, new AbortController().signal);
   const good = await run('yes');
-  expect([good.ok && good.made.pixels.data[inside], paint.mock.calls.length]).toEqual([255, 0]);
+  expect([...[inside, speck, speck + 8].map((at) => good.ok && good.made.pixels.data[at]), paint.mock.calls.length]).toEqual([255, 255, 255, 0]);
   await run('no');
   expect(paint).toHaveBeenCalled();
 });

@@ -13,6 +13,7 @@ import { keyWords } from '@/lib/automation/askChain/words';
 import { cutByMask, cutOut as cutFree, type CutThing } from '@/lib/automation/cutTool/cutOut';
 import { readWhole, type CutEye } from '@/lib/automation/cutTool/cutEye';
 import { isRecord } from '@/lib/guards';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import { askTwice, type CutOut, type Thing } from './contract';
 import { opaque } from './opaque';
@@ -83,9 +84,12 @@ function compared(photo: Pixels, asked: Box, one: Laid): { readonly small: Pixel
   return { small, cover: Uint8Array.from({ length: small.width * small.height }, (_, p) => data[p * 4 + 3]!) };
 }
 
+/** A closed clear place smaller than this share of the thing, or than so many pixels, is a speck in its print, and no opening. */
+const SPECK = 0.00005, SPECK_LEAST = 4;
 /** Deeper inside than its edge it gets the photo's pixels in full. Where the photo ends it, there is no edge. */
 function solid(photo: Pixels, { left, pixels, report: { cutOff }, top }: CutThing): Pixels {
-  const { height, width } = pixels, data = pixels.data.slice(), deep = Math.max(3, Math.round(Math.max(width, height) / 90)), far = stepsTo((p) => pixels.data[p * 4 + 3]! < 25, width, height, deep + 1);
+  const { height, width } = pixels, data = pixels.data.slice(), deep = Math.max(3, Math.round(Math.max(width, height) / 90)), clear = Uint8Array.from({ length: width * height }, (_, p) => Number(pixels.data[p * 4 + 3]! < 25)), { components, labels } = labelComponents(clear, width, height, 4), least = Math.max(SPECK_LEAST, (clear.length - clear.reduce((sum, one) => sum + one, 0)) * SPECK);
+  const open = new Set(components.filter(({ pixels: many, touchesFrame }) => touchesFrame || many >= least).map(({ id }) => id)), far = stepsTo((p) => open.has(labels[p]!), width, height, deep + 1);
   for (let p = 0; p < far.length; p += 1) {
     const x = p % width, y = (p - x) / width, rim = Math.min(cutOff.includes('left') ? Infinity : x + 1, cutOff.includes('right') ? Infinity : width - x, cutOff.includes('top') ? Infinity : y + 1, cutOff.includes('bottom') ? Infinity : height - y);
     if (data[p * 4 + 3] === 255 || Math.min(far[p]!, rim) <= deep) continue;
