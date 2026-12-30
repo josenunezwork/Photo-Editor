@@ -1,7 +1,7 @@
 /** What a program can say about a mask before anybody uses it. */
 import { boxOf, cutCover, wider, within } from './picture';
 import { stepsTo } from './stepsTo';
-import type { Box, MaskReport, Pixels, Size } from './types';
+import type { Box, MaskReport, Size } from './types';
 
 const SOLID = 128, CLEAR = 25, FULL = 230;
 

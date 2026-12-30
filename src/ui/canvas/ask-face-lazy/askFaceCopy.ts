@@ -1,5 +1,5 @@
 import type { AskPlan } from '@/lib/automation/askFace/askFace';
-import { moneyText } from '@/lib/automation/askFace/askFace';
+import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const ASK_FACE_COPY = {

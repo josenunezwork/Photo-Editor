@@ -112,10 +112,13 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // Runs a program in the box and checks what comes back, without the box's window: a set uses it too.
   'menu-rare-program-run': [
+    'src/lib/automation/askFace/moneyText.ts',
     'src/lib/automation/program/programTask.ts',
+    'src/lib/automation/program/writerPage.ts',
     'src/lib/automation/programBox/fileNames.ts',
     'src/lib/automation/programBox/manyNames.ts',
     'src/lib/automation/programBox/programBox.ts',
+    'src/lib/automation/programBox/programBoxQuestion.ts',
     'src/lib/automation/programBox/programBoxRun.ts',
     'src/lib/automation/programBox/seenWords.ts',
   ],
@@ -130,8 +133,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/program/programLook.ts',
     'src/lib/automation/program/writeProgram.ts',
     'src/lib/automation/program/writerGears.ts',
-    'src/lib/automation/program/writerPage.ts',
-    'src/lib/automation/programBox/programBoxQuestion.ts',
     'src/lib/export/convertPhotos/cameraData.ts',
     'src/ui/automation/agentRun/creative/partner/AskProgramDoor.tsx',
     'src/ui/canvas/ask-face-lazy/AskFace.tsx',

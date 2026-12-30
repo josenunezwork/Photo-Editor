@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 
-import { moneyText, nextAskFace, NOTHING_ASKED, type AskFaceEvent } from './askFace';
+import { nextAskFace, NOTHING_ASKED, type AskFaceEvent } from './askFace';
+import { moneyText } from './moneyText';
 
 const read = (...events: (AskFaceEvent | { readonly kind: 'agreed' })[]) => events.reduce(nextAskFace, NOTHING_ASKED);
 const plan = { words: 'Take five things away.', aboutUsd: 0.12, mostUsd: 0.5, gets: 'Google gets the photo.' };

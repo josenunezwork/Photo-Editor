@@ -1,4 +1,4 @@
-import { moneyText } from '@/lib/automation/askFace/askFace';
+import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 /** By trial: 14 sets of 12 photos and one of 60. */
