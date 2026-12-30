@@ -5,6 +5,7 @@ import { newMemory } from '@/lib/automation/askRoad/passes';
 import { nameOfOut, outName } from '@/lib/automation/programBox/keptNames';
 import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
+import { notAsNamed } from './asNamed';
 import { LATER_PAGE } from './better';
 import type { DeskFiles } from './desk';
 import { namedIn } from './handOver';
@@ -198,4 +199,10 @@ it.each([
   ['The mug on a soft sage green, #C9D3C0.', { ground: '#c9d3c0' }], ['The headphones in cream, #EDE6D8.', {}], ['The two bags on plain white.', { ground: '#ffffff' }], ['The white candle in dark red, #7C1F2B.', {}],
   ['crop to the watch and make it 4:5', { shape: [4, 5] }], ['1200 x 1200, transparent background', { size: [1200, 1200], ground: 'clear' }], ['Only the bottles on cream, #F6F0E4, without the hand.', { ground: '#f6f0e4' }],
 ])('reads only what a wish names: %s', (wish, check) => { expect(namedIn(wish)).toEqual(check); });
+it('holds a finished picture against the size and the ground that were named', () => {
+  const one = (width: number, level: number): ProgramBoxResult[] => [{ kind: 'picture', name: 'lamp.jpg', width, height: 24, quality: null, bytes: new Uint8Array(width * 24 * 4).fill(255).map((value, at) => (at % 4 === 3 ? value : level)) }], named = { size: [24, 24], ground: '#ffffff' } as const;
+  expect([notAsNamed(named, one(24, 255)), notAsNamed({}, one(20, 255))]).toEqual([null, null]);
+  expect(notAsNamed(named, one(20, 255))).toContain('“lamp.jpg” is 20 × 24 px and not 24 × 24 px');
+  expect(notAsNamed(named, one(24, 240))).toContain('is not #ffffff at its edges');
+});
 it('tells kept names from the names of files', () => { expect(nameOfOut('~kept/the jar~2.png')).toBe('the jar'); expect(nameOfOut('kept/a.png')).toBeNull(); });

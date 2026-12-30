@@ -2,20 +2,20 @@
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Finished } from '@/lib/automation/askLook/look';
 import { finishedIn, tooSmall, type Compare } from '@/lib/automation/askRoad/finishedIn';
-import { missedByScript } from '@/lib/automation/askRoad/goalChecks';
 import { isEmptied } from '@/lib/automation/askRoad/emptied';
 import { isUntouched } from '@/lib/automation/askRoad/neverOut';
 import type { Memory } from '@/lib/automation/askRoad/passes';
-import type { GoalCheck } from '@/lib/automation/askRoad/record';
 import { namesAPlace, thingsOf, unaskedIn } from '@/lib/automation/askRoad/unasked';
 import { isPicture } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+
+import { notAsNamed, type Named } from './asNamed';
 
 const SIZE = /\b(\d{3,5})\s*(?:x|×|by)\s*(\d{3,5})\b/iu, SHAPE = /\b(\d{1,2})\s*(?::|to)\s*(\d{1,2})\b/iu, SQUARE = /\bsquare\b/iu;
 const CLEAR = /\b(?:transparent|see-through)\b|\b(?:no|without(?: a)?) background\b/iu, WHITE = /\b(?:plain|pure|on|a|clean) white\b|\bwhite (?:background|ground)\b/iu, GROUND = /\b(?:(?:back)?ground\b[^.#]{0,30}|on (?!the\b)(?:\p{L}+[ ,]+){1,5}\(?)(#[\da-f]{6})\b/iu;
 const EACH = /\b(?:each|every|all|both)\b/iu;
 /** What the wish names in so many words. What it does not name is not guessed. */
-export function namedIn(wish: string): GoalCheck {
+export function namedIn(wish: string): Named {
   const size = SIZE.exec(wish), shape = SHAPE.exec(wish), hex = GROUND.exec(wish)?.[1], ground = CLEAR.test(wish) ? 'clear' : hex ? hex.toLowerCase() : WHITE.test(wish) && !/#[\da-f]{6}/iu.test(wish) && /\bon (?:\w+ )?white\b|\bwhite (?:back)?ground\b/iu.test(wish) ? '#ffffff' : undefined;
   return { ...(size ? { size: [Number(size[1]), Number(size[2])] as const } : shape && Number(shape[1]) && Number(shape[2]) ? { shape: [Number(shape[1]), Number(shape[2])] as const } : SQUARE.test(wish) ? { shape: [1, 1] as const } : {}), ...(ground ? { ground } : {}) };
 }
@@ -25,8 +25,8 @@ export interface HandOver { readonly wish: string; readonly files: readonly stri
 export interface Fault { readonly name: string; readonly why: string; readonly never?: true }
 
 export async function faultsIn(outcome: ProgramBoxOutcome, { compare, files, lists, made = 0, memory, photo, wish }: HandOver): Promise<{ readonly faults: Fault[]; readonly finished: readonly Finished[]; readonly given: readonly Pixels[] }> {
-  const pictures = outcome.results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), check = namedIn(wish), faults: Fault[] = [], given = (await Promise.all(files.filter(isPicture).slice(0, 12).map(photo))).filter((one) => one !== null);
-  if (check.size || check.shape || check.ground) for (const { why } of missedByScript([{ what: wish, work: 'picture', check }], [0], outcome.results)) faults.push({ name: pictures[0]?.name ?? '', why: `${why[0]!.toUpperCase()}${why.slice(1)}.` });
+  const pictures = outcome.results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), unlike = notAsNamed(namedIn(wish), outcome.results), faults: Fault[] = [], given = (await Promise.all(files.filter(isPicture).slice(0, 12).map(photo))).filter((one) => one !== null);
+  if (unlike) faults.push({ name: pictures[0]?.name ?? '', why: `${wish[0]!.toUpperCase()}${wish.slice(1)} But in the finished files ${unlike}.` });
   const finished = await finishedIn(outcome, files, photo, lists, compare);
   for (const one of finished) {
     if (isEmptied(wish, one.now, given)) { faults.push({ name: one.name, why: 'Nothing but an empty ground is left in it.', never: true }); continue; }

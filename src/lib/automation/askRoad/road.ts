@@ -53,10 +53,6 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   readonly eyes?: LookPort;
   /** New layers as the picture they make on the open photo, for whoever looks close. */
   readonly together?: (outcome: ProgramBoxOutcome) => ProgramBoxOutcome;
-  /** What a script finds missing in a result, in words: it weighs as much as what somebody saw missing (goalChecks.ts). */
-  readonly mustBe?: (outcome: ProgramBoxOutcome) => readonly string[];
-  /** For a step that saves its things each in a picture of its own: what the one called so is held against. Nothing counts as missing then that one of the others shows. */
-  readonly wishOf?: (name: string, all: readonly string[]) => string;
   /** What stands out in a photo, where the model for it is on this Mac already: null where it is not, and nothing is offered for it. */
   readonly standsOut?: (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
   /** Hears that a result has another in its place, with a fault mended in it. */
@@ -76,9 +72,6 @@ const MOST_SHOWN = 4;
 const faultsOf = (looks: readonly Looked[]): number => looks.reduce((all, { doubts }) => all + (doubts ?? []).reduce((sum, { isMissed, place }) => sum + (place && !isMissed ? 1 : WHOLE), 0), 0);
 /** What a new program may cure. A fault at an edge goes to the tool that owns it (askLook/mended.ts), and what is left of it is told; but a filling with one is not given out, so its place needs another way. And a picture that would be held back for it is its writer's to mend first (`held`). */
 const forWriter = (looks: readonly Looked[], filled: readonly Step[], held: ReadonlySet<string>, files: readonly string[], made: readonly ProgramBoxResult[]): Looked[] => looks.map((one) => ({ ...one, doubts: one.doubts && one.doubts.filter((doubt) => !doubt.kind || held.has(one.name) || filled.some((step) => isIn(step, doubt) && looksOf(step, looks, files, made, true).includes(one))) }));
-/** Whoever looks at one of several saved pictures easily misses in it what another one shows. So only what each of them lacks is missing; the end is looked at as a whole again. */
-const notMissing = <T extends { readonly looked: Looked }>(all: T[]): T[] => (all.some(({ looked: { doubts } }) => doubts !== null && !doubts.some(({ isMissed }) => isMissed))
-  ? all.map((one) => ({ ...one, looked: { ...one.looked, doubts: one.looked.doubts && one.looked.doubts.filter(({ isMissed }) => !isMissed) } })) : all);
 /** Between two results: one that nobody saw is no better than one with a real fault. */
 const riskOf = (looks: readonly Looked[]): number => faultsOf(looks) + looks.filter(({ doubts }) => doubts === null).length * WHOLE;
 const said = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
@@ -159,7 +152,7 @@ async function refusedCuts({ detail }: ProgramBoxError, { steps }: Memory, photo
   const all = [...steps.values()].filter(({ nearly, of, said, state }) => state === 'refused' && nearly && nearly.is !== 'other' && !of.startsWith('what ') && detail.includes(said.slice(0, 60))).slice(-MOST_REFUSED);
   return (await Promise.all(all.map(async ({ nearly, of, words }) => { const from = await photo(of); if (!from) return []; const now = refusedOn(from, nearly!.thing); return [{ jpeg: await jpeg(now), width: now.width, height: now.height, shows: `${of} again, just as large, with a pink line round what the refused cutOut of “${words}” found` }]; }))).flat();
 }
-async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean, before: ReadonlySet<Step>, more = ''): Promise<Look> {
+async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean, more = ''): Promise<Look> {
   const bad = seen.filter(({ looked }) => looked.doubts?.length), close = bad.flatMap(({ looked: { doubts, name } }) => doubts!.flatMap(({ place, why }) => (place ? [{ pixels: pairOf(place), shows: `${name} close, inside ${said(place.box)}: ${why}` }] : []))).slice(0, MOST_SHOWN);
   const shown = [...bad.slice(0, isWorse ? 1 : 2).map(({ finished: { name, now } }) => ({ pixels: view(now, '').pixels, shows: `${name}, the whole of it` })), ...(isWorse ? [] : close)];
   return {
@@ -167,7 +160,7 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
       'It ran to its end, but it does not reach the person yet. Somebody who did not make it looked at the result, whole and close, and says that the person would send it back:',
       ...bad.flatMap(({ looked: { doubts, name } }) => doubts!.map(({ hint, place, why }) => `- ${name}${place ? `, inside ${said(place.box)} of its own pixels` : ''}: ${why}${hint ? ` ${hint}` : ''}`)),
       ...(more ? [more] : []),
-      `What the photo tools did:\n${cardOf(memory, undefined, before)}`,
+      `What the photo tools did:\n${cardOf(memory)}`,
       'Look yourself, find what caused it and cure the cause. What imagine drew wrong: change its words, for the same words give the same picture again; or mend that one place of its picture with a second imagine and `at`. An edge: the words or the box of cutOut. A place, a size, a shadow, lettering: your own numbers. What nobody asked for goes back to how the photo has it: `newGround`, or `stand(thing)` without numbers. Leave the words and boxes of what was right as they are.',
     ].join('\n'),
     pictures: await Promise.all(shown.map(async ({ pixels, shows }) => ({ jpeg: await jpeg(pixels), width: pixels.width, height: pixels.height, shows }))),
@@ -185,7 +178,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   const goneOf = new WeakMap<ProgramBoxOutcome, ReadonlySet<string>>(), madeBy = (text: string, outcome: ProgramBoxOutcome): Pick<RoadEnd, 'gone' | 'used'> => { const gone = goneOf.get(outcome) ?? new Set<string>(); return { gone, used: stepsIn(askedBy.get(text) ?? [], files, gone) }; };
   let program = '', written = 0, runs = 0, mends = 0, usesTools = false, isPlain = false, last: Judgement | null = null, early: string | null = null, standsBy = false, filled: Step[] = [], used: Step[] = [];
   const look = eyesOf(ports.ask, signal), decide = eyesOf(ports.ask, signal, 'large');
-  const compare: Compare = (...all) => eyes.compare(all, signal), before = new Set(task.stage === undefined ? [] : memory.steps.values());
+  const compare: Compare = (...all) => eyes.compare(all, signal);
   /** The best so far, with its pictures. */
   let standing: { readonly one: Judgement; readonly seen: readonly SeenOne[] } | null = null;
   /** A doubt can be wrong, and then its mend costs a good result: a newer one takes the place only when less was found against it, and the same judge, who sees both side by side, does not like the older one better. */
@@ -240,14 +233,15 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         if (glanced && !told.length && !emptied.size && !cuts.size && !judged.length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
         const found = given.length === 1 && !namesAPlace(wish) ? thingsOf(memory, files[photos.findIndex((one) => one !== null)]!, given[0]!) : null, seen = await Promise.all(finished.map(async (one) => {
           // A layer lies on the photo, and only the picture of both was looked at: there is nothing to put back.
-          const own = outcome.results.find((result) => result.kind === 'picture' && !result.packed && !result.laid?.length && result.name === one.name), { looked, now } = await eyes.over({ wish: job.wishOf?.(one.name, finished.map(({ name }) => name)) ?? wish, one, known: [one.known, oneOfMany(finished.length), ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n'), pictures: finished.length, given, canMend: own !== undefined, ...(found?.things.length ? { found } : {}) }, look, decide, signal).then((over) => ({ ...over, looked: withPlaces(over.looked, one, given[0]) })), small = tooSmall(one.now, given, wish), cut = cuts.get(one.name), away = cropForRemoval(wish, one.lost), signs: Doubt[] = [...(away ? [away] : []), ...(emptied.has(one.name) ? [{ place: null, why: 'Nothing but an empty ground is left in this picture.', isMissed: true as const }] : []), ...(cut ? [{ place: null, ...cut }] : []), ...[...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }))];
+          const own = outcome.results.find((result) => result.kind === 'picture' && !result.packed && !result.laid?.length && result.name === one.name), { looked, now } = await eyes.over({ wish, one, known: [one.known, oneOfMany(finished.length), ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n'), pictures: finished.length, given, canMend: own !== undefined, ...(found?.things.length ? { found } : {}) }, look, decide, signal).then((over) => ({ ...over, looked: withPlaces(over.looked, one, given[0]) })), small = tooSmall(one.now, given, wish), cut = cuts.get(one.name), away = cropForRemoval(wish, one.lost), signs: Doubt[] = [...(away ? [away] : []), ...(emptied.has(one.name) ? [{ place: null, why: 'Nothing but an empty ground is left in this picture.', isMissed: true as const }] : []), ...(cut ? [{ place: null, ...cut }] : []), ...[...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }))];
           return { finished: now ? { ...one, now } : one, own: now && own ? own : null, looked: signs.length ? { ...looked, doubts: [...signs, ...looked.doubts ?? []] } : looked };
-        })).then((all) => (job.wishOf ? notMissing(all) : all));
+        }));
         const isMended = seen.some(({ own }) => own), result: ProgramBoxOutcome = isMended ? { ...outcome, results: outcome.results.map((one) => { const now = seen.find(({ own }) => own === one)?.finished.now.data; return now ? { ...one, bytes: new Uint8Array(now.buffer, now.byteOffset, now.byteLength) } : one; }) } : outcome;
         if (isMended) onMended?.(outcome, result);
         // Of several photos a mend often makes only the one that was sent back: the good ones of the others stay with it.
-        const whole = withOthers({ program, outcome: result, ran: outcome, number, filled, used, emptied, untouched, looks: seen.map(({ looked }) => looked), programOf: new Map() }, seen, standing, files), missing = seen.length ? (job.mustBe?.(whole.one.outcome) ?? []).map((why) => ({ place: null, why, isMissed: true as const })) : [];
-        const all: SeenOne[] = whole.seen.map((one, n) => (n || !missing.length ? one : { ...one, looked: { ...one.looked, doubts: [...missing, ...one.looked.doubts ?? []] } })), // That one was left out is no reason not to make it.
+        const whole = withOthers({ program, outcome: result, ran: outcome, number, filled, used, emptied, untouched, looks: seen.map(({ looked }) => looked), programOf: new Map() }, seen, standing, files);
+        // That one was left out is no reason not to make it.
+        const all: readonly SeenOne[] = whole.seen,
           unmade = unmadeIn(wish, files, { ...whole.one.outcome, answer: outcome.answer }, number > 1), mine: Judgement = { ...whole.one, looks: [...all.map(({ looked }) => looked), ...unmade] };
         judged.push(mine);
         // The same filling is not handed out again: its place needs another outline, or a drawing.
@@ -258,7 +252,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         if (glanced && told.length && !faultsOf(mine.looks)) return glanced;
         last = mine;
         const sent = forWriter(mine.looks, mine.filled, heldIn(mine), files, mine.outcome.results);
-        return sentBack(all.map((one, n) => ({ ...one, looked: sent[n]! })), memory, jpeg, standing?.one !== mine, before, [unmadeSaid(unmade), ...(isMany(files) && all.length > 1 ? [ALL_AGAIN] : [])].filter(Boolean).join('\n'));
+        return sentBack(all.map((one, n) => ({ ...one, looked: sent[n]! })), memory, jpeg, standing?.one !== mine, [unmadeSaid(unmade), ...(isMany(files) && all.length > 1 ? [ALL_AGAIN] : [])].filter(Boolean).join('\n'));
       },
       ask: async (prompt, seen, stop) => {
         // Nobody is asked what is known: nothing was found, no program is left, or no look is due.
@@ -272,16 +266,14 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
       },
     });
   } catch (error) {
-    // Never an end without a word: what stood in the way, and the way on. A step of several is no end: the loop goes another way (loop.ts).
-    const isOver = task.stage === undefined && !judged.length && !signal.aborted && ((error instanceof ProgramBoxError && error.code === 'program') || (error instanceof WriterError && (error.code === 'not-kept' || error.code === 'no-program'))), why = isOver ? cannotClear(memory) ?? endInWords(memory, canPaint) : null;
+    // Never an end without a word: what stood in the way, and the way on.
+    const isOver = !judged.length && !signal.aborted && ((error instanceof ProgramBoxError && error.code === 'program') || (error instanceof WriterError && (error.code === 'not-kept' || error.code === 'no-program'))), why = isOver ? cannotClear(memory) ?? endInWords(memory, canPaint) : null;
     if (why) return { program, outcome: { answer: { did: 'refuse', say: why, value: null }, printed: '', results: [] }, doubts: [], looks: [], memory };
     // What was good is not lost with a mend that failed.
     if (!judged.length || signal.aborted || !(error instanceof ProgramBoxError || error instanceof WriterError || error instanceof NoAnswer)) throw error;
     return bestOf();
   }
   if (judged.some(({ ran }) => ran === end.outcome)) return bestOf();
-  // A step of several gives what it has: the goals say what is missing (loop.ts).
-  if (standing && task.stage !== undefined && end.outcome.answer?.did === 'refuse') return bestOf();
   const stood = (standing as { readonly one: Judgement } | null)?.one;
   if (stood && end.outcome.answer?.did !== 'done') { const before = besideNo(stood, end.outcome.answer?.say ?? '', files, endOf); if (before) return before; }
   const plain: RoadEnd = { ...end, looks: [], memory, ...madeBy(end.program, end.outcome) };

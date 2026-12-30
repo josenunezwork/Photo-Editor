@@ -353,4 +353,4 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
 }
 
 /** One line for each step, for whoever mends the program. `before`: steps of an earlier turn, which this program knows nothing of. */
-export const cardOf = ({ steps }: Memory, most = 12, before: ReadonlySet<Step> = new Set()): string => [...steps.values()].filter((step) => !before.has(step) && (step.state === 'done' || step.state === 'refused')).slice(-most).map(({ of, said, state }) => `- ${of}: ${said}${state === 'refused' ? ' (refused)' : ''}`).join('\n');
+export const cardOf = ({ steps }: Memory, most = 12): string => [...steps.values()].filter((step) => (step.state === 'done' || step.state === 'refused')).slice(-most).map(({ of, said, state }) => `- ${of}: ${said}${state === 'refused' ? ' (refused)' : ''}`).join('\n');

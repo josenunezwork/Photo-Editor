@@ -2,9 +2,8 @@
  * Takes jobs down the whole road: write, passes with the photo tools, look, mend (docs/adr/2208-one-wish-one-program-and-the-program-calls-the-photo-tools.md). It writes nothing
  * but its folder.
  *
- *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app] [--shell <folder of a desktop.json>] [--no-sam] [--stages | --stages-after]
+ *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app] [--shell <folder of a desktop.json>] [--no-sam]
  *
- * `--stages` makes a wish with several steps step by step (askRoad/loop.ts); what each step saved and the record lie in ID/saved, and a run that finds them there goes on from them. `--stages-after` does so only when nothing came of the wish in one.
  * `--as-app` (with `--desk`): only what is hard by kind, or did not end well down the road (whoGoes.ts), goes to the desk.
  * `--desk <talker.mjs>[:large]`: the free way instead (askDesk/takeDesk.ts), the model leading one conversation with tools; `--desk-usd` is the most of it, `--effort` how long it thinks. `--desk command:<model>`: the signed-in `claude` leads, for no API money.
  * Every program is written by the model of the app, and looked at when the app looks (writerGears.ts). `--writer turns` lets the small model
@@ -33,10 +32,8 @@ import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { imagine } from '@/lib/automation/askRoad/imagine';
-import { takeLoop, takeOneFirst } from '@/lib/automation/askRoad/loop';
-import { cardOf, newMemory, printOf } from '@/lib/automation/askRoad/passes';
-import { recordIn } from '@/lib/automation/askRoad/record';
-import { takeRoad } from '@/lib/automation/askRoad/road';
+import { cardOf, newMemory } from '@/lib/automation/askRoad/passes';
+import { takeRoad, type RoadJob } from '@/lib/automation/askRoad/road';
 import { deskPage } from '@/lib/automation/askDesk/page';
 import { takeDesk } from '@/lib/automation/askDesk/takeDesk';
 import { roadOrDesk } from '@/lib/automation/askDesk/whoGoes';
@@ -45,7 +42,7 @@ import { programIn } from '@/lib/automation/program/programTask';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
-import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
+import { runProgramInBox, type ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
 import { chainPainter } from '../../../scripts/generalImageWorker/chainPaint';
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
@@ -60,7 +57,7 @@ import { Purse } from './purse';
 import { openShellModels } from './shellModels';
 import { isNearTruth, scoreAgainstTruth } from './truthScore';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, stages: { type: 'boolean', default: false }, 'stages-after': { type: 'boolean', default: false }, desk: { type: 'string' }, 'as-app': { type: 'boolean', default: false }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' }, without: { type: 'string', default: '' } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, desk: { type: 'string' }, 'as-app': { type: 'boolean', default: false }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' }, without: { type: 'string', default: '' } } });
 /** Parts of the road that are left out, to see what each is worth: `large`, the next larger model; else the name of a command, whose lines then are not in the guide. */
 const without = new Set(args.without.split(',').filter(Boolean)), isLeftOut = (line: string): boolean => { const name = /^(?:- )?`(?:await )?(\w+)\(/u.exec(line)?.[1]; return name !== undefined && without.has(name); };
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
@@ -132,8 +129,7 @@ const NO_WRITER = 'Nobody was asked for a program.', isPhoto = (name: string): b
 await Promise.all(list.map(async (id) => {
   const home = join(jobs, id), { files, words: wish } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; words: string }, desk = join(out, id), from = Date.now(), memory = newMemory(), seen = new Map<string, Pixels>(), halt = new AbortController(), signal = AbortSignal.any([halt.signal, AbortSignal.timeout(Number(args.minutes) * 60_000)]);
   mkdirSync(desk, { recursive: true });
-  const made = new Map<string, Pixels>(), kept = join(desk, 'saved');
-  const photo = (name: string): Promise<Pixels | null> => { const own = made.get(name); if (own) return Promise.resolve(own); if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
+  const photo = (name: string): Promise<Pixels | null> => { if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
   const drawn = drawingsOf(id, (line) => { note(line); }, halt), real = openMadeTruth(home), played: PlayedReply[] = [], saved: string[] = [];
   const player = args.paint && real ? playedPainter({ truth: real, by: whosePaint as 'google' | 'agy', sort: paintSort as 'mixed', seed: `${args['paint-seed']} ${id}`, whence: (part) => cutFrom.get(partPrint(part.data)) ?? null, onNone: (why) => { note(`nothing was played: ${why}`); }, onPlayed: (one) => { played.push(one); note(`PLAYED, no real picture: ${one.by}, ${one.sort}${one.miss ? `, ${one.miss}` : ''}, for “${one.words.slice(0, 240).replace(/\s+/gu, ' ')}”`); } }) : null;
   const playing = player || replies.length ? chainPainter({ folder: join(desk, 'played'), send: savedFirst(replies, (key, words) => { saved.push(key); note(`A SAVED REAL REPLY, paid for before: ${key.slice(0, 12)}, for “${words.slice(0, 240).replace(/\s+/gu, ' ')}”`); }, player) }) : null;
@@ -151,20 +147,7 @@ await Promise.all(list.map(async (id) => {
   };
   try {
     const about = await inTurn(() => lookAtFiles(looking, files, true)), lists = files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => `${name}:\n${readFileSync(join(home, 'in', name), 'utf8').slice(0, 2000)}`).join('\n');
-    const record = (args.stages || args['stages-after']) && existsSync(join(kept, 'record.json')) ? recordIn(readFileSync(join(kept, 'record.json'), 'utf8')) : null, inKept = (print: string): string => join(kept, `${print}.png`);
-    const road: Parameters<typeof takeLoop>[0] = {
-      made, record, seen: (names) => inTurn(() => lookAtFiles(looking, names, true)),
-      desk: {
-        put: async (picture) => { const print = await printOf(picture); mkdirSync(kept, { recursive: true }); if (!existsSync(inKept(print))) await saveHandImage(inKept(print), picture.width, picture.height, picture.data); return print; },
-        get: (print) => Promise.resolve(existsSync(inKept(print)) ? pixelsOf(inKept(print)) : null),
-        save: (now) => {
-          mkdirSync(kept, { recursive: true });
-          writeFileSync(join(kept, 'record.json.new'), JSON.stringify(now, null, 1)); renameSync(join(kept, 'record.json.new'), join(kept, 'record.json'));
-          const step = now.steps.at(-1), { holds } = now.states.find(({ id }) => id === now.now)!;
-          note(step ? `step ${now.steps.length.toString()} (${step.kind}, ${step.went}) stands at state ${now.now.toString()}: ${holds.map(({ is, why }, n) => `${(n + 1).toString()} ${is}${why ? ` (${why})` : ''}`).join('; ')}${step.said ? `; ${step.said}` : ''}` : `the goals: ${now.goals.map(({ check, turn, what, work }) => `${turn.toString()} [${work}] ${what} ${JSON.stringify(check)}`).join(' | ')}`);
-          return Promise.resolve();
-        },
-      },
+    const road: Omit<RoadJob, 'run'> & { readonly run: (program: string, tools: ProgramBoxTools, names: readonly string[]) => Promise<ProgramBoxOutcome> } = {
       // The one who started this run said yes to its pictures; a reply that was lost is not paid a second time.
       agree: (plan) => {
         note(`the price: about $${plan.aboutUsd.toFixed(2)} for ${plan.pictures.map(({ of, tool, words }) => `${tool} of ${of}: “${words}”`).join('; ')}`);
@@ -204,7 +187,7 @@ await Promise.all(list.map(async (id) => {
     const runDesk: Parameters<typeof takeDesk>[0]['run'] = (program, still, kept) => { passes += 1; written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), program); return inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...files, ...kept.names], open: null }, program, tools: still, readFile: (name) => { const own = kept.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name), pack: (one) => { kept.onResult(one); return Promise.resolve(one); } }, signal))); };
     const deskTask = { ...road, run: runDesk, photo: (name) => photo(name), page: deskPage(readFileSync(join(KIT, '../../askDesk/DESK.md'), 'utf8'), page, Boolean(drawn ?? playing ?? painter), road.task), limits: { usd: Number(args['desk-usd']), ms: (Number(args.minutes) - 0.5) * 60_000 }, onTurn: note, freshEye: ((small, large): NonNullable<Parameters<typeof takeDesk>[0]['freshEye']> => (eyePage, said, size) => (size === 'large' ? large(eyePage, said) : small(eyePage, said)))(talk ? async (eyePage, said) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: 'small' }, signal); return { text: blocks.map((one) => (one.type === 'text' && typeof one.text === 'string' ? one.text : '')).join(''), usd }; } : eyeByCommand(join(desk, 'views'), signal, 'small'), eyeByCommand(join(desk, 'views'), signal)) }, toDesk = (handed = ''): ReturnType<typeof takeDesk> => (talk ? takeDesk({ ...deskTask, handed, model: talks as 'small' | 'large' | 'lead', ...(talker === 'words' && talks === 'large' ? { stronger: 'lead' as const } : {}), talk }) : takeDeskByCommand(deskTask, { model: talks, effort: args.effort, desk: join(desk, 'views') }));
     const ended = (one: Awaited<ReturnType<typeof takeDesk>>): typeof one => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }, short = (agree = road.agree): ReturnType<typeof takeRoad> => takeRoad({ ...road, agree, run: (program, still) => road.run(program, still, files) });
-    const end = args['as-app'] && talker ? await roadOrDesk({ wish, signal, road: short, desk: async (handed) => { note(handed ? `to the desk, with: ${handed.slice(0, 300)}` : 'to the desk at once'); return ended(await toDesk(handed)); } }) : talker ? ended(await toDesk()) : args['stages-after'] ? await takeOneFirst(road) : args.stages ? await takeLoop(road) : await short();
+    const end = args['as-app'] && talker ? await roadOrDesk({ wish, signal, road: short, desk: async (handed) => { note(handed ? `to the desk, with: ${handed.slice(0, 300)}` : 'to the desk at once'); return ended(await toDesk(handed)); } }) : talker ? ended(await toDesk()) : await short();
     await keep(end.outcome, desk);
     answered = end.outcome.answer?.say ?? '';
     const shown = end.outcome.results.flatMap((one) => (one.kind === 'picture' ? [{ width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes) }] : []))[0], score = real && shown ? scoreAgainstTruth(shown, real) : null;
