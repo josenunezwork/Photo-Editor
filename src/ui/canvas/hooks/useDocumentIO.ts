@@ -672,6 +672,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
           if (resized) options.onOpenedSmallerCopy?.(file.name);
+          // Ask borrows the editor to keep a photo behind the project: only a smaller copy is news there, not each photo's colors.
+          if (!resized && hubKeepRunning() && useEditorStore.getState().hubOpen) return;
           const notice = withoutRepeatedDepthNote(joinNotes(warning, extraNotes));
           if (notice) {
             showToast(notice, 'info', undefined, undefined, resized
