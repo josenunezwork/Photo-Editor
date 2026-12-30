@@ -16,14 +16,14 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { readCut, SURE, type CutReport } from './cutReport';
 import { FINDER_GRID as GRID, meant, openIn, roomy, sameAs, type Found } from './found';
 import { grown } from './grown';
-import { samLooks, type SamFinder } from './samLooks';
+import { placesNamed, samLooks, type SamFinder } from './samLooks';
 
 export type FindThing = (part: Pixels, signal: AbortSignal) => Promise<Uint8Array>;
 export interface CutAsk {
   readonly photo: Pixels;
   /** In the words of the wish: for what is said about it, and for the exact cut. */
   readonly thing: string;
-  /** Where to look, in pixels of the photo. */
+  /** Where to look, in pixels of the photo. Without one SAM looks for the thing by its name; without SAM either it is what stands out in the whole photo. */
   readonly box?: Box | null;
   readonly find: FindThing;
   /** SAM, where this computer has it: it is asked first. Without it all goes on as it did. */
@@ -46,14 +46,18 @@ const ROOM = 0.08, MORE_ROOM = 0.3, WIDENED = 2;
 const RIM = 4, SOLID = 230, QUITE_CLEAR = 20, SPOTS = 0.05;
 /** The long side of the small picture that tells its light. */
 const SEEN = 512;
+/** Said with each cut that is not clean where SAM is not there, or did not answer. */
+const BETTER = 'With SAM 3.1 set up on this Mac a better cut is possible.', SILENT = 'SAM 3.1 gave no answer this time: with it a better cut is possible.';
 const SIDES: readonly Side[] = ['left', 'top', 'right', 'bottom'];
 
 export async function cutOut({ box, exact, find, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
-  const asked = within(box ?? whole(photo), photo);
+  const places = sam && !box ? await placesNamed(photo, thing, sam, signal) : [];
+  if (places.length > 1) return { ok: false, say: `${places.length} things in the photo can be “${thing}”: ${places.map(({ bottom, left, right, top }) => `[${[left, top, right, bottom].join(', ')}]`).join(', ')} (left, top, right, bottom). Give the box of the one that is meant.` };
+  const asked = within(box ?? places[0] ?? whole(photo), photo);
   if (isEmpty(asked) || Math.min(asked.right - asked.left, asked.bottom - asked.top) < 8) return { ok: false, say: `The box for “${thing}” lies outside the photo, which is ${dimensionText(photo.width, photo.height)}.` };
-  const tried: Kept[] = [], isClean = (one: Found, agrees: number | null): boolean => { const made = finished(photo, thing, asked, one, agrees); if (made) tried.push(made); return made?.use === 'yes'; };
+  const tried: Kept[] = [], isClean = (one: Found, agrees: number | null, by: CutReport['by'] = one.grid === GRID ? 'finder' : 'colors'): boolean => { const made = finished(photo, thing, asked, one, agrees, by); if (made) tried.push(made); return made?.use === 'yes'; };
   const bySam = sam ? await samLooks(photo, asked, thing, sam, find, signal) : null;
-  if (bySam && (isClean(bySam, bySam.agrees) || (tried[0] && tried[0].use !== 'no'))) return tried[0]!;
+  if (bySam && (isClean(bySam, bySam.agrees, 'sam') || (tried[0] && tried[0].use !== 'no' && !bySam.isUnsure))) return tried[0]!;
   // Looked for twice, near and with more room. What two looks see alike is sure; where they part, the colors are the third opinion.
   const byModel = await looks(photo, asked, find, signal), same = byModel.length > 1 ? sameAs(byModel[0]!, byModel[1]!) : 0, sure = same >= SURE && byModel.some((one) => isClean(one, same));
   if (!sure) {
@@ -70,10 +74,13 @@ export async function cutOut({ box, exact, find, photo, sam, thing }: CutAsk, si
     if (exact && tried.every(({ use }) => use === 'no')) {
       const area = roomy(asked, 0.25, photo), clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked);
       signal.throwIfAborted();
-      if (mine) isClean({ ...mine, area, grid: GRID }, null);
+      if (mine) isClean({ ...mine, area, grid: GRID }, null, 'exact');
     }
   }
-  return tried.length ? tried.reduce((best, one) => (one.report.doubt < best.report.doubt ? one : best)) : { ok: false, say: `Nothing that stands out was found in the box for “${thing}”. Give a box around all of it.` };
+  // Beside a doubtful cut by SAM only a clean one counts: the old way's doubt weighs less than it should.
+  const hint = !sam ? BETTER : bySam ? null : SILENT, first = bySam && tried[0]?.report.by === 'sam' && tried[0].use === 'look' ? tried.find(({ use }) => use === 'yes') ?? tried[0] : null, best = first ?? (tried.length ? tried.reduce((least, one) => (one.report.doubt < least.report.doubt ? one : least)) : null);
+  if (!best) return { ok: false, say: `Nothing that stands out was found in the box for “${thing}”. Give a box around all of it.${hint ? ` ${hint}` : ''}` };
+  return !hint || best.use === 'yes' || best.report.by === 'exact' ? best : { ...best, say: [...best.say, hint] };
 }
 type Kept = Cut & { readonly ok: true };
 
@@ -139,7 +146,7 @@ function filledBy(one: Found, colors: Found): Found {
   return { ...one, cover: out, filled: all ? filled / all : 0 };
 }
 /** The outline on the photo's own edge, the old ground out of the rim, and the report. */
-function finished(photo: Pixels, thing: string, asked: Box, { area, cover: rough, filled = 0, grid, isLeftOut = false, loose }: Found, agrees: number | null): Kept | null {
+function finished(photo: Pixels, thing: string, asked: Box, { area, cover: rough, filled = 0, grid, isLeftOut = false, loose }: Found, agrees: number | null, by: CutReport['by']): Kept | null {
   const part = cut(photo, area), size: Size = part, rgba = new Uint8Array(part.data.buffer), cover = outlineAtFullSize({ ...size, rgba }, rough, grid) ?? rough, box = boxOf(cover, size.width, 1);
   if (!box) return null;
   const clean: Pixels = { ...size, data: part.data.slice() };
@@ -148,7 +155,7 @@ function finished(photo: Pixels, thing: string, asked: Box, { area, cover: rough
   for (let p = 0; p < alpha.length; p += 1) pixels.data[p * 4 + 3] = Math.round(pixels.data[p * 4 + 3]! * alpha[p]! / 255);
   const full = new Uint8Array(photo.width * photo.height);
   for (let y = 0; y < size.height; y += 1) full.set(cover.subarray(y * size.width, (y + 1) * size.width), (y + area.top) * photo.width + area.left);
-  const { report, say, use } = readCut({ byModel: grid === GRID, photo: part, cover, area, asked, thing, agrees, filled, isLeftOut, loose, ends: cutOff(full, photo), touches: SIDES.filter((side) => (side === 'left' ? area.left > 0 && box.left <= 1 : side === 'top' ? area.top > 0 && box.top <= 1 : side === 'right' ? area.right < photo.width && box.right >= size.width - 1 : area.bottom < photo.height && box.bottom >= size.height - 1)) });
+  const { report, say, use } = readCut({ by, photo: part, cover, area, asked, thing, agrees, filled, isLeftOut, loose, ends: cutOff(full, photo), touches: SIDES.filter((side) => (side === 'left' ? area.left > 0 && box.left <= 1 : side === 'top' ? area.top > 0 && box.top <= 1 : side === 'right' ? area.right < photo.width && box.right >= size.width - 1 : area.bottom < photo.height && box.bottom >= size.height - 1)) });
   const seen = partOf({ ...size, data: rgba }, { x: 0, y: 0, w: size.width, h: size.height }, Math.min(1, SEEN / Math.max(size.width, size.height)), Float32Array.from(cover, (value) => value / 255));
   return { ok: true, seen, thing, left: area.left + box.left, top: area.top + box.top, pixels, report, use, say };
 }

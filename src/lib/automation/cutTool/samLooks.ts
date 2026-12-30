@@ -7,11 +7,10 @@ import { cut, scaled, sized } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
-import { closeFinderHoles, groundOf } from '@/lib/selection/finderHoles';
 import { settleStrands } from '@/lib/selection/strandEdge';
 import { evenOut, settleSubjectEdge } from '@/lib/selection/subjectEdge';
 import { fitSubjectOutline } from '@/lib/selection/subjectOutline';
-import { readThingName, type WordFinds, type WordOutline } from '@/lib/segmentation/findNamedThing';
+import { findNamedThing, readThingName, type WordFinds, type WordOutline } from '@/lib/segmentation/findNamedThing';
 
 import { FINDER_GRID, meant, openIn, roomy, sameAs, type Found } from './found';
 import { grown } from './grown';
@@ -32,16 +31,26 @@ const SPECK = 0.003;
 const LINE_SIDE = 360, FAINT_EDGE = 4;
 /** Half the side of the square in which it is told whether SAM wavers, in pixels of what it sees; the share of rim in there that no plain edge and no thin chain has; and how much of it must be thing. */
 const WAVERS = 10, TORN = 0.14, ENOUGH = 0.35;
+/** From this share of its rim that was only crumbs SAM is not sure of the thing: the old way is tried as well. */
+const CRUMBLED = 0.35;
 
-/** SAM's own score from which a reading counts beside the likeliest one, and from which two alike need no other witness. */
-const GOOD = 0.8, CERTAIN = 0.97;
-/** The share of a hole in which SAM wavered, from which the free finder decides about it; what two outlines differ by all round, in pixels of what SAM sees; how large something must be to count as left out, as a share of the thing; and the shares of it that show the ground, of its rim that lies against the thing, and of its foot that stands on the ground. */
-const WAVERED = 0.2, SHELL = 5, LEFT_OUT = 0.01, ALL_GROUND = 0.6, LIES_ON = 0.4, STANDS = 0.4;
+/** SAM's own score from which two readings alike need no other witness. */
+const CERTAIN = 0.97;
+/** The share of the rim of a hole at which SAM wavered, from which the free finder decides about it, and the share of a hole's inside that has colors found outside of the thing too, below which it is a part of it; what two outlines differ by all round, in pixels of what SAM sees; how large something must be to count as left out, as a share of the thing; and the shares of its rim that lie against the thing, from which it lies on it, and from which it may hide some of it, and of its foot that stands on the ground. */
+const WAVERED = 0.4, NOWHERE = 0.3, SHELL = 5, LEFT_OUT = 0.01, LIES_ON = 0.4, AGAINST = 0.25, STANDS = 0.4;
 /** An opening that only the free finder sees lies this near to the outside, as a share of the part: between the links of a chain, not white print far inside. */
 const THIN = 0.015;
+/** What covers less than this is nothing to the eye, of 255; and the share of the thing below which a loose piece is a bit of the ground. */
+const FAINT = 8, BIT = 0.001;
 
-interface Reading { readonly cover: Uint8Array; /** Where SAM wavered. */ readonly torn: Uint8Array; readonly score: number; readonly weight: number; readonly isNamed: boolean }
-export interface SamFound extends Found { /** How far SAM's own two ways, or the free finder, say the same. */ readonly agrees: number; /** The free finder saw something with it that SAM did not count to it. */ readonly isLeftOut: boolean }
+interface Reading { readonly cover: Uint8Array; /** Where SAM wavered. */ readonly torn: Uint8Array; readonly score: number; readonly weight: number; readonly isNamed: boolean; /** Its rim was mostly crumbs. */ readonly isCrumbled: boolean }
+export interface SamFound extends Found { /** How far SAM's own two ways, or the free finder, say the same. */ readonly agrees: number; /** The free finder saw something with it that SAM did not count to it. */ readonly isLeftOut: boolean; /** SAM was not sure of the thing at all: other ways should be tried as well. */ readonly isUnsure: boolean }
+
+/** Where in the photo the things stand that the words can mean, in pixels of the photo; none where SAM is silent. */
+export async function placesNamed(photo: Pixels, thing: string, sam: SamFinder, signal: AbortSignal): Promise<readonly Box[]> {
+  const small = scaled(photo, SEES), named = await findNamedThing(thing, (words) => sam.byName(small, words, signal), { width: small.width, height: small.height, signal });
+  return (named?.places ?? []).map(({ box: { bottom, left, right, top } }) => ({ left: Math.floor(left * photo.width), top: Math.floor(top * photo.height), right: Math.ceil(right * photo.width), bottom: Math.ceil(bottom * photo.height) }));
+}
 
 /** The thing as SAM sees it, with the finest rim that is to be had; null where SAM is silent. */
 export async function samLooks(photo: Pixels, asked: Box, thing: string, sam: SamFinder, find: (part: Pixels, signal: AbortSignal) => Promise<Uint8Array>, signal: AbortSignal): Promise<SamFound | null> {
@@ -50,51 +59,60 @@ export async function samLooks(photo: Pixels, asked: Box, thing: string, sam: Sa
   const inBox = await sam.inBox(small, box, signal);
   signal.throwIfAborted();
   if (!inBox) return null;
-  const words = readThingName(thing)?.full, named = words ? await sam.byName(small, words, signal) : null;
+  const read = readThingName(thing), named = read ? await sam.byName(small, read.full, signal) : null;
   signal.throwIfAborted();
   const readings = [...WHOLES.flatMap((n) => inBox.outlines[n] ?? []).map((one) => readingOf(one, small, box, false)), ...(named?.outlines ?? []).map((one) => readingOf(one, small, box, true))].filter((one) => one !== null);
   const best = likeliest(readings);
   if (!best) return null;
   const seen = meant(await find(part, signal), area, asked), free: Found | null = seen && { ...seen, area, grid: FINDER_GRID };
   signal.throwIfAborted();
-  const { cover, isLeftOut } = free ? completed(best, readings, nearest(free.cover, part, small), small) : { cover: best.cover, isLeftOut: false };
+  const { cover, isLeftOut } = free ? completed(best, readings, nearest(free.cover, part, small), small, /\bwith\b/iu.test(thing)) : { cover: best.cover, isLeftOut: false };
   const whole = meant(coverAt(cover, small, part), area, asked);
   if (!whole) return null;
   const line = outlineAtFullSize({ width: part.width, height: part.height, rgba: part.data }, whole.cover, GRID) ?? whole.cover, own: Found = { area, cover: line, grid: GRID, loose: whole.loose };
   // Its first and its third answer to a box say the same only where it does not waver between a part and the whole.
   const boxed = readings.filter((one) => !one.isNamed), twice = boxed.length === WHOLES.length && boxed.every(({ score }) => score >= CERTAIN) ? sameCover(boxed[0]!.cover, boxed[1]!.cover, small.width) : 0;
   const others = readings.filter((one) => one.isNamed !== best.isNamed).map((one) => sameCover(one.cover, best.cover, small.width));
-  return { ...own, grid: FINDER_GRID, cover: await drawn(own, free, part, small, asked), agrees: Math.max(twice, ...others, free ? sameAs(own, free) : 0), isLeftOut };
+  return { ...own, grid: FINDER_GRID, cover: await drawn(own, free, part, small, asked), agrees: Math.max(twice, ...others, free ? sameAs(own, free) : 0), isLeftOut, isUnsure: best.isCrumbled };
 }
 
 const coverAt = (cover: Uint8Array, from: Size, to: Size): Uint8Array => { const gray: Pixels = { width: from.width, height: from.height, data: new Uint8ClampedArray(cover.length * 4) }; cover.forEach((value, p) => { gray.data[p * 4 + 3] = value; }); const { data } = sized(gray, to); return Uint8Array.from({ length: to.width * to.height }, (_, p) => data[p * 4 + 3]!); };
 const nearest = (cover: Uint8Array, from: Size, to: Size): Uint8Array => Uint8Array.from({ length: to.width * to.height }, (_, p) => cover[Math.floor((Math.floor(p / to.width) + 0.5) * from.height / to.height) * from.width + Math.floor((p % to.width + 0.5) * from.width / to.width)]!);
 
 /**
- * What the free finder saw as thing and this reading left out. A hole that another good reading does not have either,
- * or at which SAM wavered, is closed. The
- * label round a ball of yarn or the tray on a table lies on the thing and comes along; what stands in front of it, on the
- * ground with its whole foot, does not, and then somebody should look.
+ * Where SAM's readings are of one mind they stand, but what a jar holds belongs to it. A hole that another reading does not have, or at which SAM wavered, is open
+ * only when it shows the ground and the free finder sees it too: the wax belongs to its glass. Something the free finder saw
+ * and SAM left out comes along where SAM wavered, or where the words ask for it (`takesWith`: "the table with what lies on
+ * it") and it lies on the thing and does not stand in front of it. Else it stays out, and somebody should look.
  */
-function completed({ cover: own, torn }: Reading, readings: readonly Reading[], free: Uint8Array, photo: Pixels): { readonly cover: Uint8Array; readonly isLeftOut: boolean } {
-  const { height, width } = photo, cover = own.slice(), area = own.reduce((n, value) => n + Number(value >= 128), 0), holes = labelComponents(own.map((value) => Number(value < 128)), width, height, 4), within = new Map(holes.components.filter(({ touchesFrame }) => !touchesFrame).map(({ id }) => [id, [0, 0, 0, ...readings.map(() => 0)]]));
-  holes.labels.forEach((id, p) => { const sums = within.get(id); if (sums) { sums[0]! += 1; sums[1]! += Number(free[p]! >= 128); sums[2]! += torn[p]!; readings.forEach(({ cover: other }, n) => { sums[n + 3]! += Number(other[p]! >= 128); }); } });
-  const closed = new Set([...within].filter(([, [all, byFree, wavers, ...by]]) => byFree! > all! / 2 && (wavers! > all! * WAVERED || by.some((n, k) => n > all! / 2 && readings[k]!.score >= GOOD))).map(([id]) => id));
-  for (let p = 0; p < cover.length; p += 1) if (closed.has(holes.labels[p]!)) cover[p] = 255;
-  const near = grown(cover.map((value) => Number(value >= 128)), width, height, SHELL), left = labelComponents(free.map((value, p) => Number(value >= 128 && !near[p])), width, height), isGround = groundOf(photo, (p) => !near[p] && free[p]! < 128);
-  let isLeftOut = false;
+function completed(best: Reading, readings: readonly Reading[], free: Uint8Array, photo: Pixels, takesWith: boolean): { readonly cover: Uint8Array; readonly isLeftOut: boolean } {
+  const { height, width } = photo, wavering = grown(best.torn, width, height, SHELL * 2), cover = best.cover.slice(), solid = (one: Uint8Array): Uint8Array => one.map((value) => Number(value >= 128)), area = solid(cover).reduce((n, value) => n + value, 0);
+  const near = grown(solid(cover), width, height, SHELL), left = labelComponents(free.map((value, p) => Number(value >= 128 && !near[p])), width, height);
+  const stayedOut = new Set<number>();
   for (const { id, pixels } of left.components) {
     if (pixels < area * LEFT_OUT) continue;
-    let ground = 0, wavers = 0, rim = 0, beside = 0, columns = 0, stands = 0;
+    let wavers = 0, rim = 0, beside = 0, columns = 0, stands = 0;
     for (let p = 0; p < cover.length; p += 1) if (left.labels[p] === id) {
-      ground += Number(isGround(p)); wavers += torn[p]!;
-      for (const by of [1, -1, width, -width]) if (left.labels[p + by] !== id) { const isBeside = near[p + by] === 1; rim += 1; beside += Number(isBeside); if (by === width) { columns += 1; stands += Number(!isBeside); } }
+      for (const by of [1, -1, width, -width]) if (left.labels[p + by] !== id) { const isBeside = near[p + by] === 1; rim += 1; beside += Number(isBeside); wavers += wavering[p]!; if (by === width) { columns += 1; stands += Number(!isBeside); } }
     }
-    // White paper on a white ground, or the ground itself: only somebody who looks can tell.
-    if (ground > pixels * ALL_GROUND && wavers < pixels * WAVERED) { isLeftOut = true; continue; }
-    if (beside > rim * LIES_ON && stands < columns * STANDS) { const its = grown(Uint8Array.from(left.labels, (one) => Number(one === id)), width, height, SHELL + 1); for (let p = 0; p < cover.length; p += 1) if (its[p] && free[p]! >= 128) cover[p] = 255; } else isLeftOut = true;
+    if (wavers > rim * WAVERED || (takesWith && beside > rim * LIES_ON && stands < columns * STANDS)) { const its = grown(Uint8Array.from(left.labels, (one) => Number(one === id)), width, height, SHELL + 1); for (let p = 0; p < cover.length; p += 1) if (its[p] && free[p]! >= 128) cover[p] = 255; } else if (beside > rim * AGAINST) stayedOut.add(id);
   }
-  return { cover, isLeftOut };
+  const holes = labelComponents(solid(cover).map((value) => 1 - value), width, height, 4), outside = new Set(holes.components.filter(({ touchesFrame }) => touchesFrame).map(({ id }) => id)), isGround = groundColors(photo, (p) => !near[p] && outside.has(holes.labels[p]!)), others = readings.filter((one) => one !== best), said = new Map(holes.components.filter(({ touchesFrame }) => !touchesFrame).map(({ id }) => [id, { all: 0, free: 0, ground: 0, rim: 0, wavers: 0, others: others.map(() => 0) }]));
+  holes.labels.forEach((id, p) => { const sums = said.get(id); if (sums) { sums.all += 1; sums.free += Number(free[p]! >= 128); sums.ground += Number(isGround(p)); if (near[p]) { sums.rim += 1; sums.wavers += wavering[p]!; } others.forEach((one, n) => { sums.others[n]! += Number(one.cover[p]! >= 128); }); } });
+  const closed = new Set([...said].filter(([, { all, free: byFree, ground, others: by, rim, wavers }]) => ground < all * NOWHERE || ((wavers > rim * WAVERED || by.some((n) => n > all / 2)) && (byFree > all / 2 || ground < all / 2))).map(([id]) => id));
+  for (let p = 0; p < cover.length; p += 1) if (closed.has(holes.labels[p]!)) cover[p] = 255;
+  // What lay in a hole that is closed now came along after all.
+  return { cover, isLeftOut: left.labels.some((id, p) => stayedOut.has(id) && !cover[p]) };
+}
+
+/** Whether a pixel has a color that lies outside of the thing as well. What shows through a handle does; the powder in a jar does not. */
+function groundColors({ data }: Pixels, isOutside: (p: number) => boolean): (p: number) => boolean {
+  const seen = new Uint8Array(4096), step = (p: number, c: number): number => data[p * 4 + c]! >> 4;
+  for (let p = 0; p < data.length / 4; p += 1) if (isOutside(p)) seen[step(p, 0) * 256 + step(p, 1) * 16 + step(p, 2)] = 1;
+  const wide = seen.slice();
+  // One step to each side as well: there it lies in a little more shade.
+  for (let k = 0; k < 4096; k += 1) if (seen[k]) for (let r = -1; r <= 1; r += 1) for (let g = -1; g <= 1; g += 1) for (let b = -1; b <= 1; b += 1) { const [x, y, z] = [(k >> 8) + r, ((k >> 4) & 15) + g, (k & 15) + b]; if (Math.min(x, y, z) >= 0 && Math.max(x, y, z) < 16) wide[x * 256 + y * 16 + z] = 1; }
+  return (p) => wide[step(p, 0) * 256 + step(p, 1) * 16 + step(p, 2)] === 1;
 }
 
 /** One reading, whole again where it is torn, and what it is worth: SAM's own score, less for a torn one and for one that does not fill the box. */
@@ -102,11 +120,10 @@ function readingOf({ alpha, score }: WordOutline, photo: Pixels, box: Box, isNam
   const { height, width } = photo, { mended, torn } = whereTorn(alpha, width, height), on = mended.map((value) => Number(value >= 128)), parts = labelComponents(on, width, height), largest = parts.components.reduce((most, { pixels }) => Math.max(most, pixels), 0);
   if (largest < 24) return null;
   const crumbs = new Set(parts.components.filter(({ pixels }) => pixels < largest * SPECK).map(({ id }) => id)), holes = labelComponents(on.map((value) => 1 - value), width, height, 4), pin = new Set(holes.components.filter(({ pixels, touchesFrame }) => !touchesFrame && pixels < largest * SPECK).map(({ id }) => id));
-  // What a thing holds, the wax in its glass, belongs to it: only a hole that shows the ground stays open.
-  const cover = closeFinderHoles({ width, height, alpha: mended.map((_, p) => (on[p] ? !crumbs.has(parts.labels[p]!) : pin.has(holes.labels[p]!)) ? 255 : 0) }, photo).alpha;
+  const cover = mended.map((_, p) => ((on[p] ? !crumbs.has(parts.labels[p]!) : pin.has(holes.labels[p]!)) ? 255 : 0));
   const { bottom, left, right, top } = rimOf(cover, width), crumbled = 1 - Math.min(1, rimOf(cover, width).length / Math.max(1, rimOf(alpha, width).length));
   const both = Math.max(0, Math.min(right, box.right) - Math.max(left, box.left)) * Math.max(0, Math.min(bottom, box.bottom) - Math.max(top, box.top)), fits = both / ((right - left) * (bottom - top) + (box.right - box.left) * (box.bottom - box.top) - both);
-  return fits > 0 ? { cover, isNamed, score, torn, weight: score * (1 - crumbled / 2) * (0.4 + 0.6 * fits) } : null;
+  return fits > 0 ? { cover, isNamed, isCrumbled: crumbled >= CRUMBLED, score, torn, weight: score * (1 - crumbled / 2) * (0.4 + 0.6 * fits) } : null;
 }
 /** Where SAM wavers its outline is all crumbs: there a place is thing when enough of what is round it is. */
 function whereTorn(alpha: Uint8Array, width: number, height: number): { readonly mended: Uint8Array; readonly torn: Uint8Array } {
@@ -146,5 +163,8 @@ async function drawn({ area, cover: line }: Found, free: Found | null, part: Pix
   if (free) { const near = grown(cover.map((value) => Number(value < 128)), width, height, Math.ceil(THIN * Math.max(width, height))), open = openIn(free, part, area, asked).map((value, p) => value & near[p]!), beside = grown(open, width, height, 2); for (let p = 0; p < cover.length; p += 1) if (beside[p]) cover[p] = Math.min(cover[p]!, free.cover[p]!); }
   const by = Math.min(1, LINE_SIDE / Math.max(width, height)), w = Math.max(1, Math.round(width * by)), h = Math.max(1, Math.round(height * by));
   const seed = Uint8Array.from({ length: w * h }, (_, i) => (cover[Math.floor((Math.floor(i / w) + 0.5) * height / h) * width + Math.floor((i % w + 0.5) * width / w)]! >= 128 ? 255 : 0));
-  return settleStrands(settleSubjectEdge(cover, photo, { width: small.width, height: small.height, data: fitSubjectOutline(seed, w, h, small, FAINT_EDGE) }, false, true), photo);
+  const fine = await settleStrands(settleSubjectEdge(cover, photo, { width: small.width, height: small.height, data: fitSubjectOutline(seed, w, h, small, FAINT_EDGE) }, false, true), photo);
+  // A strand that hangs on nothing is a bit of the old ground.
+  const pieces = labelComponents(fine.map((value) => Number(value > FAINT)), width, height), most = Math.max(0, ...pieces.components.map(({ pixels }) => pixels)), bits = new Set(pieces.components.filter(({ pixels }) => pixels < most * BIT).map(({ id }) => id));
+  return fine.map((value, p) => (value <= FAINT || bits.has(pieces.labels[p]!) ? 0 : value));
 }
