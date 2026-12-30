@@ -12,6 +12,7 @@ function listed(all: readonly string[]): string {
 }
 
 export const PROGRAM_BOX_COPY = {
+  marked: 'You marked a part of the photo. The writer is told where it is, and only that part can change.', onlyMarked: 'Outside the part you marked nothing has changed.',
   title: 'Ask', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
   about: 'Ask works in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
   program: 'Program', photo: 'This Photo', running: 'Working', files: 'Files…', results: 'Results', shown: 'New layers shown',
@@ -33,8 +34,8 @@ export const PROGRAM_BOX_COPY = {
 const SHORT_NAMES: Readonly<Record<string, string>> = { codex: 'Codex', agy: 'Antigravity' };
 export const writerName = ({ id, label }: ProgramWriter): string => gearOf(id).name ?? SHORT_NAMES[id] ?? label;
 
-/** The sentence over the button that sends. `isWhole`: the photo is no larger than its small picture. */
-export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, pictures: number, isWhole = false, look = gearOf(writer.id).look): string {
+/** The sentence over the button that sends. `isWhole`: the photo, or one of them, is no larger than its small picture. `asksFirst`: more of it may leave, after a price. */
+export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, pictures: number, isWhole = false, look = gearOf(writer.id).look, asksFirst = false): string {
   const names = files?.map(({ name }) => name) ?? [], seen = names.filter(isPicture).length, photoshop = names.filter(name => /\.ps[db]$/iu.test(name)).length;
   const parts = ['your words', files ? (files.length === 1 ? 'the name and size of the file' : 'the names and sizes of the files') : 'the name and size of the photo, the names of its layers', ...(photoAlone(names) ? ['the places and colors of the things on the photo'] : []), ...(photoshop > 0 ? [`the names, places, colors, effects and words of the layers in your Photoshop ${photoshop === 1 ? 'file' : 'files'}`] : []), ...(names.some(isList) ? ['the first 60 lines of your lists', 'cells further down in them that are unlike the others'] : []), ...(pictures === 0 ? [] : [seen === 0 || files?.length === 1 ? 'the small picture below' : seen > MOST_SEEN ? `the first ${String(MOST_SEEN)} of your ${countNoun(seen, 'photo')}, small, as below` : seen > 1 ? `all ${countNoun(seen, 'photo')}, small, as below` : 'the small picture below'])];
   const what = `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
@@ -42,7 +43,7 @@ export function sentWords(writer: ProgramWriter, files: readonly { readonly name
   const name = writerName(writer);
   const why = look === 'never' ? 'If the program has to look closer, has a mistake, or its result looks wrong to the app' : `So that ${name} can check the result`;
   const back = ['what it printed (this can hold words, sizes and dates from your files)', 'the layers and words of what it made', ...(pictures > 0 ? ['small pictures of it, with the changed part close up'] : [])];
-  return `${name} gets ${what}, with your own sign-in. ${isWhole ? 'This photo is so small that the picture is the whole photo.' : `The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac.`}\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.`;
+  return `${name} gets ${what}, with your own sign-in. ${isWhole ? (files && files.length > 1 ? 'Some of these photos are so small that their pictures are the whole photos.' : 'This photo is so small that the picture is the whole photo.') : `The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac${asksFirst ? ', unless you say yes to a price' : ''}.`}\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.`;
 }
 
 /** What a program says at its end, without a “done” in front: the window says that itself. */

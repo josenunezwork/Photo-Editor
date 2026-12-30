@@ -46,6 +46,18 @@ describe('the program box', () => {
     expect(state.kills).toBe(1);
   });
 
+  it('lets a page that fails to open late, after its run was stopped, take nothing from the run after it', async () => {
+    const fails: (() => void)[] = [], kill = vi.fn();
+    let hear: (message: BoxPageMessage) => void = () => undefined;
+    const box = new ProgramBox({ workerSource: () => 'worker', openPage: (hears) => (fails.length ? (hear = hears, Promise.resolve({ post: message => { queueMicrotask(() => { hear('mount' in message ? { mounted: true } : { reply: packBoxFrame({ say: 'done' }) }); }); }, resident: () => 1000, kill })) : new Promise((_, no) => { fails.push(() => { no(new Error('ten seconds')); }); })) });
+    const first = box.start(packBoxFrame({ op: 'start' }));
+    box.end();
+    expect((await box.start(packBoxFrame({ op: 'start' }))).failed).toBeNull();
+    fails[0]!();
+    expect([await first, kill.mock.calls.length]).toEqual([{ frame: null, failed: 'cancelled' }, 0]);
+    box.end();
+  });
+
   it('does not count the time the app needs to read a layer', async () => {
     const { box } = fakePage([packBoxFrame({ say: 'want', layer: 7 }), packBoxFrame({ say: 'done' })]);
     const results = runProgramInBox(box, { folder, program: '', readFile, readLayer: () => new Promise(resolve => { setTimeout(() => resolve(new Uint8Array(8)), 60_000); }) });

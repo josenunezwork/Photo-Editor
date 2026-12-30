@@ -9,6 +9,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
+import { markOn, markWords } from './insideMark';
 import { unpacked } from './packedPictures';
 import { describeForProgram } from './programBoxDraft';
 import { readForProgram } from './programBoxResults';
@@ -34,28 +35,29 @@ const openSample = (edge: number) => {
 };
 
 /** `open`: the picture the card shows, before it became a JPEG. New layers are looked at on it, and on no later one. */
-export interface Glance extends Look { readonly open: OpenSample | null; /** The one picture is the whole photo, as large as it is: nothing was made smaller. */ readonly isWhole?: boolean }
+export interface Glance extends Look { readonly open: OpenSample | null; /** Only a marked part of the photo can change, and its writer is told where that is. */ readonly isMarked?: boolean; /** The one picture is the whole photo, as large as it is: nothing was made smaller. */ readonly isWhole?: boolean; /** The long side of the smallest photo, as it is; null when nothing tells. */ readonly leastEdge?: number | null }
 
 /** `flat`: the photo is handed over as one flat file of this name, too, and places are read off the small picture. */
 export async function glanceAtOpen(document: Document, flat: { readonly name: string; readonly edge: number } | null = null): Promise<Glance> {
-  const { at, open: { layers } } = describeForProgram(document), small = openSample(flat?.edge ?? EDGE);
+  const { at, open: { layers } } = describeForProgram(document), small = openSample(flat?.edge ?? EDGE), mark = markOn(document);
   const words = [
     `“${oneLine(document.name)}” is open, ${dimensionText(document.width, document.height)}: \`await openFile()\` without a name gives it. Hand new layers back with doc.add(picture, {name, left, top}) and doc.saveCopy() without a name: they lie on top until the person keeps them, each with its opacity and blendMode; effects do not go along, so paint a shadow as a picture. The layers that are there${flat ? ' stay as they are.' : ', and the size, stay as they are; for another size write a new file with savePicture.'}`,
     ...(flat && small ? [`As one flat photo it is the file ${flat.name}: photo, picture 1 beside this text, ${dimensionText(small.width, small.height)} as you see it there; places for \`seen\` are pixels of that. The file itself is ${dimensionText(document.width, document.height)}. cutOut and imagine take it from \`await readPicture('${flat.name.replaceAll('\'', '\\\'')}')\`. The changed photo goes back with one savePicture: it lies on the open one as a new layer, in another size, too, so \`say\` speaks of the photo and of no file. Several pictures are new files.`] : []),
+    ...(mark ? [markWords(mark, small ? document.width / small.width : 1)] : []),
     'Its layers, top first, each as large as the canvas:',
     ...[...layers].reverse().map(({ blendMode, groups, id, name, opacity, visible }) => asData(`${oneLine([...groups, name].join('/'))}${visible ? '' : ', hidden'}${opacity < 1 ? `, opacity ${opacity.toFixed(2)}` : ''}${blendMode && blendMode !== 'normal' ? `, blend mode ${blendMode}` : ''}${at.get(id)?.type === 'adjustment' ? ', an adjustment of what lies below: not in doc.draw()' : ''}`)),
   ].join('\n');
-  return { words, open: small && { picture: small, width: document.width }, isWhole: small !== null && small.width >= document.width && small.height >= document.height, pictures: small ? [{ jpeg: await jpegOf({ ...small, bytes: small.data }), width: small.width, height: small.height }] : [] };
+  return { words, isMarked: mark !== null, open: small && { picture: small, width: document.width }, leastEdge: Math.max(document.width, document.height), isWhole: small !== null && small.width >= document.width && small.height >= document.height, pictures: small ? [{ jpeg: await jpegOf({ ...small, bytes: small.data }), width: small.width, height: small.height }] : [] };
 }
 
 /** `each`: every photo as a picture of its own, for a writer that reads places off them. */
 export async function glanceAtFiles(files: readonly File[], port: ProgramBoxPort, signal: AbortSignal, each = false): Promise<Glance> {
   const tools = toolsFor(port, files, signal);
-  let photo: number | null = null;
-  const look = await lookAtFiles({ ...tools, readFile: async (name) => { const given = await tools.readFile(name); if (given && 'width' in given) photo = Math.max(given.width, given.height); return given; } }, files.map(({ name }) => name), each);
+  let photo: number | null = null, least: number | null = null;
+  const look = await lookAtFiles({ ...tools, readFile: async (name) => { const given = await tools.readFile(name); if (given && 'width' in given) { photo = Math.max(given.width, given.height); least = Math.min(least ?? photo, photo); } return given; } }, files.map(({ name }) => name), each);
   const [picture] = look.pictures, edge = picture ? Math.max(picture.width, picture.height) : 0;
   // How large a Photoshop file is only the box knows: under the edge nothing was made smaller.
-  return { ...look, open: null, isWhole: files.length === 1 && edge > 0 && (photo === null ? edge < EDGE : edge >= photo) };
+  return { ...look, open: null, leastEdge: least, isWhole: files.length === 1 && edge > 0 && (photo === null ? edge < EDGE : edge >= photo) };
 }
 
 /** What a program made, for its writer; new layers lie on the open photo as the card showed it. */

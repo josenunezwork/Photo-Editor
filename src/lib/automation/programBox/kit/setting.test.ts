@@ -111,3 +111,13 @@ it('tells with a saved picture where things were laid on it, and not of its grou
   names.savePicture(names.fill(400, 400, '#CFE3EE'), 'plain.png');
   expect(results.map(({ laid }) => laid)).toEqual([[{ left: 150, top: 100, right: 250, bottom: 300 }], undefined]);
 });
+
+it('sets a thing by what one sees of it: a faint haze round its cut makes it neither smaller nor moves it', () => {
+  // A jar of 60 by 100 with haze 20 wide on its left and its top; and glass that is clear all through.
+  const jar = painted(80, 120, (x, y) => [200, 40, 40, x >= 20 && y >= 20 ? 1 : 0.05]), clear = painted(60, 100, () => [90, 160, 120, 0.4]);
+  const seen = (one: Picture): number[] => { let left = Infinity, right = 0, top = Infinity, bottom = 0; for (let p = 0; p < one.width * one.height; p += 1) if (one.data[p * 4 + 3]! >= 64) { const x = p % one.width, y = (p - x) / one.width; left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1); } return [one.left + left, one.top + top, one.left + right, one.top + bottom]; };
+  expect(seen(kit().stand(jar, { centerX: 200, foot: 300, height: 100 }))).toEqual([170, 200, 230, 300]);
+  expect(seen(kit().stand(clear, { centerX: 200, foot: 300, height: 100 }))).toEqual([170, 200, 230, 300]);
+  const [a, b] = kit().arrange([jar, box(60, 100)], { left: 0, top: 0, right: 400, bottom: 100, gap: 20 }).map(seen) as [number[], number[]];
+  expect([a[3]! - a[1]!, b[3]! - b[1]!, a[2]! - a[0]!]).toEqual([100, 100, 60]);
+});

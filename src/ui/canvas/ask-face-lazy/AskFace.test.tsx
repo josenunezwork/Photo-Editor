@@ -9,13 +9,13 @@ import { lensPlace } from './AskFaceOnPhoto';
 import { AskFaceTable } from './AskFaceTable';
 
 let send: (event: AskFaceEvent) => void = () => undefined;
-const run = { agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): Promise<string | null> => Promise.resolve(null)), drop: vi.fn() };
+const run = { agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): Promise<string | null> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false) };
 const begin = vi.fn((_wish: unknown, to: typeof send) => { send = to; return run; });
 const road: AskRoad = { sends: () => Promise.resolve({ short: 'Claude gets your words.', full: () => 'All of it.', pictures: [], text: () => 'the text' }), begin };
 const file = (name: string) => new File([new Uint8Array(4)], name, { type: 'text/csv' });
 
 beforeEach(() => { const host = document.createElement('div'); host.id = 'canvas-workspace'; document.body.append(host); });
-afterEach(() => { cleanup(); document.body.replaceChildren(); vi.clearAllMocks(); });
+afterEach(() => { run.holds.mockReturnValue(false); cleanup(); document.body.replaceChildren(); vi.clearAllMocks(); });
 
 it('pays only by a press on Send, says the price before it, and lets a file in doubt be left out', async () => {
   const onClose = vi.fn();
@@ -27,7 +27,7 @@ it('pays only by a press on Send, says the price before it, and lets a file in d
   fireEvent.keyDown(wish, { key: 'Enter' });
   expect(begin).toHaveBeenCalledTimes(1);
   act(() => { send({ kind: 'started', who: 'Claude', files: ['a.csv', 'b.csv'] }); send({ kind: 'plans', plan: { words: 'Paint two pictures.', aboutUsd: 0.12, mostUsd: 0.5, gets: 'Google gets both.' } }); });
-  expect(screen.getByText('About 12 cents, never more than 50 cents. Google gets both.')).toBeTruthy();
+  expect(screen.getByText('About 12 cents. Ask begins no picture that takes this past 50 cents. Google gets both.')).toBeTruthy();
   // The keyboard stands on the bar: a held Enter buys nothing.
   expect(document.activeElement?.getAttribute('data-ask-face')).toBe('plans');
   expect(run.agree).not.toHaveBeenCalled();
@@ -61,7 +61,7 @@ it('makes the pair in doubt before the rest of three hundred, and never reads a 
   const read: string[] = [], waits: (() => void)[] = [];
   const load = (name: string) => () => new Promise<ImageBitmap>((_, reject) => { read.push(name); waits.push(() => reject(new Error('no picture here'))); });
   const names = Array.from({ length: 300 }, (_, at) => `${String(at)}.jpg`), sources = new Map(names.map(name => [name, load(name)])), tiles = names.map(name => ({ name, is: 'waiting' as const }));
-  const table = (now: typeof tiles, doubts: { name: string; why: string }[]) => <AskFaceTable bottom={0} doubts={doubts.map(doubt => ({ ...doubt, at: 1 }))} isOver={false} left={new Set()} onAnswer={() => undefined} sources={sources} tiles={now} />;
+  const table = (now: typeof tiles, doubts: { name: string; why: string }[]) => <AskFaceTable fresh={[]} bottom={0} doubts={doubts.map(doubt => ({ ...doubt, at: 1 }))} isOver={false} left={new Set()} onAnswer={() => undefined} onTakeBack={() => undefined} sources={sources} tiles={now} />;
   const next = () => act(async () => { waits.shift()!(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
   const { rerender } = render(table(tiles, []));
   expect(read).toEqual(['0.jpg']);
@@ -94,4 +94,44 @@ it('puts what was not touched apart, counts what is saved, and has nothing to ke
   expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   expect(onClose).toHaveBeenCalledWith(false);
+});
+
+it('Back at a price goes to what is in hand, and to the words only when nothing is; while it saves nothing else begins', async () => {
+  const onClose = vi.fn();
+  render(<AskFace firstWish="Sort them" onClose={onClose} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: [file('a.csv')] } }); await Promise.resolve(); });
+  const ask = () => { fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' }); }, plan = { words: 'Paint one picture.', aboutUsd: 0.07, mostUsd: 0.5, gets: 'Google gets it.' };
+  ask();
+  act(() => { send({ kind: 'started', who: 'Claude', files: ['a.csv'] }); send({ kind: 'plans', plan }); });
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect([run.drop.mock.calls.length, run.stop.mock.calls.length]).toEqual([1, 0]);
+  await act(async () => { await Promise.resolve(); });
+  ask();
+  run.holds.mockReturnValue(true);
+  act(() => { send({ kind: 'started', who: 'Claude', files: ['a.csv'] }); send({ kind: 'plans', plan }); });
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+  expect([run.drop.mock.calls.length, run.stop.mock.calls.length]).toEqual([1, 1]);
+  act(() => { send({ kind: 'made', name: 'a.csv', from: 'a.csv' }); send({ kind: 'did', lines: ['It is sorted.'], keeps: ['a.csv'] }); send({ kind: 'done', how: 'finished' }); });
+  let isSaved = (_: string | null): void => undefined;
+  run.keep.mockReturnValueOnce(new Promise((done) => { isSaved = done; }));
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save 1 File' })); await Promise.resolve(); });
+  const still = screen.getByRole('textbox', { name: 'Still wrong? Say what' });
+  fireEvent.change(still, { target: { value: 'By name' } }); fireEvent.keyDown(still, { key: 'Enter' });
+  expect(run.still).not.toHaveBeenCalled();
+  // Thrown away meanwhile: the end of that save closes no other bar.
+  fireEvent.keyDown(still, { key: 'Escape' });
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+  expect([run.drop.mock.calls.length, onClose.mock.calls]).toEqual([2, [[false]]]);
+  await act(async () => { isSaved(null); await Promise.resolve(); });
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it('shows a new picture that belongs to none of the files, before it is saved', async () => {
+  render(<AskFace firstWish="Both in one" onClose={vi.fn()} road={road} />);
+  await act(async () => { fireEvent.change(document.querySelector('[data-ask-face-files]')!, { target: { files: [file('a.png'), file('b.png')] } }); await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  act(() => { send({ kind: 'started', who: 'Claude', files: ['a.png', 'b.png'] }); send({ kind: 'did', lines: ['Both stand in one picture.'], keeps: ['both.png'], fresh: [{ name: 'both.png' }] }); send({ kind: 'done', how: 'finished' }); });
+  const tiles = [...document.querySelectorAll('[data-ask-live-tile]')].map((one) => one.textContent);
+  // It stands first, and only the two that were given are said to be as they were.
+  expect(tiles).toEqual([expect.stringMatching(/^(?:both\.png)+$/u), expect.stringMatching(/a\.png.*Not changed/u), expect.stringMatching(/b\.png.*Not changed/u)]);
 });

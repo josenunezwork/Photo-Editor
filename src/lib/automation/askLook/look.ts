@@ -122,8 +122,14 @@ function pairsOf(wish: string, places: readonly Place[], { ground, isPair }: Clo
 /** Close pictures in one question: among more nobody finds the bad one. */
 const AT_ONCE = 6;
 
-export async function lookAt(wish: string, finished: Finished, ask: (question: Question) => Promise<string>): Promise<Looked> {
+/** `ask` answers null when there was no answer: that question may have been paid, and is not asked again. An answer that cannot be read is. */
+export async function lookAt(wish: string, finished: Finished, ask: (question: Question) => Promise<string | null>): Promise<Looked> {
   const close = closePlaces(finished.before, finished.now, finished.laid), parts = Array.from({ length: Math.ceil(close.places.length / AT_ONCE) }, (_, n) => close.places.slice(n * AT_ONCE, (n + 1) * AT_ONCE));
-  const all = await Promise.all([walkOver(wish, finished), ...parts.map((places) => pairsOf(wish, places, close))].map(async ({ question, read }) => read(await ask(question)) ?? read(await ask({ ...question, words: `${question.words}\n\nAnswer with the one JSON object and nothing else.` }))));
-  return { name: finished.name, doubts: all.includes(null) ? null : all.flatMap((one) => one!), close };
+  const all = await Promise.all([walkOver(wish, finished), ...parts.map((places) => pairsOf(wish, places, close))].map(async ({ question, read }) => {
+    const first = await ask(question), said = first === null ? null : read(first);
+    if (first === null || said) return said;
+    const second = await ask({ ...question, words: `${question.words}\n\nAnswer with the one JSON object and nothing else.` });
+    return second === null ? null : read(second);
+  })), found = all.flatMap((one) => one ?? []);
+  return { name: finished.name, doubts: found.length || !all.includes(null) ? found : null, close };
 }

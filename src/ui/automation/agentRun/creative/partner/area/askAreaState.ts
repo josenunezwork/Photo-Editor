@@ -2,6 +2,7 @@ import { storeText } from '@/lib/platform/storedList';
 import { useSyncExternalStore } from 'react';
 import { ensureFeatheredAreaMask } from '@/lib/automation/generalImage/areaEdit';
 import type { CanonicalApprovedRegion } from '@/lib/automation/generalImage/pixelLock';
+import { setMarkOfAsk } from '@/lib/shell/markedShare';
 import type { Document } from '@/model/Document';
 import { isKnownFullSelection, type Selection } from '@/model/Selection';
 
@@ -614,6 +615,9 @@ export function resolveActiveAskArea(
     ignoredDocumentSelection: false,
   };
 }
+
+// The selection as the person drew it: a program's change ends just there, and is feathered only where they feathered it.
+setMarkOfAsk((document) => { const area = resolveActiveAskArea(document); return area.source === 'selection' ? document.selection!.data : area.featheredMask; });
 
 /** Whether `region`, an area some request was given, is what is marked on this photo now. */
 export function isActiveAskArea(

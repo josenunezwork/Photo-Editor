@@ -18,8 +18,9 @@ export function AskFaceWindow() {
   return open ? <Opened key={wish} wish={wish} /> : null;
 }
 
+const setAlive = (isAlive: boolean): void => useProgramBoxWindow.setState({ isAlive });
 function Opened({ wish }: { readonly wish: string }) {
   usePhotoSheetPreviewHold();
   const actions = useCanvasActions(), road = useMemo(() => (actions ? askRoads.make(actions) : null), [actions]);
-  return road ? <AskFace firstWish={wish} onOlder={said => useProgramBoxWindow.setState({ older: true, wish: said })} onClose={(isKept) => { const documentId = useEditorStore.getState().document?.id; useProgramBoxWindow.setState({ open: false, kept: isKept && wish !== '' && documentId ? { wish, documentId } : null }); }} road={road} /> : null;
+  return road ? <AskFace firstWish={wish} onAlive={setAlive} onOlder={said => useProgramBoxWindow.setState({ older: true, wish: said })} onClose={(isKept) => { const documentId = useEditorStore.getState().document?.id; useProgramBoxWindow.setState({ open: false, kept: isKept && wish !== '' && documentId ? { wish, documentId } : null }); }} road={road} /> : null;
 }

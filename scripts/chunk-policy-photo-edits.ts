@@ -151,6 +151,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/program-box-lazy/UnsavedFiles.tsx',
     'src/ui/canvas/program-box-lazy/WishCard.tsx',
     'src/ui/canvas/program-box-lazy/finishedFiles.ts',
+    'src/ui/canvas/program-box-lazy/insideMark.ts',
     'src/ui/canvas/program-box-lazy/packedPictures.ts',
     'src/ui/canvas/program-box-lazy/programBoxCopy.ts',
     'src/ui/canvas/program-box-lazy/programBoxDraft.ts',
@@ -158,6 +159,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/program-box-lazy/programButtons.ts',
     'src/ui/canvas/program-box-lazy/programGlance.ts',
     'src/ui/canvas/program-box-lazy/programLive.ts',
+    'src/ui/canvas/program-box-lazy/programOver.ts',
     'src/ui/canvas/program-box-lazy/whatMayLeave.ts',
   ],
   'menu-rare-line-up-photos': [
@@ -761,6 +763,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askChain/stepsTo.ts',
     'src/lib/automation/askChain/types.ts',
     'src/lib/automation/askChain/wholeness.ts',
+    'src/lib/automation/askSet/coverAt.ts',
     'src/lib/automation/generalImage/chainClient.ts',
     'src/lib/automation/programBox/kit/pictures.ts',
     'src/lib/automation/programBox/kit/resample.ts',
@@ -774,7 +777,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
   ],
   // One look over a set, from Ask on a project: loaded only in the Mac app started with `--program-box`.
   'menu-rare-ask-set-run': [
-    'src/lib/automation/askSet/coverAt.ts',
     'src/lib/automation/askSet/kit.ts',
     'src/lib/automation/askSet/measure.ts',
     'src/lib/automation/askSet/runSet.ts',

@@ -15,7 +15,7 @@ import type { Box, Own, PhotoFacts, Pixels, RunOne, SetAsk, SetEvent, SetFacts, 
 import { LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
 
 /** Raised when the cut, the light or the helpers give another picture than before, so that no result of an older app is taken for one of this. */
-const MADE_BY = 3;
+const MADE_BY = 4;
 /** Programs a set may cost before one runs on the three. */
 const PROGRAMS = 3;
 const ON_SORT = 12, ON_LOOK = 3, OWN_EDGE = 640;
@@ -32,7 +32,8 @@ export interface SetEnd { readonly program: string; readonly three: readonly str
 async function each<T, R>(all: readonly T[], most: number, work: (one: T, at: number) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(all.length);
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(most, all.length) }, async () => { for (;;) { const at = next; next += 1; if (at >= all.length) return; out[at] = await work(all[at]!, at); } }));
+  // One that fails ends them all: nobody hears of what the others would still ask and pay.
+  await Promise.all(Array.from({ length: Math.min(most, all.length) }, async () => { for (;;) { const at = next; next += 1; if (at >= all.length) return; try { out[at] = await work(all[at]!, at); } catch (error) { next = all.length; throw error; } } }));
   return out;
 }
 const inParts = <T>(all: readonly T[], most: number): T[][] => Array.from({ length: Math.ceil(all.length / most) }, (_, n) => all.slice(n * most, (n + 1) * most));

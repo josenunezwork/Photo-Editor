@@ -1,5 +1,5 @@
 /** Setting things that were cut out: on a line, as large as they are to be, with the shadow of a thing that stands or hangs. */
-import { checkedPicture, cut, inkBox, inRange, resize, type Picture } from './pictures';
+import { checkedPicture, cut, inkBox, inRange, resize, type Box, type Picture } from './pictures';
 import { markShadow } from './whole';
 
 /** What a cut-out knows of itself goes with it when it is set. */
@@ -27,16 +27,27 @@ export function lowest({ data, height, width }: Picture): number {
   return height;
 }
 
+/** From this cover on one sees it: what is fainter round a cut is haze, and glass is not. */
+const SEEN = 32;
+/** What one sees of it, in its own pixels; all of it when nothing is that solid. */
+function seenBox({ data, height, width }: Picture): Box {
+  let left = width, top = height, right = 0, bottom = 0;
+  for (let y = 0, at = 3; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) if (data[at]! >= SEEN) {
+    left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = y + 1;
+  }
+  return right ? { left, top, right, bottom } : { left: 0, top: 0, right: width, bottom: height };
+}
+
 export interface Place { readonly centerX: number; readonly foot: number; readonly width?: number; readonly height?: number }
 /** As tall (or as wide) as you say, its lowest point on y = foot. */
 export function stand(thing: Named, { centerX, foot, height, width }: Place): Named {
-  const place = '`stand(thing, {centerX, foot, height})`: ', all = cut(checkedPicture(thing), inkBox(thing)), called = `“${thing.name ?? 'It'}”`;
+  const place = '`stand(thing, {centerX, foot, height})`: ', all = cut(checkedPicture(thing), inkBox(thing)), seen = seenBox(all), wide = seen.right - seen.left, called = `“${thing.name ?? 'It'}”`;
   inRange(centerX, -30_000, 30_000, `${place}centerX`); inRange(foot, -30_000, 30_000, `${place}foot`);
   if (height !== undefined) inRange(height, 1, 30_000, `${place}height`); else if (width !== undefined) inRange(width, 1, 30_000, `${place}width`);
-  const by = height !== undefined ? height / all.height : width !== undefined ? width / all.width : 1;
+  const by = height !== undefined ? height / (seen.bottom - seen.top) : width !== undefined ? width / wide : 1;
   if (by > MOST_ENLARGED) throw new Error(`${called} is ${all.width.toString()} × ${all.height.toString()} in the photo and would be enlarged ${by.toFixed(1)} times: it gets soft. Make it, and all that stands beside it, smaller.`);
   const now = by === 1 ? all : resize(all, { width: Math.max(1, Math.round(all.width * by)), height: Math.max(1, Math.round(all.height * by)), fit: 'stretch' });
-  return { ...now, left: Math.round(centerX - now.width / 2), top: Math.round(foot - lowest(now)), ...(thing.name === undefined ? {} : { name: thing.name }), ...(thing.cutOff === undefined ? {} : { cutOff: thing.cutOff }) };
+  return { ...now, left: Math.round(centerX - (seen.left + wide / 2) * now.width / all.width), top: Math.round(foot - lowest(now)), ...(thing.name === undefined ? {} : { name: thing.name }), ...(thing.cutOff === undefined ? {} : { cutOff: thing.cutOff }) };
 }
 
 /** Sets cut-out things side by side or in rows inside a box, aligned by their feet and never enlarged past 1.3×. */
@@ -58,9 +69,9 @@ export function arrange(list: readonly Named[], how: ArrangeOptions): Named[] {
     }
     for (const h of how.heights) inRange(h, 1e-6, 1e9, `${place}heights`, 'Each number is how tall that thing really is.');
   }
-  const all = list.map((one) => cut(checkedPicture(one)));
-  const tall = all.map((one, n) => (how.heights ? how.heights[n]! : how.same ? 1000 : one.height));
-  const wide = all.map((one, n) => tall[n]! * one.width / one.height);
+  const all = list.map((one) => cut(checkedPicture(one))), sizes = all.map((one) => { const { bottom, left: from, right: to, top: head } = seenBox(one); return { width: to - from, height: bottom - head }; });
+  const tall = sizes.map((one, n) => (how.heights ? how.heights[n]! : how.same ? 1000 : one.height));
+  const wide = sizes.map((one, n) => tall[n]! * one.width / one.height);
   const rows: number[][] = [];
   for (let n = 0; n < all.length; n += columns) rows.push(all.slice(n, n + columns).map((_, k) => n + k));
   const air = how.gap ?? Math.round((right - left) * (rows.length > 1 ? 0.04 : 0.03));
@@ -70,7 +81,7 @@ export function arrange(list: readonly Named[], how: ArrangeOptions): Named[] {
   const by = Math.min(
     (right - left - air * (column.length - 1)) / sum(column),
     (bottom - top - air * (rows.length - 1)) / sum(high),
-    ...all.map((one, n) => ARRANGE_MOST_ENLARGED * one.height / tall[n]!),
+    ...sizes.map((one, n) => ARRANGE_MOST_ENLARGED * one.height / tall[n]!),
   );
   if (!(by > 0)) throw new Error('There is no room for so many with that gap. Make the box wider or the gap smaller.');
   // What is left of the width goes between them, up to a point: the same everywhere.

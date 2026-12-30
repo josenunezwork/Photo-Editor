@@ -30,7 +30,7 @@ function job({ finds = [], writes, ...over }: Pick<RoadJob, 'agreed'> & Partial<
   const mine = {
     wish: 'Take the hand away', files, lists: '', page: 'THE PAGE', task: { words: 'Take the hand away', about: 'a.jpg: photo', pictures: 1 }, pictures: [{ jpeg: new Uint8Array(1), width: 80, height: 60 }],
     run, photo: (name: string) => Promise.resolve(photos[name] ?? null), ports: { ask, cutout: vi.fn(), paint: vi.fn() } as never, cutOut: vi.fn<CutOut>(thing), imagine: vi.fn<Imagine>(spot), signal: new AbortController().signal,
-    write, glance: vi.fn<RoadJob['glance']>(() => Promise.resolve({ words: 'It answered.', pictures: [] })), look: 'always' as RoadJob['look'], jpeg: () => Promise.resolve(new Uint8Array(2)), onStage: () => undefined, ...over,
+    write, glance: vi.fn<RoadJob['glance']>(() => Promise.resolve({ words: 'It answered.', pictures: [] })), look: 'always' as RoadJob['look'], jpeg: () => Promise.resolve(new Uint8Array(2)), onStage: () => undefined, agree: ({ pictures }) => Promise.resolve(pictures.every(({ isAgain }) => !isAgain)), ...over,
   } satisfies RoadJob;
   return { mine, asked };
 }
@@ -85,6 +85,24 @@ it('hands the result over when nobody can look at it, and says so', async () => 
   mine.ports = { ask: () => Promise.reject(new NoAnswer('The engine is busy.')), cutout: vi.fn(), paint: vi.fn() } as never;
   const end = await takeRoad(mine);
   expect([end.outcome.answer?.say, end.looks[0]!.doubts]).toEqual(['The hand is gone.', null]);
+});
+
+it('asks no question twice that got no answer, and keeps what another look found', async () => {
+  const { mine } = job({ finds: [[true]], writes: [js(HAND), other('all of it')] }), { ask } = mine.ports as unknown as { ask: RoadJob['ports']['ask'] };
+  let close = 0;
+  mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: (...all: Parameters<typeof ask>) => { if (all[0].page === WALK_PAGE) return ask(...all); close += 1; return Promise.reject(new NoAnswer('It took too long.')); } } as never;
+  await takeRoad(mine);
+  // One question about the close pictures for each of the two results; the leftover that the walk saw went back to the writer.
+  expect(close).toBe(2);
+  expect(promptOf(mine, 1)).toContain('a finger is left');
+});
+
+it('does not take a result that nobody saw for better than one with a small doubt', async () => {
+  const { mine } = job({ finds: [[false, true]], writes: [js(HAND), other('all of it')] }), { ask } = mine.ports as unknown as { ask: RoadJob['ports']['ask'] };
+  let walks = 0;
+  mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: (...all: Parameters<typeof ask>) => { if (all[0].page === WALK_PAGE) walks += 1; return walks > 1 ? Promise.reject(new NoAnswer('It took too long.')) : ask(...all); } } as never;
+  const end = await takeRoad(mine);
+  expect([end.program.includes('all of it'), end.looks[0]!.doubts!.length]).toEqual([false, 1]);
 });
 
 it('asks a busy engine again, for a look and for a picture, and pays once', async () => {

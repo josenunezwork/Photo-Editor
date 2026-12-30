@@ -40,6 +40,8 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   readonly together?: (outcome: ProgramBoxOutcome) => ProgramBoxOutcome;
   readonly jpeg: (picture: Pixels) => Promise<Uint8Array<ArrayBuffer>>;
   readonly onStage: WishJob['onStep'];
+  /** Hears of what stands so far, each time that changes: who stops now keeps this, and what was paid for it. Without `looks` nobody has looked yet. */
+  readonly onStands?: (stands: Omit<RoadEnd, 'memory'>) => void;
 }
 export interface RoadEnd extends WrittenProgram { /** Of each finished picture that was looked at close; what is still in doubt is told to the person. */ readonly looks: readonly Looked[]; readonly memory: Memory }
 
@@ -51,6 +53,8 @@ const WHOLE = 2;
 const MOST_SHOWN = 4;
 
 const faultsOf = (looks: readonly Looked[]): number => looks.reduce((all, { doubts }) => all + (doubts ?? []).reduce((sum, { isMissed, place }) => sum + (place && !isMissed ? 1 : WHOLE), 0), 0);
+/** Between two results: one that nobody saw is no better than one with a real fault. */
+const riskOf = (looks: readonly Looked[]): number => faultsOf(looks) + looks.filter(({ doubts }) => doubts === null).length * WHOLE;
 const said = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
 
 /** At most so many at once: the model on this Mac takes much memory, and a provider sends too many back. */
@@ -82,19 +86,19 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
 }
 
 export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
-  const { files, glance, jpeg, lists, look: gear, memory = newMemory(), onStage, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
+  const { files, glance, jpeg, lists, look: gear, memory = newMemory(), onStage, onStands, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
   const judged: (Omit<RoadEnd, 'doubts' | 'memory'> & { /** Of its program, as the writer knows it. */ readonly number: number })[] = [];
   let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false;
   /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
-  const look = async (question: Omit<ModelAsk, 'model'>): Promise<string> => { try { return (await ports.ask({ ...question, model: 'small' }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return ''; throw error; } };
+  const look = async (question: Omit<ModelAsk, 'model'>): Promise<string | null> => { try { return (await ports.ask({ ...question, model: 'small' }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return null; throw error; } };
   /** The best so far, with its pictures. */
   let standing: { readonly one: (typeof judged)[number]; readonly finished: readonly Finished[] } | null = null;
   /** A doubt can be wrong, and then its mend costs a good result: a newer one takes the place only when less was found against it, and the same judge, who sees both side by side, does not like the older one better. */
   const isBetter = async (one: (typeof judged)[number], finished: readonly Finished[]): Promise<boolean> => {
     if (!standing) return true;
     const old = standing;
-    if (faultsOf(one.looks) >= faultsOf(old.one.looks)) return false;
-    const gains = await Promise.all(finished.map((now, n) => { const before = old.finished.find(({ name }) => name === now.name) ?? old.finished[n]; return before ? gainOf(wish, before, now, look) : 0; }));
+    if (riskOf(one.looks) >= riskOf(old.one.looks)) return false;
+    const gains = await Promise.all(finished.map((now, n) => { const before = old.finished.find(({ name }) => name === now.name) ?? old.finished[n]; return before ? gainOf(wish, before, now, async (question) => await look(question) ?? '') : 0; }));
     return gains.reduce((sum, gain) => sum + gain, 0) >= 0;
   };
   const best = (): RoadEnd => { const { looks, outcome, program: text } = standing!.one; return { looks, outcome, program: text, doubts: [], memory }; };
@@ -111,6 +115,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         catch (error) { if (error instanceof NotDrawnYet) early = text; throw error; }
       },
       lookAt: async (outcome, number) => {
+        if (!judged.length && outcome.answer?.did === 'done' && outcome.results.length) onStands?.({ program, outcome, looks: [], doubts: [] });
         // What a photo tool made is looked at close, always: its faults are small. Many pictures without one are the work of one simple rule: a glance at a sheet, and close only where our own code finds a sign, or somebody had a doubt before.
         const shown = together(outcome), isMade = outcome.answer?.did === 'done' && shown.results.some(({ kind }) => kind === 'picture'), isClose = isMade && (usesTools || (gear === 'always' && shown.results.filter(({ kind }) => kind === 'picture').length <= MOST_LOOKED_AT));
         const glanced = isClose ? null : await glance(outcome, number), told = signsOf(glanced?.words ?? ''), isTold = ({ name }: { readonly name: string }): boolean => told.some((sign) => sign.includes(name));
@@ -123,6 +128,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         })), mine = { program, outcome, number, looks: seen.map(({ looked }) => looked) };
         judged.push(mine);
         if (await isBetter(mine, finished)) standing = { one: mine, finished };
+        onStands?.(best());
         // A sign that eyes cannot settle, like a copy that nobody needs, is its writer's to answer.
         if (glanced && told.length && !faultsOf(mine.looks)) return glanced;
         last = mine;

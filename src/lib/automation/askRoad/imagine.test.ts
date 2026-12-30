@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 
 import { blank, cut, sized } from '@/lib/automation/askChain/picture';
-import type { Box, Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types';
 
 import type { Thing, ToolPorts } from './contract';
 import { imagine, sentOf } from './imagine';
@@ -43,6 +43,13 @@ it('keeps the inside of frosted glass, too, whose cover is not quite full everyw
   if (!made.ok) throw new Error(made.say);
   for (const [x, y] of [[180, 115], [200, 150], [230, 195]] as const) expect(at(made.made, x, y)).toEqual(at(held, x, y));
   expect(near(at(made.made, 130, 145), at(alone, 130, 145))).toBeLessThan(14);
+});
+
+it('keeps a paid drawing when nobody can say which of its changes were wanted', async () => {
+  const other = scene(400, 300, [[jar, JAR], [{ left: 20, top: 20, right: 70, bottom: 70 }, [230, 230, 60]]]), silent = { ...ports(other), ask: vi.fn(() => Promise.reject(new NoAnswer('The Claude plan is used up for now.'))) };
+  const made = await imagine({ photo: held, words: 'Take the finger away, and lay a yellow card in the corner.', see: [], keep: [], at: null }, silent, new AbortController().signal);
+  if (!made.ok) throw new Error(made.say);
+  expect([silent.ask.mock.calls.length > 0, near(at(made.made, 45, 45), at(other, 45, 45)) < 20, near(at(made.made, 135, 145), at(other, 135, 145)) < 20]).toEqual([true, true, true]);
 });
 
 it('draws all that is clear, and leaves the photo beside it as it is', async () => {

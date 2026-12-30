@@ -37,19 +37,21 @@ export function unpackedHole(bits: Uint8Array, pixels: number): Uint8Array | nul
   return bits.length === Math.ceil(pixels / 8) ? Uint8Array.from({ length: pixels }, (_, p) => (bits[p >> 3]! >> (p & 7)) & 1) : null;
 }
 
+/** Nothing was sent, and it cost nothing. */
+const free = (say: string): NoAnswer => Object.assign(new NoAnswer(say), { usd: 0 });
 async function gateway() {
   // Looked up for every question: the engine may have been started anew since, with another link.
   const link = await engineLink();
-  if (link === null) throw new NoAnswer(NOT_RUNNING);
+  if (link === null) throw free(NOT_RUNNING);
   return (await import('./client')).createGeneralImageWorkerTransport(link).request;
 }
 /** Null: the engine did not answer at all. */
 const statusOf = (error: unknown): number | null => (isRecord(error) && typeof error.status === 'number' ? error.status : null);
 /** The engine's refusal as the conductor knows it. What came back but could not be used is an ordinary error: another try may do. */
 function told(error: unknown): Error {
-  const { say, unusable, usd } = isRecord(error) ? error : {}, status = statusOf(error);
+  const { lost, say, unusable, usd } = isRecord(error) ? error : {}, status = statusOf(error);
   const words = typeof say === 'string' && say ? say : status === 429 ? 'The engine is busy. Try again in a moment.' : status === 404 ? 'This engine is too old for jobs in steps. Restart it.' : 'The engine did not take the question.';
-  return Object.assign(status === 429 ? new NotSent(words) : unusable === true || status === 400 ? new Error(words) : new NoAnswer(words), typeof usd === 'number' ? { usd } : {});
+  return Object.assign(status === 429 ? new NotSent(words) : unusable === true || status === 400 ? new Error(words) : new NoAnswer(words), { ...(typeof usd === 'number' ? { usd } : {}), ...(lost === true ? { isLost: true } : {}) });
 }
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((done, fail) => {
@@ -90,7 +92,7 @@ export const engineAsk: ChainPorts['ask'] = async ({ for: what, model, page, pic
 async function painted(got: Readonly<Record<string, unknown>>, { asDrawn, part }: PaintAsk): Promise<Painted> {
   const { isNew, patch, placed, shift, usd } = got, cost = typeof usd === 'number' ? { usd } : {};
   try {
-    if (typeof patch !== 'string' || typeof shift !== 'number' || typeof usd !== 'number' || typeof isNew !== 'boolean' || (placed !== 'known' && placed !== 'unknown')) throw new Error('fields');
+    if (typeof patch !== 'string' || typeof shift !== 'number' || typeof usd !== 'number' || typeof isNew !== 'boolean' || (placed !== 'known' && placed !== 'unknown' && placed !== 'other')) throw new Error('fields');
     const { data, height, width } = await (await import('@/lib/image/pngDecoder')).decodePngPixels(Uint8Array.from(atob(patch), (one) => one.charCodeAt(0)));
     if (!asDrawn && (width !== part.width || height !== part.height)) throw new Error('size');
     return { patch: { width, height, data: new Uint8ClampedArray(data) }, placed, shift, usd, isNew };
@@ -98,15 +100,18 @@ async function painted(got: Readonly<Record<string, unknown>>, { asDrawn, part }
 }
 
 export const enginePaint: NonNullable<ChainPorts['paint']> = async (ask, signal) => {
-  signal.throwIfAborted();
+  const isStopped = (): void => { if (signal.aborted) throw free('Stopped before it was sent.'); };
+  isStopped();
   const request = await gateway(), [{ encodeRgba8PngFastBytes }, { bytesToBase64 }] = await Promise.all([import('@/lib/export/pngWriter'), import('./pixels')]);
   const { asDrawn, attempt, hole, keep, others = [], part, shape, whole, words } = ask, key = await paintKey(ask), png = (one: PaintAsk['part']): string => bytesToBase64(encodeRgba8PngFastBytes({ width: one.width, height: one.height, data: viewOf(one) }));
   const body = { part: png(part), ...(whole ? { whole, others: others.map(png) } : {}), hole: bytesToBase64(packedHole(hole)), ...(keep ? { keep: bytesToBase64(packedHole(keep)) } : {}), ...(asDrawn ? { asDrawn } : {}), words, shape, attempt };
-  signal.throwIfAborted();
+  isStopped();
   let isIn = true, heard = Date.now(), unknown = 0;
   try { await request('chain/paint', body, signal, SEND_MS); } catch (error) {
     signal.throwIfAborted();
-    if (statusOf(error) !== null) throw told(error);
+    // Refused at the door: it was not begun.
+    const status = statusOf(error);
+    if (status !== null) throw Object.assign(told(error), status < 500 ? { usd: 0 } : {});
     // It may have arrived. Only its key tells; sending again could pay again.
     isIn = false;
   }

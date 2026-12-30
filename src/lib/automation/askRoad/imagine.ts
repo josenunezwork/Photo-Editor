@@ -6,7 +6,7 @@
 import { wholePart } from '@/lib/automation/askChain/part';
 import { cut, scaled, sized, whole } from '@/lib/automation/askChain/picture';
 import { MOST_EDGE, roomy, told } from '@/lib/automation/askChain/shown';
-import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
+import { NoAnswer, type Box, type Pixels, type Size } from '@/lib/automation/askChain/types';
 import { drawWords } from '@/lib/automation/askChain/words';
 import { away } from '@/lib/automation/imagine/plane';
 import { takeOver } from '@/lib/automation/imagine/takeOver';
@@ -43,6 +43,8 @@ function lay({ data, height, width }: Pixels, over: Pixels, left: number, top: n
 /** What is sent of a photo: one place goes with ground around it, as sharp as it is. */
 export const sentOf = (at: Box | null, photo: Pixels): Box => (at ? roomy(at, photo, 0.5) : whole(photo));
 
+const DRAWN_LETTERS = 'The image model drew lettering in it, and that can be wrong. Read it before you use the picture.';
+
 export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, signal) => {
   let usd = 0;
   const no = (say: string): Tooled<Pixels> => ({ ok: false, usd, say: `imagine “${words}”: ${say}` });
@@ -54,9 +56,12 @@ export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, s
   const inside: Box | null = at && { left: at.left - area.left, top: at.top - area.top, right: at.right - area.left, bottom: at.bottom - area.top };
   const tell = (box: Box): string => told({ left: box.left + area.left, top: box.top + area.top, right: box.right + area.left, bottom: box.bottom + area.top }, photo);
   const taken = await takeOver({ photo: here, drawn, sent: part, words, tell, keep: staying(keep, area, here), ...(inside ? { at: inside } : {}), sort: async ({ page, picture, words: question }) => {
-    const { text, usd: asked } = await ports.ask({ for: 'changes', model: 'small', page, words: question, pictures: [picture] }, signal);
-    usd += asked;
-    return text;
+    // The drawing is paid: when nobody can say which changes were wanted, all of them count, and the close look follows.
+    try {
+      const { text, usd: asked } = await ports.ask({ for: 'changes', model: 'small', page, words: question, pictures: [picture] }, signal);
+      usd += asked;
+      return text;
+    } catch (error) { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return ''; }
   } });
   signal.throwIfAborted();
   if (!taken.ok) return no(`${taken.say}${taken.why === 'other' ? ' Say what stays exactly where it is and as it is, or name one place with `at`.' : ''}`);
@@ -65,5 +70,5 @@ export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, s
   const data = photo.data.slice(), wide = here.width;
   for (let y = area.top; y < area.bottom; y += 1) data.set(done.data.subarray((y - area.top) * wide * 4, (y - area.top + 1) * wide * 4), (y * photo.width + area.left) * 4);
   const changed = taken.places.flatMap(({ box, taken: is, why }) => (is ? [`${tell(box)} ${why}`] : []));
-  return { ok: true, usd, made: { width: photo.width, height: photo.height, data }, said: [`imagine “${words}”: ${changed.length ? `changed ${changed.join('; ')}` : 'drew what was clear'}. Every other pixel is as it was.`, ...taken.say].join(' ') };
+  return { ok: true, usd, ...(taken.letters.length ? { doubt: DRAWN_LETTERS } : {}), made: { width: photo.width, height: photo.height, data }, said: [`imagine “${words}”: ${changed.length ? `changed ${changed.join('; ')}` : 'drew what was clear'}. Every other pixel is as it was.`, ...taken.say].join(' ') };
 };

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, expect, it } from 'vitest';
 
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
@@ -46,4 +47,13 @@ it('lets the first three of many take the place of nothing', () => {
   const later = { subject: null, results: [file('1.csv')] };
   expect(isReplaced(unsaved('1.csv'), { ...later, isFirstThree: true })).toBe(false);
   expect(isReplaced(unsaved('1.csv'), { ...later, isFirstThree: false })).toBe(true);
+});
+
+it('asks before the app is closed over files that no window holds any more', () => {
+  const asks = (): boolean => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  expect(asks()).toBe(false);
+  leaveBehind([unsaved('1.csv')]);
+  expect(asks()).toBe(true);
+  leaveBehind([]);
+  expect(asks()).toBe(false);
 });

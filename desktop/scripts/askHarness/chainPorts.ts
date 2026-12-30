@@ -5,11 +5,11 @@ import { join } from 'node:path';
 
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
 import { NoAnswer, type ChainPorts, type ModelAsk, type ModelAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import { coverAt } from '@/lib/automation/askSet/coverAt';
 
 import { saveHandImage } from '../../../scripts/hand/io';
 import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
-import { resize } from '@/lib/automation/programBox/kit/pictures';
 import type { Purse } from './purse';
 
 /** Haiku and Sonnet only: dollars for a million tokens in and out, list prices of 29 December 2026. A cached token costs a tenth to read, a quarter more to write. */
@@ -40,9 +40,9 @@ export function askClaude({ asker, desk, effort, env, purse }: AskOptions): Chai
     const content = [...await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), { type: 'text', text: words }];
     writeFileSync(join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}.txt`), words);
     if (asker === null) return byCommand(name, page, content, effort, from, signal);
-    // Killed or broken off, the hold stays: it may have been paid.
+    // Killed or broken off, or answered without its count, the hold stays: it may have been paid.
     const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, effort, page, content }), signal, env)) as { text?: string; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
-    if (said.text === undefined || !said.usage) { if (!said.maybe) hold.settle(0, { none: said.none }); throw new NoAnswer(said.none ?? 'Claude gave no answer.'); }
+    if (said.text === undefined || !said.usage) { if (said.text === undefined && !said.maybe) hold.settle(0, { none: said.none }); throw new NoAnswer(said.none ?? 'Claude gave no answer.'); }
     const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = ((fresh + written * 1.25 + read * 0.1) * inPrice + out * outPrice) / 1e6;
     hold.settle(usd, { for: what, model: name, ...said.usage });
     return { text: said.text, usd, ms: Date.now() - from };
@@ -95,11 +95,7 @@ export function localTools(): Pick<ChainPorts, 'cutout'> & { close(): void } {
   const model = openLocalObjectModel({ fetch: () => Promise.reject(new Error('The cut-out model is not on this Mac.')) });
   return {
     async cutout({ data, height, width }) {
-      const found = await model.segmentObject({ width, height, rgba: new Uint8Array(data) }), gray = new Uint8ClampedArray(found.width * found.height * 4);
-      found.alpha.forEach((value, p) => { gray.fill(value, p * 4, p * 4 + 3); gray[p * 4 + 3] = 255; });
-      const large = resize({ width: found.width, height: found.height, left: 0, top: 0, data: gray }, { width, height, fit: 'stretch' }), cover = new Uint8Array(width * height);
-      for (let p = 0; p < cover.length; p += 1) cover[p] = large.data[p * 4]!;
-      return cover;
+      return coverAt(await model.segmentObject({ width, height, rgba: new Uint8Array(data) }), { width, height });
     },
     close: () => { model.close(); },
   };

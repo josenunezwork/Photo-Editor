@@ -8,7 +8,7 @@ import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { wholePart } from '@/lib/automation/askChain/part';
 import { cut, sized, whole, within } from '@/lib/automation/askChain/picture';
 import { EDGE, outlined, roomy, view } from '@/lib/automation/askChain/shown';
-import type { Box, Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types';
 import { keyWords } from '@/lib/automation/askChain/words';
 import { cutByMask, cutOut as cutFree, type CutThing } from '@/lib/automation/cutTool/cutOut';
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
@@ -90,11 +90,12 @@ export const cutOut: CutOut = async ({ box, photo, words }, ports, signal) => {
     isCutOff ||= one.ok && one.report.cutOff.length > 0;
     if (!one.ok || one.use === 'no') { why.push(one.ok ? one.say.join(' ') : one.say); continue; }
     let { pixels } = one;
-    if (one.use === 'look') {
-      const look = await askTwice(ports, { for: 'mask', model: 'small', page: PAGE, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readLook, signal);
+    // An outline that an image model drew is always looked at. It is paid: when nobody can look now, it stays, and the finished picture is looked at.
+    if (exact || one.use === 'look') {
+      const look = await askTwice(ports, { for: 'mask', model: 'small', page: PAGE, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readLook, signal).catch((error: unknown) => { if (!exact || signal.aborted || !(error instanceof NoAnswer)) throw error; return { read: null, usd: 0 }; });
       usd += look.usd;
-      if (!look.read?.isRight) { why.push(look.read ? `A look at its outline says: ${look.read.see}.` : 'Nobody could say whether its outline is right.'); continue; }
-      if (look.read.isSolid && one.report.unsureInside > GHOST) pixels = solid(photo, one);
+      if (look.read ? !look.read.isRight : !exact) { why.push(look.read ? `A look at its outline says: ${look.read.see}.` : 'Nobody could say whether its outline is right.'); continue; }
+      if (look.read?.isSolid && one.report.unsureInside > GHOST) pixels = solid(photo, one);
     }
     const made: Thing = { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact };
     return { ok: true, usd, made, said: saidOf(words, made) };

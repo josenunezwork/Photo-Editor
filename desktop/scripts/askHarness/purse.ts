@@ -14,7 +14,11 @@ export interface Hold { /** What it really cost, 0 when surely nothing was sent.
 interface Line { readonly kind?: Paid; readonly hold?: string; readonly settles?: string; readonly usd: number }
 
 export class Purse {
-  constructor(private readonly ledger: string, private readonly most: Readonly<Record<Paid, number>>, private readonly facts: Readonly<Record<string, unknown>> = {}) { mkdirSync(dirname(ledger), { recursive: true }); }
+  constructor(private readonly ledger: string, private readonly most: Readonly<Record<Paid, number>>, private readonly facts: Readonly<Record<string, unknown>> = {}) {
+    // Nothing is more than a limit that is no number.
+    for (const [kind, usd] of Object.entries(most)) if (!(usd >= 0)) throw new Error(`The limit for ${kind} is no number.`);
+    mkdirSync(dirname(ledger), { recursive: true });
+  }
 
   /** Lines without a kind are from before there were two. */
   spent(kind: Paid): number {

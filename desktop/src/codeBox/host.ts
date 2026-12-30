@@ -73,6 +73,8 @@ export class ProgramBox {
       if (mounted !== 'mounted') return mounted;
       return await this.exchange(frame);
     } catch {
+      // The page that is there now belongs to a later run.
+      if (this.run !== run) return { frame: null, failed: 'cancelled' };
       this.stop('unavailable');
       return { frame: null, failed: 'unavailable' };
     } finally {

@@ -1,6 +1,6 @@
 /** What the device knows of one photo before anything is asked: the product alone, whether it is whole, the light on it, and whether the photo has a place in a set. */
 import { lifted } from '@/lib/automation/askChain/lifted';
-import { boxOf, cutCover, scaled, sized } from '@/lib/automation/askChain/picture';
+import { boxOf, cut, cutCover, scaled, sized } from '@/lib/automation/askChain/picture';
 import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { cutOff } from '@/lib/automation/askChain/wholeness';
 
@@ -144,7 +144,9 @@ export function withoutFalseHoles(cover: Uint8Array, photo: Pixels, ground: Rgb 
 /** The lightest a light or white paper gets in the set, and how far one photo may be moved for it. */
 const PAPER = 238, MOST = 1.35, LEAST = 0.8;
 /** More tint than this and the paper itself is colored: its photo may be right as it is. */
-const COLORED = 0.17, DARK = 95;
+const COLORED = 0.17;
+/** A ground as dark as this is dark on purpose; a little above it only a little light is added, so that two photos of one ground stay alike. */
+const DARK = 95;
 /** Less tint than this is taken away without asking where it comes from. */
 const FAINT = 0.03;
 /** Light tints the product too. When the lightest of the product has not half of the tint around it, the paper itself has that color, and the product is right as it is. */
@@ -157,7 +159,7 @@ export function evenLightOf(backdrop: Rgb, isPlain: boolean, lights: Rgb): Rgb {
   if (!isPlain || Math.min(...backdrop) < DARK) return [1, 1, 1];
   const { green, warm } = tintOf(backdrop);
   if (Math.hypot(warm, green * 2) > COLORED) return [1, 1, 1];
-  const level = luma(backdrop), wanted = Math.min(Math.max(level, PAPER), Math.min(...backdrop) * MOST), isPaper = isColoredPaper(backdrop, lights);
+  const level = luma(backdrop), least = Math.min(...backdrop), most = 1 + (MOST - 1) * Math.min(1, (least - DARK) / (PAPER / MOST - DARK)), wanted = Math.min(Math.max(level, Math.min(PAPER, least * most)), least * MOST), isPaper = isColoredPaper(backdrop, lights);
   const by = backdrop.map((v) => Math.min(MOST, Math.max(LEAST, wanted / (isPaper ? level : v)))), room = Math.min(1, ...by.map((k, c) => 252 / Math.max(1, lights[c]! * k)));
   // All three by the same share less, so that the tint stays gone.
   const out = by.map((k) => Math.round(Math.max(k * Math.max(room, 1 / Math.max(...by)), LEAST) * 1000) / 1000) as unknown as Rgb;
@@ -204,12 +206,12 @@ function onlyCovered({ left, pixels: { data, height, width }, top }: NonNullable
   return { width, height, data: out, left, top };
 }
 
-/** `isExact`: the mask is taken as it is. `from`: the cut that the mask is of; its holes are told from its print already, and its rim is clean. */
-async function knowOne(name: string, print: string, photo: Pixels, raw: Uint8Array, looked: Pick<Own, 'box' | 'near' | 'solid'>, isExact = false, from?: Pick<ProductCut, 'made' | 'doubt'>): Promise<KnownPhoto> {
+/** `isExact`: the picture came cut out; it is measured as a page would show it, and its product is taken as it is. `from`: the cut that the mask is of; its holes are told from its print already, and its rim is clean. */
+async function knowOne(name: string, print: string, given: Pixels, raw: Uint8Array, looked: Pick<Own, 'box' | 'near' | 'solid'>, isExact = false, from?: Pick<ProductCut, 'made' | 'doubt'>): Promise<KnownPhoto> {
   // Not above: each of these brings a large part of the app along, and nobody needs it before a set is made.
   const { isTextPhoto } = await import('@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement');
-  const { height, width } = photo, bytes = ({ data, height: h, width: w }: Pixels): { width: number; height: number; data: Uint8Array } => ({ width: w, height: h, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
-  const small = scaled(photo, 640), { cover: clean, pieces } = withoutBits(inBox(raw, photo, looked), width), box = boxOf(clean, width, SOLID), facts = measureSetPhoto(photo, clean, null, small), asCut = looked.solid ? undefined : from?.made, cover = isExact || asCut ? clean : withoutFalseHoles(clean, photo, facts?.isEven ? facts.ground : null, looked.solid);
+  const photo = isExact ? onWhite(given) : given, { height, width } = photo, bytes = ({ data, height: h, width: w }: Pixels): { width: number; height: number; data: Uint8Array } => ({ width: w, height: h, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
+  const small = scaled(photo, 640), { cover: clean, pieces } = withoutBits(inBox(raw, photo, looked), width), facts = measureSetPhoto(photo, clean, null, small), asCut = looked.solid ? undefined : from?.made, cover = isExact || asCut ? clean : withoutFalseHoles(clean, photo, facts?.isEven ? facts.ground : null, looked.solid), box = boxOf(cover, width, isExact ? 1 : SOLID);
   const none = (not: NotForSet): KnownPhoto => ({ facts: { name, print, width, height, facts: null, product: null, not, sides: [] }, cover, product: null, light: [1, 1, 1], left: null });
   if (!box) return none('nothing');
   const wide = box.right - box.left, tall = box.bottom - box.top, part = cutCover(cover, width, box);
@@ -220,9 +222,9 @@ async function knowOne(name: string, print: string, photo: Pixels, raw: Uint8Arr
   }
   if (solid < width * height * 0.002) return none('nothing');
   const sides = cutOff(cover, photo), rim = Math.min(1, 6 * (wide + tall) / solid);
-  const not: NotForSet | null = isTextPhoto(bytes(scaled(small, 320))) ? 'text' : solid > width * height * FILLS ? 'fills' : sides.length ? 'cut' : unsure / solid > UNSURE + rim * 0.5 ? 'unsure' : null;
+  const not: NotForSet | null = isTextPhoto(bytes(scaled(small, 320))) ? 'text' : solid > width * height * FILLS ? 'fills' : sides.length ? 'cut' : !isExact && unsure / solid > UNSURE + rim * 0.5 ? 'unsure' : null;
   const lights = lightestOf(photo, cover), light = facts ? evenLightOf(facts.ground, facts.isEven || facts.tint !== null, lights) : [1, 1, 1] as const, own = facts?.tint && !isColoredPaper(facts.ground, lights) ? facts.tint : null, wider = { left: Math.max(0, box.left - 3), top: Math.max(0, box.top - 3), right: Math.min(width, box.right + 3), bottom: Math.min(height, box.bottom + 3) };
-  const product = asCut ? onlyCovered(asCut, cover, width) : { ...lifted(photo, wider, cover), left: wider.left, top: wider.top };
+  const product = asCut ? onlyCovered(asCut, cover, width) : { ...(isExact ? cut(given, wider) : lifted(photo, wider, cover)), left: wider.left, top: wider.top };
   return { cover, light, left: own && facts ? tintOf(facts.ground.map((v, c) => v * light[c]!) as unknown as Rgb) : null, product, facts: { name, print, width, height, sides, not, ...(asCut && from?.doubt ? { doubt: from.doubt } : {}), facts: facts && { ...facts, tint: own }, product: { width: wide, height: tall, brightness: sum / solid / 255, stands: solid / (wide * tall), pieces } } };
 }
 
@@ -236,7 +238,7 @@ async function onEvenGround({ data, height, width }: Pixels): Promise<Uint8Array
 /** `raw`: the mask of the product, and `cut` where it comes from. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, or when what lies around its cut is not even though the ground is: then it cut into the product. */
 export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}, cut?: Pick<ProductCut, 'made' | 'doubt'>): Promise<KnownPhoto> {
   const own = ownMask(photo);
-  if (own) return knowOne(name, print, onWhite(photo), own, how, true);
+  if (own) return knowOne(name, print, photo, own, how, true);
   const byModel = even ? null : await knowOne(name, print, photo, raw, how, false, cut), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing';
   if (isSure && byModel.facts.facts?.isEven !== false) return byModel;
   const cover = await onEvenGround(photo), byGround = cover && await knowOne(name, print, photo, cover, how), isWhole = byGround !== null && byGround.facts.not === null;
