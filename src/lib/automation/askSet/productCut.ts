@@ -12,6 +12,8 @@ export interface ProductCut {
   /** What still speaks against it, for whoever looks at the result. */
   readonly doubt: string;
   readonly isRefused: boolean;
+  /** The finder saw only a part of it, as the print on a cloth, and the tool is not sure of what the colors told it: on an even ground the ground itself tells more. */
+  readonly isByColors?: true;
 }
 export interface CutHands {
   /** The free finder's soft mask, as large as the picture. `key`: the same for the same picture. */
@@ -38,5 +40,5 @@ export async function cutProduct(photo: Pixels, print: string, looked: Box | und
   const made = await cut({ photo, thing: 'the product', box, find, sam: sam ?? null }, signal);
   if (!made.ok) return { cover: raw, doubt: '', isRefused: true };
   const doubt = made.say.filter((one) => !SAM_HINTS.has(one)).join(' ');
-  return made.use === 'no' ? { cover: coverOf(made, photo), doubt, isRefused: true } : { cover: coverOf(made, photo), made, doubt, isRefused: false };
+  return made.use === 'no' ? { cover: coverOf(made, photo), doubt, isRefused: true } : { cover: coverOf(made, photo), made, doubt, isRefused: false, ...(made.use !== 'yes' && made.report.by === 'colors' ? { isByColors: true as const } : {}) };
 }

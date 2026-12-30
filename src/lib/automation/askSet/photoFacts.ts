@@ -235,12 +235,12 @@ async function onEvenGround({ data, height, width }: Pixels): Promise<Uint8Array
   return busy ? null : evidence.alpha;
 }
 
-/** `raw`: the mask of the product, and `cut` where it comes from. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, or when what lies around its cut is not even though the ground is: then it cut into the product. */
-export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}, cut?: Pick<ProductCut, 'made' | 'doubt'>): Promise<KnownPhoto> {
+/** `raw`: the mask of the product, and `cut` where it comes from. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, when the cut was found by its colors alone, or when what lies around its cut is not even though the ground is: then it cut into the product. */
+export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}, cut?: Pick<ProductCut, 'made' | 'doubt' | 'isByColors'>): Promise<KnownPhoto> {
   const own = ownMask(photo);
   if (own) return knowOne(name, print, photo, own, how, true);
   const byModel = even ? null : await knowOne(name, print, photo, raw, how, false, cut), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing';
-  if (isSure && byModel.facts.facts?.isEven !== false) return byModel;
+  if (isSure && !cut?.isByColors && byModel.facts.facts?.isEven !== false) return byModel;
   const cover = await onEvenGround(photo), byGround = cover && await knowOne(name, print, photo, cover, how), isWhole = byGround !== null && byGround.facts.not === null;
   if (isSure) return isWhole && byGround.facts.facts?.isEven ? byGround : byModel;
   return byGround && (isWhole || !byModel) ? byGround : byModel ?? knowOne(name, print, photo, raw, how);

@@ -11,7 +11,7 @@ const isIn = (p: number): boolean => { const x = p % WIDE, y = Math.floor(p / WI
 const photo = (isClear = false): Pixels => ({ width: WIDE, height: TALL, data: Uint8ClampedArray.from({ length: WIDE * TALL * 4 }, (_, i) => (i % 4 === 3 ? (isClear && !isIn(i >> 2) ? 0 : 255) : isIn(i >> 2) ? [170, 40, 40][i % 4]! : 228)) });
 const cover = Uint8Array.from({ length: WIDE * TALL }, (_, p) => (isIn(p) ? 255 : 0)), signal = new AbortController().signal;
 type Cut = Awaited<ReturnType<typeof cutOut>>;
-const made = (use: 'yes' | 'look' | 'no', say: readonly string[]): Cut => { const width = box.right - box.left, height = box.bottom - box.top; return { ok: true, use, say, thing: 'the product', left: box.left, top: box.top, pixels: { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) } } as unknown as Cut; };
+const made = (use: 'yes' | 'look' | 'no', say: readonly string[]): Cut => { const width = box.right - box.left, height = box.bottom - box.top; return { ok: true, use, say, report: { by: 'finder' }, thing: 'the product', left: box.left, top: box.top, pixels: { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) } } as unknown as Cut; };
 function desk(said: Cut, isClear = false) {
   const cut = vi.fn<typeof cutOut>(() => Promise.resolve(said));
   return { cut, ports: setPorts({ box: {}, cover: () => Promise.resolve(cover), cut, print: () => Promise.resolve('p'), load: () => Promise.resolve(photo(isClear)), timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands) };

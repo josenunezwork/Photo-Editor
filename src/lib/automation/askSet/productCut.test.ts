@@ -41,3 +41,13 @@ it('makes a gray ground lighter by more and more, not all at once', () => {
   expect([gain(94), gain(238)]).toEqual([1, 1]);
   expect(gain(177)).toBeGreaterThan(1.34);
 });
+
+it('goes by an even ground where the cut was found by its colors alone, so that a cloth keeps its fringe', async () => {
+  const isCloth = (x: number, y: number): boolean => x >= 60 && x < 200 && y >= 30 && y < 130, isFringe = (x: number, y: number): boolean => x >= 200 && x < 212 && y >= 30 && y < 130 && y % 8 < 4;
+  const photo = painted(260, 160, (x, y) => (isCloth(x, y) || isFringe(x, y) ? [20, 20, 24, 255] : [250, 250, 250, 255])), cover = Uint8Array.from({ length: 260 * 160 }, (_, p) => (isCloth(p % 260, Math.floor(p / 260)) ? 255 : 0));
+  const made = { left: 60, top: 30, pixels: painted(140, 100, () => [20, 20, 24, 255]) }, fringeOf = async (isByColors: boolean): Promise<number[]> => { const known = await knowPhoto('a.png', 'a', photo, cover, {}, { made, doubt: 'It was found by its colors alone.', ...(isByColors ? { isByColors: true as const } : {}) }); return [known.cover[81 * 260 + 206]!, known.cover[85 * 260 + 206]!]; };
+  expect(await fringeOf(false)).toEqual([0, 0]);
+  const [thread, gap] = await fringeOf(true);
+  expect(thread).toBeGreaterThan(200);
+  expect(gap).toBeLessThan(60);
+});

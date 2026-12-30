@@ -53,7 +53,9 @@ one new row for its list. The test was left as it is; whoever mends its search a
 
 ## Turned down
 - **The set's own cut as a second opinion.** Two ways to cut are two places to mend. It stays only where it is asked for by
-  name (an even ground, a solid thing) and where the tool gives nothing.
+  name (an even ground, a solid thing), where the tool gives nothing, and where the tool is not sure of a cut that it found by
+  colors alone: on an even ground the ground then tells more. Without that a black cloth on white paper lost its fringe, of
+  which the finder sees only the print, and the second try filled the gaps between the threads with paper.
 - **Keeping covers on the disk.** A photo's cover would be one more copy to delete with it, to save a minute after a crash.
 
 ## What this costs
@@ -67,6 +69,11 @@ A doubt is no fault by itself. Four of the fourteen are places with the ground's
 settles such places (of three tried one cut came out clean, in one the look found old ground beside the bottle, and one has
 a doubtful rim besides); a set has no look of its own for each cut and hands the doubt to its closing look instead. Three
 say only that other things lie against the outline. No limit was moved: each would let a wrong cut through without a word.
+
+The set's closing look (Haiku, one look at three products) is the weakest part. One sheet with known faults was shown to it
+again and again. Told what the cuts doubt, as today, it named a clear stand 14 times in 20 and a missing drum 3 times in 20;
+told nothing of it, 16 and 8 times in 20. That is too few to say that the doubts distract it, and enough to say that one look
+lets faults through either way.
 
 ## Sent, paid, stored
 To the person's own Claude: as before, and now what the cut doubts, in words. A set buys no picture. Nothing new is stored.

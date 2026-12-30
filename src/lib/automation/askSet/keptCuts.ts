@@ -4,7 +4,7 @@ import type { Pixels } from './types';
 
 interface Runs { readonly values: Uint8Array; readonly lengths: Uint32Array }
 /** A cut is the photo's own pixels but for its rim: only what differs is kept. */
-export interface KeptCut extends Pick<ProductCut, 'doubt' | 'isRefused'> { readonly cover: Runs; readonly place: { readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly at: Uint32Array; readonly colors: Uint8Array } | null }
+export interface KeptCut extends Pick<ProductCut, 'doubt' | 'isByColors' | 'isRefused'> { readonly cover: Runs; readonly place: { readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly at: Uint32Array; readonly colors: Uint8Array } | null }
 
 function runsOf(all: Uint8Array): Runs {
   const values: number[] = [], lengths: number[] = [];
@@ -17,8 +17,8 @@ function inFull({ lengths, values }: Runs, size: number): Uint8Array {
   return all;
 }
 
-export function packCut(photo: Pixels, { cover, doubt, isRefused, made }: ProductCut): KeptCut {
-  const all = { cover: runsOf(cover), doubt, isRefused };
+export function packCut(photo: Pixels, { cover, made, ...said }: ProductCut): KeptCut {
+  const all = { cover: runsOf(cover), ...said };
   if (!made) return { ...all, place: null };
   const { left, pixels: { data, height, width }, top } = made, at: number[] = [], colors: number[] = [];
   for (let p = 0; p < width * height; p += 1) {
@@ -27,9 +27,9 @@ export function packCut(photo: Pixels, { cover, doubt, isRefused, made }: Produc
   }
   return { ...all, place: { left, top, width, height, at: Uint32Array.from(at), colors: Uint8Array.from(colors) } };
 }
-export function unpackCut(photo: Pixels, { cover: runs, doubt, isRefused, place }: KeptCut): ProductCut {
+export function unpackCut(photo: Pixels, { cover: runs, place, ...said }: KeptCut): ProductCut {
   const cover = inFull(runs, photo.width * photo.height);
-  if (!place) return { cover, doubt, isRefused };
+  if (!place) return { cover, ...said };
   const { at, colors, height, left, top, width } = place, data = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
     const from = ((y + top) * photo.width + left) * 4;
@@ -37,5 +37,5 @@ export function unpackCut(photo: Pixels, { cover: runs, doubt, isRefused, place 
     for (let x = 0; x < width; x += 1) data[(y * width + x) * 4 + 3] = cover[from / 4 + x]!;
   }
   at.forEach((p, n) => { data.set(colors.subarray(n * 3, n * 3 + 3), p * 4); });
-  return { cover, doubt, isRefused, made: { left, top, pixels: { width, height, data } } };
+  return { cover, ...said, made: { left, top, pixels: { width, height, data } } };
 }
