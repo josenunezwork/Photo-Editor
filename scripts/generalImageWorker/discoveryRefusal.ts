@@ -7,6 +7,7 @@ export function replyToRefusedDiscovery(request: IncomingMessage, response: Serv
   if (request.method !== 'GET' || request.url !== '/v1/discover' || request.headers.host !== host
     || !['127.0.0.1', '::ffff:127.0.0.1', '::1'].includes(request.socket.remoteAddress ?? '')
     || !origin || origin === allowedOrigin) return false;
+  // Node's new URL('gimpshop://app').origin is 'null', so match DESKTOP_APP_ORIGIN as an exact string.
   if (origin !== DESKTOP_APP_ORIGIN) {
     try {
       const page = new URL(origin);

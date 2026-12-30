@@ -120,6 +120,7 @@ async function outlineWith(input: PaidOutlineRun, ledger: PaidOutlineLedger, { m
     if (input.capMicros !== undefined) await input.photos?.bring(row.sourceSha256!, root);
     const saved = await readFile(join(receipts, row.sourceSha256 + '.json'), 'utf8').then(text => JSON.parse(text) as Receipt, () => null);
     const answered = saved !== null && saved.status !== 'outcome-unknown', earlier = ledger.earlierCall(row.sourceSha256!);
+    // A saved answer for this photo, request revision and model is final, admitted or not: asking again costs money.
     if (answered && saved.sourceSha256 === row.sourceSha256 && saved.revision === GEMINI_OUTLINE_REVISION && saved.model === model) {
       const matte = saved.status === 'admitted' && await readFile(join(mattes, row.sourceSha256 + '.png')).then(() => true, () => false);
       photos.set(row.source, saved.status === 'admitted' && !matte ? { source: row.source, status: 'refused', reason: 'saved-matte-missing', cached: true }

@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/remove.ts [--half work|count|careless-work|careless-count|careless-new|sealed|careless-sealed|rough-sealed] [--strict] [--only 3,17] [--pictures FOLDER] [--large] [--finder] [--url http://127.0.0.1:5173/]
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -84,6 +85,7 @@ if (part) {
       text += chunk.toString();
       if (!text.trimEnd().endsWith(END)) return;
       resolve(text.trim().split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line) as Outcome));
+      // Use SIGKILL so the child releases memory immediately instead of lingering for a minute on a busy machine.
       child.kill('SIGKILL');
     });
     child.on('close', (code) => { reject(new Error(`Part ${k} ended with ${code}.`)); });

@@ -13,6 +13,7 @@ export function stopText(place: ReleasePlace | null): string {
 export function sayWhenStopped(place: () => ReleasePlace | null): () => void {
   const listeners = SIGNALS.map(signal => [signal, () => {
     quiet();
+    // Must use writeSync: the process exits on signal before async stderr streams flush.
     try { writeSync(2, stopText(place())); } catch { /* Nobody reads it. */ }
     if (!process.listenerCount(signal)) process.kill(process.pid, signal);
   }] as const);

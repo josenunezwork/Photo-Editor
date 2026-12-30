@@ -1,3 +1,4 @@
+// npx vite-node --script scripts/engine-eval/runInterleavedAb.ts --arm A=main --arm B=<candidate> --passes 1 --dry-run --only <id> --out .tmp/ab-check
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';

@@ -4,6 +4,7 @@ export const FLOW_DEFAULT_PAGE_PORT = 5173;
 export const FLOW_DEFAULT_ENGINE_PORT = 48732;
 export const FLOW_HELD = 6;
 export const FLOW_READY = 3;
+// Must explicitly name the image engine (isExplicitImageEngineRequest); plain wording drafts on-device and will not trigger the engine group offer.
 export const FLOW_REQUEST = 'Use the image engine to make the photo a little warmer.';
 const DEFAULT_TIMEOUT_MINUTES = 30;
 const MAX_TIMEOUT_MINUTES = 240;

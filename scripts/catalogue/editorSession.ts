@@ -101,6 +101,7 @@ function mimeForFileName(fileName: string): string {
   return 'application/octet-stream';
 }
 
+// Must match OUTPUT_PART_LENGTHS_HEADER in editorRuntime.ts (byte lengths of rgba, alpha, footprint).
 const OUTPUT_PART_LENGTHS_HEADER = 'x-catalogue-part-lengths';
 
 function splitRenderedOutput(body: Buffer, header: string | string[] | undefined): [Uint8Array, Uint8Array, Uint8Array] | null {
@@ -128,6 +129,7 @@ async function serveSourcePage(cacheDir: string, handle: (req: IncomingMessage, 
     ...editorPageSettings(process.cwd()),
     cacheDir,
     logLevel: 'silent',
+    // Disable Vite's file watcher: any tsconfig.json change below the project triggers a reload and loses the active photo.
     server: { host: '127.0.0.1', port: 0, watch: null },
     plugins: [{
       name: 'catalogue-editor-loopback',

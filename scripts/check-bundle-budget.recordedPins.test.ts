@@ -691,6 +691,7 @@ describe('check-bundle-budget.gzipStable', () => {
     return out;
   }
 
+  // Sizes are pinned to pako 2.1.0 level 6 (matching zlib 1.2.12); Node 24's node:zlib (1.3.2.1) produces different byte counts.
   const PINNED: readonly (readonly [label: string, input: () => Uint8Array, gzipBytes: number])[] = [
     ['empty', () => new Uint8Array(0), 20],
     ['js 1 kB', () => jsLikeText(1_000, 1), 448],

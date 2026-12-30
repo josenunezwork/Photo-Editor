@@ -29,6 +29,7 @@ interface Page { onmessage: ((event: { data: unknown }) => void) | null; postMes
 const page: Page = { onmessage: null, postMessage: () => undefined };
 Object.assign(globalThis, { self: page });
 await import('@/ui/canvas/pixelOps/selectionFill.worker');
+// Expose manual GC because this in-process worker shim cannot free fill memory by terminating a worker; without it later fills OOM.
 setFlagsFromString('--expose-gc');
 const letGo = runInNewContext('gc') as () => void;
 let turn: Promise<unknown> = Promise.resolve();

@@ -76,6 +76,7 @@ export const stills: Record<string, Still> = {};
 const WALL = { x: 211, y: 60, width: 860 };
 const PANEL = { x: 280, y: 150, width: 1000 };
 
+// Views change with a gap of more than 0.05 s in the take: a smaller one makes the camera glide, which cost 900 kB here.
 export const clips: Record<string, Clip> = {
   filters: {
     file: 'clip-filters.webp', width: 1280, fps: 12, quality: 52, segments: [

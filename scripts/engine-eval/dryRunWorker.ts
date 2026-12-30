@@ -133,5 +133,6 @@ export async function runOfflineEvalWorker(args: readonly string[]): Promise<voi
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+  // Returning lets vite-node close its transform server before worker shutdown signals can arrive.
   process.stdout.write('General Image worker paired at ' + service.pairUri + '\n');
 }

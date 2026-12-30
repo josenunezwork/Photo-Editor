@@ -15,6 +15,7 @@ const totals = ({ accepted, suggested }: ReviewCounts) => ({ ...(accepted.count 
 type Report = Record<string, unknown> & { rows?: (Record<string, unknown> & { source: string })[] };
 const without = <T extends Record<string, unknown>>(value: T, ...names: string[]) => Object.fromEntries(Object.entries(value).filter(([name]) => !names.includes(name))) as T;
 
+// Never stamp a saved Look's receipt: it is verified byte-for-byte against its journal, so accepted-by.json is the only record there.
 export async function stampReport(run: ReviewRun, rounds: readonly ReviewRound[]): Promise<ReviewCounts> {
   const standing = await standingAnswers(run, rounds), counts = reviewCounts(run, standing);
   if (run.kind === 'look') return counts;

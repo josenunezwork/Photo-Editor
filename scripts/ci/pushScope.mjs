@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // @ts-check
+// Standard library only: CI runs this script before dependencies are installed.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -33,6 +34,7 @@ function main() {
   const run = (/** @type {string} */ command, /** @type {string[]} */ args) => execFileSync(command, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const lastGreen = (/** @type {string[]} */ ...filter) => run('gh', ['run', 'list', ...filter, '--branch', 'main', '--status', 'success',
     '--limit', '1', '--json', 'headSha', '--jq', '.[0].headSha // ""']).trim();
+  // Filter ci.yml to scheduled runs only: pull-request runs test a synthetic merge commit, not the commit SHA they name.
   const greens = [lastGreen('--workflow', 'push-checks.yml'), lastGreen('--workflow', 'ci.yml', '--event', 'schedule')].filter(Boolean);
   const distance = (/** @type {string} */ sha) => {
     try { run('git', ['merge-base', '--is-ancestor', sha, 'HEAD']); } catch { return null; }

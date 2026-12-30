@@ -1,3 +1,4 @@
+// npx vite-node scripts/agent-exam/showProduct.ts -- --run <run folder> --out <folder> [--model haiku] [--only a.jpg,b.jpg] [--part 0/2] [--at-once 3] [--most-calls 400]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';

@@ -1,3 +1,4 @@
+// Keep chunks separate and search each once before joining: concatenating multi-MB chunks and calling indexOf repeatedly flattens V8 strings on every piece.
 export class LineBuffer {
   private pieces: string[] = [];
   private searched = 0;
@@ -5,7 +6,7 @@ export class LineBuffer {
   get length(): number { return this.held; }
   push(chunk: Buffer): void {
     if (chunk.byteLength === 0) return;
-    this.pieces.push(chunk.toString('latin1'));
+    this.pieces.push(chunk.toString('latin1')); // Decode chunks as latin1 (one char per byte) so multi-byte sequences split across chunks are not corrupted before joining.
     this.held += chunk.byteLength;
   }
   next(): string | null {

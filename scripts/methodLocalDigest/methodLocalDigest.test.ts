@@ -31,6 +31,7 @@ const declare = (root: string, kind: string, files: readonly string[], lane = 'l
   put(root, `scripts/methodLocalDigest/entries/declare/${lane}.json`, JSON.stringify({ lane, files, kind, reason: 'test' }));
 
 async function tree() {
+  // Keep the temp directory inside the repo (.tmp) so Vitest can load copied modules from it.
   await mkdir('.tmp', { recursive: true });
   const root = await mkdtemp(resolve('.tmp/look-fingerprints-'));
   roots.push(root);

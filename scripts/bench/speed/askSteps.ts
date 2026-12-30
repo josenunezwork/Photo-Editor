@@ -131,6 +131,7 @@ export async function runAskPass(browser: Browser, options: AskRunOptions): Prom
     await stageSyntheticPhoto(page);
     await page.getByRole('button', { name: /^(?:Open File|Open Photo…)$/u }).first().click({ timeout: STEP_TIMEOUT_MS });
     await page.getByRole('button', { name: 'Close photo-ask', exact: true }).waitFor({ timeout: STEP_TIMEOUT_MS });
+    // Keep the pointer off the starting-point tiles, or hover preview paints the canvas and skews the timing.
     await page.mouse.move(2, BENCH_VIEWPORT.height - 2);
     const composer = page.getByPlaceholder('Describe a change…');
     await composer.waitFor({ timeout: STEP_TIMEOUT_MS });

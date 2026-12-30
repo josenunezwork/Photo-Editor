@@ -1,3 +1,4 @@
+// npx vite-node scripts/bench/holdReasons/measure.ts --run <run-dir> [--label <name>]
 import { existsSync, realpathSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 

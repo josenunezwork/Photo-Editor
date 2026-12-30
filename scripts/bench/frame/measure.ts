@@ -1,3 +1,4 @@
+// npx vite-node scripts/bench/frame/measure.ts [--label <name>]
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 

@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/move.ts -- --url http://127.0.0.1:8279/
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';

@@ -162,6 +162,7 @@ describe('ADR 0046 provider-endpoint and credential rules across build modes', (
     `Shipped artifact exposes an AI-provider browser transport: ${name}`;
   const credentialError = (name: string) =>
     `Shipped artifact embeds a provider credential: ${name}`;
+  // Assembled at runtime so this test file is not flagged by the key-shape credential scanner.
   const openAiKey = `sk-${'A1b2C3d4E5f6G7h8J9k0L1m2'}`;
   const googleKey = `AIza${'Sy'}${'B'.repeat(33)}`;
 

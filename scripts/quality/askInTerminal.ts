@@ -28,6 +28,7 @@ export async function askQualityInTerminal(options: {
 }): Promise<TerminalAnswer | null> {
   const { input, output } = options;
   const words = qualityWords('folder', options.folder, dollars(options.limitMicros));
+  // Drain stdin before showing the prompt so keys typed beforehand cannot answer the consent question.
   const ignore = () => undefined;
   input.on('data', ignore);
   await wait(options.drainMs ?? 150);

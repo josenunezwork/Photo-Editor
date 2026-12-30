@@ -103,6 +103,7 @@ async function record(run: ReviewRun, options: RecordOptions): Promise<RecordedA
     dirs.push(dir);
     for (const [name, sha256] of Object.entries(texts)) {
       if (await batchRead(join(dir, name)).then(found => hash(found) === sha256, () => false)) continue;
+      // Persist changed: true before rejecting, or deleting the tampered folder would let the same answers count against another copy.
       await saveTruth(run.root, { ...truth, changed: true });
       throw new Error(`${name} in ${dir} is gone or was changed. These answers may be about something else, so this pack takes none any more. ${again}`);
     }

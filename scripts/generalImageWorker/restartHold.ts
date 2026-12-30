@@ -18,6 +18,7 @@ export function createRestartHold(openWork: () => OpenEngineWork, now: () => num
   return {
     used(): void { lastRequest = now(); },
     held: (): boolean => since(heldFrom) < RESTART_HOLD_MS,
+    // Must stay synchronous so no new paid request can arrive between checking open work and acquiring the restart hold.
     take(): boolean {
       const work = openWork();
       const open = work.requests + work.tasks + work.settlingTasks + work.sets + work.paidCalls;

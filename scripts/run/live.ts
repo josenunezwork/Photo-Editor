@@ -12,6 +12,7 @@ import { openRunFolder } from './runFolder';
 
 const NOW_FILE = 'now.json';
 const SAVE_EVERY_MS = 1000;
+// npm forwards Ctrl+C in addition to the terminal's own signal, delivering two signals milliseconds apart for one press.
 const SAME_PRESS_MS = 500;
 const EXIT_CODES = { SIGINT: 130, SIGTERM: 143 } as const;
 type StopSignal = keyof typeof EXIT_CODES;
@@ -65,6 +66,7 @@ export class LiveRun {
 
   constructor(private readonly log: (line: string) => void) {
     for (const signal of STOP_SIGNALS) {
+      // vite-node's own server exits the process on SIGTERM, so clear its listeners first.
       process.removeAllListeners(signal);
       process.on(signal, this.onSignal);
     }

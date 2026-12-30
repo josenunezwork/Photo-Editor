@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/panorama.ts -- --url http://127.0.0.1:8274/
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';

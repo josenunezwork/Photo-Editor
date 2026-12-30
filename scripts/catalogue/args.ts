@@ -77,6 +77,7 @@ export function parseArgs(argv: string[]): Options {
 export const PREPARE_CONCURRENCY_ENV = 'GIMPSHOP_PREPARE_CONCURRENCY';
 /** Memory each editor session is sized at: measured about 3.5 GiB per extra session on 142 shop photos, plus headroom. */
 export const PREPARE_SESSION_BYTES = 4 * 1024 ** 3;
+// Measured cap: 8 sessions did not beat 4 on 18- or 30-core Macs (21-24 s vs 21 s; 63-92 s vs 74 s) while raising peak RAM from 19 to 31 GiB.
 const PREPARE_AUTO_MAX = 4;
 
 export interface PrepareMachine {

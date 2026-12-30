@@ -129,6 +129,7 @@ function externalFocusMask(windowMask: Uint8Array, window: GeminiFocusWindow): U
   return external;
 }
 
+// Local masks use nonzero alpha as editable; OpenAI GPT Image uses alpha 0 as editable.
 function externalMask(localMask: Uint8Array, sourceWidth: number, sourceHeight: number, geometry: ImageEditGeometry): Uint8Array {
   const external = new Uint8Array(geometry.width * geometry.height * 4);
   external.fill(255);
@@ -213,6 +214,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         const uploadSource = focus && windowSource ? prepareGeminiFullFrame(windowSource, focus.mapping) : paddedPixels(sourcePixels, request.source.width, request.source.height, geometry);
         const uploadMask = localMask === null ? null : focus && windowMask ? externalFocusMask(windowMask, focus) : externalMask(localMask, request.source.width, request.source.height, geometry);
         const requestedQuality = localMask === null ? 'auto' as const : request.quality ?? 'high' as const;
+        // OpenAI /v1/images/edits SSE partial streaming applies only to single-image calls; multi-image requests use batch JSON.
         const streamPartials = count === 1 && Boolean(onPartial) && Math.min(configuredCap, request.maxCostMicros) >= OPENAI_PARTIAL_STREAM_MIN_CEILING_MICROS;
         const form = new FormData();
         form.set('model', model);
@@ -340,6 +342,7 @@ export function createOpenAIImageService(options: GeneralImageImageServiceConfig
         ...(actual !== null && usage ? { usage, ...(pricingBasis ? { pricingBasis } : {}) } : {}),
       }));
     };
+    // Yield one turn after synchronous raster work so a queued socket disconnect can abort before the billable POST starts.
     await setImmediate();
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     const markPosted = await admitImageRequest(OPENAI_IMAGES_EDITS_ENDPOINT, form), showDoubts = paidDoubtsShown();

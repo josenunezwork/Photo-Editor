@@ -47,6 +47,7 @@ export function geminiThinkingLevelForPatchKind(
   return effective !== undefined && MEDIUM_THINKING_PATCH_KINDS.has(effective) ? 'medium' : 'minimal';
 }
 
+// Place the text prompt before images for removal kinds so Gemini's safety classifier sees restoration intent before overlays and masks.
 export function geminiEditInputOrderForPatchKind(
   kind: PaidPatchKind | undefined,
   regionalDefault = false,
@@ -136,6 +137,7 @@ const UNMASKED_PIXELS_RE = /\bunmasked pixels\b/gu;
 const UNMASKED_SURROUND_RE = /\bunmasked surround\b/gu;
 const WHAT_IS_MARKED_RE = /\bwhat is marked\b/gu;
 
+// Describe location as one of nine thirds in words: Gemini reads a pixel box as a rectangle to clear and erases neighbours.
 export function geminiFrameLocation(box: MaskBox, frameWidth: number, frameHeight: number): string {
   const third = (centre: number, size: number) => (centre < size / 3 ? 0 : centre < (2 * size) / 3 ? 1 : 2);
   const column = third(box.x + box.width / 2, frameWidth), row = third(box.y + box.height / 2, frameHeight);

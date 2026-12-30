@@ -22,6 +22,7 @@ function ownerAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
+    // Only ESRCH confirms the owner process is gone; EPERM or other errors mean a live process may still hold that PID.
     return !isRecord(error) || error.code !== 'ESRCH';
   }
 }

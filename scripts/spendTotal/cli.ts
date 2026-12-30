@@ -48,6 +48,7 @@ export async function runSpendTotal(args: readonly string[]): Promise<string> {
   const main = await readSpendRecords(machineSpendDirectory(), { toolFiles: positionals.map(path => resolve(path)) });
   const rest = await Promise.all(others.map(path => readSpendRecords(resolve(path))));
   const names = new Map(positionals.flatMap(path => [path, join(path, 'outline')].map(folder => [spendRunKey(resolve(folder)), basename(resolve(path))] as const)));
+  // Deliberate double-hash: Method author names its run by a hash of its folder, which the spend log hashes again as a run id.
   for (const path of positionals) names.set(spendRunKey(authorRunId(resolve(path))), basename(resolve(path)));
   const all = [main, ...rest];
   return renderSpendTotal({ calls: all.flatMap(item => item.calls), dailyCapMicros: main.dailyCapMicros,

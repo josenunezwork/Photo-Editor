@@ -32,8 +32,10 @@ export async function serveModels(app: string, { large, finder }: { readonly lar
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   const { port } = server.address() as AddressInfo, origin = new URL(app).origin;
   await page.route(`${origin}/large-fill-score`, (route) => route.fulfill({ contentType: 'text/html', body: '<base href="/"><input type="file" multiple>' }));
+  // Stub `/@vite/client` so Vite does not reload the page when dependency pre-bundling finishes.
   await page.route('**/@vite/client', (route) => route.fulfill({ contentType: 'text/javascript', body: 'export const createHotContext=()=>({accept(){},dispose(){},prune(){},on(){},off(){},send(){},invalidate(){},data:{}});export const updateStyle=()=>{};export const removeStyle=()=>{};export const injectQuery=u=>u;' }));
   await page.goto(`${origin}/large-fill-score`);
+  // Keep `page.evaluate` body as a string; the script runner rewrites `import()` inside a function.
   if (large) await page.evaluate(`(async () => {
     const { findLamaCard, openLamaNet } = await import('/src/lib/fill/bigLamaNet.ts'), { packLamaWeights } = await import('/src/lib/fill/bigLamaWeights.ts');
     const card = await findLamaCard();

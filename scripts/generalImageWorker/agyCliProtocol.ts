@@ -92,6 +92,7 @@ function sourcePreviewIndex(previews: readonly { readonly metadata: string }[]):
   });
 }
 
+// Layer-program review turns place round-specific instructions right after the source preview image so consecutive critic turns share a byte-identical prefix for prompt caching.
 function layerProgramPartOrder(
   request: GeneralImageModelRequest,
   instructions: string,
@@ -319,6 +320,7 @@ const DEFAULT_EXPECTED_IDS: AgyAcpExpectedIds = Object.freeze({
 });
 
 export function classifyAgyFailureText(combinedDiag: string): Readonly<{ notSignedIn: boolean; usageLimited: boolean; quotaExhausted: boolean }> {
+  // Match explicit auth failures only; bare "oauth" matches benign ACP initialize authMethods listings.
   const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth token|re-authenticate/i.test(combinedDiag);
   const usageLimited = /usage limit|rate limit|quota|resource_exhausted/i.test(combinedDiag);
   const quotaExhausted = usageLimited && /usage limit|quota/i.test(combinedDiag)
@@ -524,6 +526,7 @@ export function admitAgyStream(
   if (stopReason !== 'end_turn') return refuse('output-incomplete', 'output-incomplete');
 
   const messageText = messageParts.join('');
+  // agy can end a turn with a 429 quota or sign-in service error as the reply text with no usage; treat only short, non-JSON, AGY_ERROR- or ⚠-prefixed replies with null usage as service notices.
   const notice = () => usage === null && messageBytes <= MAX_REFUSAL_NOTICE_BYTES && AGY_ERROR_NOTICE.test(messageText)
     ? agyRefusalCause(classifyAgyFailureText(messageText))
     : null;

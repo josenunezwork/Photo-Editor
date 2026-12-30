@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/tiltMeasure/measure.ts [--smb <smb root>]
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';

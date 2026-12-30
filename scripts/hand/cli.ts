@@ -366,6 +366,7 @@ async function saveResult(
   if (strokes[0]?.tool === 'select') {
     assertSelectOutputFormat(true, outPath);
     const chosen = { ...photo, data: new Uint8ClampedArray(photo.data.length) };
+    // Copy photo instead of mutating now (which aliases photo on select) so --sheet keeps before untouched.
     const preview = { ...photo, data: new Uint8ClampedArray(photo.data) };
     for (let i = 0; i < works.length; i += 1) {
       const patch = works[i]?.patch;

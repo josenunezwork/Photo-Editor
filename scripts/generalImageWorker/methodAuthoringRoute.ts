@@ -73,6 +73,7 @@ export function createMethodAuthoringRoute(author: MethodAuthorTransport | undef
       try {
         signal.throwIfAborted();
         await ensureDurableJournalDirectory(stateDirectory);
+        // Exclusive mkdir (never recursive) claims the confirmation as single-use across restarts.
         await mkdir(directory, { mode: 0o700 });
       } catch (error) {
         return { status: error instanceof Error && 'code' in error && error.code === 'EEXIST' ? 'already-started' : 'unavailable', spend: EMPTY_SPEND };

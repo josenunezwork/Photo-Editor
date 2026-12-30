@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/level.ts -- --url http://127.0.0.1:5173/
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

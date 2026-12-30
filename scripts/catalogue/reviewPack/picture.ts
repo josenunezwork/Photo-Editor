@@ -22,6 +22,7 @@ export function canShowAt(bytes: Uint8Array, size: Size): boolean {
 /** What transparent parts are shown on: white would hide a pale rim that was left around a cut-out. */
 const BEHIND_TRANSPARENT = 200;
 
+// Originals, candidates, and hidden checks must all use this same decode/resize/encode path, or encoding differences reveal which items are checks.
 export function pictureReader() {
   let decoder = null as ReturnType<typeof startBrowserColorDecoder> | null;
   return {

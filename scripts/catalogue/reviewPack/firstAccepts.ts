@@ -15,6 +15,7 @@ const FIRST = 30;
 export interface FirstAccepts { readonly page: string; readonly count: number; readonly of: number }
 interface Entry { readonly at: string; readonly name: string; readonly source: string; readonly run: string; readonly kind: ReviewRun['kind']; readonly key: string }
 
+// Keep checking an existing folder under the app's old name so the owner's first-accepts review count does not reset across runs.
 const folderHere = () => {
   const [now, before] = [APP_SHORT_NAME, 'GIMPshop'].map(app => join(homedir(), 'Pictures', app, 'First agent accepts')) as [string, string];
   return existsSync(before) ? before : now;

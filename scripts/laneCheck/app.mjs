@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
 
+// Resolve tmpdir with realpathSync: Vite misnames files when its root goes through a symlink, as on macOS.
 const CACHE = join(realpathSync(tmpdir()), 'gimpshop-lane-check');
 const KEEP_BUILDS = 12;
 const EXCLUDED_TOP = new Set([
@@ -100,6 +101,7 @@ async function build(root, about, log) {
   log(`building ${about.name} (about a minute; cached afterwards)`);
   const work = join(CACHE, `work-${about.key}-${process.pid}`);
   try {
+    // Build from a copy, never the working folder itself: the build writes dist while someone may be editing here.
     await unpackSource(root, about, work);
     symlinkSync(join(root, 'node_modules'), join(work, 'node_modules'));
     await run('nice', [process.execPath, join(work, 'node_modules/vite/bin/vite.js'), 'build', '--config', CONFIG], {

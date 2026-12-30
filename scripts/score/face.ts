@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/face.ts -- --url http://127.0.0.1:8277/
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type Page } from '@playwright/test';

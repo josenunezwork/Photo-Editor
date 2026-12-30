@@ -58,6 +58,8 @@ import { mendOutline } from '@/lib/marketplace/outlineFromPhoto';
 import { solidSourceAlpha } from '@/lib/selection/sourceAlphaCoverage';
 import { cutoutDoubt, flattenStraightAlphaOverColor, isCutoutPhoto, preparePixels, readTransparentBitmap, type PreparePixels } from './sourceAlpha';
 
+// Keep aligned with Method renders: without glassBodyOnlyWhenRecognised, opaque pale products repaint in blocks.
+// This option also enables the bodyAltered check read by prepareRenderHolds.
 export const PREPARE_FRAME_OPTIONS = { glassBodyOnlyWhenRecognised: true } as const;
 
 export function prepareRenderHolds(outlineHolds: string[], evidence: { readonly bodyAltered?: boolean; readonly backdropInOpenings?: number;
@@ -549,8 +551,11 @@ export async function analyzeSourceInBrowser(request: AnalyzeSourceRequest): Pro
   }
 }
 
+// Must match OUTPUT_PART_LENGTHS_HEADER in editorSession.ts, which splits the body by these byte lengths.
 const OUTPUT_PART_LENGTHS_HEADER = 'x-catalogue-part-lengths';
 
+// Chromium uploads ArrayBuffer bodies to loopback ~7x slower than a Blob (~210 ms vs ~30 ms for 9 MB).
+// Posting all parts in one Blob also copies the views so callers may reuse them.
 async function postRenderedOutput(url: string, parts: readonly ArrayBufferView[]): Promise<void> {
   const body = new Blob(parts as ArrayBufferView<ArrayBuffer>[]);
   const res = await fetch(url, {

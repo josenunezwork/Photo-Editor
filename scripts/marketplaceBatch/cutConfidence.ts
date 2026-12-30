@@ -16,6 +16,7 @@ export interface CutConfidence {
 const GRID = 700;
 const FAINT_EDGE = 7;
 
+// Calibrated on 305 real shop photos reviewed one by one so missing-product and room-keeping cutouts fall outside look.
 export const CUT_LIMITS = {
   look: { grain: 8, atFrame: 0, edgeSupport: 0.985, openStretch: 0.01, backdropInside: 0.015, edgesOutside: 0.13, areaOutside: 0.012, quietOutside: 0.03 },
   pass: { atFrame: 0, edgeSupport: 0.995, openStretch: 0.003, backdropInside: 0.002, faintOutside: 0.02, areaOutside: 0.002, ragged: 0.3, paleInside: 0.01, difference: 0.003 },
@@ -37,6 +38,7 @@ function reduced({ width, height, rgba }: { width: number; height: number; rgba:
   return { w, h, on, image: soften(image, w, h) };
 }
 
+// Measure border contact on the photo's full-resolution pixels: the reduced grid drops the last row and column.
 function frameShare({ width, height }: { width: number; height: number }, alpha: ArrayLike<number>): number {
   let on = 0;
   for (let x = 0; x < width; x++) on += +(alpha[x]! >= 128) + +(alpha[(height - 1) * width + x]! >= 128);

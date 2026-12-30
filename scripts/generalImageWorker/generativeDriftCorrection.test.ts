@@ -29,6 +29,7 @@ const inCore = (x: number, y: number) => Math.abs(x - 300) <= 35 && Math.abs(y -
 const white: Paint = () => [255, 255, 255];
 const graded: Paint = (x, y) => { const v = 236 - 40 * y / HEIGHT + grain(x, y, 3); return [v, v, v]; };
 const dark: Paint = (x, y) => { const v = 44 + grain(x, y, 4); return [v, v, v + 2]; };
+// Use integer ramps instead of Math.sin so pinned digests do not vary across JS runtimes.
 const wave = (value: number, period: number) => Math.abs(value % (2 * period) - period) / period;
 const busy: Paint = (x, y) => { const v = 40 + 160 * wave(x, 40) * wave(y, 50) + grain(x, y, 5); return [v + 10, v, v - 10]; };
 const besideDark: Paint = (x, y) => { const v = x >= 120 && x < 150 && y >= 175 && y < 275 ? 50 : 255; return [v, v, v]; };

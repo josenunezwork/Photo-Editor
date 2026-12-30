@@ -78,6 +78,7 @@ export async function copyImageOffTrial(
 function countLabels(values: readonly (string | null | undefined)[]) {
   const counts = new Map<string, number>();
   for (const value of values) {
+    // Structured codes only: receipt summaries, model prose, filenames, and candidate IDs stay private.
     const label = value == null ? 'unrecorded' : /^[a-z][a-z0-9:-]{0,48}$/.test(value) ? value : 'other';
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }

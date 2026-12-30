@@ -24,6 +24,7 @@ async function earlierRuns(at: string): Promise<string[]> {
   return found.sort((a, b) => a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : 0).map(({ name }) => name);
 }
 
+// Remove `run.json` last so a cleanup interrupted midway is still found and retried.
 async function forget(folder: string): Promise<void> {
   for (const name of [PHOTOS_FILE, REQUEST_FILE, RUN_FILE]) await unlink(join(folder, name)).catch((error: unknown) => { if (!missing(error)) throw error; });
   await rmdir(folder).catch((error: unknown) => { if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw error; });
@@ -42,6 +43,8 @@ async function keepEarlier(root: string, runId: string, files: Readonly<Record<s
   for (const old of others.slice(0, Math.max(0, others.length + 1 - EARLIER_KEPT))) await forget(join(at, old));
 }
 
+// Call only after acquiring the lock on `out` and writing the tool's first file.
+// The batch journal and `method run` refuse folders containing files they did not create.
 export async function openRunFolder(out: string): Promise<RunFolder> {
   const wanted = join(await realpath(out), RUN_FOLDER);
   await mkdir(wanted).catch((error: unknown) => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });

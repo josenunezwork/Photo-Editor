@@ -18,6 +18,7 @@ export const TRIAL_VARIANTS = ['terser', 'esbuild', 'none'] as const;
 export type TrialVariant = (typeof TRIAL_VARIANTS)[number];
 export const TRIAL_BASELINE_VARIANT = 'terser' satisfies TrialVariant;
 export const DEFAULT_TRIAL_RUNS = 3;
+// Do not use node_modules/.bin/vite: in this repo it can symlink to rolldown-vite rather than the release Vite binary.
 export const VITE_BIN = 'node_modules/vite/bin/vite.js';
 const BUILD_TIMEOUT_MS = 15 * 60_000;
 const OXC_TIMEOUT_MS = 4 * 60_000;
@@ -154,6 +155,7 @@ function lastLines(text: string, count: number): string {
 }
 
 async function measureBoot(repoRoot: string, outDir: string): Promise<BootMetrics> {
+  // check-bundle-budget.ts runs its CLI on import unless VITEST is set; set it only for this import.
   const had = process.env.VITEST;
   process.env.VITEST = '1';
   const budget = await import('../check-bundle-budget');

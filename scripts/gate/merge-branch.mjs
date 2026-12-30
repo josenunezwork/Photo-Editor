@@ -33,6 +33,7 @@ function mergeBranch(root, branch) {
     git('-C', root, 'add', '--', file);
   }
   if (byHand.length) return `these files conflict, and the merge is left open:\n${byHand.map(file => `    ${file}`).join('\n')}\n  Resolve them, git add them, then git commit --no-edit`;
+  // Without --cleanup=strip, a --no-edit commit keeps git's "# Conflicts:" lines in its message.
   git('commit', '--no-edit', '--cleanup=strip');
   console.log(`${branch}: took main's copy of ${settled.join(' and ')}.`);
   return null;

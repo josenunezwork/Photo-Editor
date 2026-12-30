@@ -137,6 +137,7 @@ export function judgeTear(was: Small, photo: Small, now: Small, cover: Uint8Arra
   return { paper: paper / Math.max(1, torn), seam: seam / Math.max(1, edge) };
 }
 
+// Perceptual bars set by eye on graded results before counting; `faded` allows looser color error because original print colors are unknown.
 export const OLD_BARS = {
   trace: 22, traces: 0.5, rim: 26, away: 16, lost: 0.12, glare: 3, tone: 2.5, paper: 0.03, seam: 0.05,
   faded: { light: 10, darks: 10, cast: 7.5, dull: 0.72, gaudy: 1.35 },

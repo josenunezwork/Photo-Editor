@@ -47,6 +47,7 @@ it('keeps tracked and untracked secret-scan candidates outside synthetic photo f
   }
 });
 
+// Build secret fixtures from parts so this tracked test file does not trip the repository secret scanner during npm run hosted:check.
 function secretLike(prefix: string, body: string): string {
   return `${prefix}${body}`;
 }

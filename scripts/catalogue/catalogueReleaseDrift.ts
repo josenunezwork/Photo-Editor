@@ -17,6 +17,8 @@ import { RELEASE_TREE_REPORT } from './release';
 import { parseSpec } from './spec';
 import { atomic, directory, inside, message, outputPath } from './storage';
 
+// Deliberate duplicate of summarizeCatalogueSetMetrics floors in catalogueSetSummary (margin 0.03, groundline 0.03, backdropDe00 2).
+// Keep both in step.
 export const RELEASE_DRIFT_FLOORS = { margin: 0.03, groundline: 0.03, backdropDe00: 2 } as const;
 
 export type ReleaseDriftRoute = 'prepare' | 'method' | 'outline';

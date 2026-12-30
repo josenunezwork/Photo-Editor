@@ -65,6 +65,7 @@ export const AGY_CLI_ROUTE_DEFAULTS: Readonly<Record<GeneralImageModelRoute, Rea
   critic: Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'low' }),
   'expert-critic': Object.freeze({ model: AGY_CLI_DEFAULT_MODEL, effort: 'low' }),
 });
+// Cap agy-cli expert-critic effort at low: medium latency is ~3x low with no pass lift.
 export const AGY_CLI_CRITIC_PROVIDER_EXPERT_EFFORT: AgyCliEffort = 'low';
 
 const AGY_FAMILY_EFFORTS: Readonly<Record<string, readonly AgyCliEffort[]>> = Object.freeze({
@@ -464,6 +465,7 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
           continuationSent = sendContinuation && sessionReused && result.sessionId === live.sessionId;
           if (reuseKey !== null) {
             if (processReceipt.failure !== null || processReceipt.exitCode !== 0 || result.sessionId === undefined) {
+              // The runner evicts a failed keyed session itself; forget its head so no delta is sent into a fresh one.
               liveSessions.delete(reuseKey);
             } else if (!sessionReused || live === undefined || result.sessionId !== live.sessionId) {
               liveSessions.set(reuseKey, { sessionId: result.sessionId, head: currentPromptBlocks });
@@ -509,6 +511,8 @@ export function createAgyCliGeneralImageProviderBackend(options: AgyCliGeneralIm
             const timedOut = processReceipt.failure === 'deadline' || processReceipt.failure === 'inactivity';
             const refusalCause = processReceipt.failure === 'deadline' ? 'turn-deadline' : timedOut ? null : agyRefusalCause(result);
             const stateKind = generalImageProviderStateKindForCause(refusalCause);
+            // Decide hold release only from this turn's own prompt error, never shared server diagnostics.
+            // A sibling error or an unknown failure after a silent run must keep its hold.
             const ownCause = result.ownPromptRefused === true && result.ownPromptError !== undefined
               ? agyRefusalCause(classifyAgyFailureText(result.ownPromptError))
               : null;

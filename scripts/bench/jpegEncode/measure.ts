@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/jpegEncode/measure.ts <label> [path/to/jpeg_encoder.wasm]
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import jpeg from 'jpeg-js';
 import { instantiateJpegWasm, jpegWasmMode, JPEG_WASM_URL } from '../../marketplaceBatch/jpegWasmEncoder';

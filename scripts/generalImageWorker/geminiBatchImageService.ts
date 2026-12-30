@@ -12,7 +12,10 @@ import { machineSpendLogPath, spendCallKey, spendRunKey } from '../spendTotal/re
 import { recordSpend } from '../spendTotal/record';
 import { geminiImageActualCost, geminiNoImageActualCost } from './imagePrices';
 
+// Google does not confirm the 50% batch discount on job responses; reserve and settle at the full synchronous rate.
+// GEMINI_BATCH_DISCOUNT is recorded for information only.
 export const GEMINI_BATCH_DISCOUNT = 0.5;
+// Google batch jobs expire after 48 h; a shorter window can leave a pending job that still bills.
 export const GEMINI_BATCH_WINDOW_MS = 48 * 3_600_000;
 export const GEMINI_BATCH_DEFAULT_WAIT_MS = 20 * 60_000;
 const API = 'https://generativelanguage.googleapis.com';
@@ -115,6 +118,7 @@ function reportedNumbers(meta: unknown): Readonly<Record<string, number>> | null
 export interface BatchResultEntry { readonly key: string; readonly response?: unknown; readonly error?: unknown }
 export type ParsedBatchResult = { readonly reply: SingleCallReply; readonly micros: number; readonly status: string; readonly batchRateMicros?: number };
 
+// Only a confirmed 4xx per-request batch error is known to be unbilled; any other error holds the reservation.
 function confirmedClientError(error: unknown): boolean {
   if (!isRecord(error)) return false;
   const code = error.code;
@@ -246,6 +250,7 @@ deps: JobDeps = realDeps): Promise<BatchJobOutcome> {
     if (created.ok && rawName && !valid) {
       await input.onCreated?.(rawName.slice(0, 200), fileName);
     }
+    // Delete the uploaded input only on 4xx refusal; after a 5xx server error a job may still exist and read it.
     if (created.status >= 400 && created.status < 500) await dropInput();
     if (!created.ok || !valid) throw new Error('Batch job was not created: HTTP ' + String(created.status));
     jobPath = rawName;
@@ -419,6 +424,7 @@ export class PaidBatch {
     this.#info = job ? { jobName, state: job.state, latencyMs: job.latencyMs } : { jobName, state: 'unknown' };
     this.#jobs.push({ ...this.#info, model, round });
     if (!job || job.state !== 'succeeded') {
+      // An unsuccessful, unfinished, or unknown batch job may still bill; hold every reservation and never fall back to synchronous paid calls.
       this.#stopped = true;
       const fallback = !job ? 'clean-plate-batch-unknown' : job.state === 'timeout' ? 'clean-plate-batch-pending' : `clean-plate-batch-${job.state}`;
       const event = job?.state === 'aborted' || this.#signal?.aborted ? 'interrupted' as const

@@ -46,6 +46,7 @@ export function findFaults(seen: PhotoMeasures, least: number): Fault[] {
   return faults;
 }
 
+// Duplicate-photo thresholds calibrated against two bottles on one stand with different labels (which differ by 0.8 mean and 14 most).
 const SAME_MEAN = 0.6, SAME_MOST = 5, SAME_SHAPE = 0.02;
 type Known = Readonly<{ photo: string; sha256: string; measures?: PhotoMeasures }>;
 function isSame(a: Known, b: Known): boolean {

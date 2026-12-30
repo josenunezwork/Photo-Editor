@@ -70,6 +70,8 @@ function pidAlive(pid: number): boolean {
 
 const PROCESS_START_SLACK_MS = 60_000;
 
+// Uses process start time rather than a heartbeat because system sleep stalls heartbeats and would admit a second live writer.
+// Anything unknown counts as held.
 async function numberReused(pid: number, lock: string): Promise<boolean> {
   const info = await lstat(lock).catch(error => { if (!missing(error)) throw error; });
   if (!info) return true;
@@ -111,6 +113,7 @@ export async function batchLock(root: string): Promise<() => Promise<void>> {
         throw new Error('Output is locked by a legacy catalogue process');
       }
     }
+    // Claim this contender's lock file before listing the directory so removing a dead claim cannot race to unlink a new owner's lock.
     for (const other of await readdir(lockDir)) {
       if (other === name) continue;
       const pid = claimant(other);
@@ -336,6 +339,7 @@ export async function withBatchJournal<T, R>(
     if (!(await lstat(root)).isDirectory()) throw new CatalogueUsageError('--out is a file, not a folder: ' + root);
     if (!resume) throw new CatalogueUsageError('--out already exists: ' + root + '. Add --resume to continue it, or use another --out.');
   }
+  // Run before acquiring the lock so a refused foreign folder is left untouched.
   await refuseForeignFiles(root);
   const release = await batchLock(root);
   try {

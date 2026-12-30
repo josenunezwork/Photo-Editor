@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/engine-eval/nb3/outlineReplay.ts -- <root>/cutout [out.json]
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

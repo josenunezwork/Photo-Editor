@@ -1,3 +1,4 @@
+// npx vite-node scripts/bench/frameRender/measure.ts [--label <name>] [--size 12MP|2MP]
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 

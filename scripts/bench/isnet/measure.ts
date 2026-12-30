@@ -1,3 +1,4 @@
+// npx vite-node scripts/bench/isnet/measure.ts [--label NAME] [--source DIR]
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';

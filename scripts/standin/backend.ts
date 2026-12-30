@@ -45,6 +45,7 @@ interface TaskState {
 
 export const STANDIN_IMAGE_SERVICE_NAME = 'stand-in';
 
+// Planner provider keeps a real provider id (not 'stand-in') because the page accepts only real planner provider ids in a routing policy.
 export function standinStatus(): GeneralImageWorkerStatus {
   const { imageVariants: _retired, ...status } = candidateFixtureStatus;
   return { ...status, workerId: REPLAY_ENGINE_ID, imageService: { ...status.imageService, provider: STANDIN_IMAGE_SERVICE_NAME, model: STANDIN_IMAGE_SERVICE_NAME } };
@@ -261,6 +262,7 @@ function portAnswers(port: number): Promise<boolean> {
 export async function startStandinEngine(options: StandinEngineOptions): Promise<StandinEngine> {
   if (!Number.isInteger(options.port) || options.port < 1 || options.port > 65535) throw new Error('The port must be a whole number from 1 to 65535.');
   if (!allowedOrigin(options.origin) || options.origin.startsWith('gimpshop:')) throw new Error('The origin must be an https page or the http page on 127.0.0.1, written as an origin (no path).');
+  // Connect-probe before binding: binding loopback does not collide with an existing wildcard listener on the same port.
   if (await portAnswers(options.port)) throw new StandinPortBusyError(options.port);
   const journal = createStandinJournal(options.journalPath);
   const scripted = createStandinBackend({ scenario: options.scenario, journal, ...(options.identify ? { identify: options.identify } : {}) });

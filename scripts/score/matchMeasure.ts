@@ -135,6 +135,7 @@ export function apart(was: Picture, product: Uint8Array, now: Picture): Apart {
   };
 }
 
+// Calibrated by eye on 21 sets with 10-60% harm left and 12 sets with 1-4 deg turns; past any limit a person spots the odd photo.
 export const BAR = { light: 5, tint: 4.5, backdrop: 5, slope: 5, size: 0.075, place: 0.03, turn: 2.2, tones: 0.16, color: 0.22, shape: 0.02, wrongTint: 7, wrongLight: 14, found: 0.55, shreds: 0.02, patches: 0.03 } as const;
 
 const range = (values: readonly number[]) => Math.max(...values) - Math.min(...values);

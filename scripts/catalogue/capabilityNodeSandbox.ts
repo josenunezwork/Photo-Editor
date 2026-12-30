@@ -686,6 +686,7 @@ function assertValidSetRastersInput(def: CapabilityDefinition, rasters: Capabili
 
 type PipedChild = ChildProcessByStdio<Writable, Readable, Readable>;
 
+// V8's "Last few GCs" preamble can exceed 536 bytes on Node 24 before the heap-OOM FATAL ERROR line, so 512 bytes was too short.
 const CHILD_STDERR_HEAD_CHARS = 4_096;
 
 interface ActiveChildState {

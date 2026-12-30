@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/pick.ts -- --url http://127.0.0.1:5173/
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

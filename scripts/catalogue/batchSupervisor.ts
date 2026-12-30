@@ -51,6 +51,7 @@ export class WorkerLostError extends Error {
   }
 }
 
+// environmentError in storage.ts matches this error by class name so per-photo catches do not turn a stop into a failed photo.
 export class BatchStoppedError extends Error {
   constructor(message: string) {
     super(message);
@@ -96,6 +97,7 @@ export class WorkerLosses {
 
 interface WorkerResponse<T> { result?: T; error?: string }
 
+// Wait on 'exit', not 'close': once the parent disconnects IPC, Node never emits 'close' for the child, stalling shutdown or hanging after kill.
 function exited(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
   return new Promise<void>(resolve => child.once('exit', () => resolve()));
@@ -112,6 +114,8 @@ function drained(child: ChildProcess): Promise<void> {
 
 export const WORKER_MARK_ENV = 'GIMPSHOP_WORKER_MARK';
 
+// Playwright puts Chromium in its own process group, so killing the worker's group misses it; processes are matched by an inherited random env mark.
+// ps output with environment is matched in memory and never logged.
 export async function endWorkerProcesses(mark: string): Promise<void> {
   if (process.platform === 'win32') return;
   const { stdout } = await promisify(execFile)('ps', [process.platform === 'darwin' ? 'xwwE' : 'xwwe', '-o', 'pid=,command='],
@@ -154,6 +158,7 @@ export class PersistentPhotoWorker<Work, Result> {
     this.child = child;
     this.stderr = '';
     child.stderr?.on('data', chunk => { if (this.child === child) this.stderr = (this.stderr + String(chunk)).slice(-2048); });
+    // Keep 'exit' in the first-to-settle guard: a worker killed after IPC disconnect may never emit 'close' if a grandchild still holds stderr.
     let lostChannel = false;
     const dead = (reason: string) => {
       if (this.child !== child) return;
@@ -258,6 +263,7 @@ export class PersistentPhotoWorker<Work, Result> {
     else {
       try { process.kill(-child.pid, 'SIGKILL'); }
       catch (error) {
+        // On macOS, killing our own process group returns EPERM when all members have exited before Node is notified; nothing remains to kill and 'exit' is on its way.
         if (!['ESRCH', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
       }
     }

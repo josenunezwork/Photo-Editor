@@ -365,6 +365,7 @@ export interface CleanPlatePlan {
     readonly editablePixels?: number; readonly neighbourPixels?: number };
 }
 
+// Crops over 1 MP price as 2K, and crops over half the photo would send most of the image where only a crop was approved; both fall back to the envelope.
 function prepareHardMaskPlate(source: Raster, mask: Uint8Array, roi: PixelRect, preserve: string | undefined): { plan: CleanPlatePlan } | { reason: CleanPlateEnvelopeReason } {
   const identity = createGeminiFrameMapping(roi.width, roi.height, roi.width, roi.height);
   const window = identity && planGeminiHardMaskWindow({ sourceWidth: source.width, sourceHeight: source.height, ...roi, mapping: identity }, source.data);
@@ -452,6 +453,7 @@ export function prepareCleanPlate(source: Raster, permission: Uint8Array, option
     envelopeReason: hard.reason, sent: { width: carrierWidth, height: carrierHeight, cropWidth: roi.width, cropHeight: roi.height } };
 }
 
+// Sits above GEMINI_REGISTRATION_LIMITS.maxAcceptedLoss (10) and observed aligned returns (up to 8.91) so re-registrations pass while misregistered returns (23.74) fail.
 export const CLEAN_PLATE_MAX_REGISTRATION_LOSS = 12;
 
 export class CleanPlateMisalignedError extends Error {

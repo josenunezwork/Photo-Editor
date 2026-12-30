@@ -1,3 +1,5 @@
+// Runs inside the captured page as one serialized function: it must not reference any imports or bindings from outside itself.
+
 export interface Drawing {
   readonly whole: string;
   readonly x: number;

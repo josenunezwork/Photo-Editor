@@ -319,6 +319,7 @@ export function softZonePastePlane(rgba: Uint8Array): Uint8Array | null {
   return paste.some(Boolean) ? paste : null;
 }
 
+// Call only after the outbound request is built: expanding the mask earlier would send more of the photo and hold more money.
 export function pasteBackArea<T extends Readonly<{ source: Uint8Array; mask: Uint8Array | null; width: number; height: number }>>(
   sent: Readonly<{ mask: Uint8Array | null; target: T; focus: Readonly<{ x: number; y: number }> | null; width: number }>, paste: Uint8Array | null | undefined,
 ): { mask: Uint8Array | null; target: T } {
@@ -694,6 +695,7 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
       const before = matchedZoneError(target.source, candidateForDrift, candidateForDrift, target.mask!, softZone);
       const after = matchedZoneError(target.source, candidateForDrift, drift.pixels, target.mask!, softZone);
       if (trace) Object.assign(trace, { driftZoneErrorBefore: before, driftZoneErrorAfter: after });
+      // Keep 6 equal to the drift refusal threshold below so replies that would be refused uncorrected keep their correction.
       if (after - before > DRIFT_MAX_ZONE_ERROR_RISE && drift.measurements.driftDeltaEOutsideBefore <= 6) {
         drift.pixels.set(candidateForDrift);
         drift = { pixels: drift.pixels, measurements: { ...drift.measurements,
@@ -927,6 +929,7 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
     if (gateRegions) {
       gate = evaluateCollateralGate(source, output, gateRegions);
       gateMeasurement.collateralFlagged = gate.flagged ? 1 : 0;
+      // List strong-tier metrics first so the downstream 32-key cap trims evidence-tier metrics before them.
       const order = ['d_meanshift_max', 'a_task_comparea', 'c_halo_dL_max', ...Object.keys(gate.metrics)];
       for (const metric of new Set(order)) if (metric in gate.metrics) gateMeasurement[`collateral_${metric}`] = Math.round(gate.metrics[metric as keyof typeof gate.metrics] * 1e6) / 1e6;
     }

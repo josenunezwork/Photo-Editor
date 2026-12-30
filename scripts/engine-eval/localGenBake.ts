@@ -1,3 +1,4 @@
+// Usage: vite-node --script scripts/engine-eval/localGenBake.ts --dump <choicebank> --banks <prepared banks> --model <model> --python <venv python> --weights <models dir> --out <private dir>
 import { spawn } from 'node:child_process';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';

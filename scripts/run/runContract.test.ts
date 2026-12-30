@@ -270,6 +270,7 @@ describe('writing a run', () => {
 });
 
 describe('the words the tools use today', () => {
+  // Keep the generic wrapper: its type parameter forces a compile error if a tool adds a word missing from RUN_OUTCOMES.
   const words = <Word extends string>(group: Readonly<Record<Word, unknown>>) => Object.keys(group);
   it('all have a meaning', () => {
     const o = RUN_OUTCOMES;

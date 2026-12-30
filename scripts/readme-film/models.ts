@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test';
 import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 
+// Must stay equal to the Cache Storage bucket in src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts.
 export const MODEL_CACHE = 'gimpshop-local-models-v1';
 
 export interface LocalModelFile { readonly url: string; readonly file: string; readonly bytes: number }
@@ -22,6 +23,7 @@ export function localModelFiles(env: NodeJS.ProcessEnv = process.env, home = hom
   ];
 }
 
+// Must stay equal to the localStorage key in src/lib/segmentation/promptObjectModelChoice.ts.
 const FINDER_YES = 'gimpshop.objectFinderAllowed.v1';
 
 const CHUNK = 16 << 20;

@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline';
 
 import { isLocalRequestUrl } from './guards';
 
+// Chromium logs an absent initiator as 'not an origin'; 'null' is an opaque sandboxed-frame origin belonging to a page.
 const NO_INITIATOR = 'not an origin';
 
 export interface NetLogAsk {

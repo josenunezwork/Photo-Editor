@@ -1,3 +1,5 @@
+// Fully transparent pixels can hold hidden RGB (old backdrop, removed captions) that nobody saw.
+// No cutout, measurement, or model may read them.
 import { deriveLocalSubjectEvidence, SOURCE_CUTOUT_TRANSPARENT_ALPHA, sourceHasTransparentExterior, TRIMMED_CUTOUT_MIN_CLEAR_CORNERS } from '@/lib/automation/generalImage/methodLocalSubject';
 import { encodeLinear, SRGB8_TO_LINEAR } from '@/lib/marketplace/color';
 import { solidSourceAlpha } from '@/lib/selection/sourceAlphaCoverage';

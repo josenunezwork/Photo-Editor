@@ -213,6 +213,7 @@ export function overlayGradientStrip(fit: OverlayFit, left: RgbaImage, right: Rg
           supported = true;
           comparedEdges++;
           for (let channel = 0; channel < 3; channel++) {
+            // The fitted worker alpha describes sRGB code values; applying linear-light conversion here would change the model.
             const delta = (image: RgbaImage) => image.data[next + channel]! - image.data[i + channel]!;
             const expected = delta(source);
             magnitude[0] = Math.max(magnitude[0]!, Math.abs(expected));

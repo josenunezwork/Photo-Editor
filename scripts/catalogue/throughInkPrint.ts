@@ -2,6 +2,7 @@ import type { PixelRect, Raster } from '@/lib/automation/generalImage/layerProgr
 import { dilate, erode } from '../generalImageWorker/collateralGate';
 import type { CohortInk } from './cohortGhostSuppression';
 
+// Must match feasibilityClassifier's OPAQUE_TRANSMITTANCE; ink at or below this transmittance hides what lies beneath.
 export const SEE_THROUGH_TRANSMITTANCE = 0.12;
 const PRINT_EDGE = 40;
 const PRINT_LOG_EDGE = 0.5;
@@ -10,6 +11,7 @@ const MAX_OVERLAY_SHADOW = 0.5;
 const FOOTPRINT_RIM_PX = 3;
 export const MIN_PRINT_PIXELS = 48;
 const READABLE_SHARE = 0.3;
+// Measured threshold: faithful generated replies lose runs of at most ~30 px along edges; erasures and fades lose 75 px or more.
 const LOSS_CLUSTER_LIMIT = 40;
 const LUMA_TOLERANCE = 40;
 const EDGE_RETENTION = 0.5;

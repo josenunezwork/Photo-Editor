@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/engine-eval/nb3/graphicRouteEval.ts -- prepare <root> <probe-graphic-dir> [--arms ...] [--graphics ...] [--repeats 3] [--cap 6] | judge <root> <probe-graphic-dir> <run>
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';

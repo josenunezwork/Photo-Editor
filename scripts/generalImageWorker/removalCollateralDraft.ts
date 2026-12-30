@@ -54,7 +54,9 @@ const COLOUR_FLOOR = 40;
 const CLIPPED = 250;
 /** Box radius of the colour means, so wood grain and re-synthesised grain do not read as recolouring. */
 const BLUR_RADIUS = 3;
+// Measured channel-ratio shift threshold: lifted shadows on wood move ~0.1, whereas repainted neighbours move 0.3-0.4.
 const RECOLOURED = 0.2;
+// Measured minimum size (4 margin squares): saved replies contain ~300 px recoloured scraps around kept objects that are not erased neighbours.
 const RECOLOURED_AREAS = 4;
 const CONTINUES = 0.08;
 const LIFT_TO = 50;
@@ -62,6 +64,7 @@ const LIFT_RATIO = 2;
 const LIFTED_SHARE = 0.5;
 const BORDER_PX = 4;
 const TWO_COLOURS = 0.25;
+// Measured threshold between erased and shifted regions: faded stripe bands hold 0.28 and move 0.41; erased objects move at most 0.19.
 const MOVED_SHARE = 0.25;
 const MAX_WORK_PIXELS = 1_600_000;
 

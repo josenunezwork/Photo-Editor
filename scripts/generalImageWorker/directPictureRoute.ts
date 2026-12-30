@@ -122,6 +122,7 @@ export function createDirectPictureRoutes(host: DirectPictureHost) {
     if (outcome.kind !== 'ok') {
       const { failure } = outcome, refusal = accountRefusal(failure);
       const receipt = outcome.kind === 'failed-settled' ? outcome.receipt : undefined;
+      // Only forward failure.message when our own check set failure.reason; raw provider error text must stay inside the worker.
       const detail = failure.dispatch !== 'notSent' && failure.reason && failure.message !== DEFAULT_IMAGE_FAILURE_MESSAGE ? failure.message.slice(0, 300) : undefined;
       return refused(422, { code: 'image-service-failed', kind: failure.kind, dispatch: failure.dispatch, ...(refusal ? { imageProviderRefusal: refusal } : {}),
         ...(failure.reason ? { reason: failure.reason } : {}), ...(detail ? { detail } : {}), ...(receipt ? { receipt } : {}) });

@@ -437,6 +437,7 @@ const cupSource: PixelWriter = (buf, at, x, y) => {
   else if (inCup(x, y)) putCup(buf, at, x, y);
 };
 
+// Yield to the event loop between synchronous pixel-loop tests so Vitest worker task updates do not time out under load.
 afterEach(() => new Promise<void>(resolve => { setImmediate(resolve); }));
 
 describe('measureRemovalCollateralDraft', () => {

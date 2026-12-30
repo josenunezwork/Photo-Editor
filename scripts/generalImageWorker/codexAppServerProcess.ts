@@ -92,6 +92,7 @@ export interface CodexAppServerResult {
   readonly quotaResetsAtMs?: number;
 }
 
+// Codex quirk: a rate-limit notice without an id refers to 'codex', and Codex's stop sentence never names this limit.
 const PLAN_LIMIT = 'codex';
 
 type CodexLimitNotice = Readonly<{ id: string; name: string | null; usedUp: boolean; resetsAtMs: number | null }>;
@@ -118,6 +119,7 @@ export function codexAppServerRefusalCause(result: CodexAppServerResult): Genera
   const { serverError, httpStatus } = detail;
   if (serverError === 'unauthorized' || httpStatus === 401) return 'provider-auth';
   const retryable = serverError !== undefined && isRetryableServerError(serverError);
+  // Codex quirk: a retryable 403 with an explicit reconnect notice is a transient handshake failure, not an authorization refusal.
   if (httpStatus === 403 && retryable && (detail.serverWillRetry === true || receipt.upstreamRetries[serverError] !== undefined)) return 'provider-unavailable';
   return codexProviderStatusCause(httpStatus)
     ?? (retryable || detail.category === 'process-close' ? 'provider-unavailable' : null);
@@ -254,6 +256,7 @@ class AppServer {
   usageLimited = false;
   quotaExhausted = false;
   quotaResetsAtMs = null as number | null;
+  // Codex reports notices for limits this turn never hit (used up or not), so an exhausted entry here did not necessarily stop this turn.
   private readonly limitNotices = new Map<string, CodexLimitNotice>();
   upstreamRetries: RetryNotices = {};
 
@@ -429,6 +432,7 @@ class AppServer {
       images.push({ type: 'localImage', path });
     }
     const stream = new CodexAppServerTurn(threadId), done = deferred<void>();
+    // Suppress unhandledRejection because Codex can refuse the turn before acknowledging turn/start.
     void done.promise.catch(() => undefined);
     this.running = { stream, done };
     try { input.beforeDispatch?.(); }

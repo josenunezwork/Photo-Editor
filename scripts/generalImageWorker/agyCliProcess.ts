@@ -492,6 +492,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       }
 
       if (msg.id === AGY_ACP_ID_INITIALIZE && isRecord(msg.result)) {
+        // agy parses _meta.disableBuiltInTools but does not disable built-in tools for the default agent; isolation still depends on --sandbox, 0o500 cwd, mcpServers: [], permission denial, and rejecting tool_call.
         sendJson({
           jsonrpc: '2.0',
           id: AGY_ACP_ID_SESSION_NEW,
@@ -529,6 +530,7 @@ export async function runAgyCliProcess(input: AgyProcessInput, signal: AbortSign
       }
 
       if (msg.id === AGY_ACP_ID_SET_MODEL) {
+        // Do not switch into mode='plan': agy's /plan prompt tells the model to explore the workspace and ask questions, conflicting with the JSON-only, zero-tool contract.
         advanceAfterModel();
         return;
       }
@@ -1016,6 +1018,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
     });
 
     try {
+      // Recheck after spawn: if the file was swapped between verification and launch, stop it before sending any frame.
       await recheckClaudeExecutable(executable, signal, deadline);
       const initTimeout = Math.max(500, deadline - performance.now() - 4000);
       const initSignal = AbortSignal.any([signal, runnerAbort.signal]);
@@ -1032,6 +1035,7 @@ export function createAgyAcpWarmRunner(): AgyAcpRunner {
         failServer(server, 'protocol-error');
         throw new Error(`initialize:${errText}`);
       }
+      // A script is read by its interpreter only after process start, so recheck once more before any request reaches it.
       await recheckClaudeExecutable(executable, signal, deadline);
       server.initFrameLine = rawLine;
       return server;

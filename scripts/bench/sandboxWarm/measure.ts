@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/sandboxWarm/measure.ts -- --socket <docker.sock> --image <toolkit tag> --source <png> [--source <png> ...] [--cpus 1,4] [--runs 3]
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';

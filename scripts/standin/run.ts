@@ -111,6 +111,7 @@ async function main(options: FlowOptions): Promise<number> {
     say(`stopped: dev server and stand-in engine; page port ${flow.pagePort.toString()} ${ports.pagePortFree ? 'free' : 'STILL ANSWERING'}, engine port ${flow.enginePort.toString()} ${ports.enginePortFree ? 'free' : 'STILL ANSWERING'}`);
     return ports.pagePortFree && ports.enginePortFree ? code : 1;
   })();
+  // Use process.on, not process.once: a second Ctrl-C during shutdown must wait for cleanup rather than falling back to default exit and orphaning the detached dev server.
   for (const signal of signals) process.on(signal, () => { void finish(1).then(() => process.exit(130)); });
   try {
     if (options.check) {

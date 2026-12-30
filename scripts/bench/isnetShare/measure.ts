@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/isnetShare/measure.ts [--jobs 4,8] [--runs 3] [--photos 8] [--width 4000 --height 3000] [--out <dir>]
 import { createHash } from 'node:crypto';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';

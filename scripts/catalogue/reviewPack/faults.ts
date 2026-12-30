@@ -65,6 +65,7 @@ function paint(rgba: Uint8Array, pixel: number, color: Color, amount: number) {
   for (let channel = 0; channel < 3; channel++) rgba[pixel * 4 + channel] = Math.round(rgba[pixel * 4 + channel]! + amount * (color[channel]! - rgba[pixel * 4 + channel]!));
 }
 
+// Minimum visible change thresholds calibrated on 28 real Ready pictures; smaller blurs or cuts were missed or looked natural.
 const SEEN: Readonly<Record<Fault, number>> = { bite: 0.001, 'cut-end': 0.0035, blur: 0.0035, 'old-backdrop': 0.006, 'pale-backdrop': 0.025, 'hard-shadow': 0.01, badge: 0.01 };
 function visible(before: Raster, after: Uint8Array, share: number, levels: number): boolean {
   let count = 0;

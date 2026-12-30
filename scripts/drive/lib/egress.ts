@@ -1,3 +1,5 @@
+// Blocks egress via a process-local proxy rather than Playwright routing, which misses some workers, service workers, WebSockets, and beacons.
+// A dead proxy fails closed with no connection instead of falling back to direct network access.
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
 import { connect, type LookupFunction, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
@@ -5,6 +7,7 @@ import type { Duplex } from 'node:stream';
 import { isDriveLoopbackHost, isLocalRequestUrl } from './guards';
 import type { NetLogAsk } from './netLog';
 
+// Hosts Chrome itself contacts; never add a host that pages also load from, or page egress to it will bypass blocking.
 const BROWSER_OWN_HOSTS: ReadonlySet<string> = new Set([
   'accounts.google.com', 'android.clients.google.com', 'clients2.google.com', 'clients4.google.com',
   'content-autofill.googleapis.com', 'edgedl.me.gvt1.com', 'mtalk.google.com', 'optimizationguide-pa.googleapis.com',
@@ -17,6 +20,7 @@ interface Target { readonly hostname: string; readonly text: string }
 export interface BlockedDetail { readonly address: string; readonly type: string; readonly askedBy: string | null }
 interface PageTarget extends Target { readonly type: string; readonly askedBy: string | null }
 
+// Keep host and path only: query strings and userinfo can carry credentials or keys.
 function targetOf(raw: string): Target | null {
   try {
     const url = new URL(raw);
@@ -51,6 +55,7 @@ export class EgressLog {
       if (ask.by === 'page') this.seen(ask.url, ask.type, ask.initiator);
       else {
         const target = targetOf(ask.url);
+        // Chrome autofill lookups encode page form contents in the URL path, so long segments must be redacted.
         if (target) this.browser.push({ ...target, text: target.text.replace(/[^/]{41,}/gu, '...') });
       }
     }

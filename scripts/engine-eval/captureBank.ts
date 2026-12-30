@@ -1,3 +1,4 @@
+// npx vite-node scripts/engine-eval/captureBank.ts <add|check|list> --bank <dir> [options] <receipt dir>...
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';

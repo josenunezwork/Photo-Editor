@@ -3,6 +3,7 @@ import { parseSam31Response, type Sam31TextRequest, type Sam31Response } from '@
 
 const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_ENTRIES = 64;
+// Store 0/255 masks gzip-compressed (a few KB each): raw base64 (~4 MB per mask with union) held only three entries and evicted needed replays.
 type Packed = { value: Sam31Response; masks: readonly Buffer[]; union: Buffer | undefined };
 const pack = (text: string) => gzipSync(Buffer.from(text, 'utf8'), { level: 1 });
 const unpack = (bytes: Buffer) => gunzipSync(bytes).toString('utf8');

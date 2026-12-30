@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/pairs.ts -- --url http://127.0.0.1:5173/ --out <folder>
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';

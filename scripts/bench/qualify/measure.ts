@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/qualify/measure.ts [--label <name>] [--overwrite]
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';

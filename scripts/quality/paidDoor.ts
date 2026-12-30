@@ -117,6 +117,7 @@ const sendViaAiKeys: PaidSender = async body => {
   const { buildAiKeysCommand, sanitizedOrchestratorEnv } = await import('../engine-eval/imggenCoreFlowPilot');
   const spec = buildAiKeysCommand('gemini', fileURLToPath(new URL('../catalogue/paidOutlineChild.ts', import.meta.url)));
   const child = promisify(execFile)(spec.executable, [...spec.args], { env: sanitizedOrchestratorEnv(process.env), timeout: 180_000, maxBuffer: 96 * 1024 * 1024 });
+  // Ignore stdin errors because a wrapper that exits immediately closes its input; the exit code below reports what happened.
   child.child.stdin?.on('error', () => undefined);
   child.child.stdin?.end(JSON.stringify(body));
   const answer = await child.catch((error: unknown) => { if (nothingLeft(error)) return null; throw error; });

@@ -39,6 +39,8 @@ export const IMAGE_PRICES = Object.freeze({
   // own output limit, so a reply larger than the allowance is charged at its real cost (an overage) rather than hidden.
   'gemini-nano-banana-3': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 131_072, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS, image1K: 33_600, image2K: 50_400,
     maxSettledOutput: GEMINI_NANO_BANANA_3_OUTPUT_TOKEN_LIMIT, maxSettledThought: GEMINI_NANO_BANANA_3_OUTPUT_TOKEN_LIMIT,
+    // Measured live allowances (>3x observed max: minimal 327-1,174, medium 669-1,639 thought tokens).
+    // Non-image output was 0 on live calls; 1,536 extra output tokens are budgeted above the image price.
     regionalOutputAllowance: 1536, regionalThought: Object.freeze({ minimal: 4096, medium: 6144 }),
     source: 'https://aistudio.google.com/docs/pricing#gemini-nano-banana-3', reviewedAt: '2026-12-08' }),
   'gemini-nano-banana-2.1': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 65_536, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS, image1K: 33_600, image2K: 50_400,
@@ -50,8 +52,10 @@ export const IMAGE_PRICES = Object.freeze({
 });
 export type ImageQuality = keyof typeof IMAGE_PRICES['gpt-image-2.5-sunburst']['qualityEdges'] | 'auto';
 export type OpenAIImageModel = 'gpt-image-2.5-sunburst' | 'gpt-image-2.6-sunburst';
+// Keep the current default first; older model IDs must stay priced so saved configurations still run.
 export const OPENAI_IMAGE_MODELS: readonly OpenAIImageModel[] = Object.freeze(['gpt-image-2.6-sunburst', 'gpt-image-2.5-sunburst']);
 export type GeminiPricedImageModel = 'gemini-nano-banana-3' | 'gemini-nano-banana-2.1' | 'gemini-3.1-flash-lite-image';
+// Keep the current default first; 2.1 must stay priced so saved configurations still run.
 export const GEMINI_IMAGE_MODELS: readonly GeminiPricedImageModel[] = Object.freeze(['gemini-nano-banana-3', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image']);
 function geminiImageModel(model: string): GeminiPricedImageModel | null { return (GEMINI_IMAGE_MODELS as readonly string[]).includes(model) ? model as GeminiPricedImageModel : null; }
 function openAIImageModel(model: string): OpenAIImageModel | null { return (OPENAI_IMAGE_MODELS as readonly string[]).includes(model) ? model as OpenAIImageModel : null; }

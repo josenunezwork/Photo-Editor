@@ -11,6 +11,7 @@ import type { Clip, Still, Take } from './types';
 const RESULT_MS = 420_000;
 const off = process.env.GIMPSHOP_FILM_SEND === '1' ? undefined : 'it sends a photo to a paid service, which only GIMPSHOP_FILM_SEND=1 allows';
 
+// The engine link contains a secret token; never print it, not even in an error.
 async function connectEngine(s: Stage): Promise<void> {
   const file = process.env.GIMPSHOP_FILM_ENGINE_LOG;
   const token = file === undefined ? undefined : /worker paired at \S+#([0-9a-f]{64})/.exec(await readFile(file, 'utf8'))?.[1];

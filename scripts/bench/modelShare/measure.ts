@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/modelShare/measure.ts [--jobs 1,4] [--runs 3] [--photos 8] [--width 4000 --height 3000] [--out <dir>] [--skip-run] [--keep-outputs]
 import { execFile, execFileSync, fork, spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { loadavg } from 'node:os';

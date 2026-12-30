@@ -24,6 +24,7 @@ let clashes = 0, apart = 0;
 branches.forEach((one, at) => {
   for (const other of branches.slice(at + 1)) {
     const shared = [...changed.get(one) ?? []].filter(file => changed.get(other)?.has(file));
+    // git merge-tree --write-tree --name-only outputs the merged tree OID as its first entry, so .slice(1) drops it before reading conflicted paths.
     const conflicts = files(git('merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', one, other)).slice(1);
     if (conflicts.length) clashes += 1;
     if (!shared.length && !conflicts.length) { apart += 1; continue; }

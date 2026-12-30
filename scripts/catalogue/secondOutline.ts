@@ -11,6 +11,7 @@ import { canonical, hash } from './identity';
 import type { MethodRunRow } from './methodRun';
 import { atomic, directory, message } from './storage';
 
+// Second-outline outputs are drafts only and must never be released or counted as finished: automated checks passed cut-outs with holes in the product.
 export const SECOND_OUTLINE_FOLDER = 'second-outline';
 export const SECOND_OUTLINE_NOTE = 'The usual outline failed here, so a second on-device model cut out what it took for the product. That can be a person or a prop, or miss part of the product. Nothing has checked it, so compare it with the original.';
 export const SECOND_OUTLINE_HOLD = `second-outline: ${SECOND_OUTLINE_NOTE}`;

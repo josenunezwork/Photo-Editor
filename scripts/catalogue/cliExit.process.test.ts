@@ -14,6 +14,7 @@ async function run(body: string) {
   roots.push(root);
   const script = join(root, 'run.ts');
   await writeFile(script, `import { exitIfStillHeld } from '${resolve('scripts/catalogue/cliExit.ts')}';\n${body}\n`);
+  // Run with plain Node type-stripping, not vite-node: vite-node teardown holds file and esbuild pipe handles for seconds under load, outlasting the 200 ms grace.
   return promisify(execFile)(process.execPath, [script], { timeout: 60_000 })
     .then(result => ({ ...result, code: 0 }), (error: { code: number; stdout: string; stderr: string }) => error);
 }

@@ -168,6 +168,7 @@ export function createCapabilityAuthoringRoute(
         try {
           signal.throwIfAborted();
           await ensureDurableJournalDirectory(stateDirectory);
+          // Exclusive mkdir (without recursive: true) guarantees a confirmed runId is single-use across worker restarts.
           await mkdir(directory, { mode: 0o700 });
         } catch (error) {
           if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {

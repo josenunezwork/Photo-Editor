@@ -282,6 +282,7 @@ export function buildIccProfile(space: RgbSpace, opts: { readonly version?: 2 | 
   return assembleIcc(version, 'RGB ', tags);
 }
 
+// ICC v2 curveType stores gamma 2.2 as u8Fixed8 (563 / 256); decoders honouring a gamma 2.2 grey profile apply this exact value.
 export const GREY_GAMMA_22 = 563 / 256;
 
 export function buildGreyIccProfile(gamma: number, description: string): Uint8Array {

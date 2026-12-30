@@ -1,3 +1,4 @@
+// Usage: vite-node scripts/engine-eval/nb3/graphicWireReplay.ts -- <core-root> <probe-dir> <wire-root> <out.json>
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';

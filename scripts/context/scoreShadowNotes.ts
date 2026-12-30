@@ -1,3 +1,4 @@
+// Usage: vite-node scripts/context/scoreShadowNotes.ts <dump.json> [--json <out.json>]
 import { readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { readContextNotes } from '@/lib/automation/project/context/contextNotesStore';

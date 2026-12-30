@@ -915,6 +915,7 @@ export async function runCatalogue(
     }));
     return result;
   }
+  // Prefer process.availableMemory() over os.freemem(): macOS freemem() reports far less than reclaimable memory.
   const parallelism = availableParallelism(), availableBytes = process.availableMemory?.() ?? freemem();
   const requestedConcurrency = prepareConcurrency(options.concurrency, { parallelism: () => parallelism, availableBytes: () => availableBytes });
   const hero = options.hero ? await readHeroSpec(options.hero) : null;

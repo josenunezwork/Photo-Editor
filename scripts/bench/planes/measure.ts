@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/planes/measure.ts [--width 4000 --height 3000] [--target 2000] [--gc]
 import { mkdir, writeFile } from 'node:fs/promises';
 import { Session } from 'node:inspector/promises';
 import { resolve, relative } from 'node:path';

@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/sweepFit/measure.ts [--width 4000 --height 3000] [--runs 3] [--caption] [--profile]
 import { mkdir, writeFile } from 'node:fs/promises';
 import { Session } from 'node:inspector/promises';
 import { resolve } from 'node:path';

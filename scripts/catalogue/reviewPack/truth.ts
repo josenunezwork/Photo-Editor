@@ -6,6 +6,7 @@ import { directory } from '../storage';
 import type { Fault } from './faults';
 import type { ReviewFile } from './runs';
 
+// Never print, log, or reference this path in outputs, pack files, or docs, so a local agent reviewer is not pointed at the check answer key.
 export const REVIEW_CHECK = '.review-check';
 const SCHEMA = 'review-check-v1';
 

@@ -123,6 +123,7 @@ export class Stage {
 
   async stop(): Promise<void> {
     await this.mark('end');
+    // The screencast sends a frame only when the page changes; move the mouse by 1 px to flush the final state.
     await this.page.mouse.move(this.pointer.x + 1, this.pointer.y);
     await sleep(300);
     if (!this.options.rehearse) await this.browser.drivePage.stopScreencast(this.marks);

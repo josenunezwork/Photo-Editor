@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/sceneGroups/measure.ts [--seeds tune|score] [--label <name>]
 import { createHash } from 'node:crypto';
 import { existsSync, linkSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

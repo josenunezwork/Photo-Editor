@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/ground.ts --things FOLDER --out FOLDER [--half work|count|fresh|last|unseen] [--only 3,17] [--run NAME] [--judge]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

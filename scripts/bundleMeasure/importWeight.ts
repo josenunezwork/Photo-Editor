@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bundleMeasure/importWeight.ts --build <main's build folder> [--mode agentic] [--base main]
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { posix, resolve } from 'node:path';
@@ -9,6 +10,7 @@ import { attributeChunkGzipBySourcemap } from './analyze-bundle.mjs';
 
 const KB = 1000;
 export const REPORT_GROWTH_BYTES = 15 * KB;
+// Deliberate duplicate of the bundle budget's first-use limit; importing check-bundle-budget.ts would run it.
 export const FIRST_USE_LIMIT_BYTES = 1_830 * KB;
 const NEW_FILE_SHARE = 0.55;
 

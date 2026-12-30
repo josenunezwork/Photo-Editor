@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/engine-eval/nb3/nameObjectCompare.ts -- <cases.json> --out <dir> [--pay]
 import { createHash } from 'node:crypto';
 import { appendFile, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';

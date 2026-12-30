@@ -20,6 +20,7 @@ import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropT
 
 export const WB_KEPT_NO_REFERENCE = 'White balance unchanged: no neutral source or set reference';
 export const CONSISTENCY_ENLARGEMENT_MAX = TIER_THRESHOLDS.marketplaceCard.enlargementMax;
+// Bump whenever cutout, measure, or correct changes pixels or numbers for the same photo, or resumed runs will keep files made by the old rules.
 export const CONSISTENCY_PHOTO_RULES = 'product-guard-1';
 export const CONSISTENCY_CLEAN_SOURCE_SUFFIX = '(needs-clean-source)';
 export const KEEP_TONE_UNSURE_REASON = 'Pale or gray parts of the product may have been lightened with the backdrop';

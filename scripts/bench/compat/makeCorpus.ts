@@ -1,3 +1,4 @@
+// npx vite-node scripts/bench/compat/makeCorpus.ts
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

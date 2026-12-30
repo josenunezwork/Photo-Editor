@@ -151,6 +151,7 @@ export async function readToolSpendFile(path: string): Promise<OwnCall[]> {
   if (path.endsWith('.json')) {
     const value: unknown = JSON.parse(text);
     if (!isRecord(value) || !Array.isArray(value.entries)) throw new Error('unknown format');
+    // Only judge entries are counted here; image calls went through the worker and are already in its own ledger.
     return value.entries.filter(isRecord).filter(entry => entry.kind === 'judge').map((entry): OwnCall => ({
       call: spendCallKey('eval-judge', run, String(entry.callId), String(entry.startedAt)), tool: 'eval-judge', run,
       reservedMicros: Number(entry.holdMicros), chargedMicros: entry.status === 'held' ? null : Number(entry.settledMicros ?? entry.holdMicros),
@@ -240,6 +241,7 @@ export function rollingDayMicros(calls: readonly SpendCall[], now = Date.now()):
   return calls.reduce((sum, call) => call.chargedMicros === null || call.at >= now - DAILY_SPEND_WINDOW_MS ? sum + countedMicros(call) : sum, 0);
 }
 
+// Advisory only—never enforce or refuse calls under a combined limit without the owner's decision; returns null if a record is unreadable.
 export async function wouldExceedCombinedDailyLimit(amountMicros: number, stateDirectory = machineSpendDirectory()): Promise<boolean | null> {
   const { calls, dailyCapMicros, unreadable } = await readSpendRecords(stateDirectory, { receipts: false });
   return unreadable ? null : rollingDayMicros(calls) + amountMicros > dailyCapMicros;

@@ -1,3 +1,4 @@
+// vite-node scripts/engine-eval/selectiveAcceptCli.ts <rows.json> --alpha 0.1 [--score-key <name>] [--lower-is-better] [--min-bad 10]
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { isEntryModule } from '../lib/isEntryModule';

@@ -63,6 +63,7 @@ const sendingCap = (options: ReleaseOptions) => options.quality ? options.qualit
  */
 export const RELEASE_BLOCKING_QC = ['segmentation', 'drift', 'halo', 'fill', 'centre', 'background', 'components'] as const;
 
+// Measured on 24 MP originals with Method's linear resample: edges stay clean at 1.5x, but are visibly soft at 2x (fine texture energy drops to 0.14-0.22).
 export const RELEASE_MAX_ENLARGEMENT = 1.5;
 
 const RELEASE_REVIEW_GAP = 0.04;
@@ -198,6 +199,7 @@ export function parseReleaseArgs(args: readonly string[], qualityChoice = QUALIT
   if (!values.has('--in') || !values.has('--out')) throw new Error('--in and --out are required.');
   if ((values.has('--spend-cap') || values.has('--paid-outline-max')) && !values.has('--paid-outline')) throw new Error('--spend-cap and --paid-outline-max are only for --paid-outline.');
   if (values.has('--quality') && (values.has('--paid-outline') || values.has('--recursive'))) throw new Error('--quality cannot be combined with --paid-outline or --recursive.');
+  // Each folder keeps its own spend ledger, so one --paid-outline cap cannot bound a --recursive run.
   if (values.has('--paid-outline') && values.has('--recursive')) throw new Error('--paid-outline cannot be combined with --recursive; release each folder on its own.');
   if (values.has('--brand-marks') && values.has('--save-brand-marks')) throw new Error('--save-brand-marks saves marks learned from this run and cannot be combined with --brand-marks.');
   if (values.has('--save-brand-marks') && values.has('--recursive')) throw new Error('--save-brand-marks cannot be combined with --recursive; save marks from one flat folder, then pass --brand-marks FILE with --recursive.');
@@ -400,6 +402,7 @@ export function combineReleaseReport(prepared: readonly PrepareRow[], method: re
     const size = !released ? undefined : finished ? preparedSize(finished) : methodSize(written!);
     const overEnlarged = size && overEnlargedRelease(size, frame, approved ? undefined : finished, methodReasons);
     const smaller = size && smallerRelease(size, finished ? undefined : written, frame);
+    // Paid and second-model outlines stay drafts even when they pass every Method check; never auto-release them because no check proves the cutout is whole.
     const second = outline?.rows.find(row => sourceName(row.source) === source);
     const drafted = finished ?? entries.find(row => row.outputs.length > 0);
     const tried = second?.outputs.length && !again?.summary.photos.some(photo => photo.source === source && photo.status === 'kept') ? undefined : again?.shown.get(source);
@@ -877,6 +880,7 @@ async function releaseFolderStages(options: ReleaseOptions, ports: ReleaseDepend
           .catch((error: unknown) => { answersRead = false; throw error; }),
         method: part => ports.method({ method: invocation.method, input, ...part, witnessSources: sources.map(({ source }) => source),
           catalogueRelease: true, resume: true, jobs: workers.jobs, ...smaller, ...brandMarksOption, ...baselineOption }) });
+      // Under --quality, the free on-device second outline must run before paid outline so only photos this machine cannot outline leave the device.
       const chosen = options.quality?.sending !== undefined;
       if (ports.outline) outline = await paidOutlines(chosen ? undefined : cap);
       const secondTry = method.length > 0 && Boolean(secondOutlines.length || await lstat(join(out, SECOND_OUTLINE_FOLDER)).catch(() => null));

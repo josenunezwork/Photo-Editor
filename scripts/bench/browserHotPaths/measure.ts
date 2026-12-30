@@ -1,3 +1,4 @@
+// npx vite-node scripts/bench/browserHotPaths/measure.ts [--label run] [--only id,id] [--budget-ms 30000] [--fast]
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 
 import { productImage } from '../jpegEncode/measure';

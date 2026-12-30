@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/engine-eval/gapProfile.ts -- replay --capture-run <dir> --out <dir> --port <port> | analyze <dir...> | table --out <dir> <dir...>
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';

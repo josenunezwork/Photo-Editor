@@ -21,6 +21,7 @@ const FEWEST_LEFTOVER = 2;
 const FILE_DATE = new Date(Date.UTC(2020, 0, 1));
 
 export const ANSWERS_SCHEMA = 'review-answers-v1';
+// Pinned to the tested wording of method.txt; changing any word creates a different reviewer that requires a new blind test before updating this digest.
 export const METHOD_SHA256 = '31e26c94da5243ad924092ad759a4cc05c7ad6e435a495526617ce40637d4add';
 async function readMethodText(): Promise<Uint8Array> {
   const text = await readFile(new URL('./method.txt', import.meta.url));
@@ -94,6 +95,7 @@ function packed({ source, sourceSha256, photo, check, candidates }: Drawn): Pack
 export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: (photo: ReviewPhoto) => Promise<boolean>, log: (line: string) => void, forAgent = false): Promise<ReviewPackResult> {
   const rounds = await readRounds(run.root), truths = await readTruths(run.root);
   const answered = new Set(rounds.map(({ pack }) => pack)), last = truths.at(-1), open = last && !answered.has(last.pack) ? last : null;
+  // Reuse the open pack's seed: a fresh draw of hidden checks would let a reviewer diff two packs to spot which items are checks.
   const seed = open?.seed ?? randomBytes(16).toString('hex'), random = seeded(seed), reader = pictureReader();
   const { chosen, left, withoutPicture } = choose(run, seed, rounds, await standingAnswers(run, rounds), forAgent);
   if (chosen.length) log(`Review pack: looking for people in ${chosen.length > PACK_PHOTOS ? 'at least ' : ''}${Math.min(chosen.length, PACK_PHOTOS)} stuck photo(s) first, on this device.`);
@@ -144,6 +146,7 @@ export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: 
   const checked = checks.length >= FEWEST_CHECKS;
   const contents = mixed(stuck, checks, random);
 
+  // Draw every item before writing any file so timing between folders does not reveal which items are hidden checks.
   const items = contents.map(({ pictures: _, ...item }, index): TruthItem => ({ item: String(index + 1).padStart(3, '0'), ...item }));
   const idOf = (number: number) => hash(canonical([number, items.map(({ item, photo, candidates }) => [item, photo, candidates.map(({ shown }) => shown)])])).slice(0, 32);
   const again = open && !open.changed && idOf(open.number) === open.pack ? open : null, number = again?.number ?? (last?.number ?? 0) + 1, pack = idOf(number);
@@ -164,6 +167,7 @@ export async function writeReviewPack(run: ReviewRun, dir: string, showsPerson: 
   await mkdir(dir, { recursive: true });
   for (const { item } of items) await mkdir(join(dir, item));
   for (const [path, content] of files) await writeFile(join(dir, path), content, { flag: 'wx' });
+  // Reset timestamps on files before their folders and "." last, because writing inside a folder updates its mtime.
   for (const path of [...files.map(([name]) => name), ...items.map(({ item }) => item), '.']) await utimes(join(dir, path), FILE_DATE, FILE_DATE);
   return { notice: NOTICE, dir, pack, items: items.length, pictures: files.length - texts.length, bytes, checked, leftOut: left, withoutPicture, personOnly };
 }

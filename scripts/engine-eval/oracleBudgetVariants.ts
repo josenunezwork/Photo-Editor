@@ -107,6 +107,7 @@ function parametersFor(item: VariantBaseCase, family: VariantFamily, random: Ret
   const size = () => random.pick(sizes.length ? sizes : [SCALES[0]]);
   if (family === 'v1') {
     const baseIndex = Number(item.id.slice(item.id.lastIndexOf('-') + 1)) - 1;
+    // A v1 native case's index parity decides its grounding route and opacity; keep even parity to preserve the registered route.
     const index = Math.floor(random.next() * 30) * 2;
     return { index: item.group === 'native' ? index + (baseIndex % 2) : index + Math.floor(random.next() * 2) };
   }
@@ -170,6 +171,7 @@ export function planVariants(cases: readonly VariantBaseCase[], count: number, s
 export const SIMULATED_SAM_EROSION = 2;
 export const MIN_SIMULATED_INK_SHARE = 0.5;
 
+// Erode only ink at least 2 * erosion + 1 px wide so thin strokes keep their pixels instead of eroding to nothing (67 of 316 variants collapsed that way).
 export function simulatedSamMask(ink: Uint8Array, width: number, height: number,
   radius = SIMULATED_SAM_EROSION): Uint8Array {
   const eroded = erode(ink, width, height, radius);

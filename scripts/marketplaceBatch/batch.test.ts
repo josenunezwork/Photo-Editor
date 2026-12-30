@@ -53,6 +53,7 @@ beforeAll(async () => {
   inDir = join(root, 'in');
   await (await import('node:fs/promises')).mkdir(inDir);
   stems = await writeFixtureFolder(inDir);
+  // Cap at 3 concurrent runs: unbounded fan-out starves the 60 s Python cutout children on loaded machines.
   let active = 0; const waiting: (() => void)[] = [];
   const q = async (args: string[], deps?: Parameters<typeof runMarketplaceBatch>[1]) => {
     while (active >= 3) await new Promise<void>(resolve => waiting.push(resolve));

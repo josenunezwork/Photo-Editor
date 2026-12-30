@@ -7,6 +7,7 @@ export const GEMINI_OUTLINE_MODEL = 'gemini-nano-banana-3';
 
 export interface GeminiOutlineCanvas { readonly ratio: string; readonly width: number; readonly height: number }
 
+// Intentional duplicate of NANO_BANANA_3_CANVASES in geminiImageService.ts; keep equal until exported and unified.
 export const GEMINI_OUTLINE_NB3_1K_CANVASES: readonly GeminiOutlineCanvas[] = Object.freeze([
   { ratio: '1:1', width: 1024, height: 1024 }, { ratio: '2:3', width: 832, height: 1248 },
   { ratio: '3:2', width: 1248, height: 832 }, { ratio: '3:4', width: 864, height: 1152 },
@@ -24,6 +25,7 @@ export interface GeminiOutlinePlan extends OutlineMapping {
   readonly distortion: number;
 }
 
+// Never replace edge replication with a flat-colour pad: a uniform band reads to the model as a second backdrop.
 export function planGeminiOutlineCanvas(width: number, height: number): GeminiOutlinePlan {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) throw new Error('planGeminiOutlineCanvas: invalid size.');
   const target = width / height;
@@ -106,6 +108,7 @@ export interface GeminiOutlineBody {
   };
 }
 
+// Re-encode from decoded pixels so no metadata leaves the device; omit max_output_tokens because Nano Banana 3 rejects it.
 export function buildGeminiOutlineBody(input: { readonly carrier: PaidOutlineRaster; readonly plan: GeminiOutlinePlan; readonly noun?: string; readonly model?: string }): GeminiOutlineBody {
   const { carrier, plan } = input;
   if (carrier.width !== plan.canvasWidth || carrier.height !== plan.canvasHeight) throw new Error('buildGeminiOutlineBody: carrier is not the planned canvas.');

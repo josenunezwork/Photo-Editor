@@ -35,6 +35,7 @@ export const SCALES = [2, 3] as const;
 
 export type RecipeLook = GeneralImageMethodDefinition & { readonly artifact: GeneralImageMethodRecipeArtifact };
 
+// Mirrors buildLook from methodLocalMarginTextTestFixtures.ts without importing vitest, which throws outside a Vitest worker under vite-node.
 export async function buildLook(options: {
   readonly width: number;
   readonly height: number;

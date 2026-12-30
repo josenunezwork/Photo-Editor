@@ -44,6 +44,8 @@ export interface ReleasePersonPorts {
   readonly readBodyShare?: LocalObjectModelPorts['readBodyShare'];
 }
 
+// Measured: product specks ~0.0012 vs real persons 0.128-0.887 across 20 calibration photos.
+// Below 0.01 a person mask is treated as a speck and set aside when SAM sees no person or animal.
 export const RELEASE_PERSON_SPECK_SHARE = 0.01;
 
 export async function readReleasePerson(original: Frame, ports: ReleasePersonPorts): Promise<ReleasePersonReading> {
@@ -55,6 +57,7 @@ export async function readReleasePerson(original: Frame, ports: ReleasePersonPor
   const area = people ? people.reduce((sum, value) => sum + Number(value >= 128), 0) : 0;
   if (!people || !area) return { verdict: 'clear' };
   const personShare = area / people.length;
+  // Skip SAM on cutouts: SAM answers yes to printed animals on product packaging (such as fish drawn on a box).
   if (personShare < RELEASE_PERSON_SPECK_SHARE && isCutoutPhoto(original.rgba)) return { verdict: 'set-aside', personShare };
   const { segmentObject, readBodyShare } = ports;
   if (!segmentObject) return { verdict: 'person', personShare };
@@ -256,6 +259,7 @@ export const RELEASE_PERSON_WORKERS_PER_CHILD = SAM_PERSON_WORKERS_PER_CHILD;
  * is a shared child (`RELEASE_PERSON_SAM_BYTES`). Measured 2026-12-10 (`ps` RSS every 100 ms).
  */
 const RELEASE_PERSON_WORKER_BYTES = 1.75 * 1024 ** 3;
+// One shared SAM 3.1 child peaked at 4.47-5.05 GiB including MPS memory, rounded up to 5.25 GiB.
 const RELEASE_PERSON_SAM_BYTES = 5.25 * 1024 ** 3;
 
 /**

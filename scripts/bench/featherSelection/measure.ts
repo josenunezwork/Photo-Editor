@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/featherSelection/measure.ts [--mp 12,24] [--radii 5,10,25,50,100]
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { createSelectionFromMask, featherSelection } from '@/model/Selection';
 

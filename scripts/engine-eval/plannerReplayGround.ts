@@ -1,3 +1,4 @@
+// npx vite-node scripts/engine-eval/plannerReplayGround.ts -- --replay <plannerReplay out dir> --bank <capture bank> --cache <private SAM text cache dir> [--only cap-a,cap-b] [--arm A]
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';

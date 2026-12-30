@@ -231,6 +231,7 @@ async function engineScript(folder: string): Promise<string> {
   return outfile;
 }
 
+// Frozen snapshot of the legacy engine lock behavior; do not update it to follow later ledger changes.
 const OLDER_ENGINE = `
   const port = 49152 + require('node:crypto').createHash('sha256').update(process.argv[1]).digest().readUInt32BE(0) % 16384;
   const server = require('node:net').createServer(socket => socket.destroy());

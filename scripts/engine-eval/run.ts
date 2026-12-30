@@ -1346,6 +1346,7 @@ async function bodyToBuffer(body: BodyInit | null | undefined): Promise<Buffer |
   throw new Error('Unsupported loopback request body type.');
 }
 
+// Uses node:http instead of Node's built-in undici fetch, whose hardcoded 300 s headersTimeout aborts slow turns before their configured timeout.
 export async function loopbackHttpFetch(url: string, init?: RequestInit): Promise<Response> {
   const signal = init?.signal ?? undefined;
   if (signal?.aborted) throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');

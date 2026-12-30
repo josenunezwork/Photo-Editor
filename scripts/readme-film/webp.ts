@@ -1,3 +1,4 @@
+// Custom block encoder avoids ffmpeg's WebP animation encoder dropping <=5-level deltas, which leaves stale patches in slow gradients.
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
@@ -29,6 +30,7 @@ function blockDiffers(now: Buffer, shown: Buffer, part: Part, stride: number): b
   return sum > MEAN * part.width * part.height * 3;
 }
 
+// Extend drawn edge colors into adjacent transparent blocks because lossy WebP smooths across seams and shows a thin line.
 function fillClear(pixels: Buffer, part: Part, isDrawn: (column: number, row: number) => boolean): void {
   const copy = (toX: number, toY: number, fromX: number, fromY: number): void => { pixels.copyWithin((toY * part.width + toX) * 4, (fromY * part.width + fromX) * 4, (fromY * part.width + fromX + 1) * 4); };
   for (let row = 0; row * BLOCK < part.height; row += 1) for (let column = 0; column * BLOCK < part.width; column += 1) {

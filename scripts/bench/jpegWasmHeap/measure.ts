@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/jpegWasmHeap/measure.ts [--runs 3] [--arms keep,copy,view] [--cache <dir>] [--out <file.json>]
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

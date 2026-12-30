@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/settleCost/measure.ts [-- --sizes 50,300,600,1200 --settles 40 --json <out.json>]
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';

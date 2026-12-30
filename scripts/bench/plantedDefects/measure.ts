@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/plantedDefects/measure.ts --label <name> [--no-sheets] | --score <e10-key.json> --picks "1,2;3,4;5" | --frame-confirm [--label <name>]
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';

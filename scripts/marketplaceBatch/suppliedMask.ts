@@ -9,6 +9,7 @@ const LOW_ALPHA = 0.25;
 
 export interface MaskChoice { readonly name: string | null; readonly conflict?: string }
 
+// Match mask names from the folder listing, not disk probes, so case-insensitive filesystems never match Mug.jpg to mug.png.
 export function chooseMasks(photos: ReadonlyMap<string, string>, listing: readonly string[]): Map<string, MaskChoice> {
   const names = new Map([...photos.keys()].map(file => [file, parse(file).name]));
   const claims = new Map<string, string[]>(), out = new Map<string, MaskChoice>();

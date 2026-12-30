@@ -87,6 +87,7 @@ async function dropUnusedCopies(root: string): Promise<void> {
   if (!copies.length) return;
   const earlier = await readdir(join(root, EARLIER_FOLDER)).catch(() => []), requests: string[] = [];
   for (const folder of ['.', ...earlier.map(name => join(EARLIER_FOLDER, name))]) {
+    // Abort cleanup if an existing request file cannot be read, since it may still reference any copy.
     try { requests.push((await batchRead(join(root, folder, REQUEST_FILE))).toString('utf8')); } catch (error) { if (!missing(error)) return; }
   }
   for (const name of copies) if (!requests.some(text => text.includes(`${COPIES}/${name}"`))) await unlink(join(root, COPIES, name));

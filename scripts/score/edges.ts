@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/edges.ts
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';

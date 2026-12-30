@@ -115,6 +115,7 @@ export function startReleaseEncodePool(size: number, options: ReleaseEncodePoolO
       if (!job) return;
       slot.job = job;
       slot.worker.ref();
+      // Copy into a new Uint8Array before transferring: Buffer.slice() is a view, and transferring it would detach the caller's memory needed by the inline fallback.
       const rgba = new Uint8Array(job.rgba.byteLength);
       rgba.set(job.rgba);
       slot.worker.postMessage({ id: job.id, ...job.message, rgba: rgba.buffer }, [rgba.buffer]);

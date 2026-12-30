@@ -124,6 +124,7 @@ function requiredFlag(flags: ReadonlyMap<string, string>, name: string) {
   return value;
 }
 
+// Must match METHOD_BUDGET.maxUtf8Bytes in projectMethodSynthesis.
 const ROLE_METHOD_FILE_MAX_BYTES = 250_000;
 
 async function readPortableMethod(path: string): Promise<unknown> {
@@ -431,6 +432,7 @@ async function main() {
   exit.accepted();
   const json = flags.has('--json');
   let resumed = 0;
+  // Preload cleanup modules before installing the Ctrl+C handler: terminal Ctrl+C also kills the compiler that loads modules.
   const [{ continueMethodRun }, { noSharedLogoNote, shadowsLeftOutNote, smallPhotosNote }, { writeMethodProofSheet }, { secondOutlineForMethodRun }, escalation] = await Promise.all([
     import('./catalogue/methodContinue'), import('./catalogue/methodVerdict'), import('./catalogue/proofSheet'), import('./catalogue/methodSecondOutline'),
     flags.has('--escalate') ? import('./catalogue/methodEscalate') : null, import('@/lib/automation/generalImage/roleProgram'),

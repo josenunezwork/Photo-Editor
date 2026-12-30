@@ -11,6 +11,7 @@ export interface RoundedBundleBaseline {
 }
 
 const ROUNDING_BYTES = 1_000;
+// Rounding step plus 512 B, the maximum total shift an embedded commit id alone can cause.
 export const ROUNDED_BASELINE_TOLERANCE_BYTES = ROUNDING_BYTES + 512;
 
 export function roundBundleBaseline(mode: RoundedBundleBaseline['mode'], totals: BundleGrowthTotals): RoundedBundleBaseline {

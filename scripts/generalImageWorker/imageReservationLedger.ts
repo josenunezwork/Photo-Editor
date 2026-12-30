@@ -171,6 +171,7 @@ async function resolveRecordPath(openedPath: string): Promise<string | null> {
   return usable ? realPath : null;
 }
 
+// Walk to the nearest existing ancestor so OS symlinks (e.g. /var -> /private/var) resolve identically before and after the file exists.
 export async function resolveSpendLedgerRealPath(filePath: string): Promise<string> {
   const absolute = resolve(filePath);
   try {
@@ -249,6 +250,8 @@ async function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+// A busy port cannot be distinguished from another engine and must fail closed after brief retries.
+// macOS blocks only on a 127.0.0.1 listener; Linux also blocks on outgoing loopback connections until TIME_WAIT clears.
 async function acquireLoopbackLockWithRetry(realLedgerPath: string, deadline: number, signal?: AbortSignal): Promise<Server | null> {
   const port = deriveSpendLedgerLockPort(realLedgerPath);
   while (true) {
@@ -549,6 +552,7 @@ async function unreadable(realPath: string | null, openedPath: string): Promise<
   return { state: 'unreadable', realPath };
 }
 
+// Check the initialization marker only after reading the file, so a record that appears or vanishes in between is not mistaken for a first run.
 async function readDiskLedgerAtPath(openedPath: string, transitionHeldToUnconfirmed: boolean): Promise<DiskLedgerReadResult> {
   const realPath = await resolveRecordPath(openedPath);
   if (realPath === null) return await unreadable(null, openedPath);
@@ -719,6 +723,7 @@ export type SpendLedgerFile =
   | Readonly<{ state: 'missing' | 'unreadable' }>
   | Readonly<{ state: 'ready'; calls: readonly SpendLedgerCall[]; dailyMicros: number; priorSpendUnknown: boolean }>;
 
+// Lock-free reader safe alongside atomic renames; never use openDiskLedger to read totals, because opening marks another process's live holds unconfirmed.
 export async function readSpendLedgerFile(filePath: string): Promise<SpendLedgerFile> {
   const read = await readDiskLedgerAtPath(resolve(filePath), false);
   if (read.state !== 'ready') return { state: read.state };
@@ -772,6 +777,7 @@ async function openDiskLedger(filePath: string, signal?: AbortSignal): Promise<O
       await requireMarkers(disk.filePath, openedPath);
       if (read.migrated) await atomicWriteState(disk.filePath, read.parsed);
     } else if (read.state === 'missing') {
+      // Create the ledger file before writing the marker: a crash in between leaves an empty record rather than one that looks lost.
       await mkdir(dirname(disk.filePath), { recursive: true });
       await writeFile(disk.filePath, recordText(emptyState()), { mode: 0o600, flag: 'wx', flush: true });
       await requireMarkers(disk.filePath, openedPath);
@@ -1439,6 +1445,7 @@ function buildLedger(
             const { disk: openedDisk, health, ledger } = opened.state === 'opened' ? opened
               : { disk: null, health: 'unreadable' as const, ledger: emptyState() };
             disk = openedDisk;
+            // Preserve spendCaps across an unreadable record, or the next reset would silently raise the user's limits.
             cache = health === 'ready' ? ledger : { ...ledger, spendCaps: cache.spendCaps };
             startupUnconfirmed = Object.freeze(
               [...ledger.records.values()].filter(record => record.status === 'unconfirmed'),

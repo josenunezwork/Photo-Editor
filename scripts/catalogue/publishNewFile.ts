@@ -13,6 +13,7 @@ export async function writeWholePhoto(path: string, bytes: Uint8Array): Promise<
 
 const NO_LINKS = new Set(['ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'ENOSYS']);
 
+// A file that has the name already stays, and this fails: a rename would replace it.
 export async function publishNewFile(pending: string, path: string): Promise<void> {
   try {
     await link(pending, path).catch(async (error: unknown) => {

@@ -44,6 +44,7 @@ let directory = '';
 afterEach(async () => { vi.restoreAllMocks(); await service?.close(); service = null; await rm(directory, { recursive: true, force: true }); });
 
 async function later(): Promise<void> {
+  // Wait briefly after the client receives the HTTP reply because the server records request completion slightly afterward.
   await new Promise(resolve => setTimeout(resolve, 50));
   const real = Date.now();
   vi.spyOn(Date, 'now').mockReturnValue(real + RESTART_QUIET_MS + 1);

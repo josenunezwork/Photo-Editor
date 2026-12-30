@@ -31,6 +31,7 @@ export const BRAND_PLACES: readonly Place[] = [
   place('CHANGELOG.md', /(?<=^All notable, user-visible changes to )(.*)(?= are recorded here\.$)/mu, APP_NAME),
   place('desktop/README.md', /(?<=`\.tmp\/desktop-out\/mac-arm64\/)([^`]*)(?=\.app`)/u, APP_SHORT_NAME),
   place('docs/HOSTED_DEPLOYMENT.md', /(?<=^\| Stripe product \| `)([^`]*)(?= Pro` \|)/mu, APP_NAME),
+  // Do not rename package-lock.json: its checksum pins installed dependencies in tests/runner/dependency-qualification.json.
   place('package.json', /(?<=^ {2}"name": ")([^"]*)(?=")/mu, APP_SLUG),
 ];
 

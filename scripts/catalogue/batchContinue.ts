@@ -103,6 +103,7 @@ export async function withContinuedBatch<T, R>(
     };
     try {
       await live.open(root);
+      // Must run before work, never after: preserves outputs from this run and frees case-insensitive rename targets on macOS (e.g. Blue_Mug.png vs blue_mug.png).
       const withdrawn = await withdrawRemovedPhotos(root, binding.input, journal);
       if (withdrawn) log(`Pictures whose photo is no longer in the photo folder: ${withdrawn}, moved to ${REPLACED}/ in --out.`);
       const result = await work(journal, run);

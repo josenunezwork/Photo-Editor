@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/export.ts -- --url http://127.0.0.1:5173/
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';

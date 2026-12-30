@@ -180,6 +180,7 @@ export function inspect(file, text, root = ROOT) {
       else if (ts.isIdentifier(node.expression) && node.expression.text === 'require') link(node.arguments[0], 'value');
       else if (ts.isPropertyAccessExpression(node.expression)) {
         const owner = node.expression.expression.getText(tree), method = node.expression.name.text;
+        // CSP does not limit where a page may navigate, and the destination URL can carry data out.
         if ((method === 'open' && GLOBAL.test(owner)) || (/^(?:assign|replace)$/.test(method) && LOCATION.test(owner)) || method === 'openExternal') use('leave-page', node);
         if (file.startsWith('src/') && (method === 'rpc' || (method === 'from' && /\bstorage$/.test(owner)))) use('hosted-client', node);
       }

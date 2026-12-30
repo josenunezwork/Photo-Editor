@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/subjectTile/measure.ts [--width 4000 --height 3000] [--runs 3] [--band 64] [--out <dir>]
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';

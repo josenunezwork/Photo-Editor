@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/engine-eval/nb3/graphicGateReplay.ts -- <probe-root>/graphic <out-dir>
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';

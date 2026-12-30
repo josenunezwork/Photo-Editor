@@ -98,6 +98,7 @@ export function followLiftedShadow(input: Readonly<{
   const drift = measureReplyDrift({ source, generated, zone: corrected ? zone.map((value, i) => value || corrected[i] ? 255 : 0) : zone, width, height });
   if (corrected) for (const plane of drift.planes) for (let i = 0; i < pixels; i++) if (corrected[i]) plane[i] = 0;
   if (drift.overall.some(value => Math.abs(value) > MAX_DRIFT)) return stop(FOLLOW_STOP.relit);
+  // Subtract drift per pixel before averaging: a box across the corrected-area boundary holds pixels both with and without drift.
   const before = means((i, c) => source[i * 4 + c]!), after = means((i, c) => Math.max(0, generated[i * 4 + c]! - drift.planes[c]![i]!));
   const lift = new Float32Array(pixels), change = new Float32Array(pixels);
   for (let i = 0; i < pixels; i++) {

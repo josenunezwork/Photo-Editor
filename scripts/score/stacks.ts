@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/stacks.ts
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

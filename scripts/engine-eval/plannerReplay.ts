@@ -418,6 +418,7 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     if (!Number.isSafeInteger(reservation) || reservation < 0 || reservation > 100_000_000) {
       throw new Error('The planner route has no whole per-call max between 0 and 100,000,000 micro-dollars.');
     }
+    // Every call holds at least 1 micro-dollar so a $0 spend cap dispatches nothing.
     const hold = Math.max(1, reservation);
     maxSpendMicros = options.maxSpendMicros ?? options.concurrency * hold;
     const pinned = {
@@ -450,6 +451,7 @@ export async function runPlannerReplay(options: ReplayOptions): Promise<{ summar
     let next = 0;
     const worker = async () => {
       while (next < jobs.length && stoppedEarly === null && !signal.aborted) {
+        // Reserve synchronously before any await so the spend-cap check and hold are atomic across workers.
         if (spentMicros + hold > maxSpendMicros) { stoppedEarly ??= 'spend-cap'; break; }
         if (spentMicros + heldMicros + hold > maxSpendMicros) { await releasedAt; continue; }
         heldMicros += hold;
@@ -673,6 +675,7 @@ async function main(): Promise<void> {
   const { summary, attempts } = await runPlannerReplay({
     bank, captureIds, repeats: Number(values.repeats ?? 3), concurrency, backend, variant: variant?.request ?? null, turnTimeoutMs, imageServices,
   });
+  // Re-check just before writing: a symlink target may have changed during the replay.
   await assertPrivateOutDir(values.out);
   await mkdir(out, { recursive: true, mode: 0o700 });
   await writeFile(join(out, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`, { mode: 0o600 });

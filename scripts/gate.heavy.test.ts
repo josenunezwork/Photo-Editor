@@ -26,6 +26,7 @@ const unitIds = TEST_GROUPS.map(group => group.id);
 const temporary: string[] = [];
 afterEach(async () => {
   for (const path of temporary.splice(0)) rmSync(path, { recursive: true, force: true });
+  // Without a pause between blocking child processes, Vitest hears nothing for over a minute on a busy Mac and aborts even when every case passed.
   await new Promise((resume) => { setTimeout(resume, 20); });
 });
 function temporaryRoot() {
@@ -34,6 +35,7 @@ function temporaryRoot() {
   return root;
 }
 
+// Keep vitest list asynchronous: a synchronous child blocks the worker long enough for Vitest's onTaskUpdate RPC to time out.
 const LIST_TIMEOUT = 120_000;
 async function listParallelConfig(env: Record<string, string>, extra: string[] = []): Promise<string> {
   const { stdout } = await promisify(execFile)(process.execPath, [

@@ -1,3 +1,4 @@
+// npx vite-node scripts/bench/compat/photoshopFeatures.ts [-- --python <python with psd-tools>] [--dir <folder of own .psd files>]
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, parse, resolve } from 'node:path';

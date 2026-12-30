@@ -27,6 +27,7 @@ import { isNativeProgram } from './nativeProgram';
 import { attachAdapterSettlementEvidence } from './paidImageCall';
 import { admitImageRequest, withPostedImageRequests } from './postedImageRequests';
 
+// Keep the 'full-frame-v4-nb3-v1' substring: sentPhotoShare.ts reads it to measure the disclosed crop share.
 export const AGY_IMAGE_EXECUTION_REVISION = 'agy-image-full-frame-v4-nb3-v1';
 export { AGY_IMAGE_NOMINAL_CEILING_MICROS };
 const MAX_REPLY_PIXELS = 2_000_000;
@@ -45,6 +46,7 @@ export interface AgyImageServiceOptions {
 }
 
 const TURNED_OFF = 'Antigravity is no longer chosen for pictures on the Power screen, so no new picture goes to it. Restart the image engine to use the new choice.';
+// Synchronous on purpose so nothing interleaves between checking the saved choice and starting agy; an unreadable file returns false.
 function stillChosen(file: string | undefined): boolean {
   if (file === undefined) return true;
   try {
@@ -208,6 +210,7 @@ export function createAgyImageService(options: AgyImageServiceOptions = {}): Agy
     let executable: VerifiedClaudeExecutable;
     try { executable = await ready(signal, true); }
     catch (error) { throw error instanceof ImageServiceFailure ? error : new ImageServiceFailure('unknown', 'notSent'); }
+    // Capture the outer context so the worker's audit log and repeat check see agy, not the borrowed Gemini endpoint.
     const outside = AsyncLocalStorage.snapshot();
     let ended = null as unknown, sent = false, canvas = null as Size | null;
     const fetcher = (async (_url: unknown, init?: RequestInit) => {

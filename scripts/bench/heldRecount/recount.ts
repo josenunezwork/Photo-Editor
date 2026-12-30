@@ -1,3 +1,4 @@
+// npx vite-node scripts/bench/heldRecount/recount.ts -- --manifest <manifest.json> --then <run-dir> --now <run-dir> [--run <input-dir>] [--jobs <n>] [--json <out.json>]
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';

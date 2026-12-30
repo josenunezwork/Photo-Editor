@@ -119,6 +119,7 @@ function authoringSchema(catalog: MethodAuthoringCatalog): Record<string, unknow
   };
   const artifact = schema.properties.artifact as { properties: Record<string, unknown>; required: string[] };
   artifact.properties.capabilityRevision = exact(catalog.revision);
+  // Strict structured output requires every property to be listed as required, so absence is encoded as null and dropped on parse.
   artifact.properties.subjectPrompt = catalog.proofMode === 'browser'
     ? { type: 'null' }
     : { anyOf: [{ ...METHOD_SUBJECT_PROMPT_SCHEMA }, { type: 'null' }] };

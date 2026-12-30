@@ -27,6 +27,7 @@ export async function openDamaged({ photo, one, seed }: { photo: string; one: Ca
     copy.pen.putImageData(new ImageData(hurt.data as Uint8ClampedArray<ArrayBuffer>, tileWidth, tileHeight), 0, 0);
     return copy.canvas;
   };
+  // Negate smear angle on mirrored tiles so mirroring turns the blur back to match the upright tiles.
   const upright = damagedTile(one.damage), mirrored = smear && one.large ? damagedTile({ ...one.damage, smear: { ...smear, degrees: -smear.degrees } }) : upright;
   const [width, height] = !one.large ? [tileWidth, tileHeight] : tileWidth >= tileHeight ? [6000, 4000] : [4000, 6000];
   let full = sheet(width, height);

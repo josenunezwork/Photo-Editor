@@ -177,6 +177,7 @@ function parseReleaseReport(value: unknown, pathLabel: string): {
       reasons: Array.isArray(item.reasons) ? item.reasons.filter(reason => typeof reason === 'string') : [],
       sourceSha256: typeof item.sourceSha256 === 'string' ? item.sourceSha256 : null,
       ...(draft ? { draft: { stage: draft.stage as CataloguePackageRoute, outputs: parseOutputs(draft.outputs as unknown[]) } } : {}),
+      // Coerce any truthy advisory shape with String() so a mark format this version cannot parse still blocks passing as finished.
       ...(item.advisory ? { advisory: String(item.advisory) } : {}),
       ...(smaller ? { smaller: { note: isRecord(smaller) ? String(smaller.note) : 'smaller', review: !isRecord(smaller) || Boolean(smaller.review) } } : {}),
       ...(overEnlarged ? { overEnlarged: { note: isRecord(overEnlarged) ? String(overEnlarged.note) : 'enlarged' } } : {}),

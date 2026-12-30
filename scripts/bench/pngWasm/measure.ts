@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/pngWasm/measure.ts <label> [path/to/png_encoder.wasm]
 import { execFileSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';

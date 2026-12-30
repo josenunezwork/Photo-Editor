@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/engine-eval/nb3/nameObjectReplay.ts -- <calls.json> [--out <file.json>]
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { geminiMaskFreeBrief } from '../../generalImageWorker/geminiEditInput';

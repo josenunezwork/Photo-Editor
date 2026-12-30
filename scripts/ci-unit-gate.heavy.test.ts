@@ -126,6 +126,7 @@ describe('the child runner', () => {
 });
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
+// Use a scratch directory inside the repo (.tmp/): Vite serves and Vitest loads files only inside the repo, not from the OS temp directory.
 function repoScratch(prefix: string): string {
   mkdirSync(join(ROOT, '.tmp'), { recursive: true });
   return mkdtempSync(join(ROOT, '.tmp', prefix));

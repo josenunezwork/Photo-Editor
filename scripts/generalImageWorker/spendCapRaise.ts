@@ -63,6 +63,7 @@ export function createSpendCapGate() {
       const presented = issued?.confirmation === confirmation;
       if (presented) open = null;
       if (presented && expired) return { code: 'confirmation-expired' };
+      // Check both issued.from and issued.to even when to is no longer a raise, so a confirmation for earlier cap amounts cannot be replayed.
       const confirmed = presented && sameCaps(issued.from, from) && sameCaps(issued.to, to);
       appendSpendCapRaise(raises, { at, event: confirmed ? 'confirmed' : 'refused', from, to });
       return confirmed ? null : { code: 'confirmation-refused' };

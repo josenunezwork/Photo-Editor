@@ -159,6 +159,7 @@ function makeBrowser() {
           return open(name);
         },
         keys: async () => [...storage.keys()],
+        // Matches Chromium's ~30 s delay before a deleted cache frees quota: do not release bytes here (deleting entries first frees space immediately).
         delete: async (name: string) => storage.delete(name),
       },
       fetch: async (target: string | { url: string }, init: RequestInit = {}) => {

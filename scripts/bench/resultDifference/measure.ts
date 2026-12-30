@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/resultDifference/measure.ts [--rows N]
 import { performance } from 'node:perf_hooks';
 import { measureCatalogueSetRow } from '@/lib/automation/generalImage/catalogueSetSummary';
 import { measureResult, rankResults, scaleForMeasure, type ResultPixels } from '@/ui/projects/project-methods-lazy/projectMethodResultDifference';

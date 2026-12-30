@@ -205,6 +205,7 @@ it('the documented replay command prints its usage with no arguments and fails o
 }, 240_000);
 
 it('importing the replay module never runs main(), whatever the command line names', async () => {
+  // vite-node only loads files under the project root; keep scratch files in .tmp/, not the OS temp directory.
   await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
   const dir = await mkdtemp(join(process.cwd(), '.tmp', 'cassette-importer-'));
   try {

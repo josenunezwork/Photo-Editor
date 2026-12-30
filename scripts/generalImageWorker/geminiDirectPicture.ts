@@ -91,6 +91,7 @@ function settleError(status: number, payload: unknown, rawText: string | null, g
   const actual = ours ? geminiImageActualCost(MODEL, usage, '2K') : null;
   if (actual) return reported(actual, quote);
   if (usage !== undefined) return atMost(quote, true);
+  // Google billing docs guarantee no charge only on 400 and 5xx errors; other 4xx statuses settle at the quote.
   if (status !== 400 && status < 500) return withoutPicture(quote);
   const upstreamFailure = google.failureOf(status, payload, rawText);
   const { reservedMicros, disclosure } = quote;
@@ -147,6 +148,7 @@ export function createGeminiDirectPicture(options: GeminiDirectPictureOptions): 
       store: false, tools: [], generation_config: { thinking_level: 'minimal', tool_choice: 'none' },
       response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: canvas.ratio, image_size: '2K' },
     });
+    // Yield so a pending Stop gets a turn before anything is recorded or sent.
     await setImmediate();
     if (signal.aborted) throw new ImageServiceFailure('unknown', 'notSent');
     const markPosted = await admitImageRequest(INTERACTIONS, body);

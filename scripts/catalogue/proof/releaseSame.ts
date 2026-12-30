@@ -1,3 +1,4 @@
+// npx vite-node scripts/catalogue/proof/releaseSame.ts --before CHECKOUT --after CHECKOUT --work DIR [--photos DIR]... [--sample N] [--parts calls,made,photos,runner] [--jobs N]
 import { execFileSync, spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -174,6 +175,7 @@ async function partOn(part: Part, at: Side) {
     if (result.code !== 0) throw new Error(`The runner cases failed on ${at.name}:\n${result.stderr.slice(-1500)}`);
   } else if (at.name === 'before') await recordCalls();
   else {
+    // Vite reads no source file from outside the checkout it runs in.
     const own = join(at.checkout, '.tmp', `release-same-${process.pid}`);
     await mkdir(own, { recursive: true });
     try {

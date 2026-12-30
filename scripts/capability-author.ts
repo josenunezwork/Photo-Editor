@@ -272,6 +272,7 @@ async function assertPathDoesNotExist(targetPath: string): Promise<void> {
   }
 }
 
+// Spawns a child pinned to anchor.realOutDir, rechecks stat('.').dev/ino after chdir, and opens the bare basename with O_CREAT|O_EXCL|O_NOFOLLOW to block a parent symlink-swap race.
 export async function writeExclusiveAnchoredProof(
   anchor: ValidatedOutputDirAnchor,
   fileName: string,

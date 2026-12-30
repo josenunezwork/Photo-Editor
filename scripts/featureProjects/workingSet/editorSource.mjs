@@ -18,6 +18,7 @@ function listedPaths(list) {
 }
 
 export function readCommittedEditorSource(root) {
+  // A GIT_DIR or GIT_INDEX_FILE left by a hook overrides cwd and answers for another repository.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
   const git = (...args) => {
     try { return execFileSync('git', args, { cwd: root, env, maxBuffer: 64 * 1024 ** 2, stdio: ['ignore', 'pipe', 'pipe'] }); }

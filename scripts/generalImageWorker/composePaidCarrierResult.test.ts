@@ -391,6 +391,7 @@ describe('a paid removal over a knob that shows beside the mark', () => {
 });
 
 describe('composePaidCarrierResult.collateralDraft', () => {
+// Yield to the event loop between synchronous pixel-loop tests so Vitest worker task updates do not time out under load.
 afterEach(() => new Promise<void>(resolve => { setImmediate(resolve); }));
 
 const W = 512, H = 512, P = W * H;

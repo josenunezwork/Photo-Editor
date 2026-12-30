@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/startup/measure.ts [runs]
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -17,6 +17,7 @@ const rootFiles = root => readdirSync(root, { withFileTypes: true })
  * @param {string} root @returns {{ commit: string, reason?: undefined } | { commit?: undefined, reason: string }}
  */
 export function checkedOutCommit(root) {
+  // Strip GIT_* env vars because git hooks set GIT_DIR and GIT_INDEX_FILE, which may point to another checkout.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
   const asked = spawnSync('git', ['--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'core.trustctime=true', '-c', 'core.checkStat=default',
     'status', '--porcelain=v2', '--branch', '-z', '--no-renames', '--ignore-submodules=none', '--untracked-files=all', '--ignored=matching',
@@ -63,6 +64,7 @@ export async function refuseUntracked(root, files, tsconfigs) {
     if (top === '..' || (existsSync(path) && realpathSync(path) !== path)) throw new Error(`${path} is outside the checkout`);
     if (below.length && top !== 'node_modules' && !CODE_FOLDERS.includes(top)) throw new Error(`${relative(root, path)} is in a folder the batch build does not follow`);
   }
+  // Require tsconfig.json in root; without it, Vite inherits one from a parent directory outside the checkout.
   if (!existsSync(join(root, 'tsconfig.json'))) throw new Error('there is no tsconfig.json');
   const { default: ts } = await import('typescript');
   for (const path of tsconfigs) {

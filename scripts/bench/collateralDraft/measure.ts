@@ -1,3 +1,4 @@
+// npx vite-node scripts/bench/collateralDraft/measure.ts [--only banded|bound]
 import { measureRemovalCollateralDraft } from '../../generalImageWorker/removalCollateralDraft';
 
 interface Scene { name: string; args: Parameters<typeof measureRemovalCollateralDraft> }

@@ -1,3 +1,6 @@
+// On macOS, chrome-headless-shell runs WebGL2 on CPU (SwiftShader) even with --enable-webgl.
+// Full Chromium plus --use-angle=metal is required for GPU; GIMPSHOP_BROWSER_GPU=0 restores software.
+
 export function gpuBrowserEnabled(env = process.env, platform = process.platform) {
   return platform === 'darwin' && env.GIMPSHOP_BROWSER_GPU !== '0';
 }

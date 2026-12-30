@@ -232,6 +232,7 @@ export function openPacket(packet: Buffer, item: Item, size: Size) {
     if (!Number.isSafeInteger(offset) || offset < 0 || storedLength !== length || offset + length > packet.length) {
       throw new Error(`Invalid ${name} extent for ${item.id}.`);
     }
+    // Wrap as a Uint8Array so later .slice() calls copy; Node Buffer#slice aliases the packet and invalidates before/after scoring.
     return new Uint8Array(packet.buffer, packet.byteOffset + offset, length);
   };
   return {

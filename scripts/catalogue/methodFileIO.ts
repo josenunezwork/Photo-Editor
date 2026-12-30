@@ -44,6 +44,7 @@ export async function writeVerifiedMethodArchive(path: string, archive: Blob) {
     if ((await file.stat()).size !== archive.size || readback.digest('hex') !== sha256) {
       throw new Error('Archive readback did not match the prepared bytes.');
     }
+    // Use link rather than rename: it publishes the verified file atomically and fails if the target already exists.
     await link(temp, path);
     const parent = await open(dirname(path), constants.O_RDONLY);
     try { await parent.sync(); } finally { await parent.close(); }

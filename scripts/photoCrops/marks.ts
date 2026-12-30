@@ -58,6 +58,7 @@ export async function readMarks(request: MarkRequest, photos: Photo[], ts: Targe
     demand(isRecord(value), 'marks-file-must-map-photo-names-to-boxes'); boxes = value; boxesSha256 = sha256(bytes);
     for (const name of Object.keys(boxes)) demand(photos.some(p => p.name === name), 'marks-file-names-a-photo-that-is-not-in-the-folder: ' + JSON.stringify(name));
   }
+  // Check exact filenames from readdir: on macOS's case-insensitive filesystem, opening mug.png also finds Mug.png, which may belong to another photo.
   const present = new Set(maskDir ? await readdir(maskDir) : []);
   const stems = maskStems(photos.map(p => p.name)), rows: MarkRow[] = [];
   for (const p of photos) {

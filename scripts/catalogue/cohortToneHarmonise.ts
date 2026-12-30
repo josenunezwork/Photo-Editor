@@ -87,6 +87,7 @@ function toneSolver({ diagonal, left, up, leftWeight, upWeight }: ToneSystem) {
     lowerUp[i] = upWeight[i]! * inverseFactor[u]!;
     inverseFactor[i] = 1 / Math.sqrt(diagonal[i]! - lowerLeft[i]! ** 2 - lowerUp[i]! ** 2);
   }
+  // direction and work allocate size + 1 so missing neighbours can index the trailing zero slot without bounds checks.
   const direction = new Float64Array(size + 1), product = new Float64Array(size), work = new Float64Array(size + 1);
   const precondition = (residual: Float64Array) => {
     for (let i = 0; i < size; i++) {

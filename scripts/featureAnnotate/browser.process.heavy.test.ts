@@ -16,6 +16,7 @@ const ctx: Context = { edition: 'c'.repeat(64), manifestDigest: 'd'.repeat(64), 
 let browser: Browser, root: string, url: string, serial = 0;
 let nextDownload = 0;
 async function downloaded(page: Page): Promise<Draft> {
+  // Chromium limits automatic downloads to ten per second; pace snapshots, not editor input.
   await delay(Math.max(0, nextDownload - performance.now())); nextDownload = performance.now() + 150;
   const promise = page.waitForEvent('download', { timeout: 5000 }); await page.locator('#save').click();
   const download = await promise.catch(async () => { throw new Error(await page.locator('#message').textContent() ?? 'Missing download'); });

@@ -919,6 +919,7 @@ export function chunkEvaluationOrders(manifest: Manifest): ChunkEvaluationOrder[
   ]), ...workerEntries.map(file => ({ label: `worker ${file}`, files: [file], worker: true }))];
 }
 
+// Serial by default: on a loaded machine pooled browser contexts measured slower than serial (64 s vs 155-253 s).
 export function chunkEvaluationConcurrency(
   override: string | undefined = process.env.CHUNK_EVAL_CONCURRENCY,
 ): number {
@@ -1067,6 +1068,7 @@ export async function checkChunkEvaluation(dist: string): Promise<void> {
           const errors = new Set<string>();
           const page = await tab.freshPage(errors);
           try {
+            // Keep the browser script as a string so vite-node does not rewrite its imports into the SSR loader.
             if (order.worker) {
               await page.evaluate(async (url) => {
                 const bootstrap = URL.createObjectURL(new Blob([`import(${JSON.stringify(url)}).then(() => postMessage('ready')).catch(error => { throw error; });`], { type: 'text/javascript' }));

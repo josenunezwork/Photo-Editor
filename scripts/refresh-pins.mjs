@@ -11,6 +11,7 @@ import { distReuseRefusal } from './gate/buildStamp.mjs';
 export const recipeSurfaceCheckEnvironment = env => ({ ...env, UPDATE_RECIPE_SURFACE_PIN: '0' });
 export function standaloneBuildEnvironment(env) {
   const next = { ...env, GIMPSHOP_BUILD_OUT_DIR: 'dist' };
+  // Delete rather than blank: Vite folds undefined?.trim() during tree-shaking, whereas "" keeps optional hosted/agentic dynamic imports alive.
   delete next.VITE_AGENTIC_BUILD;
   delete next.VITE_HOSTED_ACCESS_ENABLED;
   delete next.VITE_HOSTED_AUTH_UI;

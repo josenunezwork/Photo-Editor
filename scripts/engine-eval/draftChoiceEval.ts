@@ -31,6 +31,7 @@ import { developmentPath } from './removalPhysicsBank';
 import { isEntryModule } from '../lib/isEntryModule';
 
 export const DRAFT_CHOICE_DUMP_VERSION = 1;
+// Must match the production worker memory limit; dumps rendered with more memory are refused on load.
 export const DRAFT_CHOICE_DUMP_MEMORY = '512m';
 const VISIBLE_RGB_MAE = 5;
 const EPSILON = 1e-9;

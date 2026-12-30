@@ -103,6 +103,7 @@ export function startOfflineRunner(image: string, dockerContext: string, memory 
     '--entrypoint', 'python', image, '-u', '-c', observation?.driver ?? DRIVER,
   ], { stdio: ['pipe', 'pipe', 'inherit'] });
   const completed = once(process, 'close');
+  // Attach a catch handler immediately: an early container exit can reject before the caller reaches close().
   void completed.catch(() => {});
   let stdinFailure: Error | null = null;
   process.stdin.on('error', error => { stdinFailure = error; });

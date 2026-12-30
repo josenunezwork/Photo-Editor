@@ -1289,6 +1289,7 @@ export function applyCoreFlowReturnPipeline(input: Readonly<{
     useContourColour ? { kind: 'contour-colour' } : undefined,
   );
 
+  // compositeWithInwardMaskLock already applies the single inward feather; a second inward ramp here would re-blend damaged source pixels onto thin masks.
   const grainComposited = compositeDetailTransferPatch({
     destination: pilotCase.source,
     roi: { x: 0, y: 0, width, height },

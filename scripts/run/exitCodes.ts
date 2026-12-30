@@ -49,11 +49,13 @@ export function exitCodes(args: readonly string[]): ExitCodes {
 }
 
 let isCommand = false;
+// End by re-raising the signal instead of an exit code: after a numeric code, shell loops over folders and npm go on to the next item.
 export function endBySignal(signal: NodeJS.Signals): void {
   if (!isCommand) return;
   process.on('exit', () => {
     process.removeAllListeners(signal);
     process.kill(process.pid, signal);
+    // Wait briefly after kill because the OS may deliver the signal to another thread moments after kill returns.
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
   });
 }

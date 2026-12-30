@@ -20,8 +20,10 @@ interface IconShape {
 const TAB: IconShape = { detail: 'small', mark: 87.1875, tile: 100 };
 const APP_SMALL: IconShape = { detail: BRAND_MEDIUM, mark: 75.9375, tile: 100 };
 const APP: IconShape = { detail: BRAND_LARGE, mark: 73.125, tile: 100 };
+// Android maskable icons may clip anything outside the central 80% circle.
 const MASKABLE: IconShape = { detail: BRAND_LARGE, mark: 58.125, tile: 100, square: true };
 const APPLE_TOUCH: IconShape = { detail: BRAND_MEDIUM, mark: 66.5625, tile: 100, square: true };
+// macOS icon grid: 824 of 1024 (80.46875%).
 const DESKTOP: IconShape = { detail: BRAND_LARGE, mark: 59.0625, tile: 80.46875 };
 
 const BEND = [

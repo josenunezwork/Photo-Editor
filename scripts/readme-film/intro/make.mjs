@@ -82,6 +82,7 @@ const boxPoints = (x, y, w, h, r, count) => {
   return fromTop(resample([...corner(x + w - r, y + r, -Math.PI / 2), ...corner(x + w - r, y + h - r, 0), ...corner(x + r, y + h - r, Math.PI / 2), ...corner(x + r, y + r, Math.PI)], count));
 };
 
+// Keep all animation on one SMIL clock instead of mixing CSS keyframes: Safari pauses SMIL but not CSS off-screen, desyncing animated paths from the rest.
 const moves = new Map();
 const bezier = (ease) => /cubic-bezier\(([^)]+)\)/.exec(ease)[1].split(',').map(Number);
 function easedAt([x1, y1, x2, y2], x) {

@@ -17,6 +17,7 @@ export interface EngineSettingsChange { readonly set: EngineSettings; readonly u
 const SAME_CHOICE: readonly (readonly [Name, Name])[] = [['planner-model', 'routine-model'], ['image-provider', 'image-providers']];
 
 function settingNamed(typed: string): Name {
+  // Never echo what follows `=`: someone may have typed a secret key there.
   const [name = '', ...rest] = typed.split('=');
   if ((ENGINE_SETTINGS_FLAGS as readonly string[]).includes(name)) {
     if (rest.length > 0) throw new EngineSettingsSaveError(`Write --${name} and its value with a space between them, not "=".`);

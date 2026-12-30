@@ -1,3 +1,4 @@
+// Uses a dropping local proxy instead of context.route('**/*'): CDP interception pauses every request and base64-encodes POST bodies, tripling pixel-upload cost.
 import { createServer, type Socket } from 'node:net';
 
 export interface EgressSink {

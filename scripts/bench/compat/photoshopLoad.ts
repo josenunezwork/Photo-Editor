@@ -1,3 +1,4 @@
+// npx vite-node scripts/bench/compat/photoshopLoad.ts [-- --python <python with psd-tools>] [--layers 5,30,100]
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

@@ -31,6 +31,7 @@ export function parseImageRepeatAccept(accept: string | undefined): Readonly<{ r
 
 const context = new AsyncLocalStorage<Readonly<{ posted: PostedImageRequests; refuseRepeat: boolean; run: string; showDoubts: boolean }>>();
 
+// Read before awaiting the reply: raster work may run outside this dispatch's AsyncLocalStorage context.
 export const paidDoubtsShown = (): boolean => context.getStore()?.showDoubts === true;
 export const comesWithDoubt = ({ measurements }: Pick<GeneralImageServiceResult, 'measurements'>): boolean => Boolean(measurements[PAID_RESULT_DOUBT_MEASUREMENT]);
 
@@ -40,6 +41,7 @@ export function withPostedImageRequests<T>(posted: PostedImageRequests, refuseRe
 
 const DELIVERY_ONLY_FORM_FIELDS: ReadonlySet<string> = new Set(['stream', 'partial_images']);
 
+// Hash the FormData parts rather than encoded bytes because the multipart boundary is random on every serialization.
 async function bodyHash(recipient: string, body: string | FormData): Promise<string> {
   const hash = createHash('sha256').update(recipient);
   for (const [name, value] of typeof body === 'string' ? [['body', body] as const] : body.entries()) {

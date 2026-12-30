@@ -119,6 +119,7 @@ function matteRefersTo(expr: RoleMatteExpr, role: string): boolean {
 }
 
 function outlierReasonApplies(template: RoleProgram, reason: CatalogueOutlierReason): boolean {
+  // Suppress fill-outlier and centering-outlier to match the in-app role-method path; keeping them over-holds clean framed edits.
   if (reason === 'fill-outlier' || reason === 'centering-outlier') return false;
   const hasFrame = template.reframe?.kind === 'frame';
   const layers = [...template.pre, ...template.post];
@@ -211,6 +212,7 @@ function hasSetMedianLayer(template: RoleProgram): boolean {
 async function setMedianToneScorer(template: RoleProgram): Promise<ProjectRoleMethod | null> {
   const program = projectRoleProgram(template);
   if (!program) return null;
+  // Must match METHOD_BUDGET in projectMethodSynthesis; records past these limits fail to read and hold every row.
   const budget = { maxDepth: 24, maxNodes: 4_200, maxStringCodeUnits: 120_000, maxUtf8Bytes: 250_000 };
   const hashRecord = (record: object, domain: string) => sha256Text(canonicalStableJson(record, budget), { domain });
   const placeholder = await sha256Text('no approved samples', { domain: 'recorded-run-tone-check-v1' });
@@ -225,6 +227,7 @@ async function setMedianToneScorer(template: RoleProgram): Promise<ProjectRoleMe
 async function setMedianToneHold(scorer: ProjectRoleMethod | null, photo: CataloguePhotoInput,
   setSummary: NonNullable<RoleProgramCatalogueContext['preSetSummary']>): Promise<readonly string[]> {
   if (!scorer) return [TONE_UNCHECKED_NOTE];
+  // Person protection is enforced by the CLI's own holds; 'clear' only lets the app helper reach its tone check.
   const result = await runProjectRoleMethodPhoto(scorer, { photoId: photo.photoId, source: photo.source, setSummary, peopleChecked: 'clear' })
     .catch(() => null);
   if (!result) return [TONE_UNCHECKED_NOTE];
@@ -298,6 +301,7 @@ async function claimOutput(out: string): Promise<void> {
   await mkdir(join(out, STAGING)).catch((error: unknown) => {
     throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? new Usage('Another run is writing into the output folder. Choose a new or empty folder.') : error;
   });
+  // Also ignore '._' + STAGING because macOS writes AppleDouble metadata files beside directories on exFAT/USB volumes.
   if ((await readdir(out)).some(name => name !== STAGING && name !== '._' + STAGING)) {
     await rmdir(join(out, STAGING));
     throw new Usage(NOT_EMPTY);
@@ -395,6 +399,7 @@ export async function runRecordedAutomation(
         const decoded = await decodeSourceSrgb(bytes, () => decoder ??= startBrowserColorDecoder());
         if (!decoded.ok) throw new Error(decoded.reason);
         const { width, height, rgba } = decoded.source;
+        // Omit sourceSha256 so runRoleProgramPhoto hashes decoded RGBA pixels, matching renderProjectRolePhoto's comparison against outputSha256.
         return { photoId: source.name, source: { width, height, data: rgba } };
       };
       type RenderedPhotoEvidence = Omit<Awaited<ReturnType<typeof runRoleProgramPhoto>>, 'raster'>;

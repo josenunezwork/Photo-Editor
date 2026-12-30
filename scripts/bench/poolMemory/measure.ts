@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/poolMemory/measure.ts [--runs 3] [--totals-mib 768,1024,1536,2048,3072]
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';

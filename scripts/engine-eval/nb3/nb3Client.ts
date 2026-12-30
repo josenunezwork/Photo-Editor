@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/engine-eval/nb3/nb3Client.ts -- <job.json> [--concurrency 3] [--dry-run]
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -150,12 +151,14 @@ async function runCall(job: Nb3Job, call: Nb3Call, key: string, dryRun: boolean)
   const redacted = JSON.stringify(payload, (k, v: unknown) => (k === 'data' && typeof v === 'string' ? `<${v.length} b64>` : (k === 'signature' && typeof v === 'string' ? `<sig ${v.length}>` : v)), 1);
   await writeFile(join(callDir, 'response.json'), redacted);
   const usage = parseUsage((payload as Record<string, unknown> | null)?.usage);
+  // Failures without usage are unbilled (Google does not charge blocked outputs); HTTP 200 without usage fails closed at the upper-bound quote.
   const costUsd = usage ? usageCostUsd(usage) : status === 200 ? CALL_UPPER_BOUND_USD : 0;
   const entry = {
     id: call.id, outDir: job.outDir, status, seconds, images: files.length, files, usage, costUsd,
     costBasis: usage ? 'reported-usage-standard-rates' : status === 200 ? 'upper-bound-no-usage' : 'no-usage-unbilled',
     error: status === 200 ? undefined : redacted.slice(0, 600), at: new Date().toISOString(),
   };
+  // A call with no reply may still have been billed: the shared spend record keeps the hold even though this local ledger records zero.
   try { await appendFile(job.ledger, JSON.stringify(entry) + '\n'); }
   finally { await share(status === 0 ? 'unconfirmed' : 'settled', status === 0 ? reservedMicros : Math.ceil(costUsd * 1e6), entry.at); }
   console.log(`${call.id} status=${status} ${seconds.toFixed(1)}s images=${files.length} cost=$${costUsd.toFixed(4)} total=$${ledgerTotalUsd(job.ledger).toFixed(4)}${status === 200 ? '' : ' ' + redacted.slice(0, 300).replace(/\s+/g, ' ')}`);

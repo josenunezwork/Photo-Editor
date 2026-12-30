@@ -34,6 +34,7 @@ function defaultFolder(): string {
   return join(checkout, 'tests/fixtures/photos/smb/mailboxes');
 }
 
+// Use node:http, not fetch: undici rejects port 4190 (WHATWG bad-port list).
 async function previewCommit(url: string): Promise<string | null> {
   const target = new URL('/__meta.json', url);
   const getter = target.protocol === 'https:' ? httpsGet : httpGet;

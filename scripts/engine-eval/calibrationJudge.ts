@@ -141,6 +141,7 @@ export function readClaudeCalibrationAnswer(stdout: Uint8Array, model: string): 
   return JSON.stringify(item.structured_output);
 }
 
+// Keep the exact phrase "subscription limit" on exhausted quota: rejudge.ts and judgeAgreement.ts match it to halt immediately.
 export function codexCalibrationFailure(result: CodexProcessResult): string {
   const cause = codexProcessRefusalCause(result);
   return `Codex judge failed (${result.receipt.failure ?? (cause === 'provider-quota' ? 'subscription limit' : cause) ?? 'exit'}).`;

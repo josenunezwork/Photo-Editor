@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/engine-eval/nb3/localCutout.ts -- <root>/cutout
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';

@@ -21,6 +21,7 @@ function make(photo: ImageBitmap, kind: Kind, longest: number, upscale: boolean)
   const scale = longest === Infinity ? 1 : upscale ? longest / native : Math.min(1, longest / native);
   const width = Math.round(photo.width * scale) - (scale === 1 ? 3 : 0), height = Math.round(photo.height * scale) - (scale === 1 ? 3 : 0);
   const { pen } = sheet(width, height), unit = Math.max(width, height) / 100, random = dice(width);
+  // At 1x scale, offset by 3 px to break alignment with the source JPEG's 8x8 block grid.
   const off = scale === 1 ? 3 : 0;
   pen.drawImage(photo, -off, -off, width + off, height + off);
   const write = (text: string, x: number, y: number, size: number, color: string) => { pen.font = `${String(size)}px Helvetica, Arial, sans-serif`; pen.fillStyle = color; pen.fillText(text, x, y); };

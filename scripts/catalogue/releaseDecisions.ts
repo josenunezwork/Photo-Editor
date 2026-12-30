@@ -53,6 +53,7 @@ export async function containedReleasePath(root: string, base: string, target: s
   });
   if (!inside(root, real)) throw new Error(`Release path escapes the release folder: ${target}`);
   refuseHeldOutPath(real);
+  // Return the lexical path so batchRead's O_NOFOLLOW still refuses a symlinked file inside the release root.
   return refuseHeldOutPath(absolute);
 }
 
@@ -87,6 +88,7 @@ const isAbout = (item: ReleaseDecision, row: DecidableRow, pictures: readonly st
 const sameAnswer = (a: ReleaseDecision, b: ReleaseDecision) => a.decision === b.decision && a.decidedAt === b.decidedAt
   && subject(a, a.pictures) === subject(b, b.pictures);
 
+// Must match the exact text built by the review page's script so 'over' references match.
 const answerId = (answer: ReleaseDecision) => answer.decision + ' ' + answer.decidedAt;
 
 export function standingDecision(row: DecidableRow, decisions: readonly ReleaseDecision[]): ReleaseDecision | 'changed' | null {

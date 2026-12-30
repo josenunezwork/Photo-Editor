@@ -1,5 +1,6 @@
 import type { ViteDevServer } from 'vite';
 
+// Drain scan-created optimizer work before Vite captures its close-time cancellation handles.
 export async function drainServer(server: ViteDevServer) {
   for (const environment of Object.values(server.environments)) {
     const optimizer = environment.depsOptimizer;

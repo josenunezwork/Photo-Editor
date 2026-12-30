@@ -20,6 +20,7 @@ const MAX_OUTPUT_CHARACTERS = 1024 * 1024;
 const CONVERSATION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const IMAGE_NAME = /\.(?:jpe?g|png|webp)$/i;
 
+// agy's session settings refuse shell, file, web, and MCP tools, but do not bind its image tool; the workspace gate below binds the image tool.
 export const AGY_IMAGE_SESSION_SETTINGS = JSON.stringify({
   permissions: { allow: [], deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'mcp(*)'] },
 });
@@ -56,6 +57,7 @@ export function agyImagePromptNamesFile(prompt: string): boolean {
 
 const GATE_FOLDER = '.agents', GATE_RECORD = 'gate.jsonl';
 const READY = 'ready', ALLOWED = 'allowed ', FINISHED = 'finished ', IMAGE_TOOL = 'generate_image';
+// agy goes ahead when a workspace hook cannot run, so the gate records every call first and readGate—never agy's own words—decides what was sent.
 export function agyImageGate(imagePaths: readonly string[], prompt: string, record: string): string {
   return `const fs = require('fs');
 const paths = ${JSON.stringify(JSON.stringify(imagePaths))}, words = text => text.trim().replace(/\\s+/g, ' '), prompt = words(${JSON.stringify(prompt)});
@@ -122,6 +124,7 @@ export function agyImageBrief(imagePaths: readonly string[], prompt: string, asp
   ].join('\n');
 }
 
+// Never pass --dangerously-skip-permissions; send the brief on stdin rather than argv so other local processes cannot read it.
 export function agyImageArguments(directory: string, timeoutSeconds: number): string[] {
   return ['--model', AGY_IMAGE_AGENT_MODEL, '--sandbox', '--no-server', '--disable-slash-commands', '--settings', AGY_IMAGE_SESSION_SETTINGS,
     '--add-dir', directory, '--print-timeout', `${String(timeoutSeconds)}s`, '--input-format', 'stream-json', '--output-format', 'stream-json'];
@@ -207,12 +210,14 @@ export const AGY_IMAGE_UNCHECKED = GENERAL_IMAGE_SERVICE_FAILURE_COPY['unchecked
 export const AGY_IMAGE_SIGNED_OUT = 'agy is not signed in. Open agy, sign in, and try again.';
 
 const noImage = (message: string) => new AgyImageFailure('no-image', true, message);
+// When agy's image tool has no capacity, agy exits cleanly with the 503 error only in its reply; because those words can come from the photo or prompt, treat a match only as retryable.
 const saysNoRoom = (reply: string) => /\b503\b/.test(reply) && /\b(?:no capacity|unavailable|overloaded)\b/i.test(reply);
 
 const pictureNames = async (directory: string) => (await readdir(directory).catch(() => [])).filter(name => IMAGE_NAME.test(name));
 const picturesMade = async (conversationId: unknown, resultRoot: string) =>
   typeof conversationId === 'string' && CONVERSATION_ID.test(conversationId) ? (await pictureNames(join(resultRoot, conversationId))).length : null;
 
+// Never follow a path from agy's reply: any named path must stay in this conversation's own folder, and the image is found only by listing that folder.
 export async function readAgyImageResult(conversationId: unknown, reply: string, startedAt: number, resultRoot = AGY_IMAGE_RESULT_ROOT): Promise<Uint8Array> {
   if (typeof conversationId !== 'string' || !CONVERSATION_ID.test(conversationId)) throw noImage('agy did not say which conversation made the image.');
   const directory = join(resultRoot, conversationId);
@@ -284,6 +289,7 @@ async function readOutcome(outcome: ChildOutcome, sent: boolean | null, startedA
   if (outcome.ended === 'output-limit') throw new AgyImageFailure('failed', sent, 'agy’s reply was too long.');
   const again = !sent || made === 0;
   const refused = refusal(outcome.stderr, envelope, sent, again);
+  // agy can exit 0 while still returning an error envelope, so check result.status as well as outcome.code.
   if (outcome.code !== 0 || result.status !== 'SUCCESS') throw refused ?? new AgyImageFailure('failed', sent, 'agy could not run the image request.');
   if (!sent) throw refused ?? new AgyImageFailure('no-image', false, 'agy did not use its image tool, so no picture was sent.');
   const reply = typeof result.response === 'string' ? result.response : '';

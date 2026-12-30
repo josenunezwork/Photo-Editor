@@ -17,6 +17,7 @@ import { join, posix } from 'node:path';
 
 const KB = 1000;
 
+// Structural slice of BundleReport to avoid a circular import with scripts/check-bundle-budget.ts.
 export interface WorkerClosureBundleReport {
   readonly chunkGzipBytes: Readonly<Record<string, number>>;
   readonly precachedImageDecodeChunkGzipBytes?: Readonly<Record<string, number>>;
@@ -86,6 +87,8 @@ export const FORBIDDEN_WORKER_CLOSURE_SOURCE_PREFIXES: readonly string[] = Objec
 
 export const DEFAULT_WORKER_EVALUATED_CLOSURE_CEILING_GZIP_BYTES = 450 * KB;
 
+// Each ceiling is the measured standalone, agentic, and hosted build size plus 4% or 3 kB, whichever is larger.
+// Raise only for growth the worker itself needs, never for a new static import of shared code.
 export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<string, number>> = Object.freeze({
   'agent-lazy/askPreparation.worker': 217 * KB,
   'agent-lazy/generalImageConnection.worker': 4 * KB,

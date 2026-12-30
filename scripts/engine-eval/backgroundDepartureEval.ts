@@ -1,3 +1,4 @@
+// vite-node scripts/engine-eval/backgroundDepartureEval.ts --bank <dump dir> --out <private dir> --embed-python <abs python> --embed-weights <abs model.safetensors> [--fpr 29/70] [--allow-incomplete]
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';

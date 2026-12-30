@@ -22,6 +22,7 @@ export function cachesToDelete(names: readonly string[]): string[] {
   return names.filter((name) => !name.startsWith(KEEP_CACHE_PREFIX));
 }
 
+// Chromium requires --force-device-scale-factor to emit 2x screencast frames; deviceScaleFactor alone stays 1x.
 export function chromiumArgs(o: { width: number; height: number; scale: number }): string[] {
   return [
     `--force-device-scale-factor=${o.scale.toString()}`,
@@ -31,6 +32,7 @@ export function chromiumArgs(o: { width: number; height: number; scale: number }
     '--ignore-gpu-blocklist',
     '--no-first-run',
     '--no-default-browser-check',
+    // Chrome honors only the last --disable-features flag, so Playwright's network-quieting entries must be repeated here.
     '--disable-features=Translate,MediaRouter,OptimizationHints,HttpsUpgrades',
   ];
 }

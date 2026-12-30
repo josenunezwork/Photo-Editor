@@ -1,3 +1,4 @@
+// Pass requests through uncloned so WeakMap-bound review and Python tool contexts stay intact.
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { generalImageRouteProvider } from '@/lib/automation/generalImage/modelRouting';
 import type {

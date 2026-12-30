@@ -24,6 +24,7 @@ export function planRelatedTests({ changed, files = scanSourceFiles(ROOT), root 
   if (whole) notes.push(`${whole}: only the next full CI run covers everything this can affect.`);
   const editor = selectFastTests({ root, changed, files, includePhotoTests: true, totalLimit: RELATED_FILE_LIMIT });
   if (editor.cappedFrom) notes.push(`${editor.cappedFrom} related test files, capped at ${editor.selected.length}; the next full CI run covers the rest.`);
+  // Excludes always-groups on purpose: shared editor code reaches ~500 slow worker/pipeline tests that would otherwise run on every push.
   const groups = TEST_GROUPS.filter(group => !group.always);
   const owned = changed.filter(file => !LANDING_PINS.has(file) && groups.some(group => group.sourcePaths.some(path => file.startsWith(path))));
   const scripts = scriptGroupSelection(groups.map(group => group.id), files.filter(file => file.startsWith('scripts/')), owned, null, root).selected;
@@ -37,6 +38,7 @@ function main() {
   const changed = execFileSync('git', ['diff', '--name-only', '--no-renames', '-z', base, 'HEAD', '--'],
     { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean);
   const { selected, notes } = planRelatedTests({ changed });
+  // The unit gate launches its child through a shell, so file paths with shell characters must be rejected here.
   const odd = selected.find(file => !/^[\w@./+-]+$/u.test(file) || !existsSync(resolve(ROOT, file)));
   if (odd) throw new Error(`Refusing to pass this test path to the shell: ${odd}`);
   for (const note of notes) console.log(`::warning::${note}`);

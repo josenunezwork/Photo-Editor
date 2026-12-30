@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/colorOld.ts -- --url http://127.0.0.1:8276/
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';

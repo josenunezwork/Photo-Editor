@@ -159,6 +159,8 @@ describe('parallel bench execution, atomic budget cap, failure recovery, and rep
       expect(finalInProc.settledMicros()).toBeLessThanOrEqual(capMicros);
 
       const crossProcLedger = join(dir, 'cross-proc-ledger.json');
+      // Node 26 strip-only mode rejects parameter properties, so workers run through vite-node.
+      // vite-node loads files only under the repo root, so keep scratch scripts in .tmp/.
       await mkdir(resolve(process.cwd(), '.tmp'), { recursive: true });
       scriptDir = await mkdtemp(resolve(process.cwd(), '.tmp', 'engine-eval-budget-race-'));
       const workerScript = join(scriptDir, 'race-worker.mts');

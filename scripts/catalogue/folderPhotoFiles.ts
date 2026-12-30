@@ -62,9 +62,11 @@ export class FolderRun {
     }, stands && !this.fresh);
     if (!row.result) throw broke;
     const { file, result } = row.result;
+    // Write the journal row before placing the file, or an orphan picture in --out stays behind if its source leaves the folder.
     if (pending && file) {
       const to = join(this.out, file);
       await mkdir(dirname(to), { recursive: true });
+      // Unlink before rewriting the same picture so case-insensitive filesystems (macOS) adopt the current filename casing.
       if (await this.isAsMade(row.result)) await unlink(to);
       else if (await exists(to)) await this.setAside(file);
       await rename(pending, to);
@@ -134,6 +136,7 @@ export async function withFolderRun<R>({ continuing = {}, input, out, settings, 
   const empty = (await visible(real)).length === 0, begun = await readListedPhoto(marker);
   if (!begun && !empty) throw new CatalogueUsageError(`${out} is not empty. Nothing is ever written over: give a new folder.`);
   if (!begun && (await visible(beside)).length) throw new CatalogueUsageError(`${beside} holds other files, and this run keeps its notes there. Give another --out.`);
+  // Remove the marker in NOTES last so an interrupted cleanup is retried on the next run.
   if (begun && empty && begun.toString('utf8') !== json(binding) && !(await whoHolds(beside)).length) for (const name of NOTES) await rm(join(beside, name), { force: true });
   await mkdir(real, { recursive: true });
   return withContinuedBatch<Kept, R>(beside, binding, settings, { ...continuing, resume: continuing.resume === true || empty }, async (journal, batch) => {

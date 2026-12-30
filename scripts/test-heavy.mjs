@@ -105,6 +105,7 @@ async function main() {
   const run = spawn('npx', ['vitest', 'run', ...files, '--maxWorkers=2', '--reporter=default', '--reporter=json', `--outputFile.json=${report}`],
     { stdio: ['inherit', 'pipe', 'pipe'], env: { ...process.env, HEAVY_TESTS: '1', NO_COLOR: '1' } });
   let output = '', stalled = false;
+  // Synchronous infinite loops block Vitest's internal timeout, so detect stalls externally; allow 6x silence while waiting for a machine test slot.
   let waits = 0;
   const stall = () => {
     if (output.trimEnd().split('\n').at(-1)?.startsWith('heavy: waiting for') && ++waits < 6) { timer = setTimeout(stall, stallMs); return; }
@@ -127,6 +128,7 @@ async function main() {
   process.exitCode = code;
   if (stalled) console.log(`Heavy tests: STALL, no output for ${stallMs / 1000} s; stopped.`);
   const failed = failedHeavyFiles(files, written, process.cwd());
+  // Exact 'FAIL heavy-tests: <file>' format is parsed by the landing gate.
   for (const file of failed) console.log(`FAIL heavy-tests: ${file}`);
   if (!failed.length) console.log(`FAIL heavy-tests: vitest exit ${code} with every file passed (an error outside the tests, above)`);
 }

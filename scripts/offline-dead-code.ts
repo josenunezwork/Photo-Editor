@@ -176,6 +176,7 @@ function parseChunk(source: string): ParsedChunk {
     const text = source.slice(node.start, Math.min(node.end, node.start + 120));
     const target = /^([\w$]+)\.displayName=/u.exec(text)?.[1];
     if (runsOnLoad && target !== undefined && declarations.some((entry) => entry.names.includes(target))) return readTopLevelCode(node, [target], false, topNames);
+    // Vite's __vite__mapDeps preload list names every chunk a dynamic import needs; ignore its refs because dynamic imports are followed directly.
     if (names.includes('__vite__mapDeps')) return { start: node.start, end: node.end, namedAt: node.start, names, runsOnLoad: true, refs: [], dynamicImports: [], files: [] };
     return readTopLevelCode(node, names, runsOnLoad, topNames);
   });
@@ -305,6 +306,7 @@ export function findUnreachedCode({ artifacts, present, entries, followFirstUse 
     chunk.code.forEach((entry, index) => {
       if (live.get(path)!.has(index)) return;
       const text = artifacts[path]!.slice(entry.start, entry.end);
+      // Vite emits a worker starter without a source mapping, so a source-map lookup falls back to whatever preceding source stands there.
       const origin = WORKER_STARTER.test(text) ? null : lookup?.(entry.namedAt) ?? null;
       unreached.push({ chunk: path, name: origin?.name ?? entry.names.join(','), bytes: new TextEncoder().encode(text).length, source: origin?.source ?? null, text: text.slice(0, 160) });
     });

@@ -111,6 +111,7 @@ export class Walker {
   }
 
   async close(): Promise<void> {
+    // Navigate to about:blank before closing: a photo with unsaved work holds a closing page for ten seconds otherwise.
     if (!this.gone) await this.hand?.page.goto('about:blank', { timeout: 5000 }).catch(() => undefined);
     if (this.browser) {
       const { profileDir } = this.browser;

@@ -1,3 +1,4 @@
+// npx vite-node scripts/formats/score.ts
 import { readFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
 import { join, resolve } from 'node:path';

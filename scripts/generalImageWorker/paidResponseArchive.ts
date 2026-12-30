@@ -80,6 +80,7 @@ async function alphaMetadata(bytes: Buffer, metadata: Pick<ArchivedImage, 'forma
 }
 
 async function receipt(archive: Archive, outcome: 'pending' | 'success' | 'failure'): Promise<void> {
+  // List fields explicitly so prompts, model text, headers, and credentials are never written to the diagnostic archive.
   await writeFile(join(archive.directory, 'receipt.json'), JSON.stringify({
     schema: 1, provider: archive.provider, taskSha256: archive.taskSha256, outcome,
     responses: archive.responses, invalidImages: archive.invalidImages, images: archive.images, inputs: archive.inputs,
@@ -230,6 +231,7 @@ export function withPaidResponseArchive(service: GeneralImageImageService, root:
         await receipt(archive, 'success').catch(() => { console.warn('[eval] Paid image archive final status write failed.'); });
         return result;
       } catch (error) {
+        // Swallow archive write errors so a disk failure never replaces the adapter's settlement evidence after a paid failure.
         await receipt(archive, 'failure').catch(() => undefined);
         throw error;
       }

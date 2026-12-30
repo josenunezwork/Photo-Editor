@@ -288,6 +288,7 @@ const LAMA_SINGLE_CROP_SIDE = 448;
 const LAMA_TILE_CORE = LAMA_SINGLE_CROP_SIDE - 2 * LAMA_CONTEXT;
 const LAMA_MIN_CONTEXT_PIXELS = 32;
 
+// Must match the exact ValueError message raised by inpaint_region in lama_region.py when a crop has no visible context.
 const LAMA_NO_CONTEXT_ERROR = 'LaMa requires visible context outside the region';
 
 async function executeTiledLama(

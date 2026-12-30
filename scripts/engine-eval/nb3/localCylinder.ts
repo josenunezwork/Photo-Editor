@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/engine-eval/nb3/localCylinder.ts -- <root>/geometry
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';

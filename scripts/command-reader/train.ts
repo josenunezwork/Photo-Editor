@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/command-reader/train.ts [--check <0-4>]
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -110,6 +111,7 @@ function train(salt: number): ReaderPart {
       for (let i = 0; i < WIDTH; i += 1) mean[i]! /= all;
       let top = -Infinity;
       for (let c = 0; c < ids.length; c += 1) {
+        // Four accumulators side by side: half of total runtime goes here, and one sum would stall on a loop-carried dependency.
         let a = bias[c]!, b = 0, d = 0, e = 0;
         for (let i = 0, at = c * WIDTH; i < WIDTH; i += 4, at += 4) { a += answers[at]! * mean[i]!; b += answers[at + 1]! * mean[i + 1]!; d += answers[at + 2]! * mean[i + 2]!; e += answers[at + 3]! * mean[i + 3]!; }
         const score = a + b + d + e;
@@ -121,6 +123,8 @@ function train(salt: number): ReaderPart {
       loss -= Math.log((scores[want]! + (other < 0 ? 0 : scores[other]!)) / sum + 1e-9);
       for (let c = 0; c < ids.length; c += 1) {
         const error = scores[c]! / sum - (c === want ? other < 0 ? 1 : 0.5 : c === other ? 0.5 : 0);
+        // Skip threshold holds only while full target certainty goes to the right answer.
+        // With smoothed targets, distant commands never get pushed down and more data makes the reader worse.
         if (Math.abs(error) < 2e-4) continue;
         const start = c * WIDTH;
         biasMoved[c]! += error * error; bias[c]! -= rate * error / Math.sqrt(biasMoved[c]!);

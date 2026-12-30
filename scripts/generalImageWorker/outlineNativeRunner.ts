@@ -101,6 +101,7 @@ export async function openNativeOutline(configuration: OutlineNativeConfiguratio
   }
 }
 
+// Resize horizontally first and round to 8 bits between passes to match Pillow's BILINEAR preprocessing used to grade the model.
 export function resizeTent(source: Uint8Array, width: number, height: number, channels: number, toWidth: number, toHeight: number): Uint8Array {
   const weights = (from: number, to: number) => Array.from({ length: to }, (_, i) => {
     const scale = from / to, reach = Math.max(scale, 1), centre = (i + 0.5) * scale;

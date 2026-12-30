@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/methodOutputs/measure.ts [label]
 import { existsSync, linkSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { encodeLocalMethodOutputs } from '@/lib/automation/generalImage/methodOutputs';
 import type { LocalMethodCandidate, LocalMethodReceipt } from '@/lib/automation/generalImage/methodLocalRunner';

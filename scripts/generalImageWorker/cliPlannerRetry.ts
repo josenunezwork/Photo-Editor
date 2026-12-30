@@ -4,6 +4,7 @@ import { formatGeneralImageProposalDiagnostic, proposalDiagnosticFromDetail } fr
 /** Abort a silent CLI turn after this many ms with zero output activity; distinct from the overall turn timeout so slow streaming models are never cut short. */
 export const CLI_PLANNER_INACTIVITY_TIMEOUT_MS = 120_000;
 
+// Keep longest prefix first; hint text must stay static and never echo content from the model reply.
 const PATH_HINTS: readonly (readonly [string, string])[] = [
   ['proposal.intent.layerId', 'Each intent layerId must be the id of one of your pre or post layers, or "reframe" for the reframe.'],
   ['proposal.intent', 'Give at least one intent, each naming one of your layer ids or "reframe".'],

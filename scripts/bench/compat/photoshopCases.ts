@@ -184,6 +184,7 @@ export function photoshopCases(): PhotoshopCase[] {
     (x, y) => (inBox(x, y) ? [...ink, 255] : inBox(x - 6, y) ? mix(ground(x, y), [0, 0, 0], 0.6) : ground(x, y)));
   effect('drop-shadow-spread', { dropShadow: [{ ...shade, angle: 120, distance: px(6), size: px(6), choke: px(50), useGlobalLight: false }] });
   effect('inner-shadow', { innerShadow: [{ ...shade, angle: 120, distance: px(5), size: px(5), choke: px(0), useGlobalLight: false }] });
+  // ag-psd writes the technique property at runtime, but its TypeScript type for outerGlow omits it.
   effect('outer-glow', { outerGlow: { enabled: true, present: true, blendMode: 'screen', color: { r: 255, g: 255, b: 190 }, opacity: 0.75, size: px(8), choke: px(0), range: 0.5, ...{ technique: 'softer' } } });
   effect('stroke', { stroke: [{ enabled: true, present: true, position: 'outside', fillType: 'color', blendMode: 'normal', opacity: 1, size: px(4), color: { r: 250, g: 240, b: 20 } }] });
   effect('color-overlay', { solidFill: [{ enabled: true, present: true, blendMode: 'normal', color: { r: 30, g: 160, b: 90 }, opacity: 1 }] });

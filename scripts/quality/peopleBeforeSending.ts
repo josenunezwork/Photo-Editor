@@ -12,6 +12,7 @@ import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/en
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 import { decodeSourceSrgb } from '../marketplaceBatch/decode';
 
+// Do not merge with releasePersonCheck.ts: that check treats doubt as no person, whereas this sending guard must treat doubt as a person.
 export type PeopleLook = 'clear' | 'person-or-unsure' | 'check-failed';
 export interface PeopleBeforeSending { look(photo: Uint8Array): Promise<PeopleLook>; close(): Promise<void> }
 

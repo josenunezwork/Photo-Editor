@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/wish.ts --out FOLDER [--url http://127.0.0.1:5173/]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

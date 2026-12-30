@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/tune.ts -- --area light --out <folder> --minutes 40
 import { type ChildProcess, fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

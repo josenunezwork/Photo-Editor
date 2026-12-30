@@ -2,6 +2,7 @@ import { integrityOf, isPageOfBuild, readStampedBuildFiles } from './sw-build';
 
 type Fetch = (url: URL, init: RequestInit) => Promise<Response>;
 
+// Send browser-like headers because some hosts rewrite or inject scripts into HTML only for browser requests.
 const BROWSER_HEADERS = {
   Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
   'Accept-Language': 'en-US,en;q=0.9',

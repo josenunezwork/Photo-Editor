@@ -63,6 +63,7 @@ export async function releaseEngine(method: unknown): Promise<string> {
       platform: 'node', outdir: 'out', packages: 'external', alias: { '@': resolve(ROOT, 'src') }, logLevel: 'silent',
       minifyWhitespace: true, legalComments: 'none',
       plugins: [{ name: 'release-data-files', setup(builder) {
+        // Go evaluates esbuild onResolve filters, so do not add the JS /u flag.
         builder.onResolve({ filter: /\?/ }, async args => {
           const found = await builder.resolve(args.path.split('?')[0]!, { kind: args.kind, resolveDir: args.resolveDir, importer: args.importer });
           return found.errors.length ? { errors: found.errors } : { path: found.path, namespace: 'data' };

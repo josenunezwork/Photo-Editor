@@ -78,6 +78,7 @@ export async function packCachedAnalysis(analysis: CachedRenderAnalysis): Promis
     return array.length;
   }
 
+  // Field order must match the order in which unpack allocates the typed arrays.
   const layout: AnalysisLayout = structuredClone({
     ...meta,
     seed: seed === null ? null : add(seed),
@@ -132,6 +133,7 @@ export async function unpackCachedAnalysis(packed: PackedAnalysis): Promise<Cach
     },
   };
 
+  // Scatter into separate buffers: a concatenated payload can misalign Float64Array views and keeps a second uncompressed matte alive.
   let partIndex = 0;
   let partOffset = 0;
   if (packed.payload.byteLength > 0) {

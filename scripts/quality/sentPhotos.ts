@@ -55,11 +55,13 @@ export function sentPhotos(directory: string, sends: QualityUse['sends']): SentP
       const path = entry(sha256), before = await load(sha256);
       if (once) {
         try { await writeFile(path, line('unclear', root), { mode: 0o600, flag: 'wx' }); } catch (error) { if (code(error) === 'EEXIST') return null; throw error; }
+        // Check other kinds after writing this note so concurrent whole-photo and crop runs each see the other.
         if ((await Promise.all(others.map(kind => load(sha256, kind)))).some(Boolean)) { await unlink(path); return null; }
       } else await replace(path, line('unclear', root));
       return async () => { if (before?.text) await replace(path, before.text); else await unlink(path); };
     },
     async answered(sha256, root) {
+      // Do not fail an already-paid-for photo if writing the answered mark fails; leaving it unclear keeps it from being sent again.
       await replace(entry(sha256), line('answered', root)).catch(() => undefined);
     },
     async bring(sha256, root) {

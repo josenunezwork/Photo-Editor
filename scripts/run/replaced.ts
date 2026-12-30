@@ -53,6 +53,8 @@ async function placeAside(root: string, path: string, bytes: Uint8Array, madeFor
   }
   if (photo !== null) {
     const list = await open(join(root, LIST), constants.O_CREAT | constants.O_APPEND | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+    // Write and sync the manifest entry before setting the file aside so no moved file goes unlisted.
+    // The leading newline terminates any partial line left by a killed run.
     try { await list.writeFile('\n' + JSON.stringify({ photo, path: kept.split(sep).join('/'), sha256 } satisfies Entry) + '\n'); await list.sync(); }
     finally { await list.close(); }
   }
@@ -66,6 +68,8 @@ export async function setAside(root: string, path: string, madeFor: MadeFor): Pr
   await rename(from, join(root, kept));
 }
 
+// Write new bytes first, copy the old file aside, then rename the new file into place.
+// A crash at any step must leave the destination holding one of the two files whole.
 export async function replaceOutput(root: string, name: string, bytes: Uint8Array, madeFor: MadeFor): Promise<boolean> {
   const before = await absent(batchRead(join(root, name)));
   if (before && hash(before) === hash(bytes)) return false;

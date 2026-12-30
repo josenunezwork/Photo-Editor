@@ -8,6 +8,7 @@ const EDGE_BLEND = 2;
 const CLEAR_EDGE = 60, CLEAR_EDGE_CELLS = 3;
 const WHITE_BACKDROP = 253, QUIET_MOVE = 3, QUIET_CELLS = 24;
 const RIM_CELLS = [3, 7] as const, WHITE_RIM = 250, NEAR_CELLS = 5;
+// Measured --keep-tone band: [3, 7] moved solid product pixels, while [1, 3] brought back gray rims.
 const KEEP_RIM_CELLS = [2, 5] as const;
 const GAP_BRIGHT = 1, GAP_SHADE = 9, GAP_TINT = 6;
 const FOOT_SHARE = 0.01;

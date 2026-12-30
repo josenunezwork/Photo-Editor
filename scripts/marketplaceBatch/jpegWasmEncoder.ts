@@ -34,6 +34,7 @@ export function instantiateJpegWasm(bytes: Uint8Array<ArrayBuffer>): JpegWasmEnc
       }
       new Uint8Array(wasm.memory.buffer, inPtr, data.length).set(data);
       if (wasm.encode_rgba8(inPtr, data.length, width, height, mode) !== 1) return null;
+      // Copy out with .slice(): the next WASM encode reuses and may move the output buffer.
       return new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), wasm.out_len()).slice();
     },
   };

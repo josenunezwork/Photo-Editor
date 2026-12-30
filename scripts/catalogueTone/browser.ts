@@ -31,6 +31,7 @@ export async function startRenderer(): Promise<ToneRenderer> {
   const inputs = new Map<string, Uint8Array>();
   const outputs = new Map<string, { readonly length: number; bytes: Uint8Array | null }>();
   const server = await createServer({ configFile: false, root: process.cwd(), cacheDir, logLevel: 'silent', resolve: { alias: { '@': resolve('src') } },
+    // Disable the file watcher: Vite reloads the page whenever any tsconfig.json below the project changes, losing the in-flight photo.
     server: { host: '127.0.0.1', port: 0, watch: null }, plugins: [{ name: 'tone-document', configureServer(vite) {
       vite.middlewares.use((req, res, next) => { if (req.url !== '/tone.html') return next(); res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><title>Catalogue tone</title>'); });
       vite.middlewares.use((req, res, next) => {
@@ -89,6 +90,7 @@ export async function startRenderer(): Promise<ToneRenderer> {
           const masked = await Promise.all(args.masked.map(async item => ({ ...item, mask: await bytes(args.inUrl + item.maskToken) })));
           const rendered = module.render({ width: args.width, height: args.height, rgba, operations: args.operations, output: args.output, region: args.region, masked: args.masked.length ? masked : undefined });
           if (rendered.rgba) {
+            // Wrap in a Blob on purpose: Chromium uploads a Blob body to loopback far faster than an ArrayBuffer body.
             const post = await fetch(args.outUrl + args.token, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: new Blob([rendered.rgba as Uint8Array<ArrayBuffer>]) });
             if (!post.ok) throw new Error(`Tone result upload failed (${post.status.toString()})`);
           }

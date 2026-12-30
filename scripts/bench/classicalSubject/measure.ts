@@ -1,3 +1,4 @@
+// Usage: npx vite-node scripts/bench/classicalSubject/measure.ts [--width 4000 --height 3000] [--runs 5] [--kinds studio,alpha,busy,glass] [--out <dir>]
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

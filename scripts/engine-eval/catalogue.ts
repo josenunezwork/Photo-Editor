@@ -151,6 +151,7 @@ async function authorCatalogueMethod(input: CatalogueSetInput, paths: readonly s
   const dispatch = () => {
     input.signal.throwIfAborted();
     onDispatch();
+    // Ignore caller abort while finishing live authoring: a live claim may retry only after its method is saved or dispatch was prevented.
     const signal = input.finishLiveAuthoring ? new AbortController().signal : input.signal;
     return (input.askPlanner ?? askCataloguePlanner)(admission, route, signal);
   };

@@ -1,3 +1,4 @@
+// npx vite-node scripts/engine-eval/reviewRequestSize.ts --out out.json <captureDir>...
 import { readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';

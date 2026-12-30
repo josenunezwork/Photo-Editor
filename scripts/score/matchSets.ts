@@ -1,5 +1,6 @@
 import type { Cast, Harm, Rgb, Scene, Shot } from './matchScene';
 
+// Held-out split: `sealed` is counted only, never inspected, and uses products absent from all other splits.
 export const HALVES = ['work', 'count', 'pale', 'new', 'opened', 'sealed'] as const;
 export type Half = (typeof HALVES)[number];
 export const KINDS = ['light', 'tint', 'contrast and color', 'size and place', 'backdrop', 'a bit of all', 'a stranger'] as const;

@@ -1,3 +1,4 @@
+// Usage: NODE_OPTIONS=--expose-gc npx vite-node scripts/bench/selectionMask/measure.ts [--mp 24] [--steps 10]
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import {
   growSelection,

@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/oldFrame.ts -- --from <folder> --out <folder>
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';

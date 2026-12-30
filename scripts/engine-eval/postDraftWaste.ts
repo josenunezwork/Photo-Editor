@@ -22,6 +22,7 @@ import { isRecord } from '@/lib/guards';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
+// Must mirror MEASURED_FLAT_SCORE_KEYS in layerProgramFlow.
 export const FLAT_SCORE_KEYS = [
   'haloFraction', 'seamStep', 'surroundStep', 'interiorHighPassStd', 'surroundHighPassStd', 'interiorDeparture',
   'interiorBlotchShare', 'tonalRingFraction', 'labSeamStep', 'chromaSeamStep', 'coherentSeamStep', 'chromaHaloFraction',
@@ -105,6 +106,7 @@ export function readIsFlat(read: WitnessRead): boolean {
   });
 }
 
+// Must mirror MEASURED_FLAT_FINDING_MARGIN in layerProgramFlow.
 export const FINDING_MARGIN = 250;
 
 export function boxWithinMatte(box: Box | null | undefined, matte: Box | null | undefined): boolean {

@@ -6,6 +6,7 @@ import { runMethodFiles, type MethodRunOptions, type MethodRunRow } from './meth
 import { runSecondOutline, SECOND_OUTLINE_FOLDER, SECOND_OUTLINE_NOTE, secondOutlineLine, secondOutlineModels, type SecondOutlineModel } from './secondOutline';
 import { atomic, message } from './storage';
 
+// Keep separate from receipt.json so held photos remain unreferenced there and are never packaged.
 const REPORT = SECOND_OUTLINE_FOLDER + '.json';
 
 type Ports = { readonly models?: readonly SecondOutlineModel[]; readonly runMethod?: (options: MethodRunOptions) => Promise<{ readonly rows: readonly MethodRunRow[] }> };

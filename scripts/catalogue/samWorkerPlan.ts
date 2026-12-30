@@ -34,6 +34,8 @@ export function samWorkerPlan(input: SamWorkerPlanInput): SamWorkerPlan {
  */
 export const SAM_METHOD_CHILD_BYTES = 5.25 * GIB;
 
+// Measured cap: 4-on-4 runs with Core ML spiked swap 1.7-3.4 GB in ~25 s and failed.
+// A lower ratio also starts fewer workers at 24 GiB free.
 export const SAM_METHOD_WORKERS_PER_CHILD = 4;
 export const SAM_PERSON_WORKERS_PER_CHILD = 4;
 
@@ -44,6 +46,8 @@ export const SAM_PERSON_WORKERS_PER_CHILD = 4;
  * for 4 on one. The release caps its own count at the same number (`MAX_RELEASE_WORKERS`).
  */
 export const SAM_METHOD_MAX_WORKERS = 8;
+// Measured 1.90 GiB worker peak rounded up to 2 GiB.
+// Must stay equal to RELEASE_METHOD_WORKER_MIN_BYTES so method run and release plan identical counts.
 export const SAM_METHOD_WORKER_MIN_BYTES = 2 * GIB;
 
 export function methodRunSamWorkers(input: { readonly available: number; readonly cores: number; readonly largestSourcePixels?: number }): SamWorkerPlan {

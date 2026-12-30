@@ -96,6 +96,7 @@ async function preSplitEquivalents(root: string): Promise<ReadonlyMap<string, st
 
 type Change = { readonly file: string; readonly change: 'edited' | 'added' | 'removed' };
 
+// maingate parses the first line of this refusal message to declare the files of an automatic revert.
 function undeclaredChangeMessage(changes: readonly Change[]): string {
   return [
     `covered files changed without a declaration in ${ENTRIES_DIR}/declare/: ${changes.map(c => `${c.file} (${c.change})`).join(', ')}`,
@@ -137,7 +138,7 @@ async function planSettle(root: string, files: readonly string[], manifest: Fing
     changed.push(file);
     let row = bytes;
     if (!identity.has(file)) {
-      if (entry && preSplit.get(file) === bytes) row = Object.values(entry.known)[0]!;
+      if (entry && preSplit.get(file) === bytes) row = Object.values(entry.known)[0]!; // Relies on the baseline row always being the first entry in entry.known.
       else if (equivalent.has(file)) row = entry?.row ?? '';
       else undeclared.push({ file, change: entry ? 'edited' : 'added' });
     }

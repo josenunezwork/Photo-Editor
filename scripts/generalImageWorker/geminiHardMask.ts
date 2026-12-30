@@ -8,6 +8,7 @@ import type { GeminiThinkingLevel } from './imagePrices';
 
 export type GeminiRegionalMaskMode = 'envelope' | 'hard-mask' | 'auto';
 
+// Omit aspect_ratio (reply keeps the base's native size) and omit max_output_tokens (Nano Banana 3 rejects it).
 export function geminiHardMaskRequestBody(input: Readonly<{
   model: string; width: number; height: number; basePngBase64: string; maskPngBase64: string; prompt: string;
   patchKind: PaidPatchKind | undefined; thinkingLevel: GeminiThinkingLevel; imageSize: '1K' | '2K';
@@ -26,6 +27,7 @@ export function geminiHardMaskImageSize(width: number, height: number): '1K' | '
   return width * height <= 1024 * 1024 ? '1K' : '2K';
 }
 
+// Minimum 16 px (1/64 of long side) margin keeps the blended mask edge outside the write zone; 4 px left pale blocks on straight edges.
 export function geminiHardMaskMarginPx(width: number, height: number): number {
   return Math.max(16, Math.round(Math.max(width, height) / 64));
 }

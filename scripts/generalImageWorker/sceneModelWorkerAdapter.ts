@@ -112,6 +112,8 @@ interface SceneSamMemoEntry {
 
 const EMPTY_ALPHA = new Uint8Array(0);
 
+// The 16,384-entry cap only backstops 0-byte empty answers (32 MB holds ~4,000 packed masks).
+// Gzip level 1 preserves non-0/255 values in guarded uncleaned masks that 1-bit packing would lose.
 export class SceneSamMemo {
   private readonly entries = new Map<string, SceneSamMemoEntry>();
   private bytes = 0;
@@ -147,6 +149,7 @@ export class SceneSamMemo {
     if (this.maxEntries < 1) return;
     const packed = masks.map((mask): PackedSceneMask => ({
       shape: Object.freeze({ ...mask, alpha: EMPTY_ALPHA }),
+      // Copy to an exact-size Uint8Array: Node's gzipSync returns a slice of a 16 KB+ zlib slab that would otherwise stay pinned in memory.
       packed: Uint8Array.from(gzipSync(mask.alpha, { level: 1 })),
       length: mask.alpha.byteLength,
     }));
@@ -316,6 +319,7 @@ export function createWorkerSceneModelTools(
     const response = await segmenter.segment({
       version: SAM31_VERSION, requestId, source: samSource, mode: 'text', text,
     }, signal).catch(() => null);
+    // Protection prompts use score floor 0 so weak person detections are never conflated with a completed empty search.
     const floor = PROTECTION_TEXTS.has(text) ? 0 : SAM_NAME_CHECK_MIN_SCORE;
     return response?.requestId === requestId ? parseMasks(response, 'text', 'detector-confidence', floor) : null;
   });

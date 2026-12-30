@@ -210,6 +210,7 @@ async function journalWork(journal: BatchJournal<WorkResult>, run: BatchRun, wor
   return row;
 }
 
+// Doubled 'Error: Error: ' prefix is deliberate: matches the legacy CLI prefixing a child error and wrapping it in an Error in the host.
 function legacyWorkerError(reason: string | null) { return 'Error: Error: ' + (reason ?? 'Image worker failed'); }
 
 function photoNumbers(journal: BatchJournal<WorkResult>, paths: string[]): Map<string, string> {

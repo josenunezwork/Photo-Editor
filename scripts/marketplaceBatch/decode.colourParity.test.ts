@@ -300,6 +300,7 @@ describe('CLI colour decode without Chromium or Python', () => {
   });
 
   it('refuses a held-out fixture path', () => {
+    // Built at runtime so a literal path is not read as a source pin to a missing file.
     expect(() => fixture(['..', 'held' + 'out', 'x.jpg'].join('/'))).toThrow(/held-out/i);
   });
 });

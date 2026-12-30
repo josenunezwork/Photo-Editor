@@ -1,3 +1,4 @@
+// npx vite-node scripts/score/hand.ts <make|replay|score> DIR ...
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

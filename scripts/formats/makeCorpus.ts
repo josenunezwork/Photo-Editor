@@ -1,3 +1,4 @@
+// npx vite-node scripts/formats/makeCorpus.ts
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -75,6 +76,7 @@ function main(): void {
     sips(['-m', `${PROFILES}/Display P3.icc`, basePng, '--out', out('png-display-p3.png')]);
     sips(['-s', 'format', 'jpeg', '-s', 'formatOptions', '90', basePng, '--out', out('jpeg-srgb.jpg')]);
     sips(['-s', 'format', 'jpeg', '-s', 'formatOptions', '90', '-m', `${PROFILES}/AdobeRGB1998.icc`, basePng, '--out', out('jpeg-adobergb.jpg')]);
+    // sips refuses a CMYK match straight from RGBA PNG; go through an opaque RGB JPEG and TIFF first.
     const rgbJpeg = join(work, 'rgb.jpg');
     const rgbTiff = join(work, 'rgb.tif');
     sips(['-s', 'format', 'jpeg', '-s', 'formatOptions', '95', basePng, '--out', rgbJpeg]);
