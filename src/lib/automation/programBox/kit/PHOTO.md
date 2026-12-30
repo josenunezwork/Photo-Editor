@@ -18,7 +18,7 @@ They work outside this program and are remembered: when you write it again, a st
 `clear(photo, seen(photo, [120, 80, 340, 300]))` → the photo with that thing gone from its even ground (paper, a plain wall or table), for nothing: the ground's own light and grain go on there. The box holds all of the thing and its shadow; what only reaches into it stays. It throws and says why, and is never put into a `try`: a box that is too small is made larger, and only for a ground that is not even, or a thing that touches another, comes `imagine`
 `inLight(stand(thing, {…}), photo)` a thing from one photo that is to stand in another photo, not on an even ground: as dim and as warm as things are at that place. Its shadow from what it gives
 `recolor(thing, '#2f6b46')` a thing of one color in another; its light and shade stay, and so do print and metal on it · `recolor(photo, thing, '#2f6b46')` where it stands in the photo; its light and mirror image on the ground change along, so never cut those out
-`recolor(photo, thing, '#2f6b46', {keep: [patch, cord]})` with all on it that is another stuff and stays to the pixel: a patch or label with its lettering, a cord, a strap, lining. Cut each out of the photo first, with `cutOut` or `traced`; what lies beside the thing needs none
+`recolor(photo, thing, '#2f6b46', {keep: [patch, '#2b3f8c']})` with all on it that is another stuff and stays to the pixel: a patch or label with its lettering, a cord, a strap, each cut out of the photo first with `cutOut` or `traced`; and a print or lettering by its color, about as you see it: its pixels are found for you. What lies beside the thing needs none
 
 **Which way**
 - A thing goes and stood free on an even ground: `clear`, once for each thing.

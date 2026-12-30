@@ -143,7 +143,7 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string): Named {
 export function recolor(thing: Named, color: string, how?: RecolorOptions): Named;
 export function recolor(photo: Named, thing: Named, color: string, how?: RecolorOptions): Named;
 export function recolor(first: Named, second: Named | string, third?: string | RecolorOptions, fourth?: RecolorOptions): Named {
-  if (typeof second === 'string' && typeof third !== 'string') { const parts = keptParts(third ?? {}); return parts.length ? partsBack(recolorAlone(withoutParts(checkedPicture(first), parts), second), first, parts) : recolorAlone(first, second); }
-  if (typeof third === 'string') { const parts = keptParts(fourth ?? {}), thing = second as Named; return parts.length ? partsBack(recolorOnPhoto(first, withoutParts(checkedPicture(thing), parts), third), first, parts) : recolorOnPhoto(first, thing, third); }
+  if (typeof second === 'string' && typeof third !== 'string') { const parts = keptParts(third ?? {}, checkedPicture(first)); return parts.length ? partsBack(recolorAlone(withoutParts(checkedPicture(first), parts), second), first, parts) : recolorAlone(first, second); }
+  if (typeof third === 'string') { const thing = second as Named, parts = keptParts(fourth ?? {}, checkedPicture(thing)); return parts.length ? partsBack(recolorOnPhoto(first, withoutParts(checkedPicture(thing), parts), third), first, parts) : recolorOnPhoto(first, thing, third); }
   throw new Error("recolor takes (thing, '#rrggbb') or (photo, thing, '#rrggbb'), and then {keep: [what stays]}.");
 }

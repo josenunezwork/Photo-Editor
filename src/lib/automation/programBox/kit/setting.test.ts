@@ -18,7 +18,7 @@ interface Names {
   arrange(things: readonly Picture[], how: Record<string, unknown>): Picture[];
   straight(photo: Picture, corners: readonly (readonly [number, number])[], size: { width: number; height: number }): Picture;
   recolor(thing: Picture, color: string): Picture;
-  recolor(photo: Picture, thing: Picture, color: string, how?: { keep: readonly Picture[] }): Picture;
+  recolor(photo: Picture, thing: Picture, color: string, how?: { keep: readonly (Picture | string)[] }): Picture;
 }
 const kit = (): Names => makeCommands({ names: [], open: null, results: [], letters: () => null, print: () => undefined, read: () => Promise.resolve(null), readLayer: () => Promise.reject(new Error('none')) } as KitFolder).names as unknown as Names;
 /** A picture painted by a rule: a color with its cover, 0 to 1. */
@@ -244,4 +244,10 @@ it('gives a thing a new color and leaves what is to stay on it to the pixel', ()
   const now = kit().recolor(photo, thing, '#27375A', { keep: [patch] });
   for (const [x, y] of [[90, 80], [100, 95], [129, 109]] as const) expect(pixel(now, x, y)).toEqual(pixel(photo, x, y));
   expect(near(pixel(now, 60, 60), [39, 55, 90], 14)).toBe(true);
+});
+
+it('keeps a print by its color, about as somebody sees it, and refuses one that has the color of the thing', () => {
+  const isPrint = (x: number, y: number): boolean => x % 12 < 4 && y > 40 && y < 80, shirt = painted(140, 120, (x, y) => (isPrint(x, y) ? [30, 58, 138, 1] : [140 - y % 20, 124 - y % 20, 170 - y % 20, 1])), now = kit().recolor(shirt, shirt, '#5B6B3A', { keep: ['#2b4680'] });
+  expect([pixel(now, 24, 60), pixel(now, 29, 60)[1]! > pixel(now, 29, 60)[2]! + 20]).toEqual([[30, 58, 138, 255], true]);
+  expect(() => kit().recolor(shirt, shirt, '#5B6B3A', { keep: ['#80709a'] })).toThrow(/cannot be told apart/u);
 });
