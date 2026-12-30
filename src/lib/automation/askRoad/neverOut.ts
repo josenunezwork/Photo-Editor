@@ -12,34 +12,23 @@ import type { Memory, Step } from './passes';
 import { tracedByHand } from './tracedByHand';
 import { nameOf } from './unasked';
 
-/** So much of a picture in one color is a picture of nothing; of the photo it came from so much less was. Within so many of 255. */
-const EMPTY = 0.997, LESS = 0.02, SAME = 6, EACH = 5;
-/** Counted apart from all 4096 steps of color, white too. */
-const CLEAR = 4096;
-/** Of a picture, how much lies within a hair of its most common color. */
-function evenShare({ data }: Pixels): number {
-  const count = new Uint32Array(CLEAR + 1), of = (at: number): number => (data[at + 3]! < 8 ? CLEAR : (data[at]! >> 4) << 8 | (data[at + 1]! >> 4) << 4 | data[at + 2]! >> 4);
-  let all = 0, same = 0;
-  for (let at = 0; at < data.length; at += 4 * EACH) { count[of(at)]! += 1; all += 1; }
-  const most = count.indexOf(count.reduce((a, b) => Math.max(a, b), 0));
-  // Its middle, from the pixels themselves: a color at the edge of a step falls to both sides of it.
-  let r = 0, g = 0, b = 0, n = 0;
-  for (let at = 0; at < data.length; at += 4 * EACH) if (of(at) === most) { r += data[at]!; g += data[at + 1]!; b += data[at + 2]!; n += 1; }
-  for (let at = 0; at < data.length; at += 4 * EACH) if (most === CLEAR ? data[at + 3]! < 8 : Math.max(Math.abs(data[at]! - r / n), Math.abs(data[at + 1]! - g / n), Math.abs(data[at + 2]! - b / n)) <= SAME) same += 1;
-  return same / Math.max(1, all);
-}
-const WANTS_NOTHING = /\b(?:blank|empty)\b/iu;
-/** Whether nothing but a ground is left, where the given photos show something. */
-export const isEmptied = (wish: string, now: Pixels, given: readonly Pixels[]): boolean => !WANTS_NOTHING.test(wish) && given.length > 0 && evenShare(now) > EMPTY && given.every((one) => evenShare(one) < EMPTY - LESS);
-
 /** A pixel is another one from so many of 255 on, which saving does not do; and less than this share of them is no change that a person sees. */
 const OTHER = 24, SEEN = 0.0002;
+/** A gentle change of light moves no pixel that far, but all of an area to one side; what saving does to it evens out. Areas so many to a side, and so many of 255. */
+const AREAS = 24, MOVED = 3.5;
 /** Whether it is a given photo as it was. Alone that is no fault: the photo may have been right already. */
 export const isUntouched = (now: Pixels, given: readonly Pixels[]): boolean => given.some((one) => {
   if (one.width !== now.width || one.height !== now.height) return false;
+  const sums = new Float64Array(AREAS * AREAS * 4), sizes = new Float64Array(AREAS * AREAS), { height, width } = now;
   let other = 0;
-  for (let at = 0; at < now.data.length; at += 4) if ([0, 1, 2, 3].some((c) => Math.abs(one.data[at + c]! - now.data[at + c]!) > OTHER)) other += 1;
-  return other < SEEN * now.width * now.height;
+  for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) {
+    const area = (Math.floor(y * AREAS / height) * AREAS + Math.floor(x * AREAS / width)) * 4;
+    let isOther = false;
+    sizes[area / 4]! += 1;
+    for (let c = 0; c < 4; c += 1) { const by = now.data[at + c]! - one.data[at + c]!; sums[area + c]! += by; if (by > OTHER || by < -OTHER) isOther = true; }
+    if (isOther) other += 1;
+  }
+  return other < SEEN * width * height && !sums.some((sum, n) => Math.abs(sum) > MOVED * sizes[Math.floor(n / 4)]!);
 });
 
 /** What a look says of a picture whose thing is not there any more. */
@@ -58,17 +47,18 @@ const NOTHING_DONE = (why: string): string => `It was not done, and your photo i
 
 /** A new ground, or a new picture that the thing is laid into: there every fault of its outline is seen. A color or a light in the photo itself hides more. */
 const LAID = /\b(?:newGround|newFile|arrange|stand)\s*\(/u;
-export interface Judged { readonly wish: string; readonly program: string; readonly used: readonly Step[]; readonly memory: Memory; readonly looks: readonly Looked[]; /** The names of the pictures in which nothing is left. */ readonly emptied: ReadonlySet<string>; /** The names of those that are a given photo as it was. */ readonly untouched: ReadonlySet<string>; readonly canPaint: boolean }
-/** Of many photos an outline tells only of the one it was drawn on. */
-const isMadeOf = (name: string, photo: string, { steps }: Memory): boolean => { const photos = [...new Set([...steps.values()].map((step) => step.of).filter(isPicture))], from = sourceOf(name, photos); return from === null || from === photo || !photos.includes(photo); };
+/** The photos that a tool was asked about. */
+const photosIn = ({ steps }: Memory): readonly string[] => [...new Set([...steps.values()].map(({ of }) => of).filter(isPicture))];
+export interface Judged { readonly wish: string; readonly program: string; readonly used: readonly Step[]; readonly memory: Memory; readonly looks: readonly Looked[]; /** The names of the pictures in which nothing is left. */ readonly emptied: ReadonlySet<string>; /** The names of those that are a given photo as it was. */ readonly untouched: ReadonlySet<string>; readonly canPaint: boolean; /** The given ones, where there are several: a cut that failed in one photo says nothing of a picture made of another. */ readonly files?: readonly string[] }
 /** Why a finished picture is not handed out, for the person; null when it is. */
-function heldFor(name: string, { canPaint, emptied, looks, memory, program, untouched, used, wish }: Judged): string | null {
+function heldFor(name: string, { canPaint, emptied, looks, memory, files = photosIn(memory), program, untouched, used, wish }: Judged): string | null {
   if (emptied.has(name)) return NOTHING_LEFT;
   const doubts = looks.find((one) => one.name === name)?.doubts ?? [], gone = doubts.find(isGone);
   if (gone) return THING_GONE(gone.why);
   const missed = untouched.has(name) ? doubts.find(({ isMissed }) => isMissed) : undefined;
   if (missed) return NOTHING_DONE(missed.why);
-  const drawn = doubts.length ? tracedByHand(wish, program, used, memory) : null, hand = drawn && isMadeOf(name, drawn.step.of, memory) ? drawn : null, worst = hand && (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts[0] : undefined));
+  const source = files.length > 1 ? sourceOf(name, files) : null, isOf = ({ from, of }: Step): boolean => source === null || of === source || (!isPicture(of) && from.includes(source)), own = { steps: new Map([...memory.steps].filter(([, step]) => isOf(step))) };
+  const hand = doubts.length ? tracedByHand(wish, program, used.filter(isOf), own) : null, worst = hand && (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts[0] : undefined));
   return hand && worst ? noCleanCut(hand.step.words, worst.why, canPaint) : null;
 }
 

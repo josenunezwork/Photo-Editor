@@ -2,7 +2,7 @@
 import { change, checkedPicture, readColor, type Picture } from './pictures';
 import type { Named } from './setting';
 
-export interface RecolorOptions { readonly keep?: Named | string | readonly (Named | string)[] }
+export interface RecolorOptions { readonly keep?: Named | string | readonly (Named | string)[]; /** Only with a place: where the ground shows through a thing. */ readonly gaps?: unknown }
 type Tone = readonly [number, number, number];
 
 /** A print is told by its color where that is so much nearer than the color of the thing, in all its light and shade. */
@@ -66,7 +66,7 @@ function withoutPrint(thing: Named, color: string): Named {
 
 /** The things that lie on it and stay, and what is left of the thing to get the new color. */
 export function keptParts({ keep }: RecolorOptions, thing: Named): { readonly parts: readonly Named[]; readonly rest: Named } {
-  const all = keep === undefined ? [] : Array.isArray(keep) ? keep as readonly (Named | string)[] : [keep as Named | string];
+  const all = keep === undefined || keep === null ? [] : [keep].flat(2) as (Named | string)[];
   if (all.some((one) => typeof one !== 'string' && (typeof one !== 'object' || one === null || !('data' in one)))) throw new Error('recolor(photo, thing, color, {keep: [patch, \'#2b3f8c\']}): `keep` takes what cutOut or traced gave of that photo, and the color of a print.');
   const parts = all.filter((one): one is Named => typeof one !== 'string');
   return { parts, rest: all.reduce<Named>((left, one) => (typeof one === 'string' ? withoutPrint(left, one) : left), parts.length ? withoutParts(thing, parts) : thing) };

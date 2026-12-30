@@ -2,12 +2,13 @@
 import { sized } from '@/lib/automation/askChain/picture';
 import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
+import { isEmptied } from '@/lib/automation/askRoad/emptied';
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
 import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
 import { isRecord } from '@/lib/guards';
 
 import { BY_GROUND } from './byGround';
-import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
+import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, MOST_LARGER, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
 import { MADE_BY } from './madeBy';
 import { measureSetPhoto } from './measure';
 import type { KnowAsk } from './knowCut';
@@ -16,7 +17,7 @@ import { lookAtCuts, viewOf, type CutView } from './lookAtCut';
 import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
 import { places, type SideBySide } from './sideBySide';
 import type { PhotoFacts, Pixels, RunOne, SetPorts } from './types';
-import { SOFT_WORDS, whyNot } from './words';
+import { SOFT_WORDS, VERY_SOFT_WORDS, whyNot } from './words';
 
 export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
 export interface SetHands {
@@ -130,12 +131,14 @@ export function setPorts(hands: SetHands): SetPorts {
         const { results } = await inBox(() => timed('making', async () => { for (let left = BOX_AGAIN; ; left -= 1) try { return await once(); } catch (error) { if (left === 0 || !isOfMac(error)) throw error; } }));
         const made = results.find((one) => one.kind === 'picture' && one.name !== LAID), laid = results.find((one) => one.kind === 'picture' && one.name === LAID), placed: unknown = JSON.parse(new TextDecoder().decode(results.find((one) => one.kind === 'file' && one.name === PLACED)?.bytes) || '{}');
         if (made?.kind !== 'picture') return { made: null, why: 'It saved no picture.', isProgram: true };
-        const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) }, alone = laid?.kind === 'picture' ? { width: laid.width, height: laid.height, data: new Uint8ClampedArray(laid.bytes) } : null;
+        const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) };
+        if (isEmptied('', picture, [photo])) return { made: null, why: 'It saved an empty picture.', isProgram: true };
+        const alone = laid?.kind === 'picture' ? { width: laid.width, height: laid.height, data: new Uint8ClampedArray(laid.bytes) } : null;
         const cover = laid?.kind === 'picture' && isRecord(placed) ? laidOver(picture, laid, Number(placed.left), Number(placed.top)) : null, place = isRecord(placed) && typeof placed.width === 'number' && typeof placed.height === 'number' ? { width: placed.width, height: placed.height } : null;
         const kept = await timed('saving', () => hands.keep(name, hands.hash(JSON.stringify([known.facts.print, program, own, lies, ...(known.facts.isMended ? ['mended'] : [])])), picture, alone && smaller(alone, ALONE)));
         // The new ground says nothing of the light on the product: that is what the photo's own ground leaves over.
         const facts = cover && measureSetPhoto(picture, cover, place), tint = isRecord(placed) && placed.lit === true ? known.left : known.facts.facts?.tint ?? null;
-        return { made: { name, kept, facts: facts && { ...facts, tint } }, say: isRecord(placed) && Number(placed.by) > SOFT ? SOFT_WORDS : '' };
+        return { made: { name, kept, facts: facts && { ...facts, tint } }, say: !isRecord(placed) || !(Number(placed.by) > SOFT) ? '' : Number(placed.by) > MOST_LARGER ? VERY_SOFT_WORDS : SOFT_WORDS };
       } catch (error) {
         if (!(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
         if (isOfMac(error)) return { made: null, why: 'this Mac was too busy for it', isProgram: false, isMac: true };

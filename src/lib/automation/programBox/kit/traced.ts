@@ -3,6 +3,7 @@ import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import type { CutThing } from './photoTools';
 import { checkedPicture, inRange, type Picture } from './pictures';
+import { rememberLine } from './places';
 import { pulledLine } from './pulledLine';
 import { APART, far, mainOf, nearest, toneOf, type Tone } from './tones';
 
@@ -33,7 +34,9 @@ export function traced(photo: Picture, name: string, points: unknown): CutThing 
   const all = (points as readonly (readonly [number, number])[]).map(([x, y]) => [Math.round(Math.min(wide, Math.max(0, x))), Math.round(Math.min(high, Math.max(0, y)))] as const), xs = all.map(([x]) => x), ys = all.map(([, y]) => y);
   const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), off = Math.max(LEAST_OFF, Math.round(inRange(size, 8, 30_000, `${place}the outline`, 'It is too small.') * OFF)), room = Math.max(off * 5, Math.round(size * 0.12));
   const left = Math.max(0, Math.min(...xs) - room), top = Math.max(0, Math.min(...ys) - room), width = Math.min(wide, Math.max(...xs) + room) - left, height = Math.min(high, Math.max(...ys) + room) - top;
-  const mask = inside(pulledLine(photo, all).map(([x, y]) => [x - left, y - top] as const), width, height), full = sums(Float32Array.from(mask), width, height), pixels = new Uint8ClampedArray(width * height * 4);
+  // The line that is cut along, and that is remembered: it is drawn to the edge that is really there.
+  const drawn = pulledLine(photo, all);
+  const mask = inside(drawn.map(([x, y]) => [x - left, y - top] as const), width, height), full = sums(Float32Array.from(mask), width, height), pixels = new Uint8ClampedArray(width * height * 4);
   // Sure on one side of the line or the other; between them the colors decide.
   const side = new Int8Array(width * height), boxOf = (x: number, y: number, by: number): number => (Math.min(width, x + by + 1) - Math.max(0, x - by)) * (Math.min(height, y + by + 1) - Math.max(0, y - by)), box3 = (p: number): number => boxOf(p % width, Math.floor(p / width), off * 3);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const has = full(x, y, off); side[y * width + x] = has >= boxOf(x, y, off) ? 1 : has === 0 ? -1 : 0; }
@@ -73,5 +76,5 @@ export function traced(photo: Picture, name: string, points: unknown): CutThing 
   const out = new Uint8ClampedArray((right0 - left0) * (bottom0 - top0) * 4);
   for (let y = top0; y < bottom0; y += 1) out.set(pixels.subarray((y * width + left0) * 4, (y * width + right0) * 4), (y - top0) * (right0 - left0) * 4);
   const cutOff = ['left', 'top', 'right', 'bottom'].filter((one) => ends.has(one));
-  return { width: right0 - left0, height: bottom0 - top0, left: left + left0 + (atX || 0), top: top + top0 + (atY || 0), data: out, name: name.trim().slice(0, 60), foot: top + bottom0 + (atY || 0), cutOff };
+  return rememberLine({ width: right0 - left0, height: bottom0 - top0, left: left + left0 + (atX || 0), top: top + top0 + (atY || 0), data: out, name: name.trim().slice(0, 60), foot: top + bottom0 + (atY || 0), cutOff }, drawn, photo);
 }

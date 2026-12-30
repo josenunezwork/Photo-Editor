@@ -67,7 +67,7 @@ const FAILURES: Readonly<Record<ProgramBoxError['code'], string>> = {
   program: 'The program has a mistake', time: 'The program took too long and was stopped.', memory: 'The program needed too much memory and was stopped.',
   crashed: 'The box closed unexpectedly. Nothing has changed.', reply: 'The box closed unexpectedly. Nothing has changed.',
   result: 'The program gave back something that does not fit, so it was not used', input: 'This is too much for the box, or cannot be read.',
-  cancelled: 'Stopped.', busy: 'The box is still working.', unavailable: 'The box could not be opened.',
+  cancelled: 'Stopped.', busy: 'The box is still working.', unavailable: 'The box could not be opened: this Mac is too busy right now. Try again in a moment.',
 };
 
 export function failureWords({ code, detail, line }: ProgramBoxError): string {
