@@ -5,7 +5,7 @@ import type { Named } from './setting';
 export type Corner = readonly [number, number];
 export interface StraightSize { readonly width: number; readonly height: number }
 
-type Segment = readonly [Corner, Corner];
+export type Segment = readonly [Corner, Corner];
 
 /** Samples RGB at the nearest in-bounds pixel. */
 function sampleRgb(photo: Picture, x: number, y: number): readonly [number, number, number] {
@@ -59,7 +59,7 @@ function findEdge(photo: Picture, a: Corner, b: Corner, reach: number): Segment 
 }
 
 /** Intersection of two infinite lines defined by segments. */
-function meet([a, b]: Segment, [c, d]: Segment): Corner {
+export function meet([a, b]: Segment, [c, d]: Segment): Corner {
   const den = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0]);
   const one = a[0] * b[1] - a[1] * b[0], other = c[0] * d[1] - c[1] * d[0];
   return [(one * (c[0] - d[0]) - (a[0] - b[0]) * other) / den, (one * (c[1] - d[1]) - (a[1] - b[1]) * other) / den];

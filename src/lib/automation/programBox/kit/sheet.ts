@@ -16,11 +16,18 @@ export function over(picture: Picture, ground: (x: number, y: number) => number)
   return out;
 }
 
+/** White, but gray under what would vanish on it, like a white logo without a ground. */
+export function groundUnder({ data }: Picture): number {
+  let clear = 0, solid = 0, light = 0;
+  for (let at = 0; at < data.length; at += 4) if (data[at + 3]! < 8) clear += 1; else if (data[at + 3]! > 128) { solid += 1; if (Math.min(data[at]!, data[at + 1]!, data[at + 2]!) > 215) light += 1; }
+  return clear > data.length / 80 && solid > 0 && light > solid * 0.8 ? 110 : 255;
+}
+
 /** On white, `most` side by side. */
 export function sheetOf(pictures: readonly Picture[], edge = OF_MANY, most = ACROSS): Picture {
   const across = Math.min(most, pictures.length), cell = edge + 8, sheet = fill(across * cell, Math.ceil(pictures.length / across) * cell, '#ffffff');
   pictures.forEach((picture, index) => {
-    const { data, height, width } = over(picture, () => 255), x = index % across * cell + 4, y = Math.floor(index / across) * cell + 4;
+    const ground = groundUnder(picture), { data, height, width } = over(picture, () => ground), x = index % across * cell + 4, y = Math.floor(index / across) * cell + 4;
     for (let row = 0; row < height; row += 1) sheet.data.set(data.subarray(row * width * 4, (row + 1) * width * 4), ((y + row) * sheet.width + x) * 4);
   });
   return sheet;
