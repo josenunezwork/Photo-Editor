@@ -32,8 +32,10 @@ export interface CutAsk {
   readonly sam?: SamFinder | null;
   /** A small model that sees pictures, asked only about a cut that nothing else speaks against: whether places that have the ground's color are holes, and whether it is whole and alone. It sees a small copy of the part of the photo. Without it a cut with such places says `look`. */
   readonly eye?: CutEye | null;
-  /** A mask as large as the part it gets, or null when it cannot be had. Paid: only asked when each free cut is a `no`. Whoever looked at a `look` and saw that it is wrong gives this one as `find`. */
+  /** A mask as large as the part it gets, or null when it cannot be had. Paid, and asked at most once: never pass it as `find`, which is asked several times. */
   readonly exact?: (part: Pixels, thing: string, signal: AbortSignal) => Promise<Uint8Array | null>;
+  /** When `exact` is asked: only where each free cut is a `no`, or for each cut that is not a `yes`. */
+  readonly exactFor?: 'refused' | 'doubtful';
 }
 /** The thing alone, cut to its own box; `left` and `top` say where it lay in the photo. */
 export interface CutThing { readonly thing: string; readonly left: number; readonly top: number; readonly pixels: Pixels; readonly report: CutReport; /** Small, with some of the old ground around it: what light it stood in. Alpha is what it covers. */ readonly seen: Picture }
@@ -56,39 +58,44 @@ const SEEN = 512;
 const BETTER = 'With SAM 3.1 set up on this Mac a better cut is possible.', SILENT = 'SAM 3.1 gave no answer this time: with it a better cut is possible.';
 const SIDES: readonly Side[] = ['left', 'top', 'right', 'bottom'];
 
-export async function cutOut({ box, exact, eye, find, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
+export async function cutOut({ box, exact, exactFor = 'refused', eye, find, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
   const places = sam && !box ? await placesNamed(photo, thing, sam, signal) : [];
   if (places.length > 1) return { ok: false, say: `${places.length} things in the photo can be “${thing}”: ${places.map(({ bottom, left, right, top }) => `[${[left, top, right, bottom].join(', ')}]`).join(', ')} (left, top, right, bottom). Give the box of the one that is meant.` };
   const asked = within(box ?? places[0] ?? whole(photo), photo);
   if (isEmpty(asked) || Math.min(asked.right - asked.left, asked.bottom - asked.top) < 8) return { ok: false, say: `The box for “${thing}” lies outside the photo, which is ${dimensionText(photo.width, photo.height)}.` };
   const tried: Kept[] = [], from = new Map<Kept, Finish>(), isClean = (one: Found, agrees: number | null, by: CutReport['by'] = one.grid === GRID ? 'finder' : 'colors'): boolean => { const how: Finish = { photo, thing, asked, one, agrees, by }, made = finished(how); if (made) { tried.push(made); from.set(made, how); } return made?.use === 'yes'; };
   /** The chosen one, once more: its bites filled, its holes opened, and what stays unclear said. */
-  const last = (made: Kept): Promise<Kept> => settled(made, from.get(made)!, eye ?? null, finished, signal);
+  const last = (made: Kept): Promise<Kept> => settled(made, from.get(made)!, made.report.by === 'sam' ? tried.filter(({ report }) => report.by === 'finder') : [], eye ?? null, finished, signal);
   const bySam = sam ? await samLooks(photo, asked, thing, sam, find, signal) : null;
-  if (bySam && isClean(bySam, bySam.agrees, 'sam')) return last(tried[0]!);
-  // Looked for twice, near and with more room. What two looks see alike is sure; where they part, the colors are the third opinion.
-  const byModel = await looks(photo, asked, find, signal), same = byModel.length > 1 ? sameAs(byModel[0]!, byModel[1]!) : 0, sure = same >= SURE && byModel.some((one) => isClean(one, same));
-  if (!sure) {
-    const colors = await byGround(photo, asked, byModel, signal), third = byModel.map((one) => (colors ? sameAs(one, colors) : 0)), most = Math.max(0, ...third);
-    // The finder sees the outline best, and the colors what is inside of it.
-    const [near, wide] = byModel, vote = near && wide && colors && voted([near, wide, colors], photo, asked);
-    if (vote) isClean(filledBy(vote, colors), Math.max(same, most));
-    if (same < SURE) byModel.forEach((one, n) => { isClean(colors ? filledBy(one, colors) : one, Math.max(same, third[n]!)); });
-    if (colors) {
-      // The model may see only the print of a book or a shirt: then the colors have to agree with themselves.
-      const wider = most < SURE ? await byGround(photo, roomy(asked, 0.05, photo), byModel, signal) : null;
-      isClean(colors, wider ? Math.max(most, sameAs(colors, wider)) : most);
+  const free = async (): Promise<Kept | null> => {
+    if (bySam && isClean(bySam, bySam.agrees, 'sam')) return last(tried[0]!);
+    // Looked for twice, near and with more room. What two looks see alike is sure; where they part, the colors are the third opinion.
+    const byModel = await looks(photo, asked, find, signal), same = byModel.length > 1 ? sameAs(byModel[0]!, byModel[1]!) : 0, sure = same >= SURE && byModel.some((one) => isClean(one, same));
+    if (!sure) {
+      const colors = await byGround(photo, asked, byModel, signal), third = byModel.map((one) => (colors ? sameAs(one, colors) : 0)), most = Math.max(0, ...third);
+      // The finder sees the outline best, and the colors what is inside of it.
+      const [near, wide] = byModel, vote = near && wide && colors && voted([near, wide, colors], photo, asked);
+      if (vote) isClean(filledBy(vote, colors), Math.max(same, most));
+      if (same < SURE) byModel.forEach((one, n) => { isClean(colors ? filledBy(one, colors) : one, Math.max(same, third[n]!)); });
+      if (colors) {
+        // The model may see only the print of a book or a shirt: then the colors have to agree with themselves.
+        const wider = most < SURE ? await byGround(photo, roomy(asked, 0.05, photo), byModel, signal) : null;
+        isClean(colors, wider ? Math.max(most, sameAs(colors, wider)) : most);
+      }
     }
-    if (exact && tried.every(({ use }) => use === 'no')) {
-      const area = roomy(asked, 0.25, photo), clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked);
-      signal.throwIfAborted();
-      if (mine) isClean({ ...mine, area, grid: GRID }, null, 'exact');
-    }
+    // Beside a doubtful cut by SAM only a clean one counts that has all of what SAM saw: the old way's own doubt weighs less than it should.
+    const first = bySam && tried[0]?.report.by === 'sam' && tried[0].use === 'look' ? tried.find((one) => one.use === 'yes' && holds(one, tried[0]!)) ?? tried[0] : null, best = first ?? (tried.length ? tried.reduce((least, one) => (one.report.doubt < least.report.doubt ? one : least)) : null);
+    return best && last(best);
+  };
+  let made = await free();
+  // Where the photo itself ends the thing no paid outline is let in: it would be money for nothing.
+  if (exact && made?.use !== 'yes' && !made?.report.cutOff.length && (exactFor === 'doubtful' || tried.every(({ use }) => use === 'no'))) {
+    const area = roomy(asked, 0.25, photo), clear = await exact(cut(photo, area), thing, signal), mine = clear && meant(clear, area, asked), how: Finish | null = mine && { photo, thing, asked, one: { ...mine, area, grid: GRID }, agrees: null, by: 'exact' }, raw = how && finished(how);
+    signal.throwIfAborted();
+    if (raw) { from.set(raw, how); const paid = await last(raw); if (!made || paid.use === 'yes' || paid.report.doubt < made.report.doubt) made = paid; }
   }
-  // Beside a doubtful cut by SAM only a clean one counts that has all of what SAM saw: the old way's own doubt weighs less than it should.
-  const hint = !sam ? BETTER : bySam ? null : SILENT, first = bySam && tried[0]?.report.by === 'sam' && tried[0].use === 'look' ? tried.find((one) => one.use === 'yes' && holds(one, tried[0]!)) ?? tried[0] : null, best = first ?? (tried.length ? tried.reduce((least, one) => (one.report.doubt < least.report.doubt ? one : least)) : null);
-  if (!best) return { ok: false, say: `Nothing that stands out was found in the box for “${thing}”. Give a box around all of it.${hint ? ` ${hint}` : ''}` };
-  const made = await last(best);
+  const hint = !sam ? BETTER : bySam ? null : SILENT;
+  if (!made) return { ok: false, say: `Nothing that stands out was found in the box for “${thing}”. Give a box around all of it.${hint ? ` ${hint}` : ''}` };
   return !hint || made.use === 'yes' || made.report.by === 'exact' ? made : { ...made, say: [...made.say, hint] };
 }
 export type Kept = Cut & { readonly ok: true };

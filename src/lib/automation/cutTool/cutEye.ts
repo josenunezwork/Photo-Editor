@@ -53,6 +53,8 @@ function sides(photo: Pixels, cover: Uint8Array): { readonly area: Box; readonly
   return { area: within(wider(box, Math.max(box.right - box.left, box.bottom - box.top) * AROUND), photo), only };
 }
 
+/** Who calls a place a part of the thing and a hole in one breath has not told which. */
+const HOLE = /\b(?:gap|hole|opening|slot)s?\b/iu;
 /** Of each place, whether the ground is seen there; null where the answer does not say. `photo` and `cover` are the copy in which the places were found. */
 export async function lookAtPlaces(photo: Pixels, cover: Uint8Array, thing: string, places: readonly Place[], eye: CutEye, signal: AbortSignal): Promise<readonly (boolean | null)[]> {
   const asked = places.slice(0, MOST), { width } = photo, seen = sides(photo, cover);
@@ -68,7 +70,7 @@ export async function lookAtPlaces(photo: Pixels, cover: Uint8Array, thing: stri
   const answer = await eye({ page: PLACES_PAGE, words: `The thing is “${thing}”. ${asked.length.toString()} place${asked.length > 1 ? 's' : ''} to answer about, from the third picture on.`, pictures: [scaled(cut(photo, seen.area), EDGE), scaled(cut(seen.only, seen.area), EDGE), ...close] }, signal);
   signal.throwIfAborted();
   const said = jsonOf(answer).places;
-  return Array.from({ length: places.length }, (_, n) => { const one: unknown = Array.isArray(said) ? said[n] : null, is = typeof one === 'object' && one !== null ? (one as { is?: unknown }).is : one; return is === 'background' ? true : is === 'thing' ? false : null; });
+  return Array.from({ length: places.length }, (_, n) => { const one: unknown = Array.isArray(said) ? said[n] : null, { is, see } = typeof one === 'object' && one !== null ? one as { is?: unknown; see?: unknown } : { is: one, see: '' }; return is === 'background' ? true : is === 'thing' && !(typeof see === 'string' && HOLE.test(see)) ? false : null; });
 }
 
 /** What is plainly wrong with the cut, in a few words, or null. An answer that cannot be read says nothing. */

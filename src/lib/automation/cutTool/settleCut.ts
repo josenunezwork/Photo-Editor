@@ -4,7 +4,9 @@ import type { Pixels, Size } from '@/lib/automation/askChain/types';
 
 import { lookAtPlaces, lookAtWhole, placesOf, type CutEye, type Place } from './cutEye';
 import type { Finish, Finisher, Kept } from './cutOut';
+import { READ_EDGE, withRimShared } from './cutReport';
 import { mendCut } from './mendCut';
+import { isLineShared } from './rimCheck';
 import { spotsOf } from './spots';
 
 /** The long side of the copy in which the spots are looked for. */
@@ -14,20 +16,28 @@ const RIM = 22;
 /** What a fault that the eye names weighs. */
 const SAID = 0.2;
 
-export async function settled(made: Kept, how: Finish, eye: CutEye | null, finish: Finisher, signal: AbortSignal): Promise<Kept> {
-  const { area } = how.one, part = cut(how.photo, area), small = scaled(part, COPY), before = coverOf(made, area, part), spots = spotsOf(small, small.width === part.width ? before : shrunk(before, part, small)), fill = spots.all.filter(({ kind }) => kind === 'bite').map(({ cells }) => cells);
+/** `others` are cuts of the same thing by another finder. */
+export async function settled(made: Kept, how: Finish, others: readonly Kept[], eye: CutEye | null, finish: Finisher, signal: AbortSignal): Promise<Kept> {
+  const { area } = how.one, part = cut(how.photo, area), small = scaled(part, COPY), before = coverOf(made, area, part), spots = spotsOf(small, shrunk(before, part, small)), fill = spots.all.filter(({ kind }) => kind === 'bite').map(({ cells }) => cells);
   const filled = fill.length ? mendCut(part, before, small, { fill, open: [] }) : before, places = placesOf(spots);
-  // A cut that somebody has to look at in any case is not worth a look of its own.
-  const isGround = eye && places.length > 0 && made.use === 'yes' ? await lookAtPlaces(small, shrunk(filled, part, small), how.thing, places, eye, signal) : [], isHole = ({ step }: Place, n: number): boolean => isGround[n] === true && step >= RIM;
+  // A cut that somebody has to look at in any case is not worth a look of its own; where only its rim speaks against it, another finder may tell.
+  const isRimAlone = (one: Kept): boolean => withRimShared(one.report, how.thing).use === 'yes', isWorthIt = eye !== null && (made.use === 'yes' || (others.length > 0 && isRimAlone(made)));
+  const isGround = isWorthIt && places.length > 0 ? await lookAtPlaces(small, shrunk(filled, part, small), how.thing, places, eye, signal) : [], isHole = ({ step }: Place, n: number): boolean => isGround[n] === true && step >= RIM;
   const open = places.filter(isHole).map(({ cells }) => cells), unclear = places.filter((one, n) => isGround[n] !== false && !isHole(one, n)).length;
-  let last = made, cover = filled;
+  let last = made, again = made, cover = filled;
   if (fill.length || places.length) {
     if (open.length) cover = mendCut(part, filled, small, { fill: [], open });
-    const again = finish({ ...how, cover, unclear }) ?? made;
+    again = finish({ ...how, cover, unclear }) ?? made;
     // What spoke against it before still does: a filled bite does not prove that there was no other.
     last = made.use === 'yes' ? again : { ...again, use: made.use, say: [...made.say, ...again.say.filter((one) => !made.say.includes(one))] };
   }
-  if (!eye || last.use !== 'yes') return last;
+  if (!isWorthIt || !isRimAlone(again)) return last;
+  if (last.use !== 'yes') {
+    const read = scaled(part, READ_EDGE), isShared = (over: Uint8Array): boolean => { const line = shrunk(over, part, read); return others.every((one) => isLineShared(read, line, shrunk(coverOf(one, area, part), part, read))); };
+    // Where a bite was filled, the line that had it counts too.
+    if (!others.length || !isShared(cover) || (fill.length > 0 && !isShared(before))) return last;
+    last = { ...again, ...withRimShared(again.report, how.thing) };
+  }
   const wrong = await lookAtWhole(small, shrunk(cover, part, small), how.thing, eye, signal);
   return wrong ? { ...last, use: 'look', say: [...last.say, `A close look at it says: ${wrong}`], report: { ...last.report, doubt: last.report.doubt + SAID } } : last;
 }
@@ -35,10 +45,12 @@ export async function settled(made: Kept, how: Finish, eye: CutEye | null, finis
 /** What the cut covers, in the part it was found in. */
 function coverOf({ left, pixels, top }: Kept, area: Finish['asked'], { height, width }: Size): Uint8Array {
   const out = new Uint8Array(width * height);
-  for (let y = 0; y < pixels.height; y += 1) for (let x = 0, to = (y + top - area.top) * width + left - area.left; x < pixels.width; x += 1) out[to + x] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
+  // One by another finder can lie partly outside of this part.
+  for (let y = Math.max(0, area.top - top), end = Math.min(pixels.height, area.top + height - top); y < end; y += 1) for (let x = Math.max(0, area.left - left), stop = Math.min(pixels.width, area.left + width - left); x < stop; x += 1) out[(y + top - area.top) * width + x + left - area.left] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
   return out;
 }
 function shrunk(cover: Uint8Array, from: Size, to: Size): Uint8Array {
+  if (from.width === to.width) return cover;
   const gray: Pixels = { width: from.width, height: from.height, data: new Uint8ClampedArray(cover.length * 4) };
   cover.forEach((value, p) => { gray.data[p * 4 + 3] = value; });
   const { data } = scaled(gray, Math.max(to.width, to.height));
