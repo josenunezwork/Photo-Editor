@@ -36,6 +36,8 @@ const GOES_ON = 0.45, GOES_ON_IN = 0.7, HELD_IN = 0.25, CLOSED = 0.12;
 const FLAT = 1.2;
 /** The step at the rim of a hole, in Lab: a gloss has none. */
 const PLAIN = 5;
+/** So near to the end of the photo, in pixels of the copy. */
+const FRAME = 3;
 /** A strip is at least this wide, as a share of the thing's long side. */
 const STRIP = 0.006;
 
@@ -65,8 +67,10 @@ export function spotsOf(photo: Pixels, cover: Uint8Array): Spots {
     const around: number[] = [], outer = labelComponents(on.map((value) => 1 - value), w, h, 4), outside = new Set(outer.components.filter(({ touchesFrame }) => touchesFrame).map(({ id }) => id));
     on.forEach((value, p) => { if (!value && p % 7 === 0 && off[p]! < 900 && outside.has(outer.labels[p]!)) around.push(off[p]!); });
     const other = Math.min(OTHER_MOST, Math.max(OTHER_LEAST, middle(Float32Array.from(around)) * NOISE));
+    // At the end of the photo nobody sees whether the thing goes on or its ground does: such a corner is no bite.
+    const isAtFrame = (p: number): boolean => { const x = p % w, y = (p - x) / w; return x < FRAME || y < FRAME || x >= w - FRAME || y >= h - FRAME; };
     // A hole that is not closed by the first half width still has the thing all round.
-    for (const { cells, rim } of parts(on.map((value, p) => Number(!value && off[p]! > other && off[p]! < 900 && (closed[p] || !outside.has(outer.labels[p]!)))))) if (cells.length > area * LEAST && rim.filter((p) => on[p]).length > rim.length * HELD) { const bite = spotOf('bite', cells, off); if (bite.step < bite.off * (bite.ends === null ? GOES_ON_IN : GOES_ON) && (bite.ends === null || bite.ends > Math.max(PLAIN, bite.step))) all.push(bite); }
+    for (const { cells, rim } of parts(on.map((value, p) => Number(!value && off[p]! > other && off[p]! < 900 && (closed[p] || !outside.has(outer.labels[p]!)))))) if (cells.length > area * LEAST && !cells.some(isAtFrame) && rim.filter((p) => on[p]).length > rim.length * HELD) { const bite = spotOf('bite', cells, off); if (bite.step < bite.off * (bite.ends === null ? GOES_ON_IN : GOES_ON) && (bite.ends === null || bite.ends > Math.max(PLAIN, bite.step))) all.push(bite); }
     const thin = Math.max(2, Math.round(long * STRIP / 2)), core = grown(Uint8Array.from(grown(on.map((value, p) => 1 - Number(value && off[p]! < SAME)), w, h, thin), (value) => 1 - value), w, h, thin), taken = new Set(all.flatMap((one) => one.cells));
     for (const { cells, rim } of parts(on.map((value, p) => Number(value && core[p])))) if (cells.length > area * LEAST && !cells.some((p) => taken.has(p))) {
       const isAtRim = rim.some((p) => !on[p]), spot = spotOf(isAtRim ? 'strip' : 'hole', cells, off);
