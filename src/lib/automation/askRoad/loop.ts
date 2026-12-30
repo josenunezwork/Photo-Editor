@@ -1,8 +1,8 @@
 /**
  * A wish with several steps, made step by step on one record (record.ts). First the list of what must be true at the end (goals.ts);
  * then a program for the goals of the next turn alone. What it makes is looked at and saved, and the next one starts from that and
- * never from the photo again. After each step all goals so far are checked anew. When the end shows a fault that an earlier step
- * made, the work goes back to the state before that step, once. A wish of one step, or one that a single program makes as well,
+ * never from the photo again. After each step all goals so far are checked anew. When a goal of an earlier step does not hold in
+ * the end, the work goes back to the state before that step, once. A wish of one step, or one that a single program makes as well,
  * goes down the plain road (road.ts).
  */
 import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
@@ -186,8 +186,8 @@ export async function takeLoop(job: LoopJob): Promise<LoopEnd> {
     await save(withKept(withStep(work, { kind: 'work', text: end.program, went: doubts.length ? 'doubtful' : 'good', said: doubts.map(({ why }) => why).join(' '), goals: now, spent: spent(), made: { files: [...pictures, ...along], holds } }), keptOf(memory)));
     if (!isLast) continue;
     ends.push({ end, state: work.now });
-    // A fault of an edge, or a goal of an earlier step that does not hold in the end, comes from that step: no other layout cures it.
-    const cause = [...marks.flatMap(({ goal, why }) => (goals[goal]!.turn < turn ? [{ goal, why }] : [])), ...doubts.flatMap(({ kind, why }) => { const goal = kind ? goals.findIndex((one) => one.work === 'thing') : -1; return goal < 0 || goals[goal]!.turn >= turn ? [] : [{ goal, why }]; })][0];
+    // A goal of an earlier step that does not hold in the end comes from that step: no other layout cures it. A remark on an edge does not send the work back: that edge was looked at when it was saved, and is told.
+    const cause = marks.find(({ goal }) => goals[goal]!.turn < turn);
     if (!cause || ends.length > 1 || work.left.steps < 2 || paid.isRefused) return finish();
     const made0 = work.steps.find((one) => one.made !== null && one.goals.includes(cause.goal))?.made, to = made0 === undefined || made0 === null ? 0 : stateOf(work, made0).from ?? 0;
     await save(withStep(goneBack(work, to), { kind: 'return', text: to.toString(), went: 'good', said: cause.why, goals: goals.flatMap((one, n) => (one.turn >= goals[cause.goal]!.turn ? [n] : [])), spent: NOTHING_SPENT }));
