@@ -37,3 +37,9 @@ it('leaves a thing upright that has long lines aslant and no square outline', ()
   expect(outlineAngle(lying(0, cloth))).toBeNull();
   expect(Math.abs(levelAngle(lying(0, cloth), 0))).toBeLessThan(10);
 });
+
+it('sets a whole photo straight that leans farther than was said, and turns none that has no straight lines', () => {
+  const wall: Shape = (x, y) => (Math.abs(y - 90) < 5 ? [90, 60, 40] : Math.abs(x + 40) < 45 && Math.abs(y + 30) < 60 ? [40, 60, 90] : [225, 220, 210]), balls: Shape = (x, y) => (Math.hypot(x - 30, y) < 60 ? [180, 60, 40] : [225, 220, 210]);
+  for (const degrees of [-8, 0, 3, 8]) expect(Math.abs(levelAngle(lying(degrees, wall), 0) + degrees), degrees.toString()).toBeLessThan(0.4);
+  expect(Math.abs(levelAngle(lying(0, balls), 0))).toBeLessThan(3);
+});

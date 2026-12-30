@@ -60,6 +60,14 @@ function middleAngle(points: readonly EdgePoint[], degrees: number): number {
   }
   return best.angle;
 }
+/** That pull to the named angle also holds a photo back that leans farther than was said. Looked at again from the angle found, up to REACH from the named one, it comes to rest; and there it stays only if it is found from SIDE degrees to both sides as well, for the edges in a photo without straight lines pull anywhere. */
+const TURNS = 5, RESTS = 0.3, SIDE = 3, SAME = 0.5;
+function settledAngle(points: readonly EdgePoint[], degrees: number): number {
+  const look = (from: number): number => finest(points, middleAngle(points, from)), first = look(degrees);
+  let now = first;
+  for (let turn = 1; turn < TURNS; turn += 1) { const next = look(now); if (Math.abs(next - degrees) > REACH || Math.abs(next - now) < RESTS) break; now = next; }
+  return Math.abs(now - first) < RESTS || [-SIDE, SIDE].every((by) => Math.abs(look(now + by) - now) < SAME) ? now : first;
+}
 
 function finest(points: readonly EdgePoint[], near: number): number {
   const finer = Array.from({ length: Math.round(STEP * 2 / FINE) + 1 }, (_, n) => { const angle = near - STEP + n * FINE; return { angle, much: together(points, angle) }; }).reduce((most, one) => (one.much > most.much ? one : most));
@@ -76,7 +84,7 @@ export function levelAngle(picture: Picture, degrees: number): number {
 }
 function lineAngle(picture: Picture, degrees: number, isAllRound: boolean): number {
   const points = edgePoints(checkedPicture(picture));
-  if (isWhole(picture)) return points.length ? finest(points, middleAngle(points, degrees)) : degrees;
+  if (isWhole(picture)) return points.length ? settledAngle(points, degrees) : degrees;
   let best = { angle: degrees, much: 0 };
   if (isAllRound && points.length) {
     const round = Array.from({ length: Math.round(HALFWAY * 2 / STEP) + 1 }, (_, n) => { const angle = n * STEP - HALFWAY; return { angle, much: together(points, angle) }; }), most = (some: typeof round): (typeof round)[number] => some.reduce((one, other) => (other.much > one.much ? other : one)), usual = round.map(({ much }) => much).sort((a, b) => a - b)[round.length >> 1]!, all = most(round);

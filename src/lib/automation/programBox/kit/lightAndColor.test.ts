@@ -146,3 +146,9 @@ it('takes a white part with the shade in its folds, and not the gray stripe besi
   for (const x of [5, 90, 126]) { const [r, , b] = at(made, x, 20); expect(b! - r!, `at ${x}`).toBeGreaterThan(50); }
   expect(at(made, 60, 140)).toEqual([120, 120, 120]);
 });
+
+it('says so when a place that was to be white is still gray', () => {
+  const said: string[] = [], lit = (light: number): Picture => fixLight(drawn((x) => (x < 30 ? [light, light - 4, light - 10] : [90, 60, 40])), { white: [2, 2, 28, 38] }, (words) => { said.push(words); });
+  lit(215); expect(said).toEqual([]);
+  lit(140); expect(said).toHaveLength(1); expect(said[0]).toMatch(/still gray.*newGround/u);
+});
