@@ -16,7 +16,7 @@ const EDGE = 700;
 /** The color a writer reads off a small picture may lie so far from the real one. */
 const SAID = 60, NEAR = 40, LEAST = 20, LARGER = 4, AS_NEAR = 1.75, NEAR_HUE = 0.4;
 /** A box is read off a small picture and seldom fits. The part is followed out of it, so far as this part of its longer side; and what is larger outside than in the box is no part but a ground. */
-const FOLLOWS = 0.5, SOFT = 2, /** From pixel to pixel its light changes no more than this; to a paler color of its own it does. */ STEP = 8;
+const FOLLOWS = 1, SOFT = 2, /** From pixel to pixel its light changes no more than this; to a paler color of its own it does. */ STEP = 8;
 /** A color with a hue: its pixels keep that hue in shade and gleam. So much of its strength they have at least; so far off the hue they lie at most, and so much more the stronger or the brighter they are. */
 const HUED = 26, STRENGTH = [0.12, 0.35] as const, OFF = 10, OFF_MORE = 0.3, BURNT = 250;
 /** Another shade of the asked color, and not a paler neighbor: at least so strong. */

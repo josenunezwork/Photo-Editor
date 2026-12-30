@@ -8,6 +8,7 @@ import { inset as insetOnCanvas, type Inset } from './layout';
 import { areas as areasOnCanvas, change as changeOnCanvas, checkedPicture, cut as cutOnCanvas, measure as measureOnCanvas, type Area, type Box, type Measured, type Picture } from './pictures';
 import { partOf as partIn, type Part } from './partOf';
 import { arrange as arrangeOnCanvas, evenThings, withAsked, type Thing } from './things';
+import { traced } from './traced';
 
 const atZero = (picture: Picture): Picture => ({ ...checkedPicture(picture), left: 0, top: 0 });
 
@@ -40,11 +41,14 @@ export function measure(picture: Picture, place?: PlaceIn): Measured & ReturnTyp
   if (from && found.box) { const x = Math.max(0, Math.round(from.left)), y = Math.max(0, Math.round(from.top)), { bottom, left, right, top } = found.box; return { ...found, box: { left: left + x, top: top + y, right: right + x, bottom: bottom + y }, ...colorsIn(some) }; }
   return { ...found, ...colorsIn(some) };
 }
-/** `place`: a box, or what cutOut or traced gave, which already lies where it lies on the canvas. */
+const isFourCorners = (place: Outline): boolean => place.length === 4 && [0, 1].every((c) => new Set(place.map((point) => point[c])).size === 2);
+/** `place`: a box, an outline, or what cutOut or traced gave, which already lies where it lies on the canvas. */
 export function partOf(photo: Picture, place: PlaceIn | Picture | null | undefined, color: string): Part {
   if (typeof color !== 'string') throw new Error("partOf(photo, place, '#e2702a') takes a photo, a place on it and the color of the part. For the whole photo as the place write null.");
   if (place === undefined || place === null) return partIn(photo, null, color);
   if ('data' in place) return partIn(photo, place, color);
+  // Four corners of a box are that box; another outline says what lies outside of it.
+  if (isList(place) && isOutline(place) && !isFourCorners(place)) return partIn(photo, traced(photo, 'the place', place), color);
   const { bottom, left, right, top } = boxOf(place);
   if (![left, top, right, bottom].every(Number.isFinite)) throw new Error('partOf(photo, place, color): the place is a box, seen(photo, [left, top, right, bottom]), or what cutOut or traced gave of this photo.');
   return partIn(photo, { left: left + photo.left, top: top + photo.top, right: right + photo.left, bottom: bottom + photo.top }, color);
