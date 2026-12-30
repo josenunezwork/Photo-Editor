@@ -67,7 +67,7 @@ export function askSetSays(groups: readonly AskSetDoubtGroup[], show: AskSetShow
 
 export const ASK_SET_DOUBT_COPY = {
   row: 'Photos to check',
-  others: 'Other reasons',
+  others: 'Other',
   showOnly: 'Shows only these photos',
   showAll: 'Shows all photos again',
   reason: (label: string, count: number) => `${label} ${countText(count)}`,
