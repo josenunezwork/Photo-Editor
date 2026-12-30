@@ -72,7 +72,7 @@ export function agyPainter(agy: Pick<AgyImageService, 'draw' | 'status'>, { call
         } }).then((outcome) => {
           // After `give` nothing here reaches the painter any more.
           if (outcome.kind === 'ok') { fail(told('The reply was lost.', { isPlan: true })); return; }
-          const { failure } = outcome, { dispatch, kind, message, reason } = failure, say = message === DEFAULT_IMAGE_FAILURE_MESSAGE ? 'Antigravity gave no picture.' : message;
+          const { failure } = outcome, { dispatch, kind, message, reason } = failure, say = reason ? GENERAL_IMAGE_SERVICE_FAILURE_COPY[reason] : message === DEFAULT_IMAGE_FAILURE_MESSAGE ? 'Antigravity gave no picture.' : message;
           // A picture sent without its check ends the wish's pictures; so does a refusal that other words do not mend.
           const isRefusal = reason === 'unchecked-send' || isImageQuotaRefusal(failure) || isImageNoRoomRefusal(failure) || kind === 'auth' || kind === 'model-unavailable';
           fail(told(say, { ...(dispatch === 'notSent' ? { notSent: true } : { isPlan: true }), ...(isRefusal ? { isRefusal: true } : {}) }));

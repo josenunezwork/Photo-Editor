@@ -163,6 +163,14 @@ it('asks no more once the image model draws nothing for anybody, and asks anew w
   expect(goingOn(memory).paid.refusal).toBeNull();
 });
 
+it('asks before pictures on the person\'s own plan, too, names no price, says how soft they come back, and counts what was sent', async () => {
+  const plans: PassPlan[] = [], spent: number[][] = [], paint = vi.fn(() => (paint.mock.calls.length > 1 ? Promise.reject(new NoAnswer('The engine cannot be reached any more.')) : Promise.resolve({ usd: 0 }))), memory = newMemory();
+  const mine = job({ memory, imagine: vi.fn(paying), ports: { paint, by: 'agy' } as never, photo: () => Promise.resolve({ width: 4096, height: 1024, data: new Uint8ClampedArray(4096 * 1024 * 4).fill(255) }), agree: (plan) => { plans.push(plan); expect(paint).not.toHaveBeenCalled(); return Promise.resolve(true); }, onSpent: (...all) => { spent.push(all); } });
+  await expect(runInPasses(TWO, mine)).rejects.toThrow();
+  expect(plans.map(({ aboutUsd, mostUsd, pictures }) => [aboutUsd, mostUsd, pictures.map(({ sharp }) => sharp)])).toEqual([[0, 0, [0.5, 1]]]);
+  expect([spent.at(-1), memory.paid.pictures]).toEqual([[0, 0], 2]);
+});
+
 it('tells what was paid apart from what is only guessed', async () => {
   const spent: number[][] = [], paint = vi.fn(() => (paint.mock.calls.length > 1 ? Promise.reject(new NoAnswer('It never came back.')) : Promise.resolve({ usd: 0.06 })));
   await expect(runInPasses(TWO, job({ imagine: vi.fn(paying), ports: { paint } as never, onSpent: (...all) => { spent.push(all.map((usd) => Math.round(usd * 100))); } }))).rejects.toThrow();

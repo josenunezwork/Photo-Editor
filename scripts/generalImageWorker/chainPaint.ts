@@ -133,7 +133,7 @@ async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPic
   // Never the signal of who asks: what has left is paid, so its reply is waited for and kept.
   try { reply = await send({ png, width, height, words, shape: ask.shape, key, whole: ask.whole === true, others: (ask.others ?? []).map((one) => encodeRgba8PngFastBytes({ width: one.width, height: one.height, data: bytesOf(one) })) }, new AbortController().signal); } catch (error) {
     const say = error instanceof Error ? error.message : String(error);
-    if (isRecord(error) && error.isPlan === true) throw Object.assign(lost(`${say} The picture question was sent through your Antigravity, so it may count in your plan; only a new attempt is sent.`, error), error.isRefusal === true ? { isRefusal: true } : {});
+    if (isRecord(error) && error.isPlan === true) throw error.isRefusal === true ? Object.assign(lost(say, error), { isRefusal: true }) : lost(`${say} It was sent through your Antigravity, so it may count in your plan.`, error);
     if (!isRecord(error) || error.notSent !== true) throw lost(`The picture question may have reached the model, but no reply came: ${say} It counts as paid; only a new attempt is sent.`, error);
     await rm(join(folder, `${key}.json`), { force: true });
     await syncFolder(folder);
