@@ -13,11 +13,6 @@ import {
 } from '@/lib/layer/layerAlign';
 import { layerMovedToOffset } from '@/lib/layer/layerQuad';
 
-import {
-  resolveAgentLayerHandleV1,
-  type AgentLayerBindingV1,
-  type AgentLayerHandleResolutionV1,
-} from '@/lib/automation/agent/agentDocumentGraph';
 import { AGENT_DOCUMENT_GRAPH_MAX_EDGE, AGENT_DOCUMENT_GRAPH_MAX_OFFSET, AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES } from '@/lib/automation/agent/agentDocumentGraphLimits';
 
 const OWN = Object.prototype.hasOwnProperty;
@@ -168,34 +163,6 @@ function graphRepresentableTransform(document: Document, layer: Layer): boolean 
     && layer.rotation <= AGENT_DOCUMENT_GRAPH_MAX_ROTATION_DEGREES * Math.PI / 180;
 }
 
-/**
- * Validates a DTO and resolves it to exactly the currently active opaque handle.
- * This is pure and deliberately carries only requested arguments; no goal text or
- * provider-controlled proof crosses into the history mutation.
- */
-export function buildAgentLayerTransformMutationPlanV1(
-  document: Document | null | undefined,
-  binding: AgentLayerBindingV1 | unknown,
-  input: unknown,
-): AgentLayerTransformMutationPlanV1 | AgentLayerHandleResolutionV1 | null {
-  const transform = parseAgentLayerTransformV1(input);
-  if (!document || !transform) return transform ? freeze({ ok: false as const, reason: 'document-missing' as const }) : null;
-  const bindingHandle = ownValue(binding, 'handle');
-  if (bindingHandle !== transform.layer) return freeze({ ok: false as const, reason: 'handle-invalid' as const });
-  const resolution = resolveAgentLayerHandleV1(document, binding);
-  if (!resolution.ok) return resolution;
-  const layer = transformableActiveRaster(document, resolution.layerId);
-  if (!layer) return freeze({ ok: false as const, reason: 'handle-invalid' as const });
-  // ADR 0012: the agent geometry surface is not extended to perspective. On a
-  // layer that already carries a quad, only set-position stays honest (translation
-  // commutes with the homography); rotate/center/align/fit/fill would either be
-  // ignored or would silently destroy a transform the operator built by hand, so
-  // they refuse through the closed vocabulary rather than growing a new reason code.
-  if (!agentLayerTransformAllowedOnQuadV1(layer, transform.operation)) return freeze({ ok: false as const, reason: 'handle-invalid' as const });
-  if ('target' in transform && transform.target === 'selection' && !document.selection?.bounds) return freeze({ ok: false as const, reason: 'handle-invalid' as const });
-  return freeze({ layerId: resolution.layerId, operation: transform.operation, transform });
-}
-
 export function agentLayerTransformAfterDocumentV1(before: Document, plan: AgentLayerTransformMutationPlanV1): Document | null {
   const layer = transformableActiveRaster(before, plan.layerId);
   if (!layer) return null;
@@ -228,15 +195,4 @@ export function agentLayerTransformAfterDocumentV1(before: Document, plan: Agent
     && next.size.w === layer.size.w && next.size.h === layer.size.h) return before;
   // Do not call updateLayer: commitDocumentChange is the sole revision bump.
   return { ...before, layers: before.layers.map((candidate) => candidate.id === layer.id ? next : candidate) };
-}
-
-export function agentLayerTransformHistoryLabelV1(input: AgentLayerTransformV1): string {
-  if (input.operation === 'set-position') return 'Move Layer';
-  if (input.operation === 'rotate') return 'Rotate Layer';
-  if (input.operation === 'center') return input.target === 'canvas' ? 'Center Layer in Canvas' : 'Center Layer in Selection';
-  if (input.operation === 'align') return input.target === 'canvas' ? 'Align Layer' : 'Align Layer to Selection';
-  if (input.operation === 'anchor') return input.target === 'canvas' ? 'Snap Layer to Canvas' : 'Snap Layer to Selection';
-  return input.operation === 'fit'
-    ? input.target === 'canvas' ? 'Fit Layer to Canvas' : 'Fit Layer to Selection'
-    : input.target === 'canvas' ? 'Fill Layer to Canvas' : 'Fill Layer to Selection';
 }
