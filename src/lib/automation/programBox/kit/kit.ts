@@ -135,6 +135,8 @@ export class Layer {
   get width(): number { return this.box.right - this.box.left; }
   get height(): number { return this.box.bottom - this.box.top; }
 
+  /** Its lines break by themselves at the side of a box. */
+  get isBoxOfWords(): boolean { return this.facts.text?.shapeType === 'box'; }
   get text(): string | null { return this.facts.text ? records.wordsIn(this.record) : null; }
   private get styles() { const { text } = this.facts; return text ? [text.style, ...(text.styleRuns ?? []).map(({ style }) => style)].filter((style) => style !== undefined) : []; }
   get fonts(): string[] { return [...new Set(this.styles.flatMap(({ font }) => font?.name ?? []))]; }

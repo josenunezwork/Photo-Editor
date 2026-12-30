@@ -7,9 +7,10 @@ import type { ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult } from '@/lib
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { groupsOf, isPicture, MANY, MOST_SEEN, movesInWords, namesOf, numbersFor, sourcesOf, touchedBy } from '@/lib/automation/programBox/manyNames';
+import { leftOverIn } from '@/lib/automation/programBox/leftOver';
 import type { SeenPicture } from './programTask';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
-import { asData, beginningOf, signsOf } from '@/lib/automation/programBox/seenWords';
+import { asData, beginningOf, CAREFUL, signsOf } from '@/lib/automation/programBox/seenWords';
 
 export interface Look { readonly words: string; readonly pictures: readonly SeenPicture[] }
 type Read = (name: string) => Promise<ProgramBoxGiven | null>;
@@ -32,6 +33,7 @@ async function look({ jpeg, port, signal }: LookTools, files: readonly string[],
 /** `each`: every one of a few photos as a picture of its own, for a writer that reads places off them. */
 export const lookAtFiles = (tools: LookTools, files: readonly string[], each = false): Promise<Look> => look(tools, files, each ? 'await showGiven({each: true});' : 'await showGiven();', tools.readFile);
 
+const isTable = (name: string): boolean => /\.(?:csv|tsv|txt)$/iu.test(name);
 const isPhotoshop = (name: string): boolean => /\.ps[db]$/iu.test(name), endingOf = (name: string): string => /\.[^./]+$/u.exec(name)?.[0] ?? '';
 
 /** The given Photoshop file these bytes are: the one it was made of, or, when no name tells that, any of a few. A file nobody changed is written back byte for byte, whatever its new name. */
@@ -85,12 +87,18 @@ export async function lookAtOutcome(tools: LookTools, given: readonly string[], 
   }
   const touched = touchedBy(results, given), left = given.filter(name => !touched.has(name));
   if (results.length > 0 && left.length > 0) said.push(`Nothing new was made of${left.length > MANY ? ` (${left.length.toString()})` : ''}: ${namesOf(left, 200)}.`);
+  // Only a list that is there as words: names come from it or they do not.
+  const names = results.flatMap(one => ((one.kind === 'move' || one.kind === 'picture') && answer?.did === 'done' ? [{ name: one.name, from: one.kind === 'move' ? one.from : comesFrom(one.name) }] : [])), ours: string[] = [];
+  if (names.length > 0 && left.some(isPicture)) for (const name of given.filter(isTable).slice(0, 4)) {
+    const file = await tools.readFile(name), sign = file && 'bytes' in file ? leftOverIn({ name, text: new TextDecoder().decode(file.bytes) }, names, left, answer?.say) : null;
+    if (sign) ours.push(`${CAREFUL}${sign}`);
+  }
   return {
     // The signs stand at the end of what the box tells, so what the app adds comes before them.
     words: [
       answer ? `It ran to its end. It answered ${JSON.stringify(answer)}.` : 'It ended without `answer`, so nothing it made is kept.',
       printed ? `It printed:\n${asData(printed)}` : '',
-      results.length > 0 ? `What came out, compared by program with what was given:\n${[asData(said.join('\n')), seen.words].filter(Boolean).join('\n')}` : 'It made no file and changed nothing.',
+      results.length > 0 ? `What came out, compared by program with what was given:\n${[asData(said.join('\n')), seen.words, ...ours].filter(Boolean).join('\n')}` : 'It made no file and changed nothing.',
     ].filter(Boolean).join('\n'),
     pictures: seen.pictures,
   };

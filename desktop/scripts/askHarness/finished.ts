@@ -6,7 +6,8 @@ import { sourcesOf } from '@/lib/automation/programBox/manyNames';
 import type { Picture } from '@/lib/automation/programBox/kit/pictures';
 import { makeCommands } from '@/lib/automation/programBox/kit/commands';
 import type { Doc } from '@/lib/automation/programBox/kit/kit';
-import { bothOf, difference, drawn, sheetOf, smaller } from '@/lib/automation/programBox/kit/looks';
+import { bothOf, difference, drawn } from '@/lib/automation/programBox/kit/looks';
+import { sheetOf, smaller } from '@/lib/automation/programBox/kit/sheet';
 import { filesIn, readGiven } from './wishFolder';
 
 /** More than these are not looked at one by one; that is said, never passed over. */
