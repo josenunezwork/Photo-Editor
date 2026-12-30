@@ -146,4 +146,6 @@ it('lets each foot touch its own shadow, the one farther back too, with no gray 
   const animal = painted(300, 400, (x, y) => [200, 140, 140, Number(y < (x < 100 ? 350 : x < 200 ? 200 : 400))]), shade = kit().shadow(animal), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
   expect([alpha(40, 351) > 60, alpha(250, 401) > 60]).toEqual([true, true]);
   expect(alpha(40, 390)).toBeLessThan(5);
+  // It fades out inside of its own picture and is cut off nowhere.
+  expect(Math.max(...Array.from({ length: shade.width }, (_, x) => Math.max(pixel(shade, x, 0)[3]!, pixel(shade, x, shade.height - 1)[3]!)))).toBeLessThan(3);
 });

@@ -162,7 +162,7 @@ export function shadow(thing: Named, { on, strength = 0.5, toRight = 0.3 }: { re
   inRange(strength, 0, 1, 'shadow(thing, {strength})'); inRange(toRight, -2, 2, 'shadow(thing, {toRight})');
   if (on !== undefined && on !== 'floor' && on !== 'wall') throw new Error(`shadow(thing, { on }) takes 'floor' or 'wall', not ${String(on)}.`);
   if (on === 'wall') return wallShadow(thing, strength, toRight);
-  const foot = lowest(thing), soft = Math.max(3, Math.round(Math.max(width, height) * 0.025)), room = soft * 4, lean = Math.round(Math.abs(toRight) * height * 0.5), across = width + lean + room * 2, up = Math.round(height * FLAT) + room, down = up + room, from = room + (toRight < 0 ? lean : 0), wide = new Float32Array(across * down), near = new Float32Array(across * down);
+  const foot = lowest(thing), soft = Math.max(3, Math.round(Math.max(width, height) * 0.025)), room = soft * 4, lean = Math.round(Math.abs(toRight) * height * 0.5), across = width + lean + room * 2, /* A foot farther back throws its shadow as far as the foremost, from higher up. */ up = Math.round(height * (FLAT + BACK)) + room, down = up + room, from = room + (toRight < 0 ? lean : 0), wide = new Float32Array(across * down), near = new Float32Array(across * down);
   const ground = floorUnder(data, width, height, foot);
   for (let column = 0; column < width; column += 1) {
     const stands = Math.round(ground[column]!), floor = up - foot + stands;

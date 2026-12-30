@@ -24,7 +24,7 @@ shadow; and a cut that had lost half a rim was used because one look at its outl
    all of it lay at the foremost foot, and a heel or a hind leg hung in the air.
 7. **What leaned in the given photo may lean.** The look at the finished picture called a boot that leans on its fellow a fault,
    and the next program wanted to buy a picture that bends it. A real float is still named (5 of 5 looks). An added
-   label may no longer cover a corner of the thing or another thing half: that was asked of words alone.
+   label or panel may no longer cover a part of a thing: that was asked of words alone.
 8. **A bought outline takes in all that the free look saw,** also where the program's box ended inside of the thing. A corner
    was cut off before, and paid for.
 
