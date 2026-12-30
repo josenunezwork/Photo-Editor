@@ -3,7 +3,7 @@
  * comes back because the hole ended before it. What the model changed on from the hole belongs to the hole: another
  * color, or sharp wood where the photo is soft; else a hard line shows where the hole ended.
  */
-import { stepsTo } from '@/lib/automation/askChain/maskReport';
+import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 
 /** Of 255, meant over a small window: past this it is another thing and not another grain. */
 const LEAST = 16, MOST_LEAST = 28;

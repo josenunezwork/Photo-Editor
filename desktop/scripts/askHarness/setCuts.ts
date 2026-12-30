@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { sized } from '@/lib/automation/askChain/picture';
+import { coverAt } from '@/lib/automation/askSet/coverAt';
 
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
 
@@ -33,11 +33,8 @@ export function cutterIn(folder: string): Cutter {
         const part = `${path}.${process.pid.toString()}.tmp`;
         writeFileSync(part, out); renameSync(part, path);
       }
-      const kept = readFileSync(path), w = kept.readUInt32LE(0), h = kept.readUInt32LE(4), gray = new Uint8ClampedArray(w * h * 4);
-      for (let p = 0; p < w * h; p += 1) { gray.fill(kept[8 + p]!, p * 4, p * 4 + 3); gray[p * 4 + 3] = 255; }
-      const large = sized({ width: w, height: h, data: gray }, { width, height }), cover = new Uint8Array(width * height);
-      for (let p = 0; p < cover.length; p += 1) cover[p] = large.data[p * 4]!;
-      return cover;
+      const kept = readFileSync(path);
+      return coverAt({ width: kept.readUInt32LE(0), height: kept.readUInt32LE(4), alpha: kept.subarray(8) }, { width, height });
     },
     close: () => { model?.close(); },
   };

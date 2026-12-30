@@ -1,5 +1,5 @@
 /** Separate patches of a mask, and the things that lie beside a hole. */
-import { stepsTo } from './maskReport';
+import { stepsTo } from './stepsTo';
 
 const SOLID = 128, NEAR = 4;
 

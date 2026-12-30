@@ -91,7 +91,7 @@ export const ASK_SET_REVIEW_COPY = {
   headerCounts: (counts: AskSetReviewCounts, stopped = 0, notSent = 0) => {
     const needYou = (counts.waitingOnAnswer ?? 0) + counts.edgeChecks + counts.subjectChoices + counts.scenes
       + counts.unavailable + stopped + notSent;
-    const ready = Math.max(0, counts.drafts - counts.edgeChecks);
+    const ready = Math.max(0, counts.drafts - (counts.edgeDrafts ?? counts.edgeChecks));
     const line = [
       ...(ready ? [`${ready} ready`] : []),
       ...(needYou ? [`${needYou} ${needYou === 1 ? 'needs' : 'need'} you`] : []),

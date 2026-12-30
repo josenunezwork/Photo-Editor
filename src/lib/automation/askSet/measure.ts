@@ -1,6 +1,6 @@
 /** Code measures what makes a set: where the product lies and how large, the ground, the shadow, the color of the light. The same for a given photo and for a finished one, so that before and after can be compared. */
 import { boxOf, scaled } from '@/lib/automation/askChain/picture';
-import { stepsTo } from '@/lib/automation/askChain/maskReport';
+import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 
 import type { Pixels, Rgb, SetFacts, Size } from './types';
 

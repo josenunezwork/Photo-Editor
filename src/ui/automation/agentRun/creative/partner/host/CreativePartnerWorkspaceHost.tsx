@@ -43,7 +43,7 @@ import { isCableRemovalRequest } from '@/lib/command/cableRemovalRequest';
 import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';
 import { hasCableProbe } from '@/ui/canvas/findSpecksState';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';
-import { projectPhotoSelection, projectPhotoSelectionRevision, selectProjectReviewPhotos, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { projectPhotoSelection, projectPhotoSelectionRevision, subscribeProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY, askProjectSaveLine } from './askProjectCopy';
 import type { AskProjectExportPlan } from './AskProjectExport';
@@ -67,6 +67,7 @@ import { keptAskLook, type KeptAskLook } from '@/ui/automation/agentRun/creative
 import { ASK_SET_HEADER_COPY, ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { isMatchPhotoToOthersRequest, readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { ASK_COMPOSER_COPY } from '@/ui/automation/agentRun/creative/partner/askComposerCopy';
+import { AskAimLine, useAskAimWords } from '@/ui/automation/agentRun/creative/partner/AskAimLine';
 import { startsNewAskSet } from '@/ui/automation/agentRun/creative/partner/askSetProjectScope';
 import { askReuseTabsScope, askSetAsksOverDrafts, askSetHandlesWords, routeWordsOverOpenSet, usableSetRequest } from './askSetWordRouting';
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
@@ -75,6 +76,7 @@ import { useAskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/
 import { carryOutInPlace, namesALayer, NOTHING_TO_DROP } from '@/ui/automation/agentRun/creative/partner/askInPlace';
 import { tapHears } from '@/ui/automation/agentRun/creative/partner/askTapHears';
 import { useAskHand } from '@/ui/automation/agentRun/creative/partner/useAskHand';
+import { useSetRun } from '@/ui/automation/agentRun/setRun/useSetRun';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { readGeneralImageRouteOfferBlocker } from '@/ui/automation/agentRun/generalImage/generalImageRouteOffer';
@@ -2278,24 +2280,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     askSet, text, hasOpenDocument: currentDocumentId !== null, singlePhotoInEditor,
     availableSetCount: Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount),
   });
-  /** Measures the photos the scope line names, selects the ones that look that way and drafts only those. */
+  const photosMeant = (onDevice = true) => resolveAskSetTargets({ words: 'auto', onDevice, facts: readAskSetBindingFacts(), via: 'typed', remembered: askSet.rememberedScope() });
   const startSetOnPhotosThatLook = (looks: AskSetSubset, intent: AskSetCompiledIntent, reply: AskSetReplyHandler) => {
-    const { project: photosProject, photos } = resolveAskSetTargets({ words: 'auto', onDevice: true, facts: readAskSetBindingFacts(), via: 'typed', remembered: askSet.rememberedScope() });
+    const { project: photosProject, photos } = photosMeant();
     if (!photosProject) { reply(PHOTO_TRIAGE_COPY.noProject, false); return; }
     const turn = conversation.generation;
-    reply(ASK_SET_REVIEW_COPY.measuringLooks, false);
-    void import('@/ui/projects/projectTriageReview').then(module => module.photosThatLook(photosProject.id, looks, photos.map(photo => photo.id))).then(found => {
-      if (!mounted.current) return;
-      if (conversation.generation !== turn) { reply(ASK_SET_REVIEW_COPY.measuringEnded, false); return; }
-      if (found.ids.length === 0) { reply(PHOTO_TRIAGE_COPY.answer(looks, [], found.measured)!, false); return; }
-      askSet.forgetScope();
-      selectProjectReviewPhotos(photosProject.id, found.ids);
-      void askSet.startSetDraft(intent, reply);
-    }).catch(() => { if (mounted.current) reply(PHOTO_TRIAGE_COPY.failed, false); });
+    void import('./startSetMatch').then(module => module.startSetThatLooks({ project: photosProject, refIds: photos.map(photo => photo.id), looks, reply, here: () => mounted.current, current: () => conversation.generation === turn, start: () => { askSet.forgetScope(); void askSet.startSetDraft(intent, reply); } }));
   };
   /** Measures the photos the scope line names and drafts what each one needs to look like the others. */
   const startSetToMatch = ({ match, other }: Extract<AskProjectSetWords, { kind: 'match' }>, words: string, reply: AskSetReplyHandler) => {
-    const { project: photosProject, photos } = resolveAskSetTargets({ words: 'auto', onDevice: true, facts: readAskSetBindingFacts(), via: 'typed', remembered: askSet.rememberedScope() });
+    const { project: photosProject, photos } = photosMeant();
     if (!photosProject) { if (other) void askSet.startSetDraft(other, reply); else reply(PHOTO_TRIAGE_COPY.noProject, false); return; }
     const turn = conversation.generation, current = () => mounted.current && conversation.generation === turn;
     void import('./startSetMatch').then(module => module.startSetMatch({ project: photosProject, refIds: photos.map(photo => photo.id), match, words, other, current,
@@ -2326,6 +2320,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     putAway: () => { const live = sessionRef.current; if (live && dropOpenDraft(live)) return true; setFailure(ASK_TAKE_BACK_COPY.dropDraftFailed); return false; },
     canReturn: () => discardedDraft.held() !== null, bringBack: () => bringBackDraft() !== null, isReturning: () => restoringRef.current,
   });
+  const setRun = useSetRun(() => photosMeant(false));
   const askInput: typeof onInput = (input, scopeSettled, expectedSession) => {
     localFrameAttempt.current?.abort();
     // Words that mean an added image, with none to go, stay in the box.
@@ -2335,6 +2330,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (input.type === 'submit' || input.type === 'steer') {
       if (tapHears(input.text)) { changeDraft({ text: '', context: null }); return { code: 'accepted' as const }; }
       if (hand.hears(input.text)) return { code: 'accepted' as const };
+      if (setRun.hears(input.text, askSet.view.open && !askSet.view.settled && askSet.draftCounts().drafts > 0, () => recordSetSubmission(input.text))) return { code: 'accepted' as const };
       if (currentDocumentId && !projectScopeId && !generalImageOpen && dropsTheDraft(input.text)) {
         if (view?.currentDraft == null || view.publication === 'committed') { recordSetSubmission(input.text)(NOTHING_TO_DROP, false); return { code: 'accepted' as const }; }
         changeDraft({ text: '', context: null }); return askInput({ type: 'dismiss-preview' });
@@ -2353,7 +2349,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         return;
       }
       if (isHoldWhy(input.text)) { answerHoldWhy(input.text); return; }
-      if (askSet.hearWhich(input.text, () => recordSetSubmission(input.text, true))) return { code: 'accepted' as const };
+      if ([askSet.hearAimed, askSet.hearWhich].some(hear => hear(input.text, () => recordSetSubmission(input.text, true)))) return { code: 'accepted' as const };
       if (projectWorkspace && askProjectExportRequest(input.text)) { requestProjectExport(input.text); return; }
       if (input.type === 'submit' && projectWorkspace?.thread && reviseProjectLook(input.text)) return { code: 'accepted' as const };
       if (isNonPhotoRequest(input.text)) return onInput(input, scopeSettled, expectedSession);
@@ -2973,7 +2969,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const setRequest = setRequestFor(draft.text);
   const draftSetWords = draft.text.trim() ? projectSetWords(draft.text) : null;
   const reuseTabsScope = askReuseTabsScope(askPhotoReuseRequest(draft.text), documentTabsCount, singlePhotoInEditor, askSet.view.open && !askSet.view.settled);
-  const setOnGrid = askSet.view.open && askSet.view.onGrid === true;
+  const setOnGrid = askSet.view.open && askSet.view.onGrid === true, aimWords = useAskAimWords();
   // Words the live set does not take start a new one, so they never read as a change to the drafts on the grid. Without
   // the image engine its words start nothing.
   const setReplacesDrafts = setOnGrid && !askSet.view.settled && setRequest !== null && (generalImageTasksAvailable || setRequest.engineStepWords === null)
@@ -3287,7 +3283,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       {hostStatusInConversation ? null : hostStatusNotice}
       {documentWorkspace.batchControls}
       <AskExperience {...askHostHooks} onGoBack={goBackToNamedStep} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        handTurn={hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} displayInterrupted={displayLost} findingProduct={findingProduct}
+        handTurn={setRun.turn ?? hand.turn} discardedDraft={hand.discarded ?? askHostHooks.discardedDraft} acknowledged={hand.running ?? (acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null)} checkingPhoto={checking && currentDocumentName !== null} displayInterrupted={displayLost} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,
@@ -3399,13 +3395,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }),
           project: hostStatusInConversation && hostStatusNotice ? <>{hostStatusNotice}{projectWorkspace?.controls(keptUndo.available && !undone)}</> : projectWorkspace?.controls(keptUndo.available && !undone), engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: engineStatusShown ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
-          setScope: setScopeShown || askSet.which ? <Suspense fallback={null}><AskSetScopeLine which={askSet.which} onWhich={askSet.answerWhich} request={setRequest} looks={draftSetWords?.kind === 'looks' ? draftSetWords.looks : null} tabsReuse={reuseTabsScope} changesDrafts={setOnGrid && !askSet.view.settled && !startsNewAskSet(setRequest) && !setReplacesDrafts} replacesDrafts={setReplacesDrafts ? askSet.draftCounts().drafts : 0}
+          setScope: aimWords ? <AskAimLine /> : setScopeShown || askSet.which ? <Suspense fallback={null}><AskSetScopeLine which={askSet.which} onWhich={askSet.answerWhich} request={setRequest} looks={draftSetWords?.kind === 'looks' ? draftSetWords.looks : null} tabsReuse={reuseTabsScope} changesDrafts={setOnGrid && !askSet.view.settled && !startsNewAskSet(setRequest) && !setReplacesDrafts} replacesDrafts={setReplacesDrafts ? askSet.draftCounts().drafts : 0}
             sample={startsNewAskSet(setRequest) || setReplacesDrafts ? null : askSet.sample} preparing={askSet.preparing} rememberedScope={askSet.rememberedScope} forgetScope={askSet.forgetScope}
             onTryOne={() => {
               const request = setRequestFor(draft.text);
               if (request) askSet.startSetDraft(request, recordSetSubmission(draft.text, request.engineStepWords === null), true);
             }} onFinishSample={askSet.finishSample} /></Suspense> : null,
-          setPlaceholder: setOnGrid && !askSet.view.settled ? ASK_COMPOSER_COPY.placeholderDrafts : listedPhotos > 0 ? ASK_COMPOSER_COPY.placeholderListed(listedPhotos) : undefined,
+          setPlaceholder: aimWords ? aimWords : setOnGrid && !askSet.view.settled ? ASK_COMPOSER_COPY.placeholderDrafts : listedPhotos > 0 ? ASK_COMPOSER_COPY.placeholderListed(listedPhotos) : undefined,
           submitLabel: draftHasWords ? askSubmitLabel({ route: submitRoute, needsAnswer: false, steer: false, engineOpen: submitRoute === 'engine' ? askSendEngineTargetFor(draft.text) : undefined }) : undefined,
           engineEstimate: routeLine === null ? null : <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span data-ask-route-line="true" className="inline-block pl-[13px] text-muted">{routeLine}</span>{routeLineEngine && engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div>,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={input => onInput(input)} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="group mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden"><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-[var(--mo-exit)] ease-pro group-open:rotate-90 motion-reduce:transition-none"><path d="M6 3.75L10.25 8L6 12.25" /></svg>{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageThreadContext.Provider value={engineThreadSeat}><GeneralImageTaskEntry onExportKept={exportEngineKept} exportKeptEnabled={engineExportCommandEnabled && !askOwnKeptRow} onOpenEngineDoor={engineStatusShown ? () => setEngineDoorOpenRequest(value => value + 1) : undefined} onKept={result => {

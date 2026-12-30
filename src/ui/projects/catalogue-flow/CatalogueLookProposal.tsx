@@ -486,7 +486,7 @@ function LookChips({ chips, disabled, onChip }: {
  * right the look in one line and one button that uses it on every photo. It has no text field: Ask is where a
  * change is typed. The one-click changes wait behind Adjust, as a second row.
  */
-export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onMakeShopReady, onNotNow, suspended = false, adopt = null, leftAloneCount = 0, inStripLine = null, leftAloneIds, onLookUsed, modelReady, modelQuestion = null, quiet = false }: {
+export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onMakeShopReady, onNotNow, suspended = false, resting = false, adopt = null, leftAloneCount = 0, inStripLine = null, leftAloneIds, onLookUsed, modelReady, modelQuestion = null, quiet = false }: {
   /** Photos are selected and the selection bar holds the page's filled button, so this strip's takes the quiet fill. */
   readonly quiet?: boolean;
   readonly project: LibraryProject;
@@ -506,6 +506,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   readonly onNotNow: () => void;
   /** The full dialog is open over the page: the panel stays mounted, out of sight, so its settings and results wait for it. */
   readonly suspended?: boolean;
+  /** Ask is working on this project's photos: nothing is tried here meanwhile. */
+  readonly resting?: boolean;
   /** Settings left in the dialog when it closed without saving; the panel takes them and tries them (`id` makes each one new). */
   readonly adopt?: { readonly id: number; readonly settings: HandBuiltMethodSettings } | null;
   /** Photos the person left out of this look. The primary then counts only the photos it runs on and drops "All". */
@@ -516,7 +518,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   readonly leftAloneIds?: ReadonlySet<string>;
   readonly onLookUsed?: (lookMethodId: string) => void;
 }) {
-  const proposal = useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, suspended, ...(modelReady === undefined ? {} : { modelReady }) });
+  const proposal = useCatalogueLookProposal({ project, onStarted, onAvailability, onTrying, leftAloneIds, onLookUsed, suspended, resting, ...(modelReady === undefined ? {} : { modelReady }) });
   const { adoptSettings } = proposal;
   useEffect(() => { if (adopt) adoptSettings(adopt.settings); },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one adoption per dialog close.

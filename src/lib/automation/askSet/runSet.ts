@@ -154,7 +154,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     for (const [name, { made: { facts } }] of made) if (!facts) out.set(name, 'the product is not where it should be');
     return out;
   };
-  const seen = await look([...made.keys()]), odd = oddOnes();
+  const seen = await look(ready.filter((name) => made.has(name))), odd = oddOnes();
   for (const [name, { bad, ok, see }] of seen) if (!ok && bad >= 2) toMend.set(name, see);
   for (const [name, why] of odd) if (!toMend.has(name)) toMend.set(name, why);
   goesOn();
@@ -176,7 +176,7 @@ export async function runSet({ files, lists, words }: SetJob, page: string, port
     const one = await run(program, name);
     if (one.made) made.set(name, one); else { second.set(name, one.why); back(name); }
   }
-  const redone = again.filter((name) => !second.has(name)), seenAgain = await look(redone), oddNow = oddOnes();
+  const redone = files.filter((name) => again.includes(name) && !second.has(name)), seenAgain = await look(redone), oddNow = oddOnes();
   for (const name of redone) {
     const now = seenAgain.get(name)!, before = seen.get(name), was = first.get(name);
     // The one with less wrong counts, not the newer one.

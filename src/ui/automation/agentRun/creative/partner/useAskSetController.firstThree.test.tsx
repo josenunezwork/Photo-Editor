@@ -13,8 +13,14 @@ import { renderHookStrict } from './testing/renderStrict';
 import { useAskSetController } from './useAskSetController';
 import { useDeferredAskSet } from './useDeferredAskSet';
 
+const reads = vi.hoisted(() => ({ now: 0, most: 0 }));
 vi.mock('@/lib/library/projectDocumentAccess', () => ({ loadProjectDocuments: async () => ({
-  loadProjectDocumentComposite: async () => ({ width: 20, height: 20, data: new Uint8Array(1600).fill(120) }),
+  loadProjectDocumentComposite: async () => {
+    reads.most = Math.max(reads.most, reads.now += 1);
+    await new Promise(resolve => setTimeout(resolve, 2));
+    reads.now -= 1;
+    return { width: 20, height: 20, data: new Uint8Array(1600).fill(120) };
+  },
   projectSnapshotStorageHeadroom: async () => Infinity,
   projectDocumentToFile: vi.fn(),
 }) }));
@@ -52,6 +58,16 @@ describe('a wish over ten photos or more', () => {
     await vi.waitFor(() => expect(result.current.view.tiles).toHaveLength(11));
     expect(result.current.view.tiles.some(({ id }) => id === out)).toBe(false);
     expect(result.current.view.sample).toBeUndefined();
+  });
+  it('drafts the rest two at a time, each photo once and in its place', async () => {
+    open(12);
+    const { result } = renderHookStrict(() => useAskSetController({ actions: null }));
+    await act(() => result.current.startSetDraft(read('make them brighter')));
+    reads.most = 0;
+    await act(async () => { await result.current.handleFollowUp('go on', () => vi.fn()); });
+    await vi.waitFor(() => expect(result.current.view.tiles.filter(({ status }) => status === 'ready')).toHaveLength(12));
+    expect(reads.most).toBe(2);
+    expect(result.current.view.tiles.map(({ ordinal }) => ordinal)).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
   });
   it('changes nothing after Stop, and asks nothing under ten photos', async () => {
     open(12);

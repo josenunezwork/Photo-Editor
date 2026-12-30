@@ -3,7 +3,7 @@
  * the old color beside it, the old ground on the rim of a cut-out, a strip along a side. A sign is no verdict: it says
  * where to look. What the given picture shows at the same place already is no sign.
  */
-import { stepsTo } from '@/lib/automation/askChain/maskReport';
+import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { apart, boxOf } from '@/lib/automation/askChain/picture';
 import { places } from '@/lib/automation/askChain/shown';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';

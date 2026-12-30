@@ -15,6 +15,9 @@ import { ASK_SET_KEEP_SETTLE_MS, askSetKeepFocusOwed, oweAskSetKeepFocus, payAsk
 import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, askSetTileWord, hostAskSetGrid, subscribeAskSetGrid,
   askSetHiddenDrafts, publishShownGridPhotos, type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
 import { ASK_SET_GRID_COPY } from './askSetGridCopy';
+import { askSetOnly } from './askSetDoubts';
+import { useAskSetDoubts } from './useAskSetDoubts';
+import { aimAskSet } from './askSetAim';
 import { GHOST as ASK_GRID_GHOST, PRIMARY as ASK_GRID_PRIMARY } from './projectButtonStyles';
 import { useCatalogueQuickExport } from './catalogue-flow/useCatalogueQuickExport';
 import { projectDeliverableDocuments, quickExportScopeKind, withoutCulledRejects } from './projectDeliverableDocuments';
@@ -413,6 +416,7 @@ const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('
 const CatalogueNeedYouRuns = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueNeedYouRuns')).CatalogueNeedYouRuns }), PROJECT_STATUS_BAND_COPY.checksSurface, 'inline');
 const CatalogueRunningDetails = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueRunningDetails }), PROJECT_STATUS_BAND_COPY.runSection, 'inline');
 // The suggested look is loaded only on a project with photos and no look; it shares the authoring code with the dialog.
+const AskSetDoubtRow = retryableSurface(async () => ({ default: (await import('@/ui/projects/ask-set-lazy/AskSetDoubtRow')).AskSetDoubtRow }), ASK_SET_GRID_COPY.region, 'inline');
 const CatalogueLookProposal = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueLookProposal')).CatalogueLookProposal }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
 /** Details' two sections about the newest run, and the left-alone line: each loads with the project-methods chunk. */
 const RunSummary = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/RunDetails')).RunSummary }), PROJECT_STATUS_BAND_COPY.runSection, 'inline');
@@ -667,7 +671,7 @@ function AskSetGridBar({ set, results, shownIds, before, notice = null, noticeKe
 }) {
   const keeping = set.keepingAll, undoing = Boolean(set.undoingAll), busy = keeping || undoing;
   const hiddenDrafts = useMemo(() => askSetHiddenDrafts(results, shownIds), [results, shownIds]);
-  const line = set.preparing ? ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length)
+  const line = set.preparing ? ASK_SET_GRID_COPY.preparingCheck(ASK_SET_GRID_COPY.preparing(set.preparedCount, set.tiles.length), results.toCheck)
     : undoing && set.undoProgress ? ASK_SET_GRID_COPY.undoing(set.undoProgress.done, set.undoProgress.total)
     : keeping && set.keepProgress ? ASK_SET_GRID_COPY.keeping(set.keepProgress.done, set.keepProgress.total) : askSetBarLine(results, set.label, hiddenDrafts);
   // Nothing ticked: Keep All ticks every draft and keeps them. Some ticked: it keeps those and reads "Keep N".
@@ -1251,21 +1255,22 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // The project whose look proposal is folded: Ask drafts on the grid fold it, until Show or until the drafts are
   // gone (kept or discarded), when it opens again by itself. It used to stay folded for good after a Discard.
   const [lookFoldedFor, setLookFoldedFor] = useState<string | null>(null);
-  const askedHere = askSet !== null;
+  const askedHere = askSet !== null || askGridBridge.live === project.id;
+  const { groups: askGroups, show: askShow, choose: setAskShown } = useAskSetDoubts(project.id, askResults, askedHere);
   useEffect(() => { setLookFoldedFor(askedHere ? project.id : null); }, [askedHere, project.id]);
   const lookFolded = lookFoldedFor === project.id;
   const resultGrid = useMemo(() => {
     if (triageResult) return null;
     if (askSet && askOrderFrom) {
-      const askOrder = askSetGridOrder(visibleDocuments, ref => ref.id, askSet.tiles, askOrderFrom);
-      if (resultGridShown(askOrder)) return askOrder;
+      const askOrder = askSetGridOrder(visibleDocuments, ref => ref.id, askSet.tiles, askOrderFrom, askSet.preparing);
+      if (resultGridShown(askOrder)) return askSetOnly(askOrder, ref => ref.id, askOrderFrom, askShow);
     }
     const order = resultGridOrder({ photos: visibleDocuments, idOf: ref => ref.id, states: photoResolvedStates, runOrdinal: resultRunOrdinal });
     if (!resultGridShown(order)) return null;
     // Results a remembered choice made come first among the ready ones; the first row still takes its spot checks out.
     const ready = usualChoiceFirst(order.ready, ref => ref.id, remembered.touchedRefIds);
     return ready === order.ready ? order : { ...order, ready, order: [...order.pinned, ...ready, ...order.rest] };
-  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askOrderFrom, remembered.touchedRefIds]);
+  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askOrderFrom, askShow, remembered.touchedRefIds]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const nameNumbers = useMemo(() => sameNameNumbers(gridDocuments), [gridDocuments]);
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
@@ -3665,6 +3670,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       },
       versionsOpen: ref => versionsPopover?.projectId === project.id && versionsPopover.refId === ref.id,
       otherDetailsOpen: ref => photoDetailsRefId !== null && photoDetailsRefId !== ref.id,
+      showProduct: ref => { const result = askResults?.byRef.get(ref.id); if (result) askSet?.onInspect?.(result.tileId); },
       retryDraft: ref => { const result = askResults?.byRef.get(ref.id); if (result) askSet?.onRetry?.(result.tileId); },
       setAside: ref => { if (!setAside.setAside(ref)) actions?.showToast(SET_ASIDE_COPY.notSaved, 'error'); },
     };
@@ -3699,7 +3705,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const askResult = askResults?.byRef.get(ref.id);
     const askDraft = askResult?.state === 'ready' ? askResult : null;
     // An Ask draft shows as the tile's preview; held Before drops it, so the tile shows its original.
-    const lookState = askResult && askResult.state !== 'none' ? (askDraft && holdingOriginals ? 'none' : askResult.state) : photoResolvedStates.get(ref.id) ?? 'none';
+    const lookState = askResult?.doubt && !askResult.included && !(askDraft && holdingOriginals) ? 'needs-check' : askResult && askResult.state !== 'none' ? (askDraft && holdingOriginals ? 'none' : askResult.state) : photoResolvedStates.get(ref.id) ?? 'none';
     const tileThumbnail = askDraft ? (holdingOriginals ? null : askDraft.afterUrl) : projectUnsavedSessionPreview(ref, session);
     const isPlaceholder = ref.source.kind === 'placeholder';
     // Revision counts belong only to the exact project/ref captured by this live document.
@@ -3729,7 +3735,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         triageReason={firstRow.captions.get(ref.id) ?? triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
         edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
-        offerSetAside={!askResult && setAside.offered(ref.id)} offerRetry={askResult?.note === 'failed'}
+        offerSetAside={!askResult && setAside.offered(ref.id)} offerRetry={askResult?.note === 'failed'} offerProduct={askResult?.canPoint === true && askSet?.preparing !== true}
         lookStateWord={askResult ? askSetTileWord(askResult, lookState === 'none' ? null : projectLookStateWord(lookState))
           : lookState !== 'none' && setAside.inEveryRun.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined} lookStateDetail={askResult?.keepNote?.full}
         fixKind={askResult ? undefined : photoFixKinds.get(ref.id)}
@@ -4448,8 +4454,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {importSummaryOnPage ? <div className="mt-2 overflow-hidden rounded-panel" data-project-import-summary="true">{importNotice}</div> : null}
       <ProjectShopReadyLine projectId={project.id} onShow={() => setShopReady({ projectId: project.id, refIds: [], start: false })} />
       {/* One stage band between the toolbar and the photos; what the old strips carried sits in its Details. */}
-      {askSet && askResults ? <AskSetGridBar set={askSet} results={askResults} shownIds={shownPhotoIds} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
+      {askSet && askResults ? <><AskSetGridBar set={askSet} results={askResults} shownIds={shownPhotoIds} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
         notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)} />
+        {askGroups.length > 0 ? <Suspense fallback={<div className="mt-1.5 h-7" />}><AskSetDoubtRow groups={askGroups} show={askShow} busy={askSet.preparing || askSet.keepingAll || Boolean(askSet.undoingAll)}
+          onShow={setAskShown} onReview={askSet.onReview} onSay={refIds => { aimAskSet({ projectId: project.id, refIds }); openHubAskEntry(__AGENT_RUNS__, project.id); }} /></Suspense> : null}</>
         : shopReadyInBand ? null : <ProjectStatusBand model={stageModel} batch={exportBatch} before={resultGrid ? { held: holdingOriginals, onHold: setShowOriginals } : null}
           notice={selection.markNotice} noticeKey={selection.markNoticeId} onNoticeDone={() => selection.clearMarkNotice(selection.markNoticeId)}
           primaryDisabledReason={shopReadyRefusal ?? (working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL : null)} quickExport={quickExport}
@@ -4557,7 +4565,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div> : null}
 
       {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
-      {lookProposalShown && lookFolded && !productsOpen ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
+      {lookProposalShown && lookFolded && !productsOpen && askGridBridge.live !== project.id ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
         <p className="min-w-0 flex-1">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
         <button className={SECONDARY}
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
@@ -4566,7 +4574,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onGone={forgetStart} onTry={(startLook, opener) => { rememberDialogOpener(opener); setMethodsOpen({ reviewJobId: null, startLook }); }} project={project} /> : null}
       <ProjectQualityChoiceLazy project={project} />
       {/* The look stays where it is while photos are selected, or the grid would move under the pointer at the first one. The selection bar then holds the one filled button. */}
-      {lookProposalShown ? <div {...(keepingDrafts || shopReadyRunning ? { inert: '' } : {})} hidden={lookFolded || productsOpen}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null || productsOpen || shopReadyRunning} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {lookProposalShown ? <div {...(keepingDrafts || shopReadyRunning ? { inert: '' } : {})} hidden={lookFolded || productsOpen}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null || productsOpen || shopReadyRunning || askGridBridge.live === project.id} resting={askGridBridge.live === project.id} adopt={lookProposalAdopt} onTrying={setLookTrying}
         modelReady={modelAsk.ready} quiet={selection.ids.size > 0}
         modelQuestion={modelAsking ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} quiet={selection.ids.size > 0} /></Suspense> : null}
         onAvailability={available => {

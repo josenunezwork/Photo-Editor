@@ -17,6 +17,7 @@ import { ASK_SET_GRID_COPY, ASK_SET_SCOPE_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { carrySetWords, FIRST_THREE_COPY, readFirstThreeAnswer } from './pickFirstThree';
 import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
+import { publishAskSetLive } from '@/ui/projects/askSetGridBridge';
 import {
   askSetProjectLookCandidates,
   askSetProjectLookSamples,
@@ -31,6 +32,7 @@ import { sameWords, abortEngineRuns, compileTileOperations, engineTaskWorking } 
 import { useAskSetSession } from './useAskSetSession';
 import { useAskSetFollowUps } from './useAskSetFollowUps';
 import { useAskSetInspection } from './useAskSetInspection';
+import { useAskSetOwnWish } from './useAskSetOwnWish';
 import { holdsKeptTile, useAskSetKeepUndo } from './useAskSetKeepUndo';
 import { registerLiveAskSetKeepAll } from './askSetKeepAllBatch';
 import { useAskSetSourceReads, useAskSetPreparation } from './useAskSetPreparation';
@@ -159,6 +161,7 @@ export function useAskSetController(options: {
     bindingRef,
     boundProjectId,
     boundSetStays,
+    waitsElsewhere,
     settleAt,
     preparingRef,
     markPreparing,
@@ -577,6 +580,8 @@ export function useAskSetController(options: {
     tiles: tilesRef.current,
   }), [engineRepliesRunningRef, engineRunning, keepingAll, open, pendingReferenceRef, preparingRef, sample, tilesRef, undoingAll]);
 
+  /** A Keep that finds the person elsewhere ends itself; the set goes with it only when it may not wait for them. */
+  const retireUnlessWaiting = useCallback(() => { if (!waitsElsewhere()) retire(); }, [retire, waitsElsewhere]);
   const {
     undoSingleTileInternal,
     keepTile,
@@ -592,7 +597,7 @@ export function useAskSetController(options: {
     keptRecordsRef,
     internalMapRef,
     actionsRef,
-    retire,
+    retire: retireUnlessWaiting,
     resolveLiveTileSource,
     oldSetWritable,
     commitTiles,
@@ -699,6 +704,7 @@ export function useAskSetController(options: {
   const {
     handleFollowUp,
     takesWords,
+    adjustOnly,
   } = useAskSetFollowUps({
     answerFirstThree: text => answerFirstThreeRef.current(text),
     tilesRef,
@@ -733,9 +739,14 @@ export function useAskSetController(options: {
     captureReply,
     isSettled: isSettledNow,
   });
+  /** A sentence about the photos chosen on the grid: they get a wish of their own inside this set. */
+  const { hearAimed } = useAskSetOwnWish({ open, projectId, intent, setIntent, tilesRef, internalMapRef, prepContextRef, prepAbortRef, commitTiles, isTileFrozen, refuseWhileBusy, markPreparing, prepareSetTile, adjustOnly });
   /** A new set; runPreparation calls beginSetLifecycleEvent, as every path into it does. */
   const startSetDraft = runPreparation;
   const [gridHold, setGridHold] = useState(false);
+  /** The person asked for this set in Ask's own review instead of on the grid; a new set starts on the grid again. */
+  const [reviewedKey, setReviewedKey] = useState<number | null>(null);
+  const inReview = reviewedKey === setKey;
   const startSetDraftHeld = useCallback((...args: Parameters<typeof runPreparation>) => {
     setGridHold(true);
     return startSetDraft(...args);
@@ -996,6 +1007,7 @@ export function useAskSetController(options: {
   // The one scope watcher (useAskSetScope): retires a set that no longer belongs where the person is.
   const { outOfScope } = useAskSetScopeWatcher(askSetScope, {
     open, intent, retire, scopeRef, setScope, settled,
+    mayWait: !engineRunning && !engineStarted && engineRepliesRunning === 0 && !tiles.some(tile => tile.engineTaskOpen || tile.engineDraft),
     viewWork: keepingAll || undoingAll || Boolean(inspection?.loading) || tiles.some(tile => tile.busyAction !== null),
   });
 
@@ -1044,10 +1056,11 @@ export function useAskSetController(options: {
   // to point at and the 100% view still need the review. `gridHold` keeps a new set off the grid for one commit, so
   // the deferred host, which marked it live and off the grid when the request started, hears the change.
   const gridBridge = useSyncExternalStore(subscribeAskSetGrid, askSetGridSnapshot, askSetGridSnapshot);
-  const onGrid = open && !gridHold && !sample?.three && scope !== 'tabs' && intent !== null && askSetGridHosted(projectId, gridBridge)
+  const onGrid = open && !gridHold && !inReview && !sample?.three && scope !== 'tabs' && intent !== null && askSetGridHosted(projectId, gridBridge)
     && !askSetNeedsPanel({ tiles, inspection, engineRunning: engineRunning || engineRepliesRunning > 0, engineStarted });
   useLayoutEffect(() => { if (gridHold && open) setGridHold(false); }, [gridHold, open]);
-  const gridLabel = intent?.summaryLabel ?? '';
+  // Once some photos have a wish of their own, no one label is true of all of them.
+  const gridLabel = intent?.photoWishes ? '' : intent?.summaryLabel ?? '';
   const { liveBatches, undoAllCount } = useMemo(() => {
     const byId = new Map<string, { count: number; seq: number }>();
     for (const tile of tiles) {
@@ -1091,8 +1104,11 @@ export function useAskSetController(options: {
   const publication = useMemo<AskSetGridPublication | null>(() => onGrid && projectId ? {
     projectId, label: gridLabel, tiles, preparing, preparedCount: askSetPreparedCount(tiles), keepingAll, keepProgress,
     undoingAll, undoProgress, undoAllCount,
-    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onUndoAll: () => { void undoAll(); }, onDiscard: close, onStop: stop, onRetry: retryTile,
-  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, undoingAll, undoProgress, undoAllCount, toggleChecked, keepAll, undoAll, close, stop, retryTile]);
+    onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onUndoAll: () => { void undoAll(); }, onDiscard: close, onStop: stop, onRetry: retryTile, onInspect: id => { void inspectTile100(id); }, onReview: () => setReviewedKey(setKey),
+  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, undoingAll, undoProgress, undoAllCount, toggleChecked, keepAll, undoAll, close, stop, retryTile, inspectTile100, setKey]);
+  // The page rests its own suggestions while a set is being tried or drafted: both would cut out the same photos.
+  const liveProjectId = open && !settled && scope !== 'tabs' ? projectId : null;
+  useEffect(() => { publishAskSetLive(liveProjectId); return () => publishAskSetLive(null); }, [liveProjectId]);
   const publishedRef = useRef<AskSetGridPublication | null>(null);
   useLayoutEffect(() => {
     if (publication) publishAskSetGrid(publication);
@@ -1170,11 +1186,21 @@ export function useAskSetController(options: {
     enginePhotoAsShown,
     requeueEngineTile,
     handleFollowUp,
-    takesWords,
+    takesWords: (text: string, singlePhotoOpen = false) => !waitsElsewhere() && takesWords(text, singlePhotoOpen),
+    hearAimed: (text: string, record: () => AskSetReplyHandler) => !waitsElsewhere() && hearAimed(text, record),
+    /** What to say to a new wish while this set waits in another project with work in it; null when it does not wait. */
+    waitingLine: (): string | null => {
+      const { drafts, total } = countAskSetOutcomes(tilesRef.current);
+      return !waitsElsewhere() || !drafts && !preparing ? null
+        : ASK_SET_GRID_COPY.waitsIn(projectObj?.name ?? '', preparing ? { done: askSetPreparedCount(tilesRef.current), total } : null, drafts);
+    },
+    /** Back from Ask's own review to the grid; null where the set is not in it by the person's choice, or has no grid to go to. */
+    onShowOnGrid: inReview && askSetGridHosted(projectId, gridBridge) ? () => setReviewedKey(null) : null,
     /** The unkept drafts a new set would discard, and the kept photos it would leave. */
-    draftCounts: () => { const { drafts, kept } = countAskSetOutcomes(tilesRef.current); return { drafts, kept }; },
-    keepTile,
-    keepAll,
+    draftCounts: () => { const { drafts, kept } = countAskSetOutcomes(waitsElsewhere() ? [] : tilesRef.current); return { drafts, kept }; },
+    // A Keep begins only beside its own project; one already under way goes on while the person looks elsewhere.
+    keepTile: async (tileId: string) => { if (!waitsElsewhere()) await keepTile(tileId); },
+    keepAll: async () => { if (!waitsElsewhere()) await keepAll(); },
     undoAll,
     undoTile,
     toggleChecked,

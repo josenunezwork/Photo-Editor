@@ -1,6 +1,6 @@
 /** A mask from an image model: it makes everything around a thing one flat color, and where that color is, the thing is not. The pixels stay those of the photo. */
 import { patches } from './ground';
-import { stepsTo } from './maskReport';
+import { stepsTo } from './stepsTo';
 import type { Pixels } from './types';
 
 export type Key = 'green' | 'magenta';

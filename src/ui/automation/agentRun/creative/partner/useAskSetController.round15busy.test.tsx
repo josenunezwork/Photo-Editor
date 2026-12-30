@@ -13,6 +13,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import * as saveProjectEditMod from '@/ui/projects/saveProjectEdit';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
+import { aimAskSet } from '@/ui/projects/askSetAim';
 import { useAskSetController } from './useAskSetController';
 
 // Round 15 (orchestrator, agy Carbon review 2 finding 3): every public action of the controller is classified, and
@@ -56,7 +57,7 @@ beforeEach(() => {
   rememberProjectPhotoSelection('project', ['photo-1']);
   vi.stubGlobal('URL', class extends URL { static createObjectURL() { return 'blob:preview'; } static revokeObjectURL() {} });
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); aimAskSet(null); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 type Controller = ReturnType<typeof useAskSetController>;
 
@@ -70,6 +71,10 @@ const SET_CHANGING = {
   enginePhotoAsShown: c => c.enginePhotoAsShown('photo-2'),
   requeueEngineTile: c => c.requeueEngineTile('photo-2', 'make every photo brighter'),
   handleFollowUp: c => c.handleFollowUp('make them all warmer'),
+  hearAimed: c => {
+    aimAskSet({ projectId: 'project', refIds: ['photo-2'] });
+    c.hearAimed('just crop them square', () => () => undefined);
+  },
   keepTile: c => c.keepTile('photo-2'),
   keepAll: c => c.keepAll(),
   undoTile: c => c.undoTile('photo-1'),
@@ -91,10 +96,11 @@ const LIFECYCLE = ['startSetDraft', 'stop', 'stopFirstThree', 'close', 'retire']
  * Reading only: the view, the 100% inspection, the preview-shown mark, the Keep fidelity choice and the way to the
  * project's Looks… dialog change no photo. The remembered scope only decides which photos a later request covers.
  * `takesWords` and `draftCounts` answer the host's scope line and its Discard Drafts question; `enginePress` and
- * `enginePhotoGone` only whether a press still stands and its photo has gone.
+ * `enginePhotoGone` only whether a press still stands and its photo has gone. `waitingLine` says where a set left behind
+ * waits, and `onShowOnGrid` only moves the review back to the grid.
  */
 const VIEW_ONLY = ['view', 'markEnginePreviewPresented', 'inspectTile100', 'closeInspection', 'setFidelity', 'openProjectLooks', 'rememberedScope', 'forgetScope',
-  'takesWords', 'draftCounts', 'enginePress', 'enginePhotoGone'] as const;
+  'takesWords', 'draftCounts', 'enginePress', 'enginePhotoGone', 'waitingLine', 'onShowOnGrid'] as const;
 
 async function keepInFlight() {
   const finish = { open: () => undefined as void };

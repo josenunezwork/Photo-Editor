@@ -79,6 +79,9 @@ export function useDeferredAskSet(options: {
   const which = asked && here.kind === 'project' && here.projectId === asked.projectId ? asked : null;
   const startSetDraft = useCallback((intent: AskSetCompiledIntent, onReply?: AskSetReplyHandler, firstOnly?: boolean, only?: AskSetExactPhotos) => {
     setWhich(null);
+    // Drafts waiting in another project are not thrown away by a wish made here: the line says where they are.
+    const waiting = controllerRef.current?.waitingLine();
+    if (waiting && onReply) { onReply(waiting, false); return; }
     setState({ open: true, onGrid: false, settled: false });
     setProgress(null);
     setScopeLabel(null);
@@ -116,6 +119,8 @@ export function useDeferredAskSet(options: {
    * approval. Resolves false when the press started nothing (the set says why), so the offer can be pressed again.
    */
   const repeatKeptFix = useCallback((plan: AskProjectRepeatPlan, onReply?: AskSetReplyHandler) => new Promise<boolean>(settle => {
+    const waiting = controllerRef.current?.waitingLine();
+    if (waiting && onReply) { onReply(waiting, false); settle(false); return; }
     setState({ open: true, onGrid: false, settled: false });
     setProgress(null);
     setScopeLabel(null);
@@ -129,12 +134,13 @@ export function useDeferredAskSet(options: {
   // Until a first request loads the controller nothing is remembered, so a plain request follows the selection.
   const rememberedScope = useCallback(() => controllerRef.current?.rememberedScope() ?? null, []);
   const forgetScope = useCallback(() => { controllerRef.current?.forgetScope(); }, []);
+  const hearAimed = useCallback((text: string, record: () => AskSetReplyHandler) => controllerRef.current?.hearAimed(text, record) ?? false, []);
   const takesWords = useCallback((text: string, singlePhotoOpen = false) => controllerRef.current?.takesWords(text, singlePhotoOpen) ?? false, []);
   const draftCounts = useCallback(() => controllerRef.current?.draftCounts() ?? { drafts: 0, kept: 0 }, []);
   const finishSample = useCallback(() => { controllerRef.current?.finishSample(); }, []);
   return {
     askSet: { view: { open, onGrid, settled }, status: progress?.status ?? null, preparing: progress?.preparing ?? false, scopeLabel,
-      which, answerWhich, hearWhich, sample, ranOnDevice, takesWords, draftCounts, startSetDraft, finishSample, rememberedScope, forgetScope, repeatKeptFix, handleFollowUp, close: () => controllerRef.current?.close() },
+      which, answerWhich, hearWhich, hearAimed, sample, ranOnDevice, takesWords, draftCounts, startSetDraft, finishSample, rememberedScope, forgetScope, repeatKeptFix, handleFollowUp, close: () => { if (!controllerRef.current?.waitingLine()) controllerRef.current?.close(); } },
     surface: request ? <Suspense fallback={null}><AskSetRuntime {...options} request={request} bind={bind} onOpenChange={onOpenChange} onStatusChange={onStatusChange} onScopeLabelChange={setScopeLabel} onSampleChange={setSample} onRanOnDeviceChange={setRanOnDevice} /></Suspense> : null,
   };
 }

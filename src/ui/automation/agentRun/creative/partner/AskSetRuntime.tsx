@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { groupEngineSendSink } from '@/lib/automation/project/groupEngine/groupSendRecord';
 import { photoDeliveryHeadWitness } from '@/lib/library/projectDeliveryLedger';
+import { SHOW_THREE_FROM } from '@/lib/automation/agent/creativePartner/chooseFirstThree';
 import { registerUnloadGuard } from '@/lib/platform/unloadGuard';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -92,7 +93,11 @@ export function AskSetRuntime(props: {
     || view.engineRunning
     || view.tiles.some(tile => tile.engineTaskOpen === true || (tile.engineDraft === true && tile.status === 'ready'))
   );
-  useEffect(() => (engineUnloadGuarded ? registerUnloadGuard(() => true) : undefined), [engineUnloadGuarded]);
+  // Drafts of a large set live in this window only, also while the person looks at another project: closing it asks first.
+  const manyDrafts = view.open && view.tiles.length >= SHOW_THREE_FROM && view.settled !== true
+    && (view.preparing || view.keepingAll || view.tiles.some(tile => tile.status === 'ready' && tile.afterUrl !== null && !tile.skipped));
+  const unloadGuarded = engineUnloadGuarded || manyDrafts;
+  useEffect(() => (unloadGuarded ? registerUnloadGuard(() => true) : undefined), [unloadGuarded]);
   const onGrid = view.onGrid === true;
   const settled = effectiveOpen && view.settled === true;
   reported.current = { id: request.id, open: effectiveOpen, onGrid, settled, say: onOpenChange };
@@ -124,7 +129,7 @@ export function AskSetRuntime(props: {
   // Hiding the review must not lose the words typed on a photo, so what holds them stays.
   return <AskSetTileCorrections set={controller} engineCost={props.engineCost}
     group={!group.locked ? null : group.card?.phase === 'rest-sending' ? 'rest' : 'first'}>{!props.visible || !inScope ? null : <AskSetReviewSurface view={view} engineCost={props.engineCost} inline={props.inline}
-    onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
+    onShowOnGrid={controller.onShowOnGrid} onToggleChecked={controller.toggleChecked} onKeepTile={id => { void controller.keepTile(id); }}
     onKeepAll={() => { void controller.keepAll(); }} onGoOn={controller.finishSample} onStopFirstThree={controller.stopFirstThree}
     onChangeWish={() => { const words = view.intent?.originalText ?? ''; controller.close(); props.onChangeWish?.(words); }} onUndoAll={() => { void controller.undoAll(); }} onToggleSkipTile={group.locked ? () => undefined : controller.toggleSkipTile}
     onRetryTile={controller.retryTile} onSendTileToEngine={controller.sendTileToEngine}

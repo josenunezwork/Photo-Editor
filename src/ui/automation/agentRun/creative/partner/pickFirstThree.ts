@@ -93,6 +93,7 @@ const WHY: Readonly<Record<FirstThreeReason, string>> = {
   'least-color': 'Among the least colorful',
   'other-shape': 'Another shape than most',
   'unlike-others': 'Unlike the other two',
+  'easy': 'Likely an easy one',
 };
 
 export const FIRST_THREE_COPY = {

@@ -4,7 +4,7 @@
  * is taken from there. Never its pixels.
  */
 import { coverFrom, keyFor } from '@/lib/automation/askChain/keyed';
-import { stepsTo } from '@/lib/automation/askChain/maskReport';
+import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { wholePart } from '@/lib/automation/askChain/part';
 import { cut, sized, whole, within } from '@/lib/automation/askChain/picture';
 import { EDGE, outlined, roomy, view } from '@/lib/automation/askChain/shown';

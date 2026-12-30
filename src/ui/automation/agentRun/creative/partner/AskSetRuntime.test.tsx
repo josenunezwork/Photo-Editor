@@ -9,6 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { askProjectRepeatFix } from './askProjectRepeatFix';
 import { AskSetRuntime } from './AskSetRuntime';
+import type { useAskSetController } from './useAskSetController';
 
 vi.mock('@/lib/library/projectDocumentAccess', () => ({
   loadProjectDocuments: async () => ({
@@ -154,6 +155,26 @@ describe('AskSetRuntime project binding', () => {
 });
 
 describe('AskSetRuntime after-Keep repeat', () => {
+  it('asks before the window closes on the unkept drafts of a large set, also from another project, and not once they are gone', async () => {
+    const large: LibraryProject = { ...projectA, documents: Array.from({ length: 12 }, (_, i) => ({ ...projectA.documents[0]!, id: `l-${i}`, title: `L ${i}`, source: { kind: 'snapshot' as const, tileDocumentId: `l-tile-${i}` } })) };
+    useLibraryStore.setState({ projects: [large, projectB] });
+    const bind = vi.fn();
+    const asksFirst = () => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; };
+    const set = () => bind.mock.calls.map(([controller]) => controller as ReturnType<typeof useAskSetController> | null).filter(Boolean).at(-1)!;
+    render(<AskSetRuntime request={{ id: 91, intent: readAskSetRequest('Make it warmer', { hasOpenDocument: false, availableSetCount: 12 })! }} actions={null} visible engineCost={null}
+      onReply={vi.fn()} bind={bind} onOpenChange={vi.fn()} onStatusChange={vi.fn()} onScopeLabelChange={vi.fn()} />);
+    await waitFor(() => expect(set().view.sample?.three).toBeTruthy());
+    await waitFor(() => expect(set().view.preparing).toBe(false));
+    expect(asksFirst()).toBe(false);
+    act(() => { set().finishSample(); });
+    await waitFor(() => expect(set().view.tiles.filter(tile => tile.status === 'ready')).toHaveLength(12));
+    expect(asksFirst()).toBe(true);
+    act(() => { useLibraryStore.setState({ hubProjectId: projectB.id }); useAgentWorkspaceStore.getState().openHubProjectAsk(projectB.id); });
+    expect(asksFirst()).toBe(true);
+    act(() => { set().close(); });
+    expect(asksFirst()).toBe(false);
+  });
+
   it('a repeat request drafts exactly the plan\'s photos, once, and a re-render with the same request starts nothing', async () => {
     hub.opened = [];
     const plan = askProjectRepeatFix({ projectId: projectA.id, jobId: 'job', keptRefId: 'a-1', reason: 'overlay-text',

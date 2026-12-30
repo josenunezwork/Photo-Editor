@@ -1286,7 +1286,7 @@ it('binds 100% inspection and point repair to the prepared source revision and r
   expect(result.current.view.tiles[0]?.note).toBe(ASK_SET_COPY.changed);
 });
 
-it('retires a retained project set review when the target project changes and refuses Keep across projects', async () => {
+it('lets a project set wait when the target project changes, and refuses a Keep pressed across projects', async () => {
   storage.available = Infinity;
   const projectB: LibraryProject = {
     id: 'project-b',
@@ -1331,9 +1331,18 @@ it('retires a retained project set review when the target project changes and re
 
   expect(visit).not.toHaveBeenCalled();
   expect(apply).not.toHaveBeenCalled();
-  expect(result.current.view.open).toBe(false);
-  expect(result.current.view.projectId).toBeNull();
-  expect(result.current.view.tiles).toHaveLength(0);
+  // It is drawn nowhere and hears nothing over there, and a new wish is told where the drafts are.
+  expect(result.current.view.outOfScope).toBe(true);
+  expect(result.current.takesWords('make #2 cooler')).toBe(false);
+  expect(result.current.waitingLine()).toBe(`Ask still has 3 drafts in ${project.name}. Keep or discard them there first.`);
+
+  await act(async () => {
+    useLibraryStore.setState({ hubProjectId: project.id });
+    useAgentWorkspaceStore.getState().openHubProjectAsk(project.id);
+  });
+  expect(result.current.view.outOfScope).toBe(false);
+  expect(result.current.waitingLine()).toBeNull();
+  expect(result.current.view.tiles.map(tile => tile.status)).toEqual(['ready', 'ready', 'ready']);
 });
 it('tracks live grid selection edits and prepares only the remaining selected photo', async () => {
   const fivePhotos: LibraryProject = {

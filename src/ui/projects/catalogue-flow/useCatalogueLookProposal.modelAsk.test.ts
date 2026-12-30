@@ -141,6 +141,21 @@ describe('live reset when photos are edited or undone on the grid', () => {
     return { hook, onAvailability };
   }
 
+  it('tries nothing while Ask works on the photos, and begins the interrupted try again after', async () => {
+    mocks.adjusted = false;
+    mocks.step = { kind: 'try' };
+    const project = makeProject(0);
+    const hook = renderHook(({ resting }) => useCatalogueLookProposal({ project, onStarted: vi.fn(), onAvailability: vi.fn(), resting }), { initialProps: { resting: true } });
+    await waitFor(() => expect(hook.result.current).toBeTruthy());
+    expect(mocks.tryOnSamples).not.toHaveBeenCalled();
+    hook.rerender({ resting: false });
+    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(1));
+    hook.rerender({ resting: true });
+    await waitFor(() => expect(mocks.cancelPendingTrial).toHaveBeenCalledTimes(1));
+    hook.rerender({ resting: false });
+    await waitFor(() => expect(mocks.tryOnSamples).toHaveBeenCalledTimes(2));
+  });
+
   it('resets authoring settings, sizing state, and samples after 5/12 edits, 10/12 edits, and Undo All', async () => {
     const { hook } = await mountTried(0, ['p0', 'p1', 'p2']);
 
