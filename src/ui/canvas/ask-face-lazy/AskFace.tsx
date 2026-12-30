@@ -139,7 +139,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
   const choose = (chosen: readonly File[]) => { setTrouble(chosen.length > PROGRAM_BOX_LIMITS.files ? PROGRAM_BOX_COPY.tooMany(PROGRAM_BOX_LIMITS.files) : null); if (chosen.length > 0 && chosen.length <= PROGRAM_BOX_LIMITS.files) setFiles(namedApart(chosen).files); };
   if (!host) return null;
 
-  const did = now.did.length > 0 ? now.did.join(' ') : live.line, count = now.keeps ? now.keeps.filter(key => key === null || !left.has(key)).length : live.tiles.filter(({ is, name }) => is === 'made' && !left.has(name)).length, /** An answer in words: there is nothing to keep or to lose. */ isOnlySaid = now.keeps?.length === 0, /** Nothing of it lies on the photo. */ isFiles = hasTable || (now.keeps !== null && now.keeps.length > 0 && !now.keeps.includes(null)), field = (label: string, button: string, act: () => void) => (
+  const did = now.did.length > 0 || now.isEarly ? now.did.join(' ') : live.line, count = now.keeps ? now.keeps.filter(key => key === null || !left.has(key)).length : live.tiles.filter(({ is, name }) => is === 'made' && !left.has(name)).length, /** An answer in words: there is nothing to keep or to lose. */ isOnlySaid = now.keeps?.length === 0, /** Nothing of it lies on the photo. */ isFiles = hasTable || (now.keeps !== null && now.keeps.length > 0 && !now.keeps.includes(null)), field = (label: string, button: string, act: () => void) => (
     <div className="flex items-center gap-2 rounded bg-inset py-1 pl-2.5 pr-1">
       <input aria-label={label} className={FIELD} data-ask-face-first={phase === 'asks' || undefined} maxLength={500} onChange={event => setReply(event.target.value)} onKeyDown={enter(act)} placeholder={label} value={reply} />
       <button className={reply.trim() === '' ? BUTTON_SECONDARY : BUTTON_ASK} disabled={reply.trim() === ''} onClick={act} type="button">{button}</button>
@@ -184,7 +184,7 @@ export function AskFace({ added: firstAdded = null, at, begun = null, firstFiles
           <button aria-disabled={saving !== null || undefined} className={BUTTON_SECONDARY} onClick={() => void keep()} type="button">{saving ? saving : isFiles ? (run.current?.intoProject ? COPY.keepIn(count) : COPY.save(count)) : COPY.keep}</button>
           <button className={BUTTON_SECONDARY} data-ask-face-first="true" onClick={() => run.current?.stop()} title={COPY.stopCheck} type="button">{COPY.stop}</button>
         </div>
-        <div className={`${SMALL} flex items-center gap-2 text-secondary`}><EnergyMark view={energyView('working')} /><p className="min-w-0 flex-1" role="status">{COPY.stillChecked} <span className="[overflow-wrap:anywhere]">{line.line}</span></p></div>
+        <div className={`${SMALL} flex items-center gap-2 text-secondary`}><EnergyMark view={energyView('working')} /><p className="min-w-0 flex-1" role="status">{COPY.stillChecked} <span className="[overflow-wrap:anywhere]">{live.line}</span></p></div>
         {trouble ? <p className="text-[13px] leading-[18px]" role="alert">{trouble}</p> : null}
       </> : phase === 'works' ? (
         <div className="flex items-center gap-2.5">
