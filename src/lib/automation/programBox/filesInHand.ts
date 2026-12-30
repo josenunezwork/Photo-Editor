@@ -1,70 +1,96 @@
-/** What the app itself saw of a program over many files: which of them it had read for each result. A name is only the program's word. */
+/**
+ * Which photo a picture was made of, from what the app itself saw: the files a program had read when the picture came. Its name is only
+ * the program's word. A wrong answer lays one product over another one's photo, and none only makes a new photo: in doubt there is none.
+ */
 import type { ProgramBoxResult } from './programBox';
 
 /** A result, or its name alone where nobody wrote down what was read for it. */
 export type Made = string | Pick<ProgramBoxResult, 'kind' | 'name' | 'read'>;
-interface Reading {
-  /** The one file that was in hand when it came, where the program worked file by file. */
-  readonly sure: string | null;
-  /** In hand behind something else, like a logo that is read once: it counts when the name of the result says so, too. */
-  readonly likely: string | null;
-  /** That it comes from this file, as its name says, cannot be. */
-  readonly speaksAgainst: (named: string, isNumber: ReadonlySet<string>) => boolean;
-}
-interface Group { readonly read: readonly string[]; readonly results: string[]; readonly before: ReadonlySet<string> }
+/** The pictures that came between two readings, and what was read just before them. */
+interface Group { read: readonly string[]; readonly results: string[]; readonly before: ReadonlySet<string>; /** The one photo that was in hand. */ hand: string | null }
 
-/** The results that came between two readings belong together. A list tells nothing: it may be about them all. */
-function groupsIn(made: readonly Made[], isGiven: ReadonlySet<string>): Group[] {
+const shapeOf = (name: string): string => name.replace(/\d+/gu, '#');
+const wordsOf = (name: string): string => ` ${name.split('/').at(-1)!.replace(/\.[^.]*$/u, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+
+function groupsIn(made: readonly Made[], isPhoto: ReadonlySet<string>): Group[] {
   const groups: Group[] = [], before = new Set<string>();
   let read: string[] = [];
   for (const one of made) {
     if (typeof one === 'string' || one.read === undefined || one.kind === 'layer') continue;
-    read.push(...one.read.filter(name => isGiven.has(name)));
-    if (one.kind === 'move') { read = []; continue; }
-    if (one.kind === 'file') continue;
+    read.push(...one.read.filter(name => isPhoto.has(name)));
+    if (one.kind === 'move') read = [];
+    if (one.kind !== 'picture' && one.kind !== 'photoshop') continue;
     for (const name of read) before.add(name);
-    if (read.length > 0 || groups.length === 0) groups.push({ read, results: [one.name], before: new Set(before) }); else groups.at(-1)!.results.push(one.name);
+    if (read.length > 0 || groups.length === 0) groups.push({ read, results: [one.name], before: new Set(before), hand: null }); else groups.at(-1)!.results.push(one.name);
     read = [];
+  }
+  const [first, ...others] = groups;
+  if (others.length > 0) {
+    // A logo that is read again for each photo is no photo of its own.
+    const always = [...new Set(first!.read)].filter(name => groups.every(group => group.read.includes(name)));
+    if (groups.every(group => group.read.some(name => !always.includes(name)))) for (const group of groups) group.read = group.read.filter(name => !always.includes(name));
+  }
+  for (const group of groups) if (new Set(group.read).size === 1) group.hand = group.read[0]!;
+  // All measured first, then one by one: the first of them is read a second time, and the others come again, too.
+  if (first && !first.hand && others.length > 0 && others.every(({ hand }) => hand !== null && first.read.includes(hand))) {
+    const again = first.read.filter((name, at) => first.read.indexOf(name) < at), last = first.read.at(-1)!;
+    if (new Set(again).size === 1 && again[0] === last) first.hand = last;
   }
   return groups;
 }
 
-/** The names count the results: “product-1”, “product-2”. */
-function countUp(names: readonly string[]): boolean {
-  const numbers = names.map(name => [...name.replace(/\.[^.]*$/u, '').matchAll(/\d+/gu)].map(([digits]) => Number(digits)));
-  return names.length > 1 && numbers[0]!.some((first, place) => numbers.every((some, at) => some[place] === first + at));
+/** Each answer is worked out once: a folder has up to a thousand photos and as many results. */
+function once<T>(work: (name: string) => T): (name: string) => T {
+  const known = new Map<string, T>();
+  return (name) => { if (!known.has(name)) known.set(name, work(name)); return known.get(name)!; };
 }
 
-/** By the name of the result. Empty where nothing was written down. `photos`: the given files that are pictures. */
-export function readingsOf(made: readonly Made[], photos: readonly string[]): ReadonlyMap<string, Reading> {
-  const groups = groupsIn(made, new Set(photos)), isSole = groups.length === 1;
-  if (groups.length === 0) return new Map();
-  // A logo that is read again for each photo is no photo of its own.
-  const always = photos.filter(name => !isSole && groups.every(({ read }) => read.includes(name))), common = new Set(groups.every(({ read }) => read.some(name => !always.includes(name))) ? always : []);
-  const inHand = groups.map(({ read }) => {
-    const own = read.filter(name => !common.has(name)), last = own.at(-1) ?? null;
-    // All measured first, then one by one: the first of them is read a second time.
-    return { last, isOne: last !== null && (new Set(own).size === 1 || own.indexOf(last) < own.length - 1) };
+/** By the name of each picture; null: nobody can tell. Empty when nothing was written down. */
+export function sourcesSeen(made: readonly Made[], photos: readonly string[]): ReadonlyMap<string, string | null> {
+  const groups = groupsIn(made, new Set(photos)), out = new Map<string, string | null>();
+  if (groups.length === 0) return out;
+  const most = Math.max(photos.length, made.length), stems = new Map(photos.map(name => [name, wordsOf(name)]));
+  // “10023” is as good as a word. “2” may be a place in a row as well.
+  const isPlace = (name: string): boolean => /^ \d+ $/u.test(stems.get(name)!) && Number(stems.get(name)) <= most, holds = (result: string, name: string): boolean => wordsIn(result).includes(stems.get(name)!);
+  const wordsIn = once(wordsOf), words = photos.filter(name => stems.get(name)!.trim() !== '' && !isPlace(name)), places = photos.filter(isPlace);
+  /** Those whose whole name stands in it, without one that is only a part of another one's name. */
+  const longestIn = once((result: string): string[] => { const all = words.filter(name => holds(result, name)); return all.filter(name => !all.some(other => stems.get(other) !== stems.get(name) && stems.get(other)!.includes(stems.get(name)!))); });
+  // In the results of several photos: “mug logo”, “cup logo” are not made of the logo.
+  const met = new Map<string, number>(), isEverywhere = new Set<string>();
+  for (const { hand, results } of groups) for (const name of new Set(results.flatMap(longestIn))) if (name !== hand) { met.set(name, (met.get(name) ?? 0) + 1); if (met.get(name)! > 1) isEverywhere.add(name); }
+  const namedBy = once((result: string): string[] => longestIn(result).filter(name => !isEverywhere.has(name)));
+  // The next one is read while this one is worked on: what is in hand is always one too far, and the names tell so.
+  const isAhead = groups.some(({ hand, results }, at) => at > 0 && hand !== null && results.some((result) => { const [name, other] = namedBy(result); return name !== undefined && other === undefined && name !== hand && !holds(result, hand) && groups[at - 1]!.read.includes(name); }));
+  const all = groups.flatMap(({ results }) => results), isByWords = all.filter(result => namedBy(result).length > 0).length * 2 > all.length, isOneByOne = !isAhead && groups[0]!.hand !== null;
+  const order = [...new Set(groups.flatMap(({ read }) => read))], shape = once(shapeOf), byShape = new Map<string, { readonly results: string[]; readonly groups: Set<Group> }>();
+  for (const group of groups) for (const result of group.results) { const one = byShape.get(shape(result)) ?? { results: [], groups: new Set() }; one.results.push(result); one.groups.add(group); byShape.set(shape(result), one); }
+  const placeIn = once((result: string): string | null => { const [name, other] = places.filter(one => holds(result, one)); return other === undefined ? name ?? null : null; });
+  /** A number in a name is the photo's own when it cannot be a mere count, or when both come to the same. */
+  const areOwnNumbers = once((shaped: string): boolean => {
+    const row = byShape.get(shaped)!.results.map(one => ({ one, name: placeIn(one) }));
+    if (row.some(({ name }) => name === null)) return false;
+    const numbers = row.map(({ name }) => Number(stems.get(name!))), isCount = numbers[0]! <= 1 && numbers.every((number, at) => at === 0 || number - numbers[at - 1]! === 0 || number - numbers[at - 1]! === 1);
+    if (!isCount && row.every(({ name, one }) => wordsIn(one).startsWith(stems.get(name!)!))) return true;
+    return Math.max(...numbers) === order.length && row.every(({ name }, at) => order[numbers[at]! - 1] === name);
   });
-  const sizes = groups.slice(0, -1).map(({ results }) => results.length), least = isSole ? Infinity : Math.min(...sizes), extra = isSole ? 0 : groups.at(-1)!.results.length - least;
-  // It reads the next file while it works on this one: what is in hand is always one too far.
-  const isAhead = !isSole && !inHand[0]?.isOne && inHand.slice(1).every(({ isOne }) => isOne) && extra > 0;
-  const order = isSole ? [...new Set(groups[0]!.read)] : [], counted = isSole && countUp(groups[0]!.results) ? groups[0]!.results : [];
-  return new Map(groups.flatMap(({ before, read, results }, group) => results.map((result, at): [string, Reading] => {
-    const { isOne, last } = inHand[group]!, isLast = !isSole && group === groups.length - 1;
-    return [result, {
-      likely: !isSole && !isOne && !isAhead && !(isLast && at >= least) ? last : null,
-      // Behind the last file there may be a sheet of them all.
-      sure: isOne && !isAhead && !(isLast && at >= least) ? last : null,
-      speaksAgainst: (named, isNumber) => {
-        if (before.size === 0) return false;
-        if (!before.has(named)) return true;
-        if (!isNumber.has(named)) return false;
-        if (!isSole) return !read.includes(named);
-        if (!counted.length) return false;
-        const queue = order.length === counted.length ? order : order.filter(name => isNumber.has(name));
-        return queue[at] !== named;
-      },
-    }];
-  })));
+  groups.forEach((group, at) => {
+    const { before, hand, results } = group;
+    for (const result of results) {
+      const named = namedBy(result);
+      out.set(result, ((): string | null => {
+        if (hand !== null && !isAhead && holds(result, hand) && !isEverywhere.has(hand) && (words.includes(hand) || isOneByOne)) return hand;
+        if (named.length > 0) {
+          const [name, other] = named;
+          // Its name tells of another one than the one in hand: nobody can say which of the two is right.
+          return other === undefined && before.has(name!) && (hand === null || isAhead) ? name! : null;
+        }
+        // Behind the last photo, or after those of a folder, there may be a sheet of them all.
+        const isLikeOthers = byShape.get(shape(result))!.groups.size > 1;
+        if (hand !== null && isOneByOne) return !isByWords && (isLikeOthers || at < groups.length - 1) ? hand : null;
+        const place = placeIn(result);
+        return place !== null && before.has(place) && areOwnNumbers(shape(result)) ? place : null;
+      })());
+    }
+  });
+  return out;
 }
