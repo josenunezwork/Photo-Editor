@@ -27,6 +27,13 @@ it('takes a part by its color, and gives it a new one without a rim and without 
   for (const [x, y] of [[5, 5], [55, 35], [30, 10]] as const) { const [r, g] = at(made, x, y); expect(g!, `${x} ${y}`).toBeGreaterThan(r! * 1.3); }
   // The edge holds half of the new color: no orange is left in it.
   const [r, g] = at(made, 40, 14); expect(r! - g!).toBeLessThan(12);
+  // A copper stripe on steel, pale where it gleams.
+  const ring = drawn((x, y) => { const pale = Math.max(0, x - 30) / 30; return y > 14 && y < 26 ? [194 + 12 * pale, 127 + 37 * pale, 88 + 58 * pale] : [150, 146, 142]; }), stripe = partOf(ring, null, '#c27f58');
+  for (const x of [3, 42, 59]) expect(stripe.data[((20 - stripe.top) * stripe.width + x - stripe.left) * 4 + 3], `at ${x}`).toBeGreaterThan(230);
+  expect([stripe.top, stripe.height]).toEqual([15, 11]);
+  // Blue leaves on purple cloth: near in color, and yet another one.
+  const leaves = drawn((x, y) => (x > 40 && y > 25 ? [66, 80, 150] : [59, 46, 110])), green = recolor(leaves, partOf(leaves, null, '#3b2a8f'), '#2f5a3c');
+  expect(at(green, 50, 32)).toEqual([66, 80, 150]); expect(at(green, 10, 10)[1]!).toBeGreaterThan(80);
   expect(() => partOf(cloth, null, '#2050d0')).toThrow(/The colors there are '#/u);
   expect(() => partOf(cloth, [10, 28, 50, 38], '#d86c2c')).toThrow(/goes on beyond the box/u);
 });
