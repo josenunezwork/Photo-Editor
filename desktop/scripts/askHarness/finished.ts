@@ -1,5 +1,6 @@
 /** The finished pictures of a program, each with what it is compared with: what the one who looks at them is handed. */
 import type { Finished } from '@/lib/automation/askLook/look';
+import { turnedFrom } from '@/lib/automation/askLook/turned';
 import type { ProgramBoxGiven, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { sourcesOf } from '@/lib/automation/programBox/manyNames';
 
@@ -41,6 +42,7 @@ export async function* finishedOf(folder: string, results: readonly ProgramBoxRe
     if (!after) continue;
     if (!sheet.length) for (const name of names) { const one = sheet.length < ON_SHEET ? await givenPicture(folder, name) : null; if (one) sheet.push(smaller(one, EDGE)); }
     const known = [result.kind === 'photoshop' ? `What a program read in the file:${words}` : '', ...(result.kind === 'photoshop' ? result.notes : [])].filter(Boolean).join('\n');
-    yield { from: source, change: before ? difference(before, after).words : `${after.width.toString()}x${after.height.toString()}`, name: result.name, now: after, before, given: sheet.length > 1 || !before ? (sheet.length ? sheetOf(sheet, EDGE) : null) : null, known };
+    const turned = before && turnedFrom(before, after);
+    yield { from: source, change: before ? difference(before, after).words : `${after.width.toString()}x${after.height.toString()}`, name: result.name, now: after, before, given: sheet.length > 1 || !before ? (sheet.length ? sheetOf(sheet, EDGE) : null) : null, known, ...(turned ? { turned } : {}) };
   }
 }
