@@ -69,7 +69,7 @@ pixels, strict TypeScript for all of it. The standard version has no server of i
 
 Some files are very large on purpose, because they hold one thing that does not divide well
 ([ADR 0068](adr/0068-deliberate-largeness.md)). The largest are `src/ui/canvas/CanvasView.tsx`, `src/state/editorStore.ts` and
-`src/engine/Compositor.ts`. Search for `SECTION MAP` in them and jump from there.
+`src/engine/Compositor.ts`.
 
 ## Which code may use which
 

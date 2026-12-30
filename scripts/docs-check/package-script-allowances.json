@@ -30,6 +30,12 @@
       "from": "set PLANNING_CONTRACT_CLI=1&& vite-node scripts/evaluate-planning-contracts.ts",
       "to": null,
       "reason": "xcommands: a second name for a command that stays; nobody calls it."
+    },
+    {
+      "script": "docs:check:section-maps",
+      "from": "vite-node --script scripts/check-section-maps.ts",
+      "to": null,
+      "reason": "Section maps are no longer required; scripts/check-section-maps.ts was removed."
     }
   ]
 }
