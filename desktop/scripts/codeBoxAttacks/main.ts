@@ -39,6 +39,10 @@ const [folder, share, of, only] = process.argv.slice(-4) as [string, string, str
 const limits = { seconds: 3, secondsPerStep: 0, memoryBytes: 3 * 1024 ** 3 };
 
 const sparseFile = nodePath.join(folder, `sparse-${share}`);
+/** Only for a box that hangs: the limits above end an attack, and a box that cannot open says so itself after 20 s. */
+const NO_ANSWER_MS = 60_000;
+/** On a crowded Mac a box may not open in time. Then nothing of the attack has run, and it is tried again. */
+const OPENINGS = 4;
 const wait = (ms: number): Promise<void> => new Promise(resolve => { setTimeout(resolve, ms); });
 
 async function runOnce(box: ProgramBox, attack: Attack, address: string, signal?: AbortSignal) {
@@ -101,13 +105,21 @@ void app.whenReady().then(async () => {
   setInterval(() => { late = Math.max(late, Date.now() - last - 50); last = Date.now(); graphics = Math.max(graphics, graphicsBytes()); }, 50);
   const heavy = (attack: Attack): boolean => /GB|without end|doubles|again and again|flood|never ends|feed|spin|left behind|changed prototypes/u.test(attack.name);
   const mine = (ATTACKS as Attack[]).filter(attack => (only === '-' ? (of === '1' || heavy(attack) === (share === '1')) : attack.name.includes(only)));
+  const openings = new Map<Attack, number>();
   for (const attack of mine) {
     hits.length = 0; lost.length = 0; late = 0; graphics = 0;
     if (attack.sparse) { writeFileSync(sparseFile, 'RIFF\0\0\0\0WEBPVP8X'); truncateSync(sparseFile, attack.sparse); }
     const before = pages(), graphicsBefore = graphicsBytes(), heldBefore = process.memoryUsage().rss;
     const box = new ProgramBox({ openPage: (hear, gone) => openBoxPage(nodePath.join(folder, attack.raw ? 'raw' : 'walled'), hear, gone), workerSource: () => readFileSync(nodePath.join(folder, attack.raw ? 'raw' : 'walled', 'worker.js'), 'utf8'), limits: { ...limits, seconds: attack.seconds ?? limits.seconds, secondsPerStep: attack.secondsPerStep ?? 0 } });
     const from = Date.now();
-    const answer = await Promise.race([runAttack(box, attack, address), new Promise<{ ok: false; code: string; detail: string }>(resolve => { setTimeout(() => resolve({ ok: false, code: 'harness', detail: 'no answer in 20 s' }), 20_000); })]);
+    const answer = await Promise.race([runAttack(box, attack, address), new Promise<{ ok: false; code: string; detail: string }>(resolve => { setTimeout(() => resolve({ ok: false, code: 'harness', detail: 'no answer in 60 s' }), NO_ANSWER_MS); })]);
+    const isUnopened = [answer].flat().some(one => typeof one === 'object' && one !== null && 'code' in one && one.code === 'unavailable') && box.peakBytes === 0;
+    if (isUnopened && hits.length === 0 && lost.length === 0) {
+      box.end();
+      const tried = (openings.get(attack) ?? 0) + 1;
+      openings.set(attack, tried);
+      if (tried < OPENINGS) { console.log(`again: ${attack.name}`); mine.push(attack); continue; }
+    }
     const ms = Date.now() - from, grown = process.memoryUsage().rss - heldBefore;
     // Nobody ends the box here: with the program's last word it must be over by itself.
     await wait(300);
