@@ -62,7 +62,9 @@ const isOutline = (value: unknown): value is number[][] => Array.isArray(value) 
 export function seen(photo: Picture, at: readonly number[] | readonly (readonly number[])[]): number[] | number[][] {
   if (isOutline(at)) { const all = seenAt(photo, at.flat()); return at.map((_, n) => all.slice(n * 2, n * 2 + 2)); }
   if (!numbers(at, 4) && !numbers(at, 2)) throw new Error('seen(photo, [left, top, right, bottom]), seen(photo, [x, y]) or an outline, seen(photo, [[x, y], [x, y], [x, y]]): numbers read off the small picture.');
-  return seenAt(photo, at);
+  const place = seenAt(photo, at), [left, top, right, bottom] = place;
+  // Programs write `box.left` as well; of a bare list that is nothing, every comparison with it is false, and they changed no pixel without a word.
+  return at.length === 4 ? Object.defineProperties(place, { left: { value: left }, top: { value: top }, right: { value: right }, bottom: { value: bottom } }) : place;
 }
 function seenAt(photo: Picture, at: readonly number[]): number[] {
   const { height, width } = checkedPicture(photo), by = Math.max(1, Math.max(width, height) / SEEN_EDGE);

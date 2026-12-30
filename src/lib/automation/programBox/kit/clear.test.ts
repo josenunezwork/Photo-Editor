@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 
 import { clear, clearDrawn } from './clear';
+import { seen } from './photoTools';
 import type { Picture } from './pictures';
 
 const WIDE = 300, HIGH = 240, BOX = [90, 60, 170, 180];
@@ -71,4 +72,14 @@ it('leaves it to the app where another thing hangs together with what was drawn'
 it('leaves it to the app where a line of the ground runs behind what was drawn', () => {
   const table = (x: number, y: number): readonly number[] | null => (isIn(x, y, [30, 30, 270, 205]) ? [40, 60, 80] : y >= 110 && y < 116 ? [140, 134, 128] : null);
   expect(() => clearDrawn(ground(table), [[28, 28, 272, 28, 272, 207, 28, 207]])).toThrow(/imagine/u);
+});
+it('takes words off a mug though the mug ends not far from them, but no thing that goes on past the box', () => {
+  const mug = (more: (x: number, y: number) => boolean) => (x: number, y: number): readonly number[] | null => (more(x, y) || (isIn(x, y, [105, 100, 155, 130]) && x % 12 < 5) ? [40, 60, 80] : isIn(x, y, [88, 70, 172, 160]) ? null : [252, 252, 252]), box = [98, 92, 162, 138];
+  const now = clear(ground(mug(() => false)), box), at = (x: number, y: number): number => now.data[(y * WIDE + x) * 4]!;
+  expect([at(108, 115), at(132, 115)].every((one) => Math.abs(one - 195) < 8)).toBe(true);
+  expect(() => clear(ground(mug((x, y) => isIn(x, y, [120, 74, 140, 156]))), box)).toThrow(/imagine/u);
+});
+it('tells a place by its sides as well as by its four numbers', () => {
+  const place = seen(ground(() => null), [10, 20, 30, 40]) as number[] & { left?: number; bottom?: number };
+  expect([[...place], place.left, place.bottom]).toEqual([[10, 20, 30, 40], 10, 40]);
 });

@@ -31,6 +31,16 @@ const WANTS_NOTHING = /\b(?:blank|empty)\b/iu;
 /** Whether nothing but a ground is left, where the given photos show something. */
 export const isEmptied = (wish: string, now: Pixels, given: readonly Pixels[]): boolean => !WANTS_NOTHING.test(wish) && given.length > 0 && evenShare(now) > EMPTY && given.every((one) => evenShare(one) < EMPTY - LESS);
 
+/** A pixel is another one from so many of 255 on, which saving does not do; and less than this share of them is no change that a person sees. */
+const OTHER = 24, SEEN = 0.0002;
+/** Whether it is a given photo as it was. Alone that is no fault: the photo may have been right already. */
+export const isUntouched = (now: Pixels, given: readonly Pixels[]): boolean => given.some((one) => {
+  if (one.width !== now.width || one.height !== now.height) return false;
+  let other = 0;
+  for (let at = 0; at < now.data.length; at += 4) if ([0, 1, 2, 3].some((c) => Math.abs(one.data[at + c]! - now.data[at + c]!) > OTHER)) other += 1;
+  return other < SEEN * now.width * now.height;
+});
+
 /** What a look says of a picture whose thing is not there any more. */
 const GONE = /\b(?:gone|missing|vanished|disappeared) (?:entirely|completely|altogether|from the picture)\b|\b(?:entirely|completely|wholly) (?:gone|missing|vanished|erased)\b|\b(?:blank|empty) (?:white |plain )?(?:page|picture|image|canvas)\b|\bnot in the picture at all\b|\bno \S+(?: \S+)? appears anywhere\b/iu;
 const isGone = ({ isMissed, why }: Doubt): boolean => isMissed === true && GONE.test(why);
@@ -43,14 +53,18 @@ export const noCleanCut = (words: string, why: string | null, canPaint: boolean)
 const NOTHING_LEFT = 'Only an empty picture was left at the end, so it was not used, and your photo is as it was. Say what is to stay and what is to go, or mark the place that is to change.';
 const THING_GONE = (why: string): string => `What should have stayed was gone at the end, so the result was not used, and your photo is as it was: ${lower(ended(why))} Say what is to stay and what is to go, or mark the place that is to change.`;
 
+const NOTHING_DONE = (why: string): string => `It was not done, and your photo is as it was: ${lower(ended(why))} Mark the place that is to change, or ask for one thing at a time.`;
+
 /** A new ground, or a new picture that the thing is laid into: there every fault of its outline is seen. A color or a light in the photo itself hides more. */
 const LAID = /\b(?:newGround|newFile|arrange|stand)\s*\(/u;
-export interface Judged { readonly wish: string; readonly program: string; readonly used: readonly Step[]; readonly memory: Memory; readonly looks: readonly Looked[]; /** The names of the pictures in which nothing is left. */ readonly emptied: ReadonlySet<string>; readonly canPaint: boolean }
+export interface Judged { readonly wish: string; readonly program: string; readonly used: readonly Step[]; readonly memory: Memory; readonly looks: readonly Looked[]; /** The names of the pictures in which nothing is left. */ readonly emptied: ReadonlySet<string>; /** The names of those that are a given photo as it was. */ readonly untouched: ReadonlySet<string>; readonly canPaint: boolean }
 /** Why a finished picture is not handed out, for the person; null when it is. */
-function heldFor(name: string, { canPaint, emptied, looks, memory, program, used, wish }: Judged): string | null {
+function heldFor(name: string, { canPaint, emptied, looks, memory, program, untouched, used, wish }: Judged): string | null {
   if (emptied.has(name)) return NOTHING_LEFT;
   const doubts = looks.find((one) => one.name === name)?.doubts ?? [], gone = doubts.find(isGone);
   if (gone) return THING_GONE(gone.why);
+  const missed = untouched.has(name) ? doubts.find(({ isMissed }) => isMissed) : undefined;
+  if (missed) return NOTHING_DONE(missed.why);
   const hand = doubts.length ? tracedByHand(wish, program, used, memory) : null, worst = hand && (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts[0] : undefined));
   return hand && worst ? noCleanCut(hand.step.words, worst.why, canPaint) : null;
 }

@@ -75,14 +75,23 @@ export function clearDrawn(photo: Picture, outlines: readonly (readonly number[]
   return clear(photo, [Math.max(0, Math.min(...xs) - off), Math.max(0, Math.min(...ys) - off), Math.min(width, Math.max(...xs) + off), Math.min(height, Math.max(...ys) + off)], outlines, stays);
 }
 
+/** So much of the ground around a box is looked at, in shares of the usual; the second only where the first shows more than one ground. */
+const AROUND = [1, 0.25];
 /** The photo with the thing in the box gone, its shadow too; of what was drawn, only what stands in the outlines. */
 export function clear(photo: Picture, box: readonly number[], drawn: readonly (readonly number[])[] = [], stays: readonly (readonly number[])[] = []): Picture {
+  try { return clearSeen(photo, box, AROUND[0]!, drawn, stays); } catch (fault) {
+    // Words on a mug: farther out the mug ends, but right around them lies one even ground.
+    if (drawn.length || !(fault instanceof Error) || !fault.message.includes(NO_WAY)) throw fault;
+    try { return clearSeen(photo, box, AROUND[1]!, drawn, stays); } catch { throw fault; }
+  }
+}
+function clearSeen(photo: Picture, box: readonly number[], around: number, drawn: readonly (readonly number[])[], stays: readonly (readonly number[])[]): Picture {
   const { data, height, left: atX = 0, top: atY = 0, width } = checkedPicture(photo);
   if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) throw new Error('clear(photo, box) needs a place: clear(photo, seen(photo, [left, top, right, bottom])).');
   // Like `seen` and `cutOut`, in the photo's own pixels, wherever a piece of a photo lay before.
   const left = Math.max(0, Math.round(box[0]!)), top = Math.max(0, Math.round(box[1]!)), right = Math.min(width, Math.round(box[2]!)), bottom = Math.min(height, Math.round(box[3]!));
   if (right - left < 8 || bottom - top < 8) throw new Error('clear: this box is empty or lies outside of the photo.');
-  const more = Math.round(Math.max(right - left, bottom - top) * 0.3 + Math.max(width, height) * 0.03);
+  const more = Math.round((Math.max(right - left, bottom - top) * 0.3 + Math.max(width, height) * 0.03) * around);
   const place: Box = { left: Math.max(0, left - more), top: Math.max(0, top - more), right: Math.min(width, right + more), bottom: Math.min(height, bottom + more) };
   const by = Math.max(1, Math.ceil(Math.max(place.right - place.left, place.bottom - place.top) / EDGE)), small = smaller(photo, place, by), { height: high, width: wide } = small;
   const inBox = (x: number, y: number): boolean => { const px = place.left + (x + 0.5) * by, py = place.top + (y + 0.5) * by; return px >= left && px < right && py >= top && py < bottom; };
