@@ -49,7 +49,8 @@ function carry(doc: Doc, unit: Unit, by: number, left: number, top: number): voi
   }
 }
 
-interface Way { readonly words: number; readonly product: number; readonly wordsAt: Box; readonly productAt: Box; readonly isBeside: boolean }
+/** `around`: words stay above and below the product. */
+interface Way { readonly around: boolean; readonly words: number; readonly product: number; readonly wordsAt: Box; readonly productAt: Box; readonly isBeside: boolean }
 
 export function laidAnew(doc: Doc, width: number, height: number, { filling, isFrame, more }: Relay): Doc {
   const from = { width: doc.width, height: doc.height }, placed = placedIn(doc.all()), grounds = placed.filter((one) => isGround(one, from.width, from.height) || isBand(one, from.width, from.height)), front = placed.filter((one) => !grounds.includes(one));
@@ -67,7 +68,7 @@ export function laidAnew(doc: Doc, width: number, height: number, { filling, isF
   const pictures = front.filter(({ box, layer }) => ['picture', 'smart object'].includes(layer.kind) && area(box) > from.width * from.height * 0.08).sort((a, b) => area(b.box) - area(a.box)), product = pictures[0] ?? null;
   const units = unitsOf(front, product), ridesOn = product ? units.filter(({ box }) => holds(product.box, box, 4)) : [], loose = units.filter((unit) => !ridesOn.includes(unit));
   const edgeX = from.width * 0.1, edgeY = from.height * 0.1;
-  const isAlone = (unit: Unit): boolean => loose.every((other) => { if (other === unit) return true; const x = Math.max(other.box.left - unit.box.right, unit.box.left - other.box.right), y = Math.max(other.box.top - unit.box.bottom, unit.box.top - other.box.bottom); return Math.max(x, y) > Math.max(high(unit.box) * 1.2, from.height * 0.04); });
+  const isAlone = (unit: Unit): boolean => loose.every((other) => { if (other === unit) return true; const x = Math.max(other.box.left - unit.box.right, unit.box.left - other.box.right), y = Math.max(other.box.top - unit.box.bottom, unit.box.top - other.box.bottom); return Math.max(x, y) > Math.max(high(unit.box) * (unit.layers.some(({ layer }) => layer.kind === 'text') ? 1.2 : 0.4), from.height * 0.04); });
   const corners = loose.filter((unit) => { const { box } = unit; return area(box) < from.width * from.height * 0.08 && Math.min(box.left, from.width - box.right) < edgeX && Math.min(box.top, from.height - box.bottom) < edgeY * 1.2 && isAlone(unit) && loose.length > 1; }), words = loose.filter((unit) => !corners.includes(unit));
   // Between how large the canvas is and what its narrow side allows: a logo on a banner is neither tiny nor half as tall as it.
   const small = Math.min(usual * 1.1, Math.sqrt(usual * tight)), bands: Box[] = [];
@@ -79,29 +80,43 @@ export function laidAnew(doc: Doc, width: number, height: number, { filling, isF
   const gap = margin * 0.7, air = margin * 1.15, room: Box = { left: margin, top: margin, right: width - margin, bottom: height - margin };
   /** Without the height that corners take in these columns. */
   const free = ({ bottom, left, right, top }: Box): Box => bands.filter((band) => band.left < right && band.right > left).reduce((now, band) => (band.top < height / 2 ? { ...now, top: Math.max(now.top, band.bottom + air) } : { ...now, bottom: Math.min(now.bottom, band.top - air) }), { left, top, right, bottom });
-  const lines = words.length ? unitOf(words.flatMap(({ layers }) => layers)) : null, extra = lines ? Math.max(0, ...lines.layers.map(({ layer }) => more.get(layer.path) ?? 0)) : 0;
+  const lines = words.length ? unitOf(words.flatMap(({ layers }) => layers)) : null;
   // Room for a second line, below: where no variant needs it, there is none.
-  const block = lines && { ...lines, box: { ...lines.box, bottom: lines.box.bottom + extra } }, most = usual * 1.3;
+  const deeper = ({ box, layers }: Unit): Unit => ({ layers, box: { ...box, bottom: box.bottom + Math.max(0, ...layers.map(({ layer }) => more.get(layer.path) ?? 0)) } }), most = usual * 1.3;
+  // A title above the product and a price below it stay on both sides of it, or stand together beside it, without the hole where it was.
+  const [over, under] = [words.filter(({ box }) => product && box.bottom <= product.box.top + 4), words.filter(({ box }) => product && box.top >= product.box.bottom - 4)].map((units) => units.flatMap(({ layers }) => layers)) as [Placed[], Placed[]];
+  const parted = over.length && under.length && over.length + under.length === lines!.layers.length ? { over: deeper(unitOf(over)), under: deeper(unitOf(under)) } : null, up = parted ? Math.max(0, parted.under.box.top - parted.over.box.bottom - marginOf(placed, from.width, from.height) * 0.7) : 0;
+  const block = parted ? { layers: [...over, ...under.map(({ box, layer }) => ({ layer, box: { ...box, top: box.top - up, bottom: box.bottom - up } }))], box: { ...lines!.box, bottom: parted.under.box.bottom - up } } : lines && deeper(lines);
   if (!product) { spread(doc, words, from, { width, height }, margin, small, free(room)); return doc; }
-  const picture = product.layer.picture(), frame = isFrame(picture), bleeds = frame && (product.box.left <= 1 || product.box.top <= 1), whole = { layers: [product, ...ridesOn.flatMap(({ layers }) => layers)], box: product.box };
+  // A photo with round corners keeps them, so it is made larger as a thing is, and not filled anew.
+  const picture = product.layer.picture(), frame = isFrame(picture) && !picture.data.some((value, n) => n % 4 === 3 && value < 250), bleeds = frame && (product.box.left <= 1 || product.box.top <= 1), whole = { layers: [product, ...ridesOn.flatMap(({ layers }) => layers)], box: product.box };
   if (!block) { const at = bleeds ? { left: 0, top: 0, right: width, bottom: height } : free(room); setProduct(at, Math.min(wide(at) / wide(product.box), high(at) / high(product.box))); return doc; }
   const sizeIn = (box: Box): number => (frame ? Math.sqrt(area(box) / area(product.box)) : Math.min(wide(box) / wide(product.box), high(box) / high(product.box))), isAbove = product.box.top + product.box.bottom < block.box.top + block.box.bottom, isLeft = product.box.left + product.box.right < block.box.left + block.box.right - from.width * 0.1;
   const ways: Way[] = [];
-  for (const share of [0.3, 0.36, 0.42, 0.48, 0.54]) {
+  if (parted) for (const share of [0.2, 0.26, 0.32, 0.4, 0.48]) {
+    const all = free(room), heights = high(parted.over.box) + high(parted.under.box), by = Math.min(most, wide(all) / wide(block.box), high(all) * share / heights), productAt = { left: bleeds ? 0 : all.left, right: bleeds ? width : all.right, top: all.top + high(parted.over.box) * by + gap, bottom: all.bottom - high(parted.under.box) * by - gap };
+    if (high(productAt) > 0) ways.push({ around: true, words: by, product: sizeIn(productAt), wordsAt: all, productAt, isBeside: false });
+  }
+  else for (const share of [0.3, 0.36, 0.42, 0.48, 0.54]) {
     const all = free(room), by = Math.min(most, wide(all) / wide(block.box), high(all) * share / high(block.box)), tall = high(block.box) * by, wordsAt = isAbove ? { ...all, top: all.bottom - tall } : { ...all, bottom: all.top + tall };
     const at = isAbove ? { ...all, bottom: wordsAt.top - gap } : { ...all, top: wordsAt.bottom + gap }, productAt = bleeds ? { left: 0, right: width, top: isAbove ? 0 : at.top, bottom: isAbove ? at.bottom : height } : at;
-    if (high(productAt) > 0) ways.push({ words: by, product: sizeIn(productAt), wordsAt, productAt, isBeside: false });
+    if (high(productAt) > 0) ways.push({ around: false, words: by, product: sizeIn(productAt), wordsAt, productAt, isBeside: false });
   }
   const isBeside = Math.min(product.box.bottom, block.box.bottom) - Math.max(product.box.top, block.box.top) > high(block.box) * 0.4;
   for (const share of [0.4, 0.46, 0.52, 0.58]) {
     const column = (wide(room) - gap * 2) * share, side = (isOnLeft: boolean, size: number): Box => (isOnLeft ? { ...room, right: room.left + size } : { ...room, left: room.right - size }), wordsAt = free(side(!isLeft || !isBeside, column)), edge = side(isLeft && isBeside, wide(room) - gap * 2 - column), productAt = bleeds ? { left: edge.left <= margin ? 0 : edge.left, right: edge.right >= width - margin ? width : edge.right, top: 0, bottom: height } : free(edge);
-    ways.push({ words: Math.min(most, wide(wordsAt) / wide(block.box), high(wordsAt) / high(block.box)), product: sizeIn(productAt), wordsAt, productAt, isBeside: true });
+    ways.push({ around: false, words: Math.min(most, wide(wordsAt) / wide(block.box), high(wordsAt) / high(block.box)), product: sizeIn(productAt), wordsAt, productAt, isBeside: true });
   }
   // Both count, the smaller one more; a third above their usual size is enough. The way it was wins a tie.
   const value = ({ isBeside: beside, product: one, words: two }: Way): number => { const a = Math.log(Math.min(1.3, one / usual)), b = Math.log(Math.min(1.3, two / usual)); return a + b + Math.min(a, b) + (beside === isBeside ? 0.12 : 0); };
   const best = ways.reduce((one, other) => (value(other) > value(one) ? other : one));
   setProduct(best.productAt, best.product);
   const isCentered = Math.abs((block.box.left + block.box.right) / 2 - from.width / 2) < from.width * 0.04, w = wide(block.box) * best.words, h = high(block.box) * best.words, { bottom, left, right, top } = best.wordsAt;
+  if (best.around && parted) {
+    const x = isCentered ? left + (right - left - w) / 2 : Math.min(right - w, Math.max(left, left + (block.box.left / from.width) * (right - left) - margin));
+    for (const unit of [parted.over, parted.under]) carry(doc, unit, best.words, x + (unit.box.left - block.box.left) * best.words, unit === parted.over ? top : bottom - high(unit.box) * best.words);
+    return doc;
+  }
   carry(doc, block, best.words, isCentered || best.isBeside && isLeft ? left + (right - left - w) / 2 : left, best.isBeside ? top + (bottom - top - h) / 2 : isAbove ? bottom - h : top);
   return doc;
 
@@ -109,7 +124,6 @@ export function laidAnew(doc: Doc, width: number, height: number, { filling, isF
     const { layer } = product!;
     if (!frame) { const one = Math.min(by, most * 1.15); carry(doc, whole, one, at.left + (wide(at) - wide(product!.box) * one) / 2, at.top + (high(at) - high(product!.box) * one) / 2); return; }
     const w = Math.round(wide(at)), h = Math.round(high(at)), left = Math.round(at.left), top = Math.round(at.top);
-    if (picture.data.some((value, n) => n % 4 === 3 && value < 250)) { carry(doc, whole, by, at.left + (wide(at) - wide(product!.box) * by) / 2, at.top + (high(at) - high(product!.box) * by) / 2); return; }
     layer.setPicture({ ...filling(picture, w, h), left, top }, { turnIntoPicture: true });
     // What lay in a corner of the photo lies in that corner of the new one.
     for (const unit of ridesOn) {

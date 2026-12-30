@@ -308,7 +308,10 @@ function lookOver(from: Doc, made: Doc): { readonly why: string | null; readonly
   const size = `${made.width.toString()}x${made.height.toString()}`, texts = after.front.filter(([, { layer }]) => layer.kind === 'text'), smallest = [...texts].sort((a, b) => a[1].layer.fontSize! - b[1].layer.fontSize!)[0]?.[1].layer, notes: string[] = [], letters = smallest?.fontSize ?? 100;
   if (letters < UNREADABLE) return { why: `there is no room for all of it: the letters of “${smallest!.name}” would be ${letters.toFixed(0)} pixels high`, notes };
   if (letters < HARD_TO_READ && letters < Math.min(...before.front.flatMap(([, { layer }]) => layer.fontSize ?? []))) notes.push(`In ${size} the letters of “${smallest!.name}” are only ${letters.toFixed(0)} pixels high.`);
+  const isIn = (doc: Doc, box: Box): boolean => holds({ left: 0, top: 0, right: doc.width, bottom: doc.height }, box, 2);
   for (const [n, [key, one]] of after.front.entries()) {
+    const own = before.placed.get(key);
+    if (one.layer.kind !== 'text' && own && isIn(from, own.box) && !isIn(made, one.box)) return { why: `“${one.layer.name}” would run over the edge there`, notes };
     if (one.layer.kind === 'text' && !holds({ left: 0, top: 0, right: made.width, bottom: made.height }, one.box)) return { why: `“${one.layer.name}” runs over the edge there`, notes };
     for (const [other, two] of after.front.slice(n + 1)) {
       if ((one.layer.kind !== 'text' && two.layer.kind !== 'text') || !meets(one.box, two.box)) continue;
