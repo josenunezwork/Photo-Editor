@@ -4,11 +4,11 @@ import { boxOf, cut, cutCover, scaled, sized } from '@/lib/automation/askChain/p
 import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { cutOff } from '@/lib/automation/askChain/wholeness';
 
+import { BY_GROUND } from './byGround';
 import type { ProductCut } from './productCut';
 
 import { luma, measureSetPhoto, tintOf } from './measure';
 import type { Box, NotForSet, Own, PhotoFacts, Pixels, Rgb, SetFacts, Size } from './types';
-import { BY_GROUND } from './words';
 
 const SOLID = 128;
 /** Loose bits smaller than this share of the product, and further than this from its largest part, are none of it. */

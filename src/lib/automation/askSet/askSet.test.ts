@@ -8,7 +8,8 @@ import { oneAfterAnother, partsInOrder, sideBySide } from './sideBySide';
 import { runSet } from './runSet';
 import { threeThatDiffer } from './three';
 import type { PhotoFacts, RunOne, SetAsk, SetFacts, SetPorts } from './types';
-import { BY_GROUND, ownIn } from './words';
+import { ownIn } from './words';
+import { BY_GROUND } from './byGround';
 
 /** A gray ground with a red box on it and, if wanted, a shadow beside it. */
 function photo({ box, ground = 230, shade = 0 }: { box: readonly [number, number, number, number]; ground?: number; shade?: number }): { picture: Pixels; cover: Uint8Array } {

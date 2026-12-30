@@ -5,6 +5,7 @@ import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBo
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
 import { isRecord } from '@/lib/guards';
 
+import { BY_GROUND } from './byGround';
 import { CUT, isEnlargedTooMuch, LAID, LINES_BEFORE, PLACED, SOFT, TOLD, wrapped, type ToldProduct } from './kit';
 import { MADE_BY } from './madeBy';
 import { measureSetPhoto } from './measure';
@@ -14,7 +15,7 @@ import { lookAtCuts, viewOf, type CutView } from './lookAtCut';
 import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
 import { places, type SideBySide } from './sideBySide';
 import type { PhotoFacts, Pixels, RunOne, SetPorts } from './types';
-import { BY_GROUND, SOFT_WORDS, whyNot } from './words';
+import { SOFT_WORDS, whyNot } from './words';
 
 export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
 export interface SetHands {

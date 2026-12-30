@@ -7,6 +7,7 @@ import { printOf } from '@/lib/automation/askChain/picture';
 import { programIn } from '@/lib/automation/program/programTask';
 import { countNoun } from '@/lib/shell/copyFormat';
 
+import { BY_GROUND } from './byGround';
 import { wrapped } from './kit';
 import { howEven, standsOut, usualOf, type Evenness, type Trait } from './measure';
 import { MADE_BY } from './madeBy';
@@ -14,7 +15,7 @@ import { partsInOrder, places, type SideBySide } from './sideBySide';
 import { looksSheet, onStrong, photosSheet } from './sheets';
 import { threeThatDiffer } from './three';
 import type { Box, Own, PhotoFacts, Pixels, RunOne, SetAsk, SetEvent, SetFacts, SetJob, SetPorts, SetRow, Sorted } from './types';
-import { BY_GROUND, BY_GROUND_WORDS, LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
+import { BY_GROUND_WORDS, LOOK_PAGE, NOT_A_PRODUCT, OWN_PAGE, ownIn, seenIn, SET_PAGE, setAbout, SORT_PAGE, sortedIn, whyNot, type Seen } from './words';
 
 /** Programs a set may cost before one runs on the three. */
 const PROGRAMS = 3;

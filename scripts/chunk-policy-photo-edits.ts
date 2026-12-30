@@ -790,12 +790,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
   'menu-rare-ask-set-photo': [
     'src/lib/automation/askSet/keptCuts.ts',
     'src/lib/automation/askSet/knowCutAside.ts',
+    'src/lib/automation/askSet/lookAtCut.ts',
+    'src/lib/automation/askSet/photoFacts.ts',
     'src/lib/automation/askSet/setPorts.ts',
     'src/ui/automation/agentRun/setRun/setCutters.ts',
     'src/ui/canvas/segmentation-lazy/objectSegmentationFinders.ts',
   ],
   // One look over a set, from Ask on a project: loaded only in the Mac app started with `--program-box`.
   'menu-rare-ask-set-run': [
+    'src/lib/automation/askSet/byGround.ts',
     'src/lib/automation/askSet/kit.ts',
     'src/lib/automation/askSet/madeBy.ts',
     'src/lib/automation/askSet/measure.ts',
