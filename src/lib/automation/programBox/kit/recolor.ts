@@ -67,7 +67,7 @@ const COLORED = 0.05, BLENDED = 0.3, LIT = 0.1;
 /** A thing of a pale or a dark color, still from this chroma on, has a color, too: only what lies on the other side of gray is no part of it, like the leather on a navy bag or the wax in a pale blue jar. */
 const /** Below this lightness a small difference is noise in the black, and no light that a new color should show as much. */ DIM = 0.35, LESS = 0.6, TINGED = 0.02, OTHER = -0.7, SAME = -0.2;
 /** Next to black one step of the 256 in a file is a large step in this lightness, and a black thing has only the blocks of its JPEG there: below TOE it goes on straight, so they stay as faint in the new color. `much`: 1 for a black thing, 0 for one on which black is another stuff. */
-const TOE = 0.2, evenly = (light: number, much: number): number => (light < TOE ? light + ((light ** 3 / TOE ** 2 + 2 * TOE) / 3 - light) * much : light);
+const TOE = 0.12, evenly = (light: number, much: number): number => (light < TOE ? light + ((light ** 3 / TOE ** 2 + 2 * TOE) / 3 - light) * much : light);
 
 function recolorAlone(thing: Named, color: string): Named {
   const source = checkedPicture(thing);
@@ -148,6 +148,6 @@ export function recolor(thing: Named, color: string, how?: RecolorOptions): Name
 export function recolor(photo: Named, thing: Named, color: string, how?: RecolorOptions): Named;
 export function recolor(first: Named, second: Named | string, third?: string | RecolorOptions, fourth?: RecolorOptions): Named {
   if (typeof second === 'string' && typeof third !== 'string') { const thing = checkedPicture(first), { parts, rest } = keptParts(third ?? {}, thing); return rest === thing ? recolorAlone(first, second) : partsBack(recolorOnPhoto(first, rest, second), first, parts); }
-  if (typeof third === 'string') { const thing = checkedPicture(second as Named), { parts, rest } = keptParts(fourth ?? {}, thing); return partsBack(recolorOnPhoto(first, rest === thing ? second as Named : rest, third, isPart(second as Named) ? undefined : thing), first, parts); }
+  if (typeof third === 'string') { const thing = checkedPicture(second as Named), isColor = isPart(second as Named), { parts, rest } = keptParts(fourth ?? {}, thing, isColor); return partsBack(recolorOnPhoto(first, rest === thing ? second as Named : rest, third, isColor ? undefined : thing), first, parts); }
   throw new Error("recolor takes (thing, '#rrggbb') or (photo, thing, '#rrggbb'), and then {keep: [what stays]}.");
 }

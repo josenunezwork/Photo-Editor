@@ -69,3 +69,19 @@ it('leaves none of the old color where a kept thing ends softly', () => {
   const [r, , b] = at(recolor(photo, partOf(photo, null, '#e2702a'), '#3060c0', { keep: [towel] }), 30, 20);
   expect(b! - r!).toBeGreaterThan(40);
 });
+
+it('takes a wide outline: the ground at its rim gets the new color, a flower of that color in the middle does not', () => {
+  // A white towel from x 20 to 40 on orange, with an orange flower; the outline is two pixels too wide on each side.
+  const isTowel = (x: number, y: number): boolean => x >= 20 && x < 40 && y >= 8 && y < 32, isFlower = (x: number, y: number): boolean => Math.hypot(x - 30, y - 20) < 5;
+  const photo = drawn((x, y) => (isTowel(x, y) && !isFlower(x, y) ? [250, 250, 250] : ORANGE)), towel = { ...photo, data: photo.data.map((value, n) => { const p = n >> 2, x = p % 60, y = Math.floor(p / 60); return n % 4 < 3 || (x >= 18 && x < 42 && y >= 6 && y < 34) ? value : 0; }), byHand: true };
+  const made = recolor(photo, partOf(photo, null, '#e2702a'), '#3060c0', { keep: [towel] });
+  for (const [x, y] of [[5, 5], [19, 20], [41, 20], [30, 7]] as const) { const [r, , b] = at(made, x, y); expect(b!, `${x} ${y}`).toBeGreaterThan(r! + 60); }
+  expect(at(made, 30, 20)).toEqual([...ORANGE]); expect(at(made, 22, 10)).toEqual([250, 250, 250]);
+});
+
+it('knows what is meant when `keep` names the thing with the color on it, and says so when only the thing is named', () => {
+  const lid = drawn((x) => (x > 20 && x < 30 ? [250, 250, 250] : [20, 20, 22])), plain = recolor(lid, lid, '#1E3A6E', { keep: ['#ffffff'] });
+  expect(recolor(lid, lid, '#1E3A6E', { keep: [lid, '#ffffff'] }).data).toEqual(plain.data);
+  expect(recolor(lid, lid, '#1E3A6E', { keep: [[lid, '#ffffff']] }).data).toEqual(plain.data);
+  expect(() => recolor(lid, lid, '#1E3A6E', { keep: [lid] })).toThrow(/holds the thing itself/u);
+});

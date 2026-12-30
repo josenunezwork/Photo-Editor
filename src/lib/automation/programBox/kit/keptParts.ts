@@ -2,9 +2,11 @@
 import { change, checkedPicture, readColor, type Picture } from './pictures';
 import type { Named } from './setting';
 import { besideOf, RIM } from './beside';
+import { isByHand } from './traced';
 import { apart, MIXED, SHADE, shareOf, toShaded, type Tone } from './tones';
 
-export interface RecolorOptions { readonly keep?: Named | string | readonly (Named | string)[] }
+type Kept = Named | string;
+export interface RecolorOptions { readonly keep?: Kept | readonly (Kept | readonly Kept[])[] }
 
 /** A print is told by its color where that is so much nearer than the color of the thing, in all its light and shade. */
 const FROM = 0.42, OVER = 0.2;
@@ -41,12 +43,41 @@ function withoutPrint(thing: Named, color: string): Named {
   }), left: thing.left, top: thing.top };
 }
 
-/** The things that lie on it and stay, and what is left of the thing to get the new color. */
-export function keptParts({ keep }: RecolorOptions, thing: Named): { readonly parts: readonly Named[]; readonly rest: Named } {
-  const all = keep === undefined ? [] : Array.isArray(keep) ? keep as readonly (Named | string)[] : [keep as Named | string];
+/** The things that lie on it and stay, and what is left of the thing to get the new color. `isColor`: it is what partOf gave, all of one color. */
+export function keptParts({ keep }: RecolorOptions, thing: Named, isColor = false): { readonly parts: readonly Named[]; readonly rest: Named } {
+  const all = (keep === undefined ? [] : Array.isArray(keep) ? keep.flat() : [keep]) as readonly Kept[];
   if (all.some((one) => typeof one !== 'string' && (typeof one !== 'object' || one === null || !('data' in one)))) throw new Error('recolor(photo, thing, color, {keep: [patch, \'#2b3f8c\']}): `keep` takes what cutOut or traced gave of that photo, and the color of a print.');
-  const parts = all.filter((one): one is Named => typeof one !== 'string');
-  return { parts, rest: all.reduce<Named>((left, one) => (typeof one === 'string' ? withoutPrint(left, one) : left), parts.length ? withoutParts(thing, parts) : thing) };
+  // `[cap, '#ffffff']` is meant as “the white on the cap”: the thing itself is no part that lies on it.
+  const others = all.filter((one) => typeof one === 'string' || isColor || !isAllOf(one, thing));
+  if (!others.length && all.length) throw new Error("recolor(photo, thing, color, {keep}): `keep` holds the thing itself, so nothing would get the new color. Name only what stays on it: a print by its color, {keep: ['#ffffff']}, or a patch that was cut out by itself.");
+  const said = others.filter((one): one is Named => typeof one !== 'string'), parts = isColor ? said.map((one) => withoutRunning(one, thing)) : said;
+  return { parts, rest: others.reduce<Named>((left, one) => (typeof one === 'string' ? withoutPrint(left, one) : left), parts.length ? withoutParts(thing, parts) : thing) };
+}
+const NEARLY_ALL = 0.97;
+function isAllOf(part: Named, thing: Named): boolean {
+  let all = 0, left = 0;
+  const rest = withoutParts(thing, [part]).data;
+  for (let at = 3; at < rest.length; at += 4) { all += thing.data[at]!; left += rest[at]!; }
+  return left < all * (1 - NEARLY_ALL);
+}
+
+/** An outline by hand is too wide here and there, and a cut-out can carry a strip of the ground. What has the color of the ground and runs on from it, so far into the kept thing as this part of the longer side, is ground; a yellow flower in the middle of a towel is not. */
+const RUNS_IN = 0.015, BY_HAND = 0.1, HALF = 128, /** So many pixels more for the soft end of such a strip. */ ENDS = 3;
+function withoutRunning(kept: Named, ground: Named): Named {
+  const own = checkedPicture(kept), { data, height, left, top, width } = ground, cover = new Uint8Array(width * height), isIn = new Uint8Array(width * height), out = own.data.slice(), share = (p: number): number => data[p * 4 + 3]!;
+  eachKept(ground, [own], (at, much) => { cover[at / 4] = Math.ceil(much * 255); });
+  let edge: number[] = [];
+  const all: number[] = [], goOn = (from: readonly number[], least: number): number[] => {
+    const found: number[] = [], take = (p: number): void => { if (!isIn[p] && cover[p]! > 0 && share(p) > least) { isIn[p] = 1; found.push(p); all.push(p); } };
+    for (const p of from) { const x = p % width; if (x > 0) take(p - 1); if (x < width - 1) take(p + 1); if (p >= width) take(p - width); if (p + width < cover.length) take(p + width); }
+    return found;
+  };
+  for (let p = 0; p < cover.length; p += 1) if (cover[p] === 0 && share(p) > HALF) edge.push(p);
+  for (let step = Math.max(2, Math.round(Math.max(width, height) * (isByHand(kept) ? BY_HAND : RUNS_IN))); step > 0 && edge.length; step -= 1) edge = goOn(edge, HALF);
+  edge = [...all];
+  for (let step = 0; step < ENDS; step += 1) edge = goOn(edge, 0);
+  for (const p of all) { const at = ((Math.floor(p / width) + top - own.top) * own.width + p % width + left - own.left) * 4 + 3; out[at] = Math.min(out[at]!, 255 - share(p)); }
+  return { ...kept, data: out };
 }
 /** Calls `at` with each pixel of `of` on which a kept part lies, and how much of it that covers, 0 to 1. */
 function eachKept(of: Picture, parts: readonly Named[], at: (index: number, cover: number) => void): void {
