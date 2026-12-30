@@ -1,3 +1,5 @@
+import { FEWEST_ASKS } from '@/lib/automation/askRoad/contract';
+
 /** How much of a set a computer does at once, by its cores and its memory. */
 export interface SideBySide {
   /** Photos cut out at once. All share one finder: it holds more than all else, and a second one saves little of a set's time. */
@@ -11,8 +13,6 @@ const GB = 1024 ** 3;
 const CORES_LEFT = 4;
 /** A cut keeps about three cores busy; a fourth beside the others would mostly wait for the finder. */
 const CORES_A_CUT = 3, MEMORY_FOR_A_CUT = 10 * GB, FEWEST_CUTS = 2, MOST_CUTS = 3;
-/** Any engine takes so many. */
-export const FEWEST_ASKS = 4;
 /** Each question is a command of its own on this Mac. */
 const BYTES_AN_ASK = 8 * GB, MOST_ASKS = 12;
 

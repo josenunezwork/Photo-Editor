@@ -8,6 +8,9 @@ import type { CutAsk, cutOut } from '@/lib/automation/cutTool/cutOut';
 
 import type { BoughtOutlines } from './boughtOutlines';
 
+/** Any engine takes so many questions at once. */
+export const FEWEST_ASKS = 4;
+
 export interface ToolPorts {
   /** Soft cover of what stands out in a photo; free, on this Mac. */
   readonly cutout: ChainPorts['cutout'];

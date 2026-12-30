@@ -9,7 +9,6 @@ import { lookAgain } from '@/lib/automation/askLook/again';
 import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { signsOf as measuredIn } from '@/lib/automation/askLook/signs';
-import { FEWEST_ASKS } from '@/lib/automation/askSet/sideBySide';
 import { breakerFor } from '@/lib/automation/crafts/providerBreaker';
 import type { Look } from '@/lib/automation/program/programLook';
 import { keptIn, picturesFor, programIn, promptFor, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, type EarlierTry, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
@@ -18,7 +17,7 @@ import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/progra
 import { namesOf } from '@/lib/automation/programBox/manyNames';
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
-import type { ToolPorts } from './contract';
+import { FEWEST_ASKS, type ToolPorts } from './contract';
 import { finishedIn, type Compare, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
 import { lookHere, type LookPort } from './overLook';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
