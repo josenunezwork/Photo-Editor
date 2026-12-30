@@ -3,6 +3,7 @@
  * it goes on there (lib/fill). It draws nothing new, so a place that only a picture of something new could fill is refused.
  */
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
+import { fillSmooth } from '@/lib/fill/smoothFill';
 import { lightShadow, takeShadow } from '@/lib/fill/widerHole';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -11,6 +12,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { keptThings, ownIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, ToolPorts } from './contract';
+import { isEven } from './evenGround';
 import { boxOf, judged, type FillFault } from './fillFaults';
 import { softSeam } from './softSeam';
 import { strangenessOf } from './strange';
@@ -81,7 +83,7 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, w
     const { image, left, roles, top } = partOf(now, labels, stays, id, box, by, small.width);
     if (way === 'lit') lightShadow(image, roles, ANYWHERE);
     takeShadow(image, roles);
-    const filled = await fill(image, roles.slice(), signal);
+    const filled = (isEven(image, roles) ? fillSmooth(image, roles) : null) ?? await fill(image, roles.slice(), signal);
     signal.throwIfAborted();
     if (!filled) return null;
     const even = softSeam(image, filled, roles, Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height))));
