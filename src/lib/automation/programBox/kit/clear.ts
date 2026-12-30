@@ -55,7 +55,8 @@ function lightOf({ data, height, width }: Small, isBeside: (x: number, y: number
 export function clear(photo: Picture, box: readonly number[]): Picture {
   const { data, height, left: atX = 0, top: atY = 0, width } = checkedPicture(photo);
   if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) throw new Error('clear(photo, box) needs a place: clear(photo, seen(photo, [left, top, right, bottom])).');
-  const left = Math.max(0, Math.round(box[0]! - atX)), top = Math.max(0, Math.round(box[1]! - atY)), right = Math.min(width, Math.round(box[2]! - atX)), bottom = Math.min(height, Math.round(box[3]! - atY));
+  // Like `seen` and `cutOut`, in the photo's own pixels, wherever a piece of a photo lay before.
+  const left = Math.max(0, Math.round(box[0]!)), top = Math.max(0, Math.round(box[1]!)), right = Math.min(width, Math.round(box[2]!)), bottom = Math.min(height, Math.round(box[3]!));
   if (right - left < 8 || bottom - top < 8) throw new Error('clear: this box is empty or lies outside of the photo.');
   const more = Math.round(Math.max(right - left, bottom - top) * 0.3 + Math.max(width, height) * 0.03);
   const place: Box = { left: Math.max(0, left - more), top: Math.max(0, top - more), right: Math.min(width, right + more), bottom: Math.min(height, bottom + more) };

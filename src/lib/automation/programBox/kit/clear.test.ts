@@ -41,3 +41,9 @@ it.each([
   ['a pattern', (x: number, y: number) => bottle(x, y) ?? ((x >> 3) % 2 ? [150, 120, 90] : null)],
   ['nothing in the box', () => null],
 ] as const)('refuses %s', (_, paint) => { expect(() => clear(ground(paint), BOX)).toThrow(/^clear: /u); });
+
+it('finds the thing in a piece that was cut out of a larger photo', () => {
+  const photo = ground(bottle), now = clear({ ...photo, left: 400, top: 250 }, BOX);
+  expect([now.left, now.top]).toEqual([400, 250]);
+  expect(now.data).toEqual(clear(photo, BOX).data);
+});
