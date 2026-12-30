@@ -64,3 +64,14 @@ it('asks for the paid cut only when the free ones have nothing, and takes it', a
 it('names what is wrong with a box outside of the photo', async () => {
   expect(await cutOut({ photo: photoOf(() => false), thing: 'cup', box: { left: 400, top: 10, right: 500, bottom: 90 }, find: seesRed }, signal)).toEqual({ ok: false, say: 'The box for “cup” lies outside the photo, which is 320 × 240 px.' });
 });
+
+it('opens a small gap in which a colored ground shows, leaves no haze beside a hard rim, and keeps print of another color', async () => {
+  const gap: Box = { left: 150, top: 100, right: 158, bottom: 108 }, print: Box = { left: 130, top: 150, right: 138, bottom: 158 }, photo = photoOf((x, y) => inside(THING)(x, y) && !inside(gap)(x, y), inside(print));
+  for (let p = 0; p < W * H; p += 1) if (photo.data[p * 4]! >= 190 && photo.data[p * 4 + 2]! > 100) photo.data.set([240, 200, 204], p * 4);
+  const ofAll: FindThing = (part) => { const first = part.data.findIndex((value, i) => i % 4 === 1 && value < 60) >> 2, dx = THING.left - first % part.width, dy = THING.top - Math.floor(first / part.width); return Promise.resolve(Uint8Array.from({ length: part.width * part.height }, (_, p) => { const x = p % part.width + dx, y = Math.floor(p / part.width) + dy; return inside(THING)(x, y) ? 255 : x >= THING.right && x < THING.right + 7 && y > 120 && y < 126 ? 60 : 0; })); };
+  const made = await cutOut({ photo, thing: 'box', box: ROUND, find: ofAll }, signal);
+  if (!made.ok) throw new Error(made.say);
+  const alpha = (x: number, y: number): number => made.pixels.data[((y - made.top) * made.pixels.width + x - made.left) * 4 + 3] ?? 0;
+  expect([alpha(154, 104), alpha(134, 154), alpha(170, 130)]).toEqual([0, 255, 255]);
+  expect(made.left + made.pixels.width).toBeLessThanOrEqual(THING.right + 5);
+});
