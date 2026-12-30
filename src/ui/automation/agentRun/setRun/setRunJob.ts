@@ -15,7 +15,7 @@ import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resou
 import { OBJECT_MODEL_NOT_ALLOWED } from '@/lib/segmentation/objectModelChoice';
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
-import { centsFor, SET_RUN_COPY as COPY } from './setRunCopy';
+import { mostCentsFor, SET_RUN_COPY as COPY } from './setRunCopy';
 import { setPhotos } from './setRunPhotos';
 import { findSet, forgetSet, saveSet, setRunStore } from './setRunStore';
 
@@ -83,7 +83,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     const { page, pictures, words: said } = ask, key = await keyOf({ for: 'steer', model: 'small', page, pictures, words: said }), before = held.get(key) ?? await store.answer(key).catch(() => null);
     signal.throwIfAborted();
     if (before !== null) return before;
-    if (view().usd * 100 > centsFor(photos.length) * 4 + 5) throw new SetError('no-program', COPY.tooMuch);
+    if (view().usd * 100 > mostCentsFor(photos.length) - 5) throw new SetError('no-program', COPY.tooMuch);
     let mine = pending.get(key);
     if (!mine) { mine = send(ask, key, tool).finally(() => { pending.delete(key); }); pending.set(key, mine); mine.catch(() => undefined); }
     return orStopped(mine, signal);
@@ -102,7 +102,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     if (row && row.words !== what) await forgetSet(projectId).catch(() => undefined);
     if (row?.words === what) set({ usd: Math.max(view().usd, row.usd) });
     await remember();
-    const [tool, { setPorts }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('@/ui/canvas/segmentation-lazy/samCutFinder')]), sam = await samCutFinder(), ports = setPorts({
+    const [tool, { setPorts }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('@/lib/automation/cutTool/samCutFinder')]), sam = await samCutFinder(), ports = setPorts({
       ...files, cuts, sam, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
       // Without the model no photo can be cut out: that is no fault of the photos, and nothing is asked for them.
       unread: (_name, error) => { if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) { hasNoModel = true; stop.abort(error); } },

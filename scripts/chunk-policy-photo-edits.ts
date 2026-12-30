@@ -731,6 +731,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/cutTool/grown.ts',
     'src/lib/automation/cutTool/mendCut.ts',
     'src/lib/automation/cutTool/rimCheck.ts',
+    'src/lib/automation/cutTool/samCutFinder.ts',
     'src/lib/automation/cutTool/samLooks.ts',
     'src/lib/automation/cutTool/settleCut.ts',
     'src/lib/automation/cutTool/spots.ts',

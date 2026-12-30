@@ -31,7 +31,7 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
       {said}
       <div data-ask-pill-avoid="true" className="grid gap-1">
         <button type="button" data-set-run-send="true" className={`${looks.primary} w-full`} onClick={send}>{isUnderWay ? COPY.goOn : COPY.send}</button>
-        <button type="button" className={`${looks.quiet} justify-self-center`} onClick={drop}>{COPY.dont}</button>
+        <button type="button" className={`${looks.quiet} justify-self-center`} onClick={drop}>{COPY.back}</button>
       </div>
     </> : show === 'working' ? <>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">

@@ -2,6 +2,7 @@
 import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import type { ToolPorts } from '@/lib/automation/askRoad/contract';
 import { cutOutAside } from '@/lib/automation/cutTool/cutOutAside';
+import { samCutFinder } from '@/lib/automation/cutTool/samCutFinder';
 import { chainCan, engineAsk, enginePaint, type ChainCan } from '@/lib/automation/generalImage/chainClient';
 import { resampleRgbaCatmullRom } from '@/lib/automation/generalImage/detailTransfer';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
@@ -11,7 +12,6 @@ import { shopReadyPort } from '@/lib/shell/shopReadyState';
 import type { Document } from '@/model/Document';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { nativeSegment, type NativeMask } from '@/ui/canvas/segmentation-lazy/desktopNativeSegmentation';
-import { samCutFinder } from '@/ui/canvas/segmentation-lazy/samCutFinder';
 
 const NOTHING: ChainCan = { ask: false, paint: false, say: '' };
 
