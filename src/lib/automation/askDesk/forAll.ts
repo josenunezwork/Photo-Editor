@@ -64,7 +64,8 @@ export function forAllTool(names: readonly string[], run: (program: string, name
         const { mends, note, program: whole } = (input ?? {}) as Readonly<Record<string, unknown>>, isWritten = typeof whole === 'string' && whole.trim() !== '';
         if (!isWritten && !(given && Array.isArray(mends))) return reply(given ? 'forAll needs `mends`, or a whole program.' : 'forAll needs a program.');
         const next = isWritten ? { program: unfenced(whole) } : mended(given, mends as unknown[]);
-        if ('wrong' in next) return reply(next.wrong);
+        // Over the app's own door old steps are told shortened: whoever leads may not see it any more.
+        if ('wrong' in next) return reply(`${next.wrong} It stands so:\n\`\`\`js\n${given}\n\`\`\``);
         const { program } = next;
         given = program;
         if (typeof note === 'string' && note.trim()) noted = note.trim();

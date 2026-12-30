@@ -39,3 +39,14 @@ it('stays under what the engine takes after forty long steps and with long lists
 it('runs the call that stands on a line of its own, not one that is spoken of, and one with a line break in its words', () => {
   expect(blocksIn('I could use {"tool": "ask", "question": "x"} but no.\n{"tool": "finish", "say": "Done.\nRed."}', 'n').at(-1)).toMatchObject({ name: 'finish', input: { say: 'Done.\nRed.' } });
 });
+
+it('tells of a tool that only one kind of work has, and takes its program out of the block', async () => {
+  let page = '';
+  const talk = talkInWords((one) => { page = one.page; return Promise.resolve({ text: '{"tool": "forAll", "note": "gray"}\n```js\nconst a = 1;\n```', usd: 0, ms: 1 }); }), tools = [{ name: 'run', description: 'Runs.', input_schema: {} }, { name: 'forAll', description: 'Runs it over each.', input_schema: { type: 'object', properties: { program: { type: 'string' }, mends: { type: 'array' }, note: { type: 'string' } } } }];
+  const { blocks } = await talk({ page: 'The desk', tools, turns: [{ by: 'desk', said: [{ is: 'words', text: 'red' }], replies: [] }], model: 'large' }, new AbortController().signal);
+  expect(blocks.at(-1)).toMatchObject({ name: 'forAll', input: { note: 'gray', program: 'const a = 1;' } });
+  expect(page).toContain('{"tool": "forAll", "mends": …, "note": …} and after it `program` in a js block');
+  expect(page).not.toContain('one tool more, `run`');
+  expect(blocksIn('{"tool": "forAll", "mends": [{"old": "a = 1;\nb", "new": "{a} = 2;"}]}\n```js\nold\n```', 'n').at(-1)).toMatchObject({ input: { mends: [{ old: 'a = 1;\nb', new: '{a} = 2;' }] } });
+  expect(blocksIn('{"tool": "forAll", "mends": [{"old": "a", "new": "b"}]}\n```js\nold\n```', 'n').at(-1)).not.toMatchObject({ input: { program: 'old' } });
+});
