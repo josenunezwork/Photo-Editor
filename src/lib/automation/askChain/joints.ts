@@ -30,25 +30,26 @@ export function asCover(given: Uint8Array | null, size: Size): Crossed<Uint8Arra
   return on > given.length * 0.97 ? refused('cut-out to mask', 'Everything there was taken for the thing. Give a box with some of the ground around it, or draw the outline with "mask".') : crossed(given);
 }
 
-/** What was looked at and still holds, by its name. */
-export function maskFor(joint: string, state: State, name: string, photo: Pixels, mayBeWrong = false): Crossed<Mask> {
+/** What was looked at and still holds, by its name. `isKept`: nothing goes there, so it may look otherwise by now; where it lies is what counts. */
+export function maskFor(joint: string, state: State, name: string, photo: Pixels, mayBeWrong = false, isKept = false): Crossed<Mask> {
   const mask = state.masks.get(name);
   if (!mask) return refused(joint, `There is no mask “${name}” in s${state.number.toString()}. It has: ${all(state.masks.keys())}.`);
   if (mask.width !== photo.width || mask.height !== photo.height) return refused(joint, `The mask “${name}” is for a picture of ${dimensionText(mask.width, mask.height, '')}, this one has ${dimensionText(photo.width, photo.height, '')}. Make it anew on this picture.`);
   if (mask.seen !== 'right' && !mayBeWrong) return refused(joint, `The mask “${name}” is not right, as a look at it said. Make a better one first: "mask" can add to it or take from it.`);
-  return holds(mask, photo) ? crossed(mask) : refused(joint, `The picture has changed where “${name}” lies since its mask was made. Make the mask anew on this picture.`);
+  return isKept || holds(mask, photo) ? crossed(mask) : refused(joint, `The picture has changed where “${name}” lies since its mask was made. Make the mask anew on this picture.`);
 }
 
-const RIM = 6;
+/** So far beyond what goes a hole reaches, at least: the edge of a thing is mixed with the ground. */
+export const RIM = 6;
 /** What it is of says it. */
 export const isShadow = ({ of }: Pick<Mask, 'of'>): boolean => /shadow/iu.test(of);
-/** Thing and shadow together, larger by a rim, without what is to stay. */
-export function holeFor(masks: readonly Mask[], keep: readonly Mask[], photo: Pixels, grow: number, most: number): Crossed<Uint8Array> {
+/** Things, their shadows and what was outlined, larger by a rim, without what is to stay. */
+export function holeFor(masks: readonly Mask[], outlined: Uint8Array | null, keep: readonly Mask[], photo: Pixels, most: number): Crossed<Uint8Array> {
   const unknown = masks.some(isShadow) ? undefined : masks.find(({ report }) => report.shadow === 'unknown' || report.shadow === 'longer');
   if (unknown) return refused('mask to fill', `Whether “${unknown.name}” has a shadow is not known, and a shadow left behind shows. Draw it with "mask", "thing": "the shadow of ${unknown.of}", and give both masks. If there is none, draw the darker ground right at its foot.`);
   const hole = new Uint8Array(photo.width * photo.height);
   let kept = 0, size = 0;
-  for (const { cover, shadow } of masks) for (const [part, by] of [[cover, grow], [shadow, RIM]] as const) if (part) grown(part, photo.width, by).forEach((value, p) => { if (value) hole[p] = 1; });
+  for (const part of [...masks.flatMap(({ cover, shadow }) => [cover, shadow]), outlined]) if (part) grown(part, photo.width, RIM).forEach((value, p) => { if (value) hole[p] = 1; });
   for (const { cover } of keep) { const near = stepsTo((p) => cover[p]! >= 128, photo.width, photo.height, 2); hole.forEach((is, p) => { if (is && near[p]! < 2) { hole[p] = 0; kept += 1; } }); }
   for (const is of hole) size += is;
   if (!size) return refused('mask to fill', 'Nothing is left to fill once what stays is taken out. Are the masks the wrong way round?');

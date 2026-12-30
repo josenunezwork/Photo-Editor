@@ -25,7 +25,7 @@ function made(): Parameters<typeof openProgramBoxDraft>[2] {
   const photo = blank(20, 10), piece = { ...blank(4, 3), data: new Uint8ClampedArray(48).fill(90) }, box = { left: 0, top: 0, right: 20, bottom: 10 };
   const layers = layersOf({ name: 'clean', width: 20, height: 10, stack: [{ name: 'mug', origin: 'photo', pixels: photo, left: 0, top: 0, source: { picture: 'mug', box, scale: 1 } }, { name: 'Without the spoon', origin: 'filled', pixels: piece, left: 5, top: 6, source: null }, { name: 'Without the crumbs', origin: 'filled', pixels: piece, left: 1, top: 1, source: null }] }, photo);
   if (!layers.ok) throw new Error(layers.say);
-  return layers.value.layers;
+  return layers.value.layers.map((one) => ({ ...one, opacity: 1, blendMode: 'normal' }));
 }
 
 it('shows a finished job without changing the photo, keeps it as named layers in one step, and one Undo takes all of it back', async () => {

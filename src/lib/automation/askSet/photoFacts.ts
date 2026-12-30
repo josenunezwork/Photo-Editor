@@ -1,0 +1,241 @@
+/** What the device knows of one photo before anything is asked: the product alone, whether it is whole, the light on it, and whether the photo has a place in a set. */
+import { boxOf, cutCover, scaled, sized } from '@/lib/automation/askChain/picture';
+import { lifted } from '@/lib/automation/askChain/programPort';
+import { stepsTo } from '@/lib/automation/askChain/maskReport';
+import { cutOff } from '@/lib/automation/askChain/wholeness';
+import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
+import { isTextPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement';
+
+import { luma, measureSetPhoto, tintOf } from './measure';
+import type { Box, NotForSet, Own, PhotoFacts, Pixels, Rgb, SetFacts, Size } from './types';
+
+const SOLID = 128;
+/** Loose bits smaller than this share of the product, and further than this from its largest part, are none of it. */
+const BIT = 0.004, FAR = 0.06;
+/** A product that covers more of its photo than this has no ground around it: a poster, a page, a close view of cloth. */
+const FILLS = 0.9;
+/** More of its inside than this unsure, and nobody can tell what the product is. */
+const UNSURE = 0.22;
+
+/** The parts of a mask, the largest first, as lists of pixels. */
+function partsOf(cover: Uint8Array, width: number): Uint32Array[] {
+  const seen = new Uint8Array(cover.length), front = new Uint32Array(cover.length), out: Uint32Array[] = [];
+  for (let start = 0; start < cover.length; start += 1) {
+    if (seen[start] || cover[start]! < SOLID) continue;
+    let end = 1;
+    front[0] = start; seen[start] = 1;
+    for (let at = 0; at < end; at += 1) {
+      const p = front[at]!, x = p % width;
+      for (const q of [x > 0 ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < cover.length && !seen[q] && cover[q]! >= SOLID) { seen[q] = 1; front[end++] = q; }
+    }
+    out.push(front.slice(0, end));
+  }
+  return out.sort((a, b) => b.length - a.length);
+}
+
+/** Parts are found on a mask no larger than this: a speck that is not seen there is none. */
+const LOOKED = 900;
+/** Without specks. What is small but lies at the product, or is one of several like it, stays. */
+export function withoutBits(cover: Uint8Array, width: number): { readonly cover: Uint8Array; readonly pieces: number } {
+  const height = cover.length / width, step = Math.max(1, Math.ceil(Math.max(width, height) / LOOKED)), wide = Math.ceil(width / step), small = new Uint8Array(wide * Math.ceil(height / step));
+  for (let p = 0; p < small.length; p += 1) small[p] = cover[Math.min(height - 1, Math.floor(p / wide) * step + (step >> 1)) * width + Math.min(width - 1, p % wide * step + (step >> 1))]!;
+  const parts = partsOf(small, wide), [first] = parts;
+  if (!first) return { cover, pieces: 0 };
+  const box = { left: wide, top: wide * height, right: 0, bottom: 0 };
+  for (const p of first) { const x = p % wide, y = (p - x) / wide; box.left = Math.min(box.left, x); box.right = Math.max(box.right, x); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y); }
+  const near = Math.max(box.right - box.left, box.bottom - box.top) * FAR;
+  const bits = parts.filter((part) => { if (part.length >= first.length * BIT) return false; const p = part[0]!, x = p % wide, y = (p - x) / wide; return x < box.left - near || x > box.right + near || y < box.top - near || y > box.bottom + near || part.length < first.length * BIT / 10; });
+  if (!bits.length) return { cover, pieces: parts.length };
+  const out = cover.slice(), stays = new Uint8Array(small.length), gone = new Set(bits);
+  for (const part of parts) if (!gone.has(part)) for (const p of part) stays[p] = 1;
+  // With the soft rim around each, but nothing of what stays.
+  for (const part of bits) for (const p of part) { const x = p % wide, y = (p - x) / wide; for (let j = y - 2; j <= y + 2; j += 1) for (let i = x - 2; i <= x + 2; i += 1) { if (i < 0 || i >= wide || j < 0 || j * wide >= small.length || stays[j * wide + i]) continue; for (let v = j * step; v < Math.min(height, (j + 1) * step); v += 1) out.fill(0, v * width + i * step, v * width + Math.min(width, (i + 1) * step)); } }
+  return { cover: out, pieces: parts.length - bits.length };
+}
+
+/** For each place of `mask` the share of what is set within `by` steps around it. */
+function shareAround(mask: Uint8Array, wide: number, by: number): Float32Array {
+  const high = mask.length / wide, sums = new Uint32Array((wide + 1) * (high + 1)), out = new Float32Array(mask.length);
+  for (let y = 0; y < high; y += 1) for (let x = 0, row = 0; x < wide; x += 1) { row += mask[y * wide + x]!; sums[(y + 1) * (wide + 1) + x + 1] = sums[y * (wide + 1) + x + 1]! + row; }
+  for (let y = 0; y < high; y += 1) for (let x = 0; x < wide; x += 1) {
+    const l = Math.max(0, x - by), r = Math.min(wide, x + by + 1), t = Math.max(0, y - by), b = Math.min(high, y + by + 1);
+    out[y * wide + x] = (sums[b * (wide + 1) + r]! - sums[t * (wide + 1) + r]! - sums[b * (wide + 1) + l]! + sums[t * (wide + 1) + l]!) / ((r - l) * (b - t));
+  }
+  return out;
+}
+
+/** A hole that shows another color than the ground does shows the product: a light part that the model took for ground. */
+const OTHER = 14;
+/** So far from the color of the ground, whatever its brightness, and it is no shadow. */
+const HUE = 8;
+/** Of these, this share is enough within so many steps of a place that has all of it. */
+const WEAK = 0.5, REACH = 14, BLOCK = 7, GLOW = 0.6, SPOT = 0.012, BEGUN = 0.5, SHARP = 8;
+/** No shadow is brighter than its ground, and no even ground so much brighter in one place. */
+const BRIGHTER = 60;
+/** Gaps up to this share of the photo are closed when nothing in the product is open. */
+const GAP = 0.02;
+/** Fills what is no opening. `ground`: the color around the product, when it is one color. `isClosed`: somebody has seen that nothing in the product is open. */
+export function withoutFalseHoles(cover: Uint8Array, photo: Pixels, ground: Rgb | null, isClosed = false): Uint8Array {
+  const { height, width } = photo, by = Math.min(1, LOOKED / Math.max(width, height)), wide = Math.max(1, Math.round(width * by)), high = Math.max(1, Math.round(height * by)), { data } = sized(photo, { width: wide, height: high }), small = new Uint8Array(wide * high), isIn = new Uint8Array(wide * high);
+  for (let p = 0; p < small.length; p += 1) small[p] = cover[Math.min(height - 1, Math.floor((Math.floor(p / wide) + 0.5) / by)) * width + Math.min(width - 1, Math.floor((p % wide + 0.5) / by))]!;
+  const fill = (p: number): void => { isIn[p] = 1; small[p] = 255; }, open = (): Uint8Array => small.map((v) => 255 - v);
+  if (isClosed) {
+    const gap = Math.round(LOOKED * GAP), near = stepsTo((p) => small[p]! >= SOLID, wide, high, gap + 1), shut = Uint8Array.from(near, (steps) => (steps > gap ? 255 : 0));
+    for (const part of partsOf(shut, wide)) if (!part.some((p) => p % wide === 0 || p % wide === wide - 1 || p < wide || p >= shut.length - wide)) for (const p of part) shut[p] = 0;
+    const inside = stepsTo((p) => shut[p]! > 0, wide, high, gap + 1);
+    for (let p = 0; p < small.length; p += 1) if (inside[p]! > gap && small[p]! < 255) fill(p);
+  }
+  const box = boxOf(small, wide, SOLID);
+  if (!box) return cover;
+  const isBeside = (p: number): boolean => { const x = p % wide, y = (p - x) / wide; return x < box.left || x >= box.right || y < box.top || y >= box.bottom; };
+  if (ground) {
+    // What has another hue than the ground is no ground and no shadow on it, also where the hole is open to the side. It has to be thick by itself somewhere, or it is the fringe that a photo has along its edges; around such a place less of a difference is enough, so that it ends where the thing ends.
+    const light = Math.max(1, luma(ground)), otherBy = new Float32Array(small.length);
+    for (let p = 0; p < small.length; p += 1) {
+      if (small[p]! >= SOLID) continue;
+      const rgb = [data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!] as const, k = luma(rgb) / light;
+      otherBy[p] = Math.max((luma(rgb) - light) / BRIGHTER, ...rgb.map((v, c) => Math.abs(v - k * ground[c]!) / (HUE * Math.max(1, k))));
+    }
+    /** What is left of the places where `by` is passed when all that is thinner than `thick` steps to each side goes. */
+    const thicker = (by: number, thick: number): ((p: number) => boolean) => { const deep = stepsTo((p) => otherBy[p]! <= by, wide, high, thick + 1), whole = stepsTo((p) => deep[p]! > thick, wide, high, thick + 1); return (p) => whole[p]! <= thick && otherBy[p]! > by; };
+    const isSeed = thicker(1, 3), isWeak = thicker(WEAK, 1), reach = stepsTo(isSeed, wide, high, REACH + 1), apart = (p: number): number => Math.max(...ground.map((v, c) => Math.abs(v - data[p * 4 + c]!)));
+    // A glow or a soft shadow beside the thing has a hint of its hue, and far less of its color.
+    const seeds = Array.from(small.keys()).filter(isSeed).map(apart).sort((l, r) => l - r), least = (seeds[Math.floor(seeds.length / 4)] ?? 0) * GLOW;
+    const found = Uint8Array.from(small, (v, p) => (v < SOLID && reach[p]! <= REACH && isWeak(p) && apart(p) > least ? 255 : 0)), whole = Uint8Array.from(small, (v) => (v >= SOLID ? 1 : 0)), size = whole.reduce((sum, v) => sum + v, 0);
+    /** By how much the color jumps where a part ends at the ground, in the middle of all such places. A thing has an edge; a shadow that took on some of a thing's color fades out. */
+    const sharpness = (part: Uint32Array): number => {
+      const isPart = new Set(part), jumps: number[] = [];
+      for (const p of part) for (const step of [1, -1, wide, -wide]) {
+        const q = p + step * 3;
+        if (isPart.has(p + step) || q < 0 || q >= small.length || isPart.has(q) || small[p + step]! >= 25 || small[q]! >= 25) continue;
+        jumps.push(Math.max(...[0, 1, 2].map((c) => Math.abs(data[p * 4 + c]! - data[q * 4 + c]!))));
+      }
+      return jumps.length ? jumps.sort((l, r) => l - r)[jumps.length >> 1]! : 255;
+    };
+    // A tiny place is a spot of the shadow with a hue of its own.
+    for (const part of partsOf(found, wide)) {
+      const inside = part.filter((p) => !isBeside(p));
+      // A part that begins within the bounds of what was found goes on to its own end; what mostly lies beside them is a reflection or another thing.
+      const kept = inside.length > part.length * BEGUN ? part : inside;
+      if (kept.length > size * SPOT && sharpness(kept) >= SHARP) for (const p of kept) whole[p] = 1;
+    }
+    const around = shareAround(whole, wide, BLOCK);
+    // A photo keeps its colors in blocks, so a thing's hue ends in steps: its edge goes through the middle of them.
+    for (let p = 0; p < small.length; p += 1) if (small[p]! < SOLID && reach[p]! <= REACH && around[p]! > 0.5 && (whole[p] || !isBeside(p))) fill(p);
+    // Parts of what is not covered: those that reach the edge of the photo are the ground itself.
+    for (const part of partsOf(open(), wide)) {
+      if (part.some((p) => p % wide === 0 || p % wide === wide - 1 || p < wide || p >= small.length - wide)) continue;
+      let off = 0;
+      for (const p of part) off += Math.max(...[0, 1, 2].map((c) => Math.abs(data[p * 4 + c]! - ground[c]!)));
+      if (off > part.length * OTHER) for (const p of part) fill(p);
+    }
+  }
+  // Half clear and deep inside is no edge, and hardly ever glass: the model was not sure there.
+  const edge = Math.max(3, Math.round(LOOKED / 150)), far = stepsTo((p) => small[p]! < 25, wide, high, edge + 1);
+  for (let p = 0; p < small.length; p += 1) if (far[p]! > edge && small[p]! < 250 && !isBeside(p)) fill(p);
+  if (!isIn.includes(1)) return cover;
+  // The soft rim of a hole that is none goes with it.
+  const beside = stepsTo((p) => isIn[p] === 1, wide, high, 4), filled = new Uint8ClampedArray(small.length * 4).fill(255);
+  for (let p = 0; p < small.length; p += 1) filled.fill(isIn[p] || (beside[p]! <= 3 && far[p]! > 2) ? 255 : 0, p * 4, p * 4 + 3);
+  const large = sized({ width: wide, height: high, data: filled }, { width, height }).data;
+  return cover.map((v, p) => Math.max(v, large[p * 4]!));
+}
+
+/** The lightest a light or white paper gets in the set, and how far one photo may be moved for it. */
+const PAPER = 238, MOST = 1.35, LEAST = 0.8;
+/** More tint than this and the paper itself is colored: its photo may be right as it is. */
+const COLORED = 0.17, DARK = 95;
+/** Less tint than this is taken away without asking where it comes from. */
+const FAINT = 0.03;
+/** Light tints the product too. When the lightest of the product has not half of the tint around it, the paper itself has that color, and the product is right as it is. */
+function isColoredPaper(backdrop: Rgb, lights: Rgb): boolean {
+  const { green, warm } = tintOf(backdrop), own = tintOf(lights), size = Math.hypot(warm, green * 2);
+  return size > FAINT && own.warm * warm + own.green * green * 4 < size * size / 2;
+}
+/** What each channel is multiplied by so that the light is neutral, and a light paper as light as the others'; nothing of the product gets lost in white. */
+export function evenLightOf(backdrop: Rgb, isPlain: boolean, lights: Rgb): Rgb {
+  if (!isPlain || Math.min(...backdrop) < DARK) return [1, 1, 1];
+  const { green, warm } = tintOf(backdrop);
+  if (Math.hypot(warm, green * 2) > COLORED) return [1, 1, 1];
+  const level = luma(backdrop), wanted = Math.min(Math.max(level, PAPER), Math.min(...backdrop) * MOST), isPaper = isColoredPaper(backdrop, lights);
+  const by = backdrop.map((v) => Math.min(MOST, Math.max(LEAST, wanted / (isPaper ? level : v)))), room = Math.min(1, ...by.map((k, c) => 252 / Math.max(1, lights[c]! * k)));
+  // All three by the same share less, so that the tint stays gone.
+  const out = by.map((k) => Math.round(Math.max(k * Math.max(room, 1 / Math.max(...by)), LEAST) * 1000) / 1000) as unknown as Rgb;
+  return out.every((k) => Math.abs(k - 1) < 0.012) ? [1, 1, 1] : out;
+}
+
+/** For each channel the level that no more than 0.3 % of the product passes. */
+function lightestOf({ data }: Pixels, cover: Uint8Array): Rgb {
+  const levels = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
+  let seen = 0;
+  for (let p = 0; p < cover.length; p += 3) if (cover[p]! >= 250) { seen += 1; for (let c = 0; c < 3; c += 1) levels[c]![data[p * 4 + c]!]! += 1; }
+  return levels.map((counts) => { let level = 255; for (let past = counts[255]!; level > 0 && past <= seen * 0.003; past += counts[level]!) level -= 1; return level; }) as unknown as Rgb;
+}
+
+const RIM = 0.025;
+/** A box read off a small picture is a little too tight as often as not, and would cut a rim off: so much more on every side, of its longer one. */
+export function roomAround(box: Box, { height, width }: Size, near = false): Box {
+  const more = Math.round(Math.max(box.right - box.left, box.bottom - box.top) * (near ? 0.015 : 0.06)), left = box.left - more, top = box.top - more, right = box.right + more, bottom = box.bottom + more;
+  // Nearly at the edge of the photo is at the edge: or nobody would see that the product goes on beyond it.
+  return { left: left < width * RIM ? 0 : left, top: top < height * RIM ? 0 : top, right: right > width * (1 - RIM) ? width : right, bottom: bottom > height * (1 - RIM) ? height : bottom };
+}
+/** `found`: the product in the `part` that a box led to. Where it runs on over a side of the part, the box was too small there: a wider one, or null when it was not. */
+export function widerBox(box: Box, { height, width }: Size, part: Box, found: Uint8Array): Box | null {
+  const wide = part.right - part.left, tall = part.bottom - part.top, more = Math.round(Math.max(wide, tall) * 0.15);
+  const runs = (length: number, at: (n: number) => number): boolean => { let count = 0; for (let n = 0; n < length; n += 1) if (found[at(n)]! >= SOLID) count += 1; return count > Math.max(2, length * 0.01); };
+  const left = part.left > 0 && runs(tall, (n) => n * wide), right = part.right < width && runs(tall, (n) => n * wide + wide - 1), top = part.top > 0 && runs(wide, (n) => n), bottom = part.bottom < height && runs(wide, (n) => (tall - 1) * wide + n);
+  return left || right || top || bottom ? { left: Math.max(0, box.left - (left ? more : 0)), top: Math.max(0, box.top - (top ? more : 0)), right: Math.min(width, box.right + (right ? more : 0)), bottom: Math.min(height, box.bottom + (bottom ? more : 0)) } : null;
+}
+const inBox = (cover: Uint8Array, size: Size, given: Pick<Own, 'box' | 'near'>): Uint8Array => { if (!given.box) return cover; const box = roomAround(given.box, size, given.near), { width } = size; return cover.map((v, p) => { const x = p % width, y = (p - x) / width; return x >= box.left && x < box.right && y >= box.top && y < box.bottom ? v : 0; }); };
+
+export interface KnownPhoto { readonly facts: PhotoFacts; readonly cover: Uint8Array; readonly product: (Pixels & { readonly left: number; readonly top: number }) | null; readonly light: Rgb; /** The tint that is left when `light` is applied; null when the photo does not show the color of its light. */ readonly left: SetFacts['tint'] }
+
+/** The mask that a photo brings along: somebody has cut the product out already, better than a model would. Null when it has none worth the name. */
+function ownMask({ data }: Pixels): Uint8Array | null {
+  let clear = 0;
+  for (let p = 3; p < data.length; p += 4) if (data[p]! < 10) clear += 1;
+  return clear * 4 > data.length * 0.05 ? Uint8Array.from({ length: data.length / 4 }, (_, p) => data[p * 4 + 3]!) : null;
+}
+/** As a page would show it. */
+function onWhite({ data, height, width }: Pixels): Pixels {
+  const out = new Uint8ClampedArray(data.length).fill(255);
+  for (let p = 0; p < data.length; p += 4) { const a = data[p + 3]! / 255; for (let c = 0; c < 3; c += 1) out[p + c] = data[p + c]! * a + 255 * (1 - a); }
+  return { width, height, data: out };
+}
+
+/** `isExact`: the mask is taken as it is. */
+function knowOne(name: string, print: string, photo: Pixels, raw: Uint8Array, looked: Pick<Own, 'box' | 'near' | 'solid'>, isExact = false): KnownPhoto {
+  const { height, width } = photo, bytes = ({ data, height: h, width: w }: Pixels): { width: number; height: number; data: Uint8Array } => ({ width: w, height: h, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
+  const small = scaled(photo, 640), { cover: clean, pieces } = withoutBits(inBox(raw, photo, looked), width), box = boxOf(clean, width, SOLID), facts = measureSetPhoto(photo, clean, null, small), cover = isExact ? clean : withoutFalseHoles(clean, photo, facts?.isEven ? facts.ground : null, looked.solid);
+  const none = (not: NotForSet): KnownPhoto => ({ facts: { name, print, width, height, facts: null, product: null, not, sides: [] }, cover, product: null, light: [1, 1, 1], left: null });
+  if (!box) return none('nothing');
+  const wide = box.right - box.left, tall = box.bottom - box.top, part = cutCover(cover, width, box);
+  let solid = 0, unsure = 0, sum = 0;
+  for (let p = 0; p < part.length; p += 1) {
+    if (part[p]! >= SOLID) { solid += 1; const at = ((box.top + Math.floor(p / wide)) * width + box.left + p % wide) * 4; sum += 0.2126 * photo.data[at]! + 0.7152 * photo.data[at + 1]! + 0.0722 * photo.data[at + 2]!; }
+    if (part[p]! > 25 && part[p]! < 230) unsure += 1;
+  }
+  if (solid < width * height * 0.002) return none('nothing');
+  const sides = cutOff(cover, photo), rim = Math.min(1, 6 * (wide + tall) / solid);
+  const not: NotForSet | null = isTextPhoto(bytes(scaled(small, 320))) ? 'text' : solid > width * height * FILLS ? 'fills' : sides.length ? 'cut' : unsure / solid > UNSURE + rim * 0.5 ? 'unsure' : null;
+  const lights = lightestOf(photo, cover), light = facts ? evenLightOf(facts.ground, facts.isEven || facts.tint !== null, lights) : [1, 1, 1] as const, own = facts?.tint && !isColoredPaper(facts.ground, lights) ? facts.tint : null, wider = { left: Math.max(0, box.left - 3), top: Math.max(0, box.top - 3), right: Math.min(width, box.right + 3), bottom: Math.min(height, box.bottom + 3) };
+  const product = lifted({ name, box: wider, cover, from: () => photo });
+  return { cover, light, left: own && facts ? tintOf(facts.ground.map((v, c) => v * light[c]!) as unknown as Rgb) : null, product: { ...product, left: wider.left, top: wider.top }, facts: { name, print, width, height, sides, not, facts: facts && { ...facts, tint: own }, product: { width: wide, height: tall, brightness: sum / solid / 255, stands: solid / (wide * tall), pieces } } };
+}
+
+/** What stands out from one plain ground, found by the color of the ground and not by a model: thin parts, light things and flat ones that a model misses. Null on any other ground. */
+function onEvenGround({ data, height, width }: Pixels): Uint8Array | null {
+  const { busy, evidence } = deriveClassicalSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
+  return busy ? null : evidence.alpha;
+}
+
+/** `raw`: the mask of the model. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, or when what lies around its cut is not even though the ground is: then it cut into the product. */
+export function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}): KnownPhoto {
+  const own = ownMask(photo);
+  if (own) return knowOne(name, print, onWhite(photo), own, how, true);
+  const byModel = even ? null : knowOne(name, print, photo, raw, how), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing';
+  if (isSure && byModel.facts.facts?.isEven !== false) return byModel;
+  const cover = onEvenGround(photo), byGround = cover && knowOne(name, print, photo, cover, how), isWhole = byGround !== null && byGround.facts.not === null;
+  if (isSure) return isWhole && byGround.facts.facts?.isEven ? byGround : byModel;
+  return byGround && (isWhole || !byModel) ? byGround : byModel ?? knowOne(name, print, photo, raw, how);
+}

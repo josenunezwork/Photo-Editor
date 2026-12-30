@@ -1,16 +1,16 @@
 /** What a program can say about a mask before anybody uses it, and whether it still holds. */
 import { detectAttachedObjectShadow, measureAttachedShadowConfidence } from '@/lib/automation/generalImage/objectShadowGrounding';
 
-import { boxOf, cut, cutCover, printOf, wider, within } from './picture';
-import type { Box, Mask, MaskReport, Pixels } from './types';
+import { boxOf, cutCover, printOf, wider, within } from './picture';
+import type { Box, Mask, MaskReport, Pixels, Size } from './types';
 
 const SOLID = 128, CLEAR = 25, FULL = 230;
 /** The shadow finder was measured on pictures about this large; its reach is a number of pixels. */
 const FINDER = 1536;
 
 /** Steps to the nearest pixel for which `is` holds, over sides and corners, up to `most`. */
-export function stepsTo(is: (p: number) => boolean, width: number, height: number, most: number): Uint8Array {
-  const far = new Uint8Array(width * height).fill(most);
+export function stepsTo(is: (p: number) => boolean, width: number, height: number, most: number): Uint16Array {
+  const far = new Uint16Array(width * height).fill(most);
   const near = (p: number, q: number): void => { if (far[q]! + 1 < far[p]!) far[p] = far[q]! + 1; };
   for (let p = 0; p < far.length; p += 1) if (is(p)) far[p] = 0;
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const p = y * width + x; if (x > 0) near(p, p - 1); if (y > 0) { near(p, p - width); if (x > 0) near(p, p - width - 1); if (x < width - 1) near(p, p - width + 1); } }
@@ -18,7 +18,7 @@ export function stepsTo(is: (p: number) => boolean, width: number, height: numbe
   return far;
 }
 /** `cover`, larger by `by` pixels on every side, solid. */
-export const grown = (cover: Uint8Array, width: number, by: number): Uint8Array => stepsTo((p) => cover[p]! >= 40, width, cover.length / width, by + 1).map((d) => (d <= by ? 255 : 0));
+export const grown = (cover: Uint8Array, width: number, by: number): Uint8Array => Uint8Array.from(stepsTo((p) => cover[p]! >= 40, width, cover.length / width, by + 1), (d) => (d <= by ? 255 : 0));
 
 function piecesIn(cover: Uint8Array, width: number, least: number): number {
   const seen = new Uint8Array(cover.length);
@@ -64,10 +64,16 @@ export function reportOn(photo: Pixels, cover: Uint8Array, looked: Box): { reado
   };
 }
 
-const RING = 12;
-export function underOf(photo: Pixels, box: Box): string {
-  const area = within(wider(box, RING), photo);
-  return printOf([area.left, area.top, area.right, area.bottom], cut(photo, area).data);
+/** So far inside of what stays an image model may still draw: the edge of a mask is off by some pixels, and light from what goes lies on it. */
+export const edgeOfKept = ({ height, width }: Size): number => Math.max(2, Math.round(Math.max(width, height) * 0.008));
+/** The pixels a mask lies on. What lies beside it may change: the thing is still there, and the mask still shows where. */
+export function underOf(photo: Pixels, cover: Uint8Array): string {
+  const under = new Uint32Array(cover.length), whole = new Uint32Array(photo.data.buffer, photo.data.byteOffset, cover.length), deep = edgeOfKept(photo), inside = stepsTo((p) => cover[p]! < 128, photo.width, photo.height, deep + 1);
+  let count = 0;
+  for (let p = 0; p < cover.length; p += 1) if (inside[p]! > deep) under[count++] = whole[p]!;
+  // What is all edge counts to its edge.
+  if (!count) for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= SOLID) under[count++] = whole[p]!;
+  return printOf([count], under.subarray(0, count));
 }
-/** The one rule whether a mask still counts: what lies under it and around it is as it was. */
-export const holds = (mask: Mask, photo: Pixels): boolean => mask.width === photo.width && mask.height === photo.height && underOf(photo, mask.report.box) === mask.under;
+/** The one rule whether a mask still counts: what lies under it is as it was, but for its edge, which is cleaned when something beside it goes. */
+export const holds = (mask: Mask, photo: Pixels): boolean => mask.width === photo.width && mask.height === photo.height && underOf(photo, mask.cover) === mask.under;

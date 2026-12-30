@@ -9,17 +9,22 @@ const MARK = [255, 0, 200, 255];
 /** What a picture costs, in tokens. */
 export const tokensOf = ({ height, width }: Size): number => Math.ceil(width / 28) * Math.ceil(height / 28);
 
-/** What a model saw, and where that lies: `by` pixels of it for one of the frame. */
-export interface View { readonly pixels: Pixels; readonly of: string; readonly frame: Size; readonly box: Box; readonly by: number }
+/** What a model saw, and where that lies: `by` pixels of it for one of the frame, across and down; whole pixels make them differ. */
+export interface View { readonly pixels: Pixels; readonly of: string; readonly frame: Size; readonly box: Box; readonly by: readonly [number, number] }
 export const wholeBy = ({ height, width }: Size): number => Math.min(1, EDGE / Math.max(width, height));
 export function view(from: Pixels, of: string, box: Box = whole(from), edge = EDGE, isPart = box.right - box.left < from.width || box.bottom - box.top < from.height): View {
   const pixels = onSquares(scaled(cut(from, box), edge, isPart ? 2 : 1));
-  return { pixels, of, frame: { width: from.width, height: from.height }, box, by: pixels.width / (box.right - box.left) };
+  return { pixels, of, frame: { width: from.width, height: from.height }, box, by: [pixels.width / (box.right - box.left), pixels.height / (box.bottom - box.top)] };
 }
 /** From pixels of what was seen to pixels of the frame. Null when it lies outside of what was seen: then it was meant in other pixels. */
 export function placeIn({ box: { left, top }, by, pixels: { height, width } }: View, points: readonly (readonly [number, number])[]): [number, number][] | null {
   const over = 0.03;
-  return points.every(([x, y]) => x >= -width * over && y >= -height * over && x <= width * (1 + over) && y <= height * (1 + over)) ? points.map(([x, y]) => [left + x / by, top + y / by]) : null;
+  return points.every(([x, y]) => x >= -width * over && y >= -height * over && x <= width * (1 + over) && y <= height * (1 + over)) ? points.map(([x, y]) => [left + x / by[0], top + y / by[1]]) : null;
+}
+/** A box from pixels of what was seen to the frame. */
+export function boxAt(view: View, { bottom, left, right, top }: Box): Box | null {
+  const at = placeIn(view, [[left, top], [right, bottom]]);
+  return at && within({ left: at[0]![0], top: at[0]![1], right: at[1]![0], bottom: at[1]![1] }, view.frame);
 }
 /** A place in the words of a model: pixels of the whole picture as it is shown. */
 export const told = ({ bottom, left, right, top }: Box, frame: Size): string => { const by = wholeBy(frame); return `[${[left, top, right, bottom].map((at) => Math.round(at * by)).join(', ')}]`; };
@@ -35,14 +40,11 @@ function onSquares(from: Pixels): Pixels {
   return out;
 }
 
-/** The picture with the outline of a mask on it; what the mask leaves out is paler. */
+/** The picture with a thin outline of a mask on it. Nothing else changes: a shadow beside the thing must be seen. */
 export function outlined(from: Pixels, cover: Uint8Array): Pixels {
-  const out = { ...from, data: new Uint8ClampedArray(from.data) }, thick = Math.max(2, Math.round(Math.max(from.width, from.height) / 500));
+  const out = { ...from, data: new Uint8ClampedArray(from.data) }, thick = Math.max(1, Math.round(Math.max(from.width, from.height) / 500));
   const far = stepsTo((p) => cover[p]! >= 128, from.width, from.height, thick + 1);
-  for (let p = 0; p < cover.length; p += 1) {
-    if (far[p]! >= 1 && far[p]! <= thick) out.data.set(MARK, p * 4);
-    else if (far[p]! > thick) for (let c = 0; c < 3; c += 1) out.data[p * 4 + c] = out.data[p * 4 + c]! * 0.55 + 255 * 0.45;
-  }
+  for (let p = 0; p < cover.length; p += 1) if (far[p]! >= 1 && far[p]! <= thick) out.data.set(MARK, p * 4);
   return out;
 }
 
@@ -65,6 +67,14 @@ export function places(is: Uint8Array, width: number, most: number): Box[] {
     found.push({ box: within({ left: left * cell, top: top * cell, right: right * cell, bottom: bottom * cell }, { width, height }), cells });
   }
   return found.sort((a, b) => b.cells - a.cells).slice(0, most).map(({ box }) => box);
+}
+/** What changed, in parts small enough to be seen sharp: first those with most of its edge, for that is where one sees it. */
+export function closeUps(is: Uint8Array, width: number, most: number, side = 420): Box[] {
+  const height = is.length / width, edge = stepsTo((p) => is[p] === 0, width, height, 3), all = places(is, width, 99).flatMap((box) => {
+    const across = Math.ceil((box.right - box.left) / side), down = Math.ceil((box.bottom - box.top) / side), dx = (box.right - box.left) / across, dy = (box.bottom - box.top) / down;
+    return Array.from({ length: across * down }, (_, n): Box => ({ left: Math.round(box.left + n % across * dx), top: Math.round(box.top + Math.floor(n / across) * dy), right: Math.round(box.left + (n % across + 1) * dx), bottom: Math.round(box.top + (Math.floor(n / across) + 1) * dy) }));
+  }).map((box) => { let rim = 0; for (let y = box.top; y < box.bottom; y += 1) for (let x = box.left; x < box.right; x += 1) { const far = edge[y * width + x]!; if (far > 0 && far < 3) rim += 1; } return { box, rim }; });
+  return all.filter(({ rim }) => rim > 0).sort((one, other) => other.rim - one.rim).slice(0, most).map(({ box }) => box);
 }
 /** With room around it, so that one sees whether it goes on. */
 export const roomy = (box: Box, size: { readonly width: number; readonly height: number }, share = 0.35): Box => { const room = within(wider(box, Math.max(40, Math.round(Math.max(box.right - box.left, box.bottom - box.top) * share))), size); return isEmpty(room) ? whole(size) : room; };
