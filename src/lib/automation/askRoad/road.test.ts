@@ -73,7 +73,7 @@ it('asks a busy engine again, for a look and for a picture, and pays once', asyn
 });
 
 it('lets an engine be that stays away, and still hands the result over', async () => {
-  const { mine } = job({ writes: [js(HAND.replace("savePicture(done, 'new.png')", "for (const n of [1, 2, 3, 4]) savePicture(done, `new-${n}.png`)"))] }), ask = vi.fn(() => Promise.reject(new NotSent('busy', 1)));
+  const { mine } = job({ writes: [js(HAND.replace("savePicture(done, 'new.png')", 'for (const n of [1, 2, 3, 4]) savePicture(done, `new-${n}.png`)'))] }), ask = vi.fn(() => Promise.reject(new NotSent('busy', 1)));
   mine.ports = { ask, cutout: vi.fn(), paint: vi.fn() } as never;
   const end = await takeRoad(mine), asked = ask.mock.calls.length;
   expect([end.outcome.answer?.say, end.looks[0]!.doubts, asked <= 16]).toEqual(['The hand is gone.', null, true]);

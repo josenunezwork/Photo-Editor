@@ -1,5 +1,5 @@
 /** What a model is shown: small pictures and sharp parts of them, outlines of masks, and the places that changed; and where a place it names lies. */
-import { blank, boxOf, cut, isEmpty, scaled, wider, whole, within } from './picture';
+import { blank, cut, isEmpty, scaled, wider, whole, within } from './picture';
 import { stepsTo } from './maskReport';
 import type { Box, Pixels, Size } from './types';
 
