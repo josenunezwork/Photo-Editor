@@ -21,6 +21,8 @@ export type MultiLayerMergeKind = 'exposure-fusion' | 'focus-stack' | 'take-peop
  */
 export const MULTI_LAYER_MERGE_MAX_INPUTS = 8;
 export const LESS_NOISE_MAX_INPUTS = 12;
+/** Default tone-recovery strength (`0` = natural .. `1` = strong) for Exposure Fusion. */
+export const DEFAULT_EXPOSURE_FUSION_STRENGTH = 0.35;
 
 /**
  * Ceiling on the merge's estimated peak working set.

@@ -14,6 +14,7 @@ import { manualStageDisplaySize } from '@/ui/canvas/line-up-lazy/ManualPointsSta
 import { buildLayerPhotographicMergeReview } from '@/ui/panels/layer-photographic-merge-lazy/layerPhotographicMergeReviewModel';
 
 import { gaussianBlurPlane } from '@/lib/pixelOps/imagePyramid';
+import { isExposureConsistentPair, warpRgbaFastAffine } from './exposureBracketAlign';
 import { alignFocusPairNgf } from './focusStackAlign';
 import {
   alignForPhotographicMerge,
@@ -438,5 +439,81 @@ describe('src/lib/align photo alignment', () => {
     const extremeOut = alignPhotoStack(extremeChain, { referenceIndex: 0, chainAdjacent: true });
     // 1.24^5 = 2.93x > 2.5x sanity limit: the outer frame must not be warped by an insane composed homography.
     expect(extremeOut.unalignedIndices.includes(5) || extremeOut.images[5] === extremeChain[5]).toBe(true);
+  });
+
+  it('aligns handheld exposure brackets and names and leaves out unrelated stray shots', () => {
+    const W = 280;
+    const H = 200;
+    const base = makeTexturedScene(W, H, 51);
+    const scaleEv = (src: RgbaImage, mult: number): RgbaImage => {
+      const data = new Uint8ClampedArray(src.data.length);
+      for (let i = 0; i < data.length; i += 4) {
+        data[i] = Math.min(255, Math.round(src.data[i]! * mult));
+        data[i + 1] = Math.min(255, Math.round(src.data[i + 1]! * mult));
+        data[i + 2] = Math.min(255, Math.round(src.data[i + 2]! * mult));
+        data[i + 3] = 255;
+      }
+      return { width: src.width, height: src.height, data };
+    };
+    const dark = warpRgbaHomography(scaleEv(base, 0.55), W, H, buildH(W, H, 0.6, 1, 5, -4));
+    const normal = base;
+    const bright = warpRgbaHomography(scaleEv(base, 1.55), W, H, buildH(W, H, -0.5, 1, -4, 5));
+    const stray = makeTexturedScene(W, H, 777);
+
+    // Stray shot appended at the end: excluded and named in the notice.
+    const res = alignForPhotographicMerge('exposure-fusion', [dark, normal, bright, stray], {
+      layerNames: ['Dark (-1 EV)', 'Normal', 'Bright (+1 EV)', 'Wrong Photo'],
+    });
+    expect(res.images).toHaveLength(3);
+    expect(res.excludedIndices).toEqual([3]);
+    expect(res.notice).toContain('Wrong Photo');
+
+    // Stray shot with middle brightness (where naive middle-luma anchor picks the stray):
+    // majority cluster rescue still aligns the real bracket and leaves out the stray.
+    const midStray = makeTexturedScene(W, H, 991);
+    const resMid = alignForPhotographicMerge('exposure-fusion', [dark, midStray, bright], {
+      layerNames: ['Dark', 'Mid Stray', 'Bright'],
+    });
+    expect(resMid.images).toHaveLength(2);
+    expect(resMid.excludedIndices).toEqual([1]);
+    expect(resMid.notice).toContain('Mid Stray');
+
+    // All-unrelated pair refuses cleanly with 1 kept image and plain refusal notice.
+    const resUnrel = alignForPhotographicMerge('exposure-fusion', [normal, stray], {
+      layerNames: ['Scene A', 'Scene B'],
+    });
+    expect(resUnrel.images).toHaveLength(1);
+    expect(resUnrel.notice).toBe('These photos do not show the same scene, so nothing was merged.');
+  });
+
+  it('warps negative-tilt affine boundaries without out-of-bounds black holes and fails closed on sparse exposure pairs', () => {
+    const W = 200;
+    const H = 100;
+    const solidData = new Uint8ClampedArray(W * H * 4);
+    for (let p = 0; p < solidData.length; p += 4) {
+      solidData[p] = 200;
+      solidData[p + 1] = 150;
+      solidData[p + 2] = 100;
+      solidData[p + 3] = 255;
+    }
+    const solid: RgbaImage = { width: W, height: H, data: solidData };
+    // Exact negative tilt `h3 = -0.01` hitting `v === maxV` (`y = 99, x = 2`) plus negative `h0`.
+    const negTiltH: Homography = [1, 0, 0, -0.01, 1, 0.02, 0, 0, 1];
+    const warped = warpRgbaFastAffine(solid, W, H, negTiltH, warpRgbaHomography);
+    const pEdge = (99 * W + 2) * 4;
+    expect([warped.data[pEdge], warped.data[pEdge + 1], warped.data[pEdge + 2], warped.data[pEdge + 3]])
+      .toEqual([200, 150, 100, 255]);
+
+    const refWarped = warpRgbaHomography(solid, W, H, negTiltH);
+    for (let i = 0; i < warped.data.length; i += 4) {
+      if (refWarped.data[i + 3]! === 255) {
+        expect(warped.data[i + 3]).toBe(255);
+        expect(Math.abs(warped.data[i]! - refWarped.data[i]!)).toBeLessThanOrEqual(1);
+      }
+    }
+
+    // Sparse / near-black pair has < 24 valid midtone samples and must fail closed (`false`).
+    const black: RgbaImage = { width: 64, height: 64, data: new Uint8ClampedArray(64 * 64 * 4).map((_, i) => (i % 4 === 3 ? 255 : 0)) };
+    expect(isExposureConsistentPair(black, black, [1, 0, 0, 0, 1, 0, 0, 0, 1])).toBe(false);
   });
 });

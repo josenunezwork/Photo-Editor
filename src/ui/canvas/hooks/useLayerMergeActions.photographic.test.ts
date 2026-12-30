@@ -398,4 +398,71 @@ describe('reviewed photographic merge and a stroke still in progress', () => {
     expect(fixture.ports.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history).toBe(fixture.before.history);
   });
+
+  it('refuses publication when Exposure Fusion finds fewer than 2 matching shots and reports kept count when a stray is excluded', async () => {
+    const W = 80;
+    const H = 64;
+    const fillScene = (seed: number, mult = 1): Uint8Array => {
+      const data = new Uint8Array(W * H * 4);
+      let s = seed >>> 0;
+      const rand = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 0x100000000; };
+      const blocks = Array.from({ length: 48 }, () => ({
+        x: Math.floor(rand() * W), y: Math.floor(rand() * H),
+        w: 6 + Math.floor(rand() * 14), h: 6 + Math.floor(rand() * 14),
+        v: Math.floor(40 + rand() * 140),
+      }));
+      for (let i = 0; i < data.length; i += 4) { data[i] = 90; data[i + 1] = 90; data[i + 2] = 90; data[i + 3] = 255; }
+      for (const b of blocks) {
+        const val = Math.min(255, Math.round(b.v * mult));
+        for (let y = b.y; y < Math.min(H, b.y + b.h); y += 1) {
+          for (let x = b.x; x < Math.min(W, b.x + b.w); x += 1) {
+            const p = (y * W + x) * 4;
+            data[p] = val; data[p + 1] = Math.min(255, Math.round(val * 0.95)); data[p + 2] = Math.min(255, Math.round(val * 0.9));
+          }
+        }
+      }
+      return data;
+    };
+
+    const sceneA = fillScene(11, 1.0);
+    const sceneADark = fillScene(11, 0.55);
+    const sceneB = fillScene(999, 1.0);
+
+    // 1. Two unrelated scenes: reviewed merge refuses without adding a layer or History step.
+    const docUnrel = source(W, H, 2);
+    const fixUnrel = mount(docUnrel, ['input-0', 'input-1'], { multiLayerMergeWorkerHost: null });
+    vi.mocked(fixUnrel.compositor.readCompositePixelsSrgb).mockImplementation((t: EditorDocument) => ({
+      width: W, height: H, data: t.activeLayerId === 'input-0' ? sceneA : sceneB,
+    }));
+    const unrelOutcome = await fixUnrel.actions.runReviewedMultiLayerMerge({ ...fixUnrel.request, kind: 'exposure-fusion' });
+    expect(unrelOutcome).toEqual({
+      kind: 'refused',
+      reason: 'no-match',
+      notice: 'These photos do not show the same scene, so nothing was merged.',
+    });
+    expect(fixUnrel.ports.commitCompletedDocumentResourceCommand).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().document?.layers).toHaveLength(2);
+
+    // Also direct runMultiLayerMerge refuses cleanly without adding a layer.
+    await fixUnrel.actions.runMultiLayerMerge('exposure-fusion');
+    expect(useEditorStore.getState().document?.layers).toHaveLength(2);
+    expect(fixUnrel.ports.showToast).toHaveBeenCalledWith(
+      'These photos do not show the same scene, so nothing was merged.',
+      'refused',
+    );
+
+    // 2. Two matching shots + 1 stray: confirms with inputCount === 2 (not 3) and names the stray.
+    const docStray = source(W, H, 3);
+    const fixStray = mount(docStray, ['input-0', 'input-1', 'input-2'], { multiLayerMergeWorkerHost: null });
+    vi.mocked(fixStray.compositor.readCompositePixelsSrgb).mockImplementation((t: EditorDocument) => ({
+      width: W, height: H,
+      data: t.activeLayerId === 'input-0' ? sceneADark : t.activeLayerId === 'input-1' ? sceneA : sceneB,
+    }));
+    const strayOutcome = await fixStray.actions.runReviewedMultiLayerMerge({ ...fixStray.request, kind: 'exposure-fusion' });
+    expect(strayOutcome.kind).toBe('confirmed');
+    if (strayOutcome.kind === 'confirmed') {
+      expect(strayOutcome.inputCount).toBe(2);
+      expect(strayOutcome.notice).toContain('Input 2');
+    }
+  });
 });

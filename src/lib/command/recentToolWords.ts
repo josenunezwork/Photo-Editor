@@ -163,6 +163,10 @@ export const RECENT_TOOL_SEARCH_WORDS: ReadonlyArray<readonly [targets: readonly
     'add line', 'add a line', 'line tool', 'make a line', 'draw divider', 'horizontal line', 'vertical line',
   ]],
   [['Layer > New Layer'], ['add layer', 'create layer', 'blank layer', 'empty layer']],
+  [['Layer > Merge Selected as HDR (Exposure Fusion)'], [
+    'hdr', 'exposures', 'merge exposures', 'combine exposures', 'bracket', 'bracketed', 'exposure bracket',
+    'dark and bright shots',
+  ]],
   [['Image > Same in Another Size'], ['postcard', 'make postcard', 'postcard size', 'collage size', 'resize collage', 'collage in another size']],
   [['Select > Replace Background'], [
     'use another photo as the background', 'photo as background', 'photo as the background', 'another photo behind',

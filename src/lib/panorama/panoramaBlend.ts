@@ -20,6 +20,14 @@ import {
   type PanoramaCanvasBounds,
   type SolvedPanoramaGeometry,
 } from './panoramaGeometry';
+import {
+  CYLINDRICAL_PARAMS,
+  paniniColumnFromX,
+  paniniSyFactor,
+  projectWorldRayToPanorama,
+  unprojectPanoramaToWorldRay,
+  type PanoramaProjectionParams,
+} from './panoramaProjection';
 
 export interface RgbGain {
   readonly r: number;
@@ -205,7 +213,7 @@ export function computeGlobalColorGains(
       validR2.length = 0;
       for (let c = 0; c < M; c += 1) {
         const cam = geom.cameras[c]!;
-        const pt = panoramaPointToSource(cam, geom.projection, geom.outputFocalFullPx, X, Y, 1, 0);
+        const pt = panoramaPointToSource(cam, geom.projection, geom.outputFocalFullPx, X, Y, 1, 0, geom.projectionParams);
         if (!pt) continue;
         if (!sampleLinearBilinear(previewsByCamera[c]!, pt.u, pt.v, rgbA)) continue;
         const dx = pt.u - cam.fullWidth * 0.5;
@@ -610,7 +618,7 @@ export function computePanoramaSeamMap(
       const row = y * sw;
       for (let x = 0; x < sw; x += 1) {
         const X = bounds.minX + (x + 0.5) * stepX;
-        const pt = panoramaPointToSource(cam, geom.projection, geom.outputFocalFullPx, X, Y, 1, 0);
+        const pt = panoramaPointToSource(cam, geom.projection, geom.outputFocalFullPx, X, Y, 1, 0, geom.projectionParams);
         if (!pt) continue;
         if (!sampleLinearBilinear(prev, pt.u, pt.v, rgbTmp)) continue;
         const idx = row + x;
@@ -1027,6 +1035,30 @@ function microFeatherMask(mask: Float32Array, unionValid: Float32Array, w: numbe
   return out;
 }
 
+function buildCurvedColumnTable(
+  pw: number,
+  px0: number,
+  panOriginX: number,
+  unitsPerPx: number,
+  outF: number,
+  params: PanoramaProjectionParams,
+) {
+  const sin = new Float64Array(pw);
+  const cos = new Float64Array(pw);
+  const invSy = new Float64Array(pw);
+  const valid = new Uint8Array(pw);
+  for (let x = 0; x < pw; x += 1) {
+    const col = paniniColumnFromX(panOriginX + (px0 + x + 0.5) * unitsPerPx, outF, params);
+    if (col) {
+      sin[x] = col.sinT;
+      cos[x] = col.cosT;
+      invSy[x] = col.invSy;
+      valid[x] = 1;
+    }
+  }
+  return { sin, cos, invSy, valid };
+}
+
 /**
  * Projects camera `cam` across tile `(px0, py0, pw, ph)`.
  * When `coverageBits` is provided (and `reuseRgb` is omitted for coverage-only mode), only sets `coverageBitMask`
@@ -1089,10 +1121,13 @@ function warpCameraIntoLinearTile(
   const k1 = cam.k1;
   const hasK1 = Math.abs(k1) > 1e-7;
   const invHalfDiagSq = (hasK1 || hasVig) ? 4 / (cam.fullWidth * cam.fullWidth + cam.fullHeight * cam.fullHeight) : 0;
-  const isCyl = geom.projection === 'cylindrical';
+  const isCurved = geom.projection === 'cylindrical' || geom.projection === 'panini';
+  const projParams = geom.projectionParams ?? CYLINDRICAL_PARAMS;
+  const dv = isCurved ? projParams.dv : 0;
+  const hasDv = dv > 1e-6;
   const backH = cam.planarBackH;
   const Rt = cam.Rt;
-  const cylTilt = isCyl && !backH && Math.abs(sinT) >= 1e-9;
+  const cylTilt = isCurved && !backH && Math.abs(sinT) >= 1e-9;
   const r0 = cylTilt ? Rt[0] * cosT - Rt[1] * sinT : Rt[0];
   const r1 = cylTilt ? Rt[0] * sinT + Rt[1] * cosT : Rt[1];
   const r2 = Rt[2];
@@ -1103,23 +1138,15 @@ function warpCameraIntoLinearTile(
   const r7 = cylTilt ? Rt[6] * sinT + Rt[7] * cosT : Rt[7];
   const r8 = Rt[8];
 
-  // For cylindrical projections (untilted or 3D-rolled via R_z(-tilt) folded into Rt), precompute per-column sin/cos once.
-  let colSin: Float64Array | null = null;
-  let colCos: Float64Array | null = null;
-  let colValid: Uint8Array | null = null;
-  if (isCyl && !backH) {
-    colSin = new Float64Array(pw);
-    colCos = new Float64Array(pw);
-    colValid = new Uint8Array(pw);
-    for (let x = 0; x < pw; x += 1) {
-      const theta = (panOriginX + (px0 + x + 0.5) * unitsPerPx) * invOutF;
-      if (Math.abs(theta) <= Math.PI * 0.98) {
-        colSin[x] = Math.sin(theta);
-        colCos[x] = Math.cos(theta);
-        colValid[x] = 1;
-      }
-    }
-  }
+  // For cylindrical and Panini projections (untilted or 3D-rolled via R_z(-tilt) folded into Rt), precompute per-column factors once.
+  const colTbl = isCurved && !backH ? buildCurvedColumnTable(pw, px0, panOriginX, unitsPerPx, geom.outputFocalFullPx, projParams) : null;
+  const colSin = colTbl?.sin ?? null;
+  const colCos = colTbl?.cos ?? null;
+  const colInvSy = colTbl?.invSy ?? null;
+  const colValid = colTbl?.valid ?? null;
+
+  const dvInv = hasDv ? 1 / (dv + 1) : 0;
+  const dvDiscK = hasDv ? 1 - dv * dv : 0;
 
   for (let y = 0; y < ph; y += 1) {
     const Y = panOriginY + (py0 + y + 0.5) * unitsPerPx;
@@ -1140,11 +1167,24 @@ function warpCameraIntoLinearTile(
         let wx: number;
         let wy: number;
         let wz: number;
-        if (colSin !== null && colCos !== null && colValid !== null) {
+        if (colSin !== null && colCos !== null && colInvSy !== null && colValid !== null) {
           if (!colValid[x]) continue;
-          wx = colSin[x]!;
-          wy = wyConst;
-          wz = colCos[x]!;
+          const tv = wyConst * colInvSy[x]!;
+          if (hasDv) {
+            const kv = tv * dvInv;
+            const kv2 = kv * kv;
+            const discV = 1 + kv2 * dvDiscK;
+            if (discV < 0) continue;
+            const cosP = (-dv * kv2 + Math.sqrt(discV)) / (1 + kv2);
+            if (cosP <= 1e-4) continue;
+            wx = cosP * colSin[x]!;
+            wy = kv * (dv + cosP);
+            wz = cosP * colCos[x]!;
+          } else {
+            wx = colSin[x]!;
+            wy = tv;
+            wz = colCos[x]!;
+          }
         } else {
           const X = panOriginX + (px0 + x + 0.5) * unitsPerPx;
           wx = (cosT * X + sinT * Y) * invOutF;
@@ -1317,7 +1357,7 @@ export function sourceBoundsForPanoramaTile(
     const Y = panOriginY + (py0 + (sy * ph) / steps) * unitsPerPx;
     for (let sx = 0; sx <= steps; sx += 1) {
       const X = panOriginX + (px0 + (sx * pw) / steps) * unitsPerPx;
-      const pt = panoramaPointToSource(cam, geom.projection, geom.outputFocalFullPx, X, Y, cosT, sinT);
+      const pt = panoramaPointToSource(cam, geom.projection, geom.outputFocalFullPx, X, Y, cosT, sinT, geom.projectionParams);
       if (pt) include(pt.u, pt.v);
     }
   }
@@ -1339,14 +1379,14 @@ export function sourceBoundsForPanoramaTile(
     [0, maxVIdx, 0, 0],
   ];
   for (const [uA, vA, uB, vB] of edges) {
-    let prevPt = sourcePointToPanorama(cam, geom.projection, geom.outputFocalFullPx, uA, vA, cosT, sinT);
+    let prevPt = sourcePointToPanorama(cam, geom.projection, geom.outputFocalFullPx, uA, vA, cosT, sinT, geom.projectionParams);
     let prevU = uA;
     let prevV = vA;
     for (let s = 1; s <= edgeSegs; s += 1) {
       const t = s / edgeSegs;
       const curU = uA + (uB - uA) * t;
       const curV = vA + (vB - vA) * t;
-      const curPt = sourcePointToPanorama(cam, geom.projection, geom.outputFocalFullPx, curU, curV, cosT, sinT);
+      const curPt = sourcePointToPanorama(cam, geom.projection, geom.outputFocalFullPx, curU, curV, cosT, sinT, geom.projectionParams);
       if (prevPt && curPt && Math.abs(curPt.X - prevPt.X) < maxStepX) {
         const clipped = clipSegmentToRect(prevPt.X, prevPt.Y, curPt.X, curPt.Y, panX0, panY0, panX1, panY1);
         if (clipped) {
@@ -1469,25 +1509,29 @@ export function renderPanoramaRegion(
   const sLabels = seamGrid.labels;
   const sw = seamGrid.width;
   const sh = seamGrid.height;
-  const cylSeamTilt = geom.projection === 'cylindrical' && Math.abs(sinT) >= 1e-9;
+  const curvedSeamTilt = (geom.projection === 'cylindrical' || geom.projection === 'panini') && Math.abs(sinT) >= 1e-9;
   const outF = geom.outputFocalFullPx;
-  const invOutF = 1 / outF;
+  const seamParams = geom.projectionParams ?? CYLINDRICAL_PARAMS;
+  const mapTiltedSeamCorner = (X: number, Y: number): readonly [number, number] => {
+    if (!curvedSeamTilt) return [cosT * X + sinT * Y, -sinT * X + cosT * Y];
+    const ray = unprojectPanoramaToWorldRay(X, Y, geom.projection, outF, seamParams);
+    if (!ray) return [X, Y];
+    const wx = cosT * ray[0] + sinT * ray[1];
+    const wy = -sinT * ray[0] + cosT * ray[1];
+    const pt = projectWorldRayToPanorama(wx, wy, ray[2], geom.projection, outF, seamParams);
+    return pt ? [pt.X, pt.Y] : [X, Y];
+  };
   // Exact solo-owner bypass: scan every seamGrid cell covering the padded tile's projected bounding box (including
-  // edge midpoints on tilted cylinders where `wy` can extremize inside an edge) and check perimeter source coverage.
+  // edge midpoints on tilted curved projections where `wy` can extremize inside an edge) and check perimeter source coverage.
   {
     let gxMin = sw - 1, gxMax = 0, gyMin = sh - 1, gyMax = 0;
-    const xs = cylSeamTilt ? [px0, (px0 + px1) * 0.5, px1] : [px0, px1];
-    const ys = cylSeamTilt ? [py0, (py0 + py1) * 0.5, py1] : [py0, py1];
+    const xs = curvedSeamTilt ? [px0, (px0 + px1) * 0.5, px1] : [px0, px1];
+    const ys = curvedSeamTilt ? [py0, (py0 + py1) * 0.5, py1] : [py0, py1];
     for (const cy of ys) {
-      const Y = panOriginY + cy * fullUnitsPerOutPx, yt = Y * invOutF;
+      const Y = panOriginY + cy * fullUnitsPerOutPx;
       for (const cx of xs) {
         const X = panOriginX + cx * fullUnitsPerOutPx;
-        let rx = cosT * X + sinT * Y, ry = -sinT * X + cosT * Y;
-        if (cylSeamTilt) {
-          const th = X * invOutF, s = Math.sin(th), c = Math.cos(th), wx = cosT * s + sinT * yt;
-          rx = Math.atan2(wx, c) * outF;
-          ry = ((-sinT * s + cosT * yt) / Math.max(1e-6, Math.hypot(wx, c))) * outF;
-        }
+        const [rx, ry] = mapTiltedSeamCorner(X, Y);
         const gx = Math.floor((rx - seamGrid.minX) * invSpanX), gy = Math.floor((ry - seamGrid.minY) * invSpanY);
         if (gx < gxMin) gxMin = gx;
         if (gx > gxMax) gxMax = gx;
@@ -1514,7 +1558,7 @@ export function renderPanoramaRegion(
       const hasCover = (cx: number, cy: number): boolean => {
         const pt = panoramaPointToSource(
           cam, geom.projection, geom.outputFocalFullPx,
-          panOriginX + cx * fullUnitsPerOutPx, panOriginY + cy * fullUnitsPerOutPx, cosT, sinT,
+          panOriginX + cx * fullUnitsPerOutPx, panOriginY + cy * fullUnitsPerOutPx, cosT, sinT, geom.projectionParams,
         );
         if (!pt) return false;
         const bx = pt.u * src.scaleX - src.originX;
@@ -1585,19 +1629,29 @@ export function renderPanoramaRegion(
   const camToSlot = new Int16Array(geom.cameras.length).fill(-1);
   hitCams.forEach((camIdx, slot) => { camToSlot[camIdx] = slot; });
 
-  const colSin = cylSeamTilt ? new Float64Array(pw) : null;
-  const colCos = cylSeamTilt ? new Float64Array(pw) : null;
-  if (colSin && colCos) {
-    for (let x = 0; x < pw; x += 1) {
-      const th = (panOriginX + (px0 + x + 0.5) * fullUnitsPerOutPx) * invOutF;
-      colSin[x] = Math.sin(th);
-      colCos[x] = Math.cos(th);
-    }
-  }
+  const hasTilt = Math.abs(sinT) >= 1e-9;
+  const seamMinX = seamGrid.minX;
+  const seamMinY = seamGrid.minY;
+  const swM1 = sw - 1;
+  const shM1 = sh - 1;
+  const seamTbl = curvedSeamTilt ? buildCurvedColumnTable(pw, px0, panOriginX, fullUnitsPerOutPx, outF, seamParams) : null;
+  const seamColSin = seamTbl?.sin ?? null;
+  const seamColCos = seamTbl?.cos ?? null;
+  const seamColInvSy = seamTbl?.invSy ?? null;
+  const seamColValid = seamTbl?.valid ?? null;
+  const seamD = seamParams.d;
+  const seamFiniteD = Number.isFinite(seamD);
+  const seamSy = seamParams.sy;
+  const seamDv = seamParams.dv;
+  const seamHasDv = seamDv > 1e-6;
+  const seamDvInv = seamHasDv ? 1 / (seamDv + 1) : 0;
+  const seamDvDiscK = seamHasDv ? 1 - seamDv * seamDv : 0;
+  const invOutF = 1 / outF;
 
   for (let y = 0; y < ph; y += 1) {
     const Y = panOriginY + (py0 + y + 0.5) * fullUnitsPerOutPx;
-    const yt = Y * invOutF;
+    const wyConst = Y * invOutF;
+    const untiltedSy = hasTilt ? 0 : Math.max(0, Math.min(shM1, Math.floor((Y - seamMinY) * invSpanY)));
     const row = y * pw;
     for (let x = 0; x < pw; x += 1) {
       const di = row + x;
@@ -1608,22 +1662,61 @@ export function renderPanoramaRegion(
         continue;
       }
       unionValid[di] = 1;
-      let rx: number;
-      let ry: number;
-      if (colSin && colCos) {
-        const s = colSin[x]!;
-        const c = colCos[x]!;
-        const wx = cosT * s + sinT * yt;
-        const wy = -sinT * s + cosT * yt;
-        rx = Math.atan2(wx, c) * outF;
-        ry = (wy / Math.max(1e-6, Math.hypot(wx, c))) * outF;
-      } else {
+      let sx: number;
+      let sy: number;
+      if (!hasTilt) {
         const X = panOriginX + (px0 + x + 0.5) * fullUnitsPerOutPx;
-        rx = cosT * X + sinT * Y;
-        ry = -sinT * X + cosT * Y;
+        sx = Math.max(0, Math.min(swM1, Math.floor((X - seamMinX) * invSpanX)));
+        sy = untiltedSy;
+      } else if (!curvedSeamTilt) {
+        const X = panOriginX + (px0 + x + 0.5) * fullUnitsPerOutPx;
+        const rx = cosT * X + sinT * Y;
+        const ry = -sinT * X + cosT * Y;
+        sx = Math.max(0, Math.min(swM1, Math.floor((rx - seamMinX) * invSpanX)));
+        sy = Math.max(0, Math.min(shM1, Math.floor((ry - seamMinY) * invSpanY)));
+      } else {
+        let rx = panOriginX + (px0 + x + 0.5) * fullUnitsPerOutPx;
+        let ry = Y;
+        if (seamColValid![x]) {
+          const tv = wyConst * seamColInvSy![x]!;
+          let wx0 = seamColSin![x]!;
+          let wy0 = tv;
+          let wz0 = seamColCos![x]!;
+          let ok = true;
+          if (seamHasDv) {
+            const kv = tv * seamDvInv;
+            const kv2 = kv * kv;
+            const discV = 1 + kv2 * seamDvDiscK;
+            if (discV < 0) {
+              ok = false;
+            } else {
+              const cosP = (-seamDv * kv2 + Math.sqrt(discV)) / (1 + kv2);
+              if (cosP <= 1e-4) ok = false;
+              else { wx0 *= cosP; wy0 = kv * (seamDv + cosP); wz0 *= cosP; }
+            }
+          }
+          if (ok) {
+            const wx = cosT * wx0 + sinT * wy0;
+            const wy = -sinT * wx0 + cosT * wy0;
+            const h = Math.hypot(wx, wz0);
+            if (h >= 1e-6) {
+              const cT = wz0 / h;
+              const sT = wx / h;
+              if (!seamFiniteD) {
+                rx = Math.atan2(wx, wz0) * outF;
+                const v = seamHasDv ? ((seamDv + 1) * wy) / (seamDv * Math.hypot(h, wy) + h) : wy / h;
+                ry = v * outF;
+              } else if (seamD + cT > 0.05) {
+                rx = (((seamD + 1) * sT) / (seamD + cT)) * outF;
+                const v = seamHasDv ? ((seamDv + 1) * wy) / (seamDv * Math.hypot(h, wy) + h) : wy / h;
+                ry = paniniSyFactor(cT, seamD, seamSy) * v * outF;
+              }
+            }
+          }
+        }
+        sx = Math.max(0, Math.min(swM1, Math.floor((rx - seamMinX) * invSpanX)));
+        sy = Math.max(0, Math.min(shM1, Math.floor((ry - seamMinY) * invSpanY)));
       }
-      const sx = Math.max(0, Math.min(sw - 1, Math.floor((rx - seamGrid.minX) * invSpanX)));
-      const sy = Math.max(0, Math.min(sh - 1, Math.floor((ry - seamGrid.minY) * invSpanY)));
       const lbl = sLabels[sy * sw + sx]!;
       const slot = lbl < camToSlot.length ? camToSlot[lbl]! : -1;
       if (slot >= 0 && (bits & (1 << slot)) !== 0) {

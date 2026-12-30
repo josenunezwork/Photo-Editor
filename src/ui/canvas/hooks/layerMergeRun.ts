@@ -69,10 +69,12 @@ type MergeKernelResult = {
   readonly height: number;
   readonly data: Uint8ClampedArray;
   readonly notice?: string;
+  readonly keptCount?: number;
 };
 
 type MergeKernel = (
   inputs: readonly { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }[],
+  opts?: { readonly strength?: number; readonly layerNames?: readonly string[] },
 ) => MergeKernelResult;
 
 async function resolveMergeWorkerHost(
@@ -107,9 +109,17 @@ async function resolveMergeWorkerHost(
 
 async function loadMergeFallbackKernel(kind: MultiLayerMergeKind): Promise<MergeKernel> {
   const { runPhotographicMerge } = await import('@/lib/pixelOps/multiShotStacks');
-  return (inputs) => {
-    const merged = runPhotographicMerge(kind, inputs, { align: true });
-    return merged.notice ? { ...merged.image, notice: merged.notice } : merged.image;
+  return (inputs, opts) => {
+    const merged = runPhotographicMerge(kind, inputs, {
+      align: true,
+      ...(opts?.strength !== undefined ? { strength: opts.strength } : {}),
+      ...(opts?.layerNames?.length ? { layerNames: opts.layerNames } : {}),
+    });
+    return {
+      ...merged.image,
+      ...(merged.notice ? { notice: merged.notice } : {}),
+      ...(merged.keptCount !== undefined ? { keptCount: merged.keptCount } : {}),
+    };
   };
 }
 
@@ -175,6 +185,7 @@ export async function executeReviewedMerge(
           compositor.invalidate();
           const largePhoto = source.width * source.height >= 4_000_000;
           const inputs: { width: number; height: number; data: Uint8ClampedArray }[] = [];
+          const inputNames: string[] = [];
           for (let index = 0; index < summary.layerIds.length; index += 1) {
             if (userCancelled || !owns('execution')) throw new Error('Retired photographic merge.');
             if (largePhoto) {
@@ -189,6 +200,7 @@ export async function executeReviewedMerge(
             const layerId = summary.layerIds[index]!;
             const layer = findLayerById(source.layers, layerId);
             if (!layer) throw new Error('Missing photographic merge input.');
+            inputNames.push(layer.name);
             const isolated: EditorDocument = {
               // Compositor traverses roots before group children; an isolated input has no ancestor or clipping base.
               ...source, layers: [{ ...layer, parentId: null, clipToBelow: false }], activeLayerId: layer.id, selection: null,
@@ -227,6 +239,8 @@ export async function executeReviewedMerge(
               width: source.width,
               height: source.height,
               align: true,
+              ...(reviewed.strength !== undefined ? { strength: reviewed.strength } : {}),
+              layerNames: inputNames,
               onProgress: reviewed.onProgress
                 ? (fraction, step) => reviewed.onProgress?.(progressBase + fraction * progressSpan, step)
                 : undefined,
@@ -249,15 +263,23 @@ export async function executeReviewedMerge(
               height: workerOutcome.height,
               data: workerOutcome.data,
               ...(workerOutcome.notice ? { notice: workerOutcome.notice } : {}),
+              ...(workerOutcome.keptCount !== undefined ? { keptCount: workerOutcome.keptCount } : {}),
             };
           } else {
             reviewed.onCancelReady?.(null);
             unsubscribeWorkerWatch();
             unsubscribeWorkerWatch = () => undefined;
-            output = merge!(inputs);
+            output = merge!(inputs, {
+              ...(reviewed.strength !== undefined ? { strength: reviewed.strength } : {}),
+              layerNames: inputNames,
+            });
           }
           // Post-compute publication fence: zero awaits from here through commitCompletedDocumentResourceCommand.
           if (!owns('execution')) throw new Error('Retired photographic merge.');
+          if (output.keptCount !== undefined && output.keptCount < 2) {
+            outcome = { kind: 'refused', reason: 'no-match', ...(output.notice ? { notice: output.notice } : {}) };
+            return;
+          }
           // No waiting inside the fence: a stroke begun while the worker ran is not in the inputs, so it is rolled back and the person told.
           rollBackLiveRasterGesture('arrival');
           const outputPixels = new Uint8Array(output.data.buffer, output.data.byteOffset, output.data.length);
@@ -308,7 +330,7 @@ export async function executeReviewedMerge(
             && commandPublishedForDocument(live.document) === command && witness !== null && witness.documentId === live.document?.id
             && witness.revision === live.document?.revision;
           outcome = confirmed && live.document && witness ? { kind: 'confirmed', resultId: mergedLayer.id, resultName: mergedLayer.name,
-            inputCount: summary.layerIds.length, ...(output.notice ? { notice: output.notice } : {}),
+            inputCount: output.keptCount ?? summary.layerIds.length, ...(output.notice ? { notice: output.notice } : {}),
             isCurrent: mergeSettlementCurrent(nativeOwner, live, witness, compositorRef) }
             : { kind: 'unconfirmed' };
         } catch {
@@ -428,6 +450,7 @@ export async function executeMultiLayerMerge(
 
           const largePhoto = currentDocument.width * currentDocument.height >= 4_000_000;
           const inputs: { width: number; height: number; data: Uint8ClampedArray }[] = [];
+          const inputNames: string[] = [];
           for (let index = 0; index < summary.layerIds.length; index += 1) {
             if (userCancelled || (workerHost && identity && workerHost.generation !== identity.generation)) {
               return;
@@ -451,6 +474,7 @@ export async function executeMultiLayerMerge(
             if (!layer) {
               throw new Error('A selected merge input disappeared.');
             }
+            inputNames.push(layer.name);
 
             const isolated: EditorDocument = {
               ...currentDocument,
@@ -509,6 +533,7 @@ export async function executeMultiLayerMerge(
               width: currentDocument.width,
               height: currentDocument.height,
               align: true,
+              layerNames: inputNames,
               onProgress: (fraction, step) => {
                 const pct = Math.max(1, Math.min(99, Math.round(fraction * 100)));
                 updateBusyProgress(`${step} (${pct}%)`);
@@ -545,9 +570,10 @@ export async function executeMultiLayerMerge(
               height: workerOutcome.height,
               data: workerOutcome.data,
               ...(workerOutcome.notice ? { notice: workerOutcome.notice } : {}),
+              ...(workerOutcome.keptCount !== undefined ? { keptCount: workerOutcome.keptCount } : {}),
             };
           } else {
-            output = merge!(inputs);
+            output = merge!(inputs, { layerNames: inputNames });
           }
 
           // Post-compute publication fence: zero yields from here through History commit.
@@ -557,6 +583,12 @@ export async function executeMultiLayerMerge(
           if (!documentStillCurrent()) {
             if (!closedRef.current) {
               showToast('The photo changed before the merge could finish, so nothing was merged. Try again.', 'refused');
+            }
+            return;
+          }
+          if (output.keptCount !== undefined && output.keptCount < 2) {
+            if (!closedRef.current) {
+              showToast(output.notice ?? 'These photos do not show the same scene, so nothing was merged.', 'refused');
             }
             return;
           }
@@ -587,7 +619,8 @@ export async function executeMultiLayerMerge(
             outputPixels.byteLength,
             { selectedLayerIdsAfter: [mergedLayer.id] },
           );
-          const baseDone = summary.historyLabel + ' of ' + countNoun(summary.layerIds.length, 'layer');
+          const usedCount = output.keptCount ?? summary.layerIds.length;
+          const baseDone = summary.historyLabel + ' of ' + countNoun(usedCount, 'layer');
           showDocumentEditSuccess(
             showToast,
             output.notice ? baseDone + '. ' + output.notice : baseDone,

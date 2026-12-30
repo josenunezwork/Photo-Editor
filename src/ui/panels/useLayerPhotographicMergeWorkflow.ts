@@ -38,7 +38,7 @@ export function useLayerPhotographicMergeWorkflow(panelRef: RefObject<HTMLDivEle
     holds: (visit) => portsHold(visit) && (visit.phase === 'running' || Boolean(visit.extra.binding?.isCurrent())),
     release: ({ extra }) => { extra?.cancel?.(); if (extra) extra.cancel = null; extra?.binding?.release(); if (extra) extra.binding = null; },
   });
-  const apply = (kind: MultiLayerMergeKind) => {
+  const apply = (kind: MultiLayerMergeKind, strength?: number) => {
     const now = admitted();
     if (!now || now.review.reason || !now.review.proposals[kind] || now.review.memoryBlockedByKind[kind]) return;
     const { visit } = now, { binding } = visit.extra, before = useEditorStore.getState();
@@ -81,7 +81,7 @@ export function useLayerPhotographicMergeWorkflow(panelRef: RefObject<HTMLDivEle
     const onCancelReady = (cancel: (() => void) | null) => { visit.extra.cancel = cancel; };
     const fail = () => finish(visit, 'uncertain', COPY.uncertain);
     let pending: Promise<LayerPhotographicMergeOutcome>;
-    try { pending = visit.extra.runner({ binding, kind, isCurrent, onExecuting, onPublishing, onProgress, onCancelReady }); }
+    try { pending = visit.extra.runner({ binding, kind, ...(strength !== undefined ? { strength } : {}), isCurrent, onExecuting, onPublishing, onProgress, onCancelReady }); }
     catch { fail(); return; }
     void pending.then((outcome) => {
       visit.drain();
@@ -95,6 +95,7 @@ export function useLayerPhotographicMergeWorkflow(panelRef: RefObject<HTMLDivEle
         } else fail();
       } else if (outcome.kind === 'unconfirmed') fail();
       else if (outcome.kind === 'retired') finish(visit, 'retired', COPY.retired);
+      else if (outcome.reason === 'no-match') finish(visit, 'refused', outcome.notice ?? COPY.noMatchResult);
       else finish(visit, 'refused', COPY[({ selection: 'selectionResult', memory: 'memoryResult', load: 'loadResult', unavailable: 'refused' } as const)[outcome.reason]]);
     }, () => { if (isOpen(visit)) fail(); });
   };
