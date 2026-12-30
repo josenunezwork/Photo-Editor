@@ -42,7 +42,7 @@ const sayAgain = ({ looks, signs, told }: Seen): string => [
   'Find out why your program left this, and cure the cause: a limit that was too strict or too loose, a box too small, an edge that needs a soft transition, a photo taken for something else. The files are as they were given; write the whole program anew and keep what was right.',
 ].join('\n');
 
-export async function secondLook({ anew, asker, desk, env, first, given, kept, opened, purse, signsIn, wish }: Asked): Promise<{ outcome: ProgramBoxOutcome; rests: Rests; look: 'fine' | 'mended' | 'doubt'; usd: number }> {
+export async function secondLook({ anew, asker, desk, env, first, given, kept, opened, purse, signsIn, wish }: Asked): Promise<{ outcome: ProgramBoxOutcome; rests: Rests; look: 'fine' | 'mended' | 'doubt' | 'unseen'; usd: number }> {
   let usd = 0;
   const ask = askClaude({ asker, env, desk, effort: 'low', purse }), givenNames = filesIn(given), lists = givenNames.filter(isList).map((name) => `${name}:\n${beginningOf(readFileSync(join(given, name), 'utf8'))}`).join('\n\n');
   /** Null when no answer came: then nobody has looked, and that is said. */
@@ -76,5 +76,5 @@ export async function secondLook({ anew, asker, desk, env, first, given, kept, o
   }));
   const more = [...best.signs.map((why) => ({ name: '', why, picture: null })), ...(best.told ?? []).map(({ name, why }) => ({ name, why, picture: null }))];
   const words = [note.words, ...best.signs, ...(best.told ?? []).map(({ name, why }) => `Please look at ${name}: ${why}`), ...(best.told ? [] : ['Nobody has looked at the photos a second time.']), ...(best.beyond ? [`Only the first ${MOST_TOLD.toString()} photos were looked at a second time.`] : [])].filter(Boolean).join('\n');
-  return { outcome: best.outcome, rests: { ...note, words, doubts: [...doubts, ...more] }, look: best.inDoubt ? 'doubt' : madeAnew ? 'mended' : 'fine', usd };
+  return { outcome: best.outcome, rests: { ...note, words, doubts: [...doubts, ...more] }, look: doubts.length + more.length ? 'doubt' : best.inDoubt ? 'unseen' : madeAnew ? 'mended' : 'fine', usd };
 }

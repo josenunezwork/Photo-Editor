@@ -71,7 +71,7 @@ if (begunWith !== measured) throw new Error(`${out} holds a run with another wri
 interface Row {
   id: string; number: number; verdict: 'RIGHT' | 'WRONG'; did: string; tries: number; /** Of the tries before the last: what went back to the writer. */ wentBack: string[];
   /** What it did when it saw its own result, and what the judge said of the first one. */ check: 'none' | 'kept' | 'again' | 'again, in vain'; first: 'RIGHT' | 'WRONG';
-  /** What somebody else said who looked close, what the judge said before that, and its dollars. Only with --looker. */ look?: 'fine' | 'mended' | 'doubt'; beforeLook?: 'RIGHT' | 'WRONG'; lookUsd?: number; /** What our own code still found odd when its writer was done. */ signs?: number;
+  /** What somebody else said who looked close, what the judge said before that, and its dollars. Only with --looker. */ look?: 'fine' | 'mended' | 'doubt' | 'unseen'; beforeLook?: 'RIGHT' | 'WRONG'; lookUsd?: number; /** What our own code still found odd when its writer was done. */ signs?: number;
   trouble: string | null; tokensIn: number; tokensOut: number; isEstimate: boolean; writerMs: number; boxMs: number;
 }
 
