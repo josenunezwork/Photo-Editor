@@ -8,6 +8,7 @@ import type { Doubt, Looked } from '@/lib/automation/askLook/look';
 import { isPicture, sourceOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 
+import { isOfEdge } from './edgeOnce';
 import type { Memory, Step } from './passes';
 import { tracedByHand } from './tracedByHand';
 import { nameOf } from './unasked';
@@ -61,7 +62,11 @@ function heldFor(name: string, { canPaint, emptied, looks, memory, files = photo
   if (missed) return NOTHING_DONE(missed.why);
   const source = files.length > 1 ? sourceOf(name, files) : null, isOf = (step: Step): boolean => source === null || isStepOf(step, source), own = { steps: new Map([...memory.steps].filter(([, step]) => isOf(step))) };
   const hand = doubts.length ? tracedByHand(wish, program, used.filter(isOf), own) : null, worst = hand && (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts[0] : undefined));
-  return hand && worst ? noCleanCut(hand.step.words, worst.why, canPaint) : null;
+  if (hand && worst) return noCleanCut(hand.step.words, worst.why, canPaint);
+  // A refused cut that was mended as a mask is no better than its look says: a part that was not reached counts anywhere, and on a new ground a fault at its edge is seen at once.
+  const mended = used.filter((step) => step.tool === 'cutOut' && step.state === 'done' && step.made && step.nearly && isOf(step)), flaw = mended.length ? (doubts.find(({ isMissed }) => isMissed) ?? (LAID.test(program) ? doubts.find(isOfEdge) : undefined)) : undefined;
+  // Of several, nobody knows which one is at fault: none is named then.
+  return flaw ? noCleanCut(mended.length === 1 ? mended[0]!.words : 'the thing', flaw.why, canPaint) : null;
 }
 
 /** The same without what is not handed out. Of several the good ones stay, and the others are named. */

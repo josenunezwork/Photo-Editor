@@ -150,7 +150,7 @@ export async function writeProgram({ ask, look, lookAt, onStep, page, pictures, 
       } catch (error) {
         if (!(error instanceof ProgramBoxError) || signal.aborted || ['cancelled', 'busy', 'unavailable'].includes(error.code)) return asItIs(error);
         failure = error;
-        happened = happenedIn(error, error.printed);
+        happened = happenedIn(error, error.printed); seen = error.pictures ?? [];
       }
     } else if (!isCheck) failure = new WriterError('no-program');
     earlier.push({ program, happened, pictures: pictures.length > 0 ? seen : [], ...(isUnsaid ? { isUnsaid } : {}) });

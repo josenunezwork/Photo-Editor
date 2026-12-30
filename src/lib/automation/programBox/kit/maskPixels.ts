@@ -11,28 +11,28 @@ const NONE = 16_000;
 export function nearestSet(is: ArrayLike<number>, { height, width }: Size, most = Infinity, skips: Uint8Array | null = null): Nearest {
   const dx = new Int16Array(width * height).fill(NONE), dy = new Int16Array(width * height).fill(NONE);
   for (let p = 0; p < dx.length; p += 1) if (is[p]) { dx[p] = 0; dy[p] = 0; }
+  // Only what is asked about is walked, row by row: a line in a large photo is a small part of it.
+  const asked = new Int32Array(width * height), rows = new Int32Array(height + 1);
+  let many = 0;
+  for (let y = 0, p = 0; y < height; y += 1) { for (let x = 0; x < width; x += 1, p += 1) if (!is[p] && !skips?.[p]) { asked[many] = p; many += 1; } rows[y + 1] = many; }
   // A little farther than asked for: a way that bends comes round a corner of the grid.
   const cap = (most + 3) ** 2;
   const sweep = (from: number, to: number, on: 1 | -1): void => {
     for (let y = from; y !== to; y += on) {
-      const row = y * width, hasRow = y !== from;
-      for (let n = 0; n < width; n += 1) {
-        const x = on > 0 ? n : width - 1 - n, p = row + x;
-        if (skips?.[p]) continue;
-        let a = dx[p]!, b = dy[p]!;
-        if (a === 0 && b === 0) continue;
-        let best = a * a + b * b;
-        const last = on > 0 ? x > 0 : x < width - 1;
-        if (last) { const q = p - on, u = dx[q]! - on, v = dy[q]!, d = u * u + v * v; if (d < best && dx[q] !== NONE) { best = d; a = u; b = v; } }
+      const row = y * width, hasRow = y !== from, first = rows[y]!, end = rows[y + 1]!, begin = on > 0 ? first : end - 1, stop = on > 0 ? end : first - 1;
+      for (let n = begin; n !== stop; n += on) {
+        const p = asked[n]!, x = p - row;
+        let a = dx[p]!, b = dy[p]!, best = a * a + b * b;
+        if (on > 0 ? x > 0 : x < width - 1) { const q = p - on, u = dx[q]! - on, v = dy[q]!, d = u * u + v * v; if (d < best && dx[q] !== NONE) { best = d; a = u; b = v; } }
         if (hasRow) {
           const up = p - on * width;
           for (let s = -1; s <= 1; s += 1) { if (x + s < 0 || x + s >= width) continue; const q = up + s; if (dx[q] === NONE) continue; const u = dx[q]! + s, v = dy[q]! - on, d = u * u + v * v; if (d < best) { best = d; a = u; b = v; } }
         }
         if (best <= cap) { dx[p] = a; dy[p] = b; }
       }
-      for (let n = 1; n < width; n += 1) {
-        const x = on > 0 ? width - 1 - n : n, p = row + x, q = p + on;
-        if (skips?.[p] || dx[q] === NONE) continue;
+      for (let n = on > 0 ? end - 1 : first; n !== (on > 0 ? first - 1 : end); n -= on) {
+        const p = asked[n]!, q = p + on, x = p - row;
+        if ((on > 0 ? x === width - 1 : x === 0) || dx[q] === NONE) continue;
         const u = dx[q]! + on, v = dy[q]!;
         if (u * u + v * v < dx[p]! * dx[p]! + dy[p]! * dy[p]!) { dx[p] = u; dy[p] = v; }
       }
@@ -114,8 +114,8 @@ const RIM = 3;
 /** 1 where nothing that is set lies within `by` pixels across or down. */
 export function apartFrom(is: Uint8Array, { height, width }: Size, by: number): Uint8Array {
   const near = new Uint8Array(is.length), out = new Uint8Array(is.length).fill(1);
-  for (let y = 0; y < height; y += 1) { const row = y * width; for (let x = 0; x < width; x += 1) if (is[row + x]) near.fill(1, row + Math.max(0, x - by), row + Math.min(width, x + by + 1)); }
-  // The last row in which each column had something, read `by` rows late: so both ways count at once.
+  // The last one that was set, read `by` pixels late: so both ways count at once. The same for the rows in each column.
+  for (let y = 0; y < height; y += 1) for (let row = y * width, x = 0, was = -by * 2 - 2; x < width + by; x += 1) { if (x < width && is[row + x]) was = x; if (x >= by && was >= x - by * 2) near[row + x - by] = 1; }
   const last = new Int32Array(width).fill(-by * 2 - 2);
   for (let v = 0; v < height + by; v += 1) {
     if (v < height) for (let x = 0, q = v * width; x < width; x += 1, q += 1) if (near[q]) last[x] = v;

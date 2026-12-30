@@ -169,3 +169,15 @@ it('asks the other finder only where the cut of the first one is refused, and be
   };
   expect([await asked(first), await asked(other), paint.mock.calls.length]).toEqual([[true, 1], [true, 2], 0]);
 });
+
+it('takes what the other finder drew for a missing part only when it is the same thing', async () => {
+  const photo = blank(300, 200), first = vi.fn(), other = vi.fn(); photo.data.fill(255);
+  const jar = (left: number) => { const pixels = blank(80, 120); pixels.data.fill(255); return { ok: true, use: 'look', say: ['x'], thing: 'jar', left, top: 40, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left, top: 40, right: left + 80, bottom: 160 } } }; };
+  const told = async (left: number, second: string) => {
+    let which = 0;
+    const ask = ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: page.startsWith('You check') ? '{"why":"a bite at the top","whole":"no","only":"yes"}' : JSON.stringify({ inside: 'a jar', is: (which += 1) === 1 ? 'it' : second, clear: false }) });
+    const got = await cutOut({ photo, words: 'the blue jar', box: { left: 10, top: 20, right: 290, bottom: 180 } }, { cutout: first, cutoutElse: other, cut: ({ find }: { find: unknown }) => Promise.resolve(jar(find === first ? 20 : left)), ask } as unknown as ToolPorts, new AbortController().signal);
+    return got.ok ? null : (got.nearly?.wrong ?? []).filter(({ what }) => what === 'missing').length;
+  };
+  expect([await told(200, 'other'), await told(50, 'it')]).toEqual([0, 1]);
+});
