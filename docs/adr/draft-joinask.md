@@ -34,3 +34,16 @@ gone on growing unseen.
 - When only Photoshop can draw new words, the writer is told, on its page and beside the result.
 - When nothing of the new layers can be seen on the open photo, that is a sign like the others: it goes back once, and what still
   stands is shown before “Done”. Before, the app passed on “moved” while the photo looked as it did.
+
+## Decided after another model had read the joined code
+- **Finished files leave the box before the program gets its next one** (draft-askmend.md). The app holds the first 512 MB as they are and
+  the others as the files they will be saved as, 8 GB in all. The limit of 2 GB counts what waits in the box at one time.
+- **More than a thousand files are refused when they are chosen**, not after three of them were tried and paid for.
+- **Files of one name get names apart** (“photo (2).jpg”), and the window says so.
+- **On the open photo new layers can only be laid on top.** They keep their opacity, mask and blend mode. If the photo with them
+  would not look like what the program drew, nothing is handed over and its writer is told why.
+- **What is told of a file must be what is sent.** The card and the box take it from the same two functions, and a test compares them.
+- **“Done” is said only of work that is there**: not of a refusal, nor of layers that could not be put on the photo, nor of a
+  result its writer looked at and did not keep. A result nobody could compare says so.
+- **A text that is too long is shortened in a fixed order**: what programs printed, the older programs, what is told of the files,
+  the newest program. The wish and the signs always stay.

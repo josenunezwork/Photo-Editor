@@ -21,8 +21,12 @@ vi.mock('@/lib/automation/program/writeProgram', async original => ({
   askConnected: () => (prompt: string, pictures: readonly unknown[]) => { fake.sent.push({ prompt, pictures: pictures.length }); return Promise.resolve(`\`\`\`js\n${fake.says.shift() ?? ''}\n\`\`\``); },
 }));
 
+import { leaveBehind } from './finishedFiles';
 import { PROGRAM_BOX_COPY as COPY } from './programBoxCopy';
 import { ProgramBoxWindow } from './ProgramBoxWindow';
+
+const saving = vi.hoisted(() => ({ names: [] as string[] }));
+vi.mock('@/lib/export/saveToDownloads', () => ({ saveToDownloads: (_blob: Blob, name: string) => { saving.names.push(name); return Promise.resolve(); } }));
 
 type Said = Record<string, unknown> | { readonly header: Record<string, unknown>; readonly bytes: Uint8Array };
 /** One box for all, as in the app: a second program finds it busy, and an end stops the one that runs. */
@@ -56,6 +60,8 @@ function open(box: Box, files: readonly File[] = []): void {
 
 beforeEach(() => {
   localStorage.clear();
+  saving.names = [];
+  leaveBehind([]);
   Object.assign(fake, { says: [], sent: [], opened: null });
   vi.stubGlobal('createImageBitmap', () => new Promise(() => undefined));
   HTMLElement.prototype.checkVisibility = () => true;
@@ -159,4 +165,82 @@ it('counts a file as looked at when only its date and size were asked for', asyn
   await press('dates()');
   await screen.findByText('Both are from March.');
   expect(screen.queryByText(/Not looked at/u)).toBeNull();
+});
+
+const made = (name: string): Said => ({ header: { say: 'result', at: 0, length: 1, result: { kind: 'file', name } }, bytes: new Uint8Array(1) });
+const mistake: Said = { say: 'failed', detail: 'Error: no', line: null };
+const list = (): string[] => [...document.querySelectorAll('ul[aria-label="Results"] li span')].map(one => one.textContent);
+
+it('keeps what was finished when the box ends in the middle, and goes on with the others', async () => {
+  keepButtons('works()');
+  const box = new Box({ 'works()': files => (files.length > 1 ? [{ say: 'want', file: 'a.csv' }, made('a-new.csv'), { say: 'want', file: 'b.csv' }, { say: 'nonsense' }] : [{ say: 'want', file: 'b.csv' }, made('b-new.csv'), say('done', 'Done.')]) });
+  // The box went away: nothing the program said is wrong.
+  const step = box.step;
+  box.step = () => step().then(answer => (answer.frame && (readBoxFrame(answer.frame).header as { say: string }).say === 'nonsense' ? { frame: null, failed: 'unavailable' as const } : answer));
+  open(box, [file('a.csv'), file('b.csv')]);
+  await press('works()');
+  await screen.findByText(/One file was finished and is here/u);
+  expect(list()).toEqual(['a-new.csv']);
+  await press('Do the Other One');
+  await waitFor(() => { expect(list()).toEqual(['a-new.csv', 'b-new.csv']); });
+  await press('Save All');
+  await screen.findByText('Saved in Downloads.');
+  expect(saving.names).toEqual(['a-new.csv', 'b-new.csv']);
+});
+
+it('still names the file it left out when it has gone on with the others, and counts all files', async () => {
+  keepButtons('works()');
+  const box = new Box({ 'works()': files => [...files.flatMap(name => [{ say: 'want', file: name }, name === 'bad.csv' ? mistake : name === 'd.csv' && files.length === 3 && files[0] === 'a.csv' ? { say: 'nonsense' } : made(`${name}-new.csv`)]), say('done', 'Done.')] }), step = box.step;
+  box.step = () => step().then(answer => (answer.frame && (readBoxFrame(answer.frame).header as { say: string }).say === 'nonsense' ? { frame: null, failed: 'unavailable' as const } : answer));
+  open(box, ['a.csv', 'bad.csv', 'c.csv', 'd.csv'].map(file));
+  await press('works()');
+  await screen.findByText(/2 files were finished and are here/u);
+  await press('Do the Other One');
+  await screen.findByText(/^3 new files\./u);
+  screen.getByText('Left out, because the program stops at it: bad.csv.');
+});
+
+it('names a file the program stops at, and does all the others', async () => {
+  keepButtons('works()');
+  open(new Box({ 'works()': files => [...files.flatMap(name => (name === 'bad.csv' ? [] : [{ say: 'want', file: name }, made(`new-${name}`)])), ...(files.includes('bad.csv') ? [{ say: 'want', file: 'bad.csv' }, mistake] : [say('done', 'All done.')])] }), ['a.csv', 'bad.csv', 'c.csv'].map(file));
+  await press('works()');
+  await screen.findByText(/the program stops at it: bad\.csv/u);
+  expect(list()).toEqual(['new-a.csv', 'new-c.csv']);
+});
+
+it('leaves a mistake that stops the program at every file to the program', async () => {
+  keepButtons('works()');
+  const box = new Box({ 'works()': files => [{ say: 'want', file: files[0] }, mistake] });
+  open(box, ['a.csv', 'b.csv', 'c.csv'].map(file));
+  await press('works()');
+  await screen.findByText(/The program has a mistake/u);
+  expect(screen.queryByText(/the program stops at/u)).toBeNull();
+  expect(box.ran.filter(({ program }) => program === 'works()').length).toBeLessThan(8);
+});
+
+it('shows what was finished when Stop is pressed, asks before Cancel throws it away, and offers it again when only the photo was closed', async () => {
+  keepButtons('works()');
+  const box = new Box({ 'works()': () => [{ say: 'want', file: 'a.csv' }, made('a-new.csv'), { say: 'want', file: 'b.csv' }] });
+  const step = box.step;
+  let halt: ((answer: Answer) => void) | null = null;
+  box.step = () => ((box as unknown as { script: Said[] }).script.length === 0 ? new Promise<Answer>((resolve) => { halt = resolve; }) : step());
+  open(box, [file('a.csv'), file('b.csv')]);
+  await press('works()');
+  await waitFor(() => { expect(halt).not.toBeNull(); });
+  // Escape stops the work first; what is finished is shown, and the window stays.
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  await screen.findByText(/One file was finished and is here/u);
+  await press('Cancel');
+  expect(screen.getByRole('alertdialog').textContent).toContain('One file is not saved yet.');
+  await press('Go Back');
+  cleanup();
+  render(<ProgramBoxWindow />);
+  await screen.findByText(/One file from before is not saved yet/u);
+  await press('Cancel');
+  await press('Save and Close');
+  await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+  expect(saving.names).toEqual(['a-new.csv']);
+  act(() => { useProgramBoxWindow.setState({ open: true }); });
+  await screen.findByLabelText('Program');
+  expect(screen.queryByText(/from before/u)).toBeNull();
 });

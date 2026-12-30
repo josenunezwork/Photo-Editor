@@ -195,12 +195,24 @@ it.each<[string, (open: Doc) => void]>([
   ['moved', open => { open.one('Photo').move({ left: 20 }); }],
   ['taken away', open => { open.one('Photo').remove(); open.add(fill(2, 2, '#0000ff'), { name: 'Dot', left: 30, top: 20 }); }],
   ['made clearer', open => { open.one('Photo').opacity = 0.3; }],
+
   ['covered by a new layer that should lie below it', open => { open.add(fill(20, 10, '#0000ff'), { name: 'Ground', left: 0, top: 0 }).put('bottom'); }],
 ])('refuses when the open picture would not look like it, because something there is %s', async (_what, change) => {
   const open = await kit.openFile();
   change(open);
   expect(() => open.saveCopy()).toThrow(/what is there stays as it is/u);
   expect(folder.results).toEqual([]);
+});
+
+it('refuses a layer moved by only a little: a tag that stands there twice, ten pixels apart, is no soft edge', async () => {
+  const size = { width: 300, height: 100 };
+  Object.assign(folder, { open: { name: 'mug', ...size, layers: [{ id: 1, name: 'Tag', groups: [], left: 0, top: 0, ...size, opacity: 1, visible: true }] } });
+  const tag = fill(300, 100, '#ffffff'); tag.data.fill(0);
+  for (let y = 10; y < 90; y += 1) tag.data.fill(255, (y * 300 + 20) * 4, (y * 300 + 260) * 4);
+  Object.assign(folder, { readLayer: () => Promise.resolve(new Uint8Array(tag.data)) });
+  const open = await kit.openFile();
+  open.one('Tag').move({ left: 4 });
+  expect(() => open.saveCopy()).toThrow(/what is there stays as it is/u);
 });
 
 it('lays a changed layer over the old one when it covers it', async () => {

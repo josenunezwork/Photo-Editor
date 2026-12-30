@@ -11,7 +11,7 @@ import { bitmapOf } from './packedPictures';
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
 const COPY = {
   plans: 'Working out the steps', plansAgain: 'Working out another way', works: 'Working on your photo', worksFiles: (count: number) => (count === 1 ? 'Working on your file' : `Working on ${countNoun(count, 'file')}`), tries: 'Trying it on your photo', triesFiles: (count: number) => (count === 1 ? 'Trying it on your file' : `Trying it on ${countNoun(count, 'file')}`), triesThree: (all: number) => `Trying it on the first three of ${String(all)}`,
-  checks: (who: string) => `${who} looks at the result`, wentWrong: 'That did not work. Trying another way.', noProgram: 'No whole answer came. Asking again.', again: 'Not right yet. Doing it again.', leavesOut: (count: number) => `${count === 1 ? 'One file' : countNoun(count, 'file')} cannot be read. Going on without ${count === 1 ? 'it' : 'them'}.`, onceMore: (who: string) => `Asks ${who} once more`, looked: 'It looked closer first. Now it writes the change.',
+  checks: (who: string) => `${who} looks at the result`, wentWrong: 'That did not work. Trying another way.', noProgram: 'No whole answer came. Asking again.', again: 'Not right yet. Doing it again.', leavesOut: (count: number) => `${count === 1 ? 'One file' : countNoun(count, 'file')} cannot be used. Going on without ${count === 1 ? 'it' : 'them'}.`, onceMore: (who: string) => `Asks ${who} once more`, looked: 'It looked closer first. Now it writes the change.',
 } as const;
 
 /** Where a new layer is painted, to about four pixels; null when it is empty. */

@@ -10,6 +10,8 @@
 import { isRecord } from '@/lib/guards';
 import type { ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
 
+import { nameKey, resultName } from './fileNames';
+
 export type { ProgramBoxFailureCode };
 
 export const PROGRAM_BOX_LIMITS = Object.freeze({
@@ -17,9 +19,11 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   headerBytes: 1024 * 1024,
   /** Bytes of one picture, layer or file going in, and of one result coming out. */
   itemBytes: 480 * 1024 * 1024,
-  /** Bytes of all results of one program together: as the app holds them, and in the box of those that have not left it yet. */
+  /** Bytes of the results that wait in the box. */
   resultBytes: 2 * 1024 * 1024 * 1024,
-  /** Results wait in the box until they are more than this; then they leave it before the program gets its next file. */
+  /** Bytes of all results of one program as the app holds them: large ones as files, which a page keeps on the disk. */
+  heldBytes: 8 * 1024 * 1024 * 1024,
+  /** Each result leaves the box before the program gets its next file. So much of them stays there, too, for a program that reads its own again. */
   waitingBytes: 256 * 1024 * 1024,
   /** One reply; the bridge of the shared frame carries at most 64 MiB. */
   chunkBytes: 32 * 1024 * 1024,
@@ -35,10 +39,9 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   nameLength: 120,
   sayLength: 2_000,
   printedLength: 8_000,
-  /** The clock: this long, a little more for every file or layer handed over for the first time, and never longer than `longestSeconds`. */
+  /** The clock: this long, a little more for every file or layer handed over for the first time, and always this long again after a new one. */
   seconds: 60,
   secondsPerStep: 5,
-  longestSeconds: 900,
   memoryBytes: 6 * 1024 * 1024 * 1024,
 });
 
@@ -153,6 +156,10 @@ export function plainBoxText(value: unknown, length: number = PROGRAM_BOX_LIMITS
 export const plainBoxWords = (value: unknown, length: number): string => (typeof value === 'string' ? value : '')
   .slice(0, length * 2).split('\n').map(line => line.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Cs}]+/gu, ' ').trimEnd()).join('\n').slice(0, length).trimEnd();
 
+/** The app has no room for one more result. No lie of the program: what came before it is as good as ever. */
+const NO_ROOM = 'no room for more results';
+export const isFull = ({ code, detail }: ProgramBoxError): boolean => code === 'result' && detail.startsWith(NO_ROOM);
+
 const isWhole = (value: unknown, min: number, max: number): value is number => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 const refuse = (detail: string): never => { throw new ProgramBoxError('result', detail); };
 
@@ -160,12 +167,10 @@ const refuse = (detail: string): never => { throw new ProgramBoxError('result', 
 const FILE_ENDINGS = /\.(?:csv|txt|json|md|png|jpe?g|webp|tiff?|ps[db]|pdf)$/iu;
 const PICTURE_ENDINGS = /\.(?:png|jpe?g|webp|tiff?)$/iu;
 
-/** `name` or `folder/name`, at most three deep, that stays inside the folder: anything else is refused, not mended, so that a result never lands under a name nobody asked for. */
+/** The kit has given the name by the same rule, so only a program that went behind its back is refused here. */
 function resultPath(value: unknown, endings: RegExp): string {
-  const path = typeof value === 'string' ? value : '', parts = path.split('/');
-  const isPlain = (part: string): boolean => part !== '' && part === plainBoxText(part) && !/^[.\s]|[\\:<>|?*"]|[.\s]$/u.test(part);
-  if (parts.length > 3 || !parts.every(isPlain) || !endings.test(path)) return refuse(`the name ${plainBoxText(path) || 'of a file'}`);
-  return path;
+  const name = resultName(value);
+  return name !== null && endings.test(name) ? name : refuse(`the name ${plainBoxText(value) || 'of a file'}`);
 }
 
 const endingOf = (path: string): string => /\.[^./]+$/u.exec(path)?.[0].toLowerCase() ?? '';
@@ -190,7 +195,7 @@ export function checkResultHead(input: unknown, bytes: number): ProgramBoxResult
   }
   if (input.kind === 'photoshop') return { kind: 'photoshop', name: resultPath(input.name, /\.ps[db]$/iu), notes: (Array.isArray(input.notes) ? input.notes.slice(0, 50) : []).map(note => plainBoxText(note, 600)).filter(Boolean) };
   if (input.kind === 'file') return { kind: 'file', name: resultPath(input.name, FILE_ENDINGS) };
-  if (input.kind === 'move') return bytes === 0 && typeof input.from === 'string' && typeof input.name === 'string' && keepsEnding(input.from, input.name) ? { kind: 'move', from: input.from, name: resultPath(input.name, /./u) } : refuse('a new name');
+  if (input.kind === 'move') return bytes === 0 && typeof input.from === 'string' && keepsEnding(input.from, resultName(input.name) ?? '') ? { kind: 'move', from: input.from, name: resultPath(input.name, /./u) } : refuse('a new name');
   return refuse('kind');
 }
 
@@ -206,24 +211,41 @@ export const startsAsPhotoshopFile = (bytes: Uint8Array): boolean => (
   bytes.byteLength > 26 && bytes[0] === 0x38 && bytes[1] === 0x42 && bytes[2] === 0x50 && bytes[3] === 0x53 && bytes[4] === 0 && (bytes[5] === 1 || bytes[5] === 2)
 );
 
+/** The files as they would lie after a program must all have a place of their own: nothing is written over anything. What is wrong, or null. */
+export function nameClash(given: readonly string[], results: readonly ProgramBoxResult[]): string | null {
+  const moved = new Set(results.flatMap(one => (one.kind === 'move' ? [one.from] : []))), seen = new Set<string>(), folders = new Set<string>();
+  const names = [...given.filter(name => !moved.has(name)), ...results.flatMap(one => (one.kind === 'layer' ? [] : [one.name]))].map(nameKey);
+  for (const name of names) {
+    if (seen.has(name)) return `two files called ${plainBoxText(name)}`;
+    seen.add(name);
+    name.split('/').slice(0, -1).forEach((_, depth, parts) => folders.add(parts.slice(0, depth + 1).join('/')));
+  }
+  const both = names.find(name => folders.has(name));
+  return both === undefined ? null : `a file and a folder called ${plainBoxText(both)}`;
+}
+
 /** Puts a program's results together from the box's replies. Everything it is given was said by the program, except `given`: the names of the files handed in. */
 export class ProgramBoxResults {
   readonly done: ProgramBoxResult[] = [];
   private open: { readonly head: ProgramBoxResultHead; readonly bytes: Uint8Array; at: number } | null = null;
   private total = 0;
+  /** Of the last result, as it came: whoever packs it may have taken its bytes away. */
+  private last = 0;
 
-  constructor(private readonly given: readonly string[]) {}
+  /** `takesLayers`: a picture is open. A program over files has no business on it. */
+  constructor(private readonly given: readonly string[], private readonly takesLayers = true) {}
 
   /** The result, when this was its last piece. */
   add(header: Rec, payload: Uint8Array): ProgramBoxResult | null {
     if (!this.open) {
-      if (this.done.length >= PROGRAM_BOX_LIMITS.results) refuse(`more than ${PROGRAM_BOX_LIMITS.results.toString()} results`);
+      if (this.done.length >= PROGRAM_BOX_LIMITS.results) refuse(`${NO_ROOM}: ${PROGRAM_BOX_LIMITS.results.toString()} at most`);
       const length = header.length;
       if (!isWhole(length, 0, PROGRAM_BOX_LIMITS.itemBytes)) return refuse('too large');
       const head = checkResultHead(header.result, length);
+      if (head.kind === 'layer' && !this.takesLayers) refuse('a layer, but no picture is open');
       if (head.kind === 'move' && (!this.given.includes(head.from) || this.done.some(one => one.kind === 'move' && one.from === head.from))) refuse('a new name for a file that was not handed in');
       this.total += length;
-      if (this.total > PROGRAM_BOX_LIMITS.resultBytes) refuse('too large together');
+      if (this.total > PROGRAM_BOX_LIMITS.heldBytes) refuse(`${NO_ROOM}: they are too large together`);
       this.open = { head, bytes: new Uint8Array(length), at: 0 };
     }
     const { open } = this;
@@ -234,26 +256,21 @@ export class ProgramBoxResults {
     if (open.head.kind === 'photoshop' && !startsAsPhotoshopFile(open.bytes)) refuse('no Photoshop file');
     const whole = { ...open.head, bytes: open.bytes };
     this.done.push(whole);
+    this.last = whole.bytes.byteLength;
     this.open = null;
     return whole;
   }
 
   /** The app holds the last result in another way. */
   pack(packed: ProgramBoxResult): void {
-    const size = (one: ProgramBoxResult): number => one.bytes.byteLength + (one.packed?.file.size ?? 0);
-    this.total += size(packed) - size(this.done.pop()!);
-    this.done.push(packed);
+    this.total += packed.bytes.byteLength + (packed.packed?.file.size ?? 0) - this.last;
+    this.done[this.done.length - 1] = packed;
   }
 
-  /** The files as they would lie afterwards must all have a place of their own: nothing is written over anything. */
   finish(): readonly ProgramBoxResult[] {
     if (this.open) refuse('a result without its end');
-    const moved = new Set(this.done.flatMap(one => (one.kind === 'move' ? [one.from] : [])));
-    const names = [...this.given.filter(name => !moved.has(name)), ...this.done.flatMap(one => (one.kind === 'layer' ? [] : [one.name]))].map(name => name.normalize('NFC').toLowerCase());
-    const twice = names.find((name, index) => names.indexOf(name) !== index);
-    if (twice !== undefined) refuse(`two files called ${plainBoxText(twice)}`);
-    const folders = new Set(names.flatMap(name => name.split('/').slice(0, -1).map((_, depth) => name.split('/').slice(0, depth + 1).join('/')))), both = names.find(name => folders.has(name));
-    if (both !== undefined) refuse(`a file and a folder called ${plainBoxText(both)}`);
+    const clash = nameClash(this.given, this.done);
+    if (clash !== null) refuse(clash);
     return this.done;
   }
 }

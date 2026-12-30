@@ -27,6 +27,10 @@ const WATCH_MS = 100;
 const SILENT_MS = 5_000;
 /** The watch looks ten times a second; after a pause this long the Mac was asleep, and the program was, too. */
 const ASLEEP_MS = 10_000;
+/** After a shorter one it was this process that stood still (a full Mac, a slow disk): nobody could hear the page then, so that is no silence of the page. */
+const STALLED_MS = 1_000;
+/** The time that many files have saved up is no time to stand still in: since its last new file a program has this many times `seconds` at most. */
+const MOST_AT_ONE_FILE = 4;
 
 export class ProgramBox {
   private page: BoxPage | null = null;
@@ -38,6 +42,8 @@ export class ProgramBox {
   private spentMs = 0;
   /** Files and layers handed over since the start, each counted once: each gives the clock a little more. */
   private steps = 0;
+  /** The program's time when it got the last of them. */
+  private spentAtStepMs = 0;
   private heardAt = 0;
   private lookedAt = 0;
   private busy = false;
@@ -54,6 +60,7 @@ export class ProgramBox {
     const run = ++this.run;
     this.spentMs = 0;
     this.steps = 0;
+    this.spentAtStepMs = 0;
     this.peakBytes = 0;
     try {
       // Whoever started the last program ends the box after it; what is left all the same is not for this one.
@@ -79,7 +86,7 @@ export class ProgramBox {
     this.busy = true;
     const { run } = this;
     // The app's own frame: only `runProgramInBox` says `more`.
-    try { if (readBoxFrame(frame).header.more === true) this.steps += 1; } catch { /* No frame of ours: the worker will not know it, either. */ }
+    try { if (readBoxFrame(frame).header.more === true) { this.steps += 1; this.spentAtStepMs = this.spentMs; } } catch { /* No frame of ours: the worker will not know it, either. */ }
     try { return await this.exchange(frame); } finally { if (this.run === run) this.busy = false; }
   }
 
@@ -97,6 +104,12 @@ export class ProgramBox {
     return { frame: null, failed: 'reply' };
   }
 
+  /** Time counts for each file, not for the whole of four hundred: only a program that is over its time in all, and long at work since its last new file, is stopped. */
+  private isOverTime(now: number, { seconds, secondsPerStep }: { readonly seconds: number; readonly secondsPerStep: number }): boolean {
+    const spent = this.spentMs + (this.waiting ? now - this.waitingSince : 0), atThisFile = spent - this.spentAtStepMs;
+    return atThisFile > seconds * 1000 && (spent > (seconds + this.steps * secondsPerStep) * 1000 || atThisFile > MOST_AT_ONE_FILE * seconds * 1000);
+  }
+
   /**
    * One watch from a program's start to the box's end, also while the app reads a file: a program that works in short steps
    * is never between two looks. The clock alone stands still then.
@@ -110,7 +123,7 @@ export class ProgramBox {
       // A box that cannot be counted is not in our hands: it ends.
       try { this.peakBytes = Math.max(this.peakBytes, page.resident()); } catch { this.stop('crashed'); return; }
       if (this.peakBytes > limits.memoryBytes) this.stop('memory');
-      else if (this.spentMs + (this.waiting ? now - this.waitingSince : 0) > Math.min(limits.longestSeconds, limits.seconds + this.steps * limits.secondsPerStep) * 1000) this.stop('time');
+      else if (this.isOverTime(now, limits)) this.stop('time');
       else if (now - this.heardAt > SILENT_MS) this.stop('crashed');
     }, WATCH_MS);
   }
@@ -132,7 +145,8 @@ export class ProgramBox {
   /** The time now. A night with the lid closed is neither the program's time nor its silence. */
   private look(): number {
     const now = Date.now(), pause = now - this.lookedAt;
-    if (pause > ASLEEP_MS) { this.waitingSince += pause; this.heardAt = now; }
+    if (pause > ASLEEP_MS) this.waitingSince += pause;
+    if (pause > STALLED_MS) this.heardAt = Math.min(now, this.heardAt + pause);
     this.lookedAt = now;
     return now;
   }

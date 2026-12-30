@@ -1,4 +1,4 @@
-/** How the app holds the pictures a program makes. A photo of 12 million pixels takes 48 MB as pixels and about 4 as a file: the first ones stay pixels, the others become the file they will be saved as. */
+/** How the app holds what a program makes. A photo of 12 million pixels takes 48 MB as pixels and about 4 as a file: the first ones stay pixels, the others become the file they will be saved as. Large files leave the memory, too. */
 import type { ProgramBoxGiven, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { decodeBlobToImageData, type EncodeOptions, type ExportFormat } from '@/lib/export/exportFormats';
 import { encodeInWorker } from '@/lib/export/encoderWorker';
@@ -20,10 +20,13 @@ export function picturePacker(most = MOST_PIXEL_BYTES): { readonly given: (name:
   return {
     given: async (name, photo) => { if ('data' in photo) prints.set(await printOf(photo), name); },
     pack: async (result) => {
-      if (result.kind !== 'picture' || held + result.bytes.byteLength <= most) { held += result.bytes.byteLength; return result; }
+      if (held + result.bytes.byteLength <= most) { held += result.bytes.byteLength; return result; }
+      if (result.kind === 'photoshop' || result.kind === 'file') return { ...result, bytes: new Uint8Array(), packed: { same: null, file: new Blob([result.bytes as Uint8Array<ArrayBuffer>]) } };
+      if (result.kind !== 'picture') return result;
       const { bytes: data, height, width } = result, same = prints.get(await printOf({ width, data })) ?? null, format = formatOf(result);
-      // No page shows a TIFF: it stays a PNG until it is saved, which loses nothing.
-      return { ...result, bytes: new Uint8Array(), packed: { same, file: await encodeInWorker({ width, height, data }, howTo(format === 'tiff' ? 'png' : format, result), true) } };
+      // No page shows a TIFF: it stays a PNG until it is saved, which loses nothing. The pixels are copied, not handed over: when it cannot be packed they are still needed.
+      try { return { ...result, bytes: new Uint8Array(), packed: { same, file: await encodeInWorker({ width, height, data }, howTo(format === 'tiff' ? 'png' : format, result)) } }; }
+      catch { return result; }
     },
   };
 }

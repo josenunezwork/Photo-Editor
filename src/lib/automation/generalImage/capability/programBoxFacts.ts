@@ -22,7 +22,8 @@ function kindOf(head: Uint8Array, name: string): string {
 export async function readProgramBoxFacts(file: Blob, name: string, decode: () => Promise<ProgramBoxGiven | null>): Promise<ProgramBoxFacts | null> {
   if (file.size > PROGRAM_BOX_LIMITS.itemBytes) return null;
   const head = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer()), kind = kindOf(head, name), known = { bytes: file.size, taken: null, width: null, height: null, kind };
-  if (kind === 'psd') { const view = new DataView(head.buffer); return { ...known, width: view.getUint32(18), height: view.getUint32(14) }; }
+  // By its first bytes, not by its name: a download that broke off has no size to read, and a web page called .psd would get a made-up one.
+  if (startsAsPhotoshopFile(head)) { const view = new DataView(head.buffer); return { ...known, width: view.getUint32(18), height: view.getUint32(14) }; }
   if (!['jpg', 'png', 'webp', 'tif'].includes(kind)) return known;
   const size = await probeImageDimensionsFast(file) ?? await decode();
   return {
