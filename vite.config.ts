@@ -1228,7 +1228,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'ui-motion', match: 'exact', path: 'src/ui/primitives/compareSplit.tsx' },
   // The approved-mask authority graph. Only Ask and the subject finder make an approved mask, and both are stored in the
   // background, so this is too. `check-segmentation-lazy-boundary.ts` refuses an `assets/` chunk named after segmentation.
-  { chunk: 'menu-rare-approved-mask', match: 'exact', path: 'src/lib/automation/spatial/approvedMaskAuthority.ts' },
   // The recipe runner loads on demand from AutomationWorkspaceHost. Its exact
   // pins precede broader automation pins so shared directory names cannot move
   // the runner into the install precache.

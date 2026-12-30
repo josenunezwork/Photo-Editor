@@ -908,9 +908,7 @@ export const AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/local/agentLocalPlanner.ts',
   'src/lib/automation/procedure/agentProcedureExecutionPolicyV3.ts',
   'src/lib/automation/procedure/agentProcedureInterpreterV3.ts',
-  'src/state/automationMemoryStore.ts',
   'src/lib/automation/agent/run/agentRunSpendDisclosure.ts',
-  'src/lib/automation/core/reviewFence.ts',
 ] as const);
 
 /** The retained colocated sources shared by standalone, hosted, and agentic artifacts. */
