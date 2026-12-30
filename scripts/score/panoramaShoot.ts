@@ -94,7 +94,7 @@ function wbMultipliers(deltaK: number): readonly [number, number, number] {
   return [cur[0] / ref[0], 1, cur[2] / ref[2]];
 }
 
-function spliceExifFocal35mm(jpegBytes: Uint8Array, focal35mm: number): Uint8Array {
+export function spliceExifFocal35mm(jpegBytes: Uint8Array, focal35mm: number): Uint8Array {
   if (jpegBytes.length < 4 || jpegBytes[0] !== 0xff || jpegBytes[1] !== 0xd8) return jpegBytes;
   const tiff = new Uint8Array(44);
   const dv = new DataView(tiff.buffer);
@@ -127,7 +127,7 @@ function spliceExifFocal35mm(jpegBytes: Uint8Array, focal35mm: number): Uint8Arr
   return out;
 }
 
-function encodeJpegFast(rgba: Uint8Array, width: number, height: number, quality: number): Uint8Array {
+export function encodeJpegFast(rgba: Uint8Array, width: number, height: number, quality: number): Uint8Array {
   const wasm = loadJpegWasmEncoder();
   if (wasm) {
     const encoded = wasm.encodeRgba8(rgba, width, height, jpegWasmMode(quality));
@@ -136,7 +136,7 @@ function encodeJpegFast(rgba: Uint8Array, width: number, height: number, quality
   return new Uint8Array(jpeg.encode({ width, height, data: Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength) }, quality).data);
 }
 
-function sampleLinearBicubic(lin: Float32Array, w: number, h: number, u: number, v: number, out: Float32Array): void {
+export function sampleLinearBicubic(lin: Float32Array, w: number, h: number, u: number, v: number, out: Float32Array): void {
   const cx = u < 0 ? 0 : u > w - 1 ? w - 1 : u;
   const cy = v < 0 ? 0 : v > h - 1 ? h - 1 : v;
   const ix = Math.floor(cx);
