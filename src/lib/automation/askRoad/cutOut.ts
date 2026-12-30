@@ -13,6 +13,7 @@ import { keyWords } from '@/lib/automation/askChain/words';
 import { cutByMask, cutOut as cutFree, type CutThing } from '@/lib/automation/cutTool/cutOut';
 import { readWhole, type CutEye } from '@/lib/automation/cutTool/cutEye';
 import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
+import { sureCut } from '@/lib/automation/cutTool/sureCut';
 import { isRecord } from '@/lib/guards';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
@@ -183,6 +184,9 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     }
     const made: Thing = { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact };
     const said = `${saidOf(words, made)}${before ? `. That outline was bought for “${before.words}” and is not paid again` : ''}`;
+    // The finders share their mistakes and a look is small: last, the photo itself says whether the edge can be right.
+    const fault = exact ? '' : sureCut({ photo, one });
+    if (fault) return { ok: true, usd, made, said: `${said}. It was measured: ${fault}. Look at it there, and let \`answer\` say it when one sees it in the result`, doubt: `Please look close: ${fault}.` };
     return doubt ? { ok: true, usd, made, said: `${said}. A look at it says: ${doubt}. Look yourself: if that is so, go another way than cutOut; if not, use it. Either way let \`answer\` say it`, doubt: `The outline of ${words} was bought once and not again. A look at it found: ${doubt}.` } : { ok: true, usd, made, said };
   }
   return { ok: false, usd, say: `cutOut could not get “${words}” whole and alone. ${why.join(' Then: ')} ${ports.bought?.of(asked, reaches, words) ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.' : 'Give a box with all of it and a little ground on every side, name what belongs to it, or let `imagine` change the photo where it stands.'}` };

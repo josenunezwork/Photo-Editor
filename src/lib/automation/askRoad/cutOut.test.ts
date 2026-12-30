@@ -128,3 +128,16 @@ it('refuses a free cut of another thing, and one nobody could compare part by pa
   const yes = '{"why":"nothing","whole":"yes","only":"yes"}';
   expect([await made('it', yes), await made('other', yes), await made('larger', yes), await made('it', 'I cannot tell')]).toEqual([true, false, false, false]);
 });
+
+it('uses a cut with a gnawed edge that every look passed, and tells the person where to look', async () => {
+  const photo = blank(500, 400), pixels = blank(300, 200);
+  photo.data.fill(255); pixels.data.fill(255);
+  for (let y = 100; y < 300; y += 1) for (let x = 100; x < 400; x += 1) photo.data.set([40, 60, 120], (y * 500 + x) * 4);
+  const told = async (isGnawed: boolean) => {
+    for (let p = 0; p < 300 * 200; p += 1) pixels.data[p * 4 + 3] = isGnawed && Math.floor(p / 300) > 184 + 9 * Math.sin(p % 300 / 5) ? 0 : 255;
+    const free = { ok: true, use: 'yes', say: [], thing: 'card', left: 100, top: 100, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 100, top: 100, right: 400, bottom: 300 } } };
+    const got = await cutOut({ photo, words: 'the card', box: { left: 80, top: 80, right: 420, bottom: 320 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), ask: ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: JSON.stringify(page.startsWith('You check') ? { why: 'nothing', whole: 'yes', only: 'yes' } : { inside: 'a card', is: 'it', clear: false }) }) } as unknown as ToolPorts, new AbortController().signal);
+    return got.ok && got.doubt;
+  };
+  expect([await told(true), await told(false)]).toEqual([expect.stringMatching(/ragged at the bottom/u), undefined]);
+});
