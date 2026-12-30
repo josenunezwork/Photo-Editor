@@ -16,7 +16,7 @@ export interface Places { readonly at: Uint8Array; readonly all: readonly Place[
 /** A place needs something in it that is this much clearer than what just counts, or it must be this large (of the picture). */
 const CLEAR = 1.4, LARGE = 0.0006, LEAST = 0.00002;
 /** Closer than this, in shares of the long edge, a small place belongs to the next one. */
-const NEAR = 0.02, SMALL = 0.0015;
+const NEAR = 0.02, SMALL = 0.0015, FAR = 3;
 /** Above this it is another color and not the same thing drawn anew, however well its lines fit. */
 const RECOLORED = 26, SPECK = 0.0004;
 /** A pixel that is so much another one is no drift, and some of them together are a thing that is gone, however faint the rest of the place is. */
@@ -50,14 +50,23 @@ export function placesIn(change: Change, was: Pixels, now: Pixels, most: number)
     const room = within(wider(box, Math.max(10, Math.round((box.right - box.left + box.bottom - box.top) * 0.2))), { width, height }), isFaint = near / place.length < RECOLORED && strong < Math.max(count * LEAST, place.length * 0.03) && tinted < place.length * MOST_TINTED && !(place.length < count * SPECK && isOnOneSide(was, now, place));
     bits.push({ at: place, box, size: place.length, isRedrawn: isFaint && (place.length < count * SPECK ? (sameDrawing(was, now, room) ?? 0) > 0.6 : sameDrawing(was, now, box) !== null && liesThere(was, now, box)) });
   }
-  joined(bits, width, height);
-  const long = Math.max(width, height), gap = (one: Bit, other: Bit): number => Math.max(0, one.box.left - other.box.right, other.box.left - one.box.right, one.box.top - other.box.bottom, other.box.top - one.box.bottom);
+  joined(bits, was, now);
+  // How far apart by their pixels, in steps of half of what counts as near, and past three by their boxes: a place that runs around a thing is not near to what lies in the middle of it.
+  const step = Math.max(2, Math.round((Math.max(width, height) * NEAR) / 2)), across = Math.ceil(width / step) + 2 * FAR, cellsOf = ({ at: mine }: Bit): Set<number> => new Set(mine.map((p) => (Math.floor(Math.floor(p / width) / step) + FAR) * across + Math.floor((p % width) / step) + FAR));
+  const between = (one: Bit, other: Bit): number => Math.max(0, one.box.left - other.box.right, other.box.left - one.box.right, one.box.top - other.box.bottom, other.box.top - one.box.bottom);
+  const gap = (one: Bit, cells: ReadonlySet<number>, other: Bit, mine: ReadonlySet<number>): number => { for (let by = 0; by <= FAR; by += 1) for (const c of mine) for (let v = -by; v <= by; v += 1) for (let u = -by; u <= by; u += 1) if (Math.max(Math.abs(u), Math.abs(v)) === by && cells.has(c + v * across + u)) return by; return FAR + 1 + between(one, other) / step; };
   // What was only drawn anew never drags a wanted place with it, and is never dragged.
   const groups = [false, true].flatMap((isRedrawn) => {
-    const mine = bits.filter((one) => one.isRedrawn === isRedrawn).sort((one, other) => other.size - one.size), out: Bit[] = [], limit = isRedrawn ? 1 : most;
+    const mine = bits.filter((one) => one.isRedrawn === isRedrawn).sort((one, other) => other.size - one.size), out: Bit[] = [], cells: Set<number>[] = [], limit = isRedrawn ? 1 : most;
     for (const bit of mine) {
-      const next = out.reduce<Bit | null>((best, one) => (!best || gap(one, bit) < gap(best, bit) ? one : best), null);
-      if (next && (out.length >= limit || bit.size < count * SMALL && gap(next, bit) < long * NEAR)) { for (const p of bit.at) next.at.push(p); next.size += bit.size; next.box = { left: Math.min(next.box.left, bit.box.left), top: Math.min(next.box.top, bit.box.top), right: Math.max(next.box.right, bit.box.right), bottom: Math.max(next.box.bottom, bit.box.bottom) }; } else out.push({ ...bit, at: [...bit.at] });
+      const own = cellsOf(bit), isFull = out.length >= limit;
+      let next = -1, best = Infinity;
+      if (isFull || bit.size < count * SMALL) out.forEach((one, n) => { const by = gap(one, cells[n]!, bit, own); if (by < best) { best = by; next = n; } });
+      const to = out[next];
+      if (!to || !isFull && best >= FAR) { out.push({ ...bit, at: [...bit.at] }); cells.push(own); continue; }
+      for (const p of bit.at) to.at.push(p);
+      for (const c of own) cells[next]!.add(c);
+      to.size += bit.size; to.box = { left: Math.min(to.box.left, bit.box.left), top: Math.min(to.box.top, bit.box.top), right: Math.max(to.box.right, bit.box.right), bottom: Math.max(to.box.bottom, bit.box.bottom) };
     }
     return out;
   });
@@ -74,13 +83,14 @@ function isOnOneSide(was: Pixels, now: Pixels, place: readonly number[]): boolea
 function tintAt(was: Uint8ClampedArray, now: Uint8ClampedArray, at: number): number { const r = now[at]! - was[at]!, g = now[at + 1]! - was[at + 1]!, b = now[at + 2]! - was[at + 2]!; return Math.max(r, g, b) - Math.min(r, g, b); }
 
 /** An outline of the old thing that lies against the new one is a part of that change, however well its lines seem to fit. */
-const AGAINST = 6, TOUCHES = 12;
-function joined(bits: Bit[], width: number, height: number): void {
+const AGAINST = 6, TOUCHES = 12, LIKE = 0.7;
+function joined(bits: Bit[], was: Pixels, now: Pixels): void {
+  const { height, width } = was;
   const isNew = new Uint8Array(width * height);
   for (const { at, isRedrawn } of bits) if (!isRedrawn) for (const p of at) isNew[p] = 1;
   if (!bits.some(({ isRedrawn }) => isRedrawn) || !isNew.includes(1)) return;
   const far = away((p) => isNew[p] === 1, width, height, AGAINST + 1);
-  for (const bit of bits) if (bit.isRedrawn) { let by = 0; for (const p of bit.at) if (far[p]! <= AGAINST) by += 1; if (by > bit.size * 0.4 || bit.size < width * height * SMALL && by > TOUCHES) bit.isRedrawn = false; }
+  for (const bit of bits) if (bit.isRedrawn) { let by = 0; for (const p of bit.at) if (far[p]! <= AGAINST) by += 1; if (by > bit.size * 0.4 || bit.size < width * height * SMALL && by > TOUCHES && (sameDrawing(was, now, bit.box) ?? 1) < LIKE) bit.isRedrawn = false; }
 }
 
 /** `is` with what it encloses: small places in the middle of a change that happen to look as before go with it, unless `stays` says that a thing is there. */

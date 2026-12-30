@@ -5,17 +5,17 @@
 import { blank, cut, wider, within } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 import { isRecord } from '@/lib/guards';
-import { away, planesOf } from './plane';
+import { away, planesOf, soft } from './plane';
 
-export const SORT_PAGE = `An image model was asked to change a photo, and it often changes more than it was asked to. You see close pairs, one for each place where it changed something, each with its number: on the left the photo as it was, on the right what the model drew. A thin red line runs around the changed place in both; only what lies inside of it is asked about, not what else looks different beside it, which is paler here to show where it belongs. The line itself is not in the photo.
+export const SORT_PAGE = `An image model was asked to change a photo, and it often changes more than it was asked to. You see close pairs, one for each place where it changed something, each with its number: on the left the photo as it was, on the right what the model drew. A thin red line runs around the changed place in both; only what lies inside of it is asked about, not what else looks different beside it, which is pale and blurred here and only shows where it belongs. The line itself is not in the photo.
 For each number say whether this change belongs to what the person asked for.
 true: it was asked for, or it goes with it: the thing that goes, any piece of it that sticks out or shows behind something else, its shadow, its blurred mirror image, a crumb or a leftover of it; the light of a new lamp; the ground behind a thing that is gone. Nobody can know what stood behind it, so whatever was drawn there is right, also when you would have expected something else.
 false: only when you are sure that it has nothing to do with what was asked for: another thing that should have stayed got another form, color or lettering; words or things were added that nobody asked for. That place is then given back as it was.
 Answer with one JSON object and nothing else: {"places": [{"n": 1, "see": "in a few words what was there and what is there now", "wanted": true or false}, …]}, one for each number.`;
 
-/** The question about these places: the words and one picture, at most 1000 pixels long. `at`: the number of the place at each pixel. */
+/** The question about these places: the words and one picture. `at`: the number of the place at each pixel. */
 export function sortQuestion(words: string, was: Pixels, now: Pixels, places: readonly { readonly n: number; readonly box: Box }[], at: Uint8Array): { readonly words: string; readonly picture: Pixels } {
-  const across = places.length > 3 ? 2 : 1, rows = Math.ceil(places.length / across), cell = Math.min(across === 1 ? 420 : 236, Math.floor((1000 - rows * GAP) / rows)), out = blank(across * (cell * 2 + GAP * 3), rows * (cell + GAP));
+  const across = places.length > 3 ? 2 : 1, rows = Math.ceil(places.length / across), cell = Math.min(across === 1 ? 420 : 236, Math.floor((LONGEST - rows * GAP) / rows)), out = blank(across * (cell * 2 + GAP * 3), rows * (cell + GAP));
   out.data.fill(255);
   places.forEach(({ box, n }, k) => {
     const left = k % across * (cell * 2 + GAP * 3), top = Math.floor(k / across) * (cell + GAP), area = squared(box, was);
@@ -47,11 +47,12 @@ function lifted(both: readonly Pixels[], n: number, at: Uint8Array): number {
   return Math.min(MOST_LIFT, Math.max(1, BRIGHT / Math.max(1, top)));
 }
 
-const GAP = 8, RED = [255, 0, 60, 255];
-/** A line two pixels wide around the changed pixels of place `n`, a little outside of them, and what lies outside of it paler. `area` of the photo is what `on` shows. */
+const LONGEST = 1480, GAP = 8, RED = [255, 0, 60, 255];
+/** A line two pixels wide around the changed pixels of place `n`, a little outside of them, and what lies outside of it pale and blurred. `area` of the photo is what `on` shows. */
 function outlined(on: Pixels, n: number, at: Uint8Array, width: number, area: Box): void {
   const kx = (area.right - area.left) / on.width, ky = (area.bottom - area.top) / on.height, far = away((p) => { const x = p % on.width; return at[(area.top + Math.floor(((p - x) / on.width + 0.5) * ky)) * width + area.left + Math.floor((x + 0.5) * kx)] === n; }, on.width, on.height, 9);
-  far.forEach((by, p) => { if (by > 6) for (let c = 0; c < 3; c += 1) on.data[p * 4 + c] = on.data[p * 4 + c]! * 0.45 + 90; else if (by > 4) on.data.set(RED, p * 4); });
+  const blurred = planesOf(on, on).map((of) => soft(of, Math.max(2, Math.round(on.width / 80))));
+  far.forEach((by, p) => { if (by > 6) for (let c = 0; c < 3; c += 1) on.data[p * 4 + c] = blurred[c]!.of[p]! * 0.5 + 80; else if (by > 4) on.data.set(RED, p * 4); });
 }
 /** A square around the place with room, so that one sees what it belongs to; around a small one, a good piece of the picture. */
 function squared(box: Box, size: Size): Box {
