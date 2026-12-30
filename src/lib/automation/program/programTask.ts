@@ -8,7 +8,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { isList, MOST_SEEN } from '@/lib/automation/programBox/manyNames';
 import { asData, quoted, signsOf } from '@/lib/automation/programBox/seenWords';
 
-import { leftOut, needsOf, writerPage } from './writerPage';
+import { leftOut, leftOutIn, needsOf, writerPage } from './writerPage';
 
 /** Programs a wish may cost before one of them comes to an answer: the first, and two mends. */
 export const PROGRAMS_FOR_A_WISH = 3;
@@ -98,7 +98,7 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
   const isCheck = earlier.length > 0 && answered.at(-1) === earlier.length, several = answered.length > 1;
   const needs = needsOf(task), known = writerPage(page, needs), isUnsaid = !isCheck && triesLeft > 0 && earlier.at(-1)?.isUnsaid === true;
   // What stopped may have missed a command that this wish's page does not explain.
-  const rest = earlier.some(({ happened }) => happened.startsWith(STOPPED)) ? leftOut(page, needs) : '';
+  let rest = earlier.some(({ happened }) => happened.startsWith(STOPPED)) ? leftOut(page, needs) : '';
   const sheetOf = (index: number): string => {
     const some = shown[index]!, first = given + shown.slice(0, index).flat().length + 1, missing = earlier[index]!.pictures.length - some.length, names = some.flatMap(({ shows }) => shows ?? []);
     return `${some.length === 0 ? '' : `\nIts ${some.length === 1 ? 'sheet is' : 'sheets are'} ${called(first, some.length)} beside this text${names.length === some.length ? `: ${names.join('; ')}` : ''}.`}${missing > 0 ? `\nFor want of room ${missing.toString()} of its pictures ${missing === 1 ? 'is' : 'are'} not shown.` : ''}`;
@@ -127,6 +127,8 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
   const over = (): number => text().length - MOST_LETTERS;
   if (over() <= 0) return text();
   if (earlier.length > 0) { room.printed = 0; room.printed = Math.max(400, Math.floor(-over() / earlier.length) - 30); }
+  // Then the commands that were not explained: with all of them no wish of a photo fits after a mistake.
+  if (rest && over() > 0) rest = leftOutIn(rest, rest.length - over(), earlier.at(-1)!.program);
   // Then the older programs, the oldest first; then what is told of the files; the newest program last, for that is what is mended.
   for (let index = 0; index < earlier.length - 1 && over() > 0; index += 1) if (index + 1 !== base) room.programs[index] = 0;
   if (over() > 0) room.about = Math.max(1_500, about.length - over() - 60);

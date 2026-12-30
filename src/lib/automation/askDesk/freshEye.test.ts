@@ -14,4 +14,6 @@ it('enlarges what changed, and puts a fault back on its place in the photo', () 
   expect(doubts).toHaveLength(1);
   expect(doubts![0]!.why).toBe('A white rim');
   expect(read('I cannot say')).toBeNull();
+  const whys = (...all: string[]) => read(JSON.stringify({ faults: all.map((why) => ({ piece: 1, why })) }))?.map(({ why }) => why);
+  expect(whys('A lighter ring, but it reads as natural wax sheen rather than a defect; no clear fault.', 'No fault at the top, but a gray rim on the left.')).toEqual(['No fault at the top, but a gray rim on the left.']);
 });

@@ -108,6 +108,9 @@ it('says an answer in words beside the result that waits for Keep', async () => 
   expect([lines(), fake.shown, await keep()]).toEqual(['The lamp stands on the left. Warm.', ['one'], null]);
 });
 
+/** The person's own sentences: what the app adds, that a later one was said about a result, is left out. */
+const saidIn = (wish: string): string => wish.replace(/^Then they saw a result.*?\): /gmu, '');
+
 it('forgets a sentence that was taken back with Stop, and none that failed', async () => {
   await begun(says('Warm.', 'one'), never, () => Promise.reject(new Error('broken')), says('Large.', 'two'));
   await until(() => dones() === 1);
@@ -119,7 +122,7 @@ it('forgets a sentence that was taken back with Stop, and none that failed', asy
   await until(() => dones() === 3);
   work!.still('Once more', 0);
   await until(() => dones() === 4);
-  expect(fake.jobs.at(-1)!.wish).toBe('Warmer light\nMake the lamp larger\nOnce more');
+  expect(saidIn(fake.jobs.at(-1)!.wish)).toBe('Warmer light\nMake the lamp larger\nOnce more');
 });
 
 it('goes on with a paid drawing after Not Now to the cut-out model, and offers that model once', async () => {
@@ -134,6 +137,16 @@ it('goes on with a paid drawing after Not Now to the cut-out model, and offers t
   work!.still('And the lamp', 0);
   await until(() => dones() === 3);
   expect([lines(), fake.jobs.length, events.filter(({ kind }) => kind === 'plans').length]).toEqual(['Cut: false.', 3, 1]);
+});
+
+it('says that a state is not finished only when the desk broke off', async () => {
+  const isUnfinished = (): unknown => { const did = events.filter((one) => one.kind === 'did').at(-1); return did?.kind === 'did' ? did.isUnfinished : null; };
+  await begun(says('Not finished yet.', 'one', { isUnfinished: true }), says('Done.', 'two'));
+  await until(() => dones() === 1);
+  expect(isUnfinished()).toBe(true);
+  work!.still('Go on', 0);
+  await until(() => dones() === 2);
+  expect(isUnfinished()).toBeUndefined();
 });
 
 it('says of a mark only what is true, and why an added image cannot be used', async () => {
@@ -191,5 +204,5 @@ it('goes on with a sentence that failed when the one after it is stopped', async
     await until(() => fake.jobs.length === n + 2);
     if (n === 1) work!.stop();
   }
-  expect(fake.jobs.at(-1)!.wish).toBe('Warmer light\nMake the lamp larger\nNow try again');
+  expect(saidIn(fake.jobs.at(-1)!.wish)).toBe('Warmer light\nMake the lamp larger\nNow try again');
 });
