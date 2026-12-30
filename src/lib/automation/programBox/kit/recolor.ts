@@ -36,6 +36,7 @@ function rgbToOklab(r: number, g: number, b: number): Lab {
 
 /** `shown`: how linear light becomes a value of the picture. The three stand in `into` afterwards. */
 function oklabToRgb(L: number, a: number, b: number, shown = srgb, into = new Float64Array(3)): Float64Array {
+  // Three factors, for `** 3` takes six times as long and most of the ground comes through here.
   const x = L + 0.3963377774 * a + 0.2158037573 * b, y = L - 0.1055613458 * a - 0.0638541728 * b, z = L - 0.0894841775 * a - 1.291485548 * b, l = x * x * x, m = y * y * y, s = z * z * z;
   into[0] = shown(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
   into[1] = shown(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
