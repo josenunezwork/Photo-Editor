@@ -16,6 +16,10 @@ export const takes: Record<string, Take> = {
       await s.photoProject({ name: 'Living room', photos: shots });
       await s.idle();
       await s.click(s.role('button', 'Not Now'), 0);
+      await s.click(s.page.locator('[data-project-view-trigger]'), 0);
+      await s.click(s.page.getByRole('group', { name: 'Size' }).getByRole('button').last(), 0);
+      await s.key('Escape');
+      await s.hover({ x: 1050, y: 650 }, 0);
       await s.pause(500);
       await s.tidy();
     },
@@ -47,7 +51,7 @@ export const takes: Record<string, Take> = {
 
 export const stills: Record<string, Still> = {};
 
-const SHOTS = { x: 170, y: 200, width: 680 };
+const SHOTS = { x: 180, y: 180, width: 810 };
 const WINDOW = { x: 110, y: 65, width: 1060 };
 const RESULT = { x: 50, y: 110, width: 940 };
 
