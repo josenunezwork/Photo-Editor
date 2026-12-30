@@ -121,9 +121,11 @@ function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: P
   // Seen from above, a body looks shorter by as much as its rim looks round; and its front is as long as its sides and what the foot bows out more than the rim.
   const front = Math.max(long * 0.5, long + foot - top);
   const seen = Math.sqrt(1 - Math.min(0.75, (bowAt(middle[1]) / radius) ** 2)), tall = (share: number): number => 2 * Math.asin(share) * radius * logo.height / logo.width * seen / front;
-  const { at, share } = fitted(how.width ?? 0.5, tall, middle, true), arc = 2 * Math.asin(share), down = tall(share);
+  const { at, share } = fitted(how.width ?? 0.5, tall, middle, true), down = tall(share);
+  // What is printed keeps its size where a bowl or a tapered cup narrows: it takes more of the turn there.
+  const arcAt = (v: number): number => Math.min(2.6, 2 * Math.asin(share) * held(radius / Math.max(1, radiusAt(v)), 0.6, 1.8));
   const point = (u: number, v: number): Corner => {
-    const t = at[1] + (v - 0.5) * down, turn = turned + (u - 0.5) * arc, one = between(a, d, t), other = between(b, c, t), half: Corner = [(other[0] - one[0]) / 2, (other[1] - one[1]) / 2], r = Math.hypot(...half), bow = bowAt(t) * Math.cos(turn);
+    const t = at[1] + (v - 0.5) * down, turn = turned + (u - 0.5) * arcAt(t), one = between(a, d, t), other = between(b, c, t), half: Corner = [(other[0] - one[0]) / 2, (other[1] - one[1]) / 2], r = Math.hypot(...half), bow = bowAt(t) * Math.cos(turn);
     return [(one[0] + other[0]) / 2 + half[0] * Math.sin(turn) - half[1] / r * bow, (one[1] + other[1]) / 2 + half[1] * Math.sin(turn) + half[0] / r * bow];
   };
   const axis: Corner = [((d[0] + c[0]) - (a[0] + b[0])) / 2 / long, ((d[1] + c[1]) - (a[1] + b[1])) / 2 / long];
@@ -139,7 +141,7 @@ function onRound(photo: Picture, given: readonly Corner[], logo: Picture, how: P
         t += off / slant / long;
         if (Math.abs(off) < 0.02) break;
       }
-      return [(Math.asin(sine) - turned) / arc + 0.5, (t - at[1]) / down + 0.5];
+      return [(Math.asin(sine) - turned) / arcAt(t) + 0.5, (t - at[1]) / down + 0.5];
     },
   };
 }
@@ -178,6 +180,7 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   const w = Math.min(of.width, Math.ceil(Math.max(...laid.outline.map(([x]) => x))) + 3) - x0, h = Math.min(of.height, Math.ceil(Math.max(...laid.outline.map(([, y]) => y))) + 3) - y0;
   if (w < 4 || h < 4) throw new Error(`${CALL}: that place lies outside of the photo.`);
   if (laid.width > own.width * 1.5) warn(`the logo is only ${own.width.toString()} pixels wide and was enlarged to ${Math.round(laid.width).toString()}: it looks soft. Lay it smaller, or say so.`);
+  if (laid.width < 80 && laid.width < own.width * 0.5) warn(`the logo is only ${Math.round(laid.width).toString()} pixels wide in this photo: fine lines and small lettering in it cannot be read. Give it more width if there is room, and tell the person.`);
 
   // Light is read with some room around, so that a fold at the edge of the logo is known.
   const room = Math.ceil(laid.span * 0.12), left = Math.max(0, x0 - room), top = Math.max(0, y0 - room), across = Math.min(of.width, x0 + w + room) - left, down = Math.min(of.height, y0 + h + room) - top, light = new Float32Array(across * down);
@@ -237,8 +240,8 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   const sample = under.filter((_, n) => n % Math.ceil(under.length / 4000) === 0), at = (p: number): number => ((y0 + Math.floor(p / w)) * of.width + x0 + p % w) * 4, lab = (from: Uint8ClampedArray, p: number): ReturnType<typeof srgb8ToLab> => srgb8ToLab(from[at(p)]!, from[at(p) + 1]!, from[at(p) + 2]!);
   const before = sample.map((p) => lab(of.data, p)), usualA = median(before.map(({ a }) => a)), usualB = median(before.map(({ b }) => b)), other = before.filter(({ a, b, l }) => Math.hypot(a - usualA, b - usualB) > 14 + l * 0.08).length / before.length;
   const steps = sample.map((p, n) => deltaE2000Lab(before[n]!, lab(out.data, p)));
-  // White lettering in a sign carries it, though the sign itself is near the color of the thing.
-  if (steps.filter((one) => one < 14).length > steps.length * 0.5 && steps.filter((one) => one > 25).length < steps.length * 0.1) doubt('the logo has nearly the color of what it lies on and can hardly be seen. Never recolor it by yourself: answer with did: \'ask\' for another color of it, or whether a label may go under it');
+  // Lettering carries a sign that is itself near the color of the thing, and more so a label whose ground was asked to stay.
+  if (steps.filter((one) => one < 14).length > steps.length * 0.5 && steps.filter((one) => one > 25).length < steps.length * (how.ground === 'stays' ? 0.02 : 0.1)) doubt('the logo has nearly the color of what it lies on and can hardly be seen. Never recolor it by yourself: answer with did: \'ask\' for another color of it, or whether a label may go under it');
   if (other > 0.03) doubt('something else lies where the logo was laid: lettering, a strap, a handle, another thing. Take a free place on the same thing, or `keep` what lies in front');
   if (bend) {
     // Folds are broad and mild. A narrow, deep line is a zip, a seam or a strap.
