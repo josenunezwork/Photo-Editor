@@ -3,7 +3,7 @@ import { blank, cut, isEmpty, scaled, sized, whole, within } from '@/lib/automat
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
 /** The longest side of a view, and of one of several side by side. A small place is enlarged, at most so many times. */
-export const VIEW_EDGE = 1000, BESIDE_EDGE = 720, MOST_EDGE = 1400;
+export const VIEW_EDGE = 1000, BESIDE_EDGE = 720;
 const MOST_TIMES = 8, TICKS = 9;
 /** See-through places are shown in this green, which no goods have. */
 const CLEAR = [0, 220, 60];
@@ -34,10 +34,17 @@ export const placeOf = (at: readonly number[] | null | undefined, picture: Pixel
   return isEmpty(box) ? whole(picture) : box;
 };
 
-/** One view with its ruler in a dark band above and on the left. */
-export function ruled(from: Pixels, box: Box, edge: number): Pixels {
+/** The rim of a mask as a thin line over what is shown, so that one sees whether it runs where the thing ends. */
+const LINE = [255, 0, 200];
+function lineOver(shown: Pixels, mask: Pixels, box: Box): void {
+  const kx = (box.right - box.left) / shown.width, ky = (box.bottom - box.top) / shown.height, isIn = (x: number, y: number): boolean => { const at = ((box.top + Math.min(box.bottom - box.top - 1, Math.floor(y * ky))) * mask.width + box.left + Math.min(box.right - box.left - 1, Math.floor(x * kx))) * 4; return mask.data[at]! * mask.data[at + 3]! >= 127 * 255; };
+  for (let y = 0; y < shown.height; y += 1) for (let x = 0; x < shown.width; x += 1) if (!isIn(x, y) && ((x > 0 && isIn(x - 1, y)) || (x < shown.width - 1 && isIn(x + 1, y)) || (y > 0 && isIn(x, y - 1)) || (y < shown.height - 1 && isIn(x, y + 1)))) shown.data.set(LINE, (y * shown.width + x) * 4);
+}
+/** One view with its ruler in a dark band above and on the left; `line`: a mask of the same size whose rim is drawn over it. */
+export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels): Pixels {
   const part = onGreen(cut(from, box)), long = Math.max(part.width, part.height), by = Math.min(MOST_TIMES, edge / long);
   const shown = by <= 1 ? scaled(part, edge) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) });
+  if (line) lineOver(shown, line, box);
   const out = blank(shown.width + SIDE, shown.height + BAND), kx = shown.width / part.width, ky = shown.height / part.height;
   for (let at = 0; at < out.data.length; at += 4) out.data.set([40, 40, 40, 255], at);
   for (let y = 0; y < shown.height; y += 1) out.data.set(shown.data.subarray(y * shown.width * 4, (y + 1) * shown.width * 4), ((y + BAND) * out.width + SIDE) * 4);

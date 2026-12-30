@@ -9,7 +9,7 @@ it('enlarges what changed, and puts a fault back on its place in the photo', () 
   const finished = { name: 'result', before, now }, pieces = piecesOf(finished as never), { read, said } = eyeAsk('Make it cyan', finished as never);
   expect(pieces[0]!.left).toBeGreaterThan(150);
   expect(pieces.at(-1)!.right).toBeLessThan(300);
-  expect(said.filter(({ is }) => is === 'picture')).toHaveLength(2 + pieces.length);
+  expect(said.filter(({ is }) => is === 'picture')).toHaveLength(2 + 2 * pieces.length);
   const doubts = read('Sure: {"seen": "a rim", "faults": [{"piece": 1, "at": [0, 0, 500, 500], "why": "A white rim"}, {"why": ""}]}');
   expect(doubts).toHaveLength(1);
   expect(doubts![0]!.why).toBe('A white rim');

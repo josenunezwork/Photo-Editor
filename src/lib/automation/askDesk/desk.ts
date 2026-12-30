@@ -3,7 +3,7 @@
  * program in the box, and what that keeps stays for the next one; `look` shows anything that is there; `finish` hands over, `ask` asks.
  * Our code chooses no step. It says plainly what happened, and checks what is handed over.
  */
-import { scaled } from '@/lib/automation/askChain/picture';
+import { blank, scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { NotDrawnYet, runInPasses, type PassJob } from '@/lib/automation/askRoad/passes';
 import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptFacts, type KeptSaid } from '@/lib/automation/programBox/keptNames';
@@ -13,7 +13,7 @@ import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun'
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { isRecord } from '@/lib/guards';
 
-import { BESIDE_EDGE, difference, MOST_EDGE, placeOf, ruled, VIEW_EDGE } from './ruled';
+import { BESIDE_EDGE, difference, placeOf, ruled, VIEW_EDGE } from './ruled';
 
 type Outside = Exclude<ProgramBoxResult, { kind: 'layer' | 'move' | 'picture' }>;
 export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean }
@@ -132,13 +132,24 @@ export class Desk {
     if (!pixels) throw new Error(`There is no picture “${wanted}”. Given: ${this.job.files.slice(0, 40).join(', ')}. Kept: ${this.list()}.`);
     return { name: file!, pixels, kept: null };
   }
-  /** One or several views: `{of, at, against}` each. */
+  /** What a line is drawn from: a mask, or a cut-out laid where it was in its photo; as large as that photo. */
+  private async lineOf(name: unknown, over: Pixels): Promise<Pixels> {
+    const { kept, name: called, pixels } = await this.pictureOf(name), size = { width: over.width, height: over.height };
+    if (kept?.facts.isMask && pixels.width === size.width && pixels.height === size.height) return pixels;
+    const out = blank(size.width, size.height), left = kept?.facts.left ?? 0, top = kept?.facts.top ?? 0;
+    if (!kept || kept.facts.isMask || left + pixels.width > size.width || top + pixels.height > size.height) throw new Error(`“${called}” is no mask of this picture and nothing cut out of it, so its line cannot be drawn there.`);
+    for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) { const a = pixels.data[(y * pixels.width + x) * 4 + 3]!; if (a) out.data.set([255, 255, 255, a], ((y + top) * size.width + x + left) * 4); }
+    return out;
+  }
+  /** One or several views: `{of, at, against, line}` each. */
   async look(input: unknown): Promise<DeskReply> {
     const all = (Array.isArray(input) ? input : [input]).slice(0, MOST_LOOKS), pictures: Shown[] = [], words: string[] = [];
     for (const one of all) {
       try {
-        const { against, at, of } = isRecord(one) ? one : { of: one, at: undefined, against: undefined }, now = await this.pictureOf(of), place = Array.isArray(at) && at.length === 4 && at.every((value) => typeof value === 'number' && Number.isFinite(value)) ? at as number[] : null, box = placeOf(place, now.pixels), where = `${now.name}, ${place ? `the place ${boxText(box)}` : `the whole, ${dimensionText(now.pixels.width, now.pixels.height)}`}`;
-        if (against === undefined || against === null || against === '') pictures.push({ pixels: ruled(now.pixels, box, all.length > 2 ? BESIDE_EDGE : place ? VIEW_EDGE : Math.min(MOST_EDGE, VIEW_EDGE)), shows: where });
+        const { against, at, line, of } = isRecord(one) ? one : { of: one, at: undefined, against: undefined, line: undefined }, now = await this.pictureOf(of), place = Array.isArray(at) && at.length === 4 && at.every((value) => typeof value === 'number' && Number.isFinite(value)) ? at as number[] : null, box = placeOf(place, now.pixels), where = `${now.name}, ${place ? `the place ${boxText(box)}` : `the whole, ${dimensionText(now.pixels.width, now.pixels.height)}`}`;
+        const edge = all.length > 2 ? BESIDE_EDGE : VIEW_EDGE;
+        if (typeof line === 'string' && line) pictures.push({ pixels: ruled(now.pixels, box, edge, await this.lineOf(line, now.pixels)), shows: `${where}, with the rim of ${line} as a line in magenta` });
+        else if (against === undefined || against === null || against === '') pictures.push({ pixels: ruled(now.pixels, box, edge), shows: where });
         else {
           const was = await this.pictureOf(against);
           if (was.pixels.width !== now.pixels.width || was.pixels.height !== now.pixels.height) {
