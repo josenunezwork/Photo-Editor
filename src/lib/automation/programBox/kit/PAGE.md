@@ -20,7 +20,7 @@ Write the body of an async JavaScript function with these names; import nothing.
 
 **A layer**
 Set: `name hidden opacity fillOpacity blendMode clipping maskOff layerColor` (label in the panel)
-Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment') `path parent layers shown` (it and its groups) `left top right bottom width height` (0 by 0: nothing painted) `text fonts fontSize color colors effects adjustment hasMask embedded` ({name, data}); null when it has none, `color` also when there are several `colors`
+Read: `kind` ('group' 'picture' 'text' 'shape' 'fill' 'smart object' 'adjustment') `path parent layers shown` (it and its groups) `left top right bottom width height` (0 by 0: nothing painted) `text fonts` (their names) `fontSize color colors effects adjustment hasMask embedded` ({name, data}); null when it has none, `color` also when there are several `colors`
 `move({left | right | centerX | byX, top | bottom | centerY | byY})`
 `resize({width | height | fontSize})` one of them; keeps shape and center; words stay words
 `put('above' | 'below' | 'inside', other)` `put('top' | 'bottom')` order · `copy()` right above; `copy(otherDoc)` · `remove()`
