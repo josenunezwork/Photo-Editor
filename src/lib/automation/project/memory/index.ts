@@ -1,13 +1,4 @@
-export {
-  MAX_RETRIEVED_PROCEDURE_SKILLS,
-  PROCEDURE_SKILL_COMPANION_MAX_PARAMETERS,
-  procedureSkillProviderSummaryV1,
-  rankProcedureSkillsForGoalV1,
-  type ProcedureSkillOperationClassV1,
-  type ProcedureSkillProviderParameterV1,
-  type ProcedureSkillProviderSummaryV1,
-  type RankedProcedureSkillV1,
-} from './procedureSkillRetrieval';
+export { type ProcedureSkillOperationClassV1, type ProcedureSkillProviderParameterV1, type ProcedureSkillProviderSummaryV1 } from './procedureSkillRetrieval';
 export {
   AUTOMATION_MEMORY_DB_NAME,
   AUTOMATION_MEMORY_DB_VERSION,
