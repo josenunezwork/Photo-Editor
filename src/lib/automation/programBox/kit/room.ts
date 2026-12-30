@@ -20,6 +20,12 @@ export const isBand = (one: Placed, width: number, height: number): boolean => !
 /** How restless a photo is under some words; 0 is even. */
 export const roughUnder = (photo: Placed, { bottom, left, right, top }: Box): number => calmOf(photo, photo.layer.picture()).at({ left: left - photo.box.left, right: right - photo.box.left, top: top - photo.box.top, bottom: bottom - photo.box.top }).rough;
 
+/** The same for the worst part of some words, about as wide as two letters: a lamp under one word of five is lost in the mean. */
+export function roughestUnder(photo: Placed, { bottom, left, right, top }: Box): number {
+  const count = Math.max(1, Math.round((right - left) / Math.max(1, bottom - top) / 1.5)), step = (right - left) / count;
+  return Math.max(...Array.from({ length: count }, (_, n) => roughUnder(photo, { top, bottom, left: left + n * step, right: left + (n + 1) * step })));
+}
+
 const calms = new WeakMap<object, Calm>();
 /** The calm of a photo is reckoned once, however many words lie on it. */
 function calmOf({ layer }: Placed, picture: Picture): Calm {

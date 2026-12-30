@@ -223,7 +223,7 @@ export async function photoInto(layer: Layer, photo: Picture, name: string, tell
     // The thing alone, without the clear room around it.
     const wide = ink.right - ink.left, high = ink.bottom - ink.top, seen = { width: wide, height: high, left: ink.left, top: ink.top, data: new Uint8ClampedArray(wide * high * 4) };
     for (let y = 0; y < high; y += 1) seen.data.set(frame.data.subarray(((y + ink.top) * width + ink.left) * 4, ((y + ink.top) * width + ink.right) * 4), y * wide * 4);
-    const made = laidInPlace({ picture: seen, isHeld: false }, photo, tell), out = new Uint8ClampedArray(width * height * 4);
+    const made = laidInPlace({ picture: seen, isHeld: false }, photo, tell, { left: 0, right: width }), out = new Uint8ClampedArray(width * height * 4);
     for (let y = Math.max(0, -made.top); y < Math.min(made.height, height - made.top); y += 1) for (let x = Math.max(0, -made.left); x < Math.min(made.width, width - made.left); x += 1) out.set(made.data.subarray((y * made.width + x) * 4, (y * made.width + x) * 4 + 4), ((y + made.top) * width + x + made.left) * 4);
     return { width, height, left: 0, top: 0, data: out };
   }, photo);

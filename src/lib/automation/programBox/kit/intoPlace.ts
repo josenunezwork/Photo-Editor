@@ -38,7 +38,7 @@ function standsOnCut({ data, height, width }: Picture, isWide: boolean): boolean
   return [1, (isWide ? width : height) - 2].some((line) => jumps(line) >= 1);
 }
 /** What is done and still worth a look: the frame cuts into the thing · nobody can tell whether it does · a photo much smaller than its frame · a thing cut out of its photo here. */
-export type Caution = 'cut' | 'busy' | 'small' | 'loose' | 'pale';
+export type Caution = 'cut' | 'busy' | 'small' | 'loose' | 'pale' | 'restless';
 /** Photos of which a part had to be cut off to fill their frame: true when the thing is known, false when its ground is too busy to tell. */
 const cutInto = new WeakMap<Picture, boolean>();
 /** Where the thing is, from one end of the photo to the other. */
@@ -102,12 +102,15 @@ function goesPast(made: Picture, frame: Picture): boolean | null {
     return past > own * 0.005;
   } catch { return null; }
 }
+/** How far a thing that stands free may reach beside the old one. */
+export interface Free { readonly left: number; readonly right: number }
+const MOST_WIDER = 1.6;
 /** So much larger than it is, a photo looks soft. */
 const MOST_ENLARGED = 2;
 /** The new photo as it goes into the place of the old one. */
-export const photoFor = (layer: Layer, photo: Picture, tell: (caution: Caution) => void): Picture => laidInPlace(seenOf(layer), photo, tell);
+export const photoFor = (layer: Layer, photo: Picture, tell: (caution: Caution) => void, free?: Free): Picture => laidInPlace(seenOf(layer), photo, tell, free);
 /** `isHeld`: a mask or the layer it is clipped to gives the old picture its shape. */
-export function laidInPlace({ isHeld, picture: old }: { readonly picture: Picture; readonly isHeld: boolean }, photo: Picture, tell: (caution: Caution) => void): Picture {
+export function laidInPlace({ isHeld, picture: old }: { readonly picture: Picture; readonly isHeld: boolean }, photo: Picture, tell: (caution: Caution) => void, free?: Free): Picture {
   const { height, left, top, width } = old;
   if (Math.min(width / photo.width, height / photo.height) > MOST_ENLARGED) tell('small');
   if (isFrame(old) || isHeld) {
@@ -121,7 +124,9 @@ export function laidInPlace({ isHeld, picture: old }: { readonly picture: Pictur
   let thing: Picture | null = hasClear(photo) ? cut(photo) : null;
   if (!thing) { thing = looseThing(photo); if (thing) tell('loose'); }
   if (!thing) throw new Error('its photo has a ground of its own, and here a thing without ground belongs: give a photo of it on nothing, or on plain white with room around it');
-  const small = resize(thing, { width, height, fit: 'inside' });
+  // A wide shoe in the place of a tall bag would be a small one: it takes as much of the picture as the old thing did, where there is room beside it.
+  const middle = left + width / 2, room = free ? Math.max(width, 2 * Math.min(middle - free.left, free.right - middle)) : width, even = Math.sqrt(width * height * thing.width / thing.height);
+  const small = resize(thing, { width: Math.round(Math.max(width, Math.min(room, even, width * MOST_WIDER))), height, fit: 'inside' });
   // Things stand where the old one stood.
   return { ...small, left: Math.round(left + (width - small.width) / 2), top: top + height - small.height };
 }

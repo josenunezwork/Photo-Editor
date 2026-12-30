@@ -63,7 +63,7 @@ export type Wanted = string | RegExp | ((layer: Layer) => unknown) | Partial<Rec
 
 const factsKept = new WeakMap<LayerRecord, PsdLayer>();
 /** Layers whose picture is not what they say: the words and colors it still shows, and why it could not be drawn. */
-interface Old { readonly shows: LayerRecord; readonly why: string }
+interface Old { readonly shows: LayerRecord; readonly why: string; readonly noRoom?: true }
 const old = new WeakMap<LayerRecord, Old>();
 const carry = (from: LayerRecord, to: LayerRecord): LayerRecord => { const own = old.get(from); if (own) old.set(to, own); return to; };
 /** The first picture of a shape and the color its fill had in it, kept with its newest pixels: a loop over many colors begins with it each time. */
@@ -456,6 +456,8 @@ export class Layer {
   }
   /** Why its new words could not be drawn here; null when its picture shows what it says. */
   get whyOld(): string | null { return old.get(this.record)?.why ?? null; }
+  /** They are too long for their place, so that Photoshop would not show them well, either. */
+  get hasNoRoom(): boolean { return old.get(this.record)?.noRoom === true; }
   /**
    * The words or their colors are changed, and the picture follows: it is right already, or takes its one new color, or is drawn anew in the
    * font of the old ones. Where that cannot be, only Photoshop can, and the notes say so. `isColor`: old words are not tried again for it.
@@ -474,7 +476,7 @@ export class Layer {
     }
     if (isColor && before && records.wordsIn(before.shows) !== this.text) return this.become(now.record, { ...before, shows: now.shows });
     const words = records.wordsIn(changed), drawn = this.drawnAnew(changed, words, fit);
-    if ('why' in drawn) return this.become(now.record, { shows: now.shows, why: drawn.why });
+    if ('why' in drawn) return this.become(now.record, { shows: now.shows, why: drawn.why, ...(drawn.noRoom ? { noRoom: true } : {}) });
     const [lacking] = drawn.lacking;
     if (lacking) this.doc.note(`“${this.name}”: the font ${lacking.font} has no letters for “${oneLine(lacking.letters.slice(0, 60))}”. They are drawn in another font here, and Photoshop may take yet another.`, lacks);
     let record = changed;
@@ -788,6 +790,8 @@ export class Doc {
     if (name !== undefined) saved!.get(name)!.forEach((own, index) => { if (own) old.set(this.file.records[index]!, own); });
     return this;
   }
+  /** As they would be written now, bottom first. */
+  recordsNow(): LayerRecord[] { return this.inside.flatMap((layer) => recordsOf(layer)); }
   /** What the layers in it are for drawing, bottom first. */
   drawables(): Drawable[] { return this.inside.map((layer) => layer.drawable()); }
 

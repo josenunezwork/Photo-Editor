@@ -134,6 +134,7 @@ const CAUTIONS: Readonly<Record<Caution, (names: string) => string>> = {
   busy: (names) => `On a busy ground it cannot be told by code whether the frame cuts something off, so look at the photos of ${names}.`,
   small: (names) => `The photo is much smaller than its frame and looks soft on ${names}.`,
   pale: (names) => `Words can hardly be told from the color under them on ${names}.`,
+  restless: (names) => `Words lie on a restless part of the photo on ${names}: look whether they can be read.`,
   loose: (names) => `The thing was cut out of its photo here, so look at its edge on ${names}.`,
 };
 
@@ -172,7 +173,7 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
     for (let n = 2, plainName = own; taken.has(nameKey(own)); n += 1) own = `${plainName}-${n.toString()}`;
     taken.add(nameKey(own));
     if (!one) continue;
-    const { cautions, doc, empty, faults, picture: drawn, places } = await makeOne(tools.names, one, pairs, row, photoNamed), where = `${folder ? `${folder}/` : ''}${own}`;
+    const { cautions, doc, doubts, empty, faults, picture: result, places } = await makeOne(tools.names, one, pairs, row, photoNamed), drawn = result!, where = `${folder ? `${folder}/` : ''}${own}`;
     // Among other sizes a cut-out of one looks like a picture that lacks something.
     const differs = patterns.length === 1 ? places : [{ left: 0, top: 0, right: drawn.width, bottom: drawn.height }], picture = rememberVariant({ ...drawn }, pattern, differs), shown = rememberVariant(doc.outside(picture), pattern, differs);
     // What is known to be wrong is named and not handed over as if it were done.
@@ -181,7 +182,7 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
     // The app tells the notes of a layered file by itself, once for all that have them.
     if (!kinds.includes('psd')) for (const sentence of doc.noted) told.add(sentence);
     await tools.makeRoom?.();
-    if (!faults.length) { for (const caution of new Set(cautions.includes('cut') ? cautions.filter((other) => other !== 'busy') : cautions)) note(looks, caution, own); for (const layer of empty) note(left, layer, own); }
+    if (!faults.length) { for (const caution of new Set([...(cautions.includes('cut') ? cautions.filter((other) => other !== 'busy') : cautions), ...doubts.filter((one) => one.caution === 'restless').map((one) => one.caution)])) note(looks, caution, own); for (const layer of empty) note(left, layer, own); }
     const small = resize(shown, { width: edge, height: edge, fit: 'inside' }), by = small.width / picture.width;
     made.push({ name: own, row, size: one.size, faults, picture: small.width < picture.width ? small : picture, places: places.map((place) => ({ left: place.left * by, top: place.top * by, right: place.right * by, bottom: place.bottom * by })) });
   }
