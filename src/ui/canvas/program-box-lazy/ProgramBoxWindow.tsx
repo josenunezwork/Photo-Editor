@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Sparkle, X } from 'lucide-react';
 
-import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
 import { isFull, PROGRAM_BOX_LIMITS, ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
-import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
+import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { programBoxPort } from '@/lib/automation/program/programBoxPort';
 import { firstThree, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
 import { askConnected, consentToWrite, programWriters, writeProgram, WriterError, type ProgramWriter } from '@/lib/automation/program/writeProgram';
@@ -15,7 +14,6 @@ import { AskLive } from '@/ui/canvas/ask-live-lazy/AskLive';
 import { AskLivePlaces } from '@/ui/canvas/ask-live-lazy/AskLivePlaces';
 import { useAskLive } from '@/ui/canvas/ask-live-lazy/useAskLive';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { readLayerPixels } from '@/ui/canvas/line-up-lazy/lineUpPhotosJob';
 import { PHOTO_SHEET_OVERLAY_CLASS, usePhotoSheetOverPanels } from '@/ui/dialogs/photoSheet';
 import { PhotoSheetFooter } from '@/ui/dialogs/PhotoSheetParts';
 import { usePhotoSheetPreviewHold } from '@/ui/dialogs/usePhotoSheetPreviewHold';
@@ -25,13 +23,13 @@ import { BUTTON_CHIP, BUTTON_ICON, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui
 import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { filesLeftBehind, FinishedFiles, hearOfLeftBehind, isReplaced, leaveBehind, leaveBehindToo, type UnsavedFile } from './finishedFiles';
-import { picturePacker } from './packedPictures';
 import { failureWords, plainSay, PROGRAM_BOX_COPY as COPY, writerName, writerTrouble } from './programBoxCopy';
-import { describeForProgram, openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
-import { inFolder, leavingOutUnread, isPhotoFile, namedApart, nameOfResult, notesOf, PROGRAM_BOX_FILES, readForProgram, recordOf, saveResults, smallPhoto } from './programBoxResults';
+import { openProgramBoxDraft, type ProgramBoxDraft } from './programBoxDraft';
+import { inFolder, isPhotoFile, namedApart, nameOfResult, notesOf, PROGRAM_BOX_FILES, recordOf, saveResults, smallPhoto } from './programBoxResults';
 import { changeProgramButtons, programButtons, type ProgramButton } from './programButtons';
 import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, type Glance } from './programGlance';
 import { programLive, type ProgramLive } from './programLive';
+import { newRecord, runProgramOver, type RunRecord } from './programOver';
 import { ResultPictures } from './ResultPictures';
 import { EarlierFiles, LeaveQuestion } from './UnsavedFiles';
 import { answersAbout, checkStillOpen, fixWhatMayLeave, NO_ANSWERS, subjectOf, type Subject } from './whatMayLeave';
@@ -46,14 +44,9 @@ const page = Object.values(import.meta.glob<string>('/src/lib/automation/program
 const close = (): void => useProgramBoxWindow.setState({ open: false });
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
 /** What a run left: its results, what is said about them, and the program, which may still run on all files or become a button. */
-interface Ended { readonly run: number; readonly over: readonly File[]; readonly program: string; readonly results: readonly ProgramBoxResult[]; readonly said: readonly string[]; readonly asks: string | null; readonly isFirstThree: boolean; readonly isRight: boolean; /** Set when these are the files of a run that did not come to its end: the ones it had not come to, with which the same program can go on. The wish is still open then. */ readonly others?: readonly File[]; /** What that run had to leave out; whoever goes on hears of it at the end, too. */ readonly leftOut?: Pick<Record, 'unread' | 'stoppedAt'>; /** The wish it answers, and about what: other words, or the same about another photo, may be sent again. */ readonly wish: string; readonly subject: Subject }
+interface Ended { readonly run: number; readonly over: readonly File[]; readonly program: string; readonly results: readonly ProgramBoxResult[]; readonly said: readonly string[]; readonly asks: string | null; readonly isFirstThree: boolean; readonly isRight: boolean; /** Set when these are the files of a run that did not come to its end: the ones it had not come to, with which the same program can go on. The wish is still open then. */ readonly others?: readonly File[]; /** What that run had to leave out; whoever goes on hears of it at the end, too. */ readonly leftOut?: Pick<RunRecord, 'unread' | 'stoppedAt'>; /** The wish it answers, and about what: other words, or the same about another photo, may be sent again. */ readonly wish: string; readonly subject: Subject }
 
 const SMALL = 'text-[12px] leading-4';
-/** So often a file at which the program does not come on is left out, and the program begins again; then it is the program. */
-const MOST_HANGS = 3;
-
-/** Which files a run asked for, which nobody can read, and at which the program does not come on: the app's own record, not the program's words. */
-interface Record { readonly looked: Set<string>; readonly unread: Set<string>; readonly stoppedAt: Set<string> }
 /** A run without its layers: they are kept, or belong to a photo that has changed. Its files are there all the same. */
 function filesOf(run: Ended | null): Ended | null {
   const results = run?.results.filter(({ kind }) => kind !== 'layer') ?? [];
@@ -122,62 +115,16 @@ function ProgramBoxSheet() {
   const said = asks && reply.trim() !== '' ? [...answers, { asked: asks, said: reply.trim() }] : answers;
   const task = (pictures: number): ProgramTask => ({ words: wish.trim(), about: glance?.words ?? '', pictures, answers: said, ...(pictures === 0 && glance && glance.pictures.length > 0 ? { keepsPictures: true } : {}), ...(three && files ? { allFiles: files.length } : {}) });
 
-  /** One program over the open photo (`over` null) or over files; what it looked at is written down by the app. */
-  const runOver = async (port: ProgramBoxPort, text: string, over: readonly File[] | null, signal: AbortSignal, { looked, stoppedAt, unread }: Record, isWish: boolean): Promise<ProgramBoxOutcome> => {
-    const chosen = new Map((over ?? []).map(file => [file.name, file])), { open, at } = !over && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
-    const bad = new Set<string>(), pictures = picturePacker(), cannotRead = (name: string): void => { unread.add(name); bad.add(name); };
-    const finished = tries.current, comesTo = (name: string): void => { looked.add(name); finished.comesTo(name); liveRef.current?.reads({ file: name }); };
-    let reads = 0, hangs = 0;
-    looked.clear(); unread.clear(); stoppedAt.clear();
-    const once = (names: readonly string[]): Promise<ProgramBoxOutcome> => runProgramInBox(port, {
-      folder: { files: names, open }, program: text, pack: async (result) => { const { inHand } = finished, held = await pictures.pack(result); finished.add(held, inHand); return held; },
-      readFile: async (name) => {
-        const file = chosen.get(name);
-        comesTo(name);
-        const given = file ? await readForProgram(file) : null;
-        if (given) await pictures.given(name, given); else cannotRead(name);
-        return given;
-      },
-      readFacts: async (name) => { const file = chosen.get(name); comesTo(name); return file ? readProgramBoxFacts(file, name, () => readForProgram(file)) : null; },
-      readLayer: async (id) => {
-        const layer = at.get(id);
-        if (layer) liveRef.current?.reads({ layer: layer.name });
-        checkStillOpen(document);
-        const read = document && layer ? await readLayerPixels(document, { ...layer, visible: true, opacity: 1 }, (reads += 1), signal) : null;
-        // What was painted meanwhile was not on the card.
-        checkStillOpen(document);
-        return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;
-      },
-    }, signal);
-    return leavingOutUnread([...chosen.keys()], bad, async (names) => {
-      finished.startTry();
-      try { const outcome = await once(names); if (!outcome.answer) finished.onlyLooked(); return outcome; }
-      catch (error) {
-        const { inHand } = finished;
-        if (!(error instanceof ProgramBoxError) || inHand === null) throw error;
-        // Its bytes could be read, but they are no whole file.
-        if (error.code === 'program' && error.detail.includes('damaged or cut off')) cannotRead(inHand);
-        // The files before it were done, and at this one the program hangs or fills the memory. When something came of this one, too, it is no fault of the file.
-        if (isWish || finished.count === 0 || finished.hasFinished(inHand) || !['time', 'memory', 'crashed'].includes(error.code) || (hangs += 1) > MOST_HANGS) throw error;
-        stoppedAt.add(inHand); bad.add(inHand);
-        throw new ProgramBoxError('program', error.detail, error.line, error.printed);
-      }
-    }, {
-      searches: !isWish, suspect: () => finished.inHand, onLeaveOut: names => liveRef.current?.leavesOut(names), onStoppedAt: (name) => { stoppedAt.add(name); },
-      readRest: async (names) => { for (const name of names) { const file = chosen.get(name); if (signal.aborted) return; if (file && isPhotoFile(file) && !looked.has(name) && !await readForProgram(file)) cannotRead(name); } },
-    });
-  };
-
   /** `work` gives the program that ended and what came of it; all it leaves is shown here. */
   const begin = async (over: readonly File[] | null, isFirstThree: boolean, isWish: boolean, /** The run this one goes on with: its files count, too. */ goesOn: Ended | null, work: (port: ProgramBoxPort, stop: AbortSignal, runIt: (text: string) => Promise<ProgramBoxOutcome>) => Promise<{ readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts?: readonly string[] }>) => {
     const port = programBoxPort();
     if (!port || !actions || busy || (!over && !document)) return;
-    const stop = new AbortController(), record: Record = { looked: new Set(), unread: new Set(), stoppedAt: new Set() };
+    const stop = new AbortController(), record = newRecord();
     runRef.current = stop; tries.current = new FinishedFiles();
     // What was there is only put aside: Stop, or a run that fails, gives it back, the new layers of the last program and the person's answer with it. What was said of a photo is not brought to another.
     const giveBack = (): void => { if (!over && useEditorStore.getState().document !== document) return; setEnded(ended); setShowsBefore(false); setAnswered(answered); setEarlier(earlier); };
     const before = goesOn?.results ?? [], all = goesOn?.over ?? over ?? [];
-    const leftOut = (): Pick<Record, 'unread' | 'stoppedAt'> => ({ unread: new Set([...goesOn?.leftOut?.unread ?? [], ...record.unread]), stoppedAt: new Set([...goesOn?.leftOut?.stoppedAt ?? [], ...record.stoppedAt]) });
+    const leftOut = (): Pick<RunRecord, 'unread' | 'stoppedAt'> => ({ unread: new Set([...goesOn?.leftOut?.unread ?? [], ...record.unread]), stoppedAt: new Set([...goesOn?.leftOut?.stoppedAt ?? [], ...record.stoppedAt]) });
     /** A run that went on shows its files together with those from before. */
     const together = (): void => { if (before.length > 0) setEarlier(some => some.filter(({ result }) => !before.includes(result))); };
     /** What was finished before the run ended is shown in its place. False when there is nothing, or the program lied about its results. */
@@ -199,7 +146,7 @@ function ProgramBoxSheet() {
     try {
       const { doubts = [], outcome, program: text } = await work(port, stop.signal, async (one) => {
         latest = one;
-        try { const ran = await runOver(port, one, over, stop.signal, record, isWish); seen.ran(ran); return ran; }
+        try { const ran = await runProgramOver({ port, program: one, over, document, record, finished: tries.current, live: () => liveRef.current, isWish, signal: stop.signal }); seen.ran(ran); return ran; }
         catch (error) { seen.ran(null); throw error; }
       });
       setProgram(text);
