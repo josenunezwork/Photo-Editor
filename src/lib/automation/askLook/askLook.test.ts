@@ -4,6 +4,8 @@ import { blank } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { doneNote } from './done';
+import { EDGES_PAGE, lastLook } from './edges';
+import { oldAlong } from './faint';
 import { lookAt, WALK_PAGE } from './look';
 import { pairOf } from './pairs';
 import { signsOf } from './signs';
@@ -123,4 +125,17 @@ it('knows a photo that was turned or mirrored, and tells whoever weighs a doubt 
   let words = '';
   await weighed('Stand them upright', { before: photo, given: null, name: 'a.jpg', now: turned, turned: turnedFrom(photo, turned)! }, [{ place: null, why: 'It lies on its side.' }], { files: ['a.jpg'], others: [] }, (question) => { ({ words } = question); return Promise.resolve(null); });
   expect(words).toContain('done on purpose');
+});
+
+it('measures a line of the old color round a thing, and none where the whole thing took the new one', () => {
+  const far = (x: number, y: number): number => Math.hypot(x - 150, y - 150), before = drawn(300, 300, (x, y) => (far(x, y) < 90 ? RED : WALL)), green: Color = [40, 140, 60];
+  expect(oldAlong(before, drawn(300, 300, (x, y) => (far(x, y) < 87 ? green : far(x, y) < 90 ? RED : WALL)))?.share).toBeGreaterThan(0.3);
+  expect(oldAlong(before, drawn(300, 300, (x, y) => (far(x, y) < 90 ? green : WALL)))?.share ?? 0).toBeLessThan(0.05);
+});
+
+it('follows all edges, and tells what the large model calls plain: one or two slight flaws bother nobody, and without its answer the first look stands', async () => {
+  const before = drawn(600, 400, (x, y) => (Math.hypot(x - 300, y - 200) < 120 ? RED : [90, 120, 90])), now = drawn(600, 400, (x, y) => (Math.hypot(x - 300, y - 200) < 120 ? RED : WALL)), finished = { name: 'a.png', now, before, given: null, known: '' }, first = Promise.resolve({ name: 'a.png', doubts: [] });
+  const small = ({ page, pictures }: { page: string; pictures: readonly Pixels[] }): Promise<string> => Promise.resolve(JSON.stringify(page === EDGES_PAGE ? { pieces: pictures.slice(2).map((_, n) => (n < 2 ? { fault: 'rim', sure: 80 - n, where: 'a green line' } : { fault: 'none', sure: 90, where: '' })) } : { faults: [] }));
+  const told = async (flaw: string | null): Promise<unknown[] | null> => (await lastLook('A light ground', finished, first, 1, small, ({ pictures }) => Promise.resolve(flaw && JSON.stringify({ pieces: pictures.slice(2).map((_, n) => ({ see: 'A green line on the right.', flaw: n ? 'none' : flaw })) })))).doubts;
+  expect([(await told('plain'))?.length, await told('slight'), await told('none'), await told(null)]).toEqual([1, [], [], []]);
 });

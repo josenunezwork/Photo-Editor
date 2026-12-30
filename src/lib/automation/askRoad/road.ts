@@ -7,6 +7,7 @@ import { view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { lookAgain } from '@/lib/automation/askLook/again';
 import { gainOf } from '@/lib/automation/askLook/better';
+import { lastLook } from '@/lib/automation/askLook/edges';
 import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { signsOf as measuredIn } from '@/lib/automation/askLook/signs';
@@ -74,7 +75,7 @@ export const askInLanes = (ask: ToolPorts['ask']): ToolPorts['ask'] => lane(4, b
 const inLanes = ({ ask, cutout, paint, ...more }: ToolPorts): ToolPorts => ({ ...more, cutout: lane(1, cutout), ask: askInLanes(ask), ...(paint ? { paint: lane(4, breaker()(paint)) } : {}) });
 
 /** Without an answer nobody has looked: that is told, and the result is not lost with it. */
-export const eyesOf = (ask: ToolPorts['ask'], signal: AbortSignal) => async (question: Omit<ModelAsk, 'model'>): Promise<string | null> => { try { return (await ask({ ...question, model: 'small' }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return null; throw error; } };
+export const eyesOf = (ask: ToolPorts['ask'], signal: AbortSignal, model: ModelAsk['model'] = 'small') => async (question: Omit<ModelAsk, 'model'>): Promise<string | null> => { try { return (await ask({ ...question, model }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return null; throw error; } };
 
 const NOT_AGAIN = (names: readonly string[]): string => `Not looked at a second time: ${namesOf(names, 5)}.`;
 export interface AgainOver extends Pick<RoadJob, 'glance' | 'jpeg' | 'lists' | 'onStage' | 'page' | 'pictures' | 'signal' | 'task' | 'wish'> {
@@ -125,7 +126,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   const { files, glance, jpeg, lists, look: gear, memory = newMemory(), onStage, onStands, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
   const judged: (Omit<RoadEnd, 'doubts' | 'memory'> & { /** Of its program, as the writer knows it. */ readonly number: number })[] = [];
   let program = '', written = 0, mends = 0, usesTools = false, isPlain = false, last: (typeof judged)[number] | null = null, early: string | null = null, standsBy = false;
-  const look = eyesOf(ports.ask, signal);
+  const look = eyesOf(ports.ask, signal), decide = eyesOf(ports.ask, signal, 'large');
   /** The best so far, with its pictures. */
   let standing: { readonly one: (typeof judged)[number]; readonly finished: readonly Finished[] } | null = null;
   /** A doubt can be wrong, and then its mend costs a good result: a newer one takes the place only when less was found against it, and the same judge, who sees both side by side, does not like the older one better. */
@@ -158,7 +159,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         const finished = await finishedIn({ ...shown, results: [...shown.results.filter(isTold), ...shown.results.filter((one) => !isTold(one))] }, files, photo, lists);
         if (glanced && !told.length && !judged.length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
         const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
-          const looked = await lookAt(wish, { ...one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n') }, look), small = tooSmall(one.now, given, wish), signs = [...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }));
+          const looked = await lastLook(wish, one, lookAt(wish, { ...one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n') }, look), finished.length, look, decide), small = tooSmall(one.now, given, wish), signs = [...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }));
           return { finished: one, looked: signs.length ? { ...looked, doubts: [...signs, ...looked.doubts ?? []] } : looked };
         })), mine = { program, outcome, number, looks: seen.map(({ looked }) => looked) };
         judged.push(mine);

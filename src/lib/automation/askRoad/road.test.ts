@@ -39,7 +39,9 @@ const promptOf = (mine: { write: { mock: { calls: readonly (readonly unknown[])[
 
 it('asks its writer once when whoever looks would send nothing back', async () => {
   const { asked, mine } = job({ writes: [js(HAND)] }), end = await takeRoad(mine);
-  expect([mine.write.mock.calls.length, mine.write.mock.calls[0]![2], asked.length, end.looks[0]!.doubts, end.outcome.answer?.say]).toEqual([1, 'small', 2, [], 'The hand is gone.']);
+  expect([mine.write.mock.calls.length, mine.write.mock.calls[0]![2], asked.length, end.looks[0]!.doubts, end.outcome.answer?.say]).toEqual([1, 'small', 4, [], 'The hand is gone.']);
+  // The walk, the close parts, the pieces of all edges and the test print; the large model only decides where one of them suspects something.
+  expect(asked.map(({ model }) => model)).toEqual(['small', 'small', 'small', 'small']);
   // The one who looks sees the photo it was made of, and is told the wish.
   expect([asked[0]!.words.includes('Take the hand away'), asked[0]!.pictures.length >= 2]).toEqual([true, true]);
 });
@@ -90,11 +92,11 @@ it('hands the result over when nobody can look at it, and says so', async () => 
 
 it('asks no question twice that got no answer, and keeps what another look found', async () => {
   const { mine } = job({ finds: [[true]], writes: [js(HAND), other('all of it')] }), { ask } = mine.ports as unknown as { ask: RoadJob['ports']['ask'] };
-  let close = 0;
-  mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: (...all: Parameters<typeof ask>) => { if (all[0].page === WALK_PAGE) return ask(...all); close += 1; return Promise.reject(new NoAnswer('It took too long.')); } } as never;
+  const close: string[] = [];
+  mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: (...all: Parameters<typeof ask>) => { if (all[0].page === WALK_PAGE) return ask(...all); close.push(all[0].page); return Promise.reject(new NoAnswer('It took too long.')); } } as never;
   await takeRoad(mine);
-  // One question about the close pictures for each of the two results; the leftover that the walk saw went back to the writer.
-  expect(close).toBe(2);
+  // Each question once for each of the two results; the leftover that the walk saw went back to the writer.
+  expect(close.every((page) => close.filter((one) => one === page).length <= 2)).toBe(true);
   expect(promptOf(mine, 1)).toContain('a finger is left');
 });
 
@@ -114,7 +116,7 @@ it('asks a busy engine again, for a look and for a picture, and pays once', asyn
   } as never;
   mine.imagine.mockImplementation(async (one, ports, signal) => { await ports.paint!({} as never, signal); return spot(one, ports, signal); });
   const end = await takeRoad({ ...mine, memory });
-  expect([end.looks[0]!.doubts, busy, memory.paid.pictures, memory.paid.usd]).toEqual([[], { ask: 3, paint: 2 }, 1, 0.06]);
+  expect([end.looks[0]!.doubts, busy, memory.paid.pictures, memory.paid.usd]).toEqual([[], { ask: 5, paint: 2 }, 1, 0.06]);
 });
 
 it('lets an engine be that stays away, and still hands the result over', async () => {
@@ -149,7 +151,7 @@ it('looks close at a picture that needed no photo tool, too, and lets an answer 
   // Of a strong writer only its drawings go back to it; what nobody has seen yet is looked at once before the person gets it.
   const { asked: plain, mine: strong } = job({ look: 'never', writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});")] }), { asked: drawn, mine: paints } = job({ look: 'never', writes: [js(HAND)] });
   await takeRoad(strong); await takeRoad(paints);
-  expect([strong.glance.mock.calls.length, plain.length, paints.glance.mock.calls.length, drawn.length]).toEqual([1, 1, 0, 2]);
+  expect([strong.glance.mock.calls.length, plain.length, paints.glance.mock.calls.length, drawn.length]).toEqual([1, 1, 0, 4]);
   for (const [look, writes, count] of [['always', [js("answer({say: 'There are 3.'});"), 'KEEP'], 2], ['never', [js("answer({say: 'There are 3.'});")], 1]] as const) {
     const { asked: none, mine: words } = job({ look, writes: [...writes] });
     await takeRoad(words);
