@@ -53,11 +53,11 @@ export interface Memory {
   /** Outlines that were paid for, by the print of their photo. */
   readonly outlines: Map<string, BoughtOutline[]>;
   /** `held`: pictures that are being drawn now, counted so that several at once cannot pass the limit together. `isRefused`: the person said no. `guessed`: by step, what was counted for a reply whose price nobody knows. */
-  readonly paid: { pictures: number; usd: number; held: number; isRefused: boolean; readonly guessed: Map<string, number> };
+  readonly paid: { pictures: number; usd: number; held: number; isRefused: boolean; readonly guessed: Map<string, number>; /** Why the image model draws nothing now, whatever it is asked: words for the person. */ refusal: string | null };
 }
-export const newMemory = (): Memory => ({ steps: new Map(), prints: new Map(), outlines: new Map(), paid: { pictures: 0, usd: 0, held: 0, isRefused: false, guessed: new Map() } });
+export const newMemory = (): Memory => ({ steps: new Map(), prints: new Map(), outlines: new Map(), paid: { pictures: 0, usd: 0, held: 0, isRefused: false, guessed: new Map(), refusal: null } });
 /** For the next sentence about the same files: what was done stays done, what nobody paid for or answered may be asked again, and after a no the person may be asked anew. What was paid counts for all of the wish. */
-export const goingOn = ({ outlines, paid, prints, steps }: Memory): Memory => ({ outlines, paid: { ...paid, held: 0, isRefused: false }, prints, steps: new Map([...steps].filter(([, { isOnlyNow }]) => !isOnlyNow)) });
+export const goingOn = ({ outlines, paid, prints, steps }: Memory): Memory => ({ outlines, paid: { ...paid, held: 0, isRefused: false, refusal: null }, prints, steps: new Map([...steps].filter(([, { isOnlyNow }]) => !isOnlyNow)) });
 /**
  * What a wish may cost with all its sentences, what one picture costs, and what one is held for until its price is known. The
  * image model takes no limit for a single picture: `HOLD` is what it reaches at most with six thousand tokens of thought, three
@@ -95,8 +95,8 @@ export interface PassJob {
   readonly agree: (plan: PassPlan) => Promise<boolean>;
   /** The files this run has read so far: a picture that the program put together may hold something of each. */
   readonly read?: () => readonly string[];
-  /** All that was paid so far, after each picture. */
-  readonly onSpent?: (usd: number) => void;
+  /** All that was paid so far, after each picture. `guessUsd`: what may have been paid besides, where no answer said it. */
+  readonly onSpent?: (usd: number, guessUsd: number) => void;
   /** Its writer has seen the mistake, and says that it only comes from the pictures that are not drawn yet. */
   readonly standsBy?: boolean;
   /** Told whenever a step changes. */
@@ -153,14 +153,18 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
   };
   const next = (): void => { if (busy === 0 && waiting.length) void ask(); };
   const yes = (what: Paying): Promise<void> => new Promise((done, fail) => { waiting.push({ what, go: (no) => { if (no) fail(no); else done(); } }); busy -= 1; next(); });
+  const tell = (): void => { const guess = [...paid.guessed.values()].reduce((sum, one) => sum + one, 0); onSpent?.(paid.usd - guess, guess); };
+  /** Nobody is asked for a yes to a picture that nobody draws. */
+  const stopRefused = (): void => { if (paid.refusal !== null) throw Object.assign(new NoAnswer(paid.refusal), { usd: 0, isRefusal: true }); };
   const isTooMuch = (): boolean => paid.usd + (paid.held + 1) * HOLD > agreed.usd + 1e-9;
   return {
     isOver: () => { busy -= 1; next(); },
     portsFor: (what, key) => (!paint ? ports : { ...ports, paint: async (question, stop) => {
+      stopRefused();
       for (let attempt = question.attempt; ; attempt += 1) {
         await yes({ ...what, isAgain: attempt > question.attempt });
         while (paid.held > 0 && isTooMuch()) await new Promise<void>((go) => { forRoom.push(go); });
-        stop.throwIfAborted();
+        stop.throwIfAborted(); stopRefused();
         if (isTooMuch()) throw new NotPaid(usedUp(agreed));
         paid.pictures += 1; paid.held += 1;
         try {
@@ -168,17 +172,19 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
           // What was only guessed at the first time is known now.
           paid.usd += made.usd - (made.usd > 0 ? paid.guessed.get(key) ?? 0 : 0);
           if (made.usd > 0) paid.guessed.delete(key);
+          if (made.isGuess) paid.guessed.set(`${key} ${paid.pictures.toString()}`, made.usd);
           return made;
         } catch (error) {
           const usd = costOf(error) ?? PICTURE;
           paid.usd += usd;
           if (usd === 0) paid.pictures -= 1;
-          if (costOf(error) === null) paid.guessed.set(key, usd);
+          if (costOf(error) === null) paid.guessed.set(key, usd); else if (isRecord(error) && error.isGuess === true) paid.guessed.set(`${key} ${paid.pictures.toString()}`, usd);
+          if (error instanceof Error && 'isRefusal' in error) paid.refusal = error.message;
           // Asked anew, and that needs a yes of its own.
           if (isLost(error) && !stop.aborted) continue;
           // A reply that cannot be used is no end of the job: its writer hears of it, like of one that never came.
-          throw stop.aborted || error instanceof NoAnswer ? error : Object.assign(new NoAnswer(error instanceof Error ? error.message : String(error)), { usd });
-        } finally { paid.held -= 1; onSpent?.(paid.usd); for (const go of forRoom.splice(0)) go(); }
+          throw stop.aborted || error instanceof NoAnswer ? error : Object.assign(new NoAnswer(error instanceof Error ? error.message : String(error)), { usd, ...(error instanceof Error && 'isRefusal' in error ? { isRefusal: true } : {}) });
+        } finally { paid.held -= 1; tell(); for (const go of forRoom.splice(0)) go(); }
       }
     } }),
   };
@@ -272,7 +278,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
           // The program can do without it, or say so: that is for its writer to decide.
           if (!(error instanceof NotPaid || error instanceof NoAnswer)) throw error;
           step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? PICTURE : 0;
-          step.said = error instanceof NotPaid ? error.message : `${step.tool} “${step.words}”: no picture came. ${error.message} Say it in other words, do it with the kit, or let \`answer\` say what is missing.`;
+          step.said = error instanceof NotPaid ? error.message : 'isRefusal' in error ? `${step.tool} “${step.words}”: no picture can be had for this wish, in any words. ${error.message} The app tells the person that by itself, so do not repeat it. Do it with the kit where that truly gives what they asked for, or refuse with \`answer\`.` : `${step.tool} “${step.words}”: no picture came. ${error.message} Say it in other words, do it with the kit, or let \`answer\` say what is missing.`;
         } finally { gate.isOver(); step.ms += Date.now() - from; onStep?.(step); }
       }));
     }

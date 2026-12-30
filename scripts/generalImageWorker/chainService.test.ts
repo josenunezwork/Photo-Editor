@@ -211,6 +211,20 @@ it('sends a refused question again, and says why it was refused', async () => {
   expect(service?.allUnconfirmedHolds?.()).toHaveLength(0);
 }, 30_000);
 
+it('pays nothing for a refusal, and says whose limit it is and who can raise it', async () => {
+  const refusal = (message: string): Response => new Response(JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message } }), { status: 429 });
+  const replies = [refusal('Your project is temporarily rate-limited to prevent exceeding its monthly spending cap.'), refusal(`Too many. ${secret}`)], { google } = door(() => Promise.resolve(replies.shift()!)), key = await paintKey(asked);
+  await start({ google });
+  await call('paint', paintBody());
+  const month = await finished(key);
+  expect(month).toMatchObject({ status: 409, body: { usd: 0, refusal: true, say: expect.stringMatching(/^Google .*monthly spending limit.*can raise it/u) as string } });
+  await call('paint', paintBody());
+  const many = await finished(key);
+  expect(many).toMatchObject({ status: 409, body: { usd: 0, refusal: true, say: expect.stringContaining('too many') as string } });
+  expect(JSON.stringify([month, many])).not.toContain(secret);
+  expect(service?.allUnconfirmedHolds?.()).toHaveLength(0);
+}, 30_000);
+
 it('without a key or with too low a limit it says so and sends nothing', async () => {
   await start();
   const can = await said(call('can'));

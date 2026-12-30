@@ -5,6 +5,7 @@
  */
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import type { AskFaceDoubt, AskFaceEvent, AskFaceNew, AskPlan, AskRoad, AskRoadRun, AskSends, AskWish } from '@/lib/automation/askFace/askFace';
+import { rememberKeptWish, withTheEditBefore } from '@/lib/automation/askFace/editBefore';
 import { programBoxPort } from '@/lib/automation/program/programBoxPort';
 import { firstThree, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask } from '@/lib/automation/program/programTask';
 import { askConnected, consentToWrite, programWriters, writeProgram, WriterError, type ProgramWriter, type WriterTrouble, type WrittenProgram } from '@/lib/automation/program/writeProgram';
@@ -13,9 +14,11 @@ import { namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { isFull, ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import type { Lacks, LacksClick } from '@/lib/shell/askLacks';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import type { Document } from '@/model/Document';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { filesLeftBehind, FinishedFiles, leaveBehind, leaveBehindToo, type UnsavedFile } from '@/ui/canvas/program-box-lazy/finishedFiles';
@@ -26,37 +29,42 @@ import { notesOf, recordOf, saveResults } from '@/ui/canvas/program-box-lazy/pro
 import { glanceAtFiles, glanceAtOpen, glanceAtOutcome, type Glance } from '@/ui/canvas/program-box-lazy/programGlance';
 import { programLive, type ProgramLive } from '@/ui/canvas/program-box-lazy/programLive';
 import { newRecord, runProgramOver, type RunRecord } from '@/ui/canvas/program-box-lazy/programOver';
-import { checkStillOpen, fixWhatMayLeave } from '@/ui/canvas/program-box-lazy/whatMayLeave';
+import { checkStillThere, fixWhatMayLeave, untilInFront } from '@/ui/canvas/program-box-lazy/whatMayLeave';
 
+import { declineLacks, isEngineOff, lacksModel, provide } from './cutterHere';
 import { picturesFor, projectOf, WentWhere } from './keepInProject';
 import type { PhotoDesk, PhotoEnd, PhotoWay } from './photoRoad';
 
 const COPY = {
   layer: (name: string) => `the layer “${name}”`, short: (who: string, pictures: number) => `${who} gets your words and ${pictures > 1 ? 'small pictures' : pictures === 1 ? 'a small picture' : 'the names'}, with your own sign-in.`,
   originals: 'Your originals have not changed.', three: 'These three first. Do they look right?', threeNothing: 'Nothing had to be done with the first three. Go on with the others?', threeBeside: (count: number) => `The first three are not changed. ${count === 1 ? 'One new file was' : `${String(count)} new files were`} made beside them. Go on with the others?`, rest: (count: number) => `The other ${countNoun(count, 'file')} ${count === 1 ? 'is' : 'are'} done the same way, on this Mac. No extra cost.`,
-  lastAgain: 'That did not work. This is the result from before.', soFar: 'It ended early. This is what it had made so far.', noChange: 'Nothing has changed: what came out is the same as your photo. Say it in other words, then try again.', filesStay: 'What was made is still here, as a file.', looksToo: (who: string) => ` ${who} looks at the result, too.`, notDone: (names: string) => `Not done yet: ${names}.`, notThis: 'Ask does not do this to a picture of a person.', wrong: 'Your program ran, and the person looked at its result. What is still wrong with it? Your program was:',
+  aside: (name: string) => `It goes on as soon as you turn back to “${name}”.`, ready: (name: string) => `It is ready. Turn back to “${name}” to see it.`, closed: 'The photo this was for is closed, so nothing was laid on it.', notInFront: (name: string) => `This was for “${name}”, and another photo is in front, so nothing was laid on it.`,
+  lastAgain: 'That did not work. This is the result from before.', soFar: 'It ended early. This is what it had made so far.', noChange: 'Nothing has changed: what came out is the same as your photo. Say it in other words, then try again.', filesStay: 'What was made is still here, as a file.', looksToo: (who: string) => ` ${who} looks at the result, too.`, notDone: (names: string) => `Not done yet: ${names}.`, byHand: 'Edges were traced by hand, without the cut-out model.', notThis: 'Ask does not do this to a picture of a person.', wrong: 'Your program ran, and the person looked at its result. What is still wrong with it? Your program was:',
 } as const;
 
 /** What went wrong, for the person. They asked for a result; that a program made it is nobody's news here. */
 const TROUBLE: Readonly<Record<WriterTrouble | ProgramBoxError['code'], string>> = {
-  consent: 'Nothing was sent. Press the button again.', 'too-long': 'This is too much to send at once. Choose fewer files or use fewer words.', timeout: 'No answer came in two minutes. Nothing has changed.', cancelled: 'Stopped.',
+  consent: 'Nothing was sent. Press the button again.', 'too-long': 'This is too much to send at once. Choose fewer files or use fewer words.', timeout: 'No answer came in two minutes. Nothing has changed.', offline: writerTrouble('offline'), cancelled: 'Stopped.',
   'no-program': 'No usable answer came back. Say it in other words, then try again.', 'not-kept': PROGRAM_BOX_COPY.notMended, changed: 'The photo has changed. Ask again.', failed: writerTrouble('failed'), program: PROGRAM_BOX_COPY.notMended, result: PROGRAM_BOX_COPY.notMended,
   time: 'This took too long and was stopped.', memory: 'This needed too much memory and was stopped.', crashed: 'The work ended unexpectedly. Nothing has changed.', reply: 'The work ended unexpectedly. Nothing has changed.', input: 'This is too much at once, or cannot be read.', busy: 'Something else is still at work. Try again in a moment.', unavailable: 'The work could not begin. Try again.',
 };
+/** These end a wish by themselves, whatever the image model said before. */
+const OF_ITS_OWN: ReadonlySet<string> = new Set(['cancelled', 'changed', 'consent', 'offline', 'too-long']);
 const NOTHING_CAME = 'It finished, and nothing had to be changed.';
 const draftWords = (words: string): string => (words === PROGRAM_BOX_COPY.changed ? TROUBLE.changed : words);
 
 const page = Object.values(import.meta.glob<string>('/src/lib/automation/programBox/kit/PAGE.md', { eager: true, query: '?raw', import: 'default' }))[0] ?? '';
 type LayerResult = Extract<ProgramBoxResult, { readonly kind: 'layer' }>;
-interface Seen { readonly files: readonly File[] | null; readonly document: Document | null; readonly look: Glance; readonly writer: ProgramWriter; readonly port: ProgramBoxPort; /** With the photo tools; null where they cannot be had, and for many files. */ readonly photos: PhotoWay | null; /** Somebody else can look at what was made of files, or said of them, before the person sees it. */ readonly hasEyes: boolean }
+interface Seen { readonly files: readonly File[] | null; readonly document: Document | null; readonly look: Glance; readonly writer: ProgramWriter; readonly port: ProgramBoxPort; /** With the photo tools; null where they cannot be had, and for many files. */ readonly photos: PhotoWay | null; /** Somebody else can look at what was made of files, or said of them, before the person sees it. */ readonly hasEyes: boolean; /** To be offered with the first question to it. */ readonly isEngineOff: boolean }
 /** A result as it stands: what the face shows, and what Keep keeps. */
-interface Result { readonly program: string; readonly over: readonly File[] | null; readonly results: readonly ProgramBoxResult[]; readonly outcome: ProgramBoxOutcome; readonly lines: readonly string[]; readonly doubts: readonly AskFaceDoubt[]; readonly draft: ProgramBoxDraft | null; readonly isFirstThree: boolean;
+interface Result { readonly program: string; readonly over: readonly File[] | null; readonly results: readonly ProgramBoxResult[]; readonly outcome: ProgramBoxOutcome; readonly lines: readonly string[]; readonly doubts: readonly AskFaceDoubt[]; readonly draft: ProgramBoxDraft | null; /** Lays its layers on the photo again. */ readonly lay?: ((signal: AbortSignal) => Promise<ProgramBoxDraft | string>) | null; readonly isFirstThree: boolean;
   /** Files it had not come to, when it ended early. */ readonly others?: readonly File[]; /** What Keep has put into Downloads already. */ readonly saved: Set<ProgramBoxResult>; /** The whole picture behind its new layer: a file, when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null; /** Its layers are on the photo. */ isLaid?: boolean }
 /** What a turn came to. `notes`: for the person, beside what the program says. */
 type Ended = PhotoEnd | (WrittenProgram & { readonly notes?: readonly string[] }) | Awaited<ReturnType<typeof import('./photoRoad').lookOverFiles>>;
 /** One turn while it runs: what is finished in it outlives its end. */
 interface Turn { readonly over: readonly File[] | null; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<Ended>) | null }
 
+const isStillThere = (document: Document): boolean => { try { checkStillThere(document); return true; } catch { return false; } };
 const unsavedFile = ({ over }: Pick<Result, 'over'>, result: ProgramBoxResult): UnsavedFile => ({ result, from: result.kind === 'move' ? over?.find(({ name }) => name === result.from) ?? null : null, subject: over });
 /** What a result is without its layers. */
 const asFiles = (one: Result): ProgramBoxResult[] => [...unsavedIn(one), ...(one.picture && !one.isLaid && !one.saved.has(one.picture) ? [one.picture] : [])];
@@ -65,10 +73,11 @@ const unsavedIn = ({ results, saved }: Result): ProgramBoxResult[] => results.fi
 
 /** With the photo tools only when the small pictures go along: places are read off them. */
 const waysOf = ({ photos }: Seen, { pictures }: AskWish): PhotoWay | null => (pictures ? photos : null);
+const newestStep = (): object | undefined => useEditorStore.getState().history.undoStack.at(-1);
 const taskFor = (seen: Seen, wish: AskWish, answers: NonNullable<ProgramTask['answers']>): ProgramTask => {
   const { files } = seen, { pictures, words } = wish, { look } = waysOf(seen, wish) ?? seen;
   const sent = pictures ? look.pictures.length : 0;
-  return { words, about: look.words, pictures: sent, answers, ...(sent === 0 && look.pictures.length > 0 ? { keepsPictures: true } : {}), ...(files && firstThree(files) ? { allFiles: files.length } : {}) };
+  return { words: files ? words : withTheEditBefore(words, newestStep()), about: look.words, pictures: sent, answers, ...(sent === 0 && look.pictures.length > 0 ? { keepsPictures: true } : {}), ...(files && firstThree(files) ? { allFiles: files.length } : {}) };
 };
 
 /** The chosen file each result was made from; null for a layer, a list, and a picture made of several. */
@@ -90,15 +99,15 @@ export function programRoad(actions: CanvasActions): AskRoad {
   return {
     async sends(files, signal): Promise<AskSends | null> {
       seen = null;
-      const port = programBoxPort(), [writer] = await programWriters(getPlatformHost().ai), { document } = useEditorStore.getState(), over = files ? firstThree(files) ?? files : null;
+      const port = programBoxPort(), writers = await programWriters(getPlatformHost().ai), [writer] = writers, { document } = useEditorStore.getState(), over = files ? firstThree(files) ?? files : null;
       if (!port || !writer || signal.aborted) return null;
       // A file that cannot be looked at is no reason to say that nobody is connected.
       const look: Glance = await (over ? glanceAtFiles(over, port, signal) : document ? glanceAtOpen(document) : Promise.resolve(null)).catch(() => null) ?? { words: 'Nothing could be read.', pictures: [], open: null };
       if (signal.aborted) return null;
-      const can = await (await import('./photoPorts')).photoToolsCan(signal).catch(() => null), road = can?.ask ? await import('./photoRoad') : null;
-      const photos = over === files ? await road?.photoWay(files, document, can!.paint && usePaidImageGenerationPreference.getState().choice !== false, port, signal).catch(() => null) ?? null : null, hasEyes = photos !== null || (road !== null && files !== null);
+      const can = await (await import('./photoPorts')).photoToolsCan(writers.some(({ id }) => id === 'claude'), signal).catch(() => null), road = can?.ask ? await import('./photoRoad') : null;
+      const photos = over === files ? await road?.photoWay(files, document, can!.paint && usePaidImageGenerationPreference.getState().choice !== false, port, signal).catch(() => null) ?? null : null, hasEyes = photos !== null || (road !== null && files !== null && !can!.isEngineOff);
       if (signal.aborted) return null;
-      const mine: Seen = { files, document: files ? null : document, look, writer, port, photos, hasEyes }, shown = (photos ?? mine).look.pictures;
+      const mine: Seen = { files, document: files ? null : document, look, writer, port, photos, hasEyes, isEngineOff: can?.isEngineOff === true }, shown = (photos ?? mine).look.pictures;
       seen = mine;
       const { leastEdge = null } = (photos ?? mine).look, isWhole = hasEyes ? leastEdge !== null && leastEdge <= road!.MOST_EDGE : look.isWhole === true;
       return {
@@ -112,7 +121,7 @@ export function programRoad(actions: CanvasActions): AskRoad {
 }
 
 function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, send: (event: AskFaceEvent) => void): AskRoadRun {
-  let stop = new AbortController(), /** What is shown. */ last: Result | null = null, /** The last one that waited for Keep: the first three of many take its place only on the screen. */ stood: Result | null = null, now: Turn | null = null, question: { readonly asked: string; readonly program: string } | null = null, answers: NonNullable<ProgramTask['answers']> = [], live: ProgramLive | null = null, /** Why the photo does not show the result. */ hindered: string | null = null, /** A result lies there and waits for Keep. */ stands = false, /** The person looks at the price. */ priced: ((yes: boolean) => void) | null = null, desk: PhotoDesk | null = null, /** On its way to Downloads right now. */ onTheWay: UnsavedFile | null = null;
+  let stop = new AbortController(), /** What is shown. */ last: Result | null = null, /** The last one that waited for Keep: the first three of many take its place only on the screen. */ stood: Result | null = null, now: Turn | null = null, question: { readonly asked: string; readonly program: string } | null = null, answers: NonNullable<ProgramTask['answers']> = [], live: ProgramLive | null = null, /** Why the photo does not show the result. */ hindered: string | null = null, /** A result lies there and waits for Keep. */ stands = false, /** The person looks at the price, or at an offer. */ priced: ((yes: LacksClick | null) => void) | null = null, /** What the offer is about. */ offered: Lacks | null = null, /** Not Now to the cut-out model. */ isByHand = false, desk: PhotoDesk | null = null, /** On its way to Downloads right now. */ onTheWay: UnsavedFile | null = null;
   /** Until the bar is closed. */
   const closed = new AbortController(), went = new WentWhere();
   const three = wish.files ? firstThree(wish.files) : null;
@@ -120,16 +129,33 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   /** Somebody changed the photo under a result: it fits no more and cannot be kept, and the person hears that now and not at Keep. */
   const hinder = (words: string): void => {
     hindered = draftWords(words);
-    if (stands && isChanged()) lose();
+    if (!stands || !isChanged()) return;
+    if (last?.lay && seen?.document && useEditorStore.getState().document?.id !== seen.document.id) void layAgain(last, last.lay, seen.document); else lose();
+  };
+  /** The person turned to another photo while the result waited for Keep: it lies on its own photo again when that one is back. */
+  const layAgain = async (one: Result, lay: NonNullable<Result['lay']>, document: Document): Promise<void> => {
+    const mine = stop = new AbortController();
+    one.draft?.drop(); stands = false; hindered = null;
+    send({ kind: 'started', who: null });
+    const draft = await untilInFront(document, mine.signal, () => { send({ kind: 'saying', words: COPY.ready(document.name) }); }).then(() => lay(mine.signal)).catch(() => null);
+    if (mine !== stop) { if (draft !== null && typeof draft !== 'string') draft.drop(); return; }
+    if (draft === null || typeof draft === 'string') { lose(); return; }
+    show({ ...one, draft }, null, false);
+  };
+  /** Why nothing lies on the photo, as it truly is. */
+  const goneWords = (): string => {
+    const was = seen?.document, front = useEditorStore.getState().document, tabs = useDocumentTabsStore.getState().tabs.map(({ session }) => session?.document);
+    if (!was || front?.id === was.id) return TROUBLE.changed;
+    return tabs.includes(was) ? COPY.notInFront(was.name) : tabs.some((one) => one?.id === was.id) ? TROUBLE.changed : COPY.closed;
   };
   const isChanged = (): boolean => hindered === TROUBLE.changed;
   /** New layers fit no other photo. Files that were made beside them are files all the same, and so is the picture behind a new layer. */
   const lose = (): void => {
     const files = last ? asFiles(last) : [];
     last?.draft?.drop(); stands = false; hindered = null;
-    if (last && files.length > 0) { show({ ...last, results: files, outcome: { ...last.outcome, results: files }, lines: [COPY.filesStay], doubts: [], draft: null, picture: null }, TROUBLE.changed, true); return; }
+    if (last && files.length > 0) { show({ ...last, results: files, outcome: { ...last.outcome, results: files }, lines: [COPY.filesStay], doubts: [], draft: null, lay: null, picture: null }, goneWords(), true); return; }
     last = null; stood = null;
-    send({ kind: 'started', who: null }); send({ kind: 'done', how: 'gave up', words: TROUBLE.changed });
+    send({ kind: 'started', who: null }); send({ kind: 'done', how: 'gave up', words: goneWords() });
   };
   /** Shows a finished result: the new one, or the one from before when a try after it was stopped or failed. */
   const show = (one: Result, note: string | null, isAnew: boolean): void => {
@@ -170,7 +196,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   const standing = async (was: Turn, end: () => Promise<Ended>): Promise<void> => {
     const mine = stop;
     send({ kind: 'started', who: null });
-    const one = await end().then(made => resultOf(was, made, 'isSame' in made ? made : null, mine.signal)).catch(() => null);
+    const one = await end().then(made => resultOf(was, made, 'isSame' in made ? made : null, mine.signal, false)).catch(() => null);
     if (mine !== stop) { if (one && typeof one !== 'string') one.draft?.drop(); return; }
     was.stands = null;
     if (one && typeof one !== 'string') { was.before?.draft?.drop(); show(one, COPY.soFar, true); } else endEarly(was, one);
@@ -183,47 +209,52 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   };
 
   /** A finished run as the person sees it, its layers lying on the photo as a draft. In words: why it cannot be shown. */
-  const resultOf = async ({ goesOn, isFirstThree, over, record: { looked, stoppedAt, unread } }: Turn, { doubts, notes = [], outcome, program }: Ended, made: PhotoEnd | null, signal: AbortSignal): Promise<Result | string> => {
+  const resultOf = async ({ goesOn, isFirstThree, over, record: { looked, stoppedAt, unread } }: Turn, { doubts, notes = [], outcome, program }: Ended, made: PhotoEnd | null, signal: AbortSignal, /** After Stop nobody waits for a photo that is not there. */ waits = true): Promise<Result | string> => {
+    const own = seen?.document;
+    if (waits && !made?.isSame && own && outcome.results.some(({ kind }) => kind === 'layer')) await untilInFront(own, signal, () => { send({ kind: 'saying', words: COPY.ready(own.name) }); }).catch(() => undefined);
     const { document } = useEditorStore.getState(), { answer, printed } = outcome, results = [...goesOn?.results ?? [], ...outcome.results], layers = outcome.results.filter((one): one is LayerResult => one.kind === 'layer');
-    if (made?.isSame) return COPY.noChange;
-    const isGone = layers.length > 0 && (!document || document !== seen?.document), draft = isGone ? TROUBLE.changed : document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, signal, hinder, { frame: made?.frame ?? null, hidesPhoto: made?.hidesPhoto ?? false }) : null;
+    if (made?.isSame) return refusal() ?? COPY.noChange;
+    const isGone = layers.length > 0 && (!document || document !== seen?.document), lay = document && layers.length > 0 ? (stopped: AbortSignal) => openProgramBoxDraft(actions, document, layers, stopped, hinder, { frame: made?.frame ?? null, hidesPhoto: made?.hidesPhoto ?? false }) : null, draft = isGone ? goneWords() : lay ? await lay(signal) : null;
     if (typeof draft === 'string') {
       // It cannot lie on the photo, but it is made, and perhaps paid: it can be saved.
       const files = [...results.filter(({ kind }) => kind !== 'layer'), ...(made?.picture ? [made.picture] : [])];
       return files.length === 0 ? draftWords(draft) : { program, over: goesOn?.over ?? over, results: files, outcome: { ...outcome, results: files }, lines: [draftWords(draft), COPY.filesStay], doubts: made?.doubts ?? [], draft: null, picture: null, isFirstThree, saved: goesOn?.saved ?? new Set() };
     }
-    const lines = [answer ? plainSay(answer.say) : printed, ...(layers.length > 0 && seen?.look.isMarked ? [PROGRAM_BOX_COPY.onlyMarked] : []), ...notes, ...notesOf(results), ...(over ? recordOf(over, new Set([...looked, ...results.flatMap(one => (one.kind === 'move' ? [one.from] : []))]), unread, [], answer?.say, stoppedAt) : []), ...(over && results.length > 0 ? [COPY.originals] : [])].filter(Boolean);
-    return { program, over: goesOn?.over ?? over, results, outcome: { ...outcome, results }, lines: results.length === 0 && lines.length === 0 ? [NOTHING_CAME] : lines, doubts: doubts.map(why => (typeof why === 'string' ? { why } : why)), draft, picture: made?.picture ?? null, isFirstThree, saved: goesOn?.saved ?? new Set() };
+    const lines = [answer ? plainSay(answer.say) : printed, ...(layers.length > 0 && seen?.look.isMarked ? [PROGRAM_BOX_COPY.onlyMarked] : []), refusal() ?? '', ...(isByHand && results.length > 0 ? [COPY.byHand] : []), ...notes, ...notesOf(results), ...(over ? recordOf(over, new Set([...looked, ...results.flatMap(one => (one.kind === 'move' ? [one.from] : []))]), unread, [], answer?.say, stoppedAt) : []), ...(over && results.length > 0 ? [COPY.originals] : [])].filter(Boolean);
+    return { program, over: goesOn?.over ?? over, results, outcome: { ...outcome, results }, lines: results.length === 0 && lines.length === 0 ? [NOTHING_CAME] : lines, doubts: doubts.map(why => (typeof why === 'string' ? { why } : why)), draft, lay, picture: made?.picture ?? null, isFirstThree, saved: goesOn?.saved ?? new Set() };
   };
 
   /** One turn over the open photo or over files. Not a wish: the last program once more, on all of them or on those it had not come to, and no model is asked. */
   const turn = async (over: readonly File[] | null, isFirstThree: boolean, isWish: boolean, goesOn: Result | null = null): Promise<void> => {
-    const mine = new AbortController(), { signal } = mine, { document } = useEditorStore.getState(), before = last, was: Turn = { over, isFirstThree, finished: new FinishedFiles(), record: newRecord(), goesOn, before, program: before?.program ?? '', stands: null };
+    const mine = new AbortController(), { signal } = mine, own = seen?.document ?? null, isThere = own !== null && isStillThere(own), document = !over && isThere ? own : useEditorStore.getState().document, before = last, was: Turn = { over, isFirstThree, finished: new FinishedFiles(), record: newRecord(), goesOn, before, program: before?.program ?? '', stands: null };
     // What still runs or waits for the price gives way to what the person says now.
     stop.abort(); stop = mine; stands = false; now = null;
     if (!seen) { send({ kind: 'started', who: null }); fail(TROUBLE.unavailable, mine); return; }
     if (!over && (!document || document !== seen.document)) { lose(); return; }
     now = was;
-    const { port, writer } = seen, photos = isWish ? waysOf(seen, wish) : null, { look } = photos ?? seen, { ai } = getPlatformHost(), isStillOpen = (): void => { if (!over) checkStillOpen(document); };
+    const readying: Partial<Record<'cut' | 'look', Promise<boolean>>> = {}, ready = (what: 'cut' | 'look'): Promise<boolean> => (readying[what] ??= getReady(what === 'cut', signal));
+    const { port, writer } = seen, photos = isWish ? waysOf(seen, wish) : null, { look } = photos ?? seen, { ai } = getPlatformHost(), isStillOpen = (): void => { if (!over) checkStillThere(document!); }, inFront = (): Promise<void> => untilInFront(document!, signal, () => { send({ kind: 'saying', words: COPY.aside(document!.name) }); });
     // In the click itself: the consent is for these words, this writer and this photo.
     const consent = isWish ? consentToWrite(writer, document?.id ?? 'files', photos ? 'always' : undefined) : null, says = programLive(send, { who: isWish ? writerName(writer) : null, files: over?.map(({ name }) => name) ?? null, allFiles: isFirstThree ? wish.files!.length : null });
     live = says;
     const run = async (text: string, tools?: ProgramBoxTools): Promise<ProgramBoxOutcome> => {
       isStillOpen();
+      // Its layers are read while it runs, and only those of the photo in front can be.
+      if (!over && (!photos?.flat || document!.layers.length > 1)) await inFront();
       was.program = text;
       // With the photo tools a run may have been handed stand-ins: only what the road calls finished is.
-      try { const ran = await runProgramOver({ port, program: text, over, document, record: was.record, finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, photo: desk!.photo } : null }); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
+      try { const ran = await runProgramOver({ port, program: text, over, document, record: was.record, ...(over ? {} : { inFront }), finished: tools ? new FinishedFiles() : was.finished, live: () => (signal.aborted ? null : says), isWish, signal, photos: tools ? { tools, flat: photos?.flat ?? null, photo: desk!.photo } : null }); says.ran(ran); return ran; } catch (error) { says.ran(null); throw error; }
     };
     try {
       if (isWish && !ai) throw new WriterError('failed');
-      const pictures = wish.pictures ? look.pictures : [], leaving = isWish ? fixWhatMayLeave(over ? null : document, look.open, wish.pictures, askConnected(ai!, consent!, (piece) => { if (!signal.aborted) says.piece(piece); })) : null;
+      const pictures = wish.pictures ? look.pictures : [], leaving = isWish ? fixWhatMayLeave(over ? null : document, look.open, wish.pictures, askConnected(ai!, consent!, (piece) => { if (!signal.aborted) says.piece(piece); }), checkStillThere) : null;
       const task = taskFor(seen, wish, answers);
       let made: PhotoEnd | null = null;
       if (photos && leaving) {
         const road = await import('./photoRoad');
-        desk ??= road.photoDesk(wish.files, document, closed.signal);
+        desk ??= road.photoDesk(wish.files, document, closed.signal, () => (document ? untilInFront(document, closed.signal, () => { send({ kind: 'saying', words: COPY.aside(document.name) }); }) : Promise.resolve()));
         made = await road.takePhotoRoad({
-          way: photos, desk, document: over ? null : document, wish: [wish.words, ...answers.map(({ said }) => said)].join('\n'), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, checkStillOpen: isStillOpen, live: says, send, signal, agree: plan => pressed(plan, signal),
+          way: photos, desk, document: over ? null : document, wish: [task.words, ...answers.map(({ said }) => said)].join('\n'), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, checkStillOpen: isStillOpen, live: says, send, signal, ready, agree: async plan => await pressed(plan, signal) !== null,
           read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; },
         });
       }
@@ -232,8 +263,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         : { program: before!.program, outcome: await run(before!.program), doubts: [] });
       if (signal.aborted) return;
       const { answer } = written.outcome;
-      if (answer?.did === 'ask') { now = null; question = { asked: answer.say, program: written.program }; send({ kind: 'asks', question: answer.say }); return; }
-      if (answer?.did === 'refuse') { fail(plainSay(answer.say), mine); return; }
+      if (answer?.did === 'ask') { now = null; question = { asked: answer.say, program: written.program }; send({ kind: 'asks', question: [refusal(), answer.say].filter(Boolean).join(' ') }); return; }
+      if (answer?.did === 'refuse') { fail(refusal() ?? plainSay(answer.say), mine); return; }
       if (!made && leaving && over && seen.hasEyes && look.pictures.length > 0 && wish.pictures) {
         const road = await import('./photoRoad'), first = written as WrittenProgram;
         desk ??= road.photoDesk(wish.files, null, closed.signal);
@@ -250,16 +281,27 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       show(one, null, false);
     } catch (error) {
       if (signal.aborted) return;
-      fail(over && was.record.unread.size === over.length ? PROGRAM_BOX_COPY.unreadable(over.length) : TROUBLE[error instanceof WriterError || error instanceof ProgramBoxError ? error.code : 'crashed'], mine, error);
+      const code = error instanceof WriterError || error instanceof ProgramBoxError ? error.code : 'crashed';
+      fail(over && was.record.unread.size === over.length ? PROGRAM_BOX_COPY.unreadable(over.length) : (OF_ITS_OWN.has(code) ? null : refusal()) ?? (code === 'changed' ? goneWords() : TROUBLE[code]), mine, error);
     }
   };
-  const pressed = (plan: AskPlan, signal: AbortSignal): Promise<boolean> => new Promise((done) => {
-    const end = (yes: boolean): void => { priced = null; signal.removeEventListener('abort', no); done(yes); }, no = (): void => end(false);
-    if (signal.aborted) { done(false); return; }
+  /** Asked once in a turn. A look alone needs the engine, a cut the model; both are offered together. */
+  const getReady = async (isCut: boolean, signal: AbortSignal): Promise<boolean> => {
+    const lacks: Lacks = { model: isCut && await lacksModel(), engine: seen?.isEngineOff === true && await isEngineOff() };
+    if (!lacks.model && (isCut || !lacks.engine)) return true;
+    const isHere = await provide(lacks, (plan) => { offered = lacks; return pressed(plan, signal).finally(() => { offered = null; }); }, (words) => { if (!signal.aborted) send({ kind: 'saying', words }); }, signal);
+    if (isHere && lacks.engine && seen) seen = { ...seen, isEngineOff: false };
+    return isHere;
+  };
+  const pressed = (plan: AskPlan, signal: AbortSignal): Promise<LacksClick | null> => new Promise((done) => {
+    const end = (yes: LacksClick | null): void => { priced = null; signal.removeEventListener('abort', no); done(yes); }, no = (): void => end(null);
+    if (signal.aborted) { done(null); return; }
     signal.addEventListener('abort', no, { once: true });
     priced = end; send({ kind: 'plans', plan });
   });
   const refuses = (words: string): boolean => { if (!isUndressingWish(words)) return false; send({ kind: 'started', who: null }); fail(COPY.notThis, stop); return true; };
+  /** Why the image model draws nothing now. The app says it by itself, once: a writer may leave it out, or say that other words would help. */
+  const refusal = (): string | null => desk?.memory?.paid.refusal ?? null;
   const hasPaid = (): boolean => (desk?.memory?.paid.usd ?? 0) > 0;
   /** Nobody waits any more for what still runs. */
   const halt = (): Turn | null => { const was = now; stop.abort(); stop = new AbortController(); live = null; now = null; question = null; return was; };
@@ -267,15 +309,24 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   if (!refuses(wish.words)) void turn(three ?? wish.files, three !== null, true);
   return {
     get intoProject() { return projectOf(wish.files) !== null; },
-    agree() {
+    agree(_mostUsd, click = { type: 'agreed' }) {
       if (priced) {
         // The photo has changed while the price stood there: nothing of it leaves and nothing is paid.
-        if (!wish.files && useEditorStore.getState().document !== seen?.document) { halt(); lose(); } else priced(true);
+        if (!wish.files && !(seen?.document && isStillThere(seen.document))) { halt(); lose(); } else priced(click);
       } else if (last?.others?.length) void turn(last.others, false, false, last); else if (wish.files) void turn(wish.files, false, false);
+    },
+    goWithout() {
+      if (!priced || !offered || !seen) return;
+      declineLacks(offered);
+      if (!offered.model || !now) { priced(null); return; }
+      // In the click itself, for the words are sent once more, without the photo tools.
+      const { isFirstThree, over } = now;
+      isByHand = true; seen = { ...seen, photos: null, hasEyes: over !== null && !offered.engine };
+      void turn(over, isFirstThree, true);
     },
     stop() {
       // No to a price when something is paid already and nothing stands yet: the work goes on without more pictures.
-      if (priced && hasPaid() && !now?.stands) { priced(false); return; }
+      if (priced && hasPaid() && !now?.stands) { priced(null); return; }
       endEarly(halt(), null);
     },
     holds: () => stood !== null || (now?.stands != null && !now.isFirstThree) || (now !== null && !now.isFirstThree && now.finished.forPerson(now.over?.map(({ name }) => name) ?? []).length > 0) || hasPaid(),
@@ -293,6 +344,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       if (one.draft && !one.isLaid) {
         const refusal = one.draft.keep();
         if (refusal) return draftWords(refusal);
+        rememberKeptWish(newestStep(), wish.words);
         one.isLaid = true;
       }
       // What lies in Downloads or on the photo already is not kept a second time.

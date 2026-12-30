@@ -43,3 +43,11 @@ it('sees that a thing got darker on a ground that was black and is light now, an
   expect(await toldOf(was, onGround(200, 140, 0.2))).toMatch(/what stands on it got about 30 of 255 darker/u);
   expect(await toldOf(was, onGround(6, 140, 0.2))).toMatch(/the whole of .* about 30 of 255 darker/u);
 });
+
+it('measures that a soft shadow lies at the foot of a thing, and says none of one that the photo had or that is not there', async () => {
+  const bare = onGround(250, 60, 0.15), { height, width } = bare, shaded = { width, height, data: bare.data.slice() };
+  for (let p = 0; p < width * height; p += 1) { bare.data[p * 4 + 3] = shaded.data[p * 4 + 3] = 255; if (bare.data[p * 4]! > 200) for (let c = 0; c < 3; c += 1) bare.data[p * 4 + c] = shaded.data[p * 4 + c] = 250; }
+  for (let y = 115; y < 150; y += 1) for (let x = 70; x < 170; x += 1) { const p = (y * width + x) * 4, dark = 60 * Math.max(0, 1 - Math.hypot((x - 120) / 50, (y - 125) / 24)); if (bare.data[p] === 250) for (let c = 0; c < 3; c += 1) shaded.data[p + c] = 250 - dark; }
+  expect(await toldOf(bare, shaded)).toMatch(/So a shadow is there/u);
+  expect([await toldOf(bare, bare), await toldOf(shaded, shaded)]).toEqual(['', '']);
+});

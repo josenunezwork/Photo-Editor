@@ -62,6 +62,8 @@ const carried = ({ cutOff, name }: Named): { readonly name?: string; readonly cu
 
 /** From this chroma on, in OKLab, a thing has a clear color; a pixel is wholly the thing's from this share of it on; and so much lighter than the middle of the thing, its own strength of color counts in full. */
 const COLORED = 0.05, BLENDED = 0.3, LIT = 0.1;
+/** A thing of a pale or a dark color, still from this chroma on, has a color, too: only what lies on the other side of gray is no part of it, like the leather on a navy bag or the wax in a pale blue jar. */
+const LESS = 0.6, TINGED = 0.02, OTHER = -0.7, SAME = -0.2;
 
 function recolorAlone(thing: Named, color: string): Named {
   const source = checkedPicture(thing);
@@ -69,14 +71,15 @@ function recolorAlone(thing: Named, color: string): Named {
   const [targetL, targetA, targetB] = rgbToOklab(tr, tg, tb);
   const [meanL, meanA, meanB] = meanOklab(source.data);
   // A thing of a clear color can carry print or metal that has none of it: that is not the thing's color, and stays.
-  const strong = Math.hypot(meanA, meanB), isColored = strong > COLORED;
+  const strong = Math.hypot(meanA, meanB), isColored = strong > COLORED, isTinged = strong > TINGED;
   const painted = change(source, (r, g, b, alpha) => {
     const [x, y, z] = rgbToOklab(r, g, b);
-    const own = isColored ? Math.min(1, Math.max(0, (y * meanA + z * meanB) / strong / (strong * Math.min(1, x / Math.max(meanL, 0.01))) / BLENDED)) : 1;
+    const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, x / Math.max(meanL, 0.01)))) : 1, own = Math.min(1, Math.max(0, isColored ? share / BLENDED : (share - OTHER) / (SAME - OTHER)));
     if (own === 0) return [r, g, b, alpha];
-    const light = meanL > 0 && x < meanL ? x * targetL / meanL : meanL < 1 ? targetL + (x - meanL) * (1 - targetL) / (1 - meanL) : targetL;
+    // A lit side is a little less lighter in the new color than it was in the old one, or the eye takes it for another color; only a gleam goes on to white.
+    const gleam = x > meanL && meanL < 1 ? (x - meanL) / (1 - meanL) : 0, even = meanL > 0 ? Math.min(1, targetL * (1 + (x / meanL - 1) * (gleam ? LESS : 1))) : targetL, light = even + (1 - (1 - targetL) * (1 - gleam) - even) * gleam ** 2;
     // Its lit side is as strong in the new color as it was in the old one: clay stays clay there, and only a real gleam is white. A gray thing cannot tell, so its light pales the color.
-    const chroma = x > meanL && meanL < 1 ? isColored ? 1 - Math.max(0, 1 - (y * meanA + z * meanB) / strong / strong) * Math.min(1, (x - meanL) / LIT) : 1 - (x - meanL) / (1 - meanL) * 0.8 : targetL > 0 ? light / targetL : 0;
+    const chroma = x > meanL && meanL < 1 ? isColored ? 1 - Math.max(0, 1 - (y * meanA + z * meanB) / strong / strong) * Math.min(1, (x - meanL) / LIT) : 1 - gleam ** 2 * 0.8 : targetL > 0 ? light / targetL : 0;
     const full = Math.min(1.25, Math.max(0.25, chroma));
     const made = oklabToRgb(light, targetA * full + (y - meanA) * 0.25, targetB * full + (z - meanB) * 0.25);
     return [r + (made[0] - r) * own, g + (made[1] - g) * own, b + (made[2] - b) * own, alpha];

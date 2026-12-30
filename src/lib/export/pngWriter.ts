@@ -32,12 +32,12 @@ import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
  * pixel density are attached.
  */
 
-const SIGNATURE = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const SIGNATURE = /* @__PURE__ */ Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const BYTES_PER_PIXEL = 4;
 const COLOR_TYPE_RGBA = 6;
 const BIT_DEPTH_8 = 8;
 
-const CRC_TABLE = (() => {
+const CRC_TABLE = /* @__PURE__ */ (() => {
   const table = new Uint32Array(256);
 
   for (let index = 0; index < 256; index += 1) {

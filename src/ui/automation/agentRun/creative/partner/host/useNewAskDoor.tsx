@@ -3,9 +3,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isAssignmentStageActiveV1 } from '@/automationRuntime/creativePartner/assignmentScheduling';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { readInPlaceWish } from '@/lib/automation/agent/creativePartner/inPlaceWishes';
+import { isOneSimpleChange } from '@/lib/automation/agent/creativePartner/oneSimpleChange';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import type { AskBegun } from '@/lib/automation/askFace/askFace';
+import { isAboutTheEditBefore, wishKeptIn } from '@/lib/automation/askFace/editBefore';
 import { whichAsk, type WhichAsk } from '@/lib/automation/askFace/whichAsk';
+import { isForThePanel, isWorkOnTheFiles } from '@/lib/automation/generalImage/workOnTheFiles';
 import { localResizeDimensions, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { asksForNoChange } from '@/lib/automation/generalImage/noChangeRequest';
 import { sureCommands } from '@/lib/command/askEditorCommands';
@@ -24,8 +27,12 @@ import type { AskAhead } from '@/ui/canvas/ask-face-lazy/askAhead';
 import type { HomeProject } from '@/ui/canvas/ask-face-lazy/projectFiles';
 import { isExplicitImageEngineRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { peekAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { hasNamedLayerAskOffer } from '@/ui/automation/agentRun/creative/partner/useAskToolOffer';
 
 import { askFrameGoesToCard } from './askCutoutRoute';
+import { askPhotoReuseRequest, isAskKeepCommand } from './askDocumentConversations';
+import { splitKeepUndoPrefix } from './askKeepUndoWords';
+import { isOnDeviceFollowUp } from './askTakeBackAction';
 
 const COPY = {
   busy: 'Ask still has work open. Keep it or close it, then send this.',
@@ -95,15 +102,23 @@ export function useNewAskDoor(panel: PanelNow) {
   const which = (text: string, isPicked = false): WhichAsk => {
     if (!isOn) return 'earlier';
     const open = photo === null ? null : useEditorStore.getState().document, resize = open && readLocalResizeRequest(text), decision = view?.decision?.kind;
+    // "A bit less" right after a Keep goes to the one that made that edit: only it knows how strong it was.
+    const before = open !== null && isAboutTheEditBefore(text) ? useEditorStore.getState().history.undoStack.at(-1) ?? null : null, isOwnEdit = isAskKeepCommand(before), isTheirEdit = before !== null && wishKeptIn(before) !== null;
     return whichAsk({
       isOn, isBarBusy, wantsEarlier, isPicked,
       hasPhoto: open !== null || photo === null && photosOfProject().length > 0,
       isFollowUp: panel.hasOwnWork() || isAssignmentStageActiveV1(view?.execution ?? 'idle') || decision !== undefined && decision !== 'keep-review' && decision !== 'partial' || getAskAreaRawState().pendingRequest !== null,
       hasMarkOrImage: open !== null && (isAskMarkedArea(resolveActiveAskArea(open)) || peekAskReference(open.id, text) !== null),
-      isServedHere: open !== null && (panel.servesHere(text) || readInPlaceWish(text) !== null || askFrameGoesToCard(text) || Boolean(resize && localResizeDimensions(resize, open))),
-      namesItsOwnWay: isExplicitImageEngineRequest(text) || asksForNoChange(text) || isUndressingWish(text) || sureCommands(panel.commands(), text).length > 0,
+      isServedHere: open !== null && isOneSimpleChange(text) && (panel.servesHere(text) || askFrameGoesToCard(text) || Boolean(resize && localResizeDimensions(resize, open))),
+      namesItsOwnWay: isOwnEdit || !isTheirEdit && (isExplicitImageEngineRequest(text) || (open === null ? isForThePanel(text) : asksForNoChange(text)) || isUndressingWish(text)
+        // On a project's page a tool of the editor (Canvas Size for "a frame around each photo") has no photo to work on.
+        || sureCommands(panel.commands(), text).some(({ enabled }) => open !== null || enabled)
+        || open !== null && (readInPlaceWish(text) !== null || hasNamedLayerAskOffer(open, panel.commands(), text)
+          || isOnDeviceFollowUp(text, false, []) || splitKeepUndoPrefix(text) !== null || askPhotoReuseRequest(text) !== null)),
     });
   };
+  /** On a project's page: work with its photos that the panel would call no photo edit, while the new Ask can take it. */
+  const takesWork = (text: string): boolean => isOn && photo === null && isWorkOnTheFiles(text) && which(text) !== 'earlier';
   const photosOfProject = (): readonly LibraryDocumentRef[] => { const { photos, project } = panel.photosMeant(), chosen = new Set(photos.map(({ id }) => id)); return project?.documents.filter(({ id }) => chosen.has(id)) ?? []; };
   const actions = useCanvasActions(), isNew = useProgramBoxWindow(state => state.isNew), /** The words now in the box go to the bar, and its line says so. */ [goes, setGoes] = useState(false), [looked, setLooked] = useState<Looked | null>(null), [visits, setVisits] = useState(0), lineIsAsked = useRef(false), /** What stands under the box right now, in words the person can read. */ named = useRef<Looked | null>(null), hasLooked = useRef(false);
   const document = useEditorStore(state => (goes && photo !== null ? state.document : null)), of = !goes ? null : photo !== null ? document : printOf(photosOfProject()), isCurrent = looked !== null && looked.of === of;
@@ -139,7 +154,7 @@ export function useNewAskDoor(panel: PanelNow) {
   const open = (text: string, given: readonly File[] | null, begun: AskBegun | null = null): void => { named.current = null; openProgramForWish(text, given, begun); panel.emptyBox(text); };
 
   return {
-    isOn, which,
+    isOn, which, takesWork,
     /** The line under the box while such words stand in it: who gets what with the press. Until it is known, the press only opens the bar. */
     line: (text: string): ReactNode => {
       lineIsAsked.current = !isBarBusy;

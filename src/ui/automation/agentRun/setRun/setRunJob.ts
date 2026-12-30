@@ -132,12 +132,16 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     /** Milliseconds by step so far. */
     times: (): Readonly<Partial<Record<SetStep, number>>> => ({ ...ms }),
     /** The person's press, for Send and for going on: only from here on anything leaves the Mac. */
-    async send(): Promise<void> {
+    async send(/** Fetches what this Mac lacks for it; in words why it cannot. */ getReady?: (onStep: (words: string) => void, signal: AbortSignal) => Promise<string | null>): Promise<void> {
       if (isDropped || (view().show !== 'card' && view().show !== 'stopped')) return;
       const { signal } = stop = new AbortController(), was = view().show;
       hasNoModel = false;
       set({ show: 'working', step: COPY.steps.start, done: 0, made: new Set(), trouble: null });
       try {
+        const lacking = await getReady?.((step) => { if (!signal.aborted) set({ step }); }, signal).catch(() => (signal.aborted ? '' : COPY.broke)) ?? null;
+        if (isDropped) return;
+        if (lacking !== null) { set({ show: was, step: '', trouble: lacking || null }); return; }
+        set({ step: COPY.steps.start });
         // Until the questions of the run before are answered, this very window holds the lock.
         await last;
         await (last = navigator.locks.request(lockName(projectId), { ifAvailable: true }, async (lock) => {

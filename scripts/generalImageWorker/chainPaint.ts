@@ -22,7 +22,7 @@ import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS }
 import { isBlankReply } from './paidCarrierFrameCheck';
 
 /** Sends one picture question and gives back the reply as it came. An error with `notSent: true` says for sure that nothing left. */
-export type SendPicture = (ask: { readonly png: Uint8Array; readonly width: number; readonly height: number; readonly words: string; readonly shape: string; readonly key: string; /** Other photos it must see, as PNG. */ readonly others: readonly Uint8Array[]; /** All of a photo, and not a place in it. */ readonly whole: boolean }, signal: AbortSignal) => Promise<{ readonly raw: Uint8Array; readonly image: { readonly bytes: Uint8Array; readonly mimeType: string } | null; readonly usd: number }>;
+export type SendPicture = (ask: { readonly png: Uint8Array; readonly width: number; readonly height: number; readonly words: string; readonly shape: string; readonly key: string; /** Other photos it must see, as PNG. */ readonly others: readonly Uint8Array[]; /** All of a photo, and not a place in it. */ readonly whole: boolean }, signal: AbortSignal) => Promise<{ readonly raw: Uint8Array; readonly image: { readonly bytes: Uint8Array; readonly mimeType: string } | null; readonly usd: number; /** No answer said what it cost. */ readonly isGuess?: boolean }>;
 
 const MOST_EDGE = 2048;
 /** Width to height of the reply against the part: past this the model drew another picture. */
@@ -130,7 +130,7 @@ async function replyTo(ask: PaintAsk, key: string, folder: string, send: SendPic
     if (!isRecord(error) || error.notSent !== true) throw lost(`The picture question may have reached the model, but no reply came: ${say} It counts as paid; only a new attempt is sent.`, error);
     await rm(join(folder, `${key}.json`), { force: true });
     await syncFolder(folder);
-    throw new NoAnswer(`The picture question was not sent: ${say}`, { cause: error });
+    throw error.isRefusal === true ? Object.assign(new NoAnswer(say, { cause: error }), { isRefusal: true }) : new NoAnswer(`The picture question was not sent: ${say}`, { cause: error });
   }
   await saveWhole(folder, `${key}.reply`, packed(reply));
   await saveAnswered(folder, key, facts, reply, false);

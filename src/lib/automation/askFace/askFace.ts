@@ -31,6 +31,8 @@ export interface AskPlan {
   readonly places?: readonly AskLivePlace[];
   /** How many files are still to come. */
   readonly files?: number;
+  /** Something this Mac lacks for the work, to be had with one press. The words on its two buttons; no goes on without it. */
+  readonly offer?: { readonly yes: string; readonly no: string };
 }
 
 /** `box`: where it is on the open photo. `before`: the same place as it was; `picture` is then the place now, alone. `mendUsd`: what fixing it is about to cost; 0 or none: nothing. */
@@ -40,8 +42,8 @@ export type AskFaceEvent =
   | AskLiveEvent
   /** The road waits for `agree`. Also again, when it would cost more than was agreed. */
   | { readonly kind: 'plans'; readonly plan: AskPlan }
-  /** All that was paid for this wish so far. */
-  | { readonly kind: 'spent'; readonly usd: number }
+  /** All that was paid for this wish so far. `guessUsd`: what may have been paid besides, where no answer said it. */
+  | { readonly kind: 'spent'; readonly usd: number; readonly guessUsd?: number }
   /**
    * Right before `done`: what was done, one short sentence each, and what the person should look at. `keeps`: what Keep would keep, one entry for each
    * new file or layer: the chosen file it was made from, null when it comes from none or from several. Empty: there was only something to say.
@@ -61,7 +63,9 @@ export interface AskBegun { readonly words: string; readonly files: readonly Fil
 
 export interface AskRoadRun {
   /** In the click under a plan. */
-  agree(mostUsd: number): void;
+  agree(mostUsd: number, click?: { readonly type: string }): void;
+  /** In the click on the no of an offer. */
+  goWithout(): void;
   /** In the click on Stop, or on Back while something is in hand: what was finished, was there before, or was paid for stays. */
   stop(): void;
   /** Whether something would be lost with the run: then nobody drops it without a question. */
@@ -85,6 +89,7 @@ export interface AskFaceNow {
   readonly live: AskLiveNow;
   readonly plan: AskPlan | null;
   readonly spentUsd: number;
+  readonly guessUsd: number;
   readonly did: readonly string[];
   readonly doubts: readonly AskFaceDoubt[];
   /** Null: the road did not say. */
@@ -94,18 +99,18 @@ export interface AskFaceNow {
   readonly fresh: readonly AskFaceNew[];
 }
 
-export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, did: [], doubts: [], keeps: null, others: 0, fresh: [] };
+export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, guessUsd: 0, did: [], doubts: [], keeps: null, others: 0, fresh: [] };
 
 /** One event more. `agreed` is the person's own press. After an end only a new start moves anything. */
 export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly kind: 'agreed' }): AskFaceNow {
   // Money that is gone is gone, also when its answer comes after Stop.
-  if (event.kind === 'spent') return { ...now, spentUsd: Math.max(now.spentUsd, event.usd) };
+  if (event.kind === 'spent') return { ...now, spentUsd: Math.max(now.spentUsd, event.usd), guessUsd: event.guessUsd ?? 0 };
   if (event.kind !== 'started' && now.live.end !== null) return now;
   switch (event.kind) {
     case 'agreed': return now.phase === 'plans' ? { ...now, phase: 'works' } : now;
     case 'plans': return { ...now, phase: 'plans', plan: event.plan };
     case 'did': return { ...now, did: event.lines, doubts: event.doubts ?? [], keeps: event.keeps ?? null, others: event.others ?? 0, fresh: event.fresh ?? [] };
-    case 'started': return { ...NOTHING_ASKED, phase: 'works', live: nextAskLive(now.live, event), spentUsd: now.spentUsd };
+    case 'started': return { ...NOTHING_ASKED, phase: 'works', live: nextAskLive(now.live, event), spentUsd: now.spentUsd, guessUsd: now.guessUsd };
     default: {
       const live = nextAskLive(now.live, event);
       if (live.end === null) return { ...now, live };

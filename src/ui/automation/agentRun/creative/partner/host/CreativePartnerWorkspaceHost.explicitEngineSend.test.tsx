@@ -9,6 +9,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort, type GeneralImageW
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import type { AskWish } from '@/lib/automation/askFace/askFace';
 import { askRoads } from '@/ui/canvas/ask-face-lazy/askRoads';
+import { rememberKeptWish } from '@/lib/automation/askFace/editBefore';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -26,6 +27,7 @@ import { ASK_NUMBERS_COPY } from '@/ui/automation/agentRun/creative/partner/askN
 import { registerCableProbe } from '@/ui/canvas/findSpecksState';
 import { personCommands } from '@/ui/layout/menuBar/personCommands';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
+import { recordAskKeepCommand } from './askDocumentConversations';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
 import '@/test/askLateModules';
 
@@ -458,6 +460,21 @@ describe('the box of the panel with the new Ask on', () => {
     say(composer, wish);
     await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(2));
     expect(bar().open).toBe(false);
+  });
+
+  it('gives "a bit less" to the Ask whose edit is the newest one', async () => {
+    const { composer } = await renderWithAccount(), step = () => ({ undo: () => undefined, redo: () => undefined, label: 'Step' }), [own, theirs] = [step(), step()], { history } = useEditorStore.getState();
+    recordAskKeepCommand(own as never);
+    rememberKeptWish(theirs, 'Give the mug a soft glow');
+    const after = (undoStack: readonly object[], words: string) => { act(() => { useEditorStore.setState({ history: { ...history, undoStack } as never }); }); fireEvent.change(composer, { target: { value: words } }); };
+    const isNew = /Looking at what you have|Opens under your photo|Claude gets your words/u;
+    for (const words of ['a bit less', 'half of that', 'stronger']) {
+      after([theirs], words);
+      await waitFor(() => expect(line() ?? '').toMatch(isNew), { timeout: 4_000 });
+      after([theirs, own], words);
+      await waitFor(() => expect(line() ?? '').not.toMatch(isNew), { timeout: 4_000 });
+    }
+    act(() => { useEditorStore.setState({ history }); });
   });
 
   it('holds the words while the bar has work, and answers them in the panel after the press for it', async () => {

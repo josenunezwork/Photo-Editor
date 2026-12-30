@@ -5,6 +5,7 @@ import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/progra
 import { runProgramInBox, type ProgramBoxPort, type ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import type { Document } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { readLayerPixels } from '@/ui/canvas/line-up-lazy/lineUpPhotosJob';
 
 import type { FinishedFiles } from './finishedFiles';
@@ -13,8 +14,10 @@ import { picturePacker } from './packedPictures';
 import { describeForProgram } from './programBoxDraft';
 import { isPhotoFile, leavingOutUnread, readForProgram } from './programBoxResults';
 import type { ProgramLive } from './programLive';
-import { checkStillOpen } from './whatMayLeave';
+import { checkStillOpen, checkStillThere } from './whatMayLeave';
 
+/** So often its own photo is read again because the person turned away while it was read. */
+const MOST_READS = 4;
 /** So often a file at which the program does not come on is left out, and the program begins again; then it is the program. */
 const MOST_HANGS = 3;
 
@@ -37,10 +40,12 @@ export interface ProgramOver {
   readonly isWish: boolean;
   /** With the photo tools: `photo` gives the photos they work on, `flat` is the open one as a file. */
   readonly photos?: { readonly tools: ProgramBoxTools; readonly flat: string | null; readonly photo: (name: string) => Promise<Pixels | null> } | null;
+  /** Before a layer of the open photo is read: waits until that photo is in front. Without it another photo in front ends the run. */
+  readonly inFront?: () => Promise<void>;
   readonly signal: AbortSignal;
 }
 
-export function runProgramOver({ document, finished, isWish, live, over, photos = null, port, program, record: { layers, looked, stoppedAt, unread }, signal }: ProgramOver): Promise<ProgramBoxOutcome> {
+export function runProgramOver({ document, finished, inFront, isWish, live, over, photos = null, port, program, record: { layers, looked, stoppedAt, unread }, signal }: ProgramOver): Promise<ProgramBoxOutcome> {
   const chosen = new Map((over ?? []).map(file => [file.name, file])), { open, at } = !over && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
   const mark = over ? null : markOn(document), bad = new Set<string>(), pictures = picturePacker(), cannotRead = (name: string): void => { unread.add(name); bad.add(name); };
   const comesTo = (name: string): void => { looked.add(name); finished.comesTo(name); live()?.reads({ file: name }); };
@@ -53,7 +58,7 @@ export function runProgramOver({ document, finished, isWish, live, over, photos 
       const file = chosen.get(name);
       comesTo(name);
       const held = photos && (!file || isPhotoFile(file)) ? await photos.photo(name) : null;
-      if (!over) checkStillOpen(document);
+      if (!over && document) checkStillThere(document);
       const given = held ? { width: held.width, height: held.height, data: new Uint8Array(held.data.buffer, held.data.byteOffset, held.data.byteLength) } : file ? await readForProgram(file) : null;
       if (given) await pictures.given(name, given); else cannotRead(name);
       return given;
@@ -62,13 +67,17 @@ export function runProgramOver({ document, finished, isWish, live, over, photos 
     readLayer: async (id) => {
       const layer = at.get(id);
       if (layer) { layers.add(layer.name); live()?.reads({ layer: layer.name }); }
+      for (let times = 1; ; times += 1) {
+      await inFront?.();
       checkStillOpen(document);
       // A large photo opens with a soft preview in its layer: what is made of that would lie over the sharp one and be kept.
       if (document) await awaitPendingFullResolutionUpgrade(document.id).catch(() => { throw new ProgramBoxError('input', 'loading'); });
       const read = document && layer ? await readLayerPixels(document, { ...layer, visible: true, opacity: 1 }, (reads += 1), signal) : null;
+      if (inFront && times < MOST_READS && useEditorStore.getState().document !== document) continue;
       // What was painted meanwhile was not on the card.
       checkStillOpen(document);
       return read ? new Uint8Array(read.data.buffer, read.data.byteOffset, read.data.byteLength) : null;
+      }
     },
   }, signal);
   return leavingOutUnread(photos?.flat ? [photos.flat] : [...chosen.keys()], bad, async (names) => {

@@ -24,7 +24,7 @@ const SUPPORTED_PNG_DEPTHS: Readonly<Record<number, readonly number[]>> = {
   6: [8],
 };
 
-const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, index) => {
+const CRC_TABLE = /* @__PURE__ */ Uint32Array.from({ length: 256 }, (_, index) => {
   let value = index;
   for (let bit = 0; bit < 8; bit += 1) {
     value = (value & 1) !== 0 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
@@ -32,7 +32,7 @@ const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, index) => {
   return value >>> 0;
 });
 
-const BASE64_DECODE = (() => {
+const BASE64_DECODE = /* @__PURE__ */ (() => {
   const table = new Int8Array(128).fill(-1);
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   for (let index = 0; index < alphabet.length; index += 1) {

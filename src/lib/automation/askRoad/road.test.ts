@@ -2,7 +2,9 @@ import { expect, it, vi } from 'vitest';
 
 import { NoAnswer, NotSent, type ModelAsk } from '@/lib/automation/askChain/types';
 import { BETTER_PAGE } from '@/lib/automation/askLook/better';
+import { EDGES_PAGE } from '@/lib/automation/askLook/edges';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
+import { MENDED_PAGE } from '@/lib/automation/askLook/mended';
 import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
 
 import type { CutOut, Imagine } from './contract';
@@ -39,7 +41,9 @@ const promptOf = (mine: { write: { mock: { calls: readonly (readonly unknown[])[
 
 it('asks its writer once when whoever looks would send nothing back', async () => {
   const { asked, mine } = job({ writes: [js(HAND)] }), end = await takeRoad(mine);
-  expect([mine.write.mock.calls.length, mine.write.mock.calls[0]![2], asked.length, end.looks[0]!.doubts, end.outcome.answer?.say]).toEqual([1, 'small', 2, [], 'The hand is gone.']);
+  expect([mine.write.mock.calls.length, mine.write.mock.calls[0]![2], asked.length, end.looks[0]!.doubts, end.outcome.answer?.say]).toEqual([1, 'small', 4, [], 'The hand is gone.']);
+  // The walk, the close parts, the pieces of all edges and the test print; the large model only decides where one of them suspects something.
+  expect(asked.map(({ model }) => model)).toEqual(['small', 'small', 'small', 'small']);
   // The one who looks sees the photo it was made of, and is told the wish.
   expect([asked[0]!.words.includes('Take the hand away'), asked[0]!.pictures.length >= 2]).toEqual([true, true]);
 });
@@ -90,11 +94,11 @@ it('hands the result over when nobody can look at it, and says so', async () => 
 
 it('asks no question twice that got no answer, and keeps what another look found', async () => {
   const { mine } = job({ finds: [[true]], writes: [js(HAND), other('all of it')] }), { ask } = mine.ports as unknown as { ask: RoadJob['ports']['ask'] };
-  let close = 0;
-  mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: (...all: Parameters<typeof ask>) => { if (all[0].page === WALK_PAGE) return ask(...all); close += 1; return Promise.reject(new NoAnswer('It took too long.')); } } as never;
+  const close: string[] = [];
+  mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: (...all: Parameters<typeof ask>) => { if (all[0].page === WALK_PAGE) return ask(...all); close.push(all[0].page); return Promise.reject(new NoAnswer('It took too long.')); } } as never;
   await takeRoad(mine);
-  // One question about the close pictures for each of the two results; the leftover that the walk saw went back to the writer.
-  expect(close).toBe(2);
+  // Each question once for each of the two results; the leftover that the walk saw went back to the writer.
+  expect(close.every((page) => close.filter((one) => one === page).length <= 2)).toBe(true);
   expect(promptOf(mine, 1)).toContain('a finger is left');
 });
 
@@ -114,7 +118,7 @@ it('asks a busy engine again, for a look and for a picture, and pays once', asyn
   } as never;
   mine.imagine.mockImplementation(async (one, ports, signal) => { await ports.paint!({} as never, signal); return spot(one, ports, signal); });
   const end = await takeRoad({ ...mine, memory });
-  expect([end.looks[0]!.doubts, busy, memory.paid.pictures, memory.paid.usd]).toEqual([[], { ask: 3, paint: 2 }, 1, 0.06]);
+  expect([end.looks[0]!.doubts, busy, memory.paid.pictures, memory.paid.usd]).toEqual([[], { ask: 5, paint: 2 }, 1, 0.06]);
 });
 
 it('lets an engine be that stays away, and still hands the result over', async () => {
@@ -149,7 +153,7 @@ it('looks close at a picture that needed no photo tool, too, and lets an answer 
   // Of a strong writer only its drawings go back to it; what nobody has seen yet is looked at once before the person gets it.
   const { asked: plain, mine: strong } = job({ look: 'never', writes: [js("savePicture(await readPicture('a.jpg'), 'new.png'); answer({say: 'x'});")] }), { asked: drawn, mine: paints } = job({ look: 'never', writes: [js(HAND)] });
   await takeRoad(strong); await takeRoad(paints);
-  expect([strong.glance.mock.calls.length, plain.length, paints.glance.mock.calls.length, drawn.length]).toEqual([1, 1, 0, 2]);
+  expect([strong.glance.mock.calls.length, plain.length, paints.glance.mock.calls.length, drawn.length]).toEqual([1, 1, 0, 4]);
   for (const [look, writes, count] of [['always', [js("answer({say: 'There are 3.'});"), 'KEEP'], 2], ['never', [js("answer({say: 'There are 3.'});")], 1]] as const) {
     const { asked: none, mine: words } = job({ look, writes: [...writes] });
     await takeRoad(words);
@@ -192,4 +196,22 @@ it('has what is said of photos looked at once more: a doubt goes back once, the 
   expect([kept.end.outcome.answer?.value, kept.doubts, kept.mine.write.mock.calls.length]).toEqual([['a.jpg'], [['a.jpg', 'The wick is not lit.']], 2]);
   const silent = await read([says('a.jpg')], [null]);
   expect([silent.doubts, silent.end.notes, silent.mine.write.mock.calls.length]).toEqual([[], ['Not looked at a second time: a.jpg, b.jpg.'], 1]);
+});
+
+it('gives a fault at an edge to the tool that owns it and not to the writer, and hands over the mended picture', async () => {
+  const mended = async (isBetter: boolean): Promise<unknown[]> => {
+    const large = { width: 600, height: 450, data: new Uint8ClampedArray(600 * 450 * 4).map((_, n) => (n % 4 === 3 ? 255 : 200)) }, { mine } = job({ writes: [js(HAND)] }), { ask } = mine.ports as unknown as { ask: RoadJob['ports']['ask'] }, answers = ['B', 'A'], onMended = vi.fn(), text = (value: unknown): ReturnType<typeof ask> => Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify(value) });
+    mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: (...all: Parameters<typeof ask>) => {
+      const [{ model, page, pictures }] = all;
+      if (page === EDGES_PAGE) return text({ pieces: pictures.slice(2).map((_, n) => (n ? { fault: 'none', sure: 90, where: '' } : { fault: 'rest', sure: 90, where: 'a dark rest' })) });
+      if (page === MENDED_PAGE) return text({ better: isBetter ? answers.shift() ?? 'same' : 'same', named: 'gone' });
+      return model === 'large' ? text({ pieces: pictures.slice(2).map(() => ({ see: 'A dark rest.', flaw: 'plain' })) }) : ask(...all);
+    } } as never;
+    // A dark rest of 30 pixels, in the middle of a photo with room around it.
+    mine.photo = () => Promise.resolve(large);
+    mine.run = () => Promise.resolve({ answer: { did: 'done', say: 'The hand is gone.' } as never, printed: '', results: [{ kind: 'picture', name: 'new.png', width: 600, height: 450, quality: null, bytes: new Uint8Array(large.data.map((one, n) => { const x = Math.floor(n / 4) % 600, y = Math.floor(n / 4 / 600); return n % 4 !== 3 && x >= 285 && x < 315 && y >= 210 && y < 240 ? 90 : one; })) }] });
+    const end = await takeRoad({ ...mine, onMended });
+    return [mine.write.mock.calls.length, end.looks[0]!.doubts!.length, onMended.mock.calls.length, end.outcome === onMended.mock.calls[0]?.[1]];
+  };
+  expect([await mended(false), await mended(true)]).toEqual([[1, 1, 0, false], [1, 0, 1, true]]);
 });

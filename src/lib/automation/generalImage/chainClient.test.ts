@@ -134,3 +134,11 @@ it('gives the same question the same key, and another attempt another one', asyn
   expect(await paintKey({ ...paintAsk, hole: paintAsk.hole.map((is) => is * 9), keep: new Uint8Array(W * H) })).toBe(key);
   expect(await paintKey({ ...paintAsk, attempt: 2 })).not.toBe(key);
 });
+
+it('hears over the link that Google refused, and that a price is only a guess', async () => {
+  engine({ [POST]: [[202, {}]], [GET]: [[409, { say: 'Google draws no more pictures for now.', usd: 0, refusal: true }], [409, { say: 'No answer came from Google.', usd: 0.04, guess: true }]] });
+  expect(await over(enginePaint(paintAsk, on)).catch((error: unknown) => error)).toMatchObject({ message: 'Google draws no more pictures for now.', usd: 0, isRefusal: true });
+  const guess: unknown = await over(enginePaint({ ...paintAsk, attempt: 2 }, on)).catch((error: unknown) => error);
+  expect(guess).toMatchObject({ usd: 0.04, isGuess: true });
+  expect(guess).not.toHaveProperty('isRefusal');
+});

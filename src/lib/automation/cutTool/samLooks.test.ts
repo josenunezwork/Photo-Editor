@@ -63,3 +63,11 @@ it('looks for the thing by its name where no box is given, and asks which one wh
   const both = await cutOut({ photo: photoOf(() => false, (x, y) => inside(JAR)(x, y) || inside(two)(x, y)), thing: 'jar', find: seesAll, sam: named([JAR, two]) }, signal);
   expect(both).toMatchObject({ ok: false, say: expect.stringMatching(/^2 things in the photo can be “jar”: \[\d+, \d+, \d+, \d+\], \[\d+/u) as string });
 });
+
+it('gives way to the free finder where SAM took the ground for the thing, though the free cut is not clean either', async () => {
+  const wide = ({ height, width }: Pixels): Uint8Array => Uint8Array.from({ length: width * height }, (_, p) => { const x = p % width / width, y = Math.floor(p / width) / height; return Math.min(x, y, 1 - x, 1 - y) > 0.09 ? 255 : 0; });
+  // It stands a little past the box: a small doubt, against SAM's large one.
+  const got = await made({ photo: photoOf(inside(CARD)), box: { ...ROUND, bottom: CARD.bottom - 6 }, sam: { ...samSays(wide, 0.9), byName: () => Promise.resolve(null) } });
+  expect(got.report.by).toBe('finder');
+  expect(got.report.doubt).toBeGreaterThan(0);
+});

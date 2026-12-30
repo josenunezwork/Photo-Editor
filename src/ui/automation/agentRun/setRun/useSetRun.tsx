@@ -23,7 +23,7 @@ export function useSetRun(targets: () => Parameters<Hears>[1]) {
   }, [isOn, stays]);
   const job = useSyncExternalStore(store?.subscribe ?? never, store?.getState ?? nothing)?.job;
   return {
-    hears: (words: string, hasOtherDrafts: boolean, record: Parameters<Hears>[3]): boolean => (isOn || (job != null && job.projectId === targets().project?.id)) && (parts?.hearsSetRun(words, targets(), hasOtherDrafts, record) ?? false),
+    hears: (words: string, hasOtherDrafts: boolean, record: Parameters<Hears>[3], project = targets().project?.id): boolean => (isOn || (job != null && job.projectId === targets().project?.id)) && (parts?.hearsSetRun(words, targets(), hasOtherDrafts, record, () => targets().project?.id === project) ?? false),
     turn: parts && job && targets().project?.id === job.projectId ? { reply: isNew && job.useView.getState().show === 'card' ? <parts.NewAskCard /> : <parts.SetRunCard job={job} />, strokes: true, undoes: true } : null,
   };
 }

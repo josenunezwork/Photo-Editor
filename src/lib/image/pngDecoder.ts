@@ -13,7 +13,7 @@ export class PngDecodeError extends Error {}
 
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 /** Slicing-by-8 CRC32 tables: 8 x 256 entries; table 0 is the classic byte table. */
-const CRC_TABLES = (() => {
+const CRC_TABLES = /* @__PURE__ */ (() => {
   const tables = new Uint32Array(8 * 256);
   for (let index = 0; index < 256; index += 1) {
     let value = index;

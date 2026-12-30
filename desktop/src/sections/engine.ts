@@ -126,7 +126,7 @@ function nodeSetupDeps(context: SectionContext): EngineSetupDeps {
   };
 }
 
-export function createSection(context: SectionContext, injected?: { readonly setup?: EngineSetupDeps }): DesktopSection {
+export function createSection(context: SectionContext, injected?: { readonly setup?: EngineSetupDeps; readonly isListening?: typeof isListening }): DesktopSection {
   const setupDeps = injected?.setup ?? nodeSetupDeps(context);
   const sandbox = createSandboxControl(setupDeps);
   // Providers only, never a key: what the last start handed the engine.
@@ -145,7 +145,7 @@ export function createSection(context: SectionContext, injected?: { readonly set
       return prepared === null ? null : { env: prepared.env };
     },
     spawn: (command, args, options) => spawn(command, [...args], { ...options, stdio: [...options.stdio] }) as unknown as ChildLike,
-    isListening,
+    isListening: injected?.isListening ?? isListening,
     kill: (pid, signal) => { process.kill(pid, signal); },
     startTimeOf,
     onChange: status => {
