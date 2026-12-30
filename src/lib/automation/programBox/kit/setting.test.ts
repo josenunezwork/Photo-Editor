@@ -180,6 +180,19 @@ it('leaves the shadow of a round thing on the floor, below where it curves up', 
   expect([alpha(70, 285) > 35, alpha(240, 285) > 35]).toEqual([true, true]);
 });
 
+it('levels a whole photo by its faint table edge, not by the leaning side of a lampshade', () => {
+  const lamp = painted(600, 600, (x, y) => (Math.abs(y - 260) < 80 - ((x - 300) / 22) ** 2 && Math.abs(x - 300) < 70 + (y - 180) * 0.1 ? [120, 90, 70, 1] : y > 390 ? [186, 176, 166, 1] : [200, 190, 180, 1])), { cut, turn } = kit();
+  const askew = turn(lamp, 5), from = (askew.width - 400) >> 1, crooked = cut(askew, [from, from, from + 400, from + 400]), level = turn(crooked, -4, { level: true }), middle = level.width >> 1;
+  const edge = (x: number): number => { let y = (level.height >> 1) + 60; while (y < level.height - 1 && pixel(level, x, y)[0]! > 193) y += 1; return y; };
+  expect(Math.abs(edge(middle - 120) - edge(middle + 120))).toBeLessThanOrEqual(2);
+});
+
+it('gives a thing that bulges out above its foot no dark wing beside it', () => {
+  // A ball of yarn, 300 wide in the middle and 200 at its foot.
+  const yarn = painted(300, 300, (x, y) => [40, 110, 130, Number(Math.abs(x - 150) < 150 - Math.max(0, y - 200) / 2)]), shade = kit().shadow(yarn), alpha = (x: number, y: number): number => pixel(shade, x - shade.left, y - shade.top)[3]!;
+  expect([alpha(150, 301) > 60, Math.max(...[265, 275, 285].flatMap((y) => [alpha(12, y), alpha(306, y)])) < 40]).toEqual([true, true]);
+});
+
 it('says how tall a thing may be and stay sharp, sets it just so tall, and names that when more is asked', () => {
   const { stand, tallest } = kit(), pot = { ...painted(140, 200, (x, y) => (x >= 20 && x < 120 && y >= 10 && y < 190 ? [180, 90, 60, 1] : [0, 0, 0, 0])), name: 'the pot' }, most = tallest(pot);
   const at = stand(pot, { centerX: 500, foot: 900, height: most });
