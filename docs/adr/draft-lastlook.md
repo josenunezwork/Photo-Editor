@@ -11,7 +11,11 @@ Status: draft, lane lastlook, 30 December 2026. Decided by the lane, for the ite
 4. A doubt counts when one flaw is plain, or when three are slight. Fine, even steps along a right line are slight. One or two slight flaws are not told: right pictures have them, too.
 5. `askLook/faint.ts` measures one thing without a question: the old color along the edge of a thing that was recolored. A long line of it is told even when nobody sees it.
 
-A doubt goes the way a doubt went before: the writer gets it with its place and may mend twice at most, the mended picture takes the place only when less is found against it, and what stays is told with its place. When the large model gives no answer, the first look stands. A picture that is the same as before is not looked at again.
+A fault at an edge, or a rest or a shadow there, goes to the tool that owns it, and not to a new program of the writer (next part). What is not what they asked for, and what the first look alone found, goes the way it went before: the writer may mend twice at most, and the new picture takes the place only when less is found against it. What stays is told with its place. When the large model gives no answer, the first look stands. A picture that is the same as before is not looked at again.
+
+**Mends** (`askLook/mendPlace.ts`, `askLook/mended.ts`). Old ground at an edge is cleaned out with `cleanEdge`, a color that ran over goes back to the photo, a line of the old color takes the new one, a rest is cleared, a hard shadow is drawn anew. At most three doubts of a picture, two tools each. Only the place changes; a shadow is that of its whole thing. A mend is taken when two things agree: the tool counts at most half of the faulty pixels it counted before, and the large model, which is not told which is which, likes it better in both orders. It also says whether the named fault is gone; if not, the better picture stays and the fault is told all the same. Layers are not mended: only the picture they make together was looked at.
+
+`askRoad/shadowThere.ts` measures whether a shadow lies at the foot of a thing. The one who looks is told, so that a plain shadow is not called missing.
 
 **What is sent.** To the same provider with the same sign-in as before: close pieces of all edges to the small model, up to three of them to the large one. The Send card already names close views of what was cut out and changed.
 
@@ -25,9 +29,13 @@ A doubt goes the way a doubt went before: the writer gets it with its place and 
 | New photos (25 faulty, 20 right), once, code frozen | 10, 2 | 19, 6 |
 | The same, after point 4 got its sentence about steps | 10, 2 | 18, 1 |
 
-The bar was 16 of 20 found and 2 of 20 doubted on pictures kept apart. **It was not reached:** the two honest runs, each the first on its set, gave 15 of 20 with 10 doubted, and 19 of 25 with 6 doubted. The last row has no fresh set behind it. Added for each look at a picture: 0.9 cents on the new photos, 1.1 to 1.2 on the older ones, and 7 to 14 seconds in the middle, more when the provider is slow. A mended picture is looked at again and costs that again.
+The bar was 16 of 20 found and 2 of 20 doubted on pictures kept apart. **It was not reached:** the two honest runs, each the first on its set, gave 15 of 20 with 10 doubted, and 19 of 25 with 6 doubted. The last row had no fresh set behind it.
 
-Mends ran live on two wishes only. In both the fault was found, the writer tried once or twice, and what stayed was told with its place. Neither mend made the place visibly better, and one flattened the texture of a recolored sock. So this change names faults; that it mends them is not shown.
+Then 40 more pictures, 20 faulty and 20 right, for the last wording. They were marked before the look ran, by two who did not know its answers, and it ran once: **11 of 20 found, none of 20 doubted. The bar was missed again, on what is found.** Most of what it missed are cut-outs on a clear ground with one small flaw. To count two slight flaws instead of three finds three more in the two newest sets and doubts five more right ones; that was left as it is.
+
+Added for each look at a picture: 0.9 cents on the new photos, 1.1 to 1.2 on the older ones, and 7 to 14 seconds in the middle, more when the provider is slow. The picture of a new program is looked at again and costs that again.
+
+Mends by a new program ran live on two wishes; neither made the place better. The mends by tools were tried on all 165 pictures of the working half, the half kept apart and the two new sets, wherever the look had a doubt: on 15 faulty pictures a tool had something to try. **3 got better (one fault is gone, two got smaller and are still told), 12 stayed as they were, none got worse.** One right picture with a doubt got slightly better. The tools were made on most of these pictures, so that nothing gets worse on others is not shown: on the way the large model took two mends that were worse, a rim with white bits and a label in the wrong color, and a rule in the tools stops each now. No shadow drawn anew was good enough to be taken. One tool at one place costs about 1 cent for the two questions.
 
 **What it still misses.** Old white ground in small gaps between wires or fringe; a rest that looks like a part of the thing, such as a clear stand; a pale smear; a single slight flaw.
 

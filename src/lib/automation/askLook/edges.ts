@@ -10,7 +10,7 @@ import { quoted } from '@/lib/automation/programBox/seenWords';
 import { isRecord } from '@/lib/guards';
 
 import { evenGround, oldAlong, strengthened } from './faint';
-import type { Doubt, Finished, Looked } from './look';
+import type { Doubt, FaultKind, Finished, Looked } from './look';
 import { madeIn, piecesAlong, piecesOver } from './outline';
 import { beside, placeAt } from './pairs';
 
@@ -60,8 +60,7 @@ Answer with one JSON object and nothing else:
 {"pieces": [{"see": "…", "flaw": "plain" or "slight" or "none"}, … one for each piece, in order]}`;
 
 type Asker = (question: Omit<ModelAsk, 'model'>) => Promise<string | null>;
-type Kind = 'rim' | 'torn' | 'rest' | 'color' | 'shadow' | 'said';
-interface Suspect { readonly box: Box; readonly kind: Kind; readonly where: string; readonly sure: number; /** Of the first look: what they asked for is missing. */ readonly doubt?: Doubt }
+interface Suspect { readonly box: Box; readonly kind: FaultKind | 'said'; readonly where: string; readonly sure: number; /** Of the first look: what they asked for is missing. */ readonly doubt?: Doubt }
 
 /** Of the long side, one piece; how many pieces, and how many go with one question: the engine takes twelve pictures, none over 1000. */
 const SHARE = 1 / 7, MOST_PIECES = 32, AT_ONCE = 8, PIECE = 480, SMALL = 560, BESIDE = 440, HALF = 494, WHOLE = 1000;
@@ -107,7 +106,7 @@ export async function alongEdges(wish: string, finished: Finished, small: Asker)
   const groups = Array.from({ length: Math.ceil(boxes.length / AT_ONCE) }, (_, n) => boxes.slice(n * AT_ONCE, (n + 1) * AT_ONCE)), measured = old ? oldAlong(old, seen) : null;
   const all = await Promise.all(groups.map(async (some): Promise<Suspect[] | null> => {
     const answer = await small({ for: 'result', page: EDGES_PAGE, words: `The person said: ${quoted(wish)}\n\nPicture 1: what they gave. Picture 2: the finished picture. Then ${some.length.toString()} pieces of the finished picture, enlarged${isPair(finished) ? ', each a pair: as given on the left, now on the right' : ''}.`, pictures: [...around(finished, SMALL), ...some.map((box, n) => numbered(pieceOf(finished, box, PIECE), n))] }), said = listIn(answer, 'pieces');
-    return said?.length === some.length ? said.flatMap(({ fault, sure, where }, n) => (KINDS.includes(fault) ? [{ box: some[n]!, kind: fault as Kind, where: textOf(where), sure: numberOf(sure) }] : [])) : null;
+    return said?.length === some.length ? said.flatMap(({ fault, sure, where }, n) => (KINDS.includes(fault) ? [{ box: some[n]!, kind: fault as FaultKind, where: textOf(where), sure: numberOf(sure) }] : [])) : null;
   }));
   if (all.every((one) => one === null)) return null;
   const isOld = measured && measured.count >= OLD.asked.count && measured.share >= OLD.asked.share, isSure = isOld && measured.count >= OLD.sure.count && measured.share >= OLD.sure.share;
@@ -146,7 +145,7 @@ async function decided(wish: string, finished: Finished, suspects: readonly Susp
   const flaws = suspects.flatMap((one, n) => { const { flaw, see } = said[n]!; return flaw === 'plain' || flaw === 'slight' ? [{ one, isPlain: flaw === 'plain', see: textOf(see) || one.where }] : []; });
   // One or two that are hard to see are in right pictures, too, and nobody is bothered for them.
   if (flaws.length < MANY && !flaws.some(({ isPlain, one }) => isPlain || one.sure > 100)) return [];
-  return flaws.map(({ one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(before, now, one.box), why: see, ...(one.doubt?.isMissed ? { isMissed: true as const } : {}) }));
+  return flaws.map(({ one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(before, now, one.box), why: see, ...(one.kind === 'said' ? {} : { kind: one.kind }), ...(one.doubt?.isMissed ? { isMissed: true as const } : {}) }));
 }
 
 /** What the first look found and what lies along the edges, decided by the large model. `pictures`: finished ones of this wish. Without its answer the first look stands. */
@@ -162,6 +161,6 @@ export async function lastLook(wish: string, finished: Finished, first: Promise<
   if (doubts === null) return looked;
   // What was asked for and is missing is not dropped only because there was no room to ask about it.
   const left = said.filter((one) => one.doubt!.isMissed && !asked.includes(one)).map(({ doubt }) => doubt!), line = certain.find(({ sure }) => sure > 100);
-  const all = [...(line && !doubts.length ? [{ place: placeAt(before, now, line.box), why: 'A thin line in the old color is left along the edge of what was recolored.' }] : []), ...doubts, ...left];
+  const all = [...(line && !doubts.length ? [{ place: placeAt(before, now, line.box), kind: 'rim' as const, why: 'A thin line in the old color is left along the edge of what was recolored.' }] : []), ...doubts, ...left];
   return { ...looked, doubts: all.length === 0 && looked.doubts === null && edges === null ? null : all };
 }

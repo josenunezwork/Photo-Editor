@@ -61,7 +61,9 @@ export interface Finished {
   /** Where things and words were laid on it. */
   readonly laid?: readonly Box[];
 }
-export interface Doubt { readonly place: Place | null; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true }
+/** What is wrong at an edge, by the tool that can mend it. */
+export type FaultKind = 'rim' | 'torn' | 'rest' | 'color' | 'shadow';
+export interface Doubt { readonly place: Place | null; /** Only of a fault at an edge, that a tool may mend there (mended.ts). */ readonly kind?: FaultKind; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true }
 export interface Looked { readonly name: string; /** Null when nobody looked: the one asked gave no clear answer. */ readonly doubts: readonly Doubt[] | null; readonly close: Close }
 type Question = Omit<ModelAsk, 'model'>;
 

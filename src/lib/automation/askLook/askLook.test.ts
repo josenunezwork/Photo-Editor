@@ -7,6 +7,7 @@ import { doneNote } from './done';
 import { EDGES_PAGE, lastLook } from './edges';
 import { oldAlong } from './faint';
 import { lookAt, WALK_PAGE } from './look';
+import { mendedAt } from './mended';
 import { pairOf } from './pairs';
 import { signsOf } from './signs';
 import { lookAtTold, toldOf } from './told';
@@ -138,4 +139,15 @@ it('follows all edges, and tells what the large model calls plain: one or two sl
   const small = ({ page, pictures }: { page: string; pictures: readonly Pixels[] }): Promise<string> => Promise.resolve(JSON.stringify(page === EDGES_PAGE ? { pieces: pictures.slice(2).map((_, n) => (n < 2 ? { fault: 'rim', sure: 80 - n, where: 'a green line' } : { fault: 'none', sure: 90, where: '' })) } : { faults: [] }));
   const told = async (flaw: string | null): Promise<readonly unknown[] | null> => (await lastLook('A light ground', finished, first, 1, small, ({ pictures }) => Promise.resolve(flaw && JSON.stringify({ pieces: pictures.slice(2).map((_, n) => ({ see: 'A green line on the right.', flaw: n ? 'none' : flaw })) })))).doubts;
   expect([(await told('plain'))?.length, await told('slight'), await told('none'), await told(null)]).toEqual([1, [], [], []]);
+});
+
+it('takes a mend only when the look likes it better in both orders, changes nothing outside of the place, and tells what is not gone', async () => {
+  const box = { left: 100, top: 100, right: 200, bottom: 200 }, now = drawn(400, 300, (x, y) => (Math.hypot(x - 150, y - 150) < 9 ? RED : x > 300 && y > 200 ? [20, 20, 20, 255] : WALL)), finished = { name: 'a.png', now, before: null, given: null, known: '' };
+  const doubt = { kind: 'rest' as const, why: 'A red dot is left.', place: { box, signs: [], before: null, now } }, looked = { name: 'a.png', doubts: [doubt], close: { places: [], isPair: false, ground: null } };
+  const mended = async (better: readonly string[], named: string): Promise<unknown[]> => {
+    const answers = [...better], end = await mendedAt('Take the dot away', finished, looked, [], () => Promise.resolve(JSON.stringify({ better: answers.shift() ?? 'same', named })));
+    const isIn = (p: number): boolean => { const x = p % 400, y = (p - x) / 400; return x >= box.left && x < box.right && y >= box.top && y < box.bottom; };
+    return [end.now.data[(150 * 400 + 150) * 4 + 1] !== RED[1], end.now.data.every((one, at) => one === now.data[at] || isIn(at >> 2)), end.looked.doubts!.length];
+  };
+  expect([await mended(['B', 'A'], 'gone'), await mended(['B', 'A'], 'left'), await mended(['B', 'B', 'B', 'B'], 'gone'), await mended(['same'], 'left')]).toEqual([[true, true, 0], [true, true, 1], [false, true, 1], [false, true, 1]]);
 });
