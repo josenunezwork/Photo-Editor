@@ -25,17 +25,19 @@ Status: draft, lane setsure, 30 December 2026. Decided by the lane, for the item
 
 So the gain is real where a set has photos on a plain ground, and small elsewhere. What is ready differs by one or two photos from run to run, because the asker answers in other words: three photos of the working sets that were ready before went to the person for that reason alone.
 
-**What a set may take of the memory.** Measured in the Mac app with 20 photos, as Activity Monitor counts it (earlier figures counted shared pages several times). The cut-out model is most of it: 2.9 GB for each copy, against about 0.35 GB for a photo that is being cut out and 1.1 to 1.3 GB for the app at rest. Up to five copies ran, and the page's own stayed for three minutes after its last use. Now there is **one copy for all photos of a set, and it goes four seconds after nobody asks for it**; it loads again from this device in about a second. On a Mac with 96 GB:
+**What a set may take of the memory.** Measured in the Mac app with 20 photos, as Activity Monitor counts it (earlier figures counted shared pages several times). The cut-out model is most of it: 2.9 GB for each copy, against about 0.35 GB for a photo that is being cut out and 1.1 to 1.3 GB for the app at rest. Up to five copies ran, and the page's own stayed for three minutes after its last use. Now there is **one copy for all photos of a set, and it goes four seconds after nobody asks for it**. It loads again from this device in about a second. On a Mac with 96 GB:
 
 | 20 photos | Most memory | While Claude looks | Cutting out | The whole set |
 |---|---|---|---|---|
-| before: 8 at once, 4 copies | 16.9 GB | 13.5 to 15 GB | 31 s | 153 s |
-| now: 3 at once, 1 copy | 6.05 GB | 1.5 to 2.4 GB | 55 s | 133 s |
+| before: 8 at once, 4 copies | 16.9 GB | 13.5 to 15 GB | 31 s | 144 to 153 s |
+| now: 3 at once, 1 copy (three runs) | 5.9 to 6.1 GB | 1.5 to 2.6 GB | 55 s | 133 to 233 s |
 | now on a smaller Mac: 2 at once, 1 copy | 5.8 GB | 1.3 to 2.3 GB | 86 s | 217 s |
+
+The longer runs are those in which Claude found more to mend. All 23 cuts that were made before and now are the same to the byte.
 
 Three at once from 32 GB and 13 cores on, two below that. **A Mac with 16 GB** has room for that beside other apps. **A Mac with 8 GB** did two at once before as well and still does: while photos are cut out it is nearly full and slows down, between that it is not. One at a time would save only 0.35 GB, for the model is the large part; a smaller model would be needed.
 
-The Mac app also checked the model against the processor at every start, because the place that remembers the check refused the app's own address. It is remembered there now for seven days, as in the browser. So in the Mac app the first photo after a start now gets the graphics chip's answer, as every later photo always did; before, that one got the processor's, which the check holds to be the same.
+The Mac app also checked the model against the processor at every start, because the place that remembers the check refused the app's own address. It is remembered there now for seven days, as in the browser. So in the Mac app the first photo after a start now gets the graphics chip's answer, as every later one always did; before, it got the processor's. The cuts were the same to the byte.
 
 **What is sent, paid and kept.** The same kinds of pictures to the same provider with the same sign-in, after the same Send. At most one more small question for each photo that would be left out. Kept cuts of older versions are not used again (`MADE_BY`).
 
