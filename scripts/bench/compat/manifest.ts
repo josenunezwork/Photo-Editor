@@ -1,47 +1,30 @@
-/** Manifest schema for `tests/fixtures/compat/manifest.json`, and its validation. Pure. */
-
 export const COMPAT_CATEGORIES = ['psd', 'heic', 'avif', 'tiff', 'png', 'jpeg', 'webp', 'gif', 'bmp', 'ora', 'jxl', 'dimension', 'broken', 'name-variant'] as const;
 export type CompatCategory = typeof COMPAT_CATEGORIES[number];
 
 export interface ExpectedSample {
   readonly id: string;
-  /** Display coordinates, after EXIF orientation. */
   readonly x: number;
   readonly y: number;
-  /** Expected sRGB 8-bit straight RGBA, mean over the sample window. */
   readonly rgba: readonly [number, number, number, number];
 }
 
-/**
- * What a correct editor does with the file:
- * - `open` (default): opens and exports matching the samples.
- * - `open-or-refuse`: either that, or a safe refusal (a format the editor may legitimately not support).
- * - `refuse`: the file is not a usable image (empty, truncated); only a safe refusal passes.
- */
 export const COMPAT_OUTCOMES = ['open', 'open-or-refuse', 'refuse'] as const;
 export type CompatOutcome = typeof COMPAT_OUTCOMES[number];
 
 export interface OpenExpectation {
   readonly outcome?: 'open' | 'open-or-refuse';
-  /** Display size after orientation. */
   readonly width: number;
   readonly height: number;
   readonly samples: readonly ExpectedSample[];
-  /** CIEDE2000 limit for the RGB of each sample. */
   readonly maxDeltaE: number;
-  /** Max absolute alpha difference (0..255) for each sample. */
   readonly maxAlphaDelta: number;
-  /** True when some sample is not fully opaque. */
   readonly hasAlpha: boolean;
-  /** Layered containers: the fewest layers the opened document may have. */
   readonly minLayers?: number;
-  /** Overrides the chart's sample window half-width (tiny images use 0). */
   readonly sampleRadius?: number;
 }
 
 export interface RefuseExpectation {
   readonly outcome: 'refuse';
-  /** Why the file cannot be opened. */
   readonly why: string;
 }
 
@@ -49,7 +32,6 @@ export interface CompatEntry {
   readonly file: string;
   readonly category: CompatCategory;
   readonly description: string;
-  /** The tool (and writer) that produced the bytes. */
   readonly tool: string;
   readonly expected: OpenExpectation | RefuseExpectation;
 }
@@ -69,7 +51,6 @@ export interface CompatManifest {
 
 const FORBIDDEN_PATH = /holdout|heldout/i;
 
-/** Returns every problem found; an empty list means the manifest is usable. */
 export function validateManifest(value: unknown): string[] {
   const problems: string[] = [];
   const m = value as Partial<CompatManifest> | null;

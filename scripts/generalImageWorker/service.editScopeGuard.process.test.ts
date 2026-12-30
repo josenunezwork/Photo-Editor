@@ -179,7 +179,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(await refused.json()).toMatchObject({ code: 'image-service-failed', kind: 'input', dispatch: 'notSent', reason: 'local-mask-required' });
     expect(f.backend.imageEdit).not.toHaveBeenCalled();
 
-    // Full budget (100) must still be available once the worker records a task-bound whole-photo grant.
     expect((await f.call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-ord', turnId: 0 })).status).toBe(200);
     const admitted = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
@@ -220,7 +219,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     const f = await startFixture();
     expect((await f.call('turn', baseContext('task-retry', false, 300))).status).toBe(200);
 
-    // First attempt is authorized on turn 0 and reaches the provider, which fails notSent.
     expect((await f.call('edit-scope/whole-photo', { version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-retry', turnId: 0 })).status).toBe(200);
     vi.mocked(f.backend.imageEdit).mockRejectedValueOnce(new ImageServiceFailure('rate', 'notSent'));
     const failed = await f.call('image-edit', {
@@ -236,7 +234,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(failed.status).toBe(422);
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
 
-    // Next turn arrives without a fresh grant; an unmasked retry (even with a forged body claim) is refused before the provider!
     expect((await f.call('turn', { ...baseContext('task-retry', false, 300), intentEpoch: 1 })).status).toBe(200);
     const retryRefused = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
@@ -280,7 +277,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     const f = await startFixture();
     expect((await f.call('turn', baseContext('task-resumed-2', false, 200))).status).toBe(200);
 
-    // Flag from task-resumed-1 must NOT authorize task-resumed-2.
     const wrongTask = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-resumed-2',
@@ -295,7 +291,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(wrongTask.status).toBe(422);
     expect(await wrongTask.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
 
-    // Future turnId (> intentEpoch) must also be refused.
     const futureTurn = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: 'task-resumed-2',
@@ -470,7 +465,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect((await f1.call('turn', baseContext(taskA, false))).status).toBe(200);
     expect((await f1.call('turn', baseContext(taskB, false))).status).toBe(200);
 
-    // Record grant for taskA via dedicated authenticated route.
     const grantRes = await f1.call('edit-scope/whole-photo', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: taskA,
@@ -479,7 +473,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(grantRes.status).toBe(200);
     expect(await grantRes.json()).toMatchObject({ taskId: taskA, turnId: 0, grantedBy: 'user-click' });
 
-    // Request for taskA with NO scope claim in body -> allowed (200).
     const allowedA = await f1.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: taskA,
@@ -493,7 +486,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(allowedA.status).toBe(200);
     expect(f1.backend.imageEdit).toHaveBeenCalledTimes(1);
 
-    // Request for different taskB -> refused (422), 0 additional dispatches.
     const refusedB = await f1.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId: taskB,
@@ -508,7 +500,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(await refusedB.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
     expect(f1.backend.imageEdit).toHaveBeenCalledTimes(1);
 
-    // Restart worker -> in-memory grant table is empty, taskA must fail closed (422).
     await service?.close();
     service = null;
     const f2 = await startFixture();
@@ -532,7 +523,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     const f = await startFixture();
     const taskId = 'task-cancel-grant';
 
-    // No active task yet -> grant endpoint refuses (409).
     const beforeTurn = await f.call('edit-scope/whole-photo', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId,
@@ -547,7 +537,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
       turnId: 0,
     })).status).toBe(200);
 
-    // End task -> grant is cleared and subsequent grant/image-edit fails closed.
     expect((await f.call('cancel', { taskId })).status).toBe(200);
     const grantAfterCancel = await f.call('edit-scope/whole-photo', {
       version: GENERAL_IMAGE_PROTOCOL,
@@ -575,7 +564,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     const taskId = 'task-turn-bound';
     expect((await f.call('turn', baseContext(taskId, false, 300))).status).toBe(200);
 
-    // Grant for turn 0 authorizes turn 0.
     expect((await f.call('edit-scope/whole-photo', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId,
@@ -593,7 +581,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     })).status).toBe(200);
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
 
-    // Advance task to turn 1 -> turn-0 grant MUST NOT authorize turn-1 edit.
     expect((await f.call('turn', { ...baseContext(taskId, false, 300), intentEpoch: 1 })).status).toBe(200);
     const turn1WithoutFreshGrant = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
@@ -609,7 +596,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     expect(await turn1WithoutFreshGrant.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
 
-    // At turn 1, requesting a stale turn-0 grant or future turn-2 grant MUST fail with 409.
     expect((await f.call('edit-scope/whole-photo', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId,
@@ -622,7 +608,6 @@ describe('worker last-door edit-scope guard across every caller path', () => {
     })).status).toBe(409);
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
 
-    // A fresh grant naming current turn 1 succeeds and authorizes turn-1 edit.
     expect((await f.call('edit-scope/whole-photo', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId,

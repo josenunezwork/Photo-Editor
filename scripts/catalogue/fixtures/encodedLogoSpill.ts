@@ -1,7 +1,6 @@
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { hash } from '../identity';
 
-// A four-row gap leaves the first product row in the mark's last JPEG block.
 export function encodedLogoSpill(isolated = false, anchor: 'top-left' | 'top-right' = 'top-left') {
   const width = 401, height = 403;
   const image = { width, height, data: new Uint8Array(width * height * 4).fill(255) };

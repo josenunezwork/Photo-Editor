@@ -1,20 +1,4 @@
-/**
- * The capture bank: a private folder of frozen replay captures that the frozen solver can replay as one capture
- * directory (`rehearseFrozenSolver --capture <bank> --only <capture ids>`).
- *
- *   npx vite-node scripts/engine-eval/captureBank.ts add --bank <dir> [--family <name>] [--engine-revision <sha>] <receipt dir>...
- *   npx vite-node scripts/engine-eval/captureBank.ts check <receipt dir>...
- *   npx vite-node scripts/engine-eval/captureBank.ts list --bank <dir> [--head <rev>]
- *
- * `add` copies every capture found in the named receipt directories (a scored run's output root or a live task's
- * `--out`), with each turn's recorded planner reply, and appends it to `manifest.json`. A live task's capture is
- * stamped `imageServicesAllowed` from its receipt when the receipt settles it (see `liveImageServices`). `check` only counts what `add` would take and what has no capture.
- * `list` prints counts by task family, by split and by age in landings. `--bank` falls back to ENGINE_CAPTURE_BANK.
- *
- * Captures are photo-derived, so the bank must sit outside any repository, or inside a path that repository git-ignores. Every path is refused when it, or what
- * it resolves to through symlinks, names held-out data. Receipt directories are named by the caller; the tool reads
- * the receipts in each one's own `runs/` folder and never searches for receipts or photos.
- */
+// npx vite-node scripts/engine-eval/captureBank.ts <add|check|list> --bank <dir> [options] <receipt dir>...
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -36,13 +20,11 @@ export interface CaptureBankEntry {
   readonly captureId: string;
   readonly taskId: string;
   readonly taskFamily: string;
-  /** sha256 of the source photo's decoded RGBA bytes: the same photo is the same value however it was encoded. */
   readonly sourceSha256: string;
   readonly engineRevision: string | null;
   readonly plannerProvider: string | null;
   readonly plannerModel: string | null;
   readonly contractDigest: string | null;
-  /** When the capture was made (the record's own stamp, else the receipt file's time). */
   readonly date: string;
   readonly addedAt: string;
   readonly split: CaptureBankSplit;
@@ -60,7 +42,6 @@ const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value
 const SAFE_SEGMENT = /^[a-zA-Z0-9._-]+$/;
 const RUN_KEY = /^[a-z0-9-]+(?:__r[1-9][0-9]*)?(?:__p[0-9]{2})?$/i;
 
-/** `path` with symlinks resolved in its deepest existing part; the rest (not yet created) is kept as written. */
 async function resolveThroughSymlinks(path: string): Promise<string> {
   let existing = path;
   const rest: string[] = [];
@@ -74,7 +55,6 @@ async function resolveThroughSymlinks(path: string): Promise<string> {
   }
 }
 
-/** True when the repository at `repo` ignores `file` (git check-ignore; a tracked or unignored path is not ignored). */
 async function repositoryIgnores(repo: string, file: string): Promise<boolean> {
   try {
     await execFileAsync('git', ['-C', repo, 'check-ignore', '-q', '--', relative(repo, file)]);
@@ -84,11 +64,6 @@ async function repositoryIgnores(repo: string, file: string): Promise<boolean> {
   }
 }
 
-/**
- * Refuses `dir` (already resolved through symlinks) when any repository around it (a `.git` dir or file at any
- * ancestor) would not ignore every one of `files` (names inside `dir`), so none of them can be committed. Throws
- * `message` on refusal.
- */
 export async function assertRepositoriesIgnore(dir: string, files: readonly string[], message: string): Promise<void> {
   for (let at = dir; ; at = dirname(at)) {
     const marker = await lstat(join(at, '.git')).catch(() => null);
@@ -99,11 +74,6 @@ export async function assertRepositoriesIgnore(dir: string, files: readonly stri
   }
 }
 
-/**
- * A bank directory: development-only, and never inside a repository work tree unless every repository around it
- * git-ignores the bank (so nothing in it can be committed). Symlinks are resolved first, so a link into a repository
- * is judged by where it lands.
- */
 async function bankDirectory(bank: string): Promise<string> {
   const absolute = await assertCaptureDevelopmentPath(bank);
   const real = await resolveThroughSymlinks(absolute);
@@ -134,11 +104,9 @@ export interface ReceiptCapture {
 export interface ReceiptScan {
   readonly receiptDir: string;
   readonly captures: readonly ReceiptCapture[];
-  /** Run keys of receipts that hold no replayable capture. */
   readonly withoutCapture: readonly string[];
 }
 
-/** Reads the receipts in one named receipt directory's `runs/` folder and sorts them by whether they can be banked. */
 export async function scanReceiptDirectory(receiptDir: string): Promise<ReceiptScan> {
   const root = await realpath(await assertCaptureDevelopmentPath(receiptDir));
   await assertCaptureDevelopmentPath(root);
@@ -164,7 +132,6 @@ export async function scanReceiptDirectory(receiptDir: string): Promise<ReceiptS
     }
     captures.push({ runKey, recordPath, record: parsed as ReceiptCapture['record'] });
   }
-  // A live task before captures existed leaves `receipt.json` and no `runs/` folder.
   if (names.length === 0 && await lstat(join(root, 'receipt.json')).then(stat => stat.isFile(), () => false)) withoutCapture.push('receipt');
   return { receiptDir: root, captures, withoutCapture };
 }
@@ -186,13 +153,6 @@ export async function readCaptureBankManifest(bank: string): Promise<CaptureBank
 
 const stringOrNull = (value: unknown): string | null => typeof value === 'string' && value.length > 0 ? value : null;
 
-/**
- * Whether the live task's planner was offered the image service, read from the live task's own `receipt.json` beside
- * `runs/` (only for a `live-task` capture, one task per receipt directory). The receipt's `imageRouteAvailable` is read
- * when the task ended, after any spend, so only two readings are certain: open at the end (it was open at the plan
- * turn), or closed with no image allowance and no image spend (the task never had the service). Anything else is
- * null: the record stays unstamped and the replay keeps its default.
- */
 async function liveImageServices(receiptDir: string, record: ReceiptCapture['record']): Promise<boolean | null> {
   if (record.captureKind !== 'live-task') return null;
   const path = join(receiptDir, 'receipt.json');
@@ -206,15 +166,10 @@ async function liveImageServices(receiptDir: string, record: ReceiptCapture['rec
 
 export interface CaptureBankAddResult {
   readonly added: readonly CaptureBankEntry[];
-  /** Capture ids already in the bank (the same capture named twice). */
   readonly duplicates: readonly string[];
   readonly withoutCapture: readonly string[];
 }
 
-/**
- * Copies every capture in the named receipt directories into the bank and appends them to its manifest. The capture
- * id is a digest of the capture's content, so adding the same receipt twice changes nothing.
- */
 export async function addCapturesToBank(input: {
   readonly bank: string;
   readonly receiptDirs: readonly string[];
@@ -224,7 +179,6 @@ export async function addCapturesToBank(input: {
 }): Promise<CaptureBankAddResult> {
   const bank = await bankDirectory(input.bank);
   if (input.family != null && !SAFE_SEGMENT.test(input.family)) throw new Error('Invalid --family value.');
-  // Every receipt is checked before the first byte is written.
   const scans: ReceiptScan[] = [];
   for (const receiptDir of input.receiptDirs) scans.push(await scanReceiptDirectory(receiptDir));
   await mkdir(join(bank, 'runs'), { recursive: true, mode: 0o700 });
@@ -272,7 +226,6 @@ export async function addCapturesToBank(input: {
       for (const file of files) {
         const target = join(runDir, file.rest);
         await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-        // A clone where the file system has one, so a banked copy of a receipt still on disk costs no space.
         await copyFile(file.from, target, constants.COPYFILE_FICLONE);
       }
       const now = (input.now?.() ?? new Date()).toISOString();
@@ -334,10 +287,6 @@ export interface CaptureBankSummary {
   readonly byContract: Readonly<{ current: number; other: number; unstamped: number }>;
 }
 
-/**
- * Counts by family, split and age. Age is the number of landings on the main line between the capture's engine
- * revision and the head, from `landingsSince`; a capture with no revision, or one git does not know, is "unknown".
- */
 export async function summarizeCaptureBank(
   manifest: CaptureBankManifest,
   landingsSince: (revision: string) => Promise<number | null>,
@@ -381,7 +330,6 @@ export function formatCaptureBankSummary(summary: CaptureBankSummary): string {
   ].join('\n');
 }
 
-/** Landings on the main line between a revision and the head; null when git does not know the revision. */
 export function gitLandingsSince(head: string, cwd: string = process.cwd()): (revision: string) => Promise<number | null> {
   return async revision => {
     if (!/^[0-9a-f]{7,64}$/.test(revision)) return null;

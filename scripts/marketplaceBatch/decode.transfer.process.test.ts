@@ -1,5 +1,3 @@
-// Process test: launches real Chromium. Pins the decoder's pixels and proves the egress rules without request
-// interception.
 import { createHash } from 'node:crypto';
 import { connect } from 'node:net';
 import { chromium } from '@playwright/test';
@@ -28,7 +26,6 @@ function spyLaunch() {
   });
 }
 
-/** 16-bit RGB(A) PNG with a deterministic pattern, built with pngjs. */
 function png16(width: number, height: number): Uint8Array {
   const data = Buffer.alloc(width * height * 8);
   for (let i = 0; i < width * height; i += 1) {
@@ -85,5 +82,4 @@ describe('browser colour decoder egress and pixels (real Chromium)', () => {
   }, 60_000);
 });
 
-// Pinned from main before the proxy change (route handler present).
 const PINNED = { width: 300, height: 200, alphaInput: true, sha256: '6eb11fefcb267030270bc5cbfa0dc6354feb915517e9fb104267f9b6c453f53f' };

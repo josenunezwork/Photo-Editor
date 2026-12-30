@@ -51,8 +51,6 @@ function photo(subject: number | [number, number, number], backdrop = 255) {
 }
 
 function syntheticCmykJpeg(): Buffer {
-  // This 16 × 8 white/cyan test image has EXIF orientation 6 and a synthetic
-  // CMYK-to-Lab LUT that deliberately maps cyan to orange.
   return Buffer.from([
     '/9j/7gAOQWRvYmUAZAAAAAAA/+EAIkV4aWYAAE1NACoAAAAIAAEBEgADAAAAAQAGAAAAAAAA/+IBUElDQ19QUk9GSUxFAAEBAAAB',
     'QAAAAAACEAAAcHJ0ckNNWUtMYWIgB+oAAQABAAAAAAAAYWNzcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA',
@@ -83,8 +81,6 @@ it('measures profiled CMYK without starting a browser and applies the ICC and EX
     expect([...rgba.subarray(0, 4)]).toEqual([255, 255, 255, 255]);
     const orange = (12 * width + 4) * 4;
     const [red, green, blue, alpha] = rgba.subarray(orange, orange + 4);
-    // The cyan node of the synthetic LUT is Lab(63.2, 33.2, 29.3): analytically sRGB (217, 128, 103). The colour
-    // WASM (moxcms) lands on it; LittleCMS's perceptual v2 handling gave about (210, 88, 6).
     expect(red).toBeGreaterThan(190);
     expect(green).toBeGreaterThan(60);
     expect(green).toBeLessThan(140);
@@ -153,7 +149,6 @@ it('measures RGB JPEGs and verifies the encoded PNG without launching Chromium',
     if (!decoded.ok) throw new Error(decoded.reason);
     const digest = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
     expect(digest(bytes)).toBe('aa5d9972fb5fdbd1894895d3248190e57f9b0dc454e418a6232481a3072214a5');
-    // The mozjpeg WASM decode (jpegWasmDecode.ts); GIMPSHOP_JPEG_DECODER=js still gives the jpeg-js pins 3a2081cf… / 1f6f958c….
     expect(digest(decoded.source.rgba)).toBe('bb854b122cfe8e297a1c6de6122c83eeb4685cf50c40e4aaa6c6536c78a3fea5');
     const { result } = await worker({ source, out: root, id: '000001', policy, target: consistency.setTarget([]) });
     expect(result.measurement).toMatchObject(size);
@@ -278,7 +273,6 @@ it('requires review for layout grades, hero or unknown withholds, and measurable
       expect.objectContaining({ metric: 'pixel-size' }),
     ]) }));
     expect(triage.rows).toContainEqual(expect.objectContaining({ photo: 'residual.png', reasons: expect.arrayContaining(['pixel-size']) }));
-    // What was only left alone in light and color never leads: it sends no photo to a person.
     const lines = (await readFile(join(fix, 'run-v1/photos.ndjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as RunPhoto);
     expect(Object.fromEntries(lines.map(line => [line.key, line.code]))).toEqual({ 'retained.png': 'needs-a-look', 'border.png': 'needs-a-look', 'size.png': 'needs-a-look',
       'hero.png': 'wrong-position', 'unknown.png': 'needs-a-look', 'residual.png': 'wrong-size', 'tone.png': null });

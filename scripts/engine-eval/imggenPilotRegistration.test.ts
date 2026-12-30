@@ -12,7 +12,6 @@ function makeRichTestScene(width: number, height: number, noiseAmp = 0): Uint8Ar
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const p = (y * width + x) * 4;
-      // Non-periodic structural landmarks: rails, panel gradient, circles, diagonal bevels.
       const baseR = 115 + Math.round(0.14 * x + 0.09 * y);
       const baseG = 122 + Math.round(0.08 * x + 0.13 * y);
       const baseB = 134 + Math.round(0.11 * x - 0.05 * y);
@@ -22,7 +21,6 @@ function makeRichTestScene(width: number, height: number, noiseAmp = 0): Uint8Ar
       const rivet2 = (x - Math.round(width * 0.82)) ** 2 + (y - Math.round(height * 0.3)) ** 2 <= 144 ? -65 : 0;
       const plaque = x >= Math.round(width * 0.62) && x < Math.round(width * 0.86)
         && y >= Math.round(height * 0.66) && y < Math.round(height * 0.76) ? 45 : 0;
-      // Deterministic pseudo-Gaussian noise when requested.
       let noise = 0;
       if (noiseAmp > 0) {
         const h1 = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
@@ -70,11 +68,6 @@ function paintInsideMask(rgba: Uint8Array, mask: Uint8Array, r: number, g: numbe
   return out;
 }
 
-/**
- * Generates a synthetic provider return of size `(outW, outH)` produced by taking a sub-window
- * or shifted/scaled view of `edited` (`srcW x srcH`) so `cand(kx, ky)` corresponds to source
- * `tx = cx + (mx - cx - dx) / scaleX` where `mx = (kx + 0.5) * srcW / outW - 0.5`.
- */
 function synthesizeProviderOutput(input: Readonly<{
   edited: Uint8Array;
   srcW: number;
@@ -233,7 +226,6 @@ describe('imggenPilotRegistration', () => {
     const ref = makeRichTestScene(w, h);
     const mask = makeCenterMask(w, h);
     const edited = paintInsideMask(ref, mask, 150, 154, 158);
-    // Provider returned 512x512 (1:1) by center-cropping the 4:3 crop horizontally and shifting slightly.
     const aspectCropped = synthesizeProviderOutput({
       edited,
       srcW: w,
@@ -273,7 +265,6 @@ describe('imggenPilotRegistration', () => {
     const ref = makeRichTestScene(w, h);
     const mask = makeCenterMask(w, h);
     const edited = paintInsideMask(ref, mask, 148, 152, 160);
-    // Sub-crop [18, 242) x [10, 234) (224x224) resized to 384x384 => scale = 256/224 = 1.1429.
     const cropScale = 256 / 224;
     const cropShiftX = (128 - 18) * cropScale - 128;
     const cropShiftY = (128 - 10) * cropScale - 128;
@@ -353,7 +344,6 @@ describe('imggenPilotRegistration', () => {
     const mask = makeCenterMask(w, h);
     const edited = paintInsideMask(ref, mask, 145, 148, 152);
 
-    // 1. Rotated 14 degrees.
     const rotated = synthesizeProviderOutput({
       edited,
       srcW: w,
@@ -374,7 +364,6 @@ describe('imggenPilotRegistration', () => {
     expect(rotReg.ok).toBe(false);
     expect(rotReg.reason).toBe('misaligned-candidate');
 
-    // 2. Completely unrelated image (inverted / checkerboard).
     const wrong = new Uint8Array(w * h * 4);
     for (let y = 0; y < h; y += 1) {
       for (let x = 0; x < w; x += 1) {
@@ -398,7 +387,6 @@ describe('imggenPilotRegistration', () => {
     expect(wrongReg.ok).toBe(false);
     expect(wrongReg.reason).toBe('misaligned-candidate');
 
-    // 3. Cropped so that an edge-adjacent editable mask is cut out of bounds.
     const edgeMask = new Uint8Array(w * h * 4);
     for (let y = 10; y < 70; y += 1) {
       for (let x = 10; x < 70; x += 1) {
@@ -480,7 +468,6 @@ describe('imggenPilotRegistration', () => {
   it('uses eroded subject interior as registration anchor on studio-white composites and still rejects rotation', () => {
     const w = 320;
     const h = 256;
-    // Studio-white backdrop with a textured rectangular product in the upper-middle and floor below it.
     const ref = new Uint8Array(w * h * 4);
     const fullAuthorized = new Uint8Array(w * h);
     const anchorExclude = new Uint8Array(w * h);
@@ -511,7 +498,6 @@ describe('imggenPilotRegistration', () => {
       }
     }
 
-    // Relit candidate: EV/CCT relighting on subject + contact shadow on floor + shift (+9, -7 px) + slight zoom.
     const relit = ref.slice();
     for (let y = 0; y < h; y += 1) {
       for (let x = 0; x < w; x += 1) {
@@ -543,7 +529,6 @@ describe('imggenPilotRegistration', () => {
       scaleY: 1.03,
     });
 
-    // Without subject-interior anchoring, the flat studio backdrop has 0 textured anchors -> clean insufficient-anchors rejection.
     const unanchored = registerGeneratedCandidateToCrop({
       candidate: shiftedRelit,
       candidateWidth: 576,
@@ -560,7 +545,6 @@ describe('imggenPilotRegistration', () => {
     expect(unanchored.reasonCode).toBe('insufficient-anchors');
     expect(unanchored.metrics.anchorCount).toBe(0);
 
-    // With eroded subject interior unlocked as registration anchors, alignment recovers shift+scale despite EV/CCT relight.
     const anchored = registerGeneratedCandidateToCrop({
       candidate: shiftedRelit,
       candidateWidth: 576,
@@ -585,7 +569,6 @@ describe('imggenPilotRegistration', () => {
     expect(Math.abs(anchored.metrics.scaleX - 1.03)).toBeLessThan(0.03);
     expect(anchored.metrics.ncc).toBeGreaterThan(0.90);
 
-    // A genuinely rotated composite candidate must STILL be rejected under the composite policy.
     const rotatedRelit = synthesizeProviderOutput({
       edited: relit,
       srcW: w,
@@ -619,12 +602,9 @@ describe('imggenPilotRegistration', () => {
     const mask = makeCenterMask(w, h);
     const edited = paintInsideMask(ref, mask, 150, 155, 160);
 
-    // Construct a geometrically aligned candidate with mild smooth-panel contrast/shading drift
-    // (spatially varying illumination gradient across the frame, high NCC > 0.94, ctx ~13-14):
-    // repair must reject it (preserving broken-rail strictness), while replace and add accept it.
     const smoothDrift = edited.slice();
     for (let y = 0; y < h; y += 1) {
-      const ramp = ((y / h) - 0.5) * 44; // -22 at top to +22 at bottom (~11-13 mean residual after mean offset)
+      const ramp = ((y / h) - 0.5) * 44;
       for (let x = 0; x < w; x += 1) {
         const p = (y * w + x) * 4;
         const vig = (((x / w) - 0.5) ** 2) * 32;
@@ -664,7 +644,6 @@ describe('imggenPilotRegistration', () => {
     expect(replaceReg.reasonCode).toBeNull();
     expect(replaceReg.metrics.taskClass).toBe('replace');
 
-    // Stronger exposure/contrast relighting (1.28x gain + mild ramp): accepted for `add`, rejected for `repair`.
     const relitAdd = edited.slice();
     for (let y = 0; y < h; y += 1) {
       const ramp = ((y / h) - 0.5) * 28;
@@ -701,7 +680,6 @@ describe('imggenPilotRegistration', () => {
     expect(repairOnRelit.ok).toBe(false);
     expect(repairOnRelit.reasonCode).toMatch(/residual-exceeds-ceiling$/u);
 
-    // Rotated candidate under `add` policy must still be rejected cleanly.
     const rotatedAdd = synthesizeProviderOutput({
       edited: relitAdd,
       srcW: w,

@@ -1,12 +1,5 @@
-/**
- * What changed between two flat releases of the same catalogue. Rows are joined by the original's byte hash, never by
- * listing id (`product-N` renumbers when a photo is added) or output path (Method numbers outputs per folder, and the
- * prefix follows the route). Read-only: it trusts each report's recorded hashes and reads no image.
- */
-
 export const CATALOGUE_RELEASE_COMPARE_SCHEMA = 'catalogue-release-compare-v1';
 
-/** The fields of a `catalogue-release-v1` row this comparison reads. */
 interface CompareRow {
   source: string;
   status: 'released' | 'held';
@@ -18,7 +11,6 @@ interface CompareRow {
 }
 interface CompareReport { complete: boolean; rows: CompareRow[]; holdGroups: { reason: string; photos: string[] }[] }
 
-/** Precedence order: the first that applies is the pair's change. */
 export const RELEASE_CHANGES = ['newly-released', 'newly-held', 'route-changed', 'output-changed', 'groups-changed', 'unchanged'] as const;
 export type ReleaseChange = typeof RELEASE_CHANGES[number];
 
@@ -29,7 +21,6 @@ export interface ReleaseComparePhoto {
   renamed?: true;
   a: { source: string; status: CompareRow['status']; route: CompareRow['route'] };
   b: { source: string; status: CompareRow['status']; route: CompareRow['route'] };
-  /** On pairs held on both sides: raw reasons on one side only (they carry per-photo measurements, so they are not a change by themselves). */
   reasonDetail?: { onlyA: string[]; onlyB: string[] };
 }
 
@@ -55,7 +46,6 @@ function releaseReport(value: unknown, side: 'A' | 'B'): CompareReport {
 const order = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((item, i) => item === b[i]);
 
-/** The holdGroups of this report that list the photo, by each report's own grouping. */
 const groupsOf = (report: CompareReport, source: string) => report.holdGroups.filter(group => group.photos.includes(source)).map(group => group.reason).sort(order);
 
 function classify(ra: CompareReport, a: CompareRow, rb: CompareReport, b: CompareRow): ReleaseChange {
@@ -71,13 +61,8 @@ function classify(ra: CompareReport, a: CompareRow, rb: CompareReport, b: Compar
 
 const side = (report: CompareReport) => ({ count: report.rows.length, released: report.rows.filter(row => row.status === 'released').length,
   held: report.rows.filter(row => row.status === 'held').length, complete: report.complete,
-  // A name on a held picture is no change of the release: it is counted, and compared nowhere.
   ...(report.rows.some(row => row.acceptedBy) ? { accepted: report.rows.filter(row => row.acceptedBy).length } : {}) });
 
-/**
- * Compares two `catalogue-release-v1` reports. Inside one byte hash, equal sources pair first, then exactly one leftover
- * on each side pairs as a rename; any other leftovers are ambiguous. Rows with no recorded hash pair only by equal source.
- */
 export function compareCatalogueReleases(reportA: unknown, reportB: unknown) {
   const ra = releaseReport(reportA, 'A'), rb = releaseReport(reportB, 'B');
   const pairs: { a: CompareRow; b: CompareRow; joinedBy: 'bytes' | 'source' }[] = [];
@@ -123,7 +108,6 @@ export function compareCatalogueReleases(reportA: unknown, reportB: unknown) {
 
 export type CatalogueReleaseComparison = ReturnType<typeof compareCatalogueReleases>;
 
-/** The terminal lines: an INCOMPLETE warning first when either side is an unfinished run, totals, the join, then each non-zero change. */
 export function catalogueReleaseCompareText(result: CatalogueReleaseComparison): string[] {
   const lines: string[] = [];
   const unfinished = (['A', 'B'] as const).filter(name => !result[name === 'A' ? 'a' : 'b'].complete);

@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageModelRequest } from '@/lib/automation/generalImage/types';
 
-// Steps no timer can hit reliably: just before a server process is started, and while a turn's own folder is made.
 const hooks = vi.hoisted(() => ({ beforeSpawn: null as null | (() => void), afterChmod: null as null | ((path: string) => Promise<void>) }));
 vi.mock('node:child_process', async original => {
   const real = await original<typeof import('node:child_process')>();
@@ -42,11 +41,6 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 interface Entry { readonly t: 'start' | 'frame'; readonly pid: number; readonly build: string; readonly beside?: readonly number[]; readonly lost?: boolean; readonly method?: string; readonly goals?: readonly string[] }
 
-/**
- * A stand-in `agy` that really runs. Every start records which earlier processes are still there. A `lose` file makes the
- * next process remove its own folder, so its cleanup can never be proved; a `refuse` file refuses the next warm-up session,
- * told from a turn's by its folder.
- */
 async function fakeAgy(options: Readonly<{ initializeDelayMs?: number; warmDelayMs?: number; closeDelayMs?: number; promptDelayMs?: number; keepsSessions?: boolean }> = {}) {
   const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-agy-life-'));
   roots.push(root);
@@ -96,7 +90,6 @@ lines.on('close', () => setTimeout(() => process.exit(0), ${options.closeDelayMs
   return {
     path, profile, entries,
     reinstall: () => install(approved), swap: () => install(other),
-    /** A swap ready to happen in one synchronous step. */
     swapNow: async () => { const next = await place(other); return () => renameSync(next, path); },
     loseNext: () => writeFile(lose, ''), refuseNext: () => writeFile(refuse, ''),
     starts: async (build?: string) => (await entries()).filter(entry => entry.t === 'start' && (build === undefined || entry.build === build)),
@@ -139,7 +132,6 @@ describe('one owner starts, replaces, cleans up and closes the planner process',
       const [started] = await agy.starts();
       expect(alive(started!.pid)).toBe(false);
       expect(closed).toBeInstanceOf(AgyCliCleanupUncertainError);
-      // Asked again, it still says so.
       expect(await outcome(through === 'engine' ? backend.close!() : runner.close())).toBeInstanceOf(AgyCliCleanupUncertainError);
       await warming;
     }
@@ -215,7 +207,6 @@ describe('one owner starts, replaces, cleans up and closes the planner process',
     expect(await agy.starts()).toHaveLength(2);
   });
 
-  // The rules hold for any order of events, so the orders are generated; a failure names its seed and steps.
   const random = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296; };
   const runOrder = async (seed: number) => {
     const next = random(seed), pick = (limit: number) => Math.floor(next() * limit);
@@ -223,8 +214,6 @@ describe('one owner starts, replaces, cleans up and closes the planner process',
     const backend = engine(agy);
     const steps: string[] = [], pending: Promise<unknown>[] = [];
     let sent = 0;
-    // Two in ten orders open with steps that wait for each other, so that on a slow machine too some order has a second
-    // process, two answered requests and an unproved cleanup. Everywhere else the order is left to the clock.
     if (seed % 10 === 1) {
       await agy.refuseNext(); await backend.warmup!();
       for (const name of ['first', 'second']) await backend.propose(request(`${String(seed)}-${name}`), signal());
@@ -250,25 +239,20 @@ describe('one owner starts, replaces, cleans up and closes the planner process',
     const closed = await outcome(backend.close!());
     await Promise.all(pending);
     const entries = await agy.entries(), starts = entries.filter(entry => entry.t === 'start'), told = `seed ${String(seed)}: ${steps.join(' ')}`;
-    // Never two processes, and none left after close.
     expect(starts.filter(entry => entry.beside!.length > 0), told).toEqual([]);
     expect(starts.filter(entry => alive(entry.pid)), told).toEqual([]);
-    // No start after a process whose cleanup cannot be proved.
     const lostAt = starts.findIndex(entry => entry.lost);
     if (lostAt >= 0) expect(starts, told).toHaveLength(lostAt + 1);
-    // No request sent twice, and none to a build that was not approved.
     const prompts = entries.filter(entry => entry.method === 'session/prompt'), goals = prompts.flatMap(entry => [...new Set(entry.goals)]);
     expect(goals, told).toHaveLength(prompts.length);
     expect(new Set(goals).size, told).toBe(goals.length);
     expect(prompts.filter(entry => entry.build !== 'approved'), told).toEqual([]);
-    // Close says so exactly when a cleanup was not proved.
     expect(closed instanceof AgyCliCleanupUncertainError, told).toBe(lostAt >= 0);
     return { starts: starts.length, lost: lostAt >= 0, prompts: prompts.length };
   };
   it('in 40 generated orders of request, warm-up failure, reinstall, swap, failed cleanup and close', async () => {
     const seen: Awaited<ReturnType<typeof runOrder>>[] = [];
     for (let seed = 1; seed <= 40; seed += 5) seen.push(...await Promise.all([0, 1, 2, 3, 4].map(offset => runOrder(seed + offset))));
-    // The orders really reach the cases the rules are about.
     expect(seen.some(order => order.lost)).toBe(true);
     expect(seen.some(order => order.starts > 1)).toBe(true);
     expect(seen.some(order => order.prompts > 1)).toBe(true);

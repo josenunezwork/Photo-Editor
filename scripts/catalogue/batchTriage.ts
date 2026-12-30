@@ -35,16 +35,13 @@ export interface TriageVariant {
   dimensions: Size;
   issues: readonly (Pick<ExceptionRow, 'stage' | 'reason' | 'blocking'> & { evidenceReason?: string })[];
   candidate?: { path: string; sha256: string; detail?: TriageDetail };
-  /** A finished picture that was not released. */
   draft?: true;
 }
 
-/** Puts Accept and Reject on a card. The answer names the exact pictures the card shows. */
 export interface TriageAnswer {
   source: string;
   sourceSha256: string | null;
   pictures: readonly string[];
-  /** The answer already saved for these pictures. */
   saved?: { decision: 'accept' | 'reject'; decidedAt: string };
 }
 
@@ -60,7 +57,6 @@ export interface TriagePhoto {
   feasibilityStatus?: FeasibilityStatus;
   variants?: readonly TriageVariant[];
   status: TriageStatus;
-  /** Not to be used: on a page that has such photos they stand in a group of their own, apart from those that need a look. */
   held?: true;
   holdReason?: CatalogueHoldReason;
   stage: string;
@@ -72,7 +68,6 @@ export interface TriagePhoto {
   durationMs?: number;
   timingsMs?: Readonly<Record<string, number>>;
   answer?: TriageAnswer;
-  /** Another way on for this photo: what it is for, and the command to copy. */
   otherwise?: { summary: string; words: string; command: string };
 }
 
@@ -265,7 +260,6 @@ export function profileSeverity(image: MarketplaceReportImage): number[] {
 export function marketplaceTriage(image: AnsweredImage, root: string, durationMs?: number): TriagePhoto {
   const order = { fail: 0, warn: 1, pass: 2 };
   const worst = [...image.outputs].sort((a, b) => order[a.verdict.overall] - order[b.verdict.overall])[0];
-  // The photo's own answer decides, so that the page, the last line and the run's record count the same photos.
   const held = image.verdict === 'held', status = image.error ? 'failed' : image.verdict === 'pass' ? 'completed' : 'review';
   const codes = image.error ? [image.error] : [...new Set([
     ...(image.segmentation?.reason?.split('; ').filter(Boolean) ?? []),
@@ -373,7 +367,6 @@ async function card(root: string, photo: TriagePhoto, getBrowserDecoder?: () => 
   const tierHtml = photo.tierVerdicts
     ? `<p class="tiers" aria-label="Qualification tiers"><span class="tier tier-${photo.tierVerdicts.marketplaceCard}">Marketplace card: ${photo.tierVerdicts.marketplaceCard === 'pass' ? 'Pass' : 'Held'}</span> <span class="tier tier-${photo.tierVerdicts.strictNative}">Strict native: ${photo.tierVerdicts.strictNative === 'pass' ? 'Pass' : 'Held'}</span></p>`
     : '';
-  // Only pictures this page has verified can be answered about.
   const answerable = photo.answer && variants.length > 0 && variants.every(variant => rendered.get(variant)?.artifactStatus === 'verified');
   const answerHtml = answerable
     ? `<div class="answer" role="group" aria-label="${escape('Your answer for ' + photo.photo)}" data-answer="${escape(JSON.stringify(photo.answer))}"><button type="button" data-decision="accept" aria-pressed="false">Accept</button><button type="button" data-decision="reject" aria-pressed="false">Reject</button><span class="answer-state"></span></div>` : '';
@@ -415,7 +408,6 @@ const ANSWER_STYLE = `.answer{display:flex;flex-wrap:wrap;align-items:center;gap
 `;
 const ANSWER_BAR = `<section id="answers" aria-label="Your answers" hidden><p id="answers-count" aria-live="polite"></p><button type="button" class="export-action" id="save-answers">Save answers</button><div id="answers-next" hidden><p>Your answers are in your downloads. To record them, run:</p><code id="answers-command"></code></div></section>
 `;
-/** The page cannot write into the release folder, so it hands over a file, and keeps a copy in the browser until the sheet is made again. */
 const ANSWER_SCRIPT = `const answerKey = 'release-answers:' + location.pathname;
 const answerCards = [...document.querySelectorAll('[data-answer]')].map(element => ({ element, about: JSON.parse(element.dataset.answer) }));
 const answers = new Map();
@@ -474,7 +466,6 @@ showAnswers();
 `;
 
 export async function writeBatchTriage(root: string, title: string, rows: readonly TriagePhoto[],
-  // `fileStem` names the page and its JSON (`triage` unless a caller asks otherwise); it is never part of the metadata.
   { omitHostPeakRss = false, fileStem = 'triage', names = {}, ...accounting }:
     { providerRequests: number; providerSpend: number; omitHostPeakRss?: boolean; fileStem?: string; names?: Partial<Record<TriageStatus | 'held', string>> }
     = { providerRequests: 0, providerSpend: 0 }): Promise<void> {
@@ -483,7 +474,6 @@ export async function writeBatchTriage(root: string, title: string, rows: readon
   const heldRows = rows.filter(row => row.held).sort(rank);
   const statusGroups = STATUS.flatMap(({ status, name }) => [{ name: names[status] ?? name, status: status as TriageStatus | 'held', rows: rows.filter(row => row.status === status && !row.held).sort(rank) },
     ...(status === 'review' && heldRows.length ? [{ name: names.held ?? 'Held', status: 'held' as const, rows: heldRows }] : [])])
-    // Only a sheet that takes answers has this group, so every other sheet stays as it was.
     .filter(group => group.status !== 'rejected' || group.rows.length);
   const answers = rows.some(row => row.answer);
   const cleanSourceRows = statusGroups.find(group => group.status === 'needs-clean-source')!.rows;

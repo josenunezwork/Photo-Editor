@@ -1,4 +1,3 @@
-/** Exercise delivery admission and verification without opening the worker service. */
 import { createGeneralImageWorkerDeliveryGate } from '@/automationRuntime/generalImage/generalImageWorkerDeliveryGate';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { SAM31_VERSION, SAM31_MODEL_ID, SAM31_CHECKPOINT_SHA256, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';

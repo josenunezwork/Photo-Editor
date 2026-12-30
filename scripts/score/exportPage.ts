@@ -1,4 +1,3 @@
-/** The half of `export.ts` that runs in the page: it makes a picture, saves it with the app's own encoder, and compares. */
 import { encodePixelsToBlob } from '@/lib/export/exportFormats';
 import type { Kind, SETTINGS, SIZES } from './exportCases';
 import { apart, prepare, type Apart } from './exportMeasure';
@@ -8,17 +7,13 @@ interface Pixels { readonly width: number; readonly height: number; readonly dat
 export interface File extends Apart { readonly bytes: number; readonly seconds: number }
 export interface Row {
   readonly size: (typeof SIZES)[number] | number; readonly width: number; readonly height: number; readonly setting: string;
-  /** Null: the app says that it cannot write this. */
   readonly now: File | null;
-  /** What a plain writer makes of the same number: the browser's below 90, full color with standard tables from 90 on. */
   readonly plain: File | null;
-  /** The bytes of the app's own file that is as close to the picture as the plain one, against the plain one. */
   readonly sameLook: number | null;
 }
 
 const sheet = (width: number, height: number) => { const canvas = new OffscreenCanvas(width, height), pen = canvas.getContext('2d', { willReadFrequently: true })!; pen.imageSmoothingQuality = 'high'; return { canvas, pen }; };
 
-/** Even numbers in a fixed order, so every run makes the same picture. */
 function dice(seed: number) { let s = seed; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
 
 function make(photo: ImageBitmap, kind: Kind, longest: number, upscale: boolean): Pixels {
@@ -26,7 +21,7 @@ function make(photo: ImageBitmap, kind: Kind, longest: number, upscale: boolean)
   const scale = longest === Infinity ? 1 : upscale ? longest / native : Math.min(1, longest / native);
   const width = Math.round(photo.width * scale) - (scale === 1 ? 3 : 0), height = Math.round(photo.height * scale) - (scale === 1 ? 3 : 0);
   const { pen } = sheet(width, height), unit = Math.max(width, height) / 100, random = dice(width);
-  // At its own size three pixels off the blocks of its own JPEG, which would else be met again as nobody meets them after an edit.
+  // At 1x scale, offset by 3 px to break alignment with the source JPEG's 8x8 block grid.
   const off = scale === 1 ? 3 : 0;
   pen.drawImage(photo, -off, -off, width + off, height + off);
   const write = (text: string, x: number, y: number, size: number, color: string) => { pen.font = `${String(size)}px Helvetica, Arial, sans-serif`; pen.fillStyle = color; pen.fillText(text, x, y); };
@@ -44,7 +39,6 @@ function make(photo: ImageBitmap, kind: Kind, longest: number, upscale: boolean)
     } else if (kind === 'grain') { const more = (random() + random() + random() - 1.5) * 34; for (let c = 0; c < 3; c += 1) data[at + c] = data[at + c]! + more; }
   }
   if (kind === 'cut-out') {
-    // An oval with an edge a few pixels soft, the way a cut-out has one.
     for (let y = 0, at = 3; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) {
       const far = Math.hypot((x / width - 0.5) / 0.4, (y / height - 0.5) / 0.42);
       data[at] = Math.round(255 * Math.min(1, Math.max(0, (1 - far) * Math.min(width, height) / 8 + 0.5)));
@@ -53,7 +47,6 @@ function make(photo: ImageBitmap, kind: Kind, longest: number, upscale: boolean)
   return { width, height, data: new Uint8Array(data.buffer) };
 }
 
-/** As it is seen on a white page. Reading keeps the numbers of the file: they are sRGB on both sides. */
 async function read(blob: Blob): Promise<Uint8ClampedArray> {
   const bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none' }), { pen } = sheet(bitmap.width, bitmap.height);
   pen.fillStyle = 'white'; pen.fillRect(0, 0, bitmap.width, bitmap.height); pen.drawImage(bitmap, 0, 0); bitmap.close();
@@ -78,7 +71,6 @@ export async function scoreCase({ photo, kind, sizes, settings, sameLook, keep, 
   const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(photo), (letter) => letter.charCodeAt(0))])), rows: Row[] = [], files: { name: string; bytes: string }[] = [];
   for (const size of sizes) {
     const picture = make(bitmap, kind, size === 'full' ? Infinity : size, upscale), { width, height } = picture;
-    // JPEG has no transparency; the others are compared on white too, where a soft edge shows a halo first.
     const flat = await read(await encodePixelsToBlob(picture, { format: 'png' })), known = prepare(flat, width, height), solid: Pixels = { width, height, data: new Uint8Array(flat) };
     const weigh = async (write: () => Promise<Blob>): Promise<File & { blob: Blob }> => { const start = performance.now(), blob = await write(), seconds = (performance.now() - start) / 1000; return { blob, bytes: blob.size, seconds, ...apart(known, await read(blob)) }; };
     for (const setting of settings) {
@@ -88,8 +80,6 @@ export async function scoreCase({ photo, kind, sizes, settings, sameLook, keep, 
       const plain = format === 'jpeg' ? await weigh(() => plainJpeg(solid, quality!)) : null;
       let same: number | null = null;
       if (sameLook && now && plain && quality) {
-        // Straight between two of our own files whose distances lie on both sides, in the logarithm of the bytes; within
-        // two in a hundred they are as close as each other.
         const step = Math.abs(now.all / plain.all - 1) < 0.02 ? 1 : now.all < plain.all ? -0.05 : 0.02;
         let near: File = now, next: File = now;
         for (let at = quality + step; at > 0.3 && at <= 1 && (next.all - plain.all) * step >= 0; at += step) { near = next; next = await mine(Math.min(1, at)); if (next.all === near.all) break; }

@@ -1,17 +1,4 @@
-/**
- * How well the app works out the steps between a photo before and after an edit. A photo is edited by known steps of the
- * app, sometimes cropped or with a thing taken away or another ground, and saved as most programs save it; the found steps
- * on the before are compared with the true ones. No model judges, nothing leaves this computer.
- *   npx vite-node scripts/score/pairs.ts -- --url http://127.0.0.1:5173/ --out <folder>     work + count (40 pairs), last one line of JSON
- *   … --half work | count | pale | fresh | all   one half (or all 68); look at work and pale only
- *   … --only <pattern>         pairs whose photo matches; --steps prints the true and the found steps
- *   … --pages 3                windows side by side
- * Pairs once made in the folder are read from there again. Needs a development server and the demo photos
- * (`GIMPSHOP_FILM_PHOTOS`, see scripts/readme-film/photos.ts).
- *
- * Right, written down before the first run: the found steps on the before come within 2 (mean) and 6 (95 of 100) color
- * steps, Delta E 2000, of the true ones outside the replaced places, with no more than one step too many.
- */
+// npx vite-node scripts/score/pairs.ts -- --url http://127.0.0.1:5173/ --out <folder>
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';

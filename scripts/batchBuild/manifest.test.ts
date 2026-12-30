@@ -125,7 +125,6 @@ it('cleans up around a build it cannot look into, and lists none where another r
   for (const name of ['b', 'c', 'd']) file(`${BUILDS_FOLDER}/${name}/running`, 'a file, not a folder of marks');
   mkdirSync(join(root, BUILDS_FOLDER, 'e'));
   expect(() => pruneBuilds(root)).not.toThrow();
-  // Unknown is not unused.
   expect(['b', 'c', 'd', 'e'].map(name => existsSync(join(root, BUILDS_FOLDER, name)))).toEqual([true, true, true, false]);
   rmSync(join(root, BUILDS_FOLDER), { recursive: true });
   expect(buildFolders(root)).toEqual([]);

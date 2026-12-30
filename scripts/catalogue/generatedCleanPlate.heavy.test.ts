@@ -165,7 +165,6 @@ it('corrects a measured exposure shift on a glyph-shaped patch from a JPEG befor
 }, 180_000);
 
 describe('generatedCleanPlate.hardMask', () => {
-  /** A grey panel with fine grain and a red mark; `paint` adds whatever the case needs before the plate is planned. */
   function photo(width: number, height: number, mark: { x: number; y: number; width: number; height: number },
     paint?: (set: (x: number, y: number, rgba: readonly number[]) => void) => void) {
     const source: Raster = { width, height, data: new Uint8Array(width * height * 4) };
@@ -200,11 +199,9 @@ describe('generatedCleanPlate.hardMask', () => {
       const cases = [
         ['no-hard-mask-window', photo(480, 400, { x: 200, y: 180, width: 80, height: 30 })],
         ['crop-over-half-the-photo', photo(512, 512, { x: 200, y: 240, width: 80, height: 30 })],
-        // A 512 px window on a 700 x 520 photo is 72% of it: most of the photo, not a crop.
         ['crop-over-half-the-photo', photo(700, 520, { x: 300, y: 240, width: 80, height: 30 })],
         ['crop-over-one-megapixel', photo(1600, 1400, { x: 200, y: 200, width: 900, height: 800 })],
         ['no-hard-mask-window', photo(900, 700, mark, set => set(mark.x - 90, mark.y + 20, [170, 170, 170, 120]))],
-        // A bounded brown block that touches the mark's right edge: the mask boundary would cut it.
         ['neighbour-touches-mark', photo(900, 700, mark, set => {
           for (let y = mark.y - 30; y < mark.y + mark.height + 30; y++) for (let x = mark.x + mark.width; x < mark.x + mark.width + 90; x++) set(x, y, [96, 58, 30, 255]);
         })],
@@ -212,7 +209,6 @@ describe('generatedCleanPlate.hardMask', () => {
       for (const [reason, { source, permission }] of cases) {
         const plan = prepareCleanPlate(source, permission)!;
         expect(plan, reason).toMatchObject({ route: 'envelope', envelopeReason: reason, payload: { model: 'gemini-nano-banana-2.1' } });
-        // The fallback is the forced envelope itself, byte for byte.
         const same = prepareCleanPlate(source, permission, { route: 'envelope' })!;
         expect(plan.payload).toEqual(same.payload);
         expect(plan.quote).toBe(same.quote);

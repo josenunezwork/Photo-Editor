@@ -2,23 +2,12 @@ import type { OutlineMapping, PaidOutlineRaster } from '@/lib/automation/general
 import { readPng } from '../marketplaceBatch/sourceGuard';
 import { geminiRegionalSourceJpeg } from './geminiEditInput';
 
-/**
- * Pure request and reply shapes for the paid subject outline (a Nano Banana 3 cutout whose alpha only is used). No
- * network, no key, no clock: the service that sends this body lives elsewhere.
- */
-
-/** Part of every outline cache key; bump it when the carrier, prompt or body changes what the model sees. */
 export const GEMINI_OUTLINE_REVISION = 'outline-v1';
 export const GEMINI_OUTLINE_MODEL = 'gemini-nano-banana-3';
 
 export interface GeminiOutlineCanvas { readonly ratio: string; readonly width: number; readonly height: number }
 
-/**
- * Nano Banana 3 1K canvases (aspect-ratio table of the image generation guide, read 2026-12-08; 3:2 = 1248x832 and
- * 4:5 = 895x1120 confirmed live). DUPLICATE of `NANO_BANANA_3_CANVASES` in `geminiImageService.ts` on the unlanded
- * cx/banana3 branch: once that lands, export the service's table and delete this copy. The test
- * "duplicates the service's Nano Banana 3 table" compares the two whenever the service has one.
- */
+// Intentional duplicate of NANO_BANANA_3_CANVASES in geminiImageService.ts; keep equal until exported and unified.
 export const GEMINI_OUTLINE_NB3_1K_CANVASES: readonly GeminiOutlineCanvas[] = Object.freeze([
   { ratio: '1:1', width: 1024, height: 1024 }, { ratio: '2:3', width: 832, height: 1248 },
   { ratio: '3:2', width: 1248, height: 832 }, { ratio: '3:4', width: 864, height: 1152 },
@@ -29,20 +18,14 @@ export const GEMINI_OUTLINE_NB3_1K_CANVASES: readonly GeminiOutlineCanvas[] = Ob
   { ratio: '1:8', width: 352, height: 2816 }, { ratio: '8:1', width: 2816, height: 352 },
 ].map(canvas => Object.freeze(canvas)));
 
-/** Largest aspect change admitted by stretching; beyond it the photo is padded instead (8%, per the design). */
 export const GEMINI_OUTLINE_MAX_DISTORTION = 0.08;
 
 export interface GeminiOutlinePlan extends OutlineMapping {
   readonly aspectRatio: string;
-  /** `max(r, 1/r) - 1` for r = canvas ratio / source ratio. */
   readonly distortion: number;
 }
 
-/**
- * The nearest Nano Banana 3 1K canvas by aspect ratio. Within 8% the photo is resized to fill it (a slight anisotropic
- * stretch); otherwise it is fitted and the remainder filled by edge replication. Never a flat pad: a uniform band reads
- * to the model as a second backdrop.
- */
+// Never replace edge replication with a flat-colour pad: a uniform band reads to the model as a second backdrop.
 export function planGeminiOutlineCanvas(width: number, height: number): GeminiOutlinePlan {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) throw new Error('planGeminiOutlineCanvas: invalid size.');
   const target = width / height;
@@ -60,10 +43,6 @@ export function planGeminiOutlineCanvas(width: number, height: number): GeminiOu
   return { ...base, mode: 'pad', content: { x: (canvas.width - cw) >> 1, y: (canvas.height - chh) >> 1, width: cw, height: chh } };
 }
 
-/**
- * Renders the canvas that is sent (opaque RGBA): the source resized into `content` (area average when shrinking,
- * bilinear when enlarging), the rest edge-replicated. Memory is the canvas plus two index rows, whatever the photo size.
- */
 export function renderGeminiOutlineCarrier(source: PaidOutlineRaster, plan: OutlineMapping): PaidOutlineRaster {
   const { width: sw, height: sh, rgba } = source;
   if (sw !== plan.sourceWidth || sh !== plan.sourceHeight || rgba.length !== sw * sh * 4) throw new Error('renderGeminiOutlineCarrier: source does not match the plan.');
@@ -111,7 +90,6 @@ export function renderGeminiOutlineCarrier(source: PaidOutlineRaster, plan: Outl
   return { width: W, height: H, rgba: out };
 }
 
-/** The image guide's canvas-aligned cutout prompt, as the probes sent it. */
 export function geminiOutlinePrompt(noun?: string): string {
   const clean = noun?.trim().toLowerCase() ?? '';
   const subject = /^[a-z][a-z -]{0,39}$/.test(clean) ? (clean.startsWith('the ') ? clean : `the ${clean}`) : 'the main product';
@@ -130,10 +108,7 @@ export interface GeminiOutlineBody {
   };
 }
 
-/**
- * One untagged image (the carrier re-encoded as JPEG q92 from decoded pixels, so no metadata leaves) and the prompt.
- * No `max_output_tokens`: Nano Banana 3 rejects it.
- */
+// Re-encode from decoded pixels so no metadata leaves the device; omit max_output_tokens because Nano Banana 3 rejects it.
 export function buildGeminiOutlineBody(input: { readonly carrier: PaidOutlineRaster; readonly plan: GeminiOutlinePlan; readonly noun?: string; readonly model?: string }): GeminiOutlineBody {
   const { carrier, plan } = input;
   if (carrier.width !== plan.canvasWidth || carrier.height !== plan.canvasHeight) throw new Error('buildGeminiOutlineBody: carrier is not the planned canvas.');
@@ -155,7 +130,6 @@ export type GeminiOutlineReply =
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-/** Exactly one PNG image part (Interactions `steps[].content[]`, or legacy `outputs[]`), decoded to straight RGBA. */
 export function parseGeminiOutlineReply(payload: unknown): GeminiOutlineReply {
   const images: { mime: unknown; data: unknown }[] = [];
   const visit = (item: unknown) => {
@@ -178,7 +152,6 @@ export function parseGeminiOutlineReply(payload: unknown): GeminiOutlineReply {
   if (image!.mime !== 'image/png' || typeof image!.data !== 'string') return { status: 'not-png' };
   const bytes = Buffer.from(image!.data, 'base64');
   if (bytes.length < 33 || PNG_SIGNATURE.some((v, i) => bytes[i] !== v)) return { status: 'not-png' };
-  // IHDR colour type: 4 (grey + alpha) and 6 (RGBA) carry alpha; a tRNS chunk can also add it to the others.
   const colourType = bytes[25]!;
   const hasAlphaChannel = colourType === 4 || colourType === 6 || bytes.includes(Buffer.from('tRNS'));
   try {

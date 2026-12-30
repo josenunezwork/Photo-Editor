@@ -1,17 +1,10 @@
-/**
- * Pure browser- and Node-safe scene building blocks shared by `removeScene.ts` and `moveScene.ts`:
- * product photo outlines/holes, deterministic PRNG, smoothstep ramp, and the framed wall sign cutout.
- */
-
 export interface SceneThingSpec {
   readonly photo: string;
   readonly outline: readonly (readonly [number, number])[];
   readonly hole?: readonly (readonly [number, number])[];
-  /** Pale product on pale backdrop: keep polygon directly without chroma culling. */
   readonly alone?: boolean;
 }
 
-/** Outlines traced by eye in native pixels of each product photo; `hole` is what shows through a handle or top strap. */
 export const SCENE_THINGS = {
   mug: {
     photo: 'clay-mug',
@@ -45,7 +38,6 @@ export const SCENE_THINGS = {
 
 export type SceneThingName = keyof typeof SCENE_THINGS;
 
-/** Always the same numbers for the same seed. */
 export function randomFrom(seed: number): () => number {
   let state = seed >>> 0 || 1;
   return () => {
@@ -60,7 +52,6 @@ export const ramp = (v: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-/** Framed sign cutout in premultiplied linear RGBA (`grain` adds slight sensor grain when non-zero). */
 export function makeSignCutout(grain = 0): { readonly width: number; readonly height: number; readonly data: Float32Array; readonly solid: number } {
   const width = 640, height = 420, data = new Float32Array(width * height * 4), rand = grain ? randomFrom(101) : null;
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {

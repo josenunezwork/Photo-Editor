@@ -1,7 +1,3 @@
-/**
- * One small made Photoshop file for each thing a PSD can hold. `picture` is what the file should look like, worked out here
- * from the published formula; a case without one is only compared with the independent reader. No file is a photograph.
- */
 import { writePsdUint8Array, type AdjustmentLayer, type BlendMode, type Layer, type LayerMaskData, type Psd } from 'ag-psd';
 
 import { writeLayeredPsd } from './writers';
@@ -17,7 +13,6 @@ export interface PhotoshopCase {
   readonly name: string;
   readonly area: string;
   readonly bytes: Uint8Array;
-  /** Straight RGBA, 8 bit. */
   readonly picture?: Uint8Array;
 }
 
@@ -28,7 +23,6 @@ const paint = (width: number, height: number, at: Paint): Uint8ClampedArray => {
   return data;
 };
 
-/** Ramps in every channel, so that a wrong curve, a wrong mode and a wrong place all show. */
 const ground: Paint = (x, y) => [clamp(20 + x * 2.3), clamp(235 - y * 3.2), clamp(60 + ((x + y) * 5) % 160), 255];
 const ink: Rgb = [200, 90, 40];
 const box = { left: 24, top: 12, right: 72, bottom: 52 };
@@ -43,13 +37,11 @@ function build(name: string, area: string, children: Layer[], picture?: Paint, m
   const shown = picture ? paint(CASE_WIDTH, CASE_HEIGHT, picture) : undefined;
   const bytes = writePsdUint8Array({
     width: CASE_WIDTH, height: CASE_HEIGHT, colorMode: 3, bitsPerChannel: 8, channels: 3, children,
-    // Without a known picture the file says so in plain gray, which no case looks like.
     imageData: { width: CASE_WIDTH, height: CASE_HEIGHT, data: shown ?? paint(CASE_WIDTH, CASE_HEIGHT, () => [128, 128, 128, 255]) }, ...more,
   }, { noBackground: true, generateThumbnail: false });
   return { name, area, bytes, ...(shown ? { picture: new Uint8Array(shown.buffer) } : {}) };
 }
 
-/** Separable modes on values from 0 to 1: `b` below, `s` above. */
 const MODES: Partial<Record<BlendMode, (b: number, s: number) => number>> = {
   normal: (_b, s) => s,
   darken: Math.min,
@@ -107,13 +99,11 @@ const stops = {
   opacityStops: [{ opacity: 1, location: 0, midpoint: 0.5 }, { opacity: 1, location: 1, midpoint: 0.5 }],
 };
 
-/** A gray ground with a colored box, stored in each color mode: `under` and `over` are one value per channel as the file keeps them. */
 function inMode(name: string, mode: number, depth: 8 | 16, under: readonly number[], over: readonly number[], colorModeData?: Uint8Array): PhotoshopCase {
   const full = depth === 8 ? 255 : 65535;
   const planes = (count: number, values: readonly number[]): number[][] => [...values, full].map((value) => Array.from({ length: count }, () => value));
   const picture = under.map((value, channel) => Array.from({ length: CASE_WIDTH * CASE_HEIGHT }, (_, at) => (inBox(at % CASE_WIDTH, Math.floor(at / CASE_WIDTH)) ? over[channel]! : value)));
   const width = box.right - box.left, height = box.bottom - box.top;
-  // Photoshop allows no layers in Indexed and Multichannel.
   const layers = mode === 2 || mode === 7 ? [] : [
     { name: 'Ground', left: 0, top: 0, width: CASE_WIDTH, height: CASE_HEIGHT, planes: planes(CASE_WIDTH * CASE_HEIGHT, under) },
     { name: 'Box', left: box.left, top: box.top, width, height, planes: planes(width * height, over) },
@@ -194,7 +184,7 @@ export function photoshopCases(): PhotoshopCase[] {
     (x, y) => (inBox(x, y) ? [...ink, 255] : inBox(x - 6, y) ? mix(ground(x, y), [0, 0, 0], 0.6) : ground(x, y)));
   effect('drop-shadow-spread', { dropShadow: [{ ...shade, angle: 120, distance: px(6), size: px(6), choke: px(50), useGlobalLight: false }] });
   effect('inner-shadow', { innerShadow: [{ ...shade, angle: 120, distance: px(5), size: px(5), choke: px(0), useGlobalLight: false }] });
-  // ag-psd writes the technique, but its type for this effect does not know it.
+  // ag-psd writes the technique property at runtime, but its TypeScript type for outerGlow omits it.
   effect('outer-glow', { outerGlow: { enabled: true, present: true, blendMode: 'screen', color: { r: 255, g: 255, b: 190 }, opacity: 0.75, size: px(8), choke: px(0), range: 0.5, ...{ technique: 'softer' } } });
   effect('stroke', { stroke: [{ enabled: true, present: true, position: 'outside', fillType: 'color', blendMode: 'normal', opacity: 1, size: px(4), color: { r: 250, g: 240, b: 20 } }] });
   effect('color-overlay', { solidFill: [{ enabled: true, present: true, blendMode: 'normal', color: { r: 30, g: 160, b: 90 }, opacity: 1 }] });

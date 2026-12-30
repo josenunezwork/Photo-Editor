@@ -39,7 +39,6 @@ export interface WorkerSceneModelSegmenter {
   readonly failed?: boolean;
 }
 
-// The delivery gate's protection prompts (and the bare legacy face) keep every score so a weak person is seen.
 const PROTECTION_TEXTS: ReadonlySet<string> = new Set([...GENERAL_IMAGE_LAYER_PROGRAM_PROTECTED_PROMPTS, 'face']);
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -100,7 +99,6 @@ async function detectGlassPaneBank(
   }
 }
 
-/** One remembered mask: its metadata (alpha emptied, key order kept) and the gzip'd alpha bytes. */
 interface PackedSceneMask {
   readonly shape: SceneRawSegmentMask;
   readonly packed: Uint8Array;
@@ -114,23 +112,8 @@ interface SceneSamMemoEntry {
 
 const EMPTY_ALPHA = new Uint8Array(0);
 
-/**
- * Remembers completed SAM answers by (source sha, size, mode, prompt) so a task that asks the same question again
- * (live runs repeated identical queries 3-6 times, up to 23 calls per photo) reuses the answer. In the service, raw
- * text detections are already cached (`Sam31TextCache`); this memo also covers box and point questions, and skips the
- * decode and `cleanSamMask` work on every repeat. SAM decodes the same
- * cached image embedding for the same prompt, so a remembered answer is the answer a repeat call would give.
- * Only completed searches are kept (an empty search included); failures, aborts and mismatched replies are not.
- * Bounded by retained packed bytes; least recently used answers go first. The entry cap is only a backstop for empty
- * answers, which pack to 0 bytes: a 64-entry cap held about 0.5 MB of the 32 MB budget (64 full-size answers), so one
- * photo with many part questions evicted answers the budget could keep. At about 8 KB a full-size answer, the budget
- * holds about 4,000 before the 16,384-entry backstop. Callers get their own copies of the mask bytes, so a caller that
- * edits a mask cannot change a later answer.
- *
- * Masks are held gzip'd at level 1, as `Sam31TextCache` holds them: a 1536x1024 blob mask packs to about 10 KB and
- * unpacks in about 0.3 ms, against 1.5 MB raw (about twenty masks fitted the old raw 32 MB budget) or 192 KB and
- * about 1 ms for one bit per pixel, which would also lose the non-0/255 values a guarded (uncleaned) mask keeps.
- */
+// The 16,384-entry cap only backstops 0-byte empty answers (32 MB holds ~4,000 packed masks).
+// Gzip level 1 preserves non-0/255 values in guarded uncleaned masks that 1-bit packing would lose.
 export class SceneSamMemo {
   private readonly entries = new Map<string, SceneSamMemoEntry>();
   private bytes = 0;
@@ -147,10 +130,8 @@ export class SceneSamMemo {
   }
 
   get size(): number { return this.entries.size; }
-  /** Packed bytes held, the quantity `maxBytes` bounds. */
   get retainedBytes(): number { return this.bytes; }
 
-  /** Whether an answer is held, without counting a hit or a miss or touching recency. */
   has(key: string): boolean { return this.entries.has(key); }
 
   get(key: string): readonly SceneRawSegmentMask[] | undefined {
@@ -168,7 +149,7 @@ export class SceneSamMemo {
     if (this.maxEntries < 1) return;
     const packed = masks.map((mask): PackedSceneMask => ({
       shape: Object.freeze({ ...mask, alpha: EMPTY_ALPHA }),
-      // Exact-size copy: gzipSync returns a slice of a 16 KB+ zlib chunk, and the budget must count what is pinned.
+      // Copy to an exact-size Uint8Array: Node's gzipSync returns a slice of a 16 KB+ zlib slab that would otherwise stay pinned in memory.
       packed: Uint8Array.from(gzipSync(mask.alpha, { level: 1 })),
       length: mask.alpha.byteLength,
     }));
@@ -202,13 +183,6 @@ function unpackMasks(masks: readonly PackedSceneMask[]): readonly SceneRawSegmen
   return Object.freeze(out);
 }
 
-/**
- * Sources the scene-query route has received in full and checked against their digest, so a later question about the
- * same photo can name it by `sourceSha256` instead of sending its pixels again. A digest is only stored after the
- * route recomputed it from the pixels, so a reference always resolves to the photo that digest was checked against.
- * Lives as long as the `SceneSamMemo` beside it (the service's lifetime); bounded by base64 characters held and by
- * entry count, least recently used first. A reference it does not hold is answered with a named miss, never a guess.
- */
 export class SceneSamSourceStore {
   private readonly entries = new Map<string, GeneralImagePixels>();
   private chars = 0;
@@ -220,7 +194,6 @@ export class SceneSamSourceStore {
   get size(): number { return this.entries.size; }
   get retainedChars(): number { return this.chars; }
 
-  /** Call only with a source whose digest the caller has just recomputed and compared. */
   set(sourceSha256: string, source: GeneralImagePixels): void {
     const chars = source.rgbaBase64.length;
     if (this.maxEntries < 1 || chars > this.maxChars) return;
@@ -245,13 +218,11 @@ export class SceneSamSourceStore {
   }
 }
 
-/** One scene SAM question, as the scene-query route and `SceneModelTools` ask it. */
 export type SceneSamQuestion =
   | { readonly mode: 'text'; readonly text: string }
   | { readonly mode: 'box'; readonly box: SceneNormalizedBox }
   | { readonly mode: 'points'; readonly prompt: ScenePointPrompt };
 
-/** The memo key the worker tools use for this question, or null when the tools would refuse it before SAM. */
 export function sceneSamMemoKey(
   sourceSha256: string, width: number, height: number, question: SceneSamQuestion,
 ): string | null {
@@ -261,10 +232,6 @@ export function sceneSamMemoKey(
   return parsed ? SceneSamMemo.key(sourceSha256, width, height, 'points', pointPromptKey(parsed)) : null;
 }
 
-/**
- * The remembered answer to `question`, or undefined when the memo does not hold it. Needs no segmenter and no slot,
- * so the service can answer a repeat before queueing for the native slot. The caller checks the source digest first.
- */
 export function rememberedSceneSamAnswer(
   memo: SceneSamMemo, source: Pick<GeneralImagePixels, 'width' | 'height'>, sourceSha256: string, question: SceneSamQuestion,
 ): readonly SceneRawSegmentMask[] | undefined {
@@ -279,16 +246,10 @@ const gridBox = (box: SceneNormalizedBox): [[number, number], [number, number]] 
   [box.right / SCENE_MODEL_GRID, box.bottom / SCENE_MODEL_GRID],
 ];
 
-
-/**
- * Adapts the local worker's SAM 3.1 runner and pane-lattice counter to `SceneModelTools`
- * so lazy Tier-1 `PartQuery` grounding shares one cached `SceneModel` per revision.
- */
 export function createWorkerSceneModelTools(
   source: GeneralImagePixels,
   sourceSha256: string,
   segmenter: WorkerSceneModelSegmenter | undefined,
-  // A long-lived service passes one memo for all requests; otherwise the memo lives as long as these tools.
   memo: SceneSamMemo = new SceneSamMemo(),
 ): SceneModelTools {
   if (!segmenter || segmenter.failed === true) return Object.freeze({});
@@ -299,7 +260,6 @@ export function createWorkerSceneModelTools(
     response: Sam31Response,
     expectedMode: 'text' | 'interactive',
     expectedScoreKind: 'predicted-iou' | 'detector-confidence',
-    // Weak 0.50-0.79 detections cross the transport so the scene model can admit them only with corroboration.
     minScore: number = SAM_NAME_CHECK_MIN_SCORE,
   ): readonly SceneRawSegmentMask[] | null => {
     if (response.version !== SAM31_VERSION || response.mode !== expectedMode
@@ -324,7 +284,6 @@ export function createWorkerSceneModelTools(
         scoreKind: raw.scoreKind,
       }));
     }
-    // A completed search with nothing above the floor is [], never null (null means the worker failed).
     return Object.freeze(out);
   };
 
@@ -333,7 +292,6 @@ export function createWorkerSceneModelTools(
     signal: AbortSignal,
     run: () => Promise<readonly SceneRawSegmentMask[] | null>,
   ): Promise<readonly SceneRawSegmentMask[] | null> => {
-    // An aborted call fails exactly as the segmenter would have failed it.
     if (signal.aborted) return null;
     const key = sceneSamMemoKey(sourceSha256, source.width, source.height, question);
     if (key === null) return null;
@@ -361,7 +319,7 @@ export function createWorkerSceneModelTools(
     const response = await segmenter.segment({
       version: SAM31_VERSION, requestId, source: samSource, mode: 'text', text,
     }, signal).catch(() => null);
-    // Protection needs to distinguish a weak person detection from a completed empty search.
+    // Protection prompts use score floor 0 so weak person detections are never conflated with a completed empty search.
     const floor = PROTECTION_TEXTS.has(text) ? 0 : SAM_NAME_CHECK_MIN_SCORE;
     return response?.requestId === requestId ? parseMasks(response, 'text', 'detector-confidence', floor) : null;
   });
@@ -373,7 +331,6 @@ export function createWorkerSceneModelTools(
       },
     } : {}),
     segmentText,
-    // The label is a description only; SAM's interactive decoder does not read it, so it is not part of the memo key.
     segmentBox: async (box: SceneNormalizedBox, _label: string | undefined, signal: AbortSignal) =>
       remembered({ mode: 'box', box }, signal, () => interactive('scene-box', {
         foreground: [], background: [], box: gridBox(box),
@@ -391,7 +348,6 @@ export function createWorkerSceneModelTools(
   });
 }
 
-/** Worker-side SceneModel cache keyed by (documentRevision, sourceSha256). */
 export const workerSceneModelCache = new SceneModelCache();
 
 export function resolveWorkerSceneModel(options: {

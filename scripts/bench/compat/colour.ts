@@ -1,9 +1,3 @@
-/**
- * Colour math for the compatibility corpus: sRGB transfer, RGB<->XYZ matrices for the wide-gamut
- * spaces the corpus embeds, CIELAB and CIEDE2000. Pure; shared by the generator (to encode the
- * procedural chart into each file's colour space) and by the scorer (to compare decoded samples).
- */
-
 export type Rgb = readonly [number, number, number];
 export type Mat3 = readonly [number, number, number, number, number, number, number, number, number];
 
@@ -48,7 +42,6 @@ export function invert(m: Mat3): Mat3 {
   ];
 }
 
-/** RGB->XYZ matrix from xy chromaticities and a white point (XYZ, Y=1). */
 export function rgbToXyzMatrix(primaries: readonly [number, number][], white: Rgb): Mat3 {
   const cols = primaries.map(([x, y]) => [x / y, 1, (1 - x - y) / y] as const);
   const P: Mat3 = [cols[0]![0], cols[1]![0], cols[2]![0], cols[0]![1], cols[1]![1], cols[2]![1], cols[0]![2], cols[1]![2], cols[2]![2]];
@@ -58,7 +51,6 @@ export function rgbToXyzMatrix(primaries: readonly [number, number][], white: Rg
 
 const BRADFORD: Mat3 = [0.8951, 0.2664, -0.1614, -0.7502, 1.7135, 0.0367, 0.0389, -0.0685, 1.0296];
 
-/** Bradford chromatic adaptation matrix from one white to another. */
 export function adapt(from: Rgb, to: Rgb): Mat3 {
   const s = mul(BRADFORD, from);
   const d = mul(BRADFORD, to);
@@ -71,7 +63,6 @@ export interface RgbSpace {
   readonly description: string;
   readonly primaries: readonly [number, number][];
   readonly white: Rgb;
-  /** Pure gamma exponent, or 'srgb' for the piecewise sRGB curve. */
   readonly trc: number | 'srgb';
 }
 
@@ -88,16 +79,10 @@ function encodeTrc(space: RgbSpace, v: number): number {
   return space.trc === 'srgb' ? linearToSrgb(c) : Math.pow(c, 1 / space.trc);
 }
 
-/** XYZ (D50 PCS) of the space's linear RGB, for writing an ICC profile's colorant tags. */
 export function spaceToD50Matrix(space: RgbSpace): Mat3 {
   return matMul(adapt(space.white, D50), rgbToXyzMatrix(space.primaries, space.white));
 }
 
-/**
- * Re-expresses an sRGB-encoded colour (0..1) in `space`'s encoding, through a D50 PCS exactly as an
- * ICC matrix/TRC transform does, so a colour-managed decoder that honours the embedded profile
- * returns the original sRGB value.
- */
 export function srgbToSpace(rgb: Rgb, space: RgbSpace): Rgb {
   if (space.id === 'srgb') return rgb;
   const lin: Rgb = [srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2])];
@@ -106,7 +91,6 @@ export function srgbToSpace(rgb: Rgb, space: RgbSpace): Rgb {
   return [encodeTrc(space, target[0]), encodeTrc(space, target[1]), encodeTrc(space, target[2])];
 }
 
-/** CIELAB (D65 reference white) of an 8-bit sRGB colour. */
 export function srgb8ToLab(rgb: Rgb): Rgb {
   const lin: Rgb = [srgbToLinear(rgb[0] / 255), srgbToLinear(rgb[1] / 255), srgbToLinear(rgb[2] / 255)];
   const xyz = mul(rgbToXyzMatrix(SPACES.srgb.primaries, D65), lin);
@@ -117,7 +101,6 @@ export function srgb8ToLab(rgb: Rgb): Rgb {
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
 }
 
-/** CIEDE2000 colour difference between two CIELAB colours (kL = kC = kH = 1). */
 export function deltaE2000(lab1: Rgb, lab2: Rgb): number {
   const [L1, a1, b1] = lab1;
   const [L2, a2, b2] = lab2;
@@ -174,7 +157,6 @@ const s15 = (v: number) => Math.round(v * 65536);
 
 function iccText(version: 2 | 4, type: 'desc' | 'cprt', value: string): Uint8Array {
   if (version === 4) {
-    // multiLocalizedUnicodeType with one en-US record (UTF-16BE).
     const out = new Uint8Array(28 + value.length * 2);
     const dv = new DataView(out.buffer);
     out.set([0x6d, 0x6c, 0x75, 0x63], 0);
@@ -192,7 +174,6 @@ function iccText(version: 2 | 4, type: 'desc' | 'cprt', value: string): Uint8Arr
     for (let i = 0; i < value.length; i += 1) out[8 + i] = value.charCodeAt(i);
     return out;
   }
-  // textDescriptionType: ASCII count+string, then empty Unicode and ScriptCode records.
   const ascii = value.length + 1;
   const out = new Uint8Array(12 + ascii + 4 + 4 + 2 + 1 + 67);
   const dv = new DataView(out.buffer);
@@ -212,7 +193,6 @@ function iccXyz(v: Rgb): Uint8Array {
   return out;
 }
 
-/** v2: curveType (a gamma, or a 1024-entry sRGB table). v4: parametricCurveType (function 0 or 3). */
 function iccCurve(version: 2 | 4, trc: number | 'srgb'): Uint8Array {
   if (version === 4) {
     const params = trc === 'srgb' ? [2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045] : [trc];
@@ -274,11 +254,6 @@ function assembleIcc(version: 2 | 4, colourSpace: 'RGB ' | 'GRAY', tags: readonl
   return out;
 }
 
-/**
- * A minimal matrix/TRC display profile for `space`, written from the colour math above: ICC v2.1
- * (curveType, textDescriptionType) by default, or ICC v4.3 (parametricCurveType, mluc text and a
- * chad tag) with `{ version: 4 }`.
- */
 export function buildIccProfile(space: RgbSpace, opts: { readonly version?: 2 | 4 } = {}): Uint8Array {
   const version = opts.version ?? 2;
   const m = spaceToD50Matrix(space);
@@ -307,10 +282,9 @@ export function buildIccProfile(space: RgbSpace, opts: { readonly version?: 2 | 
   return assembleIcc(version, 'RGB ', tags);
 }
 
-/** The u8Fixed8 gamma a v2 curveType stores for 2.2: what a decoder honouring a "gamma 2.2" grey profile applies. */
+// ICC v2 curveType stores gamma 2.2 as u8Fixed8 (563 / 256); decoders honouring a gamma 2.2 grey profile apply this exact value.
 export const GREY_GAMMA_22 = 563 / 256;
 
-/** A minimal ICC v2.1 grey display profile (kTRC = pure `gamma`, D50 white). */
 export function buildGreyIccProfile(gamma: number, description: string): Uint8Array {
   return assembleIcc(2, 'GRAY', [
     { sig: 'desc', data: iccText(2, 'desc', description) },

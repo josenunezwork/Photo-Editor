@@ -1,5 +1,3 @@
-/** Separate mandatory qualification checks for the catalogue shop-ready rubric. */
-
 export const REQUIRED_PILOT_IDS = [
   'v2-catalogue-mask-0180',
   'v2-catalogue-mask-0083',

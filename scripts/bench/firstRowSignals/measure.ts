@@ -32,11 +32,10 @@ export const SETS_COUNT = 20;
 export const SET_SIZE = 150;
 export const PLANTED_PER_SET = 6;
 export const FIRST_ROW_SIZE = 15;
-export const TOTAL_PLANTED = SETS_COUNT * PLANTED_PER_SET; // 120
-export const PASS_BAR_HITS = 72; // 60% of 120
+export const TOTAL_PLANTED = SETS_COUNT * PLANTED_PER_SET;
+export const PASS_BAR_HITS = 72;
 export const PASS_BAR_CI95_LOW = 0.4;
 
-/** Two-sided 95% Wilson score interval for k successes in n trials. */
 export function wilsonCi95(k: number, n: number): { readonly low: number; readonly high: number } {
   if (n <= 0) return { low: 0, high: 0 };
   const z = 1.959963984540054;
@@ -79,11 +78,6 @@ const angleDiff = (a: number, b: number): number => {
   return d > 180 ? 360 - d : d;
 };
 
-/**
- * Ranks rows using `summarizeCatalogueSetMetrics` robust limits: computes each row's maximum distance divided by
- * its robust limit across all measured metrics (values > 1 are flagged outliers; categorical shadow-style mismatch
- * adds 2.0 so flagged rows always precede unflagged ones).
- */
 export function rankBySetOutlier(rows: readonly { readonly id: number; readonly rowMetrics: CatalogueSetRowMetrics }[]): {
   readonly order: readonly number[];
   readonly flaggedOrder: readonly number[];
@@ -209,7 +203,6 @@ export async function runFirstRowSignalsExperiment(
     };
   });
 
-  // Select 120 uncaught planted items deterministically across all uncaught kinds so every uncaught kind is represented.
   const rand = mulberry32(0xe7f17570);
   const byKind = new Map<DefectKindId, UncaughtPlantedRecord[]>();
   for (const rec of uncaughtRecords) {
@@ -222,14 +215,12 @@ export async function runFirstRowSignalsExperiment(
     throw new Error('No uncaught planted defects available for E7.');
   }
 
-  // Round-robin pick 120 uncaught planted records (sampled randomly within each kind) so no single kind dominates artificially.
   const chosenUncaught: UncaughtPlantedRecord[] = [];
   for (let i = 0; i < TOTAL_PLANTED; i += 1) {
     const kind = availableKinds[i % availableKinds.length]!;
     const pool = byKind.get(kind)!;
     chosenUncaught.push(pool[Math.floor(rand() * pool.length)]!);
   }
-  // Shuffle the 120 chosen records before slicing into 20 sets of 6.
   for (let i = chosenUncaught.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rand() * (i + 1));
     const tmp = chosenUncaught[i]!;
@@ -237,7 +228,6 @@ export async function runFirstRowSignalsExperiment(
     chosenUncaught[j] = tmp;
   }
 
-  // Render and measure each chosen uncaught planted record once (caching identical parameter JSON).
   const plantedCache = new Map<string, MeasuredItem>();
   const plantedItems: MeasuredItem[] = [];
   for (let i = 0; i < chosenUncaught.length; i += 1) {
@@ -287,7 +277,6 @@ export async function runFirstRowSignalsExperiment(
       items.push({ id: SET_SIZE - PLANTED_PER_SET + i, item: planted });
       byKindTotal[planted.kind!] = (byKindTotal[planted.kind!] ?? 0) + 1;
     }
-    // Fisher-Yates shuffle so unflagged tie-breaking is strictly uniform chance (10%).
     for (let i = items.length - 1; i > 0; i -= 1) {
       const j = Math.floor(rand() * (i + 1));
       const tmp = items[i]!;
@@ -296,7 +285,6 @@ export async function runFirstRowSignalsExperiment(
     }
     const byId = new Map(items.map(entry => [entry.id, entry.item]));
 
-    // 1. Set-outlier ordering (measureCatalogueSetRow + robust limit).
     const setOutlier = rankBySetOutlier(items.map(e => ({ id: e.id, rowMetrics: e.item.setRow })));
     totalFlaggedSetOutlier += setOutlier.flaggedCount;
     for (const id of setOutlier.order.slice(0, FIRST_ROW_SIZE)) {
@@ -314,7 +302,6 @@ export async function runFirstRowSignalsExperiment(
       }
     }
 
-    // 2. Most Different First (measureResult + rankResults).
     const diffRank = rankResults(items.map(e => ({ key: e.id, metrics: e.item.diffMetrics })));
     totalFlaggedMostDifferent += diffRank.flagged;
     for (const id of diffRank.order.slice(0, FIRST_ROW_SIZE)) {

@@ -1,17 +1,13 @@
-/** What happened to each held photo of a release, for the person or program that reads the end of the run and not the report. */
 import { LIFESTYLE_SOURCE_HOLD, LOOSE_PIECE_HOLD } from './lifestyleSource';
 import type { ReleasePersonReading } from './releasePersonCheck';
 
 interface HeldRow {
   readonly source: string; readonly status: string; readonly reasons: readonly string[];
-  /** What the last stage found. Prepare's guesses stand beside it in `reasons`, also where this stage found otherwise. */
   readonly methodReasons?: readonly string[];
   readonly draft?: { readonly stage?: string; readonly outputs: readonly { readonly path: string }[] }; readonly personCheck?: ReleasePersonReading;
 }
-/** More photos than this are left to the report. */
 const MOST = 20;
 
-/** The first that fits is said: what makes the photo unusable stands before what only spoils the draft. */
 const WORDS: readonly (readonly [RegExp, string])[] = [
   [/unable to decode image|could not be decoded|could-not-be-decoded|decode-failed/iu, 'The file cannot be read as a picture. It may be damaged: ask for it again.'],
   [/worker lost|timed out/iu, 'The program stopped on this photo. Run the same command again.'],
@@ -39,7 +35,6 @@ const WORDS: readonly (readonly [RegExp, string])[] = [
   [/^qualification:framing/u, 'The product did not pass the framing check.'],
 ];
 
-/** Short labels (no trailing period) for review cards and filter pills, keeping every distinct hold reason visible. */
 const LABELS: readonly (readonly [RegExp, string])[] = [
   [/unable to decode image|could not be decoded|could-not-be-decoded|decode-failed/iu, 'File cannot be read as a picture'],
   [/worker lost|timed out/iu, 'Program stopped on this photo'],
@@ -82,12 +77,9 @@ export function heldLabels({ draft, personCheck, reasons: every }: HeldRow): str
 }
 
 export function heldWords({ draft, methodReasons = [], personCheck, reasons }: HeldRow): string {
-  // The small finder of people takes a shoe or a bag for one now and then, and only a second model can overrule it.
   if (personCheck?.verdict === 'person' && personCheck.samSeesPerson === undefined && draft && reasons.every((reason) => reason === LIFESTYLE_SOURCE_HOLD)) {
     return 'The picture is finished and passed every other check, but the finder of people took something in it for a person, and no second model is set up here to confirm that. Look at it: if there is no person, only this check was wrong.';
   }
-  // A person outweighs everything. Then the stage that gave up last says why; an earlier guess counts only where it says nothing.
-  // "Perhaps a logo" is a doubt: a fault measured in the very picture the person looks at is said before it.
   const doubtOnly = methodReasons.length > 0 && methodReasons.every((reason) => reason.startsWith('logo-uncertain'));
   const seen = doubtOnly && draft?.stage === 'prepare' ? reasons.filter((reason) => reason.startsWith('render:')) : [];
   for (const said of [reasons.filter((reason) => reason === LIFESTYLE_SOURCE_HOLD), seen, methodReasons, reasons]) {

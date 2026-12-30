@@ -77,7 +77,7 @@ export function rememberedTailwind(folder: string, config: TailwindConfig, extra
   let open: { stored: Scan; words: string[]; indexOf: Map<string, number>; files: Record<string, string>; read: number } | null = null;
   const load = (): NonNullable<typeof open> => {
     let stored: Scan = { words: [], files: {} };
-    try { stored = JSON.parse(readMinified(folder, name)?.code ?? '') as Scan; } catch { /* None yet: every file is read. */ }
+    try { stored = JSON.parse(readMinified(folder, name)?.code ?? '') as Scan; } catch {}
     const words = [...stored.words];
     return { stored, words, indexOf: new Map(words.map((word, index) => [word, index])), files: {}, read: 0 };
   };

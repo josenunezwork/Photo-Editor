@@ -159,7 +159,6 @@ describe('prepare.admission.process', () => {
       const second = await prepare(f.path, f.pin, join(f.root, 'second'));
       expect(second.scopePin).toBe(p.scopePin); expect(admitted).toHaveBeenCalledTimes(3);
       admitted.mockRejectedValue(new Error('external-admission-required'));
-      // Extra JavaScript arguments cannot inject the former replay flag or a saved admission.
       await expect(Reflect.apply(checkPrepared, undefined, [f.out, p.scopePin, false, false, { source: saved, inputPin: f.pin }]))
         .rejects.toThrow('external-admission-required');
       await expect(reviewSubset(f.out, p.scopePin, ['photo'], join(f.root, 'review'))).rejects.toThrow('external-admission-required');
@@ -205,7 +204,6 @@ describe('prepare.admission.process', () => {
           if (mutation === 'path') return { ...scope, manifestPath: alias };
           return { ...scope, inputPin: '0'.repeat(64) };
         });
-        // The pinned first read stays genuine; the parsed second read is the raced, untrusted record.
         await expect(prepare(f.path, f.pin, f.out)).rejects.toThrow('prepared-input-context-mismatch');
         await expect(stat(join(f.out, 'COMPLETE.json'))).rejects.toThrow();
       },

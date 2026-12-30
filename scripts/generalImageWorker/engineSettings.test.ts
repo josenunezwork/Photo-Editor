@@ -49,7 +49,6 @@ describe('engine settings', () => {
       const args = defaultEngineImageService([], available);
       return Number(args[args.indexOf('--image-cost-micros') + 1]);
     };
-    // The service refuses a whole-photo or reference call below max(price bound, full-frame minimum): geminiImageService.ts.
     const wholePhoto = Math.max(geminiImageCostBound(GEMINI_IMAGE_DEFAULT_MODEL, '2K')!, GEMINI_IMAGE_MIN_RESERVATION_MICROS);
     expect(ceiling({ hasGeminiKey: true, hasOpenAIKey: false })).toBeGreaterThanOrEqual(wholePhoto);
     expect(ceiling({ hasGeminiKey: true, hasOpenAIKey: true })).toBeGreaterThanOrEqual(wholePhoto);
@@ -89,7 +88,6 @@ describe('engine settings', () => {
     expect(environment.args).toEqual([...args, '--credential-source', 'environment', '--image-providers', 'gemini,openai', '--image-cost-micros', '1500000']);
     const notInstalled = await prepareEngineLaunch(args, ports({ ...installed, sessionInstalled: async () => false }));
     expect(notInstalled.args).toEqual([...args, '--image-providers', 'gemini,openai', '--image-cost-micros', '1500000']);
-    // An API planner whose default session cannot answer is refused; the stale environment key is never used instead.
     const refused = await engineDoctor(['--planner-provider', 'openai', '--image-provider', 'none'], ports({ ...installed, loadSessionClient: readySessionClient({}) }));
     expect(refused.find(check => check.name === 'Planner')).toMatchObject({ ok: false, detail: expect.stringContaining(launcherCredentialErrors.unavailable) });
     expect(typeof engineDoctorPorts({}, '/opt/codex').sessionInstalled).toBe('function');
@@ -169,9 +167,7 @@ describe('engine settings', () => {
     expect(recorded.OPENAI_API_KEY).toBeUndefined();
     expect(recorded.CODEX_HOME).toBe(join(folder, 'codex-home'));
     expect(recorded.NO_COLOR).toBe('1');
-    // An npm copy needs the `node` beside the name it was asked for by.
     expect(recorded.PATH?.split(':')[0]).toBe(await realpath(folder));
-    // A tool that is replaced while it is being asked is not accepted as the build that was measured.
     await writeFile(codex, `#!${process.execPath}\nrequire('node:fs').appendFileSync(__filename, '//');\nconsole.log('codex-cli 0.0.0');\n`);
     await expect(installedPlannerProfile('codex-cli', codex, { PATH: process.env.PATH })).rejects.toThrow('changed');
   });
@@ -240,16 +236,13 @@ describe('engine settings', () => {
       'critic-reasoning-effort': 'medium',
       'docker-socket': '/run/d.sock',
     } as const;
-    // Overriding critic-provider drops stale provider-specific critic overrides.
     expect(mergeEngineSettings(['--critic-provider', 'codex-cli'], saved)).toEqual([
       '--critic-provider', 'codex-cli', '--docker-socket', '/run/d.sock', '--planner-provider', 'codex-cli', '--planner-model', 'gpt-6.2-sol',
     ]);
-    // Overriding planner-provider preserves explicit saved critic-provider and its settings.
     expect(mergeEngineSettings(['--planner-provider', 'openai'], saved)).toEqual([
       '--planner-provider', 'openai', '--docker-socket', '/run/d.sock', '--critic-provider', 'agy-cli', '--critic-executable', '/opt/agy', '--critic-model', 'gemini-4-carbon', '--critic-reasoning-effort', 'medium',
     ]);
 
-    // Doctor reports BOTH Planner and Critic lines when critic-provider differs from planner-provider.
     const checks = await engineDoctor(
       ['--planner-provider', 'codex-cli', '--planner-model', 'gpt-6.2-sol', '--critic-provider', 'agy-cli', '--critic-model', 'gemini-4-carbon'],
       ports({ defaultAgyExecutable: '/opt/agy' }),
@@ -265,7 +258,6 @@ describe('engine settings', () => {
     expect(criticCheck?.detail).toContain('agy-cli at /opt/agy.');
     expect(criticCheck?.detail).toContain('Model: gemini-4-carbon-low (critic/low, expert-critic/low).');
 
-    // Doctor flags a missing critic CLI executable or invalid critic model or missing critic API key.
     const missingAgy = (await engineDoctor(
       ['--planner-provider', 'codex-cli', '--critic-provider', 'agy-cli'],
       ports({ defaultAgyExecutable: '/opt/agy', exists: async p => p !== '/opt/agy' }),
@@ -286,7 +278,6 @@ describe('engine settings', () => {
     )).find(c => c.name === 'Critic');
     expect(badCriticProvider?.ok).toBe(false);
 
-    // Same provider with distinct --critic-model keeps one Planner check showing all 4 routes.
     const sameSplit = await engineDoctor(
       ['--planner-provider', 'codex-cli', '--planner-model', 'gpt-6.2-sol', '--critic-model', 'gpt-6.1-sol'],
       ports(),
@@ -352,7 +343,6 @@ describe('engine startup check', () => {
     expect(planner).toMatchObject({ ok: true });
     expect(planner?.detail).toContain('agy-cli at /opt/agy. Model: gemini-4-hydrogen-low (routine/low, repair/low, critic/low, expert-critic/low).');
     expect(checks.some(check => check.name === 'Critic')).toBe(false);
-    // With no saved planner, CLI-only saved settings now apply to the default CLI planner.
     expect(mergeEngineSettings([], { 'planner-executable-profile': 'installed' })).toEqual(['--planner-executable-profile', 'installed']);
   });
 
@@ -382,7 +372,6 @@ describe('engine startup check', () => {
     )).find(check => check.name === 'Planner');
     expect(agy).toMatchObject({ ok: true });
     expect(agy?.detail).toContain('agy-cli at /opt/agy.');
-    // Expert-critic now defaults to low effort, so every route names the same model.
     expect(agy?.detail).toContain('Model: gemini-4-carbon-low (routine/low, repair/low, critic/low, expert-critic/low).');
     expect(agy?.detail).toContain('Service tier: standard (not configurable for agy-cli).');
     expect(agy?.detail).not.toContain('Service tier: fast');
@@ -534,7 +523,6 @@ describe('image service line', () => {
     expect(invalidSource).toMatchObject({ ok: false, detail: launcherCredentialErrors.source });
     expect(invalidSource?.fix).toBeTruthy();
 
-    // Session refusal never falls back to an inherited environment key.
     const noFallback = await imageService(args, {
       environment: { GEMINI_API_KEY: 'AIzaSyFakeInheritedKeyNeverUsed' },
       loadSessionClient: async () => ({}),
@@ -542,7 +530,6 @@ describe('image service line', () => {
     expect(noFallback).toMatchObject({ ok: false, detail: launcherCredentialErrors.protocol });
     expect(noFallback?.detail).not.toContain('AIzaSyFakeInheritedKeyNeverUsed');
 
-    // Invalid credential-source or diagnostics env fails even when CLI planner is used with image service off.
     const cliInvalidSource = await engineDoctor(['--planner-provider', 'codex-cli', '--credential-source', 'shared'], ports());
     expect(cliInvalidSource.some(check => !check.ok && check.detail === launcherCredentialErrors.source)).toBe(true);
   });
@@ -630,7 +617,6 @@ describe('image service line', () => {
 });
 
 const IMAGE_ID = 'sha256:' + 'a'.repeat(64);
-/** A container runtime that answers and holds the toolkit image under IMAGE_ID; every call is recorded. */
 const runtime = (imageId: string | null = IMAGE_ID) => {
   const calls: (readonly string[])[] = [];
   return { calls, command: async (_file: string, args: readonly string[]) => { calls.push(args); if (args.includes('image')) { if (imageId === null) throw new Error('absent'); return imageId + '\n'; } return 'ok'; } };
@@ -714,7 +700,6 @@ describe('named helpers', () => {
 describe('toolkit image at launch', () => {
   const V1 = 'gimpshop/general-image-worker:experimental-toolkit-v1';
   const LAMA = 'gimpshop/general-image-worker:experimental-toolkit-v3-lama';
-  /** A runtime holding V1 (no label) and LAMA (exact label), plus a foreign image carrying the label. */
   const toolkitRuntime = () => ({
     exists: async () => true,
     command: async (_file: string, args: readonly string[]) => {
@@ -778,8 +763,6 @@ describe('toolkit image at launch', () => {
 });
 
 describe('engineSettings.desktopLaunch', () => {
-/** The desktop app's own settings file, fed to the launcher the bundled engine runs, for each sandbox a person may have. */
-
 const SOCKET = '/fake/docker.sock';
 const V1 = 'gimpshop/general-image-worker:experimental-toolkit-v1';
 const LAMA = 'gimpshop/general-image-worker:toolkit-lama';
@@ -789,10 +772,8 @@ interface FakeImage { readonly created: string; readonly id: string; readonly la
 type Images = Readonly<Record<string, FakeImage>>;
 const plain: FakeImage = { created: '2026-12-01T10:00:00Z', id: id('1'), toolkit: true };
 const lama: FakeImage = { created: '2026-12-02T10:00:00Z', id: id('2'), label: GENERAL_IMAGE_INPAINT_HELPER_REVISION, toolkit: true };
-/** An image built before the helpers' packages were added. */
 const old: FakeImage = { created: '2026-10-26T10:00:00Z', id: id('3'), toolkit: false };
 
-/** `images` null: no runtime answers. */
 function fakeDocker(images: Images | null) {
   const runs = [] as string[][];
   const ports: EngineDoctorPorts = {
@@ -818,7 +799,6 @@ function fakeDocker(images: Images | null) {
   return { ports, runs };
 }
 
-/** What the desktop app writes before a bundled start. */
 function desktopSettings(sandbox: SetupDetail['reply']['sandbox']): Record<string, string> {
   const settings = engineSettingsFor({
     reply: { runtime: 'bundled', sandbox, planner: { chosen: 'claude-cli', choices: ['claude-cli'], saved: null }, keyUse: { openai: false, gemini: false }, nativeModels: 'not-configured' },
@@ -974,7 +954,6 @@ describe('engineSettings.optionalSandbox', () => {
       expect(installed.args).not.toContain('--qualified-python-tools');
       expect(installed.args).not.toContain('--sandbox');
       expect(installed.args).toContain('--docker-image');
-      // A saved `installed` with no docker-image is not a problem while the sandbox is optional and down.
       const noImage = await prepareEngineLaunch([...base, '--sandbox', 'optional', '--qualified-python-tools', 'installed'], ports);
       expect(noImage.checks.every(check => check.ok)).toBe(true);
       expect(noImage.args).not.toContain('--qualified-python-tools');

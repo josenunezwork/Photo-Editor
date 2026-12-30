@@ -101,8 +101,6 @@ async function resolveLogos(options: CreateMethodFileOptions, target: Size): Pro
     throw new Error(`The logo must be at most ${MARK_LIMITS.maxDimension} pixels on each edge.`);
   }
   const pixels = await decodePngPixels(bytes);
-  // Authored transparency means the file's edges are padding, not artwork, so the ink is what gets placed.
-  // An opaque badge's fill may be artwork, so it is only keyed out when someone asks for a measured placement.
   const transparent = pixels.data.some((value, index) => index % 4 === 3 && value < 255);
   const placement = requested === 'legacy' ? undefined : requested ?? (transparent ? 'canvas-anchor' : undefined);
   if (!placement) {
@@ -119,12 +117,10 @@ async function resolveLogos(options: CreateMethodFileOptions, target: Size): Pro
     }
     return { logos: { policy: 'replace', mark }, ...(requested === undefined ? { opaqueLogoKeptLegacy: true as const } : {}) };
   }
-  // The editor's logo intake keys, trims and sizes measured placements, so both surfaces store the same mark.
   const decoded = await decodeReplacementLogoFile(new File([Uint8Array.from(bytes)], 'logo.png', { type: 'image/png' }), {
     corner, placement, ...(width !== undefined ? { size: width } : {}), inset, targetSize: target,
   });
   if (!decoded.ok) throw new Error(decoded.message);
-  // The runner places the trimmed ink, so the fit is checked at that size rather than the padded file's.
   const ink = prepareBrandMark({ width: decoded.pixels.width, height: decoded.pixels.height, data: decoded.pixels.rgba });
   if (!ink) throw new Error(PROJECT_METHODS_COPY.logoMatteError);
   if (replacementMarkPlacementIssue({ ...decoded.mark, width: ink.width, height: ink.height }, target)) {

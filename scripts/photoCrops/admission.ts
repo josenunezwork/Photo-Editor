@@ -12,14 +12,12 @@ export type Admission =
 const NEEDS_BROWSER = 'needs-browser-decoder';
 const RESAVE = 'Open it in a photo editor and save it as an sRGB JPEG or PNG';
 
-/** The shared decoders read a profile they cannot parse as sRGB, as browsers do; an unattended crop must not. */
 function unreadableProfile(bytes: Buffer): boolean {
   const { data } = extractColorProfileFromBytes(bytes);
   return !data || data.length < 132 || Buffer.from(data.subarray(36, 40)).toString('latin1') !== 'acsp';
 }
 const cleanName = (name: string): string => name.replace(/[^\p{L}\p{N}\p{P}\p{S} ]/gu, '').trim().slice(0, 60) || 'unnamed';
 
-/** Reasons start with a stable code, then say in words what is wrong and what to do. */
 function plainReason(reason: string, profile: string): string {
   if (reason === NEEDS_BROWSER || reason.startsWith('icc-') || reason.startsWith('colour-') || reason.startsWith('cmyk-decoder')) {
     return `colour-profile-unsupported: The colour profile "${profile}" cannot be converted here. ${RESAVE}.`;
@@ -29,10 +27,6 @@ function plainReason(reason: string, profile: string): string {
   return 'photo-unreadable: The file is damaged or incomplete. Export or download it again.';
 }
 
-/**
- * Opaque, upright sRGB pixels of one ordinary shop photo, or why it is held. Files the strict native codec takes keep
- * its exact pixels; the rest go through the decoder `marketplace:batch` uses, which converts colour profiles to sRGB.
- */
 export async function admitPhoto(bytes: Buffer): Promise<Admission> {
   const held = (reason: string, size = { width: 0, height: 0 }): Admission => ({ ok: false, ...size, reason });
   const format = sniffFormat(bytes);
@@ -40,7 +34,6 @@ export async function admitPhoto(bytes: Buffer): Promise<Admission> {
     return held(sniffHeic(bytes) ? 'heic-unsupported: HEIC photos cannot be shown on the review page. Export this one as JPEG.'
       : 'not-a-photo: The file is not a JPEG, PNG or WebP image.');
   }
-  // Headers only: an oversized photo is refused before any decoder allocates for it.
   const size = await probeImageMetadataDimensionsFast(new Blob([new Uint8Array(bytes)]));
   if (!size) return held(plainReason('', ''));
   const { width, height } = size;

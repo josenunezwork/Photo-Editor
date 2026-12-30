@@ -57,9 +57,7 @@ describe('rewriteServiceWorkerVersion', () => {
 
   it('leaves the rest of the file byte-identical', () => {
     const out = rewriteServiceWorkerVersion(SAMPLE, 'gimpshop-xyz');
-    // Everything except the version token must survive verbatim.
     expect(out.replace('gimpshop-xyz', 'gimpshop-dev')).toEqual(SAMPLE);
-    // Same length delta as the token length delta only — no stray edits.
     expect(out.split('\n').length).toBe(SAMPLE.split('\n').length);
   });
 
@@ -81,7 +79,6 @@ describe('rewriteServiceWorkerVersion', () => {
     const out = rewriteServiceWorkerVersion(source, 'gimpshop-deadbee');
     expect(out).toContain("const CACHE_VERSION = 'gimpshop-deadbee';");
     expect(out).not.toEqual(source);
-    // Only the version line changed.
     const changedLines = source
       .split('\n')
       .filter((line, i) => line !== out.split('\n')[i]);
@@ -103,10 +100,8 @@ describe('stampServiceWorker', () => {
     const build = read(stampServiceWorker(source, 'gimpshop-abc', files, install));
     expect(Object.keys(build.install)).toEqual(['./assets/app.js', './']);
     expect(Object.keys(build.onDemand)).toEqual(['./heic-lazy/libheif.wasm']);
-    // `printf app | openssl dgst -sha256 -binary | base64`
     expect(build.install['./assets/app.js']).toBe('sha256-oXLO3K5HR0thXFTVEKXYSo3qMDLpWFh0MLQTU4vj8zM=');
     expect(build.page).toEqual(['assets/app.js']);
-    // scripts/offline-plan.ts decides the HEIC decoder is stored in the background.
     expect(build.background).toEqual(['./heic-lazy/libheif.wasm']);
   });
 
@@ -231,8 +226,6 @@ describe('buildPrecacheManifest', () => {
         'heic-lazy/libheif-abc12345.wasm',
       ]),
     ) as string[];
-    // The specialist RAW decoder (ADR 0011) and the ~35.6 MB shipped LiteRT
-    // runtime + model are fetched on first use, not warmed per deploy.
     expect(list).not.toContain('./raw-wasm/libraw-hash.wasm');
     expect(list.filter(url => url.includes('heic-lazy'))).toEqual([]);
     expect(list).not.toContain('./assets/selfie_multiclass_256x256-abc123.tflite');
@@ -244,29 +237,18 @@ describe('buildPrecacheManifest', () => {
     expect(list).not.toContain('./creative-studio-lazy/workspace-abc123.js');
     expect(list).not.toContain('./history-recorder-lazy/replay-abc123.js');
     expect(list).not.toContain('./segmentation-lazy/local-segmentation-abc123.js');
-    // Agent Experience (AX3) reserved family roots: filtered by decision from
-    // the day they were reserved, not by omission from the enumeration.
     expect(list).not.toContain('./agent-brief-lazy/agent-brief-abc123.js');
     expect(list).not.toContain('./agent-review-lazy/agent-review-abc123.js');
     expect(list).not.toContain('./agent-project-lazy/agent-project-abc123.js');
     expect(list).not.toContain('./agent-learn-lazy/agent-learn-abc123.js');
-    // Designer Team (DT0) reserved family roots, same standard.
     expect(list).not.toContain('./design-grammar-lazy/design-grammar-abc123.js');
     expect(list).not.toContain('./design-delivery-lazy/design-delivery-abc123.js');
-    // Canvas Reply (north star §11 item 8) reserved roots, same standard.
     expect(list).not.toContain('./agent-look-lazy/agent-look-abc123.js');
     expect(list).not.toContain('./editor-coach-lazy/editor-coach-abc123.js');
-    // The whole-layer CPU filters: the one root whose code already shipped
-    // install-precached before it was reserved.
     expect(list).not.toContain('./whole-layer-filters-lazy/whole-layer-filters-abc123.js');
-    // The two 2026-09-05 evictions (north-star §11.38), same standard again:
-    // both roots carry code that already shipped install-precached.
     expect(list).not.toContain('./project-automation-lazy/project-automation-abc123.js');
     expect(list).not.toContain('./agent-provider-lazy/agent-provider-abc123.js');
-    // A lookalike nested below assets is normal install surface, never an
-    // unmeasured optional-root exemption.
     expect(JSON.parse(buildPrecacheManifest(['assets/lut-lazy/lookalike.js']))).toContain('./assets/lut-lazy/lookalike.js');
-    // Ordinary application code is still install-time cache surface.
     expect(list).toContain('./assets/app.js');
   });
 
@@ -282,7 +264,6 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandLocalSegmentationAssetPath('assets/litert-wasm/anything.js')).toBe(false);
     expect(isOnDemandLocalSegmentationAssetPath('assets/selfie-abc123.tflite')).toBe(true);
     expect(isOnDemandLocalSegmentationAssetPath('assets/SELFIE-ABC123.TFLITE')).toBe(true);
-    // Neighbouring names must stay cacheable.
     expect(isOnDemandLocalSegmentationAssetPath('assets/litert-wasm-shim.js')).toBe(false);
     expect(isOnDemandLocalSegmentationAssetPath('assets/tflite-loader.js')).toBe(false);
     expect(isOnDemandLocalSegmentationAssetPath('assets/index-abc123.js')).toBe(false);
@@ -306,7 +287,6 @@ describe('buildPrecacheManifest', () => {
   it('matches only the reserved Agent Experience family roots (AX3)', () => {
     expect(isOnDemandAgentBriefAssetPath('agent-brief-lazy/brief-abc123.js')).toBe(true);
     expect(isOnDemandAgentBriefAssetPath('./agent-brief-lazy/brief-abc123.js')).toBe(true);
-    // Nested lookalikes and sibling names stay ordinary install surface.
     expect(isOnDemandAgentBriefAssetPath('assets/agent-brief-lazy/x.js')).toBe(false);
     expect(isOnDemandAgentBriefAssetPath('assets/agent-brief-lazy-shim.js')).toBe(false);
     expect(isOnDemandAgentBriefAssetPath('agent-lazy/agent-brief-abc.js')).toBe(false);
@@ -331,7 +311,6 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandDesignerTeamAssetPath('design-evaluators-lazy/eval-abc.js')).toBe(true);
     expect(isOnDemandDesignerTeamAssetPath('design-substrate-lazy/substrate-abc.js')).toBe(true);
     expect(isOnDemandDesignerTeamAssetPath('design-delivery-lazy/delivery-abc.js')).toBe(true);
-    // Nested lookalikes and sibling names stay ordinary install surface.
     expect(isOnDemandDesignerTeamAssetPath('assets/design-grammar-lazy/x.js')).toBe(false);
     expect(isOnDemandDesignerTeamAssetPath('assets/design-grammar-lazy-shim.js')).toBe(false);
     expect(isOnDemandDesignerTeamAssetPath('design-future-lazy/x.js')).toBe(false);
@@ -341,11 +320,8 @@ describe('buildPrecacheManifest', () => {
   it('matches only the reserved Canvas Reply roots', () => {
     expect(isOnDemandAgentLookAssetPath('agent-look-lazy/look-abc123.js')).toBe(true);
     expect(isOnDemandAgentLookAssetPath('./agent-look-lazy/look-abc123.js')).toBe(true);
-    // Nested lookalikes and sibling names stay ordinary install surface.
     expect(isOnDemandAgentLookAssetPath('assets/agent-look-lazy/x.js')).toBe(false);
     expect(isOnDemandAgentLookAssetPath('assets/agent-look-lazy-shim.js')).toBe(false);
-    // The Agent Run root is a different root: neither predicate captures the
-    // other's directory, so a Look chunk cannot borrow agent-lazy's exemption.
     expect(isOnDemandAgentLookAssetPath('agent-lazy/agent-look-abc.js')).toBe(false);
     expect(isOnDemandAgentRunAssetPath('agent-look-lazy/look-abc.js')).toBe(false);
     expect(isOnDemandEditorCoachAssetPath('editor-coach-lazy/coach-abc123.js')).toBe(true);
@@ -360,15 +336,12 @@ describe('buildPrecacheManifest', () => {
     expect(isOnDemandProjectAutomationAssetPath('project-automation-lazy/workspace-abc123.js')).toBe(true);
     expect(isOnDemandProjectAutomationAssetPath('./project-automation-lazy/workspace-abc123.js')).toBe(true);
     expect(isOnDemandProjectAutomationAssetPath('project-automation-lazy-extra/workspace.js')).toBe(false);
-    // Nested lookalikes and sibling names stay ordinary install surface.
     expect(isOnDemandProjectAutomationAssetPath('assets/project-automation-lazy/x.js')).toBe(false);
     expect(isOnDemandProjectAutomationAssetPath('assets/project-automation-lazy-shim.js')).toBe(false);
     expect(isOnDemandAgentProviderAssetPath('agent-provider-lazy/protocol-abc123.js')).toBe(true);
     expect(isOnDemandAgentProviderAssetPath('./agent-provider-lazy/protocol-abc123.js')).toBe(true);
     expect(isOnDemandAgentProviderAssetPath('assets/agent-provider-lazy/x.js')).toBe(false);
     expect(isOnDemandAgentProviderAssetPath('assets/agent-provider-lazy-shim.js')).toBe(false);
-    // The provider seat is charged to the non-Agent aggregate and its
-    // directory is its own: `agent-lazy/` must not capture it, nor it them.
     expect(isOnDemandAgentRunAssetPath('agent-provider-lazy/protocol-abc.js')).toBe(false);
     expect(isOnDemandAgentProviderAssetPath('agent-lazy/agent-provider-abc.js')).toBe(false);
     expect(isOnDemandAgentProviderAssetPath('project-automation-lazy/workspace-abc.js')).toBe(false);
@@ -378,12 +351,8 @@ describe('buildPrecacheManifest', () => {
   it('matches the whole-layer filter root without capturing the precached pixel-ops chunk', () => {
     expect(isOnDemandWholeLayerFiltersAssetPath('whole-layer-filters-lazy/filters-abc123.js')).toBe(true);
     expect(isOnDemandWholeLayerFiltersAssetPath('./whole-layer-filters-lazy/filters-abc123.js')).toBe(true);
-    // The load-bearing negative: healing and resizing call `whole-layer-pixel-ops`,
-    // so it MUST stay install-precached. It lives under assets/ as an ordinary
-    // chunk file, and no prefix of this predicate may reach it.
     expect(isOnDemandWholeLayerFiltersAssetPath('assets/whole-layer-pixel-ops-abc123.js')).toBe(false);
     expect(isOnDemandWholeLayerFiltersAssetPath('whole-layer-pixel-ops-abc123.js')).toBe(false);
-    // Nested lookalikes and sibling names stay ordinary install surface.
     expect(isOnDemandWholeLayerFiltersAssetPath('assets/whole-layer-filters-lazy/x.js')).toBe(false);
     expect(isOnDemandWholeLayerFiltersAssetPath('assets/whole-layer-filters-lazy-shim.js')).toBe(false);
     expect(isOnDemandWholeLayerFiltersAssetPath('agent-look-lazy/look-abc.js')).toBe(false);
@@ -421,9 +390,6 @@ describe('standalonePrecachePaths', () => {
       ['agent-run-jkl012.js'],
     );
     expect(a).toBe(b);
-    // The ~16.4 MB model and the ~18.7 MB reachable LiteRT WASM set are deliberately
-    // absent: the fetch handler caches them on first use instead of every
-    // client re-downloading them on every deploy.
     expect(JSON.parse(a)).toEqual([
       './',
       './index.html',
@@ -450,8 +416,6 @@ describe('standalonePrecachePaths', () => {
   });
 
   it('enumerates and omits every reserved Agent Experience family root (AX3)', () => {
-    // Enumerated so the exclusion is PROVEN by the pure builder, not
-    // accidental-by-omission; filtered so the proof holds.
     const list = JSON.parse(standalonePrecachePaths(
       ['app.js', 'agent-brief-lazy/lookalike.js'], [], [], {
         agentBrief: ['brief-abc123.js'],
@@ -465,17 +429,11 @@ describe('standalonePrecachePaths', () => {
     expect(list).not.toContain('./agent-project-lazy/fanout-abc123.js');
     expect(list).not.toContain('./agent-learn-lazy/ledger-abc123.js');
     expect(list.some((path) => path.includes('agent-brief-lazy/brief'))).toBe(false);
-    // A nested lookalike below assets/ is ordinary install surface.
     expect(list).toContain('./assets/agent-brief-lazy/lookalike.js');
     expect(list).toContain('./assets/app.js');
   });
 
   it('enumerates and omits both reserved Canvas Reply roots', () => {
-    // Enumerated while still empty for the AX reason above: the exclusion is
-    // then PROVEN by the pure builder rather than accidental-by-omission. If
-    // vite.config.ts stopped passing these keys the assertions below would
-    // still pass vacuously, which is why the enumeration itself is asserted by
-    // scripts/vite.config.chunk-policy.test.ts.
     const list = JSON.parse(standalonePrecachePaths(
       ['app.js', 'agent-look-lazy/nested.js', 'editor-coach-lazy/nested.js'], [], [], {
         agentLook: ['look-abc123.js'],
@@ -486,7 +444,6 @@ describe('standalonePrecachePaths', () => {
     expect(list).not.toContain('./editor-coach-lazy/coach-abc123.js');
     expect(list.some((path) => path.includes('agent-look-lazy/look'))).toBe(false);
     expect(list.some((path) => path.includes('editor-coach-lazy/coach'))).toBe(false);
-    // Nested lookalikes below assets/ stay ordinary install surface.
     expect(list).toContain('./assets/agent-look-lazy/nested.js');
     expect(list).toContain('./assets/editor-coach-lazy/nested.js');
     expect(list).toContain('./assets/app.js');
@@ -500,8 +457,6 @@ describe('standalonePrecachePaths', () => {
     )) as string[];
     expect(list).not.toContain('./whole-layer-filters-lazy/filters-abc123.js');
     expect(list.some((path) => path.includes('whole-layer-filters-lazy/filters'))).toBe(false);
-    // The shared pixel chunk is NOT what moved: it must still be warmed at
-    // install so healing and resizing keep working on a cold offline open.
     expect(list).toContain('./assets/whole-layer-pixel-ops-abc123.js');
     expect(list).toContain('./assets/whole-layer-filters-lazy/nested.js');
     expect(list).toContain('./assets/app.js');
@@ -512,11 +467,9 @@ describe('standalonePrecachePaths', () => {
     const list = JSON.parse(standalonePrecachePaths(['app.js', 'AutomationWorkspaceHost-abc123.js', 'automation-jobs-dialog-lazy/nested.js'], [], [], {
       automationJobsDialog: emitted,
     })) as string[];
-    // Opened only from the Jobs launcher through a dynamic import: built and served, never warmed at install.
     expect(emitted).toHaveLength(1);
     expect(list).not.toContain('./automation-jobs-dialog-lazy/automation-jobs-dialog-abc123.js');
     expect(list.some((path) => path.startsWith('./automation-jobs-dialog-lazy/'))).toBe(false);
-    // The host that opens it stays installed, and a nested lookalike under assets is install surface.
     expect(list).toContain('./assets/AutomationWorkspaceHost-abc123.js');
     expect(list).toContain('./assets/automation-jobs-dialog-lazy/nested.js');
     const raw = JSON.parse(buildPrecacheManifest(['automation-jobs-dialog-lazy/automation-jobs-dialog-abc123.js', 'assets/app.js'])) as string[];
@@ -531,7 +484,6 @@ describe('standalonePrecachePaths', () => {
     ])) as string[];
     expect(list).not.toContain('./desktop-host-lazy/desktopPlatformHost-abc123.js');
     expect(list).toContain('./assets/platformHost-abc123.js');
-    // Only the exact top-level root is excluded; a lookalike nested below assets is install surface.
     expect(list).toContain('./assets/desktop-host-lazy/lookalike.js');
   });
 
@@ -551,7 +503,6 @@ describe('standalonePrecachePaths', () => {
     expect(list).not.toContain('./agent-provider-lazy/agent-provider-abc123.js');
     expect(list.some((path) => path.includes('project-automation-lazy/project-automation'))).toBe(false);
     expect(list.some((path) => path.includes('agent-provider-lazy/agent-provider'))).toBe(false);
-    // Only the exact top-level roots are excluded from install precache.
     expect(list).toContain('./assets/project-automation-lazy/nested.js');
     expect(list).toContain('./assets/agent-provider-lazy/nested.js');
     expect(list).toContain('./assets/project-automation-lazy-extra/workspace.js');
@@ -621,32 +572,18 @@ describe('standalonePrecachePaths', () => {
   it('matches the worker-build root without capturing a nested lookalike', () => {
     expect(isOnDemandWorkerAssetPath('worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);
     expect(isOnDemandWorkerAssetPath('./worker-lazy/wholeLayerKernels-abc123.js')).toBe(true);
-    // Vite takes the worker entry, chunk and asset names from ONE output
-    // config, so all three kinds land under this one root and all three must
-    // match here: a dependency chunk and a referenced asset, not just an entry.
     expect(isOnDemandWorkerAssetPath('worker-lazy/seamCarving-abc123.js')).toBe(true);
     expect(isOnDemandWorkerAssetPath('worker-lazy/kernelTable-abc123.bin')).toBe(true);
-    // Exact top-level root only, like every predicate above.
     expect(isOnDemandWorkerAssetPath('assets/worker-lazy/x.js')).toBe(false);
     expect(isOnDemandWorkerAssetPath('assets/worker-lazy-shim.js')).toBe(false);
     expect(isOnDemandWorkerAssetPath('assets/app.js')).toBe(false);
-    // The load-bearing negative: sw.js is the SERVICE worker, a reviewed
-    // top-level artifact this root must never claim and that the install
-    // manifest handles on its own terms.
     expect(isOnDemandWorkerAssetPath('sw.js')).toBe(false);
-    // No neighbouring root claims worker output, and it claims none of theirs.
     expect(isOnDemandAgentRunAssetPath('worker-lazy/wholeLayerKernels-abc.js')).toBe(false);
     expect(isOnDemandWholeLayerFiltersAssetPath('worker-lazy/wholeLayerKernels-abc.js')).toBe(false);
     expect(isOnDemandWorkerAssetPath('whole-layer-filters-lazy/filters-abc.js')).toBe(false);
   });
 
   it('enumerates and omits the worker-build root', () => {
-    // This is the root Vite fills by DEFAULT with install-precached output:
-    // worker file names come from config.worker.rollupOptions.output, a second
-    // output config none of the main build's chunk routing governs, whose own
-    // default is assets/. Enumerated by vite.config.ts and filtered here, so
-    // the exclusion is proven by the pure builder rather than resting on the
-    // builder never being handed the directory — the DT0 mistake.
     const list = JSON.parse(standalonePrecachePaths(
       ['app.js', 'worker-lazy/nested.js'], [], [], {
         worker: ['wholeLayerKernels-abc123.js', 'seamCarving-abc123.js'],
@@ -655,7 +592,6 @@ describe('standalonePrecachePaths', () => {
     expect(list).not.toContain('./worker-lazy/wholeLayerKernels-abc123.js');
     expect(list).not.toContain('./worker-lazy/seamCarving-abc123.js');
     expect(list.some((path) => path.startsWith('./worker-lazy/'))).toBe(false);
-    // A nested lookalike below assets/ stays ordinary install surface.
     expect(list).toContain('./assets/worker-lazy/nested.js');
     expect(list).toContain('./assets/app.js');
   });
@@ -708,7 +644,6 @@ interface CacheQueryEvent {
 }
 
 function workerQuery(cached: ReadonlySet<string>) {
-  // Like a browser, every listener of a type runs: sw.js answers messages in more than one place.
   const handlers: { type: string; handler: (event: CacheQueryEvent) => void }[] = [];
   const match = vi.fn(async (url: string) => cached.has(url) ? { status: 200 } : undefined);
   const open = vi.fn(async () => ({ match }));
@@ -785,7 +720,6 @@ describe('Vite preload integration', () => {
     const plugin = offlinePreloadPlugin();
     if (typeof plugin.generateBundle !== 'function') throw new Error('Expected a build hook');
     Reflect.apply(plugin.generateBundle, {}, [{}, Object.fromEntries(chunks.map((entry) => [entry.fileName, entry]))]);
-    // The panel's own import of core comes along with its parts, so it is not written.
     expect(page.code).toMatch(/^globalThis\.gimpshopLazyFiles\("assets\/core;lazy\/panel,2;lazy\/parts,0",new URL\("\.\.\/",import\.meta\.url\)\.href\);\nimport/u);
     expect(page.map.mappings).toBe(';AAAA');
     expect(() => Reflect.apply(plugin.generateBundle as () => void, {}, [{}, { odd: { ...chunk('odd.js', ['lazy/parts.js']), code: '' } }])).toThrow('odd.js');

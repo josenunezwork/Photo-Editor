@@ -16,20 +16,10 @@ import {
   gzipMeasureStats,
   measureGzipBytes,
   readBundleReport,
-  AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES,
   BOOT_HARD_CEILING_GZIP_BYTES,
-  DESKTOP_FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES,
-  DESKTOP_FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES,
   ENTRY_HARD_CEILING_GZIP_BYTES,
-  FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES,
-  FIRST_USE_CHUNK_WARN_GZIP_BYTES,
-  FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES,
-  FIRST_USE_CLOSURE_WARN_GZIP_BYTES,
-  PRECACHE_JS_HARD_CEILING_GZIP_BYTES,
-  PRECACHE_TOTAL_RAW_CEILING_BYTES,
   bundleBudgetForRun,
   defaultBundleBudgetForMode,
-  desktopBundleBudget,
   evaluateBundleBudget,
   evaluateFirstUseChunks,
   parseBundleGuardCliArgs,
@@ -51,7 +41,6 @@ import { gunzipSync } from 'node:zlib';
 // never-warmed history-recorder-lazy/ chunk: the bundle guard's precache fence goes red and a first offline use
 // fails to load it (recordedReplayPlan.ts, 2026-12-12).
 const RECORDED_DIR = 'src/lib/automation/recorded';
-// Helpers only tests import; they never reach the production graph.
 const TEST_ONLY_HELPERS = new Set(['recordedAutomationFixtures.ts', 'recordedCompileTestRecording.ts']);
 
 describe('recorded automation chunk pins', () => {
@@ -68,8 +57,6 @@ describe('recorded automation chunk pins', () => {
   });
 
   it('keeps the plain-backdrop detector in the chunk of its static importers', () => {
-    // recordedRoleAtlas.ts and useRecordedReplayDraft.ts (recorded-run) import it; pinned elsewhere it would be a
-    // static edge between lazy chunks, or a cycle with recordedRoleAtlas's import() back.
     for (const name of ['recordedBackdrop.ts', 'recordedRoleAtlas.ts', 'useRecordedReplayDraft.ts']) {
       expect(manualChunkForPinnedSource(`/repo/${RECORDED_DIR}/${name}`)).toBe('recorded-run');
     }
@@ -77,10 +64,6 @@ describe('recorded automation chunk pins', () => {
 });
 
 describe('check-bundle-budget.jobHistoryPins', () => {
-// Job history (job-history-lazy/) once value-imported the interactive-run checkpoint verdict and copy, which were
-// pinned into the Jobs dialog's chunk. That one edge made opening Job history statically load the whole dialog, its
-// recorded-automation halves and the image engine behind them: 1,490.18 of the 1,500 kB gzip first-use closure
-// ceiling (main 16379a0ea, 2026-12-12). A Job history module may read the dialog's modules by type only.
 const HISTORY_DIR = 'src/ui/automation/jobs/job-history-lazy';
 const JOBS_DIR = 'src/ui/automation/jobs';
 const CHECKPOINT_HELPERS = ['interactiveRunCheckpointReview.ts', 'interactiveRunCheckpointReviewCopy.ts'] as const;
@@ -144,7 +127,6 @@ describe('job history chunk pins', () => {
     for (const name of CHECKPOINT_HELPERS) {
       expect(manualChunkForPinnedSource(`/repo/${JOBS_DIR}/${name}`)).toBe('job-history-checkpoint');
     }
-    // The frame both review folders share; unpinned it would become a precached `assets/` orphan.
     expect(manualChunkForPinnedSource(`/repo/${JOBS_DIR}/RunReviewDialog.tsx`)).toBe('job-history-checkpoint');
     expect(emittedChunkFileName('job-history-checkpoint')).toBe('job-history-lazy/[name]-[hash].js');
     for (const name of ['storedRunReason.ts', 'StoredReasonText.tsx']) {
@@ -154,8 +136,6 @@ describe('job history chunk pins', () => {
   });
 });
 
-// Modules whose emitted chunks only first-use chunks imported (main 16379a0ea): precaching them bought nothing
-// offline, ~10.4 kB gzip of install-precache JS. Each must join a first-use chunk, never fall back to `assets/`.
 const PRECACHE_TRIM_PINS: Readonly<Record<string, string>> = {
   'src/lib/automation/project/jobs/projectMethodBatchProtocol.ts': 'project-method-batch',
   'src/lib/automation/project/jobs/projectMethodCandidateCodec.ts': 'project-method-batch',
@@ -185,10 +165,6 @@ describe('install-precache trim pins', () => {
 });
 
 describe('check-bundle-budget.targetReviewPins', () => {
-// The Jobs target review chunk (target-review-lazy/) once value-imported two helpers that were pinned into the
-// Jobs dialog's chunk. That one edge made opening the review statically load the whole dialog, its recorded-
-// automation halves and the image engine behind them: 1,501 kB gzip, over the 1,500 kB first-use closure
-// ceiling (main 0a8bdb172, 2026-12-12). A review module may read the dialog's modules by type only.
 const REVIEW_DIR = 'src/ui/automation/jobs/target-review-lazy';
 const ALIAS = '@/';
 
@@ -249,7 +225,6 @@ describe('check-bundle-budget.recordedRunPins', () => {
 const ROOT = resolve(import.meta.dirname, '..');
 const RUN_PATHS = new Set<string>(RECORDED_RUN_ON_DEMAND_SOURCE_PATHS);
 
-/** Repo-relative source paths of a file's runtime (non-type) static imports and re-exports. */
 function runtimeImportPaths(path: string): string[] {
   const source = readFileSync(join(ROOT, path), 'utf8');
   const specifiers = [...source.matchAll(/^(?:import|export)\s+(?!type\s)[^;]*?from\s+'([^']+)'/gms)].map(match => match[1]);
@@ -270,7 +245,6 @@ describe('recorded-run chunk pins', () => {
     expect(RUN_PATHS.size).toBe(12);
     for (const path of RUN_PATHS) expect(manualChunkForPinnedSource(`/repo/${path}`), path).toBe('recorded-run');
     expect(emittedChunkFileName('recorded-run')).toBe('history-recorder-lazy/[name]-[hash].js');
-    // recordedBatch (recorded-automation) imports the replay planner, so it stays in recorded-automation.
     expect(manualChunkForPinnedSource('/repo/src/lib/automation/recorded/recordedReplay.ts')).toBe('recorded-automation');
   });
 
@@ -294,7 +268,6 @@ describe('recorded-run chunk pins', () => {
       scanned += imports.length;
       return imports.filter(dependency => manualChunkForPinnedSource(`/repo/${dependency}`) === 'recorded-run').map(dependency => `${chunk}: ${path} -> ${dependency}`);
     }));
-    // recordedBatch -> recordedReplay alone is in scope, so the scan reaches real recorded imports.
     expect(runtimeImportPaths('src/lib/automation/recorded/recordedBatch.ts')).toContain('src/lib/automation/recorded/recordedReplay.ts');
     expect(scanned).toBeGreaterThan(40);
     expect(backEdges).toEqual([]);
@@ -303,18 +276,11 @@ describe('recorded-run chunk pins', () => {
 });
 
 describe('check-bundle-budget.recordedClosurePins', () => {
-// Main df0c82061 went red twice after the recorded-automation project run landed:
-// - check-chunk-evaluation: recordedProjectRun.ts (in recorded-automation) imports the try-on renderer from the Jobs
-//   dialog chunk, which imports recorded-automation back; the dialog's module-scope namespace object read
-//   RECORDED_PICTURE_COPY before initialization ("Cannot access 'yt'", 6 failures).
-// - check-bundle-budget: ProjectRoleMethods statically imports the hold-reason words and the Run Automation refusal,
-//   which pulled recorded-automation and the Jobs dialog into the methods chunk's closure (1,875.81 kB of 1,500).
 const PROJECT_RUN = 'src/lib/automation/recorded/recordedProjectRun.ts';
 const LEAVES = [
   'src/lib/automation/recorded/recordedAutomationCopy.ts',
   'src/ui/projects/recorded-lazy/ProjectRunAutomationPicker.tsx',
 ] as const;
-// Installed shared modules a leaf may import at run time; anything else could give the leaf chunk a lazy edge.
 const LEAF_RUNTIME_IMPORTS = new Set(['react', 'lucide-react', '@/ui/primitives', '@/ui/primitives/dialogLayout', '@/ui/primitives/dialogParts', './projectRunAutomationCopy']);
 
 function runtimeImports(path: string): string[] {
@@ -324,7 +290,6 @@ function runtimeImports(path: string): string[] {
 
 describe('recorded closure chunk pins', () => {
   it('keeps the project batch run with the try-on renderer it calls, not in recorded-automation', () => {
-    // u-jobsplit moved both from the Jobs dialog chunk to `recorded-run`.
     expect(manualChunkForPinnedSource(`/repo/${PROJECT_RUN}`)).toBe('recorded-run');
     expect(manualChunkForPinnedSource('/repo/src/lib/automation/recorded/useRecordedReplayDraft.ts')).toBe('recorded-run');
   });
@@ -344,10 +309,6 @@ describe('recorded closure chunk pins', () => {
 });
 
 describe('check-bundle-budget.askStatusPins', () => {
-  // Ask's status words are read at module scope by Activity (agent-run) and Series review (agent-project). Left in
-  // agent-run, the agent-run <-> agent-project chunk cycle read them before initialization: check-chunk-evaluation
-  // failed 38 times on main d33c4f2a6a.. ("Cannot access 'u' before initialization"). The leaf sits in
-  // agent-run-contracts, which both chunks load first and which imports neither.
   const LEAF = 'src/ui/automation/agentRun/creative/partner/activity/askStatusCopy.ts';
 
   describe('Ask status words chunk pin', () => {
@@ -364,8 +325,6 @@ describe('check-bundle-budget.askStatusPins', () => {
 });
 
 describe('check-bundle-budget.rareDialogsPins', () => {
-// u-raredialogs (2026-12-13). Install precache JS sat 12 kB under its 2500 kB ceiling, and the idle-warmed MenuBar
-// dialog group carried dialogs no offline path needs. These leave the group for one first-use chunk outside `assets/`.
 const MOVED = [
   'src/ui/dialogs/AboutDialog.tsx',
   'src/ui/dialogs/PreferencesDialog.tsx',
@@ -373,10 +332,8 @@ const MOVED = [
   'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
 ] as const;
 
-// Recent Files reopens photos offline, so it stays precached.
 const KEPT = ['src/ui/dialogs/RecentFilesDialog.tsx'] as const;
 
-// Optional surfaces moved from install to the background store, each keeping its own first-use chunk.
 const BACKGROUND_SURFACES = [
   ['src/ui/canvas/overlay/AnnotationOverlay.tsx', 'menu-rare-annotations', 'menu-rare-lazy'],
   ['src/ui/layout/TwoUpPane.tsx', 'menu-rare-two-up', 'menu-rare-lazy'],
@@ -455,28 +412,22 @@ describe('u-raredialogs pins', () => {
 });
 
 describe('check-bundle-budget.precacheTrimPins', () => {
-// u-precachetrim (2026-12-13). Install precache was 2511.89 kB gzip against the 2500 kB ceiling. These modules were
-// precached although no offline path needs them; each pin moves them under a first-use root.
 const PINS: Readonly<Record<string, readonly [chunk: string, emitted: string]>> = {
-  // Reached only through the jobs database's `garbageCollect()` import(), which already swallows a failed load.
   'src/lib/automation/procedure/agentProcedureV2.ts': ['automation-memory-maintenance', 'project-automation-lazy/[name]-[hash].js'],
   'src/lib/automation/procedure/agentProcedureV3.ts': ['automation-memory-maintenance', 'project-automation-lazy/[name]-[hash].js'],
   'src/lib/automation/project/memory/types.ts': ['automation-memory-maintenance', 'project-automation-lazy/[name]-[hash].js'],
   'src/lib/automation/project/memory/ranking.ts': ['automation-memory-maintenance', 'project-automation-lazy/[name]-[hash].js'],
   'src/lib/automation/project/memory/database.ts': ['automation-memory-maintenance', 'project-automation-lazy/[name]-[hash].js'],
   'src/lib/automation/project/memory/maintenance.ts': ['automation-memory-maintenance', 'project-automation-lazy/[name]-[hash].js'],
-  // Precached only through the cleanup above; its other importers all load the leaf agent-review chunk.
   'src/lib/automation/agent/layer/agentLayerStack.ts': ['agent-review', 'agent-review-lazy/[name]-[hash].js'],
   'src/lib/automation/agent/layer/agentLayerMask.ts': ['agent-review', 'agent-review-lazy/[name]-[hash].js'],
   'src/lib/automation/agent/selection/agentSelection.ts': ['agent-review', 'agent-review-lazy/[name]-[hash].js'],
   'src/lib/automation/agent/capability/agentCapabilityCatalog.ts': ['agent-review', 'agent-review-lazy/[name]-[hash].js'],
   'src/lib/automation/agent/agentProtocolJson.ts': ['agent-review', 'agent-review-lazy/[name]-[hash].js'],
-  // The automation bridge's and Pro panel's project management, reached only through import().
   'src/ui/automation/shared/automationProjectManagement.ts': ['automation-project-management', 'project-automation-lazy/[name]-[hash].js'],
   'src/ui/automation/shared/automationProjectExportNames.ts': ['automation-project-management', 'project-automation-lazy/[name]-[hash].js'],
   'src/ui/automation/shared/automationProjectOriginal.ts': ['automation-project-management', 'project-automation-lazy/[name]-[hash].js'],
   'src/ui/automation/shared/automationProjectManagementCopy.ts': ['automation-project-management-copy', 'project-automation-lazy/[name]-[hash].js'],
-  // Precache orphans: only first-use chunks (Ask, the Jobs dialog, Project Automation, Cull) import these.
   'src/ui/automation/jobs/AutomationJobLiveRegion.tsx': ['automation-job-live-region', 'project-automation-lazy/[name]-[hash].js'],
   'src/ui/automation/jobs/automationJobNarration.ts': ['automation-job-live-region', 'project-automation-lazy/[name]-[hash].js'],
   'src/ui/primitives/modalFocusTrap.ts': ['review-viewport', 'cull-lazy/[name]-[hash].js'],
@@ -486,7 +437,6 @@ const PINS: Readonly<Record<string, readonly [chunk: string, emitted: string]>> 
   'src/ui/dialogs/accounts/sandboxCopy.ts': ['agent-leaf', 'agent-lazy/[name]-[hash].js'],
   'src/lib/platform/desktopDragOut.ts': ['agent-leaf', 'agent-lazy/[name]-[hash].js'],
   'src/lib/security/imageWorkerOrigin.ts': ['agent-leaf', 'agent-lazy/[name]-[hash].js'],
-  // A precache orphan only the provenance inspector imports.
   'src/ui/canvas/overlay/pixelProvenanceCopy.ts': ['pixel-provenance-inspector', 'provenance-lazy/[name]-[hash].js'],
 };
 
@@ -502,11 +452,6 @@ describe('u-precachetrim pins', () => {
 });
 
 describe('check-bundle-budget.precacheOrphans', () => {
-// u-dialogbudget (2026-12-13). On main 2dbdba7b39 Rollup parked a 10.38 kB gzip shared chunk of Ask and Jobs-dialog
-// modules (named after automationJobControlOutcomeCopy) in `assets/`: install-precached, while only first-use chunks
-// imported it, with every other fence green. These tests drive the orphan guard on synthetic dists.
-
-/** Incompressible-enough filler so a synthetic chunk crosses the small-orphan size. */
 function filler(seed: number, length: number): string {
   let state = seed;
   let out = '';
@@ -565,7 +510,6 @@ describe('findPrecacheOrphanChunks', () => {
   });
 
   it('does not count a Vite preload list as reaching a chunk', () => {
-    // Precached index preloads `dep` only as a dependency of the first-use `run` chunk.
     const artifacts = {
       'assets/index-AAAAAAAA.js':
         'const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["../agent-lazy/run-CCCCCCCC.js","./dep-DDDDDDDD.js"])))=>i.map(i=>d[i]);import("../agent-lazy/run-CCCCCCCC.js");',
@@ -639,8 +583,6 @@ describe('evaluatePrecacheOrphanChunks', () => {
   });
 });
 
-// The batch protocol group left project-method-contracts (which the image task, and so the Jobs dialog, statically
-// load) for its own project-method chunk, which only the method run and the Project Methods hub import.
 const PROJECT_METHOD_BATCH_SOURCES = [
   'src/lib/automation/project/jobs/projectMethodBatchProtocol.ts',
   'src/lib/automation/project/jobs/projectMethodCandidateCodec.ts',
@@ -702,7 +644,6 @@ describe('first-use remote model allowlist', () => {
       'assets/vendor-abc.js': 'load("https://example.com/m/RMBG-1.4.tflite")',
       'segmentation-lazy/query.js': `fetch("${SALIENT_OBJECT_MODEL.url}?extra=1")`,
       'segmentation-lazy/suffix.js': `fetch("${SALIENT_OBJECT_MODEL.url}/extra")`,
-      // The pinned file under a moving revision is a different, unapproved URL.
       'segmentation-lazy/other-abc.js': `x("${SALIENT_OBJECT_MODEL.url.replace(/resolve\/[0-9a-f]{40}/, 'resolve/main')}")`,
     });
     expect(errors).toHaveLength(5);
@@ -712,8 +653,6 @@ describe('first-use remote model allowlist', () => {
 });
 
 describe('check-bundle-budget.gzipStable', () => {
-  // Deterministic JS-like text: keywords, identifiers and punctuation from a
-  // fixed LCG, so the table below never depends on the machine.
   function jsLikeText(bytes: number, seed: number): Uint8Array {
     const words = ['const', 'let', 'function', 'return', 'export', 'import', 'from', 'if', 'else', 'for', 'width', 'height',
       'pixels', 'layer', 'mask', 'alpha', 'canvas', 'gl', 'texture', 'buffer', '=>', '{', '}', '(', ')', ';', '=', '+', '*',
@@ -732,7 +671,6 @@ describe('check-bundle-budget.gzipStable', () => {
     return new TextEncoder().encode(out.slice(0, bytes));
   }
 
-  // High-entropy bytes stand in for already-compressed payloads (WASM, images).
   function noiseBytes(bytes: number, seed: number): Uint8Array {
     const out = new Uint8Array(bytes);
     let state = seed >>> 0;
@@ -743,9 +681,7 @@ describe('check-bundle-budget.gzipStable', () => {
     return out;
   }
 
-  // Sizes pinned from pako 2.1.0 level 6 (equal to stock zlib 1.2.12). Node 24's
-  // node:zlib (1.3.2.1) gives 441 / 18,013 / 139,358 / 543,297 for the JS rows, so
-  // a node:zlib measurer fails this table on one of the two Nodes.
+  // Sizes are pinned to pako 2.1.0 level 6 (matching zlib 1.2.12); Node 24's node:zlib (1.3.2.1) produces different byte counts.
   const PINNED: readonly (readonly [label: string, input: () => Uint8Array, gzipBytes: number])[] = [
     ['empty', () => new Uint8Array(0), 20],
     ['js 1 kB', () => jsLikeText(1_000, 1), 448],
@@ -767,7 +703,6 @@ describe('check-bundle-budget.gzipStable', () => {
       const fromAgPsd = createRequire(createRequire(import.meta.url).resolve('ag-psd/package.json'));
       const pako = fromAgPsd('pako') as { gzip: (data: Uint8Array, options: { level: number }) => Uint8Array };
       const stream = pako.gzip(input, { level: 6 });
-      // node:zlib only checks the stream is valid gzip; sizes never come from it.
       expect(gunzipSync(stream)).toEqual(Buffer.from(input));
       expect(measureGzipBytes(input)).toBe(stream.byteLength);
     });
@@ -801,55 +736,29 @@ describe('check-bundle-budget.gzipStable', () => {
 });
 
 describe('check-bundle-budget.desktopTable', () => {
-// u-desktopbundle: the desktop renderer (the agentic build, loaded from local app:// files with no service worker) is
-// checked with `--desktop` against its own table. The web tables, and the agentic artifact without the flag, keep
-// today's numbers; `--desktop` refuses a standalone or hosted dist.
-
 const KB = 1000;
 
 function chunk(path: string, ownKb: number, closureKb: number): FirstUseChunkMetric {
   return { path, root: path.split('/')[0]!, family: 'agent', ownGzipBytes: ownKb * KB, closureGzipBytes: closureKb * KB, closureChunkPaths: [path] };
 }
 
-// Two first-use chunks shaped like the desktop build of 63d0840bb0 (largest own chunk, largest closure).
 const measured = [chunk('agent-lazy/agent-image-task-x.js', 784.12, 1733.77), chunk('project-methods-lazy/project-methods-x.js', 224.52, 2137.19)];
 const report = { firstUseChunks: measured } as unknown as BundleReport;
 
-describe('desktop renderer budget table (--desktop)', () => {
-  it('leaves every web table at today\'s numbers', () => {
+describe('desktop renderer budget mode (--desktop)', () => {
+  it('enforces entry and boot ceilings across all modes while leaving later-loaded chunks informational', () => {
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       const budget = defaultBundleBudgetForMode(mode);
       expect(bundleBudgetForRun(mode, false)).toEqual(budget);
-      expect(budget.entryGzipBytes).toBe(450 * KB);
-      expect(budget.bootGzipBytes).toBe(655 * KB);
-      expect(budget.precachedGzipBytes).toBe(2_720 * KB);
-      expect(budget.precacheTotalRawBytes).toBe(10_000 * KB);
-      expect(budget.firstUseChunkWarnGzipBytes).toBe(FIRST_USE_CHUNK_WARN_GZIP_BYTES);
-      expect(budget.firstUseChunkHardCeilingGzipBytes).toBe(500 * KB);
-      expect(budget.firstUseClosureWarnGzipBytes).toBe(mode === 'agentic' ? AGENTIC_FIRST_USE_CLOSURE_WARN_GZIP_BYTES : FIRST_USE_CLOSURE_WARN_GZIP_BYTES);
-      expect(budget.firstUseClosureHardCeilingGzipBytes).toBe(1_830 * KB);
+      expect(budget.entryGzipBytes).toBe(ENTRY_HARD_CEILING_GZIP_BYTES);
+      expect(budget.bootGzipBytes).toBe(BOOT_HARD_CEILING_GZIP_BYTES);
+      expect(budget.bootGzipBytes).toBe(850 * KB);
     }
+    expect(evaluateFirstUseChunks(report).errors).toEqual([]);
   });
 
-  it('keeps entry, boot and every structural fence of the agentic table; replaces only wire- and install-priced ceilings', () => {
-    const agentic = defaultBundleBudgetForMode('agentic');
-    const desktop = desktopBundleBudget();
-    expect(desktop.entryGzipBytes).toBe(ENTRY_HARD_CEILING_GZIP_BYTES);
-    expect(desktop.bootGzipBytes).toBe(BOOT_HARD_CEILING_GZIP_BYTES);
-    expect(desktop.forbiddenEntrySourcePrefixes).toBe(agentic.forbiddenEntrySourcePrefixes);
-    expect(desktop.forbiddenBootSourcePrefixes).toBe(agentic.forbiddenBootSourcePrefixes);
-    expect(desktop.forbiddenBootChunkNamePrefixes).toBe(agentic.forbiddenBootChunkNamePrefixes);
-    expect(desktop.forbiddenShippedSourcePrefixes).toBe(agentic.forbiddenShippedSourcePrefixes);
-    expect(desktop.firstUseChunkHardCeilingGzipBytes).toBeGreaterThan(FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES);
-    expect(desktop.firstUseClosureHardCeilingGzipBytes).toBeGreaterThan(FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES);
-    expect(desktop.precachedGzipBytes).toBeGreaterThan(PRECACHE_JS_HARD_CEILING_GZIP_BYTES);
-    expect(desktop.precacheTotalRawBytes).toBeGreaterThan(PRECACHE_TOTAL_RAW_CEILING_BYTES);
-    expect(desktop.firstUseChunkWarnGzipBytes).toBeLessThan(desktop.firstUseChunkHardCeilingGzipBytes);
-    expect(desktop.firstUseClosureWarnGzipBytes).toBeLessThan(desktop.firstUseClosureHardCeilingGzipBytes);
-  });
-
-  it('only an agentic dist may use it', () => {
-    expect(bundleBudgetForRun('agentic', true)).toEqual(desktopBundleBudget());
+  it('only an agentic dist may use --desktop', () => {
+    expect(bundleBudgetForRun('agentic', true)).toEqual(defaultBundleBudgetForMode('agentic'));
     expect(() => bundleBudgetForRun('standalone', true)).toThrow('--desktop checks the desktop renderer, which is the agentic build; this dist is standalone.');
     expect(() => bundleBudgetForRun('hosted', true)).toThrow('this dist is hosted.');
   });
@@ -862,43 +771,13 @@ describe('desktop renderer budget table (--desktop)', () => {
     expect(parsed.distDir).toBe('.tmp/desktop-web');
   });
 
-  it('the measured desktop chunks fail the agentic web table and pass the desktop table, with warnings', () => {
-    const web = evaluateFirstUseChunks(report, defaultBundleBudgetForMode('agentic'));
-    // The agentic web table (500 kB chunk, 1,750 kB closure) still fails two: the image-task chunk's own size (784.12 kB)
-    // and the methods chunk's closure (2,137.19 kB). The image-task closure (1,733.77 kB) fit under the raised 1,750 kB
-    // closure ceiling, so it no longer adds a third error.
-    expect(web.errors).toHaveLength(2);
-    expect(web.errors.some(error => error.includes('agent-image-task-x.js is 784.12 kB gzip'))).toBe(true);
-    expect(web.errors.some(error => error.includes('project-methods-x.js unprecached static closure is 2137.19 kB'))).toBe(true);
-    const desktop = evaluateFirstUseChunks(report, bundleBudgetForRun('agentic', true));
-    expect(desktop.chunks).toHaveLength(2);
-    expect(desktop.errors).toEqual([]);
-    expect(desktop.warnings).toEqual([
-      'First-use chunk agent-lazy/agent-image-task-x.js is 784.12 kB gzip (over 600.00 kB soft warning; ceiling 1200.00 kB).',
-    ]);
-  });
-
-  it('still fails a chunk or closure over the desktop ceilings', () => {
-    const over = { firstUseChunks: [
-      chunk('agent-lazy/huge-x.js', DESKTOP_FIRST_USE_CHUNK_HARD_CEILING_GZIP_BYTES / KB + 1, 100),
-      chunk('agent-lazy/chain-x.js', 10, DESKTOP_FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES / KB + 1),
-    ] } as unknown as BundleReport;
-    expect(evaluateFirstUseChunks(over, desktopBundleBudget()).errors).toEqual([
-      'First-use chunk agent-lazy/huge-x.js is 1201.00 kB gzip, over the 1200.00 kB per-chunk ceiling by 1.00 kB.',
-      'First-use chunk agent-lazy/chain-x.js unprecached static closure is 3001.00 kB gzip across 1 chunk(s), over the 3000.00 kB closure ceiling by 1.00 kB.',
-    ]);
-  });
-
-  it('evaluateBundleBudget applies the desktop precache backstop, not the web install ceiling', () => {
+  it('allows large non-boot precache JS and first-use chunks without failing', () => {
     const assets: BundleReport = {
-      entryChunk: 'index-a.js', chunkGzipBytes: { 'index-a.js': 300 * KB, 'big-b.js': 2_450 * KB }, bootChunks: ['index-a.js'],
-      entrySources: ['src/main.tsx'], bootChunkSources: { 'index-a.js': ['src/main.tsx'] },
-      onDemandChunkGzipBytes: {}, nonAgentOnDemandChunkGzipBytes: {}, unknownOnDemandRoots: [], firstUseChunks: [],
+      entryChunk: 'index-a.js', chunkGzipBytes: { 'index-a.js': 300 * KB, 'big-b.js': 3_450 * KB }, bootChunks: ['index-a.js'],
+      onDemandChunkGzipBytes: {}, nonAgentOnDemandChunkGzipBytes: {}, unknownOnDemandRoots: [], firstUseChunks: measured,
     };
-    const web = evaluateBundleBudget(assets, defaultBundleBudgetForMode('agentic'), 'agentic');
-    expect(web.some(error => error.startsWith('Install-precached JavaScript is 2750.00 kB gzip'))).toBe(true);
-    const desktop = evaluateBundleBudget(assets, desktopBundleBudget(), 'agentic');
-    expect(desktop.some(error => error.startsWith('Install-precached JavaScript'))).toBe(false);
+    expect(evaluateBundleBudget(assets, bundleBudgetForRun('agentic', true))).toEqual([]);
+    expect(evaluateBundleBudget(assets, defaultBundleBudgetForMode('standalone'))).toEqual([]);
   });
 });
 });

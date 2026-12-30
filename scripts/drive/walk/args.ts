@@ -1,10 +1,8 @@
-// Command-line arguments for `npm run app:walk`. Pure.
 import { requireDriveUrl } from '../lib/guards';
 
 export interface WalkOptions {
   readonly minutes: number;
   readonly seed: number;
-  /** A running dev server; null starts one of its own on `port`. */
   readonly url: string | null;
   readonly port: number;
   readonly replay: string | null;
@@ -13,9 +11,7 @@ export interface WalkOptions {
   readonly height: number;
   readonly scheme: 'dark' | 'light';
   readonly big: boolean;
-  /** Window, theme and photo size change with every seed. */
   readonly vary: boolean;
-  /** No new walk starts, and a walk pauses, while the one-minute load is above this. */
   readonly load: number;
   readonly help: boolean;
 }

@@ -10,8 +10,6 @@ const CENTRAL_90_CRITICAL = 1.644853627;
 const SCREEN_PHOTO_CLIP = 0.20;
 const SCREEN_MINIMUM_GAIN = 0.01;
 
-// One-sided Bonferroni spending. The four tail probabilities sum to 0.0475.
-// Round critical values up so the recorded spend is an upper bound under the normal approximation.
 export const SCORE_LOOKS = [
   { fraction: 0.25, alpha: 0.0025, critical: 2.808 },
   { fraction: 0.50, alpha: 0.005, critical: 2.576 },
@@ -91,7 +89,6 @@ export function poolScoreBaselines(
   const clusters = [...pairedPhotoDifferences(items, a, b, false).values()];
   const noise = photoDifferenceStats(clusters);
   if (noise?.standardError == null) throw new Error('The baseline pair needs at least two distinct source photos.');
-  // With equally variable independent arms, C − mean(A, B) has three quarters the variance of B − A.
   const standardError = noise.standardError * Math.sqrt(0.75);
   return {
     observations, standardError, detectableDifference: standardError * DETECTABLE_DIFFERENCE_MULTIPLIER,
@@ -111,8 +108,6 @@ interface PooledBaseline {
 export function singleMainBaseline(
   items: readonly EvalQueueItem[], observations: ReadonlyMap<string, RubricObservation>, assumedCanaries: readonly AssumedCanaryScore[],
 ): PooledBaseline {
-  // The historical Sol Main A/B table used 174 development trials with detectable difference 0.0384.
-  // Main A2 supplies paired baseline scores; the earlier pair supplies the noise floor without the sqrt(0.75) pooling factor.
   const detectableDifference = 0.0384 * Math.sqrt(174 / items.length);
   const clusters = [...pairedPhotoDifferences(items, observations, observations, false).values()];
   return {
@@ -130,7 +125,6 @@ function canaryWeightScale(
   if (!assumedCanaries.length) return 1;
   const taskIds = new Set(assumedCanaries.map(row => row.taskId));
   if (items.some(item => taskIds.has(item.task.id))) throw new Error('An assumed canary cannot have measured pairs.');
-  // Each assumed task contributes one task's weight, zero gain and no sampled photo or repeat.
   const measuredWeight = clusters.reduce((total, cluster) => total + cluster.weight, 0);
   return measuredWeight / (measuredWeight + taskIds.size);
 }
@@ -138,7 +132,6 @@ function canaryWeightScale(
 function screenDifference(clusters: readonly PhotoDifference[]): number {
   const sorted = clusters.map(({ weightedSum, weight }) => weightedSum / weight).sort((a, b) => a - b);
   const median = (sorted[Math.floor((sorted.length - 1) / 2)]! + sorted[Math.floor(sorted.length / 2)]!) / 2;
-  // A large swing on one source can dominate a one-repeat screen, especially if several tasks share that photo.
   const sum = clusters.reduce((total, { weightedSum, weight }) => total
     + weight * clampNumber(weightedSum / weight, median - SCREEN_PHOTO_CLIP, median + SCREEN_PHOTO_CLIP), 0);
   return sum / clusters.reduce((total, { weight }) => total + weight, 0);
@@ -169,7 +162,6 @@ export function evaluateDevLook(
   else if (isScreen) decision = 'promote';
   else if (adjustedLower! > 0 && difference >= baseline.detectableDifference) decision = 'efficacy';
   else if (look.fraction === 1) decision = 'inconclusive';
-  // Report the zero-gain task weight by scaling the measured estimates and their thresholds together.
   const weightScale = canaryWeightScale(items, clusters, baseline.assumedCanaries);
   return {
     look: isScreen ? 'screen' as const : look.fraction, decision, trials: items.length, photos,

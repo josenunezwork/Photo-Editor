@@ -13,7 +13,6 @@ import {
 
 const core = 'assets/editor-core-a.js';
 
-/** The shape of the folderConflictWriter TDZ: two chunks that read each other, neither of them editor-core. */
 const batchCycle: Manifest = {
   'index.html': { file: 'assets/index-a.js', isEntry: true, imports: ['core'], dynamicImports: ['review'] },
   core: { file: core },
@@ -64,7 +63,6 @@ describe('--whole-manifest', () => {
     expect(whole.fullRuns).toBe(0);
     const old = await run(['--static-only', dist]);
     expect(old.code).toBe(0);
-    // The browser mode is what every landing runs on the web build; it refuses the cycle before it starts a browser.
     const full = await run([dist]);
     expect(full).toEqual(whole);
   });
@@ -99,8 +97,6 @@ describe('evaluation-safe allow-list', () => {
     expect(verdict.out).not.toContain('image-open');
   });
 
-  // Ask's draft, project and provider chunks import Ask's shared rules from agent-leaf, so no cycle through agent-run
-  // is expected in any build.
   it.each(['agent-ask-draft', 'agent-project', 'agent-provider', 'agent-leaf'])('fails when %s and agent-run import each other', async name => {
     const dist = writeManifest({
       satellite: { file: `agent-lazy/${name}-CXAOMYzU.js`, imports: ['run'] },
@@ -111,8 +107,6 @@ describe('evaluation-safe allow-list', () => {
     expect(verdict.out).toContain(`${name}-CXAOMYzU.js`);
   });
 
-  // 2026-12-12 desktop build: History crashed with a TDZ in agent-image-task. Its cycle with agent-run shared one
-  // component with an allow-listed pair, and only the shortest path was compared to the list.
   it('fails when an allow-listed pair shares its component with a third chunk', async () => {
     const dist = writeManifest({
       engine: { file: 'project-method-lazy/project-method-engine-CXAOMYzU.js', imports: ['task'] },

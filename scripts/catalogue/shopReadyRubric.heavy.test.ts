@@ -23,14 +23,12 @@ describe('shop-ready catalogue review', () => {
     const stamp = (x: number, y: number) =>
       (x >= 0 && x < 8 && y >= 0 && y < 28) || (x >= 10 && x < 28 && y >= 0 && y < 8)
         || (x >= 22 && x < 28 && y >= 8 && y < 18) || (x >= 10 && x < 26 && y >= 14 && y < 20);
-    // Paint a remote clean donor stamp far outside the ROI at (400, 400).
     for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) {
       if (!stamp(x, y)) continue;
       const o = ((400 + y) * w + 400 + x) * 4;
       source.data.set([53, 53, 53, 255], o);
       draft.data.set([53, 53, 53, 255], o);
     }
-    // Paint an authorized red mark ROI at (2200..2360, 1600..1720) with a clean draft.
     for (let y = 1600; y < 1720; y++) for (let x = 2200; x < 2360; x++) {
       const p = y * w + x;
       permission[p] = 255;
@@ -51,7 +49,6 @@ describe('shop-ready catalogue review', () => {
         } },
     });
 
-    // Plant a remote donor clone inside the 12 MP ROI copied from (400, 400).
     const clonedDraft: Raster = { width: w, height: h, data: draft.data.slice() };
     for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) {
       if (!stamp(x, y)) continue;
@@ -63,7 +60,6 @@ describe('shop-ready catalogue review', () => {
       final: { shopReady: false, gates: { hardwareAndLabels: false }, evidence: { hardware: { duplicatedCount: 1 } } },
     });
 
-    // Plant real hardware under the ink inside the 12 MP ROI and verify native recovery restores it.
     const hwSource: Raster = { width: w, height: h, data: source.data.slice() };
     for (let y = 0; y < 28; y++) for (let x = 0; x < 28; x++) {
       if (!stamp(x, y)) continue;
@@ -94,7 +90,6 @@ describe('shop-ready catalogue review', () => {
     const draft: Raster = { width: w, height: h, data: source.data.slice() };
     const permission = new Uint8Array(pixels);
     const footprint = new Uint8Array(pixels);
-    // Create a 2200 x 1400 (>3 MP) writable ROI spanning multiple 1024x1024 tiles.
     for (let y = 600; y < 2000; y++) for (let x = 800; x < 3000; x++) {
       const p = y * w + x;
       permission[p] = 255;
@@ -114,7 +109,6 @@ describe('shop-ready catalogue review', () => {
         } },
     });
 
-    // Plant a small native 4x4 residual ink cluster straddling a tile boundary at x=1823..1826 (800+1024-1).
     const leakyDraft: Raster = { width: w, height: h, data: draft.data.slice() };
     for (let y = 1200; y < 1204; y++) for (let x = 1822; x < 1826; x++) {
       leakyDraft.data.set([...ink.rgb, 255], (y * w + x) * 4);
@@ -127,7 +121,6 @@ describe('shop-ready catalogue review', () => {
   }, 180_000);
 
   it('catches broken dark-on-dark trim and bent hardware edges while allowing 1 px subpixel jitter', async () => {
-    // 1. Dark-on-dark cabinet door trim erased inside the edit area.
     const w = 180, h = 140;
     const base = new Uint8Array(w * h * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -159,7 +152,6 @@ describe('shop-ready catalogue review', () => {
     expect(brokenReview.final).toMatchObject({ shopReady: false, gates: { edgeContinuity: false } });
     expect(brokenReview.final.evidence!.brokenEdgeCluster).toBeGreaterThanOrEqual(8);
 
-    // 2. Horizontal mail-slot bar: 1 px registration shift passes, 3 px bend fails edgeContinuity.
     const slotBase = new Uint8Array(w * h * 4);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const v = y >= 66 && y < 74 && x >= 30 && x < 150 ? 20 : 153;

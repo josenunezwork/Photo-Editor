@@ -22,7 +22,6 @@ afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recur
 
 type Render = (code: string, chunk: unknown, output: { format: string; sourcemap?: boolean }, meta: unknown) => Promise<unknown>;
 
-/** The wrapped `renderChunk` of a stand-in for Vite's Terser plugin, and the calls that reached it. */
 function wrapped(folder: string, terserOptions: Record<string, unknown> = { compress: { passes: 2 } }): { render: Render; minify: ReturnType<typeof vi.fn> } {
   const minify = vi.fn(async (code: string) => ({ code: `min(${code})`, map: { mappings: 'AAAA' } }));
   const terser = { name: 'vite:terser', renderChunk: minify as unknown };
@@ -93,7 +92,6 @@ describe('the remembered Tailwind scan', () => {
   const extractor = (line: string): string[] => line.split(/[\s"]+/);
   const config = { content: ['./src/**/*.tsx'] };
   type Content = { transform: { tsx: (text: string) => string }; extract: { tsx: (line: string) => string[] } };
-  /** What Tailwind collects from a file: each trimmed line of the transformed text through the extractor. */
   const collected = (scan: ReturnType<typeof rememberedTailwind>, text: string): Set<string> => {
     const { transform, extract } = scan.config.content as unknown as Content;
     return new Set(transform.tsx(text).split('\n').flatMap(line => extract.tsx(line.trim())));

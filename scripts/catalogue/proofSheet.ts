@@ -1,17 +1,3 @@
-/**
- * Command-line before/after proof-sheet writer for `npm run method`.
- *
- * Contract: reads `receipt.json` (or an in-memory `runMethodFiles` receipt)
- * alongside `--in` and `--out`, decodes at most one page of photo pairs at a
- * time to bounded `PROOF_SHEET_PAIR_PREVIEW_MAX_EDGE` rasters, and writes a
- * multi-page US Letter PDF or a single tall PNG/JPEG contact sheet without
- * touching `--in` or any existing run artifact.
- *
- * Fail direction: refuses output paths inside `--in`, refuses unsupported file
- * extensions, and renders an explicit empty frame if an output file is absent.
- *
- * Pointer: shares layout and page planning with `projectMethodProofSheet.ts`.
- */
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import jpeg from 'jpeg-js';
@@ -49,7 +35,6 @@ const htmlPath = (path: string) => path.split(sep).map(encodeURIComponent).join(
 const byThresholdDistance = (a: MethodRunRow, b: MethodRunRow) =>
   (a.thresholdDistance ?? Infinity) - (b.thresholdDistance ?? Infinity) || a.source.localeCompare(b.source);
 
-/** Build one card per exception, using the original if execution stopped before rendering a draft. */
 export function methodContactSheet(
   rows: readonly MethodRunRow[],
   report: { readonly groups: readonly MethodExceptionGroup[]; readonly exceptions: readonly MethodRunException[] },
@@ -94,7 +79,6 @@ export function methodContactSheet(
     + (sections.length ? sections.join('') : '<p>No photos need a check.</p>') + '</main></html>\n';
 }
 
-/** Rebuild the earlier sheet byte for byte so an existing run can verify its report on resume. */
 export function legacyMethodContactSheet(rows: readonly MethodRunRow[]): string {
   const drafts = rows.filter(row => row.status === 'needs-check' && row.outputs.some(output => output.path.endsWith('.png')))
     .sort(byThresholdDistance);

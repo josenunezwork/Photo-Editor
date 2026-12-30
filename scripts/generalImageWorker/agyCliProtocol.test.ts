@@ -162,7 +162,6 @@ describe('Agy ACP protocol projection and admission', () => {
       previews: [sourcePreview, { assetId: 'cand-1', role: 'candidate' as const, width: 1, height: 1, dataUrl: 'data:image/png;base64,ZGVm' }],
     });
     expect(turn1.schemaText).not.toBe(turn2.schemaText);
-    // Leading blocks [0..2] (stable metadata, source preview metadata, source preview image) stay byte-identical even when the schema changes.
     expect(turn2.promptBlocks.slice(0, 3)).toEqual(turn1.promptBlocks.slice(0, 3));
     const lastBlock = turn1.promptBlocks.at(-1);
     expect(lastBlock?.type).toBe('text');
@@ -188,7 +187,6 @@ describe('Agy ACP protocol projection and admission', () => {
     const fenced = admit(acpFrames(['```json\n', answer, '\n```']));
     expect(fenced).toMatchObject({ proposal: { kind: 'finish' }, error: null, diagnostic: { admission: 'accepted' } });
 
-    // Tolerant single-fenced-JSON parser accepts brief preamble/postamble while refusing multi-block or competing-object ambiguity.
     const withPreamble = admit(acpFrames(['Here is the JSON proposal:\n```json\n', answer, '\n```\n']));
     expect(withPreamble).toMatchObject({ proposal: { kind: 'finish' }, error: null, diagnostic: { admission: 'accepted' } });
     expect(extractAgyJsonText('Sure:\n```json\n{"ok":true}\n```\nDone.')).toBe('{"ok":true}');
@@ -201,7 +199,6 @@ describe('Agy ACP protocol projection and admission', () => {
   });
 
   it('records real additive and inclusive ACP token usage counts without refusing long subscription turns', () => {
-    // Additive: fresh 2000 + cachedRead 1000 + output 50 === total 3050 -> inputTokens 3000.
     expect(agyCliModelUsage({ inputTokens: 2000, outputTokens: 50, cachedReadTokens: 1000, cachedWriteTokens: 0, totalTokens: 3050 })).toEqual({
       inputTokens: 3000, outputTokens: 50, cachedInputTokens: 1000, cacheWriteTokens: 0, estimatedCostMicros: 0,
     });
@@ -209,7 +206,6 @@ describe('Agy ACP protocol projection and admission', () => {
     expect(agyCliModelUsage({ inputTokens: 3000, outputTokens: 50, cachedReadTokens: 1000, cachedWriteTokens: 0, totalTokens: 3050 })).toEqual({
       inputTokens: 3000, outputTokens: 50, cachedInputTokens: 1000, cacheWriteTokens: 0, estimatedCostMicros: 0,
     });
-    // High-thinking and long Carbon repair turns record real outputTokens and large inputTokens instead of collapsing to null.
     expect(agyCliModelUsage({ inputTokens: 12_000, outputTokens: 10_500, thoughtTokens: 9_900, cachedReadTokens: 0, cachedWriteTokens: 0, totalTokens: 22_500 })).toEqual({
       inputTokens: 12_000, outputTokens: 10_500, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0,
     });
@@ -219,14 +215,12 @@ describe('Agy ACP protocol projection and admission', () => {
     expect(agyCliModelUsage({ inputTokens: 100, outputTokens: 8193 })).toEqual({
       inputTokens: 100, outputTokens: 8193, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0,
     });
-    // Observed long Carbon repair turn sizes: >64k input and >8192 output (with and without thoughtTokens), plus >1M context.
     expect(agyCliModelUsage({ inputTokens: 52_000, cachedReadTokens: 48_000, cachedWriteTokens: 0, outputTokens: 18_400, thoughtTokens: 14_200, totalTokens: 118_400 })).toEqual({
       inputTokens: 100_000, outputTokens: 18_400, cachedInputTokens: 48_000, cacheWriteTokens: 0, estimatedCostMicros: 0,
     });
     expect(agyCliModelUsage({ inputTokens: 1_200_000, outputTokens: 72_000 })).toEqual({
       inputTokens: 1_200_000, outputTokens: 72_000, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0,
     });
-    // Malformed, negative, or non-integer usage still fails closed.
     expect(agyCliModelUsage({ inputTokens: -1, outputTokens: 10 })).toBeNull();
     expect(agyCliModelUsage({ inputTokens: 100, outputTokens: 1.5 })).toBeNull();
     expect(agyCliModelUsage({ inputTokens: 100 })).toBeNull();
@@ -357,7 +351,6 @@ describe('Agy ACP protocol projection and admission', () => {
   it('reads how long a used-up quota lasts only from a complete "Resets in" duration', () => {
     expect(agyResetWaitMs('error: Individual quota reached for this model family. Resets in 4h27m19s')).toBe(16_039_000);
     expect(agyResetWaitMs('Resets in 9m1s. Resets in 45s.')).toBe(45_000);
-    // A cut line ("4h27m19s" without its end) must not become an earlier time.
     for (const text of ['Resets in 4h27m', 'Resets in 4h27m1', 'Resets in 3 days', 'Resets in ', 'resets at 4h27m19s', '']) expect(agyResetWaitMs(text), text).toBeNull();
 
     const notice = admit(acpFrames(['\u26A0 Individual quota reached. Resets in 44h9m1s.'], null));
@@ -420,12 +413,10 @@ describe('Agy ACP protocol projection and admission', () => {
       expect(turn.stableMetadata).toBe(p1.stableMetadata);
       expect(turn.promptBlocks.slice(0, 3)).toEqual(p1.promptBlocks.slice(0, 3));
     }
-    // No per-turn value (budgets, timings, step, ledger, or mutable requirement statuses) leaks into stableMetadata.
     for (const forbidden of ['remainingTaskMs', 'remainingModelCalls', 'remainingExperiments', '"step":', '"journal":', '"feedback":', '"requirements":']) {
       expect(p1.stableMetadata).not.toContain(forbidden);
     }
 
-    // Critic Turn 1 (overview) -> Turn 2 (after inspect with 100% crops and a new viewSetDigest) keeps prefix byte-identical.
     const makeQuality = (digest: string, withCrop: boolean): GeneralImageQualityReviewContext => ({
       version: GENERAL_IMAGE_QUALITY_EVIDENCE_SCHEMA,
       taskId: 'task-1',
@@ -472,15 +463,11 @@ describe('Agy ACP protocol projection and admission', () => {
     expect(c2.stableMetadata).toBe(c1.stableMetadata);
     expect(c2.stableMetadata).not.toContain('1'.repeat(64));
     expect(c2.stableMetadata).not.toContain('2'.repeat(64));
-    // Leading blocks [0..4] (stableMetadata + source meta/image + candidate meta/image) stay byte-identical on Turn 2.
     expect(c2.promptBlocks.slice(0, 5)).toEqual(c1.promptBlocks.slice(0, 5));
     expect(c2.turnMetadata).toContain('2'.repeat(64));
   });
 
   it('parses recorded live agy 1.5.13 gemini-4-carbon-low warm-session cachedReadTokens usage accurately across cold and cached turns', () => {
-    // Recorded usage from live agy 1.5.13 (gemini-4-carbon-low) warm-session probe:
-    // Turn 1 (cold session/new): inputTokens 20006, cachedReadTokens 0, outputTokens 9, totalTokens 20015
-    // Turn 2 (same ACP session): inputTokens 5199, cachedReadTokens 20007, outputTokens 9, totalTokens 25215
     const coldTurn = admit(acpFrames([answer], {
       inputTokens: 20_006,
       outputTokens: 9,
@@ -496,7 +483,6 @@ describe('Agy ACP protocol projection and admission', () => {
       usage: { inputTokens: 20_006, outputTokens: 9, cachedInputTokens: 0, cacheWriteTokens: 0, estimatedCostMicros: 0 },
     });
 
-    // Turn 2 replays handshake frames (ids 1, 2, 3) with a new prompt id (7) on the same warm sessionId.
     const warmFrames = [
       { jsonrpc: '2.0', id: 1, result: { protocolVersion: 1 } },
       { jsonrpc: '2.0', id: 2, result: { sessionId: 'sess-warm-1' } },
@@ -530,7 +516,6 @@ describe('Agy ACP protocol projection and admission', () => {
     });
     expect(warmTurn.usage!.cachedInputTokens / warmTurn.usage!.inputTokens).toBeGreaterThan(0.79);
 
-    // Reused-session transcripts still fail closed on any tool call attempt.
     const warmWithTool = admitAgyStream(
       Buffer.from([
         ...warmFrames.slice(0, 3),
@@ -547,7 +532,6 @@ describe('Agy ACP protocol projection and admission', () => {
 });
 
 describe('claudeCliProtocol', () => {
-// The captured CLI streams were recorded on this model; the default has since moved on.
 const MODEL = 'claude-opus-5-5';
 const request: GeneralImageModelRequest = {
   version: GENERAL_IMAGE_PROTOCOL, taskId: 'task-1', intentEpoch: 0, role: 'planner', routingPolicyId: 'a'.repeat(64), routing: { route: 'routine', reason: 'routine' }, maxModelCostMicros: 210_000, planAllowed: true,
@@ -563,7 +547,6 @@ function frames(): Record<string, unknown>[] {
   ];
 }
 const admit = (value: Record<string, unknown>[], model = MODEL) => admitClaudeStream(Buffer.from(value.map(v => JSON.stringify(v)).join('\n')), request, model);
-/** Prepends k - 1 attempts the CLI answered with a validation error; num_turns follows the pinned CLI's k + 1. */
 function retried(k: number, failedInput: Record<string, unknown> = { __unparsedToolInput: '{"proposal": {' }): Record<string, unknown>[] {
   const f = frames(), failed: Record<string, unknown>[] = [];
   for (let index = 0; index < k - 1; index += 1) {
@@ -574,7 +557,6 @@ function retried(k: number, failedInput: Record<string, unknown> = { __unparsedT
   f.splice(1, 0, ...failed); f[f.length - 1].num_turns = k + 1;
   return f;
 }
-/** Captured stream-json stdout of the pinned CLI 2.1.314 (expert-critic turns); no credentials or image bytes. */
 const captured = (name: string) => readFileSync(new URL(`./__fixtures__/claude-cli/${name}.jsonl`, import.meta.url), 'utf8').split('\n').filter(line => line.trim()).map(line => JSON.parse(line) as Record<string, unknown>);
 const content = (frame: Record<string, unknown>) => (frame.message as { content: Record<string, unknown>[] }).content;
 const isFailure = (frame: Record<string, unknown>) => frame.type === 'user' && content(frame)[0]?.is_error === true;
@@ -593,7 +575,6 @@ describe('closed Claude CLI proposal admission', () => {
   });
   it('binds the configured route model, not a fixed one', () => {
     expect(admit(frames(), 'claude-fixture-other').diagnostic.admission).toBe('model-mismatch');
-    // Usage names the configured model but the answering frame came from another: each binding refuses on its own.
     const f = frames(); f[3].modelUsage = { 'claude-fixture-other': { inputTokens: 1, outputTokens: 1 } };
     expect(admit(f, 'claude-fixture-other').diagnostic.admission).toBe('model-mismatch');
     (f[1].message as { model: string }).model = 'claude-fixture-other';
@@ -616,7 +597,6 @@ describe('closed Claude CLI proposal admission', () => {
     const result = admit(retried(k));
     expect(result.proposal).toEqual(proposal.proposal);
     expect(result.diagnostic).toMatchObject({ admission: 'accepted', modelTurns: k + 1, structuredOutputAttempts: k, failedStructuredOutputAttempts: k - 1 });
-    // A schema-valid earlier answer that the CLI refused still cannot bind: the terminal must repeat the last attempt.
     const earlier = { proposal: { ...proposal.proposal, summary: 'Earlier attempt.' } }, f = retried(k, earlier);
     expect(admit(f).diagnostic.admission).toBe('accepted');
     f[f.length - 1].structured_output = earlier;
@@ -722,7 +702,6 @@ describe('nonzero CLI stream telemetry', () => {
     expect(JSON.stringify(result)).not.toContain('private'); expect(Object.isFrozen(result)).toBe(true); expect(Object.isFrozen(result.aggregateUsage)).toBe(true);
   });
   it('labels a CLI sign-in failure with a closed cause and still keeps none of its text', () => {
-    // Shape reported by CLI 2.1.321 when its OAuth session has expired.
     const terminal = { type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', num_turns: 1, total_cost_usd: 0, modelUsage: {}, usage: { input_tokens: 0, output_tokens: 0 }, result: 'Failed to authenticate: OAuth session expired and could not be refreshed' };
     const result = diagnoseClaudeFailureStream(Buffer.from(JSON.stringify(terminal)), MODEL);
     expect(result.cliCause).toBe('not-signed-in');
@@ -768,19 +747,15 @@ describe('captured CLI 2.1.314 streams', () => {
 });
 
 describe('a used-up Claude plan', () => {
-  // The recorded limit events are all warnings, and every one also carries overageStatus "rejected".
   const recorded = ['truck-critic', ...[0, 1, 2, 3, 4, 5].map(index => `retry-s04-${index}`)].flatMap(name => captured(name).filter(frame => frame.type === 'rate_limit_event'));
   const info = recorded[0].rate_limit_info as Record<string, unknown>;
   const named = { resetsAtMs: 1_794_366_000_000 };
-  // No refused turn is captured: the refused record follows the CLI's own description of it, and the terminal is the
-  // recorded sign-in failure's envelope with the CLI's limit sentence.
   const refused = (over: Record<string, unknown> = {}) => ({ type: 'rate_limit_event', rate_limit_info: { ...info, status: 'rejected', ...over } });
   const errored = (result: string) => ({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', num_turns: 1, total_cost_usd: 0, modelUsage: {}, result });
   const classed = { type: 'assistant', error: 'rate_limit', api_error: 'usage_limit_reached', api_error_params: { rate_limit_info: { ...info, status: 'rejected' } }, message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'Reworded.' }] } };
   const other = errored('API Error: 529 Overloaded');
   const sentence = errored('You\u2019ve hit your limit \u00B7 resets 3pm (America/Chicago) \u00B7 /login to switch accounts');
   const fiveHour = refused({ rateLimitType: 'five_hour', resetsAt: 1_793_924_400 });
-  // Every recorded limit event comes after the answer of the request it is about.
   const answered = { type: 'assistant', message: { role: 'assistant', model: MODEL, content: [{ type: 'text', text: 'Here is the plan.' }] } };
   const outOfTries = { type: 'result', subtype: 'error_max_structured_output_retries', is_error: true, num_turns: 2, total_cost_usd: 0, modelUsage: {} };
 
@@ -817,10 +792,6 @@ describe('a used-up Claude plan', () => {
   });
 });
 
-/**
- * CLI 2.1.340 shapes, synthesised from live captures (identifiers, timestamps and reply text replaced): a leading
- * system/ui_invalidate frame, a system/post_turn_summary frame, and a schema-retry answer without the <tool_use_error> wrapper.
- */
 const uiInvalidate = { type: 'system', subtype: 'ui_invalidate', event: 'ui.render', session_id: 'fixture-session', uuid: 'fixture-uuid-0', written_at: '2026-01-01T00:00:00.000Z' };
 const postTurnSummary = { type: 'system', subtype: 'post_turn_summary', session_id: 'fixture-session', uuid: 'fixture-uuid-1', written_at: '2026-01-01T00:00:01.000Z' };
 const schemaRetry = (id: string) => ({ type: 'user', tool_use_result: 'Error: Output does not match required schema: /proposal: must have required property \'kind\'', tool_result_meta: [{ id, permission_decision: { decision: 'accept', source: 'config' } }],
@@ -918,7 +889,6 @@ describe('owned Claude CLI process transport with local fake executables', () =>
     const profile = { version: 'fixture', bytes: bytes.byteLength, sha256: createHash('sha256').update(bytes).digest('hex') };
     await expect(verifyClaudeExecutable(executable.path, new AbortController().signal, performance.now() + 1000, profile)).resolves.toMatchObject({ path: executable.path });
     await expect(verifyClaudeExecutable(executable.path, new AbortController().signal, performance.now() + 1000, { ...profile, sha256: '0'.repeat(64) })).rejects.toThrow('approved profile');
-    // A refusal names what it found, so the build can be approved at launch instead of in source.
     const wrongDigest = await verifyClaudeExecutable(executable.path, new AbortController().signal, performance.now() + 1000, { ...profile, sha256: '0'.repeat(64) }).catch((error: unknown) => error);
     expect(wrongDigest).toMatchObject({ name: 'PlannerExecutableProfileError', observedBytes: profile.bytes, observedSha256: profile.sha256 });
     expect((wrongDigest as Error).message).toContain(`--planner-executable-profile`);
@@ -982,11 +952,9 @@ it('opts into nonzero terminal diagnostics while preserving discarded stdout and
 describe('a CLI older than the options this worker passes', () => {
   const left = (body: string) => fixture(body).then(executable => runClaudeCliProcess({ ...turn, executable, input: 'x'.repeat(2_000_000), system: 'fixture', schemaText: '{}', deadline: performance.now() + 6000,
     captureFailureDiagnostic: true, onStart: pid => { owned.push(pid); } }, new AbortController().signal));
-  // Wording from the option parser the CLI ships with; no old CLI's exit is captured.
   const says = (line: string, then: string) => `process.stderr.write(${JSON.stringify(line + '\n(private words)\n')}, () => { ${then} });`;
   it.each([
     ['leaves at once', 'process.exit(1)', [null, 'stdin-error']],
-    // Its large request then fails to write before the process is gone, which used to hide the reason.
     ['stops reading first', "require('node:fs').closeSync(0); setInterval(() => {}, 1000)", ['stdin-error']],
   ])('is named by a fixed label when it %s, and its words stay in the process', async (_name, then, failures) => {
     const result = await left(says("error: unknown option '--safe-mode'", then));
@@ -1067,12 +1035,6 @@ describe('the answered-model guard', () => {
 });
 
 describe('answeredModel.callers', () => {
-/**
- * Every place that compares the model a provider's reply names, under one rule, with fake providers only. A dated or
- * versioned form of our own model settles exactly as the exact name does; anything else keeps its whole hold and is the
- * last call to that model in this worker run, Stop or not.
- */
-
 const SOL = 'gpt-6.2-sol', CARBON = 'gemini-4-carbon', BANANA = 'gemini-nano-banana-3';
 const openAIPolicy = createRoutingPolicy(SOL, SOL);
 const geminiPolicy = createGeminiRoutingPolicy();
@@ -1126,10 +1088,8 @@ const photo = imageSource(1500, 1000);
 const replyJpeg = jpeg.encode({ width: 1248, height: 832, data: new Uint8Array(1248 * 832 * 4).fill(128) }, 90).data.toString('base64');
 const imageUsage = { total_tokens: 2861, total_input_tokens: 1524, initial_input_tokens: 1524, total_cached_tokens: 0, input_tokens_by_modality: [{ modality: 'text', tokens: 404 }, { modality: 'image', tokens: 1120 }], total_output_tokens: 1120, output_tokens_by_modality: [{ modality: 'image', tokens: 1120 }], total_tool_use_tokens: 0, total_thought_tokens: 217 };
 
-/** One call site: a fresh worker-run instance whose fake provider answers as `answered`; `onReply` runs as each paid reply arrives. */
 interface Caller { readonly label: string; readonly model: string; readonly family: 'openai' | 'gemini' | 'gemini-image'; readonly author?: true; setup(answered: string, onReply?: () => void): Promise<{ call(signal?: AbortSignal): Promise<unknown>; sent(): number }> }
 const isPaid = (url: string, init?: RequestInit) => init?.method === 'POST' && !url.endsWith('/input_tokens') && !url.endsWith(':countTokens');
-/** The reply body calls `onReply` as its last byte is read: Stop lands after the reply arrived, before it is checked. */
 async function arriving(reply: Response, onReply?: () => void): Promise<Response> {
   if (!onReply) return reply;
   const bytes = new Uint8Array(await reply.arrayBuffer());
@@ -1144,7 +1104,6 @@ function recorder(route: (url: string, init: RequestInit | undefined) => Respons
     if (isPaid(String(url), init)) return arriving(paid(), onReply);
     return Response.json({}, { status: 500 });
   });
-  // Everything sent to a provider except reading its catalog: token counts and paid calls.
   return { fetcher, sent: () => fetcher.mock.calls.filter(([url, init]) => init?.method === 'POST' && !String(url).includes('pageSize') && !String(url).endsWith('/v1/models')).length };
 }
 const openAIRoute = (url: string) => url.endsWith('/v1/models') ? openAICatalog() : url.endsWith('/input_tokens') ? Response.json({ input_tokens: 100 }) : null;
@@ -1212,7 +1171,6 @@ const refused = (caller: Caller) => {
   const family = caller.family === 'openai' ? ['gpt-6.2-terra', 'gpt-6.3-sol', 'gpt-6.1-sol-2026-11-17'] : caller.family === 'gemini' ? ['gemini-3.8-flash', 'gemini-5-carbon', 'gemini-4-argon'] : ['gemini-nano-banana-4', 'gemini-nano-banana-3.1', 'gemini-3.1-flash-lite-image'];
   return [...family, `${m}-preview`, `${m}-latest`, `${m}-lite`, `${m}-flash`, `${m}-2026-11-17-preview`, `${m}-0011`, `${m}-2026-02-30`, `${m}x`, `models/models/${m}`];
 };
-/** The settled shape of one call: a result, or the closed error with its receipt. Money and dispatch are compared in full. */
 async function outcome(promise: Promise<unknown>): Promise<Record<string, unknown>> {
   try {
     const value = await promise as Record<string, unknown>;
@@ -1246,7 +1204,6 @@ describe('one reply model-name rule at every call site', () => {
         const site = await caller.setup(answered);
         const first = await outcome(site.call());
         if (caller.author) {
-          // The author records the name the provider sent, without "models/"; everything else, money included, is unchanged.
           expect(first.model).toBe(answered.replace(/^models\//, ''));
           expect(withoutModel(first)).toEqual(withoutModel(exact));
         } else expect(first).toEqual(exact);
@@ -1261,7 +1218,6 @@ describe('one reply model-name rule at every call site', () => {
         const sent = site.sent();
         expect(sent).toBeGreaterThan(0);
         if (caller.author) {
-          // The paid call stays at its full reservation (no settled amount) and records the provider's own name.
           expect(first).toMatchObject({ ok: true, actualMicros: null });
           expect(first.model).toBe(answered.replace(/^models\//, '').replace(/[^A-Za-z0-9._-]/g, '_'));
           expect(first.model).not.toBe(caller.model);

@@ -1,13 +1,3 @@
-/**
- * Ground-truth panorama measurement for `scripts/score/panorama.ts`.
- * Registers the stitched output `O` back onto the starting photo `S` in the same projection (`cylindrical` or `planar`),
- * renders the ideal matched reference `T`, and measures:
- * - `seamBand`, `seamJump`, `seamSharp`: visible seams & vignetting/WB/exposure bands (CIE Lab / OKLab units)
- * - `doubled`: doubled / ghosted edges along seams (plus moving-object doubling)
- * - `bendPct`, `tiltDeg`: straight-line bending (% of image) and horizon tilt (degrees)
- * - `tearPx`, `badFrac`, `emptyFrac`, `moverSliced`: tearing, misalignment jumps, empty corners, sliced moving objects
- * - `kept`: share of the largest possible inscribed rectangle preserved after trim (must be >= 0.90)
- */
 import { solveLinearSystem } from '@/lib/linearSystem';
 import { rodrigues, type Mat3 } from '@/lib/panorama/panoramaGeometry';
 import { loadHandImage } from '../hand/io';
@@ -41,11 +31,9 @@ export interface PanoramaMetrics {
 
 export interface MeasuredPanorama {
   readonly metrics: PanoramaMetrics;
-  /** Side-by-side / stacked visual inspection JPEG buffer (top: ideal reference T, bottom: stitched output O, plus Lab diff strip). */
   readonly sheet?: RgbaImage;
 }
 
-/** Perceptual OKLab * 100 (1 unit ~= 1 JND) from sRGB bytes `[0..255]`. */
 function srgbToOklab100(r8: number, g8: number, b8: number): readonly [number, number, number] {
   const r = SRGB_TO_LIN[r8]!;
   const g = SRGB_TO_LIN[g8]!;
@@ -82,7 +70,6 @@ interface Plane {
   readonly values: Float32Array;
 }
 
-/** Local-contrast normalized luminance plane (invariant to exposure, WB, and vignetting). */
 function contrastPlane(img: RgbaImage, maxEdge: number): Plane {
   const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
   const w = Math.max(8, Math.round(img.width * scale));
@@ -90,7 +77,6 @@ function contrastPlane(img: RgbaImage, maxEdge: number): Plane {
   const sums = new Float64Array(w * h);
   const counts = new Float64Array(w * h);
   for (let y = 0; y < img.height; y += 1) {
-    // Map pixel centers `(x + 0.5, y + 0.5)` so non-integer downscales stay unbiased on odd and even dimensions alike.
     const dy = Math.min(h - 1, Math.floor(((y + 0.5) * h) / img.height));
     const row = y * img.width;
     for (let x = 0; x < img.width; x += 1) {
@@ -345,7 +331,6 @@ function percentile(arr: number[], q: number): number {
   return arr[Math.max(0, Math.min(arr.length - 1, Math.floor(arr.length * q)))]!;
 }
 
-/** Evaluates stitched panorama `outImg` against the starting photo in `world`. */
 export function measurePanorama(
   outImg: RgbaImage,
   world: GroundTruthWorld,
@@ -355,17 +340,14 @@ export function measurePanorama(
   const srcImg: RgbaImage = { width: srcLoaded.width, height: srcLoaded.height, data: new Uint8Array(srcLoaded.data.buffer, srcLoaded.data.byteOffset, srcLoaded.data.byteLength) };
   const w = outImg.width, h = outImg.height;
 
-  // 1. Check empty / transparent pixels inside the cropped output.
   let emptyCount = 0;
   for (let i = 0; i < w * h; i += 1) if (outImg.data[i * 4 + 3]! < 250) emptyCount += 1;
   const emptyFrac = emptyCount / Math.max(1, w * h);
 
-  // 2. Global alignment to ground-truth world cylinder in either cylindrical or planar projection.
   const fit = alignToGroundTruth(outImg, srcImg, world);
   const R = buildRotation(fit.yaw, fit.pitch, fit.roll);
   const fOut = fit.fNorm * w;
 
-  // 3. Render ideal reference T in linear light at exact `(w x h)` + track world coords for moving objects.
   const srcLin = new Float32Array(srcImg.width * srcImg.height * 3);
   for (let i = 0, p = 0, o = 0; i < srcImg.width * srcImg.height; i += 1, p += 4, o += 3) {
     srcLin[o] = SRGB_TO_LIN[srcImg.data[p]!]!;
@@ -417,7 +399,6 @@ export function measurePanorama(
     }
   }
 
-  // 4. Moving-object footprint mask & global linear RGB gain alignment (O vs T).
   const movExclude = new Uint8Array(w * h);
   if (world.moving && thetaMap && ySlopeMap) {
     const m = world.moving;
@@ -452,7 +433,6 @@ export function measurePanorama(
     refSrgb[p + 3] = 255;
   }
 
-  // 5. Evaluate moving-object doubling & slicing if applicable.
   let moverPresenceA: number | null = null;
   let moverPresenceB: number | null = null;
   let moverDoubled = false;
@@ -502,7 +482,6 @@ export function measurePanorama(
     moverPresenceB = b.overall;
     moverDoubled = a.overall > 0.38 && b.overall > 0.38;
     moverSliced = a.sliced || b.sliced;
-    // Mask out ONLY the single legitimately kept copy from static seam/double metrics.
     const keptCenter = a.overall >= b.overall
       ? { theta: world.moving.thetaA, y: world.moving.yA }
       : { theta: world.moving.thetaB, y: world.moving.yB };
@@ -513,7 +492,6 @@ export function measurePanorama(
     }
   }
 
-  // 6. Compute OKLab difference maps (O - T) for seamBand, seamJump, seamSharp.
   const dL = new Float32Array(w * h);
   const dA = new Float32Array(w * h);
   const dB = new Float32Array(w * h);
@@ -560,7 +538,6 @@ export function measurePanorama(
       blkCs.push(Math.hypot(ma, mb));
     }
   }
-  // Peak-to-peak low-frequency luminance/chroma unevenness across the panorama (vignetting valleys, WB/exposure drift).
   const lumSpan = blkLs.length >= 6 ? percentile([...blkLs], 0.98) - percentile([...blkLs], 0.02) : 0;
   const chrSpan = blkCs.length >= 6 ? percentile([...blkCs], 0.98) * 1.4 : 0;
   const seamBand = Math.max(lumSpan, chrSpan);
@@ -580,7 +557,6 @@ export function measurePanorama(
   }
   const seamJump = percentile(jumps, 0.98);
 
-  // Sharp seam detector on smooth regions of T (6-px dipole across x and y on 1-px denoised diff).
   const dLs = blurBox(dL, w, h, 1), dAs = blurBox(dA, w, h, 1), dBs = blurBox(dB, w, h, 1);
   const sharpSteps: number[] = [];
   const stepS = Math.max(2, Math.floor(Math.max(w, h) / 280));
@@ -588,7 +564,6 @@ export function measurePanorama(
     for (let x = 8; x < w - 8; x += stepS) {
       const i = y * w + x;
       if (!refValid[i] || keptMoverMask[i]) continue;
-      // Ensure local region of T is genuinely smooth (no real scene edge within 7 px).
       let tMin = 255, tMax = 0;
       for (let dy = -6; dy <= 6; dy += 2) {
         for (let dx = -6; dx <= 6; dx += 2) {
@@ -611,8 +586,6 @@ export function measurePanorama(
   }
   const seamSharp = sharpSteps.length >= 25 ? percentile(sharpSteps, 0.99) : 0;
 
-  // 7. Dense local patch displacement field -> doubled edges, straight-line bend, tearing.
-  // Light 1-px smoothing suppresses 2-px woven-fabric Nyquist aliasing and sensor grain without hiding >= 2 px tears.
   const lumOs = blurBox(lumO, w, h, 1);
   const lumTs = blurBox(lumT, w, h, 1);
   const patchHalf = 14;
@@ -629,7 +602,6 @@ export function measurePanorama(
   let texturedPatches = 0;
   let badPatches = 0;
 
-  // Precompute Sobel gradient magnitudes for double-edge detection.
   const gradO = new Float32Array(w * h);
   const gradT = new Float32Array(w * h);
   for (let y = 1; y < h - 1; y += 1) {
@@ -693,7 +665,6 @@ export function measurePanorama(
       const cx = gx0 + gx * gridStep;
       const centerIdx = cy * w + cx;
       if (!refValid[centerIdx] || keptMoverMask[centerIdx]) continue;
-      // Skip any patch whose 29x29 footprint clips the legitimately kept moving object.
       let touchesMover = false;
       for (let py = -patchHalf; py <= patchHalf && !touchesMover; py += 7) {
         const r = (cy + py) * w;
@@ -702,7 +673,6 @@ export function measurePanorama(
         }
       }
       if (touchesMover) continue;
-      // Skip flat patches with no texture to align.
       let mT = 0, mT2 = 0, cnt = 0, edgeSumT = 0;
       for (let py = -patchHalf; py <= patchHalf; py += 2) {
         const r = (cy + py) * w;
@@ -716,9 +686,6 @@ export function measurePanorama(
       texturedPatches += 1;
       if (!preparePatchO(cx, cy)) { badPatches += 1; continue; }
 
-      // Coarse search [-10..10] step 2, then fine [-2..2] step 1 around best.
-      // Tiny quadratic proximity tie-breaker suppresses 1D aperture-problem sliding along straight edges
-      // without hiding genuine >= 2 px seam tears or geometric bends.
       let bestDx = 0, bestDy = 0, bestScore = -2, bestNcc = -2;
       for (let dy = -10; dy <= 10; dy += 2) {
         for (let dx = -10; dx <= 10; dx += 2) {
@@ -735,7 +702,6 @@ export function measurePanorama(
           if (sc > bestScore) { bestScore = sc; bestNcc = c; bestDx = dx; bestDy = dy; }
         }
       }
-      // Parabolic sub-pixel refinement.
       let subDx = bestDx, subDy = bestDy;
       if (Math.abs(bestDx) < 10) {
         const l = patchNcc(cx, cy, bestDx - 1, bestDy), r = patchNcc(cx, cy, bestDx + 1, bestDy);
@@ -748,7 +714,6 @@ export function measurePanorama(
         if (Math.abs(den) > 1e-6 && den < 0) subDy += Math.max(-0.5, Math.min(0.5, 0.5 * (u - d) / den));
       }
 
-      // Check 2D gradient isotropy so tear/bend flow only trusts patches constrained in both x and y.
       let gxx = 0, gyy = 0, gxy = 0;
       for (let py = -patchHalf; py <= patchHalf; py += 2) {
         const r = (cy + py) * w;
@@ -769,8 +734,6 @@ export function measurePanorama(
       flowNcc[gi] = is2D ? bestNcc : -1;
       if (bestNcc < 0.60) badPatches += 1;
 
-      // Double-edge / ghost check on patches with clear real edges:
-      // compares gradient-magnitude structure of O vs shifted T, plus unmatched edge energy in O.
       if (edgeSumT / cnt > 10) {
         let gAb = 0, gAa = 0, gBb = 0, excess = 0, totT = 0;
         for (let py = -patchHalf; py <= patchHalf; py += 2) {
@@ -779,7 +742,6 @@ export function measurePanorama(
           for (let px = -patchHalf; px <= patchHalf; px += 2) {
             const go = gradO[rO + cx + px]!;
             const gt = gradT[rT + cx + px + bestDx]!;
-            // Local 3x3 max of gradT absorbs 1px subpixel phase shift without masking 3..12px doubled edges.
             const ti = rT + cx + px + bestDx;
             const maxGt = Math.max(gt, gradT[ti - 1]!, gradT[ti + 1]!, gradT[ti - w]!, gradT[ti + w]!);
             if (go > 1.45 * maxGt + 8) excess += go - (1.45 * maxGt + 8);
@@ -817,7 +779,6 @@ export function measurePanorama(
   const tearIdx = tearJumps.length >= 6 ? Math.min(tearJumps.length - 4, Math.floor(tearJumps.length * 0.97)) : 0;
   const tearPx = tearJumps.length >= 6 ? tearJumps[tearIdx]! : 0;
 
-  // Straight-line bend (% of panorama extent): max residual from linear fit of dy(x) along rows and dx(y) along cols.
   const lineBows: number[] = [];
   const fitLineBow = (pts: readonly (readonly [number, number])[], spanPx: number) => {
     if (pts.length < 4) return;
@@ -904,7 +865,6 @@ export function measurePanorama(
   const kept = Math.max(0, Math.min(1, (hitCells * stepA * stepB) / Math.max(1e-6, possibleArea)));
   const tiltDeg = Math.abs((fit.roll * 180) / Math.PI);
 
-  // Optional 3-row visual inspection sheet: top = ideal reference T, middle = actual result O, bottom = 4x amplified Lab diff.
   let sheet: RgbaImage | undefined;
   if (options.makeSheet) {
     const gap = 6;

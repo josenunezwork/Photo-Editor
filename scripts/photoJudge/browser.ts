@@ -96,8 +96,6 @@ export async function capturePhoto(page: Page) {
 }
 export async function requestLook(page: Page, request: typeof REQUESTS[number]) {
   const composer = page.locator('[data-ask-composer="true"]');
-  // Ask has no starter tiles any more (the job list is its one suggestion surface): every request, a starter's
-  // included, is its own words typed into the box and sent with Enter.
   await composer.fill(request.text);
   await page.evaluate(async () => {
     const { readAskResponse } = await (0, eval)('import("/scripts/photoJudge/observation.ts")') as typeof import('./observation');
@@ -117,7 +115,6 @@ export async function requestLook(page: Page, request: typeof REQUESTS[number]) 
   });
   const started = performance.now();
   await composer.press('Enter');
-  // A promise is truthy to waitForFunction; the asynchronous module load stays before input.
   const response = await page.waitForFunction(() =>
     (window as Window & { __photoJudgeReadReply?: () => string | null }).__photoJudgeReadReply?.() ?? null,
   undefined, { timeout: 90000 });

@@ -1,4 +1,3 @@
-// ADR 0011 amendment (2026-12-11): per-feature lazy WASM modules in the bundle gate.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
@@ -34,7 +33,7 @@ import {
   measureGzipBytes,
 } from './check-bundle-budget';
 
-const KB = 1000; // the gate's kB
+const KB = 1000;
 const FILTERS = LAZY_WASM_MODULES.find((module) => module.feature === 'filters')!;
 const FILTERS2 = LAZY_WASM_MODULES.find((module) => module.feature === 'filters2')!;
 const LITERT_SIZE = { rawBytes: 9_000 * KB, gzipBytes: 2_800 * KB } as const;
@@ -234,8 +233,6 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     const tamperedLiteRt = liteRtFiles();
     tamperedLiteRt['litert-wasm/litert_wasm_internal.wasm'] = { ...LITERT_SIZE, sha256: 'c'.repeat(64) };
     expect(gate({ files: tamperedLiteRt }, [])).toEqual(evaluateWasmBudget({ files: tamperedLiteRt }, budget()));
-    // The LiteRT total sits just under its fence, however many LiteRT builds are approved; the lazy copies must not
-    // push it over.
     const nearFence = liteRtFiles();
     const liteRtCount = Object.keys(nearFence).length;
     for (const size of Object.values(nearFence)) size.rawBytes = Math.floor(TOTAL_WASM_RAW_BUDGET_BYTES / liteRtCount) - 1_000;
@@ -472,7 +469,6 @@ describe('shared lazy WASM single-emission Vite plugins (pf-wasmdedupe)', () => 
       expect(workerOut!.code).toContain(`new URL("../${expectedFile}", self.location.href)`);
       expect(workerOut!.code).not.toMatch(/new\s+URL\(\s*['"][^'"]+\.wasm['"]\s*,\s*import\.meta\.url\s*\)/);
 
-      // Verify identical runtime URL resolution for root and subpath deploys across page and worker roots.
       for (const base of ['https://example.com/', 'https://user.github.io/gimpshop-web/']) {
         const pageResolved = new URL(`../${expectedFile}`, `${base}assets/chunk-12345678.js`).href;
         const workerResolved = new URL(`../${expectedFile}`, `${base}worker-lazy/filter.worker-12345678.js`).href;
@@ -485,19 +481,16 @@ describe('shared lazy WASM single-emission Vite plugins (pf-wasmdedupe)', () => 
     expect(pageEmitted.map((asset) => asset.fileName)).toEqual(loaders.map((item) => sharedLazyWasmFileName(item.sourcePath, root)));
     expect(workerEmitted).toEqual([]);
 
-    // Leaves libheif.wasm untouched so libheifGluePlugin/libheifFromPageChunk keep owning it.
     const libheifLoader = resolve(root, 'src', 'lib', 'image', 'libheifWasm.ts');
     const libheifSource = readFileSync(libheifLoader, 'utf8');
     expect(callPluginHook(pagePlugin, 'transform', pageCtx, libheifSource, libheifLoader)).toBeNull();
 
-    // Re-transforming a loader in the same build reuses the single emitted asset ref instead of emitting twice.
     const filtersLoader = resolve(root, 'src', 'lib', 'pixelOps', 'filtersWasm.ts');
     const filtersSource = readFileSync(filtersLoader, 'utf8');
     const secondPageOut = callPluginHook(pagePlugin, 'transform', pageCtx, filtersSource, filtersLoader) as { code: string } | null;
     expect(secondPageOut!.code).toContain('import.meta.ROLLUP_FILE_URL_ref_1');
     expect(pageEmitted).toHaveLength(loaders.length);
 
-    // Transforming mozjpeg_enc.js reuses the single emitted mozjpeg_enc.wasm asset and strips the IIFE-hostile import.meta.url assignment.
     const mozGlue = resolve(root, 'node_modules', '@jsquash', 'jpeg', 'codec', 'enc', 'mozjpeg_enc.js');
     const mozGlueSource = readFileSync(mozGlue, 'utf8');
     const mozGluePage = callPluginHook(pagePlugin, 'transform', pageCtx, mozGlueSource, mozGlue) as { code: string } | null;
@@ -510,7 +503,6 @@ describe('shared lazy WASM single-emission Vite plugins (pf-wasmdedupe)', () => 
     expect(pageEmitted).toHaveLength(loaders.length);
     expect(workerEmitted).toEqual([]);
 
-    // Ignores modules outside src/ and non-.wasm new URL(...) expressions.
     expect(callPluginHook(pagePlugin, 'transform', pageCtx, filtersSource, resolve(root, 'scripts', 'foo.ts'))).toBeNull();
     expect(callPluginHook(workerPlugin, 'transform', workerCtx, 'new URL("./a.png", import.meta.url)', filtersLoader)).toBeNull();
   });
@@ -535,7 +527,6 @@ describe('shared lazy WASM single-emission Vite plugins (pf-wasmdedupe)', () => 
     callPluginHook(pagePlugin, 'buildStart', pageCtx);
     const healLoader = resolve(root, 'src', 'lib', 'pixelOps', 'healWasm.ts');
     const healSource = readFileSync(healLoader, 'utf8');
-    // Only the worker pass sees healWasm.ts; the page pass never transforms it.
     callPluginHook(workerPlugin, 'transform', workerCtx, healSource, healLoader);
     expect(pageEmitted).toHaveLength(0);
 

@@ -16,7 +16,6 @@ const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 const RESERVE = NANO_BANANA_3_OUTLINE_PRICING.reserve('gemini-nano-banana-3')!;
 
-/** A release of drawn photos on a computer where a person sits at the terminal, nothing is missing, and Google is a stand-in. */
 async function world(photos: readonly string[]) {
   const release = await drawnRelease(photos); roots.push(release.root);
   const directory = join(release.root, 'choices'), said: string[] = [];
@@ -47,7 +46,6 @@ it('sends nothing before the first yes, asks once, and then sends only within th
   const report = await run({}, { ask: async () => ({ quality: 'best', limitMicros: RESERVE + 10 }) });
   expect(sent).toEqual(['a.png']);
   expect(said[0]).toContain('up to $0.14 to Google');
-  // A picture made with Google's help is a draft to look at, never a release.
   expect(report).toMatchObject({ complete: true, released: 0, held: 2, quality: { choice: 'best' } });
   expect(report.rows.map(row => row.draft?.stage)).toEqual(['outline', undefined]);
   expect(releaseQualityLines(report.paidOutline!, report.rows)).toEqual([
@@ -55,9 +53,7 @@ it('sends nothing before the first yes, asks once, and then sends only within th
     'The $0.14 limit was reached. 1 photo was not sent and stays held.']);
   await run();
   expect([sent, ask.mock.calls.length]).toEqual([[], 0]);
-  // The summary leaves the outline's own codes to those sentences.
   expect(releaseSummaryText(report, 'r')).not.toContain('paid');
-  // The person raises it, and the same folder goes on.
   await run({ qualityFlag: 'ask' }, { ask: async () => ({ quality: 'best', limitMicros: 2_000_000 }) });
   expect(sent).toEqual(['b.png']);
 });
@@ -84,7 +80,6 @@ describe('a run nobody watches', () => {
     const first = await run({}, nobody);
     expect(sent).toEqual(['a.png']);
     expect(first.quality).toMatchObject({ choice: 'best', unattended: true, savedYes: { folder: 'in', limitMicros: RESERVE + 10 }, sent: ['a.png'], spentMicros: first.paidOutline!.spend.thisRunMicros });
-    // A schedule with a fresh output folder every night has a fresh limit every night. What it bought is not bought again.
     const second = await run({ out: join(root, 'night-2') }, nobody);
     expect([sent, second.quality!.sent]).toEqual([['b.png'], ['b.png']]);
     await rm(join(root, 'night-2'), { recursive: true }); await rm(join(root, 'out'), { recursive: true });
@@ -115,7 +110,6 @@ describe('a run nobody watches', () => {
   it('shares one limit with another run on the same output folder at the same time', async () => {
     const { start, sent, directory, input } = await world(['a.png', 'b.png', 'c.png']);
     await saveQualityChoice(directory, await folderPlace(input), { quality: 'best', limitMicros: RESERVE + 10 });
-    // The output folder's lock turns at least one away, so the two never read its spending record side by side.
     await Promise.allSettled([start({}, nobody), start({}, nobody)]);
     await start({}, nobody);
     expect(sent).toHaveLength(1);
@@ -128,7 +122,6 @@ it('does not send a photo with no clear answer from a new output folder until th
   const lost = await run();
   expect([sent, lost.paidOutline!.unknown]).toEqual([['a.png'], 1]);
   google.send = provider.send;
-  // A run that stays here says nothing about a new folder sending it again: it would not.
   const spoken = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   await run({ qualityFlag: 'mac' });
   expect(spoken.mock.calls.flat().join('\n')).not.toContain('Paid outline:');
@@ -168,7 +161,6 @@ it('says that the full hold was counted when the price it cannot read is that of
   const report = await run();
   expect(report.paidOutline).toMatchObject({ photos: [{ status: 'admitted', costUnread: true }], spend: { ledgerMicros: RESERVE } });
   expect(releaseQualityLines(report.paidOutline!, report.rows)).toContain('What Google charged for one photo could not be read. The full amount held for it counts, and sending stopped.');
-  // A later run asks for no price and says nothing of one.
   const again = await run();
   expect(releaseQualityLines(again.paidOutline!, again.rows).join('\n')).not.toContain('could not be read');
 });
@@ -189,7 +181,6 @@ it('sends after a finished "On this Mac only" release is changed to Best quality
   await run({}, { ask: async () => ({ quality: 'this-mac' }) });
   expect(await run()).toMatchObject({ quality: { choice: 'this-mac' }, localOnly: true });
   expect(sent).toEqual([]);
-  // `--quality mac` is for one run and answers for nobody.
   await run({ qualityFlag: 'ask' });
   expect(sent).toEqual(['a.png']);
   expect(await run({ qualityFlag: 'mac' })).toMatchObject({ quality: { line: QUALITY_BEFORE.thisRun } });
@@ -277,11 +268,9 @@ describe('the class cascade', () => {
     const { input, ports, directory } = await world([]), nobody = { ...ports, person: () => false };
     const place = await folderPlace(input), go = (flags: Partial<Parameters<typeof classCascadeSending>[1]> = {}) => classCascadeSending(input, { ...FLAGS, ...flags }, true, nobody);
     expect(await go()).toEqual({ quality: { choice: 'this-mac', line: QUALITY_BEFORE.nobodyChose } });
-    // Typed flags count where nobody has chosen, for this run.
     expect(await go({ paid: true })).toMatchObject({ spendCap: '3.000000', quality: { choice: 'typed-for-this-run', typedFlag: '--paid' } });
     expect(await go({ spendCap: '1' })).toMatchObject({ spendCap: '1.000000', quality: { typedFlag: '--spend-cap' } });
     await expect(go({ paidBatch: true })).rejects.toThrow(QUALITY_REFUSED.batch);
-    // A saved limit holds for them too, and the command's own $3 holds for a higher one.
     await saveQualityChoice(directory, place, { quality: 'best', limitMicros: 2_000_000 });
     for (const flags of [{}, { paid: true }]) expect(await go(flags)).toMatchObject({ spendCap: '2.000000', quality: { choice: 'best', unattended: true } });
     expect(await go({ spendCap: '0.5' })).toMatchObject({ spendCap: '0.500000' });

@@ -22,7 +22,6 @@ import { catalogueToneDocument } from './toneDocument';
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const limitBytes = 128 * 1024 * 1024, limitPixels = 64_000_000;
 const SUPPORTED_TONE_EXTENSIONS = ['.png', '.jpg', '.jpeg'] as const;
-/** The names a run reads (and fails on when not PNG or JPEG): unchanged, so a run's count and exit code stay the same. */
 const PHOTO_TONE_EXTENSIONS = [
   '.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.heic', '.heif', '.jxl',
 ] as const;
@@ -52,13 +51,11 @@ function preflight(bytes: Uint8Array): void {
   }
   if (!width || !height || width * height > limitPixels) throw new Error('Missing or excessive image dimensions');
 }
-/** Without a policy, a folder is evened out by the app's own rule; this one is for a folder that rule cannot read. */
 const CAREFUL: TonePolicy = {
   allowed: { exposure: true, contrast: false, whiteBalance: true, shadowsHighlights: false, vibrance: false },
   caps: { exposure: 500, contrast: 0, whiteBalance: 150, shadowsHighlights: 0, vibrance: 0 },
   target: { exposure: 0.2, whiteBalance: 'neutral' }, holdIfUncertain: true,
 };
-/** `policy` may be left out only with `cohere`. */
 export interface Options { input: string; out: string; policy?: TonePolicy; cohere: boolean; assumeSrgb: boolean; comparableViewsPath?: string }
 
 function subjectStatistics(source: DecodedSource, alpha: Uint8Array): PhotoStatistics | null {
@@ -132,7 +129,6 @@ export async function preflightCatalogueTone(options: Options): Promise<Catalogu
   for (const entry of entries) {
     const ext = extname(entry.name).toLowerCase();
     if (isPhotoToneExtension(ext)) {
-      // Selection by extension alone, dotfiles and folders included, exactly as runs have always read the input.
       names.push(refuseComparableViewPath(entry.name));
       if (isSupportedToneExtension(ext)) files.push(entry.name);
       else unsupported.push({ file: entry.name, extension: ext, reason: 'unsupported-format' });
@@ -169,7 +165,6 @@ export async function runCatalogueTone(asked: Options, renderer: ToneRenderer) {
   const { input, destination, names, viewFile } = await preflightCatalogueTone(options);
   const product = (name: string) => productToneGroup(name) ?? 'whole-set';
   const views = viewFile?.labels;
-  // Comparable views and a named paper color are rules of their own.
   const byFolder = options.cohere && !views && !options.policy.target.backdrop;
   await mkdir(destination);
   const entries: Array<{ id: string; captureIdentity?: string; sourceSha256?: string; approval?: ComparableViewApproval; before?: PhotoStatistics; backdrop?: PhotoStatistics | null; subject?: PhotoStatistics | null; light?: ConsistencyMeasurement; textPage?: boolean; error?: string; elapsedMs: number }> = [];
@@ -321,7 +316,6 @@ export async function runCatalogueTone(asked: Options, renderer: ToneRenderer) {
     await writeFile(join(destination, `${entry.id}.report.json`), JSON.stringify(result, null, 2) + '\n', { flag: 'wx' });
     results.push(result);
   }
-  // What became of each photo, short enough to read on the screen.
   const photos = (results as { source: string; status: string; change?: string; look?: string | null; copy?: string; png?: string; error?: string }[])
     .map(({ source, status, change, look, copy, png, error }) => ({ source, status, ...(change ? { change, file: copy ?? png } : {}), ...(look ? { look } : {}), ...(error ? { error } : {}) }));
   const looks = results.filter(r => (r as { status: string }).status === 'look').length;

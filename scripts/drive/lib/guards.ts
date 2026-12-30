@@ -6,14 +6,12 @@ import { isLoopbackHost } from '../../bench/speed/core';
 const HELD_OUT = /hold[-_ ]?out|held[-_ ]?out/iu;
 const FIXTURE_PHOTOS = /tests[/\\]fixtures[/\\]photos/iu;
 
-/** Throws on a path that names held-out data or the fixture photo folder. */
 export function refuseHeldOutPath(value: string, what = 'path'): string {
   if (HELD_OUT.test(value)) throw new Error(`Refusing ${what} "${value}": it names held-out data.`);
   if (FIXTURE_PHOTOS.test(value)) throw new Error(`Refusing ${what} "${value}": app:drive never touches tests/fixtures/photos.`);
   return value;
 }
 
-/** Only http(s) URLs on this machine. Returns the normalised href, always ending in `/` for a bare origin. */
 export function requireDriveUrl(raw: string, flag = '--url'): string {
   let url: URL;
   try {
@@ -26,12 +24,10 @@ export function requireDriveUrl(raw: string, flag = '--url'): string {
   return url.href;
 }
 
-/** This machine: localhost, *.localhost, 127.0.0.1 or [::1]. */
 export function isDriveLoopbackHost(hostname: string): boolean {
   return isLoopbackHost(hostname) || hostname.endsWith('.localhost');
 }
 
-/** One exact host name for the allow list. No wildcard, URL or port: each host let through is named. */
 export function parseAllowHost(raw: string, what = '--allow-host'): string {
   const host = raw.trim().toLowerCase();
   if (host.length > 253 || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u.test(host)) {
@@ -40,7 +36,6 @@ export function parseAllowHost(raw: string, what = '--allow-host'): string {
   return host;
 }
 
-/** True when a request URL stays on this machine. Only http(s) and ws(s) can leave it. */
 export function isLocalRequestUrl(raw: string): boolean {
   let url: URL;
   try {

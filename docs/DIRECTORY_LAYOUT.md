@@ -191,9 +191,7 @@ eager menu/recipe callers with the first-use filter registry without crossing th
 
 **Loose files in `src/lib/automation/agent`, on purpose.** Three prefix pins in `vite.config.ts`
 hold `agentCheckpointDiff.ts`, `agentColorDifference.ts`, and `agentEditCritic.ts`.
-`scripts/check-agent-parity.ts`, `scripts/check-command-palette-boundary.ts`, and
-`scripts/check-automation-artifacts.ts` respectively keep `agentCommandParityDecisions.ts`,
-`agentGoalPreflight.ts`, and `agentKit.ts`; historical evidence retains its source references. `agentRunProtocol.ts` in turn fixes the sibling import paths for `agentAdjustment.ts`,
+`scripts/check-agent-parity.ts` and `scripts/check-automation-artifacts.ts` respectively keep `agentCommandParityDecisions.ts` and `agentKit.ts`; historical evidence retains its source references. `agentRunProtocol.ts` in turn fixes the sibling import paths for `agentAdjustment.ts`,
 `agentDocumentGraph.ts`, `agentEffect.ts`, `agentExecutionPolicy.ts`, `agentExportRequest.ts`,
 `agentImageInspection.ts`, `agentObservationContractV2.ts`, `agentOutcomeAssertion.ts`,
 `agentPolicyFeedback.ts`, `agentProtocolJson.ts`, `agentRasterTransform.ts`, and

@@ -89,13 +89,11 @@ function hasInteriorEndpoint(source: Raster, draft: Raster, proposed: Raster, wr
       crossMin = Math.min(crossMin, before, after);
       crossMax = Math.max(crossMax, before, after);
     }
-    // A source-backed transverse termination is evidence against a continuous profile.
     if (supporting >= 3 && crossMax - crossMin >= 28) return true;
   }
   return false;
 }
 
-/** Drop flat flanks before allocating a fitter crop. The profile witness makes the actual decision. */
 function hasFlankContrast(source: Raster, rail: RailGeometry, u: number): boolean {
   let previous = -1;
   for (let v = rail.first; v <= rail.last; v++) {
@@ -186,8 +184,6 @@ export function findCatalogueRailCrossings(source: Raster, matte: ResolvedMatte,
     strips.push({ roi: window, rail, writable });
   }
 
-  // Project each narrow strip onto its tangent. A rolling sum reuses the overlap
-  // between strips. A gap needs clean witness room across the entire strip.
   for (const horizontal of [true, false]) {
     const major = horizontal ? width : height;
     const minor = horizontal ? height : width;

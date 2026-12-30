@@ -1,6 +1,5 @@
 import { QUALITY_CHOICE_ON } from '@/lib/run/quality/choice';
 
-// Kept free of heavy imports so `--help` answers before the import graph loads.
 const CHOICE = QUALITY_CHOICE_ON;
 export const RELEASE_USAGE = `npm run catalogue:release -- --in DIR --out DIR [--look FILE] [--baseline FRACTION] [--concurrency N] [--jobs N] [--dry-run] [--recursive] [--no-smaller]
     [--brand-marks FILE | --save-brand-marks FILE] [--paid-outline --spend-cap USD [--paid-outline-max N]]${CHOICE ? ' [--quality ask|mac]' : ''}

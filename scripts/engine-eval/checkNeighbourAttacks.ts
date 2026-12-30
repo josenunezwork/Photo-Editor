@@ -1,4 +1,3 @@
-/** Run before live evaluation with npm run engine:guards -- neighbours [--out report.json]. */
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { fixtureFor, matrixRecipes, repairReviewRecipes } from './neighbourAttackCases';

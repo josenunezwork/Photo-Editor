@@ -41,7 +41,7 @@ export async function prepareEvalArtifactRoots(
   }
   const resolvedParent = await realpath(parent);
   const heldout = join(resolvedParent, 'heldout');
-  // Exclusive creation keeps old runs and symlinked destinations out of the private write path.
+  // Keep mkdir exclusive (no recursive: true) so old runs and symlinked destinations cannot enter the private write path.
   await mkdir(heldout, { mode: 0o700 });
   return { dev: resolvedParent, heldout };
 }
@@ -99,7 +99,7 @@ export async function resolvePrivateEvalFile(requestedPath: string, label: strin
   return path;
 }
 
-/** Docker attaches experiment rasters on stdout. A private worker uses attach without a daemon log copy. */
+// Docker attaches experiment rasters on stdout; use attach without a daemon log copy so pixels never land in daemon logs.
 export async function installPrivateEvalDocker(dir: string, executable: string): Promise<void> {
   if (!isAbsolute(executable) || /[\r\n\0]/.test(executable)) throw new Error('Cannot locate the Docker client for the held-out worker.');
   const command = "'" + executable.replaceAll("'", "'\\''") + "'";

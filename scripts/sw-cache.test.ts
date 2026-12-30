@@ -1,8 +1,4 @@
 // @vitest-environment node
-/**
- * What the offline worker may store and serve. The real public/sw.js, stamped as the build stamps it, runs against a
- * real local server through Node's fetch, which enforces `integrity` as browsers do. Only Cache Storage is a stand-in.
- */
 import { readFileSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -15,7 +11,6 @@ const SIGN_IN = '<!doctype html><title>Hotel Wi-Fi</title><p>Sign in to continue
 
 interface Build { files: Map<string, string>; worker: string; install: string[] }
 
-/** A small deploy: a page, its script and style, one unhashed file, and a `.wasm` and a chunk fetched on first use. */
 function makeBuild(id: string): Build {
   const files = new Map([
     ['index.html', `<!doctype html><title>Editor ${id}</title><script src="./assets/app-${id}.js"></script><link href="./assets/app-${id}.css"><body><div id="root"></div></body>`],
@@ -25,7 +20,6 @@ function makeBuild(id: string): Build {
     [`assets/dialog-${id}.js`, `dialog("${id}");${' '.repeat(400)}`],
     [`assets/app-${id}.css`, `body{--build:${id}}${' '.repeat(400)}`],
     [`heic-lazy/decoder-${id}.wasm`, `wasm ${id} ${'0'.repeat(4000)}`],
-    // The same in every deploy, as most files are; decided background in scripts/offline-plan.ts, like the decoder.
     ['lut-lazy/cube.js', `cube();${' '.repeat(400)}`],
   ]);
   const install = ['./', './index.html', `./assets/app-${id}.js`, `./assets/dialog-${id}.js`, `./assets/app-${id}.css`];
@@ -35,10 +29,8 @@ function makeBuild(id: string): Build {
 
 let server: Server, scope: string;
 let deployed: Build;
-/** Replaces the host's normal answer, as a captive network or a proxy does. Returning false lets the host answer. */
 let intercept: ((path: string, response: ServerResponse) => boolean) | null;
 let requested: string[];
-/** The host's own value of the header that isolates a page, or null where it sends none. */
 let embedder: string | null;
 const signIn = (_path: string, response: ServerResponse) => {
   response.writeHead(200, { 'Content-Type': 'text/html' }).end(SIGN_IN);
@@ -52,7 +44,6 @@ beforeAll(async () => {
     if (intercept?.(path, response)) return;
     if (embedder) response.setHeader('Cross-Origin-Embedder-Policy', embedder);
     const text = deployed.files.get(path || 'index.html');
-    // A static host's single-page fallback: a missing file answers 200 with the page.
     response.writeHead(200, text === undefined || !path ? { 'Content-Type': 'text/html' } : {});
     response.end(text ?? deployed.files.get('index.html'));
   });
@@ -64,22 +55,16 @@ beforeEach(() => { intercept = null; requested = []; embedder = null; });
 
 type Handler = (event: object) => void;
 
-/** One browser profile: its Cache Storage, its open windows, the active worker and whether it is online. */
 function makeBrowser() {
   const storage = new Map<string, Map<string, { body: string; init: ResponseInit }>>();
   let active = null as Map<string, Handler[]> | null;
   const browser = {
     storage, online: true, windows: 1, freeEntries: Infinity, freeBytes: Infinity, storageBroken: false, clockOffset: 0,
-    /** Addresses whose copy in the browser's own HTTP cache is wrong, which a `reload` request passes by. */
     badHttpCache: new Set<string>(),
-    /** What the worker did, in order: stored entries and lifecycle calls. */
     log: [] as string[],
-    /** Set to collect the worker's timers instead of letting them pass at once. */
     timers: null as (() => void)[] | null,
-    /** The length of every pause the worker asked for, in milliseconds. */
     pauses: [] as number[],
     requests: [] as { url: string; init: RequestInit }[],
-    /** Registers the deployed worker. False when it did not install, which leaves the active one in charge. */
     async update({ activate = true } = {}): Promise<boolean> {
       const worker = start(deployed.worker);
       try { await run(worker, 'install', {}); } catch { return false; }
@@ -95,7 +80,6 @@ function makeBrowser() {
       const response = await answer!;
       return { status: response.status, text: await response.text(), embedder: response.headers.get('Cross-Origin-Embedder-Policy') };
     },
-    /** Whether the worker answers a request at all, rather than leave it to the browser. */
     async handles(url: string, method = 'GET', mode = 'cors') {
       let answered = false;
       await run(active!, 'fetch', { request: { url, method, mode }, respondWith: () => { answered = true; } });
@@ -108,7 +92,6 @@ function makeBrowser() {
       await run(active!, 'message', { data, ports: [{ postMessage: (value: boolean) => { reply = value; } }] });
       return reply;
     },
-    /** What the page sends once it is idle; resolves with the worker's count once it has finished. */
     async warm() {
       let reply = undefined as unknown;
       await run(active!, 'message', { data: { type: 'GIMPSHOP_WARM' }, ports: [{ postMessage: (value: unknown) => { reply = value; } }] });
@@ -125,7 +108,6 @@ function makeBrowser() {
       waitUntil: (promise: Promise<unknown>) => { pending.push(promise); },
       respondWith: (promise: Promise<unknown>) => { answer = promise; respondWith?.(promise); },
     };
-    // A browser calls every listener of the type, in the order they were added.
     for (const handler of worker.get(type) ?? []) handler(dispatched);
     await answer;
     await Promise.all(pending);
@@ -155,7 +137,6 @@ function makeBrowser() {
     };
   }
 
-  /** A deleted entry gives its room back. Sizes count characters, which are bytes for these files and the test write. */
   function release(entry: { body: string } | undefined) {
     if (!entry) return;
     browser.freeEntries += 1;
@@ -178,8 +159,7 @@ function makeBrowser() {
           return open(name);
         },
         keys: async () => [...storage.keys()],
-        // As in Chromium, entries still in a deleted cache keep counting for a while (about 30 s): no room comes back
-        // here. Deleting an entry first gives its room back at once.
+        // Matches Chromium's ~30 s delay before a deleted cache frees quota: do not release bytes here (deleting entries first frees space immediately).
         delete: async (name: string) => storage.delete(name),
       },
       fetch: async (target: string | { url: string }, init: RequestInit = {}) => {
@@ -204,7 +184,6 @@ async function installed(id = 'A') {
   return browser;
 }
 
-/** Every file a person at the screen needs, from one build, with no network. */
 async function expectWholeBuildOffline(browser: ReturnType<typeof makeBrowser>, id: string) {
   browser.online = false;
   const build = makeBuild(id);
@@ -288,7 +267,6 @@ describe('moving to and from an isolated page', () => {
     expect(await browser.get(script, 'same-origin', 'worker')).toEqual({ status: 200, text: deployed.files.get(script), embedder: 'require-corp' });
     deployed = makeBuild('B');
     expect(await browser.update()).toBe(true);
-    // Now a script of the build before, asked for by a tab that was already open.
     expect((await browser.get(script, 'same-origin', 'worker')).embedder).toBe('require-corp');
   });
 
@@ -311,7 +289,6 @@ describe('moving to and from an isolated page', () => {
     const browser = await installed();
     expect((await browser.get('./', 'navigate')).embedder).toBeNull();
     embedder = 'require-corp';
-    // The same build: the stored page is the one in use, and its header comes with the next deploy.
     expect((await browser.get('./', 'navigate')).embedder).toBeNull();
   });
 });
@@ -449,9 +426,7 @@ describe('the larger everyday tools, stored in the background', () => {
     expect(await browser.warm()).toEqual({ stored: 0, kept: 0, failed: 0, skipped: 2 });
     expect(requested.filter((path) => background.includes(path))).toEqual([]);
     expect([...browser.storage.keys()]).toHaveLength(1);
-    // The test write was given back; only the small note that it was refused remains.
     expect(browser.freeBytes).toBeGreaterThan(39 * 1024 * 1024 - 100);
-    // Photos deleted: the room is the person's for the rest of the day, with no test write to take it.
     browser.freeBytes = 200 * 1024 * 1024;
     const logged = browser.log.length;
     expect(await browser.warm()).toEqual({ stored: 0, kept: 0, failed: 0, skipped: 2 });
@@ -471,7 +446,6 @@ describe('the larger everyday tools, stored in the background', () => {
 
   it('give every one back when storage fills up midway, without costing the build in use anything', async () => {
     const browser = await installed();
-    // Room for the test write, then for one file: something of the person's took the rest meanwhile.
     browser.freeEntries = 1;
     const result = await browser.warm();
     expect(result).toEqual({ stored: 0, kept: 0, failed: 1, skipped: 1, gaveBack: true });
@@ -507,14 +481,12 @@ describe('an update', () => {
     await browser.get('assets/dialog-A.js');
     deployed = makeBuild('B');
     browser.windows = 0;
-    // Enough for the new build's own files, not for a 40 MB test write.
     browser.freeBytes = 1024 * 1024;
     requested = [];
     expect(await browser.update()).toBe(true);
     expect(requested).not.toContain('lut-lazy/cube.js');
     expect(browser.storage.size).toBe(1);
     await expectWholeBuildOffline(browser, 'B');
-    // The optional file was left behind with the old build; it comes back with a connection.
     browser.online = false;
     expect((await browser.get('lut-lazy/cube.js')).status).toBe(503);
   });
@@ -532,13 +504,11 @@ describe('an update', () => {
 });
 
 describe('a page that is loading when the next worker may take over', () => {
-  /** Sends a request without waiting for the worker to be done with it. */
   function send(browser: ReturnType<typeof makeBrowser>, path: string, mode?: string) {
     const load = { finished: false };
     void browser.get(path, mode).then(() => { load.finished = true; });
     return load;
   }
-  /** Lets half a second pass for the worker. */
   async function pass(browser: ReturnType<typeof makeBrowser>) {
     for (const done of browser.timers!.splice(0)) done();
     await settle();
@@ -561,7 +531,6 @@ describe('a page that is loading when the next worker may take over', () => {
     }
     await pass(browser);
     expect(load.finished).toBe(true);
-    // Shorter lets go between two files; longer lets a broken worker stay for someone who keeps reloading.
     expect(new Set(browser.pauses)).toEqual(new Set([500]));
   });
 
@@ -910,11 +879,9 @@ describe('recovering after Cache Storage eviction', () => {
     const cacheA = [...browser.storage.values()][0]!;
     deployed = makeBuild('B');
     expect(await browser.update({ activate: false })).toBe(true);
-    // Simulate partial eviction on the older build (only .build-order lost while its page stayed).
     cacheA.delete(`${scope}.build-order`);
     await browser.warm();
     expect(cacheA.has(`${scope}.build-order`)).toBe(false);
-    // Reloading still serves the newer waiting build B, never rolling back to A.
     expect(await browser.text('./', 'navigate')).toBe(deployed.files.get('index.html'));
     await expectWholeBuildOffline(browser, 'B');
   });

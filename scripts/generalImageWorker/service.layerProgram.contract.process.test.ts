@@ -461,7 +461,6 @@ describe('worker HTTP LayerProgram contract', () => {
         assets: [{ id: 'source', name: 'Source', role: 'source', ...pixels }, { id: 'graphic-1', name: 'logo.png', role: 'reference', ...graphic }],
         approvedImageReferences: [{ assetId: 'graphic-1', purpose: GENERAL_IMAGE_DEFAULT_APPROVED_REFERENCE_PURPOSE, disclosed: true }],
         binding: { documentId: 'doc', revision: 1, generation: 1 },
-        // The extra slot is planned only when the allowance covers the $0.50 first call and the $0.20 regional slot.
         sourceKey: 'source-key', sharePreviews: false, maxImageCostMicros: 1_000_000, maxModelCostMicros: 400_000,
       });
       expect(controller.getSnapshot()).toMatchObject({ phase: 'ready', pendingPaidTurn: { remainingImages: 2 } });

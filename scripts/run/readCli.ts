@@ -1,7 +1,3 @@
-/**
- * `npm run run:read -- <out>`: what the last run in a folder did or is doing, in plain words, and every photo that needs a person.
- * It reads and writes nothing else.
- */
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -15,7 +11,6 @@ import { readNow, readRunIn, runStatus, type RunStatus } from './live';
 import { placeAndNext } from './photoLine';
 
 const POLL_MS = 1000, STILL_RUNNING = 124;
-/** A command that was started just before `--wait` needs a moment to claim its folder. */
 const START_MS = 30_000;
 const USAGE = `Usage: npm run run:read -- <out> [--json] [--wait [--timeout SECONDS]]
 <out> is the output folder of a batch command. Says whether its last run is running, finished, was stopped by you, died or did
@@ -31,7 +26,6 @@ not finish, from <out>/${RUN_FOLDER}/ (docs/run-contract.md), and lists each pho
 Exit 0 when a record was read, whatever it says; 1 when there is none or it cannot be read; ${STILL_RUNNING} when --timeout passed and the
 run is still going; 64 for bad arguments.`;
 
-/** File names come from other people: a control character in one must not reach the terminal. */
 const plain = (text: string) => text.replace(/\p{Cc}/gu, '?');
 
 function photoText(photo: RunPhoto): string[] {
@@ -50,7 +44,6 @@ function stateText({ state, process: pid, done, doneEarlier, left, total, proble
       : `, ${done} of ${total} photos done${rest}`}${stopping ? '. Stopping, as you asked' : ''}`;
     case 'finished': return 'finished';
     case 'stopped-by-you': return `stopped by you${total === null ? ' before it came to a photo' : ` after ${done} of ${total} photos${rest}`}`;
-    // The numbers may be a second old.
     case 'died': return `died${done === null ? '' : total === null ? ' before it came to a photo' : ` after at least ${done} of ${total} photos${earlier}`} (its process is gone)`;
     case 'did-not-finish': return 'did not finish' + (problem ? ': ' + problem : '');
   }
@@ -112,7 +105,6 @@ export async function main(args: readonly string[]): Promise<number> {
       const found = await lookAt(out).catch((error: unknown) => { if (!values.wait || timedOut || passed() > START_MS) throw error; });
       if (found && (!values.wait || timedOut || found.status.state !== 'running')) {
         const { read, status } = found;
-        // A named reviewer's picks are no answer of the tool's: every photo keeps its verdict, and these are counted beside them.
         const named = status.state === 'finished' ? await (await import('../catalogue/reviewPack/report')).namedCounts(out) : null;
         process.stdout.write(values.json ? JSON.stringify({ ...status, run: read?.run ?? null, photos: read?.photos ?? [], ...(named ? { named: named.counts } : {}) }) + '\n'
           : runText(read, status) + (named ? `\nWith the reviewers' answers: ${named.text}\n` : ''));

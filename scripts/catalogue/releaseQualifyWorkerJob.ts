@@ -10,11 +10,8 @@ import { message } from './storage';
 
 export interface QualifyOutputJob {
   readonly size: string;
-  /** Format the encoder actually produced (the PNG round-trip check keys on it). */
   readonly encodedFormat: string;
-  /** Set when a presentation mark was applied to this output. */
   readonly marked: { readonly width: number; readonly height: number; readonly pixelSha256: string } | null;
-  /** The mark reference could not be built: run the decode checks only, then the caller throws its own error. */
   readonly checksOnly: boolean;
   readonly input: Omit<QualifyEncodedProductInput, 'decoded'>;
 }
@@ -24,10 +21,8 @@ export type QualifyOutputOutcome =
   | { readonly stageFailure: { readonly stage: string; readonly reason: string; readonly evidence: unknown } }
   | { readonly error: string };
 
-/** Throws exactly what the inline code did: StageFailure for decode mismatches, else the qualifier's own error. */
 export function qualifyOutput(job: QualifyOutputJob): ProductQualificationResult | null {
   const { encodedBytes, expectedFormat, ...rest } = job.input;
-  // The mark checks compare pixel for pixel against references decoded by `redecode`, so a marked output keeps it.
   const fast = expectedFormat === 'jpeg' && job.marked === null && rest.markReference === undefined;
   const decoded = (fast ? redecodeForCheck : redecode)({ format: expectedFormat, bytes: encodedBytes, encoder: { name: 'disk-reopen' } });
   if (job.marked && (decoded.width !== job.marked.width || decoded.height !== job.marked.height)) {
@@ -40,7 +35,6 @@ export function qualifyOutput(job: QualifyOutputJob): ProductQualificationResult
   return qualifyEncodedProductImage({ encodedBytes, expectedFormat, decoded, ...rest });
 }
 
-/** Same as qualifyOutput, with the thrown error turned into data that survives a process boundary. */
 export function qualifyOutputOutcome(job: QualifyOutputJob): QualifyOutputOutcome {
   try { return { ok: qualifyOutput(job) }; }
   catch (error) {

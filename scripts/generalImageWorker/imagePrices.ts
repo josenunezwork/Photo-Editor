@@ -14,20 +14,15 @@ import type { GeneralImageImageUsage } from '@/lib/automation/generalImage/types
 export const IMAGE_PRICE_REVIEW_DATE = '2026-11-16';
 export const GEMINI_IMAGE_MAX_OUTPUT_TOKENS = 4096;
 const GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS = 32_768;
-/** Nano Banana 3 output limit per the live v1beta model record (outputTokenLimit 65,536, read 2026-12-08). */
 const GEMINI_NANO_BANANA_3_OUTPUT_TOKEN_LIMIT = 65_536;
 export const IMAGE_PRICES = Object.freeze({
   'gpt-image-2.5-sunburst': Object.freeze({ input: 8, textInput: 5, cachedTextInput: 5, cachedImageInput: 8, imageOutput: 30, partialTokens: 100, qualityEdges: Object.freeze({ low: 16, medium: 24, high: 48, xhigh: 64, max: 96 }),
     source: 'https://developers.openai.com/api/docs/guides/image-generation#calculating-costs',
-    // Cached discounts apply only to the Responses image tool, never direct /v1/images/edits.
     cachedSource: 'https://developers.openai.com/api/docs/guides/image-generation#cached-input-pricing',
     inputSource: 'https://developers.openai.com/api/docs/guides/images-vision#gpt-image-model-inputs',
     reviewedAt: IMAGE_PRICE_REVIEW_DATE,
-    // The vision guide excludes GPT Image edits; its legacy tile formula applies only to retired GPT Image 1.
     inputTokenFormula: null,
   }),
-  // Same token rates as 2.5. The guide's calculator scales 2.6 output tokens at low and medium quality
-  // (GptImageTokenCalculator on the image-generation guide, read 2026-11-17); high and above are unscaled.
   'gpt-image-2.6-sunburst': Object.freeze({ input: 8, textInput: 5, cachedTextInput: 5, cachedImageInput: 8, imageOutput: 30, partialTokens: 100, qualityEdges: Object.freeze({ low: 16, medium: 24, high: 48, xhigh: 64, max: 96 }),
     qualityOutputScale: Object.freeze({ low: 4.2, medium: 3.3, high: 1, xhigh: 1, max: 1 }),
     source: 'https://developers.openai.com/api/docs/guides/image-generation#calculating-costs',
@@ -44,13 +39,10 @@ export const IMAGE_PRICES = Object.freeze({
   // own output limit, so a reply larger than the allowance is charged at its real cost (an overage) rather than hidden.
   'gemini-nano-banana-3': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 131_072, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS, image1K: 33_600, image2K: 50_400,
     maxSettledOutput: GEMINI_NANO_BANANA_3_OUTPUT_TOKEN_LIMIT, maxSettledThought: GEMINI_NANO_BANANA_3_OUTPUT_TOKEN_LIMIT,
-    // Regional allowances from 13 live crop calls plus 2 smoke removals on 2026-12-08 (paid-receipts/banana3/measure):
-    // thought tokens at minimal 327-1,174 (median 346, removal and clean plate), at medium 669-1,639 (median 1,066, surgical
-    // repair, add, outpaint). Each allowance is more than 3x the observed maximum. Output beyond the image itself was 0 on
-    // all 34 Nano Banana 3 calls, so 1,536 unclassified output tokens are allowed on top of the published image price.
+    // Measured live allowances (>3x observed max: minimal 327-1,174, medium 669-1,639 thought tokens).
+    // Non-image output was 0 on live calls; 1,536 extra output tokens are budgeted above the image price.
     regionalOutputAllowance: 1536, regionalThought: Object.freeze({ minimal: 4096, medium: 6144 }),
     source: 'https://aistudio.google.com/docs/pricing#gemini-nano-banana-3', reviewedAt: '2026-12-08' }),
-  // inputTokenLimit 65,536 per the live v1/v1beta models list, read 2026-12-06 (131,072 is gemini-3-pro-image's limit).
   'gemini-nano-banana-2.1': Object.freeze({ input: 1.5, textOutput: 7.5, imageOutput: 30, maxInput: 65_536, maxThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS, image1K: 33_600, image2K: 50_400,
     maxSettledOutput: GEMINI_IMAGE_MAX_OUTPUT_TOKENS, maxSettledThought: GEMINI_IMAGE_MAX_SETTLED_THOUGHT_TOKENS,
     regionalOutputAllowance: 3072, regionalThought: Object.freeze({ minimal: 0, medium: 1536 }) }),
@@ -60,10 +52,10 @@ export const IMAGE_PRICES = Object.freeze({
 });
 export type ImageQuality = keyof typeof IMAGE_PRICES['gpt-image-2.5-sunburst']['qualityEdges'] | 'auto';
 export type OpenAIImageModel = 'gpt-image-2.5-sunburst' | 'gpt-image-2.6-sunburst';
-/** The current default first; older ids stay priced so a saved configuration still runs. */
+// Keep the current default first; older model IDs must stay priced so saved configurations still run.
 export const OPENAI_IMAGE_MODELS: readonly OpenAIImageModel[] = Object.freeze(['gpt-image-2.6-sunburst', 'gpt-image-2.5-sunburst']);
 export type GeminiPricedImageModel = 'gemini-nano-banana-3' | 'gemini-nano-banana-2.1' | 'gemini-3.1-flash-lite-image';
-/** The current default first; 2.1 stays priced so a saved configuration still runs; Lite is the opt-in routine model. */
+// Keep the current default first; 2.1 must stay priced so saved configurations still run.
 export const GEMINI_IMAGE_MODELS: readonly GeminiPricedImageModel[] = Object.freeze(['gemini-nano-banana-3', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-lite-image']);
 function geminiImageModel(model: string): GeminiPricedImageModel | null { return (GEMINI_IMAGE_MODELS as readonly string[]).includes(model) ? model as GeminiPricedImageModel : null; }
 function openAIImageModel(model: string): OpenAIImageModel | null { return (OPENAI_IMAGE_MODELS as readonly string[]).includes(model) ? model as OpenAIImageModel : null; }
@@ -72,22 +64,14 @@ function outputScale(model: OpenAIImageModel, quality: Exclude<ImageQuality, 'au
   return 'qualityOutputScale' in price ? price.qualityOutputScale[quality] : 1;
 }
 
-/**
- * Admission pre-check only, never a receipt or a guaranteed bound. Sunburst has no published
- * input formula. Use twice (65 + 129 per 512px tile) for each padded image, including masks:
- * a 100% margin over the legacy high-detail tile heuristic, without any downscaling discount.
- * The person's ceiling is reserved; reported usage replaces it after the response.
- */
 export function openAIImageInputTokenBound(request: Readonly<{ model: string; images: readonly Readonly<{ width: number; height: number }>[]; prompt: string }>): number | null {
   if (openAIImageModel(request.model) === null || request.images.some(image => ![image.width, image.height].every(n => Number.isSafeInteger(n) && n > 0))) return null;
   const tokens = request.images.reduce((sum, image) => sum + 2 * (65 + 129 * Math.ceil(image.width / 512) * Math.ceil(image.height / 512)), 0);
   return Number.isSafeInteger(tokens) ? tokens : null;
 }
 
-/** One UTF-8 byte per text token plus 256 framing tokens is a conservative pre-check. */
 export function openAIImageTextTokenEstimate(prompt: string): number { return new TextEncoder().encode(prompt).length + 256; }
 
-/** Missing, contradictory or unclassified usage retains the entire ceiling. */
 export function openAIImageUsage(value: unknown, request?: Readonly<{ width: number; height: number; count: number; partialImages: number; model?: string }>): GeneralImageImageUsage | null {
   if (!isRecord(value) || !isRecord(value.input_tokens_details)) return null;
   const details = value.input_tokens_details;
@@ -108,14 +92,12 @@ export function openAIImageUsage(value: unknown, request?: Readonly<{ width: num
     if (Number(details.image_tokens) < 1 || imageOutputTokens < minimum) return null;
     const partialTokens = request.partialImages * IMAGE_PRICES[model].partialTokens * request.count;
     const output = value.output_tokens_details;
-    // Only an explicit, consistent breakdown proves the partial fee is already included.
     const included = isRecord(output) && valid(output.image_tokens) && valid(output.partial_image_tokens)
       && output.image_tokens >= minimum && output.partial_image_tokens >= partialTokens
       && output.image_tokens + output.partial_image_tokens === imageOutputTokens;
     if (!included) imageOutputTokens += partialTokens;
     if (!Number.isSafeInteger(imageOutputTokens)) return null;
   }
-  // An unsplit cache count is validated above but receives no discount without a modality split.
   return { textInputTokens: Number(details.text_tokens), imageInputTokens: Number(details.image_tokens), cachedTextInputTokens: cachedText, cachedImageInputTokens: cachedImage, imageOutputTokens };
 
 }
@@ -144,7 +126,6 @@ function openAIImageOutputTokens(model: OpenAIImageModel, width: number, height:
   return Math.ceil(edge * short * (2_000_000 + width * height) / 4_000_000) * outputScale(model, quality);
 }
 
-/** The output calculator rounded upwards, plus a caller-supplied input bound; only a pre-check when input tokens are estimated. */
 export function openAIImageCostBound(request: Readonly<{ model: string; width: number; height: number; quality: ImageQuality; count: number; inputTokens: number; textInputTokens?: number; partialImages: number }>): number | null {
   const model = openAIImageModel(request.model);
   if (model === null || ![request.width, request.height, request.count].every(n => Number.isSafeInteger(n) && n > 0)
@@ -152,41 +133,32 @@ export function openAIImageCostBound(request: Readonly<{ model: string; width: n
   const price = IMAGE_PRICES[model];
   const quality = request.quality === 'auto' ? 'max' : request.quality;
   if (price.qualityEdges[quality] === undefined) return null;
-  // Auto reserves the largest of every quality's output, which is max on 2.5 and may be a scaled tier on 2.6.
   const outputTokens = request.quality === 'auto'
     ? Math.max(...(Object.keys(price.qualityEdges) as Exclude<ImageQuality, 'auto'>[]).map(level => openAIImageOutputTokens(model, request.width, request.height, level)))
     : openAIImageOutputTokens(model, request.width, request.height, quality);
-  // Charge the caller's combined input bound at the higher image rate to cover both modalities.
-  // n images conservatively repeats the full input charge for each output; partials add their published token fee.
   const bound = Math.ceil(request.count * (request.inputTokens * price.input + (request.textInputTokens ?? 0) * price.textInput + (Math.ceil(outputTokens) + request.partialImages * price.partialTokens) * price.imageOutput));
   return Number.isSafeInteger(bound) ? bound : null;
 }
 
-/** Published price of one generated image at the requested size (micro-dollars), without worst-case input/thought bounds. */
 export function geminiImagePublishedPrice(model: string, size: '1K' | '2K'): number | null {
   const known = geminiImageModel(model);
   if (known === null) return null;
   return size === '1K' ? IMAGE_PRICES[known].image1K : IMAGE_PRICES[known].image2K;
 }
 
-/** Interactions can report initial input and thought tokens separately, so both are included at their maximum. */
 export function geminiImageCostBound(model: string, size: '1K' | '2K'): number | null {
   const known = geminiImageModel(model);
   if (known === null) return null;
   const price = IMAGE_PRICES[known], imageCost = size === '1K' ? price.image1K : price.image2K;
   if (imageCost === null) return null;
-  // The request caps output at 4096 (Nano Banana 3 takes no cap; the same allowance is its pre-check, see its price row);
-  // charge it all at the image rate as well as a complete output image.
   return Math.ceil(price.maxInput * 2 * price.input + GEMINI_IMAGE_MAX_OUTPUT_TOKENS * price.imageOutput + price.maxThought * price.textOutput + imageCost);
 }
 
 export type GeminiThinkingLevel = 'minimal' | 'medium';
 export const GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS = 3072;
 export const GEMINI_REGIONAL_MEDIUM_THOUGHT_TOKEN_ALLOWANCE = 1536;
-/** One same-photo reference up to 256px fits inside a single 768px Gemini image tile. */
 export const GEMINI_SAME_PHOTO_REFERENCE_IMAGE_TOKENS = 258;
 
-/** Regional edits price two carriers, at most one same-photo reference, and bounded output and thinking without tools. */
 export function geminiRegionalLowCostBound(
   model: string,
   width: number,
@@ -226,12 +198,9 @@ function geminiRegionalCostBound(
   const known = geminiImageModel(model);
   if (known === null) return null;
   const price = IMAGE_PRICES[known];
-  // Round up carrier edge tiles and count the reference as one tile before doubling for a second encoding.
   const imageTokens = 2 * Math.ceil(width / 768) * Math.ceil(height / 768) * 258
     + samePhotoReferenceCount * GEMINI_SAME_PHOTO_REFERENCE_IMAGE_TOKENS;
   const inputTokens = 2 * (imageTokens + textBytes + 512);
-  // 2.1 and Lite: the request's 3,072-token output cap bounds the call. Nano Banana 3 takes no cap, so its row's
-  // measured allowances make this an honest quote for normal calls, not a ceiling (see its price row).
   const thoughtTokens = price.regionalThought[thinkingLevel];
   const bound = Math.ceil(
     inputTokens * price.input
@@ -331,7 +300,6 @@ export function geminiNoImageActualCost(model: string, value: unknown): { charge
   };
 }
 
-/** Prices one Interactions edit from its usage at standard, uncached rates. */
 export function geminiImageActualCost(model: string, value: unknown, size: '1K' | '2K'): { chargedMicros: number; usage: GeneralImageImageUsage } | null {
   const known = geminiImageModel(model);
   if (known === null) return null;

@@ -60,7 +60,6 @@ describe('isAgentRunOnDemandChunkName', () => {
       expect(isAgentRunOnDemandChunkName(name)).toBe(true);
       expect(emittedChunkFileName(name)).not.toMatch(/^assets\//);
     }
-    // A start-up file in one of these chunks would be left out of the offline install.
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS.filter((path) =>
       isAgentRunOnDemandChunkName(manualChunkForPinnedSource(`/project/${path}`) ?? ''))).toEqual([]);
     expect(isAgentRunOnDemandChunkName('agent-run')).toBe(true);
@@ -126,7 +125,6 @@ describe('reviewed non-agent on-demand roots', () => {
   });
 });
 
-/** Hand-built module graph: id → info. Missing ids resolve to null. */
 function graphInfo(
   graph: Record<string, Partial<ChunkPolicyModuleInfo>>,
 ): GetChunkPolicyModuleInfo {
@@ -153,9 +151,6 @@ describe('isEagerReachable', () => {
   });
 
   it('classifies a module reached only through a dynamic edge as lazy', () => {
-    // panels.ts is only ever dynamic-imported from the entry graph, so the
-    // slider that only panels.ts imports must not be preloaded. Dynamic
-    // importers are recorded in the graph and deliberately not traversed.
     const getInfo = graphInfo({
       entry: { isEntry: true },
       'panels.ts': { dynamicImporters: ['entry'] },
@@ -192,9 +187,6 @@ describe('isEagerReachable', () => {
       'b.ts': { importers: ['a.ts'] },
     };
 
-    // Walking from b first exercises the truncated back-edge (a is visited
-    // with b already on the path); the shared cache must not be poisoned by
-    // that path-dependent intermediate, so a must still classify eager after.
     const cache = new Map<string, boolean>();
     expect(isEagerReachable('b.ts', graphInfo(graph), cache)).toBe(true);
     expect(isEagerReachable('a.ts', graphInfo(graph), cache)).toBe(true);
@@ -231,7 +223,6 @@ describe('isEagerReachable', () => {
 
     const cache = new Map<string, boolean>();
     expect(isEagerReachable('radix-dialog', getInfo, cache)).toBe(true);
-    // Second call must be answered entirely from the cache.
     expect(isEagerReachable('radix-dialog', getInfo, cache)).toBe(true);
   });
 
@@ -326,8 +317,6 @@ describe('Designer Team on-demand roots', () => {
   });
 
   it('fails closed for a name it does not own', () => {
-    // A near-miss must NOT get a root: falling through to the caller's default
-    // is what lets the existing precache and boot guards see it.
     expect(isDesignerTeamOnDemandChunkName('design-grammar-extra')).toBe(false);
     expect(designerTeamOnDemandChunkRoot('design-grammar-extra')).toBeNull();
     expect(designerTeamOnDemandChunkRoot('agent-run')).toBeNull();
@@ -367,12 +356,8 @@ describe('Agent Experience on-demand roots', () => {
   });
 
   it('fails closed for a name it does not own', () => {
-    // A near-miss must NOT get a root: falling through to the caller's default
-    // is what lets the existing precache and boot guards see it.
     expect(isAgentExperienceOnDemandChunkName('agent-brief-extra')).toBe(false);
     expect(agentExperienceOnDemandChunkRoot('agent-brief-extra')).toBeNull();
-    // The Agent Run workspace's own chunk stays owned by its exact-name
-    // registry and the agent-lazy/ root, never an AX family root.
     expect(isAgentExperienceOnDemandChunkName('agent-run')).toBe(false);
     expect(agentExperienceOnDemandChunkRoot('agent-run')).toBeNull();
     expect(agentExperienceOnDemandChunkRoot('agent')).toBeNull();
@@ -400,8 +385,6 @@ describe('Agent Experience on-demand roots', () => {
 
 describe('Canvas Reply reserved on-demand roots', () => {
   it('names exactly the two roots the orchestrator reserved', () => {
-    // north star §11 item 8: `agent-look` (CR6) and `editor-coach` (CR8).
-    // `agent-fan` is deliberately NOT reserved — the Fan routes to agent-lazy.
     expect([...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES]).toEqual(['agent-look']);
     expect([...EDITOR_COACH_ON_DEMAND_CHUNK_NAMES]).toEqual(['editor-coach']);
   });
@@ -420,13 +403,9 @@ describe('Canvas Reply reserved on-demand roots', () => {
   });
 
   it('fails closed for a name it does not own', () => {
-    // A near-miss must NOT get a root: falling through to the caller's default
-    // is what lets the existing precache and boot guards see it.
     expect(isAgentLookOnDemandChunkName('agent-look-extra')).toBe(false);
     expect(agentLookOnDemandChunkRoot('agent-look-extra')).toBeNull();
     expect(agentLookOnDemandChunkRoot('agentLook')).toBeNull();
-    // The Agent Run workspace's own chunk keeps its exact-name registry and the
-    // agent-lazy/ root; a Look name never captures it, and vice versa.
     expect(isAgentLookOnDemandChunkName('agent-run')).toBe(false);
     expect(agentLookOnDemandChunkRoot('agent-run')).toBeNull();
     expect(agentLookOnDemandChunkRoot('')).toBeNull();
@@ -473,10 +452,6 @@ describe('the whole-layer CPU filter root', () => {
   });
 
   it('never captures the install-precached whole-layer-pixel-ops chunk', () => {
-    // The load-bearing case for this whole registry. Healing and resizing call
-    // `whole-layer-pixel-ops`, so it MUST stay install-precached; a
-    // `startsWith('whole-layer')` rule here would strip it out of the offline
-    // install set with every list still reporting it as precached. Exact names only.
     expect(isWholeLayerFiltersOnDemandChunkName('whole-layer-pixel-ops')).toBe(false);
     expect(wholeLayerFiltersOnDemandChunkRoot('whole-layer-pixel-ops')).toBeNull();
   });
@@ -539,10 +514,6 @@ describe('the two 2026-09-05 install-precache eviction roots', () => {
   });
 
   it('never captures an Agent family name, and is never captured by one', () => {
-    // `agent-provider` is the provider SEAT, charged to the non-Agent
-    // aggregate. The Agent registries must not claim it, and it must not claim
-    // them — an `agentRun*` prefix rule once mislabelled a boot-reachable Jobs
-    // graph as Agent-Run-only, which is why every registry here is exact.
     expect(isAgentProviderOnDemandChunkName('agent-run')).toBe(false);
     expect(agentProviderOnDemandChunkRoot('agent-run')).toBeNull();
     expect(agentProviderOnDemandChunkRoot('agent-look')).toBeNull();
@@ -591,11 +562,6 @@ describe('the two 2026-09-05 install-precache eviction roots', () => {
 });
 
 describe('worker-build output root', () => {
-  // The fifth kind of registration in this file, and the only one that is not
-  // a chunk-NAME registry. Vite builds Workers in a separate Rollup pass whose
-  // output file names come from config.worker.rollupOptions.output, so there is
-  // no chunk name to review and no name map to consult: the routing is three
-  // patterns, applied to everything that pass emits.
   it('reserves exactly one root for every worker-build artifact', () => {
     expect(WORKER_ON_DEMAND_OUTPUT_ROOT).toBe('worker-lazy');
     expect([...WORKER_OUTPUT_FILE_KINDS]).toEqual(['entry', 'chunk', 'asset']);
@@ -630,11 +596,6 @@ describe('worker-build output root', () => {
   });
 
   it('is not a chunk name any main-build registry can claim', () => {
-    // The scope statement on the constant, enforced: this root holds worker
-    // output and nothing else, so no reserved chunk name may equal it and no
-    // name mapper may resolve to it. The reverse direction matters too — a
-    // future 'worker' chunk name in the MAIN build must keep failing closed
-    // to assets/, where the precache and boot guards already watch it.
     const reserved = new Set([
       ...AGENT_EXPERIENCE_ON_DEMAND_CHUNK_NAMES,
       ...AGENT_LOOK_ON_DEMAND_CHUNK_NAMES,
@@ -659,7 +620,6 @@ describe('worker-build output root', () => {
   });
 });
 
-/** Exact reviewed workflow names remain independent of the production registries. */
 const REVIEWED_WORKFLOW_FAMILIES = [
   ['text-format', chunkPolicy.TEXT_FORMAT_ON_DEMAND_CHUNK_NAMES, chunkPolicy.textFormatOnDemandChunkRoot],
   ['color-comparison', chunkPolicy.COLOR_COMPARISON_ON_DEMAND_CHUNK_NAMES, chunkPolicy.colorComparisonOnDemandChunkRoot],
@@ -706,7 +666,6 @@ const REVIEWED_WORKFLOW_FAMILIES = [
 
 describe('reviewed workflow on-demand families', () => {
   it.each(REVIEWED_WORKFLOW_FAMILIES)('keeps %s exact, separately routed, and closed to nearby names', (name, names, rootFor) => {
-    // Project destinations load in two steps, the strip on the page and then its window, into one root.
     const second = { 'project-deliverables': 'project-deliverables-window' }[name as string];
     expect([...names]).toEqual(second ? [name, second] : [name]);
     for (const own of names) expect(rootFor(own)).toBe(`${name}-lazy`);
@@ -763,12 +722,6 @@ describe('editor first-use codec routing', () => {
 });
 
 describe('chunk-policy.methodEngine', () => {
-// w-methodchunk (2026-12-11): the Method engine the image task reads statically left project-method-contracts for its
-// own on-demand chunk, project-method-engine. w-bundlereds2 had moved it into contracts to clear the image task's
-// closure ceiling, which took contracts' own size from about 110 kB to 193 kB (warn line 150 kB). The engine is still
-// read statically by the image task and the Project Methods jobs layer, so its bytes stay in their closures; only the
-// contracts chunk's own size drops. These checks keep the new name in the project-method family and out of boot.
-
 
 
 const METHOD_ENGINE_SOURCES: readonly string[] = [
@@ -802,7 +755,6 @@ describe('project-method-engine chunk', () => {
     expect(projectMethodOnDemandChunkRoot('project-method-engine')).toBe('project-method-lazy');
     expect(isAgentRunOnDemandChunkName('project-method-engine')).toBe(false);
     expect(emittedChunkFileName('project-method-engine')).toBe('project-method-lazy/[name]-[hash].js');
-    // Exact names only: a lookalike never joins the family.
     expect(projectMethodOnDemandChunkRoot('project-method-engine-extra')).toBeNull();
   });
 
@@ -834,23 +786,13 @@ describe('project-method-engine chunk', () => {
 });
 
 describe('chunk-policy.precacheTrim', () => {
-// w-precachetrim (2026-12-11): the install precache was 2500.59 kB gzip against the ADR 0162 2500 kB ceiling once
-// gzip became pako level 6 on every Node. Decided: evict, keep the ceiling. Each module below sat in an unpinned
-// `assets/` chunk whose ONLY importer in the built manifest was one first-use chunk, so it was install-precached but
-// unusable offline without that first-use chunk. Each is now pinned into the first-use chunk that reads it.
 
-
-
-/** Moved module -> the only first-use chunk that read its old `assets/` chunk on main (manifest importers, 4a60fc8e8d). */
 const PRECACHE_TRIM_PINS: Readonly<Record<string, string>> = Object.freeze({
   'src/lib/automation/project/context/contextForgetStore.ts': 'project-methods',
   'src/lib/automation/project/context/shadowNoteScore.ts': 'project-methods',
-  // assets/folderConflictWriter-*.js (1.96 kB gz), imported only by batch-export-review.
   'src/lib/export/folderConflictWriter.ts': 'batch-export-review',
   'src/lib/library/batchExportNameTemplate.ts': 'batch-export-review',
-  // assets/selectionRefinementPreview-*.js (1.47 kB gz), imported only by selection-refinement.
   'src/engine/gl/selectionRefinementPreview.ts': 'selection-refinement',
-  // assets/creativeStudioCopy-*.js (0.39 kB gz), imported only by creative-studio-root.
   'src/ui/creativeStudio/creativeStudioCopy.ts': 'creative-studio-root',
 });
 
@@ -863,7 +805,6 @@ describe('w-precachetrim placements', () => {
       }
       const emitted = emittedChunkFileName(chunk).replace('[name]-[hash]', `${chunk}-AbCd1234`);
       expect(emitted.startsWith('assets/'), `${chunk} emits to ${emitted}`).toBe(false);
-      // The pure manifest builder the build's standalonePrecachePaths calls: the chunk must be filtered out.
       const manifest = JSON.parse(buildPrecacheManifest([emitted])) as unknown;
       classified += 1;
       expect(JSON.stringify(manifest), `${emitted} must not be install-precached`).not.toContain(emitted);

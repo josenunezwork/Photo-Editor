@@ -9,7 +9,6 @@ import { createInterface } from 'node:readline';
 
 const text = { type: 'string' } as const;
 const nothing = { type: 'object', properties: {}, additionalProperties: false } as const;
-/** The hard jobs also need a second photo, a project, and the person's yes to a file. */
 const HARD = process.env.EXAM_HARD === 'yes';
 const TOOLS = [
   { name: 'find_commands', description: 'Finds commands of the photo editor. Give one or two words, for example "dehaze" or "crop". Returns each command with its id, whether it can run now, and the values it takes.', inputSchema: { type: 'object', properties: { query: text }, required: ['query'], additionalProperties: false } },
@@ -32,7 +31,6 @@ let calls = 0;
 async function call(tool: string, input: Record<string, unknown>): Promise<unknown> {
   calls += 1;
   const name = join(process.env.EXAM_FOLDER!, String(calls)), answered = `${name}.answer.json`;
-  // Written under another name first, so that nobody reads half a file.
   writeFileSync(`${name}.part`, JSON.stringify({ tool, input })); renameSync(`${name}.part`, `${name}.call.json`);
   while (!existsSync(answered)) await new Promise((later) => { setTimeout(later, 15); });
   const { text: said, jpeg, refused } = JSON.parse(readFileSync(answered, 'utf8')) as { text?: string; jpeg?: string; refused?: string };

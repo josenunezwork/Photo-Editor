@@ -1,19 +1,4 @@
-/**
- * How good the files are that leave the app, for their size: 24 pictures at 1080, 2048 and full size, saved by the app's own
- * encoder at the app's own settings, read back and compared with the picture as it was. No model judges, nothing leaves
- * this computer.
- *   npx vite-node scripts/score/export.ts -- --url http://127.0.0.1:5173/     every case, a table, last one line of JSON
- *   … --half work | count       one half
- *   … --only <text>             pictures whose name matches this pattern
- *   … --sizes 1080,2048         only these; any positive pixel edge or `full` (the photo as it is)
- *   … --upscale                 enlarge smaller photos to the requested size instead of capping at native size
- *   … --settings "jpeg 82"      only the formats and qualities that match this pattern
- *   … --same-look               also: how large our file is where it is as close to the picture as a plain writer's
- *   … --out <folder>            keeps every file, and `cases.json`
- *   … --pages 8                 windows side by side; with 1 the seconds are those of a person who does one thing
- * Right: hardly a place where a person would begin to see a difference at 100 % (`worst` at most 1), and not larger than
- * what a plain writer makes of the same number, unless it is closer to the picture. Stopped: this browser cannot write the format, and the app says so.
- */
+// npx vite-node scripts/score/export.ts -- --url http://127.0.0.1:5173/
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
@@ -25,7 +10,6 @@ import { fileOf, option } from './runInApp';
 
 declare global { interface Window { exportScore: typeof InPage } }
 
-/** Set by looking: at 1.6 the letters on a red sign were brown, at 0.8 nobody would send the file back. */
 const SEEN = 1;
 type Result = Row & { readonly case: Case };
 type Mark = 'right' | 'wrong' | 'stopped';
@@ -54,7 +38,6 @@ async function main(): Promise<void> {
   const browser = await chromium.launch(headlessLaunchOptions({}));
   try {
     await Promise.all(Array.from({ length: Math.min(waiting.length, Number(option('--pages') ?? 8)) }, async () => {
-      // A context of its own gives each window its own process.
       const page = await (await browser.newContext({ serviceWorkers: 'block' })).newPage(), empty = new URL('/export-score', url).href;
       await page.route(empty, (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
       await page.goto(empty);

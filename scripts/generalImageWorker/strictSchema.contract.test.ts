@@ -30,7 +30,6 @@ interface StrictWalkStats {
   readonly sawFrameExpand: boolean;
 }
 
-/** Walks a JSON Schema and enforces every strict structured-output invariant (OpenAI / Codex / Claude / Gemini). */
 function auditStrictSchema(root: unknown, label: string): StrictWalkStats {
   const violations: string[] = [];
   let objectCount = 0;
@@ -203,7 +202,6 @@ describe('strict structured-output schema guard across all worker schemas', () =
       ['diff', { mode: 'diff', scene: fullScene, currentProgram: sampleProgram, steer: { direction: 'Add margin.', steerEpoch: 1 }, refusedRungs: [] }],
       ['repair', { mode: 'repair', scene: fullScene, currentProgram: sampleProgram, repair: { targetLayerId: 'l-1', doubt: sampleDoubt, triedRungs: [], frozenLayerIds: [], replayLayerIds: [] }, refusedRungs: [] }],
       ['repair-findings', { mode: 'repair', scene: fullScene, currentProgram: sampleProgram, repair: { targetLayerId: 'l-1', doubt: sampleDoubt, openFindings: [{ findingId: 'f-1', targetLayerId: 'l-1', doubt: sampleDoubt }], triedRungs: [], frozenLayerIds: [], replayLayerIds: [] }, refusedRungs: [] }],
-      // tl3-repairscope: only a geometry-family repair (a reframe target) offers a reframe, so frame expand is audited there.
       ['repair-geometry', { mode: 'repair', scene: fullScene, currentProgram: geometryProgram, repair: { targetLayerId: 'reframe', doubt: { ...sampleDoubt, layerId: 'reframe' }, triedRungs: [], frozenLayerIds: [], replayLayerIds: [] }, refusedRungs: [] }],
       ['repair-findings-geometry', { mode: 'repair', scene: fullScene, currentProgram: geometryProgram, repair: { targetLayerId: 'reframe', doubt: { ...sampleDoubt, layerId: 'reframe' }, openFindings: [{ findingId: 'f-1', targetLayerId: 'reframe', doubt: { ...sampleDoubt, layerId: 'reframe' } }], triedRungs: [], frozenLayerIds: [], replayLayerIds: [] }, refusedRungs: [] }],
       ['point', { mode: 'point', scene: fullScene, point: { queryId: 'q-1', query: { kind: 'find', noun: 'badge', count: 'one' }, candidatePicks: [{ pick: 3, label: 'Badge', box: { left: 7800, top: 8000, right: 9800, bottom: 9800 } }] }, refusedRungs: [] }],
@@ -246,7 +244,6 @@ describe('strict structured-output schema guard across all worker schemas', () =
         const compacted = JSON.parse(compactedText) as unknown;
         allViolations.push(...auditStrictSchema(compacted, `${name}:${String(imageServicesAllowed)}:codex`).violations);
 
-        // Verify Gemini's OpenAPI converter resolves every $ref cleanly without throwing.
         const geminiSchema = geminiResponseSchemaFor(schema, 'openapi');
         expect(geminiSchema).toBeTruthy();
         expect(JSON.stringify(geminiSchema)).not.toContain('$ref');
@@ -256,7 +253,6 @@ describe('strict structured-output schema guard across all worker schemas', () =
     console.info('LayerProgram schema inventory', JSON.stringify({ sizes, compactedMaximum, frameExpandHits }));
     expect(sizes).toHaveLength(26);
     expect(allViolations).toEqual([]);
-    // Prove the guard actually exercised asset-patch, frame-expand, and hundreds of strict object nodes.
     expect(totalObjects).toBeGreaterThan(200);
     expect(assetPatchHits).toBeGreaterThanOrEqual(12);
     expect(frameExpandHits).toBeGreaterThanOrEqual(12);

@@ -10,7 +10,6 @@ import { createGeneralImageHybridBackend } from './hybridBackend';
 import { createGeneralImageLauncherBackend, FOLLOWS_INSTALL_PREFIX, generalImageLauncherBackendConfiguration } from './launcherBackend';
 import { createGeneralImageMixedBackend } from './mixedBackend';
 
-// A stand-in `agy` that really runs: it logs every start and every frame it receives, and never reaches a network.
 const roots: string[] = [];
 const closers: (() => Promise<void> | undefined)[] = [];
 afterEach(async () => {
@@ -60,7 +59,6 @@ lines.on('line', line => {
 });
 lines.on('close', () => setTimeout(() => process.exit(0), ${options.closeDelayMs ?? 0}));
 `;
-  /** Replaces the file the way an installer does: a new file renamed over the old one. */
   const install = async (text: string) => { await writeFile(`${path}.new`, text); await chmod(`${path}.new`, 0o700); await rename(`${path}.new`, path); };
   await install(body);
   const profileOf = (text: string) => ({ version: 'fixture', versionLine: '1.0.0', bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex') });
@@ -68,7 +66,6 @@ lines.on('close', () => setTimeout(() => process.exit(0), ${options.closeDelayMs
   const entries = async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean);
   return {
     path, profile, profileOf, body, install,
-    /** Makes the running process's cleanup unprovable, by taking its workspace away. */
     loseWorkspace: async () => { const dir = await readFile(cwd, 'utf8'); await chmod(dir, 0o700); await rm(dir, { recursive: true, force: true }); },
     clearLog: () => writeFile(log, ''),
     starts: async () => (await entries()).filter(entry => entry.startsWith('start ')).map(entry => Number(entry.slice(6))),
@@ -79,7 +76,6 @@ lines.on('close', () => setTimeout(() => process.exit(0), ${options.closeDelayMs
 }
 type Fake = Awaited<ReturnType<typeof fakeAgy>>;
 
-/** As the launcher starts it with `installed`: the pin was read from the build found at this start. */
 function engine(agy: Fake, onUnavailable?: (reason: string) => void, profileFollowsInstall = true) {
   const backend = createAgyCliGeneralImageProviderBackend({ executablePath: agy.path, workerId: 'worker', executableProfile: agy.profile, profileFollowsInstall, ...(onUnavailable ? { onUnavailable } : {}) });
   closers.push(() => backend.close?.());
@@ -102,7 +98,6 @@ describe('Antigravity is updated while the engine runs', () => {
     await expect(backend.propose(request('task-2'), signal())).resolves.toMatchObject({ proposal: { kind: 'finish' } });
     expect(await agy.prompts()).toBe(2);
     expect(await agy.versions()).toBe(2);
-    // The running process was started from the same approved build, so it is kept.
     expect(await agy.starts()).toEqual([first]);
     expect(alive(first!)).toBe(true);
     expect((await backend.status(signal())).providerReady).toBe(true);
@@ -114,20 +109,17 @@ describe('Antigravity is updated while the engine runs', () => {
     const backend = engine(agy, reason => reasons.push(reason));
     await backend.propose(request(), signal());
     await agy.clearLog();
-    // Same length, so only the digest can tell the two builds apart.
     await agy.install(agy.body.replace('Need more evidence.', 'Need more evidencE.'));
     const status = await backend.status(signal());
     expect(status).toMatchObject({ providerReady: false, engineProblem: { kind: 'cli-updated', tool: 'agy-cli' } });
     expect(JSON.stringify(status.engineProblem)).not.toContain(agy.path);
     await expect(backend.propose(request('task-2'), signal())).rejects.toMatchObject({ reason: 'provider-refused', receipt: null, problem: { kind: 'cli-updated' } });
-    // A larger build is refused the same way.
     await agy.install(`${agy.body}\n// new`);
     expect((await backend.status(signal())).engineProblem).toEqual({ kind: 'cli-updated', tool: 'agy-cli' });
     expect(await agy.starts()).toEqual([]);
     expect(await agy.versions()).toBe(0);
     expect(await agy.prompts()).toBe(0);
     expect(reasons.length).toBeGreaterThan(0);
-    // The approved build put back is accepted again, by the full check.
     await agy.install(agy.body);
     expect((await backend.status(signal())).providerReady).toBe(true);
     expect(await agy.versions()).toBe(1);
@@ -147,7 +139,6 @@ describe('Antigravity is updated while the engine runs', () => {
     for (const turn of [first, second, third]) await expect(turn).resolves.toMatchObject({ proposal: { kind: 'finish' } });
     expect(await agy.prompts()).toBe(3);
     expect(await agy.starts()).toHaveLength(1);
-    // Both reinstalled files were still checked in full.
     expect(await agy.versions()).toBe(3);
   });
 
@@ -303,7 +294,6 @@ describe('warming up the planner before the first request', () => {
     await backend.close!();
     await warming;
     for (const pid of await agy.starts()) expect(alive(pid)).toBe(false);
-    // Never a new start after close either.
     await expect(backend.propose(request(), signal())).rejects.toThrow();
     expect(await agy.starts()).toHaveLength(1);
   });

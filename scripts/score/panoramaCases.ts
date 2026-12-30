@@ -1,10 +1,3 @@
-/**
- * The 40 cases of `panorama.ts`: 20 for work, 20 only counted at the end, with completely disjoint film photos.
- * Covers 2 to 6 views, 24 to 50 mm lenses (with and without EXIF), 25 to 45 % overlap, camera tilt/roll up to 3 deg,
- * exposure up to 0.7 stops apart, white balance up to 600 K apart, lens vignetting, sensor noise, upright and landscape
- * views, moving objects in the overlap, two-row grids, low-texture walls/skies, and 4 sets with an unrelated photo.
- */
-
 export type Half = 'work' | 'count' | 'new' | 'count 2';
 export type Kind = 'narrow' | 'wide' | 'moving' | 'two rows' | 'plain' | 'stranger' | 'dim' | 'lines';
 export type Orientation = 'landscape' | 'upright';
@@ -13,52 +6,29 @@ export interface PanoramaCase {
   readonly id: string;
   readonly half: Half;
   readonly kind: Kind;
-  /** Source film photo name (without `.jpg`), disjoint between `work` and `count`. */
   readonly photo: string;
-  /** Grid dimensions: `rows = 1` for single-row panoramas, `rows = 2` for two-row mosaics. */
   readonly rows: 1 | 2;
   readonly cols: number;
   readonly orientation: Orientation;
-  /** 35mm-equivalent focal length in mm (24..50). */
   readonly focalMm: number;
-  /** Whether the synthetic JPEG carries EXIF `FocalLengthIn35mmFilm`. */
   readonly withExif: boolean;
-  /** Target horizontal overlap fraction between adjacent views (0.25..0.45). */
   readonly overlap: number;
-  /** Vertical overlap fraction for two-row grids (0.28..0.40). */
   readonly rowOverlap?: number;
-  /** Uniform horizon roll applied to all views (degrees, -3..+3). */
   readonly baseRollDeg: number;
-  /** Per-view random roll/pitch jitter amplitude (degrees, keeping total |roll| <= 3). */
   readonly jitterDeg: number;
-  /** Total exposure spread across views in stops (<= 0.7). */
   readonly exposureStops: number;
-  /** Total white-balance spread across views in Kelvin (<= 600). */
   readonly wbSpreadK: number;
-  /** Linear corner darkening `1 - vignette * r^2` at corners (0.10..0.26). */
   readonly vignette: number;
-  /** Per-channel sRGB Gaussian noise std in [0..1] (0.005..0.014). */
   readonly noise: number;
-  /** True for large cases (~24 MP stitched panorama or 24 MP views). */
   readonly large: boolean;
-  /** Shuffle input file order before handing them to the window. */
   readonly shuffle: boolean;
-  /** Optional vertical bias on the source photo (-0.18 = upper sky/wall strip, 0 = centered). */
   readonly bandBiasY?: number;
-  /** For `moving`: film photo from the same half used to cut a moving object into an overlap. */
   readonly moverPhoto?: string;
-  /** For `stranger`: unrelated film photo from the same half mixed into the input set. */
   readonly strangerPhoto?: string;
-  /** Optional global exposure offset in stops (e.g. -1.4 for dim rooms). */
   readonly dimStops?: number;
-  /** Deterministic seed for view jitter, exposure/WB variation, noise, and order shuffle. */
   readonly seed: number;
 }
 
-/**
- * Dedicated 6-view x 24 MP (6000x4000 each) benchmark case requested by the spec
- * ("Time for six views of 24 megapixels before and after; the window must stay awake").
- */
 export const BENCH_6X24MP_CASE: PanoramaCase = {
   id: 'bench-6x24mp',
   half: 'work',
@@ -83,8 +53,6 @@ export const BENCH_6X24MP_CASE: PanoramaCase = {
 
 export function panoramaCases(): readonly PanoramaCase[] {
   return [
-    // ── WORK HALF (20 cases; photos never appear in `count`) ────────────────
-    // Narrow (4): 2–3 views, 35–50 mm
     {
       id: 'w01-narrow-2v-50mm', half: 'work', kind: 'narrow', photo: 'city-rain',
       rows: 1, cols: 2, orientation: 'landscape', focalMm: 50, withExif: true,
@@ -110,7 +78,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.20, noise: 0.011, large: true, shuffle: true, seed: 104,
     },
 
-    // Wide (5): 4–6 views, 24–35 mm
     {
       id: 'w05-wide-4v-28mm', half: 'work', kind: 'wide', photo: 'old-print',
       rows: 1, cols: 4, orientation: 'upright', focalMm: 28, withExif: true,
@@ -142,7 +109,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.19, noise: 0.012, large: false, shuffle: true, seed: 109,
     },
 
-    // Moving object in overlap (3)
     {
       id: 'w10-moving-3v-35mm', half: 'work', kind: 'moving', photo: 'new-sneaker',
       rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
@@ -162,7 +128,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.15, noise: 0.007, large: false, shuffle: false, moverPhoto: 'candle-amber', seed: 112,
     },
 
-    // Two rows (3): 2x2 and 2x3 grids
     {
       id: 'w13-tworows-2x2-35mm', half: 'work', kind: 'two rows', photo: 'skin/man-dark-skin',
       rows: 2, cols: 2, orientation: 'upright', focalMm: 35, withExif: true,
@@ -182,7 +147,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.22, noise: 0.010, large: false, shuffle: false, seed: 115,
     },
 
-    // Plain / low-texture wall & sky (3)
     {
       id: 'w16-plain-sky-3v', half: 'work', kind: 'plain', photo: 'beach-dog',
       rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
@@ -202,7 +166,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.16, noise: 0.008, large: false, shuffle: false, bandBiasY: -0.05, seed: 118,
     },
 
-    // Stranger / one photo does not belong (2)
     {
       id: 'w19-stranger-4plus1', half: 'work', kind: 'stranger', photo: 'cat-lamp',
       rows: 1, cols: 4, orientation: 'upright', focalMm: 35, withExif: true,
@@ -216,8 +179,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.18, noise: 0.009, large: false, shuffle: true, strangerPhoto: 'candle-amber', seed: 120,
     },
 
-    // ── COUNT HALF (20 cases; photos completely disjoint from `work`) ───────
-    // Narrow (4): 2–3 views, 35–50 mm
     {
       id: 'c01-narrow-2v-50mm', half: 'count', kind: 'narrow', photo: 'alpine-lake',
       rows: 1, cols: 2, orientation: 'landscape', focalMm: 50, withExif: true,
@@ -243,7 +204,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.20, noise: 0.011, large: true, shuffle: true, seed: 204,
     },
 
-    // Wide (5): 4–6 views, 24–35 mm
     {
       id: 'c05-wide-4v-28mm', half: 'count', kind: 'wide', photo: 'portrait-day',
       rows: 1, cols: 4, orientation: 'upright', focalMm: 28, withExif: true,
@@ -275,7 +235,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.19, noise: 0.012, large: false, shuffle: true, seed: 209,
     },
 
-    // Moving object in overlap (3)
     {
       id: 'c10-moving-3v-35mm', half: 'count', kind: 'moving', photo: 'green-mug',
       rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
@@ -295,7 +254,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.15, noise: 0.007, large: false, shuffle: false, moverPhoto: 'clay-mug', seed: 212,
     },
 
-    // Two rows (3): 2x2 and 2x3 grids
     {
       id: 'c13-tworows-2x2-35mm', half: 'count', kind: 'two rows', photo: 'skin/freckles-fair-skin',
       rows: 2, cols: 2, orientation: 'upright', focalMm: 35, withExif: true,
@@ -315,7 +273,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.21, noise: 0.010, large: false, shuffle: false, seed: 215,
     },
 
-    // Plain / low-texture wall & sky (3)
     {
       id: 'c16-plain-sky-3v', half: 'count', kind: 'plain', photo: 'seaside-1960s',
       rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
@@ -335,7 +292,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.16, noise: 0.008, large: false, shuffle: false, bandBiasY: -0.04, seed: 218,
     },
 
-    // Stranger / one photo does not belong (2)
     {
       id: 'c19-stranger-4plus1', half: 'count', kind: 'stranger', photo: 'steel-bottle',
       rows: 1, cols: 4, orientation: 'upright', focalMm: 35, withExif: true,
@@ -349,7 +305,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.18, noise: 0.009, large: false, shuffle: true, strangerPhoto: 'cream-headphones', seed: 220,
     },
 
-    // ── NEW BLIND HALF (16 fresh sets: 2 two-view, 2 dim rooms, 2 walking, 3 wide, 2 two-row, 3 plain, 2 stranger) ─
     {
       id: 'n01-two-50mm-land', half: 'new', kind: 'narrow', photo: 'bath-bottle',
       rows: 1, cols: 2, orientation: 'landscape', focalMm: 50, withExif: true,
@@ -447,8 +402,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.18, noise: 0.009, large: false, shuffle: true, strangerPhoto: 'blue-candle', seed: 316,
     },
 
-    // ── SEALED 20 NEW SETS (`count 2`: 6 straight lines, 5 moving, 4 plain, 3 two rows, 2 stranger) ──
-    // Straight lines across the join (6)
     {
       id: 's01-lines-sofa-3v', half: 'count 2', kind: 'lines', photo: 'green-sofa',
       rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
@@ -486,7 +439,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.18, noise: 0.009, large: false, shuffle: false, seed: 406,
     },
 
-    // Something near or moving (5)
     {
       id: 's07-moving-seaside-3v', half: 'count 2', kind: 'moving', photo: 'seaside-1960s',
       rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,
@@ -518,7 +470,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.22, noise: 0.009, large: true, shuffle: true, moverPhoto: 'coral-shoe', seed: 411,
     },
 
-    // Skies or walls with little to hold on to (4)
     {
       id: 's12-plain-terracotta-4v', half: 'count 2', kind: 'plain', photo: 'portrait-curls',
       rows: 1, cols: 4, orientation: 'landscape', focalMm: 28, withExif: true,
@@ -544,7 +495,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.22, noise: 0.009, large: true, shuffle: true, bandBiasY: -0.15, seed: 415,
     },
 
-    // Two rows (3)
     {
       id: 's16-tworows-sofa-2x2', half: 'count 2', kind: 'two rows', photo: 'green-sofa',
       rows: 2, cols: 2, orientation: 'landscape', focalMm: 35, withExif: true,
@@ -564,7 +514,6 @@ export function panoramaCases(): readonly PanoramaCase[] {
       vignette: 0.19, noise: 0.008, large: true, shuffle: true, seed: 418,
     },
 
-    // Two that do not belong together (2)
     {
       id: 's19-stranger-beach-3plus1', half: 'count 2', kind: 'stranger', photo: 'beach-dog',
       rows: 1, cols: 3, orientation: 'landscape', focalMm: 35, withExif: true,

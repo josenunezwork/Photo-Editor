@@ -47,7 +47,6 @@ export function measuredRubricVerdicts(
     if (id === 'target-dimensions' && size.value === 0) {
       verdicts.push({ id, pass: true, reason: 'Measured output dimensions match the requested size.' });
     } else if (size.value > 0 && /^The (canvas is exactly|result is|image is exactly) \d+ × \d+/.test(check)) {
-      // A size mismatch disproves the conjunction. Matching size leaves visual preservation and background open.
       verdicts.push({ id, pass: false, reason: 'Measured output dimensions miss the requested size.' });
     }
   }

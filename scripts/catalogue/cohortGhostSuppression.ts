@@ -8,13 +8,9 @@ export interface CohortInk {
 }
 
 export interface CohortShadowSpec {
-  /** Exposed knockout cast-shadow cover cast_shadow(g) * (1 - g) in [0, 1], length = width * height. */
   readonly cover: Float32Array;
-  /** Optional binary glyph mask (>0 on ink strokes) to check for bright knockout-rim overshoot. */
   readonly inkMask?: Uint8Array;
-  /** Shadow pigment RGB in gamma-sRGB (default [0, 0, 0] for Photoshop Multiply). */
   readonly shadowRgb?: readonly [number, number, number];
-  /** Upper bound on fitted residual shadow gain k_res (default 0.65). */
   readonly maxGain?: number;
 }
 
@@ -62,7 +58,6 @@ function supportBounds(mask: Uint8Array, width: number, height: number) {
     height: Math.min(height, bottom + 1 + RING_OUTER) - y };
 }
 
-// Relax the four-connected Dirichlet problem with the opaque exterior held fixed.
 function relaxChroma(along: Float32Array, across: Float32Array, unknown: Uint32Array, width: number, height: number) {
   const lastRow = width * (height - 1);
   for (let sweep = 0; sweep < 24; sweep++) {
@@ -86,7 +81,6 @@ function relaxChroma(along: Float32Array, across: Float32Array, unknown: Uint32A
 }
 
 function unmixChannel(observed: number, pigment: number, opacity: number) {
-  // The cohort optics fit estimates ink and transmission in gamma-encoded sRGB.
   return Math.round(Math.max(0, Math.min(255, (observed - opacity * pigment) / (1 - opacity))));
 }
 
@@ -136,10 +130,6 @@ function pearsonCorrelation(xs: readonly number[], ys: readonly number[]): numbe
   return denX > 0 && denY > 0 ? num / Math.sqrt(denX * denY) : 0;
 }
 
-/**
- * Construct the Porter-Duff knockout cast-shadow cover field cast_shadow(g) * (1 - g)
- * from a binary glyph mask, directional shift (dx, dy), and Gaussian blur sigma.
- */
 export function estimateDirectionalShadowCover(
   inkMask: Uint8Array,
   width: number,
@@ -212,11 +202,6 @@ const EMPTY_SHADOW_STATS: ShadowLiftStats = {
   rimOvershootCorrected: 0,
 };
 
-/**
- * Lift a surviving directional drop-shadow cloud in gamma-encoded sRGB using
- * the registered exposed shadow footprint cast_shadow(g) * (1 - g), gated strictly on
- * positive spatial correlation (r >= 0.45) and causal source darkening.
- */
 export function liftCatalogueShadowCloud(
   source: Raster,
   draft: Raster,
@@ -325,7 +310,6 @@ export function liftCatalogueShadowCloud(
     });
   }
 
-  // Fit scalar shadow gain k_res minimizing ||(L_ring - L_draft) - k * cover * (L_ring - S_luma)||^2.
   let num = 0, den = 0;
   for (let s = 0; s < covers.length; s++) {
     const i = sampleCropIndices[s]!;
@@ -363,7 +347,6 @@ export function liftCatalogueShadowCloud(
     shadowCorrected++;
   }
 
-  // Check for bright knockout deconvolution rim overshoot (1-3 px adjacent to inkMask where cover < 0.06).
   let rimOvershootCorrected = 0;
   if (shadow.inkMask && shadowCorrected > 0) {
     const inkCrop = maskCrop(shadow.inkMask, width, bounds);
@@ -430,7 +413,6 @@ export function liftCatalogueShadowCloud(
   };
 }
 
-/** Undo a measured remnant of registered ink (and optional cast shadow) after fill and rail repair. */
 export function suppressCatalogueInkGhosts(source: Raster, draft: Raster, permission: Uint8Array,
   ink: CohortInk, protectedPixels?: Uint8Array, shadow?: CohortShadowSpec,
 ) {
@@ -481,7 +463,6 @@ export function suppressCatalogueInkGhosts(source: Raster, draft: Raster, permis
       const i = y * bounds.width + x, p = (bounds.y + y) * width + bounds.x + x;
       const offset = p * 4;
       const distance = distances[i]!;
-      // The immediate exterior can still carry JPEG chroma spill from the artwork.
       if (distance <= RING_INNER ** 2 || protectedPixels?.[p] || source.data[offset + 3] !== 255) {
         unknown[unknownCount++] = i;
         continue;
@@ -526,7 +507,6 @@ export function suppressCatalogueInkGhosts(source: Raster, draft: Raster, permis
       const envelope = Math.max(target, stats.ringP99) + stats.threshold;
       const sourceChroma = project(source.data, offset);
       if (delta <= stats.threshold || target >= inkChroma) continue;
-      // A genuine translucent ink remnant cannot exceed the ink's own chroma or exceed the source's ink chroma.
       if (chroma > inkChroma + 4 || sourceChroma < chroma - 2) {
         stats.sourceRejected += Number(chroma > envelope && sourceChroma <= target + stats.threshold);
         continue;
@@ -540,7 +520,6 @@ export function suppressCatalogueInkGhosts(source: Raster, draft: Raster, permis
       const srcDelta = sourceChroma - target;
       const srcOffAxis = vR * (source.data[offset]! - source.data[offset + 2]!)
         + vG * (source.data[offset + 1]! - source.data[offset + 2]!) - across[i]!;
-      // Crimson ink retains its red-dominance guard; any chromatic seed ink must stay within the 18-degree cone.
       const hueMatches = Math.abs(offAxis) <= MAX_HUE_TANGENT * delta && (
         isCrimsonInk
           ? R - G > 2.5 * Math.abs(G - B)

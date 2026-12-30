@@ -254,7 +254,6 @@ describe('methodUpgrade', () => {
     await expect(upgradeMethodFile({ input: capFile, out: capOut })).rejects.toThrow(/cannot be upgraded automatically/i);
     await expect(access(capOut)).rejects.toMatchObject({ code: 'ENOENT' });
 
-    // Refuses existing output, non-.look.json extension, symlinks, and held-out paths.
     await expect(upgradeMethodFile({ input: base, out: base })).rejects.toThrow(/existing files are not overwritten/i);
     await expect(upgradeMethodFile({ input: base, out: join(root, 'out.json') })).rejects.toThrow(/\.look\.json/);
     await expect(upgradeMethodFile({ input: base, out: join(root, 'heldout.look.json') })).rejects.toThrow(/held-out/i);
@@ -273,7 +272,6 @@ describe('methodUpgrade', () => {
     parsed.artifact.helpers[0].digest = '0'.repeat(64);
     await writeFile(stale, JSON.stringify(parsed));
     await expect(upgradeMethodFile({ input: stale, out })).rejects.toThrow(/--sample PHOTO_DIR/);
-    // Nothing stands out in a flat picture, so the look holds it.
     const flat = encodeRgba8Png({ width: 1200, height: 1000, data: new Uint8Array(1200 * 1000 * 4).fill(255) });
     await expect(upgradeMethodFile({ input: stale, out, sample: await sampleFolder(root, flat) })).rejects.toThrow(/no look file was written/);
     await expect(access(out)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -546,7 +544,6 @@ describe('catalogue:package', () => {
       },
       { prepare: ['a.jpg'], method: ['b.jpg'], outline: ['c.jpg'] },
     );
-    // Method passed the picture cut out with a model's outline. It is still only the draft of a held photo.
     const report = JSON.parse(await readFile(join(out, 'report.json'), 'utf8')) as { rows: Record<string, unknown>[] };
     expect(report).toMatchObject({ released: 2, held: 2, exitCode: 2, holdGroups: expect.arrayContaining([{ reason: 'not-separated', count: 2, photos: ['c.jpg', 'd.jpg'] }]) });
     const drafted = report.rows[2]!;
@@ -556,7 +553,6 @@ describe('catalogue:package', () => {
     expect(without.files.map(file => file.source)).toEqual(['a.jpg', 'b.jpg']);
     expect(without.leftOut.map(({ source, why }) => [source, why])).toEqual([['c.jpg', 'held'], ['d.jpg', 'held']]);
 
-    // A report from before counted it as released, with nothing else to say that a person must look.
     const { draft, advisory: _advisory, ...row } = drafted as { draft: { outputs: unknown } } & Record<string, unknown>;
     const old = { ...report, released: 3, held: 1,
       rows: report.rows.map(item => item === drafted ? { ...row, status: 'released', route: 'method', outputs: draft.outputs, reasons: [] } : item) };
@@ -652,7 +648,6 @@ describe('catalogue:package', () => {
       { input, out: releaseOut, jobs: 1, concurrency: 1, recursive: true },
       releasePorts({ prepare: ['photo.jpg'], method: [] }),
     );
-    // Re-release mailboxes with Method by writing a fresh release where lockers=prepare and mailboxes=method.
     const releaseMixed = join(root, 'release-mixed');
     let folderCalls = 0;
     await runCatalogueRelease(
@@ -714,17 +709,14 @@ describe('catalogue:package', () => {
       { prepare: ['a.jpg'], method: ['b.jpg'] },
     );
     await writeFile(join(out, 'method', 'b-result.gimpshop'), 'tampered sidecar');
-    // Default skips .gimpshop, so packaging still succeeds.
     const cleanDir = join(root, 'clean-dir');
     const clean = await packageCatalogueRelease({ release: out, dir: cleanDir });
     expect(clean.packagedFiles).toBe(2);
-    // Including .gimpshop catches the tampered sidecar and creates nothing.
     const sidecarDir = join(root, 'sidecar-dir');
     await expect(packageCatalogueRelease({ release: out, dir: sidecarDir, includeGimpshop: true }))
       .rejects.toThrow('Output hash mismatch');
     await expect(readdir(sidecarDir)).rejects.toMatchObject({ code: 'ENOENT' });
 
-    // Tamper with a released image: both --dir and --file refuse and write nothing.
     await writeFile(join(out, 'method', 'b-result.png'), makePng([0, 0, 0]));
     const tamperedDir = join(root, 'tampered-dir');
     const tamperedZip = join(root, 'tampered.zip');
@@ -740,10 +732,8 @@ describe('catalogue:package', () => {
       { prepare: [], method: ['item.jpg', 'item.png'] },
     );
 
-    // Collision: both item.jpg and item.png released by Method -> item.png.
     await expect(packageCatalogueRelease({ release: out, dir: join(root, 'collide') }))
       .rejects.toThrow(/same package path.*"item\.png".*--sku-map/u);
-    // Resolved with --sku-map.
     const skuMap = join(root, 'collide-sku.json');
     await writeFile(skuMap, JSON.stringify({ 'item.jpg': 'ITEM-JPG', 'item.png': 'ITEM-PNG' }));
     const emptyDir = join(root, 'empty-existing');
@@ -752,7 +742,6 @@ describe('catalogue:package', () => {
     expect((await readdir(emptyDir)).sort()).toEqual(['ITEM-JPG.png', 'ITEM-PNG.png']);
     expect(resolved.exitCode).toBe(0);
 
-    // Existing non-empty --dir and existing --file are never overwritten.
     await expect(packageCatalogueRelease({ release: out, dir: emptyDir, skuMap }))
       .rejects.toThrow('Existing files are never overwritten');
     const existingZip = join(root, 'existing.zip');
@@ -761,18 +750,15 @@ describe('catalogue:package', () => {
       .rejects.toThrow('Existing files are never overwritten');
     expect(await readFile(existingZip, 'utf8')).toBe('keep-me');
 
-    // Destination overlapping release, input, or --sku-map.
     await expect(packageCatalogueRelease({ release: out, dir: join(out, 'sub'), skuMap })).rejects.toThrow('separate');
     await expect(packageCatalogueRelease({ release: out, dir: join(input, 'sub'), skuMap })).rejects.toThrow('separate');
     await expect(packageCatalogueRelease({ release: out, file: join(out, 'out.zip'), skuMap })).rejects.toThrow('separate');
 
-    // Held-out path refusal.
     await expect(packageCatalogueRelease({ release: out, dir: join(root, 'heldout-pkg'), skuMap }))
       .rejects.toThrow('held-out');
     await expect(packageCatalogueRelease({ release: out, file: join(root, 'holdout.zip'), skuMap }))
       .rejects.toThrow('held-out');
 
-    // Symlink output inside release refused.
     const realPng = join(out, 'method', 'item-result.png');
     const movedPng = join(out, 'method', 'item-target.png');
     await writeFile(movedPng, await readFile(realPng));
@@ -780,19 +766,16 @@ describe('catalogue:package', () => {
     await symlink(movedPng, realPng);
     await expect(packageCatalogueRelease({ release: out, dir: join(root, 'symlink-out'), skuMap })).rejects.toThrow();
 
-    // Incomplete release refused.
     const incomplete = await createFlatRelease({ 'a.jpg': makePng([10, 20, 30]) }, { prepare: ['a.jpg'] });
     const rawReport = JSON.parse(await readFile(join(incomplete.out, 'report.json'), 'utf8')) as Record<string, unknown>;
     await writeFile(join(incomplete.out, 'report.json'), JSON.stringify({ ...rawReport, complete: false }));
     await expect(packageCatalogueRelease({ release: incomplete.out, dir: join(incomplete.root, 'out-inc') }))
       .rejects.toThrow('incomplete');
 
-    // All-held release refused.
     const allHeld = await createFlatRelease({ 'a.jpg': makePng([10, 20, 30]) }, { prepare: [], method: [] });
     await expect(packageCatalogueRelease({ release: allHeld.out, dir: join(allHeld.root, 'out-empty') }))
       .rejects.toThrow('no released photos');
 
-    // Path traversal in report output.path and row.source refused.
     const escaped = await createFlatRelease({ 'a.jpg': makePng([10, 20, 30]) }, { prepare: ['a.jpg'] });
     const escapeReport = JSON.parse(await readFile(join(escaped.out, 'report.json'), 'utf8')) as {
       rows: { source: string; outputs: { path: string; sha256: string }[] }[];
@@ -854,7 +837,6 @@ describe('catalogue:package', () => {
     });
     expect(runLines.err.join('\n')).toContain('Packaged 1 of 2 photos');
 
-    // Subprocess smoke tests through the real vite-node CLI entrypoint.
     const { stdout: cliHelp } = await promisify(execFile)(process.execPath, [
       './node_modules/vite-node/vite-node.mjs',
       'scripts/catalogue/cataloguePackageCli.ts',

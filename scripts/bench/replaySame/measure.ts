@@ -68,7 +68,6 @@ export interface ReplaySameComparison {
   readonly diffs: readonly ReplayDiff[];
 }
 
-/** Composites the full-size Keep picture from `prepareProjectMethodNativePixels`, matching `keptPicture` in `photoWorker.mjs`. */
 function hashKeepNative(candidate: LocalMethodCandidate, route: string | undefined): { nativePixelsDigest: string; keptCompositeDigest: string } {
   const native = prepareProjectMethodNativePixels(candidate, route === STUDIO_GLASS_SUBJECT_ROUTE, route === LOCAL_OBJECT_ROUTE);
   const nativeHash = createHash('sha256');
@@ -285,7 +284,6 @@ async function main(): Promise<void> {
 
   const started = performance.now();
   try {
-    // Run two separate child processes sequentially so each starts in a fresh OS process with no slot contention.
     await spawnWorkerProcess(repoRoot, scriptPath, workerA);
     await spawnWorkerProcess(repoRoot, scriptPath, workerB);
     const runA = JSON.parse(readFileSync(workerA, 'utf8')) as ReplayCaseRecord[];

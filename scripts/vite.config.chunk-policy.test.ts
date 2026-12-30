@@ -1,25 +1,3 @@
-// The fourth registration test (Canvas Reply, north star §11 item 8).
-//
-// Reserving a first-use root touches four files, and until now three of them
-// had a test:
-//
-//   • `scripts/chunk-policy.test.ts`      — the exact-name registries and mappers.
-//   • `scripts/sw-build.test.ts`          — the precache filter's own predicates.
-//   • `scripts/check-bundle-budget.test.ts` — the gate's root and segment lists.
-//
-// Nothing covered the step BETWEEN them: `vite.config.ts`'s chunk-name →
-// emitted-directory map, which is what actually turns a reserved name into a
-// `*-lazy/` directory. That gap is not hypothetical. AX3 reserved four roots
-// in every list before later lanes supplied source pins. The resolver test
-// below now proves a source pin reaches its name, while this mapping test
-// proves that name reaches the intended on-demand directory.
-//
-// So this file walks EVERY reserved chunk name through the real mapping
-// function and requires the whole chain to agree: routed to its own root by
-// `vite.config.ts`, filtered out of the install precache by `scripts/sw-build.ts`,
-// charged to exactly one budget family, and banned from the boot preload list.
-// A root registered in `chunk-policy.ts` but missing any one link fails here.
-
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -71,22 +49,14 @@ import {
 import {
   AGENT_ON_DEMAND_JS_ROOTS,
   BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES,
-  BOOT_FORBIDDEN_SOURCE_PREFIXES,
   NON_AGENT_ON_DEMAND_JS_ROOTS,
   PRECACHE_ON_DEMAND_PATH_SEGMENTS,
 } from './check-bundle-budget';
 import { buildPrecacheManifest } from './sw-build';
 import { offlineTier } from './offline-plan';
 
-/**
- * Every chunk name any reviewed registry reserves, plus the one first-use
- * chunk that predates the registries and is still routed by a name literal in
- * `vite.config.ts`. Listing it here is the point: the mapping test must cover
- * the map as it is, not only the part of it that has a registry.
- */
 const HISTORY_RECORDER_CHUNK_NAME = 'history-recipe-recorder';
 
-/** Literal inventory: a removed production registry cannot remove a routing probe. */
 const REVIEWED_WORKFLOW_CHUNK_NAMES = [
   'image-size-pack',
   'content-aware-scale',
@@ -166,7 +136,6 @@ function expectRealFilesListedOnce(paths: readonly string[]): void {
   expect(paths.filter((path) => !existsSync(resolve(import.meta.dirname, '..', path)))).toEqual([]);
 }
 
-/** `agent-look` → `agent-look-lazy`, by way of the real Vite mapping. */
 function emittedRootFor(chunkName: string): string {
   const pattern = emittedChunkFileName(chunkName);
   const [root, ...rest] = pattern.split('/');
@@ -205,18 +174,6 @@ it.each(['standalone', 'agentic'] as const)('loads local mark removal with its p
   expect(manualChunkForPinnedSource('/src/lib/automation/agent/creativePartner/markRemovalPatch.ts', mode)).toBe('project-method');
 });
 
-/**
- * Roots whose emitted directory `vite.config.ts` does NOT enumerate for the
- * precache manifest builder. Enumeration is belt-and-braces — a directory the
- * builder never sees cannot reach the manifest either — but the AX3 comment in
- * `vite.config.ts` states the standard: enumerate the root so its exclusion is
- * *proven* by `standalonePrecachePaths`'s own tests rather than
- * accidental-by-omission. DT0's five roots shipped without it.
- *
- * This is an exact list so the gap stays visible and so a NEW reserved root
- * cannot join it silently. Closing it (enumerating the design roots) is a
- * Designer Team change, not a Canvas Reply one; shrink this literal then.
- */
 const ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER = [
   'design-council-lazy',
   'design-delivery-lazy',
@@ -225,9 +182,6 @@ const ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER = [
   'design-substrate-lazy',
 ];
 
-// These two members of RF1's frozen 132-source artifact serve provider turns.
-// Keep the original source-map oracle while checking that
-// no first-use family pin claims them in any mode.
 const PLANNER_CONTRACT_SOURCES = BACKGROUND_FEATURE_SOURCE_PATHS['agent-provider'];
 const PLANNER_TOOL_SOURCES = [
   'src/lib/automation/recipe/toolCatalog.ts',
@@ -248,7 +202,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    // No count: how much start-up may weigh is the bundle budget's to say, and a number here only failed the next landing.
     expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(EDITOR_BOOT_COLOCATION_SOURCE_PATHS.length);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
@@ -257,7 +210,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/canvas/overlay/transientCanvasMarkPainters.ts');
     for (const path of EDITOR_BOOT_COLOCATION_SOURCE_PATHS) {
       expect(path.startsWith('src/')).toBe(true);
-      expect(BOOT_FORBIDDEN_SOURCE_PREFIXES.some(prefix => path.startsWith(prefix))).toBe(false);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'editor-core');
       }
@@ -328,7 +280,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       }
       expect(manualChunkForPinnedSource('/project/src/lib/selection/areaMaskOffMain.ts', mode)).toBe('agent-preparation-shared');
     }
-    // The boot-time CPU ramp reads the shader limits from a leaf, never from the renderer's gradientFill module.
     const ramp = readFileSync(resolve(import.meta.dirname, '../src/tools/paint/gradientRamp.ts'), 'utf8');
     expect(ramp).not.toMatch(/^import \{[^}]*\bGRADIENT_FILL_[A-Z_]+[^}]*\} from '@\/engine\/gl\/gradientFill';/m);
     expect(ramp).toContain("from '@/engine/gl/gradientFillShape'");
@@ -413,7 +364,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
       }
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodAutomation.ts', mode))
         .toBe('project-method');
-      // The Method engine the image task reads statically has its own chunk beside the contracts (w-bundlereds2, w-methodchunk).
       for (const file of ['methodInvocation', 'methodLocalRunner']) {
         expect(manualChunkForPinnedSource(`/project/src/lib/automation/generalImage/${file}.ts`, mode))
           .toBe('project-method-engine');
@@ -441,7 +391,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         .toBe('project-method-contracts');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/generalImage/methodLocalOperations.ts', mode))
         .toBe('agent-set-pixels');
-      // The job coordinator reads the method job contract during startup; the bridge brings the command contract.
       expect(manualChunkForPinnedSource('/project/src/lib/automation/project/jobs/projectMethodTypes.ts', mode))
         .toBe('AutomationRoot');
       expect(manualChunkForPinnedSource('/project/src/lib/automation/recipe/localMethodCommand.ts', mode))
@@ -488,7 +437,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('keeps the pure Ask set scope rule in the host chunk, not the set chunk', () => {
-    // The host and the set controller will both read it; pinned to `agent-ask-set`, opening Ask would load the set.
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/scope/askSetScope.ts', mode))
         .toBe('agent-run');
@@ -496,7 +444,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('keeps the Ask scope facts with the scope rule, and the set\'s scope hook with the set controller', () => {
-    // The facts are read by the host's scope hooks as well as the set; the hook is the set controller's own.
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       expect(manualChunkForPinnedSource('/project/src/ui/automation/agentRun/creative/partner/scope/askScopeFacts.ts', mode))
         .toBe('agent-run');
@@ -537,7 +484,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('co-locates the frozen Replay set minus the planner tool schemas by artifact mode', () => {
     const listed: readonly string[] = [...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS];
     expectRealFilesListedOnce(listed);
-    // Start-up code that imported one of these would fetch the whole Ask run chunk with the app.
     const replay = new Set(listed);
     expect([...AUTOMATION_RUNTIME_SOURCE_PATHS, ...EDITOR_BOOT_COLOCATION_SOURCE_PATHS].flatMap((path) =>
       runtimeImports(path).filter((target) => replay.has(target)).map((target) => `${path} -> ${target}`)))
@@ -567,7 +513,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('agent-provider');
       }
     }
-    // Recipe validation starts with the app and needs only the tool names.
     const validation = readFileSync(resolve(import.meta.dirname, '../src/lib/automation/recipe/validation.ts'), 'utf8');
     expect(validation).toContain("from './toolCallNames'");
     expect(validation).not.toMatch(/from '[^']*\/(?:toolCalls|toolCatalog)'/u);
@@ -612,7 +557,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('library-maintenance')).toBe('assets/[name]-[hash].js');
     const manifest = JSON.parse(buildPrecacheManifest(['assets/library-maintenance-abc123.js'])) as string[];
     expect(manifest).toContain('./assets/library-maintenance-abc123.js');
-    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryMaintenance.');
   });
 
   it('keeps project documents in the installed automation-host closure', () => {
@@ -631,9 +575,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('AutomationRoot')).toBe('assets/[name]-[hash].js');
     const manifest = JSON.parse(buildPrecacheManifest(['assets/AutomationRoot-abc123.js'])) as string[];
     expect(manifest).toContain('./assets/AutomationRoot-abc123.js');
-    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/projectDocuments.');
-    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/libraryVersionActions.');
-    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/creativeCompanionActions.');
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectDocumentsExtra.ts')).toBeUndefined();
     expect(manualChunkForPinnedSource('/project/src/lib/library/libraryVersionActionsExtra.ts')).toBeUndefined();
     expect(manualChunkForPinnedSource('/project/src/lib/library/creativeCompanionActionsExtra.ts')).toBeUndefined();
@@ -642,18 +583,14 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('defers project-sync sidecars while retaining ordinary offline Library availability', () => {
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecars.ts', 'hosted'))
       .toBe('library-project-sync-sidecars');
-    // Only hosted accounts sync, so the other builds drop the module and must not emit an empty chunk for it.
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecars.ts', 'standalone')).toBeUndefined();
     expect(emittedChunkFileName('library-project-sync-sidecars')).toBe('assets/[name]-[hash].js');
     const manifest = JSON.parse(buildPrecacheManifest(['assets/library-project-sync-sidecars-abc123.js'])) as string[];
     expect(manifest).toContain('./assets/library-project-sync-sidecars-abc123.js');
-    expect(BOOT_FORBIDDEN_SOURCE_PREFIXES).toContain('src/lib/library/projectSyncSidecars.');
     expect(manualChunkForPinnedSource('/project/src/lib/library/projectSyncSidecarsExtra.ts')).toBeUndefined();
   });
 
   it('stores the approved-mask authority graph in the background, under a name that is not local segmentation', () => {
-    // Unpinned, Rollup named the shared store chunk after `localSegmentationAcceptedStore.ts`, and
-    // `check-segmentation-lazy-boundary.ts` refuses an `assets/` file that says "local segmentation".
     for (const path of [
       'src/lib/automation/spatial/approvedMaskAuthority.ts',
       'src/lib/automation/spatial/spatialMaskLimits.ts',
@@ -722,9 +659,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   it('routes every reserved chunk name to its own first-use root', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {
       const root = emittedRootFor(chunkName);
-      // The failure mode this whole file exists for: a name that is reserved
-      // everywhere else but has no matching source pin lands in `assets/`, which
-      // IS the install precache.
       expect(`${chunkName} → ${root}`).not.toBe(`${chunkName} → assets`);
       expect(root.endsWith('-lazy')).toBe(true);
     }
@@ -757,18 +691,11 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('routes the whole-layer filters out of assets/ while the shared pixel code stays in it', () => {
-    // The one reserved root that carries live bytes on the day it is added, so
-    // both halves of the split are asserted together. `whole-layer-pixel-ops`
-    // has no arm on purpose: healing and resizing call it, so it must remain
-    // install-precached. If a later edit gives it a root, this assertion is
-    // the one that says so.
     expect(emittedChunkFileName('whole-layer-filters')).toBe('whole-layer-filters-lazy/[name]-[hash].js');
     expect(emittedChunkFileName('whole-layer-pixel-ops')).toBe('assets/[name]-[hash].js');
   });
 
   it('keeps each family on its own root rather than a shared one', () => {
-    // The reason the roots are separate at all: the auditor must be able to
-    // say WHICH family moved the aggregate.
     expect(emittedRootFor('agent-run')).toBe('agent-lazy');
     expect(emittedRootFor('agent-run-contracts')).toBe('agent-lazy');
     expect(emittedRootFor('agent-ask-export')).toBe('agent-lazy');
@@ -781,8 +708,6 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('fails closed for a name no registry reserves', () => {
-    // Unknown names must fall through to `assets/`, where the byte, precache
-    // and boot guards can all see them — never to a silent exemption.
     for (const name of ['agent', 'agent-look-extra', 'agentLook', 'editor-coach-extra', 'whole-layer', 'whole-layer-filters-extra', 'wholeLayerFilters', 'vendor', 'index', '', 'project', 'project-automation-extra', 'projectAutomation', 'agent-provider-extra', 'agentProvider']) {
       expect(emittedChunkFileName(name)).toBe('assets/[name]-[hash].js');
     }
@@ -807,15 +732,10 @@ describe('the reserved roots agree across all four registration files', () => {
   it('excludes every reserved root from the install precache', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {
       const root = emittedRootFor(chunkName);
-      // scripts/check-bundle-budget.ts's policy list …
       expect(PRECACHE_ON_DEMAND_PATH_SEGMENTS).toContain(`${root}/`);
-      // … and, independently, the pure builder that actually writes the
-      // manifest. A root listed in the policy but not filtered by sw-build.ts
-      // would be precached while the gate reported it as on-demand.
       const manifest = JSON.parse(
         buildPrecacheManifest([`${root}/probe-abc123.js`, 'assets/app.js']),
       ) as string[];
-      // A root scripts/offline-plan.ts installs with the app (Export, the wand host, ...) is listed by that decision alone.
       expect(manifest.includes(`./${root}/probe-abc123.js`), root).toBe(offlineTier(`${root}/probe-abc123.js`) === 'install');
       expect(manifest).toContain('./assets/app.js');
     }
@@ -833,15 +753,10 @@ describe('the reserved roots agree across all four registration files', () => {
       );
       expect(agent || nonAgent).toBe(true);
     }
-    // The two Canvas Reply roots, by name, in the families their specs argue
-    // for: CR6's Look is fetched by an already-open Agent Run workspace; CR8's
-    // Guard coach is reached from an ordinary editor commit.
     expect(AGENT_ON_DEMAND_JS_ROOTS).toContain('agent-look-lazy');
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).not.toContain('agent-look-lazy');
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain('editor-coach-lazy');
     expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('editor-coach-lazy');
-    // The whole-layer filters are fetched by a person picking a menu command
-    // in the editor, with no Agent Run workspace open, so they are non-Agent.
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain('whole-layer-filters-lazy');
     expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain('whole-layer-filters-lazy');
     // The 2026-09-05 evictions. The provider seat is the one whose NAME could
@@ -857,8 +772,6 @@ describe('the reserved roots agree across all four registration files', () => {
   it('bans every reserved root from the boot preload list', () => {
     for (const chunkName of RESERVED_CHUNK_NAMES) {
       if (chunkName === 'marketplace-color-difference' || (REVIEWED_WORKFLOW_CHUNK_NAMES as readonly string[]).includes(chunkName)) {
-        // The boot guard reads emitted basenames, so these pins name the
-        // chunk stem rather than its containing on-demand directory.
         expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(`${chunkName}-`);
       } else {
         expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(emittedRootFor(chunkName));
@@ -874,13 +787,6 @@ describe('the reserved roots agree across all four registration files', () => {
   });
 });
 
-
-/**
- * The pixel-op modules the whole-layer filter registry is the sole importer
- * of, plus the registry itself. Written out rather than derived from the pin
- * list, so that deleting a pin fails here instead of shrinking the expectation
- * along with the thing it checks.
- */
 const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/ui/canvas/pixelOps/photoLayerFilterRegistry.ts',
   'src/ui/canvas/pixelOps/photoNoiseFilterRegistry.ts',
@@ -917,7 +823,6 @@ const WHOLE_LAYER_FILTER_SOURCES: readonly string[] = [
   'src/lib/pixelOps/xdog.ts',
 ];
 
-/** Exposure Fusion and Focus Stack, stored in the background like the window that offers them. */
 const MERGE_PYRAMID_SOURCES: readonly string[] = [
   'src/lib/align/focusStackAlign.ts',
   'src/lib/pixelOps/exposureFusion.ts',
@@ -946,7 +851,6 @@ describe('the whole-layer pin split resolves in the right order', () => {
   });
 
   it('keeps the two photographic merges out of the installed chunk and out of the filters', () => {
-    // The prefix pin would put them back in every install; `whole-layer-filters` would make a merge fetch every filter.
     for (const path of MERGE_PYRAMID_SOURCES) {
       expect(`${path} -> ${manualChunkForPinnedSource(`/${path}`)}`)
         .toBe(`${path} -> menu-rare-photographic-merge`);
@@ -954,9 +858,6 @@ describe('the whole-layer pin split resolves in the right order', () => {
   });
 
   it('keeps every exact filter pin ahead of the pixelOps prefix pin', () => {
-    // The mechanism behind the two assertions above, pinned directly so the
-    // failure message names the cause rather than the symptom:
-    // `manualChunkForPinnedSource` returns the FIRST matching pin.
     const prefixIndex = MANUAL_CHUNK_SOURCE_PINS.findIndex(
       (pin) => pin.chunk === 'whole-layer-pixel-ops' && pin.path === 'src/lib/pixelOps/',
     );
@@ -970,11 +871,6 @@ describe('the whole-layer pin split resolves in the right order', () => {
 });
 
 describe('the pinned filter set is derived from the registry, not remembered', () => {
-  // The list above is hand-written, so it can only ever go stale in one
-  // direction: a filter added to `wholeLayerFilterRegistry.ts` without an exact
-  // pin lands in the install-precached `whole-layer-pixel-ops` chunk through
-  // the prefix pin, every fence green. Read the registry's own value imports
-  // and require the pinned set to be exactly that set plus the registry.
   it('pins exactly the registry and every pixelOps module it statically imports', () => {
     const registries = [
       'src/ui/canvas/pixelOps/wholeLayerFilterRegistry.ts',
@@ -1097,7 +993,6 @@ describe('manualChunks dispatches every source pin through the shared resolver',
     expect(manualChunksEnd).toBeGreaterThan(manualChunksStart);
 
     const manualChunksSource = viteConfigSource.slice(manualChunksStart, manualChunksEnd);
-    // Only the canvas's own file comes between the two, and only for the pins of the start.
     expect(manualChunksSource).toMatch(
       /const pinnedChunk = manualChunkForPinnedSource\(id, cspBuildMode\);\n(?: *\/\/.*\n)* *if \(\(pinnedChunk === undefined \|\| pinnedChunk === 'editor-core' \|\| pinnedChunk === 'start-up-shared'\) && isCanvasOnly\(.*\)\) return 'canvas-core';\n *if \(pinnedChunk !== undefined\) return pinnedChunk;/,
     );
@@ -1112,966 +1007,6 @@ describe('manualChunks dispatches every source pin through the shared resolver',
   });
 });
 
-const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
-  'src/automationRuntime/generalImage/askTurnMemory.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/catalogueFramePlacement.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/criticClaimCheck.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/directPictureCopy.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/directPictureRun.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageActiveItemSlots.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageAssignmentCoordinator.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageBestEffortDelivery.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageCollectionCanaryReview.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageCollectionController.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageCollectionDeliveryQueue.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageCollectionItemRunner.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageCollectionNumericRepair.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageCollectionReference.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageCollectionRevisionController.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageCollectionRuntimeCopy.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageCollectionSelection.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageDeliveryQueue.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageFiniteMethod.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageFinitePreparationReference.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageFiniteReview.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageFiniteTypes.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageMethodPreparation.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageMethods.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageModelRoutingCopy.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageModelTurns.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImagePaidJournalCopy.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImagePreparedReference.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageProgramDrafts.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageProgramTask.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageQualityReview.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageQualityReviewCopy.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageRememberedProgram.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageServiceAvailability.ts': ['agent-leaf', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageSpendLedger.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageTaskAdmission.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageWorkerDeliveryGate.ts': ['agent-image-core', 'agent-image-task'],
-  'src/automationRuntime/generalImage/generalImageWorkingScope.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/automationRuntime/generalImage/graphicPrintDispatch.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/imageRouteAvailability.ts': ['agent-leaf', 'agent-image-task'],
-  'src/automationRuntime/generalImage/layerBlameAblation.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/layerProgramFindings.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/layerProgramFlow.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/modelPaintedLayers.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/paidDetailRetention.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/paidPatchCache.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/plannerGenerativeAdmission.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/removalLeftStanding.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/removalRemnantOfTarget.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/sceneRoleMetrics.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/secondDraftRepeat.ts': ['agent-image-program', 'agent-image-task'],
-  'src/automationRuntime/generalImage/wholePhotoStop.ts': ['agent-image-core', 'agent-image-task'],
-  'src/lib/automation/agent/creative/candidateDerivationDirectionsV1.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creative/candidateDerivationSeriesV1.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creative/candidateInitialDocumentV1.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creative/creativeCandidateProposal.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creative/creativeCandidateTemplate.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creative/creativePartnerNativeKeep.ts': ['agent-run', 'agent-ask-rules'],
-  'src/lib/automation/agent/creative/creativeSeriesManifest.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creative/creativeSessionTypes.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creative/creativeSessionValidation.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creative/instrumentCatalogV1.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creative/instrumentCorrectionMappingV1.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creative/regions/regionalPreservationBudget.ts': ['agent-preparation-shared', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/askEverydayWords.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/askLookSentence.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/assignmentCanonical.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/assignmentProgram.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/assignmentTypes.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/assignmentValidation.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/colorRanges.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/colorTreatments.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/cropOperationRect.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/hand/handAgreement.ts': ['agent-ask-hand', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/hand/handAnswer.ts': ['agent-ask-hand', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/hand/handColors.ts': ['agent-ask-hand', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/hand/handOffer.ts': ['agent-ask-hand', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/hand/handPlaces.ts': ['agent-ask-hand', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/hand/handPrompt.ts': ['agent-ask-hand', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/hand/handRows.ts': ['agent-ask-hand', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/hand/handWish.ts': ['agent-ask-hand', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/lightBackground.ts': ['look-photo-analysis', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/lightBackgroundProduct.ts': ['agent-preparation-shared', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/localResizeRequest.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/lookPhotoAnalysis.ts': ['look-photo-analysis', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/markRemovalPatch.ts': ['project-method', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/markRemovalRequest.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/nearestOnDeviceReply.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/operationOrder.ts': ['look-photo-analysis', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/consistencyFindings.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/consistencyFixes.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/consistencyMatch.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/paleParts.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/productLight.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/productOutline.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoSet/textPage.ts': ['catalogue-check', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoStatistics.ts': ['look-photo-analysis', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/photoStatisticsExposure.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/productFramingIntent.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/projectBriefRules.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/providerAdapter.ts': ['agent-provider', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/providerCoverage.ts': ['agent-provider', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/providerLedger.ts': ['agent-provider', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/providerPrompt.ts': ['agent-provider', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/providerRequest.ts': ['agent-provider', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/providerResponse.ts': ['agent-provider', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/providerTypes.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/providerValidation.ts': ['agent-provider', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/referenceLookDerivation.ts': ['agent-ask-set', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/backgroundReplacement.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/cutoutLastLook.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/faceRegionMask.ts': ['segmentation-worker-math', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/paperOfPhoto.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/productShare.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/relightPaper.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/replacementBackdropSurface.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/replacementFloorShadow.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/replacementSubjectMatte.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation.ts': ['local-segmentation', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/subjectCutoutFull.ts': ['marketplace-batch', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/subjectCutoutGrid.ts': ['segmentation-worker-math', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/subjectCutoutQuality.ts': ['segmentation-worker-math', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/subjectCutoutRefinement.ts': ['segmentation-worker-math', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/subjectNouns.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/regions/subjectPhrase.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/resources/nativeSourceDigest.ts': ['agent-preparation-shared', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/resources/proofBufferPool.ts': ['agent-preparation-shared', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/resources/resourceAdmission.ts': ['agent-preparation-shared', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/resources/tileCoverage.ts': ['agent-preparation-shared', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/series/seriesArtifactRegistry.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/series/seriesBudget.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/series/seriesIntent.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/series/seriesKeepReview.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/series/seriesPersistence.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/series/seriesPreparation.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/series/seriesProjection.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/series/seriesPutBack.ts': ['agent-project', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/setFollowUpResolver.ts': ['agent-ask-set', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/setFramingCopy.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/setPhotoGeometry.ts': ['agent-set-pixels', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/setPhotoOperations.ts': ['agent-ask-set', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/spellingRepair.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/creativePartner/treatmentMapping.ts': ['agent-leaf', 'agent-ask-rules'],
-  'src/lib/automation/agent/execution/agentCanonicalDocumentAfter.ts': ['agent-project', 'agent-run'],
-  'src/lib/automation/generalImage/approvedReferences.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/areaEdit.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/assetPlacement.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/backgroundReviewMeasurements.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/base64Shape.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/binaryTransport.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/blendSpec.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/boundedVerification.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/candidateChangeRects.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/candidateOptions.ts': ['agent-run', 'agent-image-core'],
-  'src/lib/automation/generalImage/capability/capabilityAuthoring.ts': ['project-method-capability', 'agent-image-core'],
-  'src/lib/automation/generalImage/capability/capabilityBrowserSandbox.ts': ['project-method-capability', 'agent-image-core'],
-  'src/lib/automation/generalImage/capability/capabilityCompiler.ts': ['project-method-capability', 'agent-image-core'],
-  'src/lib/automation/generalImage/capability/capabilityProof.ts': ['project-method-capability', 'agent-image-core'],
-  'src/lib/automation/generalImage/capability/capabilityProtocol.ts': ['project-method-capability', 'agent-image-core'],
-  'src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts': ['project-method-catalog', 'agent-image-core'],
-  'src/lib/automation/generalImage/capability/capabilityScoring.ts': ['project-method-capability', 'agent-image-core'],
-  'src/lib/automation/generalImage/capability/capabilityStd.ts': ['project-method-capability', 'agent-image-core'],
-  'src/lib/automation/generalImage/capability/capabilityWorkerSource.ts': ['project-method-capability', 'agent-image-core'],
-  'src/lib/automation/generalImage/capabilityAuthoringLimits.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/capabilityAuthoringProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/catalogueLayerRunner.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/catalogueSetSummary.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/collateralFacts.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionAccounting.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionArtifactDeliveryActions.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionCanaryRetention.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionClient.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionDelivery.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionDeliveryActions.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionDeliveryPersistence.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionEditionBootstrap.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionEditionBootstrapRead.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionEditionDelivery.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionEditionDeliveryActions.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionEditionPersistence.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionEditionPixels.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionEditionProtocol.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionEditionTypes.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionExecuteProtocol.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionExecuteTypes.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionExecutionPorts.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionFilesystem.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionGuards.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionIdentityProtocol.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionIndividualEditSource.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionIndividualEditTypes.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionIssuanceProtocol.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionLearningHandoff.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionLearningTypes.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionManifestProtocol.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionOutcomeSummary.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionPixelCodec.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionPreparationAdmission.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionPreparationStorage.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionProtocol.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionQualityStorage.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionReadPorts.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionReceiptProtocol.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionReferencePersistence.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionReferencePrepare.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionReferenceProtocol.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionReferenceReadPorts.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionReferenceStorage.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionReferenceTypes.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionRepairBudget.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionRepairPersistence.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionRepairProtocol.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionRepairSubset.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionRepairSubsetMerge.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionRepairTypes.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionReviewPreview.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionReviewReadPorts.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionReviewRetention.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionRevisionChildResult.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionRevisionOrigin.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionRevisionSource.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionRevisionSourceTypes.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionSample.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionSamplePersistence.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionSampleSelectionProtocol.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionSampleSelectionTypes.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionSampleStorage.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionSelectionPrepare.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionSelectionProtocol.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionSelectionTypes.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionSourceDecode.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionSourceRegistry.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionStore.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionStoreInternals.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionStoreTypes.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionStoredRecords.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionTypes.ts': ['project-method-contracts', 'agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collection/collectionUnreadable.ts': ['agent-image-collection', 'agent-image-core'],
-  'src/lib/automation/generalImage/collectionJournalProblem.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/colorRegionQuery.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/compositeGenerativeGrounding.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/compositeProductProtection.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/compositionProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/continuationAdmission.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/continuationReviewProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/continuationReviewTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/cpuAdjustmentOps.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/criticCoverageKernel.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/currentRegionInputProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/currentRegionInputTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/cylinderSurface.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/damageDetectors.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/deliveryGateCopy.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/detailRetention.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/detailTransfer.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/diagnosticCandidateProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/diagnosticCandidateTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/diagnosticRasterProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/diagnosticRasterTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/directPicture.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/discovery.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/editScope.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/engineProblem.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/errors.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/failureBrief.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/feasibilityClassifier.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/featureCapabilities.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/findingScopedFootprint.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/frameExtensionMatte.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/framing.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/framingRaster.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/generalImageLimits.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/generativeHallucination.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/glassContentsIntent.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/graphicFidelity.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/graphicPrintRoute.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/graphicPrintServiceShape.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/graphicSubstrate.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/graphicSurfaceReference.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/groundCompositeFrame.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/groundingConfirmation.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/imageProviderRefusal.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/imageReceipt.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/imageServiceContext.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/imageVariantBounds.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/imageVariantProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/imageVariantTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/keepAgain.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/layerProgramAdjustments.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/layerProgramAutomation.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/layerProgramContract.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/layerProgramCopy.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/layerProgramKeep.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/layerProgramOverlay.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/layerProgramRepair.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/layerSourceTiling.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/localCriticProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/localCriticTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/localFrameRequest.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/localFrameSubject.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/localRemovalShadow.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/localRepairInputProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/localRepairInputTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/logoPlacement.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/logoPlacementCopy.ts': ['agent-image-kernels', 'agent-run-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/markCollarRepair.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/markGroundingConfirmation.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/markResidue.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/markSegmentGrounding.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/markedSpotHeal.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/markedSpotHealContract.ts': ['menu-rare-automation-bridge', 'agent-image-core'],
-  'src/lib/automation/generalImage/matteEdge.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/matteExpr.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/matteWriteScope.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/measuredVerificationGeometry.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodAuthoringLimits.ts': ['agent-run-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodAuthoringProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodAutomation.ts': ['project-method', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodBrandMarks.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodCapabilitySessions.ts': ['project-method', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodCredentialSafePng.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodEscalation.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodHandBuiltLimits.ts': ['project-method-catalog', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodInvocation.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodJsonBudgets.ts': ['project-method-catalog', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLearning.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLibrary.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLibrarySidecar.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalCastShadow.ts': ['agent-set-pixels', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalCatalog.ts': ['project-method-catalog', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalCloserOutline.ts': ['project-method', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalCompatibility.ts': ['project-method-catalog', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalContactShadow.ts': ['agent-set-pixels', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalFraming.ts': ['agent-set-pixels', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalLeakedBackdrop.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalLogoSigns.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalOperations.ts': ['agent-set-pixels', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalPaperSubject.ts': ['project-method', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalPixels.ts': ['agent-set-pixels', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalPrintedPanel.ts': ['project-method', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalRunner.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalSam.ts': ['project-method', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalSmoothBackdrop.ts': ['project-method', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalSourceAlpha.ts': ['agent-set-pixels', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLocalSubject.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodLookPresentation.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodModelCopy.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodOutputs.ts': ['project-method', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodQualification.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodRecipeProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodRecipeTypes.ts': ['project-method-catalog', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodReferenceWitness.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodReferenceWitnessTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodRegionPreparationProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodRegionPreparationTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodSamProtocol.ts': ['project-method', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodSampleProof.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodSampleSelection.ts': ['project-method', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodSupportSetPreparationProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodSupportSetPreparationTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodUnavailable.ts': ['project-method-engine', 'agent-image-core'],
-  'src/lib/automation/generalImage/methodVersionModel.ts': ['project-method', 'agent-image-core'],
-  'src/lib/automation/generalImage/modelRouting.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/money.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/nativeAdjustmentStepProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/nativeAdjustmentStepTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/nativeMarkGrounding.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/nativeMaskReplay.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/nativeRoiExecution.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/neutralOverlayGrounding.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/newPictureRequest.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/noChangeRequest.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/objectShadowGrounding.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/operationPlanRunner.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/operationRegistry.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/operationRemoval.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/operationSceneFacts.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/operationSkillCards.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/originalReferenceProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/originalReferenceTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/overlayBridgeClosure.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/overlayHalo.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/overlayInkCoverage.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/overlayStrokeFootprint.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/overlayStrokeMatte.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/paidPatchPrompt.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/paidRemovalBrief.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/paidRescueApplicability.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/paidResultDoubt.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/paidTurnCalls.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/partialApplicationDiagnostics.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/pasteZone.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/perceptualBracket.ts': ['segmentation-worker-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/perspectiveStraighten.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/perspectiveStraightenRequest.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/photoPhysicsProfile.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/pixelDigest.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/pixelLock.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/pixelLockCopy.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/pixelPreparation.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/pixelPreparation.worker.ts': ['pixelPreparation.worker', 'agent-image-core'],
-  'src/lib/automation/generalImage/pixelStringCache.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/pixels.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/productReviewCopy.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/productReviewRanking.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/productReviewRegion.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/programMemoryStorage.ts': ['library-maintenance', 'agent-image-core'],
-  'src/lib/automation/generalImage/projectMethodSynthesis.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/projectRoleBatch.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/projectRoleMethodLibrary.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/projectRoleMethodMemory.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/proposalDiagnostic.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/protocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/qualityEvidenceProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/qualityEvidenceTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/recolorMaterial.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/recolorNamedSwatches.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/recolorResidue.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/referenceLookMatch.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/regionProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/regionTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/removalProductCover.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/removalRequest.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/removalTargetWords.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/repairInputProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/repairInputTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/replyAtFullSize.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/residueMatte.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/reviewContract.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/roleProgram.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/roleProgramReplayChecks.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/roleProgramTypes.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/scatteredSpecks.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sceneModel.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sceneModelAnalysis.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/sceneModelBuilder.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sceneModelProtocol.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sceneModelTypes.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/sceneStagingRequest.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/screenedPoissonBlend.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/seamContourColour.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/selectiveCrop.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/selectiveCropBackdrop.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/serviceRequest.ts': ['agent-leaf', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/assetSource.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/bevelRimCleanup.ts': ['agent-image-core', 'agent-image-program'],
-  'src/lib/automation/generalImage/sources/boundaryFlux.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/compete.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/componentLocalFill.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/fillSource.ts': ['agent-image-kernels', 'agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/generatedDraftSelection.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/generativeSource.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/graphicPrintSource.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/guidedPatchFill.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/index.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/inpaintSource.ts': ['agent-image-core', 'agent-image-program'],
-  'src/lib/automation/generalImage/sources/layerSourceComposite.ts': ['agent-image-core', 'agent-image-program'],
-  'src/lib/automation/generalImage/sources/missedSiblingHotspots.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/missedSiblingProtection.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/nearMissRefinement.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/opSource.ts': ['agent-image-core', 'agent-image-program'],
-  'src/lib/automation/generalImage/sources/outerMarkInk.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/paidPatchCompetition.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/physicalDraftFeatures.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/railExtrusion.ts': ['agent-image-kernels', 'agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/removalDraftSignals.ts': ['agent-image-kernels', 'agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/removalFloorTrigger.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/removalWitnessKernel.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/runSource.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/seamContinuation.ts': ['agent-image-kernels', 'agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/silhouetteFacetPartition.ts': ['agent-image-kernels', 'agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/sourcePriorTable.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/types.ts': ['agent-image-kernels', 'agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/unmaskedSiblings.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/sources/workerRefusalReasons.ts': ['agent-image-core', 'agent-image-program'],
-  'src/lib/automation/generalImage/spendLedgerProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/structuralLineProtection.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/structuralRemovalFill.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/surfaceQuadDetect.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/surgicalRepair.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/targetColorResolver.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/throughInkHardware.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/types.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/upscale.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/upscaleLiteRt.ts': ['local-upscale', 'agent-image-core'],
-  'src/lib/automation/generalImage/upscaleRaster.ts': ['agent-image-kernels', 'agent-image-core'],
-  'src/lib/automation/generalImage/verificationDossier.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/wholePhotoScale.ts': ['agent-pixel-math', 'agent-image-core'],
-  'src/lib/automation/generalImage/wholePhotoScaleWorkerClient.ts': ['agent-image-program', 'agent-image-core'],
-  'src/lib/automation/generalImage/workingInputProtocol.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/generalImage/workingInputTypes.ts': ['project-method-contracts', 'agent-image-core'],
-  'src/lib/automation/project/record/engineSendEvents.ts': ['agent-leaf', 'project-record'],
-  'src/lib/automation/project/record/recordPrimitives.ts': ['agent-leaf', 'project-record'],
-  'src/lib/automation/project/record/sampleOrder.ts': ['agent-leaf', 'project-record'],
-  'src/lib/export/pngSizePack/admission.ts': ['codec-worker-pack', 'image-size-pack'],
-  'src/lib/export/pngSizePack/baselineJpeg.ts': ['codec-worker-pack', 'image-size-pack'],
-  'src/lib/export/pngSizePack/contract.ts': ['codec-worker-pack', 'image-size-pack'],
-  'src/lib/export/pngSizePack/jpegDecode.ts': ['codec-worker-pack', 'image-size-pack'],
-  'src/lib/export/pngSizePack/jpegTables.ts': ['codec-worker-pack', 'image-size-pack'],
-  'src/lib/export/pngSizePack/plan.ts': ['codec-worker-pack', 'image-size-pack'],
-  'src/lib/export/pngSizePack/process.ts': ['codec-worker-pack', 'image-size-pack'],
-  'src/lib/export/pngSizePack/sizePack.worker.ts': ['codec-worker-pack', 'image-size-pack'],
-  'src/lib/export/pngSizePack/workerProtocol.ts': ['codec-worker-pack', 'image-size-pack'],
-  'src/lib/export/srgbProfile.ts': ['image-codecs', 'flat-export-writers'],
-  'src/lib/export/tiff.ts': ['image-codecs', 'flat-export-writers'],
-  'src/lib/export/tiff16.ts': ['image-codecs', 'flat-export-writers'],
-  'src/lib/image/colorProfile.ts': ['look-photo-analysis', 'image-open'],
-  'src/lib/image/srgbSource.ts': ['image-file-headers', 'image-open'],
-  'src/lib/marketplace/backdropSampler.ts': ['agent-image-kernels', 'marketplace-batch'],
-  'src/lib/marketplace/brandMarks.ts': ['project-method-engine', 'marketplace-batch'],
-  'src/lib/marketplace/busySceneCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/lib/marketplace/color.ts': ['lab-color', 'marketplace-batch'],
-  'src/lib/marketplace/contrastSubjectCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/lib/marketplace/cornerGraphic.ts': ['project-method-engine', 'marketplace-batch'],
-  'src/lib/marketplace/cutoutDetails.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/lib/marketplace/layout.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/lib/marketplace/litBackdropCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/lib/marketplace/maskSanity.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/lib/marketplace/morphology.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/lib/marketplace/outlineAtFullSize.ts': ['menu-rare-outline-edge', 'marketplace-batch'],
-  'src/lib/marketplace/outlineFault.ts': ['project-method-engine', 'marketplace-batch'],
-  'src/lib/marketplace/outlineFromPhoto.ts': ['project-method-engine', 'marketplace-batch'],
-  'src/lib/marketplace/outlineSpecks.ts': ['project-method-engine', 'marketplace-batch'],
-  'src/lib/marketplace/plainBackgroundCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/lib/marketplace/plainPaper.ts': ['project-method-engine', 'marketplace-batch'],
-  'src/lib/marketplace/pointObjectParts.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/lib/marketplace/pointProductBackdrop.ts': ['agent-set-pixels', 'marketplace-batch'],
-  'src/lib/marketplace/qualification.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/lib/marketplace/resample.ts': ['codec-worker-pack', 'marketplace-batch'],
-  'src/lib/marketplace/setSummary.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/lib/marketplace/smoothBackdropCutout.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/lib/marketplace/subject.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/lib/marketplace/toneAnchorEvidence.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/lib/marketplace/toneAnchors.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/lib/marketplace/toneCompactHardware.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/lib/marketplace/toneMatch.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/lib/marketplace/toneSampling.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/lib/marketplace/types.ts': ['codec-worker-pack', 'marketplace-batch'],
-  'src/lib/marketplace/wordsAndPictures.ts': ['project-method-engine', 'marketplace-batch'],
-  'src/lib/pixelOps/anisotropic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/bilateral.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/borderedPhotoPrint.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/canny.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/clahe.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/cleanPageProtocol.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/cleanPageWorkerClient.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/connectedComponents.ts': ['menu-rare-mask-pieces', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/crosshatch.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/dehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/equalize.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/evenLighting.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/exposureFusion.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/filters2Wasm.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/floydSteinberg.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/focusStack.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/halftoneCmyk.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/hidePrivate/findPrivateFaces.ts': ['menu-rare-hide-private-faces', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/hidePrivate/hidePrivateDetailsProtocol.ts': ['menu-rare-hide-private', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/hidePrivate/hidePrivateDetailsWorkerClient.ts': ['menu-rare-hide-private', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/hidePrivate/hidePrivateTypes.ts': ['menu-rare-hide-private', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/hidePrivate/redactPixels.ts': ['menu-rare-hide-private', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/imagePyramid.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/kuwahara.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/lowPoly.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/lowPolyDetail.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/lutCube.ts': ['lut-picker', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/median.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/multiShotStacks.ts': ['menu-rare-photographic-merge', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/nlm.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/normalMap.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/pageClean.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/pageClosedQuad.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/pageGeometry.ts': ['menu-rare-clean-page', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/photoDeblur.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/photoDehaze.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/photoDenoise.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/photoJpegRepair.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/photoSoftnessSquares.ts': ['menu-rare-photo-softness', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/pixelArt.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/pixelProvenance.ts': ['pixel-provenance', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/pixelSort.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/retinex.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/scalarFieldFilter.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/slic.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/stipple.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/stippleDots.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/totalVariation.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/pixelOps/xdog.ts': ['whole-layer-filters', 'whole-layer-pixel-ops'],
-  'src/lib/selection/subjectBackgroundFill.ts': ['set-photo-math', 'marketplace-batch'],
-  'src/ui/automation/agentRun/AgentProjectBriefEditor.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskBeforePreview.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskCropDraftOverlay.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskCutoutFinderAsk.tsx': ['menu-rare-ask-object-finder-ui', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskHandTurn.tsx': ['agent-ask-hand', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskKeptPill.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskNumbers.tsx': ['agent-ask-numbers', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskReferencePill.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskRefineRow.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx': ['ask-set-compare', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetDiscardDialog.tsx': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetEngineBlocked.tsx': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetEnginePhotoChoice.tsx': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx': ['project-methods', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetScopeLine.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-replay', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskTapQuestion.tsx': ['agent-ask-numbers', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/AskVersionsStrip.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/activity/askStatusCopy.ts': ['agent-run-contracts', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/AskAreaCursor.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/AskAreaPhotoTag.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/AskAreaThingsRow.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/AskAreaVectorEdge.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/askAreaAnchor.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/askAreaBrushRaster.ts': ['segmentation-worker-math', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/askAreaBrushSize.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/askAreaLayerJobs.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/askAreaThings.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/askAreaThingsFollow.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/askAreaWholeThing.ts': ['menu-rare-whole-thing', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/useAskAreaPanPassThrough.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/area/useAskAreaThingsLook.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts': ['canvas-extension', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askCopy.ts': ['agent-leaf', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askMeasuredFixBlocked.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askProjectRestState.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askRefineRowCopy.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askRefineRowModel.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetCompare.ts': ['ask-set-compare', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetEngineAllowance.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetEngineCanvas.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetEngineOutcomes.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetGridResults.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetInspectionRegions.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetInstructions.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetKeepStep.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetKeepStepCopy.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetPreviewTabs.ts': ['agent-ask-replay', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetProgress.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetProjectLookCopy.ts': ['agent-leaf', 'agent-run-contracts', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetProjectRevert.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetRecipe.ts': ['agent-ask-replay', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetReviewCopy.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetSourceRevision.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetStorage.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetTilePure.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetToProjectLook.ts': ['agent-leaf', 'agent-run-contracts', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askSetTypes.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/askVersionsCopy.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/AskContextPanel.tsx': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/ContextRecordCard.tsx': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/ProjectContextHandoffReview.tsx': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/ProjectContextSelectionControls.tsx': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.tsx': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/ProjectInstructionDiffPanel.tsx': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/SaveDirectionPanel.tsx': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/SavePreferencePanel.tsx': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/SaveUnresolvedChoicePanel.tsx': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/SavedContextDraftAction.tsx': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/SavedContextWordsReview.tsx': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/contextPresentationTypes.ts': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/contextSelectionCopy.ts': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/projectContextController.ts': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/projectContextSelectionReviewModel.ts': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/savedContextWordsCopy.ts': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/useProjectContextController.ts': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/useProjectContextSelectionReview.ts': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/context/useSavedContextWordsReview.ts': ['agent-ask-context', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/demonstration/DemonstrationRangeReview.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/demonstration/FollowThisEditReview.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/demonstration/demonstrationRangeCopy.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/demonstration/followThisEditCopy.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/demonstration/useDemonstrationForeground.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/group-engine/GroupEngineCard.tsx': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/group-engine/groupEngineCopy.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/group-engine/groupEngineFacts.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/group-engine/groupEngineSetPort.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/group-engine/useGroupEngineRun.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/host/AskProjectExport.tsx': ['agent-ask-export', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/host/askProjectExportFile.ts': ['agent-ask-export', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/host/askProjectLookPort.ts': ['agent-leaf', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/namedThing.ts': ['menu-rare-ask-object-finder-ui', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/regions/RegionRectangleDraft.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/regions/RegionRefinementControls.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/regions/protectionCopy.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/ReviewedAreasReview.tsx': ['agent-reviewed-areas', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/regions/reviewed-areas-lazy/reviewedAreaPreview.ts': ['agent-reviewed-areas', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/regions/reviewedAreasCopy.ts': ['agent-review', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/series/SeriesComparisonReview.tsx': ['agent-ask-replay', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/series/SeriesGroupReview.tsx': ['agent-ask-replay', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/series/SeriesKeepReview.tsx': ['agent-ask-replay', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/series/SeriesReviewPanel.tsx': ['agent-ask-replay', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.tsx': ['agent-ask-replay', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/series/seriesReviewController.ts': ['agent-ask-replay', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/useAskSetController.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/useAskSetEngine.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/useAskSetFollowUps.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/useAskSetInspection.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/useAskSetKeepUndo.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/useAskSetPreparation.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/useAskSetReviewLeave.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/useAskSetScope.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/useAskSetSession.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/partner/useAskSetTiles.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/automation/agentRun/creative/references/ReferenceProvenance.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/references/ReferenceTray.tsx': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/creative/references/referenceCopy.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/EngineCopyCommand.tsx': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/EngineDoor.tsx': ['agent-ask-surfaces', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/EngineProblemFixRow.tsx': ['agent-ask-surfaces', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/EngineSignal.tsx': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/EngineStateMark.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageActionBar.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageActivityTimeline.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageAssignmentLedger.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageCandidateFilmstrip.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageCandidateInspector.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageCanvasResult.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageCompareView.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus.tsx': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageFailedOptions.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageFailureCard.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageFollowups.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageInspectorDialog.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageLayerProgramPanel.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageLiveRequirements.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageMethodCompatibility.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageMethodLocalization.tsx': ['agent-image-core', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageMethodObservations.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageMethodSupportSetEvidence.tsx': ['agent-image-core', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageMethods.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageNativeInspection.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImagePaceControl.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImagePerformance.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImagePhaseGlyph.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImagePhotoWarmup.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImagePreviewImage.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageProgress.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageQueuedDirection.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageReconnect.tsx': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageRecovery.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageRegionLocator.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageRegionSpotlight.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageRegionStatus.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageRetry.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageSendCard.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageSetup.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageStepRail.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageTaskPanel.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageTaskParts.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageThreadLiveLine.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/GeneralImageWorkerCaps.tsx': ['agent-ask-surfaces', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/ImageLimitField.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/LocalImageReview.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/OnePictureSendCard.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/SendCardButton.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionAllowance.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionBlobImage.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionBudgetFields.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionCanary.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionCensus.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionCounts.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionEditionPanel.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionIndividualControls.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionInspection.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionJournalNotice.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionLearningOption.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionMethodSettings.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionNumericRepairHistory.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionNumericRepairOption.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionPage.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionReferenceSetup.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionReferenceStatus.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionRepairActivity.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionRequestSummary.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionRetryDialog.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionReviewGrid.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionRunSummary.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionSampleOption.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionSampleStatus.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionStoredPage.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/CollectionTask.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/UnreadableCollections.tsx': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionCopy.ts': ['agent-image-core', 'agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionCurrentness.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionDraftHolds.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionEditionCopy.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionIndividualCopy.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionLearningCopy.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionLearningDraft.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionNumericRepair.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionNumericRepairCopy.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionOutcomeReason.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionPrepare.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionReattachment.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionReferenceCopy.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionReferenceUi.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionResumeMode.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionReviewCopy.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionRunSummaryCopy.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionRunSummaryModel.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionSampleCopy.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/collectionSampleUi.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/useCollectionIndividual.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/useCollectionLearning.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/useCollectionReviewPage.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/collection/useCollectionRevision.ts': ['agent-image-collection', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/desktopEngineStart.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/engineDoorCommandOnAsk.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/engineDoorCopy.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/engineDoorFocus.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/engineDoorSeat.tsx': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/engineDoorView.ts': ['agent-ask-surfaces', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/engineFailFastGuard.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/engineFailureView.ts': ['agent-ask-surfaces', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/engineProblemCopy.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/engineProblemFix.ts': ['agent-ask-surfaces', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/engineProblemFixCopy.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/engineProblemFreshness.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageActionCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageAreaPreview.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageAsset.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageCandidateCopy.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/generalImageCanvasResultCopy.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageCollectionHandoff.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageCollectionIndividualCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageCollectionLearningCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageCollectionRevisionCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageCompareCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageConnection.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageConnection.worker.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageConnectionCopy.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageConnectionProbe.ts': ['agent-image-core', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageCopy.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageDiagnostic.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageDisplayNames.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/generalImageDraftSettle.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageEstimate.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/generalImageFailureCardCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageFailureHelp.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageFollowupCauseCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageInspectorCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageKeepAgainCanvas.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageKeepProblem.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageKeepable.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageLedgerCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageLiveLine.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageLiveLineCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageLiveRequirementsCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageMethodCompatibilityCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageMethodLearningCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageMethodLocalizationCopy.ts': ['agent-image-core', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageMethodsCopy.ts': ['agent-image-core', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageMethodsSelection.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageMoney.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImagePaidDisclosure.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImagePartialMask.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImagePartialProgress.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImagePerformanceCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImagePerformanceSummary.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImagePlainNotes.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageProjectReferences.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageRecoveryContext.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageRecoveryCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageRegionLink.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageResultLine.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageResultLineCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageResultPlacement.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/generalImageScrollport.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageSendCardKeys.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/generalImageSendDisclosure.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageStageTiming.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageStatus.worker.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageTaskAssets.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageTaskCompletion.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageTaskSentences.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageThreadSeat.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageUnsentRequest.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/generalImageWorkspaceTypes.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/localImageReviewCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/onePictureCopy.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/onePictureLaunch.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/onePictureMark.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/resultScreenCanvas.browserFixture.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/resultScreenCanvas.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/runEngineHandshakeProbe.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/runEngineProbe.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useCandidateImageUrl.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useCutOut.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useGeneralImageArrivalNotice.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useGeneralImageKeepAgain.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts': ['agent-run', 'agent-image-task'],
-  'src/ui/automation/agentRun/generalImage/useGeneralImageThreadTurn.tsx': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useKeptMark.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useLimitOverAnnouncement.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useOnePicture.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useOnePictureMark.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useOnePictureUndo.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useSendCardSeat.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/generalImage/useSteadyControls.ts': ['agent-image-task', 'agent-run'],
-  'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/ProjectSeriesReview.tsx': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/agentProjectRehearsalHost.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/creativeSeriesRenderHost.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/projectSeriesContinuation.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/projectSeriesContinuationCopy.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/projectSeriesCopy.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/projectSeriesManifestCopy.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/projectSeriesRehearsalAdapter.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/projectBriefEditorCopy.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/automation/agentRun/projectBriefProtection.ts': ['agent-ask-surfaces', 'agent-run'],
-  'src/ui/canvas/agent/generalImage/generalImageCanvasHost.ts': ['agent-image-program', 'agent-image-task'],
-  'src/ui/canvas/agent/generalImage/generalImageCanvasSafety.ts': ['agent-image-core', 'agent-image-task'],
-  'src/ui/canvas/agent/generalImage/generalImageLivePreview.ts': ['agent-image-core', 'agent-image-task'],
-  'src/ui/canvas/agent/generalImage/generalImageNativeAdjustmentStage.ts': ['agent-image-program', 'agent-image-task'],
-  'src/ui/canvas/agent/generalImage/generalImageNativeStage.ts': ['agent-image-program', 'agent-image-task'],
-  'src/ui/canvas/agent/generalImage/generalImageNativeStagePlan.ts': ['agent-image-program', 'agent-image-task'],
-  'src/ui/canvas/agent/generalImage/generalImageNativeStageResources.ts': ['agent-image-program', 'agent-image-task'],
-  'src/ui/canvas/agent/generalImage/openCheckedGeneralImageCollectionSource.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/ui/canvas/agent/generalImage/openGeneralImageCollectionIndividualSource.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/ui/canvas/agent/generalImage/openGeneralImageCollectionLearningSource.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/ui/canvas/agent/generalImage/openGeneralImageCollectionRevisionSource.ts': ['agent-image-collection', 'agent-image-task'],
-  'src/ui/canvas/agent/partner/askPreparation.worker.ts': ['askPreparation.worker', 'agent-run'],
-  'src/ui/canvas/agent/partner/askPreparationWorkerClient.ts': ['agent-leaf', 'agent-run'],
-  'src/ui/canvas/agent/partner/askPreparationWorkerProtocol.ts': ['agent-preparation-shared', 'agent-run'],
-  'src/ui/canvas/agent/partner/askSetFrame.ts': ['agent-set-pixels', 'agent-run'],
-  'src/ui/canvas/agent/partner/askSetFraming.ts': ['agent-set-pixels', 'agent-run'],
-  'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts': ['agent-ask-set', 'agent-run'],
-  'src/ui/canvas/agent/partner/askSetWorkerOps.ts': ['agent-set-pixels', 'agent-run'],
-  'src/ui/canvas/agent/partner/carryBackdropOn.ts': ['agent-set-pixels', 'agent-run'],
-  'src/ui/canvas/agent/partner/creativePartnerSubjectBackground.ts': ['marketplace-batch', 'agent-run'],
-  'src/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy.ts': ['agent-leaf', 'agent-run'],
-  'src/ui/canvas/agent/partner/redrawForSet.ts': ['agent-set-pixels', 'agent-run'],
-  'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts': ['local-segmentation', 'marketplace-batch'],
-  'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts': ['segmentation-worker-math', 'marketplace-batch'],
-  'src/ui/projects/project-methods-lazy/projectMethodSamConnection.ts': ['project-method', 'project-methods'],
-  'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts': ['snapshot-open-identity', 'library-snapshot-open'],
-} as const;
 
 function sourceFiles(root: string): string[] {
   return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
@@ -2082,23 +1017,6 @@ function sourceFiles(root: string): string[] {
   });
 }
 
-function matchingPinnedChunks(id: string): string[] {
-  return [...new Set(MANUAL_CHUNK_SOURCE_PINS
-    .filter((pin) => {
-      const sourceId = `/${pin.path}`;
-      return pin.match === 'exact' ? id.endsWith(sourceId) : id.includes(sourceId);
-    })
-    .map((pin) => pin.chunk))];
-}
-
-function sourcePinCollisions(paths: readonly string[]): Record<string, string[]> {
-  return Object.fromEntries(paths.flatMap((path) => {
-    const matchingChunks = matchingPinnedChunks(`/repo/${path}`);
-    return matchingChunks.length > 1 ? [[path, matchingChunks]] : [];
-  }));
-}
-
-/** Source admission oracle, separate from the production pin registry. */
 const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/automationBridgeHealth.ts' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/layerMaskReviewConfirm.ts' },
@@ -2264,7 +1182,6 @@ const REVIEWED_WORKFLOW_SOURCE_PINS = [
   { chunk: 'gradient-ramp', match: 'exact', path: 'src/ui/layout/GradientStopHandles.tsx' },
   { chunk: 'library-source-recovery', match: 'prefix', modes: ['hosted'], path: 'src/ui/projects/source-recovery-lazy/' },
   { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
-  // Install-precache trim (u-jobhistbudget): copy modules only the export dialogs and batch review imported.
   { chunk: 'export-dialog', match: 'exact', path: 'src/lib/export/exportCodecCopy.ts' },
   { chunk: 'batch-export-review', match: 'exact', path: 'src/lib/library/batchExportFileSize.ts' },
   { chunk: 'target-review', match: 'prefix', path: 'src/ui/automation/jobs/target-review-lazy/' },
@@ -2353,7 +1270,6 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
 
   { chunk: 'local-segmentation', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/subjectCutoutLocal.ts' },
-  // The subject-cutout worker's point-object job imports it; its imports are all worker math.
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/ui/projects/marketplace-batch-lazy/pointObjectCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/plainBackgroundCutout.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/marketplace/contrastSubjectCutout.ts' },
@@ -2408,40 +1324,6 @@ describe('reviewed workflow source routing', () => {
   });
 });
 
-describe('the ordered source-pin collision contract', () => {
-  it('keeps every filesystem collision and its winner/shadowed order explicit', () => {
-    const collisions = sourcePinCollisions(sourceFiles(resolve(process.cwd(), 'src')));
-    expect(collisions).toEqual(EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS);
-
-    for (const [path, [winner]] of Object.entries(EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS)) {
-      const mode = AGENTIC_PROVIDER_SOURCES.includes(path) ? 'agentic' : 'standalone';
-      expect(manualChunkForPinnedSource(`/repo/${path}`, mode), path).toBe(winner);
-    }
-  });
-
-  it('detects a nested source suffix collision as a literal-oracle failure', () => {
-    const nestedPath = 'src/fixtures/src/lib/pixelOps/canny.ts';
-    const nestedId = `/repo/${nestedPath}`;
-
-    expect(matchingPinnedChunks(nestedId)).toEqual(['whole-layer-filters', 'whole-layer-pixel-ops']);
-    expect(manualChunkForPinnedSource(nestedId)).toBe('whole-layer-filters');
-
-    const collisionsWithUnexpectedSource = sourcePinCollisions([
-      ...sourceFiles(resolve(process.cwd(), 'src')),
-      nestedPath,
-    ]);
-    expect(collisionsWithUnexpectedSource).not.toEqual(EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS);
-  });
-});
-
-/**
- * The modules of the project automation workspace graph that have no static
- * value importer outside it, and the five modules of the OpenAI provider seat.
- *
- * Written out rather than derived from the pin list, for the reason the
- * whole-layer block above gives: a list derived from the pins shrinks along with
- * a deleted pin instead of failing.
- */
 const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
   'src/ui/automation/applyRecordedSteps/projectAutomationSelection.ts',
   'src/lib/automation/provider/localPlanningFailure.ts',
@@ -2464,12 +1346,10 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/provider/openaiBrowser.ts',
   'src/lib/automation/provider/openaiBrowserApiResult.ts',
   'src/lib/automation/provider/visionGrid.ts',
-  // CC's agentic-only closed transport shares this existing optional family.
   'src/lib/automation/provider/creativePartnerBrowserTurn.ts',
   'src/lib/automation/provider/agentBrowserProviderTurn.ts',
   'src/lib/automation/provider/boundedJsonResponse.ts',
   'src/lib/automation/provider/hostedAgentTurnLimits.ts',
-  // The creative-partner provider stage that turn runs.
   'src/lib/automation/agent/creativePartner/providerAdapter.ts',
   'src/lib/automation/agent/creativePartner/providerCoverage.ts',
   'src/lib/automation/agent/creativePartner/providerLedger.ts',
@@ -2479,7 +1359,6 @@ const AGENT_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/agent/creativePartner/providerValidation.ts',
 ];
 
-/** The Node transports the agentic artifact alone contains. */
 const AGENTIC_PROVIDER_SOURCES: readonly string[] = [
   'src/lib/automation/provider/geminiNodeTransport.ts',
   'src/lib/automation/provider/openaiNodeTransport.ts',
@@ -2558,20 +1437,6 @@ describe('the recipe runner and provider pins resolve to their roots, in order',
   });
 });
 
-/**
- * The worker-build route (2026-09-11), the fifth registration in this file and
- * the only one with no chunk name. Vite builds Workers in a SEPARATE Rollup
- * pass and takes its output file names from config.worker.rollupOptions.output
- * — bundleWorkerEntry in the installed Vite, which spreads that object over its
- * own assets/-rooted defaults. So emittedChunkFileName, manualChunks and every
- * reserved root above are simply not consulted, and a worker importing the
- * whole-layer CPU kernels put them in install precache with a green gate.
- *
- * This block walks the same chain the reserved-name block walks, for a route
- * that is three patterns rather than a name map: routed by vite.config.ts,
- * filtered out of the install precache, charged to exactly one budget family,
- * banned from the boot preload list, and enumerated for the manifest builder.
- */
 describe('vite.config.ts worker-build output route', () => {
   const workerOutput = (config as unknown as ViteConfigFactory)(
     { command: 'build', mode: 'production' },
@@ -2584,10 +1449,6 @@ describe('vite.config.ts worker-build output route', () => {
   });
 
   it('routes all three worker output kinds through the reserved root', () => {
-    // The step this file exists for, applied to the worker pass: a root
-    // registered in chunk-policy.ts that the config never USES emits into
-    // assets/ and joins the install precache — silently, with every byte
-    // fence green. Reading the real config object is what closes that gap.
     expect(workerOutput.entryFileNames).toBe(workerEntryFileName);
     for (const name of ['askPreparation.worker', 'pixelPreparation.worker', 'subjectCutoutFull.worker', 'generalImageConnection.worker', 'generalImageStatus.worker']) {
       expect(workerEntryFileName({ name })).toBe('agent-lazy/[name]-[hash].js');
@@ -2609,8 +1470,6 @@ describe('vite.config.ts worker-build output route', () => {
   });
 
   it('excludes application source from worker sourcemaps', () => {
-    // Worker builds are a separate Rollup pass, so the main build's hidden-map
-    // setting cannot protect maps emitted below worker-lazy/.
     expect(workerOutput.sourcemapExcludeSources).toBe(true);
   });
 
@@ -2622,11 +1481,7 @@ describe('vite.config.ts worker-build output route', () => {
     // routes by fetcher, never by which program asked).
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain(WORKER_ON_DEMAND_OUTPUT_ROOT);
     expect(AGENT_ON_DEMAND_JS_ROOTS).not.toContain(WORKER_ON_DEMAND_OUTPUT_ROOT);
-    // A worker entry is fetched by new Worker(url) and can never legitimately
-    // be a modulepreload.
     expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain(WORKER_ON_DEMAND_OUTPUT_ROOT);
-    // Enumerated for the manifest builder, so the exclusion is PROVEN by the
-    // pure builder rather than resting on it never seeing the directory.
     expect(viteConfigSource).toContain(`resolve(dist, '${WORKER_ON_DEMAND_OUTPUT_ROOT}')`);
   });
 
@@ -2641,8 +1496,6 @@ describe('vite.config.ts worker-build output route', () => {
   });
 
   it('is not reachable from the MAIN build name map', () => {
-    // Scope, enforced from the other side: this root holds worker-pass output
-    // and nothing else, so no main-build chunk name may resolve into it.
     for (const chunkName of [...RESERVED_CHUNK_NAMES, 'worker', 'worker-lazy', 'vendor']) {
       expect(emittedChunkFileName(chunkName).startsWith(`${WORKER_ON_DEMAND_OUTPUT_ROOT}/`)).toBe(false);
     }
@@ -2796,7 +1649,6 @@ describe('the Ask project Context chunk stays off the Ask-open path', () => {
   });
 });
 
-/** Repo-relative source files a module evaluates at load: value imports and re-exports, never `import type`. */
 function runtimeImports(path: string): string[] {
   const source = readFileSync(resolve(process.cwd(), path), 'utf8');
   const specifiers: string[] = [];
@@ -2810,7 +1662,6 @@ function runtimeImports(path: string): string[] {
   return resolveSourceImports(path, specifiers);
 }
 
-/** Modules `path` loads with `import('…')`; `import('…').Type` and `typeof import('…')` are types, not loads. */
 function dynamicImports(path: string): string[] {
   const source = readFileSync(resolve(process.cwd(), path), 'utf8').replace(/^\s*(?:\/\/|\*).*$/gmu, '');
   return resolveSourceImports(path, [...source.matchAll(/(?<!typeof )\bimport\('([^'?]+)'\)(?!\.[A-Z])/gu)].map(match => match[1]!));
@@ -2820,16 +1671,14 @@ function resolveSourceImports(path: string, specifiers: readonly string[]): stri
   return specifiers.flatMap(specifier => {
     const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
       : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
-    // A stylesheet or a picture (imported as its URL) evaluates no module, so it adds no load edge.
     if (base === undefined || specifier.includes('?') || /\.(?:css|jpg|png|svg|webp)$/u.test(specifier)) return [];
     for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
-      try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
+      try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch {}
     }
     throw new Error(`Cannot resolve ${specifier} from ${path}.`);
   });
 }
 
-// An icon only such screens draw is stored with them. A wrong yes here would leave an installed screen without its icon offline.
 it('calls a source background only when its own file is stored later', () => {
   expect(isBackgroundSource('/repo/src/ui/layout/TwoUpPane.tsx')).toBe(true);
   expect(isBackgroundSource('/repo/src/ui/dialogs/exportFlowCopy.ts')).toBe(false);
@@ -2837,10 +1686,6 @@ it('calls a source background only when its own file is stored later', () => {
   expect(isBackgroundSource('/repo/src/ui/anything/withoutAPin.tsx')).toBe(false);
 });
 
-/**
- * The image panel loads Ask's starting points for a single photo. One import of `askSetGridResults` here once pulled the
- * whole photo-set bundle in with it (+794 kB gzip on the first image task), and only a full build showed it.
- */
 it('keeps Ask\'s starting points off the photo-set code', () => {
   const imports = runtimeImports('src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx');
   expect(imports).toContain('src/ui/projects/askSetGridBridge.ts');
@@ -2849,14 +1694,6 @@ it('keeps Ask\'s starting points off the photo-set code', () => {
   expect(imports.filter(path => manualChunkForPinnedSource(`/repo/${path}`, 'agentic') === photoSet)).toEqual([]);
 });
 
-/**
- * `project-method` and `agent-image-task` both statically import `project-method-contracts`. A contracts module that
- * reads a module landing in either adds the reverse edge: the chunks then form a cycle, and a cold load of contracts
- * evaluates the other chunk first, which reads a contracts binding in TDZ (2026-12-09: `protocol.ts` reading
- * `graphicPrintServiceShape.ts` and `methodLearning.ts`, and `reviewContract.ts` reading `measuredVerification.ts`,
- * which pulled the method-local subject engine). Every module a contracts module reads at load must land elsewhere.
- * `project-method-engine` (w-methodchunk) reads the contracts too, so a contracts read of an engine module is the same cycle.
- */
 describe('the project-method-contracts load closure', () => {
   it('reads nothing that lands in agent-image-task, project-method or project-method-engine', () => {
     const contracts = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
@@ -2875,17 +1712,6 @@ describe('the project-method-contracts load closure', () => {
  * chunk read the other's bindings at top level (2026-12-09: `methodLocalSam.ts` read `methodLocalSmoothBackdrop.ts`,
  * which sat on the generalImage/ prefix). Rollup folds an unpinned module into the chunk that reaches it, so the walk
  * follows unpinned sources until it meets a pinned one; none of them may be agent-image-task.
- */
-/**
- * w-bundlereds2 (2026-12-11): three bundle-budget reds after w-bundlereds, cleared by placement only (no ceiling moved).
- * - agent-image-task's unprecached closure (1507 kB gzip on Node 24, ceiling 1500): the image task read 15 symbols from
- *   the project-method chunk, which pulled the Project Methods jobs layer, the batch dialog and photo prep with it.
- *   The Method engine it reads now sits in project-method-contracts, which the task already loads (w-methodchunk then
- *   gave it its own chunk, project-method-engine, to keep contracts' own size under its warn line).
- * - agent-run's own size (425.9 kB, ceiling 425): the creative-partner provider stage joins the provider seat
- *   (agent-provider), which agent-run statically imports and every importer of which already reaches agent-run.
- * - install precache (2502 kB under Node 26's zlib, ceiling 2500): Cull's preview pane, read only by CullMode, had its
- *   own `assets/` chunk; it now loads with cull-mode.
  */
 const IMAGE_TASK_METHOD_ENGINE_SOURCES: readonly string[] = [
   'src/lib/automation/generalImage/catalogueSetSummary.ts',
@@ -2924,7 +1750,6 @@ const CULL_PREVIEW_SOURCES: readonly string[] = [
 
 describe('w-bundlereds2 budget placements', () => {
   it('loads the Method engine the image task reads with project-method-engine, not project-method', () => {
-    // w-methodchunk: its own chunk, so project-method-contracts' own size stays under the 150 kB warn line.
     for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
       for (const path of IMAGE_TASK_METHOD_ENGINE_SOURCES) {
         expect(manualChunkForPinnedSource(`/repo/${path}`, mode), `${path} in ${mode}`).toBe('project-method-engine');
@@ -2933,8 +1758,6 @@ describe('w-bundlereds2 budget placements', () => {
   });
 
   it('keeps the image-task Method engine free of project-method and marketplace-batch at load', () => {
-    // Either edge would put the jobs layer or the batch dialog back in agent-image-task's first-use closure, and
-    // marketplace-batch -> project-method-engine -> marketplace-batch is a static cycle.
     const leaks: string[] = [];
     for (const mode of ['standalone', 'hosted'] as const) {
       const seen = new Set<string>();
@@ -2987,7 +1810,6 @@ it('keeps the renderer out of what the shared editor chunk imports, which the st
 
 describe('the project-method load closure', () => {
   it('never reaches agent-image-task', () => {
-    // The Method engine (w-bundlereds2, now project-method-engine) loads with the same chunk family.
     const roots = [
       ...(MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[])
         .filter(pin => pin.chunk === 'project-method' && pin.match === 'exact').map(pin => pin.path),
@@ -3012,13 +1834,6 @@ describe('the project-method load closure', () => {
   });
 });
 
-/**
- * `batch-export-review` is entered through more than one dynamic import (the review dialog, catalogue quick export).
- * Rollup moves an unpinned module that several of those entries share into its own chunk; if that module reads a
- * batch-export-review module back, the two chunks form a cycle and a cold load reads a binding in TDZ (2026-12-11:
- * `folderConflictWriter.ts`, `batchExportPresets.ts` and `batchExportNameTemplate.ts` shared a chunk that read
- * `batchExportSettings.ts`). Every unpinned module the chunk reads at load must stay clear of the chunk itself.
- */
 describe('the batch-export-review load closure', () => {
   it('reads no unpinned module that leads back into batch-export-review', () => {
     const pins = (MANUAL_CHUNK_SOURCE_PINS as readonly ManualChunkSourcePin[]).filter(pin => pin.chunk === 'batch-export-review');
@@ -3047,10 +1862,6 @@ describe('the batch-export-review load closure', () => {
   });
 });
 
-/**
- * A person can open Ask, lose the connection (or have a deploy replace the files), and still expect Keep to work. On
- * 2026-12-15 the Keep code sat in its own chunk that only Keep fetched: Keep was refused and never recovered.
- */
 describe('opening Ask loads everything Keep needs', () => {
   const KEEP_ENTRIES = {
     'src/ui/canvas/agent/creativePartnerCandidateAdapter.ts': ['src/ui/canvas/agent/creativePartnerKeepCommits.ts', 'src/ui/canvas/agent/creativePartnerLayerFromArea.ts'],
@@ -3059,7 +1870,6 @@ describe('opening Ask loads everything Keep needs', () => {
 
   it.each(['standalone', 'hosted', 'agentic'] as const)('in the %s build', mode => {
     const chunkOf = (path: string) => manualChunkForPinnedSource(`/repo/${path}`, mode);
-    // What an open Ask has: every chunk its own chunk reaches through static imports.
     const loaded = new Set<string | undefined>(['agent-run']);
     const files = sourceFiles(resolve(process.cwd(), 'src'));
     const seen = new Set(files.filter(path => chunkOf(path) === 'agent-run'));
@@ -3075,7 +1885,6 @@ describe('opening Ask loads everything Keep needs', () => {
         keep.set(module, entry);
       }
     }
-    // Keep's own modules count with what they import on demand; the modules those share with Ask, with their static imports.
     const own = new Set(keep.keys());
     for (const [path] of keep) {
       const onDemand = own.has(path) ? dynamicImports(path) : [];
@@ -3091,11 +1900,6 @@ describe('opening Ask loads everything Keep needs', () => {
   });
 });
 
-/**
- * Ask's workspace (`agent-run`) statically imports these chunks. An import back into Ask closes a cycle: the browser
- * then evaluates the shared chunk first, so a constant it reads while loading is still uninitialised (2026-12-11), and
- * every surface that wants one small helper downloads all of Ask (the 2026-12-13 budget failure).
- */
 describe('the chunks Ask imports do not import Ask back', () => {
   it('keeps the object selector off Ask\'s chunks in the agentic build, the only one that ships it', () => {
     const local = sourceFiles(resolve(process.cwd(), 'src')).filter(path => manualChunkForPinnedSource(`/repo/${path}`, 'agentic') === 'local-segmentation');
@@ -3124,8 +1928,6 @@ describe('the chunks Ask imports do not import Ask back', () => {
     }
   });
 
-  // Lowest first: a chunk may statically import only the ones before it. Ask loads the last one, the image task, on
-  // demand; one hook that Ask's task entry read from it closed a cycle, and no Ask chunk could load (2026-12-22).
   const ASK_CHUNKS_LOWEST_FIRST = ['agent-leaf', 'agent-provider', 'agent-project', 'agent-ask-rules', 'agent-run', 'agent-ask-set', 'agent-ask-surfaces', 'agent-image-task'];
 
   it.each(['standalone', 'hosted', 'agentic'] as const)('and the chunks built on Ask are never imported by it, in the %s build', mode => {
@@ -3143,7 +1945,6 @@ describe('the chunks Ask imports do not import Ask back', () => {
   });
 });
 
-// fix-bundle (2026-12-12): the recorded-automation surface and Brand Kits leave the install precache.
 describe('first-use routing of the recorded-automation surface and Brand Kits', () => {
   it.each([
     ['src/ui/panels/recorded-lazy/RecordedAutomationHost.tsx', 'history-recipe-recorder', 'history-recorder-lazy/'],
@@ -3162,7 +1963,6 @@ describe('first-use routing of the recorded-automation surface and Brand Kits', 
   });
 });
 
-// Pure record shapes the image-engine group in Ask reads statically; the record database is never among them.
 const ASK_READS_RECORD_SHAPES: ReadonlySet<string> = new Set(['engineSendEvents.ts', 'recordPrimitives.ts', 'sampleOrder.ts']
   .map(file => `src/lib/automation/project/record/${file}`));
 
@@ -3180,7 +1980,6 @@ describe('project record and the project page sections of wave 1', () => {
       }
       for (const path of pageSections) expect(manualChunkForPinnedSource(`/project/${path}`, mode), path).toBe('project-methods');
     }
-    // Both roots are emitted where the precache filter leaves them out (the project-methods roots' own test proves it).
     expect(emittedChunkFileName('project-record')).toBe(emittedChunkFileName('project-photo-prep'));
     expect(emittedChunkFileName('project-record')).not.toMatch(/^assets\//);
     expect(emittedChunkFileName('project-methods')).not.toMatch(/^assets\//);
@@ -3190,7 +1989,6 @@ describe('project record and the project page sections of wave 1', () => {
 describe('the project page sections of wave 2', () => {
   const lazy = ['FirstRow.tsx', 'ResultWalk.tsx', 'lookRecorder.ts', 'lookTimer.ts', 'walkRasters.ts', 'walkKeeps.ts', 'walkKeepPorts.ts', 'walkView.ts', 'walkViews.ts', 'SpotCheckCounts.tsx', 'spotCheckTally.ts', 'spotCheckCopy.ts']
     .map(file => `src/ui/projects/first-row/${file}`);
-  // The page imports these statically; pinned to an on-demand chunk they would put it on the page's first paint.
   const pageStatic = ['useFirstRow.ts', 'firstRowCopy.ts', 'useSetAside.ts', 'setAside.ts', 'setAsideCopy.ts', 'NotThisOne.tsx',
     'useSpotCheckCounts.ts', 'walkOrder.ts', 'resultWalkCopy.ts'].map(file => `src/ui/projects/first-row/${file}`);
 

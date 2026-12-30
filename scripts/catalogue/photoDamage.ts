@@ -1,18 +1,11 @@
-// Compares a corrected photo with its source and names what the correction broke. It needs no mask:
-// the correction may recolour and reframe, but it may neither lose an outline the source had nor
-// draw one the source did not have. Shared by catalogue:fix and marketplace:batch.
-
 export type PhotoDamageKind = 'part-gone' | 'backdrop-left' | 'pale-turned-white' | 'lettering-ragged';
 
-/** The one answer both commands give for a photo: use it, have a person look at it, or do not use it. */
 export type PhotoVerdict = 'pass' | 'look' | 'held';
 
 export interface PhotoDamage {
   readonly kind: PhotoDamageKind;
   readonly reason: string;
-  /** In source pixels. */
   readonly box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
-  /** What was counted, its value, and the value from which the photo is held. */
   readonly measure: { readonly name: string; readonly value: number; readonly limit: number };
 }
 
@@ -21,31 +14,19 @@ export interface DamageRaster { readonly width: number; readonly height: number;
 export interface PhotoDamageInput {
   readonly source: DamageRaster;
   readonly result: DamageRaster;
-  /** Where a source pixel lands in the result. */
   readonly transform: { readonly scale: number; readonly translateX: number; readonly translateY: number };
   readonly background?: readonly number[];
-  /** Source areas the correction moved or cleared on purpose. */
   readonly ignore?: readonly { readonly x: number; readonly y: number; readonly width: number; readonly height: number }[];
-  /** Result pixels (non-zero) that hold a shadow the correction drew; `true` when it drew one somewhere. */
   readonly drawnShadow?: Uint8Array | true | null;
-  /** The correction left the backdrop as it was, so only missing parts count. */
   readonly backdropKept?: boolean;
-  /** The product was cut out, which drops its soft shadow on purpose: only clear outlines count as lost. */
   readonly cutOut?: boolean;
 }
 
-// Both photos are compared on the source's frame, at most this many pixels long, with a rim of repeated border pixels.
 const GRID = 900, PAD = 3, RIM = PAD + 4;
-/**
- * Set on 159 real product photos whose backdrop catalogue:fix whitened. Outlines are counted in grid pixels per pixel
- * of the frame's longer side, areas in thousandths of the frame. Raising one lets a damaged photo pass; the photos that
- * decided each are listed in docs/adr/0349-draft-adr-hold-a-damaged-photo-and-never-frame-one-that.md.
- */
 export const PHOTO_DAMAGE_LIMITS = {
   outlineLost: 0.4, clearOutlineLost: 0.9, thinOutlineLost: 0.28, outsideFrame: 0.15, outlineDrawn: 0.3, outlineDrawnTotal: 1, lettering: 0.3, cutBackdrop: 0.05, backdropArea: 0.7, whitenedArea: 0.35, holeOutline: 0.2,
 } as const;
 
-/** Area average along one axis: destination cell `i` covers `[start + i * step, start + (i + 1) * step)`. */
 function spans(count: number, start: number, step: number, size: number, clamp: boolean): { from: number; weights: number[] }[] {
   return Array.from({ length: count }, (_, i) => {
     let a = start + i * step, b = a + step;
@@ -104,7 +85,6 @@ export function soften(image: Float32Array, w: number, h: number): Float32Array 
   return out;
 }
 
-/** Largest channel step across two pixels, in either direction. */
 export function edges(image: Float32Array, w: number, h: number): Float32Array {
   const out = new Float32Array(w * h);
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
@@ -134,7 +114,6 @@ export function spread(mask: Uint8Array, w: number, h: number, r: number, keepAl
 }
 
 export interface Group { x0: number; y0: number; x1: number; y1: number; count: number }
-/** Joins marked pixels that `joined` connects; the largest group first. */
 export function groups(mask: Uint8Array, joined: Uint8Array, w: number, h: number): Group[] {
   const seen = new Uint8Array(w * h), queue = new Int32Array(w * h), list: Group[] = [];
   for (let s = 0; s < joined.length; s++) {
@@ -153,7 +132,6 @@ export function groups(mask: Uint8Array, joined: Uint8Array, w: number, h: numbe
   return list.sort((a, b) => b.count - a.count);
 }
 
-/** Local colour of the source's own backdrop: medians of source pixels the result shows as background, spread across the frame. */
 export function backdropOf(source: Float32Array, cleared: Uint8Array, w: number, h: number): (x: number, y: number, c: number) => number {
   const n = 16, cell = new Float32Array(n * n * 3).fill(-1);
   for (let gy = 0; gy < n; gy++) for (let gx = 0; gx < n; gx++) {
@@ -179,7 +157,6 @@ export function backdropOf(source: Float32Array, cleared: Uint8Array, w: number,
   };
 }
 
-/** The marked pixels that reach the photo's border: a white blotch inside a product says nothing about the backdrop. */
 function fromBorder(mask: Uint8Array, w: number, h: number): Uint8Array {
   const out = new Uint8Array(mask.length), queue = new Int32Array(mask.length);
   let head = 0, tail = 0;
@@ -196,10 +173,6 @@ function fromBorder(mask: Uint8Array, w: number, h: number): Uint8Array {
   return out;
 }
 
-/**
- * White holes a cutout tore inside the product: an opening such as a handle has an outline in the source, a torn pale
- * label has not. Counts, per hole, the rim pixels whose step is new.
- */
 function holeWithoutOutline(cleared: Uint8Array, open: Uint8Array, edgeBefore: Float32Array, edgeAfter: Float32Array, skip: Uint8Array, w: number, h: number): { value: number; group: Group | undefined } {
   const holes = Uint8Array.from(cleared, (v, i) => +(v === 1 && !open[i] && !skip[i]));
   let value = 0, worst: Group | undefined;
@@ -208,7 +181,6 @@ function holeWithoutOutline(cleared: Uint8Array, open: Uint8Array, edgeBefore: F
   return { value, group: worst };
 }
 
-/** A strip along the frame's border that fades into cleared backdrop; product that runs out of the frame does not. */
 function fadesOut(g: Group, off: Float32Array, w: number): boolean {
   const step = g.x1 - g.x0 >= g.y1 - g.y0 ? 1 : w;
   return [[g.y0 * w + g.x0, -step], [g.y1 * w + g.x1, step]].some(([start, by]) => {
@@ -221,10 +193,8 @@ function fadesOut(g: Group, off: Float32Array, w: number): boolean {
   });
 }
 
-/** Damage to the product is named before what is left of the backdrop. */
 const SEVERITY: readonly PhotoDamageKind[] = ['part-gone', 'pale-turned-white', 'lettering-ragged', 'backdrop-left'];
 
-/** What the correction broke, the product first; empty when nothing was found. */
 export function findPhotoDamage(input: PhotoDamageInput): PhotoDamage[] {
   const { source, result, transform: { scale, translateX, translateY } } = input;
   const background = input.background ?? [255, 255, 255];
@@ -253,13 +223,10 @@ export function findPhotoDamage(input: PhotoDamageInput): PhotoDamage[] {
   }
   const open = fromBorder(cleared, w, h), backdrop = backdropOf(before, open, w, h);
   const besideOutline = spread(Uint8Array.from(edgeBefore, v => +(v >= 22)), w, h, 3);
-  // A smooth tint in the backdrop is not a part of the product; a pale part has an outline of its own.
   const nearOutline = spread(Uint8Array.from(edgeBefore, v => +(v >= 8)), w, h, 4);
-  /** How far the source already was from the new backdrop's color: white lettering that stays white lost nothing. */
   const fromOutput = (p: number) => Math.max(Math.abs(before[p * 3]! - background[0]!), Math.abs(before[p * 3 + 1]! - background[1]!), Math.abs(before[p * 3 + 2]! - background[2]!));
   const masks = { lost: new Uint8Array(n), thin: new Uint8Array(n), outside: new Uint8Array(n), drawn: new Uint8Array(n), ragged: new Uint8Array(n), cut: new Uint8Array(n), left: new Uint8Array(n), whitened: new Uint8Array(n) };
   const faintest = input.cutOut ? 12 : 5, notShadow = new Uint8Array(n);
-  /** A step that is over within five grid pixels on both sides. A white lid on white has one; a soft shadow has not. */
   const isThin = (p: number) => [1, w].some(step => edgeBefore[p - 5 * step]! <= 0.35 * edgeBefore[p]! && edgeBefore[p + 5 * step]! <= 0.35 * edgeBefore[p]!);
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const p = y * w + x;
@@ -269,16 +236,13 @@ export function findPhotoDamage(input: PhotoDamageInput): PhotoDamage[] {
     const b0 = backdrop(x, y, 0), b1 = backdrop(x, y, 1), b2 = backdrop(x, y, 2), palest = Math.min(b0, b1, b2);
     const d0 = before[p * 3]! - b0, d1 = before[p * 3 + 1]! - b1, d2 = before[p * 3 + 2]! - b2;
     const distance = Math.max(Math.abs(d0), Math.abs(d1), Math.abs(d2));
-    // A shadow darkens every channel of the backdrop by the same share; a pale product is lighter or has a tint.
     const r0 = before[p * 3]! / Math.max(1, b0), r1 = before[p * 3 + 1]! / Math.max(1, b1), r2 = before[p * 3 + 2]! / Math.max(1, b2);
     if (distance > 6 && (Math.max(r0, r1, r2) > 1.02 || Math.max(r0, r1, r2) - Math.min(r0, r1, r2) > 0.025)) notShadow[p] = 1;
-    // The repeated border pixels end in a step the source never had, so outlines are not compared there.
     if (!rim) {
       if (outsideX[x] || outsideY[y]) { if (was >= 8) masks.outside[p] = 1; }
       else if (was >= faintest && is <= 0.3 * was) masks.lost[p] = 1;
       if (input.cutOut && was >= 5 && is <= 0.3 * was && cleared[p] && isThin(p)) masks.thin[p] = 1;
       if (is >= 9 && was <= 0.3 * is) {
-        // Resampling shifts an outline by a pixel; beside one, only a step on open backdrop is new.
         if (!besideOutline[p]) masks.drawn[p] = 1;
         else if (is >= 14 && palest <= 247 && distance <= 14) masks.ragged[p] = 1;
       }
@@ -318,7 +282,6 @@ export function findPhotoDamage(input: PhotoDamageInput): PhotoDamage[] {
     const g = drawn.group, large = drawn.value >= PHOTO_DAMAGE_LIMITS.outlineDrawn, total = masks.drawn.reduce((sum, v) => sum + v, 0) / long;
     let product = 0, bare = 0;
     const around = spread(masks.drawn, w, h, 3);
-    // Many small new edges: the edges themselves say where they are, on the product or on the backdrop.
     if (!large) masks.drawn.forEach((v, p) => { if (v && notShadow[p]) product++; else if (v) bare++; });
     else for (let y = g.y0; y <= g.y1; y++) for (let x = g.x0; x <= g.x1; x++) {
       const p = y * w + x;

@@ -137,7 +137,6 @@ export function planPresentationCropVariants(input: {
     sharedScale.max = Math.min(sharedScale.max, plan.interval.max);
     linked.push({ name: output.name, transform: plan.transform });
   }
-  // Each accepted interval contains the approved scale, so their intersection retains it unchanged.
   for (const { name, transform } of linked) decisions.set(name, { mode: 'linked', reference: anchor.reference, transform, sharedScale });
   return decisions;
 }
@@ -154,8 +153,6 @@ export function presentationMarkOverlapsSubject(alpha: Float32Array, output: Siz
 export function packedMarkOverlapsSubject(
   master: Size & { readonly alpha: Float32Array }, transform: LayoutTransform, box: Rect,
 ): boolean {
-  // Graphics Pack uses this same tent support. At its unit-or-smaller scale the
-  // source intervals for adjacent output pixels have no gaps.
   const x = resampleAxisWeights(box.width, master.width, transform.scale, transform.translateX - box.x);
   const y = resampleAxisWeights(box.height, master.height, transform.scale, transform.translateY - box.y);
   for (let sy = y.lo; sy <= y.hi; sy++) {
@@ -177,8 +174,6 @@ export function packedMarkProductAt(
     const dx = px - box.x, dy = py - box.y;
     const left = x.start[dx]!, right = left + x.count[dx]!;
     const top = y.start[dy]!, bottom = top + y.count[dy]!;
-    // Match the rectangle check's conservative definition of coverage: any
-    // positive tent contributor owns the pixel, even if its colour rounds away.
     for (let sy = top; sy < bottom; sy++) {
       for (let sx = left; sx < right; sx++) {
         if (master.alpha[sy * master.width + sx]! > 0) return true;
@@ -201,7 +196,6 @@ export async function runPresentationFrame<T>(input: {
   readonly mark?: PresentationMarkBinding | null;
   readonly cropAnchor?: PresentationCropDecision;
   readonly baseline?: { readonly fraction: number; readonly admitted: boolean; readonly clipped: boolean; readonly markBox?: Rect | null };
-  /** Where the caller puts a product that casts a long shadow; an approved crop or a ground line wins over it. */
   readonly placement?: LayoutTransform;
   readonly render: (source: Raster, frame: Frame, policies: RoleProgramPolicies, transform?: LayoutTransform) => Promise<{ raster: Raster; evidence: T }> | { raster: Raster; evidence: T };
 }): Promise<{ raster: Raster; evidence: T; continuation: PresentationFrameContinuation; baseline?: BaselineEvidence }> {
@@ -210,7 +204,6 @@ export async function runPresentationFrame<T>(input: {
   const baseline = input.baseline;
   if (baseline && !validBaselineFraction(baseline.fraction)) throw new Error('Invalid presentation baseline.');
   const linkedCrop = input.cropAnchor?.mode === 'linked' ? input.cropAnchor : undefined;
-  // A photo-specific approval owns its linked placement. An independent variant can still use the group baseline.
   let placement: ReturnType<typeof alignApprovedBaseline> | undefined;
   if (baseline && !linkedCrop) {
     const box = wholeProductBounds(input.subject, size);

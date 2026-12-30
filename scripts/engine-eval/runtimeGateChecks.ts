@@ -1,4 +1,3 @@
-/** Core checks and pure evaluators for the pre-merge offline runtime gate. */
 import { execFile } from 'node:child_process';
 import { lstat, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -230,7 +229,6 @@ export interface InsertionReceipt {
   }[];
 }
 
-/** Pure pass-line evaluator for the standard + perspective insertion-blend subsets. */
 export function evaluateInsertionReceipts(standard: InsertionReceipt, perspective: InsertionReceipt): string | null {
   if (standard.rows.length < INSERTION_SUBSET_IDS.length) {
     return `Expected at least ${INSERTION_SUBSET_IDS.length} standard insertion rows, got ${standard.rows.length}.`;
@@ -309,14 +307,11 @@ export interface DamageRepairReceipt {
   }>;
 }
 
-/** Pure pass-line evaluator for the damage-repair subset receipt. */
 export function evaluateDamageRepairReceipt(receipt: DamageRepairReceipt): string | null {
   const t = receipt.totals;
   if (t.cases !== DAMAGE_SUBSET_IDS.length || t.reviewedCases !== DAMAGE_SUBSET_IDS.length) {
     return `Expected ${DAMAGE_SUBSET_IDS.length} reviewed damage cases, got ${t.reviewedCases}/${t.cases}.`;
   }
-  // Measured surgical repair can resolve a defect before review reports a finding, so every
-  // defective case must improve rather than every defective case producing a review finding.
   const defective = DAMAGE_SUBSET_IDS.length - 1;
   if (t.improvedCaseCount < defective || t.fixtureFindingCases < 1 || t.hostSourceExecutions < 1) {
     return `Damage repair ladder under-executed (improved=${t.improvedCaseCount}/${defective}, findings=${t.fixtureFindingCases}, hostExecutions=${t.hostSourceExecutions}).`;
@@ -344,7 +339,6 @@ export interface BlockedReceiptFinding {
   readonly verdict: string;
 }
 
-/** Inspect JSON receipt files for top-level `"verdict": "blocked"` (case-insensitive). */
 export function findBlockedVerdictInJson(path: string, rawJson: string): BlockedReceiptFinding | null {
   try {
     const parsed = JSON.parse(rawJson) as Record<string, unknown>;
@@ -488,7 +482,6 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
       inpaintDonorAvailable: true as const,
     };
 
-    // 1a. Normal Turn-1 sharePreviews:true with imageServicesAllowed:true must keep source:generative refused and stay $0 local.
     let planCalls = 0;
     let refusedHadGenerative = false;
     let paidDispatches = 0;
@@ -582,7 +575,6 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
       return { reason: `Rogue Turn-1 { generative } was not blocked (paidDispatches=${roguePaidDispatches}, status=${rogueOutcome.status}).`, executed: { planCalls, roguePaidDispatches }, metrics: {} };
     }
 
-    // 1c. Crop-hold behaviour on OpenAI & Gemini image services with mocked fetchers (0 network calls).
     const side = 590;
     const cropSource = new Uint8Array(side * side * 4);
     const cropMask = new Uint8Array(side * side * 4);
@@ -617,7 +609,6 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
         return Response.json({ data: [{ b64_json: Buffer.from(encodeRgba8Png({ width: 1024, height: 1024, data: carrier })).toString('base64') }] });
       },
     });
-    // Whole-photo mask under cropOnly:true must be refused with dispatch:'notSent' before sending.
     let wholePhotoRefused = false;
     try {
       await openAiService.imageEdit({
@@ -640,7 +631,6 @@ async function runTurn1LocalFirstAndCropHoldCheck(): Promise<RuntimeGateCheckRes
       return { reason: `OpenAI cropOnly return failed lock checks (sends=${openAiSends}, outside=${openAiResult.measurements.outsideFeatherMaxDelta}).`, executed: { openAiSends }, metrics: {} };
     }
 
-    // Gemini crop-hold: high quality above 250_000 maxCostMicros must refuse with dispatch:'notSent'; low quality 1K admits.
     const geminiPrompt = 'Remove the printed mark and continue the adjacent surface.';
     const geminiPlan = selectGeminiFullFramePlan(side, side, cropMask, geminiPrompt, 'auto', 'auto', GEMINI_IMAGE_DEFAULT_MODEL, cropSource, true);
     if (!geminiPlan?.focus) {
@@ -866,7 +856,6 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
       },
     };
 
-    // 4a. executeWorkerLayerSource: real ground-composite + recolor-surface with protect + refusal on unavailable.
     const gw = 96, gh = 96;
     const gPixels = new Uint8Array(gw * gh * 4);
     const subjectMask = new Uint8Array(gw * gh);
@@ -908,7 +897,6 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
       return { reason: `executeWorkerLayerSource(ground-composite) leaked outside scope (outside=${groundOutsideDelta}, alpha=${groundAlphaDelta}).`, executed: { workerProgramsRun }, metrics: {} };
     }
 
-    // Recolor-surface with protected island inside authorized mask.
     const recolorProtect = new Uint8Array(gw * gh);
     for (let y = 34; y < 44; y++) for (let x = 42; x < 52; x++) recolorProtect[y * gw + x] = 255;
     const recolorResult = await executeWorkerLayerSource({
@@ -942,7 +930,6 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
       return { reason: `executeWorkerLayerSource(recolor-surface) violated scope (protected=${recolorProtectedDelta}, outside=${recolorOutsideDelta}, alpha=${recolorAlphaDelta}).`, executed: { workerProgramsRun }, metrics: {} };
     }
 
-    // Unavailable LaMa must return typed refusal without spawning Python.
     const runsBeforeRefusal = workerProgramsRun;
     const refusedLama = await executeWorkerLayerSource({
       version: GENERAL_IMAGE_PROTOCOL,
@@ -955,7 +942,6 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
       return { reason: `executeWorkerLayerSource(lama) failed to refuse unavailable source cleanly.`, executed: { workerProgramsRun }, metrics: {} };
     }
 
-    // 4b. composePaidCarrierResult: seam blend + spectral grain restoration + clean-sham identity (catches grain abstentions).
     const cw = 256, ch = 256;
     const cMask = new Uint8Array(cw * ch * 4);
     for (let y = 96; y < 160; y++) cMask.fill(255, (y * cw + 96) * 4, (y * cw + 160) * 4);
@@ -1009,7 +995,6 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
       return { reason: `composePaidCarrierResult leaked outside feather (maxDelta=${composedSeam.measurements.outsideFeatherMaxDelta}).`, executed: { workerProgramsRun }, metrics: {} };
     }
 
-    // Clean-sham counterfactual must stay byte-identical.
     const sham = composePaidCarrierResult({
       source: truth.slice(),
       frame: truth.slice(),
@@ -1027,7 +1012,6 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
       return { reason: 'composePaidCarrierResult mutated a clean-sham surface.', executed: { workerProgramsRun }, metrics: {} };
     }
 
-    // 4c. Regional independent carrier scale recovery + canonical region pixel lock.
     const rw = 320, rh = 256;
     const rMask = new Uint8Array(rw * rh * 4);
     for (let y = 40; y < 216; y++) {
@@ -1104,7 +1088,6 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
       return { reason: `Regional carrier composition violated pixel lock (outsideChanged=${keepLock?.outsideChangedPixels ?? -1}).`, executed: { workerProgramsRun }, metrics: {} };
     }
 
-    // Adversarial pixel-lock rejection: dark boundary spill + 1-byte exterior mutation witness.
     const white = new Uint8Array(cw * ch * 4).fill(245);
     for (let i = 0; i < cw * ch; i++) white[i * 4 + 3] = 255;
     const spillFrame = white.slice();
@@ -1132,7 +1115,6 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
       return { reason: `Pixel-lock adversarial rejection failed (spillRejected=${spillRejected}, mutationCaught=${mutationCaught}).`, executed: { workerProgramsRun }, metrics: {} };
     }
 
-    // 4d. Zero-permission matteEdge alpha lock (catches matte rim alpha writes outside permission).
     const ms = 48;
     const mData = new Uint8Array(ms * ms * 4);
     const mHard = new Uint8Array(ms * ms);
@@ -1171,7 +1153,6 @@ async function runWorkerAndPaidCarrierCheck(python: string): Promise<RuntimeGate
       };
     }
 
-    // 4e. Screened-Poisson 4x preview-vs-native scale invariance (catches cold native Keep drift).
     const solveSeamAtScale = (scale: number) => {
       const w = 128 * scale;
       const h = 128 * scale;
@@ -1257,12 +1238,6 @@ async function runTypecheckScriptsCheck(repo: string): Promise<RuntimeGateCheckR
 type LiveRatchetRow = Readonly<{ id: string; grid: string; route: string; counts: Readonly<Record<string, number>> }>;
 const ratchetCell = (row: Pick<LiveRatchetRow, 'id' | 'grid'>) => JSON.stringify([row.id, row.grid]);
 
-/**
- * Measured guard counts from the live fast neighbour rows, compared with the committed ceilings and execution floors.
- * Only what this check really ran is compared: the failing cells (never above the baseline, no new failing id) and the
- * removal-competition / worker-retry executions. Cell totals of the full matrix and the worker, census and replay
- * counts are not measured here, so they are neither reported nor invented.
- */
 export function evaluateLiveGuardRatchet(
   rows: readonly LiveRatchetRow[],
   baseline: Pick<GuardCeilings, 'neighbourFailing'> & { readonly failures: Pick<GuardCeilings['failures'], 'neighbours'> },
@@ -1297,7 +1272,6 @@ export async function runPaidCarrierCassetteReplayCheck(
     const entries = manifest.cassettes ?? [];
     const rerecord = 'Re-record deliberately with: PAID_CARRIER_BANK_RECORD=1 npx vite-node scripts/engine-eval/generatePaidCarrierCassetteBank.ts, and review the manifest diff.';
     if (entries.length < 4) return { reason: `Paid carrier cassette manifest holds ${entries.length} cassettes; at least 4 are required. ${rerecord}`, executed: { cassettes: entries.length }, metrics: {} };
-    // The cassettes are synthetic and generated here, in a temp dir, on every run; no image is committed.
     const bank = await mkdtemp(join(tmpdir(), 'paid-carrier-bank-'));
     const changed: string[] = [];
     let accepted = 0, refused = 0, pixelsChanged = 0, networkCalls = 0;
@@ -1311,7 +1285,6 @@ export async function runPaidCarrierCassetteReplayCheck(
         networkCalls += report.networkCalls;
         pixelsChanged += report.pixels?.changedPixels ?? 0;
         if (entry.verdict === 'accepted') accepted++; else refused++;
-        // Pinned to the manifest, the recording made now by the generator, and the replay on the current code: all must agree.
         if (report.recorded.verdict !== entry.verdict || report.recorded.rejectedCheck !== entry.rejectedCheck) {
           changed.push(`${entry.name}: manifest says ${entry.verdict}(${entry.rejectedCheck ?? '-'}) but the generated cassette recorded ${report.recorded.verdict}(${report.recorded.rejectedCheck ?? '-'})`);
         } else if (report.replay.verdict !== entry.verdict || report.replay.rejectedCheck !== entry.rejectedCheck) {
@@ -1331,12 +1304,6 @@ export async function runPaidCarrierCassetteReplayCheck(
   });
 }
 
-/**
- * $0 end-to-end paid removal dry run (paidPipelineDryRun): the real brief, request, Gemini adapter (stubbed fetcher, captured
- * POST JSON) and composition on synthetic live-shaped photos. Fails on any live-10 class: the target unnamed or named twice,
- * a mask image that is not the gate's geometry, a reframed reply composed, a ring, stipple or drift on the written core,
- * a pixel changed outside the zone, or a call reaching the provider host.
- */
 export async function runPaidPipelineDryRunCheck(): Promise<RuntimeGateCheckResult> {
   return timed('paid-pipeline-dry-run', async (): Promise<CheckOutcome> => {
     const report = await runPaidPipelineDryRun();
@@ -1356,11 +1323,6 @@ export async function runPaidPipelineDryRunCheck(): Promise<RuntimeGateCheckResu
   });
 }
 
-/**
- * Engine-eval receipt JSON added or modified by the candidate diff (`baseRef...HEAD`) or by `checkCommit` alone.
- * A `checkCommit` that does not resolve, or whose diff fails, is refused: reading it as "no receipts" would report
- * ready for a commit the gate never saw. The `baseRef` path keeps reading a failed diff as no receipts.
- */
 export async function listTouchedEngineEvalReceipts(
   repo: string,
   options: Readonly<{ baseRef: string; checkCommit?: string }>,
@@ -1385,7 +1347,6 @@ async function runGuardRatchetCheck(
   options: Readonly<{ baseRef: string; checkCommit?: string }>,
 ): Promise<RuntimeGateCheckResult> {
   return timed('guard-ratchet', async (): Promise<CheckOutcome> => {
-    // 6a. Live fast neighbour + paid-neighbour guards (preview + keep-2x + keep-odd).
     const fastRecipes = [...competitionRecipes, ...retryRecipes];
     const lookup = new Map(fastRecipes.map(recipe => [recipe.id, recipe]));
     const [hostRows, paidRows] = await Promise.all([
@@ -1435,7 +1396,6 @@ async function runGuardRatchetCheck(
       };
     }
 
-    // 6c. Guard ratchet baseline contract, live counter floor check, & blocked-verdict scan on diff-touched receipts.
     const censusVitePath = await assertDevelopmentPath(join(repo, 'scripts/engine-eval/guardCensus.vite.ts'));
     const censusViteSrc = await readFile(censusVitePath, 'utf8');
     const instrumentedPaths = [...censusViteSrc.matchAll(/\['([^']+\.ts)'/g)].map(match => match[1]!);
@@ -1478,7 +1438,6 @@ async function runGuardRatchetCheck(
       };
     }
 
-    // Check any engine-eval receipt JSON touched by the candidate diff (or explicit --check-commit) for verdict:"blocked".
     const git = async (args: string[]) => (await exec('git', args, { cwd: repo, maxBuffer: 4 * 1024 * 1024 })).stdout.trim();
     const touched = await listTouchedEngineEvalReceipts(repo, options);
     if ('reason' in touched) {

@@ -25,10 +25,8 @@ import { projectCatalogueFootprint, reviewCatalogueDraft } from './shopReadyRubr
 import { checkThroughInkPrint, readThroughInkPrint, type ThroughInkPrint } from './throughInkPrint';
 
 type Stage = 'sibling' | 'cohort' | 'clean-plate';
-/** `plate` says how a clean plate was sent: route, model, why it kept the envelope, and the size of what left the device. */
 type Attempt = { readonly draft?: Raster; readonly accepted?: boolean; readonly reason?: string; readonly evidence?: unknown;
   readonly plate?: ReturnType<typeof plateFacts> };
-/** 'envelope' sends every plate the earlier way (Nano Banana 2.1); 'auto' is the Nano Banana 3 hard mask where it fits. */
 export type CleanPlateRouteChoice = 'auto' | 'envelope';
 
 function plateFacts(plan: CleanPlatePlan) {
@@ -45,16 +43,10 @@ type Decision = {
   readonly candidateSha256?: string;
 };
 
-/** The product print seen through a see-through overlay, on the native grid; null for opaque ink or a bare surface. */
 export function catalogueThroughInkPrint(native: Raster, support: Pick<Removal['support'], 'ink' | 'footprint'>, permission: Uint8Array) {
   return support.footprint ? readThroughInkPrint(native, support.footprint.map(value => value === 255 ? 1 : 0), support.ink, permission) : null;
 }
 
-/**
- * Any draft, from any stage, keeps the product's own print seen through a see-through overlay
- * (docs/adr/0253-draft-adr-bannerprint-seller-banners-are-removed-only-as-a.md). A draft that changed it, or any draft under lettering too thin to read through, is
- * refused and never written, so the photo is held with the overlay intact rather than half removed.
- */
 export function guardProductPrint(attempt: Attempt, print: ThroughInkPrint | null): Attempt {
   if (!print || !attempt.draft) return attempt;
   const check = checkThroughInkPrint(print, attempt.draft);
@@ -148,8 +140,6 @@ async function classifyCatalogueRemoval({ directory, ground, support }: Removal,
   const { native, working, scene } = ground;
   const evidence = await readImageRgba(await developmentPath(join(directory, 'cohort-ink-evidence.png')), expectedInkSha256);
   if (evidence.width !== native.width || evidence.height !== native.height) throw new Error('Catalogue ink evidence grid differs from the source.');
-  // An opaque occluder can cover the very landmark the write fence protects.
-  // This atlas supplies classification evidence and is never used to render.
   const ink = Uint8Array.from({ length: native.width * native.height }, (_, i) => evidence.data[4 * i]!);
   const observation = removalMaskAtlas(scene.toPartAtlas(), 'planted-mark', native, working, ink);
   const { matte } = resolveRehearsalRemoval(observation.atlas, ground.near, native === working ? 'none' : 'preserve-hf', true);
@@ -229,7 +219,6 @@ export async function tryCleanPlate(id: string, { ground, support, atlas, matte 
 
 type CleanPlateInput = Parameters<typeof tryCleanPlate>[1];
 
-/** Registers, finishes and audits one returned plate. Shared by the synchronous call and the batch result. */
 export async function composeCleanPlate({ ground, support, atlas, matte }: CleanPlateInput, plan: CleanPlatePlan,
   reply: { readonly ok: boolean; readonly mimeType?: 'image/jpeg' | 'image/png'; readonly imageBase64?: string } | undefined,
   spend: unknown): Promise<Attempt> {
@@ -254,11 +243,9 @@ export async function composeCleanPlate({ ground, support, atlas, matte }: Clean
 export async function removeCatalogueClassCascade(input: string, output: string, census: string, artwork: string,
   image: string, spendCap?: string, options: { readonly paidBatch?: boolean; readonly batchRunner?: BatchJobRunner; readonly batchWaitMs?: number;
     readonly cleanPlateRoute?: CleanPlateRouteChoice;
-    /** With the quality choice on: every crop leaves through it. */
     readonly door?: (out: string) => Promise<CropDoor & { close(): Promise<void> }>; readonly quality?: RunQuality['record'] } = {}) {
   const route = options.cleanPlateRoute ?? 'auto';
   const cap = spendCap === undefined ? undefined : cleanPlateSpendCap(spendCap);
-  // A batch job leaves whole, so nothing could be asked before each photo.
   if (options.paidBatch && options.door) throw new Error(QUALITY_REFUSED.batch);
   if (options.paidBatch && cap === undefined) throw new Error('--paid-batch needs paid clean plates: remove --no-paid.');
   const [root, out, labels] = await Promise.all([developmentPath(input), developmentPath(output, true), developmentPath(census)]);
@@ -302,19 +289,15 @@ export async function removeCatalogueClassCascade(input: string, output: string,
 
   let sandbox: ReturnType<typeof startCatalogueWorker> | undefined;
   let ledger: SpendLedger | undefined;
-  // Ctrl-C or SIGTERM: forward to the batch child (which cancels the job) and let dispatch write its interrupted rows.
-  // Before dispatch there is nothing in flight, so exit at once.
   const interrupt = new AbortController();
   let dispatching = false;
   const onSignal = () => { interrupt.abort(); if (!dispatching) process.exit(130); };
   if (options.paidBatch) for (const name of ['SIGINT', 'SIGTERM'] as const) process.on(name, onSignal);
-  // Opt-in batch: the paid stage only queues a request; results are composed after the loop. Never reached by default.
   const batch = options.paidBatch && cap !== undefined
     ? new PaidBatch({ capMicros: cap, directory: out, runner: options.batchRunner ?? createAiKeysBatchRunner(),
       signal: interrupt.signal, ...(options.batchWaitMs === undefined ? {} : { maxWaitMs: options.batchWaitMs }) }) : undefined;
   const queued = new Set<string>();
   const quoteOf = new Map<string, number>();
-  // The route each queued plate was planned with: its reply is registered on that route's own crop, never re-decided.
   const routeOf = new Map<string, CleanPlateRoute>();
   try {
     for (const [id, { row, ink, feasibility }] of eligibility) {
@@ -367,7 +350,6 @@ export async function removeCatalogueClassCascade(input: string, output: string,
     if (batch && queued.size) {
       dispatching = true;
       const first = await batch.dispatch();
-      // Same one-retry-on-empty-reply rule as the synchronous path, as a second batch inside the same cap.
       const retried = new Map<string, PaidBatchOutcome>();
       if (!batch.stopped) {
         for (const [id, { row, ink }] of eligibility) {
@@ -401,7 +383,6 @@ export async function removeCatalogueClassCascade(input: string, output: string,
     }
   }
   const spent = batch?.snapshot() ?? ledger?.snapshot() ?? { capMicros: cap ?? 0, settledMicros: 0, openReservedMicros: 0, attempted: 0, stopped: false };
-  // A call that never left was held and given back; under the choice only what left counts.
   const spend = door ? { ...spent, attempted: spent.attempted - door.refusals.filter(reason => reason === 'missing-gemini-key').length } : spent;
   const maxPackedCharacters = sandbox?.maxPackedCharacters() ?? 0;
   const quality = options.quality && (door ? cropRecord(options.quality, door, spend, Object.values(cases).filter(row => row.reason === 'clean-plate-reservation-denied').length) : options.quality);
@@ -413,32 +394,20 @@ export async function removeCatalogueClassCascade(input: string, output: string,
     ...(batch?.job.jobName && batch.job.state !== 'succeeded' ? { pendingBatchJob: batch.job.jobName } : {}) };
 }
 
-/**
- * The plan a queued plate was sent with. Planning is deterministic, so replanning on the recorded route gives the same
- * crop; a plate whose route cannot be reproduced (the planner now chooses differently) has no plan and is not composed.
- */
 function planForRoute(removal: Pick<Removal, 'ground' | 'atlas' | 'support'>, route: CleanPlateRoute | undefined,
   reservedQuote?: number): CleanPlatePlan | undefined {
   const { native } = removal.ground;
   const plan = prepareCleanPlate(native, removal.atlas.limit, removal.support);
   if (!route) {
-    // The saved request is gone (a deleted or unreadable batch file). The ledger still holds what was reserved, and the
-    // two routes quote differently, so the route whose quote equals the reservation is the one that was sent.
     if (reservedQuote === undefined) return undefined;
     if (plan?.quote === reservedQuote) return plan;
     const envelope = prepareCleanPlate(native, removal.atlas.limit, { ...removal.support, route: 'envelope' });
     return envelope?.quote === reservedQuote ? envelope : undefined;
   }
   if (plan?.route === route) return plan;
-  // Sent as an envelope where today's planner would choose the hard mask (a batch from before it existed, or a forced run).
   return route === 'envelope' ? prepareCleanPlate(native, removal.atlas.limit, { ...removal.support, route }) : undefined;
 }
 
-/**
- * The route of each request in one submitted batch file, read from what was actually sent: a hard-mask request carries
- * the tagged base and mask (`imageMetadata`), an envelope request does not. Batches submitted before the hard mask
- * existed are therefore collected as envelopes.
- */
 async function savedBatchRoutes(out: string, round: number): Promise<Map<string, CleanPlateRoute>> {
   const routes = new Map<string, CleanPlateRoute>();
   const text = await readFile(join(out, round === 1 ? 'batch-requests.jsonl' : `batch-requests-${String(round)}.jsonl`), 'utf8').catch(() => '');
@@ -449,12 +418,10 @@ async function savedBatchRoutes(out: string, round: number): Promise<Map<string,
   return routes;
 }
 
-/** Folds one settled batch outcome into its case, through the same composition path as a synchronous plate. */
 async function applyBatchOutcome(out: string, row: MaskRow, ink: CohortInk, held: Decision, outcome: PaidBatchOutcome,
   spendEvidence: unknown, route: CleanPlateRoute | undefined, reservedQuote?: number): Promise<Decision> {
   let attempt: Attempt;
   if (outcome.fallback || !outcome.reply) {
-    // The on-device result stands. Never a synchronous paid call.
     attempt = { reason: outcome.fallback ?? 'clean-plate-batch-failed', evidence: spendEvidence };
   } else {
     const removal = await loadRemoval(out, row, ink);
@@ -471,7 +438,6 @@ async function applyBatchOutcome(out: string, row: MaskRow, ink: CohortInk, held
     return { status: 'completed', selected: 'clean-plate', feasibility: held.feasibility, attempts, candidateSha256: cleanPlateDigest(bytes) };
   }
   if (draft) {
-    // As the synchronous router does, a rejected plate draft replaces the on-device one for review.
     const bytes = encodePngBytes(draft);
     await writeFile(await developmentPath(join(directory, 'review.png'), true), bytes);
     return { ...held, reason: recorded.reason ?? 'shop-ready-review', attempts, candidateSha256: cleanPlateDigest(bytes) };
@@ -479,10 +445,6 @@ async function applyBatchOutcome(out: string, row: MaskRow, ink: CohortInk, held
   return { ...held, reason: recorded.reason ?? 'shop-ready-review', attempts };
 }
 
-/**
- * Polls pending batch jobs once, settles and composes the finished ones like the normal path, leaves the rest pending,
- * and republishes (the previous images and report are renamed aside, never deleted).
- */
 export async function collectCatalogueBatch(input: string, output: string, selector: string,
   options: { readonly batchRunner?: BatchJobRunner } = {}) {
   const [root, out] = await Promise.all([developmentPath(input), developmentPath(output)]);
@@ -526,7 +488,6 @@ export async function collectCatalogueBatch(input: string, output: string, selec
   const stamp = String(Date.now());
   await writeFile(join(out, 'cascade-routing.json'), JSON.stringify(routing) + '\n');
   await rename(join(out, 'images'), join(out, `images.superseded-${stamp}`));
-  // Publication writes into images/ and refuses a missing folder, so the emptied place gets a new one.
   await mkdir(join(out, 'images'));
   await rename(join(out, 'cohort-removal.json'), join(out, `cohort-removal.superseded-${stamp}.json`));
   const args = ['--input', root, '--out', out, '--class-cascade'];

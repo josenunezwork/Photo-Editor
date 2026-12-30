@@ -1,7 +1,3 @@
-/**
- * Command-line entry for `npm run catalogue:unmark`: removes a corner logo shared by at least three photos in a folder
- * and leaves every other pixel and every photo without the logo untouched.
- */
 import { exitCodes } from '../run/exitCodes';
 import { GOES_ON_HELP } from './folderPhotoFiles';
 import { message } from './storage';

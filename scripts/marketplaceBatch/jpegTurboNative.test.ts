@@ -1,13 +1,3 @@
-// The libjpeg-turbo add-on behind decodeJpegRgbaFast (jpegTurboNative.ts, native/jpeg-turbo-node). When it is built it
-// decodes first, and its RGBA equals the mozjpeg WASM decode byte for byte on every shape it accepts (4:2:0, 4:2:2,
-// 4:1:1, 4:4:4, RGB, grey, progressive, restart markers, odd sizes, pure white). Shapes where the two libraries differ
-// or where today's decoders refuse the file (4:4:0, arithmetic) and truncated files throw natively and get exactly the
-// WASM path's result. A missing or broken add-on means WASM. The add-on is built by build.sh into a temporary directory
-// that is removed afterwards (never the checkout's .tmp/native/, which would switch that checkout's CLI to native), or
-// taken from GIMPSHOP_JPEG_TURBO_TEST_ADDON when set; without clang plus libjpeg-turbo 3 (CI) the native cases are skipped
-// with a logged reason. Valid high-contrast content (1 px text and checkerboards, saturated colour edges, full-range noise
-// at q100), whose blocks exceed the SIMD IDCT's safe range, stays native through the C IDCT with WASM-identical bytes.
-// Corrupt files: jpegTurboNative.test.ts. Synthetic pixels only.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -28,11 +18,9 @@ import { JPEG_WASM_PACKAGE, activeJpegDecoder, decodeJpegRgbaFast, jpegDecodeBac
 const require = createRequire(import.meta.url);
 const ADDON_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../native/jpeg-turbo-node');
 
-/** The add-on this file tests: GIMPSHOP_JPEG_TURBO_TEST_ADDON, else a fresh build in a temporary directory (removed in afterAll). */
 let addonPath = process.env.GIMPSHOP_JPEG_TURBO_TEST_ADDON ?? '';
 const buildDir = addonPath ? null : mkdtempSync(join(tmpdir(), 'jpeg-turbo-test-'));
 
-/** Builds the add-on into the temporary directory when no prebuilt one is given; returns why it is unavailable, or null. */
 function ensureAddon(): string | null {
   if (buildDir) {
     addonPath = join(buildDir, 'turbo_decode.node');
@@ -54,7 +42,6 @@ const cjpegPath = (() => { const prefix = turboPrefix(); return prefix && exists
 if (!NATIVE) console.log('[jpegTurboNative] native cases skipped:', unavailable);
 if (NATIVE && !cjpegPath) console.log('[jpegTurboNative] cjpeg shapes skipped: no cjpeg beside libjpeg-turbo');
 
-/** Gradients, hard 8 px edges and a little deterministic noise: IDCT rounding and chroma upsampling both show. */
 function scene(width: number, height: number, channels: 1 | 3 | 4): Uint8Array {
   const out = new Uint8Array(width * height * channels);
   let seed = 12345;
@@ -77,7 +64,6 @@ function cjpeg(args: readonly string[], width: number, height: number, grey = fa
   return new Uint8Array(execFileSync(cjpegPath!, [...args], { input, maxBuffer: 1 << 28 }));
 }
 
-/** High-contrast RGBA: blocks whose coefficients leave the SIMD IDCT's safe range in valid encoder output. */
 function highContrast(kind: string, width: number, height: number): Uint8Array {
   const out = new Uint8Array(width * height * 4);
   let seed = 4242;
@@ -91,7 +77,6 @@ function highContrast(kind: string, width: number, height: number): Uint8Array {
       else if (kind === 'colour checker 2px') rgb = ((x >> 1) + (y >> 1)) % 2 ? [0, 255, 0] : [255, 0, 255];
       else if (kind === 'noise') rgb = [seed & 255, (seed >> 8) & 255, (seed >> 16) & 255];
       else {
-        // 'text Npx': strokes N px wide on an 8 px pitch with gaps, black on white, like small print.
         const n = Number(kind.slice(5, 6));
         const stroke = (x % 8) < n && ((y >> 2) % 3) !== 2 || ((y % 8) < n && (x % 16) < 11);
         rgb = stroke ? [0, 0, 0] : [255, 255, 255];
@@ -102,7 +87,6 @@ function highContrast(kind: string, width: number, height: number): Uint8Array {
   return out;
 }
 
-/** The same JPEG with the Al (point transform) of its first AC scan set to 1 and never refined: block smoothing applies. */
 function unrefinedAc(bytes: Uint8Array): Uint8Array {
   const out = bytes.slice();
   for (let i = 2; i + 4 < out.length;) {
@@ -220,7 +204,6 @@ describe.skipIf(!NATIVE)('decodeJpegRgbaFast with the libjpeg-turbo add-on built
       expect(Buffer.from(native.data).equals(Buffer.from(wasm.data)), name).toBe(true);
       expect(native.data.byteOffset === 0 && native.data.byteLength === native.data.buffer.byteLength, name).toBe(true);
       if (name.includes('white')) expect(native.data.every(v => v === 255), name).toBe(true);
-      // Both corrupt-data guards ran on this file (the add-on throws when either hook saw nothing).
       const direct = loadJpegTurboAddon()!.decode(bytes) as { guardedBlocks?: number; scans?: number };
       expect(direct.guardedBlocks! >= Math.ceil(wasm.width / 8) * Math.ceil(wasm.height / 8), name).toBe(true);
       expect(direct.scans! >= 1, name).toBe(true);
@@ -249,7 +232,6 @@ describe.skipIf(!NATIVE)('decodeJpegRgbaFast with the libjpeg-turbo add-on built
     console.log('[jpegTurboNative] high-contrast files native (all byte-identical):', names.length - notNative.length, 'of', names.length,
       '; files using the C IDCT:', filesWithCBlocks, '; C IDCT blocks:', cBlocks);
     expect(notNative).toEqual([]);
-    // The C IDCT really ran (these are the files the SIMD-only guard used to refuse).
     expect(filesWithCBlocks).toBeGreaterThanOrEqual(HIGH_CONTRAST_KINDS.length);
   });
 
@@ -271,7 +253,6 @@ describe.skipIf(!NATIVE)('decodeJpegRgbaFast with the libjpeg-turbo add-on built
       const native = decodeWith('default', bytes);
       expect(native.backend, name).toBe('wasm');
       expect(Buffer.from(native.data).equals(Buffer.from(wasm.data)), name).toBe(true);
-      // Why the refusal exists: the add-on itself, unguarded, decodes these with different pixels.
       const raw = (require(addonPath) as { decode(b: Uint8Array): { data: Uint8Array } }).decode(bytes);
       if (!Buffer.from(raw.data).equals(Buffer.from(wasm.data))) rawDiffers += 1;
     }
@@ -372,7 +353,6 @@ describe('jpegTurboNative.corrupt', () => {
     } catch { return null; }
   })();
 
-  /** Ramps plus deterministic noise, as interleaved RGB or grey samples. */
   function samples(width: number, height: number, channels: 1 | 3 | 4): Uint8Array {
     const out = new Uint8Array(width * height * channels);
     let seed = 7;
@@ -427,7 +407,6 @@ describe('jpegTurboNative.corrupt', () => {
     return run();
   }
 
-  /** The outcome as one comparable string: backend-independent pixels hash, or the thrown message. */
   function outcome(bytes: Uint8Array, mode: 'default' | 'wasm'): { key: string; backend: string } {
     try {
       const image = withDecoder(mode, () => decodeJpegRgbaFast(bytes));
@@ -439,7 +418,6 @@ describe('jpegTurboNative.corrupt', () => {
     }
   }
 
-  /** Deterministic mutations of one file: truncations, random byte values, shifted runs, single-bit scan flips, trailing junk. */
   function mutations(base: Uint8Array): Uint8Array[] {
     const out: Uint8Array[] = [];
     let seed = 99;
@@ -491,9 +469,7 @@ describe('jpegTurboNative.corrupt', () => {
         'refusals', JSON.stringify(Object.fromEntries(refusals)), seconds.toFixed(1) + ' s');
       expect(differences).toEqual([]);
       expect(nativeDecoded).toBeGreaterThan(total / 40);
-      // Corrupt coefficients between the SIMD and C limits decode natively through the C IDCT and still equal WASM.
       expect(cIdctFiles).toBeGreaterThan(0);
-      // Both new guards are exercised here, not just the warnings libjpeg already raised.
       expect(refusals.get('coefficients') ?? 0).toBeGreaterThan(0);
       if (cjpegPath) expect(refusals.get('extraneous') ?? 0).toBeGreaterThan(0);
     }, 60_000);

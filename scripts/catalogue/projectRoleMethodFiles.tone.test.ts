@@ -77,7 +77,6 @@ it('keeps the summary in run.json and a resume reuses it, including after a stop
   const run = JSON.parse(await readFile(join(out, 'run.json'), 'utf8'));
   expect(run.toneSet).toEqual(first.rows[0]!.setSummary);
   expect(await runProjectRoleMethodFiles({ method, input, out, resume: true })).toEqual(first);
-  // A stop right after run.json: no photo receipts yet, the next start recovers with the stored summary.
   for (const name of await readdir(out)) if (name !== 'run.json') await rm(join(out, name));
   expect(await runProjectRoleMethodFiles({ method, input, out, resume: true })).toEqual(first);
 });
@@ -85,7 +84,6 @@ it('keeps the summary in run.json and a resume reuses it, including after a stop
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const text = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 
-/** Writes a set-median run without a tone summary in run.json: one runProjectRoleBatch call per photo. */
 async function writeMainRun(ctx: Awaited<ReturnType<typeof setup>>, count = 3, code: string | undefined = ROLE_RUN_CODE_DIGEST) {
   const names = Object.keys(photos);
   await mkdir(ctx.out);

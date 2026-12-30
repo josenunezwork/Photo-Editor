@@ -1,4 +1,3 @@
-/** Projects the shared model contract and admits only bound, tool-free Antigravity CLI ACP turns. */
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { isRecord } from '@/lib/guards';
@@ -13,10 +12,8 @@ import { agyWirePreview } from './agyPreviewJpeg';
 import { repairAgyJsonText, type AgyJsonRepairKind } from './agyJsonRepair';
 import { generalImageModelInputParts, prepareGeneralImageModelContract, validateGeneralImageModelProposal } from './modelContract';
 
-/** Engine planner and critic default (owner, 2026-12-05): Gemini 4 Hydrogen at low effort. */
 export const AGY_CLI_DEFAULT_MODEL = 'gemini-4-hydrogen-low';
 
-/** Fixed JSON-RPC request IDs used by the single-turn ACP driver so admission can bind each step unambiguously. */
 export const AGY_ACP_ID_INITIALIZE = 1;
 export const AGY_ACP_ID_SESSION_NEW = 2;
 export const AGY_ACP_ID_SET_MODEL = 3;
@@ -26,7 +23,6 @@ export const AGY_ACP_ID_PROMPT = 6;
 const MAX_INPUT_BYTES = 12 * 1024 * 1024;
 const MAX_SCHEMA_BYTES = 65_536;
 const MAX_IMAGE_URL_CHARS = 8 * 1024 * 1024;
-/** Matches the protocol preview cap (maxAssets + 1 + maxInspections * maxInspectionViews) so 17-preview repair requests are not refused. */
 export const AGY_CLI_MAX_IMAGES = GENERAL_IMAGE_LIMITS.maxAssets + 1 + GENERAL_IMAGE_LIMITS.maxInspections * GENERAL_IMAGE_LIMITS.maxInspectionViews;
 const MAX_STREAM_BYTES = 4 * 1024 * 1024;
 const MAX_STREAM_LINES = 8192;
@@ -40,9 +36,7 @@ export interface AgyProjectedPreview {
   readonly metadata: string;
   readonly mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
   readonly data: string;
-  /** Cryptographic digest binding preview metadata, mimeType, and base64 bytes for warm-session deduplication. */
   readonly digest: string;
-  /** Cryptographic digest of image bytes and MIME type only, used to detect superseded images across turns. */
   readonly contentDigest: string;
 }
 
@@ -81,14 +75,12 @@ export function projectAgyRequest(request: GeneralImageModelRequest): AgyCliProj
     return projectAgyRequestWith(request, false);
   } catch (error) {
     if (!(error instanceof GeneralImageModelTurnError) || error.detail !== 'agy-cli:input-bound') throw error;
-    // Review crops travel lossless; a turn too large for the wire cap falls back to JPEG crops before it is refused.
     return projectAgyRequestWith(request, true);
   }
 }
 
 type AgyInputPart = ReturnType<typeof generalImageModelInputParts>[number];
 
-/** Index of the first preview whose metadata names role "source", or -1. */
 function sourcePreviewIndex(previews: readonly { readonly metadata: string }[]): number {
   return previews.findIndex(preview => {
     try {
@@ -100,12 +92,7 @@ function sourcePreviewIndex(previews: readonly { readonly metadata: string }[]):
   });
 }
 
-/**
- * Orders the instructions block among the input parts. Non-layer-program turns send no instructions block here, and
- * plan/repair/diff/point turns send it first, as before. Layer-program review (critic) turns carry round-specific review
- * text in it, so it moves, unchanged and whole, to just after the source preview image: consecutive critic turns then
- * share the schema, review metadata and source preview as a byte-identical prefix (es-criticorder).
- */
+// Layer-program review turns place round-specific instructions right after the source preview image so consecutive critic turns share a byte-identical prefix for prompt caching.
 function layerProgramPartOrder(
   request: GeneralImageModelRequest,
   instructions: string,
@@ -117,7 +104,6 @@ function layerProgramPartOrder(
   const instructionsPart = { text: instructions };
   const source = request.layerProgram.mode === 'review' ? sourcePreviewIndex(previews) : -1;
   if (source < 0) return [instructionsPart, metadata, ...inputParts];
-  // inputParts opens with each preview's metadata then its image, so the source image ends at 2 * source + 2.
   const split = 2 * source + 2;
   return [metadata, ...inputParts.slice(0, split), instructionsPart, ...inputParts.slice(split)];
 }
@@ -138,9 +124,6 @@ function projectAgyRequestWith(request: GeneralImageModelRequest, shrinkReviewCr
   let totalBytes = Buffer.byteLength(systemAppend) + extraText.reduce((bytes, part) => bytes + Buffer.byteLength(part), 0);
   let pendingPreviewMetadata: string | null = null;
   const [metadata, ...inputParts] = generalImageModelInputParts(contract);
-  // LayerProgram turns send the instructions (task-independent up to their per-photo hints) before the per-task plan
-  // metadata, so the bytes-identical prefix every turn shares (declarations, schema, instructions) is as long as it can be;
-  // review turns, whose instructions change per round, send them after the source preview instead.
   const parts = metadata ? layerProgramPartOrder(request, contract.instructions, contract.previews, metadata, inputParts) : inputParts;
   for (const part of parts) {
     if ('text' in part) {
@@ -188,13 +171,6 @@ function projectAgyRequestWith(request: GeneralImageModelRequest, shrinkReviewCr
   });
 }
 
-/**
- * Extracts subscription token usage from an ACP `session/prompt` result.
- * ACP reports uncached fresh input in `inputTokens` alongside `cachedReadTokens` and `cachedWriteTokens`
- * (`totalTokens = inputTokens + cachedReadTokens + cachedWriteTokens + outputTokens`), so the shared receipt
- * stores their sum as `inputTokens` to preserve the `cachedInputTokens + cacheWriteTokens <= inputTokens` invariant.
- * Subscription turns are not metered money, so real token counts are recorded without collapsing long turns to null.
- */
 export function agyCliModelUsage(rawUsage: unknown, _inputLimit?: number, _outputLimit?: number): GeneralImageModelUsage | null {
   if (!isRecord(rawUsage)) return null;
   const rawInput = rawUsage.inputTokens;
@@ -213,7 +189,6 @@ export function agyCliModelUsage(rawUsage: unknown, _inputLimit?: number, _outpu
   const out = output as number;
   const cached = cachedRead as number;
   const written = cachedWrite as number;
-  // Support both additive ACP accounting (observed on Gemini and Claude in agy) and inclusive inputTokens if ever reported.
   const inclusive = typeof totalTokens === 'number' && totalTokens === fresh + out && cached + written <= fresh;
   const inputTokens = inclusive ? fresh : fresh + cached + written;
   if (!Number.isSafeInteger(inputTokens) || cached + written > inputTokens) return null;
@@ -253,13 +228,10 @@ function soleBalancedObject(text: string): string | null {
     }
   }
   if (depth !== 0 || inString || found === null) return null;
-  // An object that is an element of a JSON array in the surrounding text is not a sole top-level object. A comma with
-  // no bracket in play ("Sure, {...}" or "{...}, hope that helps") is prose.
   if (unclosedBrackets(text.slice(0, start)) > 0 || closingBrackets(text.slice(start + found.length)) > 0) return null;
   return found;
 }
 
-/** Counts `[` still open at the end of `text`, ignoring brackets inside balanced double-quoted spans. */
 function unclosedBrackets(text: string): number {
   let open = 0;
   for (const char of text.replace(/"(?:[^"\\\n]|\\.)*"/g, '""')) {
@@ -269,7 +241,6 @@ function unclosedBrackets(text: string): number {
   return open;
 }
 
-/** Counts `]` in `text` that close nothing opened within it, ignoring brackets inside balanced double-quoted spans. */
 function closingBrackets(text: string): number {
   let open = 0;
   let closing = 0;
@@ -283,11 +254,6 @@ function closingBrackets(text: string): number {
   return closing;
 }
 
-/**
- * Extracts a single raw JSON object string: accepts a bare `{...}` object, one unambiguous ` ```json ` fenced block
- * (multi-line or written on one line, even with brief surrounding prose), or exactly one balanced top-level object with
- * prose around it; rejects multiple fenced blocks, unclosed fences, an object outside the fence, or competing objects.
- */
 export function extractAgyJsonText(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -325,12 +291,7 @@ export interface AgyCliStreamDiagnostic {
   readonly thoughtChunks: number;
   readonly thoughtTokens: number | null;
   readonly stopReason: string | null;
-  /**
-   * Set only when the reply parsed as JSON without a record `proposal` at its root: `host-wrapped` when the bare object,
-   * wrapped as `{"proposal": ...}`, passed the unchanged contract admission; `missing` when it did not.
-   */
   readonly proposalEnvelope?: 'host-wrapped' | 'missing';
-  /** Set only when the strict reader refused the reply text and a syntax-only repair produced the object that was checked. */
   readonly jsonRepairs?: readonly AgyJsonRepairKind[];
 }
 
@@ -339,7 +300,6 @@ export type AgyCliAdmission = Readonly<{
   error: GeneralImageModelTurnError | null;
   diagnostic: AgyCliStreamDiagnostic;
   usage: GeneralImageModelUsage | null;
-  /** How long the used-up quota lasts, from the notice that refused this turn and nothing else. */
   resetWaitMs?: number;
 }>;
 
@@ -359,18 +319,15 @@ const DEFAULT_EXPECTED_IDS: AgyAcpExpectedIds = Object.freeze({
   promptId: AGY_ACP_ID_PROMPT,
 });
 
-/** What an agy failure text names: a sign-in problem, a usage limit, or a used-up quota (a kind of usage limit). */
 export function classifyAgyFailureText(combinedDiag: string): Readonly<{ notSignedIn: boolean; usageLimited: boolean; quotaExhausted: boolean }> {
   // Match explicit auth failures only; bare "oauth" matches benign ACP initialize authMethods listings.
   const notSignedIn = /authentication required|not logged in|unauthenticated|failed to authenticate|oauth token|re-authenticate/i.test(combinedDiag);
   const usageLimited = /usage limit|rate limit|quota|resource_exhausted/i.test(combinedDiag);
-  // A per-minute or retry-in limit clears on its own; only a used-up quota is told apart from a rate limit.
   const quotaExhausted = usageLimited && /usage limit|quota/i.test(combinedDiag)
     && !/per[ _-]?minute|rate[ _-]?limit|try again in|retry in/i.test(combinedDiag);
   return { notSignedIn, usageLimited, quotaExhausted };
 }
 
-/** The refusal cause an agy failure classification names (auth, then used-up quota, then rate limit), or null. */
 export function agyRefusalCause(failure: Readonly<{ notSignedIn?: boolean; usageLimited?: boolean; quotaExhausted?: boolean }>): GeneralImageModelRefusalCause | null {
   return failure.notSignedIn ? 'provider-auth' : failure.quotaExhausted ? 'provider-quota' : failure.usageLimited ? 'provider-rate-limited' : null;
 }
@@ -385,21 +342,10 @@ export function agyResetWaitMs(text: string): number | null {
   return found ? Math.round((Number(found[1] ?? 0) * 3600 + Number(found[2] ?? 0) * 60 + Number(found[3])) * 1000) : null;
 }
 
-/** Longest reply text read as an agy refusal notice; a longer non-JSON reply is model output, not a service error. */
 const MAX_REFUSAL_NOTICE_BYTES = 2048;
-/**
- * agy's own service-notice prefixes: `AGY_ERROR`, or the warning sign agy prints before a quota or sign-in notice
- * (2026-12-10: "⚠ Individual quota reached. … Resets in 44h9m1s." as the whole reply of a turn with no usage). A reply
- * text is read as a refusal notice only when it starts with one of them.
- */
 const AGY_ERROR_NOTICE = /^\s*(?:AGY_ERROR\b|\u26A0)/u;
-/**
- * Suffix on a refusal's operator detail when the provider knows no model turn ran in that call: the first and only
- * dispatch met agy's own refusal (an AGY_ERROR notice or a prompt JSON-RPC error), not a deadline or inactivity.
- */
 export const AGY_REFUSED_BEFORE_ANY_TURN = ' [no-turn-ran]';
 
-/** Independently verifies the captured ACP JSON-RPC transcript and admits only tool-free, schema-valid proposals. */
 export function admitAgyStream(
   stdout: Uint8Array,
   request: GeneralImageModelRequest,
@@ -487,7 +433,6 @@ export function admitAgyStream(
       return refuse('stream-invalid');
     }
 
-    // Server-initiated permission request means the agent attempted a tool call.
     if (frame.method === 'session/request_permission') {
       permissionRequests += 1;
       continue;
@@ -529,7 +474,6 @@ export function admitAgyStream(
     }
 
     if (typeof frame.method === 'string') {
-      // Unknown server-to-client method calls are never granted.
       malformedEvents += 1;
       return refuse('stream-invalid');
     }
@@ -582,9 +526,7 @@ export function admitAgyStream(
   if (stopReason !== 'end_turn') return refuse('output-incomplete', 'output-incomplete');
 
   const messageText = messageParts.join('');
-  // agy can end a turn with its service error (a 429 quota notice, a sign-in prompt) as the reply text. Only a short,
-  // non-JSON, AGY_ERROR- or ⚠-prefixed reply from a turn that reported no usage is read as that notice; anything else (prose
-  // that merely mentions a quota included) stays the model's reply and keeps its JSON retry.
+  // agy can end a turn with a 429 quota or sign-in service error as the reply text with no usage; treat only short, non-JSON, AGY_ERROR- or ⚠-prefixed replies with null usage as service notices.
   const notice = () => usage === null && messageBytes <= MAX_REFUSAL_NOTICE_BYTES && AGY_ERROR_NOTICE.test(messageText)
     ? agyRefusalCause(classifyAgyFailureText(messageText))
     : null;
@@ -598,8 +540,6 @@ export function admitAgyStream(
     } catch { /* Read below as a notice or a mechanical defect. */ }
   }
   if (!strictParsed) {
-    // A service notice is a refusal with its cause and is never repaired; only then may a syntax-only repair read the
-    // text. A repaired object is checked by the same contract below, so a repair can change syntax, never the plan.
     const cause = notice();
     if (cause !== null) return refuse('binding-refused', 'invalid-json', cause, messageText);
     const repaired = AGY_ERROR_NOTICE.test(messageText) ? null : repairAgyJsonText(messageText);
@@ -616,8 +556,6 @@ export function admitAgyStream(
     if (!(error instanceof GeneralImageModelTurnError)) throw error;
     const missingEnvelope = error.reason === 'invalid-json' && (!isRecord(parsed) || !isRecord(parsed.proposal));
     if (!missingEnvelope) return Object.freeze({ proposal: null, error, diagnostic: buildDiagnostic('proposal-refused'), usage });
-    // A reply that is exactly the proposal object without its `{"proposal": ...}` envelope is admitted only when the
-    // wrapped value passes the unchanged contract; otherwise the original refusal stands and the provider may retry it.
     if (isRecord(parsed) && !Object.hasOwn(parsed, 'proposal') && typeof parsed.kind === 'string') {
       try {
         const proposal = validateGeneralImageModelProposal({ proposal: parsed }, request);

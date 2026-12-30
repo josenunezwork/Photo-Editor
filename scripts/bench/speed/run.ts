@@ -1,6 +1,3 @@
-// `npm run bench:speed`: seven wall-clock steps a person waits through, from a fixed photo set, printed as one
-// table plus `TOTAL <s>s (median)`, and a numeric JSON receipt under .tmp/bench/speed/. How to run it and what
-// each step's start and end events are: docs/agents/speed-benchmark.md.
 import { execFileSync } from 'node:child_process';
 import { get as httpGet } from 'node:http';
 import { get as httpsGet } from 'node:https';
@@ -31,14 +28,13 @@ function git(args: string[]): string | null {
   }
 }
 
-/** The development photos live git-ignored in the main checkout; worktrees reach them through the common git dir. */
 function defaultFolder(): string {
   const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir']);
   const checkout = common ? dirname(common) : repoRoot;
   return join(checkout, 'tests/fixtures/photos/smb/mailboxes');
 }
 
-/** node:http, not fetch: undici refuses port 4190 (on the WHATWG bad-port list). */
+// Use node:http, not fetch: undici rejects port 4190 (WHATWG bad-port list).
 async function previewCommit(url: string): Promise<string | null> {
   const target = new URL('/__meta.json', url);
   const getter = target.protocol === 'https:' ? httpsGet : httpGet;
@@ -64,7 +60,6 @@ function machineInfo(): MachineInfo {
   return { platform: platform(), release: release(), arch: arch(), cpuModel: cpuList[0]?.model ?? 'unknown', cpuCount: cpuList.length, memoryGiB: Math.round(totalmem() / 2 ** 30) };
 }
 
-/** Maps repo .ts hot spots from transformed lines back to the source line that defines the function. */
 async function toSourceLines(spots: readonly HotSpot[]): Promise<HotSpot[]> {
   return Promise.all(spots.map(async spot => {
     const match = /^((?:src|scripts|tests)\/.+\.tsx?):\d+$/u.exec(spot.location);
@@ -82,7 +77,6 @@ async function summarizeProfiles(step: SpeedStep, profiles: CpuProfile[]): Promi
 async function main(): Promise<void> {
   const options = parseSpeedBenchArgs(process.argv.slice(2));
   const startedAt = new Date();
-  // A run of only the Ask step reads no photo folder: it opens a synthetic photo.
   const wantPhotos = options.steps.some(step => PHOTO_STEPS.includes(step));
   const folder = wantPhotos ? refuseHeldOutPath(options.folder ?? defaultFolder(), 'folder') : null;
   const names = !wantPhotos ? [] : options.list ? parseListFile(await readFile(refuseHeldOutPath(options.list, 'list'), 'utf8')) : defaultPhotoNames(smbMailboxPhotoNames);

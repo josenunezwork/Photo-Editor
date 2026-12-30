@@ -18,7 +18,6 @@ const criteria: Readonly<Record<string, string>> = {
 };
 
 const trialTypes = Object.keys(criteria).sort();
-// The replay report records which trial changes met the development agreement and pass-rate criteria.
 const retainedTypes = ['cleanup quality', 'color change', 'color coverage', 'outside preservation', 'tone change'];
 
 export function clarifiedCheckTypes(version: ClarifiedRubricVersion): readonly string[] {
@@ -32,7 +31,6 @@ export function hasClarifiedCheck(task: EvalTaskDefinition, version: ClarifiedRu
 
 function nativeReviewBoxes(input: JudgeInput, types: readonly string[]): readonly EvalCropBox[] {
   const { task, source } = input;
-  // Source coordinates transfer through resizing. Reframing can move the subject to a different place.
   if (['catalogue', 'framing', 'straighten'].includes(task.category)) return [];
   const preservation = task.preservationCrops ?? [];
   const editFirst = task.rubric.some(check => {

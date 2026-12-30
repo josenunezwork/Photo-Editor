@@ -25,7 +25,6 @@ it.concurrent('runs text estimation only by explicit opt-in and copies unlabelle
   const args = ['node_modules/vite-node/vite-node.mjs', cli, '--input', input, '--out', out];
   const flags = ['--text-census', census, '--text-artwork', 'example-text'];
   try {
-    // The refusal exits before reading input, so its cold start overlaps the Python fixture preparation.
     await Promise.all([
       execute(resolveIsolatedPython(), ['-B', pythonTests, '--prepare', base], { timeout: 15_000, env }),
       expect(execute(process.execPath, [...args, ...flags], { env })).rejects.toThrow('requires --remove-shared-overlay'),

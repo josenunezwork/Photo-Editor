@@ -4,23 +4,17 @@
  */
 export type OldKind = 'fine scratches' | 'deep scratches' | 'fold' | 'water stain' | 'faded' | 'torn' | 'album page' | 'grain' | 'mixed' | 'nothing wrong';
 export type OldHalf = 'work' | 'count';
-/** Left, top, right, bottom as shares of the photo. */
 export type OldBox = readonly [number, number, number, number];
 export interface OldCase {
   readonly key: string;
   readonly half: OldHalf;
   readonly photo: string;
   readonly kind: OldKind;
-  /** Long edge in pixels, for a scan at 24 megapixels. */
   readonly long: number | null;
-  /** A black and white print. */
   readonly mono: boolean;
-  /** Thin light things that belong to the photo: a caption in white ink, a wire across the picture. */
   readonly own: 'caption' | 'wire' | null;
-  /** Where a deep scratch goes through: a face, a hand, the horizon. */
   readonly through: OldBox;
   readonly seed: number;
-  /** Who draws the scratches, hairs and dust: 1 as in the first rounds, 2 curved, broken, soft and dark ones too. */
   readonly hand: 1 | 2;
 }
 
@@ -33,11 +27,6 @@ const LARGE = 6000;
 
 interface Round { readonly half: OldHalf; readonly damaged: Readonly<Partial<Record<OldKind, string>>>; readonly good: string }
 
-/**
- * Kind, then the photos: `+` is a scan of 24 megapixels, `*` a black and white print. Of the good ones, with hair, fur, weave,
- * reflections, a plant, railings, spokes, a cable and a net, nothing is damage. `~` is damage drawn by the second hand. A round is
- * counted until its pictures were looked at. No kind of damage meets a photo twice, but a photo may come back with another kind.
- */
 const ROUNDS: readonly Round[] = [{
   half: 'work', good: 'portrait-curls+ city-rain candle-fur cat-basket* green-sofa/caption', damaged: {
     'fine scratches': 'portrait-curls+ skin/man-dark-skin* alpine-lake cat-cushion brunch+',

@@ -1,11 +1,9 @@
-/** Generated scenes and selections for the Content-Aware Fill benchmark. No photo is read here. */
 import { mulberry32 } from '@/lib/patchMatch';
 
 export interface FillCase {
   readonly name: string;
   readonly width: number;
   readonly height: number;
-  /** Whether a photo pixel is selected. */
   readonly selected: (x: number, y: number) => boolean;
 }
 
@@ -20,13 +18,11 @@ export const FILL_CASES: readonly FillCase[] = [
   { name: 'half48', width: 8000, height: 6000, selected: box(1170, 880, 6830, 5120) },
   { name: 'thin', width: 4000, height: 3000, selected: (x, y) => x > 150 && x < 3850 && Math.abs(y - 1500 - 900 * Math.sin(x / 900)) < 8 },
   { name: 'stripes', width: 4000, height: 3000, selected: (x, y) => x >= 200 && x < 3800 && y >= 200 && y < 2800 && (y - 200) % 110 < 20 },
-  /** Small enough for the search that tries every source, which takes over half an hour on `stripes`. */
   { name: 'stripes2', width: 1500, height: 1100, selected: (x, y) => x >= 80 && x < 1420 && y >= 80 && y < 1020 && (y - 80) % 110 < 20 },
   { name: 'wires', width: 2400, height: 1800, selected: (x, y) => x > 100 && x < 2300 && (Math.abs(y - 500 - 0.35 * x) < 6 || Math.abs(y - 1500 + 0.45 * x) < 9) },
   { name: 'bands', width: 4000, height: 3000, selected: (x, y) => x >= 100 && x < 3900 && y >= 60 && y < 2940 && (y - 60) % 240 < 150 },
 ];
 
-/** Product-style picture: a graded backdrop, a woven cloth, boards with straight joins, and two boxed goods. */
 export function drawScene(width: number, height: number): Uint8ClampedArray {
   const random = mulberry32(11);
   const data = new Uint8ClampedArray(width * height * 4);

@@ -47,7 +47,6 @@ const JUDGE_RESPONSE_SCHEMA = {
     },
   },
 };
-// Gemini's response format uses uppercase type names. Codex requires closed JSON Schema objects.
 const GEMINI_JUDGE_RESPONSE_SCHEMA: unknown = JSON.parse(JSON.stringify(JUDGE_RESPONSE_SCHEMA, (key, value: unknown) => {
   if (key === 'additionalProperties') return undefined;
   return key === 'type' && typeof value === 'string' ? value.toUpperCase() : value;
@@ -196,7 +195,6 @@ export function failedJudgeVerdict(task: EvalTaskDefinition, message: string) {
   };
 }
 
-/** Runs one subscription-funded judgement in the shared isolated CLI runner. */
 export async function runCodexCliJudge(input: JudgeInput): Promise<JudgeResult> {
   const start = Date.now();
   const signal = judgeSignal(input.signal);
@@ -319,7 +317,6 @@ function prepareGeminiJudgeRequest(input: JudgeInput) {
   return { body, crops: evidence.crops };
 }
 
-/** Evaluates one result with Gemini, reserving and settling token costs against the bench budget. */
 export async function runMultimodalJudge(input: JudgeInput & {
   readonly budgetTaskRunId?: string;
   readonly budget: EvalBudgetTracker;

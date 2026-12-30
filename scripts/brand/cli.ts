@@ -1,7 +1,3 @@
-// npm run brand                     the name and the logo of src/lib/brand.ts and brandDrawing.ts, everywhere they are copied to
-// npm run brand -- --words          the name only; the icons stay
-// npm run brand -- --check          changes nothing; exit 1 when a copied name is stale
-// npm run brand -- --docs "Old Name" "Old short name" [--write]     README and help pages; without --write it lists the places
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +33,6 @@ if (flags.has('--docs')) {
       for (const file of await writeIcons(root)) console.log(`${file}: drawn`);
       writeFileSync(join(root, 'index.html'), withInlineIcon(read('index.html')));
     }
-    // Draws public/og-image.jpg from the svg, which shows the logo, the name and its line.
     if (stale.length || !flags.has('--words')) await import('../render-og-image');
   }
 }

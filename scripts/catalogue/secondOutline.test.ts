@@ -24,7 +24,6 @@ const row = (source: string, failures: string[], route: string | null = 'smooth-
   ...(route ? { execution: { subjectAdmission: { route } } } : {}), ...more });
 
 const NAMES = ['a.png', 'b.png', 'c.png'];
-/** `a` is released by Prepare. `b` and `c` are held by both stages, without an outline; Prepare left a draft of each. */
 async function shop() {
   await mkdir('.tmp', { recursive: true });
   const root = resolve(await mkdtemp('.tmp/second-outline-test-')); roots.push(root);
@@ -44,12 +43,10 @@ async function shop() {
     sourceImage: name, listingId: name, imageId: name, status: name === 'a.png' ? 'prepared' as const : 'held' as const, complete: true, approvedForRelease: name === 'a.png',
     sourceSha256: sha.get(name)!, outputs: [await picture(join(out, 'prepared'), name, 'prepared ' + name)],
     exceptions: name === 'a.png' ? [] : [{ reason: 'segmentation:fail', blocking: true }] }))));
-  /** With an outline Method finishes `b` and refuses `c`; without one it finishes neither. */
   const method = vi.fn(async (options: MethodRunOptions): Promise<MethodRunRow[]> => Promise.all(options.sources!.map(async (source): Promise<MethodRunRow> => {
     const held = row(source, ['not-separated'], 'smooth-backdrop', { sourceSha256: sha.get(source)! });
     if (!options.mattes) return held;
     if (source === 'c.png') return { ...held, failures: ['supplied-matte: split-subject'] };
-    // As Method does when it makes drafts only: a photo that passes is held for the reason it was given.
     return { ...held, failures: [options.draftsOnly!], outputs: [{ ...await picture(options.out, source, `second ${options.mattes.split('/').at(-2)} ${source}`), verified: true }] };
   })).then(async rows => { if (options.mattes) await mkdir(options.out, { recursive: true }).then(() => writeFile(join(options.out, 'receipt.json'), JSON.stringify({ rows }))); return rows; }));
   return { root, input, out, prepare, method, photo, sha };
@@ -94,7 +91,6 @@ describe('a second outline in a release', () => {
     expect(await readFile(join(out, draft!.outputs[0]!.path), 'utf8')).toMatch(/^second \w+ b\.png$/u);
     expect({ ...report, rows: 0, secondOutline: 0 }).toEqual({ ...plain, rows: 0, secondOutline: 0 });
     expect(report.secondOutline).toMatchObject({ asked: 2, shown: 1, photos: [{ source: 'b.png', status: 'shown' }, { source: 'c.png', status: 'not-used', reason: 'supplied-matte: split-subject' }] });
-    // The second pass gets the outline at the photo's size, by the photo's digest, after the model has gone.
     const second = method.mock.calls.at(-1)![0];
     expect(second.sources).toEqual(['b.png', 'c.png']);
     const files = await readdir(second.mattes!);
@@ -136,9 +132,7 @@ describe('a second outline in a release', () => {
     const without = await runCatalogueRelease({ input, out }, base);
     expect(without.rows[1]).toEqual({ ...shown, draft });
     expect(await packaged('two')).toBe(2);
-    // By its bytes: the photo may have another name by now.
     expect([...await acceptedSecondOutlines(out, [{ source: 'renamed.png', sourceSha256: shown.sourceSha256 }], () => true)].map(([source, { model }]) => [source, model])).toEqual([['renamed.png', 'test-model']]);
-    // While the answers cannot be read nothing counts as finished, so the picture is back as soon as they can be.
     const answers = await readFile(join(out, 'review-decisions.json')); await writeFile(join(out, 'review-decisions.json'), '{');
     await photo('c.png', 99); await runCatalogueRelease({ input, out }, base);
     await writeFile(join(out, 'review-decisions.json'), answers);
@@ -167,7 +161,6 @@ describe('a second outline in a release', () => {
     expect(report.rows[1]).not.toHaveProperty('secondOutline');
     expect(report.secondOutline?.photos.map(item => item.source)).toEqual(['c.png']);
     await rm(out, { recursive: true });
-    // One that passed Method's checks is a held draft too: it stays, and the row names only the paid outline.
     const passed = await runCatalogueRelease({ input, out, paidOutlineCapMicros: 1 }, { ...paid,
       method: async options => (await paid.method(options)).map(item => item.failures[0] === 'halo' && item.outputs.length ? { ...item, status: 'written', failures: [] } : item) });
     expect(passed.rows[1]).toMatchObject({ status: 'held', paidOutline: true, draft: { stage: 'outline' } });
@@ -211,7 +204,6 @@ describe('a second outline in a release', () => {
   it('runs only the second try when a model is set up after a finished release, reuses its outlines, and goes back without it', async () => {
     const { input, out, prepare, method, photo } = await shop(), { model, outline } = maker(); quiet();
     const base = { prepare, method, engine: async () => 'engine' };
-    // Method's first pass is kept through its journal, which these stand-ins do not write: count the second passes only.
     const seconds = () => method.mock.calls.filter(([options]) => options.mattes).length;
     const plain = await runCatalogueRelease({ input, out }, base);
     const first = await runCatalogueRelease({ input, out }, { ...base, secondOutlines: async () => [model] });
@@ -219,11 +211,9 @@ describe('a second outline in a release', () => {
     const calls = prepare.mock.calls.length;
     expect(await runCatalogueRelease({ input, out }, { ...base, secondOutlines: async () => [model] })).toEqual(first);
     expect([prepare.mock.calls.length, seconds()]).toEqual([calls, 1]);
-    // Another photo in the folder: a new second pass beside the old one, with the outlines already made.
     await photo('c.png', 99);
     const changed = await runCatalogueRelease({ input, out }, { ...base, secondOutlines: async () => [model] });
     expect(changed.secondOutline?.shown).toBe(1); expect(outline).toHaveBeenCalledTimes(3);
-    // A saved outline that is not the one on record is made again.
     const place = join(out, 'second-outline', (await readdir(join(out, 'second-outline')))[0]!, 'outlines');
     for (const name of await readdir(place)) await writeFile(join(place, name), 'damaged');
     await photo('a.png', 5); await runCatalogueRelease({ input, out }, { ...base, secondOutlines: async () => [model] });
@@ -275,7 +265,6 @@ describe('second outline runs', () => {
     const report = JSON.parse(await readFile(join(out, 'second-outline.json'), 'utf8')) as { verdict: string; pictures: { outputs: { path: string }[] }[] };
     expect(report.verdict).toBe('look');
     expect(await readFile(join(out, report.pictures[0]!.outputs[0]!.path), 'utf8')).toMatch(/^second \w+ b\.png$/u);
-    // Anything the run itself compares before it goes on is in run.json: another one gets another folder.
     await writeFile(join(out, 'run.json'), 'two');
     await secondOutlineForMethodRun(options, { rows }, { models: [model], runMethod: run });
     expect(new Set(method.mock.calls.map(([call]) => call.out)).size).toBe(2);

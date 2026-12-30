@@ -3,26 +3,18 @@
  * for help first. The answer is known beforehand, because the fault is put into a straight photo by arithmetic.
  */
 export type Half = 'work' | 'count';
-/** The first two lists are work material since 27 December; the third is only counted at the end. */
 type List = 'first' | 'second' | 'sealed';
 export type Kind = 'turned' | 'leave it' | 'falling lines' | 'bent' | 'page';
-/** `auto` is the button in the Crop bar, `page` the window Clean Up a Page; anything else is said to Ask. */
 export type Road = 'auto' | 'page' | Readonly<{ say: string }>;
 export interface PageCase {
-  /** What is printed on it: lines of text, or this photo with a white rim. */
   readonly print: 'text' | string;
-  /** Width over height. */
   readonly shape: number;
-  /** The camera in degrees: from below or above, from the side, and turned. */
   readonly pitch: number; readonly yaw: number; readonly turn: number;
-  /** How far away it lies, in its own long sides. */
   readonly far: number;
 }
-/** All angles in degrees, positive clockwise. */
 export interface Fault { readonly turn?: number; readonly pitch?: number; readonly yaw?: number; readonly bend?: number; readonly page?: PageCase }
 export interface Case { readonly photo: string; readonly half: Half; readonly kind: Kind; readonly road: Road; readonly fault: Fault; readonly large: boolean; readonly own: number }
 
-/** How far each photo leans by itself, measured along its horizon, table edge, window or the axis of a vessel. */
 const OWN: Readonly<Record<string, number>> = {
   'beach-dog': 0.36, 'seaside-1960s': 0.3, 'cat-sneaker': 0.15, 'desk-lamp3': -0.13, 'steel-bottle': -0.25, 'ribbed-vase': -0.1, 'cat-mug': 0.08,
   'clay-mug': 0.08, 'cat-vase': 0.54, sneaker: -0.2, 'new-sneaker': -0.2, 'city-rain': -0.3, 'woman-dark-skin': -0.55,
@@ -30,7 +22,6 @@ const OWN: Readonly<Record<string, number>> = {
 };
 const say = (words: string): Road => ({ say: words });
 
-/** Near twins (the desk lamps, the two boxes, the mugs) stay in one half. */
 const TURNED: Readonly<Record<List, readonly (readonly [string, number, Road])[]>> = {
   first: [
     ['beach-dog', 2.4, 'auto'], ['desk-lamp', -3.5, say('straighten it')], ['desk-lamp2', 1.3, 'auto'], ['desk-lamp3', 6.5, 'auto'], ['linen-lamp', -1.8, 'auto'],
@@ -52,7 +43,6 @@ const LEAVE: Readonly<Record<List, readonly string[]>> = {
   second: ['watch-desk', 'cat-cushion', 'man-dark-skin', 'portrait-curls', 'green-mug'],
   sealed: ['bath-bottle', 'blue-candle', 'candle-amber', 'cat-basket', 'cream-headphones', 'cat-bowl', 'knit-sneaker', 'navy-backpack', 'portrait-day', 'mug-spoon'],
 };
-/** Pitch, yaw, road, and for some a turn on top. */
 const FALLING: Readonly<Record<List, readonly (readonly [string, number, number, Road, number?])[]>> = {
   first: [
     ['woman-dark-skin', 14, 0, 'auto'], ['woman-dark-skin', -9, 0, say('make the vertical lines straight')], ['sneaker', -12, 0, say('fix the perspective')],
@@ -62,7 +52,6 @@ const FALLING: Readonly<Record<List, readonly (readonly [string, number, number,
     ['green-sofa', 12, 0, 'auto'], ['green-sofa', -8, 0, say('fix the perspective')], ['city-rain', 14, 0, say('the building leans')],
     ['city-rain', 8, 0, say('straighten the buildings')], ['green-sofa', 0, 12, say('fix the perspective')],
   ],
-  // Few of the other photos have uprights: two rooms known from above come again with a turn and a tip together.
   sealed: [['old-print', 11, 0, 'auto'], ['green-sofa', 10, 0, 'auto', 3], ['city-rain', 11, 0, say('the building leans'), -2.5], ['green-sofa', -9, 0, 'auto', -2]],
 };
 const BENT: Readonly<Record<List, readonly (readonly [string, number, Road])[]>> = {

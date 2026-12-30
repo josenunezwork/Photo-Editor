@@ -1,15 +1,13 @@
 import type { HandPhoto } from '@/lib/hand/snapPath';
 import type { Damage, Place } from './handCases';
 
-/** The damage of `handCases.ts`, done by program, so that the photo as it was is the known answer. */
-export interface Damaged { readonly truth: HandPhoto; readonly photo: HandPhoto; /** What `{hex}` in the wish stands for. */ readonly hex?: string }
+export interface Damaged { readonly truth: HandPhoto; readonly photo: HandPhoto; readonly hex?: string }
 
 const TO_LINEAR = Float32Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
 const toByte = (v: number): number => { const c = Math.min(1, Math.max(0, v)); return 255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055); };
 const smooth = (v: number): number => { const t = Math.min(1, Math.max(0, v)); return t * t * (3 - 2 * t); };
 const copyOf = (photo: HandPhoto): HandPhoto => ({ width: photo.width, height: photo.height, data: new Uint8ClampedArray(photo.data) });
 
-/** Catmull-Rom, so that a photo made larger keeps its edges. */
 export function enlarged(photo: HandPhoto, long: number): HandPhoto {
   const factor = long / Math.max(photo.width, photo.height), width = Math.round(photo.width * factor), height = Math.round(photo.height * factor);
   const weights = (size: number, from: number) => Array.from({ length: size }, (_, i) => {
@@ -34,7 +32,6 @@ export function enlarged(photo: HandPhoto, long: number): HandPhoto {
   return { width, height, data };
 }
 
-/** A curve through the places, in pixels, a point about every pixel, each with its share of the way. */
 function curve(places: readonly Place[], width: number, height: number): { x: number; y: number; share: number }[] {
   const p = places.map(([x, y]) => ({ x: x * width, y: y * height })), out: { x: number; y: number; share: number }[] = [];
   for (let i = 0; i + 1 < p.length; i += 1) {
@@ -45,7 +42,6 @@ function curve(places: readonly Place[], width: number, height: number): { x: nu
   return out.map((q, i) => ({ ...q, share: i / out.length }));
 }
 
-/** Calls `each` with every pixel near the curve, its distance from it, and the share of the way there. */
 function along(photo: HandPhoto, way: readonly { x: number; y: number; share: number }[], reach: number, each: (at: number, distance: number, share: number, above: number) => void): void {
   const near = new Map<number, number>();
   way.forEach((q, i) => {
@@ -57,7 +53,6 @@ function along(photo: HandPhoto, way: readonly { x: number; y: number; share: nu
   for (const [at, i] of near) { const q = way[i]!, x = at % photo.width, y = Math.floor(at / photo.width); each(at, Math.hypot(x - q.x, y - q.y), q.share, q.y - y); }
 }
 
-/** How far inside an outline (positive) each pixel of a small picture lies, in shares of the longer side, read back at any pixel of the photo. */
 function insideOf(outline: readonly Place[], photo: HandPhoto): (x: number, y: number) => number {
   const long = Math.max(photo.width, photo.height), step = Math.max(1, long / 1000), w = Math.ceil(photo.width / step) + 2, h = Math.ceil(photo.height / step) + 2, p = outline.map(([x, y]) => ({ x: x * photo.width, y: y * photo.height })), map = new Float32Array(w * h);
   for (let j = 0; j < h; j += 1) for (let i = 0; i < w; i += 1) {
@@ -76,7 +71,6 @@ function insideOf(outline: readonly Place[], photo: HandPhoto): (x: number, y: n
   };
 }
 
-/** A round place with an uneven rim, always the same one. */
 const blob = (at: Place, radius: number, photo: HandPhoto) => (x: number, y: number): number => {
   const long = Math.max(photo.width, photo.height), dx = x - at[0] * photo.width, dy = y - at[1] * photo.height, a = Math.atan2(dy, dx);
   return radius * (1 + 0.16 * Math.sin(3 * a + 1) + 0.08 * Math.sin(5 * a + 4) + 0.05 * Math.sin(9 * a)) - Math.hypot(dx, dy) / long;
@@ -91,20 +85,17 @@ function relight({ data }: HandPhoto, at: number, light: (linear: number, channe
 const lightOf = (d: ArrayLike<number>, at: number): number => 0.2126 * TO_LINEAR[d[at]!]! + 0.7152 * TO_LINEAR[d[at + 1]!]! + 0.0722 * TO_LINEAR[d[at + 2]!]!;
 const gray = (photo: HandPhoto, at: number, share: number): void => { const y = lightOf(photo.data, at); relight(photo, at, (v) => v + (y - v) * share); };
 
-/** Two numbers that say which color a pixel has, whatever light falls on it. */
 function hueOf(d: ArrayLike<number>, at: number): readonly [number, number] {
   const r = TO_LINEAR[d[at]!]! + 0.004, g = TO_LINEAR[d[at + 1]!]! + 0.004, b = TO_LINEAR[d[at + 2]!]! + 0.004;
   return [Math.log(r / g), Math.log(b / g)];
 }
 
-/** Takes the shadow off an even backdrop: what is darker than the smooth surface through the rest is lifted to it, its grain stays. */
 function withoutShadow(photo: HandPhoto, outline: readonly Place[], thing: readonly Place[]): HandPhoto {
   const out = copyOf(photo), step = Math.max(2, Math.round(Math.max(photo.width, photo.height) / 500)), inShade = insideOf(outline, photo), inThing = insideOf(thing, photo), w = Math.floor(photo.width / step), h = Math.floor(photo.height / step);
   const terms = (x: number, y: number) => { const u = x / photo.width - 0.5, v = y / photo.height - 0.5; return [1, u, v, u * u, u * v, v * v, u ** 3, u * u * v, u * v * v, v ** 3]; };
   const surfaces = [0, 1, 2].map((c) => {
     const small = new Float32Array(w * h);
     for (let j = 0; j < h; j += 1) for (let i = 0; i < w; i += 1) { let sum = 0; for (let k = 0; k < step * step; k += 1) sum += TO_LINEAR[photo.data[((j * step + Math.floor(k / step)) * photo.width + i * step + k % step) * 4 + c]!]!; small[j * w + i] = Math.log(sum / step / step + 1e-4); }
-    // The rim of the photo begins the surface; what fits it joins, what is darker (shadow) or another thing stays out.
     let fit: number[] = [];
     for (let round = 0; round < 6; round += 1) {
       const A = Array.from({ length: 10 }, () => new Array<number>(11).fill(0));
@@ -129,7 +120,6 @@ function withoutShadow(photo: HandPhoto, outline: readonly Place[], thing: reado
       for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) { const value = lift[(j + dj) * w + i + di]!, weight = value < 0 ? 0 : (di ? u - i : 1 - u + i) * (dj ? v - j : 1 - v + j); sum += value * weight; all += weight; }
       return all > 0.01 ? Math.exp(share * sum / all) : 1;
     });
-    // Nothing gets lighter than the ground itself: a rim of the thing that the outline missed would shine.
     relight(out, at, (value, c) => Math.max(value, Math.min(value * gains[c]!, 1.12 * Math.exp(surfaces[c]!.level(x, y)))));
   });
   return out;

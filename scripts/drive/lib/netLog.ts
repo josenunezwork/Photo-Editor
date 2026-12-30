@@ -6,15 +6,13 @@ import { createInterface } from 'node:readline';
 
 import { isLocalRequestUrl } from './guards';
 
-/** How Chromium writes an absent initiator. An opaque one (a sandboxed frame) reads "null" and is a page's. */
+// Chromium logs an absent initiator as 'not an origin'; 'null' is an opaque sandboxed-frame origin belonging to a page.
 const NO_INITIATOR = 'not an origin';
 
 export interface NetLogAsk {
-  /** As logged, query included: reduce it to host and path before recording it. */
   readonly url: string;
   readonly by: 'browser' | 'page';
   readonly type: 'request' | 'navigation' | 'preconnect';
-  /** Origin that asked; null when the log gives none. */
   readonly initiator: string | null;
 }
 
@@ -24,7 +22,6 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
-/** One request start, or one preconnect a local page caused; null for anything else. */
 function askOf(name: string, params: Readonly<Record<string, unknown>>): NetLogAsk | null {
   if (name === 'URL_REQUEST_START_JOB') {
     const url = text(params.url);
@@ -36,7 +33,6 @@ function askOf(name: string, params: Readonly<Record<string, unknown>>): NetLogA
     return { url, by, type: navigation ? 'navigation' : 'request', initiator: initiator === NO_INITIATOR || initiator === '' ? null : initiator };
   }
   if (name === 'TCP_CLIENT_SOCKET_POOL_REQUESTED_SOCKETS') {
-    // "https://host <http://127.0.0.1 same_site>": the target, then the site of the page that asked.
     const group = /(https?:\/\/\S+) <(https?:\/\/[^\s>]+)/u.exec(text(params.group_id));
     if (!group || isLocalRequestUrl(group[1]!) || !isLocalRequestUrl(group[2]!)) return null;
     return { url: group[1]!, by: 'page', type: 'preconnect', initiator: group[2]! };
@@ -44,7 +40,6 @@ function askOf(name: string, params: Readonly<Record<string, unknown>>): NetLogA
   return null;
 }
 
-/** Outside requests in a net log's lines. Chromium writes one event a line, so a log cut short still reads. */
 export async function parseNetLog(lines: AsyncIterable<string> | Iterable<string>): Promise<NetLogAsk[]> {
   let names: ReadonlyMap<number, string> | null = null;
   const asks: NetLogAsk[] = [];

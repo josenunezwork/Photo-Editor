@@ -1,4 +1,3 @@
-// Internal arm lifecycle for runInterleavedAb.ts. Each arm owns its checkout, worker, port and scratch directory.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
@@ -54,7 +53,6 @@ export async function verifyArmPacking(revision: string, stamp: string | null, p
   if (!files.length || new Set(files).size !== files.length || files.some(file => !/^[\w-]+\.py$/.test(file))) {
     throw new Error('Invalid arm host Python file list.');
   }
-  // The arm supplies its packer file set. Git supplies the bytes independently of the running worker.
   const expected = Object.fromEntries(await Promise.all(files.map(async file => {
     const { stdout } = await exec('git', ['cat-file', 'blob', `${revision}:${WORKER}${file}`], { signal, encoding: 'buffer' });
     return [file, createHash('sha256').update(stdout).digest('hex')] as const;
@@ -75,7 +73,6 @@ async function copyTree(source: string, target: string, signal: AbortSignal) {
 }
 
 export async function prepareArmScratch(checkout: string) {
-  // Revisions with tracked files under .tmp already create that directory on checkout.
   const scratch = join(checkout, '.tmp', 'ab-scratch');
   await mkdir(scratch, { recursive: true, mode: 0o700 });
   return scratch;
@@ -97,7 +94,6 @@ async function snapshot(root: string, name: ArmName, revision: string, signal: A
   await copyTree(dependencies, join(checkout, 'node_modules'), signal);
   await copyFile(PROBE, join(checkout, ENTRY));
   await copyFile(TRIAL_RUNNER_SRC, join(checkout, TRIAL_RUNNER_ENTRY));
-  // Older arm revisions may predate defaultRouteSmoke.ts, which run.ts statically imports.
   await copyFile(DEFAULT_ROUTE_SMOKE, join(checkout, DEFAULT_ROUTE_SMOKE));
   const scratch = await prepareArmScratch(checkout);
   return { checkout, scratch };
@@ -187,7 +183,6 @@ async function prepareImage(checkout: string, image: string, revision: string, s
     await docker(socket, ['rm', '--force', name], AbortSignal.timeout(5000)).catch(() => undefined);
   }
   if (!isRecord(baked)) throw new Error('Invalid sandbox Python receipt.');
-  // Match the built-in runtime files and any host helpers duplicated into a historical image.
   const runtime = new Set(await readdir(context));
   const host = new Set(await readdir(join(checkout, WORKER)));
   for (const file of ['bootstrap.py', 'matting.py', 'compositing.py', 'perspective.py', 'appearance.py']) {

@@ -86,12 +86,6 @@ describe('catalogue folder scan', () => {
 });
 
 describe('catalogueFolderInput.raw', () => {
-/**
- * Camera RAW (DNG) and `.hif` on the catalogue CLI: admitted by the folder scan, taken over by Method on release,
- * developed by the editor's RAW decoder in `decodeSourceSrgbCached`, and reported (never dropped) by the callers that
- * still read through `decodeSourceSrgb` alone. Inputs are synthetic, written to `.tmp/` by the test.
- */
-
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 async function folder(): Promise<string> {
@@ -126,7 +120,6 @@ describe('camera RAW and .hif on the catalogue CLI', () => {
     if (!decoded.ok) throw new Error(decoded.reason);
     const { width, height, rgba, orientation, alphaInput } = decoded.source;
     expect([width, height, orientation, alphaInput]).toEqual([32, 32, 1, false]);
-    // Developed as the editor opens it, so a photo looks the same in both.
     const wasm = new Uint8Array(readFileSync(new URL('../../native/raw-wasm/raw_decoder.wasm', import.meta.url)));
     expect(rgba).toEqual((await decodeRawImage(dng(), { maxPixels: 1024, wasm, demosaic: 'rcd' })).data);
     expect(await decodeRawSource(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(64).fill(0)]))).toBeNull();
@@ -192,7 +185,6 @@ describe('rawSource', () => {
   }
 
   describe('decodeSourceSrgbOrRaw on PNG and JPEG', () => {
-    // Review, proof-sheet and --hero moved from decodeSource to this reader: what decoded before must decode identically.
     const cases: [string, Uint8Array][] = [
       ['PNG with alpha', png(true, 6)],
       ['RGB PNG', png(false, 2)],
@@ -283,13 +275,11 @@ describe('decodeSourceSrgbCached', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     for (const result of [first, hit, consumed]) expect(result).toStrictEqual(fresh);
     if (!hit.ok || !consumed.ok || !first.ok) throw new Error('decode failed');
-    // Each hit owns a fresh buffer: no shared memory with any other result.
     expect(hit.source.rgba.buffer).not.toBe(consumed.source.rgba.buffer);
     expect(hit.source.rgba.byteOffset).toBe(0);
     expect(hit.source.rgba.buffer.byteLength).toBe(hit.source.rgba.byteLength);
     hit.source.rgba.fill(0);
     expect(consumed.source.rgba).toStrictEqual(fresh.source.rgba);
-    // Consume removed the entry, so the next read decodes again.
     await decodeSourceSrgbCached(bytes, undefined, 'consume', store);
     expect(spy).toHaveBeenCalledTimes(2);
   });
@@ -354,11 +344,9 @@ describe('decodeSourceSrgbCached', () => {
     const present = () => readdirSync(store.directory).sort();
     for (const photo of photos.slice(0, 2)) await decodeSourceSrgbCached(photo, undefined, 'share', store);
     expect(present()).toEqual([key(photos[0]!), key(photos[1]!)].sort());
-    // Full of unread entries: the third photo still decodes and is not stored; nothing is evicted.
     const fresh = await decode.decodeSourceSrgb(photos[2]!);
     expect(await decodeSourceSrgbCached(photos[2]!, undefined, 'share', store)).toStrictEqual(fresh);
     expect(present()).toEqual([key(photos[0]!), key(photos[1]!)].sort());
-    // Read photo 1, then photo 0: both become evictable, photo 1 read first, so it goes first.
     await decodeSourceSrgbCached(photos[1]!, undefined, 'share', store);
     await new Promise(resolve => setTimeout(resolve, 20));
     await decodeSourceSrgbCached(photos[0]!, undefined, 'share', store);

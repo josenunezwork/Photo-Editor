@@ -1,11 +1,3 @@
-/**
- * Runs inside the headless page served by the worktree's Vite dev server. It drives the editor's own
- * modules — the project folder import (`isIngestableFileName`, `ingestFilesToProject`), the open path
- * for a project photo, and the project batch export (`exportConfiguredProjectPhotoDetailed`) — and
- * returns what they produced. It decodes nothing itself. Must stay self-contained: Playwright
- * serialises this function into the page.
- */
-
 export type Surface = 'handle' | 'snapshot';
 
 export interface HarnessInput {
@@ -18,7 +10,6 @@ export interface HarnessPixels {
   readonly width: number;
   readonly height: number;
   readonly b64: string;
-  /** Set when only the top-left crop was returned: the image's real size. */
   readonly fullWidth?: number;
   readonly fullHeight?: number;
 }
@@ -70,7 +61,6 @@ export async function harnessRun(input: HarnessInput): Promise<HarnessResult> {
 
   const bytes = Uint8Array.from(atob(input.b64), (c) => c.charCodeAt(0));
   const ext = input.name.toLowerCase().replace(/^.*\./, '');
-  // The MIME type Chromium's folder picker reports for each extension.
   const mime: Record<string, string> = {
     jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
     bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff', heic: 'image/heic', avif: 'image/avif', psd: 'image/vnd.adobe.photoshop',

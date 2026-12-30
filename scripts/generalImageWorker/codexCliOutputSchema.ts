@@ -3,7 +3,6 @@ import { isRecord } from '@/lib/guards';
 type Schema = Record<string, unknown>;
 const MIN_SHARED_SCHEMA_LENGTH = 96;
 
-// These are the child-schema positions used by the engine. Other values, including enum literals, are copied as data.
 function mapChildren(schema: Schema, visit: (child: Schema) => Schema): Schema {
   const map = (child: unknown) => isRecord(child) ? visit(child) : child;
   return {
@@ -14,7 +13,6 @@ function mapChildren(schema: Schema, visit: (child: Schema) => Schema): Schema {
   };
 }
 
-/** Factor identical branches without altering action choices, property order, or validation constraints. */
 export function compactCodexOutputSchema(schema: Schema, original: string): string {
   const occurrences = new Map<string, number>();
   const count = (child: Schema) => {

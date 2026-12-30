@@ -1,9 +1,4 @@
-// Hand-run timing of the studio sweep fit and cutout (not in any gate). Synthetic pixels only: a pale sweep with a
-// vertical falloff, a product box with a darker label and a soft floor shadow, so the fit and every cutout stage run.
-// A memory miss clears the per-worker sweep memo first (a fresh raster); a hit repeats the same raster.
 // Usage: npx vite-node scripts/bench/sweepFit/measure.ts [--width 4000 --height 3000] [--runs 3] [--caption] [--profile]
-//   --caption adds dark caption glyphs on the sweep below the product (the found-caption path's raster).
-//   --profile writes a CPU profile of one miss + cutout to .tmp/bench/sweepFit/ and prints the top self-time functions.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { Session } from 'node:inspector/promises';
 import { resolve } from 'node:path';
@@ -23,7 +18,6 @@ if (![width, height].every(v => Number.isInteger(v) && v >= 160 && v <= 20000)) 
 if (!Number.isInteger(runs) || runs < 1) throw new Error('--runs must be a positive integer.');
 const caption = process.argv.includes('--caption');
 
-/** A pale studio sweep with falloff, sensor noise, a product box with a label, a soft floor shadow and an optional caption. */
 function studioScene(): Uint8ClampedArray {
   const data = new Uint8ClampedArray(width * height * 4);
   let s = 12345;

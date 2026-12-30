@@ -35,7 +35,6 @@ import {
 } from './forge';
 import type { DevPhotoInventory } from './forgeCorpus';
 
-/** Seven defect mechanisms manufactured by the Truth Factory covering all six D4 review primitives. */
 export type ReviewCalibrationDefectKind =
   | 'ghost'
   | 'seam'
@@ -388,15 +387,12 @@ function maskBounds(mask: Uint8Array, width: number, height: number): PixelRect 
   return Object.freeze({ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 });
 }
 
-/** Finds a localized high-contrast protected detail zone (e.g. hardware, lock, label, or adjacent edge) inside the photo. */
 function findProtectedDetailBox(truth: Raster, truthMattes: ForgeTruthMattes, rng: () => number): PixelRect {
   const { width, height, data } = truth;
   const edit = truthMattes.edit;
   const protect = truthMattes.protect;
   const editBounds = maskBounds(edit, width, height);
 
-  // Prefer non-white protected interior pixels (handles, locks, plates, adjacent product edges) sitting near the edit.
-  // When `edit` covers almost the entire frame (e.g. `upscale-real`), lock onto the highest-gradient non-white subject feature.
   let editPixels = 0;
   for (let i = 0; i < edit.length; i += 1) if (edit[i]! > 0) editPixels += 1;
   const fullFrameEdit = editPixels > width * height * 0.85 && !protect;
@@ -454,10 +450,6 @@ function findProtectedDetailBox(truth: Raster, truthMattes: ForgeTruthMattes, rn
   return Object.freeze({ x: cx, y: cy, width: winW, height: winH });
 }
 
-/**
- * Injects a graded-severity (`mild` | `moderate` | `severe`) visual defect of any of the seven calibration kinds
- * onto an exact-truth photograph, guaranteeing measurable pixel change strictly anchored to a known defect box.
- */
 export function injectGradedCalibrationDefect(input: Readonly<{
   truth: Raster;
   source: Raster;
@@ -483,7 +475,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
 
   if (defectKind === 'ghost') {
     if (forgeFamily === 'recolor-variant' || forgeFamily === 'masked-tone') {
-      // Leave an unedited / unrecolored pocket strictly inside the edited target (analogue of missed vent mesh or patch).
       const frac = [0.22, 0.36, 0.55][severityIndex]!;
       const pw = Math.max(36, Math.min(editBoxPx.width, Math.round(editBoxPx.width * frac)));
       const ph = Math.max(32, Math.min(editBoxPx.height, Math.round(editBoxPx.height * frac)));
@@ -504,7 +495,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
       }
       description = `${severity} unedited source-colour patch (${Math.round(blend * 100)}%) left inside the target region.`;
     } else {
-      // Ghost residue of the removed badge/text/mark inside the edit matte.
       const blend = [0.22, 0.42, 0.68][severityIndex]!;
       for (let i = 0; i < width * height; i += 1) {
         if (edit[i]! === 0) continue;
@@ -523,7 +513,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
       description = `${severity} ghost residue (${Math.round(blend * 100)}% blend of original mark) remains inside the edit region.`;
     }
   } else if (defectKind === 'seam') {
-    // Boundary halo / old-colour rim fringe strictly along the edit boundary (or interior hardware rim on recolour).
     const radius = [3, 5, 8][severityIndex]!;
     const strength = [0.68, 0.85, 0.98][severityIndex]!;
     const insideBin = new Uint8Array(width * height);
@@ -541,12 +530,10 @@ export function injectGradedCalibrationDefect(input: Readonly<{
         if (!insideBin[i] || !grownOut[i]) continue;
         const o = i * 4;
         if (sameSize && (forgeFamily === 'recolor-variant' || forgeFamily === 'cutout-background')) {
-          // Restore old source colour right along the boundary rim (old-colour halo around edges/hardware).
           out[o] = clampByte(truth.data[o]! * (1 - strength) + source.data[o]! * strength);
           out[o + 1] = clampByte(truth.data[o + 1]! * (1 - strength) + source.data[o + 1]! * strength);
           out[o + 2] = clampByte(truth.data[o + 2]! * (1 - strength) + source.data[o + 2]! * strength);
         } else {
-          // Visible seam ring step (dark/contrasting cutout outline along edit perimeter).
           const luma = 0.299 * truth.data[o]! + 0.587 * truth.data[o + 1]! + 0.114 * truth.data[o + 2]!;
           const seamVal = luma > 128 ? 52 : 228;
           out[o] = clampByte(truth.data[o]! * (1 - strength) + seamVal * strength);
@@ -557,7 +544,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
       }
     }
     if (painted === 0) {
-      // Fallback for full-frame masks: paint a visible fringe along a frame border strip.
       const strip = [6, 10, 16][severityIndex]!;
       for (let y = 0; y < height; y += 1) {
         for (let x = 0; x < strip; x += 1) {
@@ -570,7 +556,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
     }
     description = `${severity} ${radius} px boundary halo / seam fringe along the edit perimeter.`;
   } else if (defectKind === 'spill') {
-    // Chromatic edit bleed strictly outside the edit matte boundary.
     const radius = [3, 5, 8][severityIndex]!;
     const strength = [0.58, 0.78, 0.94][severityIndex]!;
     const insideBin = new Uint8Array(width * height);
@@ -601,7 +586,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
     }
     description = `${severity} ${radius} px colour spill leaking outside the edit boundary.`;
   } else if (defectKind === 'lost-detail') {
-    // Smear / chromatic bleed / obliteration over protected hardware, label, or adjacent fine detail.
     const box = findProtectedDetailBox(truth, truthMattes, rng);
     const blurRadius = [2, 4, 7][severityIndex]!;
     const tintStrength = [0.42, 0.65, 0.85][severityIndex]!;
@@ -615,7 +599,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
         const r = truth.data[o]!;
         const g = truth.data[o + 1]!;
         const b = truth.data[o + 2]!;
-        // Keep pure studio white untouched so the damage sits visibly on the protected hardware/structure.
         if (r > 242 && g > 242 && b > 242) continue;
         out[o] = clampByte(blurred.data[o]! * (1 - tintStrength) + tintRgb[0] * tintStrength);
         out[o + 1] = clampByte(blurred.data[o + 1]! * (1 - tintStrength) + tintRgb[1] * tintStrength);
@@ -625,7 +608,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
     description = `${severity} blur and colour encroachment damaging protected hardware/detail inside the untouched zone.`;
   } else if (defectKind === 'wrong-surface') {
     if (layerKind === 'reframe-upscale') {
-      // Soft/blurry upscaling artifact (bilinear upsample + extra Gaussian/box softness).
       const factor = [2.2, 3.2, 4.5][severityIndex]!;
       const small = resampleBilinear(truth, Math.max(48, Math.round(width / factor)), Math.max(48, Math.round(height / factor)));
       const soft = resampleBilinear(small, width, height);
@@ -634,7 +616,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
       out.set(blurred.data);
       description = `${severity} soft, blurry upscaled surface with smeared fine edges and vents.`;
     } else if (forgeFamily === 'recolor-variant' || forgeFamily === 'masked-tone') {
-      // Specular salt-and-pepper bevel speckles + clipped white streaks inside the edited surface.
       const density = [0.06, 0.14, 0.25][severityIndex]!;
       const patchW = Math.min(editBoxPx.width, Math.max(64, Math.round(editBoxPx.width * 0.45)));
       const patchH = Math.min(editBoxPx.height, Math.max(64, Math.round(editBoxPx.height * 0.45)));
@@ -668,7 +649,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
       }
       description = `${severity} artificial salt-and-pepper speckles and clipped highlight streaks across the edited surface.`;
     } else {
-      // Blotchy flat/smeared inpaint patch over the edit area destroying surface texture.
       const blurR = [4, 8, 14][severityIndex]!;
       const blotch = [0.45, 0.72, 0.92][severityIndex]!;
       const blurred = boxBlurRegion(truth, editBoxPx, blurR, edit);
@@ -700,9 +680,7 @@ export function injectGradedCalibrationDefect(input: Readonly<{
       description = `${severity} off-centre composition shifted by ${Math.round(shiftFrac * 100)}% with unbalanced margins.`;
     }
   } else {
-    // `missed-intent`: wrong target colour/direction or failed primary requested transformation.
     if (forgeFamily === 'recolor-variant') {
-      // Shift edited pixels to a completely wrong hue (bright magenta/green shift instead of requested target).
       const strength = [0.45, 0.72, 0.95][severityIndex]!;
       const wrongRgb: Rgb = [196, 54, 148];
       for (let i = 0; i < width * height; i += 1) {
@@ -714,7 +692,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
       }
       description = `${severity} wrong target colour applied instead of the requested colour.`;
     } else if (forgeFamily === 'masked-tone') {
-      // Opposite exposure direction (darkened instead of brightened).
       const factor = [0.72, 0.52, 0.35][severityIndex]!;
       for (let i = 0; i < width * height; i += 1) {
         if (edit[i]! < 128) continue;
@@ -725,7 +702,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
       }
       description = `${severity} exposure moved in the wrong direction, making the product too dark instead of brighter.`;
     } else if (sameSize) {
-      // Missed edit: source mark/backdrop still present in full or strong partial form.
       const blend = [0.55, 0.80, 1.0][severityIndex]!;
       for (let i = 0; i < width * height; i += 1) {
         if (edit[i]! === 0) continue;
@@ -736,7 +712,6 @@ export function injectGradedCalibrationDefect(input: Readonly<{
       }
       description = `${severity} missed edit intent: requested change was largely not applied.`;
     } else {
-      // Wrong padding colour on framing or blurry/wrong output on reframe.
       const tint = [45, 90, 140][severityIndex]!;
       for (let y = 0; y < height; y += 1) {
         for (let x = 0; x < width; x += 1) {
@@ -893,7 +868,6 @@ function buildProgramForCalibrationCase(input: Readonly<{
   }
 }
 
-/** Synthesizes one Truth Factory review calibration case from a real development photograph. */
 export function forgeReviewCalibrationCase(
   photo: Raster,
   recipe: ReviewCalibrationRecipe,
@@ -947,7 +921,6 @@ export function forgeReviewCalibrationCase(
     targetRgb,
   });
 
-  // Verify layerKind classification matches the constructed program.
   const actualKind = program.pre[0]
     ? layerKindOf(program.pre[0])
     : program.reframe
@@ -994,7 +967,6 @@ export function forgeReviewCalibrationCase(
     severity,
     seed: (recipe.seed ^ 0x9e3779b9) >>> 0,
   });
-  // Fail fast if a seeded defect ever produces zero measurable pixel delta.
   if (injected.expected.changedPixels === 0 || injected.expected.maxDelta < 4) {
     const err = measureForgedError(truth, injected.raster, truthMattes);
     if (err.compositeError <= 0) {
@@ -1102,10 +1074,6 @@ const CALIBRATION_MATRIX: readonly CalibrationSlotSpec[] = Object.freeze([
   },
 ]);
 
-/**
- * Builds a deterministic Truth Factory review calibration suite covering all 6 primitives × 8 layer kinds
- * across real development shop photos with exact-truth clean cases and graded-severity (`mild`, `moderate`, `severe`) defects.
- */
 export function buildReviewCalibrationRecipes(
   inventory: DevPhotoInventory,
   options: Readonly<{ seed?: number; severitiesPerDefect?: readonly ReviewCalibrationSeverity[] }> = {},
@@ -1130,7 +1098,6 @@ export function buildReviewCalibrationRecipes(
 
   for (const spec of CALIBRATION_MATRIX) {
     const pool = pools[spec.pool];
-    // Clean exact-truth cases.
     for (let i = 0; i < spec.cleanCount; i += 1) {
       const photoPath = pick(pool, serial * 3 + i);
       assertDevForgePhotoPath(photoPath);
@@ -1145,7 +1112,6 @@ export function buildReviewCalibrationRecipes(
       }));
       serial += 1;
     }
-    // Graded-severity defect cases.
     for (const defectKind of spec.defects) {
       for (const severity of severities) {
         const photoPath = pick(pool, serial * 5 + 1);
@@ -1167,7 +1133,6 @@ export function buildReviewCalibrationRecipes(
   return Object.freeze(recipes);
 }
 
-/** Materializes forged calibration cases from real DEV shop photos on disk (caches decoded images per path). */
 export async function materializeReviewCalibrationCases(
   recipes: readonly ReviewCalibrationRecipe[],
 ): Promise<readonly ReviewCalibrationCase[]> {

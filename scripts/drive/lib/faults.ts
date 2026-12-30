@@ -1,28 +1,17 @@
-// What a take can make go wrong, and what it can read back about how the app said so. Every fault sits at the edge of
-// the app (the browser's quota, its network, a file handle, the stand-in engine), so the code that runs is the shipped
-// code; the one exception is a size limit, which the dev server's module answers with a smaller number. Nothing here is
-// loaded by `src/`, so none of it can be in a build.
 import type { BrowserContext, Page } from '@playwright/test';
 
-/** `fault` steps. Each is undone by the same step with `"off": true`, except `engine-stopped`. */
 export const DRIVE_FAULTS = ['storage-full', 'offline', 'linked-file-missing', 'linked-file-locked', 'engine-stopped'] as const;
 export type DriveFault = (typeof DRIVE_FAULTS)[number];
 
-/** Size limits a scenario may lower for the whole take, by the module and constant that hold each. */
 export const DRIVE_LIMITS = {
-  /** Memory a PSD export may use. */
   'psd-memory': { module: 'src/lib/project/photoshop.ts', constant: 'MAX_PHOTOSHOP_EXPORT_WORKING_SET_BYTES' },
-  /** Size of a finished PSD. */
   'psd-output': { module: 'src/lib/project/photoshop.ts', constant: 'MAX_PHOTOSHOP_FILE_BYTES' },
-  /** One photo's saved copy. */
   'photo-record': { module: 'src/lib/library/projectSnapshotLimits.ts', constant: 'MAX_PROJECT_SNAPSHOT_RECORD_BYTES' },
-  /** One project's saved details. */
   'project-details': { module: 'src/lib/library/libraryRecordGuards.ts', constant: 'MAX_LIBRARY_PROJECT_BYTES' },
 } as const satisfies Record<string, { module: string; constant: string }>;
 export type DriveLimit = keyof typeof DRIVE_LIMITS;
 export type DriveLimits = Readonly<Partial<Record<DriveLimit, number>>>;
 
-/** `code` with each named constant's value replaced. Throws when one is not declared there, so a rename fails the take. */
 export function lowerLimits(code: string, module: string, limits: DriveLimits): string {
   let next = code;
   for (const [name, bytes] of Object.entries(limits) as [DriveLimit, number][]) {
@@ -35,7 +24,6 @@ export function lowerLimits(code: string, module: string, limits: DriveLimits): 
   return next;
 }
 
-/** Serves the limits' modules with the lower numbers. Call before the page loads; dev server only. */
 export async function applyLimits(context: BrowserContext, limits: DriveLimits): Promise<void> {
   const modules = new Set((Object.keys(limits) as DriveLimit[]).map((name) => DRIVE_LIMITS[name].module));
   for (const module of modules) {
@@ -48,7 +36,6 @@ export async function applyLimits(context: BrowserContext, limits: DriveLimits):
 
 export interface FaultPorts {
   readonly page: Page;
-  /** Stops the stand-in engine this take started; null when it started none. */
   readonly stopEngine: (() => Promise<void>) | null;
 }
 
@@ -74,8 +61,7 @@ function fillStorage(on: boolean): void {
       const error = full();
       for (const target of [request, request.transaction!]) Object.defineProperty(target, 'error', { configurable: true, get: () => error });
       request.dispatchEvent(new Event('error', { bubbles: true, cancelable: true }));
-      // A handler of the request may have aborted it already.
-      try { request.transaction!.abort(); } catch { /* aborted */ }
+      try { request.transaction!.abort(); } catch {}
     }, { once: true });
     return request;
   };
@@ -85,7 +71,6 @@ function fillStorage(on: boolean): void {
   manager.estimate = on ? () => Promise.resolve({ quota: 1_000_000, usage: 1_000_000 }) : real.estimate;
 }
 
-/** Page side of the linked-file faults: how a handle to a moved file, or one whose permission lapsed, answers. */
 function breakLinkedFiles(kind: 'missing' | 'locked' | 'none'): void {
   type Patched = Window & { __driveHandleOriginals?: Record<string, unknown> };
   const w = window as Patched;
@@ -134,10 +119,6 @@ export class DriveFaults {
   }
 }
 
-/**
- * Page side of the `folder` step: the next folder or file picker returns real handles, to files this writes in the
- * page's own private file system. The app stores and reads them exactly as it does handles to a folder on disk.
- */
 export async function answerPickers(arg: { readonly folder: string; readonly files: readonly { readonly name: string; readonly bytes: string }[] }): Promise<void> {
   const root = await navigator.storage.getDirectory();
   const folder = await root.getDirectoryHandle(arg.folder, { create: true });
@@ -149,7 +130,6 @@ export async function answerPickers(arg: { readonly folder: string; readonly fil
     await writable.close();
     handles.push(handle);
   }
-  // Handles in the private file system have no permission prompt; a folder on disk answers "granted" once picked.
   const proto = FileSystemHandle.prototype as unknown as Record<string, unknown>;
   for (const name of ['queryPermission', 'requestPermission']) {
     if (typeof proto[name] !== 'function') Object.defineProperty(proto, name, { configurable: true, writable: true, value: () => Promise.resolve('granted') });
@@ -162,11 +142,8 @@ export interface ProbeMessage {
   readonly role: string;
   readonly text: string;
   readonly box: readonly [x: number, y: number, width: number, height: number];
-  /** Inside the window, and no scroll container cuts it. */
   readonly inView: boolean;
-  /** What is painted over its middle, or null when nothing is. */
   readonly coveredBy: string | null;
-  /** The text is wider or taller than its box and is cut. */
   readonly clipped: boolean;
 }
 
@@ -174,13 +151,11 @@ export interface ProbeReport {
   readonly focus: { readonly role: string; readonly name: string; readonly inView: boolean } | null;
   readonly messages: readonly ProbeMessage[];
   readonly dialogs: readonly string[];
-  /** What live regions said since the last probe, in order. The same words twice are two entries. */
   readonly announced: readonly { readonly politeness: string; readonly text: string }[];
 }
 
 type AnnouncedWindow = Window & { __driveAnnounced?: { politeness: string; text: string }[] };
 
-/** Init script: notes what each live region says, the way a screen reader is told, for `probe` to return. */
 export function watchAnnouncements(): void {
   const w = window as AnnouncedWindow;
   if (w.__driveAnnounced) return;
@@ -209,7 +184,6 @@ export function watchAnnouncements(): void {
       if (region) pending.add(region);
       for (const node of record.addedNodes) {
         if (!(node instanceof Element)) continue;
-        // A region that arrives with its words is read by most screen readers only when it is an alert.
         if (node.matches(selector)) pending.add(node);
         for (const inner of node.querySelectorAll(selector)) pending.add(inner);
       }
@@ -217,7 +191,6 @@ export function watchAnnouncements(): void {
   }).observe(document, { subtree: true, childList: true, characterData: true });
 }
 
-/** Page side of the `probe` step: where the app's messages are, whether they can be read, and where focus is. */
 export function probePage(): ProbeReport {
   const name = (el: Element): string => {
     const labelled = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/u).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
@@ -239,7 +212,6 @@ export function probePage(): ProbeReport {
   for (const el of document.querySelectorAll('[role="alert"], [role="status"], [data-notification-tone]')) {
     const text = (el.textContent ?? '').replace(/\s+/gu, ' ').trim();
     const box = el.getBoundingClientRect();
-    // A one-pixel box is a region for screen readers only.
     if (text === '' || box.width <= 1 || box.height <= 1) continue;
     const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     const covered = top && !el.contains(top) && !top.contains(el) ? `${role(top)} "${name(top).slice(0, 60)}"` : null;

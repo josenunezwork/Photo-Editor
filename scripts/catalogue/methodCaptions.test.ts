@@ -32,7 +32,6 @@ import { deserialize, serialize } from 'node:v8';
 
 const roots: string[] = [];
 afterEach(async () => { for (const path of roots.splice(0)) await rm(path, { recursive: true, force: true }); });
-// One default margin run is shared by the tests that only read it (inputs and outputs are never mutated).
 function photo(variant: number, kind = 'margin') {
   const rgba = new Uint8Array(600 * 600 * 4).fill(255);
   paintRect(rgba, 600, 290, 60, 240, 480, kind === 'margin' ? [68 + variant, 76, 88] : [185 + variant, 190, 198]);
@@ -122,7 +121,6 @@ describe('methodLogoRelease', () => {
     return { width, height, rgba };
   }
 
-  /** The answer for a photo with a logo that no other photo of its folder shares. */
   const ownLogo = (bytes: Uint8Array, logoSeen: 'on-the-ground' | 'across-the-product') =>
     ({ status: 'needs-check', receipt: { originalByteDigest: hash(bytes), failures: ['logo-uncertain'], logoSeen } }) as never;
 
@@ -181,7 +179,6 @@ describe('methodLogoRelease', () => {
     const project = unzipSync(result.outputs.find(o => o.name === 'result.gates')!.bytes);
     expect(JSON.parse(new TextDecoder().decode(project['method.json']!)).artifact.logos.policy).toBe('keep');
     expect(result.receipt).toMatchObject({ catalogueLogo: { status: 'kept-no-mark', refusal: 'logo-uncertain', logoSeen: 'on-the-ground' } });
-    // A logo that runs over the product would stay on it: that photo is held, and no second try is made.
     prepare.mockClear().mockResolvedValueOnce(ownLogo(input.bytes, 'across-the-product'));
     expect(await executeMethodWork({ ...input, ...{ catalogueRelease: true } })).toMatchObject({ status: 'needs-check', receipt: { failures: ['logo-uncertain'] } });
     expect(prepare).toHaveBeenCalledTimes(1);
@@ -228,7 +225,6 @@ describe('methodLogoRelease', () => {
       const result = derive(...args);
       if (!result.alpha) throw new Error('Expected product matte');
       const alpha = result.alpha.slice();
-      // Model evidence may join a thin product edge to verified ink even on a plain source.
       for (let y = 199; y <= 220; y++) alpha[y * 240 + 175] = 12;
       for (let x = 175; x <= 190; x++) alpha[220 * 240 + x] = 12;
       return { ...result, alpha };
@@ -540,7 +536,6 @@ const roots: string[] = [];
 afterEach(async () => { for (const path of roots.splice(0)) await rm(path, { recursive: true, force: true }); });
 
 type Caption = 'strip' | 'tall' | 'touching' | 'none';
-/** A product on white with one of two detached caption strips, a strip that touches the product, or none. */
 function photo(variant: number, caption: Caption) {
   const rgba = new Uint8Array(600 * 600 * 4).fill(255);
   paintRect(rgba, 600, 290, 60, 240, 480, [68 + variant, 76, 88]);
@@ -568,7 +563,6 @@ async function setup() {
     await writeFile(join(input, name), encodeRgba8Png({ width: 600, height: 600, data: photo(index, caption) }));
     entries.push(name);
   }
-  // Entries the scan must count or skip in place: a photo that will not decode, one that is missing, and a non-photo.
   await writeFile(join(input, '05-broken.png'), 'not a png');
   await writeFile(join(input, 'notes.txt'), 'not a photo');
   entries.push('05-broken.png', '07-missing.png', 'notes.txt');
@@ -576,7 +570,6 @@ async function setup() {
 }
 const noBrowser = () => Promise.reject(new Error('These photos decode without a browser.'));
 
-/** Workers that answer out of order and pass every reply through the structured clone the child process uses. */
 function shuffledWorkers(count: number) {
   let calls = 0;
   const caption = vi.fn(async (request: CaptionPhoto) => {

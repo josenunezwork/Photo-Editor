@@ -7,7 +7,6 @@ import { executeWorkerLayerSource, growThinRemovalMatte } from './layerSourceExe
 import { GENERAL_IMAGE_INPAINT_HELPER_REVISION, GENERAL_IMAGE_PYTHON_TOOLKIT_REVISION, qualifiedGeneralImagePythonTools } from './pythonToolContext';
 import type { GeneralImageComputeRunner } from './service';
 
-// "main" below is the executor with the lift refused, which is the path every refused or absent lift takes.
 const lift = vi.hoisted(() => ({ disabled: false, refusals: [] as string[] }));
 vi.mock('@/lib/automation/generalImage/shadowRatioLift', async importOriginal => {
   const actual = await importOriginal<typeof import('@/lib/automation/generalImage/shadowRatioLift')>();
@@ -32,7 +31,6 @@ const surface = (x: number, y: number, c: number) => 90 + Math.floor(hash(x, y, 
 const isCable = (x: number, y: number) => y >= 50 && y <= 54 && x >= 20 && x <= 139;
 const isShadow = (x: number, y: number) => y >= 55 && y <= 64 && x >= 20 && x <= 139;
 
-/** The textured surface with the cable drawn dark and the band below it changed by `band` per channel. */
 function scene(band: (value: number, c: number) => number) {
   const rgba = new Uint8Array(width * height * 4);
   const clean = new Uint8Array(width * height * 4);
@@ -169,7 +167,6 @@ describe('thin-matte attached shadow lift', () => {
   });
 
   it('(h) the per-pixel lift matches the catalogue inverse composite with a black shadow', () => {
-    // Restated from the shadow-correction loop in scripts/catalogue/cohortGhostSuppression.ts ("const inv = 1 / Math.max(0.25, 1 - aSh)") with shadowRgb = [0, 0, 0].
     const catalogue = (draft: number, aSh: number) => {
       const inv = 1 / Math.max(0.25, 1 - aSh);
       return Math.round(Math.max(0, Math.min(255, (draft - aSh * 0) * inv)));

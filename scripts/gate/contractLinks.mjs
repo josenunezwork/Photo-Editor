@@ -1,20 +1,14 @@
 // @ts-check
-// Declarative registry mapping repository tree-walking contract/boundary tests to the changed paths they scan.
-// Both `scripts/gate/testFast.mjs` and `scripts/gate.mjs` read this module so edits to scanned files—including
-// `.test.tsx` files when a scanner reads tests—trigger the matching contract tests without relying on static imports.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { listsOnlyOwnTemporaryFolders } from '../ready/ownTemporaryFolders.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '../..');
 const DEFAULT_DATA_PATH = resolve(HERE, 'contractLinks.json');
 
-/**
- * Matches test sources that enumerate repository files outside ordinary imports
- * (directory walks, glob walks, or `git ls-files` / `git grep` invocations).
- */
 export const TREE_WALK_SOURCE_PATTERN = /\b(?:readdirSync|globSync|opendirSync|readdir|glob)\s*\(|\bgit\b[^;\n]*(?:ls-files|grep)|\[[^\]]*['"](?:ls-files|grep)['"]/;
 
 /** Normalize separators to POSIX `/` and strip leading `./`. @param {string} value */
@@ -62,7 +56,7 @@ export function loadContractLinks(dataPath = DEFAULT_DATA_PATH) {
     excludePatterns: [...(entry.exclude ?? [])],
     scopes: entry.scopes ? [...entry.scopes] : /** @type {('fast' | 'gate')[]} */ (['fast', 'gate']),
   }));
-  const nonScanners = raw.nonScanners.map(entry => ({
+  const nonScanners = (raw.nonScanners ?? []).map(entry => ({
     test: normalizePath(entry.test),
     reason: entry.reason,
   }));
@@ -156,7 +150,7 @@ export function findUnregisteredTreeWalkingTests(options = {}) {
     const abs = resolve(root, file);
     if (!existsSync(abs)) continue;
     const source = readFileSync(abs, 'utf8');
-    if (isTreeWalkingTestSource(source)) missing.push(file);
+    if (isTreeWalkingTestSource(source) && !listsOnlyOwnTemporaryFolders(source)) missing.push(file);
   }
   return missing.sort();
 }

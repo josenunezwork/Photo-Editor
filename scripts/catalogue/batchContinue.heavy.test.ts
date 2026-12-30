@@ -16,7 +16,6 @@ import { worker } from './consistencyIO';
 const names = ['a.png', 'b.png', 'c.png'];
 let root = '', input = '';
 let asked: string[] = [];
-/** The run dies, as on a full disk, when it reaches this photo: nothing after it is written, no report included. */
 let dieAt: string | null = null;
 
 beforeEach(async () => {
@@ -55,7 +54,6 @@ it('marketplace:batch continues an unrecorded, interrupted folder and refuses ot
   dieAt = 'c.png';
   await expect(run('out')).rejects.toThrow('disk full');
   expect(await readdir(join(root, 'out'))).not.toContain('report.json');
-  // As left by a version that recorded no settings, with one finished file cut short.
   await rm(join(root, 'out/batch-settings.json'));
   await truncate(join(root, 'out/images/shopify/b.jpg'), 100);
   dieAt = null; asked = []; lines.length = 0;
@@ -72,14 +70,12 @@ it('marketplace:batch continues an unrecorded, interrupted folder and refuses ot
   await unlock();
   await run('out');
   expect(asked).toEqual([]);
-  // Fewer photos is not a change of settings: nothing is refused or made again.
   expect((await run('out', '--limit', '1')).report.images).toHaveLength(1);
   expect(asked).toEqual([]);
   await run('out', '--fresh');
   expect(asked).toEqual(names);
   expect(await images(join(root, 'out/images/shopify'))).toEqual(expected);
 
-  // A new photo takes over the name a.jpg. The picture that had it is still a.png's.
   await copyFile(join(input, 'c.png'), join(input, 'a.jpeg'));
   await run('out');
   expect(await readFile(join(root, 'out/.replaced-outputs/images/shopify/a.jpg'))).toEqual(expected[0]![1]);

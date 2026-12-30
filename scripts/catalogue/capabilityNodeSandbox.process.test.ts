@@ -134,7 +134,6 @@ describe('capabilityNodeSandbox execution and self-tests', () => {
     const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
     const cleanPhoto = { width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(42) };
 
-    // Clean-only baseline
     const cleanOnlySession = openNodeCapabilitySandboxForSecurityTest(baseDef, {
       rawUninstrumentedBypassForAttackTest: rawSameCode,
     });
@@ -147,7 +146,6 @@ describe('capabilityNodeSandbox execution and self-tests', () => {
       await cleanOnlySession.close();
     }
 
-    // Hostile Run 1 -> Clean Run 2 on the same session
     const sharedSession = openNodeCapabilitySandboxForSecurityTest(baseDef, {
       rawUninstrumentedBypassForAttackTest: rawSameCode,
     });
@@ -195,7 +193,6 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
       expect((caught as CapabilityCompileError).reason, ident).toContain(`Reserved compiler identifier '${ident}'`);
     }
 
-    // Even with compiler bypassed, _HARD_MAX_MEM is not in lexical scope so 1 GiB allocation still hits memory limit
     const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
     const session = openNodeCapabilitySandboxForSecurityTest(baseDef, {
       rawUninstrumentedBypassForAttackTest: `
@@ -242,7 +239,6 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
 
     for (const bin of binsToCheck) {
       const baseArgs = buildCapabilityChildNodeArgs(16 * 1024 * 1024, bin);
-      // Replace the trailing `-e <bootstrap>` script with the direct OS permission probe using the exact same flags
       const probeArgs = [...baseArgs.slice(0, -1), outerProbe];
       const res = spawnSync(bin, probeArgs, { env: {}, encoding: 'utf8' });
       expect(res.status, `exit status on ${bin}: ${res.stderr}`).toBe(0);
@@ -319,7 +315,6 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
 
   it('spawns the child in a neutral empty temp cwd (not the repo) and rejects forged next-run replies and stray stdout', async () => {
     const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
-    // Run via the real test-only child spawner with a probe inspecting the child's actual cwd and reply framing
     const cwdProbe = await (await import('./capabilityNodeSandboxTestOnly')).probeNodeChildEnvironmentForSecurityTest(baseDef);
     expect(cwdProbe.childCwd).not.toBe(process.cwd());
     expect(cwdProbe.childCwd.startsWith(process.cwd())).toBe(false);
@@ -360,13 +355,10 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
         freshWorkerPerRun: false,
       });
       try {
-        // Run 1 starts an infinite async microtask loop; isolated microtask drain catches it on Run 1 itself
-        // (and kills the child) instead of letting Run 1 succeed and hanging Run 2.
         await expect(
           session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(88) }),
         ).rejects.toThrow(/capability-deadline-exceeded|capability-sandbox-blocked/i);
 
-        // Run 2 on the same session respawns a clean child and succeeds with exact output.
         const clean = await session.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(42) });
         expect(clean.nonZeroPixels).toBe(1);
         expect(clean.mask[0]).toBe(255);
@@ -492,7 +484,6 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
     const udpPort = udpServer.address().port;
 
     try {
-      // 1. Hypothetical VM-escape probe directly in the child outer realm after CHILD_HOST_BOOTSTRAP
       const postBootstrapSocketProbe = `
 ;(() => {
   const out = {};
@@ -577,7 +568,6 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
         }
       }
 
-      // 2. Raw-code attacks through the test-only session entry on both default Node and Node 24.20
       const baseDef = makeProbeCapabilityDefinition(CLEAN_ZERO_CAPABILITY_SOURCE);
       const rawSocketPayloads: ReadonlyArray<readonly [string, string]> = [
         [
@@ -632,7 +622,7 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
       await new Promise<void>((r) => unixServer.close(() => r()));
       await new Promise<void>((r) => tcpServer.close(() => r()));
       udpServer.close();
-      try { rmSync(sockDir, { recursive: true, force: true }); } catch { /* best effort cleanup */ }
+      try { rmSync(sockDir, { recursive: true, force: true }); } catch {}
     }
   });
 
@@ -718,14 +708,12 @@ describe('capabilityNodeSandbox red-team bypasses and raw child-process escape s
       });
       expect(ce.localDebugDetail).toBeTruthy();
 
-      // Next run respawns a clean child and succeeds
       const recovered = await oomSession.runPhoto({ width: 16, height: 16, rgba: new Uint8Array(16 * 16 * 4).fill(1) });
       expect(recovered.nonZeroPixels).toBe(0);
     } finally {
       await oomSession.close();
     }
 
-    // 2. Syntax-level failure inside the VM script during init
     const syntaxErrSession = openNodeCapabilitySandboxForSecurityTest(baseDef, {
       rawUninstrumentedBypassForAttackTest: `function run(p, s) { const x = (((; }`,
     });

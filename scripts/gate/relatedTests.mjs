@@ -1,13 +1,8 @@
 // @ts-check
-// Path-scoped selection for the script test groups (engine worker, offline pipelines). Vitest's own related
-// selection follows imports only; script tests also spawn CLIs, Python helpers and fixtures by path, so this
-// graph adds every quoted literal that names an existing file and keeps two folder-wide fallbacks.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 
 const MODULE = /\.(?:[cm]?[jt]sx?|py)$/;
-// A whole statement that imports or re-exports types only; the compiler erases it, so it is not a runtime edge. A mixed
-// `import { type A, b }` keeps its edge.
 const TYPE_ONLY = /\b(?:import|export)\s+type\s+(?:\{[^}]*\}|\*(?:\s+as\s+[\w$]+)?|[\w$]+)\s+from\s*(['"`])[^'"`\n]*\1/g;
 const EXTENSIONS = ['.ts', '.tsx', '.mts', '.mjs', '.js', '.json', '/index.ts', '/index.tsx'];
 const isTest = (/** @type {string} */ file) => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file);
@@ -43,10 +38,6 @@ export function referencedFiles(file, source, root) {
     if (!inside(path)) continue;
     for (const candidate of [path, ...EXTENSIONS.map(extension => path + extension)]) found.add(candidate);
   }
-  // Only tests and test helpers start files by path; a source's own path lists (digest and closure inventories, which
-  // the mandatory guards read from disk) are not dependencies of the code that imports it. The one exception is a
-  // Python program a source starts beside itself by a joined path (`join(here, 'helper.py')`); `new URL('./x.py', …)` is
-  // a relative literal above.
   if (!/test/i.test(basename(file))) {
     for (const match of source.matchAll(/\bjoin\(\s*[\w.]+\s*,\s*['"`]([\w-]+\.py)['"`]/g)) {
       const path = relative(root, resolve(root, dirname(file), match[1]));

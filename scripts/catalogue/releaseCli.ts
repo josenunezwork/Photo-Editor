@@ -6,7 +6,6 @@ import { REVIEW_PACK_USAGE, reviewStep } from './reviewPack/command';
 const review = reviewStep(process.argv.slice(2).filter(arg => arg !== '--')), args = review.rest;
 if (args.includes('--help') || args.includes('-h')) console.log(RELEASE_USAGE + '\n' + REVIEW_PACK_USAGE);
 else {
-  // The release's own progress lines name its stage; anything printed before the first named stage is Prepare's.
   const lastStage = trackStderrStage(line => /^Method\b/u.test(line) ? 'Method'
     : /^Person check\b/u.test(line) ? 'Person check'
       : /^(?:Paid outline|Google:)/u.test(line) ? 'Paid outline'
@@ -48,8 +47,6 @@ else {
       process.exitCode = 1;
     }
   };
-  // A promise inside the run that never settles lets the loop drain and Node exit 0 with no report; say so, exit 1.
   await exitLoudlyIfUnsettled('Catalogue release', review.run(main).catch((error: Error) => { console.error('Catalogue release refused: ' + error.message); process.exitCode = 1; }), lastStage);
-  // On Linux CI a resumed release wrote its report and then never exited; end it there and say what held it.
   exitIfStillHeld('Catalogue release');
 }

@@ -221,7 +221,7 @@ describe('durable collection authority journal', () => {
     expect(journal.events()).toContainEqual(terminal(0, 150, 40));
   });
   it('retains every task and member tombstone after terminal retirement', async () => {
-    const members = 60; // Nothing changes with the count but the time: a record costs more as the journal grows.
+    const members = 60;
     const journal = await opened(await location()); await journal.reserveCapacity('collection-1', members);
     await journal.record({ ...admission('collection-1', members), modelMicros: members, imageMicros: 0, totalMicros: members }); await journal.record(epoch(1));
     for (let index = 0; index < members; index += 1) {
@@ -243,7 +243,6 @@ describe('durable collection authority journal', () => {
   });
   it('reclaims unused room from finished sets on live writes and replay while preserving late-record room', async () => {
     const path = await location(); let journal = await opened(path);
-    // Five sets of 300 photos exceed the single-file 128,000-record reservation limit when room is never reclaimed (3 x 19,216 = 57,648; 5 x 19,216 = 96,080; 7 x 19,216 = 134,512 > 128,000).
     for (let set = 0; set < 7; set += 1) {
       const id = `set-${set}`;
       await journal.reserveCapacity(id, 300);
@@ -251,15 +250,12 @@ describe('durable collection authority journal', () => {
       await journal.record(epoch(1, id));
       await journal.record({ ...attempt(0, 10, 20), eventId: `att-${set}`, collectionId: id, attemptId: `att-${set}`, taskId: `task-${set}` });
       await journal.record({ ...charge(0, 'image', 20), eventId: `chg-${set}`, collectionId: id, attemptId: `att-${set}`, reservationId: `res-${set}` });
-      // Non-conclusive canary settles the set: no other photo in this set can ever be attempted.
       await journal.record({ ...terminal(0, 10, 20, false), eventId: `term-${set}`, collectionId: id, attemptId: `att-${set}` });
     }
-    // Late records (`image-overage`, `retire`, `stop`) still fit on the first settled set after six more sets used the reclaimed room.
     await journal.record({ kind: 'image-overage', eventId: 'late-overage', collectionId: 'set-0', attemptId: 'att-0', reservationId: 'res-0', receipt: { chargedMicros: 25, reservedMicros: 20, costStatus: 'actual', usage: { textInputTokens: 1, imageInputTokens: 1, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 1 } } });
     await journal.record({ kind: 'retire', eventId: 'late-retire', collectionId: 'set-0', attemptId: 'att-0', taskId: 'task-0' });
     await journal.record({ kind: 'stop', eventId: 'late-stop', collectionId: 'set-0', executionEpoch: 1 });
     await journal.close();
-    // Replay applies the same settlement rule so the journal reopens cleanly and still refuses three simultaneous unfinished 500-photo sets.
     journal = await opened(path);
     await journal.reserveCapacity('live-a', 500);
     await journal.reserveCapacity('live-b', 500);
@@ -277,16 +273,13 @@ describe('durable collection authority journal', () => {
       await journal.record({ ...terminal(0, 1, 0, true), eventId: `rot-term-${set}`, collectionId: id, attemptId: `rot-att-${set}` });
     }
     expect((await stat(`${path}.2`)).isFile()).toBe(true);
-    // Late records for segment-1 sets still append to segment 1, and cross-segment id reuse is refused.
     await journal.record({ kind: 'retire', eventId: 'rot-retire-0', collectionId: 'rot-0', attemptId: 'rot-att-0', taskId: 'rot-task-0' });
     await journal.reserveCapacity('rot-dup', 1);
     await expect(journal.record({ ...admission('rot-dup', 1), ledgerId: 'ledger-rot-0' })).rejects.toThrow();
     await journal.close();
-    // Reopen replays both segments and preserves every event and tombstone.
     journal = await opened(path, { maxCollections: 3 });
     expect(journal.events().filter(event => event.kind === 'admission')).toHaveLength(5);
     await journal.close();
-    // A missing middle segment fails closed as damaged.
     await writeFile(`${path}.4`, '', { mode: 0o600 });
     await expect(openCollectionJournal(path, { maxCollections: 3 })).rejects.toSatisfy((err: unknown) => collectionJournalErrorReason(err) === 'damaged');
   });
@@ -314,7 +307,6 @@ describe('durable collection authority journal', () => {
     await admitted(recoveredReclaimOnly);
     await recoveredReclaimOnly.close();
 
-    // A live reclaim in progress is never stolen.
     const liveReclaimPath = await location();
     await mkdir(`${liveReclaimPath}.lock`, { mode: 0o700 });
     await writeFile(`${liveReclaimPath}.lock/reclaim`, JSON.stringify({ pid: process.pid, token: 'live-reclaim' }));
@@ -328,10 +320,8 @@ describe('durable collection authority journal', () => {
     expect(await inUseState.setAside()).toBeNull();
     await first.close();
 
-    // Healthy journal cannot be set aside.
     await expect(setAsideDamagedCollectionJournal(path)).rejects.toThrow();
 
-    // Cut last line: refused on open, bytes kept unchanged, reports damaged;set-aside, and recovers on explicit set-aside.
     const damagedBytes = `${await readFile(path, 'utf8')}{cut-by-power-loss`;
     await writeFile(path, damagedBytes);
     const damagedState = await openCollectionJournalState(path);
@@ -345,7 +335,6 @@ describe('durable collection authority journal', () => {
     expect(parseCollectionJournalSetAsideResponse(reply.body)).toEqual({ version: 'general-image-v13', ready: true });
     expect(readyJournal).toBeDefined();
     expect(damagedState.statusHeader()).toBeNull();
-    // Archived file exists beside the journal with the exact damaged bytes intact.
     const { readdir } = await import('node:fs/promises');
     const dir = join(path, '..');
     const archivedName = (await readdir(dir)).find(name => name.startsWith('collection.jsonl.damaged-'));
@@ -846,7 +835,6 @@ describe('live collection prepared-reference boundary',()=>{
   const f=await preparedReferenceFixture(),receipt=f.preparation.receipt;if(receipt.proofRevision!==GENERAL_IMAGE_METHOD_PREPARED_REFERENCE_PROOF_REVISION)throw Error('reference proof');
   expect(f.broker.prepared(f.child,{...f.preparation,receipt:{...receipt,referenceWitness:{...receipt.referenceWitness,pixelDigest:'f'.repeat(64)}}})).toBe(false);expect(f.broker.prepared(f.child,{...f.preparation,invocation:{...f.preparation.invocation,referenceBindings:[]}})).toBe(false);expect(f.broker.prepared(f.child,{...f.preparation,receipt:{...receipt,completedOperations:0}})).toBe(false);expect(f.broker.prepared(f.child,f.preparation)).toBe(true);
   expect(await f.broker.allowExperiment(f.child,{...f.execution,targetRegionId:'caller-target'})).toBe(false);expect(await f.broker.allowExperiment(f.child,{...f.execution,assets:[f.source]})).toBe(false);expect(await f.broker.allowExperiment(f.child,{...f.execution,assets:[f.source,{...f.execution.assets[1]!,rgbaBase64:Buffer.from(new Uint8Array(8)).toString('base64')}]})).toBe(false);const approvals=await Promise.all([f.broker.allowExperiment(f.child,f.execution),f.broker.allowExperiment(f.child,f.execution)]);
-  // Reference witness verification yields; exclusive approval does not promise which caller finishes first.
   expect(approvals.sort()).toEqual([false,true]);expect(await f.broker.allowExperiment(f.child,f.execution)).toBe(false);expect(await f.broker.candidate(f.child,encodeGeneralImagePixels(1,1,new Uint8Array([9,2,3,0]))!)).toBe(false);expect(await f.broker.candidate(f.child,f.candidate)).toBe(true);
  });
  it('requires reference evidence and supplies initial support evidence before settling both identities',async()=>{

@@ -1,24 +1,14 @@
-/**
- * The 42 cases of `stacks.ts`: exposure brackets, focus steps, and night bursts.
- * Half (`work`) are for setting the bar and finding causes; half (`count`) are disjoint photos
- * and disjoint cut-out objects, counted only for the baseline and after-cure numbers.
- */
 export type StackKind = 'exposure' | 'focus' | 'night';
 export type Half = 'work' | 'count';
 
 export interface ExposureSpec {
-  /** Camera moves `[dxPx, dyPx, deg]` for the -2 EV and +2 EV shots relative to the 0 EV reference. */
   readonly moves: readonly [readonly [number, number, number], readonly [number, number, number]];
-  /** Order of exposures `[-2, 0, +2]` in the layer stack (0 = -2 EV, 1 = 0 EV, 2 = +2 EV). */
   readonly order: readonly [number, number, number];
-  /** Sensor noise strength (relative to a phone camera: ~0.45 is realistic shadow noise). */
   readonly noise: number;
-  /** Optional moving object cut out from `pickLines.json` (same half), placed in 0 EV at `at` and shifted in other shots. */
   readonly moving?: Readonly<{
     readonly thing: string;
     readonly share: number;
     readonly at: readonly [number, number];
-    /** Shift `[dxFrac, dyFrac]` in -2 EV and +2 EV (null means stays at `at` in that shot). */
     readonly shiftLow: readonly [number, number] | null;
     readonly shiftHigh: readonly [number, number] | null;
   }>;
@@ -26,34 +16,23 @@ export interface ExposureSpec {
 
 export interface FocusObject {
   readonly thing: string;
-  /** Center `[fx, fy]` in shares of the frame, and area share. */
   readonly at: readonly [number, number];
   readonly share: number;
 }
 
 export interface FocusSpec {
-  /** Cut-out layers from far to near (`objects.length + 1` total depth steps = 3..5). */
   readonly objects: readonly FocusObject[];
-  /** Whether frame 0 focuses near-to-far (`true`) or far-to-near (`false`). */
   readonly nearFirst: boolean;
-  /** Small handheld shift/turn (`true`) or fixed tripod rail (`false`). */
   readonly handheld: boolean;
-  /** Base blur radius per depth step, in fraction of the long edge. */
   readonly stepBlur: number;
 }
 
 export interface NightSpec {
-  /** Number of shots in the burst (6..12). */
   readonly shots: number;
-  /** Index of the one shaken shot (0 tests reference-frame vulnerability). */
   readonly shakenIndex: number;
-  /** Target linear mean luminance for the dark scene (0.035..0.085). */
   readonly targetLuma: number;
-  /** High-ISO sensor grain strength (`detailDamage.ts` scale, ~0.85..1.2). */
   readonly grain: number;
-  /** Motion-blur smear length in pixels (at 2000 px long edge; scales with image size). */
   readonly shakePx: number;
-  /** Motion-blur angle in degrees. */
   readonly shakeDeg: number;
 }
 
@@ -70,8 +49,6 @@ export interface StackCase {
 }
 
 const RAW_CASES: readonly Omit<StackCase, 'index' | 'key'>[] = [
-  // ===================== WORK HALF (21 cases, 7 large) =====================
-  // Exposure Fusion (7 work: 2 large, 3 with moving objects)
   {
     half: 'work', kind: 'exposure', photo: 'alpine-lake', large: true,
     exposure: { moves: [[14, -10, 0.8], [-12, 9, -0.6]], order: [0, 1, 2], noise: 0.42 },
@@ -110,7 +87,6 @@ const RAW_CASES: readonly Omit<StackCase, 'index' | 'key'>[] = [
     exposure: { moves: [[11, 14, -0.4], [-19, -6, 0.9]], order: [0, 1, 2], noise: 0.45 },
   },
 
-  // Focus Stack (7 work: 2 large, 3..5 focus steps)
   {
     half: 'work', kind: 'focus', photo: 'desk-lamp2', large: false,
     focus: {
@@ -189,7 +165,6 @@ const RAW_CASES: readonly Omit<StackCase, 'index' | 'key'>[] = [
     },
   },
 
-  // Night Shots (7 work: 3 large, 6..12 shots, 1 shaken)
   {
     half: 'work', kind: 'night', photo: 'old-print', large: true,
     night: { shots: 6, shakenIndex: 2, targetLuma: 0.055, grain: 0.95, shakePx: 12, shakeDeg: 25 },
@@ -219,8 +194,6 @@ const RAW_CASES: readonly Omit<StackCase, 'index' | 'key'>[] = [
     night: { shots: 12, shakenIndex: 7, targetLuma: 0.050, grain: 1.15, shakePx: 16, shakeDeg: 82 },
   },
 
-  // ===================== COUNT HALF (21 cases, 7 large) =====================
-  // Exposure Fusion (7 count: 3 large, 3 with moving objects)
   {
     half: 'count', kind: 'exposure', photo: 'city-rain', large: true,
     exposure: { moves: [[-15, 11, -0.7], [13, -14, 0.8]], order: [0, 1, 2], noise: 0.45 },
@@ -259,7 +232,6 @@ const RAW_CASES: readonly Omit<StackCase, 'index' | 'key'>[] = [
     exposure: { moves: [[8, 15, 0.7], [-14, -12, -0.8]], order: [0, 1, 2], noise: 0.43 },
   },
 
-  // Focus Stack (7 count: 2 large, 3..5 focus steps)
   {
     half: 'count', kind: 'focus', photo: 'watch-desk', large: false,
     focus: {
@@ -338,7 +310,6 @@ const RAW_CASES: readonly Omit<StackCase, 'index' | 'key'>[] = [
     },
   },
 
-  // Night Shots (7 count: 2 large, 6..12 shots, 1 shaken)
   {
     half: 'count', kind: 'night', photo: 'candle-amber', large: false,
     night: { shots: 6, shakenIndex: 3, targetLuma: 0.055, grain: 0.95, shakePx: 12, shakeDeg: 35 },

@@ -1,13 +1,12 @@
 import type { ViteDevServer } from 'vite';
 
-/** Drain scan-created optimizer work before Vite captures its close-time cancellation handles. */
+// Drain scan-created optimizer work before Vite captures its close-time cancellation handles.
 export async function drainServer(server: ViteDevServer) {
   for (const environment of Object.values(server.environments)) {
     const optimizer = environment.depsOptimizer;
     if (!optimizer) continue;
     await optimizer.scanProcessing;
     await environment.waitForRequestsIdle();
-    // Processing promises settle after the optimizer publishes or cancels each discovered batch.
     await Promise.all(Object.values(optimizer.metadata.discovered).map(dep => dep.processing));
   }
 }

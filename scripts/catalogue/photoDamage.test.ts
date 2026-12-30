@@ -11,7 +11,6 @@ const draw = (paint: Paint) => {
 };
 const inside = (x: number, y: number, x0: number, y0: number, x1: number, y1: number) => x >= x0 && x < x1 && y >= y0 && y < y1;
 const boxed = (x: number, y: number) => inside(x, y, 90, 60, 210, 210);
-/** A short line of dark letters near the bottom of the photo. */
 const lettering = (x: number, y: number) => inside(x, y, 60, 270, 240, 282) && x % 12 < 6;
 const shade = (x: number, y: number) => Math.max(0, 1 - Math.hypot((x - 150) / 110, (y - 212) / 26));
 const scene = (backdrop: number, product: readonly [number, number, number]): Paint => (x, y) => {

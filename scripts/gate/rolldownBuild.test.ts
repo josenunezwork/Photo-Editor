@@ -7,7 +7,6 @@ import { chooseBuilder, ROLLDOWN_BY_DEFAULT, viteBin } from './build.mjs';
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
-/** A throwaway project whose node_modules holds the named packages, each declaring a `vite` bin. */
 function project(packages: Array<'vite' | 'rolldown-vite'>) {
   const root = mkdtempSync(join(tmpdir(), 'rolldown-build-'));
   roots.push(root);
@@ -16,7 +15,6 @@ function project(packages: Array<'vite' | 'rolldown-vite'>) {
     writeFileSync(join(root, 'node_modules', name, 'package.json'), JSON.stringify({ name, bin: { vite: 'bin/vite.js' } }));
     writeFileSync(join(root, 'node_modules', name, 'bin', 'vite.js'), '');
   }
-  // Both packages declare a `vite` bin, so this shared link points at whichever installed last.
   if (packages.length) {
     mkdirSync(join(root, 'node_modules', '.bin'), { recursive: true });
     writeFileSync(join(root, 'node_modules', '.bin', 'vite'), '');

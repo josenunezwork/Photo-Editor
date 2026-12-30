@@ -30,11 +30,6 @@ export const ALL_EVAL_FAMILIES: readonly EvalFamily[] = Object.freeze([
 
 const EVAL_FAMILY_SET = new Set<string>(ALL_EVAL_FAMILIES);
 
-/**
- * Fixed per-family regression sentinels (one r1 repeat each, keeping catalogue's repeat together).
- * Each sentinel is a non-canary task that exercises its family's route so a broken route surfaces
- * quickly without running the entire unrelated family.
- */
 export const FAMILY_REGRESSION_SENTINELS: Readonly<Record<EvalFamily, readonly string[]>> = Object.freeze({
   background: ['E06-grommet-white'],
   catalogue: ['E15-ten-photo-catalogue'],
@@ -275,10 +270,6 @@ export interface ScopedDevPlan {
   readonly targetDistinctPhotos: number;
 }
 
-/**
- * Builds a family-scoped dev schedule: runs every non-canary repeat of the target families in full
- * plus one fixed regression sentinel repeat (`r1`) for every other family present in the cohort.
- */
 export function planScopedDevItems(
   allNonCanaryItems: readonly EvalQueueItem[],
   targetFamilies: readonly EvalFamily[],
@@ -347,10 +338,6 @@ export interface RegressionSentinelOutcome {
 
 const SENTINEL_RUBRIC_DROP_ALARM = -0.5;
 
-/**
- * Evaluates fixed non-target regression sentinels against the registered baseline arm's matching
- * trials, flagging delivery loss or a material rubric drop that indicates a broken route.
- */
 export function evaluateRegressionSentinels(
   sentinels: readonly RegressionSentinelSelection[],
   baseline: ReadonlyMap<string, RubricObservation>,

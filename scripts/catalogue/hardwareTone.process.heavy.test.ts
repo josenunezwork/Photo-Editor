@@ -55,7 +55,6 @@ it.concurrent('plans and fixes native hardware tone through the real CLI and fai
   await inFixture(async root => {
     const { inputs, images } = await fixture(root);
     const report = join(root, 'report'), reportFile = join(report, 'report.json'), out = join(root, 'out');
-    // The three rejected invocations fail at argument parsing and never write, so they run beside the real plan.
     await Promise.all([
       cli('consistencyCli.ts', ['--input', inputs, '--out', report + '-guess', '--tone-anchors=guess'], 1),
       cli('consistencyCli.ts', ['--input', inputs, '--out', report + '-dup', '--tone-anchors=hardware', '--tone-anchors=off'], 1),
@@ -100,7 +99,6 @@ it.concurrent('applies native anchor adjustments through marketplace-cpu and edi
     const original = JSON.parse(await readFile('scripts/catalogue/fixtures/shop-presentation.json', 'utf8'));
     const listings = join(root, 'listings.json');
     await writeFile(listings, JSON.stringify({ listings: swatches.map((path, i) => ({ id: 'sku-' + i, title: path, images: [{ path }] })) }));
-    // Each separation writes its own out dir and spec; run them side by side.
     await Promise.all(['marketplace-cpu', 'editor'].map(async separation => {
       const spec = join(root, 'spec-' + separation + '.json');
       const out = join(root, separation);

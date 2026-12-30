@@ -1,7 +1,3 @@
-/**
- * Consent, at the bytes: a crop-only call for an area the person marked never shows the whole photo. `sentPhotoTable.test.ts`
- * measures the share for every kind of call; here the four corners of the photo are looked for in what really left. The real request builders run; a stand-in fetch keeps the pictures. Nothing reaches a provider.
- */
 import * as jpeg from 'jpeg-js';
 import { describe, expect, it, vi } from 'vitest';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
@@ -13,7 +9,6 @@ import { createOpenAIImageService } from './openAIImageService';
 const signal = new AbortController().signal;
 const CORNERS = [[255, 0, 255], [0, 255, 255], [255, 255, 0], [0, 0, 255]] as const;
 
-/** A grey photo with its own flat colour in each corner, and a red mark in the middle: 60 x 40 pixels, or `share` of each side. */
 function photo(width: number, height: number, share = 0) {
   const rgba = new Uint8Array(width * height * 4), mask = new Uint8Array(rgba.length);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
@@ -27,7 +22,6 @@ function photo(width: number, height: number, share = 0) {
   return { source: encodeGeneralImagePixels(width, height, rgba)!, mask: encodeGeneralImagePixels(width, height, mask)! };
 }
 type Picture = { width: number; height: number; data: Uint8Array };
-/** How many of the photo's four corners a sent picture shows. All four is the whole photo. */
 const cornersIn = ({ data }: Picture) => CORNERS.filter(colour => {
   let seen = 0;
   for (let at = 0; at < data.length; at += 4) if (colour.every((value, channel) => Math.abs(data[at + channel]! - value) < 40)) seen += 1;

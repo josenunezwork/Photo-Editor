@@ -25,7 +25,6 @@ function rejectHeldout(path: string): void {
   if (/holdout|heldout/i.test(path)) throw new Error('This command accepts development paths only.');
 }
 
-/** Refuses both the spelling supplied by the caller and the resolved target of every source. */
 export async function roleMethodDevelopmentPath(path: string): Promise<string> {
   rejectHeldout(path);
   const absolute = resolve(path);
@@ -118,7 +117,6 @@ async function writeOrVerify(path: string, bytes: Uint8Array) {
 
 const finiteNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value);
 
-/** Shape check for a summary read back from run.json; the saved receipts must also agree with it. */
 function validToneSet(value: unknown): value is CatalogueSetSummary {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const summary = value as Record<string, unknown>;
@@ -160,9 +158,6 @@ export async function runProjectRoleMethodFiles(options: {
   if (options.dryRun) return { count: photos.length, planned: photos.length, written: 0, needsCheck: 0, providerCalls: 0, spendMicros: 0 };
   const runBinding = { schema: 'project-role-run-v1', methodDigest: options.method.contentDigest, code: ROLE_RUN_CODE_DIGEST, input: root, photos };
   const reader = roleMethodFileReader(root);
-  // The set-median summary is computed once over every photo (as the app does) and kept in run.json, so --resume
-  // reuses it. run.json then holds `toneSet` (the summary) or `toneSetFailed: true`. A run.json with neither is one
-  // main wrote, where every photo ran alone with no summary: a resume keeps doing exactly that.
   let setSummary = undefined as CatalogueSetSummary | undefined;
   let toneSetFailed = false;
   const needsToneSet = options.method.program.policies.toneSync === 'set-median' && photos.length >= 3;
@@ -175,7 +170,6 @@ export async function runProjectRoleMethodFiles(options: {
       try { parsed = JSON.parse(new TextDecoder().decode(saved)); } catch { throw invalidRun(); }
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw invalidRun();
       const { toneSet, toneSetFailed: failed, ...binding } = parsed as Record<string, unknown>;
-      // A run.json without a code identity was saved before it was recorded, so what made its photos is unknown.
       if (binding.schema === runBinding.schema && binding.code !== runBinding.code) {
         throw new Error('Cannot continue this run: the code that renders role methods changed since it started, and its photos would not match. Run it again with a new --out directory and omit --resume.');
       }

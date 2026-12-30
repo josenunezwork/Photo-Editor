@@ -66,7 +66,6 @@ vi.mock('./tasks', async importOriginal => ({
   loadEvalTaskSelection: async () => stub.fixture,
 }));
 
-// Scoring runs the planner smoke check before the stub worker receives a trial.
 vi.mock('./defaultRouteSmoke', () => ({
   runDefaultRouteLayerProgramSmoke: async () => ({
     provider: 'codex-cli', model: 'gpt-6.2-sol', proposalKind: 'layer-program-plan', elapsedMs: 0,
@@ -85,8 +84,6 @@ vi.mock('@/lib/automation/generalImage/client', () => ({
   }),
 }));
 
-// The stubbed worker client answers status() without HTTP, so the loopback router never sees a
-// /v1/status response header. Feed the real identity check the stamp a matching worker would send.
 vi.mock('./hostPythonIdentity', async importOriginal => {
   const actual = await importOriginal<typeof import('./hostPythonIdentity')>();
   return {
@@ -576,7 +573,6 @@ describe('stop and resume evaluation', () => {
     }
     expect(JSON.parse(await readFile(ledger, 'utf8'))).toMatchObject({ settledMicros: 120_000, heldMicros: 0 });
 
-    // Resume mid-edit -> finish remaining 4 edits, then stop mid-judgeBatch after 2 verdicts.
     stub.photoStarted.mockClear();
     stub.image.mockReset().mockResolvedValue({ chargedMicros: 60_000, costStatus: 'actual' });
     let judgedInRun2 = 0;
@@ -593,7 +589,6 @@ describe('stop and resume evaluation', () => {
     expect(judgedFirstBatch).toHaveLength(2);
     expect(JSON.parse(await readFile(ledger, 'utf8'))).toMatchObject({ settledMicros: 360_000, heldMicros: 0 });
 
-    // Final resume -> zero edits, zero image charges, judges only the remaining 4 verdicts.
     stub.photoStarted.mockClear();
     stub.image.mockClear();
     stub.judgeStarted.mockReset();
@@ -652,7 +647,6 @@ describe('stop and resume evaluation', () => {
       outcome: 'qualified', looks: [{ decision: 'continue' }, { decision: 'efficacy' }], heldout: expect.any(Array),
     });
 
-    // Interrupt after 2 dev edits (before stage 0 deferred judgeBatch runs).
     stub.photoStarted.mockClear();
     stub.judgeStarted.mockClear();
     let devEdits = 0;
@@ -673,7 +667,6 @@ describe('stop and resume evaluation', () => {
     await expect(run('resumed-p5')).rejects.toThrow('comparison changed');
     await writeFile(join(dir, 'a.json'), 'offline comparison pin');
 
-    // Resume through dev efficacy and interrupt after 1 held-out edit (before held-out judgeBatch runs).
     stub.photoStarted.mockImplementation((key: string) => {
       if (key.startsWith('H')) {
         stub.photoStarted.mockImplementation(() => undefined);
@@ -758,7 +751,6 @@ describe('stop and resume evaluation', () => {
       return process.exitCode ?? 0;
     };
 
-    // Start at engineRevision and stop after 1 delivered-but-unjudged edit.
     stub.revision = engineRevision;
     stub.pay = true;
     stub.distinctOutputs = true;
@@ -767,12 +759,10 @@ describe('stop and resume evaluation', () => {
     const firstKey = stub.photoStarted.mock.calls.flat()[0]!;
     expect(JSON.parse(await readFile(receipt(out, firstKey), 'utf8')).judge).toBeNull();
 
-    // Advance HEAD to evalCommit. Default resume without --resume-engine-revision must still refuse.
     stub.revision = evalCommit;
     stub.photoStarted.mockClear();
     await expect(runAttempt(out, fresh)).rejects.toThrow('scoring revision changed');
 
-    // Non-evaluator diff, dirty worktree, non-ancestor, and fresh output without checkpoint all fail closed.
     stub.gitDiffFiles = ['src/engine/compositor.ts'];
     await expect(runAttempt(out, fresh, ['--resume-engine-revision', engineRevision])).rejects.toThrow('non-evaluator files changed');
     stub.gitDiffFiles = [
@@ -804,11 +794,9 @@ describe('stop and resume evaluation', () => {
     await expect(runAttempt(brandNewOut, brandNewFresh, ['--resume-engine-revision', engineRevision]))
       .rejects.toThrow('requires an existing evaluation checkpoint');
 
-    // Registration target resolves to the unchanged engineRevision on an evaluator-only descendant.
     await expect(resolveSharedRegistrationTarget({ registerMain: 'a', resumeEngineRevision: engineRevision }, evalCommit, evalCommit))
       .resolves.toEqual({ registryRevision: engineRevision, registrationHead: engineRevision });
 
-    // Clean evaluator-only descendant resumes without re-editing firstKey and records engineRevision in score.json.
     stub.image.mockClear();
     stub.judgeStarted.mockClear();
     expect(await runAttempt(out, fresh, ['--resume-engine-revision', engineRevision])).toBe(0);

@@ -19,8 +19,6 @@ function synthetic(width: number, height: number, kind: 'opaque' | 'transparent'
   return data;
 }
 
-// run.ts calls encodeOutput with the spec's format and quality (spec.quality: any integer 1..100, ignored for PNG)
-// and encodeRgba8Png for the mark-spill and branding-detail evidence PNGs.
 const OUTPUT_SETTINGS: { format: 'png' | 'jpeg'; quality: number }[] = [
   { format: 'png', quality: 95 }, { format: 'jpeg', quality: 1 }, { format: 'jpeg', quality: 74 },
   { format: 'jpeg', quality: 85 }, { format: 'jpeg', quality: 95 }, { format: 'jpeg', quality: 100 },
@@ -52,11 +50,9 @@ describe('release encode pool', () => {
         }
         const png = await pool.encodePng({ width: image.width, height: image.height, data: rgba });
         expect(equalBytes(png, encodeRgba8Png({ width: image.width, height: image.height, data: rgba })), image.name).toBe(true);
-        // The caller's pixels are copied once for the worker, never detached or changed.
         expect(rgba.byteLength).toBe(before.byteLength);
         expect(equalBytes(rgba, before)).toBe(true);
       }
-      // A Buffer view (as decoders hand out) stays intact too.
       const backing = Buffer.alloc(64 * 4 + 16, 7);
       const view = backing.subarray(8, 8 + 64 * 4);
       const viewPng = await pool.encodePng({ width: 8, height: 8, data: view });
@@ -108,7 +104,6 @@ describe('release encode pool', () => {
       expect(reasons).toEqual([expect.stringContaining('simulated encode error'), expect.stringContaining('simulated encode error')]);
     } finally { await refusing.close(); }
 
-    // A real encode error (pixels that do not match the dimensions) reaches run.ts as the same error the inline call throws.
     const pool = encodePool.startReleaseEncodePool(1);
     try {
       const bad = new Uint8Array(10);
@@ -117,12 +112,9 @@ describe('release encode pool', () => {
       expect(inlineError).not.toBe('');
       await expect(pool.encodePng({ width: 4, height: 4, data: bad })).rejects.toThrow(inlineError);
       await expect(pool.encodeOutput(bad, 4, 4, 'png', 95)).rejects.toThrow(inlineError);
-      // The worker survives a refused encode.
       const rgba = synthetic(9, 9, 'opaque');
       expect(equalBytes((await pool.encodeOutput(rgba, 9, 9, 'jpeg', 90)).bytes, encodeOutput(rgba, 9, 9, 'jpeg', 90).bytes)).toBe(true);
       expect(pool.stats.pooled).toBe(1);
     } finally { await pool.close(); }
   }, 60_000);
 });
-
-// --- run.ts reaches the pool -------------------------------------------------------------------------------------

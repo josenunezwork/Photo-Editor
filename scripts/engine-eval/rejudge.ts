@@ -90,7 +90,6 @@ async function runFamily(options: {
       }
     }
   };
-  // The Gemini transport takes longer per call. Two isolated ACP sessions share the same dispatch throttle.
   const workers = judge.family === 'agy-cli' ? 2 : 1;
   const results = await Promise.allSettled(Array.from({ length: workers }, async () => {
     try { await run(); } catch (error) { halted = true; throw error; }

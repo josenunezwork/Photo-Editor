@@ -94,7 +94,6 @@ async function fixture(publishable = false) {
   const request: Request = { catalog, brand: { name: 'Studio Goods', accent: '#28544c', priceLabel: 'Price' }, productField: 'product', priceField: 'price', allowHeld: true };
   const plan = join(root, 'baseline-plan'), release = join(root, 'release');
   let checked: Awaited<ReturnType<typeof prepare>>;
-  // A prior release is immutable and copied per case; republishing also needs the current catalog's tree identity.
   if (seed && !publishable) {
     await cp(seed.plan, plan, { recursive: true });
     await cp(seed.release, release, { recursive: true });

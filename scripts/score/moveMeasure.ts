@@ -1,42 +1,17 @@
-/**
- * Pixel measurements for Move a Thing: compares the real composited result (over `union`) against Truth B, the clean ground,
- * and the exact masks of thing & shade at A and B.
- *
- * Each metric corresponds directly to one visible requirement:
- * - `oldPlace`, `oldScrap`, `oldSeam`: the old place looks as if nothing had stood there
- * - `grain`: the ground's grain is the same everywhere (doublings; negative = plastic blur, positive = noisy)
- * - `missing`: share of the thing's interior at B that was cut off or left behind
- * - `edge`: leftover background, handle-hole plug, or color fringe on the rim around thing B (levels)
- * - `shadeMiss`, `shadeErr`: the shadow went along with the thing and lies the way the light falls
- * - `pale`: pale wedge or white dots under/around the moved thing (levels brighter than unshaded ground)
- * - `outside`: unintended change outside both A and B (levels)
- */
 import type { Box } from './moveScene';
 
 export interface MoveFaults {
-  /** Smooth tone/color mismatch in the old place A (excluding overlap with B), beyond the ground's own variation (levels). */
   readonly oldPlace: number;
-  /** Worst small leftover piece or shadow tail in the old place A (levels). */
   readonly oldScrap: number;
-  /** Step along the border of the old place A (levels). */
   readonly oldSeam: number;
-  /** Fine texture/grain ratio in the old place A against true ground, in doublings (0 = exact match). */
   readonly grain: number;
-  /** Share of the thing's interior at B (eroded 2 px) that is missing or wrong (0..1). */
   readonly missing: number;
-  /** Halo, fringe, or carried-over background (incl. handle hole) just outside thing B where no shadow falls (levels). */
   readonly edge: number;
-  /** Share of the true shadow darkening at B that is missing (0 = full shadow present, 1 = shadow gone). */
   readonly shadeMiss: number;
-  /** Shadow mismatch around B (wrong side, hard cut, or wrong darkness, in levels). */
   readonly shadeErr: number;
-  /** Pale wedge or white dots under/beside thing B: 99.85th-pct excess brightness above unshaded ground (levels). */
   readonly pale: number;
-  /** Unintended change outside both A and B (levels). */
   readonly outside: number;
-  /** Lifted and left on its own place: the furthest any channel of any pixel lies off the photo (levels). */
   readonly putBack: number;
-  /** Step across the old outline or the border of the old shade, more than the ground has there itself (levels). */
   readonly oldStep: number;
 }
 
@@ -63,17 +38,14 @@ export const MOVE_BAR: { readonly [K in keyof MoveFaults]: number } = {
   oldStep: 3,
 };
 
-/** The two conditions that came with splitting the photo into ground and shadow; without them the counts compare with older ones. */
 export const SPLIT_FAULTS: readonly (keyof MoveFaults)[] = ['putBack', 'oldStep'];
 
-/** The furthest any channel of `now` lies off `before`. */
 export function furthestOff(before: Uint8ClampedArray, now: Uint8ClampedArray): number {
   let most = 0;
   for (let i = 0; i < before.length; i += 1) if (i % 4 !== 3) most = Math.max(most, Math.abs(before[i]! - now[i]!));
   return most;
 }
 
-/** Steps of light across the border of `place` (1 inside), each the mean over a short piece of it, `was` taken off: 95th of 100. */
 function stepAcross(place: Uint8Array, skip: Uint8Array, was: Plane, is: Plane): number {
   const { w, h } = was, near = 2, wide = 12, pieces = new Map<string, { off: number; n: number }>();
   for (let y = 6; y < h - 6; y += 1) for (let x = 6; x < w - 6; x += 1) {
@@ -144,7 +116,6 @@ function quantile(list: number[], share: number): number {
   return list[Math.min(list.length - 1, Math.floor(share * list.length))]!;
 }
 
-/** City-block distance from `target` (0 or 1), capped at `cap`. */
 function distTo(mask: Uint8Array, target: 0 | 1, w: number, h: number, cap: number): Uint8Array {
   const d = new Uint8Array(w * h);
   for (let i = 0; i < d.length; i += 1) d[i] = mask[i] === target ? 0 : cap;
@@ -194,7 +165,6 @@ export function measureMove({ putBack, union, ground, truthB, result, thingA, sh
   }
   const thingScale = Math.sqrt(Math.max(1, thingBPixels));
 
-  // ── 1. Old place (A minus B) & outside, measured at working analysis resolution f ──
   const f = Math.max(1, Math.round(Math.sqrt(Math.max(1, thingAPixels)) / 140), Math.ceil(Math.sqrt((W * H) / 1_200_000)));
   const was = toPlanes(truthB, W, H, f), is = toPlanes(result, W, H, f), { w, h } = was[0];
   const oldMask = new Uint8Array(w * h), anyMask = new Uint8Array(w * h);
@@ -233,7 +203,6 @@ export function measureMove({ putBack, union, ground, truthB, result, thingA, sh
   }
   const fine = [blurred(was[0], 1), blurred(is[0], 1)] as const, oldStep = Math.max(stepAcross(outlineA, standsB, ...fine), stepAcross(shadeA, standsB, ...fine));
 
-  // Seam step along the border of oldOnly (excluding any edge that touches B).
   const bMaskSmall = new Uint8Array(w * h);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const fi = (y * f + (f >> 1)) * W + (x * f + (f >> 1));
@@ -258,7 +227,6 @@ export function measureMove({ putBack, union, ground, truthB, result, thingA, sh
   }
   const oldSeam = quantile(steps, 0.85);
 
-  // ── 2. Full-resolution grain in old place A (excluding overlap with B) ──
   let oldX0 = W, oldY0 = H, oldX1 = 0, oldY1 = 0, oldFullPixels = 0;
   for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
     const i = y * W + x;
@@ -298,8 +266,6 @@ export function measureMove({ putBack, union, ground, truthB, result, thingA, sh
     grain = quantile(ratios, 0.5);
   }
 
-  // ── 3. Thing B completeness, edge cleanliness (incl. handle holes), shade, and pale wedge/dots under B ──
-  // Work in the tight sub-box around B so full-res checks stay fast even at 24 MP.
   let bX0 = W, bY0 = H, bX1 = 0, bY1 = 0;
   for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
     const i = y * W + x;
@@ -325,7 +291,6 @@ export function measureMove({ putBack, union, ground, truthB, result, thingA, sh
   const insideDist = distTo(solidB, 0, bw, bh, erodePx + 2);
   const outDist = distTo(anyThingB, 1, bw, bh, rimReach + 2);
 
-  // Best-of-3x3 error against Truth B (allows 1-px rounding on move/scale without hiding real faults).
   const minErr3x3 = (x: number, y: number): number => {
     const p = ((bY0 + y) * W + (bX0 + x)) * 4;
     let best = rgbDist(result, p, truthB, p);
@@ -351,11 +316,9 @@ export function measureMove({ putBack, union, ground, truthB, result, thingA, sh
     const bi = y * bw + x, fi = (bY0 + y) * W + (bX0 + x), p = fi * 4;
     const tB = thingB[fi]!, sB = shadowB[fi]!;
 
-    // Thing B interior completeness.
     if (insideDist[bi]! > erodePx) {
       interiorTotal += 1;
       const err = minErr3x3(x, y);
-      // Missing if far from Truth B AND closer to clean ground (or strongly wrong color).
       if (err > 24) {
         const toGround = rgbDist(result, p, ground, p);
         if (err > 1.3 * toGround || err > 40) interiorMissing += 1;
@@ -363,14 +326,11 @@ export function measureMove({ putBack, union, ground, truthB, result, thingA, sh
       continue;
     }
 
-    // Outside Thing B (at least 2 px clear of its anti-aliased silhouette):
     if (tB < 0.02 && outDist[bi]! >= 2) {
       const rL = lumaOf(result, p), gL = lumaOf(ground, p), tL = lumaOf(truthB, p);
-      // 1) Clean edge & handle holes (non-shadow zone close to the thing).
       if (sB < 0.05 && outDist[bi]! <= rimReach) {
         edgeOffs.push(minErr3x3(x, y));
       }
-      // 2) Shadow accuracy (where true shadow exists OR in the surround where a wrong shadow could fall).
       const trueDark = Math.max(0, 1 - tL / Math.max(8, gL));
       const gotDark = Math.max(-0.5, 1 - rL / Math.max(8, gL));
       if (sB > 0.10) {
@@ -381,9 +341,6 @@ export function measureMove({ putBack, union, ground, truthB, result, thingA, sh
       if (sB > 0.03 || outDist[bi]! <= bPad) {
         shadeErrs.push(Math.abs(rL - tL));
       }
-      // 3) Pale wedge / white dots under & around thing B:
-      // Any pixel outside the thing should never be noticeably brighter than the unshaded ground!
-      // Ignore overlap with Place A where the filled ground might naturally vary slightly in grain.
       if ((sB > 0.06 || outDist[bi]! <= Math.max(12, Math.round(thingScale * 0.12))) && thingA[fi]! <= 0.02 && shadowA[fi]! <= 0.04) {
         const maxBrightOverGround = Math.max(0, result[p]! - ground[p]!, result[p + 1]! - ground[p + 1]!, result[p + 2]! - ground[p + 2]!);
         paleOffs.push(maxBrightOverGround);

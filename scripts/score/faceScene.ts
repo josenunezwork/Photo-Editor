@@ -1,7 +1,3 @@
-/**
- * Draws realistic facial faults onto clean synthetic portraits in linear light, keeping soft edges and the skin's own
- * pores/grain, and scaling smoothly from 1,200 to 6,000 pixels (with sensor grain when enlarged).
- */
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { linearLuma709 } from '@/lib/color/color';
@@ -18,7 +14,6 @@ export interface PixelBox { x0: number; y0: number; x1: number; y1: number }
 export interface FaceScene {
   readonly truth: HandPhoto;
   readonly damaged: HandPhoto;
-  /** Per-pixel fault strength 0..1 inside `faultBox` (packed to `faultBox` dimensions to keep 24 MP memory lean). */
   readonly faultMask: Float32Array;
   readonly faultBox: PixelBox;
   readonly faceWidthPx: number;
@@ -34,7 +29,6 @@ function randomFrom(seed: number): () => number {
   };
 }
 
-/** Deterministic smooth value noise in [-1, 1] for organic edge wobble and dry-patch micro-flakes. */
 function smoothNoise(x: number, y: number, seed: number): number {
   const hash = (ix: number, iy: number) => {
     let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
@@ -52,7 +46,6 @@ const ramp = (v: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-/** Fast separable bilinear resize; when upscaling past 1.15x, adds fine sensor grain so high-MP skin is not overly smooth. */
 function resized(photo: HandPhoto, longEdge: number): HandPhoto {
   const curLong = Math.max(photo.width, photo.height);
   if (Math.abs(curLong - longEdge) <= 2) return photo;
@@ -104,13 +97,11 @@ function loadPortrait(photo: string, longEdge: number): HandPhoto {
     sourceCache.set(photo, raw);
   }
   const photoSized = resized(raw, longEdge);
-  // Keep up to 2 sized portraits cached so memory stays lean on 24+ MP runs.
   if (sizedCache.size >= 2) sizedCache.delete(sizedCache.keys().next().value!);
   sizedCache.set(key, photoSized);
   return photoSized;
 }
 
-/** Local smooth linear RGB over a sub-box, used to extract skin's own high-frequency pores/grain (`orig / smooth`). */
 function boxSmoothLinear(photo: HandPhoto, box: PixelBox, radius: number): readonly [Float32Array, Float32Array, Float32Array] {
   const w = box.x1 - box.x0, h = box.y1 - box.y0, r = Math.max(1, Math.round(radius));
   const planes = [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)] as const;
@@ -124,7 +115,6 @@ function boxSmoothLinear(photo: HandPhoto, box: PixelBox, radius: number): reado
   return planes;
 }
 
-/** Distance from `(px, py)` to a polyline in pixels, plus normalized parameter along it `t` in 0..1. */
 function distToArc(px: number, py: number, pts: readonly Point2[], width: number, height: number): { dist: number; t: number } {
   let best = Infinity, bestT = 0, total = 0;
   const segs: { ax: number; ay: number; bx: number; by: number; len: number; start: number }[] = [];
@@ -162,7 +152,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
   const data = truth.data.slice();
   const isDark = lm.skin === 'dark';
 
-  // Compute tight fault bounding box first so 24 MP processing stays fast and compact.
   const box: PixelBox = { x0: width, y0: height, x1: 0, y1: 0 };
   const expand = (x: number, y: number, rx: number, ry: number) => {
     box.x0 = Math.max(0, Math.min(box.x0, Math.floor(x - rx)));
@@ -193,7 +182,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
 
   const bw = Math.max(1, box.x1 - box.x0), bh = Math.max(1, box.y1 - box.y0);
   const faultMask = new Float32Array(bw * bh);
-  // Extract the skin's own high-frequency grain/pores over the fault box.
   const poreR = Math.max(2, Math.round(faceWidthPx * 0.0045));
   const smooth = boxSmoothLinear(truth, box, poreR);
   const grainAt = (lx: number, ly: number, c: number, origLin: number) => {
@@ -215,7 +203,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
         const dx = px - s.cx, dy = py - s.cy, theta = Math.atan2(dy, dx);
         const wobble = 1 + 0.12 * Math.sin(2 * theta + s.phi) + 0.07 * Math.cos(3 * theta - s.phi);
         const d = Math.hypot(dx, dy) / (s.r * wobble);
-        // Soft Gaussian-like erythematous halo + slightly raised inflamed core.
         const body = Math.exp(-d * d * 1.45) * ramp((1.8 - d) / 0.65);
         const center = Math.exp(-d * d * 4.5);
         if (body > a) a = body;
@@ -224,11 +211,9 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
       if (a <= 0.004) continue;
       faultMask[ly * bw + lx] = a;
       const p = (py * width + px) * 4;
-      // Blood-rich inflamed red-brown shift; slightly darker & redder in the core, keeping skin's own grain.
       const mult = isDark
         ? [1 - 0.08 * a - 0.10 * core, 1 - 0.56 * a - 0.14 * core, 1 - 0.62 * a - 0.12 * core]
         : [1 - 0.12 * a - 0.08 * core, 1 - 0.58 * a - 0.16 * core, 1 - 0.60 * a - 0.14 * core];
-      // Subtle raised pinpoint center on medium/large pimples (natural dome specular/head).
       const bump = one.detail !== 'small' ? core * (isDark ? 0.015 : 0.04) * Math.max(0, Math.min(1, 0.5 + 0.5 * smoothNoise(px * 0.25, py * 0.25, seed + 5))) : 0;
       for (let c = 0; c < 3; c += 1) {
         const orig = LINEAR[truth.data[p + c]!]!;
@@ -258,7 +243,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
       const p = (py * width + px) * 4;
       const r0 = LINEAR[truth.data[p]!]!, g0 = LINEAR[truth.data[p + 1]!]!, b0 = LINEAR[truth.data[p + 2]!]!;
       const luma = linearLuma709(r0, g0, b0);
-      // Pale epidermis scratch (lighter, dry/scuffed with skin grain retained).
       const target = isDark ? luma * 2.1 + 0.14 : Math.min(0.92, luma * 1.45 + 0.22);
       const grain = 0.9 + 0.1 * grainAt(lx, ly, 1, g0);
       for (let c = 0; c < 3; c += 1) {
@@ -286,7 +270,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
         if (val > a) a = val;
       }
       if (a <= 0.004) continue;
-      // Subtle organic mottling within the blotch while preserving 100% of original pores via multiplicative scaling.
       const mottle = 0.82 + 0.18 * smoothNoise(px * freq * 2.4, py * freq * 2.4, seed + 41);
       const strength = Math.min(1, a * mottle);
       faultMask[ly * bw + lx] = strength;
@@ -310,7 +293,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
       if (a <= 0.004) continue;
       faultMask[ly * bw + lx] = a;
       const p = (py * width + px) * 4;
-      // Realistic tired-eye cool purplish-brown shadow, purely multiplicative so pores & fine lines stay intact.
       const mult = isDark
         ? [1 - 0.48 * a, 1 - 0.52 * a, 1 - 0.44 * a]
         : [1 - 0.44 * a, 1 - 0.48 * a, 1 - 0.36 * a];
@@ -319,7 +301,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
   } else if (one.kind === 'forehead-shine') {
     const rx = (one.size ?? 0.11) * faceWidthPx, ry = rx * 0.60;
     const [fx, fy] = one.at![0]!, cx = fx * width, cy = fy * height;
-    // Measure local average forehead linear luma so specular highlight scales naturally to both light and dark skin.
     let lumaSum = 0, lumaN = 0;
     for (let ly = 0; ly < bh; ly += 3) for (let lx = 0; lx < bw; lx += 3) {
       const p = ((box.y0 + ly) * width + box.x0 + lx) * 4;
@@ -327,7 +308,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
       lumaN += 1;
     }
     const baseLuma = lumaSum / Math.max(1, lumaN);
-    // Dielectric oil specular reflection: neutral white-sky light added on top of skin diffuse light, catching pore peaks.
     const specAmp = isDark ? Math.max(0.14, baseLuma * 1.45) : Math.max(0.20, Math.min(0.36, (0.86 - baseLuma) * 0.62));
     const freq = 2.0 / Math.max(10, rx);
     for (let ly = 0; ly < bh; ly += 1) for (let lx = 0; lx < bw; lx += 1) {
@@ -340,7 +320,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
       const p = (py * width + px) * 4;
       const gOrig = LINEAR[truth.data[p + 1]!]!;
       const micro = 0.82 + 0.18 * grainAt(lx, ly, 1, gOrig);
-      // Slight cool-neutral sky sheen (`[0.97, 0.99, 1.03]`).
       const sheen = specAmp * a * micro;
       for (let c = 0; c < 3; c += 1) {
         const orig = LINEAR[truth.data[p + c]!]!;
@@ -361,7 +340,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
       if (a <= 0.004) continue;
       faultMask[ly * bw + lx] = a;
       const p = (py * width + px) * 4;
-      // Flaky/ashy dry skin: uneven pale-desaturated scales over subtly irritated reddish base, preserving pores.
       const flakeRaw = smoothNoise(px * freqFlake, py * freqFlake, seed + 83) * 0.65
         + smoothNoise(px * freqFlake * 2.1, py * freqFlake * 2.1, seed + 97) * 0.35;
       const flake = ramp((flakeRaw + 0.15) / 0.75);
@@ -369,7 +347,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
       const luma = linearLuma709(r0, g0, b0);
       const grain = grainAt(lx, ly, 1, g0);
       if (isDark) {
-        // Ashy pale dry skin on dark skin: lifts & desaturates unevenly with flaky scale contrast.
         const ash = a * (0.35 + 0.55 * flake);
         const lift = (luma * 1.55 + 0.055) * (0.85 + 0.15 * grain);
         for (let c = 0; c < 3; c += 1) {
@@ -377,7 +354,6 @@ export function faceSceneOf(one: FaceCase, seed: number): FaceScene {
           data[p + c] = toByteFast(orig * (1 - ash * 0.52) + lift * ash * 0.52);
         }
       } else {
-        // Fair dry skin: mildly irritated pink-red base + chalky pale scales.
         const pink = a * (1 - 0.45 * flake);
         const scale = a * flake;
         const chalk = Math.min(0.95, (luma * 1.25 + 0.08) * (0.88 + 0.12 * grain));

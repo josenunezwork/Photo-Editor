@@ -1,14 +1,3 @@
-/**
- * `npm run engine:setup-fill`: adds the local fill model (Big LaMa) to the engine's sandbox.
- *
- *   npm run engine:setup-fill                 build the sandbox image with the fill model, unless one is installed
- *   npm run engine:setup-fill -- --dry-run    say what it would download and run, then exit
- *   npm run engine:setup-fill -- --rebuild    build again although one is installed
- *
- * It says what it downloads and from where before it builds. Nothing else in the engine ever starts this: the engine
- * only picks an image that is already installed (ADR 0223). It builds under its own two tags and never touches the
- * default image, a running container or an image under another tag.
- */
 import { execFile, spawn } from 'node:child_process';
 import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +11,6 @@ export const FILL_BASE_IMAGE = `${GENERAL_IMAGE_TOOLKIT_REPOSITORY}:toolkit`;
 export const FILL_IMAGE = `${GENERAL_IMAGE_TOOLKIT_REPOSITORY}:toolkit-lama`;
 const USAGE = 'Usage: npm run engine:setup-fill -- [--docker-socket <absolute path>] [--dry-run] [--rebuild]';
 
-/** The two builds, in order: the sandbox image from this checkout, then the fill model on top of it. */
 export function fillBuildCommands(socket: string, runtimeFolder: string): readonly (readonly string[])[] {
   const build = ['--host', `unix://${socket}`, 'build'];
   return [
@@ -33,15 +21,12 @@ export function fillBuildCommands(socket: string, runtimeFolder: string): readon
 
 export interface FillSetupPorts {
   readonly savedSocket: () => Promise<string | null>;
-  /** Resolves with stdout, or rejects when the command fails. */
   readonly command: (file: string, args: readonly string[]) => Promise<string>;
-  /** Runs a build with its output shown; resolves with the exit code. */
   readonly build: (args: readonly string[]) => Promise<number>;
   readonly print: (line: string) => void;
   readonly runtimeFolder: string;
 }
 
-/** Resolves with the exit code. */
 export async function setupFill(args: readonly string[], ports: FillSetupPorts): Promise<number> {
   let socketGiven = null as string | null;
   for (let at = 0; at < args.length; at += 1) {

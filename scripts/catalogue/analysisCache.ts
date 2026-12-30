@@ -78,7 +78,7 @@ export async function packCachedAnalysis(analysis: CachedRenderAnalysis): Promis
     return array.length;
   }
 
-  // The codec records element counts in the same order that unpack allocates the typed arrays.
+  // Field order must match the order in which unpack allocates the typed arrays.
   const layout: AnalysisLayout = structuredClone({
     ...meta,
     seed: seed === null ? null : add(seed),
@@ -99,7 +99,6 @@ export async function packCachedAnalysis(analysis: CachedRenderAnalysis): Promis
   const payloadRawBytes = parts.reduce((sum, part) => sum + part.byteLength, 0);
   const payload = payloadRawBytes === 0 ? new Uint8Array(0)
     : new Uint8Array(await new Response(byteStream(parts).pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
-  // Metadata carries a byte charge even when there is no compressed payload.
   const metadataBytes = Math.max(256, textEncoder.encode(JSON.stringify(layout)).byteLength);
   return {
     layout, payload, payloadRawBytes,
@@ -134,8 +133,7 @@ export async function unpackCachedAnalysis(packed: PackedAnalysis): Promise<Cach
     },
   };
 
-  // Scatter into the final buffers. A concatenated payload could misalign the Float64Array fields
-  // and would keep a second uncompressed copy of the matte alive during render.
+  // Scatter into separate buffers: a concatenated payload can misalign Float64Array views and keeps a second uncompressed matte alive.
   let partIndex = 0;
   let partOffset = 0;
   if (packed.payload.byteLength > 0) {
@@ -163,7 +161,6 @@ export async function unpackCachedAnalysis(packed: PackedAnalysis): Promise<Cach
 
 interface CacheEntry {
   readonly packed: PackedAnalysis;
-  // A render without a preceding analyze can still be reused by a later duplicate.
   remainingRenders: number | null;
 }
 
@@ -209,7 +206,6 @@ export function createAnalysisCache(initialMaxBytes: number) {
       try {
         packed = await packCachedAnalysis(value);
       } catch {
-        // A codec failure is recoverable through the ordinary analysis path.
         return generation === started ? refuse(key) : false;
       }
       if (generation !== started) return false;

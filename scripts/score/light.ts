@@ -1,17 +1,4 @@
-/**
- * How well the app mends color and light. A good photo is damaged by arithmetic, opened in the running app, mended the way
- * a person would find first (words to Ask, or a menu command), kept, and compared with the photo as it was. No model
- * judges, nothing leaves this computer.
- *   npx vite-node scripts/score/light.ts -- --url http://127.0.0.1:5173/       every case, first the table, last one line of JSON
- *   … --half work | count | new | auto | "auto work" | side | tints        one part; look at the pictures of the work parts only (`lightNewCases.ts`)
- *   … --only <text>             cases whose photo and fault match this pattern
- *   … --road "<words>" | "<words> > <button>" | editor.image.auto-color        one road for every case instead of its first one
- *   … --out <folder>            writes each case as pictures (was, damaged, now) and `cases.json`
- *   … --read <folder>          the table of an earlier run, without a browser
- *   … --pages 4                 windows side by side
- *   … --browser <address>       a browser that already runs (its debugging address): its windows stay open for the next run
- * Needs a development server and the demo photos (`GIMPSHOP_FILM_PHOTOS`, see scripts/readme-film/photos.ts).
- */
+// npx vite-node scripts/score/light.ts -- --url http://127.0.0.1:5173/
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -24,11 +11,9 @@ import { complaint, distance, type Distance, type Picture } from './lightMeasure
 
 const option = (name: string): string | undefined => { const at = process.argv.indexOf(name); return at < 0 ? undefined : process.argv[at + 1]; };
 const url = option('--url') ?? 'http://127.0.0.1:5173/', only = option('--only'), half = option('--half'), out = option('--out'), given = option('--road');
-/** The same folder as `scripts/readme-film/photos.ts`, which would load half the app for this one line. */
 const photos = process.env.GIMPSHOP_FILM_PHOTOS ?? join(homedir(), '.gimpshop-tools/film-photos');
 const EDGE = 512;
 
-/** Runs in the page: damages the photo in linear light at full size, rounds to 8 bits, opens it, and hands back how it was and how it is. */
 async function openDamaged({ photo, name, damage, longEdge, edge, known }: { photo: string; name: string; damage: Damage; longEdge: number | null; edge: number; known: boolean }) {
   const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(photo), letter => letter.charCodeAt(0))]));
   const scale = longEdge ? longEdge / Math.max(bitmap.width, bitmap.height) : 1;
@@ -48,7 +33,6 @@ async function openDamaged({ photo, name, damage, longEdge, edge, known }: { pho
   const linear = Float64Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
   const encoded = Uint8ClampedArray.from({ length: 16385 }, (_, i) => { const v = i / 16384; return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055); });
   const light = [0, 1, 2].map(c => linear.map(v => v ** (damage.power?.[c] ?? 1) * (damage.gain?.[c] ?? 1) + (damage.veil?.[c] ?? 0)));
-  /** How much light is left at each place: drawn small and soft, 255 is all of it. */
   let left: Uint8ClampedArray | null = null;
   if (damage.shade !== undefined || damage.backlit) {
     const mask = new OffscreenCanvas(width, height), pen = mask.getContext('2d')!;
@@ -77,7 +61,6 @@ const picture = (read: Read): Picture => ({ width: read.width, height: read.heig
 const idle = (page: Page, quietMs = 200) => page.evaluate(quiet => window.__gimpshopDriver!.idle!({ quietMs: quiet, timeoutMs: 15_000 }).catch(() => null), quietMs);
 const steps = (page: Page) => page.evaluate(() => window.__gimpshopDriver!.openDocument!()!.undo.length);
 
-/** Says the words and keeps what Ask drafts. Null when it was kept; otherwise what Ask said instead. */
 async function askFor(page: Page, words: string, press: string | undefined, one: Case): Promise<string | null> {
   await page.locator('textarea[data-ask-composer="true"]').fill(words);
   await page.locator('[data-testid="drive-ask-send"]').click();
@@ -104,7 +87,6 @@ async function askFor(page: Page, words: string, press: string | undefined, one:
   return said || (clicked ? 'nothing after the click' : await wantsClick.isVisible() ? 'Click the area on the photo first.' : 'no answer');
 }
 
-/** How each photo looks undamaged, by name and size: it is opened once, not again for every fault. */
 const undamaged = new Map<string, Read>();
 
 interface Result { readonly case: Case; readonly road: Road; readonly megapixels: number; readonly answer: string | null; readonly before: Distance; readonly after: Distance | null; readonly seconds: number }
@@ -177,14 +159,12 @@ async function main(): Promise<void> {
         await page.evaluate(() => window.__gimpshopDriver!.ready!({ timeoutMs: 120_000 }));
         return page;
       };
-      // The first window fills the cache for the others.
       const first = firstReady; let page: Page;
       if (first) { await first; page = await openPage(); } else { const opening = openPage(); firstReady = opening; page = await opening; }
       for (let next = waiting.shift(); next; next = waiting.shift()) {
         try { results.push({ ...await runCase(page, next.one, next.index), index: next.index }); }
         catch (error) {
           console.error(`${next.one.photo}, ${next.one.kind}: ${error instanceof Error ? error.message.split('\n')[0]! : String(error)}`);
-          // A busy computer, not the app, loses a case: it gets a second try, and one that is lost for good is named below.
           if (!again.has(next.index)) { again.add(next.index); waiting.push(next); }
           await page.close(); page = await openPage();
         }

@@ -3,22 +3,14 @@ import { access } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { LineBuffer } from './lineBuffer';
 
-/**
- * Big LaMa on Apple Silicon (MPS) in a warm local child, used by the inpaint:lama Source instead of a Docker tile
- * when it is configured and ready. Same pinned weights as the sandbox image (Dockerfile.lama), same crop geometry
- * (the child imports runtime/general-image-worker/lama_region.py); any failure falls back to the Docker tile.
- */
 export const LAMA_NATIVE_VERSION = 'lama-native-v1';
 export const LAMA_NATIVE_MODEL_ID = 'big-lama-local-v1';
-/** The sha256 Dockerfile.lama pins for big-lama.safetensors; the child refuses any other file before loading. */
 export const LAMA_NATIVE_WEIGHTS_SHA256 = '326ae1889b92d07c8819c35eaf561f8b290d057536eeb12524b72997f31005ec';
 const SCRIPT = resolve(import.meta.dirname, 'lamaNative.py');
 const REGION_ROOT = resolve(import.meta.dirname, '..', '..', 'runtime', 'general-image-worker');
 const STARTUP_TIMEOUT_MS = 120_000;
 const TILE_TIMEOUT_MS = 60_000;
-/** Same back-off as the SAM runner (sam31Runner.ts): one delay per consecutive failure, then unavailable for good. */
 const RESTART_DELAYS_MS = [1_000, 3_000, 8_000];
-/** A child that stayed ready this long clears the failure count. */
 const HEALTHY_UPTIME_MS = 5 * 60_000;
 const MAX_LINE_BYTES = 96 * 1024 * 1024;
 
@@ -28,7 +20,6 @@ export type NativeLamaTileResult =
   | Readonly<{ kind: 'refused'; reason: string }>
   | Readonly<{ kind: 'unavailable'; reason: string }>;
 
-/** The seam layerSourceExecutor calls per LaMa tile. */
 export interface NativeLamaInpainter {
   inpaintTile(rgba: Uint8Array, mask: Uint8Array, width: number, height: number, signal: AbortSignal): Promise<NativeLamaTileResult>;
 }
@@ -48,31 +39,23 @@ export interface LamaNativeStats {
   readonly refusedTiles: number;
   readonly failures: number;
   readonly nativeMs: number;
-  /** The child's own peak resident set (getrusage), from its last reply. */
   readonly peakRssBytes: number | null;
 }
 
 interface Pending { readonly id: string; resolve(value: NativeLamaTileResult): void }
 
-/**
- * One warm child, one tile at a time. After a failure tiles go to Docker during a back-off (1 s, 3 s, 8 s); the next
- * tile after it starts a new child. The delays cover the first three failures in a row; the fourth, with no five healthy
- * minutes between, ends it for good.
- */
 export class LamaNativeRunner implements NativeLamaInpainter {
   private readonly spawn: LamaNativeSpawn;
   private child: ChildProcessWithoutNullStreams | null = null;
   private starting: Promise<boolean> | null = null;
   private ready: ((ok: boolean) => void) | null = null;
   private unavailable = false;
-  /** Set when the delays are spent or close() was called; never cleared. */
   private permanent = false;
   private closed = false;
   private failureCount = 0;
   private readyAt: number | null = null;
   private restartAt = 0;
   private isReady = false;
-  /** Replies still owed for tiles whose caller cancelled; they are read and dropped, the warm model stays. */
   private readonly staleIds = new Set<string>();
   private readonly buffer = new LineBuffer();
   private pending: Pending | null = null;
@@ -94,7 +77,6 @@ export class LamaNativeRunner implements NativeLamaInpainter {
     return { state, nativeTiles: this.nativeTiles, refusedTiles: this.refusedTiles, failures: this.failures, nativeMs: Math.round(this.nativeMs), peakRssBytes: this.peakRssBytes };
   }
 
-  /** Loads the model ahead of the first tile; never throws, a failed start only routes tiles to Docker. */
   async warmup(_signal?: AbortSignal): Promise<void> { await this.start(); }
 
   async inpaintTile(rgba: Uint8Array, mask: Uint8Array, width: number, height: number, signal: AbortSignal): Promise<NativeLamaTileResult> {
@@ -102,7 +84,6 @@ export class LamaNativeRunner implements NativeLamaInpainter {
     if (signal.aborted) return { kind: 'unavailable', reason: 'Native LaMa tile cancelled.' };
     const run = this.queue.then(() => this.runTile(rgba, mask, width, height, signal));
     this.queue = run.catch(() => undefined);
-    // An abort while queued behind other tiles or a model load answers at once; the queued work then no-ops.
     return Promise.race([run, new Promise<NativeLamaTileResult>(resolveAbort => {
       const abort = () => resolveAbort({ kind: 'unavailable', reason: 'Native LaMa tile cancelled.' });
       signal.addEventListener('abort', abort, { once: true });
@@ -117,7 +98,6 @@ export class LamaNativeRunner implements NativeLamaInpainter {
     const id = `t${++this.sequence}`;
     const line = JSON.stringify({ id, width, height, rgbaBase64: Buffer.from(rgba).toString('base64'), maskBase64: Buffer.from(mask).toString('base64') }) + '\n';
     const result = await new Promise<NativeLamaTileResult>(resolveTile => {
-      // A cancelled tile still owes its reply: it is dropped when it arrives, and the next tile queues behind it.
       const abort = () => {
         if (this.pending?.id !== id) return;
         this.pending = null; this.staleIds.add(id);
@@ -136,14 +116,12 @@ export class LamaNativeRunner implements NativeLamaInpainter {
   private start(): Promise<boolean> {
     if (this.closed) return Promise.resolve(false);
     if (this.unavailable) {
-      // During the back-off a tile never waits for the restart; once it has passed, the next tile starts a new child.
       if (this.permanent || Date.now() < this.restartAt) return Promise.resolve(false);
       this.unavailable = false; this.starting = null;
     }
     this.starting ??= (async () => {
       try {
         await (this.options.verifyRuntime ? this.options.verifyRuntime() : Promise.all([access(this.options.python), access(this.options.weights), access(SCRIPT), access(resolve(REGION_ROOT, 'lama_region.py'))]));
-        // close() or a failure may have come while the check ran: nothing is spawned for a runner already finished.
         if (this.closed || this.unavailable) return false;
         const child = this.spawn(this.options.python, ['-I', SCRIPT, '--weights', this.options.weights, '--region-root', REGION_ROOT], { env: { PATH: '/usr/bin:/bin', LANG: 'C' } });
         this.child = child;
@@ -181,7 +159,7 @@ export class LamaNativeRunner implements NativeLamaInpainter {
       if (this.ready) {
         const ok = value.kind === 'ready' && value.version === LAMA_NATIVE_VERSION && value.modelId === LAMA_NATIVE_MODEL_ID
           && value.weightsSha256 === LAMA_NATIVE_WEIGHTS_SHA256 && value.backend === 'mps';
-        if (!ok) { this.fail('not-ready'); this.permanent = true; return; } // other weights or backend: a restart cannot fix it
+        if (!ok) { this.fail('not-ready'); this.permanent = true; return; }
         const ready = this.ready; this.ready = null; ready(true); continue;
       }
       if (typeof value.id === 'string' && this.staleIds.delete(value.id)) continue;
@@ -215,14 +193,13 @@ export class LamaNativeRunner implements NativeLamaInpainter {
     if (child && child.exitCode === null && !child.killed) child.kill('SIGKILL');
   }
 
-  /** Ends the child and returns once a start in flight has settled, so no child is alive after it. */
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
     const child = this.child;
     const starting = this.starting;
     this.fail('closed', false);
-    this.permanent = true; // also when already in a back-off, where fail() returns early
+    this.permanent = true;
     if (starting) await starting.catch(() => false);
     if (child && child.exitCode === null) await new Promise<void>(resolveExit => {
       const timer = setTimeout(resolveExit, 5000); timer.unref();
@@ -233,10 +210,6 @@ export class LamaNativeRunner implements NativeLamaInpainter {
 
 export interface LamaNativeConfiguration { readonly python: string; readonly weights: string }
 
-/**
- * `--lama-python` and `--lama-weights` (both absolute) opt a worker into native LaMa; `--lama-runner docker` keeps
- * every tile in the sandbox even when they are set. Returns null when the sandbox runs LaMa.
- */
 export function lamaNativeConfiguration(value: (name: string) => string | null): LamaNativeConfiguration | null {
   const python = value('--lama-python'), weights = value('--lama-weights'), mode = value('--lama-runner');
   if (mode !== null && mode !== 'native' && mode !== 'docker') throw new Error('--lama-runner must be native or docker.');

@@ -57,7 +57,6 @@ export async function loadAgreementReference(archives: readonly string[], replay
   const root = await devRealPath(replay);
   const corpus: unknown = JSON.parse(await readDevFile(join(root, 'corpus.json')));
   const current = calibrationCorpusReceipt(outputs, coverage);
-  // Older task digests predate quarantine metadata. The request, rubric and raster digests still have to match.
   const legacy = { ...current, outputs: current.outputs.map((row, index) => {
     const { status: _status, quarantineReason: _reason, ...task } = outputs[index]!.task;
     return { ...row, task: digest(JSON.stringify(task)) };
@@ -135,7 +134,6 @@ export function agreementReport(
   return [...rows].sort(([a], [b]) => a.localeCompare(b));
 }
 
-// Evaluate complete type cohorts. A modest improvement cannot offset a material drop in either pass rate.
 export function rewriteDecision(before: Counts, after: Counts, eligible: number) {
   if (!eligible || after.complete !== eligible || before.complete !== eligible) return 'Pending';
   if (after.agreed <= before.agreed) return 'Agreement did not rise';
@@ -224,7 +222,6 @@ async function replay(
     console.log(`${family} image preflight passed (${judge.model}).`);
   }
   console.log(`Rejudging ${outputs.length} bound DEV receipts on subscription routes (up to ${outputs.length * 6} calls).`);
-  // Finish both families on each draft and cover rare check types first so an interrupted replay can still report pairs.
   for (const output of outputs.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id))) {
     signal.throwIfAborted();
     if (judges.every(({ family }) => REPEATS.every(repeat => hasVote(output, family, repeat)))) continue;

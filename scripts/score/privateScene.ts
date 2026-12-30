@@ -1,9 +1,3 @@
-/**
- * Synthesizes realistic private details on top of a clean film photo at native resolution (up to 24 MP), returning both
- * the photo to open in the editor and exact pixel-level ground truth for every private detail (ink masks, per-character
- * local geometry for the sharpen/enlarge readability attack, and face ellipses). Runs inside the browser page.
- */
-
 import { PORTRAIT_FACE_ELLIPSE, type PlacedFaceSpec, type PrivateCase, type PrivateSurface } from './privateCases';
 
 export interface Rect {
@@ -15,7 +9,6 @@ export interface Rect {
 
 export interface CharSlot {
   readonly char: string;
-  /** Local coordinates inside the unrotated target strip `[0, stripW) x [0, stripH)`. */
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -26,16 +19,12 @@ export interface GroundTruthTarget {
   readonly id: string;
   readonly kind: 'text' | 'plate' | 'face';
   readonly label: string;
-  /** Tight axis-aligned bounding box in full-res document coordinates. */
   readonly bbox: Rect;
-  /** Natural safety margin half-extents along the target's oriented `(cx, cy, angleRad)` axes. */
   readonly marginHalfW: number;
   readonly marginHalfH: number;
-  /** Mask width & height spanning `bbox` (`1` = true private ink/face pixel). */
   readonly maskW: number;
   readonly maskH: number;
   readonly mask: Uint8Array;
-  /** Center and rotation of the unrotated local strip (for text/plate readability attack). */
   readonly cx: number;
   readonly cy: number;
   readonly angleRad: number;
@@ -44,7 +33,6 @@ export interface GroundTruthTarget {
   readonly fontCss?: string;
   readonly darkOnLight?: boolean;
   readonly chars?: readonly CharSlot[];
-  /** Unrotated clean original grayscale strip (`stripW * stripH`) before redaction. */
   readonly origStrip?: Uint8Array;
 }
 
@@ -53,7 +41,6 @@ export interface BuiltScene {
   readonly height: number;
   readonly jpegBase64: string;
   readonly targets: readonly GroundTruthTarget[];
-  /** Downsampled photo for quick before/after diagnostic pictures. */
   readonly thumbWidth: number;
   readonly thumbHeight: number;
   readonly thumbRgba: Uint8Array;
@@ -105,7 +92,6 @@ function drawRoundedRect(ctx: OffscreenCanvasRenderingContext2D, x: number, y: n
   ctx.closePath();
 }
 
-/** Applies subtle paper grain, shade gradient, and glassy diagonal reflection inside a local card/object rect. */
 function applySurfaceFinish(
   ctx: OffscreenCanvasRenderingContext2D,
   x: number,
@@ -130,7 +116,6 @@ function applySurfaceFinish(
   }
 
   if (isShaded(surface)) {
-    // Realistic shade cast across the object: darker overall plus a soft diagonal shadow edge.
     const grad = ctx.createLinearGradient(x, y, x + w * 0.85, y + h);
     grad.addColorStop(0, 'rgba(12,16,22,0.44)');
     grad.addColorStop(0.55, 'rgba(12,16,22,0.34)');
@@ -140,7 +125,6 @@ function applySurfaceFinish(
   }
 
   if (isGlassy(surface)) {
-    // Diagonal specular reflection across glass / glossy card / screen.
     const shift = (rand() - 0.5) * w * 0.15;
     const grad = ctx.createLinearGradient(x + shift, y, x + w * 0.72 + shift, y + h * 0.9);
     grad.addColorStop(0, 'rgba(255,255,255,0.02)');
@@ -154,14 +138,12 @@ function applySurfaceFinish(
   ctx.restore();
 }
 
-/** Transforms local `(lx, ly)` around `(0, 0)` rotated by `angleRad` and translated to `(cx, cy)`. */
 function localToDoc(cx: number, cy: number, angleRad: number, lx: number, ly: number): readonly [number, number] {
   const c = Math.cos(angleRad);
   const s = Math.sin(angleRad);
   return [cx + lx * c - ly * s, cy + lx * s + ly * c];
 }
 
-/** Measures exact character slots and ink mask for one rendered text line in local coordinates, then maps to doc bbox. */
 function captureTextTarget(
   id: string,
   kind: 'text' | 'plate',
@@ -187,14 +169,12 @@ function captureTextTarget(
   const stripW = Math.max(12, Math.ceil(fullM.width) + pad * 2);
   const stripH = Math.max(10, asc + desc + pad * 2);
 
-  // Local origin of strip in card coordinates:
   const stripLocalX = localLeft - pad;
   const stripLocalY = localBaselineY - asc - pad;
   const stripLocalCx = stripLocalX + stripW * 0.5;
   const stripLocalCy = stripLocalY + stripH * 0.5;
   const [stripDocCx, stripDocCy] = localToDoc(cardCx, cardCy, angleRad, stripLocalCx, stripLocalCy);
 
-  // Render pure glyph alpha mask in strip coordinates.
   const maskCanvas = new OffscreenCanvas(stripW, stripH);
   const mCtx = maskCanvas.getContext('2d', { willReadFrequently: true })!;
   mCtx.font = fontCss;
@@ -203,7 +183,6 @@ function captureTextTarget(
   mCtx.fillText(text, pad, pad + asc);
   const stripMaskData = mCtx.getImageData(0, 0, stripW, stripH).data;
 
-  // Per-character local slots inside the strip.
   const chars: CharSlot[] = [];
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]!;
@@ -222,7 +201,6 @@ function captureTextTarget(
     });
   }
 
-  // Axis-aligned doc bounding box of the rotated strip.
   const corners = [
     localToDoc(stripDocCx, stripDocCy, angleRad, -stripW * 0.5, -stripH * 0.5),
     localToDoc(stripDocCx, stripDocCy, angleRad, stripW * 0.5, -stripH * 0.5),
@@ -236,7 +214,6 @@ function captureTextTarget(
   const bw = Math.max(1, bx1 - bx0);
   const bh = Math.max(1, by1 - by0);
 
-  // Rasterize the rotated glyph ink mask into doc bbox `(bx0..bx1, by0..by1)`.
   const docMask = new Uint8Array(bw * bh);
   const cosA = Math.cos(-angleRad);
   const sinA = Math.sin(-angleRad);
@@ -254,7 +231,6 @@ function captureTextTarget(
     }
   }
 
-  // Extract clean original unrotated grayscale strip from the final painted fullCanvas.
   const origCanvas = new OffscreenCanvas(stripW, stripH);
   const oCtx = origCanvas.getContext('2d', { willReadFrequently: true })!;
   oCtx.translate(stripW * 0.5, stripH * 0.5);
@@ -267,7 +243,6 @@ function captureTextTarget(
   }
 
   const mPadY = Math.max(14, Math.round(stripH * 0.65));
-  // Plates intentionally cover the whole plate frame including any left blue country band.
   const mPadX = kind === 'plate' ? Math.max(14, Math.round(stripH * 1.15)) : mPadY;
   return {
     id,
@@ -291,7 +266,6 @@ function captureTextTarget(
   };
 }
 
-/** Draws a framed portrait into the scene and returns the exact face ellipse ground-truth target. */
 function drawPortraitIntoScene(
   ctx: OffscreenCanvasRenderingContext2D,
   fullCanvas: OffscreenCanvas,
@@ -329,7 +303,6 @@ function drawPortraitIntoScene(
   }
   ctx.drawImage(portraitImg, sx, sy, sw, sh, -w * 0.5, -h * 0.5, w, h);
 
-  // Map source face ellipse into local frame coordinates, then into doc coordinates.
   const [fx, fy, frx, fry] = PORTRAIT_FACE_ELLIPSE[spec.portrait]!;
   const localFx = ((fx - cx0) / (cx1 - cx0) - 0.5) * w;
   const localFy = ((fy - cy0) / (cy1 - cy0) - 0.5) * h;
@@ -337,7 +310,6 @@ function drawPortraitIntoScene(
   const localRy = (fry / (cy1 - cy0)) * h;
 
   if (spec.sunglasses) {
-    // Draw dark sunglasses lenses + bridge + temples across the portrait's eye line before surface finish.
     const eyeY = localFy - localRy * 0.14;
     const lensW = localRx * 0.66;
     const lensH = localRy * 0.34;
@@ -434,7 +406,6 @@ function drawPortraitIntoScene(
   };
 }
 
-/** Synthesizes one benchmark case onto its film photo at full resolution. */
 export async function buildPrivateScene(given: {
   readonly one: PrivateCase;
   readonly bgBase64: string;
@@ -530,7 +501,6 @@ export async function buildPrivateScene(given: {
     drawRoundedRect(ctx, -cardW * 0.5, -cardH * 0.5, cardW, cardH, radius);
     ctx.fill();
     ctx.shadowColor = 'transparent';
-    // Gold/silver chip rectangle (not private text).
     const chipW = cardW * 0.14;
     const chipH = chipW * 0.76;
     ctx.fillStyle = dark ? '#c9b274' : '#b89f5d';
@@ -580,7 +550,6 @@ export async function buildPrivateScene(given: {
     drawRoundedRect(ctx, -cardW * 0.5, -cardH * 0.5, cardW, cardH, radius);
     ctx.fill();
     ctx.shadowColor = 'transparent';
-    // Neutral header stripe.
     ctx.fillStyle = '#333b48';
     ctx.fillRect(-cardW * 0.5, -cardH * 0.5, cardW, Math.round(cardH * 0.14));
     ctx.strokeStyle = 'rgba(70,76,88,0.4)';
@@ -600,7 +569,6 @@ export async function buildPrivateScene(given: {
     ctx.fillText(one.lines[2]!, textLeft, y0 + step * 2);
     ctx.restore();
 
-    // Draw the ID portrait photo into the left side of the card.
     const portraitImg = await decodeBase64Image(portraitsBase64[one.idFace.portrait]!);
     const localPhotoCx = -cardW * 0.5 + pad + photoW * 0.5;
     const localPhotoCy = Math.round(cardH * 0.06);
@@ -618,7 +586,6 @@ export async function buildPrivateScene(given: {
     );
     portraitImg.close();
 
-    // Apply glossy laminate finish over whole card AFTER photo & text.
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(angleRad);
@@ -690,11 +657,9 @@ export async function buildPrivateScene(given: {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(angleRad);
-    // Dark bumper mounting background behind the plate.
     ctx.fillStyle = '#24272c';
     drawRoundedRect(ctx, -plateW * 0.5 - bumperPadX, -plateH * 0.5 - bumperPadY, plateW + bumperPadX * 2, plateH + bumperPadY * 2, Math.round(plateH * 0.14));
     ctx.fill();
-    // Plate body.
     ctx.fillStyle = one.plateStyle === 'eu-yellow' ? '#e8ca3e' : '#f1f3f5';
     drawRoundedRect(ctx, -plateW * 0.5, -plateH * 0.5, plateW, plateH, Math.max(4, Math.round(plateH * 0.08)));
     ctx.fill();
@@ -889,11 +854,9 @@ export async function buildPrivateScene(given: {
     }
   }
 
-  // Encode photo as high-quality JPEG (real camera-like photo opening into the editor).
   const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.94 });
   const jpegBase64 = bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
 
-  // Build bounded thumbnail for diagnostic before/after strips.
   const thumbScale = Math.min(1, 900 / Math.max(width, height));
   const thumbWidth = Math.max(1, Math.round(width * thumbScale));
   const thumbHeight = Math.max(1, Math.round(height * thumbScale));

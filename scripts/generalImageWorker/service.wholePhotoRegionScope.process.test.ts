@@ -23,7 +23,7 @@ const policy = {
 const descriptor = { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 100, executionRevision: 'fixture-v1' };
 
 const W = 10;
-const H = 10; // 100 pixels total so 89 px = 89%, 90 px = 90%, 50+50 = 100%
+const H = 10;
 
 function makePhotoBytes(): Uint8Array {
   const rgba = new Uint8Array(W * H * 4);
@@ -231,7 +231,6 @@ describe('worker whole-photo region scope rule (>= 90% engine region is whole-ph
     const taskId = 'task-user-full-mask';
     await f.openTask(taskId, true, 500);
 
-    // Omitted maskOrigin defaults to 'engine' -> refused at >= 90% without whole-photo click!
     const refusedMissingOrigin = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId,
@@ -246,7 +245,6 @@ describe('worker whole-photo region scope rule (>= 90% engine region is whole-ph
     expect(await refusedMissingOrigin.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
     expect(f.backend.imageEdit).not.toHaveBeenCalled();
 
-    // Explicit maskOrigin: 'engine' at >= 90% -> refused without whole-photo click!
     const refusedEngineOrigin = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId,
@@ -262,7 +260,6 @@ describe('worker whole-photo region scope rule (>= 90% engine region is whole-ph
     expect(await refusedEngineOrigin.json()).toMatchObject({ reason: 'local-mask-required', dispatch: 'notSent' });
     expect(f.backend.imageEdit).not.toHaveBeenCalled();
 
-    // Explicit maskOrigin: 'person' -> allowed as the person's own explicit area with no click!
     const okUserFull = await f.call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId,
@@ -277,7 +274,6 @@ describe('worker whole-photo region scope rule (>= 90% engine region is whole-ph
     expect(okUserFull.status).toBe(200);
     expect(f.backend.imageEdit).toHaveBeenCalledTimes(1);
 
-    // After recording a whole-photo click grant for this turn, even an engine-origin >= 90% mask is admitted!
     const grantRes = await f.call('edit-scope/whole-photo', {
       version: GENERAL_IMAGE_PROTOCOL,
       taskId,
@@ -310,7 +306,6 @@ describe('worker whole-photo region scope rule (>= 90% engine region is whole-ph
       });
     });
 
-    // 40% carried engine mask covering indices 0..39; person detected on indices 0..9 (10 px = 25% of mask -> subtracted!).
     const mask40Rgba = new Uint8Array(W * H * 4);
     for (let i = 0; i < 40; i += 1) {
       mask40Rgba[i * 4] = 255; mask40Rgba[i * 4 + 1] = 255; mask40Rgba[i * 4 + 2] = 255; mask40Rgba[i * 4 + 3] = 255;
@@ -414,7 +409,6 @@ describe('worker whole-photo region scope rule (>= 90% engine region is whole-ph
       expect((await call('turn', req)).status).toBe(200);
     };
 
-    // 1) Engine-origin 40% mask overlapping a detected person -> person pixels are subtracted from outbound mask & restored in result!
     await openTask('task-engine-mask-subtract');
     const subtractedRes = await call('image-edit', {
       version: GENERAL_IMAGE_PROTOCOL,
@@ -430,14 +424,11 @@ describe('worker whole-photo region scope rule (>= 90% engine region is whole-ph
     expect(subtractedRes.status).toBe(200);
     const body = await subtractedRes.json() as { pixels: { width: number; height: number; rgbaBase64: string } };
     const outBytes = new Uint8Array(Buffer.from(body.pixels.rgbaBase64, 'base64'));
-    // Every detected person pixel (indices 0..9) MUST remain identical to source!
     for (let i = 0; i < 10; i += 1) {
       expect(outBytes[i * 4]).toBe(sourceBytes[i * 4]);
     }
-    // Non-person pixels well inside the 40% mask (indices 30..39) WERE edited.
     expect(outBytes[35 * 4]).toBe(Math.min(255, sourceBytes[35 * 4]! + 40));
 
-    // 2) When person detection fails, an engine-origin mask fails closed (422 people-check-failed, 0 provider calls)!
     failPersonCheck = true;
     await openTask('task-engine-mask-fail-closed');
     const failedRes = await call('image-edit', {

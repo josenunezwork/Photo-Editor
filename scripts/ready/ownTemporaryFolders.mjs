@@ -2,13 +2,9 @@
 import ts from 'typescript';
 
 const LISTING = new Set(['readdir', 'readdirSync', 'opendir', 'opendirSync']);
-/** Listings this reader cannot follow to a folder: a pattern, or git run in some working directory. */
 const UNFOLLOWED = /\b(?:glob|globSync|ls-files|grep)\b/;
-/** They can put a repository folder, or a way to one, into the test's own folder. `copyFile` and `link` take one file, under a name the test gives. */
 const COPYING = new Set(['cp', 'cpSync', 'symlink', 'symlinkSync']);
-/** Commands that list or copy folders, first in a command line or as an argument of their own. */
 const LISTING_COMMAND = /^(?:\S*\/)?(?:find|rg|fd|ls|tree|du|tar|rsync|cp|ln|sh|bash|zsh|clone|worktree|archive)(?:\s|$)/;
-/** An imported helper with such a name may list the repository by itself. */
 const LISTING_HELPER = /walk|repo(?!rt)|glob|crawl|scan|(?:list|find|collect|tracked|source).*(?:file|folder|dir)/i;
 const FOLDER_MODULE = /^(?:node:)?(?:fs|fs\/promises|path|path\/posix)$/;
 const escapes = (/** @type {string} */ text) => text.startsWith('/') || /(?:^|\/)\.\.(?:\/|$)/.test(text);
@@ -108,7 +104,7 @@ export function listsOnlyOwnTemporaryFolders(source) {
       if (isFunction(node.initializer) && ts.isIdentifier(node.name)) declare(node.parent, node.name.text).fns.push(/** @type {Fn} */ (node.initializer));
       else if (node.initializer) bind(node.parent, node.name, { from: node.initializer, path: [] });
       else if (ts.isVariableDeclarationList(node.parent) && ts.isVariableStatement(node.parent.parent) && ts.isIdentifier(node.name)) declare(node.parent, node.name.text);
-      else bind(node.parent, node.name, null); // a loop or catch variable
+      else bind(node.parent, node.name, null);
     } else if (ts.isFunctionDeclaration(node) && node.name) declare(node.parent, node.name.text).fns.push(node);
     else if (ts.isParameter(node)) {
       const fn = node.parent;
@@ -149,13 +145,12 @@ export function listsOnlyOwnTemporaryFolders(source) {
     }
     if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node)) {
       if (UNFOLLOWED.test(node.text) || LISTING.has(node.text) || (startsCommands && LISTING_COMMAND.test(node.text))) followed = false;
-      if (/child_process$/.test(node.text) || FOLDER_MODULE.test(node.text)) followed &&= ts.isImportDeclaration(node.parent); // loaded or replaced while running
+      if (/child_process$/.test(node.text) || FOLDER_MODULE.test(node.text)) followed &&= ts.isImportDeclaration(node.parent);
     }
     if (ts.isMetaProperty(node) && node.keywordToken === ts.SyntaxKind.ImportKeyword) followed = false;
     if (!ts.isIdentifier(node)) return;
     if (UNFOLLOWED.test(node.text) || node.text === '__dirname' || node.text === '__filename' || node.text === 'cwd' && isProcessCwd(node)) followed = false;
     const { parent } = node;
-    // The module itself handed on, or read by a name that is not known here.
     if (fromNode.get(node.text) === '*' && (!ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent.parent)) && !ts.isImportClause(parent)
       && !ts.isNamespaceImport(parent) && !ts.isImportSpecifier(parent) && !ts.isQualifiedName(parent)) followed = false;
     const call = ts.isCallExpression(parent) && parent.expression === node ? parent : undefined;
@@ -178,7 +173,6 @@ export function listsOnlyOwnTemporaryFolders(source) {
     return name && !name.handedOn && name.fns.length === 1 && !name.calls.some(call => call.arguments.some(ts.isSpreadElement)) ? name.calls : [];
   };
 
-  /** Objects a write to an unknown property reached, also under the other names they have. */
   const unsure = new Set();
   const doubt = (/** @type {ts.Expression | undefined} */ node) => {
     while (node && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node) || ts.isAsExpression(node)
@@ -194,7 +188,6 @@ export function listsOnlyOwnTemporaryFolders(source) {
     }
   };
 
-  /** Whether a call goes to `name` of Node's file or path module, not to a helper or a method that is only called the same. */
   const isNodes = (/** @type {ts.CallExpression} */ call, /** @type {readonly string[]} */ names) => {
     let at = call.expression;
     if (ts.isIdentifier(at)) return names.includes(fromNode.get(at.text) ?? '');
@@ -249,7 +242,6 @@ export function listsOnlyOwnTemporaryFolders(source) {
     if (ts.isObjectLiteralExpression(node)) {
       if (!path.length) return false;
       for (const property of [...node.properties].reverse()) {
-        // The nearest spread from the end may hold the property; whether it does is not known, so it must be followed too.
         if (ts.isSpreadAssignment(property)) return own(property.expression, path, open);
         if (!property.name || !ts.isIdentifier(property.name)) return false;
         if (property.name.text !== path[0]) continue;

@@ -19,17 +19,48 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  appendCiStatusSummary,
-  CASSETTE_CORPUS_UNGATED_NOTICE_V1,
-  type CiStatusNoticeV1,
-} from './provider-cassette-corpus-claims';
-import {
   CASSETTE_CORPUS_ROOT,
   CASSETTE_REPLAY_FLAG,
   readCassetteCorpus,
 } from './provider-cassette-io';
 
-/** Each recorded canary, with the exact argv its closed grammar requires. */
+export interface CiStatusNoticeV1 {
+  readonly detail: readonly string[];
+  readonly headline: string;
+  readonly title: string;
+}
+
+export const CASSETTE_CORPUS_UNGATED_NOTICE_V1: CiStatusNoticeV1 = Object.freeze({
+  detail: Object.freeze([
+    'The corpus is empty (`cassette-corpus-empty`), which is the expected shipped state — see `tests/cassettes/README.md`.',
+    'While it is empty, a changed Gemini `finishReason` enum, part shape, or `functionCall` field will NOT fail this build.',
+    'Hand-authored wire-shape coverage is unaffected: `geminiNodeTransport.test.ts` and `responsesProtocol.test.ts` still gate both vendors\' parsers against their closed failure taxonomies. Cassettes add recorded-exchange evidence on top of that, and add none today.',
+    'Re-seeding needs a live billed key. Follow `tests/cassettes/README.md` > Re-seeding.',
+  ]),
+  headline: '0 cassettes replayed — provider wire-shape regression is UNGATED.',
+  title: 'Provider cassette replay: nothing was checked',
+});
+
+export function formatCiStatusSummaryV1(notice: CiStatusNoticeV1): string {
+  return [
+    '### ' + notice.title,
+    '',
+    '**' + notice.headline + '**',
+    '',
+    ...notice.detail.map((detail) => '- ' + detail),
+    '',
+  ].join('\n');
+}
+
+export async function appendCiStatusSummary(
+  notice: CiStatusNoticeV1,
+  summaryPath: string | undefined = process.env.GITHUB_STEP_SUMMARY,
+): Promise<void> {
+  if (!summaryPath) return;
+  const { appendFile } = await import('node:fs/promises');
+  await appendFile(summaryPath, formatCiStatusSummaryV1(notice), 'utf8');
+}
+
 export const REPLAY_CANARIES_V1 = Object.freeze([
   Object.freeze({
     args: Object.freeze(['--live', '--allow-remote-content', '--max-provider-dispatches=2']),
@@ -72,7 +103,6 @@ export interface ReplayRunnerReportV1 {
 }
 
 export interface ReplayRunnerDependenciesV1 {
-  /** Runs one canary in replay and reports its exit code and stdout. */
   readonly runCanary: (
     script: string,
     args: readonly string[],
@@ -128,8 +158,6 @@ export async function runCassetteReplayCanaries(
     const scoped = await dependencies.readCorpus(
       `${dependencies.corpusRoot}/${canary.id}`,
     );
-    // A canary with no recording of its own is not a failure; the corpus is
-    // seeded canary by canary, so an unrecorded one is simply not yet covered.
     if (scoped.cassettes.length === 0) continue;
     const { exitCode, stdout } = await dependencies.runCanary(canary.script, canary.args);
     outcomes.push({ cassettes: scoped.cassettes.length, exitCode, id: canary.id, stdout });

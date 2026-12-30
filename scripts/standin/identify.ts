@@ -1,9 +1,3 @@
-/**
- * Which stand-in picture a model turn carries, read from the pixels the page actually sent: the turn's full source
- * preview (a PNG or JPEG data URL), decoded here and handed to the backdrop decoder in pictures.ts. Null when the turn
- * carries no source preview (previews are not shared) or the pixels are not a stand-in picture; the journal then
- * records null and the run's counts, which use `sent`, are unchanged.
- */
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import type { GeneralImageModelRequest } from '@/lib/automation/generalImage/types';

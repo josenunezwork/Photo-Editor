@@ -12,27 +12,15 @@ import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/en
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 import { decodeSourceSrgb } from '../marketplaceBatch/decode';
 
-/**
- * Looks for people before a photo may leave this computer. The release's own person check (releasePersonCheck.ts) decides
- * what may be released and reads doubt as "no person"; this one decides what may be sent and reads doubt as a person. The
- * two rules must not be merged.
- */
+// Do not merge with releasePersonCheck.ts: that check treats doubt as no person, whereas this sending guard must treat doubt as a person.
 export type PeopleLook = 'clear' | 'person-or-unsure' | 'check-failed';
 export interface PeopleBeforeSending { look(photo: Uint8Array): Promise<PeopleLook>; close(): Promise<void> }
 
-/**
- * One pixel of bare skin at this confidence is already a doubt. Clothed people with no skin showing are left to SAM 3.1.
- */
 export const SENDING_SKIN_THRESHOLD = 0.3;
-/**
- * What SAM 3.1 is asked for. Any answer keeps the photo here, however small. A weak one never arrives: for these words the
- * runner drops everything under a score of 0.5 (`STRICT_THRESHOLD_PROMPT_RE` in sam31Native.py), so silence is not proof.
- */
 const NOUNS = ['person', 'hand', 'face', 'animal'] as const;
 
 type Frame = { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
 export interface PeoplePorts {
-  /** The bundled person model's skin at `SENDING_SKIN_THRESHOLD`; null when no pixel reaches it. */
   readonly segmentPeople: LocalObjectModelPorts['segmentPeople'];
   readonly segmenter: MethodSamPort;
 }
@@ -59,10 +47,8 @@ const samParts = async (environment: NodeJS.ProcessEnv) => {
   return { python, checkpoint, codeRoot };
 };
 
-/** Whether both models of the check are installed; without SAM 3.1 no photo is sent, so nobody is asked either. */
 export const peopleCheckReady = (environment: NodeJS.ProcessEnv = process.env): Promise<boolean> => samParts(environment).then(() => true, () => false);
 
-/** The check with this computer's models, loaded for the first photo. No Look decides whether it runs. */
 export function openPeopleBeforeSending(): PeopleBeforeSending {
   let opened: Promise<{ ports: PeoplePorts; close(): Promise<void> }> | undefined;
   const open = async () => {

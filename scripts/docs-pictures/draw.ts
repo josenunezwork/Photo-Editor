@@ -1,21 +1,16 @@
-// Runs in the page that was just taken a picture of, as one function: it may use nothing from outside itself.
+// Runs inside the captured page as one serialized function: it must not reference any imports or bindings from outside itself.
 
 export interface Drawing {
-  /** The whole window as PNG, base64, in picture pixels. */
   readonly whole: string;
-  /** The corner of the part that is kept; every pixel stays the one the app drew. */
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
   readonly maxBytes: number;
-  /** In picture pixels from the corner of the part. */
   readonly numbers: readonly { readonly x: number; readonly y: number }[];
 }
 
-/** The part as .webp with round clear corners, as good as its weight allows. Base64; null when even a poor one is too heavy. */
 export async function drawStill({ whole, x, y, width, height, maxBytes, numbers }: Drawing): Promise<{ data: string; quality: number } | null> {
-  // The type library does not know these yet.
   const bytes = (Uint8Array as unknown as { fromBase64: (text: string) => Uint8Array<ArrayBuffer> }).fromBase64(whole);
   const window = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), { colorSpaceConversion: 'none' });
   if (x < 0 || y < 0 || x + width > window.width || y + height > window.height) throw new Error('The view reaches over the edge of the page.');

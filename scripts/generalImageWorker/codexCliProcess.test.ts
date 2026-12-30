@@ -116,7 +116,6 @@ describe('Codex process owner', () => {
   });
   it('runs a codex script with the node beside it, for the version check and the turn', async () => {
     const root = await mkdtemp(join(await realpath(tmpdir()), 'gia-codex-fixture-')); roots.push(root);
-    // The link is in bin/, as npm makes it; the script it points at is elsewhere, with no node beside it.
     const bin = join(root, 'bin'), lib = join(root, 'lib'), path = join(bin, 'codex'), script = join(lib, 'codex.js');
     await mkdir(bin, { mode: 0o755 }); await mkdir(lib, { mode: 0o755 });
     await writeFile(script, '#!/usr/bin/env node\n'); await chmod(script, 0o755); await symlink(script, path);

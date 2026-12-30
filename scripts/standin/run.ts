@@ -21,7 +21,6 @@ import { formatFlowSteps, parseFlowArguments, type FlowOptions } from './steps';
 const POLL_MS = 1000;
 const say = (line: string) => { process.stdout.write(`${line}\n`); };
 
-/** A loopback request with the page's Origin and an exact Host, as a browser on the page would send it. */
 function engineCall(port: number, origin: string, path: string, bearer: string | null, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
   return new Promise((resolvePromise, reject) => {
     const text = body === undefined ? undefined : JSON.stringify(body);
@@ -36,7 +35,7 @@ function engineCall(port: number, origin: string, path: string, bearer: string |
       let data = '';
       response.setEncoding('utf8').on('data', (chunk: string) => { data += chunk; }).on('end', () => {
         let parsed: Record<string, unknown> = {};
-        try { parsed = data ? JSON.parse(data) as Record<string, unknown> : {}; } catch { /* Not JSON. */ }
+        try { parsed = data ? JSON.parse(data) as Record<string, unknown> : {}; } catch {}
         resolvePromise({ status: response.statusCode ?? 0, body: parsed });
       });
     });
@@ -46,7 +45,6 @@ function engineCall(port: number, origin: string, path: string, bearer: string |
   });
 }
 
-/** The page answers, its two helper modules are served as code, and the engine pairs for the page's origin. */
 async function selfCheck(flow: StandinFlow): Promise<string[]> {
   const failures: string[] = [];
   const served = async (path: string) => {
@@ -81,7 +79,6 @@ function readPageRecord(path: string): StandinPageRecord | null {
   if (!text) return null;
   try {
     const parsed = JSON.parse(text) as unknown;
-    // The browser tool may hand back the JSON text as a JSON string; accept that once.
     const value = typeof parsed === 'string' ? JSON.parse(parsed) as unknown : parsed;
     return value && typeof value === 'object' && (value as { version?: unknown }).version === 1 ? value as StandinPageRecord : null;
   } catch {
@@ -101,8 +98,6 @@ async function waitForPageRecord(path: string, timeoutMs: number, stopping: () =
 
 async function main(options: FlowOptions): Promise<number> {
   say(`${STANDIN_LABEL}. No credentials are read and no provider requests are made.`);
-  // Until the flow is up, a signal just exits: the engine lives in this process and flow.ts's exit hook ends a dev
-  // server that was still starting.
   const early = () => process.exit(130);
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
   for (const signal of signals) process.once(signal, early);
@@ -110,15 +105,13 @@ async function main(options: FlowOptions): Promise<number> {
   for (const signal of signals) process.removeListener(signal, early);
   let stopping = false;
   let finished: Promise<number> | null = null;
-  // Once only: a signal and the main path can both reach here.
   const finish = (code: number): Promise<number> => finished ??= (async () => {
     stopping = true;
     const ports = await flow.stop();
     say(`stopped: dev server and stand-in engine; page port ${flow.pagePort.toString()} ${ports.pagePortFree ? 'free' : 'STILL ANSWERING'}, engine port ${flow.enginePort.toString()} ${ports.enginePortFree ? 'free' : 'STILL ANSWERING'}`);
     return ports.pagePortFree && ports.enginePortFree ? code : 1;
   })();
-  // `on`, not `once`: a second Ctrl-C while stopping must not fall to the default action and leave the dev server's
-  // detached group running; repeats wait for the same stop.
+  // Use process.on, not process.once: a second Ctrl-C during shutdown must wait for cleanup rather than falling back to default exit and orphaning the detached dev server.
   for (const signal of signals) process.on(signal, () => { void finish(1).then(() => process.exit(130)); });
   try {
     if (options.check) {

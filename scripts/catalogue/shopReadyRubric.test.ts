@@ -90,7 +90,6 @@ describe('shop-ready catalogue review', () => {
       const cloud = Math.max(0, 1 - ((x - 84) / 30) ** 2 - ((y - 60) / 24) ** 2);
       rgb(input.draft, x, y, new Uint8Array(3).fill(153 - Math.round(18 * cloud)));
     }
-    // Leave the independently protected neighbour and translucent source bytes untouched.
     input.draft.data.set(input.source.data.subarray((47 * width + 63) * 4, (47 * width + 66) * 4), (47 * width + 63) * 4);
     const result = (await reviewCatalogueDraft(input)).final;
     expect(result.gates).toMatchObject({ scopeAndAlpha: true, residualInk: true, interiorCloud: false, seamAndRails: true });
@@ -133,7 +132,6 @@ describe('shop-ready catalogue review', () => {
     const input = scene();
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       const i = y * width + x;
-      // Add deterministic periodic texture (amplitude ±8) on the clean panel and preserve it in draft.
       const wave = Math.round(7 * Math.sin(x * 0.45) * Math.cos(y * 0.45));
       const base = 153 + wave;
       const alpha = input.source.data[i * 4 + 3]!;
@@ -152,7 +150,6 @@ describe('shop-ready catalogue review', () => {
   it('ignores native photo steps at an untouched permission border while catching an edit seam there', async () => {
     const w = 220, h = 180;
     const clean: Raster = { width: w, height: h, data: new Uint8Array(w * h * 4) };
-    // Put a real native step of 5 right across the permission border (x=49/50, x=169/170).
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const insideBand = x >= 50 && x < 170 && y >= 40 && y < 140;
       const v = insideBand ? 157 : 152;
@@ -178,7 +175,6 @@ describe('shop-ready catalogue review', () => {
       evidence: { boundaryP90: 0 },
     });
 
-    // Shifting the draft at the border away from both the exterior and the untouched source must fail seamAndRails.
     const seamed: Raster = { width: w, height: h, data: clean.data.slice() };
     for (let y = 40; y < 140; y++) for (let x = 50; x < 170; x++) {
       seamed.data.set([166, 166, 166, 255], (y * w + x) * 4);
@@ -192,7 +188,6 @@ describe('shop-ready catalogue review', () => {
 
   it('catches interior hardware discoloration while passing matching exterior chromatic hardware', async () => {
     const input = scene();
-    // Place an exterior brass lock outside the 14 px ROI margin and an identical interior brass lock.
     for (let y = 55; y < 67; y++) for (let x = 12; x < 24; x++) {
       rgb(input.source, x, y, [170, 145, 110]);
       rgb(input.draft, x, y, [170, 145, 110]);
@@ -208,7 +203,6 @@ describe('shop-ready catalogue review', () => {
       gates: { hardwareColour: true, edgeContinuity: true, interiorCloud: true },
     });
 
-    // Inject a purple discoloration patch absent from the clean exterior hardware gamut.
     const discoloured: Raster = { ...input.draft, data: input.draft.data.slice() };
     for (let y = 52; y < 74; y++) for (let x = 68; x < 98; x++) {
       rgb(discoloured, x, y, [166, 144, 174]);
@@ -236,8 +230,6 @@ describe('shop-ready catalogue review', () => {
       const base = 32;
       const srcRgb = printed ? ink.rgb.map(c => Math.round(c * ink.opacity + base * (1 - ink.opacity))) : [base, base, base];
       source.data.set([...srcRgb, 255], p * 4);
-      // Plant a localized 7-level shading ghost on ~8% of the dark panel (huge in CIE L* p98,
-      // but below raw sRGB p90 bandJump < 4.5 and low global footprint correlation).
       const shade = x >= 36 && x < 72 && y >= 36 && y < 66 ? 39 : base;
       draft.data.set(editable ? [shade, shade, shade, 255] : [...srcRgb, 255], p * 4);
     }

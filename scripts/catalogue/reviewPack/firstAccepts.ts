@@ -11,15 +11,11 @@ import type { ReviewRound } from './accepted';
 import type { ReviewRun } from './runs';
 import type { PackTruth } from './truth';
 
-/** How many of the first pictures that agents accept on a computer its owner should see for themselves. */
 const FIRST = 30;
 export interface FirstAccepts { readonly page: string; readonly count: number; readonly of: number }
 interface Entry { readonly at: string; readonly name: string; readonly source: string; readonly run: string; readonly kind: ReviewRun['kind']; readonly key: string }
 
-/**
- * One place for all runs, where a person looks for pictures. The copies are those of the pack, so they outlive it and the run.
- * A computer that kept some under the app's old name goes on there: the first ones count over all runs.
- */
+// Keep checking an existing folder under the app's old name so the owner's first-accepts review count does not reset across runs.
 const folderHere = () => {
   const [now, before] = [APP_SHORT_NAME, 'GIMPshop'].map(app => join(homedir(), 'Pictures', app, 'First agent accepts')) as [string, string];
   return existsSync(before) ? before : now;
@@ -61,7 +57,6 @@ export async function keepFirstAccepts(run: ReviewRun, round: ReviewRound, truth
   return { page, count: entries.length, of: FIRST };
 }
 
-/** What is kept already, for a command that adds nothing. Null when the owner has deleted it. */
 export async function firstAcceptsHere(): Promise<FirstAccepts | null> {
   const folder = folderHere();
   const entries = await readEntries(folder).catch(error => { if (missing(error)) return null; throw error; });
@@ -69,7 +64,6 @@ export async function firstAcceptsHere(): Promise<FirstAccepts | null> {
 }
 
 const escaped = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-/** The day where the owner is, not in Greenwich. */
 const dayHere = (at: string) => { const day = new Date(at); return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0')).join('-'); };
 const pageText = (entries: readonly Entry[]) => `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>First agent accepts</title>

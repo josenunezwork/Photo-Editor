@@ -8,7 +8,6 @@ import { refineHairMask } from '@/lib/selection/hairBand';
 import { exact } from './exact';
 import { findFold } from '@/tools/paint/healShade';
 
-/** The fill, natural colors, hair refiner and fold finder for a program without a window: the same code, run right here. */
 export const ports: HandPorts = {
   fill: async (pixels, state, width, height) => fillTexture({ width, height, data: pixels }, state),
   natural: async (photo, cover, options) => renderNaturalTintPatch(photo, cover, options),

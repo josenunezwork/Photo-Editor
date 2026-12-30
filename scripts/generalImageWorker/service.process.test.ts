@@ -66,7 +66,6 @@ async function fixture(collectionJournal?:CollectionJournal,sam31?:Sam31WorkerRu
  const port = await freePort();
  const backend: GeneralImageWorkerBackend = { status: vi.fn<GeneralImageWorkerBackend['status']>(async () => ({ version: GENERAL_IMAGE_PROTOCOL, workerId: 'fixture', runtime: 'ready', provider: 'openai', model: policy.routine.model, providerReady: true, modelRouting: policy, imageService: { provider: 'fixture', model: 'fixture', maxCostMicrosPerCall: 250000, executionRevision: 'fixture-v1' } })), propose: vi.fn<GeneralImageWorkerBackend['propose']>(async request => turnResult(request, request.role === 'critic' ? { kind: 'critique', verdict: 'accept', summary: 'checked', issues: [] } : { kind: 'question', question: 'Which color?', options: [] })), imageEdit: vi.fn<GeneralImageWorkerBackend['imageEdit']>(async request => ({ pixels: { width: request.source.width, height: request.source.height, rgbaBase64: request.source.rgbaBase64 }, summary: 'edited', measurements: {}, chargedMicros: 250000, costStatus: 'upper-bound' })) };
  const runner: GeneralImageComputeRunner = { available: vi.fn(async () => true), experiment: vi.fn<GeneralImageComputeRunner['experiment']>(async request => ({ kind: 'candidate', pixels: { width: request.assets[0]!.width, height: request.assets[0]!.height, rgbaBase64: request.assets[0]!.rgbaBase64 }, report: { summary: 'computed', measurements: {} } })), cancel: vi.fn(async () => undefined) };
- // An interactive-only SAM 3.1 runner: selection and geometric regions, but no text-backed method preparation.
  const sam = { status: vi.fn<Sam31WorkerRunner['status']>(async () => ({ version: SAM31_VERSION, state: 'ready' as const, modelId: SAM31_MODEL_ID, checkpointSha256: SAM31_CHECKPOINT_SHA256, backend: 'mps' as const, capabilities: ['interactive' as const] })), segment: vi.fn<Sam31WorkerRunner['segment']>(async request => interactiveSam(request.requestId, request.source.sha256, 1, 1, ['/w=='])), close: vi.fn(async () => undefined) };
  service = createGeneralImageWorkerService({ ...capacity, backend: wrapBackend(backend), runner, ...(withoutSam ? {} : { sam31: sam31 ?? sam }), port, origin, token, collectionJournal, ...(shutdownDrainTimeoutMs === undefined ? {} : { shutdownDrainTimeoutMs }) }); await service.listen();
  const call = (path: string, body: unknown = null, headers: Record<string,string> = {}) => fetch(`http://127.0.0.1:${port}/v1/${path}`, { method: body === null ? 'GET' : 'POST', headers: { Origin: origin, Authorization: `Bearer ${token}`, ...(body === null ? {} : { 'Content-Type': 'application/json' }), ...headers }, body: body === null ? null : JSON.stringify(body) });
@@ -358,7 +357,6 @@ describe('paired worker HTTP boundary', () => {
   const sourceIdentity={originalSha256:'1'.repeat(64),sourcePixelDigest:await digestGeneralImagePixels(source),width:1,height:1,encodedBytes:32,decodeRevision:'general-image-raster-decode-v1' as const};
   const manifest={schema:'general-image-collection-v1' as const,collectionId:'collection-close',members:[{memberId:'member-1',index:0,kind:'image' as const,source:sourceIdentity,invocation,invocationDigest:await digestGeneralImageMethodInvocation(invocation)}],method:{methodId:'method-1',version:1,contentDigest:await digestGeneralImageMethodDefinition(definition),parentDigest:null,definition,provenance:{model:'sol',route:'repair' as const}},goal:'Tint photo',visualRequirements:[{id:'req-1',text:'Visible tint'}],sharePreviews:true as const,shareImageService:false,imageService:null,serviceContextDigest:null,routingPolicy:policy,budgets:{modelMicros:1000000,imageMicros:0,totalMicros:1000000},canaryPolicy:{kind:'first-eligible' as const}};
   const admission=await f.call('collection/admit',{version:GENERAL_IMAGE_PROTOCOL,manifest,manifestDigest:await digestGeneralImageCollectionManifest(manifest)});expect(admission.status).toBe(200);
-  // An open set keeps the engine from being restarted, even long after its last request and with no photo being worked on.
   const soon=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(soon+RESTART_QUIET_MS+1);try{expect((await f.call('restart-hold',{})).status).toBe(409);}finally{clock.mockRestore();}
   const receipt=await admission.json();const parent={version:GENERAL_IMAGE_PROTOCOL,collectionId:receipt.collectionId,manifestDigest:receipt.manifestDigest,ledgerId:receipt.ledgerId,admissionId:receipt.admissionId,executionEpoch:receipt.executionEpoch};
   expect((await f.call('collection/item',{...parent,memberId:'member-1',attemptId:'attempt-close',taskId:'task-close',source,sourceIdentity,deadlineAt:Date.now()+599000})).status).toBe(200);
@@ -440,7 +438,6 @@ describe('paired worker HTTP boundary', () => {
   releaseLocal(); expect((await local).status).toBe(200);
  });
  it('drains four active image edits and a fifth queued edit when the worker shuts down', async () => {
-  // A graceful shutdown waits for paid calls to settle up to its deadline, then aborts them; a short deadline keeps this fast.
   const {call,backend}=await fixture(undefined,undefined,false,50);
   const activeIds=['a','b','c','d'];
   for(const taskId of [...activeIds,'e']) {
@@ -608,7 +605,6 @@ describe('paired worker HTTP boundary', () => {
   for(let i=0;i<32;i+=1) expect((await call('turn',capped)).status).toBe(200);
   expect((await call('turn',capped)).status).toBe(409);
   expect(backend.propose).toHaveBeenCalledTimes(32);
-  // The grant binds its cap: a later request may not drop or change it.
   const other = {...payload,taskId:'other',maxModelCalls:32};
   expect((await call('turn',other)).status).toBe(200);
   expect((await call('turn',{...other,maxModelCalls:undefined})).status).toBe(409);
@@ -957,7 +953,6 @@ describe('paired worker HTTP boundary', () => {
   const response=await call('turn',payload);
   expect(response.status).toBe(503);expect(await response.json()).toEqual({code:'model-provider-unavailable'});
   expect(response.headers.get('X-Gimpshop-Engine-Problem')).toBeNull();
-  // A planner tool updated while a request runs is named beside the same exact body.
   vi.mocked(backend.status).mockResolvedValue({...current,providerReady:false,engineProblem:{kind:'cli-updated',tool:'agy-cli'}});
   const updated=await call('turn',payload);
   expect(updated.status).toBe(503);expect(await updated.json()).toEqual({code:'model-provider-unavailable'});
@@ -1050,14 +1045,11 @@ describe('paired worker HTTP boundary', () => {
 
   expect([await turn('task', agy), await approveWholePhoto('task'), await edit('task', agy)]).toEqual([200, 200, 422]);
   expect(await offered()).toBe('gemini');
-  // The yes given for agy never reaches the billed service.
   expect(await edit('task', agy)).toBe(409);
   expect([await turn('approved', gemini), await approveWholePhoto('approved')]).toEqual([200, 200]);
   time += restOver;
-  // A new task starts on agy again; the approved one still finishes on Gemini, and nowhere else.
   expect(await offered()).toBe('agy');
   expect(await turn('unapproved', gemini)).toBe(409);
-  // Naming another service is refused, also at a price that would fit.
   expect([await edit('approved', agy), await edit('approved', agy, gemini.maxCostMicrosPerCall)]).toEqual([409, 409]);
   geminiUp = false;
   expect([await turn('approved', gemini), await edit('approved', gemini), await edit('approved', gemini, agy.maxCostMicrosPerCall)]).toEqual([409, 409, 409]);
@@ -1225,7 +1217,6 @@ describe('paired worker HTTP boundary', () => {
   const before = await call('status');
   expect(before.status).toBe(200);
   expect(header(before)).toBe('key-refused;tool=openai');
-  // The person fixes it outside the engine; the remembered news cannot hold the next turn back.
   backend.propose = vi.fn(async (...args: Parameters<GeneralImageWorkerBackend['propose']>) => { signedOut = false; return succeed(...args); });
   expect((await call('turn', payload)).status).toBe(200);
   expect(header(await call('status'))).toBeNull();

@@ -79,9 +79,6 @@ it('protects a live task between HTTP requests until the task retires', async ()
 });
 
 describe('desktopOrigin', () => {
-  // The desktop app's page origin is one more exact pairing origin (docs/adr/0259-draft-adr-the-desktop-app-pairs-with-the-local-image-engine.md).
-  // Only the exact string `gimpshop://app` is added: no other custom scheme, host or casing.
-
 
 
 
