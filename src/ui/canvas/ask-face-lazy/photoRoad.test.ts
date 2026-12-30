@@ -212,8 +212,11 @@ it('Back at the price of a second sentence shows the first result again', async 
   fake.says = [HAND.replaceAll('Take the hand away', 'Take the hand and the ring away')];
   work!.still('The ring, too: take the hand and the ring away', 0);
   await until('plans', 2);
+  const asked = fake.sent.length;
   work!.stop();
   await until('done', 2);
+  // Nothing was paid for this sentence, so nobody is asked to go on with it.
+  expect(fake.sent).toHaveLength(asked);
   expect([paint.mock.calls.length, of('did').at(-1)!.lines.join(' '), work!.holds()]).toEqual([1, expect.stringContaining('The hand is gone.'), true]);
 });
 

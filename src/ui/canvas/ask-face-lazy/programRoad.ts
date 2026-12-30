@@ -72,7 +72,7 @@ type LeftOut = Pick<RunRecord, 'unread' | 'stoppedAt'>;
 /** What a turn came to. `notes`: for the person, beside what the program says. */
 type Ended = PhotoEnd | (WrittenProgram & { readonly notes?: readonly string[] }) | Awaited<ReturnType<typeof import('./photoRoad').lookOverFiles>>;
 /** One turn while it runs: what is finished in it outlives its end. */
-interface Turn { readonly over: readonly File[] | null; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; /** All files once more, because two halves do not make one whole. This is what stands when that does not come to its end. */ readonly halves: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<Ended>) | null; /** The desk works on it, and what it has kept so far lies there. */ isAtDesk?: true }
+interface Turn { readonly over: readonly File[] | null; /** What the sentences before this one paid. */ readonly paidBefore: number; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; /** All files once more, because two halves do not make one whole. This is what stands when that does not come to its end. */ readonly halves: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<Ended>) | null; /** The desk works on it, and what it has kept so far lies there. */ isAtDesk?: true }
 
 const leftOutOf = ({ goesOn, halves, record: { stoppedAt, unread } }: Pick<Turn, 'goesOn' | 'halves' | 'record'>): LeftOut => { const was = (goesOn ?? halves)?.leftOut; return { unread: new Set([...was?.unread ?? [], ...unread]), stoppedAt: new Set([...was?.stoppedAt ?? [], ...stoppedAt]) }; };
 const isStillThere = (document: Document): boolean => { try { checkStillThere(document); return true; } catch { return false; } };
@@ -290,7 +290,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
 
   /** One turn over the open photo or over files. Not a wish: the last program once more, on all of them or on those it had not come to, and no model is asked. */
   const turn = async (over: readonly File[] | null, isFirstThree: boolean, isWish: boolean, goesOn: Result | null = null, halves: Result | null = null): Promise<void> => {
-    const mine = new AbortController(), { signal } = mine, own = seen?.document ?? null, isThere = own !== null && isStillThere(own), document = !over && isThere ? own : useEditorStore.getState().document, before = last, was: Turn = { over, isFirstThree, finished: new FinishedFiles(), record: newRecord(), goesOn, halves, before, program: before?.program ?? '', stands: null };
+    const mine = new AbortController(), { signal } = mine, own = seen?.document ?? null, isThere = own !== null && isStillThere(own), document = !over && isThere ? own : useEditorStore.getState().document, before = last, was: Turn = { over, isFirstThree, finished: new FinishedFiles(), record: newRecord(), goesOn, halves, before, program: before?.program ?? '', stands: null, paidBefore: paidSoFar() };
     // What still runs or waits for the price gives way to what the person says now.
     stop.abort(); stop = mine; stands = false; now = null;
     if (!seen) { send({ kind: 'started', who: null }); fail(TROUBLE.unavailable, mine); return; }
@@ -393,7 +393,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
   /** Why the image model draws nothing now. The app says it by itself, once: a writer may leave it out, or say that other words would help. */
   const refusal = (): string | null => desk?.memory?.paid.refusal ?? null;
   /** Pictures on the person's own plan cost no money, and are lost as badly. */
-  const hasPaid = (): boolean => { const paid = desk?.memory?.paid; return paid !== undefined && (paid.usd > 0 || (seen?.photos?.by !== undefined && paid.pictures > 0)); };
+  const paidSoFar = (): number => { const paid = desk?.memory?.paid; return paid === undefined ? 0 : paid.usd + (seen?.photos?.by === undefined ? 0 : paid.pictures); }, hasPaid = (): boolean => paidSoFar() > 0;
   /** Nobody waits any more for what still runs. */
   const halt = (): Turn | null => { const was = now; stop.abort(); stop = new AbortController(); live = null; now = null; question = null; return was; };
 
@@ -420,8 +420,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       void turn(over, isFirstThree, true);
     },
     stop() {
-      // No to a price when something is paid already and nothing stands yet: the work goes on without more pictures.
-      if (priced && hasPaid() && !now?.stands) { priced(null); return; }
+      // No to a price when something is paid already and nothing stands yet: the work goes on without more pictures. With a result from before, only for what this sentence itself has paid.
+      if (priced && now && !now.stands && (stood ? paidSoFar() > now.paidBefore : hasPaid())) { priced(null); return; }
       endEarly(halt(), null);
     },
     holds: () => stood !== null || (now?.stands != null && !now.isFirstThree) || (now !== null && !now.isFirstThree && now.finished.forPerson(now.over?.map(({ name }) => name) ?? []).length > 0) || hasPaid(),
