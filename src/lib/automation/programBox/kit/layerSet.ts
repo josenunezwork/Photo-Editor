@@ -94,7 +94,7 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
   }
   /** The same design in other formats too, laid out anew. */
   sizes(...all: (string | readonly string[])[]): this { this.steps.sizes.push(...all.flat()); return this.goes(); }
-  /** Other names than its own with “-new”; a .jpg or .png is the finished picture. */
+  /** Other names than its own with “-new”, and only these; a .jpg or .png is the finished picture. */
   save(...names: (string | readonly string[])[]): this { this.steps.names.push(...names.flat()); return this.goes(); }
   /** What the file has to keep to: `{colors: ['#1b4332'], fonts: ['Inter'], smallest: 14, contrast: 4.5}`. By itself it only looks, and saves nothing. */
   check(how: CheckHow = {}): this { this.steps.how = { ...this.steps.how, ...how }; return this.goes(); }
@@ -120,15 +120,17 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
     const pairs = wishes.map(({ kind, layer, value }): Pair => { const key = keyOf(given, layer); return { layer: all.get(key)!, key, take: () => value, kind }; }), own = { width: given.width, height: given.height };
     // What was changed is wanted in its own size, too; without a change that file is there already.
     const formats = [...(values.length || !sizes.length ? [own] : []), ...sizes.map((size) => sizeFor(given, size))].filter(({ height, width }, at, all) => all.findIndex((one) => one.width === width && one.height === height) === at);
-    const wanted = names.length ? names : [this.file], isOldFine = !sizes.length && wanted.every((name) => LAYERED.test(name)), photos = new Map<string, Promise<Picture>>(), photoNamed = (name: string): Promise<Picture> => photos.get(name) ?? photos.set(name, tools.readPicture(name)).get(name)!;
+    /** Without a name of its own: the layered file, and beside it the finished picture wherever it can be drawn. */
+    const AS_PICTURE = '.jpg', wanted = names.length ? names : [this.file, AS_PICTURE], isLayered = (name: string): boolean => LAYERED.test(name) || name === AS_PICTURE, isOldFine = !sizes.length && wanted.every(isLayered), photos = new Map<string, Promise<Picture>>(), photoNamed = (name: string): Promise<Picture> => photos.get(name) ?? photos.set(name, tools.readPicture(name)).get(name)!;
     const pattern = patternOf(open, 'own', false, pairs, { isOldFine, lookedLike: given }), { doc, doubts, faults: wrong, picture, touched } = await makeOne(tools.names, pattern, pairs, {}, photoNamed, { isOldFine });
     if (wrong.length) throw new Error(`Nothing was saved: ${wrong.join('; ')}.`);
     const made: string[] = [], faults: Fault[] = [], told = [...pattern.notes], now = pathed(doc), changed = new Set([...touched, ...shown.map((layer) => keyOf(open, layer))]);
     // Another format is laid out with the new words and photos in it: a wide shoe takes another place than the tall bag before it.
     const laid = formats.map(({ height, width }) => ({ size: `${width.toString()}x${height.toString()}`, ...(width === given.width && height === given.height ? { isSame: true, made: doc } : { isSame: false, made: this.inSize(doc, width, height, told) }) }));
     for (const { isSame, made: one, size } of laid) {
-      const whole = isSame && picture ? doc.outside(picture) : wanted.every((name) => LAYERED.test(name)) && isSame ? null : one.draw(), look = faultsIn(one, whole, how ?? {}, how ? undefined : (layer) => changed.has(keyOf(one, layer)));
+      const whole = isSame && picture ? doc.outside(picture) : wanted.every(isLayered) && isSame ? null : one.draw(), look = faultsIn(one, whole, how ?? {}, how ? undefined : (layer) => changed.has(keyOf(one, layer)));
       for (const name of wanted) {
+        if (name === AS_PICTURE) { if (whole) { tools.savePicture(whole, made.at(-1)!.replace(LAYERED, AS_PICTURE), { quality: 92 }); made.push(tools.saved.last().name); } continue; }
         const dot = name.lastIndexOf('.'), called = isSame && (values.length || !sizes.length) ? name : `${name.slice(0, dot)}-${size}${name.slice(dot)}`;
         if (LAYERED.test(name)) {
           one.saveCopy(called, isSame ? picture ?? undefined : undefined);

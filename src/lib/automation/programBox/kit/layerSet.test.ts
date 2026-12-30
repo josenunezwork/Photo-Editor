@@ -34,7 +34,7 @@ function box(more: readonly PsdLayer[] = []) {
 
 it('changes what is named, keeps every other part to the byte, and says it when the program does not', async () => {
   const { folder, given, layers, said } = box(), made = await layers('menu.psd').set({ Title: 'Tomato', Photo: 'soup.jpg', 'Price *': (was) => `${was}0`, Badge: true });
-  expect(made.names).toEqual(['menu-new.psd']);
+  expect(made.names).toEqual(['menu-new.psd', 'menu-new.jpg']);
   expect(said()?.say).toContain('“Price 1” says “$90”, “Price 2” says “$40”, “Badge” is shown');
   const before = splitPsd(given), { bytes } = folder.results[0]!;
   expect(lostIn(before, bytes, new Set([1, 2, 3, 4, 5]))).toEqual([]);
