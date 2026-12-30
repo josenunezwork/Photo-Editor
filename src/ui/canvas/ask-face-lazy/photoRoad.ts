@@ -12,6 +12,7 @@ import { imagine } from '@/lib/automation/askRoad/imagine';
 import { goingOn, newMemory, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
 import { finishedIn, MOST_LOOKED_AT } from '@/lib/automation/askRoad/finishedIn';
 import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
+import { tracedByHand } from '@/lib/automation/askRoad/tracedByHand';
 import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { isPicture, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { SEEN_EDGE } from '@/lib/automation/programBox/kit/photoTools';
@@ -241,7 +242,7 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
     }
     return {
       program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own) : null), notes: [...(steps.some(({ tool }) => tool === 'imagine') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : []), ...(notes ?? [])],
-      doubts: [...same, ...doubtsOf(looks, names, notes ? 0 : seen, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...[...new Set(steps.flatMap(({ doubt }) => doubt ?? []))].map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
+      doubts: [...same, ...doubtsOf(looks, names, notes ? 0 : seen, laid.lies), ...(!notes && steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...[...new Set(steps.flatMap(({ doubt }) => doubt ?? [])), tracedByHand(program, steps, memory) ?? []].flat().map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
     };
   };
   desk.memory = memory;
