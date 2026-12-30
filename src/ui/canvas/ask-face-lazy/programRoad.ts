@@ -63,7 +63,7 @@ interface Result { readonly program: string; readonly over: readonly File[] | nu
 /** What a turn came to. `notes`: for the person, beside what the program says. */
 type Ended = PhotoEnd | (WrittenProgram & { readonly notes?: readonly string[] }) | Awaited<ReturnType<typeof import('./photoRoad').lookOverFiles>>;
 /** One turn while it runs: what is finished in it outlives its end. */
-interface Turn { readonly over: readonly File[] | null; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<Ended>) | null }
+interface Turn { readonly over: readonly File[] | null; readonly isFirstThree: boolean; readonly finished: FinishedFiles; readonly record: RunRecord; readonly goesOn: Result | null; readonly before: Result | null; program: string; stands: (() => Promise<Ended>) | null; /** The desk works on it, and what it has kept so far lies there. */ isAtDesk?: true }
 
 const isStillThere = (document: Document): boolean => { try { checkStillThere(document); return true; } catch { return false; } };
 const unsavedFile = ({ over }: Pick<Result, 'over'>, result: ProgramBoxResult): UnsavedFile => ({ result, from: result.kind === 'move' ? over?.find(({ name }) => name === result.from) ?? null : null, subject: over });
@@ -257,7 +257,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         desk ??= road.photoDesk(wish.files, document, closed.signal, photos.beside, () => (document ? untilInFront(document, closed.signal, () => { send({ kind: 'saying', words: COPY.aside(document.name) }); }) : Promise.resolve()));
         made = await road.takePhotoRoad({
           way: photos, desk, document: over ? null : document, wish: [task.words, ...answers.map(({ said }) => said)].join('\n'), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, checkStillOpen: isStillOpen, live: says, send, signal, ready, agree: async plan => await pressed(plan, signal) !== null,
-          read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; },
+          read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; }, onDesk: () => { was.isAtDesk = true; },
         });
       }
       let written: Ended = made ?? (leaving
@@ -323,7 +323,8 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
       if (!priced || !offered || !seen) return;
       declineLacks(offered);
       // The way without the photo tools knows no added image: there this one refuses, and the work goes on.
-      if (!offered.model || offered.hasSpare || !now || seen.photos?.beside) { priced(null); return; }
+      // And at the desk a new start would throw away what is kept there: it hears that there is no finder, and draws the outline itself.
+      if (!offered.model || offered.hasSpare || !now || now.isAtDesk || seen.photos?.beside) { isByHand ||= now?.isAtDesk === true && offered.model && !offered.hasSpare; priced(null); return; }
       // In the click itself, for the words are sent once more, without the photo tools.
       const { isFirstThree, over } = now;
       isByHand = true; seen = { ...seen, photos: null, hasEyes: over !== null && !offered.engine };
