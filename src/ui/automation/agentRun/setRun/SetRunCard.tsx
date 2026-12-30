@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 
 import { useLibraryStore } from '@/state/libraryStore';
-import { ASK_QUIET_ACTION_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
-import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 
+import { askParts } from './setRunAskParts';
 import { SET_RUN_COPY as COPY } from './setRunCopy';
 import { closeSetRun } from './setRunDesk';
 import type { SetRunJob } from './setRunJob';
@@ -14,6 +13,7 @@ const WORKING = energyView('working'), LINE = 'break-words text-[13px] leading-5
 
 /** Under the person's sentence: how many photos, what goes to Claude and what it costs; then how far it is. The results are on the grid. */
 export function SetRunCard({ job }: { readonly job: SetRunJob }) {
+  const { looks } = askParts();
   const { end, isUnderWay, show, step, trouble, usd } = job.useView(), project = useLibraryStore(({ projects }) => projects.find(({ id }) => id === job.projectId)?.name ?? ''), [seconds, setSeconds] = useState(0);
   useEffect(() => {
     if (show !== 'working') return undefined;
@@ -30,14 +30,14 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
       {job.leftOut > 0 ? <p className={NOTE}>{COPY.leftOut(job.leftOut)}</p> : null}
       {said}
       <div data-ask-pill-avoid="true" className="grid gap-1">
-        <button type="button" data-set-run-send="true" className={`${ASK_PRIMARY_CLASS} w-full`} onClick={send}>{isUnderWay ? COPY.goOn : COPY.send}</button>
-        <button type="button" className={`${ASK_QUIET_ACTION_CLASS} justify-self-center`} onClick={drop}>{COPY.dont}</button>
+        <button type="button" data-set-run-send="true" className={`${looks.primary} w-full`} onClick={send}>{isUnderWay ? COPY.goOn : COPY.send}</button>
+        <button type="button" className={`${looks.quiet} justify-self-center`} onClick={drop}>{COPY.dont}</button>
       </div>
     </> : show === 'working' ? <>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <span role="status" className={`inline-flex items-center gap-1.5 ${NOTE}`}><span aria-hidden="true" className="inline-flex shrink-0"><EnergyMark view={WORKING} ask /></span>{step}</span>
         <span className={`${NOTE} tabular-nums`}>{seconds} s</span>
-        <button type="button" data-set-run-stop="true" className={ASK_CONTROL_CLASS} onClick={job.stop}>{COPY.stop}</button>
+        <button type="button" data-set-run-stop="true" className={looks.control} onClick={job.stop}>{COPY.stop}</button>
       </div>
       {said}
     </> : <>
@@ -46,8 +46,8 @@ export function SetRunCard({ job }: { readonly job: SetRunJob }) {
       {said}
       <p className={NOTE}>{COPY.spent(usd)}</p>
       {show === 'stopped' ? <div data-ask-pill-avoid="true" className="flex flex-wrap items-center gap-2">
-        <button type="button" data-set-run-send="true" className={ASK_PRIMARY_CLASS} onClick={send}>{COPY.goOn}</button>
-        <button type="button" className={ASK_CONTROL_CLASS} onClick={drop}>{COPY.drop}</button>
+        <button type="button" data-set-run-send="true" className={looks.primary} onClick={send}>{COPY.goOn}</button>
+        <button type="button" className={looks.control} onClick={drop}>{COPY.drop}</button>
       </div> : null}
     </>}
   </section>;

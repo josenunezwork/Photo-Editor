@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { coverAt } from '@/lib/automation/askSet/setPorts';
+import { coverAt } from '@/lib/automation/askSet/coverAt';
 
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
 

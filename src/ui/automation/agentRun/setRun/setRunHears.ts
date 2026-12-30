@@ -1,12 +1,26 @@
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 
+import { takeAskParts } from './setRunAskParts';
 import { SET_RUN_COPY as COPY } from './setRunCopy';
-import { closeSetRun, openSetRun, useSetRunDesk } from './setRunDesk';
+import { closeSetRun, lookWhatIsHere, openSetRun, useSetRunDesk } from './setRunDesk';
 import { MOST_PHOTOS } from './setRunJob';
 import { asksForOneLook } from './setRunWords';
 
-export { lookWhatIsHere, useSetRunDesk } from './setRunDesk';
+export { SetRunCard } from './SetRunCard';
+export { useSetRunDesk } from './setRunDesk';
+
+const LOOK_AGAIN_MS = 10_000;
+/** Looks whether a set can be made here, and again until it can: the engine may start after Ask did. Returns the end of it. */
+export function watchWhatIsHere(own: Parameters<typeof takeAskParts>[0]): () => void {
+  let timer = 0, isOver = false;
+  const look = async (): Promise<void> => {
+    await takeAskParts(own).then(lookWhatIsHere).catch(() => undefined);
+    if (!isOver && !useSetRunDesk.getState().canAsk) timer = window.setTimeout(() => void look(), LOOK_AGAIN_MS);
+  };
+  void look();
+  return () => { isOver = true; window.clearTimeout(timer); };
+}
 
 /** Takes the sentence, or leaves it to the set on the device. It sends nothing: that is the button on the card. */
 export function hearsSetRun(words: string, { photos, project }: { readonly project: { readonly id: string; readonly name: string; readonly documents: readonly LibraryDocumentRef[] } | null; readonly photos: readonly { readonly id: string }[] }, hasOtherDrafts: boolean, record: () => AskSetReplyHandler): boolean {

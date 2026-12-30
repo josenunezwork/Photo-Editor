@@ -6,11 +6,12 @@ import { create } from 'zustand';
 
 import { keyOf } from '@/lib/automation/askChain/memory';
 import { runSet, SetError, type SetEnd } from '@/lib/automation/askSet/runSet';
-import { setPorts, type SetStep } from '@/lib/automation/askSet/setPorts';
+import type { SetStep } from '@/lib/automation/askSet/setPorts';
 import type { SetAsk, SetEvent } from '@/lib/automation/askSet/types';
 import { isRecord } from '@/lib/guards';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
+import { OBJECT_MODEL_NOT_ALLOWED } from '@/lib/segmentation/objectModelChoice';
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { centsFor, SET_RUN_COPY as COPY } from './setRunCopy';
@@ -57,7 +58,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
   /** The same words for the same photos in the same versions. */
   const what = JSON.stringify([words, photos.map(({ name, ref: { id, revisionAtAdd, source } }) => [name, id, source.kind === 'snapshot' ? source.tileDocumentId : null, revisionAtAdd ?? null])]);
   const held = new Map<string, string>(), pending = new Map<string, Promise<string>>(), ms: Partial<Record<SetStep, number>> = {}, gone = new AbortController();
-  let stop = new AbortController(), last: Promise<unknown> = Promise.resolve(), isDropped = false, going = 0;
+  let stop = new AbortController(), last: Promise<unknown> = Promise.resolve(), isDropped = false, hasNoModel = false, going = 0;
   const free: (() => void)[] = [];
   void findSet(projectId).then((row) => { if (row?.words === what) set({ isUnderWay: true }); }).catch(() => undefined);
 
@@ -94,8 +95,10 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     // Another set of this project, or other versions of its photos: nothing of it is of use here.
     if (row && row.words !== what) await forgetSet(projectId).catch(() => undefined);
     await saveSet({ id: projectId, words: what, at: Date.now() }).catch(() => undefined);
-    const tool = await tools(), ports = setPorts({
+    const [tool, { setPorts }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts')]), ports = setPorts({
       ...files, box: tool.box, timed, ask: (ask, given) => asked(ask, given, tool),
+      // Without the model no photo can be cut out: that is no fault of the photos, and nothing is asked for them.
+      unread: (_name, error) => { if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) { hasNoModel = true; stop.abort(error); } },
       record: {
         get: async (key) => { const one = await store.run(key).catch(() => null); return one?.made && !(await store.picture(one.made.kept).catch(() => null)) ? null : one; },
         put: (key, one) => store.putRun(key, one),
@@ -113,6 +116,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     async send(): Promise<void> {
       if (isDropped || (view().show !== 'card' && view().show !== 'stopped')) return;
       const { signal } = stop = new AbortController(), was = view().show;
+      hasNoModel = false;
       set({ show: 'working', step: COPY.steps.start, done: 0, made: new Set(), trouble: null });
       try {
         // Until the questions of the run before are answered, this very window holds the lock.
@@ -120,7 +124,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
         await (last = navigator.locks.request(lockName(projectId), { ifAvailable: true }, async (lock) => {
           if (!lock) { set({ show: was, step: '', trouble: COPY.elsewhere, isUnderWay: true }); return; }
           try { await run(signal); } catch (error) {
-            const trouble = signal.aborted ? null : isNoRoom(error) ? COPY.noRoom : error instanceof Error && error.message ? error.message : COPY.broke;
+            const trouble = hasNoModel ? COPY.noModel : signal.aborted ? null : isNoRoom(error) ? COPY.noRoom : error instanceof Error && error.message ? error.message : COPY.broke;
             set({ show: 'stopped', step: '', trouble });
           }
           // Whoever makes this set next finds these answers.

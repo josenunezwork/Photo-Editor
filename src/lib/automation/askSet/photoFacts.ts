@@ -1,10 +1,8 @@
 /** What the device knows of one photo before anything is asked: the product alone, whether it is whole, the light on it, and whether the photo has a place in a set. */
+import { lifted } from '@/lib/automation/askChain/lifted';
 import { boxOf, cutCover, scaled, sized } from '@/lib/automation/askChain/picture';
-import { lifted } from '@/lib/automation/askChain/programPort';
-import { stepsTo } from '@/lib/automation/askChain/maskReport';
+import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { cutOff } from '@/lib/automation/askChain/wholeness';
-import { deriveClassicalSubject } from '@/lib/automation/generalImage/methodLocalSubject';
-import { isTextPhoto } from '@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement';
 
 import { luma, measureSetPhoto, tintOf } from './measure';
 import type { Box, NotForSet, Own, PhotoFacts, Pixels, Rgb, SetFacts, Size } from './types';
@@ -204,7 +202,9 @@ function onWhite({ data, height, width }: Pixels): Pixels {
 }
 
 /** `isExact`: the mask is taken as it is. */
-function knowOne(name: string, print: string, photo: Pixels, raw: Uint8Array, looked: Pick<Own, 'box' | 'near' | 'solid'>, isExact = false): KnownPhoto {
+async function knowOne(name: string, print: string, photo: Pixels, raw: Uint8Array, looked: Pick<Own, 'box' | 'near' | 'solid'>, isExact = false): Promise<KnownPhoto> {
+  // Not above: each of these brings a large part of the app along, and nobody needs it before a set is made.
+  const { isTextPhoto } = await import('@/lib/automation/agent/creativePartner/photoSet/consistencyMeasurement');
   const { height, width } = photo, bytes = ({ data, height: h, width: w }: Pixels): { width: number; height: number; data: Uint8Array } => ({ width: w, height: h, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
   const small = scaled(photo, 640), { cover: clean, pieces } = withoutBits(inBox(raw, photo, looked), width), box = boxOf(clean, width, SOLID), facts = measureSetPhoto(photo, clean, null, small), cover = isExact ? clean : withoutFalseHoles(clean, photo, facts?.isEven ? facts.ground : null, looked.solid);
   const none = (not: NotForSet): KnownPhoto => ({ facts: { name, print, width, height, facts: null, product: null, not, sides: [] }, cover, product: null, light: [1, 1, 1], left: null });
@@ -219,23 +219,24 @@ function knowOne(name: string, print: string, photo: Pixels, raw: Uint8Array, lo
   const sides = cutOff(cover, photo), rim = Math.min(1, 6 * (wide + tall) / solid);
   const not: NotForSet | null = isTextPhoto(bytes(scaled(small, 320))) ? 'text' : solid > width * height * FILLS ? 'fills' : sides.length ? 'cut' : unsure / solid > UNSURE + rim * 0.5 ? 'unsure' : null;
   const lights = lightestOf(photo, cover), light = facts ? evenLightOf(facts.ground, facts.isEven || facts.tint !== null, lights) : [1, 1, 1] as const, own = facts?.tint && !isColoredPaper(facts.ground, lights) ? facts.tint : null, wider = { left: Math.max(0, box.left - 3), top: Math.max(0, box.top - 3), right: Math.min(width, box.right + 3), bottom: Math.min(height, box.bottom + 3) };
-  const product = lifted({ name, box: wider, cover, from: () => photo });
+  const product = lifted(photo, wider, cover);
   return { cover, light, left: own && facts ? tintOf(facts.ground.map((v, c) => v * light[c]!) as unknown as Rgb) : null, product: { ...product, left: wider.left, top: wider.top }, facts: { name, print, width, height, sides, not, facts: facts && { ...facts, tint: own }, product: { width: wide, height: tall, brightness: sum / solid / 255, stands: solid / (wide * tall), pieces } } };
 }
 
 /** What stands out from one plain ground, found by the color of the ground and not by a model: thin parts, light things and flat ones that a model misses. Null on any other ground. */
-function onEvenGround({ data, height, width }: Pixels): Uint8Array | null {
+async function onEvenGround({ data, height, width }: Pixels): Promise<Uint8Array | null> {
+  const { deriveClassicalSubject } = await import('@/lib/automation/generalImage/methodLocalSubject');
   const { busy, evidence } = deriveClassicalSubject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
   return busy ? null : evidence.alpha;
 }
 
 /** `raw`: the mask of the model. `box`: a box around the product; `even`: go by the color of the ground. The ground is also tried when the model is not sure, or when what lies around its cut is not even though the ground is: then it cut into the product. */
-export function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}): KnownPhoto {
+export async function knowPhoto(name: string, print: string, photo: Pixels, raw: Uint8Array, { even, ...how }: Pick<Own, 'box' | 'near' | 'even' | 'solid'> = {}): Promise<KnownPhoto> {
   const own = ownMask(photo);
   if (own) return knowOne(name, print, onWhite(photo), own, how, true);
-  const byModel = even ? null : knowOne(name, print, photo, raw, how), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing';
+  const byModel = even ? null : await knowOne(name, print, photo, raw, how), isSure = byModel !== null && byModel.facts.not !== 'unsure' && byModel.facts.not !== 'nothing';
   if (isSure && byModel.facts.facts?.isEven !== false) return byModel;
-  const cover = onEvenGround(photo), byGround = cover && knowOne(name, print, photo, cover, how), isWhole = byGround !== null && byGround.facts.not === null;
+  const cover = await onEvenGround(photo), byGround = cover && await knowOne(name, print, photo, cover, how), isWhole = byGround !== null && byGround.facts.not === null;
   if (isSure) return isWhole && byGround.facts.facts?.isEven ? byGround : byModel;
   return byGround && (isWhole || !byModel) ? byGround : byModel ?? knowOne(name, print, photo, raw, how);
 }

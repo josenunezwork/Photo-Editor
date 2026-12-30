@@ -58,12 +58,14 @@ describe('one look for a set', () => {
   });
 
   it('lets only one window make a set, and the other finds every answer', async () => {
-    const ask = vi.fn(() => new Promise<{ text: string; usd: number }>((done) => { setTimeout(() => { done({ text: 'a ring', usd: 0.01 }); }, 30); })), here = job(ask, 'shared'), there = job(ask, 'shared');
+    let answer!: (text: { text: string; usd: number }) => void;
+    const ask = vi.fn(() => new Promise<{ text: string; usd: number }>((done) => { answer = done; })), here = job(ask, 'shared'), there = job(ask, 'shared');
     held.runSet.mockImplementation(async (_job, _page, ports, signal) => { await ports.ask(question('what is this?'), signal); return end; });
     const first = here.send();
     await vi.waitFor(() => { expect(ask).toHaveBeenCalledTimes(1); });
     await there.send();
     expect(there.useView.getState()).toMatchObject({ show: 'card', isUnderWay: true });
+    answer({ text: 'a ring', usd: 0.01 });
     await first;
     await there.send();
     expect(there.useView.getState().show).toBe('ended');

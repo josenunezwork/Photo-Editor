@@ -1,5 +1,6 @@
 /** Keeps finished pictures of a set as new versions of their photos: the versions before stay, and the whole Keep is one step of the project's Undo. */
 import type { Pixels } from '@/lib/automation/askSet/types';
+import { findArchivedHeadVersion } from '@/lib/library/projectHeadRevert';
 import { matchesProjectPhotoHead, projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
@@ -12,14 +13,13 @@ import { createId, createRasterLayer } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
-import { recordAskSetKeepBatch, type StoredAskSetKeepEntry } from '@/ui/automation/agentRun/creative/partner/askSetKeepAllBatch';
-import { beginAskSetKeepStep, type AskSetKeptPhoto } from '@/ui/automation/agentRun/creative/partner/askSetKeepStep';
-import { findArchivedHeadVersion } from '@/ui/automation/agentRun/creative/partner/askSetProjectRevert';
-import { undoStoredAskSetKeepBatch } from '@/ui/automation/agentRun/creative/partner/useAskSetKeepUndo';
+import type { StoredAskSetKeepEntry } from '@/ui/automation/agentRun/creative/partner/askSetKeepAllBatch';
+import type { AskSetKeptPhoto } from '@/ui/automation/agentRun/creative/partner/askSetKeepStep';
 import { followProjectPhotos } from '@/ui/projects/openPhotoFollowsProject';
 import { projectUnsavedPhotoIds } from '@/ui/projects/projectEditorSession';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 
+import { askParts } from './setRunAskParts';
 import { SET_RUN_COPY as COPY } from './setRunCopy';
 import type { FileFacts } from './setRunPhotos';
 
@@ -65,6 +65,7 @@ async function keepOne(projectId: string, { file, picture, ref: sent }: ToKeep):
 export async function keepSet(projectId: string, all: readonly ToKeep[], words: string, signal: AbortSignal, tell: (one: KeptOne) => void): Promise<string | null> {
   const project = useLibraryStore.getState().projects.find((one) => one.id === projectId);
   if (!project) return null;
+  const { keepStep: { beginAskSetKeepStep }, keepUndo: { undoStoredAskSetKeepBatch }, keptBatches: { recordAskSetKeepBatch } } = askParts();
   const actionId = createId('ask-set'), finish = beginAskSetKeepStep(projectId, actionId, undoStoredAskSetKeepBatch, words), release = useEditorStore.getState().hubOpen ? beginHubKeep() : null, kept: AskSetKeptPhoto[] = [];
   try {
     for (const one of all) {

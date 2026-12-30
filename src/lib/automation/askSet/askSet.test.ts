@@ -126,11 +126,11 @@ describe('the product alone', () => {
     expect(cover[80 * wide + 120]).toBe(255); expect(cover[80 * wide + 70]).toBe(0); expect(cover[80 * wide + 180]).toBe(0);
     expect(withoutFalseHoles(half, photo, null, true)[80 * wide + 70]).toBe(255);
   });
-  it('is what the photo brings along, when somebody has cut it out already', () => {
+  it('is what the photo brings along, when somebody has cut it out already', async () => {
     const cutOut: Pixels = { ...photo, data: photo.data.slice() };
     for (let p = 0; p < half.length; p += 1) if (p % wide < 40 || p % wide >= 160 || p < 30 * wide || p >= 130 * wide) cutOut.data[p * 4 + 3] = 0;
     // The model saw only half of it.
-    const { cover, facts } = knowPhoto('a.png', 'a', cutOut, half);
+    const { cover, facts } = await knowPhoto('a.png', 'a', cutOut, half);
     expect(cover[80 * wide + 120]).toBe(255); expect(cover[10 * wide + 10]).toBe(0); expect(facts).toMatchObject({ not: null, product: { width: 120, height: 100 } });
   });
   it('keeps its colors when the paper is colored and not the light', () => {

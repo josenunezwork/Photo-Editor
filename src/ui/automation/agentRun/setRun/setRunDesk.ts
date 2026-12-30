@@ -2,17 +2,12 @@
 import { create } from 'zustand';
 
 import type { SetRow } from '@/lib/automation/askSet/types';
-import { programBoxPort } from '@/lib/automation/program/programBoxPort';
 import { chainCan, chainEngineAt, engineAsk } from '@/lib/automation/generalImage/chainClient';
 import { decodeBlobToImageData } from '@/lib/export/exportFormats';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
-import { generalImageSessionAddress } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { askSetGridResults } from '@/ui/automation/agentRun/creative/partner/askSetGridResults';
-import { askSetKeepAllSnapshot, readAskSetKeepBatch, subscribeAskSetKeepAll, subscribeAskSetKeepSettled } from '@/ui/automation/agentRun/creative/partner/askSetKeepAllBatch';
-import { undoStoredAskSetKeepBatch } from '@/ui/automation/agentRun/creative/partner/useAskSetKeepUndo';
 import { askSetGridSnapshot, publishAskSetGridResults, subscribeAskSetGrid, type AskSetGridPublication, type AskSetGridResults, type AskSetGridTile } from '@/ui/projects/askSetGridBridge';
 
+import { askParts } from './setRunAskParts';
 import { SET_RUN_COPY as COPY } from './setRunCopy';
 import { createSetRun, type SetRunJob, type SetTools } from './setRunJob';
 import { keepSet, unsavedIn } from './setRunKeep';
@@ -22,16 +17,16 @@ import { setRunStore } from './setRunStore';
 interface Desk { readonly job: SetRunJob | null; readonly canAsk: boolean }
 export const useSetRunDesk = create<Desk>(() => ({ job: null, canAsk: false }));
 
-const atEngine = <T>(call: () => Promise<T>): Promise<T> => { chainEngineAt(generalImageSessionAddress()); return call(); };
-/** Only where the Mac app has its cut-out model and its box, and the engine a Claude to ask. */
+const atEngine = <T>(call: () => Promise<T>): Promise<T> => { chainEngineAt(askParts().engineAddress()); return call(); };
+const boxHere = async () => (await import('@/lib/automation/program/programBoxPort')).programBoxPort();
+/** Only where the Mac app has its box, and the engine a Claude to ask. */
 export async function lookWhatIsHere(): Promise<void> {
-  const models = await getPlatformHost().models?.status({}).catch(() => null);
-  const can = models?.ok === true && models.value.available.includes('isnet') && programBoxPort() !== null && (await atEngine(() => chainCan())).ask;
+  const can = await boxHere() !== null && (await atEngine(() => chainCan())).ask;
   if (useSetRunDesk.getState().canAsk !== can) useSetRunDesk.setState({ canAsk: can });
 }
 
 async function tools(): Promise<SetTools> {
-  const box = programBoxPort(), [{ default: page }] = await Promise.all([import('@/lib/automation/programBox/kit/PAGE.md?raw')]);
+  const [box, { default: page }] = await Promise.all([boxHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]);
   if (!box) throw new Error('This app has no box for programs.');
   return { box, page, ask: ({ page: rules, pictures, words }, signal) => atEngine(() => engineAsk({ for: 'steer', model: 'small', page: rules, words, pictures }, signal)) };
 }
@@ -46,6 +41,7 @@ async function smallUrl(blob: Blob): Promise<string> {
 
 /** Everything the grid shows of a job; `close` leaves nothing. */
 function onGrid(job: SetRunJob): () => void {
+  const { gridResults: { askSetGridResults }, keepUndo: { undoStoredAskSetKeepBatch }, keptBatches: { askSetKeepAllSnapshot, readAskSetKeepBatch, subscribeAskSetKeepAll, subscribeAskSetKeepSettled } } = askParts();
   const { photos, projectId, useView } = job, store = setRunStore(projectId), urls = new Map<string, string>(), ticks = new Map<string, boolean>(), kept = new Map<string, string>(), notes = new Map<string, string>(), refOf = new Map(photos.map(({ name, ref }) => [name, ref]));
   let rows = new Map<string, SetRow>(), published: AskSetGridPublication | null = null, keeping: { readonly done: number; readonly total: number } | null = null, stopKeep: AbortController | null = null, batches: readonly string[] = [], isClosed = false, isDrawing = false;
 

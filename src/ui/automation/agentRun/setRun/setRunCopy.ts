@@ -20,6 +20,7 @@ export const SET_RUN_COPY = {
   elsewhere: 'Another window is making this set. Its results are here when it is done: then press Send, and nothing is asked twice.',
   tooMuch: 'It took more of your Claude plan than was said here, so it was stopped.',
   noRoom: 'There is no room left on this Mac for the results. Free some space, then go on: nothing is asked twice.',
+  noModel: 'The model that cuts products out is not on this Mac yet. Cut out one photo in the editor: it asks there before it fetches it. Then go on here. Nothing was sent.',
   broke: 'It could not go on.',
   spent: (usd: number) => `Used so far: ${cents(usd)}.`,
   onGrid: 'The photos to look at come first on the grid.',

@@ -52,15 +52,6 @@ function laidOver(picture: Pixels, laid: { readonly width: number; readonly heig
   return count > 0 && off < count * 0.05 ? cover : null;
 }
 
-/** The model's own small mask as large as the picture. */
-export function coverAt({ alpha, height, width }: { readonly width: number; readonly height: number; readonly alpha: Uint8Array }, size: { readonly width: number; readonly height: number }): Uint8Array {
-  const gray = new Uint8ClampedArray(width * height * 4);
-  for (let p = 0; p < width * height; p += 1) { gray.fill(alpha[p]!, p * 4, p * 4 + 3); gray[p * 4 + 3] = 255; }
-  const large = sized({ width, height, data: gray }, { width: size.width, height: size.height }), cover = new Uint8Array(size.width * size.height);
-  for (let p = 0; p < cover.length; p += 1) cover[p] = large.data[p * 4]!;
-  return cover;
-}
-
 export function setPorts(hands: SetHands): SetPorts {
   const { timed } = hands;
   /** Only the last photo is kept: a set of hundreds does not fit into the memory. */
@@ -81,7 +72,7 @@ export function setPorts(hands: SetHands): SetPorts {
         for (let y = 0; y < part.bottom - part.top; y += 1) raw.set(found.subarray(y * wide, (y + 1) * wide), (part.top + y) * photo.width + part.left);
         break;
       }
-      last = { key: id, photo, known: knowPhoto(name, print, photo, raw, { ...how, ...(box ? { box } : {}) }) };
+      last = { key: id, photo, known: await knowPhoto(name, print, photo, raw, { ...how, ...(box ? { box } : {}) }) };
       return last;
     });
   };

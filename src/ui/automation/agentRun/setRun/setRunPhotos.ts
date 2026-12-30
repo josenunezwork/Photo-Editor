@@ -1,7 +1,8 @@
 /** The photos of a set as they were when the person pressed Send, and what this Mac does with them: reading, cutting out, keeping the results. */
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { printOf } from '@/lib/automation/askChain/picture';
-import { coverAt, type SetHands } from '@/lib/automation/askSet/setPorts';
+import { coverAt } from '@/lib/automation/askSet/coverAt';
+import type { SetHands } from '@/lib/automation/askSet/setPorts';
 import type { Pixels } from '@/lib/automation/askSet/types';
 import { decodeBlobToImageData } from '@/lib/export/exportFormats';
 import { encodeInWorker } from '@/lib/export/encoderWorker';
@@ -9,7 +10,6 @@ import { uprightImageSource } from '@/lib/image/uprightImageSource';
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { loadProjectDocuments } from '@/lib/library/projectDocumentAccess';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { nativeSegment } from '@/ui/canvas/segmentation-lazy/desktopNativeSegmentation';
 
 import type { SetRunStore } from './setRunStore';
 
@@ -44,8 +44,8 @@ export function setPhotos(refs: ReadonlyMap<string, LibraryDocumentRef>, store: 
       return pixelsOf(saved);
     },
     async cover({ data, height, width }, _key, signal) {
-      const found = await nativeSegment('isnet', { width, height, rgba: new Uint8Array(data) }, { signal });
-      if (!found) throw new Error('The cut-out model on this Mac did not answer.');
+      // The model that saved looks use, too: the Mac's own ones are for the editor alone.
+      const { pageObjectSegmentation } = await import('@/ui/canvas/segmentation-lazy/objectSegmentationClient'), found = await pageObjectSegmentation().model(signal).segmentObject({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) });
       return coverAt(found, { width, height });
     },
     hash: (words) => printOf(new TextEncoder().encode(words)),
