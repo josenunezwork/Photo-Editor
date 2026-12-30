@@ -2,6 +2,7 @@
 import type { ProgramBoxPlace } from '@/lib/automation/programBox/programBox';
 
 import type { Picture } from './pictures';
+import { rememberStood } from './standing';
 
 export interface PlacedLayer {
   readonly name: string;
@@ -36,7 +37,7 @@ export function rememberLayer<T extends object>(layer: T, picture: Picture & { r
   else cutOffByLayer.delete(layer);
   if (shadows.has(picture)) shadowLayers.add(layer);
   else shadowLayers.delete(layer);
-  return layer;
+  return rememberStood(layer, picture);
 }
 
 /** What covers so much of both sides is the ground, and nothing that was laid on it. */

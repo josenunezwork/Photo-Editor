@@ -1,6 +1,7 @@
 /** The names a program finds, besides those of files and layers (kit.ts). `PAGE.md` is all a writer is told of them. */
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { ProgramBoxFacts } from '@/lib/automation/programBox/programBox';
+import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { Doc } from './kit';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
@@ -12,6 +13,7 @@ import { known, photoTools } from './photoTools';
 import { clear } from './clear';
 import { recolor } from './recolor';
 import { arrange as arrangeSet, shadow, stand, type ArrangeOptions, type Named } from './setting';
+import { standingSignsOf } from './standing';
 import { straight } from './straight';
 import { laidOn } from './whole';
 import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks';
@@ -123,6 +125,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (quality !== undefined) inRange(quality, 1, 100, 'quality', '90 is good, 60 is small.');
     if (/\.jpe?g$/iu.test(path)) for (let at = 0; at < bytes.length; at += 4) { const a = bytes[at + 3]! / 255; for (let channel = 0; channel < 3; channel += 1) bytes[at + channel] = 255 - (255 - bytes[at + channel]!) * a; bytes[at + 3] = 255; }
     giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), ...laidOn(picture), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
+    for (const sign of standingSignsOf(picture)) folder.print(`${CAREFUL}in ${path} ${sign}`);
   };
   /** Text or bytes as they are: a table, a list, the file of a smart object. */
   const saveFile = (content: string | Uint8Array, path: string): void => {

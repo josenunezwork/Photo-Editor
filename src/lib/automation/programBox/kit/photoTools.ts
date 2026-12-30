@@ -3,6 +3,7 @@
  * (askRoad/passes.ts). In a first pass the app may answer with a stand-in; a program cannot tell, and need not.
  */
 import { checkedPicture, type Box, type Picture } from './pictures';
+import { rememberKept } from './standing';
 
 /** Where a picture came from, as the app knows it. A stand-in is never real. */
 export type PictureRef = { readonly file: string } | { readonly step: string } | { readonly standIn: true };
@@ -80,7 +81,8 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     failed(header);
     // A drawing that is not made yet stands as the picture it is of.
     const data = header.same === true ? of.data.slice() : payload;
-    return known({ width: of.width, height: of.height, left: of.left || 0, top: of.top || 0, data }, typeof header.step === 'string' ? { step: header.step } : { standIn: true });
+    const made = { width: of.width, height: of.height, left: of.left || 0, top: of.top || 0, data };
+    return known(rememberKept(of, made, keep === undefined ? [] : [keep].flat() as CutThing[]), typeof header.step === 'string' ? { step: header.step } : { standIn: true });
   };
   return { seen, cutOut: (photo: Picture, words: string, box: unknown) => awaited(cutOut(photo, words, box), 'cutOut'), imagine: (photo: Picture, words: string, how?: { at?: unknown; keep?: unknown; see?: unknown }) => awaited(imagine(photo, words, how), 'imagine') };
 }

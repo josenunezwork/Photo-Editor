@@ -17,7 +17,7 @@ import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/progra
 import { signsOf } from '@/lib/automation/programBox/seenWords';
 
 import type { ToolPorts } from './contract';
-import { finishedIn, MOST_LOOKED_AT, tooSmall } from './finishedIn';
+import { finishedIn, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob } from './passes';
 
 export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
@@ -123,8 +123,8 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
         const finished = await finishedIn({ ...shown, results: [...shown.results.filter(isTold), ...shown.results.filter((one) => !isTold(one))] }, files, photo, lists);
         if (glanced && !told.length && !judged.length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
         const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), seen = await Promise.all(finished.map(async (one) => {
-          const looked = await lookAt(wish, { ...one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n') }, look), small = tooSmall(one.now, given, wish);
-          return { finished: one, looked: small ? { ...looked, doubts: [{ place: null, why: small }, ...looked.doubts ?? []] } : looked };
+          const looked = await lookAt(wish, { ...one, known: [one.known, ...told.filter((sign) => sign.includes(one.name))].filter(Boolean).join('\n') }, look), small = tooSmall(one.now, given, wish), signs = [...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }));
+          return { finished: one, looked: signs.length ? { ...looked, doubts: [...signs, ...looked.doubts ?? []] } : looked };
         })), mine = { program, outcome, number, looks: seen.map(({ looked }) => looked) };
         judged.push(mine);
         if (await isBetter(mine, finished)) standing = { one: mine, finished };

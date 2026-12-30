@@ -1,5 +1,7 @@
 /** Where a thing that was laid into a photo stands: told by what the ground below its foot looks like, which nobody has to be asked. */
-import type { Pixels } from './types';
+import type { Picture } from './pictures';
+
+type Pixels = Pick<Picture, 'data' | 'height' | 'width'>;
 
 /** Of the height of the picture: so far below the foot, and so little above it, an edge matters. */
 const BELOW = 0.035, ABOVE = 0.012;

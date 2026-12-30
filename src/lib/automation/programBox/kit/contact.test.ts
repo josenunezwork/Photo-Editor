@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 
 import { standingSays, standsAt } from './contact';
-import { blank } from './picture';
-import type { Pixels } from './types';
+import { blank } from '@/lib/automation/askChain/picture';
+import type { Pixels } from '@/lib/automation/askChain/types';
 
 const W = 300, H = 200, TABLE = 140;
 /** A wall, and a table that begins at 140; `soft`: the wall gets darker slowly. */

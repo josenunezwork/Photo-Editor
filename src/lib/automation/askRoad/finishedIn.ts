@@ -3,6 +3,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Finished } from '@/lib/automation/askLook/look';
 import { sheetOf, smaller } from '@/lib/automation/programBox/kit/sheet';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { CAREFUL, signsOf } from '@/lib/automation/programBox/seenWords';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
 /** More than these are not looked at one by one; that is told, never passed over. */
@@ -31,6 +32,9 @@ export function tooSmall({ height, width }: Pixels, given: readonly Pixels[], wi
   const from = NAMES_A_SIZE.test(wish) ? undefined : given.find((one) => width < one.width * 0.7 && Math.abs(width / height - one.width / one.height) < 0.02);
   return from ? `It is only ${dimensionText(width, height)}, and the photo it is made of is ${dimensionText(from.width, from.height)}: work in the photo's own size.` : null;
 }
+
+/** What the kit said of a thing that leans or hangs in this picture (programBox/kit/standing.ts). */
+export const standingIn = (printed: string, name: string): string[] => signsOf(printed).flatMap((sign) => { const start = `${CAREFUL}in ${name} `; return sign.startsWith(start) ? [sign.slice(start.length)] : []; });
 
 export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly string[], photo: (name: string) => Promise<Pixels | null>, lists: string): Promise<Finished[]> {
   const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), sheet = given.length ? sheetOf(given.slice(0, ON_SHEET).map((one) => smaller({ ...one, left: 0, top: 0 }, EDGE)), EDGE) : null;

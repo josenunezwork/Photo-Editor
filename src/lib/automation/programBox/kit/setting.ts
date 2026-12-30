@@ -1,5 +1,6 @@
 /** Setting things that were cut out: on a line, as large as they are to be, with the shadow of a thing that stands or hangs. */
 import { checkedPicture, cut, inkBox, inRange, resize, type Box, type Picture } from './pictures';
+import { markStood } from './standing';
 import { markShadow } from './whole';
 
 /** What a cut-out knows of itself goes with it when it is set. */
@@ -47,7 +48,7 @@ export function stand(thing: Named, { centerX, foot, height, width }: Place): Na
   const by = height !== undefined ? height / (seen.bottom - seen.top) : width !== undefined ? width / wide : 1;
   if (by > MOST_ENLARGED) throw new Error(`${called} is ${all.width.toString()} × ${all.height.toString()} in the photo and would be enlarged ${by.toFixed(1)} times: it gets soft. Make it, and all that stands beside it, smaller.`);
   const now = by === 1 ? all : resize(all, { width: Math.max(1, Math.round(all.width * by)), height: Math.max(1, Math.round(all.height * by)), fit: 'stretch' });
-  return { ...now, left: Math.round(centerX - (seen.left + wide / 2) * now.width / all.width), top: Math.round(foot - lowest(now)), ...(thing.name === undefined ? {} : { name: thing.name }), ...(thing.cutOff === undefined ? {} : { cutOff: thing.cutOff }) };
+  return markStood({ ...now, left: Math.round(centerX - (seen.left + wide / 2) * now.width / all.width), top: Math.round(foot - lowest(now)), ...(thing.name === undefined ? {} : { name: thing.name }), ...(thing.cutOff === undefined ? {} : { cutOff: thing.cutOff }) });
 }
 
 /** Sets cut-out things side by side or in rows inside a box, aligned by their feet and never enlarged past 1.3×. */

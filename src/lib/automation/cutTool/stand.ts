@@ -6,7 +6,7 @@
 import { boxOf, cut, isEmpty, sized, wider, within } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import type { Side } from '@/lib/automation/askChain/wholeness';
-import { standsAt, standingSays } from '@/lib/automation/askChain/contact';
+import { standsAt, standingSays } from '@/lib/automation/programBox/kit/contact';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { castShadow } from '@/lib/hand/castShadow';
 import type { HandLightFrom, HandStroke } from '@/lib/hand/contract';

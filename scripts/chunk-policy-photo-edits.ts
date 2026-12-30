@@ -704,7 +704,6 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Pure worker-safe choice and cleanup math for the cut-out object finder: dynamically loaded by subjectCutout.worker.
   // Ask's photo tools: loaded only in the Mac app, when a wish is about photos and the engine answers.
   'menu-rare-ask-steps': [
-    'src/lib/automation/askChain/contact.ts',
     'src/lib/automation/askChain/givenBack.ts',
     'src/lib/automation/askChain/ground.ts',
     'src/lib/automation/askChain/keyed.ts',
@@ -750,8 +749,10 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/imagine/sort.ts',
     'src/lib/automation/imagine/takeOver.ts',
     'src/lib/automation/imagine/tone.ts',
+    'src/lib/automation/programBox/kit/contact.ts',
     'src/lib/automation/programBox/kit/photoTools.ts',
     'src/lib/automation/programBox/kit/sheet.ts',
+    'src/lib/automation/programBox/kit/standing.ts',
     'src/ui/canvas/ask-face-lazy/photoPorts.ts',
     'src/ui/canvas/ask-face-lazy/photoRoad.ts',
   ],
