@@ -159,7 +159,6 @@
     "scripts/image-engine-program-paths.ts",
     "scripts/ci-unit-gate.ts",
     "scripts/clean.mjs",
-    "scripts/codemod-parent-imports.ts",
     "scripts/compositor-page-only.ts",
     "scripts/configure-hosted-runtime.ts",
     "scripts/dataMerge/cli.mjs",
