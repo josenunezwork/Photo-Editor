@@ -1,4 +1,4 @@
-import { access, chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -252,6 +252,24 @@ describe('agy image service', () => {
       expect({ name, dispatch: failure.dispatch, reason: failure.reason, calls: (await agy.calls()).length, recorded: record.mock.calls.length, rests: isImageQuotaRefusal(failure) || isImageNoRoomRefusal(failure) })
         .toEqual({ name, dispatch: sent ? 'sent' : 'notSent', reason: sent ? undefined : 'agy-too-soft', calls: sent ? 1 : 0, recorded: sent ? 1 : 0, rests: false });
     }
+  });
+
+  it('asks for a photo in 5:4, 4:5 or 21:9 in the nearest shape agy’s tool takes, and lays it back where it was; one far longer is not sent', async () => {
+    const BACK = `const file = fs.readdirSync('.').find(name => name.startsWith('image-1.')), bytes = fs.readFileSync(file);
+fs.writeFileSync(path.join(root, 'asked'), JSON.stringify([/AspectRatio "([^"]+)"/.exec(brief)[1], bytes.readUInt32BE(16), bytes.readUInt32BE(20), /Return exactly (\\d+ by \\d+)/.exec(brief)[1]]));
+fs.copyFileSync(file, path.join(folder, 'edit_1.png')); reply(path.join(folder, 'edit_1.png'));`;
+    for (const [width, height, asked] of [[1000, 800, ['4:3', 1152, 864, '1152 by 864']], [800, 1000, ['3:4', 864, 1152, '864 by 1152']], [1200, 514, ['16:9', 1344, 756, '1344 by 756']]] as const) {
+      const agy = await fakeAgy(BACK), imageService = await agy.service.status(never()), rgba = new Uint8Array(width * height * 4).fill(255);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) rgba.fill(Math.hypot(x - width * 0.7, y - height * 0.3) < 90 ? 40 : 200, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      const source = { ...encodeGeneralImagePixels(width, height, rgba)!, id: 'source', name: 'source', role: 'source' } as GeneralImageAsset;
+      const made = await agy.service.imageEdit({ ...plain(width, height, 'Replace the background with a plain studio backdrop'), source, imageService }, never()), output = decodeGeneralImagePixels(made.pixels)!;
+      let far = 0;
+      for (let at = 0; at < rgba.length; at += 4) if (Math.abs(rgba[at]! - output[at]!) > 60) far++;
+      expect({ asked: JSON.parse(await readFile(join(agy.root, 'asked'), 'utf8')) as unknown, size: [made.pixels.width, made.pixels.height], isInPlace: far < 700 }).toEqual({ asked, size: [width, height], isInPlace: true });
+    }
+    const long = await fakeAgy(BACK), imageService = await long.service.status(never());
+    expect(await failureOf(long.service.imageEdit({ ...plain(1600, 400, 'Warm up the lighting'), imageService }, never()))).toMatchObject({ dispatch: 'notSent', message: 'Antigravity does not draw in this shape.' });
+    expect(await long.calls()).toHaveLength(0);
   });
 
   describe('gives the real reason at every size of a marked area around what a crop can hold', () => {
