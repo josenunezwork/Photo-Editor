@@ -9,7 +9,7 @@ Status: draft, lane askproof, 29 December 2026. Goes with [the one road of Ask](
 2. A picture from a photo tool is looked at close, always. A plain one is looked at close when our own code finds a sign, or when a result of the same wish was in doubt before.
 3. A thing that a hand held is cut out, the hand is drawn away, and the thing is set down level. The writer's page says so.
 4. `recolor` takes the light of the old color off the ground around the thing.
-5. The look before Done may send a good result back, so a mend never takes its place by itself. The same judge sees both side by side, twice, the second time in the other order, because it leans to the one shown first. The newer one is kept when it is better; when the judge cannot tell, only when less was found against it. On 15 pairs of a good and a bad result that two others had judged, the good one won 10 times, 4 were a tie, and the bad one won once.
+5. The look before Done may send a good result back, so a mend never takes its place by itself. Two witnesses are needed: less was found against the newer one, and the same judge, who sees both side by side, does not like the older one better. It is asked twice, the second time in the other order, because it leans to the one shown first. On 15 pairs of a good and a bad result that two others had judged, this never gave a good one away and took all 13 mends that had a fault to mend. The side-by-side look alone gave one away there, and one more (J12) in a live run.
 6. A cut that calls itself good is looked at once more by the small model (from cx/mb-u5-cutedge), so that a missing piece does not pass in silence.
 7. When a result brings a canvas of another size, or hides the photo, the outline of the place that was worked on goes out.
 

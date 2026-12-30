@@ -121,7 +121,12 @@ await Promise.all(list.map(async (id) => {
         if (args['first-only']) { writeFileSync(join(desk, 'program-1.js'), programIn(text)); throw new NoAnswer('Only the first program was asked for.'); }
         return text;
       },
-      run: (text, still) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); } return inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files, open: null }, program: text, tools: still, readFile }, signal))); },
+      run: (text, still) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); } return inTurn(async () => {
+        const outcome = await timed(() => runProgramInBox(box.port, { folder: { files, open: null }, program: text, tools: still, readFile }, signal));
+        // What each program made, so that who chose between them can be judged, too.
+        if (outcome.answer?.did === 'done') await keep(outcome, join(desk, `program-${written.toString()}`));
+        return outcome;
+      }); },
     });
     await keep(end.outcome, desk);
     const doubts = end.looks.flatMap(({ doubts: found, name }) => (found === null ? [`${name}: nobody could say`] : found.map(({ place, why }) => `${name}${place ? ` at ${[place.box.left, place.box.top, place.box.right, place.box.bottom].join(', ')}` : ''}: ${why}`)));

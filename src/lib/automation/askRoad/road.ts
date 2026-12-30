@@ -93,11 +93,13 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   const look = async (question: Omit<ModelAsk, 'model'>): Promise<string> => { try { return (await ports.ask({ ...question, model: 'small' }, signal)).text; } catch (error) { if (error instanceof NoAnswer && !signal.aborted) return ''; throw error; } };
   /** The best so far, with its pictures. */
   let standing: { readonly one: (typeof judged)[number]; readonly finished: readonly Finished[] } | null = null;
-  /** A doubt can be wrong, and then its mend costs a good result: a newer one takes the place only when the same judge finds it better side by side, or cannot tell and has less against it. */
+  /** A doubt can be wrong, and then its mend costs a good result: a newer one takes the place only when less was found against it, and the same judge, who sees both side by side, does not like the older one better. */
   const isBetter = async (one: (typeof judged)[number], finished: readonly Finished[]): Promise<boolean> => {
     if (!standing) return true;
-    const old = standing, gains = await Promise.all(finished.map((now, n) => { const before = old.finished.find(({ name }) => name === now.name) ?? old.finished[n]; return before ? gainOf(wish, before, now, look) : 0; })), gain = gains.reduce((sum, each) => sum + each, 0);
-    return gain > 0 || (gain === 0 && faultsOf(one.looks) < faultsOf(old.one.looks));
+    const old = standing;
+    if (faultsOf(one.looks) >= faultsOf(old.one.looks)) return false;
+    const gains = await Promise.all(finished.map((now, n) => { const before = old.finished.find(({ name }) => name === now.name) ?? old.finished[n]; return before ? gainOf(wish, before, now, look) : 0; }));
+    return gains.reduce((sum, gain) => sum + gain, 0) >= 0;
   };
   const best = (): RoadEnd => { const { looks, outcome, program: text } = standing!.one; return { looks, outcome, program: text, doubts: [], memory }; };
   let end: WrittenProgram;

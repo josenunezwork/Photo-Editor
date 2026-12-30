@@ -70,14 +70,14 @@ it('mends the best result again and not the newest, when a mend made it worse or
   expect(promptOf(better, 2)).not.toContain('start from program');
 });
 
-it('keeps a good result whose doubt was wrong when its judge finds the mended one no better, however little is said against that', async () => {
-  const mended = async (better: readonly string[]): Promise<boolean> => {
-    const { mine } = job({ finds: [[true], []], writes: [js(HAND), other('all of it')] }), { ask } = mine.ports as unknown as { ask: (question: ModelAsk) => Promise<unknown> }, answers = [...better];
+it('keeps a good result whose doubt was wrong: a mend takes its place only with fewer faults, and when its judge does not like the older one better', async () => {
+  const mended = async (better: readonly string[], left: readonly boolean[] = []): Promise<boolean> => {
+    const { mine } = job({ finds: [[true], left, left], writes: [js(HAND), other('all of it'), 'KEEP'] }), { ask } = mine.ports as unknown as { ask: (question: ModelAsk) => Promise<unknown> }, answers = [...better];
     mine.ports = { ...(mine.ports as object), ask: (question: ModelAsk) => (question.page === BETTER_PAGE ? Promise.resolve({ usd: 0.001, ms: 1, text: JSON.stringify({ better: answers.shift() }) }) : ask(question)) } as never;
     return (await takeRoad(mine)).program.includes('all of it');
   };
   // Asked twice, the second time with the two in the other order: whoever only likes what comes first says nothing.
-  expect([await mended(['A', 'B']), await mended(['B', 'A']), await mended(['A', 'A']), await mended(['A', 'same'])]).toEqual([false, true, true, false]);
+  expect([await mended(['A', 'B']), await mended(['B', 'A']), await mended(['A', 'A']), await mended(['A', 'same']), await mended(['B', 'A'], [true])]).toEqual([false, true, true, false, false]);
 });
 
 it('hands the result over when nobody can look at it, and says so', async () => {
