@@ -8,7 +8,7 @@ import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions
 import type { AskBegun } from '@/lib/automation/askFace/askFace';
 import { isAboutTheEditBefore, wishKeptIn } from '@/lib/automation/askFace/editBefore';
 import { whichAsk, type WhichAsk } from '@/lib/automation/askFace/whichAsk';
-import { isForThePanel, isWorkOnTheFiles } from '@/lib/automation/generalImage/workOnTheFiles';
+import { isForThePanel, isWorkFromAList, isWorkOnTheFiles } from '@/lib/automation/generalImage/workOnTheFiles';
 import { localResizeDimensions, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { asksForNoChange } from '@/lib/automation/generalImage/noChangeRequest';
 import { sureCommands } from '@/lib/command/askEditorCommands';
@@ -117,8 +117,8 @@ export function useNewAskDoor(panel: PanelNow) {
           || isOnDeviceFollowUp(text, false, []) || splitKeepUndoPrefix(text) !== null || askPhotoReuseRequest(text) !== null)),
     });
   };
-  /** On a project's page: work with its photos that the panel would call no photo edit, while the new Ask can take it. */
-  const takesWork = (text: string): boolean => isOn && photo === null && isWorkOnTheFiles(text) && which(text) !== 'earlier';
+  /** Work with a project's photos, or from a list over the open file, that the panel would call no photo edit, while the new Ask can take it. */
+  const takesWork = (text: string): boolean => isOn && (photo === null ? isWorkOnTheFiles(text) : isWorkFromAList(text)) && which(text) !== 'earlier';
   const photosOfProject = (): readonly LibraryDocumentRef[] => { const { photos, project } = panel.photosMeant(), chosen = new Set(photos.map(({ id }) => id)); return project?.documents.filter(({ id }) => chosen.has(id)) ?? []; };
   const actions = useCanvasActions(), isNew = useProgramBoxWindow(state => state.isNew), /** The words now in the box go to the bar, and its line says so. */ [goes, setGoes] = useState(false), [looked, setLooked] = useState<Looked | null>(null), [visits, setVisits] = useState(0), lineIsAsked = useRef(false), /** What stands under the box right now, in words the person can read. */ named = useRef<Looked | null>(null), hasLooked = useRef(false);
   const document = useEditorStore(state => (goes && photo !== null ? state.document : null)), of = !goes ? null : photo !== null ? document : printOf(photosOfProject()), added = useStagedAskReference(photo), isCurrent = looked !== null && looked.of === of && looked.added === added;
