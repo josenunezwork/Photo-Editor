@@ -160,6 +160,8 @@ function footOf(cover: Uint8Array, width: number): { readonly y: number; readonl
 
 /** Each kind of doubt: how large it is before somebody has to look, and from where on the cut cannot be used. Read off 23 real cuts; those that are clean keep a wide distance. */
 export const SURE = 0.975;
+/** The doubt that a cut found by its colors alone begins with. */
+export const BY_COLORS = 0.2;
 /** What stands in front of a thing has its foot lower in the picture: past the bottom of the box counts much sooner than past a side. */
 const LOWER = 0.025;
 const LOOK = { agrees: SURE, past: 0.07, pieces: 3, unsure: 0.02, filled: 0.02, soft: 0.012, empty: 0.13, beside: 0.35 }, REFUSE = { agrees: 0.72, unsure: 0.12, empty: 0.25 };
@@ -172,7 +174,7 @@ const share = (value: number): string => `${Math.round(value * 100).toString()} 
 
 function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly doubt: number; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
   const { agrees, beside, by, cutOff, empty, filled, isLeftOut, isRimShared, past, pieces, ragged, rim, soft, touches, unclear, unsureInside } = report, say: string[] = [];
-  let doubt = by === 'colors' ? 0.2 : 0, isBad = false;
+  let doubt = by === 'colors' ? BY_COLORS : 0, isBad = false;
   const tell = (by: number, tooMuch: boolean, words: string): void => { doubt += by; isBad ||= tooMuch; say.push(words); };
   if (empty.share > LOOK.empty) tell(empty.share * 2, empty.share > REFUSE.empty, `Only a part of “${thing}” was found: ${share(empty.share)} of the box stays empty at the ${empty.side}. Give a box close around all of it.`);
   if (unsureInside > LOOK.unsure) tell(unsureInside * 3, unsureInside > REFUSE.unsure, `It is half see-through in ${share(unsureInside)} of its inside: glass, or a part that was not told from the ground.`);

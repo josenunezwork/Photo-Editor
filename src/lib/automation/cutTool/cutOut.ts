@@ -14,7 +14,7 @@ import { cutoutEdgeTiles } from '@/lib/selection/cutoutEdgeColor';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
 import type { CutEye } from './cutEye';
-import { readCut, SURE, type CutReport } from './cutReport';
+import { BY_COLORS, readCut, SURE, type CutReport } from './cutReport';
 import { FINDER_GRID as GRID, meant, openIn, roomy, sameAs, type Found } from './found';
 import { grown } from './grown';
 import { placesNamed, samLooks, type SamFinder } from './samLooks';
@@ -78,7 +78,8 @@ export async function cutOut({ box, exact, exactFor = 'refused', eye, find, phot
       const [near, wide] = byModel, vote = near && wide && colors && voted([near, wide, colors], photo, asked);
       if (vote) isClean(filledBy(vote, colors), Math.max(same, most));
       if (same < SURE) byModel.forEach((one, n) => { isClean(colors ? filledBy(one, colors) : one, Math.max(same, third[n]!)); });
-      if (colors) {
+      // It takes long, and one found by its colors alone never has less doubt than this: it is made only where it can still win.
+      if (colors && !tried.some(({ report }) => report.doubt <= BY_COLORS)) {
         // The model may see only the print of a book or a shirt: then the colors have to agree with themselves.
         const wider = most < SURE ? await byGround(photo, roomy(asked, 0.05, photo), byModel, signal) : null;
         isClean(colors, wider ? Math.max(most, sameAs(colors, wider)) : most);
