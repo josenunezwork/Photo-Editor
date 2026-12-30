@@ -20,7 +20,7 @@ const RUNS_ON = 0.2;
 /** A color with a hue: its pixels keep that hue in shade and gleam. So much of its strength they have at least; so far off the hue they lie at most, and so much more the stronger or the brighter they are. */
 const HUED = 26, STRENGTH = [0.12, 0.35] as const, OFF = 10, OFF_MORE = 0.3, BURNT = 250;
 /** Another shade of the asked color, and not a paler neighbor: at least so strong, and with so little white in it. */
-const SHADE_OF = 0.5, WHITE_IN = 76, GLEAMS = 0.3;
+const SHADE_OF = 0.5, WHITE_IN = 76, /** With so much white in one of its shades it gleams. */ PALED = 40, GLEAMS = 0.3;
 const CALL = "partOf(photo, place, '#e2702a')";
 
 const between = (value: number, low: number, high: number): number => Math.min(1, Math.max(0, (value - low) / (high - low)));
@@ -59,7 +59,7 @@ export function partOf(photo: Picture, place: Box | Picture | null, color: strin
   const others = tones.filter((tone) => {
     const { off, strength, white } = fit(...tone);
     if (!fits(tone)) return true;
-    if (strength >= SHADE_OF && white <= WHITE_IN && off <= FAR[1] * 1.5) return false;
+    if (strength >= SHADE_OF && white <= WHITE_IN && off <= FAR[1] * 1.5) { gleams ||= white > PALED; return false; }
     const isGleam = runsInto(some.filter(fits), own, tone);
     gleams ||= isGleam;
     return !isGleam;
@@ -102,7 +102,7 @@ export function partOf(photo: Picture, place: Box | Picture | null, color: strin
     pixels[at] = one[0]!; pixels[at + 1] = one[1]!; pixels[at + 2] = one[2]!; pixels[at + 3] = alpha * share;
   }
   if (painted < 4) throw notThere();
-  if (place !== null && !isThing && onRim > rim * RUNS_ON) throw new Error(`${CALL}: this color goes on beyond the box, so the part would end in a straight line. Take a larger box, or the thing itself as the place: partOf(photo, await cutOut(photo, 'the scarf', seen(photo, […])), '${color}').`);
+  if (place !== null && !isThing && onRim > rim * RUNS_ON) throw new Error(`${CALL}: this color goes on beyond the box, so the part would end in a straight line. Take a larger box, or null for all of the photo, or, where there is cutOut, the thing it gives as the place.`);
   const part = cut({ width, height, left: from.left, top: from.top, data: pixels });
   return { ...part, name: `the part in ${color}`, foot: part.top + part.height, isPart: true };
 }
