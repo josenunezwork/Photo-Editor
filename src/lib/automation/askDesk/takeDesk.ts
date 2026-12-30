@@ -15,7 +15,7 @@ import { EYE_PAGE, eyeAsk } from './freshEye';
 import { faultsIn } from './handOver';
 import { callsIn, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
 
-export interface DeskLimits { /** Of the model, in dollars; pictures have a limit of their own (passes.ts). */ readonly usd: number; readonly ms: number }
+export interface DeskLimits { /** Of the model, in dollars; pictures have a limit of their own (passes.ts). */ readonly usd: number; readonly ms: number; /** Answers of the model, where that is what was named to the person. */ readonly steps?: number }
 export interface DeskTask extends DeskJob {
   readonly lists: string;
   readonly page: string;
@@ -76,7 +76,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   const tried: { readonly outcome: ProgramBoxOutcome; readonly told: readonly Doubt[]; readonly weight: number }[] = [];
   /** The pictures that were sent back last, as they were then. */
   let strict = 0, sent: readonly unknown[] = [], /** It went back once for nothing but its own remark: that is enough. */ wasOwnWord = false;
-  const share = (): number => Math.max(usd / limits.usd, (Date.now() - from) / limits.ms);
+  const share = (): number => Math.max(usd / limits.usd, (Date.now() - from) / limits.ms, limits.steps ? count / limits.steps : 0);
 
   /** The kept pictures as files. */
   const resultsOf = (pictures: readonly { readonly kept: string; readonly as: string }[]): ProgramBoxResult[] => {
@@ -191,7 +191,7 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
   const freshEye: DeskTask['freshEye'] = async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: textIn(blocks), usd }; };
   const desk = await atDesk({ freshEye, ...task });
   let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0;
-  for (let count = 0; count < MOST_TURNS; count += 1) {
+  for (let count = 0; count < (task.limits.steps ?? MOST_TURNS); count += 1) {
     signal.throwIfAborted();
     turns = withoutOld(turns);
     let answer;
