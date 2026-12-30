@@ -1,15 +1,22 @@
 import { EVERYDAY_OBJECT_WORDS } from '@/lib/automation/agent/creativePartner/regions/namedObject';
 import { SUBJECT_PRODUCT_NOUN_SOURCE } from '@/lib/automation/agent/creativePartner/regions/subjectNouns';
+import { sureToolIdForAsk } from '@/lib/command/recentToolWords';
 import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 
 /**
  * Wishes Ask carries out as soon as they are sent, because nothing of the photo changes: a selection, and a window that
- * shows its result before it is kept.
+ * shows its result before it is kept. And the whole photo turned or mirrored: that can mean only one thing, loses no pixel,
+ * and one Undo turns it back.
  */
 export type InPlaceWish =
   | Readonly<{ kind: 'page' }>
+  | Readonly<{ kind: 'turn'; how: PhotoTurn }>
   /** `but`: everything else. `noun`: the person's own word, where the app cannot check that it found just that. */
   | Readonly<{ kind: 'select'; what: 'sky' | 'subject' | 'thing'; but: boolean; noun: string | null }>;
+
+const TURNS = { 'editor.image.rotate-90-ccw': 'left', 'editor.image.rotate-90-cw': 'right', 'editor.image.rotate-180': 'half', 'editor.image.flip-horizontal': 'horizontal', 'editor.image.flip-vertical': 'vertical' } as const;
+export type PhotoTurn = (typeof TURNS)[keyof typeof TURNS];
+const isTurn = (id: string | null): id is keyof typeof TURNS => id !== null && Object.hasOwn(TURNS, id);
 
 const FLAT_THING = '(?:(?:the|this|that|my|our|a) (?:\\p{L}+ )?(?:page|poster|screen|sign|receipt|document|letter|whiteboard|book page))';
 const PAGE_WISHES = [
@@ -35,6 +42,8 @@ export const dropsTheDraft = (message: string): boolean =>
 export function readInPlaceWish(message: string): InPlaceWish | null {
   const words = stripConversationalEdgesV1(message).toLowerCase().replace(/[.!?]+$/u, '');
   if (PAGE_WISHES.some(form => form.test(words))) return { kind: 'page' };
+  const tool = sureToolIdForAsk(words);
+  if (isTurn(tool)) return { kind: 'turn', how: TURNS[tool] };
   if (!PICKS.test(words)) return null;
   const asked = words.replace(PICKS, ''), but = ALL_BUT.test(asked), noun = asked.replace(ALL_BUT, '').replace(ARTICLE, '');
   if (/^(?:whole |entire |blue )?sky$/u.test(noun)) return { kind: 'select', what: 'sky', but, noun: null };
