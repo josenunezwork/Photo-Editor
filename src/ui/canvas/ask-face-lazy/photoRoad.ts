@@ -17,7 +17,7 @@ import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import type { ProgramTask } from '@/lib/automation/program/programTask';
-import type { AskWriter } from '@/lib/automation/program/writeProgram';
+import { WriterError, type AskWriter } from '@/lib/automation/program/writeProgram';
 import type { WriterGear } from '@/lib/automation/program/writerGears';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
@@ -122,6 +122,19 @@ function together(outcome: ProgramBoxOutcome, flat: string, photo: Pixels): Prog
   return { ...outcome, results: [...outcome.results.filter(({ kind }) => kind !== 'layer'), { kind: 'picture', name: flat, width, height, quality: null, bytes: new Uint8Array(data.buffer), laid }] };
 }
 
+/** A paid drawing of the open photo as a file. */
+const drawnFile = (steps: readonly Step[], flat: string): Picture | null => {
+  const drawn = steps.flatMap(({ made, usd }) => (usd > 0 && made && 'picture' in made ? [made.picture] : [])).at(-1);
+  return drawn ? { kind: 'picture', name: newName(flat), width: drawn.width, height: drawn.height, quality: null, bytes: new Uint8Array(drawn.data.buffer, drawn.data.byteOffset, drawn.data.byteLength) } : null;
+};
+const newName = (flat: string): string => flat.replace(/\.\w+$/u, '-new.png');
+/** New layers with a paid drawing in them, as one picture: their photo may be gone before they can lie on it. Where they mix in another way, the drawing itself. */
+function paidPicture(outcome: ProgramBoxOutcome, steps: readonly Step[], flat: string, photo: Pixels): Picture | null {
+  if (!steps.some(({ usd }) => usd > 0) || !outcome.results.some(({ kind }) => kind === 'layer')) return null;
+  const whole = together(outcome, flat, photo).results.at(-1);
+  return whole?.kind === 'picture' && whole.laid ? { kind: 'picture', name: newName(flat), width: whole.width, height: whole.height, quality: null, bytes: whole.bytes } : drawnFile(steps, flat);
+}
+
 const bitmap = ({ data, height, width }: Pixels) => (): Promise<ImageBitmap> => createImageBitmap(new ImageData(new Uint8ClampedArray(data), width, height));
 /** Each under the name of the photo it was made of. `lies`: the picture that lies on the open photo as it is, so a place in it is a place there. */
 function doubtsOf(looks: readonly Looked[], given: readonly string[], pictures: number, lies: string | null): AskFaceDoubt[] {
@@ -190,14 +203,18 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
       if (source && was && isSamePicture(one as Picture, was)) same.push({ name: source, why: /[^.]*$/u.exec(source)![0].toLowerCase() === /[^.]*$/u.exec(one.name)![0].toLowerCase() ? COPY.same : COPY.sameKind });
     }
     return {
-      program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture, notes: [...(steps.some(({ tool }) => tool === 'imagine') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : [])],
+      program, outcome: { answer, printed, results: laid.results }, frame: laid.frame, hidesPhoto: laid.hidesPhoto, isSame: laid.isSame, picture: laid.picture ?? (own && flat !== null ? paidPicture(outcome, steps, flat, own) : null), notes: [...(steps.some(({ tool }) => tool === 'imagine') ? [COPY.drew] : []), ...(laid.note ? [laid.note] : [])],
       doubts: [...same, ...doubtsOf(looks, names, seen, laid.lies), ...(steps.length > 0 && looks.length === 0 && results.length > 0 ? [{ why: COPY.nobody }] : []), ...[...new Set(steps.flatMap(({ doubt }) => doubt ?? []))].map((why) => ({ why })), ...doubts.map((why) => ({ why }))],
     };
   };
   desk.memory = memory;
   /** Before each question that goes out: nothing of a photo that has changed, and nothing of it is paid. */
   const leaves = (): void => { try { checkStillOpen(); } catch { throw Object.assign(new NoAnswer('The photo has changed.'), { usd: 0 }); } };
-  const onStep = ({ at, state, tool, words }: Step): void => {
+  /** Drawn for this sentence, and in no result yet. */
+  let fresh: Step[] = [];
+  const onStep = (step: Step): void => {
+    const { at, state, tool, words } = step;
+    if (state === 'done') fresh.push(step);
     if (state !== 'doing') return;
     send({ kind: 'saying', words: tool === 'cutOut' ? COPY.cuts(words) : COPY.draws1 });
     if (at && flat !== null) send({ kind: 'touching', places: [{ name: words, box: { left: at.left, top: at.top, width: at.right - at.left, height: at.bottom - at.top } }] });
@@ -221,8 +238,15 @@ export async function takePhotoRoad({ agree, ask, checkStillOpen, desk, document
       madeWith.set(outcome, [...steps]);
       return outcome;
     },
-    onStands: (one) => { if (!signal.aborted) onStands(() => endOf(one)); },
+    onStands: (one) => { fresh = []; if (!signal.aborted) onStands(() => endOf(one)); },
     ...(own && flat !== null ? { together: (outcome: ProgramBoxOutcome) => together(outcome, flat, own) } : {}),
+  }).catch((error: unknown) => {
+    // The photo is gone before the program could go on with what was drawn: what is paid goes to the person as it came.
+    const file = flat !== null && error instanceof WriterError && error.code === 'changed' ? drawnFile(fresh, flat) : null;
+    if (!file) throw error;
+    const outcome: ProgramBoxOutcome = { answer: null, printed: '', results: [file] };
+    madeWith.set(outcome, fresh);
+    return { doubts: [], looks: [], outcome, program: '' };
   });
   signal.throwIfAborted();
   return endOf(end);

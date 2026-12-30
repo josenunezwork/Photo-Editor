@@ -12,9 +12,9 @@ import { createBlankDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 
-const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[] }));
+const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
-vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { pack, program, tools }: ProgramBoxJob) => { const ran = await runInKit(program, tools!); return { ...ran, results: await Promise.all(ran.results.map((one) => pack?.(one) ?? one)) }; } }));
+vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { pack, program, tools }: ProgramBoxJob) => { const ran = await runInKit(program, tools!); return { ...ran, results: await Promise.all(ran.results.map((one) => (fake.mixes && one.kind === 'picture' ? { kind: 'layer', name: 'Clean', left: 0, top: 0, width: one.width, height: one.height, opacity: 1, blendMode: fake.mixes, bytes: one.bytes } as unknown as typeof one : one)).map((one) => pack?.(one) ?? one)) }; } }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, models: { status: () => Promise.resolve({ ok: true, value: { available: ['isnet'] } }) } }) }; });
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Promise.resolve(fake.can), engineAsk: (one: unknown) => (fake.eyes as (one: unknown) => unknown)(one), enginePaint: (one: unknown) => (fake.paint as (one: unknown) => unknown)(one) }));
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
@@ -50,7 +50,7 @@ async function begun(files: readonly File[] | null, pictures = true): Promise<st
 }
 
 beforeEach(() => {
-  Object.assign(fake, { can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], eyes: eyes(false), paint, open: photos['a.jpg'], drafts: [], turns: [] });
+  Object.assign(fake, { can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], eyes: eyes(false), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null });
   events.length = 0;
   usePaidImageGenerationPreference.setState({ choice: null });
   useEditorStore.getState().setDocument({ ...createBlankDocument(80, 60), name: 'a.jpg' });
@@ -207,4 +207,42 @@ it('hands over what belongs to no single photo, so that it is seen before it is 
   await until('done');
   // Of several made from one photo its own place shows the last.
   expect(of('did')[0]!.fresh?.map(({ name }) => name)).toEqual(['both.png', 'a-small.png']);
+});
+
+const other = (): void => { useEditorStore.getState().setDocument({ ...createBlankDocument(80, 60), name: 'other.jpg' }); };
+const offered = (): unknown[] => [paint.mock.calls.length, of('did').at(-1)?.lines[0], of('did').at(-1)?.keeps, of('did').at(-1)?.fresh?.length];
+it('a paid drawing laid as a layer stays as a file when its photo is closed while somebody looks', async () => {
+  let isAsked = false, goOn = (): void => undefined;
+  const looks = eyes(false);
+  fake.mixes = 'normal';
+  fake.eyes = async (one: ModelAsk) => { if (!isAsked) { isAsked = true; await new Promise<void>((done) => { goOn = done; }); } return looks(one); };
+  await begun(null);
+  await until('plans');
+  work!.agree(0.5);
+  await vi.waitFor(() => { expect(isAsked).toBe(true); });
+  other();
+  goOn();
+  await until('done');
+  expect(offered()).toEqual([1, 'The photo has changed. Ask again.', ['a-new.png'], 1]);
+});
+
+it('a paid drawing in a layer that mixes in its own way stays as a file, too', async () => {
+  fake.mixes = 'multiply'; fake.says = [HAND, 'FINE'];
+  await begun(null);
+  await until('plans');
+  work!.agree(0.5);
+  await until('done');
+  other();
+  work!.still('The ring, too', 0);
+  await until('done', 2);
+  expect(offered()).toEqual([1, 'The photo has changed. Ask again.', ['a-new.png'], 1]);
+});
+
+it('a drawing that comes when its photo is closed already is paid, and stays as a file', async () => {
+  paint.mockImplementationOnce(() => { other(); return Promise.resolve({ usd: 0.06 }); });
+  await begun(null);
+  await until('plans');
+  work!.agree(0.5);
+  await until('done');
+  expect(offered()).toEqual([1, 'The photo has changed. Ask again.', ['a-new.png'], 1]);
 });
