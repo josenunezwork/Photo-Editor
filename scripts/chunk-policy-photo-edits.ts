@@ -149,6 +149,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/program-box-lazy/UnsavedFiles.tsx',
     'src/ui/canvas/program-box-lazy/WishCard.tsx',
     'src/ui/canvas/program-box-lazy/finishedFiles.ts',
+    'src/ui/canvas/program-box-lazy/insideMark.ts',
     'src/ui/canvas/program-box-lazy/packedPictures.ts',
     'src/ui/canvas/program-box-lazy/programBoxCopy.ts',
     'src/ui/canvas/program-box-lazy/programBoxDraft.ts',
@@ -156,6 +157,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/ui/canvas/program-box-lazy/programButtons.ts',
     'src/ui/canvas/program-box-lazy/programGlance.ts',
     'src/ui/canvas/program-box-lazy/programLive.ts',
+    'src/ui/canvas/program-box-lazy/programOver.ts',
     'src/ui/canvas/program-box-lazy/whatMayLeave.ts',
   ],
   'menu-rare-line-up-photos': [

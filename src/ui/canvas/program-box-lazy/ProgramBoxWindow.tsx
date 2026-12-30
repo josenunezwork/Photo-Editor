@@ -151,7 +151,7 @@ function ProgramBoxSheet() {
       });
       setProgram(text);
       const { answer, printed } = outcome, results = answer && answer.did !== 'done' ? [] : outcome.results, layers = results.filter((one): one is LayerResult => one.kind === 'layer'), { stoppedAt, unread } = leftOut();
-      const said = [answer ? plainSay(answer.say) : printed, ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], record.looked, unread, [...before, ...results], answer?.say, stoppedAt))].filter(Boolean);
+      const said = [answer ? plainSay(answer.say) : printed, ...(glance?.isMarked && results.some(({ kind }) => kind === 'layer') ? [COPY.onlyMarked] : []), ...notesOf(results), ...(answer && answer.did !== 'done' ? [] : recordOf(over ?? [], record.looked, unread, [...before, ...results], answer?.say, stoppedAt))].filter(Boolean);
       const opened = document && layers.length > 0 ? await openProgramBoxDraft(actions, document, layers, stop.signal, setTrouble) : null;
       if (stop.signal.aborted) { if (opened && typeof opened !== 'string') opened.drop(); return; }
       setShowsBefore(false);

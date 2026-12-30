@@ -9,11 +9,12 @@ import { photos, run as runInKit } from '@/lib/automation/askRoad/kitRun.harness
 import type { ProgramBoxJob } from '@/lib/automation/programBox/programBoxRun';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { createBlankDocument } from '@/model/Document';
+import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 
 const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], eyes: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[] }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
-vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: (_port: unknown, { program, tools }: ProgramBoxJob) => runInKit(program, tools!) }));
+vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { pack, program, tools }: ProgramBoxJob) => { const ran = await runInKit(program, tools!); return { ...ran, results: await Promise.all(ran.results.map((one) => pack!(one))) }; } }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, models: { status: () => Promise.resolve({ ok: true, value: { available: ['isnet'] } }) } }) }; });
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Promise.resolve(fake.can), engineAsk: (one: unknown) => (fake.eyes as (one: unknown) => unknown)(one), enginePaint: (one: unknown) => (fake.paint as (one: unknown) => unknown)(one) }));
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
@@ -183,4 +184,19 @@ it('tells its writer when no image model is there, or the person does not pay fo
   expect(await begun([file('a.jpg')])).not.toContain('Google');
   await until('done');
   expect([paint.mock.calls.length, of('done')[0]!.how]).toEqual([0, 'gave up']);
+});
+
+it('changes only what is marked on the open photo, and says so before and after', async () => {
+  // The left half is marked; the model paints a spot on both sides of the line.
+  const { document } = useEditorStore.getState();
+  useEditorStore.getState().setDocument({ ...document!, selection: createSelectionFromMask(80, 60, Float32Array.from({ length: 80 * 60 }, (_, p) => Number(p % 80 < 40))) });
+  const told = await begun(null);
+  expect(told).toMatch(/You marked a part of the photo[\s\S]*The person marked a part of the photo/u);
+  await until('plans');
+  work!.agree(0.5);
+  await until('done');
+  const [, , layers] = fake.drafts[0]! as [unknown, unknown, readonly { readonly bytes: Uint8Array }[]], columns = new Set<number>();
+  layers[0]!.bytes.forEach((value, n) => { if (n % 4 === 3 && value > 0) columns.add(Math.floor(n / 4) % 80); });
+  expect([columns.size > 0, Math.max(...columns) < 40]).toEqual([true, true]);
+  expect(of('did')[0]!.lines.join(' ')).toContain('Outside the part you marked nothing has changed.');
 });

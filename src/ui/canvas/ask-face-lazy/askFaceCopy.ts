@@ -6,6 +6,8 @@ export const ASK_FACE_COPY = {
   name: 'Ask', wish: 'What should happen?', ask: 'Ask', close: 'Close', files: 'Files…', someFiles: (count: number) => countNoun(count, 'File'), photo: 'This Photo',
   priceFirst: 'If it costs money, you see the price first.', looking: 'Looking at what you have', nobody: 'Nobody is connected who could do this. Connect one in Accounts.', showSent: 'See What Is Sent', older: 'Your Buttons and Programs', pictures: 'Send the small pictures, too',
   back: 'Back', send: 'Send', stop: 'Stop', keep: 'Keep', keepAnyway: 'Keep Anyway', before: 'Before', now: 'Now', still: 'Still wrong? Say what', answer: 'Your answer',
+  /** Goes with “Fix This” to the writer. */
+  at: ({ height, left, top, width }: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }) => `It lies at [${[left, top, left + width, top + height].map(Math.round).join(', ')}] of the photo's own pixels.`,
   fine: 'Fine', mend: 'Fix This', mendFor: (usd: number) => `Fix This, about ${moneyText(usd)}`, leaveOut: 'Leave Out', takeBack: 'Take It Back In', leave: (name: string) => `Leave “${name}” as it is`, stays: (name: string) => `${name}: this stays as it is.`,
   paid: (usd: number) => `Paid so far: ${moneyText(usd)}.`, goesAlong: 'These words are sent like the first ones, with small pictures of the result.',
   save: (count: number) => (count === 1 ? 'Save 1 File' : `Save ${String(count)} Files`), saved: (count: number) => `${countNoun(count, 'file')} saved in Downloads.`, look: (count: number) => (count === 1 ? 'Please look at this one before you save' : `Please look at these ${String(count)} before you save`),

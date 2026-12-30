@@ -8,6 +8,7 @@ import type { Document } from '@/model/Document';
 import { readLayerPixels } from '@/ui/canvas/line-up-lazy/lineUpPhotosJob';
 
 import type { FinishedFiles } from './finishedFiles';
+import { insideMark, markOn } from './insideMark';
 import { picturePacker } from './packedPictures';
 import { describeForProgram } from './programBoxDraft';
 import { isPhotoFile, leavingOutUnread, readForProgram } from './programBoxResults';
@@ -41,13 +42,13 @@ export interface ProgramOver {
 
 export function runProgramOver({ document, finished, isWish, live, over, photos = null, port, program, record: { layers, looked, stoppedAt, unread }, signal }: ProgramOver): Promise<ProgramBoxOutcome> {
   const chosen = new Map((over ?? []).map(file => [file.name, file])), { open, at } = !over && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
-  const bad = new Set<string>(), pictures = picturePacker(), cannotRead = (name: string): void => { unread.add(name); bad.add(name); };
+  const mark = over ? null : markOn(document), bad = new Set<string>(), pictures = picturePacker(), cannotRead = (name: string): void => { unread.add(name); bad.add(name); };
   const comesTo = (name: string): void => { looked.add(name); finished.comesTo(name); live()?.reads({ file: name }); };
   let reads = 0, hangs = 0, hasCrashed = false;
   looked.clear(); unread.clear(); stoppedAt.clear(); layers.clear();
   const once = (names: readonly string[]): Promise<ProgramBoxOutcome> => runProgramInBox(port, {
     folder: { files: names, open }, program, ...(photos ? { tools: photos.tools } : {}),
-    pack: async (result) => { const { inHand } = finished, held = await pictures.pack(result); finished.add(held, inHand); return held; },
+    pack: async (made) => { const { inHand } = finished, held = await pictures.pack(mark ? insideMark(made, mark, photos?.flat ? await photos.photo(photos.flat) : null) : made); finished.add(held, inHand); return held; },
     readFile: async (name) => {
       const file = chosen.get(name);
       comesTo(name);

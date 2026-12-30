@@ -12,6 +12,7 @@ function listed(all: readonly string[]): string {
 }
 
 export const PROGRAM_BOX_COPY = {
+  marked: 'You marked a part of the photo. The writer is told where it is, and only that part can change.', onlyMarked: 'Outside the part you marked nothing has changed.',
   title: 'Ask', cancel: 'Cancel', keep: 'Keep', run: 'Run', stop: 'Stop', save: 'Save', saveAll: 'Save All',
   about: 'Ask works in a closed box on this Mac. It sees only what you hand it, and nothing changes until you keep it.',
   program: 'Program', photo: 'This Photo', running: 'Working', files: 'Files…', results: 'Results', shown: 'New layers shown',
