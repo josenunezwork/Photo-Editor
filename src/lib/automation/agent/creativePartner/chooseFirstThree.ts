@@ -1,6 +1,7 @@
 /**
  * Which three photos of a large set are changed and shown first: the one the wish will likely be hardest on, then the
- * two that differ most from it and from each other. Read from the small pictures the library already holds, so choosing
+ * two that differ most from it and from each other. A new background can fail outright on hard photos, so there the third
+ * is the easiest one: at least one of the three shows what the wish looks like. Read from the small pictures the library already holds, so choosing
  * among hundreds costs no photo file and no model.
  */
 
@@ -21,7 +22,7 @@ export interface SmallPicture {
 /** Why a photo is among the three; `FIRST_THREE_COPY` says each in words. */
 export type FirstThreeReason =
   | 'unread' | 'busy-background' | 'dark-background' | 'near-white' | 'like-background' | 'fine-parts' | 'runs-off'
-  | 'darkest' | 'brightest' | 'most-color' | 'least-color' | 'other-shape' | 'unlike-others';
+  | 'darkest' | 'brightest' | 'most-color' | 'least-color' | 'other-shape' | 'unlike-others' | 'easy';
 
 export interface FirstThreePhoto {
   readonly id: string;
@@ -135,9 +136,10 @@ export function chooseFirstThree(pictures: readonly SmallPicture[], kind: SetWis
     while (taken.length < Math.min(3, rated.length)) {
       const left = rated.filter(one => !taken.includes(one));
       const worth = (one: (typeof rated)[number]): number => taken.length === 0 ? one.hard : Math.min(...taken.map(other => apart(one.own, other.own))) * (0.15 + one.hard);
-      const next = left.reduce((best, one) => worth(one) > worth(best) ? one : best);
+      const easy = kind === 'background' && taken.length === 2;
+      const next = left.reduce((best, one) => (easy ? one.hard < best.hard : worth(one) > worth(best)) ? one : best);
       taken.push(next);
-      const reason = taken.length === 1 ? next.reason : standsOut(next.own, typical);
+      const reason = taken.length === 1 ? next.reason : easy ? 'easy' : standsOut(next.own, typical);
       chosen.push({ id: next.id, hardest: taken.length === 1, reason: chosen.some(one => one.reason === reason) ? 'unlike-others' : reason });
     }
   }
