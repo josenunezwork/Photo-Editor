@@ -7,16 +7,21 @@ The new Ask writes one program for a request, runs it in the program box and loo
 
 ## Decision
 - A hard request goes to the desk (`src/lib/automation/askDesk/`). The model leads one conversation with four tools: `run` a program, `look` at a picture, `finish`, `ask` one question. No list of steps is forced on it.
-- Who goes there (`whoGoes.ts`): what is plainly hard by its words, at once; everything else after the one-program road refused it or left a doubt, with what that found. Easy requests stay on the road, unchanged in price and speed.
+- Who goes there (`whoGoes.ts`): what is plainly hard by its words, at once; everything else as soon as the one-program road refuses it, leaves a doubt, has a cut-out refused, or wants a picture that costs money, with what that found. A small writer does not mend a refused mask: a trial by others on 24 fresh requests won one of them that way. Easy requests stay on the road, unchanged in price and speed.
 - Who leads: the larger model (Sonnet). The strongest one (Opus) goes on where the first is stuck: sent back twice, given up, or a fault still there after half of the time. The small model does not lead, for it did no better at the desk than on the road (1 of 20 hard requests).
 - In the app everything goes through the engine's one door (`chain/ask`) and the person's own signed-in `claude`: one question at a time, told again as blocks that only grow at the end, so that the provider reads the old ones from its memory.
 - Programs run in the same box behind the same walls: no network, no files of the person beyond the given ones. What a program keeps by name stays for the next one, also when it stops with a mistake. A mask belongs to the picture it was made of, and says so when that one is gone or another one by now.
 - Limits are steps, minutes and money, not a number of programs. The card names them before anything is sent: up to 40 steps and 8 minutes, more use of the plan, no other money. When they run out, or the person stops, the best state is given and what is open is said. Nothing that was finished is lost to a later, unchecked state or a broken answer.
+- Whether a picture has to be generated is for the model that leads to say, after its own look, and only then is a price shown. The English patterns are a shortcut for plain words, never the last word.
+- Without the cut-out model the desk goes on: Not Now is an answer there, not a new start, and it holds at the desk until the app is closed.
 - What is handed in is checked by scripts (empty, untouched, size, name, count) and looked at by somebody who did not make it, first the small model, then once the larger one. What that one says is a hint to look there again, never an order.
+- A later state takes the place of the one that stands only when two looks, one with each of them first, call it better, or when it does what was missing (`better.ts`). It can be switched off.
+- A look can be asked for with raised contrast: faint patches of a filling are not seen without it.
 - Free facts stand beside what was asked for, one line each and only when something is found (`facts.ts`): colors and softness of a place, a rim that misses its edge, a slip far from the work, another way when the same one failed twice. Each can be switched off.
 - Pictures from earlier in the conversation are taken out of it as it grows.
 
 ## Consequences
 - A hard request takes one to five and a half minutes and counts 0.2 to 2 dollars by the command's own reckoning; on a plan nobody pays that, but it uses the plan.
 - Whoever changes a command of the kit changes it for both ways: the desk reads the same guide.
+- The parts of the desk are loaded only when they are needed. `kit/outline.ts` has to lie with the box's question, or three of these parts wait for each other and the new Ask does not start; `scripts/check-chunk-evaluation.ts --whole-manifest` finds that, the bundle guard does not.
 - The desk stays off with the rest of the new Ask until a blind comparison on requests nobody used shows it clearly ahead of the road.

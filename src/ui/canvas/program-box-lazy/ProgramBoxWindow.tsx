@@ -178,7 +178,7 @@ function ProgramBoxSheet() {
       const failure = error instanceof ProgramBoxError ? error : new ProgramBoxError('crashed'), isMistake = failure.code === 'program' || failure.code === 'result';
       // The person did not write it, so where it stopped is said beside the program and not to them.
       if (isWish && isMistake) setMistake(failureWords(failure));
-      setTrouble(error instanceof WriterError ? writerTrouble(error.code) : over && record.unread.size === over.length ? COPY.unreadable(over.length) : isWish && isMistake ? COPY.notMended : failureWords(failure));
+      setTrouble(error instanceof WriterError ? error.says ?? writerTrouble(error.code) : over && record.unread.size === over.length ? COPY.unreadable(over.length) : isWish && isMistake ? COPY.notMended : failureWords(failure));
     } finally {
       // It is over: neither Cancel nor the end of the window stops it once more and brings back what was saved, thrown away or not believed.
       if (runRef.current === stop) { runRef.current = null; setBusy(false); }

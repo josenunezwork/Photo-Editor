@@ -1232,6 +1232,9 @@ export const DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   'src/ui/dialogs/accounts/useDesktopAccounts.ts',
   'src/ui/dialogs/accounts/desktopAccountsActions.ts',
   'src/ui/dialogs/accounts/accountsCopy.ts',
+  'src/ui/dialogs/accounts/AskWayChoice.tsx',
+  'src/ui/dialogs/accounts/askWayChoiceCopy.ts',
+  'src/ui/dialogs/accounts/SavedClaudeKey.tsx',
   // The Mac's own menu bar, started by `SystemMenuSeat` only where there is one.
   'src/ui/layout/SystemMenuFileRows.tsx',
   'src/ui/layout/shareFinishedPhoto.ts',

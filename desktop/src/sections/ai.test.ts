@@ -165,6 +165,12 @@ describe('ai.run', () => {
     expect(await codeOf(run({ id: 'claude' }))).toBe('offline');
   }, 10_000);
 
+  it('tells a used-up plan from any other failure, for only then the key is offered', async () => {
+    const result = (says: string) => JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: says });
+    const ends = async (name: string, line: string) => { const { run } = setup({ kind: 'claude', id: 'claude', path: stub(name, `echo '${line}'\nexit 1`), version: '1' }); return codeOf(run({ id: 'claude' })); };
+    expect([await ends('used-up', result('Claude usage limit reached.')), await ends('busy', result('API Error: 429, not your usage limit')), await ends('signed-out', result('Invalid API key. Please run /login'))]).toEqual(['plan-used-up', 'failed', 'failed']);
+  }, 10_000);
+
   it('a crash answers the code only: stderr never crosses and nothing is logged', async () => {
     const log = vi.spyOn(console, 'log');
     const error = vi.spyOn(console, 'error');
