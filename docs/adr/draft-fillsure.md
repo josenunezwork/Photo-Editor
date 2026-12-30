@@ -32,10 +32,14 @@ second was new, and its wishes were fixed after those mends.
 
 - In the second set no wish that was right on main is wrong or refused on the branch. In the first set four were lost; that is why it was not ready then.
 - In the first set the look had found a fault in 9 of the 10 wrong ones on main and 6 of the 11 on the branch, and in none of the 15 right ones.
-MACLINES
+- Of the second set the eight right and two wrong ones ran once more after the last mends of the fill. The six that main had right were
+  right again, both wrong ones now refuse; one more was wrong and one refused, because the model wrote another program.
+- In the Mac app on a temporary home, with a photo of 24 million pixels: before, the page was busy for 4.8 seconds at a stretch, now for 0.13 at most in a whole Ask
+  (the window stood still once for 0.4 seconds). Keep and Undo work.
 
 ## What it is not
 - It is careful more than clever: most of the gain is that it says no. Without an image model 14 of 24 wishes end without a result.
 - One refused result, a candle on fur, was nearly good on main.
-- Both wrong ones left are of hard grounds: FINALWRONG
+- A result that the model's own pixel code made, without `clear`, is still called done, with the doubt beside it.
+- The second look over many files still measures in the page.
 - A neighbor of the same color as the thing can still be nibbled: a red petal on a red towel.
