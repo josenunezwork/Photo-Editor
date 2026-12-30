@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
-import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
+import { askProgramBoxSwitch, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { ASK_QUIET_ACTION_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { generalImageSessionAddress } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
@@ -13,7 +13,8 @@ const never = (): (() => void) => () => undefined, nothing = (): null => null;
 export function useSetRun(targets: () => Parameters<Hears>[1]) {
   const isOn = useProgramBoxWindow(({ on }) => on), [parts, setParts] = useState<Parts | null>(null), store = parts?.useSetRunDesk;
   useEffect(() => {
-    if (!isOn) return undefined;
+    // On a project no canvas has asked for it yet.
+    if (!isOn) return askProgramBoxSwitch();
     let here = true, end: (() => void) | null = null;
     void import('./setRunHears').then((loaded) => { if (here) { setParts(loaded); end = loaded.watchWhatIsHere({ engineAddress: generalImageSessionAddress, looks: { primary: ASK_PRIMARY_CLASS, control: ASK_CONTROL_CLASS, quiet: ASK_QUIET_ACTION_CLASS } }); } }).catch(() => undefined);
     return () => { here = false; end?.(); };
