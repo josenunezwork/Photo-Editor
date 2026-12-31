@@ -14,7 +14,7 @@ import { moreTools } from './pyDeskToolsMore';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
-/** A bar for each word: the real letters are set in Electron (pyDeskTools.heavy.test.ts). */
+/** A bar for each word: the real letters are set in Electron (pyDeskLetters.test.ts). */
 const letters = { set: ({ text, ...how }: { readonly text: string; readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean }): Promise<{ readonly picture: Picture; readonly text: string }> => Promise.resolve({ picture: cut(bars(text, how)!), text }), close: () => undefined };
 const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: moreTools(letters), close: () => undefined };
 
