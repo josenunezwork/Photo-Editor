@@ -11,12 +11,14 @@ import { MASKS, MASKS_ALSO } from './pixelMasks';
 import { MEASURES, MEASURES_ALSO } from './pixelMeasures';
 import { OVER, OVER_ALSO } from './pixelOver';
 import { PATTERNS, PATTERNS_ALSO } from './pixelPatterns';
+import { SEEING, SEEING_ALSO } from './pixelSeeing';
+import { SHADING, SHADING_ALSO } from './pixelShading';
 import { SHAPES, SHAPES_ALSO } from './pixelShapes';
 import { WARP, WARP_ALSO } from './pixelWarp';
 import { WORDS_ALSO, wordsKit, type Drawer, type DrawerSet } from './pixelWords';
 
 /** The families without the words, which need the drawer of a box; in the order a guide tells them. */
-export const PIXEL_FAMILIES: Readonly<Record<string, Readonly<Record<string, (...given: never[]) => unknown>>>> = { over: OVER, shapes: SHAPES, warp: WARP, masks: MASKS, measures: MEASURES, colors: COLORS, filters: FILTERS, drawn: DRAWN, effects: EFFECTS, looks: LOOKS, patterns: PATTERNS };
+export const PIXEL_FAMILIES: Readonly<Record<string, Readonly<Record<string, (...given: never[]) => unknown>>>> = { over: OVER, shapes: SHAPES, warp: WARP, masks: MASKS, measures: MEASURES, seeing: SEEING, shading: SHADING, colors: COLORS, filters: FILTERS, drawn: DRAWN, effects: EFFECTS, looks: LOOKS, patterns: PATTERNS };
 
 const isPicture = (value: unknown): boolean => typeof value === 'object' && value !== null && 'data' in value && 'width' in value && 'height' in value;
 type Slider = 'light' | 'saturation';
@@ -35,7 +37,7 @@ const BY_WHAT_IS_GIVEN = {
 } as const;
 
 /** Another word, and the first one. A later family wins where two claim a word: `scale` is a size, not a row of colors. */
-const ALSO: Readonly<Record<string, string>> = { ...COLORS_ALSO, ...WORDS_ALSO, ...OVER_ALSO, ...SHAPES_ALSO, ...WARP_ALSO, ...MASKS_ALSO, ...MEASURES_ALSO, ...FILTERS_ALSO, ...DRAWN_ALSO, ...EFFECTS_ALSO, ...LOOKS_ALSO, ...PATTERNS_ALSO };
+const ALSO: Readonly<Record<string, string>> = { ...COLORS_ALSO, ...WORDS_ALSO, ...OVER_ALSO, ...SHAPES_ALSO, ...WARP_ALSO, ...MASKS_ALSO, ...MEASURES_ALSO, ...SEEING_ALSO, ...SHADING_ALSO, ...FILTERS_ALSO, ...DRAWN_ALSO, ...EFFECTS_ALSO, ...LOOKS_ALSO, ...PATTERNS_ALSO };
 
 /** Letters put in, left out or changed, to find the word that was meant. */
 function slipsBetween(one: string, other: string): number {

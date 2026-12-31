@@ -12,6 +12,8 @@ import { MASKS_ALSO } from './pixelMasks';
 import { MEASURES, MEASURES_ALSO } from './pixelMeasures';
 import { OVER_ALSO } from './pixelOver';
 import { PATTERNS_ALSO } from './pixelPatterns';
+import { SEEING_ALSO } from './pixelSeeing';
+import { SHADING_ALSO } from './pixelShading';
 import { SHAPES_ALSO } from './pixelShapes';
 import { WARP_ALSO } from './pixelWarp';
 import { WORDS_ALSO } from './pixelWords';
@@ -20,7 +22,7 @@ const noLetters = (): null => null, px = pixelKit(noLetters) as unknown as Reado
 const TWO_JOBS = ['brightness', 'lighten', 'darken', 'saturate', 'desaturate'];
 /** A second word that is the first word of another family: the first word wins there, on purpose. */
 const FIRST_WINS = ['frame', 'repeat', 'dots', 'desaturate'];
-const ALL_ALSO: readonly Readonly<Record<string, string>>[] = [OVER_ALSO, SHAPES_ALSO, WARP_ALSO, MASKS_ALSO, MEASURES_ALSO, COLORS_ALSO, WORDS_ALSO, FILTERS_ALSO, DRAWN_ALSO, EFFECTS_ALSO, LOOKS_ALSO, PATTERNS_ALSO];
+const ALL_ALSO: readonly Readonly<Record<string, string>>[] = [OVER_ALSO, SHAPES_ALSO, WARP_ALSO, MASKS_ALSO, MEASURES_ALSO, SEEING_ALSO, SHADING_ALSO, COLORS_ALSO, WORDS_ALSO, FILTERS_ALSO, DRAWN_ALSO, EFFECTS_ALSO, LOOKS_ALSO, PATTERNS_ALSO];
 const pixelAt = ({ data, width }: Picture, x: number, y: number): readonly number[] => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 4)];
 
 describe('the deep floor put together', () => {
