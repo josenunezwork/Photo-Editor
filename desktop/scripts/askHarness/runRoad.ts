@@ -46,6 +46,7 @@ import { factsTable } from '@/lib/automation/askSet/factsTable';
 import { withTable } from '@/lib/automation/askSet/setTable';
 import { desksAtOnce, oneOf } from '@/lib/automation/askSet/sideBySide';
 import { chainPage } from '@/lib/automation/program/chainPage';
+import { NO_MODEL } from '@/lib/automation/program/chainPage4';
 import { takeDesk } from '@/lib/automation/askDesk/takeDesk';
 import { roadOrDesk } from '@/lib/automation/askDesk/whoGoes';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
@@ -177,7 +178,7 @@ await Promise.all(list.map(async (id) => {
         halt.abort(new Error('It needs a picture that is paid.'));
         return Promise.reject(halt.signal.reason as Error);
       },
-      wish, files, lists, page, photo, memory, cutOut, clear: clearAway, imagine: told, standsOut: cutout, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length, ...(args.chain ? { inLines: true } : {}), ...atFront }, ...atFront, ...(front === 4 ? { shelf: new KeptShelf(new LinesLeft()) } : {}),
+      wish, files, lists, page: front === 4 && !(drawn ?? playing ?? painter) ? `${page}\n\n${NO_MODEL}` : page, photo, memory, cutOut, clear: clearAway, imagine: told, standsOut: cutout, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length, ...(args.chain ? { inLines: true } : {}), ...atFront }, ...atFront, ...(front === 4 ? { shelf: new KeptShelf(new LinesLeft()) } : {}),
       onStage: (stage) => { note(stage); },
       onStep: ({ ms, nearly, of, said, state, tool, words }) => { if (state === 'refused' && nearly) { const { is, thing: { box: at, pixels }, why } = nearly, name = `nearly-${(refused += 1).toString()}`; void saveHandImage(join(desk, `${name}.png`), pixels.width, pixels.height, pixels.data); writeFileSync(join(desk, `${name}.json`), JSON.stringify({ is, why, words, of, at })); } note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
       ports: { ...(front === 4 ? { counted: front } : {}), cutout, sam, asks: asksAtOnce(totalmem()), fill: fillHere, cut: async (how, stop) => {

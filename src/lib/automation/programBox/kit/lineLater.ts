@@ -8,6 +8,7 @@ import { Found } from './found';
 import { measuringAll } from './lineSeen';
 import { Mask } from './maskOf';
 import { inHex } from './pictures';
+import { numbers } from './places';
 
 /** What a command wants in a place: a picture, or a mask. */
 export type Slot = 'cover' | 'picture';
@@ -95,7 +96,7 @@ export function patientPixels(kit: PixelKit, awaited: Awaiting): PixelKit {
   const measured = measuringAll(kit), all = Object.create(null) as Record<string, unknown>, own = Object.entries(Object.getOwnPropertyDescriptors(kit)), firsts = new Map<unknown, string>(own.filter(([, { enumerable }]) => enumerable).map(([name, { value }]) => [value, name]));
   for (const [name, { enumerable, value }] of own) {
     if (typeof value !== 'function') continue;
-    const first = firsts.get(value) ?? name, plain = measured[name] as unknown as Command, command: Command = first !== 'soften' ? plain : (mask, by, ...more) => plain(mask, by ?? softOf(mask), ...more);
+    const first = firsts.get(value) ?? name, plain = measured[name] as unknown as Command, command: Command = first === 'soften' ? (mask, by, ...more) => plain(mask, by ?? softOf(mask), ...more) : first === 'warp' || first === 'unwarp' ? (picture, corners, size, ...more) => plain(picture, corners, numbers(size, 2) ? { width: size[0], height: size[1] } : size, ...more) : plain;
     Object.defineProperty(all, name, { enumerable, value: patient(first === 'borderColor' ? (...given) => { const { color, even } = command(...given) as { readonly color: string; readonly even: number }; return new EdgeColor(color, even); } : command, `px.${name}`, awaited, slotIn(first)) });
   }
   return new Proxy(Object.freeze(all), { get: (its, name) => (Object.hasOwn(its, name) ? its[name as string] : Reflect.get(kit, name, kit) as unknown) }) as unknown as PixelKit;

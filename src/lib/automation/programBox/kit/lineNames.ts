@@ -21,12 +21,22 @@ const WAYS = new Map(NEAREST.flatMap(([names, way]) => names.split(' ').map((nam
  * To tell the other word of a pair, turn the pair round here and rename the step in lineFront.ts: the compiler names every other place.
  */
 export const SECOND = { text: 'write', erase: 'away', remove: 'away', recolor: 'color', background: 'ground', rotate: 'turn', replaceText: 'reword', match: 'like', export: 'save', place: 'add', paste: 'add', feather: 'soften', cutout: 'alone' } as const;
-/** Second words of front 4 alone, and the first ones: a slider by the names that photo apps have for it. */
-export const SECOND_4 = { brightness: 'light', brighten: 'light', exposure: 'light', saturate: 'saturation', vibrance: 'saturation', temperature: 'warmth', sharp: 'sharpen', desaturate: 'grayscale', point: 'label', callout: 'label' } as const;
+/** Second words of front 4 alone, and the steps they mean: a slider by the names that photo apps have for it, and what a writer types who does not have the first word at hand. Only a word that means one step and takes just what that one takes: `darken` counts the other way, and `crop` could be two steps. */
+export const SECOND_4 = { brightness: 'light', brighten: 'light', exposure: 'light', saturate: 'saturation', vibrance: 'saturation', temperature: 'warmth', sharp: 'sharpen', desaturate: 'grayscale', point: 'label', callout: 'label',
+  lighten: 'light', warmer: 'warmth', greyscale: 'grayscale', delete: 'away', colour: 'color', backdrop: 'ground', defocus: 'blur', mirror: 'flip', annotate: 'label', stroke: 'outline', addText: 'write' } as const;
 /** Under front 4 the first word of these steps is the other one of its pair: a line of that front writes it down of itself and says it, and takes the word of front 3 as a second one. */
 export const FIRST_4 = { write: 'text', away: 'erase', color: 'recolor', ground: 'background', turn: 'rotate', reword: 'replaceText', like: 'match', add: 'place', soften: 'feather', alone: 'cutout' } as const satisfies { readonly [F in (typeof SECOND)[keyof typeof SECOND]]?: { readonly [S in keyof typeof SECOND]: (typeof SECOND)[S] extends F ? S : never }[keyof typeof SECOND] };
 /** A step by the word of its front. */
 export const stepWord = (front: Front, step: string): string => (front === 4 ? (FIRST_4 as Readonly<Record<string, string>>)[step] ?? step : step);
+/** Of a word that is not the first one of its step under front 4, that first one. */
+const FIRST_OF: Readonly<Record<string, string>> = { ...FIRST_4, ...Object.fromEntries(Object.entries({ ...SECOND, ...SECOND_4 }).map(([second, step]) => [second, stepWord(4, step)] as const).filter(([second, first]) => second !== first)) };
+/** All words of front 4 that a line takes for another one. */
+export const TAKEN_FOR: readonly string[] = Object.keys(FIRST_OF);
+/** For whoever wrote a program that did its work: how the words it was taken by are first spelled. Null where all are. */
+export function spelledFirst(words: Iterable<string>): string | null {
+  const all = [...words].map((word) => `\`.${word}\` as \`.${FIRST_OF[word]!}\``);
+  return all.length ? `Taken: ${all.join(', ')}. These are the first words of those steps.` : null;
+}
 /** The step that a word names, by either word of its pair. */
 export const stepNamed = (word: string): string => (SECOND as Readonly<Record<string, string>>)[word] ?? word;
 const WORDS_4 = Object.keys(FIRST_4).join('|');
@@ -51,6 +61,8 @@ const COMMANDS: readonly (readonly [says: RegExp, now: string])[] = [
   [/^cutOut “/gu, 'find “'], [/^(Careful: )cutOut “/gu, '$1find “'], [/`?\bcutOut\(photo, words, box\)`?/gu, "photo.find('the jar with its lid', [left, top, right, bottom])"], [/Mend it first: const m = maskOf\(photo, thing\), then m\.without\(m\.flood\(\[x, y\]\)\) for what does not belong to it and m\.join\(maskOf\(photo, box\)\.flood\(\[x, y\]\)\) for what is missing, and give m here\./gu, 'Mend it first, behind the find: .without([left, top, right, bottom]) for what does not belong to it, .join([left, top, right, bottom]) for what is missing.'],
   [/Nothing can be built on it before it is mended: maskOf\(photo, thing\) and then \.without\(…\), \.join\(…\) or \.flood\(…\), or another way to the thing\./gu, 'Nothing can be built on it before it is mended: .without(place) or .join(place) behind the find, or an outline of your own in place of the box.'],
   [/Lay it on (one first|another one): maskOf\(photo, await kept\(('[^']*')\)\)(?:\.\w+\(…\))?/gu, 'Lay it on $1: photo.only(kept($2))'], [/maskOf\(photo, await kept\(('[^']*')\)\)/gu, 'photo.only(kept($1))'],
+  [/^(save takes) no options, and not (.*?)\. Like .*$/gu, "$1 names alone, and not $2. A file under so many kB: photo.fit([2496, 1560], {weight: 480}).save('mug.jpg')."],
+  [/^flood\(\[x, y\]\): there is no even place there/gu, 'find([x, y]): there is no even patch of one color at that spot'], [/ Begin at a smoother spot, or take an outline, or a rough cutOut of what lies there\./gu, " Name what lies there, with a box around all of it, photo.find('the cap', [left, top, right, bottom]), or give an outline close round it."],
   [/like\(photo, other, \{ground: true\}\) needs the thing, or it would change along with the ground: like\(photo, found\[1\], other\)\./gu, "photo.match(other, {ground: true}) needs the thing, or it would change along with the ground: found[1].match('other.jpg', {ground: true})."], [/\blike\(photo, thing, other(?:, )?/gu, 'match(other, '], [/\blike\(…, /gu, 'match(other, '], [/match\(other, \)/gu, 'match(other)'],
   [/variants\(pattern, list, \{put: \{'layer': 'column'\}\}\)/gu, "layers('menu.psd').each('list.csv', (row) => ({'layer': row['column']}))"], [/hide it or draw a new one with shadow\(\)/gu, 'hide it'],
   [/lay turn\(it, (-?[\d.…]+)\) on a level ground, and do not `keep` it/gu, "rotate it, found[1].rotate($1).background('#ffffff'), and do not `keep` it"], [/: turn\(thing, (-?[\d.…]+)\) before this/gu, ': .rotate($1) before this'],
@@ -96,7 +108,9 @@ function slips(one: string, other: string): number {
 }
 const ALLOWED = 0.34;
 const near = (name: string, all: readonly string[]): string | undefined => all.map((one) => [one, slips(name.toLowerCase(), one.toLowerCase())] as const).filter(([one, many]) => many <= Math.max(1, Math.floor(Math.max(one.length, name.length) * ALLOWED))).sort((a, b) => a[1] - b[1])[0]?.[0];
-export function noStep(name: string, front: Front = 3): Error {
+export function noStep(name: string, front: Front = 3, /** `px` has it. */ isInLibrary = false): Error {
+  if (front === 4 && name === 'found') return new Error("A line has no “found”: that is only of the one open photo. A thing of another file is found by its words, open('b.jpg').find('the vase'), and where only one stands there each step takes it by itself.");
+  if (isInLibrary && !WAYS.has(name.toLowerCase())) return new Error(`A line has no “${name}”, and the library has: px.${name}(…), by itself on what a line gives, or for a step of your own in photo.own((picture, mask) => px.${name}(picture, …)), where a picture counts its own pixels.`);
   const told = STEPS.map((one) => stepWord(front, one)), known = WAYS.get(name.toLowerCase()), nearest = known ? undefined : near(name, told), step = nearest === undefined ? undefined : STEPS[told.indexOf(nearest)];
   return new Error(inWordsOf(front, `A line has no “${name}”. ${known ?? step ? `Nearest: ${known ?? TAKES[step!].like}. ` : ''}What no step does is code of your own: photo.own((picture, mask) => picture), or photo.change((r, g, b, a, x, y) => [r, g, b, a]) for each pixel. The steps are ${told.join(', ')}.`));
 }

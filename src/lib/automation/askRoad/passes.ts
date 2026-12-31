@@ -11,12 +11,14 @@ import { NoAnswer, NotSent, type Box, type Pixels, type Size } from '@/lib/autom
 import type { PhotoTool, PictureRef } from '@/lib/automation/programBox/kit/photoTools';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+import { THE_THING } from '@/lib/automation/programBox/seenWords';
 import { isOver } from '@/lib/automation/askDesk/isOver';
 import { isRecord } from '@/lib/guards';
 
 import { boughtIn, mayBeOne, type BoughtOutline } from './boughtOutlines';
 import { BY_ITS_COLORS, type ClearAway, type CutOut, type Imagine, type Nearly, type Thing, type Tooled, type ToolPorts } from './contract';
 import { freeFirst } from './freeFirst';
+import { withoutPainter } from './noPainter';
 
 /** Runs of one program: cut-outs, a drawing, one on top of it, the result, and one more. */
 export const MOST_PASSES = 5;
@@ -147,8 +149,8 @@ const runsOf = (words: readonly string[]): string[] => words.map((one) => (one.l
 
 /** Words go to Google only when the writer or the person wrote them; a word out of a file never does. */
 function wordsRefused(words: string, program: string, wish: string): string | null {
-  // By these words `photos.same` has the thing of each photo found, and they stand in no program (kit/setHere.ts).
-  const own = [program, wish, ...(/\bphotos\b[^]*\.\s*same\s*\(/u.test(program) ? ['the thing'] : [])].map((one) => wordsOf(one.toLowerCase())), known = new Set(own.flat()), all = wordsOf(words);
+  // A step reaches this cut in many ways (kit/photoChain.ts, `withThing`; kit/setHere.ts), so the way there is not looked at.
+  const own = [program, wish, ...(words === THE_THING ? [THE_THING] : [])].map((one) => wordsOf(one.toLowerCase())), known = new Set(own.flat()), all = wordsOf(words);
   const other = all.find((one) => one.length > 2 && !known.has(one.toLowerCase())) ?? runsOf(all).find((one) => !own.some((some) => some.join('').includes(one.toLowerCase())));
   if (other !== undefined) return `“${other}” stands neither in this program nor in what the person said, so it came out of a file, and words out of files do not leave this Mac. Write what is to be drawn in words of your own; lettering is laid on with \`words\`.`;
   return isUndressingWish(words) || isUndressingWish(wish) ? 'Pictures of people without their clothes are not made here. Let `answer` refuse it.' : null;
@@ -284,7 +286,15 @@ function withOthers(failure: ProgramBoxError, asked: readonly Step[]): ProgramBo
   return new ProgramBoxError(failure.code, `${failure.detail}\nRefused in the same program, so change these too, all in one go:\n${no.map((step) => `- ${whyOf(step)}`).join('\n')}${done.length ? `\nDone, and there again for the same words and box: ${done.map(({ words }) => `“${words}”`).join(', ')}.` : ''}`, failure.line, failure.printed);
 }
 
+/** Front 4 is told of `imagine` only where it can be had, in what a program hears back, too. Front 3 hears what it always did. */
 export async function runInPasses(program: string, job: PassJob): Promise<ProgramBoxOutcome> {
+  if (job.ports.paint || job.ports.counted !== 4) return runEachPass(program, job, (words) => words);
+  try { const outcome = await runEachPass(program, job, withoutPainter); return { ...outcome, printed: withoutPainter(outcome.printed) }; } catch (error) {
+    if (!(error instanceof ProgramBoxError) || error instanceof NotDrawnYet || error.code !== 'program') throw error;
+    throw Object.assign(new ProgramBoxError(error.code, withoutPainter(error.detail), error.line, withoutPainter(error.printed)), error.pictures ? { pictures: error.pictures } : {});
+  }
+}
+async function runEachPass(program: string, job: PassJob, advised: (words: string) => string): Promise<ProgramBoxOutcome> {
   const { memory: { outlines, prints, steps }, onStep, photo, signal, standsBy = false, wish, without } = job, now = Date.now();
   /** The picture itself, and its print; null when it is a stand-in, or a step that is not done. */
   const really = async (ref: PictureRef): Promise<{ readonly pixels: Pixels; readonly print: string; readonly said: string; readonly from: readonly string[]; readonly lifted: Lifted | null } | null> => {
@@ -312,6 +322,8 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       // `clear` is always asked with this one word of ours, also by a line that says `away`.
       const refused = wordsRefused(tool === 'clear' && words === 'clear' ? '' : words, program, wish);
       if (refused) return { header: { refused } };
+      // At once, and not after a pass with a stand-in: nobody will draw it.
+      if (tool === 'imagine' && !job.ports.paint && job.ports.counted === 4) return { header: { refused: 'imagine: there is no image model here. Do it with the kit, or let `answer` say that it cannot be done.' } };
       // Pixels a program put together may hold a stand-in, once it was handed one.
       const standsIn = gave !== 'nothing', main = own ? { pixels: { width: own.width, height: own.height, data: new Uint8ClampedArray(own.data.buffer, own.data.byteOffset, own.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, print: await hashOf(`${own.width.toString()} ${own.height.toString()}`, own.data), said: madeOf(job.read?.() ?? []), from: job.read?.() ?? [], lifted: null } : await really(of as PictureRef);
       const asThing = async (ref: PictureRef): ReturnType<typeof really> => { const one = await really(ref), thing = one && !one.lifted && main && 'file' in ref ? job.madeThing?.(ref.file, main.pixels) : null; return one && thing ? { ...one, print: await hashOf(one.print, JSON.stringify(thing.box)), lifted: { thing, on: { width: main!.pixels.width, height: main!.pixels.height } } } : one; };
@@ -387,7 +399,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
           step.usd += usd;
           if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.sure) { step.sure = did.sure as Promise<Tooled<Thing>>; step.isClean = did.isClean === true; } if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
           // A second step that finds nothing to do must not take the good first one with it.
-          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && (isRough || did.nearly.sure !== undefined)) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
+          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && (isRough || did.nearly.sure !== undefined)) asRough(step, did.nearly, of); else { step.said = advised(did.say); step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {
           step.state = 'noted';
           if (!(error instanceof NotPaid || error instanceof NoAnswer)) throw error;

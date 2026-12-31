@@ -13,6 +13,7 @@ import type { OwnColor } from './colorsIn';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
 import type { Size } from './lineFront';
 import { pixelsOf } from './lineGiven';
+import { MOST_AT_ONCE } from './setPlan';
 import { colorText, inHex, inRange, readColor, type Picture } from './pictures';
 import { apart } from './tones';
 
@@ -515,6 +516,13 @@ export class PhotoSet<L extends PhotoOfSet> extends Array<L> {
     if (typeof work !== 'function' && !(typeof work === 'string' && work.trim())) throw new Error(`each takes a function of a photo, its number and its row, like photos.each((one, n, row) => one.light(0.2)), or the name of a recipe. Not ${shown(work)}.`);
     return this.#planned({ verb: 'each', work });
   }
+  /** A step of a line said of the set: done to each photo. What it was given stands in no text, so it cannot be handed on to photos that are made after this program. */
+  eachIn(step: string, work: (one: L) => unknown): PhotoSet<L> {
+    if (this.#lines().length > MOST_AT_ONCE) throw new Error(`${step} is a step of one photo. For each of so many: photos.each((one) => one.${step}(…)).`);
+    return this.each(work);
+  }
+  /** Gives the set back, so that \`say\` may stand behind it, as behind every verb. */
+  override forEach(work: (one: L, n: number, all: L[]) => void, self?: unknown): this { super.forEach(work, self); return this; }
   /** What the person is told in place of the sentences the photos say of themselves. */
   say(words: string): this { if (!this.#kit.say) throw new Error("say is a word to the person: say('…')."); this.#kit.say(words); return this; }
   sheet(how: SheetHow = {}): L {

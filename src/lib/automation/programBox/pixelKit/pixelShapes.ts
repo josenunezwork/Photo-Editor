@@ -50,8 +50,22 @@ function solid(width: number, height: number, [r, g, b, a]: readonly [number, nu
   return out;
 }
 
-/** The picture in a new size, given as {width, height, fit} or as a width and a height in pixels: one side alone keeps the shape, and with both `fit` is 'inside' (all of it, the default), 'cover' (fills the size and crops) or 'stretch'; made less than half as large, each new pixel is the average of all that it covers, and else it is read through four by four pixels in linear light, held between them so that no rings show. */
-function resize(picture: Picture, to: Size | number | null, height?: number | Size | null, how?: Size): Picture {
+/** The same of a mask as of a picture: its cover goes along as the clearness of one, and a mask of a photo goes on belonging to that photo, changed alike. */
+function ofCover(given: unknown, call: string, change: (picture: Picture) => Picture): Picture | Mask | Cover {
+  const cover = given instanceof Mask ? given : typeof given === 'object' && given !== null && 'data' in given ? asCover(given) : null;
+  if (!cover) return change(given as Picture);
+  const { data, height, width } = cover, bytes = new Uint8ClampedArray(data.length * 4);
+  if (!width || !height) throw new Error(`${call}: this mask is empty, 0 pixels, so there is nothing to work on. Look at the step that made it.`);
+  for (let p = 0; p < data.length; p += 1) bytes[p * 4 + 3] = data[p]!;
+  const made = change({ width, height, left: 0, top: 0, data: bytes }), own = Uint8Array.from({ length: made.width * made.height }, (_, p) => made.data[p * 4 + 3]!);
+  const { left, top } = made, of = given instanceof Mask ? given.picture : null;
+  // Of some masks only the size of their photo is known.
+  return of ? new Mask(of.data.length ? change(of) : { width: made.width, height: made.height, left: (of.left || 0) + left, top: (of.top || 0) + top, data: new Uint8ClampedArray(0) }, own) : { width: made.width, height: made.height, data: own };
+}
+
+/** The picture or mask in a new size, given as {width, height, fit} or as a width and a height in pixels: one side alone keeps the shape, and with both `fit` is 'inside' (all of it, the default), 'cover' (fills the size and crops) or 'stretch'; made less than half as large, each new pixel is the average of all that it covers, and else it is read through four by four pixels in linear light, held between them so that no rings show. */
+function resize<T extends Picture | Mask | Cover>(picture: T, to: Size | number | null, height?: number | Size | null, how?: Size): T { return ofCover(picture, 'resize(pictureOrMask, {width, height, fit})', (one) => resized(one, to, height, how)) as T; }
+function resized(picture: Picture, to: Size | number | null, height?: number | Size | null, how?: Size): Picture {
   const call = 'resize(picture, {width, height, fit})', given = pictureIn(picture, call);
   let wanted: Readonly<Record<string, unknown>>;
   if (isOptions(to) || (isOptions(height) && how !== undefined)) {
@@ -70,8 +84,9 @@ function resize(picture: Picture, to: Size | number | null, height?: number | Si
   return inNewSize(given, { ...(across === undefined || across === null ? {} : { width: across as number }), ...(down === undefined || down === null ? {} : { height: down as number }), ...(fit === undefined ? {} : { fit: fit as 'inside' }) });
 }
 
-/** The part of the picture inside a box, [left, top, right, bottom] or {left, top, right, bottom} in its own pixels from its upper left corner, as `bounds` and `calmest` give one, cut to the picture; the part goes on knowing where it lay. */
-function crop(picture: Picture, box: readonly number[] | Readonly<Record<'left' | 'top' | 'right' | 'bottom', number>>): Picture {
+/** The part of the picture or mask inside a box, [left, top, right, bottom] or {left, top, right, bottom} in its own pixels from its upper left corner, as `bounds` and `calmest` give one, cut to the picture; the part goes on knowing where it lay. */
+function crop<T extends Picture | Mask | Cover>(picture: T, box: readonly number[] | Readonly<Record<'left' | 'top' | 'right' | 'bottom', number>>): T { return ofCover(picture, 'crop(pictureOrMask, box)', (one) => cropped(one, box)) as T; }
+function cropped(picture: Picture, box: readonly number[] | Readonly<Record<'left' | 'top' | 'right' | 'bottom', number>>): Picture {
   const call = 'crop(picture, box)', given = pictureIn(picture, call), { height, width } = given, form = `${call}: a box is [left, top, right, bottom] or {left, top, right, bottom}, in pixels from the upper left corner of the picture.`;
   if (box === undefined) throw new Error(`${form} Without a box, trim(picture) cuts the clear edges off.`);
   const sides: readonly unknown[] | null = Array.isArray(box) ? box : isOptions(box) ? [box.left, box.top, box.right, box.bottom] : null;

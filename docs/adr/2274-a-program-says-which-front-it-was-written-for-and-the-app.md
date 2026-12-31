@@ -7,11 +7,15 @@ command line.
 that [ADR 2272](2272-adr-draft-a-wish-in-one-line-with-a-guide-that-is-the-same.md) tells a writer. Front 4 is a second one beside it:
 
 - Ten steps have another first word, chosen by a count over 832 saved programs: `text`, `erase`, `recolor`, `background`, `rotate`, `feather`,
-  `replaceText`, `match`, `place`, `cutout`. The word of front 3 is still taken for the same step.
+  `replaceText`, `match`, `place`, `cutout`.
+- Whoever writes for it may write more than the guide tells. Another word that means exactly one step does that step: the word of front 3, and
+  common ones such as `delete`, `colour` or `mirror`. The program then prints one short note with the first word, for its writer alone. A word that
+  counts the other way (`darken`) or could be two steps (`crop`) is refused with what to write. A refusal costs a turn and teaches less than that.
 - It has more steps: sliders from -1 to 1, effects, words and pictures set under, above, beside or on a thing, names and arrows for parts.
 - `photos` is one value ([ADR 2278](2278-many-photos-are-one-value-and-above-eight-the-host-carries.md)), and `recipe` and `recipes` are in scope
   ([ADR 2277](2277-a-kept-line-runs-again-as-a-recipe-with-no-model-and-only-a.md)).
 - The older commands, such as `cutOut` or `newGround`, are out of reach. Their names are bound only to refuse, each with what to write in its place.
+  Taking another word for a step changes nothing in this: it is about names on a line, and none of them reaches a command.
 
 **What may now happen.**
 - Whoever starts a program says its front with the start (`BoxStart` in `programBox/programBox.ts`). Without a word it is 3. A program cannot
@@ -40,5 +44,14 @@ percent outside is refused with the size of the photo as seen.
 - The guide of front 4 had been shaped on findings from these same wishes, so the numbers flatter it if anything.
 - Reading places off a photo: 60 made cases with a known truth. The middle error of a side was 0.72 percent at 640 and 0.55 percent at 1000.
 
-**Not proven.** That front 4 is better. Its refusals were mended after the comparison; the second comparison, on 84 wishes that no builder had
-seen, was still running when this was written. Only the small model has written by its guide, and on sample photos alone.
+- A second comparison in the same way, on 84 wishes that no builder had seen: **50 were usable with front 4 and 54 with front 3.** Front 4 was
+  better in 10 and worse in 14, which is no difference by the rule of the measure. Wrong and called done: 18 against 16. Median time to the end:
+  62 seconds against 54.
+- There the kit sent back 115 programs of front 4 and 54 of front 3. The largest cause, 19 of them, was a fault of the kit: it held its own words
+  for the one thing of a photo against the program. That and the other named causes were mended afterwards, in the kit or in the guide.
+- The saved programs of front 4 that had been sent back were run again with no model and a simple stand-in for the cutter. 96 of the 115 refusals
+  came again on the code as it was. On the mended code 35 of those are gone; three of these programs then stop at something else.
+
+**Not proven.** That front 4 is better: neither comparison shows it, so it stays off in the app. What the mends are worth in usable pictures has not
+been measured. The second asking of the second comparison is not whole. Only the small model has written all wishes by its guide, and on sample
+photos alone.
