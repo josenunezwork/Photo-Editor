@@ -72,8 +72,10 @@ export interface Finished {
 }
 /** What is wrong at an edge, by the tool that can mend it. */
 export type FaultKind = 'rim' | 'torn' | 'rest' | 'color' | 'shadow';
-export interface Doubt { readonly place: Place | null; /** Only of a fault at an edge, that a tool may mend there (mended.ts). */ readonly kind?: FaultKind; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true; /** Of cut-outs on a plain ground: the person can live with it, so it is told, and begins nothing anew (cutsOnly.ts). */ readonly isSlight?: true; /** For whoever writes the program, and not for the person: how it is mended. */ readonly hint?: string }
-export interface Looked { readonly name: string; /** Null when nobody looked: the one asked gave no clear answer. */ readonly doubts: readonly Doubt[] | null; readonly close: Close }
+export interface Doubt { readonly place: Place | null; /** Only of a fault at an edge, that a tool may mend there (mended.ts). */ readonly kind?: FaultKind; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true; /** Of cut-outs on a plain ground: the person can live with it, so it is told, and begins nothing anew (cutsOnly.ts). */ readonly isSlight?: true; /** Surely there and hard to see: it is told with the result, and it neither begins anything nor holds the result back. Always `isSlight`, too. */ readonly isFaint?: true; /** For whoever writes the program, and not for the person: how it is mended. */ readonly hint?: string }
+/** A remark that somebody else looked at again, closer, and took back: only with what is there in its place. */
+export interface Answered { readonly why: string; readonly instead: string }
+export interface Looked { /** What was said against it and is not, for the record: no remark goes without a word. */ readonly answered?: readonly Answered[]; readonly name: string; /** Null when nobody looked: the one asked gave no clear answer. */ readonly doubts: readonly Doubt[] | null; readonly close: Close }
 type Question = Omit<ModelAsk, 'model'>;
 
 const RED = [230, 0, 40, 255], FRAME = 8;

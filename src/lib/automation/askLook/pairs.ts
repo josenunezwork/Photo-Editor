@@ -74,4 +74,6 @@ export function placeAt(before: Pixels | null, after: Pixels, named: Box): Place
   const box = roomy(named, after, 0.25);
   return { box, signs: [], before: before && before.width === after.width && before.height === after.height ? view(before, '', box, HALF).pixels : null, now: view(after, '', box, HALF).pixels };
 }
+/** The same frame in a later picture of the same size: a mark never shows an older one than the picture it speaks of. */
+export const placeNow = (place: Place, now: Pixels): Place => ({ ...place, now: view(now, '', place.box, HALF).pixels });
 export { onGround };

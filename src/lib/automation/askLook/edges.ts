@@ -11,7 +11,7 @@ import { isRecord } from '@/lib/guards';
 
 import { AGAIN, isBig } from './cutsOnly';
 import { evenGround, oldAlong, strengthened } from './faint';
-import type { Doubt, FaultKind, Finished, Looked } from './look';
+import type { Answered, Doubt, FaultKind, Finished, Looked } from './look';
 import { madeIn, piecesAlong, piecesOver } from './outline';
 import { beside, placeAt } from './pairs';
 import { missedSteps } from './steps';
@@ -46,7 +46,7 @@ An empty list when there is none.`;
 export const DECIDE_PAGE = `A program made a picture for a person who runs a small shop, and it goes to print, large. Another checker looked at pieces of it under a magnifying glass and suspects faults; many such remarks are wrong. You decide. You see what the person gave, the finished picture, then the pieces of the finished picture, enlarged about two times, each with its number on a white band above it. Where a piece is a pair, the left half is the same place as given, the right half is now.
 
 For each piece look yourself, along every edge in it, whether or not the remark names the right spot:
-"see": what is really there, for the person: one plain sentence of at most 16 words that says what and where in the whole picture. No words of the checker. With "none", two words.
+"see": what is really there, for the person: one plain sentence of at most 16 words that says what and where in the whole picture. No words of the checker. With "none" it says what the remark took for a fault, such as "the seam of the strap, as in the photo".
 "flaw": what the program did wrong there:
 - "plain": a careful shop owner sees it at once in this piece
 - "slight": it is surely there and surely from the program, but thin, pale or small. Fine, even steps along an edge whose line is right are "slight", too: they are the pixels of a small photo, enlarged. Only a bite, a bump, a tooth or a crumb that breaks the line is more
@@ -55,8 +55,8 @@ Flaws of the program are: a line, haze or glow in the color of the old ground or
 It is "none" when
 - the photo as given shows it in the same way, or it belongs to the thing itself: its highlight, glass, seam, fringe, wear, print, cord, or the light and shadow it stood in
 - it is a soft shadow, plain grain, or a slight blur
-- it is what they asked for, or only the border of the piece cutting through something
-- you are not sure what it is.
+- it is what they asked for, or only the border of the piece cutting through something.
+A remark that names it wrongly is still true when a fault is there: say what it is. When you see something and cannot say what else it is, it is "slight".
 
 Answer with one JSON object and nothing else:
 {"pieces": [{"see": "…", "flaw": "plain" or "slight" or "none"}, … one for each piece, in order]}`;
@@ -68,7 +68,7 @@ interface Suspect { readonly box: Box; readonly kind: FaultKind | 'said'; readon
 const SHARE = 1 / 7, MOST_PIECES = 32, AT_ONCE = 8, PIECE = 480, SMALL = 560, BESIDE = 440, HALF = 494, WHOLE = 1000;
 /** Pieces the large model decides about; for several pictures fewer each. */
 const MOST_ASKED = 3;
-/** So many flaws, each of them slight, are one that the person sees. */
+/** So many flaws, each of them slight, are one that the person sees at once; of fewer they only read. */
 const MANY = 3;
 /** Less sure than this the small one is always wrong; of the strengthened picture it is wrong more often. */
 const LEAST = 25, LEAST_FAINT = 40;
@@ -127,16 +127,19 @@ async function onPrint(wish: string, { now }: Finished, small: Asker): Promise<S
   });
 }
 
-/** The surest first, and no two of one place. */
-function surest(all: readonly Suspect[], most: number): Suspect[] {
-  const out: Suspect[] = [], middle = ({ box }: Suspect): readonly [number, number] => [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
-  for (const one of all.filter(({ sure }) => sure >= LEAST).sort((a, b) => b.sure - a.sure)) if (out.length < most && !out.some((other) => { const [x, y] = middle(one), [u, v] = middle(other); return Math.abs(x - u) + Math.abs(y - v) < (one.box.right - one.box.left) * 0.6; })) out.push(one);
+/** The surest first, and no two of one place: what else was said of it goes along with the first. `first`: those that are asked about anyway. */
+function surest(all: readonly Suspect[], most: number, first: readonly Suspect[] = []): Suspect[] {
+  const out: Suspect[] = [...first], room = first.length + most, middle = ({ box }: Suspect): readonly [number, number] => [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+  for (const one of all.filter(({ sure }) => sure >= LEAST).sort((a, b) => b.sure - a.sure)) {
+    const at = out.findIndex((other) => { const [x, y] = middle(one), [u, v] = middle(other); return Math.abs(x - u) + Math.abs(y - v) < (one.box.right - one.box.left) * 0.6; }), other = out[at];
+    if (!other) { if (out.length < room || one.doubt) out.push(one); } else if (one.doubt && other.where !== one.where) out[at] = { ...other, where: `${other.where} Also said of it: ${one.where}` };
+  }
   return out;
 }
 
 const PRINTED = ' (here the left half is the piece as it is now, and the right half the same piece as a test print, where white is the even ground and what is faint is strongly exaggerated: a shadow that breaks off in a line, a corner or ragged steps there does so in the picture, too, more faintly, and is a flaw; a round, fading one is none)';
-async function decided(wish: string, finished: Finished, suspects: readonly Suspect[], large: Asker, isCuts: boolean): Promise<Doubt[] | null> {
-  if (!suspects.length) return [];
+async function decided(wish: string, finished: Finished, suspects: readonly Suspect[], large: Asker, isCuts: boolean): Promise<{ readonly doubts: Doubt[]; readonly answered: Answered[] } | null> {
+  if (!suspects.length) return { doubts: [], answered: [] };
   const { now } = finished, was = besideOf(finished), twice = was !== null, ground = suspects.some(({ kind }) => kind === 'shadow') ? evenGround(now) : null, percent = (at: number, of: number): string => Math.round(at / of * 100).toString();
   const lines = suspects.map(({ box, kind, where }, n) => `Piece ${(n + 1).toString()}, at ${percent((box.left + box.right) / 2, now.width)} % from the left and ${percent((box.top + box.bottom) / 2, now.height)} % from the top${kind === 'shadow' && ground ? PRINTED : ''}. The remark: ${where}`).join('\n');
   const said = listIn(await large({
@@ -144,10 +147,12 @@ async function decided(wish: string, finished: Finished, suspects: readonly Susp
     pictures: [...around(finished, BESIDE), ...suspects.map(({ box, kind }, n) => { if (kind !== 'shadow' || !ground) return numbered(pieceOf(finished, box, twice ? HALF : SMALL), n); const is = view(now, '', box, HALF).pixels; return numbered(beside(is, view(strengthened(cut(now, box), ground), '', undefined, HALF).pixels), n); })],
   }), 'pieces');
   if (said?.length !== suspects.length) return null;
-  const flaws = suspects.flatMap((one, n) => { const { again, flaw, see } = said[n]!; return flaw === 'plain' || flaw === 'slight' ? [{ one, isPlain: flaw === 'plain', isSlight: isCuts && !(flaw === 'plain' && isBig(again)), see: textOf(see) || one.where }] : []; });
-  // One or two that are hard to see are in right pictures, too, and nobody is bothered for them.
-  if (flaws.length < MANY && !flaws.some(({ isPlain, one }) => isPlain || one.sure > 100)) return [];
-  return flaws.map(({ isSlight, one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(was, now, one.box), why: see, ...(one.kind === 'said' ? {} : { kind: one.kind }), ...(isSlight ? { isSlight: true as const } : {}) }));
+  // Who takes a remark back says what is there instead. What nobody answered stands, as a slight one.
+  const isBack = (n: number): boolean => said[n]!.flaw === 'none' && textOf(said[n]!.see).length > 4;
+  const flaws = suspects.flatMap((one, n) => { const { again, flaw, see } = said[n]!; return flaw === 'plain' || flaw === 'slight' || (one.doubt && !isBack(n)) ? [{ one, isPlain: flaw === 'plain', isSlight: isCuts && !(flaw === 'plain' && isBig(again)), see: (flaw === 'none' ? '' : textOf(see)) || one.where }] : []; }), answered = suspects.flatMap((one, n): Answered[] => (isBack(n) ? [{ why: one.where, instead: textOf(said[n]!.see) }] : []));
+  // One or two that are hard to see are in right pictures, too: nothing is made anew for them, and the person reads of them.
+  const isFaint = flaws.length < MANY && !flaws.some(({ isPlain, one }) => isPlain || one.sure > 100);
+  return { answered, doubts: flaws.map(({ isSlight, one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(was, now, one.box), why: see, ...(one.kind === 'said' ? {} : { kind: one.kind }), ...(isSlight || isFaint ? { isSlight: true as const } : {}), ...(isFaint ? { isFaint: true as const } : {}) })) };
 }
 
 /** What the first look found and what lies along the edges, decided by the large model. `pictures`: finished ones of this wish. `isCuts`: nothing but cut-outs on a plain ground, each looked at all round its edge before (cutsOnly.ts). Without its answer the first look stands. */
@@ -159,11 +164,11 @@ export async function lastLook(wish: string, finished: Finished, first: Promise<
   const most = pictures === 1 ? MOST_ASKED : pictures <= 3 ? 2 : 1;
   // Whether a step was done is no matter of edges: it is asked on a page of its own, side by side with them.
   const missed = (looked.doubts ?? []).filter(({ isMissed }) => isMissed), said = (looked.doubts ?? []).filter(({ isMissed }) => !isMissed).map((doubt): Suspect => ({ box: doubt.place?.box ?? { left: 0, top: 0, right: now.width, bottom: now.height }, kind: 'said', where: doubt.why, sure: SAID, doubt }));
-  const certain = (edges ?? []).filter(({ sure }) => sure >= 100), ahead = [...certain, ...surest(faint, 1)].slice(0, most), asked = [...ahead, ...surest([...(edges ?? []).filter(({ sure }) => sure < 100), ...said], most - ahead.length)];
-  const [doubts, left] = await Promise.all([decided(wish, finished, asked, large, isCuts), missedSteps(wish, finished, missed, large, isCuts)]);
+  const certain = (edges ?? []).filter(({ sure }) => sure >= 100), ahead = [...certain, ...surest(faint, 1)].slice(0, most), asked = surest([...(edges ?? []).filter(({ sure }) => sure < 100), ...said], most - ahead.length, ahead);
+  const [decision, { answered: done, doubts: left }] = await Promise.all([decided(wish, finished, asked, large, isCuts), missedSteps(wish, finished, missed, large, isCuts)]);
   // Of a cut-out nobody then has said that it cannot stay as it is.
-  if (doubts === null) return { ...looked, doubts: looked.doubts && [...left, ...looked.doubts.filter(({ isMissed }) => !isMissed).map((doubt) => (isCuts ? { ...doubt, isSlight: true as const } : doubt))] };
-  const line = certain.find(({ sure }) => sure > 100);
+  if (decision === null) return { ...looked, doubts: looked.doubts && [...left, ...looked.doubts.filter(({ isMissed }) => !isMissed).map((doubt) => (isCuts ? { ...doubt, isSlight: true as const } : doubt))] };
+  const { answered, doubts } = decision, line = certain.find(({ sure }) => sure > 100);
   const all = [...(line && !doubts.length ? [{ place: placeAt(before, now, line.box), kind: 'rim' as const, why: 'A thin line in the old color is left along the edge of what was recolored.' }] : []), ...left, ...doubts];
-  return { ...looked, doubts: all.length === 0 && looked.doubts === null && edges === null ? null : all };
+  return { ...looked, doubts: all.length === 0 && looked.doubts === null && edges === null ? null : all, ...(answered.length + done.length ? { answered: [...done, ...answered] } : {}) };
 }

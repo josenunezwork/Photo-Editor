@@ -1,7 +1,7 @@
 /** A hard wish, done freely: the model leads one conversation with the tools of the desk until it hands something over, or the money or the time that was agreed to is used up. */
 import { NoAnswer, NotSent, type Pixels } from '@/lib/automation/askChain/types';
-import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
-import { pairOf } from '@/lib/automation/askLook/pairs';
+import type { Answered, Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
+import { pairOf, placeNow } from '@/lib/automation/askLook/pairs';
 import { lookHere, type LookPort } from '@/lib/automation/askRoad/overLook';
 import { askInLanes, eyesOf } from '@/lib/automation/askRoad/road';
 import { besideOthers, losesGood, olderOf } from '@/lib/automation/askRoad/whatStands';
@@ -175,25 +175,25 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   const leftOf = ({ outcome }: Pick<DeskEnd, 'outcome'>): DeskLeft => { const out = outcome.results.find((one) => one.kind === 'picture'); return desk.left(out?.kind === 'picture' ? { width: out.width, height: out.height, data: new Uint8ClampedArray(out.bytes) } : null); };
   const bestThere = (isStopped = false): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? { ...endOf(best, true, best === atLook), ...(best === atLook ? { isHandedIn: true as const } : {}) } : standing(isStopped); };
   const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>, size: 'small' | 'large'): Promise<{ readonly looked: Looked }> => {
-    const { read, said } = eyeAsk(wish, one);
+    const { read, said, takenBack } = eyeAsk(wish, one);
     // Without an answer nobody has looked: the result is not lost with it.
     const text = await eye(EYE_PAGE, said, size).then((got) => { usd += got.usd; return got.text; }, (error: unknown) => { if (signal.aborted || isOver(error)) throw error; if (!(error instanceof NoAnswer)) onTurn?.(`  nobody looked: ${error instanceof Error ? error.message : String(error)}`); return ''; });
-    return { looked: { name: one.name, doubts: read(text), close: NO_CLOSE } };
+    return { looked: { name: one.name, doubts: read(text), close: NO_CLOSE, answered: takenBack(text) } };
   };
   const pixelsOf = (name: string | undefined, { outcome }: Tried): Pixels | null => { const got = outcome.results.find((one) => one.kind === 'picture' && one.name === name); return got?.kind === 'picture' ? { width: got.width, height: got.height, data: new Uint8ClampedArray(got.bytes.buffer as ArrayBuffer, got.bytes.byteOffset, got.bytes.byteLength) } : null; };
   /** Small places that an eye named count when they are measured there, or seen there from close by (trueFaults.ts). */
-  const onlyTrue = async (one: Finished, doubts: readonly Doubt[], eye: NonNullable<DeskTask['freshEye']>): Promise<readonly Doubt[]> => {
-    const got = await trueFaults({ wish, one, doubts, eye }).catch((error: unknown) => { if (signal.aborted || isOver(error)) throw error; return { doubts, dropped: [], usd: 0 }; });
+  const onlyTrue = async (one: Finished, doubts: readonly Doubt[], eye: NonNullable<DeskTask['freshEye']>): Promise<{ readonly doubts: readonly Doubt[]; readonly answered: readonly Answered[] }> => {
+    const got = await trueFaults({ wish, one, doubts, eye }).catch((error: unknown) => { if (signal.aborted || isOver(error)) throw error; return { doubts, answered: [], usd: 0 }; });
     usd += got.usd;
-    if (got.dropped.length) onTurn?.(`  not there from close by, and dropped: ${got.dropped.map(({ why }) => why).join(' | ').slice(0, 600)}`);
-    return got.doubts;
+    if (got.answered.length) onTurn?.(`  taken back from close by: ${got.answered.map(({ instead, why }) => `${why} INSTEAD: ${instead}`).join(' | ').slice(0, 900)}`);
+    return got;
   };
   /** What is left at the places that were sent back, when nothing else changed since; null when it has to be looked at whole. */
-  const onlyMended = async (one: Finished): Promise<readonly Doubt[] | null> => {
+  const onlyMended = async (one: Finished): Promise<Awaited<ReturnType<typeof onlyTrue>> | null> => {
     const back = sentTried, doubts = back && hasOnlySmall(back) ? back.looks.find(({ name }) => name === one.name)?.doubts ?? [] : [], was = back && pixelsOf(one.name, back);
     if (!freshEye || !onStands || !doubts.length || !was || !isOnlyThere(was, one.now, doubts.map(({ place }) => place!.box))) return null;
     mendedOnly.add(one.name);
-    return onlyTrue(one, doubts, freshEye);
+    return onlyTrue(one, doubts.map((doubt) => ({ ...doubt, place: placeNow(doubt.place!, one.now) })), freshEye);
   };
   const mendedOnly = new Set<string>();
   /** What speaks against it beside the one that stands: a mend can spoil what was good, and nobody names a fault. */
@@ -264,10 +264,11 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       if (!freshEye) return eyes.over({ wish, one, known: one.known, pictures: finished.length, given, canMend: false }, small, large, signal);
       // The person sees it already. After a mend at the named places alone only those are looked at again, from close by.
       const mended = await onlyMended(one);
-      if (mended) return { looked: { name: one.name, doubts: mended, close: NO_CLOSE } };
+      if (mended) return { looked: { name: one.name, ...mended, close: NO_CLOSE } };
       const [first, second] = await Promise.all([lookFresh(one, freshEye, 'small'), ...(isStrict ? [lookFresh(one, freshEye, 'large')] : [])]), mine = first!.looked.doubts, more = second?.looked.doubts ?? null;
       const named = more ? [...more, ...(mine ?? []).filter((doubt) => !more.some((other) => isSamePlace(other, doubt)))] : mine;
-      return { looked: { ...first!.looked, doubts: named && await onlyTrue(one, named, freshEye) } };
+      const { answered, doubts } = named ? await onlyTrue(one, named, freshEye) : { answered: [], doubts: null };
+      return { looked: { ...first!.looked, doubts, answered: [...first!.looked.answered ?? [], ...second?.looked.answered ?? [], ...answered] } };
     }));
     // Whoever made it has not seen it either, and nobody answered: then it is shown before it goes out.
     if (isBlind && canGoBack && looked.some(({ looked: { doubts } }) => doubts === null)) { atLook = null; return { words: 'Nobody else could look at it just now. Look at it yourself, and call finish when it is right.', pictures: [], isError: true }; }
@@ -282,7 +283,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     if (!never) tried.push(mine);
     atLook = null;
     // The person waits for the end of it: a spot is mended here, in a moment, before anybody writes a program for it.
-    const photoOf = (name: string): string | undefined => (photos.length === 1 ? photos[0] : photos.find((of) => [own(of, ''), own(of, '').replace(/\.$/u, '-new.')].some((base) => base.toLowerCase() === own(name, '').toLowerCase()))), clean = freshEye && onStands && !never && !left && !worse && seen.length && hasOnlySmall(mine) && share() < STRICT_ROOM ? await mendHere({ desk, tried: mine, finished, resultsOf, say: onTurn, look: (one, doubts) => onlyTrue(one, doubts, freshEye), from: (name) => { const kept = wanted[results.findIndex((was) => was.name === name)]?.kept, photo = photoOf(name); return kept === undefined || photo === undefined ? null : { kept, photo }; } }) : null;
+    const photoOf = (name: string): string | undefined => (photos.length === 1 ? photos[0] : photos.find((of) => [own(of, ''), own(of, '').replace(/\.$/u, '-new.')].some((base) => base.toLowerCase() === own(name, '').toLowerCase()))), clean = freshEye && onStands && !never && !left && !worse && seen.length && hasOnlySmall(mine) && share() < STRICT_ROOM ? await mendHere({ desk, tried: mine, finished, resultsOf, say: onTurn, look: async (one, doubts) => (await onlyTrue(one, doubts, freshEye)).doubts, from: (name) => { const kept = wanted[results.findIndex((was) => was.name === name)]?.kept, photo = photoOf(name); return kept === undefined || photo === undefined ? null : { kept, photo }; } }) : null;
     if (clean) { tried.push(clean); return endOf(clean); }
     // It has a remark, and whoever looked at it whole and close found nothing: it goes out with the remark. Another round made none of these better.
     const isPassed = isOwnWord && looked.length > 0 && looked.every(({ looked: { doubts } }) => doubts !== null);

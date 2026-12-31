@@ -135,11 +135,13 @@ it('measures a line of the old color round a thing, and none where the whole thi
   expect(oldAlong(before, drawn(300, 300, (x, y) => (far(x, y) < 90 ? green : WALL)))?.share ?? 0).toBeLessThan(0.05);
 });
 
-it('follows all edges, and tells what the large model calls plain: one or two slight flaws bother nobody, and without its answer the first look stands', async () => {
+it('follows all edges, and tells what the large model sees: for one or two slight flaws nothing begins anew, a remark is taken back only with what is there instead, and without its answer the first look stands', async () => {
   const before = drawn(600, 400, (x, y) => (Math.hypot(x - 300, y - 200) < 120 ? RED : [90, 120, 90])), now = drawn(600, 400, (x, y) => (Math.hypot(x - 300, y - 200) < 120 ? RED : WALL)), finished = { name: 'a.png', now, before, given: null, known: '' }, first = Promise.resolve({ name: 'a.png', doubts: [], close: { places: [], isPair: true, ground: null } });
   const small = ({ page, pictures }: { page: string; pictures: readonly Pixels[] }): Promise<string> => Promise.resolve(JSON.stringify(page === EDGES_PAGE ? { pieces: pictures.slice(2).map((_, n) => (n < 2 ? { fault: 'rim', sure: 80 - n, where: 'a green line' } : { fault: 'none', sure: 90, where: '' })) } : { faults: [] }));
-  const told = async (flaw: string | null): Promise<readonly unknown[] | null> => (await lastLook('A light ground', finished, first, 1, small, ({ pictures }) => Promise.resolve(flaw && JSON.stringify({ pieces: pictures.slice(2).map((_, n) => ({ see: 'A green line on the right.', flaw: n ? 'none' : flaw })) })))).doubts;
-  expect([(await told('plain'))?.length, await told('slight'), await told('none'), await told(null)]).toEqual([1, [], [], []]);
+  const told = async (flaw: string | null): Promise<Awaited<ReturnType<typeof lastLook>>> => (await lastLook('A light ground', finished, first, 1, small, ({ pictures }) => Promise.resolve(flaw && JSON.stringify({ pieces: pictures.slice(2).map((_, n) => ({ see: 'A green line on the right.', flaw: n ? 'none' : flaw })) }))));
+  const faint = (await told('slight')).doubts!;
+  expect([(await told('plain')).doubts!.map(({ isFaint }) => isFaint), faint.map(({ isFaint, isSlight, why }) => [isFaint, isSlight, why])]).toEqual([[undefined], [[true, true, 'A green line on the right.']]]);
+  expect([(await told('none')).doubts, (await told('none')).answered?.[0], (await told(null)).doubts]).toEqual([[], { why: 'a green line', instead: 'A green line on the right.' }, []]);
 });
 
 it('takes a mend only when the look likes it better in both orders, changes nothing outside of the place, and tells what is not gone', async () => {

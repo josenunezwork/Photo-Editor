@@ -60,7 +60,7 @@ export interface Judged { readonly wish: string; readonly program: string; reado
 /** Why a finished picture is not handed out, for the person; null when it is. */
 function heldFor(name: string, { canPaint, emptied, inLines, looks, memory, files = photosIn(memory), program, untouched, used, wish }: Judged): string | null {
   if (emptied.has(name)) return NOTHING_LEFT;
-  const doubts = looks.find((one) => one.name === name)?.doubts ?? [], gone = doubts.find(isGone);
+  const doubts = looks.find((one) => one.name === name)?.doubts?.filter(({ isFaint }) => !isFaint) ?? [], gone = doubts.find(isGone);
   if (gone) return THING_GONE(gone.why);
   const missed = untouched.has(name) ? doubts.find(({ isMissed }) => isMissed) : undefined;
   if (missed) return NOTHING_DONE(missed.why);
