@@ -32,8 +32,16 @@ export const stepNamed = (word: string): string => (SECOND as Readonly<Record<st
 const WORDS_4 = Object.keys(FIRST_4).join('|');
 /** Where a sentence of a line means such a step: behind a line and its dot, and as the first word of a refusal. A `doc.add(…)`, an option `color` and the words of a person are none. */
 const SPOKEN = new RegExp(String.raw`(?<=(?:\bphoto|\bfront|[\])\s(,:]|^)\.)(?:${WORDS_4})(?!\w)|^(?:${WORDS_4})(?=[ :])`, 'gu');
+/** How the kit's own commands name themselves in what they refuse, and the same in a line of front 4. */
+const COMMANDS: readonly (readonly [says: RegExp, now: string])[] = [
+  [/what cutOut(?: or (?:traced|imagine))? gave(?: of (?:it|that photo|this photo))?/gu, 'a line'], [/put `await` before cutOut/gu, 'put `await` before it'], [/const (\w+) = await cutOut\(photo, .*?\)(?=[;.`]|$)/gu, "const $1 = await found[1].cutout"], [/await cutOut\(photo, [^()]*\)/gu, 'found[1]'],
+  [/\bseen\(photo, (\[[^()]*?\])\)/gu, '$1'], [/\bseen\(photo, …\)/gu, 'the places as you see them'],
+  [/\bstand\(thing, \{[^{}]*\}\)/gu, 'background(color, {size, at, fills})'], [/\bshadow\(thing, \{ on \}\)/gu, 'background(color, {on})'], [/\bshadow\(thing, /gu, 'shadow('],
+  [/\bprintOn\(photo, /gu, 'photo.print('], [/\bwrite\(photo, /gu, 'photo.text('], [/\bpoint\(photo, \[\{to: /gu, 'photo.label([{at: '], [/\breword\(photo, place, /gu, 'photo.only(place).replaceText('],
+  [/\bnewGround\(photo, things?, /gu, 'found[1].background('], [/\bpartOf\(photo, place, /gu, 'photo.only(place).part('], [/\brecolor\(photo, (?:thing|box), /gu, 'found[1].recolor('], [/\bfixLight\(photo(?:, )?/gu, 'photo.light('], [/\bclear\(photo, /gu, 'photo.erase('],
+];
 /** What a line tells its writer, in the words of its front. */
-export const inWordsOf = (front: Front, text: string): string => (front === 4 ? text.replace(SPOKEN, (word) => FIRST_4[word as keyof typeof FIRST_4]) : text);
+export const inWordsOf = (front: Front, text: string): string => (front === 4 ? COMMANDS.reduce((said, [says, now]) => said.replace(says, now), text).replace(SPOKEN, (word) => FIRST_4[word as keyof typeof FIRST_4]) : text);
 /** The other words for the step that this one names. */
 export const sameAs = (step: string): readonly string[] => { const first = (SECOND as Readonly<Record<string, string>>)[step] ?? step; return [first, ...Object.entries(SECOND).flatMap(([second, its]) => (its === first ? [second] : []))].filter((name) => name !== step); };
 /** Every name that a program calls behind a dot and that no step has: on a picture they are answered, too, for a picture itself holds no more than its pixels. */

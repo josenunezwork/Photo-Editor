@@ -158,6 +158,11 @@ function touchOf(photo: Picture, ground: BareGround, thing: CutThing): Touch {
   return { left, top, width, height, much };
 }
 
+/** What of it lies beyond an edge of the picture that did not cut it off before, in words; null when nothing does. */
+export function leavesAt(beyond: Readonly<Record<'left' | 'top' | 'right' | 'bottom', number>>, { height, width }: Picture, cutOff: readonly string[]): string | null {
+  const out = (['left', 'top', 'right', 'bottom'] as const).filter((side) => beyond[side] > 0 && !cutOff.includes(side));
+  return out.length ? out.map((side, n) => { const isAcross = side === 'left' || side === 'right', share = Math.round(100 * Math.min(1, beyond[side] / (isAcross ? width : height))); return `${n ? '' : 'It leaves the picture: '}${share < 1 ? 'less than 1' : share.toString()} % of its ${isAcross ? 'width' : 'height'} lies beyond the ${side} edge`; }).join(' and ') : null;
+}
 const sides = (thing: CutThing, one: string, other: string): boolean => thing.cutOff?.includes(one) === true && thing.cutOff.includes(other);
 /** Where it stays when it gets larger or smaller: at its foot, and at the edge of the photo that cuts it off. */
 function anchorOf(thing: CutThing, photo: Picture): readonly [number, number] {

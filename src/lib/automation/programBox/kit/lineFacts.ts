@@ -4,6 +4,7 @@ import type { PixelKit } from '@/lib/automation/programBox/pixelKit/pixelKit';
 import { colorsIn, type OwnColor } from './colorsIn';
 import type { Facts, Side } from './lineFront';
 import type { Thing } from './linePieces';
+import { noteFacts } from './lineSeen';
 import { back, pointBy, type Way } from './lineWays';
 import { inkBox, measure, readColor } from './pictures';
 import { apart } from './tones';
@@ -33,14 +34,16 @@ export function unlikeColors(colors: readonly OwnColor[]): OwnColor[] {
  * `way`: from the photo as it was given to the picture in which the thing lies now; `by`: how many of the photo's pixels one is that was seen.
  * Whatever else is measured of a thing joins here, and in `Facts`.
  */
-export function factsOf(thing: Thing, way: Way, by: number, px: PixelKit | null = null): Facts {
+export function factsOf(thing: Thing, way: Way, by: number, px: PixelKit | null = null, given?: { readonly width: number; readonly height: number }): Facts {
   const { brightness, color, filled, name } = measure(thing), ink = inkBox(thing);
   if (!ink || color === null || name === null || brightness === null) throw new Error('facts: nothing is there that could be measured.');
   const from = back(way), seen = (x: number, y: number): readonly [number, number] => { const [u, v] = pointBy(from, [x, y]); return [rounded(u / by), rounded(v / by)]; };
   const corners = [seen(ink.left, ink.top), seen(ink.right, ink.top), seen(ink.right, ink.bottom), seen(ink.left, ink.bottom)], xs = corners.map(([x]) => x), ys = corners.map(([, y]) => y);
   const [left, top, right, bottom] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], { colors, light } = colorsIn(thing), mean = rounded(brightness, 1000);
+  const box = Object.defineProperties([left, top, right, bottom], { left: { value: left }, top: { value: top }, right: { value: right }, bottom: { value: bottom } }) as unknown as Facts['box'];
+  if (given) noteFacts(box, { left: Math.round(left * by), top: Math.round(top * by), right: Math.round(right * by), bottom: Math.round(bottom * by) }, { width: given.width, height: given.height });
   return {
-    box: Object.defineProperties([left, top, right, bottom], { left: { value: left }, top: { value: top }, right: { value: right }, bottom: { value: bottom } }) as unknown as Facts['box'],
+    box,
     foot: seen((ink.left + ink.right) / 2, thing.foot ?? ink.bottom)[1], cutOff: (thing.cutOff ?? []).filter((side): side is Side => Object.hasOwn(OUT, side)).map((side) => sideBy(from, side)),
     filled: rounded(Math.min(1, filled * thing.width * thing.height / ((ink.right - ink.left) * (ink.bottom - ink.top))), 1000), color, name,
     colors: colors.length ? unlikeColors(colors) : [{ color, name, share: 1 }], brightness: mean, light: light ?? { dark: mean, middle: mean, bright: mean }, ...(px ? seeingOf(px, thing) : {}),
