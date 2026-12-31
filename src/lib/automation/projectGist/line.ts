@@ -29,7 +29,7 @@ export const LINE_PAGE = `
 # One line for a group of photos
 
 These photos need the same work. You write ONE program, one line where that does it, and it runs on each of them by itself: \`photo\` is each time another one of them. Nobody writes one for a single photo, and nobody looks before all are made. Leave out what only might be needed.
-- Nothing is numbered here, so there is no \`found\`. What is its own, each photo brings in \`own\`, which is there already: \`own.box\` around the thing and all that touches it, with some room, to be given as it is: \`photo.find('the ring', own.box)\`; \`own.main\`, the same around the largest thing alone where several stand apart: give this one where the work is on that thing and what lies beside it stays, as a spoon beside a mug; \`own.width\` and \`own.height\` in real pixels; \`own.ground\`, the color of its ground; \`own.light\`, 0 to 255. Never a place, an outline or a file name of your own: it would be true of one photo only.
+- Nothing is numbered here, so there is no \`found\`. What is its own, each photo brings in \`own\`, which is there already: \`own.box\` around the thing and all that touches it, with some room, to be given as it is: \`photo.find('the ring', own.box)\`; \`own.width\` and \`own.height\` in real pixels; \`own.ground\`, the color of its ground; \`own.light\`, 0 to 255. Never a place, an outline or a file name of your own: it would be true of one photo only.
 - The words for \`find\` fit EVERY photo of the group ("the ring", "the clay figure"), and say what does not belong to the thing where something touches it ("the stone without the clear plastic stand under it").
 - A thing keeps the size and the place it has in its photo, unless the wish names another.
 - What must come out alike on all photos of the project is given with its values: use exactly these, other groups do the same. A badge gets them all, \`{as: 'badge', color: '#7a3b22', at: 'top right', shape: 'round', small: true}\`, words their \`color\` and \`at\`: else each photo chooses its own; \`small\` keeps a badge at one size.
@@ -39,13 +39,14 @@ Answer with the program alone, in one \`\`\`js block.`;
 
 /** `photos`: small copies of the group's photos; `large`: the middle and the hardest, 640 pixels. `faults`: what was wrong with what the line before it made. */
 export function askLine(wish: string, seen: Pick<Seen, 'project' | 'same' | 'stay'>, group: Seen['groups'][number], trial: Pick<GistGroup, 'middle' | 'hardest' | 'hard'>, photos: ReadonlyMap<string, Pixels>, large: ReadonlyMap<string, Pixels>, owns: ReadonlyMap<string, Own>, page: string, before: { readonly line: string; readonly faults: string; readonly results: readonly Pixels[] } | null = null): SetAsk {
-  const two = [...new Set([trial.middle, trial.hardest])], say = (name: string): string => { const { file: _, ...own } = owns.get(name)!; return JSON.stringify(own); };
+  const apart = group.photos.filter((name) => { const own = owns.get(name); return own && own.main.some((v, n) => v !== own.box[n]); }), two = [...new Set([trial.middle, trial.hardest])], say = (name: string): string => { const { file: _, main, ...own } = owns.get(name)!; return JSON.stringify(apart.length ? { ...own, main } : own); };
   return {
     for: 'program', page: page + LINE_PAGE,
     pictures: [photosSheet(group.photos.flatMap((name) => photos.get(name) ?? [])), ...two.map((name) => large.get(name)!), ...before?.results ?? []],
     words: [
       `The wish for the whole project: “${wish}”`, `The project: ${seen.project}`, `Alike on all of it: ${seen.same || 'as the wish says'}`, `Stays: ${seen.stay}`,
       `Your group, ${group.photos.length.toString()} photos: ${group.name}. ${group.work}`, 'First picture: all of the group, small.',
+      ...(apart.length ? [`On ${apart.length === group.photos.length ? 'these photos' : `${apart.length.toString()} of these photos`} several things stand apart from each other. \`own.box\` holds them ALL, and what is found in it takes all of them along, whatever the words say. \`own.main\` holds the largest one alone. Give \`own.main\` where the work is on that one and the others stay as they are (a mug, and the spoon beside it stays), and \`own.box\` where it is on all of them (a pair of earrings).`] : []),
       ...two.map((name, n) => `Picture ${(n + 2).toString()}: ${n === 0 ? 'its middle photo' : `its hardest one${trial.hard ? ` (${trial.hard})` : ''}`}. Its \`own\`: ${say(name)}`),
       ...(before ? [`Then what this program made of them:\n\`\`\`js\n${before.line}\n\`\`\`\nWrong with it: ${before.faults}\nWrite it again, mended at the cause.`] : []),
     ].join('\n'),

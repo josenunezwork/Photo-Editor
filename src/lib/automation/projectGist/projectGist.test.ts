@@ -7,7 +7,7 @@ import { askEye, seenBy, shownOf } from './eye';
 import { gistOf, type PhotoGist } from './facts';
 import { glancesIn } from './glance';
 import { groupsOf } from './groups';
-import { forPhoto, lineIn, ownOf } from './line';
+import { askLine, forPhoto, lineIn, ownOf } from './line';
 import { noteOf, offeredFor, takeUp } from './note';
 
 type Rgb = readonly [number, number, number];
@@ -74,6 +74,8 @@ describe('the line of a group', () => {
     expect(own.main).toEqual(own.box);
     const { facts, thing } = plain[0]!, two = ownOf({ ...plain[0]!, facts: { ...facts!, box: { left: 0.2, top: 0.2, right: 0.9, bottom: 0.8 } }, thing: { ...thing!, pieces: 2, main: { left: 0.2, top: 0.2, right: 0.6, bottom: 0.7 } } });
     expect(two.main[2]).toBeLessThan(two.box[2] - 40);
+    const words = (one: typeof own): string => askLine('In green.', { project: '', same: '', stay: '' }, { name: 'mugs', photos: [one.file], work: 'a new color' }, { middle: one.file, hardest: one.file, hard: '' }, new Map([[one.file, draw().photo]]), new Map([[one.file, draw().photo]]), new Map([[one.file, one]]), '').words;
+    expect(words(own)).not.toContain('own.main'); expect(words(two)).toContain('own.main');
     expect(forPhoto('go(own.box);', own)).toMatch(/^const own = \{.*"box".*\};\ngo\(own\.box\);$/u);
     expect(lineIn('```js\nconst p = await readPicture(own.file);\n```')).toBe('const p = await readPicture(own.file);');
     expect(lineIn('```js\nconst p = await readPicture("a.jpg");\n```')).toBeNull();
