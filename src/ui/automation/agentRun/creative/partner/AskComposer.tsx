@@ -16,6 +16,7 @@ import { canvasDraftPresent, useCanvasDraftPresent } from '@/lib/shell/canvasDra
 import { EnergyEdge, useEnergyLive } from '@/ui/primitives/energyEdge';
 import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/energy';
 import { askComposerEnergy } from './askEnergy';
+import { isUndoInWords } from './host/askKeepUndoWords';
 import { askEmptyBoxHistory } from './askBoxHistory';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_TOOL_ON_CLASS } from './askConversationStyle';
@@ -404,7 +405,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   const submit = (fromHeldRead = false, repeat = false) => {
     if (composing.current || compositionActive) return;
     // Ask answers for the photo it reads now, and a stroke that ends later would make that answer a stale one.
-    if (hasPendingRasterCommit()) {
+    if (hasPendingRasterCommit() && !isUndoInWords(text)) {
       if (waitsForStroke.current) return;
       waitsForStroke.current = true;
       void releasedStrokeFinished().then(() => {
