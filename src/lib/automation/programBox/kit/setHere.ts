@@ -79,7 +79,9 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, sheet, 
     const litWhole = (): Work => (by ? line.find({ width: photo.width, height: photo.height, data: new Uint8Array(photo.width * photo.height).fill(255) }).light(by) : line);
     if (ground === null && !isFramed) return litWhole();
     const size = asked ?? [photo.width, photo.height] as const, [left, top, right, bottom] = row.box!, wide = right - left, high = bottom - top, isThing = on !== null && 'data' in on;
-    const share = fills ?? Math.min(1, row.fills ?? 1), tall = Math.min(share, share * size[0] * high / (wide * size[1])), stands = foot ?? (center === null ? row.foot ?? 0.9 : Math.min(1, center + tall / 2));
+    const share = fills ?? Math.min(1, row.fills ?? 1), tall = Math.min(share, share * size[0] * high / (wide * size[1])), own = row.foot ?? 0.9;
+    // Where nobody names a line it stands where it stood; made larger than there is room above that, it stands in the middle, or its top would be cut off.
+    const stands = foot ?? (center !== null ? Math.min(1, center + tall / 2) : own < tall ? (1 + tall) / 2 : own);
     // Raised or lowered alone, it does not go sideways.
     const across = asked === null && fills === null ? (left + right) / 2 * unitOf(row, counted) / row.width : 0.5, place = { size, at: [across, stands] as const };
     // Its own ground stays: all of the photo gets the light, and the thing its size by the ground that is left around it.
