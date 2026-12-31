@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { IDBFactory } from 'fake-indexeddb';
+import { forgetProjectRowsForTests } from '@/lib/library/projectRows';
 import { File as NodeFile } from 'node:buffer';
 
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -8,7 +10,7 @@ import {
   DEFAULT_BATCH_EXPORT_SETTINGS,
   type BatchExportSettings,
 } from '@/lib/library/batchExportSettings';
-import { readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { loadProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -127,6 +129,8 @@ function setupWorkflow() {
 
 beforeEach(() => {
   localStorage.clear();
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  forgetProjectRowsForTests();
 });
 
 afterEach(() => {
@@ -167,7 +171,7 @@ describe('batchExportDelivery edge cases', () => {
     expect(new TextDecoder().decode(folder.files.get('p0.jpg')?.[0])).toBe('keep-old-p0');
     expect(new TextDecoder().decode(folder.files.get('p1.jpg')?.[0])).toBe('fresh-p1');
     // Only p1 is marked delivered in the ledger.
-    const heads = readProjectDeliveryHeads(project.id, project.createdAt);
+    const heads = await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt });
     expect(Object.keys(heads?.heads ?? {})).toEqual(['p1']);
   });
 });

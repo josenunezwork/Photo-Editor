@@ -9,6 +9,8 @@
  * reported. The envelope is versioned; a record with any field outside the
  * schema is dropped rather than repaired. Retention: the newest
  * {@link PROJECT_EXPORT_ACTIVITY_LIMIT} attempts (see the pmreceipt ADR draft).
+ * Each project's own last receipt also has a row (`projectRows.ts`), so other
+ * projects' exports never take away what a project says about its last one.
  *
  * A running export also keeps one record in a second list ({@link PROJECT_EXPORTS_IN_FLIGHT_KEY}): the receipt it
  * would leave if its tab closed now. The tab holds a Web Lock for as long as the export runs, so whoever gets that
@@ -116,14 +118,16 @@ export function readProjectExportActivity(): readonly ProjectExportReceipt[] {
 /**
  * Adds one attempt's receipt, keeping the newest 50. A receipt id already stored
  * is ignored, so replaying an attempt's outcome cannot duplicate it. Returns
- * whether the receipt is stored; a refused write never throws into the export.
+ * whether the receipt is stored; a refused write never throws into the export. The app records through
+ * `recordProjectExportReceipt` in `lastProjectExports.ts`, which also keeps each project's last one.
  */
-export function recordProjectExportReceipt(input: ProjectExportReceipt): boolean {
+export function listProjectExportReceipt(input: ProjectExportReceipt, givesWay?: (receipt: ProjectExportReceipt) => void): boolean {
   const receipt = parseProjectExportReceipt(input);
   if (!receipt) return false;
   const existing = readProjectExportActivity();
   if (existing.some(entry => entry.id === receipt.id)) return true;
   const receipts = newestRecords([receipt, ...existing], PROJECT_EXPORT_ACTIVITY_LIMIT);
+  if (givesWay) existing.filter(kept => !receipts.includes(kept)).reverse().forEach(givesWay);
   if (!receipts.includes(receipt)) return false;
   return activity.write(receipts);
 }
@@ -213,7 +217,7 @@ function fileInterruptedExports(): void {
       // An export that ended by itself took its record away first.
       const receipt = inFlight.read().find(entry => entry.id === id);
       if (!receipt) return;
-      recordProjectExportReceipt(receipt);
+      listProjectExportReceipt(receipt);
       removeInFlight(id);
     })).catch(() => undefined).finally(() => watchedInFlight.delete(id));
   }

@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { IDBFactory } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as db from '@/lib/library/libraryDb';
 import { publishLibraryChangeOnCommit, subscribeLibraryChanges } from '@/lib/library/libraryNotifications';
 import type { LibraryProject } from '@/lib/library/types';
 import { useDocumentTabsStore } from './documentTabsStore';
 import { useEditorStore } from './editorStore';
-import { subscribeLibraryProjectRefresh, useLibraryStore } from './libraryStore';
+import { startLibrary, subscribeLibraryProjectRefresh, useLibraryStore } from './libraryStore';
 
 const messages: unknown[] = [];
 let inbound: ((event: MessageEvent<unknown>) => void) | null;
@@ -104,4 +104,31 @@ it('keeps a hint whose read failed and reads it again with the next one, without
   hint({ kind: 'project-changed', projectId: other.id });
   await vi.advanceTimersByTimeAsync(100);
   expect(useLibraryStore.getState().projects.map(item => item.name).sort()).toEqual(['Other', 'Peer name']);
+});
+
+it('hears another window from before the first read, and reads the Library once for a start', async () => {
+  await db.saveProject(project);
+  useLibraryStore.setState({ hydrated: false, projects: [] });
+  const reads = vi.spyOn(IDBObjectStore.prototype, 'get');
+  await startLibrary();
+  expect(reads.mock.contexts.filter(store => (store as IDBObjectStore).name === 'projects')).toHaveLength(1);
+  await db.mutateProject(project.id, current => ({ ...current, name: 'Changed before the page was drawn' }), 'not-the-person');
+  hint(projectChanged);
+  await vi.waitFor(() => expect(useLibraryStore.getState().projects[0].name).toBe('Changed before the page was drawn'));
+  stop = subscribeLibraryProjectRefresh();
+
+  // The stage took the listener over: leaving it ends the listening.
+  stop();
+  await db.mutateProject(project.id, current => ({ ...current, name: 'After the stage left' }), 'not-the-person');
+  hint(projectChanged);
+  await new Promise(resolve => { setTimeout(resolve, 250); });
+  expect(useLibraryStore.getState().projects[0].name).toBe('Changed before the page was drawn');
+});
+
+it('shares only the first read: one asked for later reads for itself, and so sees what was written since', async () => {
+  await db.saveProject(project);
+  useLibraryStore.setState({ hydrated: true, projects: [] });
+  const keys = vi.spyOn(IDBObjectStore.prototype, 'getAllKeys');
+  await Promise.all([useLibraryStore.getState().hydrateLibrary(), useLibraryStore.getState().hydrateLibrary()]);
+  expect(keys.mock.contexts.filter(store => (store as IDBObjectStore).name === 'projects')).toHaveLength(2);
 });

@@ -241,17 +241,12 @@ export const STORE_ROWS: readonly StoreRow[] = [
     return { save: mark => m.setProjectPinned({ id: mark, createdAt: 1 }, true, 1), has: mark => m.readProjectPins().some(pin => pin.projectId === mark) };
   } },
   { key: 'gimpshop.projectExportActivity.v1', newer: under('receipts'), open: async () => {
-    const m = await import('@/lib/library/projectExportActivity'); m.readProjectExportActivity();
-    return { save: mark => m.recordProjectExportReceipt({ id: mark, projectId: 'shop', projectCreatedAt: 1, at: 1, delivery: 'zip', total: 1, requested: 1, failed: 0, unrequested: 0, outcome: 'completed' }), has: mark => m.readProjectExportActivity().some(receipt => receipt.id === mark) };
+    const [m, { recordProjectExportReceipt }] = await Promise.all([import('@/lib/library/projectExportActivity'), import('@/lib/library/lastProjectExports')]); m.readProjectExportActivity();
+    return { save: mark => recordProjectExportReceipt({ id: mark, projectId: 'shop', projectCreatedAt: 1, at: 1, delivery: 'zip', total: 1, requested: 1, failed: 0, unrequested: 0, outcome: 'completed' }), has: mark => m.readProjectExportActivity().some(receipt => receipt.id === mark) };
   } },
   { key: 'gimpshop.batchExportSeveralPresets.v1', newer: list, open: async () => {
     const m = await import('@/lib/library/batchExportPresets');
     return { save: mark => m.writeRememberedSeveralPresetIds(mark, ['web', 'shop']), has: mark => m.readRememberedSeveralPresetIds(mark).length === 2 };
-  } },
-  { key: 'gimpshop.projectDeliveryLedger.v1', newer: under('projects'), open: async () => {
-    const m = await import('@/lib/library/projectDeliveryLedger');
-    const ref = (mark: string) => ({ id: mark, source: { kind: 'snapshot', tileDocumentId: mark } }) as never;
-    return { save: mark => m.recordProjectDeliveryHeads({ projectId: mark, projectCreatedAt: 1, receiptId: mark, at: 1, heads: m.captureDeliveryHeads([ref(mark)]), delivered: [mark] }), has: mark => m.readProjectDeliveryHeads(mark, 1) !== null };
   } },
   { key: 'gimpshop.givenEdits', newer: under('given'), open: async () => {
     const m = await import('@/ui/projects/give-edit-lazy/givenEdits');

@@ -33,6 +33,8 @@ export interface ProjectOverviewInput {
   /** This project's newest export receipt and delivered heads on this device. */
   readonly receipt: ProjectExportReceipt | null;
   readonly heads: ProjectDeliveryHeads | null;
+  /** False while those two are being read, or cannot be: Delivered is then unknown, not zero. */
+  readonly deliveryRead?: boolean;
   /** Photos that would come out the same as they were last written (`useExportRecord`). */
   readonly sameContent?: ReadonlySet<string>;
   /** Photo ids already recorded in the project record for an interrupted export (before settlement). */
@@ -46,7 +48,7 @@ export interface ProjectOverview {
   /** Photos whose newest result is a draft nobody has kept. A draft changes no photo, so it is not Edited. */
   readonly drafts: ReadonlySet<string>;
   readonly looksKnown: boolean;
-  /** False when an export asked for photos but which ones it delivered is not on record. */
+  /** False while the marks are being read, and when an export asked for photos but which ones it delivered is not on record. */
   readonly deliveryKnown: boolean;
   /** Photos the next export would write that no export has written as they are now. */
   readonly toDeliver: number;
@@ -150,7 +152,7 @@ export function projectOverview(input: ProjectOverviewInput): ProjectOverview {
   return {
     added: documents.length, ids, drafts,
     looksKnown: input.looksKnown,
-    deliveryKnown: wasWhole ? hasInterruptedRecord : heads !== null || receipt === null || receipt.requested === 0,
+    deliveryKnown: input.deliveryRead !== false && (wasWhole ? hasInterruptedRecord : heads !== null || receipt === null || receipt.requested === 0),
     toDeliver: waiting.length,
     readyToDeliver,
     deliveredEditedOnly,

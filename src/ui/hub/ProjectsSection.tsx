@@ -401,6 +401,25 @@ const ProjectDetailLazy = retryableSurface(async () =>
   ({ default: (await import('@/ui/projects/ProjectDetail')).ProjectDetail }),
   'Project Details', 'inline');
 
+/** More cards than most windows show at once. */
+const FIRST_CARDS = 24;
+
+/**
+ * The cards to draw. A list opened at its top draws the first screen of them, and the rest one frame later: a year of
+ * projects takes as long to appear as a week's. A list opened further down needs every card for its place.
+ */
+function useDrawnProjects(visible: readonly LibraryProject[]): readonly LibraryProject[] {
+  const [first, setFirst] = useState(() => readProjectHubBrowseState().scrollTop === 0);
+  const more = first && visible.length > FIRST_CARDS;
+  useEffect(() => {
+    if (!more) return undefined;
+    let next: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => { next = setTimeout(() => setFirst(false)); });
+    return () => { cancelAnimationFrame(frame); clearTimeout(next); };
+  }, [more]);
+  return more ? visible.slice(0, FIRST_CARDS) : visible;
+}
+
 /**
  * `ProjectsSection` — the Projects pane of the IMP8 Project Hub. It is the IMP7
  * `ProjectsBrowser` body (card grid, filter, New project, refresh, remote-only
@@ -1175,6 +1194,7 @@ export function ProjectsSection() {
     ), pins).filter(project => nameFound(project.name)),
     [projects, sortOrder, statusRank, colorFilter, statuses, statusFilter, pins, nameFound],
   );
+  const drawnProjects = useDrawnProjects(visibleProjects);
   const colorFilterActive = colorFilter.size > 0;
   // One label among a few projects is already plain on its card; a row holding a single dot only pushed the cards down.
   const showColorFilter = usedColorTags.length > 1 || (usedColorTags.length === 1 && (projects.length > FEW_PROJECTS || colorFilterActive));
@@ -1833,8 +1853,8 @@ export function ProjectsSection() {
                   role="list"
                   style={asList ? undefined : { gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                 >
-                  <ListMotion of={projectGridRef} order={visibleProjects.map((project) => project.id)} />
-                  {visibleProjects.map((project) => (
+                  <ListMotion of={projectGridRef} order={drawnProjects.map((project) => project.id)} />
+                  {drawnProjects.map((project) => (
                     <ProjectCard
                       duplicateBusy={duplicate.busy}
                       dropActive={dropTargetId === project.id}

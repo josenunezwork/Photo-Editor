@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 import { StrictMode, createRef } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_SHORT_NAME } from '@/lib/brand';
 import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { projectRecord, resetProjectRecordHandleForTests } from '@/lib/automation/project/record/projectRecordHandle';
 import type { LibraryProject } from '@/lib/library/types';
 import type { PlatformFoldersSection } from '@/lib/platform/host/platformHost';
-import { PROJECT_DELIVERY_LEDGER_KEY, readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { loadProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { forgetProjectRowsForTests } from '@/lib/library/projectRows';
 import { KEPT_FILES_KEY_PREFIX, savedFor } from './away/keptFiles';
 import { answerReshot, pendingReshots, reshotKey, resetReshotsForTests } from './away/reshot';
 import { replacePort } from './away/reshotPorts';
@@ -98,6 +99,8 @@ beforeEach(async () => {
   // A read left over from the last test can make the default handle after its reset; start from a fresh one.
   resetProjectRecordHandleForTests();
   vi.stubGlobal('IDBKeyRange', IDBKeyRange);
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  forgetProjectRowsForTests();
   const database = new AutomationJobsDatabase({ databaseName: `hot-folder-panel-${++databaseSeq}`, indexedDb: new IDBFactory() });
   projectRecord(database);
   await database.list();
@@ -595,7 +598,7 @@ describe('a watched folder\'s re-shot files and written files', () => {
     expect(savedFor('p1', ['photo-1'])).toEqual([expect.objectContaining({ documentId: 'photo-1', output: 'Done/a.png' })]);
   });
 
-  it('batches a kept-file delivery through onWrittenBatch with one write per localStorage key', () => {
+  it('batches a kept-file delivery through onWrittenBatch with one write per store', async () => {
     fake.projects = [{
       ...project,
       documents: Array.from({ length: 5 }, (_, index) => ({
@@ -605,19 +608,22 @@ describe('a watched folder\'s re-shot files and written files', () => {
       })),
     }];
     const setItem = vi.spyOn(localStorage, 'setItem');
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put');
     try {
       deps().onWrittenBatch?.(Array.from({ length: 5 }, (_, index) => ({
         path: `p-${index}.jpg`, documentId: `photo-${index}`, output: `Done/p-${index}.png`,
       })));
       expect(setItem.mock.calls.filter(([key]) => key === `${KEPT_FILES_KEY_PREFIX}p1`)).toHaveLength(1);
-      expect(setItem.mock.calls.filter(([key]) => key === PROJECT_DELIVERY_LEDGER_KEY)).toHaveLength(1);
+      await loadProjectDeliveryHeads({ projectId: 'p1', projectCreatedAt: project.createdAt });
+      expect(put).toHaveBeenCalledTimes(1);
     } finally {
+      put.mockRestore();
       setItem.mockRestore();
     }
     expect(savedFor('p1', ['photo-0', 'photo-4'])).toHaveLength(2);
   });
 
-  it('keeps a photo kept again during the batch off the delivery record, but remembers its file', () => {
+  it('keeps a photo kept again during the batch off the delivery record, but remembers its file', async () => {
     fake.projects = [{
       ...project,
       documents: Array.from({ length: 2 }, (_, index) => ({
@@ -634,7 +640,7 @@ describe('a watched folder\'s re-shot files and written files', () => {
       { path: 'p-1.jpg', documentId: 'photo-1', output: 'Done/p-1.png', head: head1 ?? undefined },
     ]);
     expect(savedFor('p1', ['photo-0', 'photo-1'])).toHaveLength(2);
-    expect(Object.keys(readProjectDeliveryHeads('p1', project.createdAt)?.heads ?? {})).toEqual(['photo-1']);
+    expect(Object.keys((await loadProjectDeliveryHeads({ projectId: 'p1', projectCreatedAt: project.createdAt }))?.heads ?? {})).toEqual(['photo-1']);
   });
 
   describe('opened from the project ⋯ menu', () => {

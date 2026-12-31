@@ -123,13 +123,14 @@ describe('Erase local workspace', () => {
 
   it('deletes the pixels of photos taken out of a project by Undo, and is not complete while one is left', async () => {
     const { IndexedDbTileStore } = await import('@/lib/platform/tileStore');
-    const deleted = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocument').mockRejectedValueOnce(new Error('Busy.')).mockResolvedValue(undefined);
+    const deleted = vi.spyOn(IndexedDbTileStore.prototype, 'deleteDocuments').mockRejectedValueOnce(new Error('Busy.')).mockResolvedValue(undefined);
     await saveProject(project('p', [{ ...photo('out', 'x.jpg'), source: { kind: 'snapshot', tileDocumentId: 'tile-out' } }]));
     await removeProjectDocumentsWithTileIntegrity('p', ['out'], 30, Date.now(), undefined, 86_400_000);
 
     await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: false, remaining: ['photos taken out of projects'] });
     await expect(eraseLocalWorkspaceData()).resolves.toEqual({ complete: true });
-    expect(deleted).toHaveBeenLastCalledWith('tile-out');
+    expect(deleted).toHaveBeenCalledTimes(2);
+    expect(deleted).toHaveBeenLastCalledWith(['tile-out']);
     expect(await loadTileMaintenanceRecords()).toEqual([]);
   });
 

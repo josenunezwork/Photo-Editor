@@ -360,8 +360,8 @@ export function findOfflineDeadCode({ artifacts, precached, indexHtml, startedBy
   readonly sourceMap: (path: string) => string | null;
 }): OfflineDeadCode[] {
   const paths = precached.map((url) => url.replace(/\\/gu, '/').replace(/^\.?\/+/u, '')).filter((path) => path.endsWith('.js') && path in artifacts);
-  const named = new Set(indexHtml.match(EMITTED_JS_BASENAME) ?? []);
-  const entries = paths.filter((path) => named.has(basename(path)) && indexHtml.includes(`src="./${path}"`)
+  // What the page itself loads: the entry, and the script in its head, whose name carries no hash.
+  const entries = paths.filter((path) => indexHtml.includes(`src="./${path}"`)
     || startedByWorkerCode.includes(path.replace(/-[\w-]{8}\.js$/u, '')));
   const bySource = new Map<string, { bytes: number; names: string[]; chunks: Set<string> }>();
   for (const code of findUnreachedCode({ artifacts, present: new Set(paths), entries, sourceMap })) {
