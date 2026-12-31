@@ -43,8 +43,8 @@ differ, the one who writes the line is asked which of them the work is on: a mug
 more than $4 and 15).
 
 **A badge can be told to be small** (`{as: 'badge', small: true}`), an addition to the frozen front: each photo chose the largest that fits, and a
-set showed eight sizes. It keeps one size and one corner over the set, and shrinks or moves only where the thing leaves no room. A cut-out thing in
-`keep` now counts by its outline and no longer by its box, for every kind of lettering.
+set showed eight sizes. It keeps one size and one corner over the set, and shrinks or moves only where the thing leaves no room. A badge fits into
+the empty corner beside a cut-out thing: there the thing counts by its outline and no longer by its box.
 
 **Three mends for any photo, not only in sets.** Each foot that stands gets its shadow, also one farther back (`kit/feet.ts`). The colored light of the
 old room can be taken off a thing on a new ground, when asked: `newGround(photo, thing, color, {light: 'even'})`. And a new color leaves a tint of the

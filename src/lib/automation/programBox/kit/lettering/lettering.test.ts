@@ -58,6 +58,11 @@ it('finds the empty corner beside a cut-out thing that slants', () => {
   expect(changed(from, made, (x, y) => x < W / 3 && y < H / 3)).toBeGreaterThan(100);
   expect(changed(from, made, isIn)).toBe(0);
   expect(() => writeAs(letters, from, '$35', { as: 'badge', small: true, shape: 'round', keep: { ...cut, data: cut.data.map(() => 255) } })).toThrow(/no free place/u);
+  // Measured is all of it, as if its box had been given.
+  const part = { ...blankPicture(200, 200), left: 200, top: 120 };
+  for (let y = 0; y < 200; y += 1) for (let x = 0; x < 200; x += 1) if (Math.abs(x - y) < 40) part.data[(y * 200 + x) * 4 + 3] = 255;
+  const sized = pointAt(letters, from, [{ to: part, height: '28 cm' }], { as: 'sizes', keep: [] });
+  expect(changed(from, sized, (_, y) => y > 122 && y < 140)).toBeGreaterThan(0); expect(changed(from, sized, (_, y) => y > 300 && y < 318)).toBeGreaterThan(0);
 });
 
 it('sets every word it was given, with the marks print has, and says why when there is no room', () => {

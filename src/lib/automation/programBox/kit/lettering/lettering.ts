@@ -28,7 +28,7 @@ function slices(outline: Outline): Box[] {
     return xs.length ? [{ left: Math.min(...xs), right: Math.max(...xs), top: from, bottom: to }] : [];
   });
 }
-/** The same for what was cut out: it knows its outline itself. All of it where nothing of it is clear. */
+/** The same for what was cut out: it knows its outline itself. All of it where nothing of it is clear. For a badge, which fits into a corner beside it; whoever points at a thing or measures it asks for all of it. */
 function covered({ data, height, left, top, width }: Picture): Box[] {
   const tall = Math.max(1, Math.ceil(height / 12)), all = Array.from({ length: Math.ceil(height / tall) }, (_, n) => {
     const from = n * tall, to = Math.min(height, from + tall);
@@ -48,8 +48,8 @@ function boxesOf(value: unknown): Box[] {
     if (list.length > 2 && list.every((one): one is readonly [number, number] => Array.isArray(one) && one.length === 2 && one.every((n) => typeof n === 'number'))) return slices(list as Outline);
     return list.flatMap(boxesOf);
   }
-  const { bottom, left, right, top } = (value ?? {}) as Record<string, number>, { data } = (value ?? {}) as { readonly data?: Picture['data'] };
-  if (data !== undefined) return covered(value as Picture);
+  const { bottom, data, height, left, right, top, width } = (value ?? {}) as Record<string, number>;
+  if (data !== undefined) return [{ left: left!, top: top!, right: left! + width!, bottom: top! + height! }];
   if (![left, top, right, bottom].every((one) => typeof one === 'number' && Number.isFinite(one))) throw new Error('keep takes places of that photo: seen(photo, [left, top, right, bottom]), what cutOut gave, or a list of these.');
   return [{ left: left!, top: top!, right: right!, bottom: bottom! }];
 }
@@ -173,7 +173,9 @@ export interface Badge extends Free { readonly shape?: 'round' | 'label'; /** Sm
 const SMALL_BADGE = 0.5;
 /** One badge for a whole set: its size and its corner as on the others, else smaller there, else as large in another corner. Few photos of a set need more than the first. */
 const SMALL_FIRST = (at?: string): readonly (readonly [least: number, at: string | undefined])[] => [[0.9, at], [0.55, at], [0.9, undefined], [0.55, undefined]];
-export function badge(letters: Letters, photo: Picture, text: string, how: Badge = {}): Picture {
+const isCut = (one: unknown): one is Picture => typeof one === 'object' && one !== null && 'data' in one;
+export function badge(letters: Letters, photo: Picture, text: string, given: Badge = {}): Picture {
+  const { keep } = given, how: Badge = isCut(keep) ? { ...given, keep: covered(keep) } : Array.isArray(keep) && (keep as readonly unknown[]).some(isCut) ? { ...given, keep: (keep as readonly Kept[]).flatMap((one) => (isCut(one) ? covered(one) : [one])) } : given;
   const called = "write(photo, words, {as: 'badge', keep})", desk = deskOf(letters, photo, how, called), words = wordsOf(text, called), offer = offerRows(words, true), isRound = how.shape ? how.shape === 'round' : offer.length > 0;
   if (how.shape !== undefined && how.shape !== 'round' && how.shape !== 'label') throw new Error(`shape is 'round' or 'label', not ${String(how.shape)}.`);
   const plain = (lines: readonly string[]): Row[] => lines.map((one) => ({ cells: [{ text: one, size: 1, weight: 600 }] }));
