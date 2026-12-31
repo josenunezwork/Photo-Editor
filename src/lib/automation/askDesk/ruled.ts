@@ -1,6 +1,7 @@
-/** A picture as whoever works at the desk sees it: whole or one place, with a ruler that counts in the picture's own pixels. */
+/** A picture as whoever works at the desk sees it: whole or one place, with a ruler. It counts in the picture's own pixels, and under front 4 in those of the whole picture as it is shown (seenUnit.ts). */
 import { blank, cut, isEmpty, scaled, sized, whole, within } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
+import { seenEdge, unitOf, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 
 /** The longest side of a view, and of one of several side by side. A small place is enlarged, at most so many times. */
 export const VIEW_EDGE = 1000, BESIDE_EDGE = 720;
@@ -16,6 +17,12 @@ export const timesOf = ({ bottom, left, right, top }: Box, edge: number, most = 
   const by = edge / Math.max(right - left, bottom - top), isAsItIs = by > 1 ? !left && !top && by < 2 : by >= NEARLY && (right - left) * (bottom - top) <= TAKEN_WHOLE;
   return isAsItIs ? 1 : Math.min(most, by);
 };
+/** How large it is shown. Under front 4 a whole picture is as large as its ruler counts, wherever it is shown: a place read off the picture itself is the place on a line. A part of it is enlarged as far as the view goes. */
+export function shownTimes({ height, width }: Pick<Pixels, 'height' | 'width'>, box: Box, edge: number, most = MOST_TIMES, counted: CountedAs = 'own'): number {
+  if (counted === 'own') return timesOf(box, edge, most);
+  const isWhole = !box.left && !box.top && box.right === width && box.bottom === height;
+  return isWhole ? Math.min(1, seenEdge(counted) / Math.max(width, height)) : Math.min(most, edge / Math.max(box.right - box.left, box.bottom - box.top));
+}
 /** See-through places are shown in this green, which no goods have. */
 const CLEAR = [0, 220, 60];
 const DIGITS = ['69996', '26227', '69127', '61216', '99711', '78617', '68696', '71244', '69696', '69716'];
@@ -72,18 +79,18 @@ export function strong(from: Pixels): Pixels {
   if (by > 1) for (let at = 0; at < out.length; at += 4) for (let c = 0; c < 3; c += 1) out[at + c] = (data[at + c]! - middle) * by + 127.5;
   return { width: from.width, height: from.height, data: out };
 }
-/** One view with its ruler in a dark band below and on the right, so that the picture begins at 0, 0 of the view and no width of a band gets into a place that is read off it; `line`: a mask of the same size whose rim is drawn over it; `isStrong`: with its contrast raised; `most`: enlarged so many times at most. */
-export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels, isStrong = false, most = MOST_TIMES): Pixels {
-  const own = cut(from, box), part = onGreen(isStrong ? strong(own) : own), by = timesOf(box, edge, most);
-  const shown = by === 1 ? part : by < 1 ? scaled(part, edge) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) });
+/** One view with its ruler in a dark band below and on the right, so that the picture begins at 0, 0 of the view and no width of a band gets into a place that is read off it; `line`: a mask of the same size whose rim is drawn over it; `isStrong`: with its contrast raised; `most`: enlarged so many times at most; `counted`: what the ruler counts. */
+export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels, isStrong = false, most = MOST_TIMES, counted: CountedAs = 'own'): Pixels {
+  const own = cut(from, box), part = onGreen(isStrong ? strong(own) : own), by = shownTimes(from, box, edge, most, counted), one = unitOf(from, counted);
+  const shown = by === 1 ? part : by < 1 ? scaled(part, Math.round(Math.max(part.width, part.height) * by)) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) });
   if (line) lineOver(shown, line, box);
   const out = blank(shown.width + SIDE, shown.height + BAND), kx = shown.width / part.width, ky = shown.height / part.height;
   for (let at = 0; at < out.data.length; at += 4) out.data.set([40, 40, 40, 255], at);
   for (let y = 0; y < shown.height; y += 1) out.data.set(shown.data.subarray(y * shown.width * 4, (y + 1) * shown.width * 4), y * out.width * 4);
   const tick = (x: number, y: number): void => { if (x < out.width && y < out.height) out.data.set([255, 255, 255, 255], (y * out.width + x) * 4); };
-  const acrossStep = stepFor(part.width), downStep = stepFor(part.height);
-  for (let at = Math.ceil(box.left / acrossStep) * acrossStep; at < box.right; at += acrossStep) { const x = Math.round((at - box.left) * kx); for (let y = 0; y < BAND; y += 1) tick(x, shown.height + y); if (x + 3 + at.toString().length * ADVANCE < out.width) writeNumber(out, at, x + 3, shown.height + 4); }
-  for (let at = Math.ceil(box.top / downStep) * downStep; at < box.bottom; at += downStep) { const y = Math.round((at - box.top) * ky); for (let x = 0; x < SIDE; x += 1) tick(shown.width + x, y); if (y + 3 + 5 * TIMES < out.height) writeNumber(out, at, shown.width + 5, y + 3); }
+  const acrossStep = stepFor(part.width / one), downStep = stepFor(part.height / one);
+  for (let at = Math.ceil(box.left / one / acrossStep) * acrossStep; at * one < box.right; at += acrossStep) { const x = Math.round((at * one - box.left) * kx); for (let y = 0; y < BAND; y += 1) tick(x, shown.height + y); if (x + 3 + at.toString().length * ADVANCE < out.width) writeNumber(out, at, x + 3, shown.height + 4); }
+  for (let at = Math.ceil(box.top / one / downStep) * downStep; at * one < box.bottom; at += downStep) { const y = Math.round((at * one - box.top) * ky); for (let x = 0; x < SIDE; x += 1) tick(shown.width + x, y); if (y + 3 + 5 * TIMES < out.height) writeNumber(out, at, shown.width + 5, y + 3); }
   return out;
 }
 

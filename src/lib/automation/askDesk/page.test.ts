@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 import { toldWrong } from '@/lib/automation/askRoad/wrongIn';
+import { SCOPE_4, TAKES } from '@/lib/automation/programBox/kit/lineFront';
+import { FIRST_4, SECOND } from '@/lib/automation/programBox/kit/lineNames';
 
 import { deskPage, saidAtDesk } from './page';
 
@@ -20,4 +22,12 @@ it('tells the desk a place in the photo\'s own pixels, and names the tools it ha
   const wrong = [{ what: 'missing', say: '', left: 400, top: 400, right: 800, bottom: 800 }] as const, photo = { width: 2560, height: 1920 };
   expect([toldWrong(wrong, photo), toldWrong(wrong, photo, true)]).toEqual(['something missing at seen(photo, [100, 100, 200, 200])', 'something missing at [400, 400, 800, 800]']);
   expect(saidAtDesk('Let `answer({did: \'ask\'})` ask, or `traced(photo, name, seen(photo, points))`; `answer` says so.')).toBe('Let `ask` ask, or `traced(photo, name, points)`; `finish` says so.');
+});
+
+it('names nothing on the page of front 4 that a program of front 4 has not, and no step by its second word', () => {
+  const code = [...at('askDesk/DESK-4.md').matchAll(/`([^`\n]+)`/gu)].map(([, one]) => one!), all = (what: RegExp): string[] => [...new Set(code.flatMap((one) => [...one.matchAll(what)].map(([, name]) => name!)))];
+  const steps = all(/\.([a-zA-Z]+)\(/gu), commands = all(/(?<![.\w])([a-zA-Z]+)\(/gu), told = new Set(Object.keys(TAKES).flatMap((step) => [(FIRST_4 as Readonly<Record<string, string>>)[step] ?? step]));
+  expect(steps.length).toBeGreaterThan(20);
+  expect(steps.filter((name) => !told.has(name) || (name in FIRST_4 && !(name in SECOND)))).toEqual([]);
+  expect(commands.filter((name) => !(SCOPE_4 as readonly string[]).includes(name))).toEqual([]);
 });

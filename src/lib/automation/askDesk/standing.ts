@@ -7,7 +7,10 @@
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import type { Doubt } from '@/lib/automation/askLook/look';
 
+import type { CountedAs } from '@/lib/automation/programBox/seenUnit';
+
 import type { Shown } from './desk';
+import { toldDoubt } from './placeTold';
 import type { Said } from './talk';
 import type { Sign } from './trail';
 
@@ -18,6 +21,8 @@ export interface Standing {
   readonly first: readonly Said[];
   /** The state that stands, whole, and what is said against it; null when there is none. `isTried`: nobody handed it in or looked at it. */
   readonly state: { readonly name: string; readonly shown: Shown; readonly doubts: readonly Doubt[]; readonly isTried?: true } | null;
+  /** What a place counts, for whoever reads this. */
+  readonly counted?: CountedAs;
   readonly tried: string;
   readonly kept: string;
 }
@@ -27,12 +32,12 @@ export const WHY: Readonly<Record<Standing['sign'], string>> = {
 const MOST_PLACES = 3, words = (text: string): Said => ({ is: 'words', text });
 
 /** Pictures and words up to here; what is wanted now comes behind them. */
-export function standingSaid({ first, kept, state, tried }: Standing): readonly Said[] {
+export function standingSaid({ counted = 'own', first, kept, state, tried }: Standing): readonly Said[] {
   const places = (state?.doubts ?? []).filter(({ place }) => place !== null).slice(0, MOST_PLACES), whole = (state?.doubts ?? []).filter(({ place }) => place === null);
   return [
     ...first,
     ...(state ? [words(`${state.isTried ? 'Their last state, which nobody has looked at' : 'The state that stands'}, kept as \`${state.name}\`: ${state.shown.shows}`), { is: 'picture', pixels: state.shown.pixels } as const, ...(whole.length ? [words(`Said against all of it: ${whole.map(({ why }) => why).join(' | ')}`)] : []),
-      ...places.flatMap(({ place, why }): Said[] => [words(`A doubtful place, [${[place!.box.left, place!.box.top, place!.box.right, place!.box.bottom].map(Math.round).join(', ')}], first as it was, then as it is. Said of it: ${why}`), { is: 'picture', pixels: pairOf(place!) }])] : [words('Nothing stands yet that could be handed over.')]),
+      ...places.flatMap(({ place, why }): Said[] => [words(`A doubtful place, ${toldDoubt({ place }, counted)}, first as it was, then as it is. Said of it: ${why}`), { is: 'picture', pixels: pairOf(place!) }])] : [words('Nothing stands yet that could be handed over.')]),
     words(`What was tried, in turn:\n${tried || 'nothing'}\n\nKept on the desk: ${kept}.`),
   ];
 }

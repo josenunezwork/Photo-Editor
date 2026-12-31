@@ -4,6 +4,7 @@
  * So the app opens no other way out of the device for it, and nothing keeps running between two steps.
  */
 import { MOST_DESK_PICTURES, MOST_DESK_WORDS, type ChainPorts, type Pixels } from '@/lib/automation/askChain/types';
+import type { Front } from '@/lib/automation/programBox/programBox';
 import { isRecord } from '@/lib/guards';
 
 import { callsIn, TAKEN_OUT, textIn, type Block, type Said, type Talk, type Tool, type Turn } from './talk';
@@ -97,16 +98,16 @@ export function inWords(turns: readonly Turn[]): { readonly words: string; reado
   return { pictures: kept.map((k) => all[k]!.pixels), words: lines.map((one) => (typeof one === 'string' ? one : kept.includes(one) ? `[picture ${(kept.indexOf(one) + 1).toString()}]` : TAKEN_OUT)).join('\n').trim() };
 }
 
-const pageHere = (page: string): string => `${page.trim()}\n\n---\n\n${HOW}`;
+const pageHere = (page: string, front: Front): string => `${page.trim()}\n\n---\n\n${front === 4 ? HOW.replace('.color(', '.recolor(') : HOW}`;
 /** What stands in the first question, for the person who wants to read it before. */
-export const firstQuestion = (page: string, wish: string): string => `${pageHere(page)}\n\n${FIRST_WORDS}\n${wish}`;
+export const firstQuestion = (page: string, wish: string, front: Front = 3): string => `${pageHere(page, front)}\n\n${FIRST_WORDS}\n${wish}`;
 
-export function talkInWords(ask: ChainPorts['ask']): Talk {
+export function talkInWords(ask: ChainPorts['ask'], front: Front = 3): Talk {
   let count = 0;
   return Object.assign(async ({ model, page, tools, turns }: Parameters<Talk>[0], signal: AbortSignal): ReturnType<Talk> => {
     const { pictures, words: all } = inWords(turns), words = tools.length ? all : all.slice(FIRST_WORDS.length).trim();
     try {
-      const { ms, text, usd } = await ask({ for: 'desk', ...(tools.length ? {} : { isLook: true as const }), model, page: tools.length ? `${pageHere(page)}${alsoHow(tools)}` : page, words, pictures }, signal);
+      const { ms, text, usd } = await ask({ for: 'desk', ...(tools.length ? {} : { isLook: true as const }), model, page: tools.length ? `${pageHere(page, front)}${alsoHow(tools)}` : page, words, pictures }, signal);
       return { blocks: tools.length ? blocksIn(text, `call-${(count += 1).toString()}`) : [{ type: 'text', text }], usd, ms, isCut: false };
     } catch (error) {
       // Too long an answer is no failure of the line: who gave it hears that it was cut.

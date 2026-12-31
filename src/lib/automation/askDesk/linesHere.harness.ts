@@ -4,7 +4,7 @@ import { newMemory } from '@/lib/automation/askRoad/passes';
 import { makeCommands } from '@/lib/automation/programBox/kit/commands';
 import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import type { AskTool } from '@/lib/automation/programBox/kit/photoTools';
-import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type Front, type ProgramBoxGiven, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
 import { Desk, type DeskFiles, type DeskJob, type DeskLeft } from './desk';
 import type { FoundThing } from './found';
@@ -17,16 +17,16 @@ const makeFunction = (async () => undefined).constructor as new (...text: string
 const cover = (place: readonly number[]): Uint8Array => Uint8Array.from({ length: W * H }, (_, p) => (isIn(place, p) ? 255 : 0));
 export const finds = (): FoundThing[] => [LEFT, RIGHT].map((place) => ({ cover: cover(place), box: { left: place[0]!, top: place[1]!, right: place[2]!, bottom: place[3]! }, color: '#000000', partOf: null, isThin: false }));
 /** One program with the commands of the box: what it reads comes from `read`, and the desk hears of each result. */
-export async function runHere(program: string, names: readonly string[], read: (name: string) => ProgramBoxGiven | null | Promise<ProgramBoxGiven | null>, onResult: DeskFiles['onResult'], ask: AskTool = () => Promise.reject(new Error('nobody is asked'))): Promise<{ readonly results: ProgramBoxResult[]; readonly answer: null; readonly printed: string }> {
+export async function runHere(program: string, names: readonly string[], read: (name: string) => ProgramBoxGiven | null | Promise<ProgramBoxGiven | null>, onResult: DeskFiles['onResult'], ask: AskTool = () => Promise.reject(new Error('nobody is asked')), front?: Front): Promise<{ readonly results: ProgramBoxResult[]; readonly answer: null; readonly printed: string }> {
   const results: ProgramBoxResult[] = [], printed: string[] = [];
   const opened = async (name: string): Promise<unknown> => { const given = await read(name); return !given ? null : 'bytes' in given ? new Uint8Array(given.bytes) : { width: given.width, height: given.height, left: 0, top: 0, data: new Uint8ClampedArray(given.data) }; };
-  const { names: usual, namesFor, runLines } = makeCommands({ names, open: null, read: opened, results, print: (line: string) => { printed.push(line); }, advance: null, letters: () => null, ask } as unknown as KitFolder), all = { ...usual, ...await namesFor(program) };
+  const { names: usual, namesFor, runLines } = makeCommands({ names, open: null, read: opened, results, print: (line: string) => { printed.push(line); }, advance: null, letters: () => null, ask } as unknown as KitFolder, front === undefined ? {} : { front }), all = { ...usual, ...await namesFor(program) };
   try { await new makeFunction(...Object.keys(all), `"use strict";{${program}\n}`)(...Object.values(all)); await runLines(); } catch (error) { throw new ProgramBoxError('program', (error as Error).message, null, printed.join('\n')); } finally { for (const one of results) onResult(one); }
   return { results, answer: null, printed: printed.join('\n') };
 }
 /** `now`: the photo as it is; `before`: what stands on the desk already; `things`: what is found in it; `ask`: the app, for what the box cannot do itself. */
-export async function deskWith(now: Pixels = photo(), before?: DeskLeft, { ask, things = finds() }: { readonly ask?: AskTool; readonly things?: readonly FoundThing[] } = {}): Promise<Desk> {
-  const run: DeskJob['run'] = (program, _, { names, onResult, read }) => runHere(program, ['a.jpg', ...names], (name) => (name === 'a.jpg' ? { ...now, data: new Uint8Array(now.data) } : read(name)), onResult, ask), desk = new Desk({ files: ['a.jpg'], run, photo: (name: string) => Promise.resolve(name === 'a.jpg' ? now : null), memory: newMemory(), signal: new AbortController().signal, wish: '', ports: {}, facts: { rim: false, outside: false }, things: () => Promise.resolve(things) } as unknown as DeskJob, before);
+export async function deskWith(now: Pixels = photo(), before?: DeskLeft, { ask, front, things = finds() }: { readonly ask?: AskTool; readonly front?: Front; readonly things?: readonly FoundThing[] } = {}): Promise<Desk> {
+  const run: DeskJob['run'] = (program, _, { names, onResult, read }, its) => runHere(program, ['a.jpg', ...names], (name) => (name === 'a.jpg' ? { ...now, data: new Uint8Array(now.data) } : read(name)), onResult, ask, its), desk = new Desk({ ...(front === undefined ? {} : { front }), files: ['a.jpg'], run, photo: (name: string) => Promise.resolve(name === 'a.jpg' ? now : null), memory: newMemory(), signal: new AbortController().signal, wish: '', ports: {}, facts: { rim: false, outside: false }, things: () => Promise.resolve(things) } as unknown as DeskJob, before);
   await desk.find();
   return desk;
 }
