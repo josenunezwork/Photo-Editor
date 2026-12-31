@@ -169,8 +169,8 @@ function patchTones({ out, tones }: Desk, box: Box, color: string | undefined): 
 }
 
 export interface Badge extends Free { readonly shape?: 'round' | 'label'; /** Small on purpose, and so nearly always the same size: for a whole set. */ readonly small?: boolean }
-/** Of the usual largest size. */
-const SMALL_BADGE = 0.62;
+/** Of the usual largest size: about a ninth of the photo wide. A larger one had no room on two of eight photos and came out in three sizes. */
+const SMALL_BADGE = 0.5;
 /** One badge for a whole set: its size and its corner as on the others, else smaller there, else as large in another corner. Few photos of a set need more than the first. */
 const SMALL_FIRST = (at?: string): readonly (readonly [least: number, at: string | undefined])[] => [[0.9, at], [0.55, at], [0.9, undefined], [0.55, undefined]];
 export function badge(letters: Letters, photo: Picture, text: string, how: Badge = {}): Picture {
