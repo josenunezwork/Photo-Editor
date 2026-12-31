@@ -77,7 +77,22 @@ At the desk, outside of the app: the cable away and 4:5 in 18.9 s for $0.03 (see
 - **A true small fault is mended once.** What is left of it then goes out named. When a mend changed nothing but the named places, and these are small, only they are looked at again.
 - **What stays keeps its own border.** The part that is named is settled by the colors on both sides, so a rough outline is enough: the strip of old navy under a zip pull and the green band round the coffee came from there, not from the eye. It is moved only where the two sides differ in hue; a cream wick on a cream candle stays as it was named. Between a thing that goes and one that stays, the seam strip goes along.
 - **What stays can be named by its color:** leather and brass on a navy bag, a beige blanket on a green sofa, the wood in front of it. Red to green tells more than yellow to blue, for sun and sky move only the second. A white print is told in each pixel, as before. And a found thing that holds other stuff says so beside its number, with the call that leaves it as it is.
-- **An old color looks duller beside a new one.** Two eyes and a person took untouched coffee for grayer. The close look is told how much of a place is the very same as in the photo, pixel for pixel.
+- **An old color looks duller beside a new one.** Two looks took untouched coffee for grayer. The close look is told how much of a place is the very same as in the photo, pixel for pixel.
 - **With a key, whoever looks thinks as little as in every other look.** Those questions went out with the effort of a leading step; an eye took 8 seconds in place of 4.
+- **Other stuff has a border.** What is told by its color must also end somewhere: along its border the photo changes, in light or in hue. A blanket, leather and brass do so on most of it; sun on a sofa and the glow of a wooden table on a mug fade out, and belong to the thing. Without this a mug kept a brown patch and a sofa its sunny places. And a color that was named does not wander toward the thing's own.
+- **A box around what has a number is that number.** Asked for the sofa, the model wrote no number but a box and the sofa's color, four times of four, once 60 pixels off. A search from the color brought back a piece. Now the numbered parts of that color in that box are taken together, with the slivers between them from their whole. The desk and a line find alike.
+
+Measured in the Mac app with a key, seconds from Send, seen / checked. The builds differ, so these are single runs, not a middle of three; the load of the Mac was between 25 and 100.
+
+| Request | round before | this round, each run | what held it up |
+|---|---|---|---|
+| candle dark red, first of the session | 5.2 / 78.1 | 4.3 / 9.8, 7.2 / 13.5, 4.5 / 13.5, 5.0 / 13.2, 4.6 / 14.0 | nothing; before, extra rounds after faults that were named, and no cold start |
+| the same once more | 2.7 / 10.0 | 2.5 / 8.2, 2.7 / 35.8 | the wick was bitten, mended since |
+| backpack burgundy, leather stays | 3.3 / 41.9 | 3.7 / 7.5, 4.4 / 21.8, 4.4 / 16.2 | blue specks, mended since; a sliver of navy at the zip, still open |
+| mug mustard, coffee stays | 12.2 / 121.4 | 6.2 / 55.7, 4.4 / 97.9 | the border of the coffee; not run since the last change |
+| sofa rust red | broke off | not done in 80 s | a box that brought back a piece; not run since the last change |
+| one cap of three away | 169 checked | not run | the money for the trial was spent |
+
+The last two changes, border and box, were run on the programs the model had written, not with the model: sofa three of three clean, mug whole with its coffee, backpack clean but for that sliver.
 
 **Not taken:** the opened question ("what do you see there?") found 18 of 20 faults, but believed 8 of 20 that were not there. Haiku in place of Sonnet saw 9 of 20.
