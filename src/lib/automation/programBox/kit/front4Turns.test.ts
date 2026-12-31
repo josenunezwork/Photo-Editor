@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { KEPT_LIST } from '@/lib/automation/programBox/keptNames';
 
 import type { KitResult } from './folder';
-import { at, made, named, names, ran, shelfOf, type One, type Start } from './lines.harness';
+import { at, isGreen, made, named, names, ran, shelfOf, type One, type Start } from './lines.harness';
 import { fill, type Picture } from './pictures';
 import { TABLE_FILE } from './setPlan';
 
@@ -46,6 +46,14 @@ describe('nobody has to write await', () => {
   it('found[1] in px is the thing where a picture is wanted, and its mask where a mask is', async () => {
     expect(await printed('console.log(px.averageColor(found[1]), px.count(found[1]), px.averageColor(photo, found[2]), found[1].mask.box.right);')).toContain('#2846aa 9600 #aa3228 140');
   });
+  it('px.invert of a thing is all but that thing, and of a whole photo its negative', async () => {
+    const [ground] = await made("open(px.composite(photo, '#00ff00', px.invert(found[1]))).save('a.png');", [], FOUR) as [One];
+    expect([at(ground, 100, 100), at(ground, 20, 20)]).toEqual([[40, 70, 170], [0, 255, 0]]);
+    const [negative] = await made("open(px.invert(photo)).save('b.png');", [], FOUR) as [One];
+    expect(at(negative, 20, 20)).toEqual([55, 55, 59]);
+    const all = await made("keep('whole', photo); keep('blue', found[1]); open(px.composite(px.invert(kept('whole')), '#00ff00', px.invert(kept('blue')))).save('c.png');", [], SHELF), both = all.find((one) => one.name === 'c.png') as One;
+    expect([at(both, 100, 100), at(both, 20, 20)]).toEqual([[215, 185, 85], [0, 255, 0]]);
+  });
   it('whoever asks a line for its numbers at once hears how it is written', async () => {
     await expect(made('console.log(found[1].facts.color);', [], FOUR)).rejects.toThrow('Reading takes a moment: write “(await found[1].facts).color”.');
     await expect(made('const a = px.blur(photos[0], 3); console.log(a.width);', [], FOUR)).rejects.toThrow('write “await px.blur(…)”');
@@ -53,6 +61,22 @@ describe('nobody has to write await', () => {
   it('a name that nothing is kept under is said when it is asked for, and not before', async () => {
     await expect(made("if (false) kept('nothing').data; photo.light(0.2).save('a.png');", [], SHELF)).resolves.toHaveLength(1);
     await expect(made("px.blur(kept('nothing'), 2);", [], SHELF)).rejects.toThrow('Nothing is kept as “nothing”');
+  });
+  it('what this very program has kept is there at once, too, and goes on as the line it was', async () => {
+    expect(await printed("keep('m', px.soften(await found[1].mask)); const lit = await found[1].light(0.3); keep('lit', lit); keep('n', [1, 2]); console.log(kept('m').width, kept('m').box.right > 139, kept('lit').height, kept('n')[1]);", SHELF)).toContain('320 true 240 2');
+    const all = await made("const lit = await found[1].light(0.3); keep('lit', lit); kept('lit').recolor('#00aa00').save('a.png');", [], SHELF), one = all.find(({ name }: One) => name === 'a.png') as One;
+    expect(isGreen(at(one, 100, 100))).toBe(true);
+    expect(at(one, 20, 20)).toEqual([200, 200, 196]);
+  });
+  it('keep of several lines in one says how they are kept, and numbers on their way are waited for', async () => {
+    await expect(made("keep('cuts', {a: found[1], b: found[2]});", [], SHELF)).rejects.toThrow('keep: “cuts” holds several things, and each is kept under a name of its own: for (const [name, one] of Object.entries(all)) keep(name, one).');
+    const all = await made("keep('n', {of: px.averageColor(photo.light(0.2)), b: 3});", [], SHELF), file = all.find(({ name }: One) => name?.includes('n~')) as One;
+    expect(JSON.parse(new TextDecoder().decode(file.bytes))).toMatchObject({ is: 'value', value: { b: 3 } });
+    expect(new TextDecoder().decode(file.bytes)).toMatch(/"of":(?!\{\})/u);
+  });
+  it('a place that was named and never used is no fault of a program that did something else', async () => {
+    expect(names(await made("const area = photo.only([10, 10, 50, 50]); keep('b', await photo.light(0.2));", [], SHELF)).some((name) => name.includes('b~'))).toBe(true);
+    await expect(made('photo.only([10, 10, 50, 50]);', [], FOUR)).rejects.toThrow('does nothing with it');
   });
   it('under front 3 all of it is as it was', async () => {
     const files = shelfOf(await made(RESULT, [], { ...SHELF, front: 3 }));
@@ -136,6 +160,16 @@ describe('numbers and words where a thing goes', () => {
     near(at(set!, 4, 4), [176, 176, 172], 1);
   });
   const placed = async (how: string): Promise<readonly number[]> => around(lone(await made(`found[1].background('#ffffff', {shadow: false, ${how}}).save('a.png')`, [], FOUR)), isBlue);
+  it('three numbers are a color wherever a step takes one, and no color is taken for another in silence', async () => {
+    const [ground] = await made('found[1].background([200, 30, 30]);', [], FOUR) as [One];
+    expect(at(ground, 5, 5)).toEqual([200, 30, 30]);
+    const [rim] = await made('found[1].outline(px.hex(px.averageColor(found[2])), 6);', [], FOUR) as [One];
+    expect(at(rim, 57, 100)).toEqual([170, 50, 40]);
+    const [both] = await made('together([found[1], found[2]], {ground: [200, 30, 30]});', [], FOUR) as [One];
+    expect(at(both, 5, 5)).toEqual([200, 30, 30]);
+    await expect(made('found[1].glow([1, 2], 8);', [], FOUR)).rejects.toThrow('1,2');
+    expect((await ran('photo.text([1, 2, 3], {keep: []});', [], FOUR)).said()?.say).toContain('1 2 3');
+  });
   it('background takes a corner word, a spot as seen, and shares', async () => {
     const middle = ([left, , right]: readonly number[]): number => (left! + right!) / 2, corner = await placed("size: [400, 200], fills: 0.5, at: 'bottom right'"), low = await placed("size: [400, 200], fills: 0.5, at: 'bottom'"), spot = await placed('size: [400, 200], fills: 0.5, at: [100, 180]'), share = await placed('size: [400, 200], fills: 0.5, at: [0.25, 0.9]');
     expect([corner[2]! > 350, corner[2]! <= 400, corner[3]! > 180, corner[3]! <= 200]).toEqual([true, true, true, true]);

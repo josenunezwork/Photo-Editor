@@ -82,9 +82,9 @@ export function patient(command: Command, called: string, awaited: Awaiting, slo
   return itself;
 }
 
-/** Of the deep floor: what takes masks alone, what takes one first, and what takes a second picture. In every other place behind the first one a mask is meant. */
+/** Of the deep floor: what takes masks alone, what takes one first (`invert` of a whole photo is still its negative, for that one has no mask), and what takes a second picture. In every other place behind the first one a mask is meant. */
 const ALL_COVERS: ReadonlySet<string> = new Set(['union', 'intersect', 'subtract']);
-const FIRST_COVER: ReadonlySet<string> = new Set(['bounds', 'count', 'coverage', 'components', 'grow', 'shrink', 'soften', 'close', 'fillHoles', 'biggest', 'centroid', 'symmetry', 'longAxis']);
+const FIRST_COVER: ReadonlySet<string> = new Set(['bounds', 'count', 'coverage', 'components', 'grow', 'shrink', 'soften', 'close', 'fillHoles', 'biggest', 'centroid', 'symmetry', 'longAxis', 'invert']);
 const SECOND_PICTURE: ReadonlySet<string> = new Set(['composite', 'multiply', 'screen', 'difference', 'same', 'alike', 'joinDetail', 'warp', 'unwarp']);
 const slotIn = (first: string) => (at: number): Slot => (ALL_COVERS.has(first) || (at === 0 ? FIRST_COVER.has(first) : !(at === 1 && SECOND_PICTURE.has(first)) && first !== 'multiply' && first !== 'screen') ? 'cover' : 'picture');
 /** How far a rim fades out where nobody says it: what `feather()` of a line has, in the pixels of the mask. */
@@ -102,6 +102,10 @@ export function patientPixels(kit: PixelKit, awaited: Awaiting): PixelKit {
 
 /** What a step was given may be on its way still: a promise that is no line. */
 const isAway = (value: unknown): boolean => isObject(value) && !(value instanceof Found) && !isLine(value) && !THERE.has(value) && !(value instanceof Mask) && !ArrayBuffer.isView(value) && typeof (value as { readonly then?: unknown }).then === 'function';
+/** Steps whose first word is a color, and options that hold one: there three numbers are one, as `px` gives and takes them. */
+export const COLOR_FIRST: ReadonlySet<string> = new Set(['color', 'ground', 'outline', 'glow', 'part']);
+const COLORS: ReadonlySet<string> = new Set(['color', 'ground']), BYTE = 255;
+export const inHex = (value: unknown): unknown => (Array.isArray(value) && value.length === 3 && value.every((one) => typeof one === 'number' && one >= 0 && one <= BYTE) ? `#${(value as number[]).map((one) => Math.round(one).toString(16).padStart(2, '0')).join('')}` : value);
 /** For a step of a line: what is there already stands in place of its promise, and a color is its text. Lines stay lines, for a step knows more of them. */
 export function atOnce(value: unknown, deep = 1): unknown {
   if (!isObject(value) || ArrayBuffer.isView(value) || value instanceof Mask || value instanceof Found || isLine(value)) return value;
@@ -110,7 +114,7 @@ export function atOnce(value: unknown, deep = 1): unknown {
   if (there) return there.cover();
   if (!deep || 'data' in value || (!Array.isArray(value) && !isPlain(value))) return value;
   if (Array.isArray(value)) { const all = value.map((one) => atOnce(one, deep - 1)); return all.some((one, n) => one !== value[n]) ? all : value; }
-  const all = Object.entries(value).map(([name, one]) => [name, atOnce(one, deep - 1)] as const);
+  const all = Object.entries(value).map(([name, one]) => [name, atOnce(COLORS.has(name) ? inHex(one) : one, deep - 1)] as const);
   return all.some(([name, one]) => one !== (value as Record<string, unknown>)[name]) ? Object.fromEntries(all) : value;
 }
 export const isOnItsWay = (value: unknown): boolean => isAway(value) || (Array.isArray(value) ? value.some(isAway) : isObject(value) && isPlain(value) && !('data' in value) && Object.values(value).some(isAway));

@@ -11,7 +11,7 @@ import { enlargeWithDetail } from './enlarge';
 import { MOST_ENLARGED, PLAIN_ENLARGED } from './setting';
 import { asCover, asPicture, isCoverGrid, isPictureGrid } from './grids';
 import { besideOne, Found, foundIn, type ToldAs } from './found';
-import { arrived, atOnce, isOnItsWay, isThere, ownOf, soon, type Slot } from './lineLater';
+import { arrived, atOnce, COLOR_FIRST, inHex, isOnItsWay, isThere, ownOf, soon, type Slot } from './lineLater';
 import type { FinishOf } from './finish';
 import type { FlatHow } from './flat';
 import { leavesAt, type Moved, type MoveHow } from './moved';
@@ -63,7 +63,7 @@ type Call<T> = (...given: never[]) => T;
 /** The commands that a line calls, by the names a program has for them. */
 export interface ChainCommands {
   /** Where one program follows the other: what stays for the next one. `leavesRefused`: a line that refuses leaves what it had before. */
-  readonly shelf?: { readonly keep: (name: string, value: unknown, line?: string, savedAs?: string) => void; readonly kept: (name: string) => Promise<unknown>; readonly memory: LineMemory; readonly leavesRefused: boolean };
+  readonly shelf?: { readonly keep: (name: string, value: unknown, line?: string, savedAs?: string) => void; readonly kept: (name: string) => Promise<unknown>; readonly keptHere: (name: string) => unknown; readonly memory: LineMemory; readonly leavesRefused: boolean };
   /** At the desk (askDesk/desk.ts): what stands in a box or at a spot. */
   readonly desk?: { readonly findAt: (photo: Picture, place: readonly number[], color: string | null, told?: ToldAs) => Promise<Mask> };
   readonly files: { readonly photos: readonly string[] };
@@ -99,7 +99,7 @@ interface Source { /** The program opened a picture of its own. */ readonly isOp
 /** What the lines of one program have in common. `printed`: files that some line prints on a photo, a logo mostly. They are no photos of the wish. */
 /** The line with its steps, in a box of its own: a line that a promise gives back is worked out at once. Or why the photo is left as it is. */
 type Later = { readonly line: Work } | { readonly left: string };
-interface Shop { /** The front that the program is written in. */ readonly front: Front; /** The photo in which the found things stand, where that is known, and the box around the thing of a photo of a set, as a place on its line. */ readonly knows: { numbered: string | null; boxOf: (name: string) => readonly number[] | null; /** What one thing is known by, however often a program names it: its number, or its own line. */ keyOf: (one: unknown) => unknown }; /** What a place and a length on a line count in. */ readonly unit: CountedAs; /** Lines that are worked out by themselves at the end. */ counted: ReadonlySet<Work>; /** Whatever is a picture, and what is wrong with it. */ readonly pictured: (value: unknown) => Promise<Made>; /** Names that the program calls and no step has. */ strange: readonly string[]; /** What was worked out before. */ readonly memory: LineMemory | null; readonly kit: ChainCommands; readonly all: Work[]; readonly printed: Set<string>; /** What a line had before it refused stays for the next program; gives back the refusal with that said. */ readonly leaveRefused: (had: State | undefined, words: string) => string }
+interface Shop { /** The front that the program is written in. */ readonly front: Front; /** The photo in which the found things stand, where that is known, and the box around the thing of a photo of a set, as a place on its line. */ readonly knows: { numbered: string | null; boxOf: (name: string) => readonly number[] | null; /** What one thing is known by, however often a program names it: its number, or its own line. */ keyOf: (one: unknown) => unknown }; /** What a place and a length on a line count in. */ readonly unit: CountedAs; /** Lines that are worked out by themselves at the end. */ counted: ReadonlySet<Work>; /** Whatever is a picture, and what is wrong with it. */ readonly pictured: (value: unknown) => Promise<Made>; /** Names that the program calls and no step has. */ strange: readonly string[]; /** What was worked out before. */ readonly memory: LineMemory | null; readonly kit: ChainCommands; readonly all: Work[]; readonly printed: Set<string>; /** What a line had before it refused stays for the next program; gives back the refusal with that said. */ readonly leaveRefused: (had: State | undefined, words: string) => string; /** Whether the program has kept something. */ readonly hasKept: () => boolean }
 
 /** Behind a step of one's own that gave another picture. */
 const LOST = "own gave a picture of another size, or a layer is bent, and nobody knows where the places, finds and masks of the photo lie in it. With the kit's cut, resize, turn and change in it they go along: photo.own((p) => cut(p, {left, top, right, bottom})). Else begin a new line with that picture, where places are its own, as it is seen with its longer side 640: open(await photo.own(…)).find('the mug', [left, top, right, bottom]).";
@@ -757,11 +757,11 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     return shadow && thing ? [reflection, thing].reduce<Picture>((under, over) => (over ? laidAt(under, over) : under), ground ?? blankPicture(state.photo.width, state.photo.height)) : null;
   }
   outline(color: string | { readonly color?: string; readonly width?: number } = '#ffffff', width = 8): Work {
-    const how = typeof color === 'string' ? { color, width } : { color: '#ffffff', width, ...color };
+    const how = typeof color === 'string' || Array.isArray(color) ? { color: String(color), width } : { color: '#ffffff', width, ...color };
     return this.below('outline', (called) => `${called} has a rim now, ${how.color}`, (over, state) => call(this.#shop.kit.px.outline as unknown as Call<Picture>, over, { color: how.color, width: this.inPixels(state, how.width) }));
   }
   glow(color: string | { readonly color?: string; readonly size?: number } = '#ffffff', size = 24): Work {
-    const how = typeof color === 'string' ? { color, size } : { color: '#ffffff', size, ...color };
+    const how = typeof color === 'string' || Array.isArray(color) ? { color: String(color), size } : { color: '#ffffff', size, ...color };
     return this.below('glow', (called) => `${called} glows now, ${how.color}`, (over, state) => call(this.#shop.kit.px.glow as unknown as Call<Picture>, over, { color: how.color, size: this.inPixels(state, how.size) }));
   }
   shadow(given: ShadowHow | number = {}): Work {
@@ -1060,7 +1060,11 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
         }
         const { on, said } = state, own = steps.map(({ note }) => note.words).filter(Boolean).at(-1), cutOff = isThing(on) ? on.cutOff ?? [] : [];
         // A file saved under another name, or as another kind of file, is a wish of its own.
-        if (!said.length && !source.isMade && !(names.size && steps.every(({ note }) => !note.isWhere && !note.isOffered))) throw new Error(inWordsOf(shop.front, "This line looks for something and does nothing with it. Go on with .color('#2f6b46'), .ground('#f2f2f0'), .away(), .light(0.4) or another step."));
+        if (!said.length && !source.isMade && !(names.size && steps.every(({ note }) => !note.isWhere && !note.isOffered))) {
+          // A place that was named and not used is no fault of a program that did something else.
+          if (shop.front === 4 && !names.size && (shop.hasKept() || last.some((one) => !some.includes(one) && makes(one)))) continue;
+          throw new Error(inWordsOf(shop.front, "This line looks for something and does nothing with it. Go on with .color('#2f6b46'), .ground('#f2f2f0'), .away(), .light(0.4) or another step."));
+        }
         if (!isSaved) save(state, names.size === 1 && some.length > 1 && lastSave?.note.names?.length ? lastSave.note.names : [null], source, shop.memory && shop.front === 4 ? await keyOfStep(steps.at(-1)!) : null);
         const words = own ?? [...said, ...(cutOff.length ? [`The photo cuts it off at the ${cutOff.join(' and the ')}, so it stays at that edge.`] : [])].join(' ');
         if (words) say(words, own !== undefined);
@@ -1070,16 +1074,16 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
 }
 /** What a step was given: a place that was read already as it was read, and under front 4 a box that code has measured as the place it is. */
 const asPlace = (box: Box, of: Picture | Mask): Mask => { const mask = maskOf(of instanceof Mask ? of.picture : of, [box.left, box.top, box.right, box.bottom]), from = froms.get(of); if (from) froms.set(mask, from); return mask; };
-const asGiven = (front: Front, all: readonly unknown[]): unknown[] => (front === 3 ? all.map(asRead) : all.map((one) => handedOver(asRead(atOnce(one)), asPlace)));
+const asGiven = (front: Front, step: string, all: readonly unknown[]): unknown[] => (front === 3 ? all.map(asRead) : all.map((one, n) => handedOver(asRead(atOnce(n === 0 && COLOR_FIRST.has(step) ? inHex(one) : one)), asPlace)));
 /** Under front 4: whether something that a step was given is still being made. What `add` lays on a photo and what `own` gives back they wait for themselves. */
 const mustWait = (step: string, given: readonly unknown[]): boolean => step !== 'save' && step !== 'say' && given.some((one, n) => (n || step !== 'add') && isOnItsWay(one));
 for (const [step, takes] of Object.entries(TAKEN)) {
   const own = Work.prototype as unknown as Record<string, (...given: unknown[]) => Work>, made = own[step]!;
-  own[step] = function checked(this: Work, ...all: unknown[]): Work { const front = Work.frontOf(this), given = asGiven(front, all); const { trial = [], ...told } = takes, more = front === 4 ? MORE_4[step as keyof typeof MORE_4] ?? [] : []; return spoken(front, () => { checkGiven(step, { ...told, trial: [...trial, ...more] }, given); return front === 4 && mustWait(step, given) ? this.whenThere(step, given) : made.apply(this, given).madeBy([stepWord(front, step), ...given], this); }); };
+  own[step] = function checked(this: Work, ...all: unknown[]): Work { const front = Work.frontOf(this), given = asGiven(front, step, all); const { trial = [], ...told } = takes, more = front === 4 ? MORE_4[step as keyof typeof MORE_4] ?? [] : []; return spoken(front, () => { checkGiven(step, { ...told, trial: [...trial, ...more] }, given); return front === 4 && mustWait(step, given) ? this.whenThere(step, given) : made.apply(this, given).madeBy([stepWord(front, step), ...given], this); }); };
 }
 // What front 3 has no step for it answers as before, also with a step of front 4 on this very line.
 for (const [step, takes] of Object.entries(TAKES_4)) {
-  const own = Work.prototype as unknown as Record<string, (...given: unknown[]) => Work>, made = own[step]!, checked = function checked(this: Work, ...all: unknown[]): Work { const given = asGiven(4, all); return spoken(4, () => { checkGiven(step, takes, given); return mustWait(step, given) ? this.whenThere(step, given) : made.apply(this, given).madeBy([step, ...given], this); }); };
+  const own = Work.prototype as unknown as Record<string, (...given: unknown[]) => Work>, made = own[step]!, checked = function checked(this: Work, ...all: unknown[]): Work { const given = asGiven(4, step, all); return spoken(4, () => { checkGiven(step, takes, given); return mustWait(step, given) ? this.whenThere(step, given) : made.apply(this, given).madeBy([step, ...given], this); }); };
   Object.defineProperty(Work.prototype, step, { configurable: true, get(this: Work) { if (Work.frontOf(this) === 3) throw noStep(step, 3); return checked; } });
 }
 for (const [second, first] of Object.entries(SECOND_4)) Object.defineProperty(Work.prototype, second, { configurable: true, get(this: Work) { if (Work.frontOf(this) === 3) throw noStep(second, 3); return (this as unknown as Record<string, unknown>)[first]; } });
@@ -1138,12 +1142,14 @@ export interface ForLayers { /** From here on it belongs to the layered file and
 export interface Chains { readonly forLayers: ForLayers; /** At the desk: what stays, and how a find goes on as a line. */ readonly desk: { readonly keep: (name: string, value: unknown, /** The file it is saved as, for the owner. */ savedAs?: string) => Promise<void> | undefined; readonly kept: (name: string) => Work; /** Whether the program has put this very one under a name. */ readonly hasName: (made: unknown) => boolean; readonly lineFrom: (found: Found) => Work; readonly goesOn: (found: Found, step: readonly unknown[], says: string, work: () => Promise<Picture>) => Work }; /** What else this program is given: `photo` read already, where it hands it to a command. */ readonly before: (program: string) => Promise<{ readonly photo?: Picture }>; readonly names: Omit<Names<Work>, 'layers'> & Pick<TrialNames<Work>, 'together'>; /** What a set verb leaves to the host, asked when the program has ended. */ readonly noted: () => Promise<SetPlan | null>; /** Runs what was written; what it did is told as one sentence for each photo. `hasSaved`: the program's own code saved something. `back`: what the program returned, where that counts; true: it was a line, and is dealt with. */ readonly end: (hasSaved: () => boolean, back?: unknown) => Promise<boolean> }
 /** What the steps of a find know themselves, besides `keep` (found.ts). */
 const OWN_OPTIONS: Readonly<Record<string, readonly string[]>> = { color: ['finish'], away: [], ground: ['on'] };
+/** A list or an object of lines and finds: none of them can be kept in it. */
+const holdsThings = (value: unknown): boolean => typeof value === 'object' && value !== null && !(value instanceof Work) && (Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype) && Object.values(value).some((one) => one instanceof Work || one instanceof Found);
 /** What is kept has to be read first: whoever takes a line for its picture hears that. */
-const toWaitFor = (line: Work, called: string, there?: () => object): Work => new Proxy(line, { ...(there ? { ownKeys: () => Reflect.ownKeys(there()), getOwnPropertyDescriptor: (_: Work, name: PropertyKey) => { const one = Object.getOwnPropertyDescriptor(there(), name); return one && { ...one, configurable: true }; } } : {}), get(target, name) { if (there && !(name in target) && name in there()) return ownOf(there(), name); const own = Reflect.get(target, name, target) as unknown; if (own === undefined && typeof name === 'string' && !(name in target) && name !== 'toJSON') throw new Error(`Reading takes a moment: write “await ${called}”.`); return typeof own === 'function' ? (own as (...given: unknown[]) => unknown).bind(target) : own; } });
+const toWaitFor = (line: Work, called: string, there?: () => object, isNowhere?: unknown): Work => new Proxy(line, { ...(there ? { ownKeys: () => Reflect.ownKeys(there()), getOwnPropertyDescriptor: (_: Work, name: PropertyKey) => { const one = Object.getOwnPropertyDescriptor(there(), name); return one && { ...one, configurable: true }; } } : {}), get(target, name) { if (there && !(name in target) && name in there()) return ownOf(there(), name); const own = Reflect.get(target, name, target) as unknown; if (own === undefined && typeof name === 'string' && !(name in target) && name !== 'toJSON') throw isNowhere ?? new Error(`Reading takes a moment: write “await ${called}”.`); return typeof own === 'function' ? (own as (...given: unknown[]) => unknown).bind(target) : own; } });
 /** `saveAs`: the name of what came out when the line gives none, where it is not the photo's own with “-new”. */
 export function photoChains(given: ChainCommands, say: (sentence: string, isOwn: boolean) => void, saveAs: string | null = null, front: Front = 3, unit: CountedAs = front === 4 ? 4 : given.desk ? 'own' : 3): Chains {
   // Under front 3 `seen` still guesses that a number far outside is one of the photo's own pixels; a recipe runs on many photos, and there no guess holds.
-  const kit: ChainCommands = front === 4 || unit === 'recipe 3' ? { ...given, seen: strictly(unit) as unknown as ChainCommands['seen'] } : given, { desk, shelf } = kit, memory = shelf?.memory ?? null, shop: Shop = { kit, front, unit, knows: { numbered: null, boxOf: () => null, keyOf: (one) => (one instanceof Work ? asNumber.get(one) ?? one : one) }, leaveRefused: (had, words) => (shelf?.leavesRefused && had && (had.on || had.said.length) && !words.includes(REFUSED_KEPT) ? (put('refused', had, null), `${words} ${REFUSED_KEPT}`) : words), counted: new Set(), strange: [], pictured: async (value) => { const own = typeof value === 'string' ? byName(value) : pictureOf(value); if (own) return own; const plain: unknown = await value, came = typeof plain === 'string' && plain !== value ? byName(plain) : pictureOf(plain); if (!came) throw new Error(`Here a picture is wanted: a line, what \`await\` gives of one, the name of a file, or pixels of your own, {width, height, data} with four bytes a pixel; and it is ${typeof plain === 'object' ? 'something else' : String(plain)}.`); return came; }, all: [], printed: new Set(), memory }, { photos } = kit.files, files = new Map<string, Promise<Picture>>();
+  const kit: ChainCommands = front === 4 || unit === 'recipe 3' ? { ...given, seen: strictly(unit) as unknown as ChainCommands['seen'] } : given, { desk, shelf } = kit, memory = shelf?.memory ?? null, shop: Shop = { kit, front, unit, knows: { numbered: null, boxOf: () => null, keyOf: (one) => (one instanceof Work ? asNumber.get(one) ?? one : one) }, leaveRefused: (had, words) => (shelf?.leavesRefused && had && (had.on || had.said.length) && !words.includes(REFUSED_KEPT) ? (put('refused', had, null), `${words} ${REFUSED_KEPT}`) : words), counted: new Set(), strange: [], hasKept: () => isKept, pictured: async (value) => { const own = typeof value === 'string' ? byName(value) : pictureOf(value); if (own) return own; const plain: unknown = await value, came = typeof plain === 'string' && plain !== value ? byName(plain) : pictureOf(plain); if (!came) throw new Error(`Here a picture is wanted: a line, what \`await\` gives of one, the name of a file, or pixels of your own, {width, height, data} with four bytes a pixel; and it is ${typeof plain === 'object' ? 'something else' : String(plain)}.`); return came; }, all: [], printed: new Set(), memory }, { photos } = kit.files, files = new Map<string, Promise<Picture>>();
   const hasFile = (name: string): boolean => photos.includes(name) || (Array.isArray(kit.files) && (kit.files as readonly unknown[]).includes(name));
   const read = (name: string): Promise<Picture> => { const known = files.get(name) ?? call(kit.readPicture, name); files.set(name, known); return known; };
   const savedAs = (name: string, before = shop.all.length): Promise<Made> | null => shop.all.slice(0, before).filter((one) => one.saves(name)).at(-1)?.pictured(false) ?? null;
@@ -1173,33 +1179,37 @@ export function photoChains(given: ChainCommands, say: (sentence: string, isOwn:
     ...kit.set, say: (words) => { say(words, true); }, names: photos, counted: unit, lighter: (picture, by) => call(kit.fixLight, picture, { by }),
     lineOf: (name, value) => (value instanceof Work ? value : new Work(shop, { name: () => name, open: async () => (await shop.pictured(value)).photo, isMade: true }).goOn()),
   }) : null;
-  let isIdle = false, isReturned = false, tail: Promise<void> = Promise.resolve();
+  let isIdle = false, isReturned = false, isKept = false, tail: Promise<void> = Promise.resolve();
   /** Lines that were kept in this program, and what is still being worked out for it. */
   const lines = new Map<string, Work>(), leaving: Promise<void>[] = [];
   /** What was kept before and is named in this program of front 4: it is read ahead, so that code has it at once. `on`: what its line is for. */
-  const ahead = new Map<string, { readonly value: unknown; readonly on: Mask | null }>(), marks = new Map<number, Mask>();
+  const ahead = new Map<string, { readonly value: unknown; readonly on: Mask | null }>(), marks = new Map<number, Mask>(), nowhere = new Map<string, unknown>();
   const readAhead = async (program: string): Promise<void> => {
     for (const name of shelf ? keptIn(program) : []) try {
       const value = await shelf!.kept(name), key = isPicture(value) ? lineOf.get(value) : undefined, on = key === undefined ? null : (await memory!.get(key, value as Picture))?.on;
       ahead.set(plainName(name), { value, on: on && isPicture(value) ? maskOf(value, on) : null });
-    } catch { /* Nothing is kept under that name: said when the program asks for it. */ }
+    } catch (error) { nowhere.set(plainName(name), error); /* Said when the program asks for it, for by then it may have kept something there. */ }
     if (found?.length) for (const n of marksIn(program)) try { if (n <= found.length) marks.set(n, await offered(n).mask); } catch { /* Said there, too. */ }
   };
   const named = new WeakSet<object>(), hasName = (made: unknown): boolean => typeof made === 'object' && made !== null && named.has(made);
   /** With the key by which the next program finds it; where nobody can say how it came about, by what it holds. */
   const put = (name: string, state: State, key: string | null, savedAs?: string): void => { const own = key ?? stateKey(state); shelf!.keep(name, state.photo, own, savedAs); memory!.beside(own, state); };
   const keep = (name: string, value: unknown, savedAs?: string): Promise<void> | undefined => {
+    isKept = true;
     if (typeof value === 'object' && value !== null) named.add(value);
     if (value instanceof String) return keep(name, value.valueOf(), savedAs);
     if (front === 4 && savedAs === undefined && plainName(name).toLowerCase() === 'refused') throw new Error("keep: “refused” is the kit's own name, for what a line had before it was refused. Take another one: keep('result', …).");
+    if (front === 4 && holdsThings(value)) throw new Error(`keep: “${name}” holds several things, and each is kept under a name of its own: for (const [name, one] of Object.entries(all)) keep(name, one). A number, a text, or a list or an object of these is kept as one.`);
     const plain = savedAs === undefined ? plainName(name) : savedName(savedAs), line = value instanceof Work ? value : value instanceof Found ? lineFrom(value) : null, was = typeof value === 'object' && value !== null ? states.get(value) : undefined;
-    ahead.delete(plain);
+    ahead.delete(plain); nowhere.delete(plain);
     const after = (work: () => Promise<void>): Promise<void> => { tail = tail.catch(() => undefined).then(work); tail.catch(() => undefined); leaving.push(tail); return tail; };
     if (!line) {
       lines.delete(plain);
       // Not waited for yet, `keep('a', recolor(photo, found[1], …))`: it is kept when it is there.
-      if (value instanceof Promise) return after(async () => { const one = await (value as Promise<unknown>); const more = lines.has(plain) ? undefined : keep(plain, one, savedAs); if (more) leaving.push(more); });
+      if (value instanceof Promise || (front === 4 && isOnItsWay(value))) return after(async () => { const one = value instanceof Promise ? await (value as Promise<unknown>) : await arrived(value); const more = lines.has(plain) ? undefined : keep(plain, one, savedAs); if (more) leaving.push(more); });
       if (was) { const isAsMade = !was.isRead(); put(plain, isAsMade ? was.state : { ...was.state, photo: value as Picture }, isAsMade ? was.key : null, savedAs); } else shelf!.keep(plain, value, undefined, savedAs);
+      // The program's own code has it at once from here on, as the next program does.
+      if (front === 4 && value !== null && value !== undefined) { const on = was && !was.isRead() ? was.state.on : null; ahead.set(plain, { get value() { return shelf!.keptHere(plain); }, on: on && isPicture(value) ? maskOf(value, on) : null }); }
       return undefined;
     }
     line.taken(); lines.set(plain, line);
@@ -1224,7 +1234,7 @@ export function photoChains(given: ChainCommands, say: (sentence: string, isOwn:
     };
     const key = async (): Promise<string | null> => { const one = await plain(); return isPicture(one) ? (isRead ? undefined : lineOf.get(one)) ?? picturePrint(one) : null; };
     const line = new Work(shop, { name: only, isMade: true, open: async () => (await state()).photo, state, plain, key });
-    if (!first) return toWaitFor(line, `kept('${name}')`);
+    if (!first) return toWaitFor(line, `kept('${name}')`, undefined, nowhere.get(plainName(name)));
     // Whoever has read the pixels may have changed them: what follows is worked out anew.
     const there = (): object => { const one = here(); if (!isRead && isPicture(one)) { const { data } = one; Object.defineProperty(one, 'data', { configurable: true, enumerable: true, get: () => { isRead = true; Object.defineProperty(one, 'data', { configurable: true, enumerable: true, writable: true, value: data }); return data; } }); } return one; };
     return isThere(toWaitFor(line, `kept('${name}')`, there), { picture: () => mine ?? first.value, cover: () => (first.on && !isRead ? first.on : mine ?? first.value) });
@@ -1253,7 +1263,7 @@ export function photoChains(given: ChainCommands, say: (sentence: string, isOwn:
     if (!desk) return line;
     const asFound = (one: unknown): unknown => (one instanceof Work && asNumber.has(one) ? found![asNumber.get(one)!] : Array.isArray(one) ? one.map(asFound) : isHow(one) && 'keep' in one ? { ...one, keep: asFound(one.keep) } : one);
     for (const [step, takes] of [['color', (what: unknown) => typeof what === 'string'], ['ground', (what: unknown) => typeof what === 'string'], ['away', (what: unknown) => what === undefined || isHow(what)]] as const) {
-      const usual = (line as unknown as Record<string, (...given: unknown[]) => unknown>)[step]!, own = (...given: unknown[]): unknown => (takes(given[0]) && !given.some(isOnItsWay) ? spoken(4, () => (found![n] as unknown as Record<string, (...given: unknown[]) => unknown>)[step]!(...asGiven(4, given).map(asFound))) : usual.apply(line, given));
+      const usual = (line as unknown as Record<string, (...given: unknown[]) => unknown>)[step]!, own = (...given: unknown[]): unknown => (takes(given[0]) && !given.some(isOnItsWay) ? spoken(4, () => (found![n] as unknown as Record<string, (...given: unknown[]) => unknown>)[step]!(...asGiven(4, step, given).map(asFound))) : usual.apply(line, given));
       for (const word of [step, ...Object.entries(SECOND).flatMap(([second, first]) => (first === step ? [second] : []))]) Object.defineProperty(line, word, { value: own });
     }
     return line;
