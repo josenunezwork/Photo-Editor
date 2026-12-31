@@ -17,8 +17,8 @@ import { BOX_FRAME, isFrameReady, readFrameReply } from './frame';
 import { resample } from './kit/resample';
 
 const PLACE = 'src/lib/automation/programBox';
-/** They read and write Photoshop files and JPEGs: bytes in, bytes out. */
-const PACKAGES = ['ag-psd', 'ag-psd/dist/engineData', 'jpeg-js'];
+/** They read and write Photoshop files, JPEGs and PNGs: bytes in, bytes out. */
+const PACKAGES = ['ag-psd', 'ag-psd/dist/engineData', 'fflate', 'jpeg-js'];
 /** All that this code may use without importing it: the language, and a few pure things every worker and Node have. */
 const FREE = new Set([...Object.getOwnPropertyNames(globalThis).filter(name => /^(?:[A-Z]\w*Error|(?:Big)?(?:Ui|I)nt\d+(?:Clamped)?Array|Float\d+Array|Object|Array|ArrayBuffer|SharedArrayBuffer|DataView|Map|Set|WeakMap|WeakSet|Promise|Proxy|Reflect|Symbol|String|Number|Boolean|BigInt|Math|JSON|Date|RegExp|Error|Intl|Infinity|NaN|undefined|isFinite|isNaN|parseInt|parseFloat)$/u.test(name)), 'TextEncoder', 'TextDecoder']);
 
@@ -51,7 +51,7 @@ function impureIn(roots: readonly string[], read: Read = fromDisk): Found[] {
 
 const inPlace = (folder: string): string[] => readdirSync(folder, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? inPlace(`${folder}/${entry.name}`) : /(?<!\.test)\.ts$/u.test(entry.name) ? [`${folder}/${entry.name}`] : []));
 
-it('reaches no window, page, store, screen, platform or package but those for Photoshop files and JPEGs', () => {
+it('reaches no window, page, store, screen, platform or package but those for Photoshop files, JPEGs and PNGs', () => {
   const roots = inPlace(PLACE);
   expect(roots.length).toBeGreaterThan(15);
   expect(impureIn(roots)).toEqual([]);

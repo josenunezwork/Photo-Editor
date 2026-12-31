@@ -405,7 +405,7 @@ function fastFilterScanlines(pixels: Uint8Array, width: number, height: number):
   return out;
 }
 
-/** Synchronous byte buffer variant of {@link encodeRgba8PngFast} for worker pipelines that transfer `ArrayBuffer`s. */
+/** Fast deflate trades a little compression for export latency without changing a pixel. */
 export function encodeRgba8PngFastBytes(pixels: Rgba8Pixels): Uint8Array<ArrayBuffer> {
   if (pixels.data.byteLength !== checkedRgba8BufferByteLength(pixels.width, pixels.height, 'PNG image')) {
     throw new Error('Pixel buffer size does not match PNG image dimensions.');
@@ -426,9 +426,4 @@ export function encodeRgba8PngFastBytes(pixels: Rgba8Pixels): Uint8Array<ArrayBu
     offset += part.length;
   }
   return out;
-}
-
-/** Fast deflate trades a little compression for export latency without changing a pixel. */
-export async function encodeRgba8PngFast(pixels: Rgba8Pixels): Promise<Blob> {
-  return new Blob([encodeRgba8PngFastBytes(pixels)], { type: 'image/png' });
 }

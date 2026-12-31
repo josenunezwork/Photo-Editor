@@ -119,8 +119,8 @@ function tie({ data, height, width }: SmallPicture, has?: (at: number) => boolea
   };
 }
 
-/** 1 where the thing is. Null when the box holds nothing that differs from the ground around it, or leaves no ground to compare with. */
-export async function cutOutInBox(picture: SmallPicture, box: PixelBox): Promise<Uint8Array | null> {
+/** 1 where the thing is. `pause` lets a window draw between two rounds; the box in which programs run has no clock and gives none. Null when the box holds nothing that differs from the ground around it, or leaves no ground to compare with. */
+export async function cutOutInBox(picture: SmallPicture, box: PixelBox, pause?: () => Promise<void>): Promise<Uint8Array | null> {
   const { data, height, width } = picture, n = width * height, inside = new Uint8Array(n);
   for (let y = Math.max(0, box.y); y < Math.min(height, box.y + box.height); y += 1) for (let x = Math.max(0, box.x); x < Math.min(width, box.x + box.width); x += 1) inside[y * width + x] = 1;
   const held = inside.reduce((sum, value) => sum + value, 0);
@@ -135,9 +135,7 @@ export async function cutOutInBox(picture: SmallPicture, box: PixelBox): Promise
     for (let at = 0; at < n; at += 1) pull[at] = inside[at] ? misfit(data, at, ground) - misfit(data, at, own) : -1e6;
     const after = cut(width, height, pull, arcs()), isSame = after.every((value, at) => value === thing[at]);
     thing = after;
-    // The window may draw between two rounds.
-    // The box in which programs run has no clock, and no page that waits.
-    if (typeof setTimeout === 'function') await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+    await pause?.();
     if (isSame) break;
   }
   const found = thing.reduce((total, value) => total + value, 0);

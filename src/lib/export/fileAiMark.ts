@@ -1,7 +1,8 @@
 import type { AiMade } from '@/lib/aiMadeType';
-import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { PNG_SIGNATURE } from '@/lib/bytes';
 
-import { bytesStartWith, DIGITAL_SOURCE_TYPE, PNG_HEADER_BYTES, XMP_APP1_IDENTIFIER } from './metadata';
+import { DIGITAL_SOURCE_TYPE, XMP_APP1_IDENTIFIER } from './metadata';
+import { bytesStartWith, PNG_HEADER_BYTES } from './fileTags';
 
 // What a file says about AI. Apart from metadata.ts, because the workers that decode pictures carry that file and never ask this.
 

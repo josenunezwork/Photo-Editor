@@ -3,8 +3,8 @@
  * a camera's own notes point into it by position; only what the new file makes untrue is written over in place.
  */
 import { concatenateBytes } from '@/lib/bytes';
-import { bytesStartWith, PNG_HEADER_BYTES } from '@/lib/export/metadata';
-import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { bytesStartWith, PNG_HEADER_BYTES } from '@/lib/export/fileTags';
+import { PNG_SIGNATURE } from '@/lib/bytes';
 import { readBoxHeader } from '@/lib/image/isobmffColorProfile';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 import { crc32 } from '@/lib/platform/archiveLimits';
