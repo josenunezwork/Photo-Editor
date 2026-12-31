@@ -100,6 +100,8 @@ describe('a mirror image, shadows and cuts', () => {
     expect(LOOKS.circleCrop(pic(4, 2, all(8, RED), 10, 20))).toMatchObject({ width: 2, height: 2, left: 11, top: 20 });
     expect(LOOKS.circleCrop(pic(6, 6, all(36, RED)), { center: [2, 2], radius: 1 })).toMatchObject({ width: 2, height: 2, left: 1, top: 1 });
     expect(LOOKS.circleCrop(pic(6, 6, all(36, RED)), { center: { x: 4, y: 3 } })).toMatchObject({ width: 4, height: 4, left: 2, top: 1 });
+    expect(() => LOOKS.circleCrop(pic(4, 2, all(8, RED)), { center: null as never })).toThrow('circleCrop(picture, {center}) is a place [x, y] in pixels of the picture, not null.');
+    expect(() => LOOKS.circleCrop(pic(4, 2, all(8, RED)), { radius: 15_000 })).toThrow('circleCrop(picture, {center, radius}) would give a picture of 30000 by 30000 pixels, more than is painted at once: take a smaller radius.');
     expect(() => LOOKS.circleCrop(pic(4, 2, all(8, RED)), { center: [9, 0] })).toThrow('circleCrop(picture, {center}) x goes from 0 to 4, not 9. It counts the pixels of the picture, like [120, 80].');
   });
   it('lays a border around a picture, wider below when asked, and leaves the picture where it was', () => {

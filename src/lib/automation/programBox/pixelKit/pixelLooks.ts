@@ -295,12 +295,15 @@ interface Round { readonly center?: readonly number[] | { readonly x: number; re
 /** A round cut-out of the picture, clear outside of the circle: around `center` [x, y] with `radius`, both in pixels, and by itself the largest circle that fits around the middle. */
 function circleCrop(picture: Picture, how?: Round): Picture {
   const form = 'circleCrop(picture, {center, radius})', { center, radius } = optionsIn(how, form), of = checkedPicture(picture), { height, left, top, width } = of;
+  if (center === null) throw new Error('circleCrop(picture, {center}) is a place [x, y] in pixels of the picture, not null.');
   const [x, y] = center === undefined ? [width / 2, height / 2] : Array.isArray(center) ? center as readonly unknown[] : [(center as { x?: unknown }).x, (center as { y?: unknown }).y];
   if (center !== undefined && Array.isArray(center) && center.length !== 2) throw new Error(`circleCrop(picture, {center}) is a place [x, y] in pixels of the picture, not ${shown(center)}.`);
   const cx = inRange(x, 0, width, 'circleCrop(picture, {center}) x', 'It counts the pixels of the picture, like [120, 80].'), cy = inRange(y, 0, height, 'circleCrop(picture, {center}) y', 'It counts the pixels of the picture, like [120, 80].');
   const reach = radius ?? Math.max(0.5, Math.min(cx, cy, width - cx, height - cy));
   inRange(reach, 0.5, 15_000, 'circleCrop(picture, {radius})', 'It is in pixels.');
-  const size = Math.max(1, Math.round(reach * 2)), fromLeft = left + Math.round(cx - size / 2), fromTop = top + Math.round(cy - size / 2);
+  const size = Math.max(1, Math.round(reach * 2));
+  roomFor(size, size, form, 'a smaller radius');
+  const fromLeft = left + Math.round(cx - size / 2), fromTop = top + Math.round(cy - size / 2);
   return cut(of, { left: fromLeft, top: fromTop, right: fromLeft + size, bottom: fromTop + size }, { round: 'inside' });
 }
 
