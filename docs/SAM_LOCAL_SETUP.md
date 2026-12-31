@@ -93,6 +93,10 @@ one image reuse it. The fixed runner and its data-only protocol are governed by
 [ADR 0095](adr/0095-fixed-native-sam-selection.md) as amended by
 [ADR 0098](adr/0098-sam-3-1-only-segmenter.md).
 
+The Python desk of the command line finds things by their names with the same model. It takes the setup of the Mac app's
+`desktop.json`, or else `sam31-python`, `sam31-checkpoint` and `sam31-code-root` in the engine's settings
+(`~/.config/gimpshop/engine.json`). Without either, `cg.find` and `cg.cutout` raise `cg.NoFinder` where a thing is named.
+
 ## Selecting the planner recipient
 
 The default planner and critic is agy Gemini 4 Hydrogen at low effort (`agy-cli`, no key read).

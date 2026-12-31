@@ -70,5 +70,5 @@ On the seven sample photos with their good cut-outs, and the time in seconds at 
 **Known and left open.**
 - The box for words is started as the command line starts it, with the development tools in `desktop/node_modules`. The Mac app has a box of its own, which has to be handed in when a door is made.
 - `match` follows the plain ground of the other photo. Where a photo has none, light and tint only come nearer, and `.why` says so.
-- Paragraphs, plates and words set on an arc are not reached from Python yet.
+- Paragraphs, plates and words set on an arc came after it ([record](draft-pymaking.md)).
 - The store has no limit: a layered file is kept there whole.

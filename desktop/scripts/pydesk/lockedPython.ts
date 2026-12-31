@@ -7,10 +7,10 @@ import { dirname, join, resolve } from 'node:path';
 const DESK = resolve(import.meta.dirname, '../../python');
 /** Where desktop/python/setup.sh makes it (desktop/python/place.txt names the folder for both): one for all working copies, under a print of the list of packages. */
 export const deskEnv = (): string => join(homedir(), readFileSync(join(DESK, 'place.txt'), 'utf8').trim(), createHash('sha256').update(readFileSync(join(DESK, 'requirements.txt'))).digest('hex').slice(0, 16));
-/** Why the desk cannot open here, or null. */
+/** Why the desk cannot open here, or null. How much it is was measured on the wheels for a Mac with Apple's own chip; it changes with requirements.txt. */
 export function lacksDesk(): string | null {
   if (process.platform !== 'darwin') return 'The desk has a lock only on macOS, and without the lock it does not open.';
-  return existsSync(join(deskEnv(), 'desk-is-ready')) ? null : 'The desk has no Python on this Mac. Run desktop/python/setup.sh.';
+  return existsSync(join(deskEnv(), 'desk-is-ready')) ? null : `Programs need a Python of their own on this Mac, so run this once: sh "${join(DESK, 'setup.sh')}" (it fetches numpy, OpenCV, SciPy, scikit-image, Pillow and psd-tools from PyPI, about 75 MB and 220 MB once unpacked, into ${dirname(deskEnv())}, and needs uv and Python 3.12).`;
 }
 /** For tests: false where they may be skipped, which is said aloud. With PYDESK_REQUIRED=1 a skip would pass for a proof, so it throws. */
 export function canTestDesk(lacks = lacksDesk()): boolean {

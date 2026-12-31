@@ -17,6 +17,10 @@ class Words(np.ndarray):
     """The ink of some words. As long as nobody paints on it, a layered file has them as text."""
     said = None
     print = None
+    parts = ()
+    """Of words on a plate each layer by itself, the lowest first: its name, its picture, and where that lies on this one."""
+    why = 'a plate and its words cannot share an opacity or a blend'
+    """Why it goes into a file as a picture although nobody painted on it."""
 
 
 def _print(img):
@@ -66,7 +70,7 @@ class Doc:
     def add(self, img, name, at=(0, 0), opacity=1, blend='normal'):
         """doc.add(img, "Mug", at=(x, y)) -> a layer on top of the others, its upper left corner at that place. opacity 0 to 1.
         blend: "normal", "multiply", "screen", "overlay", "soft light" and so on, as Photoshop names them.
-        What cg.text gave, as it gave it, becomes a text layer; any other picture a layer of pixels."""
+        What cg.text gave, as it gave it, becomes a text layer, and words on their plate a group of the two; any other picture a layer of pixels."""
         given, img, name = img, picture(img), text_of(name, 'name')
         if blend not in BLENDS:
             raise WrongCall(f'blend must be one of {", ".join(BLENDS)}, not {blend!r}.')
@@ -76,9 +80,12 @@ class Doc:
             raise WrongCall(f'img has a side of more than {MOST_SIDE} pixels.')
         (x, y), opacity, said = spot(at), number(opacity, 0, 1, 'opacity'), None
         if isinstance(given, Words):
-            said = given.said if given.said and given.print == _print(img) else None
+            is_as_set = given.print == _print(img)
+            if is_as_set and given.parts and opacity == 1 and blend == 'normal':
+                return self.group([self.add(part, own, at=(x + dx, y + dy)) for own, part, (dx, dy) in given.parts], name)
+            said = given.said if is_as_set else None
             if said is None:
-                print(f'doc.add: "{name}" was changed after cg.text gave it, so it is a picture and no text.')
+                print(f'doc.add: "{name}" ' + (f'goes in as one picture and no text: {given.why}.' if is_as_set else 'was changed after cg gave it, so it is a picture and no text.'))
         if said is None:
             rows, columns = np.flatnonzero(img[..., 3].any(1)), np.flatnonzero(img[..., 3].any(0))
             if not len(rows):

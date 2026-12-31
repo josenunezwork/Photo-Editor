@@ -130,12 +130,13 @@ does not carry the bundle yet.
 
 `scripts/pydesk/` runs cells of Python for a request in one locked process, with `python/cg/` as the only package of our own.
 `scripts/askHarness/pyDeskTools.ts` gives it the app's own tools. `oneGo.ts` has a model write one program for a wish, lets it stop to
-look, checks the result, and has written again what crashed or what code found wrong; `npm run ask -- python` is its door. Nothing in the app starts it. macOS only.
+look, checks the result, and has written again what crashed or what code found wrong. `ownProgram.ts` runs a program that somebody else wrote, such as a
+person's own coding agent, and asks no model. `npm run ask -- python` is the door to both. Nothing in the app starts it. macOS only.
 
 ```sh
 desktop/python/setup.sh   # once a Mac, for all working copies: needs uv and Python 3.12; pinned packages from PyPI into the folder that python/place.txt names
-npx vitest run --root desktop scripts/pydesk/pyDesk.test.ts scripts/pydesk/oneGo.test.ts
-desktop/python/setup.sh --where # its python prints the guide that a model gets: PLACE/bin/python -I -B desktop/python/guide.py
+npx vitest run --root desktop scripts/pydesk/pyDesk.test.ts scripts/pydesk/oneGo.test.ts scripts/pydesk/ownProgram.test.ts scripts/ask/askProgram.test.ts
+npm --silent run ask -- python --guide # what whoever writes a program is told; desktop/python/guide.py makes it from the help of cg, and the same for a model
 desktop/python/test.sh    # the tests of cg alone; the line above runs them too
 npx vite-node desktop/scripts/askHarness/pyDeskOnSample.ts # the real cut-out on a sample photo, and the times
 npx vite-node desktop/scripts/askHarness/pyDeskRims.ts # the edges of three sample photos on new grounds: old ground left before and after, and the times
