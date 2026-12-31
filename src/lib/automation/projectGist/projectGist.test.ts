@@ -71,6 +71,9 @@ describe('the line of a group', () => {
   it('gives each photo its own place, and is refused when it names one of its own', () => {
     const own = ownOf(plain[0]!)!;
     expect(own.box[0]).toBeLessThan(80); expect(own.box[2]).toBeGreaterThan(160);
+    expect(own.main).toEqual(own.box);
+    const { facts, thing } = plain[0]!, two = ownOf({ ...plain[0]!, facts: { ...facts!, box: { left: 0.2, top: 0.2, right: 0.9, bottom: 0.8 } }, thing: { ...thing!, pieces: 2, main: { left: 0.2, top: 0.2, right: 0.6, bottom: 0.7 } } });
+    expect(two.main[2]).toBeLessThan(two.box[2] - 40);
     expect(forPhoto('go(own.box);', own)).toMatch(/^const own = \{.*"box".*\};\ngo\(own\.box\);$/u);
     expect(lineIn('```js\nconst p = await readPicture(own.file);\n```')).toBe('const p = await readPicture(own.file);');
     expect(lineIn('```js\nconst p = await readPicture("a.jpg");\n```')).toBeNull();

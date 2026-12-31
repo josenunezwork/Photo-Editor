@@ -9,13 +9,14 @@ import type { PhotoGist } from './facts';
 import type { GistGroup } from './groups';
 
 /** What a photo brings to the line of its group. */
-export interface Own { readonly file: string; readonly width: number; readonly height: number; /** Around the thing and all that touches it: left, top, right, bottom, in pixels of the small picture, as every place in a line. All of the photo where code found no thing. */ readonly box: readonly [number, number, number, number]; readonly ground: string | null; readonly light: number }
+export interface Own { readonly file: string; readonly width: number; readonly height: number; /** Around the thing and all that touches it: left, top, right, bottom, in pixels of the small picture, as every place in a line. All of the photo where code found no thing. */ readonly box: readonly [number, number, number, number]; /** The same around its largest part alone, where several things stand apart from each other. */ readonly main: readonly [number, number, number, number]; readonly ground: string | null; readonly light: number }
 
 const ROOM = 0.06;
 const hex = (color: readonly number[]): string => `#${color.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
-export function ownOf({ facts, ground, height, light, name, width }: PhotoGist): Own {
-  const by = Math.max(1, Math.max(width, height) / SEEN_EDGE), { bottom, left, right, top } = facts?.box ?? { left: 0, top: 0, right: 1, bottom: 1 }, more = Math.max((right - left) * width, (bottom - top) * height) * ROOM;
-  return { file: name, width, height, box: [Math.floor(Math.max(0, left * width - more) / by), Math.floor(Math.max(0, top * height - more) / by), Math.ceil(Math.min(width, right * width + more) / by), Math.ceil(Math.min(height, bottom * height + more) / by)], ground: ground && hex(ground.color), light: Math.round(light) };
+const ALL = { left: 0, top: 0, right: 1, bottom: 1 };
+export function ownOf({ facts, ground, height, light, name, thing, width }: PhotoGist): Own {
+  const by = Math.max(1, Math.max(width, height) / SEEN_EDGE), around = ({ bottom, left, right, top }: typeof ALL): Own['box'] => { const more = Math.max((right - left) * width, (bottom - top) * height) * ROOM; return [Math.floor(Math.max(0, left * width - more) / by), Math.floor(Math.max(0, top * height - more) / by), Math.ceil(Math.min(width, right * width + more) / by), Math.ceil(Math.min(height, bottom * height + more) / by)]; }, box = around(facts?.box ?? ALL);
+  return { file: name, width, height, box, main: facts && thing && thing.pieces > 1 ? around(thing.main) : box, ground: ground && hex(ground.color), light: Math.round(light) };
 }
 /** The program as it runs on one photo. */
 export const forPhoto = (line: string, own: Own): string => `const own = ${JSON.stringify(own)};\n${line}`;
@@ -28,7 +29,7 @@ export const LINE_PAGE = `
 # One line for a group of photos
 
 These photos need the same work. You write ONE program, one line where that does it, and it runs on each of them by itself: \`photo\` is each time another one of them. Nobody writes one for a single photo, and nobody looks before all are made. Leave out what only might be needed.
-- Nothing is numbered here, so there is no \`found\`. What is its own, each photo brings in \`own\`, which is there already: \`own.box\` around the thing and all that touches it, with some room, to be given as it is: \`photo.find('the ring', own.box)\`; \`own.width\` and \`own.height\` in real pixels; \`own.ground\`, the color of its ground; \`own.light\`, 0 to 255. Never a place, an outline or a file name of your own: it would be true of one photo only.
+- Nothing is numbered here, so there is no \`found\`. What is its own, each photo brings in \`own\`, which is there already: \`own.box\` around the thing and all that touches it, with some room, to be given as it is: \`photo.find('the ring', own.box)\`; \`own.main\`, the same around the largest thing alone where several stand apart: give this one where the work is on that thing and what lies beside it stays, as a spoon beside a mug; \`own.width\` and \`own.height\` in real pixels; \`own.ground\`, the color of its ground; \`own.light\`, 0 to 255. Never a place, an outline or a file name of your own: it would be true of one photo only.
 - The words for \`find\` fit EVERY photo of the group ("the ring", "the clay figure"), and say what does not belong to the thing where something touches it ("the stone without the clear plastic stand under it").
 - A thing keeps the size and the place it has in its photo, unless the wish names another.
 - What must come out alike on all photos of the project is given with its values: use exactly these, other groups do the same. A badge gets them all, \`{as: 'badge', color: '#7a3b22', at: 'top right', shape: 'round', small: true}\`, words their \`color\` and \`at\`: else each photo chooses its own; \`small\` keeps a badge at one size.

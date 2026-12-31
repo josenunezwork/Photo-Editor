@@ -15,9 +15,9 @@ const SIDE = 90, names = Array.from({ length: 8 }, (_, n) => `${n.toString()}.jp
 /** A red block with stripes on a ground. */
 const block = (ground: readonly [number, number, number]): Pixels => { const data = new Uint8ClampedArray(SIDE * SIDE * 4); for (let p = 0; p < SIDE * SIDE; p += 1) data.set(isIn(p) ? [190 + (p % 7) * 5, 40, 40, 255] : [...ground, 255], p * 4); return { width: SIDE, height: SIDE, data }; };
 const LINE = "photo.find('the block', own.box).ground('#e6dccb')", BETTER = "photo.find('the block without its stand', own.box).ground('#e6dccb')";
-interface How { readonly eye?: string; /** What is wrong with the result of this photo by this program. */ readonly wrong?: (name: string, program: string) => string }
+interface How { readonly eye?: string; /** What is wrong with the result of this photo by this program. */ readonly wrong?: (name: string, program: string) => string; /** Looked at small, nobody can tell. */ readonly unclear?: string }
 /** Eight photos on two grounds, with somebody who sorts them, writes lines and looks. */
-function shop({ eye = '{"project": "blocks", "same": "ground #e6dccb", "stay": "the blocks", "matters": ["ground"], "groups": [{"name": "white", "photos": [1, 2, 3, 4], "work": "a new ground"}, {"name": "gray", "photos": [5, 6, 7, 8], "work": "a new ground"}]}', wrong = () => '' }: How = {}) {
+function shop({ eye = '{"project": "blocks", "same": "ground #e6dccb", "stay": "the blocks", "matters": ["ground"], "groups": [{"name": "white", "photos": [1, 2, 3, 4], "work": "a new ground"}, {"name": "gray", "photos": [5, 6, 7, 8], "work": "a new ground"}]}', unclear, wrong = () => '' }: How = {}) {
   const photos = new Map(names.map((name, n) => [name, block(n < 4 ? [250 - n, 250, 250] : [150 - n, 150, 150])])), kept = new Map<string, Pixels>(), records = new Map<string, RunOne>(), programs = new Map<string, unknown>(), madeBy = new Map<string, { readonly name: string; readonly program: string }>(), asked: string[] = [], shown: string[][] = [];
   const ran: { readonly name: string; readonly program: string }[] = [];
   let last = '';
@@ -33,7 +33,8 @@ function shop({ eye = '{"project": "blocks", "same": "ground #e6dccb", "stay": "
   const ask = vi.fn(({ model, page, words }: { readonly model: string; readonly page: string; readonly words: string }) => {
     const what = page === EYE_PAGE ? 'eye' : page.endsWith(LINE_PAGE) ? 'line' : page === GLANCE_PAGE ? 'look' : 'other';
     asked.push(`${what} ${model}`);
-    if (what === 'look') { const count = Number(/(\d+) pairs/u.exec(words)![1]), some = pairs.splice(0, count); shown.push(some); return Promise.resolve({ text: JSON.stringify({ pairs: some.map((id, n) => { const { name, program } = madeBy.get(id)!, why = wrong(name, program); return why ? { n: n + 1, is: 'wrong', why } : { n: n + 1, is: 'right' }; }) }), usd: 0, ms: 1 }); }
+    if (what === 'look' && words.includes('1 pair, large')) { const why = wrong(unclear!, LINE); return Promise.resolve({ text: JSON.stringify({ pairs: [{ n: 1, is: why ? 'wrong' : 'right', why }] }), usd: 0, ms: 1 }); }
+    if (what === 'look') { const count = Number(/(\d+) pairs/u.exec(words)![1]), some = pairs.splice(0, count); shown.push(some); return Promise.resolve({ text: JSON.stringify({ pairs: some.map((id, n) => { const { name, program } = madeBy.get(id)!, why = wrong(name, program); return name === unclear ? { n: n + 1, is: 'look', why: 'its left edge' } : why ? { n: n + 1, is: 'wrong', why } : { n: n + 1, is: 'right' }; }) }), usd: 0, ms: 1 }); }
     return Promise.resolve({ text: what === 'eye' ? eye : `\`\`\`js\n${words.includes('Wrong with it') ? BETTER : LINE}\n\`\`\``, usd: 0, ms: 1 });
   });
   const hands: OnceHands = {
@@ -85,6 +86,14 @@ describe('a set worked out group by group', () => {
     expect(again).toEqual(['2.jpg']);
     expect(talk).toHaveBeenCalled();
     expect(end.rows.filter(({ state }) => state !== 'good').map(({ kept, name, state, why }) => [name, state, why, kept !== null])).toEqual([['2.jpg', 'check', 'Its foot is gone', true]]);
+  });
+
+  it('looks once more, large, where somebody cannot tell, and mends only what is wrong then', async () => {
+    const right = shop({ unclear: '3.jpg' }), wrong = shop({ unclear: '3.jpg', wrong: (name) => (name === '3.jpg' ? 'its left edge is torn' : '') });
+    expect(states((await go(right.hands)).rows)).toEqual(names.map(() => 'good'));
+    expect(right.asked.filter((one) => one.startsWith('look'))).toHaveLength(5);
+    expect(right.talk).not.toHaveBeenCalled();
+    expect((await go(wrong.hands)).rows.filter(({ state }) => state !== 'good').map(({ name, why }) => [name, why])).toEqual([['3.jpg', 'Its left edge is torn']]);
   });
 
   it('leaves a photo alone of which the wish asks nothing', async () => {

@@ -8,7 +8,7 @@ import type { ForAll } from '@/lib/automation/askDesk/forAll';
 import { amongOthers, heldAgainst, type Held } from '@/lib/automation/projectGist/against';
 import { askEye, seenBy, type Seen } from '@/lib/automation/projectGist/eye';
 import { gistOf } from '@/lib/automation/projectGist/facts';
-import { askGlance, glancesIn, ON_PAGE } from '@/lib/automation/projectGist/glance';
+import { askCloser, askGlance, glancesIn, ON_PAGE } from '@/lib/automation/projectGist/glance';
 import { groupsOf, hardness, type GistGroup } from '@/lib/automation/projectGist/groups';
 import { askLine, forPhoto, lineIn, ownOf, trialOf, type Own } from '@/lib/automation/projectGist/line';
 
@@ -48,6 +48,8 @@ export interface GroupKit {
   readonly make: (setOf: (name: string) => ForAll, names: readonly string[], none: (name: string, why: string) => void, onDone: (name: string) => void) => Promise<void>;
   /** What stands for this photo now, small, and what its own run says against it; null where there is nothing. */
   readonly result: (name: string) => Promise<{ readonly small: Pixels; readonly doubt: string } | null>;
+  /** Photo and result as large as a question takes. */
+  readonly pair: (name: string) => Promise<readonly [photo: Pixels, result: Pixels] | null>;
   /** What was said of the result that stands, '' for nothing; null when nobody has looked. */
   readonly judged: { readonly get: (name: string) => Promise<string | null>; readonly put: (name: string, why: string) => Promise<void> };
   readonly mend: (name: string, why: string, set: ForAll) => Promise<void>;
@@ -110,6 +112,10 @@ export async function byGroups(kit: GroupKit): Promise<ForAll & { readonly tried
       const question = askGlance(words, all.map(({ name, small }) => [smallOf.get(name)!, small]), notes);
       let said = all.map((): ReturnType<typeof glancesIn>[number] => null);
       for (const more of ['', '\nThe JSON object alone, with an entry for every number.']) { const text = await ask(WHO.looks, { ...question, words: question.words + more }); if (text === null) break; const now = glancesIn(text, all.length); said = said.map((one, n) => one ?? now[n]!); if (said.every(Boolean)) break; }
+      said = await Promise.all(said.map(async (one, n) => {
+        const large = one?.is === 'look' ? await kit.pair(all[n]!.name) : null, text = large && await ask(WHO.looks, askCloser(words, ...large, one!.why));
+        return (text ? glancesIn(text, 1)[0] : null) ?? one;
+      }));
       for (const [n, one] of said.entries()) { if (!one) continue; const { name } = all[n]!, why = one.is === 'right' ? '' : one.why || notes[n]! || 'somebody has to look at it large'; if (why) wrong.set(name, why); await judged.put(name, why); }
     };
     await Promise.all([

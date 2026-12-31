@@ -26,11 +26,11 @@ import { NOBODY_LOOKED, whyNot } from './words';
 
 /** Goes up when a program would come out otherwise for the same photo: then nothing that was kept counts. */
 const MADE_BY = 3;
-const SMALL = 640, ON_SHEET = 2, ON_GLANCE = 8, /** On the sheet for the writer; of more a spread of them. */ MOST_SHOWN = 64;
+const SMALL = 640, LARGE = 1000, ON_SHEET = 2, ON_GLANCE = 8, /** On the sheet for the writer; of more a spread of them. */ MOST_SHOWN = 64;
 /** So many that come back are first done by a mended program, and only what is still wrong then goes to the desk one by one. */
 const SEVERAL = 4;
 /** What one piece of the work may take: the writing, the program mended for those that came back, and one photo that is still not right. */
-export const ONCE_LIMITS = { write: { usd: 1, ms: 20 * 60_000, steps: 40 }, again: { usd: 0.5, ms: 10 * 60_000, steps: 20 }, mend: { usd: 0.3, ms: 8 * 60_000, steps: 18 } } as const;
+export const ONCE_LIMITS = { write: { usd: 1, ms: 20 * 60_000, steps: 40 }, again: { usd: 0.5, ms: 10 * 60_000, steps: 20 }, mend: { usd: 0.3, ms: 8 * 60_000, steps: 18 }, /** One of a group, where the others are done: what is not better by then is named, for its later turns were dear and rarely helped. */ inGroup: { usd: 0.12, ms: 4 * 60_000, steps: 12 } } as const;
 /**
  * One photo that came back goes to the small model first, which costs a twentieth: it has what the program made and the fault, in words, and the large
  * one looks at what it hands in and takes over where it is stuck. Before, the large one mended and the strongest took over, who reads the whole talk
@@ -189,7 +189,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
   };
   const oddNow = async (): Promise<Map<string, string>> => oddOnesIn((await Promise.all([...stands].map(async ([name, { one }]) => { const small = await orGone(() => hands.small({ kept: one.made.kept }, SMALL)); return small ? [{ name, own: smallOf.get(name)!, small }] : []; }))).flat());
   /** `last`: the program that did this photo, or was to do it. */
-  const mend = async (name: string, why: string, last: ForAll): Promise<void> => {
+  const mend = async (name: string, why: string, last: ForAll, limits: DeskTask['limits'] = ONCE_LIMITS.mend): Promise<void> => {
     goesOn();
     tell({ kind: 'again', name, why });
     const own = stands.get(name)?.set ?? last, key = await madeBy(prints.get(name)!, `${own.program}\n${why}`), before = await record.get(key);
@@ -198,7 +198,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     await orGone(async () => {
       const given = await hands.load(name), first = stands.get(name), was = first ? await hands.kept(first.one.made.kept) : null;
       const end = await takeDesk({
-        ...work, ...MENDER, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? given : null), memory: newMemory(), signal, limits: ONCE_LIMITS.mend, run: (program, tools, desk) => hands.run(program, [name], tools, desk), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
+        ...work, ...MENDER, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? given : null), memory: newMemory(), signal, limits, run: (program, tools, desk) => hands.run(program, [name], tools, desk), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
         ...(was ? { beside: { lies: [{ name: 'result', pixels: was }] } } : {}),
         handed: `This photo is one of a set of ${files.length.toString()}, and one program did them all. ${was ? `What it made of this one lies here as \`result\`. Whoever looked over the set sent it back: ${why}. Look there first, enlarged; mend that alone, in few steps, and keep all that is right.` : `It made nothing of this one: ${why}`} It must look like the others of its set: the same colors, ground, shadow, margins and size as the program gives them. You have this one alone on purpose, and somebody else holds it beside the others: \`open\` names only a place in this picture that the owner should look at, in one short plain sentence, and is empty when there is none. A \`run\` here may use its parts, with \`keep\` for \`savePicture\` and without \`answer\`.\nIts note: ${own.note}\n\`\`\`js\n${own.program}\n\`\`\``,
       }).catch((error: unknown) => { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer) return null; throw error; }), one = end?.outcome.results.find((made) => made.kind === 'picture');
@@ -225,11 +225,12 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
       ahead: (name, box, whole) => { ahead.begin(name, () => load(name), box, whole, signal); },
       make: (setOf, some, none, onDone) => make(setOf, some, none, (name) => { ahead.end(name); onMade(name); onDone(name); }, { endsAtCut: true, ports: { ...work.ports, cutout: ahead.cutout } }),
       result: async (name) => { const one = stands.get(name), small = one && await orGone(() => hands.small({ kept: one.one.made.kept }, SMALL)); return small ? { small, doubt: one.doubt } : null; },
+      pair: async (name) => { const one = stands.get(name); return one ? await orGone(async () => [await hands.small({ name }, LARGE), await hands.small({ kept: one.one.made.kept }, LARGE)] as const) : null; },
       judged: {
         get: async (name) => { const one = await record.get(await seenKey(name)); if (!one?.made) return null; verdicts.set(name, one.say); return one.say; },
         put: async (name, why) => { verdicts.set(name, why); await record.put(await seenKey(name), { ...stands.get(name)!.one, say: why }); },
       },
-      mend: (name, why, set) => { ahead.end(name); again.set(name, why); return desks(() => mend(name, why, set)); },
+      mend: (name, why, set) => { ahead.end(name); again.set(name, why); return desks(() => mend(name, why, set, ONCE_LIMITS.inGroup)); },
       leave: (name) => { ahead.end(name); left.set(name, whyNot('unasked')); onMade(name); },
       onLooked: () => { tell({ kind: 'cut', done: looked += 1, of: names.length }); }, onPlanned: (tried) => { tell({ kind: 'wrote', three: tried }); },
     });

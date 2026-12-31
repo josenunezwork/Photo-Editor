@@ -20,6 +20,10 @@ export function askGlance(wish: string, pairs: readonly (readonly [photo: Pixels
   const odd = measured.flatMap((why, n) => (why ? [`${(n + 1).toString()}: ${why.slice(0, 400)}`] : []));
   return { for: 'look', page: GLANCE_PAGE, words: `The wish: “${wish}”\n${pairs.length.toString()} pairs.${odd.length ? `\nMeasured, and not always true, so look there yourself:\n${odd.join('\n')}` : ''}`, pictures: [pairsSheet(pairs)] };
 }
+/** The same pair once more as large as a question takes, two pictures instead of one: for a "look", which costs far less than sending a right photo to be mended. */
+export function askCloser(wish: string, photo: Pixels, result: Pixels, why: string): SetAsk {
+  return { for: 'look', page: GLANCE_PAGE, words: `The wish: “${wish}”\n1 pair, large: the first picture is the photo, the second the finished one. Somebody who saw it small could not tell: ${why || 'look at all of it'}. Look there and say "right" or "wrong", not "look".`, pictures: [photo, result] };
+}
 /** Whoever is not spoken of was not looked at. */
 export function glancesIn(text: string, count: number): (Glance | null)[] {
   const out = Array.from({ length: count }, (): Glance | null => null);

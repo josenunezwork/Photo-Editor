@@ -18,6 +18,8 @@ export interface ThingGist {
   readonly shape: number;
   /** Large parts that hang together: 1 for one thing. */
   readonly pieces: number;
+  /** Around the largest of these parts, in shares of the photo: a mug without the spoon beside it. */
+  readonly main: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
   /** It goes on beyond the photo there. */
   readonly beyond: readonly ('left' | 'top' | 'right' | 'bottom')[];
   readonly colors: readonly { readonly name: string; readonly color: string; readonly share: number }[];
@@ -85,8 +87,10 @@ function thingOf(small: Pixels, cover: Uint8Array, facts: SetFacts | null): Thin
   }
   if (solid < cover.length * FEW) return null;
   const parts = regions((p) => cover[p]! >= SOLID, cover.keys(), width, cover.length).sort((a, b) => b.length - a.length), most = parts[0]!.length, at = facts?.box, rim = 0.006;
-  const light = lights.sort((a, b) => a - b)[lights.length >> 1]!;
+  const light = lights.sort((a, b) => a - b)[lights.length >> 1]!, main = { left: width, top: height, right: 0, bottom: 0 };
+  for (const p of parts[0]!) { const x = p % width, y = Math.floor(p / width); main.left = Math.min(main.left, x); main.top = Math.min(main.top, y); main.right = Math.max(main.right, x + 1); main.bottom = Math.max(main.bottom, y + 1); }
   return {
+    main: { left: main.left / width, top: main.top / height, right: main.right / width, bottom: main.bottom / height },
     share: solid / cover.length, shape: at ? ((at.right - at.left) * width) / ((at.bottom - at.top) * height) : width / height, pieces: parts.filter(({ length }) => length >= most * PART).length,
     beyond: at ? [...(at.left <= rim ? ['left' as const] : []), ...(at.top <= rim ? ['top' as const] : []), ...(at.right >= 1 - rim ? ['right' as const] : []), ...(at.bottom >= 1 - rim ? ['bottom' as const] : [])] : [],
     colors: colorsIn({ width, height, data: own, left: 0, top: 0 }).colors.slice(0, 3).map(({ color, name, share }) => ({ color, name, share })),
