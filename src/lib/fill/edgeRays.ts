@@ -4,7 +4,8 @@
  * They are looked for on a copy of the surround small enough to do it in an instant, along an outline two cells off the
  * hole, and each is followed outwards as far as it stays one line.
  */
-import { FILL_HOLE, FILL_KNOWN, type TextureFillImage } from './textureFill';
+import { FILL_HOLE, FILL_KNOWN } from './fillRoles';
+import type { TextureFillImage } from './textureFill';
 
 export interface Point { readonly x: number; readonly y: number }
 export type Color = readonly [number, number, number];

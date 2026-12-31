@@ -2,8 +2,7 @@
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
 
-import { grown } from './grown';
-import { atLeast, below, labelComponents, maskOf } from './labelled';
+import { both, chosenOf, eachRun, filledIn, grownRuns, less, outsideOf, partsOf, pixelsIn, runsAt, runsOf, thoseOf, type Runs } from './runs';
 
 /** Of 255: what is covered less is nothing to the eye. */
 const CLEAR = 6;
@@ -26,57 +25,92 @@ const BESIDE = 24, RIM = 2;
 /** From this share of the plainest color near it on a pixel is all thing. */
 const MOSTLY = 0.8;
 
+/** So many levels darker a white ground is one that the line can be drawn beside. */
+const DARKER = 14;
+
 /**
  * `outlineAtFullSize` leaves a white ground to finders by color, and there is none here: one shade darker it draws its line there as well.
  * Only beside ground that the finder saw clearly: a gloss or white print inside of the thing is as pale, and a line round it would make it a hole.
  */
 export function lineOnWhite(photo: Pixels, cover: Uint8Array, grid: number): Uint8Array | null {
-  const { height, width } = photo, line = outlineAtFullSize({ width, height, rgba: photo.data.map((value, at) => (at % 4 === 3 ? value : Math.max(0, value - 14))) }, cover, grid);
+  const { height, width } = photo, line = outlineAtFullSize({ width, height, rgba: photo.data }, cover, grid, DARKER);
   if (!line) return null;
-  const { components, labels } = labelComponents(below(cover, 128), width, height, 4), covered = new Float64Array(components.length + 1);
-  for (let p = 0; p < labels.length; p += 1) covered[labels[p]!]! += cover[p]!;
-  const clear = new Set(components.filter(({ id, pixels, touchesFrame }) => touchesFrame || covered[id]! < pixels * SEEN_CLEAR).map(({ id }) => id)), beside = grown(maskOf(labels, clear, components), width, height, Math.ceil(REACH * Math.max(1, Math.max(width, height) / grid)));
-  return line.map((value, p) => (beside[p] ? value : cover[p]!));
+  const under = runsOf(cover, width, height, 128, true), parts = partsOf(under, 0), covered = sumsOf(cover, under, parts), out = cover.slice();
+  eachRun(grownRuns(chosenOf(under, parts, ({ id, pixels, touchesFrame }) => touchesFrame || covered[id]! < pixels * SEEN_CLEAR), Math.ceil(REACH * Math.max(1, Math.max(width, height) / grid))), (from, end) => { out.set(line.subarray(from, end), from); });
+  return out;
+}
+/** What is covered of each part, all together. */
+function sumsOf(cover: Uint8Array, one: Runs, { ids, parts }: ReturnType<typeof partsOf>): Float64Array {
+  const sums = new Float64Array(parts.length + 1);
+  eachRun(one, (from, end, run) => { let sum = 0; for (let p = from; p < end; p += 1) sum += cover[p]!; sums[ids[run]!]! += sum; });
+  return sums;
 }
 
 /** Without the haze beside its rim, and open where a gap shows the ground. */
-export const cleaned = (photo: Pixels, cover: Uint8Array, grid: number): Uint8Array => withoutGround(photo, withoutHaze(cover, photo.width, photo.height, grid), grid);
-
-function withoutHaze(cover: Uint8Array, width: number, height: number, grid: number): Uint8Array {
-  const far = Math.max(FADES_LEAST, Math.round(FADES * Math.max(width, height) / grid)), body = atLeast(cover, 128), near = grown(body, width, height, far), wide = grown(near, width, height, far);
-  const { components, labels } = labelComponents(below(cover, 128), width, height, 4), outside = maskOf(labels, components.filter(({ touchesFrame }) => touchesFrame).map(({ id }) => id), components), isHaze = (p: number): boolean => !near[p] && outside[p] === 1;
-  let haze = 0, line = 0;
-  for (let p = 0; p < cover.length; p += 1) { if (cover[p]! > CLEAR && isHaze(p)) haze += 1; if (body[p] && (!body[p - 1] || !body[p + 1] || !body[p - width] || !body[p + width])) line += 1; }
-  if (!haze || haze > line * SOFT) return cover;
-  const left = cover.map((value, p) => (!isHaze(p) ? value : wide[p] ? value >> 1 : 0)), rest = labelComponents(atLeast(left, CLEAR + 1), width, height, 8), most = new Uint8Array(rest.components.length + 1);
-  // A thin line of it can stay where the drawn edge ended, with clear ground between it and the thing.
-  for (let p = 0; p < left.length; p += 1) { const id = rest.labels[p]!; if (left[p]! > most[id]!) most[id] = left[p]!; }
-  return left.map((value, p) => (most[rest.labels[p]!]! < ALONE ? 0 : value));
+export function cleaned(photo: Pixels, cover: Uint8Array, grid: number): Uint8Array {
+  const { height, width } = photo, readOf = (one: Uint8Array): Read => runsAt(one, width, height, 128, CLEAR + 1) as [Runs, Runs], read = readOf(cover), clear = withoutHaze(cover, width, height, grid, read);
+  return withoutGround(photo, clear, grid, clear === cover ? read : readOf(clear));
 }
 
-function withoutGround({ data, height, width }: Pixels, cover: Uint8Array, grid: number): Uint8Array {
-  const step = Math.max(1, Math.max(width, height) / grid), body = atLeast(cover, 128), beside = grown(body, width, height, Math.round(BESIDE * step)), touches = grown(atLeast(cover, CLEAR + 1), width, height, Math.round(3 * step));
-  const by = [0, 1, 2].map(() => new Uint32Array(256)), off = (p: number, ground: readonly number[]): number => Math.max(...ground.map((value, c) => Math.abs(data[p * 4 + c]! - value)));
-  let around = 0, all = 0;
-  for (let p = 0; p < cover.length; p += 1) { all += body[p]!; if (beside[p] && !touches[p]) { around += 1; by.forEach((one, c) => { one[data[p * 4 + c]!]! += 1; }); } }
-  const ground = by.map((one) => { let sum = 0; return one.findIndex((many) => (sum += many) >= around / 2); });
-  const isColored = Math.max(...ground) - Math.min(...ground) >= COLORED;
-  if (!around || (!isColored && Math.max(...ground) > DARK)) return cover;
-  let same = 0;
-  for (let p = 0; p < cover.length; p += 1) if (beside[p] && !touches[p] && off(p, ground) <= LIKE * 2) same += 1;
-  const like = cover.map((value, p) => Number(value > CLEAR && off(p, ground) <= LIKE)), { components, labels } = labelComponents(like, width, height, 4), covered = new Float64Array(components.length + 1), isOpen = new Uint8Array(components.length + 1);
-  for (let p = 0; p < labels.length; p += 1) { const id = labels[p]!; covered[id]! += cover[p]!; if (id && !isOpen[id] && [p - 1, p + 1, p - width, p + width].some((beside) => (cover[beside] ?? 0) <= CLEAR)) isOpen[id] = 1; }
-  const mine = components.filter(({ id, pixels }) => pixels >= Math.max(6, all * GAP) && (isColored || (!isOpen[id] && covered[id]! < pixels * UNSURE)));
-  if (same < around * PLAIN || !mine.length || mine.reduce((sum, { pixels }) => sum + pixels, 0) > all * OWN) return cover;
-  const ids = new Set(mine.map(({ id }) => id)), seed = maskOf(labels, ids, components), reach = Math.ceil(RIM * step), rim = grown(seed, width, height, reach * 2), out = cover.slice();
-  for (let p = 0; p < cover.length; p += 1) {
-    if (!rim[p]) continue;
-    if (seed[p]) { out[p] = 0; continue; }
-    // Between the ground's color and the plainest one near it: that much of the thing is there.
-    const x = p % width, y = (p - x) / width;
-    let most = 0;
-    for (let v = Math.max(0, y - reach); v <= Math.min(height - 1, y + reach); v += 1) for (let u = Math.max(0, x - reach); u <= Math.min(width - 1, x + reach); u += 1) most = Math.max(most, off(v * width + u, ground));
-    if (most > LIKE * 3) out[p] = Math.min(cover[p]!, Math.round(255 * Math.min(1, Math.max(0, off(p, ground) - LIKE) / (most * MOSTLY - LIKE))));
-  }
+/** The runs of what is covered by half and of what is covered at all. */
+type Read = readonly [body: Runs, covers: Runs];
+function withoutHaze(cover: Uint8Array, width: number, height: number, grid: number, read: Read): Uint8Array {
+  const far = Math.max(FADES_LEAST, Math.round(FADES * Math.max(width, height) / grid)), [body, covers] = read, near = grownRuns(body, far), under = outsideOf(body), hazy = less(chosenOf(under, partsOf(under, 0), ({ touchesFrame }) => touchesFrame), near);
+  const haze = pixelsIn(both(covers, hazy));
+  if (!haze || haze > lineOf(body) * SOFT) return cover;
+  const left = cover.slice(), clear = less(hazy, grownRuns(near, far));
+  eachRun(less(hazy, clear), (from, end) => { for (let p = from; p < end; p += 1) left[p] = left[p]! >> 1; });
+  filledIn(left, clear, 0);
+  // A thin line of it can stay where the drawn edge ended, with clear ground between it and the thing.
+  const rest = runsOf(left, width, height, CLEAR + 1), parts = partsOf(rest, 1), isKept = new Uint8Array(parts.parts.length + 1), out = new Uint8Array(cover.length);
+  eachRun(rest, (from, end, run) => { const id = parts.ids[run]!; for (let p = from; p < end && !isKept[id]; p += 1) if (left[p]! >= ALONE) isKept[id] = 1; });
+  eachRun(rest, (from, end, run) => { if (isKept[parts.ids[run]!]) out.set(left.subarray(from, end), from); });
   return out;
+}
+/** So many of its pixels lie at its rim. A row goes on in the next one, as the bytes do. */
+function lineOf(body: Runs): number {
+  const { at, first, height, last, width } = body, ends = (y: number): boolean => y >= 0 && last[y]! > first[y]! && at[last[y]! * 2 - 1] === width, begins = (y: number): boolean => y < height && last[y]! > first[y]! && at[first[y]! * 2] === 0;
+  let inside = 0;
+  for (let y = 1; y < height - 1; y += 1) {
+    let i = first[y - 1]!, j = first[y + 1]!;
+    for (let n = first[y]!; n < last[y]!; n += 1) {
+      const from = at[n * 2]!, end = at[n * 2 + 1]!, l = from === 0 && ends(y - 1) ? 0 : from + 1, r = end === width && begins(y + 1) ? width : end - 1;
+      while (i < last[y - 1]! && at[i * 2 + 1]! <= l) i += 1;
+      while (j < last[y + 1]! && at[j * 2 + 1]! <= l) j += 1;
+      for (let a = i, b = j; a < last[y - 1]! && b < last[y + 1]!;) {
+        inside += Math.max(0, Math.min(r, at[a * 2 + 1]!, at[b * 2 + 1]!) - Math.max(l, at[a * 2]!, at[b * 2]!));
+        if (at[a * 2 + 1]! < at[b * 2 + 1]!) a += 1; else b += 1;
+      }
+    }
+  }
+  return pixelsIn(body) - inside;
+}
+
+function withoutGround({ data, height, width }: Pixels, cover: Uint8Array, grid: number, [body, covers]: Read): Uint8Array {
+  const step = Math.max(1, Math.max(width, height) / grid), ring = less(grownRuns(body, Math.round(BESIDE * step)), grownRuns(covers, Math.round(3 * step)));
+  const reds = new Uint32Array(256), greens = new Uint32Array(256), blues = new Uint32Array(256), around = pixelsIn(ring), all = pixelsIn(body);
+  eachRun(ring, (from, end) => { for (let at = from * 4; at < end * 4; at += 4) { reds[data[at]!]! += 1; greens[data[at + 1]!]! += 1; blues[data[at + 2]!]! += 1; } });
+  const [red, green, blue] = [reds, greens, blues].map((one) => { let sum = 0; return one.findIndex((many) => (sum += many) >= around / 2); }) as [number, number, number], isColored = Math.max(red, green, blue) - Math.min(red, green, blue) >= COLORED;
+  if (!around || (!isColored && Math.max(red, green, blue) > DARK)) return cover;
+  const off = (p: number): number => { const r = Math.abs(data[p * 4]! - red), g = Math.abs(data[p * 4 + 1]! - green), b = Math.abs(data[p * 4 + 2]! - blue), most = r > g ? r : g; return most > b ? most : b; };
+  let same = 0;
+  eachRun(ring, (from, end) => { for (let p = from; p < end; p += 1) if (off(p) <= LIKE * 2) same += 1; });
+  if (same < around * PLAIN) return cover;
+  const like = thoseOf(covers, (p) => off(p) <= LIKE), parts = partsOf(like, 0), least = Math.max(6, all * GAP), isOpen = new Uint8Array(parts.parts.length + 1), covered = isColored ? null : sumsOf(cover, like, parts);
+  if (!isColored) eachRun(like, (from, end, run) => { const id = parts.ids[run]!; for (let p = from; p < end && !isOpen[id]; p += 1) if ((cover[p - 1] ?? 0) <= CLEAR || (cover[p + 1] ?? 0) <= CLEAR || (cover[p - width] ?? 0) <= CLEAR || (cover[p + width] ?? 0) <= CLEAR) isOpen[id] = 1; });
+  const seed = chosenOf(like, parts, ({ id, pixels }) => pixels >= least && (!covered || (!isOpen[id] && covered[id]! < pixels * UNSURE))), many = pixelsIn(seed);
+  if (!many || many > all * OWN) return cover;
+  // How far from the ground the plainest color near each pixel lies: the most along the rows first, then the most of those down the columns.
+  const reach = Math.ceil(RIM * step), rim = grownRuns(seed, reach * 2), out = cover.slice(), far = new Uint8Array(cover.length), across = new Uint8Array(cover.length), beside = grownRuns(rim, reach);
+  eachRun(beside, (from, end) => { for (let p = from; p < end; p += 1) far[p] = off(p); });
+  eachRun(beside, (from, end) => { const row = from - from % width; for (let p = from; p < end; p += 1) { let most = 0; for (let q = Math.max(row, p - reach), stop = Math.min(row + width - 1, p + reach); q <= stop; q += 1) if (far[q]! > most) most = far[q]!; across[p] = most; } });
+  eachRun(less(rim, seed), (from, end) => {
+    for (let p = from; p < end; p += 1) {
+      // Between the ground's color and the plainest one near it: that much of the thing is there.
+      let most = 0;
+      for (let q = p - Math.min(reach, Math.floor(p / width)) * width, stop = Math.min(cover.length - 1, p + reach * width); q <= stop; q += width) if (across[q]! > most) most = across[q]!;
+      if (most > LIKE * 3) out[p] = Math.min(cover[p]!, Math.round(255 * Math.min(1, Math.max(0, far[p]! - LIKE) / (most * MOSTLY - LIKE))));
+    }
+  });
+  return filledIn(out, seed, 0);
 }

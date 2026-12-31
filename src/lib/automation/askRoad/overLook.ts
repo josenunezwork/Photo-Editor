@@ -23,9 +23,12 @@ export interface GainStart { readonly wish: string; readonly before: Finished; r
 export async function lookOver({ canMend, found, given, isCuts = false, isLight = false, known, one, pictures, wish }: LookStart, small: Asks, large: Asks): Promise<LookedOver> {
   const { before, now } = one;
   if (isLight && before && !one.part && before.width === now.width && before.height === now.height) return { looked: await lookAtLight(wish, { ...one, before }, small, large), now: null };
+  // Its first question goes out before anything is measured.
+  const seen = lookAt(wish, { ...one, known }, small, isCuts ? SOONER : undefined);
+  seen.catch(() => undefined);
   const [photo] = given, unasked = found && photo ? unaskedIn(wish, photo, one.now, { ...found, laid: one.laid }).map(({ box, why }) => ({ place: box && placeAt(photo, one.now, box), why })) : [];
   const withUnasked = (looked: Looked): Looked => (unasked.length ? { ...looked, doubts: [...unasked, ...looked.doubts ?? []] } : looked);
-  const looked = await lastLook(wish, one, lookAt(wish, { ...one, known }, small, isCuts ? SOONER : undefined), pictures, small, large, isCuts);
+  const looked = await lastLook(wish, one, seen, pictures, small, large, isCuts);
   // A mend is looked at twice more, and what is left here is small or for a new cut.
   if (!canMend || isCuts) return { looked: withUnasked(looked), now: null };
   const after = await mendedAt(wish, one, looked, given, large);

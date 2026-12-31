@@ -42,12 +42,18 @@ export const isGroup = (heading: string): boolean => heading in GROUPS;
 /** What the words choose. When they choose none of these, in another language or in few words, all go along. */
 const BY_WORDS = ['Cut and place', 'Light and color', 'Text and layout', 'Take away and add'];
 
-/** The groups that a wish calls for. Null, which is all of them, when nothing is plain. */
-export function needsOf({ about, answers = [], words }: Pick<ProgramTask, 'about' | 'answers' | 'words'>): ReadonlySet<string> | null {
+/** The groups that a wish calls for. Null, which is all of them, when nothing is plain. `most`: so many letters of `page` fit; the longest question is refused before it is sent, and a wish in few words calls for everything. */
+export function needsOf({ about, answers = [], words }: Pick<ProgramTask, 'about' | 'answers' | 'words'>, page = '', most = Infinity): ReadonlySet<string> | null {
   const said: Said = { about, words: [words, ...answers.map((one) => one.said)].join('\n'), photos: about.match(new RegExp(PHOTO, 'giu'))?.length ?? 0 };
-  if (!isPhoto(said) && !isPhotoshop(said) && !LIST.test(about)) return null;
-  const needs = new Set(Object.keys(GROUPS).filter((group) => GROUPS[group]!(said)));
-  if (isPhoto(said) && !BY_WORDS.some((group) => needs.has(group))) for (const group of BY_WORDS) needs.add(group);
+  const isUnknown = !isPhoto(said) && !isPhotoshop(said) && !LIST.test(about);
+  if (isUnknown && page.length <= most) return null;
+  const needs = new Set(Object.keys(GROUPS).filter((group) => isUnknown || GROUPS[group]!(said))), isUnsaid = isUnknown || (isPhoto(said) && !BY_WORDS.some((group) => needs.has(group)));
+  if (isUnsaid) for (const group of BY_WORDS) needs.add(group);
+  // First what such words would have named, which is lettering, or with a list beside the photo what goes away; then what only the files called for. The index still names it, and after a mistake it is explained.
+  for (const group of [...(isUnsaid ? [LIST.test(about) ? 'Take away and add' : 'Text and layout'] : []), 'Look and measure', 'Files and lists', 'Layers', 'Text and layout']) {
+    if (writerPage(page, needs).length <= most) break;
+    needs.delete(group);
+  }
   return needs;
 }
 

@@ -53,13 +53,49 @@ One run is one press in the Mac app with a key, the finder on the device, on a q
 | red bird ornament, 7 megapixels | 24.7 | 36.1 |
 | two drums, 12 megapixels, 2 runs | 12.7, 16.2 | 43.2, before a reason had to be named; the second not ended at 45 |
 
-The aim, seen within 10 seconds and checked within 25, is not reached: the bags miss it by a little, the large photos by much. The other photos were not run three times each, because the money for this was used up. Two things are left in the way:
+The aim, seen within 10 seconds and checked within 25, was not reached then: the bags missed it by a little, the large photos by much. What came of it since stands in the next part. The other photos were not run three times each, because the money for this was used up. Two things are left in the way:
 
-- **Large photos.** The finder needs 0.7 to 1.7 seconds for a cut; our own work on its outline needs 3 to 10 on 7 to 12 megapixels, and it is done once for each way of cutting. A profile shows it spread over a dozen steps, none of them the one to cure.
+- **Large photos.** The finder needs 0.7 to 1.7 seconds for a cut; our own work on its outline needed 3 to 10 on 7 to 12 megapixels, once for each way of cutting. That is done: see “A cut costs what its rim costs”.
 - **The last look itself.** It takes 8 to 12 seconds, and the larger model decides after it for 5 to 8 more whenever something was seen.
 
 ## Which kept runs were read
 The counts of first programs (171, 56 and 34 above) leave out closed runs. A first count had not: a script that walked the lane folders also read the `box.jsonl` of five closed runs, `closed-runs/app/` P18, P04, open-K03, P13 and P07. The script printed the path and the first 170 characters of a first program that left out `answer`, so words of a wish may have been shown on the way. No picture of them was opened. Those five are no longer unseen for this lane. All tools of this lane now pass a guard first, which neither opens, lists nor walks a path with closed, sealed, held-out or smb in its name, also not through a link.
+
+## A cut costs what its rim costs
+A cut on 12 megapixels took 4.7 seconds from close by and 14.3 the usual way, and then the page itself worked for another 4 before anything was seen. Nearly all of that went over every pixel of the photo again and again, for a line that runs through one in a hundred of them.
+
+- **A mask is kept as the runs of its rows** (`cutTool/runs.ts`): where it begins and ends in each row. Growing it, taking one from another, finding its loose parts and its holes then cost the length of its rim, and not the size of the photo.
+- **Every step stays at the rim.** The outline is drawn, evened and cleaned of old color only where there is one. Small copies of the photo and what was measured of a cut are made once and shared (`cutTool/small.ts`). Pixels are made of the chosen cut alone, not of each of up to seven tries.
+- **The same picture, to the byte.** Nothing here may change a cut, so the old code is the measure: 58 photos and boxes from 1.5 to 24 megapixels, each cut both ways, 116 cuts with pixels, report and words the same, among them all cases with known faults whose photo is still there and 12 fine rims (hair, fur, wire, glass, a candle). Some 38,000 random masks and pictures besides.
+- **Shown before anything else is worked out.** What the page does after a cut takes a tenth of a second at 12 megapixels. The wider way of cutting begins as soon as the finder has answered the near one (`askRoad/besideIt.ts`), asks nobody before it is needed, and ends when it is not. Where only the wider way gives something, it is shown before the question about its holes is answered; that question is on its way already, is asked once, and the cut is made again with the answer.
+- **The last look asks about the whole picture first.** That answer takes longest and needs no measuring; it used to wait 1.2 to 1.7 seconds for the edges.
+
+| our own work, seconds, without the finder | before, near / usual way | now |
+|---|---|---|
+| red bird, 7 megapixels | 2.2 / 3.9 | 1.2 / 1.5 |
+| two drums, 12 megapixels | 2.5 / 8.7 | 0.9 / 2.1 |
+| desk lamp, 24 megapixels | 3.1 / 5.4 | 0.9 / 1.0 |
+| hair in curls, 24 megapixels | 3.6 / 14.7 | 1.4 / 3.6 |
+| mean of 42 cuts with known faults | 0.9 / 2.8 (busy) | 0.3 / 0.7 |
+
+Old and new one after the other in Node on a quiet Mac (load 5 to 8). On a busy one (load 30 before, 12 to 20 now) the drums took 4.7 / 14.3 and take 1.5 / 2.9, the curls 6.5 / 28.3 and 1.8 / 6.2.
+
+In the app, by key, one run each, seconds from the press; the finder was in memory already, but for the bird:
+
+| photo | seen before | seen now | checked before | checked now |
+|---|---|---|---|---|
+| two bags | 10.4 to 11.7 | 9.5 | 26.7 to past 45 | 24.3 |
+| headphones | 6.8 | 6.8 | not at 45 | 11.6 |
+| red bird | 24.7 | 7.9 | 36.1 | 38.0, with a doubt told |
+| two drums | 12.7, 16.2 | 10.0 | 43.2, not at 45 | 26.0 |
+
+What Claude says differs from run to run, and with it the time until it is checked: an earlier run of the drums found cloth left between the feet of the stand and began anew. The first wish after opening Ask waits 3 to 4 seconds more for the finder.
+
+The price is size: five workers carry 0.1 to 8 kB more, packed, and pass their limits by that (`cutOut` 51.9 of 45, `knowCut` 96.1 of 90, `overLook` 48.4 of 48, `otherPhoto` 43.9 of 41, `plainCut` 4.04 of 4). They are loaded only when something is cut. No limit is raised here; whoever joins the lanes decides.
+
+Native code and more workers were not needed for this. A worker for each tile was planned and left: once only the rim is worked on, handing the parts around costs as much as it saves.
+
+**The bite in the left ear cup is the finder's.** Its own mask lacks the lower end of the cup in every look, 470 to 820 pixels of it, because the leather there is as dark as the crease in the cloth below; our steps change at most 9 of them. A brighter copy only moves the bite. Borrowing from the look with the most room cured it for one box and failed for a tighter one, so it is not in.
 
 ## What does not change
 Nothing is sent before the press, nothing more is sent than the card names (a pure light change sends fewer pictures), no price and no limit changed. The first three of many files are shown as before, after the look. A state that the desk has kept in the middle of its work is not shown early: it may be half done.

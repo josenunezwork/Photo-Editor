@@ -3,6 +3,7 @@ import { regions } from '@/lib/automation/agent/creativePartner/regions/paperOfP
 import { lifted } from '@/lib/automation/askChain/lifted';
 import { boxOf, cut, cutCover, scaled, sized } from '@/lib/automation/askChain/picture';
 import { stepsTo } from '@/lib/automation/askChain/stepsTo';
+import { evenLightOf, isColoredPaper, lightestOf } from '@/lib/automation/programBox/kit/evenLight';
 import { cutOff } from '@/lib/automation/askChain/wholeness';
 
 import { BY_GROUND } from './byGround';
@@ -12,6 +13,8 @@ import type { ProductCut } from './productCut';
 import { isMostLost } from './mostLost';
 import { fewer, luma, measureSetPhoto, offBy, tintOf } from './measure';
 import type { Box, NotForSet, Own, PhotoFacts, Pixels, Rgb, SetFacts, Size } from './types';
+
+export { evenLightOf };
 
 const SOLID = 128;
 /** Loose bits smaller than this share of the product, and further than this from its largest part, are none of it. */
@@ -130,39 +133,6 @@ export function withoutFalseHoles(cover: Uint8Array, photo: Pixels, ground: Rgb 
   for (let p = 0; p < small.length; p += 1) filled.fill(isIn[p] || (beside[p]! <= 3 && far[p]! > 2) ? 255 : 0, p * 4, p * 4 + 3);
   const large = sized({ width: wide, height: high, data: filled }, { width, height }).data;
   return cover.map((v, p) => Math.max(v, large[p * 4]!));
-}
-
-/** The lightest a light or white paper gets in the set, and how far one photo may be moved for it. */
-const PAPER = 238, MOST = 1.35, LEAST = 0.8;
-/** More tint than this and the paper itself is colored: its photo may be right as it is. */
-const COLORED = 0.17;
-/** A ground as dark as this is dark on purpose; a little above it only a little light is added, so that two photos of one ground stay alike. */
-const DARK = 95;
-/** Less tint than this is taken away without asking where it comes from. */
-const FAINT = 0.03;
-/** Light tints the product too. When the lightest of the product has not half of the tint around it, the paper itself has that color, and the product is right as it is. */
-function isColoredPaper(backdrop: Rgb, lights: Rgb): boolean {
-  const { green, warm } = tintOf(backdrop), own = tintOf(lights), size = Math.hypot(warm, green * 2);
-  return size > FAINT && own.warm * warm + own.green * green * 4 < size * size / 2;
-}
-/** What each channel is multiplied by so that the light is neutral, and a light paper as light as the others'; nothing of the product gets lost in white. */
-export function evenLightOf(backdrop: Rgb, isPlain: boolean, lights: Rgb): Rgb {
-  if (!isPlain || Math.min(...backdrop) < DARK) return [1, 1, 1];
-  const { green, warm } = tintOf(backdrop);
-  if (Math.hypot(warm, green * 2) > COLORED) return [1, 1, 1];
-  const level = luma(backdrop), least = Math.min(...backdrop), most = 1 + (MOST - 1) * Math.min(1, (least - DARK) / (PAPER / MOST - DARK)), wanted = Math.min(Math.max(level, Math.min(PAPER, least * most)), least * MOST), isPaper = isColoredPaper(backdrop, lights);
-  const by = backdrop.map((v) => Math.min(MOST, Math.max(LEAST, wanted / (isPaper ? level : v)))), room = Math.min(1, ...by.map((k, c) => 252 / Math.max(1, lights[c]! * k)));
-  // All three by the same share less, so that the tint stays gone.
-  const out = by.map((k) => Math.round(Math.max(k * Math.max(room, 1 / Math.max(...by)), LEAST) * 1000) / 1000) as unknown as Rgb;
-  return out.every((k) => Math.abs(k - 1) < 0.012) ? [1, 1, 1] : out;
-}
-
-/** For each channel the level that no more than 0.3 % of the product passes. */
-function lightestOf({ data }: Pixels, cover: Uint8Array): Rgb {
-  const levels = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
-  let seen = 0;
-  for (let p = 0; p < cover.length; p += 3) if (cover[p]! >= 250) { seen += 1; for (let c = 0; c < 3; c += 1) levels[c]![data[p * 4 + c]!]! += 1; }
-  return levels.map((counts) => { let level = 255; for (let past = counts[255]!; level > 0 && past <= seen * 0.003; past += counts[level]!) level -= 1; return level; }) as unknown as Rgb;
 }
 
 const RIM = 0.025;

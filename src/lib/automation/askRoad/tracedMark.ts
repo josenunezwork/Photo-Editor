@@ -27,9 +27,13 @@ const HAIR = 0.0016, LEAST_HAIR = 2;
 const GOES_ON = 0.12;
 /** A box holds ground, too. A piece of what is seen is meant when so much of it lies in the box; and together they fill so much of the box, and reach over so much of its width and height, at least: a box is drawn around its thing. */
 const MEANT = 0.5, FILLS = 0.06, REACHES = 0.5;
+/** A box is drawn with room around its thing. What runs into more of its edge than this share, or is less than `CLEARLY` thing for the finder (of 255) in more of it than that, is not told well: several things, glass, or one of them cut through. */
+const AT_EDGE = 0.04, CLEARLY = 235, UNCLEAR = 0.08;
 
 /** `beside`: other things near by that stand out like it. Nobody named them, and they stay. */
 export interface Traced { readonly thing: Uint8Array; readonly beside: Uint8Array }
+/** `isSure`: the thing stands free in its box, and the finder tells it clearly. */
+export interface InBox extends Traced { readonly isSure: boolean }
 interface Look { readonly area: Box; readonly part: Pixels; readonly small: Pixels; readonly by: number; readonly cover: Uint8Array; /** The mark, on `small`. */ readonly drawn: Uint8Array }
 /** The free finder's look at a mark and the room around it; null where it has no answer or the mark is empty. */
 async function lookAt(photo: Pixels, mark: Uint8Array, cutout: ToolPorts['cutout'], signal: AbortSignal): Promise<Look | null> {
@@ -60,7 +64,7 @@ export async function tracedMark(photo: Pixels, mark: Uint8Array, { cutout }: Pi
 /** Of an outline of what goes: a loose one, drawn around the loops of a cable, holds ground as a box does. */
 export async function goingIn(photo: Pixels, mark: Uint8Array, { cutout }: Pick<ToolPorts, 'cutout'>, signal: AbortSignal): Promise<Traced | null> {
   const look = await lookAt(photo, mark, cutout, signal);
-  return look && (alongIn(photo, look) ?? meantIn(photo, look));
+  return look && (alongIn(photo, look) ?? meantIn(photo, mark, look));
 }
 /** Adds to what was `found` the short ends of it that go on. */
 function withEnds(found: Uint8Array, isSeen: (p: number) => boolean, width: number, height: number): void {
@@ -78,11 +82,11 @@ function alongIn(photo: Pixels, look: Look): Traced | null {
 }
 
 /** `mark`: 1 inside of one box. The thing that the box was drawn around, and what stands beside it; null where the free finder sees none that fits the box. */
-export async function thingIn(photo: Pixels, mark: Uint8Array, { cutout }: Pick<ToolPorts, 'cutout'>, signal: AbortSignal): Promise<Traced | null> {
+export async function thingIn(photo: Pixels, mark: Uint8Array, { cutout }: Pick<ToolPorts, 'cutout'>, signal: AbortSignal): Promise<InBox | null> {
   const look = await lookAt(photo, mark, cutout, signal);
-  return look && meantIn(photo, look);
+  return look && meantIn(photo, mark, look);
 }
-function meantIn(photo: Pixels, look: Look): Traced | null {
+function meantIn(photo: Pixels, mark: Uint8Array, look: Look): InBox | null {
   const { cover, drawn, small: { height, width } } = look, { components, labels } = labelComponents(Uint8Array.from<number>(cover, (value) => (value >= SOLID ? 1 : 0)), width, height), into = new Uint32Array(components.length + 1), all = count(drawn), sides = (is: (p: number) => boolean): readonly [number, number] => { let l = width, t = height, r = 0, b = 0; for (let p = 0; p < drawn.length; p += 1) if (drawn[p] && is(p)) { const x = p % width, y = (p - x) / width; l = Math.min(l, x); r = Math.max(r, x + 1); t = Math.min(t, y); b = Math.max(b, y + 1); } return [r - l, b - t]; };
   for (let p = 0; p < drawn.length; p += 1) if (drawn[p]) into[labels[p]!]! += 1;
   const meant = components.filter(({ id, pixels }) => into[id]! >= MEANT * pixels), most = meant.reduce((sum, { pixels }) => sum + pixels, 0), mine = new Set(meant.filter(({ pixels }) => pixels >= CRUMB * most).map(({ id }) => id));
@@ -92,5 +96,8 @@ function meantIn(photo: Pixels, look: Look): Traced | null {
   // Two things that touch are one for the finder: of what goes on past the box only a short end belongs to the thing in it.
   const found = drawn.map((is, p) => Number(is && mine.has(labels[p]!)));
   withEnds(found, (p) => mine.has(labels[p]!), width, height);
-  return laidBack(photo, look, (p) => found[p] === 1, () => false);
+  const seen = laidBack(photo, look, (p) => found[p] === 1, () => false), across = photo.width;
+  let edge = 0, cut = 0;
+  mark.forEach((is, p) => { if (is && !(p % across && mark[p - 1] && (p + 1) % across && mark[p + 1] && mark[p - across] && mark[p + across])) { edge += 1; cut += seen.thing[p]!; } });
+  return { ...seen, isSure: cut <= AT_EDGE * edge && found.reduce((sum, is, p) => sum + Number(is && cover[p]! < CLEARLY), 0) <= UNCLEAR * count(found) };
 }

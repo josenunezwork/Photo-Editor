@@ -10,7 +10,7 @@ import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import type { AskWish } from '@/lib/automation/askFace/askFace';
 import { hasAskReferenceFor, resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { askRoads } from '@/ui/canvas/ask-face-lazy/askRoads';
-import { rememberKeptWish } from '@/lib/automation/askFace/editBefore';
+import { rememberDesks, rememberKeptWish } from '@/lib/automation/askFace/editBefore';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
@@ -489,6 +489,19 @@ describe('the box of the panel with the new Ask on', () => {
       after([theirs, own], words);
       await waitFor(() => expect(line() ?? '').not.toMatch(isNew), { timeout: 4_000 });
     }
+    act(() => { useEditorStore.setState({ history }); });
+  });
+
+  it('gives "a bit darker" to the Ask whose desk still stands, and else darkens the whole photo by itself', async () => {
+    const { composer, dispatch } = await renderWithAccount(), theirs = { undo: () => undefined, redo: () => undefined, label: 'Step' }, { history } = useEditorStore.getState();
+    act(() => { useEditorStore.setState({ history: { ...history, undoStack: [theirs] } as never }); });
+    rememberDesks([theirs]);
+    fireEvent.change(composer, { target: { value: 'A bit darker, please.' } });
+    await waitFor(() => expect(line() ?? '').toMatch(/Looking at what you have|Opens under your photo|Claude gets your words/u), { timeout: 4_000 });
+    expect(dispatch).not.toHaveBeenCalled();
+    rememberDesks([]);
+    say(composer, 'A bit darker, please');
+    await waitFor(() => expect(dispatch).toHaveBeenCalledTimes(1));
     act(() => { useEditorStore.setState({ history }); });
   });
 
