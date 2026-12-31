@@ -21,8 +21,8 @@ const WIDE = 0.12, FAINT = 0.008;
 const EVERY = 6, FINER = 1.5;
 /** The filling's own stripes are told over so many cells to each side along the line. */
 const OWN = 10;
-/** Never more light or less than that, as a step of a logarithm. */
-const MOST_CHANGE = 0.7;
+/** A piece whose light is farther off than that, as a step of a logarithm, was copied from other ground: brought to the right light it would show its noise much too strongly, so less of it stays. */
+const ALIKE = 0.25;
 const LOG = Float64Array.from({ length: 256 }, (_, value) => Math.log(value + 2));
 
 /** The cells: the mean light of what is known in each (NaN where that is too little), and of what was filled. */
@@ -111,24 +111,24 @@ export function alongGrain(image: Pixels, filled: Uint8Array | Uint8ClampedArray
   for (let degrees = 0; degrees < 180; degrees += EVERY) look(degrees);
   if (!best.clear) return false;
   for (const middle = best.degrees, off = [-3, -2, -1, 1, 2, 3]; off.length;) look(middle + off.pop()! * FINER);
-  const angle = best.degrees * Math.PI / 180, dx = Math.cos(angle), dy = Math.sin(angle), lines = linesAt(grid, dx, dy, reach), long = 2 * reach + 1, change = new Float32Array(long * lines.length * 3).fill(NaN), mx = (wide - 1) / 2, my = (high - 1) / 2, color = new Float64Array(3);
+  const angle = best.degrees * Math.PI / 180, dx = Math.cos(angle), dy = Math.sin(angle), lines = linesAt(grid, dx, dy, reach), long = 2 * reach + 1, change = new Float32Array(long * lines.length * 3).fill(NaN), wanted = change.slice(), mx = (wide - 1) / 2, my = (high - 1) / 2, color = new Float64Array(3);
   lines.forEach((line, row) => {
     if (!line || !(line.ends[0] || line.ends[1])) return;
     const v = row - reach, [one, other] = line.ends, count = line.to - line.from + 1, sums = new Float64Array((count + 1) * 4);
     for (let n = 0; n < count; n += 1) { const u = line.from + n, is = read(grid.made, grid, mx + u * dx - v * dy, my + u * dy + v * dx, color); for (let c = 0; c < 3; c += 1) sums[(n + 1) * 4 + c] = sums[n * 4 + c]! + (is ? color[c]! : 0); sums[(n + 1) * 4 + 3] = sums[n * 4 + 3]! + Number(is); }
     for (let n = 0; n < count; n += 1) {
       const first = Math.max(0, n - OWN) * 4, last = Math.min(count, n + OWN + 1) * 4, many = sums[last + 3]! - sums[first + 3]!, share = (n + 0.5) / count;
-      if (many) for (let c = 0; c < 3; c += 1) change[(row * long + line.from + n + reach) * 3 + c] = Math.max(-MOST_CHANGE, Math.min(MOST_CHANGE, (one ? one[c]! : other![c]!) * (1 - share) + (other ? other[c]! : one![c]!) * share - (sums[last + c]! - sums[first + c]!) / many));
+      if (many) for (let c = 0, to = (row * long + line.from + n + reach) * 3; c < 3; c += 1) { wanted[to + c] = (one ? one[c]! : other![c]!) * (1 - share) + (other ? other[c]! : one![c]!) * share; change[to + c] = wanted[to + c]! - (sums[last + c]! - sums[first + c]!) / many; }
     }
   });
   for (let y = top; y < bottom; y += 1) for (let x = left, p = y * width + left; x < right; x += 1, p += 1) {
     if (roles[p] !== FILL_HOLE) continue;
     const i = (x - l + 0.5) / by - 0.5 - mx, j = (y - t + 0.5) / by - 0.5 - my, u = i * dx + j * dy + reach, v = j * dx - i * dy + reach, u0 = Math.floor(u), v0 = Math.floor(v), a = u - u0, b = v - v0;
-    let share = 0, r = 0, g = 0, blue = 0;
-    for (let n = 0; n < 4; n += 1) { const q = ((v0 + (n >> 1)) * long + u0 + (n % 2)) * 3, w = (n % 2 ? a : 1 - a) * (n > 1 ? b : 1 - b); if (Number.isNaN(change[q] ?? NaN)) continue; share += w; r += w * change[q]!; g += w * change[q + 1]!; blue += w * change[q + 2]!; }
+    const now = [0, 0, 0], meant = [0, 0, 0];
+    let share = 0;
+    for (let n = 0; n < 4; n += 1) { const q = ((v0 + (n >> 1)) * long + u0 + (n % 2)) * 3, w = (n % 2 ? a : 1 - a) * (n > 1 ? b : 1 - b); if (Number.isNaN(change[q] ?? NaN)) continue; share += w; for (let c = 0; c < 3; c += 1) { now[c]! += w * change[q + c]!; meant[c]! += w * wanted[q + c]!; } }
     if (!share) continue;
-    const to = p * 4;
-    filled[to] = (filled[to]! + 2) * Math.exp(r / share) - 2; filled[to + 1] = (filled[to + 1]! + 2) * Math.exp(g / share) - 2; filled[to + 2] = (filled[to + 2]! + 2) * Math.exp(blue / share) - 2;
+    for (let c = 0; c < 3; c += 1) { const by = now[c]! / share, light = meant[c]! / share, fine = LOG[filled[p * 4 + c]!]! + by - light; filled[p * 4 + c] = Math.exp(light + fine * Math.min(1, ALIKE / Math.max(ALIKE, Math.abs(by)))) - 2; }
   }
   return true;
 }

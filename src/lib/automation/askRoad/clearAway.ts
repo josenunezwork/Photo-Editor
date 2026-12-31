@@ -22,6 +22,7 @@ import type { ClearAway, Thing, Tooled, ToolPorts } from './contract';
 import { evenHole } from './evenGround';
 import { boxOf, judged, type FillFault } from './fillFaults';
 import { grainBack } from './grainBack';
+import { broughtBack, isSoft } from './softGround';
 import { softSeam } from './softSeam';
 import { strangenessOf } from './strange';
 import { goingIn, thingIn, tracedMark, type Traced } from './tracedMark';
@@ -61,6 +62,8 @@ const MOST_SEEN = 4;
 const ROUNDS = 2;
 /** A photo larger than the copy by this much is tried on the copy first. */
 const LARGE = 1.2;
+/** On soft ground a large photo is worked on in one of these shares of its size, and still in more than the copy has. */
+const SMALLER = [1 / 3, 1 / 2] as const;
 
 type Mark = Uint8Array;
 /** `marks`: what goes, in the ways it can be read. `stays`: what is not touched; `barred`: that, but for the bare ground around it. */
@@ -142,7 +145,7 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
     }
     // The outermost pixels of the thing are mixed with the ground: left standing, they show as a thin line.
     const seen = roles.slice();
-    each(roles, before, (roles, ground) => { if (!wide.has(ground)) widen(roles, image, EDGE, isHeld); });
+    each(roles, before, (roles, ground) => { if (!wide.has(ground)) widen(roles, image, Math.max(EDGE, Math.round(RIM * Math.max(photo.width, photo.height))), isHeld); });
     // Now that the light is right the lines are drawn, and then each ground goes on from its own side.
     const apart = before && groundsOf(image, seen, roles), work: Pixels = apart ? { ...image, data: image.data.slice() } : image, state = roles.slice(), soft = Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height)));
     if (apart) drawLines(work, state, apart.lines);
@@ -153,7 +156,7 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
       signal.throwIfAborted();
       // What one ground alone cannot fill has all the others around it at the end.
       if (!filled) { if (ground) continue; return null; }
-      if (!light) { carryLight(work, filled, hole); if (!alongGrain(work, filled, hole.map((role, p) => (role === FILL_KNOWN && roles[p] === FILL_HOLE ? FILL_IGNORED : role)))) grainBack(work, filled, hole); }
+      if (!light) { carryLight(work, filled, hole); alongGrain(work, filled, hole.map((role, p) => (role === FILL_KNOWN && roles[p] === FILL_HOLE ? FILL_IGNORED : role))); grainBack(work, filled, hole); }
       const seamless = softSeam(work, filled, hole, soft);
       for (let p = 0; p < hole.length; p += 1) if (hole[p] === FILL_HOLE) { roles[p] = FILL_HOLE; state[p] = FILL_KNOWN; work.data.set(seamless.subarray(p * 4, p * 4 + 3), p * 4); }
     }
@@ -266,15 +269,16 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
   };
   // Ways are tried on the small copy, and only the best is made in the size of the photo.
   const isLarge = Math.max(photo.width, photo.height) > PLAN * LARGE, copy = isLarge ? small : photo;
+  /** The size a place is worked on in: that of the photo, or a smaller one where its ground shows no more than that. */
+  const sizeFor = (mark: Mark): Pixels => { const long = Math.max(photo.width, photo.height); for (const share of SMALLER) if (long * share > PLAN) { const copy = scaled(photo, Math.round(long * share)); if (isSoft(photo, copy, mark, small.width)) return copy; } return photo; };
   let fault: FillFault | null = null;
   const tryRoad = async ({ barred, marks, stays }: Road, isLit: boolean): Promise<Tooled<Pixels> | null> => {
     const drawn: Drawn[] = [], tried: Tried = { lit: new Map(), made: [] }, ways: (readonly [Mark, Way])[] = marks.map((mark) => [mark, 'foot']);
     if (hasMoreShade(small, marks.at(-1)!, barred)) ways.push(...marks.map((mark) => [mark, 'lit'] as const));
-    const made = async (of: Pixels, mark: Mark, way: Way, isFirst: boolean): Promise<Drawn | null> => { const one = await filledIn(of, small, mark, barred, { way, isLit }, fill, signal, stays, isFirst ? tried : null); if (!one || one === 'same') return null; const view = of === small ? one.picture : scaled(one.picture, PLAN); return { picture: one.picture, view, place: one.filled, changed: changedBy(small, [view], mark), mark, way }; };
+    const made = async (of: Pixels, mark: Mark, way: Way, isFirst: boolean): Promise<Drawn | null> => { const size = isLarge && of === photo ? sizeFor(mark) : of, one = await filledIn(size, small, mark, barred, { way, isLit }, fill, signal, stays, isFirst ? tried : null); if (!one || one === 'same') return null; const picture = size === of ? one.picture : broughtBack(photo, size, one.picture, one.filled, small.width), view = of === small ? picture : scaled(picture, PLAN); return { picture, view, place: one.filled, changed: changedBy(small, [view], mark), mark, way }; };
     for (const [mark, way] of ways) { const one = await made(copy, mark, way, true); if (one && !drawn.some((other) => isAlike(other.view.data, one.view.data))) drawn.push(one); }
     if (!drawn.length) return null;
     const all = join(size, ...drawn.map(({ place }) => place)), says = judged(small, drawn, stays), sound = drawn.map((one, n) => ({ ...one, says: says[n]! })).filter(({ says: { faults } }) => !faults.length);
-    if (process.env.DUMP) for (const [n, one] of drawn.entries()) { const g = globalThis as any; g.dumped = (g.dumped ?? 0) + 1; await g.dump(`${g.dumped}-${one.way}-${isLit}`, one.view); console.error('DRAWN', g.dumped, one.way, isLit, JSON.stringify(says[n])); }
     if (!sound.length) { fault ??= says[0]!.faults[0]!; return null; }
     const strange = sound.length > 1 ? strangenessOf(sound.map(({ view }) => view), all) : [0], best = sound.reduce((least, { says }, n) => { const by = says.rough - sound[least]!.says.rough; return by < -ROUGHER || (by <= ROUGHER && (strange[n] ?? Infinity) < (strange[least] ?? Infinity)) ? n : least; }, 0);
     const order: Drawn[] = [sound[best]!, ...sound.filter((_, n) => n !== best)];
