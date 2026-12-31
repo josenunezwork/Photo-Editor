@@ -27,10 +27,12 @@ export interface Flaw {
 export interface Wanted { readonly mask?: Uint8Array; readonly boxes?: readonly Box[] }
 export const STOPS = 0.8;
 
-/** Sides of the squares that a change is gathered in, and that light and grain are read in. */
-const CELL = 12, TILE = 16;
+/** Sides of the squares that a change is gathered in, and that light and grain are read in; twice as large in a large place. */
+const CELL = 12, TILE = 16, LARGE = 6_000_000;
 /** No more places than this are told. */
 const MOST = 12;
+/** From this share on all of the picture changed, and there is no edge of a change to follow. */
+const ALL = 0.97;
 const clamp = (value: number, from = 0, to = 1): number => Math.min(to, Math.max(from, value));
 const middleOf = (all: readonly number[]): number => [...all].sort((one, other) => one - other)[all.length >> 1] ?? 0;
 
@@ -42,6 +44,7 @@ function changeOf(before: Pixels, after: Pixels): Change {
   for (let p = 0; p < size; p += Math.max(1, Math.floor(size / 20011))) some.push(by(p));
   const usual = middleOf(some), isExact = some.filter((value) => value === 0).length > some.length * 0.02 && some.filter((value) => value > 0 && value < 3).length < some.length * 0.2, least = isExact ? 3 : clamp(usual * 3, 6, 24);
   const cover = new Uint8Array(size), count = new Uint32Array(wide * high), much = new Float64Array(wide * high);
+  if (some.filter((value) => value >= least).length > some.length * ALL) return { cover: cover.fill(255), count: count.fill(CELL * CELL), much: much.fill(usual * CELL * CELL), wide, high, isExact };
   for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) if (one[p] !== other[p]) {
     const off = by(p);
     if (off >= least) { cover[p] = 255; const cell = Math.floor(y / CELL) * wide + Math.floor(x / CELL); count[cell]! += 1; much[cell]! += off; }
@@ -128,15 +131,15 @@ function seamFlaws(rings: readonly (readonly RimPoint[])[], size: Size): Flaw[] 
   });
 }
 
-interface Tiles { readonly wide: number; readonly high: number; readonly isIn: Uint8Array; readonly was: Float32Array; readonly now: Float32Array; readonly fine: Float32Array; readonly fineNow: Float32Array }
-/** Light, color and grain of the squares that lie wholly in the change. Of large places every second line and pixel is read. */
+interface Tiles { readonly wide: number; readonly high: number; readonly isIn: Uint8Array; readonly was: Float32Array; readonly now: Float32Array; readonly fine: Float32Array; readonly fineNow: Float32Array; readonly side: number }
+/** Light, color and grain of the squares that lie wholly in the change. A few of their pixels are read, each with the ones right beside it. */
 function tilesOf({ data: a, width }: Pixels, { data: b }: Pixels, cover: Uint8Array, { bottom, left, right, top }: Box): Tiles {
-  const wide = Math.floor((right - left) / TILE), high = Math.floor((bottom - top) / TILE), size = wide * high, isIn = new Uint8Array(size), was = new Float32Array(size * 3), now = new Float32Array(size * 3), fine = new Float32Array(size), fineNow = new Float32Array(size), hop = size > 4000 ? 2 : 1, many = Math.ceil((TILE - 2) / hop) ** 2;
+  const side = (right - left) * (bottom - top) > LARGE ? TILE * 2 : TILE, wide = Math.floor((right - left) / side), high = Math.floor((bottom - top) / side), size = wide * high, isIn = new Uint8Array(size), was = new Float32Array(size * 3), now = new Float32Array(size * 3), fine = new Float32Array(size), fineNow = new Float32Array(size), hop = side / 8, many = Math.ceil((side - 2) / hop) ** 2, corners = [0, 1, 2, 3].map((n) => Math.floor((side - 1) * n / 3));
   for (let q = 0; q < size; q += 1) {
-    const l = left + (q % wide) * TILE, t = top + Math.floor(q / wide) * TILE;
-    if (![0, 5, 10, 15].every((v) => [0, 5, 10, 15].every((u) => cover[(t + v) * width + l + u]))) continue;
+    const l = left + (q % wide) * side, t = top + Math.floor(q / wide) * side;
+    if (!corners.every((v) => corners.every((u) => cover[(t + v) * width + l + u]))) continue;
     isIn[q] = 1;
-    for (let v = 1; v < TILE - 1; v += hop) for (let u = 1; u < TILE - 1; u += hop) {
+    for (let v = 1; v < side - 1; v += hop) for (let u = 1; u < side - 1; u += hop) {
       const at = ((t + v) * width + l + u) * 4, line = width * 4;
       for (let c = 0; c < 3; c += 1) { was[q * 3 + c]! += a[at + c]! / many; now[q * 3 + c]! += b[at + c]! / many; }
       // Green is most of what the eye takes for light.
@@ -145,12 +148,12 @@ function tilesOf({ data: a, width }: Pixels, { data: b }: Pixels, cover: Uint8Ar
       fineNow[q]! += Math.min(12, Math.abs(4 * b[g]! - b[g - 4]! - b[g + 4]! - b[g - line]! - b[g + line]!) / 4) / many;
     }
   }
-  return { wide, high, isIn, was, now, fine, fineNow };
+  return { wide, high, isIn, was, now, fine, fineNow, side };
 }
 
 /** Where a part of a recolored or relit place does not follow the rule by which the rest of it changed; and where its texture went or a grain came. */
 function insideFlaws(tiles: Tiles, { left, top }: Box, size: Size): Flaw[] {
-  const { fine, fineNow, high, isIn, now, was, wide } = tiles, own = [...isIn.keys()].filter((q) => isIn[q]);
+  const { fine, fineNow, high, isIn, now, side, was, wide } = tiles, own = [...isIn.keys()].filter((q) => isIn[q]);
   if (own.length < 24) return [];
   const light = (of: Float32Array, q: number): number => of[q * 3]! * 0.3 + of[q * 3 + 1]! * 0.59 + of[q * 3 + 2]! * 0.11, out: Flaw[] = [];
   /** Squares of one color in the photo should have one color now, too. */
@@ -167,7 +170,7 @@ function insideFlaws(tiles: Tiles, { left, top }: Box, size: Size): Flaw[] {
     const { components, labels } = labelComponents(Uint8Array.from(isIn, (one, q) => Number(one === 1 && is(q))), wide, high, 4);
     for (const { box, id, pixels } of components) {
       if (pixels < fewest || pixels > own.length * share) continue;
-      const cells = own.filter((q) => labels[q] === id), mid = cells[cells.length >> 1]!, place = within({ left: left + box.x * TILE, top: top + box.y * TILE, right: left + (box.x + box.width) * TILE, bottom: top + (box.y + box.height) * TILE }, size), flaw = tell(cells, place, [left + (mid % wide) * TILE + TILE / 2, top + Math.floor(mid / wide) * TILE + TILE / 2]);
+      const cells = own.filter((q) => labels[q] === id), mid = cells[cells.length >> 1]!, place = within({ left: left + box.x * side, top: top + box.y * side, right: left + (box.x + box.width) * side, bottom: top + (box.y + box.height) * side }, size), flaw = tell(cells, place, [left + (mid % wide) * side + side / 2, top + Math.floor(mid / wide) * side + side / 2]);
       if (flaw) out.push(flaw);
     }
   };
@@ -180,31 +183,28 @@ function insideFlaws(tiles: Tiles, { left, top }: Box, size: Size): Flaw[] {
     told(grown, 0.7, 4, (cells, box, at) => grainFlaw(cells, box, at, true));
     told(lost, 0.7, 4, (cells, box, at) => grainFlaw(cells, box, at, false));
     // All of it: a new color takes the texture along by as much as the light.
-    const whole = own[own.length >> 1]!, middle: readonly [number, number] = [left + (whole % wide) * TILE, top + Math.floor(whole / wide) * TILE], all = { left, top, right: left + wide * TILE, bottom: top + high * TILE };
+    const whole = own[own.length >> 1]!, middle: readonly [number, number] = [left + (whole % wide) * side, top + Math.floor(whole / wide) * side], all = { left, top, right: left + wide * side, bottom: top + high * side };
     if (textured.length > own.length * 0.3 && usual < 0.4 * Math.min(1, lit)) out.push(grainFlaw(own, all, middle, false));
     if (middleOf(own.map((q) => fineNow[q]!)) > 1.3 && middleOf(own.map((q) => fineNow[q]! / Math.max(0.35, fine[q]!))) > 2 * Math.max(1, lit)) out.push(grainFlaw(own, all, middle, true));
   }
   return out;
 }
 
-/** Spots inside of what changed that did not, though all around them had their color and has another one now. */
-function spotFlaws(before: Pixels, after: Pixels, cover: Uint8Array, { bottom, left, right, top }: Box): Flaw[] {
-  const { width } = before, w = right - left, h = bottom - top, still = new Uint8Array(w * h);
-  let changed = 0;
-  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) if (cover[(y + top) * width + x + left]) changed += 1; else still[y * w + x] = 1;
-  const { components, labels } = labelComponents(still, w, h, 4);
+/** Spots inside of what changed that did not, though all around them had their color and has another one now. `small`: the change in a copy a quarter as large. */
+function spotFlaws(before: Pixels, after: Pixels, { cover, height: h, width: w }: Size & { readonly cover: Uint8Array }, { left, top }: Box): Flaw[] {
+  const { width } = before, still = cover.map((one) => (one ? 0 : 1)), changed = still.reduce((sum, one) => sum - one, still.length), { components, labels } = labelComponents(still, w, h, 4);
   return components.flatMap(({ box, id, pixels, touchesFrame }): Flaw[] => {
-    if (touchesFrame || pixels < 40 || pixels > changed * 0.03) return [];
+    if (touchesFrame || pixels < 3 || pixels > changed * 0.03) return [];
     const own = [0, 0, 0], ring = [0, 0, 0], ringNow = [0, 0, 0];
     let many = 0;
-    for (let y = Math.max(0, box.y - 5); y < Math.min(h, box.y + box.height + 5); y += 1) for (let x = Math.max(0, box.x - 5); x < Math.min(w, box.x + box.width + 5); x += 1) {
-      const at = ((y + top) * width + x + left) * 4;
-      if (labels[y * w + x] === id) { for (let c = 0; c < 3; c += 1) own[c]! += before.data[at + c]! / pixels; } else if (!still[y * w + x]) { many += 1; for (let c = 0; c < 3; c += 1) { ring[c]! += before.data[at + c]!; ringNow[c]! += after.data[at + c]!; } }
+    for (let y = Math.max(0, box.y - 2); y < Math.min(h, box.y + box.height + 2); y += 1) for (let x = Math.max(0, box.x - 2); x < Math.min(w, box.x + box.width + 2); x += 1) for (const [u, v] of [[1, 1], [3, 1], [1, 3], [3, 3]] as const) {
+      const at = ((y * 4 + v + top) * width + x * 4 + u + left) * 4;
+      if (labels[y * w + x] === id) { for (let c = 0; c < 3; c += 1) own[c]! += before.data[at + c]! / pixels / 4; } else if (!still[y * w + x]) { many += 1; for (let c = 0; c < 3; c += 1) { ring[c]! += before.data[at + c]!; ringNow[c]! += after.data[at + c]!; } }
     }
     if (many < 24) return [];
     const like = Math.hypot(...own.map((one, c) => one - ring[c]! / many)), moved = Math.hypot(...ring.map((one, c) => (one - ringNow[c]!) / many));
     if (like > 24 || moved < 30 || like > moved * 0.5) return [];
-    const across = Math.sqrt(pixels), place = { left: left + box.x, top: top + box.y, right: left + box.x + box.width, bottom: top + box.y + box.height };
+    const across = Math.sqrt(pixels) * 4, place = { left: left + box.x * 4, top: top + box.y * 4, right: left + (box.x + box.width) * 4, bottom: top + (box.y + box.height) * 4 };
     return [{ kind: 'scrap', box: place, at: [(place.left + place.right) >> 1, (place.top + place.bottom) >> 1], strength: across, sure: clamp(0.45 + 0.25 * clamp((moved - 30) / 60) + 0.25 * clamp(across / 30) - 0.2 * clamp(like / 24)), words: `a spot about ${inPixels(across)} across that kept the old color`, todo: 'mend' }];
   });
 }
@@ -248,12 +248,10 @@ export function flaws(before: Pixels, after: Pixels, wanted: Wanted = {}): Flaw[
   const isNamed = pieces.some(({ isMeant }) => isMeant), main = pieces.filter(({ isMeant, weight }) => (isNamed ? isMeant : weight >= all * 0.05)), long = Math.max(size.width, size.height), out: Flaw[] = [];
   for (const { box, much, weight } of pieces.filter((one) => !main.includes(one) && main.every((other) => gapOf(one.box, other.box) > long * (isNamed ? 0.02 : 0.08))).slice(0, MOST)) out.push({ kind: 'stray', box, at: [(box.left + box.right) >> 1, (box.top + box.bottom) >> 1], strength: much, sure: clamp(0.3 + (isNamed ? 0.25 : 0.05) + 0.02 * much + 0.1 * clamp(weight / 2000) - (change.isExact ? 0 : 0.2)), words: `a place far from the work changed too, by ${much.toFixed(0)} of 255`, todo: 'mend' });
   const area = within(wider(main.reduce((sum, { box }) => ({ left: Math.min(sum.left, box.left), top: Math.min(sum.top, box.top), right: Math.max(sum.right, box.right), bottom: Math.max(sum.bottom, box.bottom) }), main[0]!.box), 64), size), w = area.right - area.left, h = area.bottom - area.top, part = new Uint8Array(w * h);
-  let changed = 0;
-  for (let y = 0; y < h; y += 1) { const line = change.cover.subarray((y + area.top) * size.width + area.left, (y + area.top) * size.width + area.right); part.set(line, y * w); for (const one of line) if (one) changed += 1; }
-  const isAll = changed > size.width * size.height * 0.97;
-  if (!isAll) {
+  if (all < size.width * size.height * ALL) {
+    for (let y = 0; y < h; y += 1) part.set(change.cover.subarray((y + area.top) * size.width + area.left, (y + area.top) * size.width + area.right), y * w);
     const rings = rimDrift(before, now, part, { width: w, height: h }, area), was4 = quarterOf(before, change.cover, area), now4 = quarterOf(now, change.cover, area), wideRings = rimDrift(was4.pixels, now4.pixels, was4.cover, was4.pixels, { left: 0, top: 0 }).map((ring) => ring.map((point) => ({ ...point, x: point.x * 4 + area.left, y: point.y * 4 + area.top })));
-    out.push(...edgeFlaws(rings, 1, size), ...edgeFlaws(wideRings, 4, size), ...spotFlaws(before, now, change.cover, area));
+    out.push(...edgeFlaws(rings, 1, size), ...edgeFlaws(wideRings, 4, size), ...spotFlaws(before, now, { cover: was4.cover, width: was4.pixels.width, height: was4.pixels.height }, area));
     const points = rings.flat(), isFilled = points.filter(({ seam }) => seam !== null).length > points.length * 0.4;
     out.push(...seamFlaws(rings, size));
     if (isFilled && w * h < 6_000_000) out.push(...filledFlaws(before, now, main, size));
