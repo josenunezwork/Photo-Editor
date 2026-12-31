@@ -30,7 +30,7 @@ import { tracedByHand } from '@/lib/automation/askRoad/tracedByHand';
 import { stepsIn } from '@/lib/automation/askRoad/whatStands';
 import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { isPicture, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
-import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { seenEdge } from '@/lib/automation/programBox/seenUnit';
 import { wholeList } from '@/lib/automation/programBox/seenWords';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
@@ -280,7 +280,8 @@ export interface PhotoJob {
   readonly look: WriterGear['look'];
   readonly port: ProgramBoxPort;
   readonly ask: AskWriter;
-  readonly run: (program: string, tools: ProgramBoxTools, kept?: KeptFiles & Partial<Pick<DeskFiles, 'onResult'>>) => Promise<ProgramBoxOutcome>;
+  /** `front`: the one of the guide that the program was written from, as whoever handed that guide on says it. */
+  readonly run: (program: string, tools: ProgramBoxTools, kept?: KeptFiles & Partial<Pick<DeskFiles, 'onResult'>>, front?: Front) => Promise<ProgramBoxOutcome>;
   /** What this run has read so far. */
   readonly read: () => readonly string[];
   /** Throws once the photo is not the one any more that the person sent. */
@@ -363,9 +364,9 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
     read,
     glance: (outcome) => glanceAtOutcome(outcome, open, files ?? (beside ? [beside] : []), port, signal, own && flat !== null ? { name: flat, photo: own } : null),
     write: (prompt, shown, who, stop) => ask(prompt, shown, stop, who), ...(files ? { wordsIn: () => wordsIn(files, port, signal) } : {}),
-    run: async (text, tools, kept) => {
+    run: async (text, tools, kept, front?: Front) => {
       const steps = new Set<Step>();
-      const outcome = await run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) steps.add(step); return given; } }, kept);
+      const outcome = await run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) steps.add(step); return given; } }, kept, front);
       madeWith.set(outcome, [...steps]);
       return outcome;
     },
@@ -398,7 +399,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
         did = /"tool"\s*:\s*"(\w+)"/u.exec(answer.text)?.[1];
         return answer;
       },
-      run: async (text, tools, kept) => run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }, on ? { ...kept, photo } : kept),
+      run: async (text, tools, kept, front?: Front) => run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }, on ? { ...kept, photo } : kept, front),
       // A finished picture of the short way stays what stands until the desk has one that somebody looked at.
       onStands: (one) => { if (first && one.isUnseen) return; const all = joined(one); leftWith.set(all.outcome, { left: one.left, on }); job.onStands?.(all); },
     }), all = joined(made);
