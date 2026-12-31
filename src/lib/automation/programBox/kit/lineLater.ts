@@ -7,6 +7,7 @@ import type { PixelKit } from '@/lib/automation/programBox/pixelKit/pixelKit';
 import { Found } from './found';
 import { measuringAll } from './lineSeen';
 import { Mask } from './maskOf';
+import { inHex } from './pictures';
 
 /** What a command wants in a place: a picture, or a mask. */
 export type Slot = 'cover' | 'picture';
@@ -104,8 +105,7 @@ export function patientPixels(kit: PixelKit, awaited: Awaiting): PixelKit {
 const isAway = (value: unknown): boolean => isObject(value) && !(value instanceof Found) && !isLine(value) && !THERE.has(value) && !(value instanceof Mask) && !ArrayBuffer.isView(value) && typeof (value as { readonly then?: unknown }).then === 'function';
 /** Steps whose first word is a color, and options that hold one: there three numbers are one, as `px` gives and takes them. */
 export const COLOR_FIRST: ReadonlySet<string> = new Set(['color', 'ground', 'outline', 'glow', 'part']);
-const COLORS: ReadonlySet<string> = new Set(['color', 'ground']), BYTE = 255;
-export const inHex = (value: unknown): unknown => (Array.isArray(value) && value.length === 3 && value.every((one) => typeof one === 'number' && one >= 0 && one <= BYTE) ? `#${(value as number[]).map((one) => Math.round(one).toString(16).padStart(2, '0')).join('')}` : value);
+const COLORS: ReadonlySet<string> = new Set(['color', 'ground']);
 /** For a step of a line: what is there already stands in place of its promise, and a color is its text. Lines stay lines, for a step knows more of them. */
 export function atOnce(value: unknown, deep = 1): unknown {
   if (!isObject(value) || ArrayBuffer.isView(value) || value instanceof Mask || value instanceof Found || isLine(value)) return value;

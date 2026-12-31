@@ -167,6 +167,7 @@ describe('numbers and words where a thing goes', () => {
     expect(at(rim, 57, 100)).toEqual([170, 50, 40]);
     const [both] = await made('together([found[1], found[2]], {ground: [200, 30, 30]});', [], FOUR) as [One];
     expect(at(both, 5, 5)).toEqual([200, 30, 30]);
+    for (const one of await made('photos.same({ground: [200, 30, 30], size: [240, 240], fills: 0.4});', [], OF_SET)) expect(at(one, 5, 5)).toEqual([200, 30, 30]);
     await expect(made('found[1].glow([1, 2], 8);', [], FOUR)).rejects.toThrow('1,2');
     expect((await ran('photo.text([1, 2, 3], {keep: []});', [], FOUR)).said()?.say).toContain('1 2 3');
   });

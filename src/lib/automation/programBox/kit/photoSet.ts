@@ -13,7 +13,7 @@ import type { OwnColor } from './colorsIn';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
 import type { Size } from './lineFront';
 import { pixelsOf } from './lineGiven';
-import { colorText, inRange, readColor, type Picture } from './pictures';
+import { colorText, inHex, inRange, readColor, type Picture } from './pictures';
 import { apart } from './tones';
 
 /** So many of those in which a thing was found have to lie within what a person sees side by side: only then does one that lies further stand out, and only then have they a size in common. */
@@ -422,9 +422,9 @@ export type SetGroups<L extends PhotoOfSet> = SetGroup<L>[] & { readonly odd: Ph
 /** Options as they are now: a color that `px` measured is its text, and one that is still being measured is waited for. */
 function thereIn<T extends object>(how: T): T | Promise<T> {
   if (typeof how !== 'object' || how === null) return how;
-  const all = Object.entries(how) as [string, unknown][], plain = (one: unknown): unknown => (one instanceof String ? one.valueOf() : one);
-  if (all.some(([, one]) => one instanceof Promise)) return Promise.all(all.map(async ([name, one]) => [name, plain(await one)] as const)).then((now) => Object.fromEntries(now) as T);
-  return all.some(([, one]) => one instanceof String) ? Object.fromEntries(all.map(([name, one]) => [name, plain(one)])) as T : how;
+  const all = Object.entries(how) as [string, unknown][], plain = (name: string, one: unknown): unknown => (one instanceof String ? one.valueOf() : name === 'ground' ? inHex(one) : one);
+  if (all.some(([, one]) => one instanceof Promise)) return Promise.all(all.map(async ([name, one]) => [name, plain(name, await one)] as const)).then((now) => Object.fromEntries(now) as T);
+  return all.some(([name, one]) => one !== plain(name, one)) ? Object.fromEntries(all.map(([name, one]) => [name, plain(name, one)])) as T : how;
 }
 export class PhotoSet<L extends PhotoOfSet> extends Array<L> {
   static get [Symbol.species](): ArrayConstructor { return Array; }

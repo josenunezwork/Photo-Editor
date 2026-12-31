@@ -61,6 +61,9 @@ export function readColor(color: string): Rgb {
   return [value >>> 16, value >>> 8 & 255, value & 255];
 }
 export const colorText = (rgb: readonly number[]): string => `#${rgb.map((value) => Math.round(value).toString(16).padStart(2, '0')).join('')}`;
+const BYTE = 255;
+/** Three numbers as the color they are; all else as it is. */
+export const inHex = (value: unknown): unknown => (Array.isArray(value) && value.length === 3 && value.every((one) => typeof one === 'number' && one >= 0 && one <= BYTE) ? colorText(value as number[]) : value);
 
 /** The color in a word, as a person would say it: 'dark blue'. */
 export const colorName = ([r, g, b]: readonly number[]): string => nearestBackgroundColourLabel(r!, g!, b!, false).toLowerCase();
