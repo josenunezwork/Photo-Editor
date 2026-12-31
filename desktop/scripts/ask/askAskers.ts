@@ -3,7 +3,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { join } from 'node:path';
 
-import { NoAnswer, NotSent, type ChainPorts, type Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer, NotSent, type ChainPorts, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import { KEY_ASKS } from '@/lib/automation/askWay/askByKey';
 import { ASK_WAY_COPY, KEY_TROUBLE_COPY, type KeyModel, type KeyTrouble, type wishPrice } from '@/lib/automation/askWay/askWay';
@@ -25,9 +25,13 @@ export interface Asker {
   readonly trouble: () => Trouble | null;
   /** What the run has cost so far, in a sentence. */
   readonly cost: () => string;
+  /** The same in dollars: at most that much. */
+  readonly usd: () => number;
 }
 
 const ASK_MS = 240_000, MODELS = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6' } as const satisfies Record<string, KeyModel>;
+/** Whoever leads a desk is never asked from here: this command has no desk. */
+const modelOf = (model: ModelAsk['model']): KeyModel => { if (model === 'lead') throw new NoAnswer('This command asks no model that leads a desk.'); return MODELS[model]; };
 /** After these nothing more is sent: every other question would end the same way. */
 const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-key', 'key-refused', 'no-credit']);
 
@@ -51,14 +55,14 @@ export function planAsker(desk: string): Asker {
   const send = askClaude({ asker: null, env: {}, desk, effort: 'low', purse: new Purse(join(desk, 'none.jsonl'), { claude: 0, pictures: 0 }) });
   let hasAnswered = false;
   const { ask, fail, trouble } = kept(async (one, signal) => {
-    const late = AbortSignal.timeout(ASK_MS);
+    const late = AbortSignal.timeout(ASK_MS), model = modelOf(one.model);
     try { const { ms, text } = await send(one, AbortSignal.any([signal, late])); hasAnswered = true; return { text, ms, usd: 0 }; } catch (error) {
       if (signal.aborted) throw error;
-      fail(late.aborted ? 'timeout' : planTrouble(error, MODELS[one.model]));
+      fail(late.aborted ? 'timeout' : planTrouble(error, model));
       throw error instanceof NoAnswer ? error : new NoAnswer('The claude command gave no answer.');
     }
   });
-  return { ask, trouble, asks: asksAtOnce(totalmem()), cost: () => (hasAnswered ? 'It used your Claude plan and cost no money.' : 'It cost no money.') };
+  return { ask, trouble, asks: asksAtOnce(totalmem()), cost: () => (hasAnswered ? 'It used your Claude plan and cost no money.' : 'It cost no money.'), usd: () => 0 };
 }
 function planTrouble(error: unknown, model: string): Trouble {
   const { code, heard } = error as { readonly code?: unknown; readonly heard?: unknown };
@@ -80,14 +84,14 @@ export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: stri
   };
   const { ask, fail, trouble } = kept(async ({ model, page, pictures, words }, signal) => {
     const from = Date.now(), content = inPlaces(words, await Promise.all(pictures.map(jpeg)));
-    const got = await askByKey(deps, key, { model: MODELS[model], effort: 'low', system: page, content }, purse, signal, ASK_MS);
+    const got = await askByKey(deps, key, { model: modelOf(model), effort: 'low', system: page, content }, purse, signal, ASK_MS);
     if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from };
     if (got.usd > 0) isGuess = true;
     signal.throwIfAborted();
     fail(got.why);
     throw Object.assign(got.why === 'busy' ? new NotSent(KEY_TROUBLE_COPY.busy) : new NoAnswer(KEY_TROUBLE_COPY[got.why]), { usd: got.usd });
   });
-  return { ask, trouble, asks: KEY_ASKS, cost: () => `It cost ${isGuess ? 'at most ' : ''}${moneyText(purse.spentUsd)} on your API key.` };
+  return { ask, trouble, asks: KEY_ASKS, cost: () => `It cost ${isGuess ? 'at most ' : ''}${moneyText(purse.spentUsd)} on your API key.`, usd: () => purse.spentUsd };
 }
 
 export const TO_THE_PLAN = 'Or use your Claude plan: add --with plan.';

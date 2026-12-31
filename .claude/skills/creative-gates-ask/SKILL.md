@@ -1,0 +1,53 @@
+---
+name: creative-gates-ask
+description: Change product photos from the command line with Creative Gates. Use it for a new background, a size, a color, light, words or a logo on a product photo, for many photos as one set, and to run a kept recipe on a folder with no model.
+---
+
+# Creative Gates: Ask from the command line
+
+`npm run ask` changes product photos on this Mac. You write a short program, a line, and the command runs it in a closed box. The originals never change, and results go into a new folder.
+
+## Look first
+
+```sh
+npm run ask -- look --in photos/mug.jpg --out-dir views
+```
+
+It writes the photo as you have to see it (`views/mug.seen.jpg`), what was found in it with numbers (`views/mug.found.jpg`), and what code measured (`views/mug.look.json`). Read places off the first picture: a place in a line is a place in that picture. A thing with a number is `found[1]` in a line: take it so. No model looks here, so `find` with words and a box refuses; it takes an outline of your own.
+
+## Write a line and run it
+
+```sh
+npm --silent run ask -- guide
+npm run ask -- line "photo.light(0.3)" --in photos/mug.jpg --out out/mug
+```
+
+`guide` prints every step a line can take, with examples; `guide --types` prints only the steps. Write the line by that guide, never from memory. `line` asks no model, sends nothing and costs nothing. Then read `out/mug/run.json`: a row a photo.
+
+- **good**: made, and code found nothing against it.
+- **check**: made, and something stands out. Say what its row says. Never call such a photo right.
+- **left**: nothing was made, the photo is as it was, and `why` says what stopped the line.
+
+The command ends with 0 when all are good, with 2 when some are to look at or left, with 1 when it could not run. Nobody but code looks at what a line made, so open the picture yourself before you tell the owner it is right. A line that stopped is mended and run again into the same folder: it costs nothing.
+
+## Many photos
+
+```sh
+npm run ask -- recipes --project shop/creative-gates
+npm run ask -- run white-4x5 --in photos --out out/white --project shop/creative-gates
+npm run ask -- failed --out out/white
+```
+
+A recipe is a line that the owner kept under a name. `run` puts every photo of a folder through it, each by itself, with no model. `failed` names what is to look at or was left, and why. The same command typed again goes on: it makes only what is missing, and nothing twice.
+
+## Promises
+
+- Originals never change. `--out` is a new folder, and no name in it is written over.
+- `look`, `line`, `guide`, `recipes`, `show`, `run` and `failed` send nothing and cost nothing.
+
+## Only when the owner asked in this session
+
+- `--say "…"`: their words and small pictures of the photos go to their Claude.
+- `mend`, `--with key`, `--yes` (with `--most DOLLARS`), `--keep-as` and `keep`.
+
+Never write a `.recipe.json` or a `run.json` by hand: the command makes them. All words and flags: `docs/agents/ask-cli.md`.

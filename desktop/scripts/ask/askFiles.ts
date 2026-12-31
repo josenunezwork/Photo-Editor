@@ -5,15 +5,18 @@ import { basename, dirname, join } from 'node:path';
 import { freeName } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
+import { inside } from '../../../scripts/catalogue/storage';
 import { saveHandImage } from '../../../scripts/hand/io';
 import { isFolder } from '../askHarness/wishFolder';
 import { Sentence } from './askWords';
 
+/** Photos that one program takes at once, and that a writer is shown beside one question. */
 export const MOST_PHOTOS = 8;
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu;
 
-export interface Given { readonly folder: string; readonly names: readonly string[]; /** Lies in the folder and is no photo that can be read here. */ readonly left: readonly string[] }
-export function photosIn(full: string): Given {
+export interface Given { readonly folder: string; readonly names: readonly string[]; /** Lies in the folder and is no photo that can be read here. */ readonly left: readonly string[]; /** The folder itself was named, and not one photo in it. */ readonly isWhole?: true }
+/** `tooMany`: what to do with a folder of more than `most` photos, for the word that asks. */
+export function photosIn(full: string, most = MOST_PHOTOS, tooMany = 'Put fewer into a folder, then do the others after them.'): Given {
   if (!existsSync(full)) throw new Sentence(`There is nothing at ${full}. Look at the path after --in.`);
   if (!isFolder(full)) {
     if (!PHOTO.test(full)) throw new Sentence('This file cannot be read here. Give a JPEG, PNG, WebP or TIFF photo.');
@@ -21,21 +24,23 @@ export function photosIn(full: string): Given {
   }
   const all = readdirSync(full, { withFileTypes: true }).filter((entry) => entry.isFile() && !entry.name.startsWith('.')).map(({ name }) => name).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })), names = all.filter((name) => PHOTO.test(name));
   if (!names.length) throw new Sentence(`There is no photo in ${full}. It takes JPEG, PNG, WebP and TIFF.`);
-  if (names.length > MOST_PHOTOS) throw new Sentence(`There are ${names.length.toString()} photos in ${full}, and one run takes ${MOST_PHOTOS.toString()} at most. Put fewer into a folder, then do the others after them.`);
-  return { folder: full, names, left: all.filter((name) => !PHOTO.test(name)) };
+  if (names.length > most) throw new Sentence(`There are ${names.length.toString()} photos in ${full}, and this takes ${most.toString()} at most. ${tooMany}`);
+  return { folder: full, names, left: all.filter((name) => !PHOTO.test(name)), isWhole: true };
 }
 
-/** Made before anything is sent, so that no paid result is left without a place. */
-export function openOut(out: string, given: string): string {
+/** Where a path lies, whatever of it is there yet. */
+const real = (path: string): string => { try { return realpathSync.native(path); } catch { return dirname(path) === path ? path : join(real(dirname(path)), basename(path)); } };
+/** Made before anything is sent, so that no paid result is left without a place. Never the folder of the photos; and where that folder itself was named, none inside it. */
+export function openOut(out: string, { folder, isWhole }: Pick<Given, 'folder' | 'isWhole'>): string {
   if (existsSync(out) && !statSync(out).isDirectory()) throw new Sentence(`${out} is a file. Name a folder after --out.`);
-  if (existsSync(out) && realpathSync.native(out) === realpathSync.native(given)) throw new Sentence('The results cannot go into the folder of your photos. Name another folder after --out.');
+  if (isWhole ? inside(real(folder), real(out)) : real(folder) === real(out)) throw new Sentence('The results cannot go into the folder of your photos. Name another folder after --out.');
   try { mkdirSync(out, { recursive: true }); accessSync(out, constants.W_OK); } catch { throw new Sentence(`Nothing can be written to ${out}. Name another folder after --out.`); }
   return out;
 }
 
-/** The paths of what was written. `desk`: a folder of this run alone. */
-export async function saveResults(results: readonly ProgramBoxResult[], given: string, out: string, desk: string): Promise<string[]> {
-  const saved: string[] = [];
+/** What was written, in the order of the results, each by the name it has in `out`: none that was there is ever written over. `desk`: a folder of this run alone. */
+export async function saveResults(results: readonly ProgramBoxResult[], given: string, out: string, desk: string): Promise<{ readonly of: ProgramBoxResult; readonly name: string }[]> {
+  const saved: { of: ProgramBoxResult; name: string }[] = [];
   for (const [n, one] of results.entries()) {
     if (one.kind === 'layer') continue;
     let from = join(desk, n.toString(), basename(one.name));
@@ -43,10 +48,10 @@ export async function saveResults(results: readonly ProgramBoxResult[], given: s
     else if (one.kind === 'move') from = join(given, one.from);
     else { mkdirSync(dirname(from), { recursive: true }); writeFileSync(from, one.bytes); }
     for (;;) {
-      const to = join(out, freeName(one.name, (name) => existsSync(join(out, name))));
+      const name = freeName(one.name, (taken) => existsSync(join(out, taken))), to = join(out, name);
       mkdirSync(dirname(to), { recursive: true });
       // Another run may have taken the name in between.
-      try { copyFileSync(from, to, constants.COPYFILE_EXCL); saved.push(to); break; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+      try { copyFileSync(from, to, constants.COPYFILE_EXCL); saved.push({ of: one, name }); break; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
     }
   }
   return saved;

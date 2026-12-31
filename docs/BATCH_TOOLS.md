@@ -29,6 +29,7 @@ For product photos in a project on the screen, with no commands, see [Projects](
 | Photos that are too dark or have a color cast | Light and color corrected within limits you set | `catalogue:tone` |
 | Photos for Amazon, Shopify, eBay or Walmart | Main images that follow each shop's rules | `marketplace:batch` |
 | Steps I recorded in the editor | The same steps on every photo. [More](manual/automations.md) | `automation:run` |
+| Photos and a wish in words, or a line of my own | The change on each photo in a new folder, a record of what came out, and each photo that failed named with why. [More](agents/ask-cli.md) | `ask` |
 
 ### What no folder command does
 

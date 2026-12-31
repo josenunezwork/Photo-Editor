@@ -63,6 +63,19 @@ use --leave "WHY": a photo left to the person costs a minute, a wrong one costs 
 - graphics:prepare and the other scripts/README.md pipelines: use their own
   input, review and verification contracts; do not silently normalize inputs.
 
+For a wish about product photos that is said in words, a new background, a size,
+a color, light, words or a logo, use npm run ask and read docs/agents/ask-cli.md.
+npm --silent run ask -- guide prints how to look at a photo and how to write a
+line of the photo library. npm run ask -- look --in PHOTO --out-dir DIR shows the
+photo as a line counts its places, and npm run ask -- line "LINE" --in PHOTO --out NEW_DIR
+runs your line in the closed box of the app. These, and recipes, show, run and
+failed, ask no model, send nothing and cost nothing. Read NEW_DIR/run.json: a row
+a photo, good, check or left. Never call a photo right whose row says check; say
+what the row says. Exit 0 means all good, 2 some to look at or left, 1 it could
+not run. Only if the owner asked you in this session: --say, which sends their
+words and small pictures to their Claude, mend, --with key, and --yes together
+with --most DOLLARS. Never write a recipe file or run.json by hand.
+
 For an open editor, use the closed command surface from
 src/lib/automation/recipe/commandManifest.ts. The generated discovery copy is
 manifest/gimpshop-automation-tools.json; manifest/agent-capabilities.json picks

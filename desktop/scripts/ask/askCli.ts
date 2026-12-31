@@ -1,33 +1,33 @@
 /**
- * Ask from the command line, for a person:
+ * Ask from the command line. The first word says what to do (docs/agents/ask-cli.md); a wish has none:
  *
- *   npm run ask -- --in <photo or folder> --out <folder> --say "make the background white" [--with plan|key]
+ *   npm run ask -- --in <photo or folder> --out <new folder> --say "make the background white" [--with plan|key] [--most DOLLARS] [--yes]
+ *   npm run ask -- look | line | guide | recipes | show | run | failed | mend | keep …
  *   npm run ask:way [-- plan|key]
  *
- * The way to Claude is the one the app has saved; `--with` counts for one run. A key comes from ANTHROPIC_API_KEY alone.
+ * It ends with 0 when all is good, with 2 when some photos are to look at or were left, with 1 when it could not run. The way to Claude is the one
+ * the app has saved; `--with` counts for one run. A key comes from ANTHROPIC_API_KEY alone.
  */
-import { accessSync, constants, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { accessSync, constants } from 'node:fs';
+import { delimiter, join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 
-import { ASK_WAY_COPY, wayOf, wishPrice, type AskWay } from '@/lib/automation/askWay/askWay';
-import { turnsFor } from '@/lib/automation/program/programTask';
-import { WriterError } from '@/lib/automation/program/writeProgram';
-import { gearOf } from '@/lib/automation/program/writerGears';
-import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
-import { leftAlone, namesOf } from '@/lib/automation/programBox/manyNames';
+import { ASK_WAY_COPY, wayOf, type AskWay } from '@/lib/automation/askWay/askWay';
 
 import { appFolder, readAskWay, writeAskWay } from '../../../scripts/claudeKey/askWayChoice';
 import { keyDeps } from '../../../scripts/claudeKey/claudeByKey';
 import { keyAsker, planAsker, troubleText } from './askAskers';
-import { openOut, photosIn, saveResults } from './askFiles';
+import { macTools, openAskBox } from './askBox';
+import { carryOut } from './askCarry';
+import type { Hands } from './askHands';
 import { KEY_PLACE, takeKey, withoutKeys } from './askKey';
-import { readPhotos, runWish, type Ran } from './askRun';
-import { askedIn, Sentence, type Asked } from './askWords';
+import { recipeIn } from './askRecipes';
+import { priceOf } from './askWish';
+import { askedIn, helpText, Sentence } from './askWords';
 
-const RUN_MS = 20 * 60_000;
-const key = takeKey(), price = wishPrice(turnsFor(gearOf('claude-key').look), true);
-const say = (line: string): void => { console.log(withoutKeys(line)); };
+const key = takeKey(), price = priceOf(1), typed = process.argv.slice(2), isJson = typed.includes('--json');
+/** With `--json` the rows go out alone, and what a person reads goes beside them. */
+const say = (line: string): void => { (isJson ? console.error : console.log)(withoutKeys(line)); };
 const hasCommand = (): boolean => (process.env.PATH ?? '').split(delimiter).some((folder) => { try { accessSync(join(folder, 'claude'), constants.X_OK); return folder !== ''; } catch { return false; } });
 const nameOf: Readonly<Record<AskWay, string>> = { plan: 'your Claude plan', key: 'your API key' };
 
@@ -39,61 +39,32 @@ function tellWay(save: AskWay | null): void {
   say(key ? `API key: there is one in ${KEY_PLACE}. ${ASK_WAY_COPY.usesKey(price)}` : `API key: put it into ${KEY_PLACE}. The one in the Mac app never leaves the app.`);
 }
 
-/** What was made, in words; whether the person has what they asked for. */
-async function tellEnd({ end: { doubts, looks, notes = [], outcome }, lacksCutter, wantedPicture }: Ran, names: readonly string[], folder: string, out: string, desk: string): Promise<boolean> {
-  const { answer, results } = outcome, isDone = answer?.did === 'done', saved = isDone ? await saveResults(results, folder, out, join(desk, 'results')) : [];
-  for (const path of saved) say(`Saved: ${path}`);
-  if (answer?.say) say(answer.say);
-  if (answer?.did === 'ask') say('Put your answer into --say with your wish, then run it again.');
-  if (isDone && !saved.length) say('It made no file.');
-  const alone = isDone ? leftAlone(names, results, answer.say) : null;
-  if (alone) say(alone);
-  for (const { doubts: found, name } of saved.length ? looks : []) {
-    if (!found) say(`Nobody could look at ${name} close up. Look at it yourself.`);
-    for (const { why } of found ?? []) say(`Look at ${name} yourself: ${why}`);
-  }
-  if (saved.length) for (const line of [...doubts, ...notes]) say(line);
-  if (wantedPicture) say('For this an image model would have to draw a picture. This command buys none, so that part is left out. The Mac app can do it.');
-  if (lacksCutter) say('The model that cuts things out is not on this Mac, so nothing could be cut out by it.');
-  return saved.length > 0;
-}
-
-/** Why it ended, without a word of what went wrong inside. */
-function endText(error: unknown): string {
-  if (error instanceof WriterError) return error.code === 'too-long' ? 'This is too much to send at once. Use fewer photos or fewer words.' : 'No usable program came back. Say it in other words, then run it again.';
-  if (error instanceof ProgramBoxError) return ['crashed', 'unavailable', 'memory', 'busy'].includes(error.code) ? 'This Mac had no room to do the work. Close other apps, then run it again.' : 'It did not work, and mending it did not help. Say it in other words, then run it again.';
-  return 'It ended before a result was there. Run it again.';
-}
-
-/** npm starts this in the folder of the project; the person meant the one they are in. */
-const HERE = process.env.INIT_CWD ?? process.cwd();
-async function runAsk({ given: path, out: to, way: once, wish }: Extract<Asked, { is: 'run' }>): Promise<boolean> {
-  const way = once ?? wayOf(readAskWay(appFolder()));
-  if (way === 'key' && !key) throw new Sentence(troubleText('no-key', price));
-  if (way === 'plan' && !hasCommand()) throw new Sentence(troubleText('no-command', price));
-  const given = photosIn(resolve(HERE, path)), out = openOut(resolve(HERE, to), given.folder), photos = readPhotos(given), desk = mkdtempSync(join(tmpdir(), 'gimpshop-ask-')), halt = new AbortController(), late = AbortSignal.timeout(RUN_MS), signal = AbortSignal.any([halt.signal, late]);
-  try {
-    const asker = way === 'key' ? keyAsker(key!, price.mostUsd, keyDeps(process.env), desk) : planAsker(desk);
-    say(way === 'key' ? ASK_WAY_COPY.usesKey(price) : `${ASK_WAY_COPY.usesPlan} It costs no money.`);
-    if (way === 'plan' && key && !once) say(`There is an API key, too. It is not used unless you add --with key. ${ASK_WAY_COPY.usesKey(price)}`);
-    if (given.left.length) say(`Left out, because it takes photos only: ${namesOf(given.left, 5)}.`);
-    process.once('SIGINT', () => { halt.abort(new Error('Stopped.')); });
-    let isDone = false, ended: unknown = null;
-    try { isDone = await tellEnd(await runWish({ asker, given, photos, signal, wish, onStage: () => undefined }), given.names, given.folder, out, desk); } catch (error) { ended = error; }
-    const trouble = asker.trouble();
-    say(asker.cost());
-    if (halt.signal.aborted) throw new Sentence('Stopped.');
-    if (late.aborted) throw new Sentence('It took longer than 20 minutes, so it was stopped. Ask for less at once.');
-    if (trouble) throw new Sentence(troubleText(trouble, price));
-    if (ended) throw ended instanceof Sentence ? ended : new Sentence(endText(ended));
-    return isDone;
-  } finally { rmSync(desk, { recursive: true, force: true }); }
-}
+const halt = new AbortController();
+const hands: Hands = {
+  // npm starts this in the folder of the project; the person meant the one they are in.
+  here: process.env.INIT_CWD ?? process.cwd(),
+  told: { say, row: (row) => { if (isJson) console.log(withoutKeys(JSON.stringify(row))); } },
+  terminal: process.stdin.isTTY && process.stdout.isTTY ? { ask: async (question) => { const lines = createInterface({ input: process.stdin, output: process.stdout }); try { return await lines.question(withoutKeys(question), { signal: halt.signal }); } finally { lines.close(); } } } : null,
+  signal: halt.signal, openBox: openAskBox, macTools,
+  savedWay: () => wayOf(readAskWay(appFolder())),
+  wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasCommand() ? troubleText('no-command', price) : null),
+  askerFor: (way, mostUsd, desk) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk) : planAsker(desk)),
+  // What other folders bring: the reader and the runner of recipes, the mend of one photo, the set.
+  joined: { readRecipe: recipeIn, runRecipe: null, mendOne: null, runSet: null },
+};
 
 try {
-  const asked = askedIn(process.argv.slice(2));
-  if (asked.is === 'way') tellWay(asked.save); else if (!await runAsk(asked)) process.exitCode = 1;
+  const asked = askedIn(typed);
+  if (asked.is === 'way') tellWay(asked.save);
+  else if (asked.is === 'help') console.log(helpText());
+  else {
+    process.once('SIGINT', () => { halt.abort(new Error('Stopped.')); });
+    const { check, left } = await carryOut(asked, hands);
+    if (check + left > 0) process.exitCode = 2;
+  }
 } catch (error) {
-  console.error(withoutKeys(error instanceof Sentence ? error.message : 'Something went wrong that this command did not expect. Run it again.'));
+  const said = withoutKeys(error instanceof Sentence ? error.message : halt.signal.aborted ? 'Stopped.' : 'Something went wrong that this command did not expect. Run it again.');
+  console.error(said);
+  if (isJson) console.log(JSON.stringify({ is: 'sum', failed: said }));
   process.exitCode = 1;
 }
