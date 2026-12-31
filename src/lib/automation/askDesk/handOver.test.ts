@@ -50,3 +50,12 @@ it('asks for no finished picture of a logo that went onto the photos, and still 
   // Cut-outs alone are the things for sale.
   expect(await missing("open('cup.png'), open('jug.png')", ['cup.png', 'jug.png', 'pot.png'], as('cup-new.png'), as('jug-new.png'))).toHaveLength(1);
 });
+
+it('holds a picture against the format in numbers and the ground in numbers, and against no color in words', async () => {
+  const cream = picture(40, 30, (x) => (x < 10 ? clay : [246, 244, 238])), of = async (wish: string): Promise<string[]> => (await faultsIn({ answer: { did: 'done', say: '', value: null }, printed: '', results: [{ kind: 'picture', name: 'mug-new.jpg', width: 40, height: 30, bytes: new Uint8Array(cream.data) }] } as unknown as ProgramBoxOutcome, { wish, files: ['mug.jpg'], photo: () => Promise.resolve(picture(40, 30, () => table)), lists: '', memory: newMemory() })).faults.map(({ why }) => why);
+  expect(await of('The mug on an off white background.')).toEqual([]);
+  expect(await of('The mug on white marble, we open 9:30.')).toEqual([]);
+  expect(await of('The mug on a background in #ffffff.')).toEqual([expect.stringContaining('is not #ffffff')]);
+  expect(await of('The mug on cream, 1:1.')).toEqual([expect.stringContaining('is not 1 to 1')]);
+  expect(await of('The mug with a transparent background, 1200 x 1200.')).toHaveLength(2);
+});

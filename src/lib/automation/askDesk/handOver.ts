@@ -15,13 +15,12 @@ import type { ProgramBoxOutcome, ProgramBoxPlace } from '@/lib/automation/progra
 import { notAsNamed, type Named } from './asNamed';
 import { longerNow, namesASize, toldLonger } from './sidesNow';
 
-const SIZE = /\b(\d{3,5})\s*(?:x|×|by)\s*(\d{3,5})\b/iu, SHAPE = /\b(\d{1,2})\s*(?::|to)\s*(\d{1,2})\b/iu, SQUARE = /\bsquare\b/iu;
-const CLEAR = /\b(?:transparent|see-through)\b|\b(?:no|without(?: a)?) background\b/iu, WHITE = /\b(?:plain|pure|on|a|clean) white\b|\bwhite (?:background|ground)\b/iu, GROUND = /\b(?:(?:back)?ground\b[^.#]{0,30}|on (?!the\b)(?:\p{L}+[ ,]+){1,5}\(?)(#[\da-f]{6})\b/iu;
+const CLEAR = /\b(?:transparent|see-through)\b|\b(?:no|without(?: a)?) background\b/iu, GROUND = /\b(?:(?:back)?ground\b[^.#]{0,30}|on (?!the\b)(?:\p{L}+[ ,]+){1,5}\(?)(#[\da-f]{6})\b/iu;
 const EACH = /\b(?:each|every|all|both)\b/iu;
-/** What the wish names in so many words. What it does not name is not guessed. */
+/** The ground, where the wish gives it as a number or as none at all. A color in words has many shades, “off white” is not #ffffff, and whoever looks reads it; the format is read by `plainlyNot`. */
 export function namedIn(wish: string): Named {
-  const size = SIZE.exec(wish), shape = SHAPE.exec(wish), hex = GROUND.exec(wish)?.[1], ground = CLEAR.test(wish) ? 'clear' : hex ? hex.toLowerCase() : WHITE.test(wish) && !/#[\da-f]{6}/iu.test(wish) && /\bon (?:\w+ )?white\b|\bwhite (?:back)?ground\b/iu.test(wish) ? '#ffffff' : undefined;
-  return { ...(size ? { size: [Number(size[1]), Number(size[2])] as const } : shape && Number(shape[1]) && Number(shape[2]) ? { shape: [Number(shape[1]), Number(shape[2])] as const } : SQUARE.test(wish) ? { shape: [1, 1] as const } : {}), ...(ground ? { ground } : {}) };
+  const hex = GROUND.exec(wish)?.[1], ground = CLEAR.test(wish) ? 'clear' : hex?.toLowerCase();
+  return ground ? { ground } : {};
 }
 
 export interface HandOver { readonly wish: string; readonly files: readonly string[]; readonly photo: (name: string) => Promise<Pixels | null>; readonly lists: string; readonly memory: Memory; readonly compare?: Compare; /** What wrote the words on these pictures. */ readonly program?: string; /** All that was written so far: what of the given files was used. */ readonly programs?: string; /** Results that stand from before and go out with these. */ readonly carried?: ProgramBoxOutcome['results']; /** What was found in the one photo, and where. */ readonly things?: readonly { readonly name: string; readonly box: ProgramBoxPlace }[] }
@@ -56,8 +55,7 @@ export async function faultsIn(outcome: ProgramBoxOutcome, { carried = [], compa
     toEye.set(one.name, askedOfEye(measured, one.now));
   }
   const plain = plainlyNot({ wish, files: photos, program, sizeOf: (name) => known.get(name) ?? null, outcome: { ...outcome, results: [...outcome.results, ...carried] } }).flatMap(({ doubts, name }) => (doubts ?? []).map(({ hint, why }): Fault => (why === NOT_MADE ? { name: '', why: `There is no finished picture of ${name}.` } : { name, why, ...(hint ? { hint } : {}) }))), isMissing = plain.some(({ name }) => !name);
-  // A format that is not the one they named was said above already.
-  faults.push(...plain.filter(({ hint, name }) => !unlike || !name || hint));
+  faults.push(...plain);
   const made = new Set(all.map(({ name }) => from(name))), left = [...stays].filter((name) => !made.has(name)).length;
   if (!isMissing && photos.length > 1 && EACH.test(wish) && all.length > 1 && all.length + left < photos.length) faults.push({ name: '', why: `They gave ${photos.length.toString()} photos and only ${all.length.toString()} are finished.`, hint: 'If one of them is right as it was, say in `say` which one, and why.' });
   return { faults, finished: finished.map((one) => { const question = toEye.get(one.name); return question ? { ...one, besides: [one.besides, question].filter(Boolean).join('\n\n') } : one; }), given, photos };

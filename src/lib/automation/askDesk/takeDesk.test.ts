@@ -312,9 +312,9 @@ it('takes old pictures out together, never the given photos', () => {
   expect(withoutOld([turns[0]!, thought])[1]).toBe(thought);
 });
 it.each([
-  ['The mug on a soft sage green, #C9D3C0.', { ground: '#c9d3c0' }], ['The headphones in cream, #EDE6D8.', {}], ['The two bags on plain white.', { ground: '#ffffff' }], ['The white candle in dark red, #7C1F2B.', {}],
-  ['crop to the watch and make it 4:5', { shape: [4, 5] }], ['1200 x 1200, transparent background', { size: [1200, 1200], ground: 'clear' }], ['Only the bottles on cream, #F6F0E4, without the hand.', { ground: '#f6f0e4' }],
-])('reads only what a wish names: %s', (wish, check) => { expect(namedIn(wish)).toEqual(check); });
+  ['The mug on a soft sage green, #C9D3C0.', { ground: '#c9d3c0' }], ['The headphones in cream, #EDE6D8.', {}], ['The two bags on plain white.', {}], ['All six on an off white background.', {}], ['The square box in green, on white marble, open 9:30.', {}], ['The white candle in dark red, #7C1F2B.', {}],
+  ['1200 x 1200, transparent background', { ground: 'clear' }], ['Only the bottles on cream, #F6F0E4, without the hand.', { ground: '#f6f0e4' }],
+])('reads a ground only from a number, or from none at all: %s', (wish, check) => { expect(namedIn(wish)).toEqual(check); });
 it('holds a finished picture against the size and the ground that were named', () => {
   const one = (width: number, level: number): ProgramBoxResult[] => [{ kind: 'picture', name: 'lamp.jpg', width, height: 24, quality: null, bytes: new Uint8Array(width * 24 * 4).fill(255).map((value, at) => (at % 4 === 3 ? value : level)) }], named = { size: [24, 24], ground: '#ffffff' } as const;
   expect([notAsNamed(named, one(24, 255)), notAsNamed({}, one(20, 255))]).toEqual([null, null]);
