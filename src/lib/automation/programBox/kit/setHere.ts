@@ -27,7 +27,7 @@ export interface SetHere {
   readonly kit: PhotoSetKit<Work>;
   /** Reads the table. Before the program runs, for a function of a set gets the row of its photo at once. */ readonly begin: () => Promise<void>;
   /** What the host is to do when the program has ended. */ readonly noted: () => Promise<SetPlan | null>;
-  /** Around the thing of that photo, as a place on its line, where the table knows it. */ readonly boxOf: (name: string) => readonly number[] | null;
+  /** Where the thing of that photo is cut out, as a place on its line, where the table knows it. */ readonly boxOf: (name: string) => readonly number[] | null;
 }
 
 /**
@@ -37,6 +37,8 @@ export interface SetHere {
 const OWN_SHADOW = 0.14, NONE = 0.02;
 /** What reckoning adds to a whole number: a box that has to hold a thing is rounded outward, and by no more than that. */
 const HAIR = 1e-6;
+/** So much of its own width and height more on every side of a thing, when it is cut out: a pale sole on a pale ground lies at the edge of what was measured, and a tight box cuts it off. What is told of a photo stays the tight box. */
+const ROOM = 0.06;
 /** Two grounds that lie so near in light, 0 to 1, are as light as each other. */
 const AS_LIGHT = 0.012;
 const WHITE = '#ffffff', THUMB = 256, ON_SHEET = 900;
@@ -75,6 +77,12 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, say, sh
   const usualShadow = (): number | null => (table?.steps?.each.some(Boolean) ? table.steps.usual.shadow : null);
   /** As a line takes it, for one that is so strong beside its thing. */
   const strengthOf = (shadow: number | null): { readonly shadow?: number | false } => (shadow === null ? {} : { shadow: shadow < NONE ? false : Math.min(1, shadow / OWN_SHADOW) });
+  /** The place in which the thing of a photo is cut out, on its line. */
+  const toCut = (row: PhotoFacts): readonly number[] | null => {
+    if (!row.box) return null;
+    const [left, top, right, bottom] = row.box, unit = unitOf(row, counted), across = (right - left) * ROOM, down = (bottom - top) * ROOM;
+    return [Math.max(0, left - across), Math.max(0, top - down), Math.min(row.width / unit, right + across), Math.min(row.height / unit, bottom + down)];
+  };
   /** One photo of `same`, as the steps of its line: only what the target names is touched. */
   function sameLine(line: Work, { on, photo }: State, row: PhotoFacts, { center, fills, foot, ground, light, shadow, size: asked }: SameTarget): Work {
     const by = light === null ? 0 : lightFor(row, light), isFramed = asked !== null || fills !== null || foot !== null || center !== null;
@@ -87,8 +95,8 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, say, sh
     // Raised or lowered alone, it does not go sideways.
     const across = asked === null && fills === null ? (left + right) / 2 * unitOf(row, counted) / row.width : 0.5, place = { size, at: [across, stands] as const };
     // Its own ground stays: all of the photo gets the light, and the thing its size by the ground that is left around it.
-    if (ground === null) return litWhole().find('the thing', row.box!).fit(size, { at: place.at, margin: Math.min(0.45, Math.max(0, (1 - share) / 2)) });
-    const thing = isThing ? line : line.find('the thing', row.box!);
+    if (ground === null) return litWhole().find('the thing', toCut(row)!).fit(size, { at: place.at, margin: Math.min(0.45, Math.max(0, (1 - share) / 2)) });
+    const thing = isThing ? line : line.find('the thing', toCut(row)!);
     const lit = by ? thing.light(by) : thing;
     if (shadow !== undefined) return lit.ground(ground, { ...(isFramed ? { ...place, fills: share } : {}), ...strengthOf(shadow) });
     // `ground` draws a new shadow at full strength where that of the photo cannot be taken along, and makes both thinner by the same word.
@@ -143,7 +151,7 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, say, sh
     },
   };
   return {
-    kit, noted: async () => await door?.noted() ?? null, boxOf: (name) => rows.get(name)?.box ?? null,
+    kit, noted: async () => await door?.noted() ?? null, boxOf: (name) => { const row = rows.get(name); return row ? toCut(row) : null; },
     begin: async () => {
       table = await readTable();
       const its = table?.counted ?? 3;

@@ -19,7 +19,8 @@ import { edgeShare } from './inBox';
 import type { LikeOptions, Likeness } from './like';
 import { type Corner, HANDED, MORE_4, TAKES as TAKEN, TAKES_4, type AddHow, type Facts, type FitHow, type Given, type GroundHow, type Line, type Names, type Parts, type PrintHow, type More4, type Noted4, type ShadowHow, type Size, type Steps4, type Trial, type TrialNames, type WriteHow } from './lineFront';
 import { copyOfKept, lineOf, plainName } from './keep';
-import { savedName } from '@/lib/automation/programBox/keptNames';
+import { nameKey } from '@/lib/automation/programBox/fileNames';
+import { resultOfPhoto, savedName } from '@/lib/automation/programBox/keptNames';
 import { keyAfter, keyOf, picturePrint, stateKey, type LineMemory } from './lineKept';
 import { laidAt, laidOnTop, type OnTop } from './lineAdd';
 import { factsOf } from './lineFacts';
@@ -1014,11 +1015,21 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     for (const one of asked) if (!last.some(({ path }) => path.includes(one))) photos.set(one, [one]);
     if (returned && ![...last, ...asked].some(({ path }) => path.includes(returned) && !path.slice(path.indexOf(returned) + 1).some(({ note }) => note.isChange))) photos.set(returned, [returned]);
     let results = 0;
+    /** At the desk: of several photos each result is called as its photo, or nobody could tell which is which. */
+    const touched = new Set([...photos.values()].flatMap(([one]) => (one && !one.source.isMade && !printed.has(one.source.name()) ? [one.source.name()] : []))), called = new Set<string>();
+    const resultName = (source: Source): string => {
+      if (shop.front === 3 || source.isMade || touched.size < 2) return `${saveAs!}${results ? ` ${(results + 1).toString()}` : ''}`;
+      const own = resultOfPhoto(source.name());
+      let name = own;
+      for (let n = 2; called.has(nameKey(name)); n += 1) name = `${own} ${n.toString()}`;
+      called.add(nameKey(name));
+      return name;
+    };
     const written = new Set<Work>(), save = (state: State, names: readonly (string | null)[], source: Source, key: string | null = null): void => {
       const { formats, had, isLeft, photo, wrong } = state;
       if (isLeft) return;
       if (wrong.length) throw new Error(shop.leaveRefused(had, inWordsOf(shop.front, notGood(shop.front, wrong))));
-      const own = (at: Picture): string => (saveAs ? `${saveAs}${results ? ` ${(results + 1).toString()}` : ''}` : newName(source.name(), hasClear(at)));
+      const own = (at: Picture): string => (saveAs ? resultName(source) : newName(source.name(), hasClear(at)));
       // As many names as formats are one for each; else each name gets what tells the format.
       if (formats) for (const [n, one] of formats.entries()) for (const name of names.length === formats.length && names.length > 1 ? [names[n]!] : names.map((given) => formatted(given ?? source.name(), one))) call(kit.savePicture, one.photo, name);
       else {

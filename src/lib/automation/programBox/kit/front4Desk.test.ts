@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 import { KEPT_LIST, lineKeyIn, nameOfOut, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 
 import { at, isGreen, ran, shelfOf, type One } from './lines.harness';
+import { fill } from './pictures';
 
 const text = (one: One): KeptSaid => JSON.parse(new TextDecoder().decode(one.bytes)) as KeptSaid;
 /** Each picture that a program left at the desk, with the file it is for. */
@@ -62,4 +63,12 @@ it('hears what a program says to the owner, and not what a line says of itself',
   expect(await said("found[1].recolor('#2f8b46').save('mug.jpg')")).toBeNull();
   expect((await ran("ask('Which logo?')", [], { front: 4, files: { [KEPT_LIST]: [] } })).said()).toMatchObject({ did: 'ask', say: 'Which logo?' });
   expect((await ran("refuse('There is no logo here.')", [], { front: 4, files: { [KEPT_LIST]: [] } })).said()).toMatchObject({ did: 'refuse' });
+});
+
+it('calls each result of several photos as its photo, and the one of a single photo `result`', async () => {
+  const names = async (program: string, more: readonly string[]): Promise<[string, string | undefined][]> => (await left(program, { [KEPT_LIST]: [], ...Object.fromEntries(more.map((name) => [name, fill(320, 240, '#28a046')])) })).all, two = ['shop/b.jpg'];
+  expect(await names('photos.forEach((one) => one.light(0.2))', two)).toEqual([['result-a', undefined], ['result-b', undefined]]);
+  expect(await names("photos[0].light(0.2).save('mug.jpg'); photos[1].light(0.2)", two)).toEqual([['mug', 'mug.jpg'], ['result-b', undefined]]);
+  expect(await names('photos.forEach((one) => one.light(0.2))', ['a.png', 'IMG (1).jpg'])).toEqual([['result-a', undefined], ['result-a 2', undefined], ['result-IMG -1-', undefined]]);
+  expect(await names('photos[0].light(0.2)', two)).toEqual([['result', undefined]]);
 });

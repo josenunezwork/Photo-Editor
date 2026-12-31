@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 import { toldWrong } from '@/lib/automation/askRoad/wrongIn';
-import { SCOPE_4, TAKES } from '@/lib/automation/programBox/kit/lineFront';
+import { SCOPE_4, TAKES, TAKES_4 } from '@/lib/automation/programBox/kit/lineFront';
 import { FIRST_4, SECOND } from '@/lib/automation/programBox/kit/lineNames';
+import { pixelNames } from '@/lib/automation/programBox/pixelKit/pixelKit';
 
 import { deskPage, saidAtDesk } from './page';
 
@@ -26,8 +27,9 @@ it('tells the desk a place in the photo\'s own pixels, and names the tools it ha
 
 it('names nothing on the page of front 4 that a program of front 4 has not, and no step by its second word', () => {
   const code = [...at('askDesk/DESK-4.md').matchAll(/`([^`\n]+)`/gu)].map(([, one]) => one!), all = (what: RegExp): string[] => [...new Set(code.flatMap((one) => [...one.matchAll(what)].map(([, name]) => name!)))];
-  const steps = all(/\.([a-zA-Z]+)\(/gu), commands = all(/(?<![.\w])([a-zA-Z]+)\(/gu), told = new Set(Object.keys(TAKES).flatMap((step) => [(FIRST_4 as Readonly<Record<string, string>>)[step] ?? step]));
+  const steps = all(/(?<!\bpx)\.([a-zA-Z]+)\(/gu), px = all(/\bpx\.([a-zA-Z]+)/gu), commands = all(/(?<![.\w])([a-zA-Z]+)\(/gu), told = new Set(Object.keys({ ...TAKES, ...TAKES_4 }).flatMap((step) => [(FIRST_4 as Readonly<Record<string, string>>)[step] ?? step]));
   expect(steps.length).toBeGreaterThan(20);
+  expect(px.filter((name) => !pixelNames(() => null).includes(name))).toEqual([]);
   expect(steps.filter((name) => !told.has(name) || (name in FIRST_4 && !(name in SECOND)))).toEqual([]);
   expect(commands.filter((name) => !(SCOPE_4 as readonly string[]).includes(name))).toEqual([]);
 });
