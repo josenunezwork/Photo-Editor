@@ -46,7 +46,7 @@ import { factsTable } from '@/lib/automation/askSet/factsTable';
 import { withTable } from '@/lib/automation/askSet/setTable';
 import { desksAtOnce, oneOf } from '@/lib/automation/askSet/sideBySide';
 import { chainPage } from '@/lib/automation/program/chainPage';
-import { NO_MODEL } from '@/lib/automation/program/photoGuide';
+import { NO_MODEL } from '@/lib/automation/program/chainPage4';
 import { takeDesk } from '@/lib/automation/askDesk/takeDesk';
 import { roadOrDesk } from '@/lib/automation/askDesk/whoGoes';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';

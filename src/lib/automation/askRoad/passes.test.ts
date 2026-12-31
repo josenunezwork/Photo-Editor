@@ -89,7 +89,7 @@ it('names imagine to a program of front 4 only where there is an image model, an
   expect(await told({})).toBe(says);
   expect(await told({ counted: 4 }, `const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); nothing.here(); ${END}`)).toContain('there is no image model here');
 });
-it.each(["`imagine` is the way here.", 'Larger works on the spot: .scale(1.2). Else `imagine`, or a ground of its own: .background(\'#f2f2f0\').', 'It does not go with the rest. `imagine` fills it anew; or make it larger, so that it covers that place.', 'It is not cleared. `imagine` fills that place anew.', 'Take the words off with imagine first, or make the layers by hand.'])('takes the way of the image model out of: %s', (says) => {
+it.each(['`imagine` is the way here.', 'Larger works on the spot: .scale(1.2). Else `imagine`, or a ground of its own: .background(\'#f2f2f0\').', 'It does not go with the rest. `imagine` fills it anew; or make it larger, so that it covers that place.', 'It is not cleared. `imagine` fills that place anew.', 'Take the words off with imagine first, or make the layers by hand.'])('takes the way of the image model out of: %s', (says) => {
   expect(withoutPainter(says)).not.toMatch(/imagine/u);
   expect(withoutPainter(says)).toMatch(/\.$/u);
 });

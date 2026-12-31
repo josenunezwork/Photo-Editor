@@ -110,11 +110,12 @@ const EXAMPLES = `**A line is the program**\n${listed(CHAIN_EXAMPLES_4)}\n\n**Li
 /** What the page of the kit says of the person's rights holds for every front; only how one says, asks and refuses is written otherwise here. */
 const RIGHTS = /^`answer\(\{say.*?(?=Never guess )(.*)$/mu;
 const rightsIn = (page: string): string => (RIGHTS.exec(page)?.[1] ?? '').replace("'refuse' only", '`refuse` only');
+/** Stands on the page of the kit where there is no image model, and there the guide does not tell of one. */
+export const NO_MODEL = 'No image model is there for this wish: `imagine` refuses, and a hard edge cannot be had. Do it with the other commands, or let `answer` say what is missing.';
 const guideFor = (canPaint: boolean): string => (canPaint ? GUIDE : GUIDE.replace(IMAGINES, ''));
-/** `canPaint`: whether there is an image model, and somebody who may say yes to its price. */
-export function chainPage4(page: string, canPaint = true): string {
+export function chainPage4(page: string): string {
   return [
-    `${TITLE}\n${ONE_BLOCK} ${guideFor(canPaint)}`,
+    `${TITLE}\n${ONE_BLOCK} ${guideFor(!page.includes(NO_MODEL))}`,
     EXAMPLES,
     `**Asking, refusing, answering a question.** Only then, and with no line that changes something:\n\`say(words)\` a short sentence to the person, without a list of files, colors or names that they see anyway, or the bare answer to a question. \`ask(words)\` only the person knows. \`refuse(words)\` wrong or impossible: say why. ${rightsIn(page)}\n\`console.log(…)\` Only where your next step hangs on something you must see first, write a program that prints it and changes nothing: you see what you printed, and write again.`,
   ].join('\n\n');
