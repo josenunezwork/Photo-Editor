@@ -7,6 +7,7 @@ import type { ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import { quoted } from '@/lib/automation/programBox/seenWords';
 import { isRecord } from '@/lib/guards';
 
+import { AGAIN } from './cutsOnly';
 import type { Doubt, Finished } from './look';
 import { pairOf } from './pairs';
 
@@ -33,7 +34,7 @@ Answer with one JSON object and nothing else:
 const MOST_CLOSE = 4, WHOLE = 1000;
 
 /** Those that hold, in the words of the one who decided. All of them when there is no clear answer. */
-export async function missedSteps(wish: string, { before, given, name, now }: Finished, missed: readonly Doubt[], ask: (question: Omit<ModelAsk, 'model'>) => Promise<string | null>): Promise<readonly Doubt[]> {
+export async function missedSteps(wish: string, { before, besides, given, name, now }: Finished, missed: readonly Doubt[], ask: (question: Omit<ModelAsk, 'model'>) => Promise<string | null>, isCuts = false): Promise<readonly Doubt[]> {
   if (!missed.length) return missed;
   const from = before ?? given, pictures: Pixels[] = [...(from ? [view(from, '', undefined, WHOLE).pixels] : []), view(now, '', undefined, WHOLE).pixels], told = [...(from ? [before ? 'what they gave' : 'what they gave, small, on one sheet'] : []), 'the finished picture'].map((one, n) => `Picture ${(n + 1).toString()}: ${one}.`);
   let close = 0;
@@ -42,11 +43,11 @@ export async function missedSteps(wish: string, { before, given, name, now }: Fi
     close += 1; pictures.push(pairOf(place));
     return `${(n + 1).toString()}. ${why} (picture ${pictures.length.toString()}: its place, close${place.before ? ', as given on the left, now on the right' : ''})`;
   });
-  const answer = await ask({ for: 'result', page: STEPS_PAGE, pictures, words: `The person said: ${quoted(wish)}\n\n${told.join(' ')} It is “${name}”.\n\nThe remarks:\n${lines.join('\n')}` });
+  const answer = await ask({ for: 'result', page: isCuts ? `${STEPS_PAGE}\n\n${AGAIN}` : STEPS_PAGE, pictures, words: `The person said: ${quoted(wish)}\n\n${told.join(' ')} It is “${name}”.${besides ? `\n\n${besides}` : ''}\n\nThe remarks:\n${lines.join('\n')}` });
   let said: unknown = null;
   try { const raw: unknown = JSON.parse(answer!.slice(answer!.indexOf('{'), answer!.lastIndexOf('}') + 1)); said = isRecord(raw) ? raw.steps : null; } catch { /* No clear answer. */ }
   if (!Array.isArray(said) || said.length !== missed.length || !said.every((one): one is Record<string, unknown> => isRecord(one) && typeof one.done === 'boolean')) return missed;
   // Who sees our squares takes them for a ground now and then; the file has none.
   const all = said, isSquares = (see: unknown): boolean => typeof see === 'string' && /\bgr[ae]y(?: and |[ -])white check|\bchecker(?:board|ed) (?:back)?ground/iu.test(see) && now.data.some((one, n) => n % 4 === 3 && one < 8);
-  return missed.flatMap((doubt, n) => { const { done, see } = all[n]!; return done || isSquares(see) ? [] : [{ ...doubt, why: typeof see === 'string' && see.trim() ? see.trim().slice(0, 240) : doubt.why }]; });
+  return missed.flatMap((doubt, n) => { const { again, done, see } = all[n]!; return done || isSquares(see) ? [] : [{ ...doubt, why: typeof see === 'string' && see.trim() ? see.trim().slice(0, 240) : doubt.why, ...(isCuts && again === false ? { isSlight: true as const } : {}) }]; });
 }

@@ -5,12 +5,12 @@
 import { Mask, maskOf } from './maskOf';
 import type { CutThing } from './photoTools';
 import type { Picture } from './pictures';
-import { afterColor, betterCover, oneTone, type LineFault } from './standsBehind';
+import { afterAway, afterColor, afterPrint, betterCover, oneTone, type LineFault } from './standsBehind';
 
 /** From here on a fault is no guess any more. */
 const PLAIN = 0.5;
 export interface Checked { readonly photo: Picture; /** In words for the writer: what, where, and what to do. */ readonly wrong: readonly string[] }
-const weight = (faults: readonly LineFault[]): number => faults.reduce((sum, { strong, sure }) => sum + strong * sure, 0);
+const plain = (faults: readonly LineFault[]): LineFault[] => faults.filter(({ sure }) => sure >= PLAIN), weight = (faults: readonly LineFault[]): number => faults.reduce((sum, { strong, sure }) => sum + strong * sure, 0);
 
 /** Whether most of a place is what was named to stay. */
 const isOf = ({ data, width }: Mask, { bottom, left, right, top }: LineFault['box']): boolean => { let all = 0, many = 0; for (let y = top; y < bottom; y += 2) for (let x = left; x < right; x += 2) { all += 1; many += Number(data[y * width + x]! > 127); } return many > all / 2; };
@@ -25,3 +25,15 @@ export function colorChecked(photo: Picture, thing: Mask, { color, hasColors, is
   if (!hasColors && best.faults.some(({ kind }) => kind === 'patchy' || kind === 'old color')) attempt(oneTone(photo, kept ? maskOf(photo, new Mask(photo, cover)).without(kept).data : cover), cover);
   return { photo: best.made, wrong: best.faults.map(({ say }) => say) };
 }
+
+/** `make`: the photo without what lies under the mask. Where a rest of it stands, a wider cover is tried once. */
+export async function awayChecked(photo: Picture, goes: Mask, { kept, wider }: { readonly kept: Mask | null; /** Pixels. */ readonly wider: number }, make: (goes: Mask) => Promise<Picture> | Picture): Promise<Checked> {
+  const faultsOf = (made: Picture, mask: Mask): LineFault[] => plain(afterAway(photo, made, { cover: mask.data, box: mask.box })).filter(({ box }) => !(kept && isOf(kept, box)));
+  const first = await make(goes), faults = faultsOf(first, goes);
+  if (!faults.length) return { photo: first, wrong: [] };
+  const wide = goes.grow(wider), second = await make(wide), rest = faultsOf(second, wide), isBetter = weight(rest) < weight(faults);
+  return { photo: isBetter ? second : first, wrong: (isBetter ? rest : faults).map(({ say }) => say) };
+}
+
+/** `at`: the middle that was asked for, in shares of the face; null where the kit looks for the spot itself. */
+export const printChecked = (photo: Picture, made: Picture, corners: readonly (readonly number[])[], at: readonly [number, number] | null): Checked => ({ photo: made, wrong: plain(afterPrint(photo, made, { corners, at })).map(({ say }) => say) });

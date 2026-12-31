@@ -1,7 +1,7 @@
 /** Small parts of the lines (photoChain.ts): places as a program names them, and laying one picture into another. */
 import { Mask, maskOf } from './maskOf';
 import { isOutline, numbers } from './places';
-import type { Picture } from './pictures';
+import type { Box, Picture } from './pictures';
 import type { Unsure } from './unsure';
 
 export type Outline = readonly (readonly number[])[];
@@ -47,6 +47,20 @@ export function pastedIn(photo: Picture, part: Picture, { left, top }: { readonl
   return { ...photo, data };
 }
 /** `made` where the cover is, the photo elsewhere. */
+/** The largest box that lies all inside of a mask: around it there is something else, too. */
+export function innerBox({ box, data, width }: { readonly box: Box; readonly data: Uint8Array; readonly width: number }): readonly number[] {
+  const wide = box.right - box.left, high = box.bottom - box.top, isIn = (left: number, top: number, w: number, h: number): boolean => {
+    let all = 0, many = 0;
+    for (let v = 0; v < 24; v += 1) for (let u = 0; u < 24; u += 1) { all += 1; many += Number(data[Math.floor(top + (v + 0.5) / 24 * h) * width + Math.floor(left + (u + 0.5) / 24 * w)]! > 200); }
+    return many >= all * 0.98;
+  };
+  for (let share = 1; share > 0.04; share *= 0.8) for (let y = 0; y <= 8; y += 1) for (let x = 0; x <= 8; x += 1) {
+    // From the middle outward.
+    const at = (n: number): number => 0.5 + (n % 2 ? 1 : -1) * Math.ceil(n / 2) / 8, w = Math.max(1, wide * share), h = Math.max(1, high * share), left = box.left + (wide - w) * at(x), top = box.top + (high - h) * at(y);
+    if (isIn(left, top, w, h)) return [Math.floor(left), Math.floor(top), Math.ceil(left + w), Math.ceil(top + h)];
+  }
+  throw new Error('light({white: …}): that is too thin to read its color. Take a place on paper, a label or a wall: [left, top, right, bottom].');
+}
 export function laidOver(photo: Picture, made: Picture, cover: Uint8Array): Picture {
   if (made.width !== photo.width || made.height !== photo.height) throw new Error('only: this step makes another size, so it cannot be for one place alone.');
   const data = new Uint8ClampedArray(photo.data);

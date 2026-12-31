@@ -1,0 +1,34 @@
+import { expect, it } from 'vitest';
+
+import { like } from './like';
+import { change, cut, fill, type Picture } from './pictures';
+
+/** An even ground that gets darker to the right, with grain; a red box with a soft shadow at its right side. */
+function photoOf([r, g, b]: readonly [number, number, number], { isBusy = false } = {}): Picture {
+  let seed = 11;
+  const next = (): number => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+  return change(fill(400, 300, '#ffffff'), (_r, _g, _b, _a, x, y) => {
+    if (x >= 150 && x < 230 && y >= 90 && y < 210) return [170, 40, 36, 255];
+    const light = (1 - x / 4000) * (isBusy ? 0.55 + 0.45 * Math.sin(x / 13) * Math.cos(y / 17) : 1) * (x >= 230 && y >= 90 && y < 210 ? 1 - 0.35 * Math.max(0, 1 - (x - 230) / 60) : 1), grain = next() * 4;
+    return [r * light + grain, g * light + grain, b * light + grain, 255];
+  });
+}
+const at = ({ data, width }: Picture, x: number, y: number): number[] => { const sum = [0, 0, 0]; for (let v = -3; v <= 3; v += 1) for (let u = -3; u <= 3; u += 1) for (let c = 0; c < 3; c += 1) sum[c]! += data[((y + v) * width + x + u) * 4 + c]! / 49; return sum; };
+const GRAY = [205, 206, 208] as const, CREAM = [232, 220, 200] as const, boxOf = (photo: Picture): Picture => cut(photo, { left: 150, top: 90, right: 230, bottom: 210 });
+
+it('the ground becomes that of the other photo and keeps its shadow; the thing keeps its color', () => {
+  const photo = photoOf(GRAY), made = like(photo, boxOf(photo), photoOf(CREAM)), ground = at(made, 60, 150), [r, g, b] = at(made, 190, 150) as [number, number, number];
+  CREAM.forEach((one, c) => { expect(Math.abs(ground[c]! - one * 0.985)).toBeLessThan(4); });
+  expect(at(made, 236, 150)[0]!).toBeLessThan(at(made, 340, 150)[0]! * 0.85);
+  expect(made.took).toContain('ground');
+  expect([r > 150, g < 60, b < 60]).toEqual([true, true, true]);
+});
+
+it('a ground of another color is not taken for another lamp, and what does not fit is said', () => {
+  const photo = photoOf(GRAY), green = photoOf([190, 225, 200]), whole = like(photo, green);
+  expect(whole.took).not.toContain('color');
+  expect(whole.misfits.join(' ')).toMatch(/different colors.*with the thing named/u);
+  const busy = like(photo, boxOf(photo), photoOf(CREAM, { isBusy: true }));
+  expect([busy.took.includes('ground'), busy.near < 0.6, /not even/u.test(busy.misfits.join(' '))]).toEqual([false, true, true]);
+  expect(() => like(photo, photoOf(CREAM), { ground: true })).toThrow(/needs the thing/u);
+});

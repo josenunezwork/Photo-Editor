@@ -57,8 +57,8 @@ it('saves nothing when one of the values cannot be done, and says which', async 
 });
 
 it('looks at a file without saving it, and lays a square out anew', async () => {
-  const { folder, layers } = box(), { faults } = await layers('menu.psd').check({ colors: ['#ffffff'], smallest: 14 });
-  expect(faults.filter(({ layer }) => layer === 'Title').map(({ what }) => what)).toEqual(['too small', 'color']);
+  const { folder, layers } = box(), { ok, wrong } = await layers('menu.psd').check({ colors: ['#ffffff'], smallest: 14 });
+  expect([ok, wrong.filter((one) => one.includes('“Title”')).length]).toEqual([false, 2]);
   expect(folder.results).toEqual([]);
   expect((await layers('menu.psd').set({ Photo: 'soup.jpg' }).sizes('400x400', '1:1').save('large.psd')).names).toEqual(['large.psd', 'large-400x400.psd']);
 });

@@ -62,7 +62,7 @@ it('a find is taken by a number everywhere, and what is named to stay stays', as
 });
 
 it('what has another color stays by itself, and with `all` it goes along', async () => {
-  const stripe = 'photo.change((r, g, b, a, x, y) => (x >= 90 && x < 110 && y >= 60 && y < 180 ? [170, 50, 40, a] : [r, g, b, a])).find(found[1])', isRed = ([r, g]: readonly number[]): boolean => r! > g! + 40;
+  const stripe = 'photo.change((r, g, b, a, x, y) => (x >= 90 / 320 && x < 110 / 320 && y >= 0.25 && y < 0.75 ? [170, 50, 40, a] : [r, g, b, a])).find(found[1])', isRed = ([r, g]: readonly number[]): boolean => r! > g! + 40;
   const [some] = await made(`${stripe}.color('#2f8b46')`), [whole] = await made(`${stripe}.color('#2f8b46', {all: true})`);
   const [left] = await made(`${stripe}.color('#2f8b46', {all: true, keep: [[90, 60], [110, 60], [110, 90], [90, 90]]})`);
   expect([isRed(at(left!, 100, 75)), isGreen(at(left!, 100, 120))]).toEqual([true, true]);
@@ -70,9 +70,9 @@ it('what has another color stays by itself, and with `all` it goes along', async
 });
 
 it('a place stays good behind a new size, a turn and a color, and the parts of a new ground can be taken and given back', async () => {
-  const [large] = await made("found[1].ground('#ffffff', {width: 600, height: 600, shadow: false}).color('#2f8b46')");
+  const [large] = await made("found[1].ground('#ffffff', {size: [600, 600], shadow: false}).color('#2f8b46')");
   expect([large!.width, large!.height, isGreen(at(large!, 300, 300)), at(large!, 5, 5)]).toEqual([600, 600, true, [255, 255, 255]]);
-  const [low] = await made("found[1].ground('#ffffff', {width: 600, height: 600, shadow: false, fills: 0.25, at: [0.25, 0.5]})");
+  const [low] = await made("found[1].ground('#ffffff', {size: [600, 600], shadow: false, fills: 0.25, at: [0.25, 0.5]})");
   expect([isBlue(at(low!, 150, 280)), at(low!, 300, 300), at(low!, 150, 320)]).toEqual([true, [255, 255, 255], [255, 255, 255]]);
   const [own] = await made("const {shadow} = await found[1].ground('#ffffff').parts; found[1].ground((x, y) => mix('#ffe000', '#ff0000', y), {shadow: open(shadow).color ? shadow : false})");
   expect([at(own!, 5, 5)[1]! > 200, at(own!, 5, 230)[1]! < 20, isBlue(at(own!, 100, 120))]).toEqual([true, true, true]);
@@ -93,5 +93,118 @@ it('a line that failed its check is not saved, says what is wrong, and hands the
 
 it.each([
   ['photo.color("#2f8b46")', "photo.find('the jar'"], ['photo.only([10, 10, 60, 60]).color("#2f8b46")', '.part('], ['photo.grow(2)', 'found[2]'], ['photo.away()', 'photo.away([['], ["photo.write('Sale')", '{keep: ['], ['photo.light({white: [1, 2]})', '[left, top, right, bottom]'],
-  ["found[1].color('#2f8b46', {keep: [70, 70, 90, 90]})", "find('the label'"], ['found[7].color("#2f8b46")', 'find('], ['found[1]', '.ground('], ["found[1].find('x', 4)", '[[x, y]'], ['photo.ground("#ffffff")', "photo.find('the jar"], ['found[1].ground(() => 3)', "'#rrggbb'"], ['photo.own(() => 3)', 'give a picture back'],
+  ["found[1].color('#2f8b46', {keep: [70, 70, 90, 90]})", "find('the label'"], ['found[7].color("#2f8b46")', 'find('], ['found[1]', '.ground('], ["found[1].find('x', 4)", 'found[4] is not there'], ['photo.ground("#ffffff")', "photo.find('the jar"], ['found[1].ground(() => 3)', "'#rrggbb'"], ['photo.own(() => 3)', 'give a picture back'],
 ])('%s is refused with the next step', async (program, next) => { await expect(made(program.startsWith('found[1]') && program === 'found[1]' ? "photo.find('the thing', [[60, 60], [140, 60], [140, 180]])" : program)).rejects.toThrow(next); });
+
+it.each([
+  ["found[1].ground('#ffffff', {width: 1200, height: 1200})", '{size: [1200, 1200]}'], ["found[1].ground('#ffffff', {sise: [1200, 1200]})", '{size, on, shadow, fills, at}'], ['photo.light(0.4, {keep: 1})', 'photo.without(found[2]).light(0.4)'], ["found[1].color('#2f8b46', '#ffffff', 3)", '2 values at most'],
+  ["found[1].color('#2f8b46').turn(10)", ''], ['found[1].turn(10)', 'photo.turn(-3'], ["found[1].ground('#ffffff', {size: 'tall'})", "'4:5'"], ["photo.write('Sale', {keep: 1, size: [600, 600]})", '.fit([1200, 1200])'], ['photo.fit([]).light(0.1)', 'takes a size'], ["photo.fit(['square', 'wide']).light(0.1)", 'comes last'], ['photo.save(3)', 'takes names'], ['found[1].only([200, 60, 240, 180]).color("#2f8b46")', 'narrows what is there'],
+])('%s: what a call does not know is refused, never left out in silence', async (program, next) => { if (next) await expect(made(program)).rejects.toThrow(next); else await expect(made(program)).resolves.toHaveLength(1); });
+
+it('a line saves its picture as it is at each `save`, and what comes behind the last one as well', async () => {
+  const all = await made("photo.light(-0.6).save('dark.jpg').find(1).color('#2f8b46').save('green.jpg', 'green.png')");
+  expect(all.map(({ name }) => name)).toEqual(['dark.jpg', 'green.jpg', 'green.png']);
+  expect([isGreen(at(all[0]!, 100, 120)), isGreen(at(all[1]!, 100, 120)), at(all[1]!, 20, 20)[0]! < 190]).toEqual([false, true, true]);
+  expect((await made("photo.light(-0.6).save('dark.jpg').light(0.2)")).map(({ name }) => name)).toEqual(['dark.jpg', 'a-new.jpg']);
+  expect((await made("photo.light(-0.3); found[1].color('#2f8b46').save('green.jpg'); found[2].color('#1d3f8a').save('blue.jpg'); photo.light(0.2)")).map(({ name }) => name)).toEqual(['green.jpg', 'blue.jpg', 'a-new.jpg']);
+});
+
+it('a rule for each pixel counts from 0 to 1 over what the line is for, as a rule for a color does', async () => {
+  const [one] = await made('found[1].change((r, g, b, a, x) => (x < 0.5 ? [0, 255, 0, a] : [255, 0, 0, a]))'), [all] = await made('photo.change((r, g, b, a, x, y) => (y < 0.5 ? [0, 0, 0, a] : [r, g, b, a]))');
+  expect([at(one!, 80, 120), at(one!, 120, 120), at(one!, 20, 120)]).toEqual([[0, 255, 0], [255, 0, 0], [200, 200, 196]]);
+  expect([at(all!, 5, 118), at(all!, 5, 122)]).toEqual([[0, 0, 0], [200, 200, 196]]);
+});
+
+it('`only` stays inside the thing before it', async () => {
+  const [half] = await made("found[1].only([0, 0, 320, 120]).color('#2f8b46')"), [soft] = await made('found[1].only((x, y) => y < 0.5).light(-0.9)');
+  expect([isGreen(at(half!, 100, 80)), isBlue(at(half!, 100, 160)), at(half!, 20, 80)]).toEqual([true, true, [200, 200, 196]]);
+  expect([at(soft!, 100, 80)[2]! < 120, at(soft!, 100, 160), at(soft!, 20, 80)]).toEqual([true, [40, 70, 170], [200, 200, 196]]);
+});
+
+it('what counts pixels counts those of the photo as it was seen, however large the file is', async () => {
+  const wide = async (file: string): Promise<number> => { const [one] = await made(`open(resize(photo, {width: ${file}, height: ${(Number(file) * 0.75).toString()}, fit: 'stretch'})).only([60, 60, 140, 180]).grow(10).light(-0.9).save('b.png')`), y = Math.round(one!.height / 6); let dark = 0; for (let x = 0; x < one!.width / 2; x += 1) dark += Number(at(one!, x, y)[0]! < 170); return dark / one!.width; };
+  // As seen both are 640 wide, and 80 and 20 of that are dark.
+  expect(await wide('640')).toBeCloseTo(100 / 640, 2);
+  expect(await wide('1280')).toBeCloseTo(100 / 640, 2);
+});
+
+it('a quarter turn keeps every pixel, and finds and places go along', async () => {
+  const [one] = await made('photo.turn(90)'), [back] = await made("photo.turn(90).find(1).color('#2f8b46')");
+  expect([one!.width, one!.height, one!.bytes.length]).toEqual([H, W, W * H * 4]);
+  // Clockwise: x, y comes to lie at H - y, x.
+  expect([isBlue(at(one!, H - 120, 100)), isGreen(at(back!, H - 120, 100)), at(back!, H - 120, 220)]).toEqual([true, true, [170, 50, 40]]);
+});
+
+it('`found` is a list for code from the first to the last, and what is made of them is saved', async () => {
+  for (const program of ["found.forEach((one) => one.color('#2f8b46'))", "for (const one of found) one.color('#2f8b46')", "const [one, two] = found; one.color('#2f8b46'); two.color('#2f8b46')", "[...found].map((one) => one.color('#2f8b46'))", "for (let n = 1; n <= found.length; n += 1) found[n].color('#2f8b46')", "photo.find(1).color('#2f8b46').find(2).color('#2f8b46')", "const one = found[1], two = photo.find(found[2]); two.color('#2f8b46'); one.color('#2f8b46')"]) {
+    const all = await made(program);
+    expect([program, all.length, isGreen(at(all[0]!, 100, 120)), isGreen(at(all[0]!, 220, 120))]).toEqual([program, 1, true, true]);
+  }
+  expect(await made("if (found.at(-1) === undefined || found.length !== 2) throw new Error('no list'); found.map((one, n) => one.color('#2f8b46').save(`${n + 1}.jpg`))")).toMatchObject([{ name: '1.jpg' }, { name: '2.jpg' }]);
+});
+
+it('a line that lines came back to is still for its own thing', async () => {
+  const [all] = await made("const blue = found[1].only([0, 0, 320, 120]); blue.light(-0.4); found[2].color('#2f8b46'); photo.turn(90); blue.change(() => [255, 255, 0, 255])");
+  expect([at(all!, H - 80, 100), isBlue(at(all!, H - 160, 100)), isGreen(at(all!, H - 120, 220))]).toEqual([[255, 255, 0], true, true]);
+});
+
+it('a size is spelled one way, as a shape or in pixels, and the thing stays whole in it', async () => {
+  const sizes = async (program: string): Promise<(readonly [string, number, number])[]> => (await made(program)).map(({ height, name, width }) => [name, width, height]);
+  expect(await sizes("found[1].ground('#ffffff', {size: '1:1'})")).toEqual([['a-new.jpg', 320, 320]]);
+  expect(await sizes("found[1].ground('#ffffff', {size: [500, 400]}); ")).toEqual([['a-new.jpg', 500, 400]]);
+  expect(await sizes('photo.fit(400, 400)')).toEqual(await sizes('photo.fit([400, 400])'));
+  expect(await sizes("photo.fit(['square', [400, 300]]).save('shop.png')")).toEqual([['shop-square.png', expect.any(Number), expect.any(Number)], ['shop-400x300.png', 400, 300]]);
+  expect((await sizes("photo.fit(['square', [400, 300]]).save('one.png', 'two.png')")).map(([name, width]) => [name, width === 400])).toEqual([['one.png', false], ['two.png', true]]);
+  const [green] = await made("found[1].fit([400, 400], {margin: 0.2}).color('#2f8b46')");
+  expect([green!.width, green!.height]).toEqual([400, 400]);
+  let blue = 0; for (let p = 0; p < 160_000; p += 1) blue += Number(isBlue([...green!.bytes.slice(p * 4, p * 4 + 3)]));
+  expect(blue).toBeLessThan(200);
+});
+
+it('a thing that cannot be as large as was asked for is not handed out as if it were', async () => {
+  await expect(made("found[1].ground('#ffffff', {size: [3000, 3000], fills: 0.9})")).rejects.toThrow(/fills only \d+ % of the picture and not 90 %[^]*fills: 0\.\d+/u);
+  const [own] = await made("const it = await found[1].ground('#ffffff', {size: [3000, 3000], fills: 0.9}); savePicture(fill(it.wrong.length, 2, '#ffffff'), 'b.png')");
+  expect(own!.width).toBe(1);
+});
+
+it('what goes leaves nothing standing, and what stands beside it stays', async () => {
+  const [gone] = await made('found[1].away()');
+  expect([isBlue(at(gone!, 100, 120)), at(gone!, 220, 120)]).toEqual([false, [170, 50, 40]]);
+});
+
+it('another format may say where the thing stands, so that words get room beside it', async () => {
+  const [wide] = await made('found[1].fit([600, 240], {at: [0.8, 0.9], keep: [found[1], found[2]]})'), blue: number[] = [], [plain] = await made("open(change(photo, (r, g, b, a) => (r > g + 60 ? [200, 200, 196, a] : [r, g, b, a]))).fit([600, 240], {at: [0.8, 0.9]}).save('b.png')");
+  expect([wide!.width, wide!.height]).toEqual([600, 240]);
+  for (let x = 0; x < 600; x += 1) if (isBlue(at(plain!, x, 150))) blue.push(x);
+  expect(Math.abs((blue[0]! + blue.at(-1)!) / 2 - 480)).toBeLessThan(15);
+  await expect(made('photo.fit([600, 240], {at: 0.8})')).rejects.toThrow('like [0.8, 0.9]');
+});
+
+it('a line that code took up is not mixed into another one that it only waits for', async () => {
+  const all = await made(`const three = await Promise.all([-0.2, -0.5, -0.8].map((by) => photo.light(by).change((r, g, b, a, x) => (x > 0.9 ? [255, 0, 0, a] : [r, g, b, a])))), {width, height} = three[0], doc = newFile({width: width * 3, height});
+    three.forEach((one, n) => doc.add({...one, left: n * width, top: 0}));
+    await photo.light(-0.5).save('best.jpg');
+    open(doc.draw()).save('three.jpg');`);
+  expect(all.map(({ name, width }) => [name, width])).toEqual([['best.jpg', W], ['three.jpg', W * 3]]);
+  expect([at(all[0]!, 315, 20)[0]! < 200, at(all[1]!, 315, 20)]).toEqual([true, [255, 0, 0]]);
+  expect(await made('await photo.light(-0.5)')).toHaveLength(1);
+});
+
+it('the color of a part, a white place and a named thing are looked for in a find, a mask or a line as well', async () => {
+  const same = async (step: (place: string) => string): Promise<void> => {
+    const [plain] = await made(step('[180, 60, 260, 180]'));
+    for (const place of ['found[2]', '2', 'await found[2].mask', 'photo.only([180, 60, 260, 180])']) expect((await made(step(place)))[0]!.bytes).toEqual(plain!.bytes);
+  };
+  await same((place) => `const place = ${place}; photo.part('#aa3228', place).change(() => [1, 2, 3, 255])`);
+  await same((place) => `const place = ${place}; photo.change((r, g, b, a) => (r > 160 && b < 60 ? [180, 160, 130, a] : [r, g, b, a])).light({white: place})`);
+  await expect(made("photo.find('the lid', found[2]).light(0.3)")).rejects.toThrow(/cutOut|outline/u);
+});
+it('what readPicture reads goes on like `photo`, and is a plain picture for code all the same', async () => {
+  const all = await made('const photo = await readPicture("a.jpg"); photo.light(0.5); savePicture({...photo, data: photo.data.map((v) => v)}, "own.png");');
+  expect(all.map(({ name }) => name).sort()).toEqual(['a-new.jpg', 'own.png']);
+});
+it('behind `only`, a picture of one’s own shows there and nowhere else', async () => {
+  const [one] = await made('const dark = await photo.light(-0.8); photo.only([0, 0, 40, 40]).own(() => dark)'), [plain] = await made('photo.own((p) => p)');
+  expect([at(one!, 10, 10)[0]! < at(plain!, 10, 10)[0]!, at(one!, 90, 60)]).toEqual([true, at(plain!, 90, 60)]);
+  await expect(made('photo.only([0, 0, 40, 40]).own(() => fill(10, 10, "#ffffff"))')).rejects.toThrow(/has to be of its size/u);
+});

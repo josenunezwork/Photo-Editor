@@ -55,7 +55,7 @@ export const keyOf = textPrint;
 /** Where no one can say how a state came about, it is known by what it holds. */
 export const stateKey = (state: State): string => textPrint(`${picturePrint(state.photo)} ${printOf(packed(state, false) ?? new Uint8Array(0))}`);
 
-type Head = Pick<State, 'called' | 'isColored' | 'isOld' | 'isShare' | 'said' | 'soft' | 'way' | 'wrong'> & {
+type Head = Pick<State, 'called' | 'doubt' | 'isColored' | 'isOld' | 'isOnly' | 'isShare' | 'said' | 'soft' | 'way' | 'wrong'> & {
   readonly given: { readonly width: number; readonly height: number };
   readonly on: { readonly is: 'place'; readonly value: unknown } | { readonly is: 'mask'; readonly box: Box; readonly size: { readonly width: number; readonly height: number }; readonly wrong: readonly WrongPlace[] } | { readonly is: 'thing'; readonly facts: object; readonly step: string | null } | null;
   readonly off: Box | null;
@@ -69,7 +69,9 @@ function cropped({ box, data, width }: Mask): Uint8Array { const wide = box.righ
 function uncropped(photo: Picture, { bottom, left, right, top }: Box, part: Uint8Array, wrong: readonly WrongPlace[] = []): Mask { const wide = right - left, data = new Uint8Array(photo.width * photo.height); for (let y = top; y < bottom; y += 1) data.set(part.subarray((y - top) * wide, (y - top + 1) * wide), y * photo.width + left); return new Mask(photo, data, wrong); }
 
 /** `isWhole`: with its picture. Null when it holds what cannot be written down. */
-export function packed({ called, given, isColored = false, isOld = false, isShare = false, off, on, photo, said, soft, way, wrong }: State, isWhole: boolean): Uint8Array | null {
+export function packed({ called, doubt = null, formats, given, isColored = false, isOld = false, isOnly = false, isShare = false, off, on, photo, said, soft, way, wrong }: State, isWhole: boolean): Uint8Array | null {
+  // A list of sizes ends a line: nothing goes on from it.
+  if (formats) return null;
   const parts: Uint8Array[] = [];
   let place: Head['on'] = null;
   // A mask of another size than the picture lies on something else than what is kept here.
@@ -79,7 +81,7 @@ export function packed({ called, given, isColored = false, isOld = false, isShar
   const isOff = off && off.width === photo.width && off.height === photo.height;
   if (isOff) parts.push(cropped(off));
   if (isWhole) parts.push(new Uint8Array(photo.data.buffer, photo.data.byteOffset, photo.data.byteLength));
-  const head: Head = { called, said, soft, way, wrong, isOld, isShare, isColored, given: { width: given.width, height: given.height }, on: place, off: isOff ? off.box : null, photo: isWhole ? { width: photo.width, height: photo.height, step: stepOf(photo) } : null }, text = new TextEncoder().encode(JSON.stringify(head));
+  const head: Head = { called, said, soft, way, wrong, doubt, isOld, isOnly, isShare, isColored, given: { width: given.width, height: given.height }, on: place, off: isOff ? off.box : null, photo: isWhole ? { width: photo.width, height: photo.height, step: stepOf(photo) } : null }, text = new TextEncoder().encode(JSON.stringify(head));
   if (text.length > MOST_HEAD) return null;
   const out = new Uint8Array(parts.reduce((sum, { length }) => sum + length, 4 + text.length));
   new DataView(out.buffer).setUint32(0, text.length); out.set(text, 4);

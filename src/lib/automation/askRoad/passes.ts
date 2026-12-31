@@ -54,6 +54,8 @@ export interface Step {
   nearly?: Nearly;
   /** Of a cut that is used already and still being looked at: what it comes to. */
   sure?: Promise<Tooled<Thing>>;
+  /** Of such a cut: nothing that was measured speaks against it. */
+  isClean?: boolean;
   said: string;
   usd: number;
   ms: number;
@@ -124,8 +126,8 @@ export interface PassJob {
   readonly without?: Map<string, Step | null>;
   /** Told whenever a step changes. */
   readonly onStep?: (step: Step) => void;
-  /** Told of a result that is there while its cuts are still being looked at; what a look changes is made again, and the result comes once more. */
-  readonly onEarly?: (outcome: ProgramBoxOutcome) => void;
+  /** Told of a result that is there while its cuts are still being looked at; what a look changes is made again, and the result comes once more. What it gives back is called when that happens: this result is no longer the one. */
+  readonly onEarly?: (outcome: ProgramBoxOutcome, /** Every cut in it is measured as good. */ isClean: boolean) => (() => void) | undefined;
 }
 
 interface Real { readonly step: Step; /** It works on what an earlier step gave, and not on a file. */ readonly isMade: boolean; /** Whatever is found is wanted, to be mended. */ readonly isRough: boolean; readonly photo: Pixels; readonly print: string; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
@@ -356,8 +358,9 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     signal.throwIfAborted();
     const unsure = [...asked].filter(({ sure }) => sure);
     if (unsure.length) {
-      if (outcome && !failure && gave === 'nothing' && !noted.size) job.onEarly?.(outcome);
-      const isAgain = await areChanged(unsure, job.ports.paint !== undefined, onStep);
+      const drop = outcome && !failure && gave === 'nothing' && !noted.size ? job.onEarly?.(outcome, [...asked].every(({ doubt, isClean, nearly, sure, tool }) => tool === 'cutOut' && !doubt && !nearly && (!sure || isClean === true))) : undefined;
+      const isAgain = await areChanged(unsure, job.ports.paint !== undefined, onStep).catch((error: unknown) => { drop?.(); throw error; });
+      if (isAgain) drop?.();
       signal.throwIfAborted();
       if (job.ports.paint) for (const { key, state } of unsure) if (state === 'refused') { isLooked.add(key); steps.delete(key); }
       if (isAgain) { pass -= 1; continue; }
@@ -378,7 +381,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         try {
           const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at, ...(job.ports.by === 'agy' && step.tool === 'imagine' ? { sharp: sharpOf(step.at, of) } : {}) }, step.key)));
           step.usd += usd;
-          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.sure) step.sure = did.sure as Promise<Tooled<Thing>>; if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
+          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.sure) { step.sure = did.sure as Promise<Tooled<Thing>>; step.isClean = did.isClean === true; } if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
           // A second step that finds nothing to do must not take the good first one with it.
           else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && (isRough || did.nearly.sure !== undefined)) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {

@@ -3,7 +3,9 @@
  * place. A real fold, a gleam, a shadow, leather or print of another color are no fault; in doubt there is none, or one with `sure` under 0.5.
  */
 import { oklabOf } from '@/lib/color/oklab';
+import { applyHomography, homographyFromUnitSquare, type QuadCorners } from '@/lib/homography';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { patchesIn } from './clearTold';
 import { Mask } from './maskOf';
 import { HALF, nearestSet } from './maskPixels';
 import { cut, readColor, type Box, type Picture } from './pictures';
@@ -71,7 +73,7 @@ const EVEN = 0.06, EDGE = 0.1, TIMES = 2;
 const PIECE = 0.004, LEAST = 12, ANOTHER = 0.6;
 /** So much of the border of a piece has a new edge in the middle of an even surface: outside of the cover, and inside, where the thing was to change anyway. */
 const CUT_OUTSIDE = 0.5, CUT_INSIDE = 0.15, /** So much of its border lies beside the new color, inside. */ BESIDE = 0.2;
-const MOST = 4;
+const MOST = 4, OTHER_TINT = 0.1;
 
 /** The largest step of the photo on the way: between two doors of one color a thin line counts. */
 function stepOn(was: Float32Array, near: number, far: number, step: number): number { let most = 0; for (let q = near + step; q !== far + step; q += step) most = Math.max(most, apart(was, near, was, q)); return most; }
@@ -112,7 +114,7 @@ function sideOf(box: Box, whole: Box): string {
 const missed = (where: string, share: number): string => `The new color ends in the middle of a surface ${where}: a piece there, ${percent(share)} of the thing, was missed and still has the old color. Take the whole thing, find('…', box) with a little room around it, or its outline.`;
 const TAKEN_IN = 'took in a piece of the ground';
 const takenIn = (where: string): string => `The cut ${TAKEN_IN} ${where}, and that has the new color now: a closer box, or an outline of the thing.`;
-const middle = (all: number[]): number => all.sort((one, other) => one - other)[all.length >> 1] ?? 0;
+const middle = (all: ArrayLike<number>): number => Float32Array.from(all).sort()[all.length >> 1] ?? 0;
 const upTo = (value: number): number => Math.min(1, Math.max(0, value));
 const percent = (share: number): string => `${Math.max(1, Math.round(share * 100)).toString()} %`;
 
@@ -134,12 +136,17 @@ export function afterColor(before: Picture, after: Picture, { color, cover, kept
   if (!seen) return [];
   const { box, isLike, look, main } = seen, { now, was } = look, size = look.cover.length, asked = labOf(...readColor(color)), way = apart(main, 0, asked, 0), faults: LineFault[] = [];
   if (way < NEAR) return [];
-  const moved = Float32Array.from({ length: size }, (_, q) => apart(was, q, now, q)), hasChanged = (q: number): boolean => moved[q]! > way * CHANGED, hasStayed = (q: number): boolean => moved[q]! < way * STAYED;
-  const old = Uint8Array.from({ length: size }, (_, q) => Number(hasStayed(q) && isLike(was, q)));
-  for (const one of piecesOf(seen, old, hasChanged).pieces) {
+  const moved = new Float32Array(size).map((_, q) => apart(was, q, now, q)), hasChanged = (q: number): boolean => moved[q]! > way * CHANGED, hasStayed = (q: number): boolean => moved[q]! < way * STAYED;
+  const old = new Uint8Array(size).map((_, q) => Number(hasStayed(q) && isLike(was, q)));
+  const dyed: number[] = [];
+  for (let q = 0; q < size; q += 1) if (look.cover[q]! > 0.5 && hasChanged(q) && isLike(was, q)) dyed.push(q);
+  const tintOf = (cells: readonly number[]): readonly number[] => [1, 2].map((c) => middle(cells.map((q) => was[q * 3 + c]! / Math.max(0.05, was[q * 3]!)))), own = tintOf(dyed), { labels, pieces } = piecesOf(seen, old, hasChanged);
+  for (const one of pieces) {
     const isKept = one.inKept > 0.5, isInside = one.inCover > 0.5 && !isKept, where = sideOf(one.box, box);
     if (one.share > ANOTHER && !isInside) continue;
     if (isInside ? one.cut < CUT_INSIDE || one.beside < BESIDE : one.cut < CUT_OUTSIDE || one.long * one.cut < LEAST / 2) continue;
+    // A leg under a red hem is nearly red, too: what only touches the thing, or has a tint of its own, is no piece of it.
+    if (!isInside && !isKept) { const tint = tintOf([...labels.keys()].filter((q) => labels[q] === one.id)); if (one.long < Math.sqrt(one.cells) * CLOSE || Math.hypot(tint[0]! - own[0]!, tint[1]! - own[1]!) > OTHER_TINT) continue; }
     faults.push({
       kind: 'old color', box: one.box, strong: upTo(one.step / 0.25) * upTo(Math.sqrt(one.share / 0.05)), sure: Math.min(0.95, 0.4 + 0.35 * upTo(one.cut / (isInside ? 0.4 : 0.9)) + 0.2 * upTo(one.share / 0.02)),
       say: isKept ? `What was to stay ${where} holds some of the thing itself, ${percent(one.share)} of it, and that kept its old color: name what stays, {keep: find('the label', box)}, or draw its outline close round it.`
@@ -147,11 +154,96 @@ export function afterColor(before: Picture, after: Picture, { color, cover, kept
           : missed(where, one.share),
     });
   }
-  const came = [0, 1, 2].map((c) => middle(Array.from({ length: size }, (_, q) => q).filter((q) => look.cover[q]! > 0.5 && hasChanged(q) && isLike(was, q)).map((q) => now[q * 3 + c]!))) as unknown as Lab;
+  const came = [0, 1, 2].map((c) => middle(dyed.map((q) => now[q * 3 + c]!))) as unknown as Lab;
   faults.push(...cutThrough(seen, hasChanged, hasStayed));
   faults.push(...spilledOver(seen, moved, way, came), ...inIslands(seen, hasChanged, hasStayed), ...offColor(seen, came, asked, color));
   return told(faults);
 }
+/** A filling that does not fit has one and the same step of light all the way round; an edge of the ground itself changes its sign. In so many parts of the way round, so many of them alike, and as much more than the ground has beside it. */
+const PARTS = 16, ALIKE = 0.8, STEP = 0.014, OVER = 1.6;
+function stepRound({ now, width }: Look, pairs: readonly (readonly [near: number, far: number, step: number])[]): { readonly much: number; readonly isAlike: boolean; readonly shows: boolean } {
+  const mid = [0, 1].map((n) => pairs.reduce((sum, [q]) => sum + (n ? Math.floor(q / width) : q % width), 0) / Math.max(1, pairs.length)), light = (q: number): number => now[q * 3]!;
+  const parts = Array.from({ length: PARTS }, () => ({ at: [] as number[], beside: [] as number[] }));
+  for (const [near, far, step] of pairs) { const part = parts[Math.floor((Math.atan2(Math.floor(near / width) - mid[1]!, near % width - mid[0]!) / Math.PI / 2 + 0.5) * PARTS) % PARTS]!; part.at.push(light(near) - light(far)); part.beside.push(light(far) - light(far + step * 2)); }
+  const mean = (all: readonly number[]): number => all.reduce((sum, one) => sum + one, 0) / all.length, full = parts.filter(({ at }) => at.length > 2), steps = full.map(({ at }) => mean(at)), much = middle(steps), rough = middle(full.map(({ beside }) => Math.abs(mean(beside))));
+  const isAlike = full.length >= PARTS / 2 && steps.filter((one) => one * much > 0).length >= full.length * ALIKE;
+  return { much, isAlike, shows: isAlike && Math.abs(much) >= Math.max(STEP, rough * OVER) };
+}
+/** Of what went: where it ran on evenly over the edge of the cover and now breaks off there. So many cells along the edge at least; a filled place shows from so many times on what `patchesIn` begins with. */
+const BREAK = 8, RESEMBLES = 0.06, /** A softer patch no eye sees. */ SEEN = 0.04;
+/** After `away`. `cover`: what was to go; `box`: where it was told to be. */
+export function afterAway(before: Picture, after: Picture, { box, cover }: { readonly cover: Uint8Array; readonly box: Box }): LineFault[] {
+  const mask = new Mask(before, cover).box;
+  if (!mask.right) return [];
+  const look = lookAt(before, after, cover, null, mask), { by, height, now, was, width } = look, size = look.cover.length, faults: LineFault[] = [], isIn = (q: number): boolean => look.cover[q]! > 0.5, isOut = (q: number): boolean => look.cover[q]! < 0.05 && apart(was, q, now, q) < 0.02;
+  const own = look.cover.reduce((sum, much) => sum + Number(much > 0.5), 0), seenAt = new Uint8Array(size), starts: (readonly [near: number, far: number])[] = [], round: (readonly [number, number, number])[] = [];
+  for (let y = 4; y < height - 4; y += 1) for (let x = 4; x < width - 4; x += 1) {
+    const q = y * width + x;
+    if (!isIn(q)) continue;
+    for (const step of [-1, 1, -width, width]) {
+      if (isIn(q + step)) continue;
+      const far = [2, 3, 4].map((n) => q + step * n).find(isOut);
+      if (far === undefined) continue;
+      const stood = stepOn(was, q - step, far, step), beyond = far + step * 2;
+      if (beyond >= 0 && beyond < size && isOut(beyond)) round.push([q - step, far, step]);
+      if (stood < EVEN && apart(now, q - step, now, far) > Math.max(EDGE, stood * TIMES) && apart(was, q - step, now, q - step) > EDGE) starts.push([q - step, far]);
+    }
+  }
+  for (const [, start] of starts) {
+    if (seenAt[start]) continue;
+    const front = [start], is = [0, 1, 2].map((c) => was[start * 3 + c]!);
+    let count = 0, along = 0, left = width, top = height, right = 0, bottom = 0, goesOn = false;
+    seenAt[start] = 1;
+    while (front.length) {
+      const q = front.pop()!, x = q % width, y = (q - x) / width;
+      count += 1; left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) { goesOn = true; continue; }
+      for (const next of [q - 1, q + 1, q - width, q + width]) if (!seenAt[next] && isOut(next) && apart(was, next, is, 0) < RESEMBLES * 2 && apart(was, next, was, q) < RESEMBLES) { seenAt[next] = 1; front.push(next); }
+    }
+    for (const [, far] of starts) along += Number(far % width >= left && far % width < right && far >= top * width && far < bottom * width);
+    const share = count / Math.max(1, own);
+    if (goesOn || along < BREAK || share > ANOTHER) continue;
+    const at = boxOf(look, { x: left, y: top, width: right - left, height: bottom - top });
+    faults.push({ kind: 'left over', box: at, strong: upTo(Math.sqrt(share / 0.03)), sure: Math.min(0.95, 0.45 + 0.25 * upTo(along / 30) + 0.25 * upTo(share / 0.01)), say: `A piece of what went still stands ${sideOf(at, mask)}: it ran on over the edge of the cover and breaks off there now. ${at.left < box.left || at.top < box.top || at.right > box.right || at.bottom > box.bottom ? 'It reaches beyond the box: give a wider one' : 'Draw the outline a little wider there'}, or name this piece in the same list of what goes.` });
+  }
+  const { isAlike, much, shows } = stepRound(look, round), room = Math.ceil(Math.max(mask.right - mask.left, mask.bottom - mask.top) * 0.55) + 12 + by, part: Box = { left: Math.max(0, mask.left - room), top: Math.max(0, mask.top - room), right: Math.min(before.width, mask.right + room), bottom: Math.min(before.height, mask.bottom + room) }, of = (from: Picture): Picture => cut(from, { left: part.left + (from.left || 0), top: part.top + (from.top || 0), right: part.right + (from.left || 0), bottom: part.bottom + (from.top || 0) });
+  const patch = (where: Box, by: number, sure: number): LineFault => ({ kind: 'left over', box: where, strong: upTo(Math.abs(by) / 0.2), sure, say: `The filled place is ${by < 0 ? 'darker' : 'lighter'} than the ground around it, by about ${percent(Math.abs(by))}, so its edge shows: ${by < 0 ? 'take its shadow into the outline, too' : 'draw the outline closer, so that less of the ground is made anew'}.` });
+  if (shows) faults.push(patch(mask, much, Math.min(0.95, 0.5 + 0.4 * upTo((Math.abs(much) - STEP) / 0.04))));
+  // `patchesIn` knows a soft patch too; with a step the other way at its rim it is the ground's own light.
+  else for (const { piece, place, share } of patchesIn(of(before), of(after))) {
+    const there = ([l, t, r, b]: readonly [number, number, number, number]): Box => ({ left: l + part.left, top: t + part.top, right: r + part.left, bottom: b + part.top });
+    if (share !== null) faults.push(patch(there(place), share, isAlike && share * much > 0 && Math.abs(share) > SEEN ? Math.min(0.75, 0.5 + Math.abs(share)) : 0.45));
+    if (piece && !faults.some((one) => inside(one.box, there(piece)) > 0)) faults.push({ kind: 'left over', box: there(piece), strong: 0.4, sure: 0.45, say: `Something is cut off ${sideOf(there(piece), mask)}: if it is a piece of what went, take it into the cover.` });
+  }
+  return told(faults);
+}
+
+/** A print changes at least so much of the face; its middle is off its place from so much of the face's side on, and plainly so from there. */
+const LAID = 0.001, OFF = 0.1, FAR = 0.2;
+/** After `print`. `corners`: the face as `printOn` takes it, 4 points or on a round body 6, in the photo's own pixels; `at`: the middle that was asked for, in shares of that face; null for a spot that the kit looks for itself. */
+export function afterPrint(before: Picture, after: Picture, { at, corners }: { readonly corners: readonly (readonly number[])[]; readonly at: readonly [number, number] | null }): LineFault[] {
+  const xs = corners.map(([x]) => x!), ys = corners.map(([, y]) => y!), place: Box = { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }, long = Math.max(place.right - place.left, place.bottom - place.top), high = Math.min(place.right - place.left, place.bottom - place.top);
+  if (!corners.length || !(long > 0)) return [];
+  const room = Math.ceil(long * 0.5), box: Box = { left: Math.max(0, Math.floor(place.left - room)), top: Math.max(0, Math.floor(place.top - room)), right: Math.min(before.width, Math.ceil(place.right + room)), bottom: Math.min(before.height, Math.ceil(place.bottom + room)) }, hop = Math.max(1, Math.floor((box.right - box.left) / 800)), cols = new Map<number, number>(), rows = new Map<number, number>();
+  let count = 0, all = 0;
+  for (let y = box.top; y < box.bottom; y += hop) for (let x = box.left; x < box.right; x += hop) {
+    const p = (y * before.width + x) * 4, isIn = x >= place.left && x < place.right && y >= place.top && y < place.bottom;
+    all += Number(isIn);
+    if (Math.max(Math.abs(before.data[p]! - after.data[p]!), Math.abs(before.data[p + 1]! - after.data[p + 1]!), Math.abs(before.data[p + 2]! - after.data[p + 2]!)) < 16) continue;
+    count += 1; cols.set(x, (cols.get(x) ?? 0) + 1); rows.set(y, (rows.get(y) ?? 0) + 1);
+  }
+  if (count < Math.max(6, all * LAID)) return [{ kind: 'not there', box: place, strong: 1, sure: count ? 0.6 : 0.95, say: 'Of the print hardly anything is to be seen where it was put: its color is that of the ground there, or it lies outside of the photo or under something. Give it a color that stands out, or another place.' }];
+  if (!at) return [];
+  // From rim to rim, for a word has its weight anywhere; a few strays at either end do not count.
+  const between = (of: Map<number, number>): number => { const keys = [...of.keys()].sort((one, other) => one - other); let sum = 0; const from = keys.find((key) => (sum += of.get(key)!) > count * 0.01)!; sum = 0; const to = keys.reverse().find((key) => (sum += of.get(key)!) > count * 0.01)!; return (from + to + hop) / 2; };
+  const quad = corners.length === 6 ? [corners[0]!, corners[2]!, corners[3]!, corners[5]!] : corners, to = homographyFromUnitSquare(quad.map(([x, y]) => ({ x: x!, y: y! })) as unknown as QuadCorners), asked = to && applyHomography(to, { x: at[0], y: at[1] });
+  if (!asked) return [];
+  const x = between(cols), y = between(rows), offX = x - asked.x, offY = y - asked.y, off = Math.max(Math.abs(offX), Math.abs(offY)) / high;
+  if (off < OFF) return [];
+  const pixels = (by: number): string => `${Math.round(Math.abs(by)).toString()} pixels`, ways = [Math.abs(offX) > high * OFF / 2 ? `${pixels(offX)} too far ${offX > 0 ? 'right' : 'left'}` : '', Math.abs(offY) > high * OFF / 2 ? `${pixels(offY)} too ${offY > 0 ? 'low' : 'high'}` : ''].filter(Boolean).join(' and '), last = [cols, rows].map((of) => { const keys = [...of.keys()]; return [Math.min(...keys), Math.max(...keys) + hop] as const; }) as [readonly [number, number], readonly [number, number]];
+  return [{ kind: 'off its place', box: { left: last[0][0], top: last[1][0], right: last[0][1], bottom: last[1][1] }, strong: upTo(off / FAR), sure: Math.min(0.95, 0.4 + 0.5 * upTo((off - OFF) / (FAR - OFF))), say: `The middle of the print stands ${ways} from where it was asked for: give the corners of the whole free face, and at: [0.5, 0.5] for its middle.` }];
+}
+
 /** The surest first, and one place once. */
 function told(faults: readonly LineFault[]): LineFault[] {
   const out: LineFault[] = [];
@@ -212,7 +304,6 @@ function offColor({ box, own }: Read, came: Lab, asked: Lab, color: string): Lin
   return [{ kind: 'wrong color', box, strong: upTo(much), sure: Math.min(0.9, 0.5 + 0.4 * upTo(much)), say: `It was to be ${color}, but its middle came out ${Math.abs(light) > OFF_LIGHT[0] ? light > 0 ? 'much lighter' : 'much darker' : pale > 0.5 ? 'nearly gray' : 'in another hue'}: things of very different light are in one cut, as a dark window in a door. Give each a step of its own.` }];
 }
 
-
 /** A new edge through an even surface, so many cells long and in shares of the way round the thing; on which side of it something is wrong tells the photo: its color there is that of the thing's rim nearby or that of the ground, so much nearer to the one. */
 const RUN = 14, RUN_SHARE = 0.015, NEARER = 0.45, /** A pale plate on pale stone has a rim as faint as that, so ground must be plainly ground. */ AS_GROUND = 0.13, RIM = 60, /** The piece has that color, so much nearer to it than to the other side; and it is no thin line. */ OF_IT = 0.35, THICK = 4, CLEAR = 0.05, /** A shadow or a frame of the same color goes on far from the edge; a piece is no longer than its edge, in shares of the root of its size. */ CLOSE = 1.25;
 function cutThrough({ box, look, own }: Read, hasChanged: (q: number) => boolean, hasStayed: (q: number) => boolean): LineFault[] {
@@ -232,7 +323,7 @@ function cutThrough({ box, look, own }: Read, hasChanged: (q: number) => boolean
   const { labels } = labelComponents(line, width, height, 8), runs = new Map<number, (readonly [number, number])[]>(), found: LineFault[] = [], least = Math.max(RUN, (inner.length + cut.length) * RUN_SHARE);
   for (const one of cut) { const id = labels[one[0]]!; (runs.get(id) ?? runs.set(id, []).get(id)!).push(one); }
   if (inner.length < RUN) return [];
-  const stayed = labelComponents(Uint8Array.from({ length: size }, (_, q) => Number(hasStayed(q))), width, height, 4), goesOn = new Uint8Array(stayed.components.length + 1);
+  const stayed = labelComponents(new Uint8Array(size).map((_, q) => Number(hasStayed(q))), width, height, 4), goesOn = new Uint8Array(stayed.components.length + 1);
   for (const { id, pixels, touchesFrame } of stayed.components) goesOn[id] = Number(touchesFrame || pixels > own * ANOTHER);
   for (const run of runs.values()) {
     if (run.length < least) continue;
@@ -258,11 +349,12 @@ function cutThrough({ box, look, own }: Read, hasChanged: (q: number) => boolean
 }
 
 /** A place is worked on at so many cells at most; and so far around it is read what is thing and what is ground, in shares of its longer side. */
-const WORKED = 160_000, AROUND_IT = 0.3, /** One fault adds no more than this share of the cover: else it ran on into something else of the same color. */ MOST_MORE = 0.4, /** A flat way costs a little, too: else a flaw in the photo would lead round a corner. */ FLAT = 0.004;
+const WORKED = 160_000, AROUND_IT = 0.3, /** No more than this share of the cover is added or taken: else it ran on into something else of the same color, like the next door of a locker. Between islands there may be more. */ MOST_MORE = 0.4, MOST_FILLED = 1.5, /** A flat way costs a little, too: else a flaw in the photo would lead round a corner. */ FLAT = 0.004;
 /** Whether each open cell hangs together with the thing or with the ground: the way there with the fewest and smallest steps of the photo tells it. `is`: 1 thing, 2 ground, 0 open, 3 nobody's. */
 function belonging(lab: Float32Array, is: Uint8Array, width: number): Uint8Array {
   const out = is.slice(), cost = new Float32Array(is.length).fill(Infinity), SLOTS = 4096, slots: number[][] = [];
-  const push = (q: number, far: number, label: number): void => { if (far >= cost[q]!) return; cost[q] = far; out[q] = label; (slots[Math.min(SLOTS, Math.floor(far * 400))] ??= []).push(q); };
+  // Rounded as it is stored: else a way would seem shorter than itself, again and again.
+  const push = (q: number, way: number, label: number): void => { const far = Math.fround(way); if (far >= cost[q]!) return; cost[q] = far; out[q] = label; (slots[Math.min(SLOTS, Math.floor(far * 400))] ??= []).push(q); };
   for (let q = 0; q < is.length; q += 1) if (is[q] === 1 || is[q] === 2) push(q, 0, is[q]!);
   for (let slot = 0; slot < slots.length; slot += 1) for (let list = slots[slot]; list?.length;) {
     const q = list.pop()!, x = q % width, far = cost[q]!;
@@ -272,15 +364,37 @@ function belonging(lab: Float32Array, is: Uint8Array, width: number): Uint8Array
   return out;
 }
 
+/** What a color is by itself: 1 of the thing, 2 of the ground, 0 of both or none. Its nearest few among samples of each tell it. */
+const SAMPLES = 250, PLAINLY = 0.4, SHADES = 48;
+function kindBy(lab: ArrayLike<number>, thing: readonly number[], ground: readonly number[]): (q: number) => 0 | 1 | 2 {
+  const some = (all: readonly number[]): number[] => all.filter((_, n) => n % Math.max(1, Math.floor(all.length / SAMPLES)) === 0), one = some(thing), other = some(ground), known = new Map<number, 0 | 1 | 2>();
+  const to = (all: readonly number[], q: number): number => { let a = Infinity, b = Infinity, c = Infinity; for (const p of all) { const far = apart(lab, p, lab, q); if (far < a) { c = b; b = a; a = far; } else if (far < b) { c = b; b = far; } else if (far < c) c = far; } return c; };
+  return (q) => {
+    const shade = [0, 1, 2].reduce((sum, c) => sum * 256 + Math.round((lab[q * 3 + c]! + (c ? 0.5 : 0)) * SHADES * (c ? 3 : 1)), 0), had = known.get(shade);
+    if (had !== undefined) return had;
+    const toThing = to(one, q), toGround = to(other, q), kind = toGround < toThing * PLAINLY ? 2 : toThing < toGround * PLAINLY ? 1 : 0;
+    known.set(shade, kind);
+    return kind;
+  };
+}
+
 /** A cover repaired where faults said that it is wrong, from the photo's own pixels: what was missed is joined, ground that was taken in goes, islands become one. Null when it cannot be better: then the color stopped inside of the cover, and `oneTone` helps. */
 export function betterCover(photo: Picture, cover: Uint8Array, faults: readonly LineFault[]): Uint8Array | null {
-  let now = cover;
-  for (const { box, kind, say } of faults) if (kind === 'old color' || kind === 'patchy' || (kind === 'spilled' && say.includes(TAKEN_IN))) now = mended(photo, now, box, kind);
-  let more = 0;
-  for (let p = 0; p < cover.length; p += 1) if (Math.abs(now[p]! - cover[p]!) > 127) more += 1;
-  return more < LEAST ? null : now;
+  const isAlone = faults.some(({ kind }) => kind === 'old color') && !goesOnAround(photo, cover);
+  let now = cover, isIslands = false;
+  for (const { box, kind, say } of faults) if (kind === 'old color' || kind === 'patchy' || (kind === 'spilled' && say.includes(TAKEN_IN))) { now = mended(photo, now, box, kind, isAlone); isIslands ||= kind === 'patchy'; }
+  let more = 0, all = 0;
+  for (let p = 0; p < cover.length; p += 1) { all += Number(cover[p]! >= HALF); more += Number(Math.abs(now[p]! - cover[p]!) >= HALF); }
+  return more < LEAST || more > all * (isIslands ? MOST_FILLED : MOST_MORE) ? null : now;
 }
-function mended(photo: Picture, cover: Uint8Array, box: Box, kind: LineFault['kind']): Uint8Array {
+/** Whether the very color of the thing stands all around it, like the frame and the next door of a locker: then nothing in the photo tells where it ends, and only holes in its cover can be filled. */
+const THE_SAME = 0.05;
+function goesOnAround(photo: Picture, cover: Uint8Array): boolean {
+  const seen = read(photo, photo, cover, null), count = [0, 0];
+  if (seen) for (let q = 0; q < seen.look.cover.length; q += 1) { const much = seen.look.cover[q]!; if ((much < 0.05 || much > 0.9) && apart(seen.look.was, q, seen.main, 0) < THE_SAME) count[much > 0.9 ? 1 : 0]! += 1; }
+  return count[0]! > count[1]!;
+}
+function mended(photo: Picture, cover: Uint8Array, box: Box, kind: LineFault['kind'], isAlone: boolean): Uint8Array {
   const room = Math.max(6, Math.round(Math.max(box.right - box.left, box.bottom - box.top) * AROUND_IT)), l = Math.max(0, box.left - room), t = Math.max(0, box.top - room), r = Math.min(photo.width, box.right + room), b = Math.min(photo.height, box.bottom + room);
   const by = Math.max(1, Math.ceil(Math.sqrt((r - l) * (b - t) / WORKED))), width = Math.floor((r - l) / by), height = Math.floor((b - t) / by), size = width * height, lab = new Float32Array(size * 3), is = new Uint8Array(size), sum = [0, 0, 0];
   // The half-dyed rim of a hole lies outside of what the fault names: around it everything is open, and ground begins beyond.
@@ -295,20 +409,18 @@ function mended(photo: Picture, cover: Uint8Array, box: Box, kind: LineFault['ki
   }
   // What the cover encloses on all sides holds no ground; what has another color there, like the coffee in a cup, stays out.
   const thing = [...is.keys()].filter((q) => is[q] === 1), isOwn = thing.length ? sameAs(mainOf(lab, thing)) : (): boolean => true;
-  if (kind === 'old color') { const { components, labels } = labelComponents(Uint8Array.from(is, (one) => Number(one !== 1)), width, height, 4), isHole = new Set(components.filter(({ touchesFrame }) => !touchesFrame).map(({ id }) => id)); for (let q = 0; q < size; q += 1) if (is[q] !== 1 && isHole.has(labels[q]!)) is[q] = isOwn(lab, q) ? 0 : 2; }
+  if (kind === 'old color') { const { components, labels } = labelComponents(Uint8Array.from(is, (one) => Number(one !== 1)), width, height, 4), isHole = new Set(components.filter(({ touchesFrame }) => !touchesFrame).map(({ id }) => id)); for (let q = 0; q < size; q += 1) if (is[q] !== 1 && isHole.has(labels[q]!)) is[q] = isOwn(lab, q) ? 0 : 2; else if (!isAlone && is[q] === 0) is[q] = 2; }
+  if (kind === 'old color') { const kindOf = kindBy(lab, thing, [...is.keys()].filter((q) => is[q] === 2 && !isOwn(lab, q))); for (let q = 0; q < size; q += 1) if (is[q] === 0 && !isOwn(lab, q) && kindOf(q) === 2) is[q] = 2; }
   const of = kind === 'patchy' ? joined(lab, is, width, height) : belonging(lab, is, width), out = cover.slice();
   for (let q = 0; q < size; q += 1) {
     if (is[q] !== 0) continue;
     const x = l + (q % width) * by, y = t + Math.floor(q / width) * by;
     for (let v = y; v < y + by; v += 1) for (let u = x; u < x + by; u += 1) { const p = v * photo.width + u; if (isMissed ? of[q] === 1 : of[q] === 2) out[p] = isMissed ? 255 : 0; }
   }
-  let more = 0, all = 0;
-  for (let p = 0; p < out.length; p += 1) { all += Number(cover[p]! >= HALF); more += Number(out[p] !== cover[p]); }
-  if (more > all * MOST_MORE) return cover;
-  // The new part of the rim goes along the photo's own edge; the rest of it stays as it was.
+  // The new part of the rim gets one even, soft line; the rest of it stays as it was.
   const w = r - l, h = b - t, part = new Uint8Array(w * h);
   for (let y = 0; y < h; y += 1) part.set(out.subarray((y + t) * photo.width + l, (y + t) * photo.width + r), y * w);
-  const whole = new Mask(cut(photo, { left: l + (photo.left || 0), top: t + (photo.top || 0), right: r + (photo.left || 0), bottom: b + (photo.top || 0) }), part).fillHoles(), rim = whole.toEdge(Math.max(3, by * 2)).data;
+  const whole = new Mask(cut(photo, { left: l + (photo.left || 0), top: t + (photo.top || 0), right: r + (photo.left || 0), bottom: b + (photo.top || 0) }), part).fillHoles(), rim = whole.smooth(Math.max(2, by * 1.5)).data;
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const p = (y + t) * photo.width + x + l, q = y * w + x, isNear = x + l >= box.left - open - by && x + l < box.right + open + by && y + t >= box.top - open - by && y + t < box.bottom + open + by;
     if (isNear) out[p] = isMissed ? Math.max(cover[p]!, rim[q]!) : Math.min(cover[p]!, rim[q]!);

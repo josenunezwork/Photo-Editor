@@ -5,14 +5,16 @@ import { newMemory } from '@/lib/automation/askRoad/passes';
 import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { makeCommands } from '@/lib/automation/programBox/kit/commands';
 import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
+import * as clearing from '@/lib/automation/programBox/kit/clearMask';
 import * as recoloring from '@/lib/automation/programBox/kit/recolor';
 
 import { Desk, type DeskJob } from './desk';
 import { LinesLeft } from './linesLeft';
 
 vi.mock('@/lib/automation/programBox/kit/recolor', async (original) => { const real = await original<typeof recoloring>(); return { ...real, recolor: vi.fn(real.recolor) }; });
-const recolored = vi.mocked(recoloring.recolor);
-afterEach(() => { recolored.mockClear(); });
+vi.mock('@/lib/automation/programBox/kit/clearMask', async (original) => { const real = await original<typeof clearing>(); return { ...real, clearCover: vi.fn(real.clearCover) }; });
+const recolored = vi.mocked(recoloring.recolor), cleared = vi.mocked(clearing.clearCover);
+afterEach(() => { recolored.mockClear(); cleared.mockClear(); });
 
 const W = 320, H = 240, LEFT = [60, 60, 140, 180], RIGHT = [180, 60, 260, 180];
 const isIn = ([left, top, right, bottom]: readonly number[], p: number): boolean => { const x = p % W, y = Math.floor(p / W); return x >= left! && x < right! && y >= top! && y < bottom!; };
@@ -48,18 +50,23 @@ it('a line is kept with the newest outline of its thing, and gives it to the nex
   // The photo as it was, dark only where the mended outline is.
   expect([at(desk, 65, 120, 'other'), at(desk, 100, 120, 'other')[2]! < 120, at(desk, 220, 120, 'other')]).toEqual([[40, 70, 170], true, [170, 50, 40]]);
 });
-it('steps that did not change are not worked out again, also when the whole line is written anew', async () => {
-  const desk = await after("return found[1].color('#2f8b46').light(-0.5);");
-  expect(recolored).toHaveBeenCalledTimes(1);
-  await desk.run("return found[1].color('#2f8b46').light(-0.2);");
-  await desk.run("found[1].color('#2f8b46').light(-0.2).save('result');");
+it('what stands is not worked out again, also when the whole line is written anew; another value begins at its step', async () => {
+  const desk = await after("return found[1].color('#2f8b46');", "return found[1].color('#2f8b46').light(-0.2);", "return found[1].color('#2f8b46').light(-0.2);");
   expect(recolored).toHaveBeenCalledTimes(1);
   const fresh = await after("return found[1].color('#2f8b46').light(-0.2);");
   expect(desk.pictures.get('result')!.pixels.data).toEqual(fresh.pictures.get('result')!.pixels.data);
   recolored.mockClear();
-  // Another color begins at its step, and what stands behind it is worked out on it.
   await desk.run("return found[1].color('#8b2f46').light(-0.2);");
   expect([recolored.mock.calls.length, isGreen(at(desk, 100, 120))]).toEqual([1, false]);
+});
+it('taking away is slow, so what it left is there for the next program, though nobody kept it', async () => {
+  const programs = [-0.1, -0.2].map((by) => `return found[1].away().light(${by.toString()});`), [desk, fresh] = [await after(programs[0]!), await after(programs[1]!)], calls = cleared.mock.calls.length;
+  await desk.run(programs[1]!);
+  expect(cleared).toHaveBeenCalledTimes(calls);
+  expect(desk.pictures.get('result')!.pixels.data).toEqual(fresh.pictures.get('result')!.pixels.data);
+  // A number means something else once somebody kept another mask under it.
+  await desk.run("keep('found1', await found[2].mask);"); await desk.run(programs[1]!);
+  expect(isBlue(at(desk, 100, 120))).toBe(true);
 });
 it('a rule and a step of the program’s own are worked out each time, for nobody knows what they read', async () => {
   const desk = await after('const by = -0.9; return photo.change((r, g, b) => [r + r * by, g + g * by, b + b * by]);', 'const by = -0.1; return photo.change((r, g, b) => [r + r * by, g + g * by, b + b * by]);');

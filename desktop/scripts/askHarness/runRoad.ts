@@ -209,7 +209,7 @@ await Promise.all(list.map(async (id) => {
       if (!talk || !asker) throw new Error('--once needs --desk with a talker and --asker.');
       // Each photo is read when it is worked on: a set is not held in memory.
       const { end: set, usd } = await onceHere({ files, from: join(home, 'in'), out: desk, words: wish, signal, note, run: (program, names, still, kept) => inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program, tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name).finally(() => { seen.delete(name); }); }, readFacts: (name) => factsOf(join(home, 'in'), name), ...(kept ? { pack: (one) => { kept.onResult(one); return Promise.resolve(one); } } : {}) }, signal))),
-        work: { ...road, page: deskTask.page, talk, model: talks as 'small' | 'large' | 'lead', ports: { ...road.ports, asks: 6 } } });
+        work: { ...road, page: deskTask.page, talk, model: talks as 'small' | 'large' | 'lead', ...(talks === 'small' ? { stronger: 'large' as const } : {}), ports: { ...road.ports, asks: 6 } } });
       answered = set.say;
       note(`${id} came to its end: ${set.say} ${set.rows.map(({ name, state, why }) => `${name} ${state}${why ? ` (${why})` : ''}`).join('; ')}. $ ${JSON.stringify(usd)}`);
       writeFileSync(join(desk, 'result.json'), JSON.stringify({ say: answered, seconds: Math.round((Date.now() - from) / 1000), usd }, null, 1));
