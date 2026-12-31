@@ -757,6 +757,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askDesk/handOver.ts',
     'src/lib/automation/askDesk/isOver.ts',
     'src/lib/automation/askDesk/linesLeft.ts',
+    'src/lib/automation/askDesk/mendHere.ts',
     'src/lib/automation/askDesk/page.ts',
     'src/lib/automation/askDesk/ruled.ts',
     'src/lib/automation/askDesk/sidesNow.ts',
