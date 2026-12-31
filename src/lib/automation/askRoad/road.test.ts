@@ -274,7 +274,7 @@ it('names the free way after a refused cut before a picture is offered, but not 
   const cut = (words: string): string => js(`${start}savePicture(await cutOut(photo, '${words}', [10, 10, 60, 50]), 'new.png'); answer({say: 'Done.'});`), drawn = js(`${start}savePicture(await imagine(photo, 'the mug on white'), 'new.png'); answer({say: 'Done.'});`);
   const { mine } = job({ writes: [cut('the mug'), drawn, drawn] }), { mine: away } = job({ writes: [cut('the mug'), drawn] }), { mine: late } = job({ writes: [cut('the mug'), cut('the blue mug'), drawn] });
   await takeRoad({ ...mine, wish: white, cutOut: no }); await takeRoad({ ...away, wish: 'Take the mug off the white ground', cutOut: no }); await takeRoad({ ...late, wish: white, cutOut: no });
-  expect([promptOf(mine, 1).includes('could not get the mug'), promptOf(mine, 2).includes('traced(photo')]).toEqual([true, true]);
+  expect([promptOf(mine, 1).includes('could not get the mug'), promptOf(mine, 2).includes('{rough: true}'), promptOf(mine, 2).includes('traced(photo, name')]).toEqual([true, true, false]);
   expect([mine, away, late].map(({ imagine, write }) => [write.mock.calls.length, imagine.mock.calls.length])).toEqual([[3, 1], [2, 1], [3, 1]]);
 });
 
