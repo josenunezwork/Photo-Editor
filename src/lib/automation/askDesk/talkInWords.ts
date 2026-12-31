@@ -35,10 +35,15 @@ export const FIRST_WORDS = '## What is asked';
 
 const CALL = /\{\s*"tool"\s*:/u, /** One that stands on a line of its own: in the middle of a sentence it is only spoken of. */ OWN_LINE = /^[ \t`]*(?=\{[^\n]*?"tool"\s*:)/mu;
 const OWN_BLOCK = /```(?:json)?\s*$/u;
+/** A program that was written before its call, or with none: thrown away, a long outline has to be written once more, 12 to 25 seconds. */
+const WRITTEN = /```(?:js|javascript|ts|typescript)[ \t]*\n((?:(?!```)[^])*)\n```[^`]*(?:```(?:json)?\s*)?$/iu;
 /** The first call in an answer, as if it had come as one; what cannot be read stays words, and the desk asks again. */
 export function blocksIn(text: string, id: string): readonly Block[] {
   const own = OWN_LINE.exec(text), from = own ? own.index + own[0].length : CALL.exec(text)?.index;
-  if (from === undefined) return [{ type: 'text', text }];
+  if (from === undefined) {
+    const alone = WRITTEN.exec(text), words = alone ? text.slice(0, alone.index).trim() : text;
+    return [...(words ? [{ type: 'text' as const, text: words }] : []), ...(alone ? [{ type: 'tool_use' as const, id, name: 'run', input: { program: alone[1]! } }] : [])];
+  }
   let depth = 0, isQuoted = false, end = from, call = '';
   for (; end < text.length; end += 1) {
     const one = text[end]!;
@@ -50,7 +55,8 @@ export function blocksIn(text: string, id: string): readonly Block[] {
     const said: unknown = JSON.parse(call);
     if (!isRecord(said) || typeof said.tool !== 'string') return [{ type: 'text', text }];
     // A call in a block of its own: the fence that closes it is not the beginning of the program.
-    const { tool, ...input } = said, before = text.slice(0, from), words = before.replace(OWN_BLOCK, '').trim(), after = text.slice(end + 1), rest = OWN_BLOCK.test(before) ? after.replace(/^\s*```/u, '') : after, program = /```[a-z]*\s*\n([^]*?)(?:\n```|$)/iu.exec(rest)?.[1];
+    const { tool, ...input } = said, before = text.slice(0, from), after = text.slice(end + 1), rest = OWN_BLOCK.test(before) ? after.replace(/^\s*```/u, '') : after, behind = /```[a-z]*\s*\n([^]*?)(?:\n```|$)/iu.exec(rest)?.[1];
+    const early = tool === 'run' && behind === undefined && typeof input.program !== 'string' ? WRITTEN.exec(before) : null, program = behind ?? early?.[1], words = (early ? before.slice(0, early.index) : before.replace(OWN_BLOCK, '')).trim();
     return [...(words ? [{ type: 'text' as const, text: words }] : []), { type: 'tool_use', id, name: tool, input: program !== undefined && (tool === 'run' || (!KNOWN.includes(tool) && typeof input.program !== 'string' && !(Array.isArray(input.mends) && input.mends.length))) ? { ...input, program } : input }];
   } catch { return [{ type: 'text', text }]; }
 }

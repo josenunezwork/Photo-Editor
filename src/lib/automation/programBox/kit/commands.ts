@@ -294,10 +294,12 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   // Without its words on what an eye may still see: beside a thing that stays they are about that one, and the end is looked at anyway.
   const filled = asked ? photoTools(asked, awaited).clear as NonNullable<typeof app> : null;
   const marksIn = (value: unknown): readonly unknown[] => (Array.isArray(value) && !boxIn(value) && !isOutline(value) ? value : [value]);
-  /** A whole thing goes the way of `found[2].away()`, however it is written: by its mask, or as it was cut out by hand. */
+  /** What only this side of the box knows: a mask, or a thing cut by hand. */
+  const isOwn = (one: unknown): boolean => one instanceof Mask || (typeof one === 'object' && one !== null && 'data' in one && !refOf(one as Picture));
+  /** A whole thing goes the way of `found[2].away()`, however it is written: by its mask, as it was cut out by hand, with an outline round its shadow beside it, or with such a one to stay. */
   const clearHere = (photo: Picture, what: unknown, how: { readonly keep?: unknown } = {}): Picture | Promise<Picture> => {
-    const isOwn = (one: unknown): boolean => one instanceof Mask || (typeof one === 'object' && one !== null && 'data' in one && !refOf(one as Picture)), all = isOwn(what) || (Array.isArray(what) && what.length > 0 && what.every(isOwn)) ? maskOf(photo, what) : null, thing = all && (!(what instanceof Mask) || outlinesOf(all)) ? all : null;
-    const named = how.keep === undefined || how.keep === null ? [] : marksIn(how.keep), asAsked = (): Picture | Promise<Picture> => (app ? app(photo, what, how) : clear(photo, what as readonly number[]));
+    const named = how.keep === undefined || how.keep === null ? [] : marksIn(how.keep), goes = [what, ...marksIn(what), ...named].some(isOwn) ? maskOf(photo, what) : null, thing = goes && (outlinesOf(goes) || !(what instanceof Mask)) ? goes : null;
+    const asAsked = (): Picture | Promise<Picture> => (app ? app(photo, what, how) : clear(photo, what as readonly number[]));
     if (!numbered.found.length) return thing ? awaited(withoutThing(filled, photo, thing, named.map((one) => maskOf(photo, one))), 'clear') : asAsked();
     // What else has a number stays by itself, whether the program names it or not.
     return awaited((async () => {

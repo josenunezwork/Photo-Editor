@@ -58,6 +58,28 @@ function bordersOf({ data, height: tall, width: wide }: Picture, thing: Uint8Arr
   }
   return Array.from(all, (one, n) => (one ? Math.max(light[n]!, hue[n]!) / one : 1));
 }
+/** Wood throws its glow on the cloth beside it, which then has the hue of wood. But it has the light and the hue, both, of the cloth next to it: what stays gives back, near its border, whatever looks like the thing just beside, and more so than like what stays there. */
+const GLOW = 16, BESIDE = 14, ONE_STUFF = 0.022, ONE_LIGHT = 0.12;
+function withGlow({ data, width: wide }: Picture, thing: Uint8Array, made: Uint8Array, box: Box): void {
+  const width = box.right - box.left, height = box.bottom - box.top, line = width + 1, at = (p: number): number => (Math.floor(p / width) + box.top) * wide + (p % width) + box.left;
+  const held = Uint8Array.from({ length: width * height }, (_, p) => Number(made[at(p)]! >= HALF)), isOwn = (p: number): boolean => !held[p] && thing[at(p)]! >= HALF, toHeld = stepsTo((p) => held[p] === 1, width, height, 4), toOwn = stepsTo(isOwn, width, height, GLOW + 1);
+  /** The middle color around a place of all that belongs to one side, by running sums. */
+  const around = (isOf: (p: number) => boolean): ((x: number, y: number) => Tone | null) => {
+    const sums = Array.from({ length: 4 }, () => new Float64Array(line * (height + 1)));
+    for (let y = 0; y < height; y += 1) { const row = [0, 0, 0, 0]; for (let x = 0; x < width; x += 1) { const p = y * width + x, q = at(p) * 4; if (isOf(p)) { row[0]! += 1; for (let c = 0; c < 3; c += 1) row[c + 1]! += data[q + c]!; } for (let c = 0; c < 4; c += 1) sums[c]![(y + 1) * line + x + 1] = sums[c]![y * line + x + 1]! + row[c]!; } }
+    return (x, y) => { const x0 = Math.max(0, x - BESIDE), x1 = Math.min(width, x + BESIDE + 1), y0 = Math.max(0, y - BESIDE) * line, y1 = Math.min(height, y + BESIDE + 1) * line, [many, r, g, b] = sums.map((sum) => sum[y1 + x1]! - sum[y0 + x1]! - sum[y1 + x0]! + sum[y0 + x0]!) as [number, number, number, number]; return many < BESIDE * 2 ? null : toneOf(Math.round(r / many), Math.round(g / many), Math.round(b / many)); };
+  };
+  const ownBeside = around((p) => toHeld[p]! > 3 && isOwn(p)), keptBeside = around((p) => held[p] === 1 && toOwn[p]! > GLOW), looksOwn = new Uint8Array(held.length);
+  for (let p = 0; p < held.length; p += 1) {
+    if (!held[p] || toOwn[p]! > GLOW) continue;
+    const x = p % width, y = (p - x) / width, own = ownBeside(x, y), kept = keptBeside(x, y), q = at(p) * 4;
+    if (!own) continue;
+    const one = toneOf(data[q]!, data[q + 1]!, data[q + 2]!), hue = hueOf(one), off = offHue(hue, hueOf(own));
+    if (off < ONE_STUFF && Math.abs(one[0] - own[0]) / LIGHT < ONE_LIGHT && !(kept && Math.hypot(one[0] - kept[0], one[1] - kept[1], one[2] - kept[2]) < Math.hypot(one[0] - own[0], one[1] - own[1], one[2] - own[2]))) looksOwn[p] = 1;
+  }
+  // Weave and grain: the pixels around have a say.
+  for (let p = 0; p < held.length; p += 1) if (held[p] && toOwn[p]! <= GLOW) { const x = p % width, y = (p - x) / width; let own = 0, all = 0; for (let v = Math.max(0, y - 2); v <= Math.min(height - 1, y + 2); v += 1) for (let u = Math.max(0, x - 2); u <= Math.min(width - 1, x + 2); u += 1) { const o = v * width + u; if (thing[at(o)]! < HALF) continue; all += 1; own += held[o] ? looksOwn[o]! : 1; } if (own * 2 > all) made[at(p)] = 0; }
+}
 export function keepHues(photo: Picture, thing: Uint8Array, box: Box, colors: readonly (readonly [number, number, number])[], isSure = false): Uint8Array | null {
   const tones = colors.map(([r, g, b]) => toneOf(r, g, b)), light = tones.filter(([one]) => one > LIGHT * NIGHT), /* A dark color has hardly a hue; what is dark stays by being none of the thing's. */ named = (light.length ? light : tones).map(hueOf), hop = Math.max(1, Math.floor(Math.sqrt(((box.right - box.left) * (box.bottom - box.top)) / 40_000))), hues: Hue[] = [];
   const hueAt = (p: number): Hue => hueOf(toneOf(photo.data[p * 4]!, photo.data[p * 4 + 1]!, photo.data[p * 4 + 2]!));
@@ -99,6 +121,7 @@ export function keepHues(photo: Picture, thing: Uint8Array, box: Box, colors: re
   }
   const even = evened(rim, { width, height }, 2);
   for (let p = 0; p < rim.length; p += 1) if (inward[p]! <= RIM && outward[p]! <= RIM) made[at(p)] = even[p]!;
+  withGlow(photo, thing, made, box);
   return made;
 }
 

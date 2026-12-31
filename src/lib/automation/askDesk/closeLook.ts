@@ -11,10 +11,11 @@ import type { Said } from './talk';
 
 export const CLOSE_PAGE = `You check what somebody says about places in one finished picture. They saw it small; often what they name is not there, or the given photo shows it just the same. For each place you get two pieces of the very same spot, enlarged: first as it was in the given photo, then as it is in what came back.
 For each place say first what the second piece shows there, then decide. "there" is true only when you see it with your own eyes in the second piece, and the first piece does not show the same. A color that was asked for is no fault, nor is what lies in the photo itself: its grain, folds, shine, foam, a soft or uneven edge that the first piece has, too. Beside a new color an old one looks grayer or duller than it did, though nothing touched it: what is the very same as in the photo, pixel for pixel, has not changed its color, and the words say how much of a place is. "plain" is true when one sees it in the picture at its own size, without enlarging: the pieces say how much they are enlarged.
-Answer with one JSON object alone: {"places": [{"place": 1, "shows": "what the second piece shows there, in a few words", "there": true or false, "plain": true or false}]}`;
+Answer with one JSON object alone: {"places": [{"place": 1, "shows": "what the second piece shows there, in a few words", "there": true or false, "plain": true or false, "stays": true or false}]}
+"stays" is true only when the word about that place is that something which was to stay has another color now that is not the new one of the thing (brass that looks gray, say); false where it took the new color, for an old color that is left over, an edge, a hole, a trace and all else.`;
 
 export interface ClosePlace { readonly before: Pixels | null; readonly now: Pixels; readonly box: Box; readonly why: string }
-export interface CloseSeen { readonly isThere: boolean; readonly isPlain: boolean; readonly shows: string }
+export interface CloseSeen { readonly isThere: boolean; readonly isPlain: boolean; readonly shows: string; /** The word is that something that stays has another color now: that can be measured (trueFaults.ts). */ readonly isOfStaying: boolean }
 /** A piece is so large when it is shown, and holds so much of the picture at least; and it is never enlarged more. */
 const SHOWN = 720, LEAST = 120, ROOM = 0.35, MOST_TIMES = 4;
 
@@ -40,7 +41,7 @@ export function closeAsk(wish: string, places: readonly ClosePlace[]): { readonl
       let all: unknown = null;
       try { all = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { /* No answer: nothing is known of any. */ }
       const said = isRecord(all) && Array.isArray(all.places) ? (all.places as unknown[]).filter(isRecord) : [];
-      return places.map((_, n) => { const one = said.find(({ place }) => place === n + 1); return one && typeof one.there === 'boolean' ? { isThere: one.there, isPlain: one.plain !== false, shows: typeof one.shows === 'string' ? one.shows : '' } : null; });
+      return places.map((_, n) => { const one = said.find(({ place }) => place === n + 1); return one && typeof one.there === 'boolean' ? { isThere: one.there, isPlain: one.plain !== false, isOfStaying: one.stays === true, shows: typeof one.shows === 'string' ? one.shows : '' } : null; });
     },
   };
 }
