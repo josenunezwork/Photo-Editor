@@ -100,3 +100,9 @@ it('lets a thing stand that only touches the one in the box, though the finder s
   if (!done.ok) throw new Error(done.say);
   expect([exact(done.made, 120, 80).every((one, c) => Math.abs(one - GROUND[c]!) < 6), at(done.made, 146, 80), at(done.made, 170, 80)]).toEqual([true, [190, 30, 30], [190, 30, 30]]);
 });
+
+it('takes a box that was given by its four corners for a box, of what goes and of what stays', async () => {
+  const ports = { cutout: sees((r, b) => b > r || r > 185) }, corners = (l: number, t: number, r: number, b: number): number[] => [l, t, r, t, r, b, l, b], one = await clear({ places: [[92, 52, 140, 108]], keep: [[132, 50, 190, 110]] }, ports), other = await clear({ places: [corners(92, 52, 140, 108)], keep: [corners(132, 50, 190, 110)] }, ports);
+  if (!one.ok || !other.ok) throw new Error('not cleared');
+  expect(Buffer.from(other.made.data).equals(Buffer.from(one.made.data))).toBe(true);
+});

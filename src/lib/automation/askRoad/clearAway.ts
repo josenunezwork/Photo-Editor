@@ -191,7 +191,14 @@ const SAYS: Readonly<Record<FillFault['what'], string>> = { edge: 'filled from a
 /** Where a fault lies, as a person would point at it. */
 const whereIn = ({ height, width }: Pixels, { at: [left, top, right, bottom] }: FillFault): string => { const third = (one: number, names: readonly string[]): string => names[Math.min(2, Math.floor(one * 3))]!, down = third((top + bottom) / 2 / height, ['at the top', '', 'at the bottom']), across = third((left + right) / 2 / width, ['on the left', '', 'on the right']); return [down, across].filter(Boolean).join(' ') || 'in the middle'; };
 
-export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cutout, fill }, signal) => {
+/** A box that was given by its four corners is a box: what it was drawn around is looked for in it, too. */
+function boxed(place: readonly number[]): readonly number[] {
+  const xs = place.filter((_, n) => n % 2 === 0), ys = place.filter((_, n) => n % 2 === 1), box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  return place.length === 8 && new Set(xs).size === 2 && new Set(ys).size === 2 && xs.every((x, n) => (x === xs[(n + 1) % 4]) !== (ys[n] === ys[(n + 1) % 4])) ? box : place;
+}
+
+export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, things }, { cutout, fill }, signal) => {
+  const places = drawn.map(boxed), keep = named.map((one) => ('pixels' in one ? one : boxed(one)));
   const no = (say: string) => ({ ok: false, say: `clear: ${say}`, usd: 0 }) as const;
   if (!fill) return no(`the ground here is not even. ${THIN} ${NO_WAY}`);
   const small = scaled(photo, PLAN), by = small.width / photo.width, size = small.width * small.height, empty = (): Mark => new Uint8Array(size), draw = (mark: Mark, place: readonly number[]): Mark => { markPlace(mark, small, place.map((one) => one * by)); return mark; };
