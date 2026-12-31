@@ -7,7 +7,7 @@ import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
-import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
+import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 import { BOX_OPS, frameReader, packed } from './boxFrames';
 
