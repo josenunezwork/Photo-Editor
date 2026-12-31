@@ -4,6 +4,8 @@
  * step says becomes the sentence to the person. Every step is a command of the kit as a program calls it; nothing here works on pixels by itself.
  */
 import { Found } from './found';
+import type { FlatHow } from './flat';
+import type { LikeOptions, Likeness } from './like';
 import { type Mask, maskOf } from './maskOf';
 import { isOutline, numbers } from './places';
 import type { Picture } from './pictures';
@@ -20,6 +22,7 @@ export interface ChainCommands {
   readonly seen: Call<Place>; readonly cutOut: Call<Promise<Thing>>; readonly traced: Call<Thing>; readonly partOf: Call<Thing>;
   readonly recolor: Call<Picture>; readonly fixLight: Call<Picture>; readonly newGround: Call<Picture>; readonly clear: Call<Picture | Promise<Picture>>;
   readonly printOn: Call<Picture>; readonly write: Call<Picture>; readonly reword: Call<Picture>; readonly turn: Call<Picture>;
+  readonly like: Call<Picture & Likeness>; readonly flat: Call<Promise<Picture>>;
   readonly newFile: Call<{ add: (picture: Picture, how: { name: string }) => unknown; draw: () => Picture }>;
   /** What was found before the first question, where there is a desk (found.ts). */ readonly found?: readonly Found[];
   readonly fill: Call<Picture>; readonly stand: Call<Thing>; readonly shadow: Call<Picture>; readonly tallest: Call<number>; readonly cut: Call<Picture>;
@@ -36,6 +39,8 @@ const isCircle = (value: unknown): value is Circle => typeof value === 'object' 
 const isPlace = (value: unknown): value is Place => numbers(value, 4) || isOutline(value) || isCircle(value);
 const isNumbered = (value: unknown): value is Numbered => value instanceof Found || typeof value === 'number';
 const isThing = (value: State['on']): value is Thing => value !== null && 'data' in value;
+/** The name of the picture in `flat`, and what followed in `like` as a person says it. */
+const LIES_FLAT = '\u0000flat', TAKES = { light: 'light', color: 'tint', ground: 'ground', shadow: 'shadow' } as const;
 /** Points of a circle: enough that no corner shows. */
 const ROUND = 48, FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, SOFT_RIM = 2;
 const flatOutline = (place: Place): readonly number[] | Outline => (isCircle(place) ? Array.from({ length: ROUND }, (_, n) => [place.cx + place.r * Math.cos(n / ROUND * 2 * Math.PI), place.cy + place.r * Math.sin(n / ROUND * 2 * Math.PI)]) : place);
@@ -188,6 +193,27 @@ export class Work {
     });
   }
   reword(place: Place, old: string, now: string): this { return this.makes(now ? `“${old}” is “${now}” now` : `“${old}” is gone`, ({ photo }) => call(this.kit.reword, photo, this.inPhoto(photo, place, 'reword'), old, now)); }
+  /** The light, the tint and, after `find`, the ground of another photo; the thing keeps its colors. That other photo leads and stays as it is. */
+  like(other: string, how: LikeOptions = {}): this {
+    this.printed.add(other);
+    return this.next(async (state) => {
+      const { on, photo, said } = state, lead = await call(this.kit.readPicture, other), made = isThing(on) ? call(this.kit.like, photo, this.cutThing(state, 'like'), lead, how) : call(this.kit.like, photo, lead, how), took = made.took.map((one) => TAKES[one]);
+      return { ...state, photo: made, isOld: true, said: [...said, sentence(took.length ? `it has the ${took.length > 1 ? `${took.slice(0, -1).join(', ')} and ${took.at(-1)!}` : took[0]!} of ${other} now` : `it had the light of ${other} already`), ...made.wrong.map(sentence)] };
+    });
+  }
+  /** The place laid flat and in even light, for steps or code of one's own: `(p) => p.reword(place, 'old', 'new')`. Places in it are still those of the photo as it was seen. What came out goes back into the photo. */
+  flat(place: Place | Numbered, work: (front: Picture & Work, at: (place: Place) => unknown) => unknown, how: Omit<FlatHow, 'keep'> & { readonly keep?: Many<Stays> } = {}): this {
+    return this.next(async (state) => {
+      const { photo } = state, where = isNumbered(place) ? await this.numbered(photo, place) : this.inPhoto(photo, place, 'flat'), told: string[] = [];
+      const made = await call(this.kit.flat, photo, where, async (front: Picture, to: (place: unknown) => unknown) => {
+        const at = (one: Place): unknown => to(this.inPhoto(photo, one, 'a step in flat')), own = new Work({ ...this.kit, seen: ((_: Picture, one: Place) => at(one)) as Call<Place>, readPicture: ((name: string) => (name === LIES_FLAT ? Promise.resolve({ ...front }) : call(this.kit.readPicture, name))) as Call<Promise<Picture>> }, () => LIES_FLAT, this.printed, null);
+        const did = await work(await own.opened() as Picture & Work, at), end = did instanceof Work ? await did.run() : null;
+        told.push(...(end?.said ?? ['It is changed there.']));
+        return end?.photo ?? did;
+      }, { ...how, ...await this.stays(photo, how.keep, 'print') });
+      return { ...state, photo: made, isOld: true, said: [...state.said, ...told] };
+    });
+  }
   turn(degrees: number, how: { readonly level?: boolean } = {}): this { return this.makes('it is turned, and its edges are trimmed so that no corner is empty', ({ photo }) => { const turned = call(this.kit.turn, photo, degrees, how); return hasClear(photo) ? turned : call(this.kit.cut, turned, filledPart(turned, photo)); }); }
 
   /** The photo itself with these steps on it, for a program that hands `photo` to the commands. */
@@ -213,7 +239,7 @@ export class Work {
   }
 }
 
-const STEPS = ['find', 'part', 'only', 'color', 'light', 'ground', 'away', 'print', 'write', 'reword', 'turn', 'save', 'say'] as const;
+const STEPS = ['find', 'part', 'only', 'color', 'light', 'ground', 'away', 'print', 'write', 'reword', 'like', 'flat', 'turn', 'save', 'say'] as const;
 /** A program that takes `photo` for the picture itself and has not read one under that name. */
 const TAKES_PHOTO = new RegExp(`\\bphoto\\b(?!\\s*\\.\\s*(?:${STEPS.join('|')})\\()`, 'u'), NAMES_PHOTO = /\b(?:const|let|var)\s+photo\b/u;
 export interface Chains { /** What else this program is given: `photo` read already, where it hands it to a command. */ readonly before: (program: string) => Promise<{ readonly photo?: Picture }>; readonly names: { readonly photo: Work; readonly photos: readonly Work[]; readonly open: (name: string) => Work; readonly find: (what: string, place: Place) => Named }; /** Runs what was written; what it did is told as one sentence for each photo. */ readonly end: () => Promise<void> }
