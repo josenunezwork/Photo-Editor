@@ -895,6 +895,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/kit/standing.ts',
     'src/lib/automation/programBox/kit/thingTone.ts',
     'src/lib/automation/programBox/kit/things.ts',
+    'src/lib/automation/programBox/kit/colorsIn.ts',
     'src/lib/automation/programBox/kit/tones.ts',
     'src/lib/automation/programBox/kit/keptParts.ts',
     'src/lib/automation/programBox/kit/traced.ts',
