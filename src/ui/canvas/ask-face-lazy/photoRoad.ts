@@ -241,11 +241,10 @@ const isLook = ({ page }: Pick<ModelAsk, 'page'>): boolean => page === WALK_PAGE
 
 /** The second look at what a program made of files without the photo tools. Only the photos a finished picture may come from are read for it. */
 export async function lookOverFiles({ ask, asks, desk, looks: eyes = engineAsk, files, first, live, page, pictures, port, run, send, signal, task, wish }: Pick<PhotoJob, 'ask' | 'desk' | 'looks' | 'live' | 'page' | 'port' | 'send' | 'signal' | 'task' | 'wish'> & { /** Questions under way at once, where that is known. */ readonly asks: number | undefined; readonly files: readonly File[]; readonly first: WrittenProgram; readonly pictures: Glance['pictures']; readonly run: (program: string) => Promise<ProgramBoxOutcome> }): Promise<Pick<PhotoEnd, 'doubts' | 'notes' | 'outcome' | 'program'> & { /** Of how many of the pictures somebody had a look: it can fail. */ readonly seen: 'all' | 'some' | 'none' }> {
-  const names = files.map(({ name }) => name), photos = names.filter(isPicture), lists = [await listsIn(files), layeredIn(names)].filter(Boolean).join('\n\n'), engine = askInLanes(eyes, asks), step = (one: Parameters<ProgramLive['step']>[0]): void => { if (!signal.aborted) live.step(one); };
+  const names = files.map(({ name }) => name), photos = names.filter(isPicture), lists = [await listsIn(files), layeredIn(names)].filter(Boolean).join('\n\n'), engine = askInLanes(eyes, asks), told: typeof engine = (one, stop) => { if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return engine(one, stop); }, step = (one: Parameters<ProgramLive['step']>[0]): void => { if (!signal.aborted) live.step(one); };
   const { doubts, looks, notes = [], outcome, program, unseen } = await seenAgain({
     files: names, first, lists, page, photo: desk.photo, pictures, signal, task, wish, run, onStage: step, jpeg: jpegFrom,
-    decide: eyesOf(engine, signal, 'large'), wordsIn: () => wordsIn(files, port, signal),
-    ask: eyesOf((one, stop) => { if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return engine(one, stop); }, signal),
+    ask: eyesOf(told, signal), decide: eyesOf(told, signal, 'large'), wordsIn: () => wordsIn(files, port, signal),
     write: (prompt, shown, who) => ask(prompt, shown, signal, who), glance: (made) => glanceAtOutcome(made, null, files, port, signal),
     finished: async ({ results }) => {
       const from = sourcesOf(results, names), made: Finished[] = [];

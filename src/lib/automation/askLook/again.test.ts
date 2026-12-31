@@ -3,8 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { listsAsPhotos } from '@/lib/automation/programBox/leftOver';
 
+import { lookOver } from '@/lib/automation/askRoad/overLook';
+
 import { lookAgain } from './again';
 import { CHECK_PAGE, isByFacts, isForCode, SURE_PAGE } from './checked';
+import { WALK_PAGE, type Finished } from './look';
 
 const files = ['1.psd', 'prices.csv'];
 /** A Photoshop file with these words in it. */
@@ -51,6 +54,18 @@ describe('what code made, checked a second way', () => {
     expect(isByFacts('for (const name of files) { const { taken } = await fileFacts(name); }', ['shoe.jpg'])).toBe(true);
     expect(isByFacts("const { taken } = await fileFacts(name); rename('shoe.jpg', 'red/shoe.jpg');", ['shoe.jpg'])).toBe(false);
   });
+});
+
+it('asks the large model about the picture as a whole and the small one about all that is close, whether a photo tool made it or not', async () => {
+  const size = { width: 80, height: 60 }, before = { ...size, data: new Uint8ClampedArray(80 * 60 * 4).fill(200) }, now = { ...size, data: before.data.map((one, n) => { const x = Math.floor(n / 4) % 80, y = Math.floor(n / 320); return n % 4 !== 3 && x >= 20 && x < 50 && y >= 15 && y < 45 ? 110 : one; }) }, one = { name: 'new.png', before, now } as Finished, fine = { see: 'x', ok: true };
+  const seats = async (look: (small: (question: { readonly page: string; readonly words: string }) => Promise<string>, large: (question: { readonly page: string; readonly words: string }) => Promise<string>) => Promise<unknown>): Promise<readonly (readonly [string, boolean])[]> => {
+    const asked: [string, boolean][] = [], by = (who: string) => ({ page, words }: { readonly page: string; readonly words: string }) => { asked.push([who, page === WALK_PAGE]); return Promise.resolve(JSON.stringify(page === WALK_PAGE ? { asked: [fine], stands: [], whole: [fine], first: fine } : { close: Array.from({ length: Number(/(\d+) close-up/u.exec(words)?.[1] ?? 0) }, () => fine) })); };
+    await look(by('small'), by('large'));
+    return asked;
+  };
+  const tooled = await seats((small, large) => lookOver({ wish: 'Take the hand away', one, known: '', pictures: 1, given: [before], canMend: false }, small, large)), first = { program: '', outcome: { printed: '', answer: { did: 'done', say: '', value: null }, results: [{ kind: 'picture', name: 'new.png', ...size, bytes: new Uint8Array(now.data) } as unknown as ProgramBoxResult] } satisfies ProgramBoxOutcome };
+  const plain = await seats((ask, decide) => lookAgain({ wish: 'Take the hand away', files: ['a.jpg'], lists: '', first, kept: [], finished: () => Promise.resolve([one]), photo: () => Promise.resolve(before), ask, decide, anew: () => Promise.resolve(null), about: () => Promise.resolve(''), cameOut: () => Promise.resolve('') }));
+  for (const all of [tooled, plain]) { expect(all.filter(([, isWhole]) => isWhole)).toEqual([['large', true]]); expect(all.length).toBeGreaterThan(1); expect(all.filter(([, isWhole]) => !isWhole).every(([who]) => who === 'small')).toBe(true); }
 });
 
 it('sees a list that was taken for a photo', () => {

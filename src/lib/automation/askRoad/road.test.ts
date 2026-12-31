@@ -45,8 +45,8 @@ const promptOf = (mine: { write: { mock: { calls: readonly (readonly unknown[])[
 it('asks its writer once when whoever looks would send nothing back', async () => {
   const { asked, mine } = job({ writes: [js(HAND)] }), end = await takeRoad(mine);
   expect([mine.write.mock.calls.length, mine.write.mock.calls[0]![2], asked.length, end.looks[0]!.doubts, end.outcome.answer?.say]).toEqual([1, 'small', 4, [], 'The hand is gone.']);
-  // The walk, the close parts, the pieces of all edges and the test print; the large model only decides where one of them suspects something.
-  expect(asked.map(({ model }) => model)).toEqual(['small', 'small', 'small', 'small']);
+  // The walk by the large model; the close parts, the pieces of all edges and the test print by the small one. Nothing is suspected, so nothing is left to decide.
+  expect(asked.map(({ model, page }) => [page === WALK_PAGE, model])).toEqual([[true, 'large'], [false, 'small'], [false, 'small'], [false, 'small']]);
   // The one who looks sees the photo it was made of, and is told the wish.
   expect([asked[0]!.words.includes('Take the hand away'), asked[0]!.pictures.length >= 2]).toEqual([true, true]);
 });
@@ -306,7 +306,8 @@ it('throws the early look away when the cut changes, and looks at what is made w
 it('hands a picture with a fault that one can live with to the person, who reads of it, and mends one that nobody can use', async () => {
   const went = async (again: 'no' | 'part'): Promise<readonly unknown[]> => {
     const { mine } = job({ finds: [[true], [false]], writes: [js(LAID), js(LAID.replace('the jar', 'the whole jar'))] }), ports = mine.ports as unknown as { ask: (question: ModelAsk) => Promise<{ text: string }> }, first = ports.ask;
-    ports.ask = (question) => (question.model === 'large' ? Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify({ steps: [{ see: 'A thin strip of the shelf is left.', done: false, again }] }) }) : first(question));
+    // The large model walks over the whole, too: here it speaks as the one who decides.
+    ports.ask = (question) => (question.model === 'large' && question.page !== WALK_PAGE ? Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify({ steps: [{ see: 'A thin strip of the shelf is left.', done: false, again }] }) }) : first(question));
     const end = await takeRoad({ ...mine, wish: 'The jar on plain white', files: ['a.jpg'], cutOut: early(true, (made) => Promise.resolve({ ok: true, usd: 0, made, said: 'seen' })) });
     return [mine.write.mock.calls.length, end.looks[0]?.doubts?.map(({ isSlight, why }) => [why, isSlight])];
   };
