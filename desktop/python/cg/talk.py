@@ -31,9 +31,17 @@ def ask(question):
 
 
 @told
+def look(what):
+    """cg.look("whether the handle is whole") stops here, so that you see what this part put up with cg.show and printed, and then write how it goes on.
+    All names stay in memory."""
+    link.here().said['look'] = _text(what, 'what you want to see', 500)
+    raise link.Ended
+
+
+@told
 def finish(result, note=''):
     """cg.finish(img, "What was done, in a sentence") ends the work. result is a picture, the name of a saved file, or a list of these.
-    The note is for the person: what was done, and what is not as they wished."""
+    A layered file saved here, and any saved file that the note names, goes along. The note is for the person: what was done, and what is not as they wished."""
     desk = link.here()
     some = list(result) if isinstance(result, (list, tuple)) else [result]
     if not some:
@@ -47,5 +55,7 @@ def finish(result, note=''):
             files.append(one)
         else:
             raise WrongCall(f'{one!r} is no picture and no file saved here. Files: {", ".join(names_here()) or "none"}.')
+    # The person is not told of a file that they do not get.
+    files += [one for one in sorted(os.listdir('.')) if one not in files and os.path.isfile(one) and not one.startswith('.') and (one in note or one.lower().endswith(('.psd', '.psb')))]
     desk.said['finished'] = {'files': files, 'note': note}
     raise link.Ended

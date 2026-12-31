@@ -1,5 +1,9 @@
-/** The text of a program in stages: taken out of an answer, and split at its lines `# stage: …`. */
-export interface ProgramStage { readonly title: string; /** With its own first line, so that a line number in an error is the one the writer sees. */ readonly code: string }
+/** The text of a program: taken out of an answer, and split at its lines `# stage: …` where the writer gave it such lines. */
+export interface ProgramStage { readonly title: string; /** With its own stage line, so that a line number in an error is the one the writer sees. */ readonly code: string }
+
+const WHOLE = 'the whole program';
+/** Whether the writer made a stage of it: such a one is understood without the rest. */
+export const isNamedStage = ({ code }: ProgramStage): boolean => LINE.test(code);
 
 const BLOCK = /```(?:python|py)?[ \t]*\r?\n([\s\S]*?)```/giu, LINE = /^# ?stage\s*:[ \t]*(.*)$/imu;
 
@@ -10,16 +14,16 @@ export function programIn(answer: string): string | null {
 }
 
 /** What stands before the first stage line belongs to the first stage. A program without such a line is one stage. */
-export function stagesOf(program: string): readonly ProgramStage[] {
+export function stagesOf(program: string, untitled = WHOLE): readonly ProgramStage[] {
   const parts = program.split(/^(?=# ?stage\s*:)/imu), first = parts[0]!;
   const whole = parts.length > 1 && !LINE.test(first) ? [first + parts[1]!, ...parts.slice(2)] : parts;
-  return whole.map((code) => ({ title: LINE.exec(code)?.[1]?.trim().slice(0, 120) || 'the whole program', code: code.trimEnd() }));
+  return whole.map((code) => ({ title: LINE.exec(code)?.[1]?.trim().slice(0, 120) || untitled, code: code.trimEnd() }));
 }
 
 /** An answer to a question for one stage: all of it is that stage, whatever lines it holds. */
-export function stageIn(answer: string, { title }: ProgramStage): ProgramStage | null {
+export function stageIn(answer: string, before: ProgramStage): ProgramStage | null {
   const code = programIn(answer);
-  return code === null ? null : { title, code: LINE.test(code) ? code : `# stage: ${title}\n${code}` };
+  return code === null ? null : { title: before.title, code: LINE.test(code) || !isNamedStage(before) ? code : `# stage: ${before.title}\n${code}` };
 }
 
 const WORD = String.raw`[A-Za-z_]\w*`, GIVEN = new RegExp(String.raw`^[ \t]*(?:(?:def|class)[ \t]+(${WORD})|(${WORD}(?:[ \t]*,[ \t]*${WORD})*)[ \t]*=(?!=))`, 'gmu');

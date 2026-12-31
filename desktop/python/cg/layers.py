@@ -25,7 +25,8 @@ def _print(img):
 
 @told
 def text(words, size, color='#000000', font='Helvetica', bold=False):
-    """cg.text("Fresh today", 96, "#ffffff", font="Georgia", bold=True) -> the words as a picture just as large as their ink, clear around it.
+    """cg.text("Fresh today", 96, "#ffffff", font="Georgia", bold=True) -> words to lay on a picture, or into a layered file, where only these stay text.
+    They come as a picture just as large as their ink, clear around it.
     size: the height of the letters in pixels, 4 to 4000. A line break in words begins a new line. The fonts are those of this Mac.
     Lay it on a picture by its alpha, or into a file with doc.add: there the words stay text."""
     args = {'text': text_of(words, 'words', 2000), 'size': number(size, 4, 4000, 'size'), 'color': color_of(color), 'font': text_of(font, 'font'), 'bold': bool(bold)}

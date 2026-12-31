@@ -1,6 +1,7 @@
 """What the app measures and shows of photos and results, in a process of its own: no program of a model runs in here, so none can change what is seen.
 Each function prints one line of JSON and shows views in the order that the line names them."""
 import json
+import os
 import re
 from dataclasses import dataclass
 from functools import cached_property
@@ -180,6 +181,33 @@ def result(name, given_names, goals=(), results=1):
         cg.show(img if source is None else photos[source], at=at, **({} if source is None else {'beside': img}))
         views.append(f'enlarged, the place ({", ".join(map(str, at))})' + (f': {source} on the left, the finished one on the right' if source else ''))
     _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost})
+
+
+WORDS = re.compile(r'\b(texts?|words?|letters?|lettering|writing|titles?|headlines?|headings?|captions?|slogans?|prices?|names?|says|reads|schrift|worte?|titel|preise?|textos?|palabras?|t[ií]tulos?|precios?)\b', re.I)
+
+
+def file_words(name, said, drew, others):
+    """Whether a layered file has its words only as pixels. `drew`: the program itself set words. It speaks only where a layer is named for words, or
+    where the wish or the goals speak of them and no other result, of another size, can be what they mean."""
+    from psd_tools import PSDImage
+    try:
+        file = PSDImage.open(name if os.path.isfile(name) else os.path.join('..', 'given', name))
+        layers = [one for one in file.descendants() if not one.is_group()]
+    except Exception:
+        _say(None)
+        return
+    if not drew or not layers or any(one.kind == 'type' for one in layers):
+        _say(None)
+        return
+    named = [one.name for one in layers if WORDS.search(one.name.replace('_', ' '))]
+    is_meant = any(WORDS.search(one) for one in said)
+    for one in others if is_meant and not named else ():
+        try:
+            height, width = cg.open(one).shape[:2]
+        except Exception:
+            continue
+        is_meant = is_meant and (width, height) == (file.width, file.height)
+    _say({'layers': named[:5]} if named or is_meant else None)
 
 
 def place(name, at):

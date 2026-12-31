@@ -22,6 +22,8 @@ one = PSDImage.open('page.psd')[0]
 fonts = [str(font['Name']) for font in one.resource_dict['FontSet']]
 print(one.kind, one.text, one.left, one.top, any('Georgia-Bold' in font for font in fonts), 35 < words.shape[0] < 80, 300 < words.shape[1] < 600, words[words[..., 3] == 255][0].tolist())`);
     expect([why, printed.trim()]).toEqual([null, 'type Fresh “today” 40 50 True True True [192, 32, 32, 255]']);
+    // The end check of a wish finds nothing against such a file (python/glance.py).
+    expect((await desk.run("import glance; glance.file_words('page.psd', ['the words Fresh today'], True, [])")).printed.trim()).toBe('null');
     expect((await desk.run("cg.text('x', 60, font='No Such Font')")).why).toContain('The font “No Such Font” is not on this Mac');
   } finally { await desk.close(); rmSync(at, { recursive: true, force: true }); }
 }, 60_000);

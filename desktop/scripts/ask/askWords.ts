@@ -15,7 +15,7 @@ export type Asked =
   | { readonly is: 'way'; readonly save: AskWay | null }
   | { readonly is: 'help' }
   | ({ readonly is: 'wish'; /** The front of the lines that they are to be written in. */ readonly front: Front; readonly given: string; readonly out: string; readonly wish: string; readonly mend: boolean; readonly keepAs: string | null; readonly project: string | null; readonly json: boolean } & Paying)
-  | ({ readonly is: 'python'; /** Photos, and files of words beside them. */ readonly given: string; readonly out: string; readonly wish: string; /** A relay on this computer, for trials. */ readonly relay: string | null; readonly json: boolean } & Paying)
+  | ({ readonly is: 'python'; /** Photos, and files of words beside them. */ readonly given: string; readonly out: string; readonly wish: string; /** A relay on this computer, for trials. */ readonly relay: string | null; /** For trials: written again also for a doubt of the last look, and not only for what code is certain of. */ readonly redo: 'look' | null; readonly json: boolean } & Paying)
   | { readonly is: 'look'; /** The one that the lines after it are written in: it says how large a photo is shown, and what a place counts. */ readonly front: Front; readonly given: string; readonly outDir: string; readonly json: boolean }
   | { readonly is: 'line'; /** The one that it is written in. */ readonly front: Front; readonly line: string; readonly given: string; readonly out: string; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly json: boolean }
   | { readonly is: 'guide'; readonly front: Front; readonly types: boolean; readonly json: boolean }
@@ -32,13 +32,13 @@ export type Word = Exclude<Asked['is'], 'way' | 'help'>;
 const FLAGS = {
   in: { type: 'string' }, out: { type: 'string' }, 'out-dir': { type: 'string' }, say: { type: 'string' }, with: { type: 'string' }, most: { type: 'string' }, yes: { type: 'boolean' }, mend: { type: 'boolean' },
   'keep-as': { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' }, types: { type: 'boolean' }, set: { type: 'string', multiple: true }, 'dry-run': { type: 'boolean' }, only: { type: 'string' }, as: { type: 'string' }, front: { type: 'string' },
-  relay: { type: 'string' }, list: { type: 'string' }, photos: { type: 'string' }, sizes: { type: 'string' },
+  relay: { type: 'string' }, redo: { type: 'string' }, list: { type: 'string' }, photos: { type: 'string' }, sizes: { type: 'string' },
 } as const;
 type Flag = keyof typeof FLAGS;
 /** Of each word: its flags, how many bare words follow it, and how it is written. */
 export const TAKES: Readonly<Record<Word, { readonly flags: readonly Flag[]; readonly words: number; readonly like: string }>> = {
   wish: { flags: ['in', 'out', 'say', 'with', 'most', 'yes', 'mend', 'keep-as', 'project', 'front', 'json'], words: 0, like: 'npm run ask -- --in <photo or folder> --out <new folder> --say "make the background white"' },
-  python: { flags: ['in', 'out', 'say', 'with', 'most', 'yes', 'relay', 'json'], words: 0, like: 'npm run ask -- python --in <photo or folder> --out <new folder> --say "cut the bag out and put its price in a corner"' },
+  python: { flags: ['in', 'out', 'say', 'with', 'most', 'yes', 'relay', 'redo', 'json'], words: 0, like: 'npm run ask -- python --in <photo or folder> --out <new folder> --say "cut the bag out and put its price in a corner"' },
   look: { flags: ['in', 'out-dir', 'front', 'json'], words: 0, like: 'npm run ask -- look --in <photo or folder> --out-dir <folder>' },
   line: { flags: ['in', 'out', 'set', 'front', 'json'], words: 1, like: 'npm run ask -- line "photo.light(0.3)" --in <photo or folder> --out <new folder>' },
   guide: { flags: ['types', 'front', 'json'], words: 0, like: 'npm --silent run ask -- guide' },
@@ -79,7 +79,7 @@ export function askedIn(typed: readonly string[]): Asked {
   const saidFront = values.front === undefined ? null : FRONTS.find((one) => one.toString() === values.front) ?? noFront(), front = saidFront ?? 3;
   switch (word) {
     case 'wish': return { is: 'wish', front, given: need('in'), out: need('out'), wish: need('say').trim(), mend: values.mend === true, keepAs: text('keep-as'), project: text('project'), json, ...paying };
-    case 'python': return { is: 'python', given: need('in'), out: need('out'), wish: need('say').trim(), relay: text('relay'), json, ...paying };
+    case 'python': return { is: 'python', given: need('in'), out: need('out'), wish: need('say').trim(), relay: text('relay'), redo: values.redo === undefined ? null : values.redo === 'look' ? 'look' : noRedo(), json, ...paying };
     case 'look': return { is: 'look', front, given: need('in'), outDir: need('out-dir'), json };
     case 'line': return { is: 'line', front, line: bare[0]!.trim() || missing(like), given: need('in'), out: need('out'), sets: sets(), json };
     case 'guide': return { is: 'guide', front, types: values.types === true, json };
@@ -101,6 +101,7 @@ const unknownWord = (): never => { throw new Sentence(`The first word after “a
 /** How each word is written, a line each. */
 export const helpText = (): string => [...Object.values(TAKES).map(({ like }) => like), 'npm run ask:way -- plan', 'All of it: docs/agents/ask-cli.md'].join('\n');
 const missing = (like: string): never => { throw new Sentence(`Something is missing in this command. It goes like this: ${like}`); };
+const noRedo = (): never => { throw new Sentence('After --redo comes look.'); };
 const notMoney = (): never => { throw new Sentence('After --most comes a price in dollars, like --most 0.50.'); };
 const noFront = (): never => { throw new Sentence(`After --front comes ${FRONTS.join(' or ')}: the front of the lines, which says what their words are.`); };
 const notKnob = (): never => { throw new Sentence('After --set comes a knob and its value, like --set color=#f5f1ea.'); };

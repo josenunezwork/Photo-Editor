@@ -43,15 +43,16 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const THREE = "# stage: hand it over\nprint('ran three')\nred[:4] = 0\ncg.finish(red, 'It is red.')";
   const fine = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', found = (stage: number): string => `{"answers": [{"q": "light", "see": "The red is pale.", "grade": "back", "at": [10, 20, 40, 60], "stage": ${stage}}]}`;
   type Answers = Partial<Record<Question['about'], (nth: number, question: Question) => string>>;
-  const go = async (answers: Answers) => {
+  const go = async (answers: Answers, redoFor: 'code' | 'look' = 'code') => {
     const asked: Question[] = [], folder = mkdtempSync(join(home, 'request-'));
     let cuts = 0;
     const { end, record } = await goInOneGo({
-      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
+      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, redoFor, tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
       ask: (question) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); return Promise.resolve({ text: answer(nth, question), usd: 0.01 }); },
     });
     /** Cells before which the process had to come back and run earlier stages again. */
     const replays = readdirSync(join(folder, 'cells')).filter((name) => name.endsWith('.json') && 'again' in (JSON.parse(readFileSync(join(folder, 'cells', name), 'utf8')) as object));
+    expect(record.brokeOff ?? '').toMatch(/^(?:Nobody answers look\.)?$/u);
     return { asked, cuts, end, folder, record, replays, printed: record.ran.map(({ printed }) => printed.trim()), words: (about: Question['about']) => asked.filter((one) => one.about === about).map(({ said }) => said.filter((one) => typeof one === 'string').join('\n')) };
   };
 
@@ -83,7 +84,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const better = (nth: number): string => JSON.stringify({ place: nth % 2 ? 2 : 1, whole: 0 });
 
   it('redoes the stage of a finding and all after it, and not the one before', async () => {
-    const { cuts, end, printed, record, replays, words } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: () => block(TWO.replace('= 90', '= 20').replace('ran two', 'ran two anew')), compare: better });
+    const { cuts, end, printed, record, replays, words } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: () => block(TWO.replace('= 90', '= 20').replace('ran two', 'ran two anew')), compare: better }, 'look');
     expect([end.end, printed]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two anew', 'ran three']]);
     expect([cuts, replays, record.redos.map(({ isKept, stage }) => [stage, isKept])]).toEqual([2, [], [[1, true]]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 20, 20, 255]);
@@ -93,16 +94,68 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
 
   it('keeps the older result where the new one is no better, and says what is not true', async () => {
     const worse = { program: () => block([ONE, TWO, THREE].join('\n')), look: () => found(2), redo: (nth: number) => block(TWO.replace('= 90', `= ${nth}`)) };
-    const { end, record } = await go(worse);
+    const { end, record } = await go(worse, 'look');
     expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', ['The red is pale.'], [false, false]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
     expect(record.program[1]!.code).toContain('= 90');
   });
 
   it('keeps the older result where fewer faults are named and yet the place is not better', async () => {
-    const { end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' });
+    const { end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, 'look');
     expect([end.end, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', [false, false]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+  });
+
+  it('runs a program without stage lines as a whole, and has all of it written again after a crash', async () => {
+    const whole = [ONE, TWO, THREE].join('\n').replace(/^# stage.*\n/gmu, ''), { asked, end, printed, record } = await go({ program: () => block(`missing\n${whole}`), crash: () => block(whole), look: () => fine });
+    expect([end.end, printed, record.program.length, record.ran[1]!.picture === null, record.program[0]!.code]).toEqual(['done', ['', 'ran one\nran two\nran three'], 1, false, whole]);
+    // Who writes all of it anew sees the photo again.
+    expect(asked.find(({ about }) => about === 'crash')!.said.some((one) => typeof one !== 'string')).toBe(true);
+  });
+
+  it('stops where the program wants to look, shows what it put up, and goes on with every name in memory', async () => {
+    const { asked, cuts, end, printed, record, replays, words } = await go({ program: () => block(`${ONE}\nprint(mask.sum())\ncg.show(img, over=mask)\ncg.look('whether the mask is whole')\nprint('never')`), goOn: (nth) => block(nth === 1 ? `${TWO}\ncg.show(red)\ncg.look('the red')` : THREE), look: () => fine });
+    expect([end.end, printed, cuts, replays]).toEqual(['done', ['ran one\n4800.0', 'ran two', 'ran three'], 2, []]);
+    expect(record.ran.map(({ look, views }) => [look, views.length])).toEqual([['whether the mask is whole', 1], ['the red', 1], [null, 0]]);
+    const [first, second] = asked.filter(({ about }) => about === 'goOn');
+    expect(first!.said.flatMap((one) => (typeof one === 'string' ? [] : [one.jpeg.split('/').at(-1)]))).toContain('001-1.jpg');
+    expect(second!.said.flatMap((one) => (typeof one === 'string' ? [] : [one.jpeg.split('/').at(-1)]))).toContain('002-1.jpg');
+    expect(words('goOn')[0]).toMatch(/You wanted to see: whether the mask is whole\n\nIt printed:\nran one\n4800\.0/u);
+    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+  });
+
+  it('lets a program look six times and no more', async () => {
+    const { asked, end } = await go({ program: () => block("cg.look('more')"), goOn: () => block("cg.look('more')"), crash: () => block("cg.finish(cg.open('cup.png')[:40])"), look: () => fine });
+    expect([asked.filter(({ about }) => about === 'goOn').length, asked.filter(({ about }) => about === 'crash').length, end.files.length]).toEqual([6, 1, 1]);
+  });
+
+  it('tells a doubt of the look and writes nothing again for it', async () => {
+    const { asked, end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => found(2) });
+    expect([end.end, end.doubts, record.redos, asked.map(({ about }) => about)]).toEqual(['in doubt', ['The red is pale.'], [], ['program', 'look', 'look']]);
+  });
+
+  it('has written again what code found wrong, and looks once at what stands then', async () => {
+    const { asked, end, record } = await go({ program: () => block([ONE, "cg.finish(img, 'Done.')"].join('\n# stage: hand it over\n')), redo: () => block(`${TWO}\n${THREE}`), look: () => fine, compare: () => '{"place": 0, "whole": 0}' });
+    expect([end.end, record.redos.map(({ isKept, stage }) => [stage, isKept]), asked.map(({ about }) => about)]).toEqual(['done', [[1, true]], ['program', 'redo', 'compare', 'compare', 'look', 'look']]);
+    expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+  });
+
+  it('does not take what code asked for where the picture came out worse', async () => {
+    const { end, record } = await go({ program: () => block("cg.finish(cg.open('cup.png'))"), redo: () => block(`${ONE}\n${TWO}\n${THREE}`), look: () => fine, compare: (nth) => JSON.stringify({ place: 0, whole: nth % 2 ? 1 : 2 }) });
+    expect([end.end, end.doubts.length, record.redos[0]!.isKept]).toEqual(['in doubt', 1, false]);
+  });
+
+  it('finds words that a layered file holds as pixels, and says how they stay text', async () => {
+    const file = (draw: string): string => block(`cg.goals(['the file has the words Fresh today'])\nfrom PIL import Image, ImageDraw\nfrom psd_tools import PSDImage\npage = Image.new('RGBA', (200, 90), 'white')\n${draw}\nfile = PSDImage.new('RGB', (200, 90))\nfile.create_pixel_layer(page, name='Layer')\nfile.save('page.psd')\ncg.finish('page.psd')`);
+    const drawn = await go({ program: () => file("ImageDraw.Draw(page).text((9, 9), 'Fresh today', 'black')"), redo: () => file("ImageDraw.Draw(page).text((9, 9), 'Fresh  today', 'black')"), look: () => fine });
+    expect([drawn.end.end, drawn.end.doubts]).toEqual(['in doubt', [expect.stringContaining('page.psd are only pixels') as string]]);
+    expect(drawn.words('redo')[0]).toContain('Set each of them with cg.text');
+    expect((await go({ program: () => file("page.paste('red', (20, 20, 60, 60))"), look: () => fine })).end.doubts).toEqual([]);
+  });
+
+  it('hands over the layered file that was saved, and what the note names, though the program forgot them', async () => {
+    const { end } = await go({ program: () => block("img = cg.open('cup.png')[:40]\nfor name in ('flat.png', 'try.png'): cg.save(img, name)\nopen('page.psd', 'w').write('x')\ncg.finish(img, 'The picture is flat.png.')"), look: () => fine });
+    expect(end.files.map((file) => file.split('/').at(-1))).toEqual(['result.png', 'flat.png', 'page.psd']);
   });
 
   it('calls nothing done that nobody could look at', async () => {
