@@ -31,7 +31,7 @@ import { Mask, maskOf, withSides } from './maskOf';
 import { levelAngle, turnTo } from './levelTurn';
 import { follow } from './ownWay';
 import { awayChecked, colorChecked, printChecked } from './lineChecks';
-import { answering, inWordsOf, noStep, SECOND, SECOND_4, spoken, stepNamed, stepWord, strangeIn } from './lineNames';
+import { answering, inWordsOf, noStep, SECOND, SECOND_4, spelledFirst, spoken, stepNamed, stepWord, strangeIn, TAKEN_FOR } from './lineNames';
 import { coloredBy, drawnBy, mix, type ColorRule } from './lineRules';
 import { liesAround, wornBy, wornOn, wornThing, type Worn } from './lineWorn';
 import { back, coverBy, HERE, isHere, mirroredBy, placeBy, pointBy, shiftedBy, thenBy, turnedBy, type Way } from './lineWays';
@@ -72,6 +72,8 @@ export interface ChainCommands {
   readonly files: { readonly photos: readonly string[] };
   /** What stands out in a picture that is made all the same: the photo is one to look at (seenWords.ts, `CAREFUL`). */
   readonly doubt?: (words: string) => void;
+  /** For whoever wrote the program alone, and nothing is wrong. */
+  readonly note?: (words: string) => void;
   /** In a recipe: the photo that a shape like '4:5' is counted on, whatever photo it runs on, so that a folder comes out in one size. */
   readonly usual?: { readonly width: number; readonly height: number };
   readonly readPicture: Call<Promise<Picture>>; readonly savePicture: Call<void>;
@@ -102,7 +104,7 @@ interface Source { /** The program opened a picture of its own. */ readonly isOp
 /** What the lines of one program have in common. `printed`: files that some line prints on a photo, a logo mostly. They are no photos of the wish. */
 /** The line with its steps, in a box of its own: a line that a promise gives back is worked out at once. Or why the photo is left as it is. */
 type Later = { readonly line: Work } | { readonly left: string };
-interface Shop { /** The front that the program is written in. */ readonly front: Front; /** The photo in which the found things stand, where that is known, and the box around the thing of a photo of a set, as a place on its line. */ readonly knows: { numbered: string | null; boxOf: (name: string) => readonly number[] | null; /** What one thing is known by, however often a program names it: its number, or its own line. */ keyOf: (one: unknown) => unknown }; /** What a place and a length on a line count in. */ readonly unit: CountedAs; /** Lines that are worked out by themselves at the end. */ counted: ReadonlySet<Work>; /** Whatever is a picture, and what is wrong with it. */ readonly pictured: (value: unknown) => Promise<Made>; /** Names that the program calls and no step has. */ strange: readonly string[]; /** What was worked out before. */ readonly memory: LineMemory | null; readonly kit: ChainCommands; readonly all: Work[]; readonly printed: Set<string>; /** What a line had before it refused stays for the next program; gives back the refusal with that said. */ readonly leaveRefused: (had: State | undefined, words: string) => string; /** Whether the program has kept something. */ readonly hasKept: () => boolean }
+interface Shop { /** The front that the program is written in. */ readonly front: Front; /** The photo in which the found things stand, where that is known, and the box around the thing of a photo of a set, as a place on its line. */ readonly knows: { numbered: string | null; boxOf: (name: string) => readonly number[] | null; /** What one thing is known by, however often a program names it: its number, or its own line. */ keyOf: (one: unknown) => unknown }; /** What a place and a length on a line count in. */ readonly unit: CountedAs; /** Lines that are worked out by themselves at the end. */ counted: ReadonlySet<Work>; /** Whatever is a picture, and what is wrong with it. */ readonly pictured: (value: unknown) => Promise<Made>; /** Names that the program calls and no step has. */ strange: readonly string[]; /** Under front 4: the words behind a dot in the program that are not the first ones of their steps, and those of them that a line has done. */ readonly spelled: { written: ReadonlySet<string>; readonly done: Set<string> }; /** What was worked out before. */ readonly memory: LineMemory | null; readonly kit: ChainCommands; readonly all: Work[]; readonly printed: Set<string>; /** What a line had before it refused stays for the next program; gives back the refusal with that said. */ readonly leaveRefused: (had: State | undefined, words: string) => string; /** Whether the program has kept something. */ readonly hasKept: () => boolean }
 
 /** Behind a step of one's own that gave another picture. */
 const LOST = "own gave a picture of another size, or a layer is bent, and nobody knows where the places, finds and masks of the photo lie in it. With the kit's cut, resize, turn and change in it they go along: photo.own((p) => cut(p, {left, top, right, bottom})). Else begin a new line with that picture, where places are its own, as it is seen with its longer side 640: open(await photo.own(…)).find('the mug', [left, top, right, bottom]).";
@@ -195,6 +197,8 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   get name(): string { return (this.#shop.front === 3 ? undefined : this.source.name()) as string; }
   /** The front of a line; 3 for whatever is none. */
   static frontOf(one: unknown): Front { return one instanceof Work ? one.front : 3; }
+  /** The kit calls some steps by such a word itself: only what stands in the program counts. */
+  static spell(one: unknown, word: string): void { if (one instanceof Work && #shop in one && one.#shop.spelled.written.has(word)) one.#shop.spelled.done.add(word); }
   /** Whether the deep library has a function by this name. */
   static isInLibrary(one: unknown, name: string): boolean { return one instanceof Work && #shop in one && one.front === 4 && name in one.#shop.kit.px; }
   get front(): Front { return this.#shop.front; }
@@ -300,6 +304,8 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   find(what: string | Ready | readonly number[], place?: Many<Place | Ready> | string | { readonly apart?: number }): Work {
     used(what, place);
     if (hasApart(place) && !numbers(what, 2)) throw new Error('`apart` goes with a spot: photo.find([x, y], {apart: 20}) is what hangs together with it, as far as its color may lie off.');
+    // Under front 4 an outline is one without its words, and so is a box where no desk looks into it.
+    if (Array.isArray(what) && place === undefined && this.#shop.front === 4 && (isOutline(what) || (numbers(what, 4) && !this.#shop.kit.desk))) return this.next(async (state) => { const on = await this.thing(state, THE_THING, what as unknown as Place); return { ...state, ...NOWHERE, doubt: doubtIn(on, THE_THING, (one) => this.toldIn(state, one)), isOld: false, on }; }, { isWhere: true, isAnew: true });
     // At the desk a box or a spot is enough, with the color it has where that helps.
     if (Array.isArray(what)) return this.next(async (state) => { const { desk } = this.#shop.kit, at = what as readonly number[]; if (numbers(at, 2) && (!desk || hasApart(place))) return { ...state, ...NOWHERE, isOld: true, on: await this.atSpot(state, at, place) }; if (!desk || ![2, 4].includes(at.length)) throw new Error("find('the jar with its lid', [left, top, right, bottom]) needs to know what is there, too."); return { ...state, ...NOWHERE, isOld: true, on: await this.atDesk(state, at, typeof place === 'string' ? place : null) }; }, { isWhere: true, isAnew: true });
     if (typeof what !== 'string') return this.next(async (state) => ({ ...state, soft: 0, isShare: false, isOnly: false, isColored: false, off: null, doubt: null, called: null, isOld: true, on: await this.ready(state, what as Ready) }), { isWhere: true, isAnew: true });
@@ -1117,6 +1123,13 @@ for (const [step, takes] of Object.entries(TAKES_4)) {
 for (const [second, first] of Object.entries(SECOND_4)) Object.defineProperty(Work.prototype, second, { configurable: true, get(this: Work) { if (Work.frontOf(this) === 3) throw noStep(second, 3); return (this as unknown as Record<string, unknown>)[first]; } });
 // A second word is its first one: the same step, checked and written down as that.
 for (const [second, first] of Object.entries(SECOND)) Object.defineProperty(Work.prototype, second, Object.getOwnPropertyDescriptor(Work.prototype, first)!);
+for (const word of TAKEN_FOR) {
+  const { get, value } = Object.getOwnPropertyDescriptor(Work.prototype, word) as { readonly get?: () => unknown; readonly value?: (...given: unknown[]) => unknown };
+  Object.defineProperty(Work.prototype, word, { configurable: true, get(this: Work) {
+    if (get || Work.frontOf(this) === 3) { const own = get ? get.call(this) : value; Work.spell(this, word); return own; }
+    return (...given: unknown[]): unknown => { Work.spell(this, word); return value!.apply(this, given); };
+  } });
+}
 answering(Work.prototype, (name, whom) => noStep(name, Work.frontOf(whom), Work.isInLibrary(whom, name)));
 // Said of a set, a step is done to each photo of it. Its own verbs and those of a list stay what they are.
 for (const step of [...Object.keys(TAKEN), ...Object.keys(TAKES_4), ...Object.keys(SECOND), ...Object.keys(SECOND_4)]) if (!(step in PhotoSet.prototype) && !(HANDED as readonly string[]).includes(stepNamed(step))) Object.defineProperty(PhotoSet.prototype, step, { configurable: true, value(this: PhotoSet<Work>, ...given: unknown[]) { return this.eachIn(step, (one) => (one as unknown as Record<string, (...given: unknown[]) => unknown>)[step]!(...given)); } });
@@ -1179,7 +1192,7 @@ const toWaitFor = (line: Work, called: string, there?: () => object, isNowhere?:
 /** `saveAs`: the name of what came out when the line gives none, where it is not the photo's own with “-new”. */
 export function photoChains(given: ChainCommands, say: (sentence: string, isOwn: boolean) => void, saveAs: string | null = null, front: Front = 3, unit: CountedAs = front === 4 ? 4 : given.desk ? 'own' : 3): Chains {
   // Under front 3 `seen` still guesses that a number far outside is one of the photo's own pixels; a recipe runs on many photos, and there no guess holds.
-  const kit: ChainCommands = front === 4 || unit === 'recipe 3' ? { ...given, seen: strictly(unit) as unknown as ChainCommands['seen'] } : given, { desk, shelf } = kit, memory = shelf?.memory ?? null, shop: Shop = { kit, front, unit, knows: { numbered: null, boxOf: () => null, keyOf: (one) => (one instanceof Work ? asNumber.get(one) ?? one : one) }, leaveRefused: (had, words) => (shelf?.leavesRefused && had && (had.on || had.said.length) && !words.includes(REFUSED_KEPT) ? (put('refused', had, null), `${words} ${REFUSED_KEPT}`) : words), counted: new Set(), strange: [], hasKept: () => isKept, pictured: async (value) => { const own = typeof value === 'string' ? byName(value) : pictureOf(value); if (own) return own; const plain: unknown = await value, came = typeof plain === 'string' && plain !== value ? byName(plain) : pictureOf(plain); if (!came) throw new Error(`Here a picture is wanted: a line, what \`await\` gives of one, the name of a file, or pixels of your own, {width, height, data} with four bytes a pixel; and it is ${typeof plain === 'object' ? 'something else' : String(plain)}.`); return came; }, all: [], printed: new Set(), memory }, { photos } = kit.files, files = new Map<string, Promise<Picture>>();
+  const kit: ChainCommands = front === 4 || unit === 'recipe 3' ? { ...given, seen: strictly(unit) as unknown as ChainCommands['seen'] } : given, { desk, shelf } = kit, memory = shelf?.memory ?? null, shop: Shop = { kit, front, unit, knows: { numbered: null, boxOf: () => null, keyOf: (one) => (one instanceof Work ? asNumber.get(one) ?? one : one) }, leaveRefused: (had, words) => (shelf?.leavesRefused && had && (had.on || had.said.length) && !words.includes(REFUSED_KEPT) ? (put('refused', had, null), `${words} ${REFUSED_KEPT}`) : words), counted: new Set(), strange: [], spelled: { written: new Set(), done: new Set() }, hasKept: () => isKept, pictured: async (value) => { const own = typeof value === 'string' ? byName(value) : pictureOf(value); if (own) return own; const plain: unknown = await value, came = typeof plain === 'string' && plain !== value ? byName(plain) : pictureOf(plain); if (!came) throw new Error(`Here a picture is wanted: a line, what \`await\` gives of one, the name of a file, or pixels of your own, {width, height, data} with four bytes a pixel; and it is ${typeof plain === 'object' ? 'something else' : String(plain)}.`); return came; }, all: [], printed: new Set(), memory }, { photos } = kit.files, files = new Map<string, Promise<Picture>>();
   const hasFile = (name: string): boolean => photos.includes(name) || (Array.isArray(kit.files) && (kit.files as readonly unknown[]).includes(name));
   const read = (name: string): Promise<Picture> => { const known = files.get(name) ?? call(kit.readPicture, name); files.set(name, known); return known; };
   const savedAs = (name: string, before = shop.all.length): Promise<Made> | null => shop.all.slice(0, before).filter((one) => one.saves(name)).at(-1)?.pictured(false) ?? null;
@@ -1299,7 +1312,7 @@ export function photoChains(given: ChainCommands, say: (sentence: string, isOwn:
     const asFound = (one: unknown): unknown => (one instanceof Work && asNumber.has(one) ? found![asNumber.get(one)!] : Array.isArray(one) ? one.map(asFound) : isHow(one) && 'keep' in one ? { ...one, keep: asFound(one.keep) } : one);
     for (const [step, takes] of [['color', (what: unknown) => typeof what === 'string'], ['ground', (what: unknown) => typeof what === 'string'], ['away', (what: unknown) => what === undefined || isHow(what)]] as const) {
       const usual = (line as unknown as Record<string, (...given: unknown[]) => unknown>)[step]!, own = (...given: unknown[]): unknown => (takes(given[0]) && !given.some(isOnItsWay) ? spoken(4, () => (found![n] as unknown as Record<string, (...given: unknown[]) => unknown>)[step]!(...asGiven(4, step, given).map(asFound))) : usual.apply(line, given));
-      for (const word of [step, ...Object.entries(SECOND).flatMap(([second, first]) => (first === step ? [second] : []))]) Object.defineProperty(line, word, { value: own });
+      for (const word of [step, ...Object.entries(SECOND).flatMap(([second, first]) => (first === step ? [second] : []))]) Object.defineProperty(line, word, { value: (...given: unknown[]): unknown => { Work.spell(line, word); return own(...given); } });
     }
     return line;
   };
@@ -1340,13 +1353,15 @@ export function photoChains(given: ChainCommands, say: (sentence: string, isOwn:
       },
       ...(found && (!saveAs || front === 4) ? { found: numberedLines(found.length, offered, front) } : {}),
     },
-    before: async (program) => { shop.strange = strangeIn(program, front); isIdle = IS_IDLE.test(program); isReturned = IS_RETURNED.test(program); numbered = await kit.foundIn?.() ?? null; shop.knows.numbered = numbered; if (front === 4 && !numbered && photos.length > 1 && photos.length <= MOST_AT_ONCE && NAMES_ONE.test(program)) lone = await findLone(); await set?.begin(); if (set) shop.knows.boxOf = set.boxOf; if (front === 4) await readAhead(program); if (!TAKES_PHOTO.test(program) || NAMES_PHOTO.test(program)) return {}; try { return { photo: await photo.opened() }; } catch { return {}; } },
+    before: async (program) => { shop.strange = strangeIn(program, front); if (front === 4) shop.spelled.written = new Set(TAKEN_FOR.filter((word) => new RegExp(String.raw`\.\s*${word}\b`, 'u').test(program))); isIdle = IS_IDLE.test(program); isReturned = IS_RETURNED.test(program); numbered = await kit.foundIn?.() ?? null; shop.knows.numbered = numbered; if (front === 4 && !numbered && photos.length > 1 && photos.length <= MOST_AT_ONCE && NAMES_ONE.test(program)) lone = await findLone(); await set?.begin(); if (set) shop.knows.boxOf = set.boxOf; if (front === 4) await readAhead(program); if (!TAKES_PHOTO.test(program) || NAMES_PHOTO.test(program)) return {}; try { return { photo: await photo.opened() }; } catch { return {}; } },
     noted: async () => await set?.noted() ?? null,
     end: async (hasSaved, back) => {
       for (let n = 0; n < leaving.length; n += 1) await leaving[n];
       if (!hasSaved()) Work.keepOpened(shop);
       const line = typeof back === 'object' && back !== null ? cameFrom.get(back)?.() ?? null : null, returned = line?.changes() ? line : null;
       await Work.end(shop, say, saveAs, { isIdle: isIdle && !(desk && hasSaved()), isReturned: isReturned && back === undefined && !hasSaved(), returned });
+      const first = hasSaved() ? spelledFirst(shop.spelled.done) : null;
+      if (first) kit.note?.(first);
       return returned !== null;
     },
   };

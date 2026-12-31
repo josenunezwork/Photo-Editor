@@ -1,7 +1,7 @@
 /** What sent programs of front 4 back in the second comparison, on 84 wishes that no builder had seen: each way of writing it does its job now, or says how it is written. */
 import { expect, it } from 'vitest';
 
-import { at, made, type One, type Start } from './lines.harness';
+import { at, isGreen, made, type One, type Start } from './lines.harness';
 import { cut, fill, type Picture } from './pictures';
 
 const FOUR: Start = { front: 4 }, refused = async (program: string, says: string | RegExp, start: Start = FOUR): Promise<void> => { await expect(made(program, [], start), program).rejects.toThrow(says); };
@@ -68,4 +68,31 @@ it('a step said of a set is done to each photo of it, and say stands behind forE
   expect([all.length, ...all.map((one) => new Set(at(one, 100, 100)).size)]).toEqual([2, 1, 1]);
   expect(await made("photos.forEach((one) => one.light(0.2)).say('Both are lighter.')", [], SET)).toHaveLength(2);
   await refused('photos.light(0.2)', 'photos.each((one) => one.light(…))', { ...FOUR, files: Object.fromEntries(Array.from({ length: 9 }, (_, n) => [`${n.toString()}.png`, fill(20, 20, '#808080')])) });
+});
+
+/** What a program made, and what it printed. */
+async function told(program: string, start: Start = FOUR): Promise<{ readonly all: readonly One[]; readonly printed: string }> { const printed: string[] = [], all = await made(program, ['green.png'], { ...start, print: (...lines: readonly unknown[]) => { printed.push(lines.map(String).join(' ')); } }); return { all, printed: printed.join('\n') }; }
+it.each([
+  ["photo.write('Sale', {keep: [], at: 'top'})", "photo.text('Sale', {keep: [], at: 'top'})", '`.write` as `.text`'], ['found[1].away()', 'found[1].erase()', '`.away` as `.erase`'], ['found[1].remove()', 'found[1].erase()', '`.remove` as `.erase`'], ['found[1].delete()', 'found[1].erase()', '`.delete` as `.erase`'],
+  ["found[1].color('#2f6b46')", "found[1].recolor('#2f6b46')", '`.color` as `.recolor`'], ["found[1].colour('#2f6b46')", "found[1].recolor('#2f6b46')", '`.colour` as `.recolor`'], ["found[1].ground('#ffffff')", "found[1].background('#ffffff')", '`.ground` as `.background`'], ["found[1].backdrop('#ffffff')", "found[1].background('#ffffff')", '`.backdrop` as `.background`'],
+  ['photo.turn(90)', 'photo.rotate(90)', '`.turn` as `.rotate`'], ['found[1].soften(4).light(0.3)', 'found[1].feather(4).light(0.3)', '`.soften` as `.feather`'], ["found[1].like('green.png')", "found[1].match('green.png')", '`.like` as `.match`'], ["photo.add('green.png', {fills: 0.2})", "photo.place('green.png', {fills: 0.2})", '`.add` as `.place`'],
+  ["open(await found[1].alone).save('a.png')", "open(await found[1].cutout).save('a.png')", '`.alone` as `.cutout`'], ['photo.mirror()', 'photo.flip()', '`.mirror` as `.flip`'], ["photos.slice(0, 1).write('Sale', {keep: []})", "photos.slice(0, 1).text('Sale', {keep: []})", '`.write` as `.text`'],
+])('another word for one step does that step, and its writer is told the first one: %s', async (second, first, note) => {
+  const [one, other] = [await told(second), await told(first)];
+  expect(one.all.map(({ bytes }) => bytes)).toEqual(other.all.map(({ bytes }) => bytes));
+  expect([one.printed, other.printed.includes('Taken')]).toEqual([expect.stringContaining(`Taken: ${note}. These are the first words of those steps.`), false]);
+});
+it('tells of a word only where a line was called by it, once, and never under front 3', async () => {
+  const page = "const page = newFile({width: 320, height: 240}); page.add(await photo, {left: 0, top: 0}); open(page.draw()).place('green.png', {fills: 0.2}).recolor";
+  expect((await told(`${page.replace('.recolor', ".save('a.png')")}`)).printed).not.toContain('Taken');
+  expect((await told("found[1].color('#2f6b46'); found[2].color('#2f6b46')")).printed.match(/`\.color`/gu)).toHaveLength(1);
+  expect((await told("found[1].color('#2f6b46')", { front: 3 })).printed).not.toContain('Taken');
+  // Another sign, or two steps: these are still refused.
+  for (const line of ['photo.darken(0.3)', 'photo.cooler(0.3)', 'photo.crop([1, 1, 90, 90])']) await refused(line, 'A line has no');
+  await refused("recolor(await photo, found[1], '#2f6b46')", 'There is no command “recolor”');
+});
+
+it('an outline alone is the thing in it, and so is a box', async () => {
+  const cutsAll: Start['ask'] = () => Promise.resolve({ header: { left: 60, top: 60, width: 80, height: 120, foot: 180, step: 'cut' }, payload: new Uint8ClampedArray(fill(80, 120, '#2846aa').data) }) as never;
+  for (const place of ['[[60, 60], [140, 60], [140, 180], [60, 180]]', '[55, 55, 145, 185]']) { const one = picture(await made(`photo.find(${place}).recolor('#2f6b46')`, [], { ...FOUR, ask: cutsAll })); expect(isGreen(at(one, 100, 120)), place).toBe(true); expect(at(one, 220, 120), place).toEqual([170, 50, 40]); }
 });
