@@ -8,7 +8,7 @@ import { copyFile, mkdir, open, readdir, readFile, realpath, rename, rm, writeFi
 import { basename, join } from 'node:path';
 
 import { callDigest, deskStore, pictureDigest } from './deskStore';
-import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type Place } from './deskToolsPort';
+import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type NamedCall, type Place } from './deskToolsPort';
 import { isRecord } from './frames';
 import { startKernel, type CellEnd, type CellLimits, type Kernel, type KernelAnswer, type KernelCall, type Stopped } from './kernelProcess';
 
@@ -66,7 +66,7 @@ const HEAD = 6000, TAIL = 2000, MOST_WORDS = 200, PLAIN_NAME = /^[^/\\\0.][^/\\\
 const numbered = (cell: number): string => cell.toString().padStart(3, '0');
 const cutShort = (text: string): string => (text.length <= HEAD + TAIL ? text : `${text.slice(0, HEAD)}\n… ${text.length - HEAD - TAIL} letters left out …\n${text.slice(-TAIL)}`);
 
-/** What a cell asks for is held to the form cg gives it: these two tools and nothing else. */
+/** `find` and `cutout`, held to the form cg gives them. */
 function askedOf({ args, pictures: [picture, ...more], tool }: KernelCall): { readonly tool: 'find' | 'cutout'; readonly args: { readonly words: string | null; readonly box: Place | null }; readonly picture: NonNullable<KernelCall['pictures'][0]> } | null {
   if (!isRecord(args) || !picture || more.length) return null;
   const { box = null, words } = args;
@@ -77,6 +77,11 @@ function askedOf({ args, pictures: [picture, ...more], tool }: KernelCall): { re
   if (!Array.isArray(box) || box.length !== 4 || !box.every((one): one is number => Number.isSafeInteger(one) && Number(one) >= 0)) return null;
   const [x0, y0, x1, y1] = box as unknown as Place;
   return x0 < x1 && y0 < y1 && x1 <= picture.width && y1 <= picture.height ? { tool, args: { words, box: [x0, y0, x1, y1] }, picture } : null;
+}
+
+/** Any other tool: only one that whoever opened the desk brought, by its own key, with values it takes. */
+function namedOf({ more }: DeskTools, { args, pictures, tool }: KernelCall): NamedCall | null {
+  return tool !== 'find' && tool !== 'cutout' && more && Object.hasOwn(more, tool) && isRecord(args) ? more[tool]!(args, pictures) : null;
 }
 
 async function inTime<T>(work: (signal: AbortSignal) => Promise<T>, stop: AbortSignal): Promise<T> {
@@ -114,19 +119,27 @@ export async function openPyDesk({ env, folder, limits: own, photos = [], store:
 
   const serveInto = (calls: CellResult['calls'][number][]) => async (call: KernelCall, stop: AbortSignal): Promise<KernelAnswer> => {
     const from = performance.now(), tell = (isKept: boolean, wrong?: string): void => { const ms = Math.round(performance.now() - from); record.spent.toolMs += ms; calls.push({ tool: call.tool, isKept, ms, ...(wrong ? { wrong } : {}) }); };
-    const asked = askedOf(call);
+    const cut = askedOf(call), named = cut ? null : namedOf(tools, call), asked = cut ?? named;
     if (!asked) { tell(false, 'No such call.'); return { ok: false, why: 'The app has no such tool, or not with these values.' }; }
-    const { args, picture: { height, print, width }, tool } = asked, key = callDigest({ tools: tools.name, tool, args, pictures: [print] });
+    const { pictures, tool } = call, key = callDigest({ tools: tools.name, tool, args: asked.args, pictures: pictures.map(({ print }) => print) });
     const answered = ({ masks, value }: DeskAnswer): KernelAnswer => ({ ok: true, value, blocks: masks });
     const kept = await store.read(key);
     if (kept) { tell(true); return answered(kept); }
     try {
-      const [bytes] = await call.pixels();
-      // A cell's word for a picture is not taken: an answer kept under the print of another photo would be given out for that one.
-      if (!bytes || bytes.length !== width * height * 4 || pictureDigest(width, height, bytes) !== print) throw new Error('The pixels are not those of the print.');
-      const photo: DeskPicture = { width, height, data: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.length) };
-      const made = await inTime((signal) => tools[tool](photo, args, signal), stop);
-      if (made.masks.some(({ length }) => length !== width * height)) throw new Error('A mask is not as large as its picture.');
+      const pixels = await call.pixels();
+      const photos = pictures.map(({ height, print, width }, n): DeskPicture => {
+        const bytes = pixels[n];
+        // A cell's word for a picture is not taken: an answer kept under the print of another photo would be given out for that one.
+        if (!bytes || bytes.length !== width * height * 4 || pictureDigest(width, height, bytes) !== print) throw new Error('The pixels are not those of the print.');
+        return { width, height, data: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.length) };
+      });
+      const made = await inTime(async (signal): Promise<DeskAnswer> => {
+        if (cut) return tools[cut.tool](photos[0]!, cut.args, signal);
+        const { blocks, ...rest } = await named!.make(photos, signal);
+        return { ...rest, masks: blocks };
+      }, stop);
+      const sizes = named ? named.sizes(made.value) : made.masks.map(() => cut!.picture.width * cut!.picture.height);
+      if (made.masks.length !== sizes.length || made.masks.some(({ length }, n) => length !== sizes[n])) throw new Error('A block of the answer has not the size its tool says.');
       if (!made.isPassing) await store.keep(key, made);
       tell(false);
       return answered(made);

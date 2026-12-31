@@ -4,11 +4,24 @@ export interface DeskPicture { readonly width: number; readonly height: number; 
 export interface DeskAnswer { /** Plain values, as JSON has them. */ readonly value: Readonly<Record<string, unknown>>; /** One byte a pixel, each as large as the picture. */ readonly masks: readonly Uint8Array[]; /** Made without a tool that this Mac may have tomorrow: it is not kept. */ readonly isPassing?: boolean }
 /** x0, y0, x1, y1 in the picture's own pixels, as cg says places. */
 export type Place = readonly [number, number, number, number];
+export interface NamedAnswer { readonly value: Readonly<Record<string, unknown>>; /** Raw bytes; `NamedCall.sizes` says how many each has. */ readonly blocks: readonly Uint8Array[]; readonly isPassing?: boolean }
+/** One call whose values were read and found good. */
+export interface NamedCall {
+  /** Goes into the print of the call: all that the answer hangs on beside the pixels. */
+  readonly args: object;
+  readonly make: (pictures: readonly DeskPicture[], signal: AbortSignal) => Promise<NamedAnswer>;
+  /** How many bytes each block of that answer has. Any other answer is refused. */
+  readonly sizes: (value: NamedAnswer['value']) => readonly number[];
+}
+/** Null where the values or the number of pictures are not those of the tool. */
+export type NamedTool = (args: Readonly<Record<string, unknown>>, pictures: readonly { readonly width: number; readonly height: number }[]) => NamedCall | null;
 export interface DeskTools {
   /** Goes into the print of each call: tools that would answer otherwise have another name. */
   readonly name: string;
   readonly find: (photo: DeskPicture, asked: { readonly words: string | null }, signal: AbortSignal) => Promise<DeskAnswer>;
   readonly cutout: (photo: DeskPicture, asked: { readonly words: string | null; readonly box: Place | null }, signal: AbortSignal) => Promise<DeskAnswer>;
+  /** Tools beside those two, each called by its own key. */
+  readonly more?: Readonly<Record<string, NamedTool>>;
   readonly close: () => void;
 }
 /** Its words are meant for the cell. What any other error says stays with the app. */
