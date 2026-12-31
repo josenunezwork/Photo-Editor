@@ -217,8 +217,9 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'bi
   }
   /** What hangs together with a spot: with `apart` as a mask floods from it, else what the desk's `find` takes for the thing there. */
   private async atSpot(state: State, spot: readonly number[], given: unknown): Promise<Mask> {
-    const { lost, photo, way } = state;
+    const { lost, photo, way } = state, many = this.shop.kit.found?.length ?? 0;
     if (lost) throw new Error(LOST);
+    if (many && spot.every((one) => Number.isInteger(one) && one > 0 && one <= many)) throw new Error(`find([${spot.join(', ')}]): two numbers are a spot, [x, y], and this one lies in the very corner of the photo. What was found, by its numbers: photo.find(${spot[0]!.toString()}).join(${spot[1]!.toString()}).`);
     const read = call(this.shop.kit.seen, state.given, spot) as readonly number[], [x, y] = (isHere(way) ? read : pointBy(way, read)).map((one, n) => Math.min((n ? photo.height : photo.width) - 1, Math.max(0, Math.round(one)))) as [number, number];
     if (hasApart(given)) return maskOf(photo).flood([x, y], given);
     // What the desk prints of a find counts the photo's own pixels, and the road counts the photo as it was seen: here it is not told.
@@ -431,6 +432,7 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'bi
     this.takes(picture); used(keep);
     return this.next(async (state) => {
       const { on, photo, said } = state, { photo: own, wrong = [] } = await this.shop.pictured(picture), stays = (await this.stays(state, keep)).keep ?? [];
+      if (stays.some((one) => typeof one === 'string')) throw new Error('add: `keep` is what nothing may lie on, a number, a find, a place or a mask. A color names none of these.');
       const made = laidOnTop(photo, own, where, { keep: stays.length ? maskOf(photo, stays) : null, found: [...(isCut(on) ? [maskOf(photo, on)] : []), ...await this.numbered(state)] });
       return { ...this.told(state, false, [...made.wrong, ...wrong]), photo: made.photo, parts: { mask: made.mask }, isOld: true, said: [...said, sentence(`${typeof picture === 'string' ? `“${picture}”` : 'the picture'} lies ${made.where} now`)] };
     }, { isChange: true });

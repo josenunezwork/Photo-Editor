@@ -47,7 +47,7 @@ it('a line changes nothing outside of the place it is for', async () => {
 });
 
 it('a logo that lies beside the photo is no photo of the wish', async () => {
-  for (const line of ["photo.print('logo.png', [[100, 100], [200, 100], [200, 200], [100, 200]], {on: 'cloth'})", "photos.forEach((one) => one.print('logo.png', [[100, 100], [200, 100], [200, 200], [100, 200]]))"]) expect((await runLine(line, ['logo.png', 'bag.jpg'])).saved.map(([name]) => name)).toEqual(['bag-new.jpg']);
+  for (const line of ["photo.print('logo.png', [[100, 100], [200, 100], [200, 200], [100, 200]], {on: 'cloth'})", "photos.forEach((one) => one.print('logo.png', [[100, 100], [200, 100], [200, 200], [100, 200]]))", "photo.add('logo.png', {at: 'top left'})"]) expect((await runLine(line, ['logo.png', 'bag.jpg'])).saved.map(([name]) => name)).toEqual(['bag-new.jpg']);
 });
 
 it('a thing that the photo ends at the bottom stands on that edge of a new picture', async () => {

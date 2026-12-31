@@ -261,7 +261,7 @@ it('a spot finds what hangs together with it, with `apart` as a mask floods from
   expect([isYellow(at(turned!, H - 120, 100)), at(turned!, H - 120, 220)]).toEqual([true, [170, 50, 40]]);
   const [half] = await made(`photo.find([100, 120], {apart: 20}).only([0, 0, 320, 120])${YELLOW}`), [ground] = await made(`photo.find([20, 20], {apart: 12})${YELLOW}`);
   expect([isYellow(at(half!, 100, 80)), isBlue(at(half!, 100, 160)), isYellow(at(ground!, 20, 20)), isBlue(at(ground!, 100, 120))]).toEqual([true, true, true, true]);
-  for (const [program, says] of [['photo.find([20, 20]).light(0.1)', /runs on into the ground[^]*In a line: photo\.find\('the jar/u], ['photo.find(found[1], {apart: 3}).light(0.1)', '`apart` goes with a spot'], ['photo.find([100, 120], {soft: 3}).light(0.1)', 'find takes no options, and not soft'], ['photo.find([100, 120], {apart: 900}).light(0.1)', 'apart goes from 1 to 200'], ['photo.find([60, 60, 140, 180]).light(0.1)', 'needs to know what is there']] as const) await expect(made(program)).rejects.toThrow(says);
+  for (const [program, says] of [['photo.find([20, 20]).light(0.1)', /runs on into the ground[^]*In a line: photo\.find\('the jar/u], ['photo.find(found[1], {apart: 3}).light(0.1)', '`apart` goes with a spot'], ['photo.find([100, 120], {soft: 3}).light(0.1)', 'find takes no options, and not soft'], ['photo.find([100, 120], {apart: 900}).light(0.1)', 'apart goes from 1 to 200'], ['photo.find([60, 60, 140, 180]).light(0.1)', 'needs to know what is there'], ['photo.find([1, 2]).light(0.1)', 'photo.find(1).join(2)']] as const) await expect(made(program)).rejects.toThrow(says);
 });
 
 it('behind a place or a find, `reword` takes the old and the new words alone, and with a place it is as it was', async () => {
@@ -314,7 +314,7 @@ it('a picture is laid on top in the corner where the least is going on, off what
   expect([at(half!, 290, 210), at(half!, 266, 186)]).toEqual([[120, 180, 133], [200, 200, 196]]);
   expect([isGreen(at(wide!, 101, 24)), isGreen(at(wide!, 219, 24)), at(wide!, 99, 24), at(wide!, 221, 24), isGreen(at(wide!, 100, 120)), at(wide!, 220, 120)]).toEqual([true, true, [200, 200, 196], [200, 200, 196], true, [170, 50, 40]]);
   expect([at(thing!, 30, 40), at(thing!, 50, 40)]).toEqual([[170, 50, 40], [200, 200, 196]]);
-  for (const [how, says] of [['{size: 3}', 'add takes {at, fills, opacity, keep}, and not size'], ["{at: 'center'}", "'bottom right', or [x, y]"], ['{at: [5, 5]}', 'x of at goes from 0 to 1'], ['{fills: 2}', 'fills goes from 0.01 to 1'], ['{opacity: 3}', 'opacity goes from 0 to 1']] as const) await expect(made(`photo.add(${BADGE}, ${how})`)).rejects.toThrow(says);
+  for (const [how, says] of [['{size: 3}', 'add takes {at, fills, opacity, keep}, and not size'], ["{at: 'center'}", "'bottom right', or [x, y]"], ['{at: [5, 5]}', 'x of at goes from 0 to 1'], ['{fills: 2}', 'fills goes from 0.01 to 1'], ['{opacity: 3}', 'opacity goes from 0 to 1'], ["{keep: '#ffffff'}", 'A color names none of these']] as const) await expect(made(`photo.add(${BADGE}, ${how})`)).rejects.toThrow(says);
   await expect(made('photo.add()')).rejects.toThrow('Here a picture is wanted');
 });
 
