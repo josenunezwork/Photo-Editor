@@ -62,7 +62,7 @@ export function runProgramOver({ document, finished, inFront, isWish, live, over
       if (kept) return kept;
       const file = chosen.get(name);
       comesTo(name);
-      const held = photos && (!file || isPhotoFile(file)) ? await photos.photo(name) : null;
+      const held = photos && (!file || isPhotoFile(file)) ? await (desk?.photo ?? photos.photo)(name) : null;
       if (!over && document) checkStillThere(document);
       const given = held ? { width: held.width, height: held.height, data: new Uint8Array(held.data.buffer, held.data.byteOffset, held.data.byteLength) } : file ? await readForProgram(file) : null;
       if (given) await pictures.given(name, given); else cannotRead(name);

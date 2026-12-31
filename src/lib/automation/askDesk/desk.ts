@@ -25,9 +25,9 @@ import { saidAtDesk } from './page';
 type Outside = Exclude<ProgramBoxResult, { kind: 'layer' | 'move' | 'picture' }>;
 export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean; /** What it holds in memory, where that is not all its pixels. */ readonly held?: () => number }
 /** All that stood on a desk when a wish was done, for the next words about the same photo. */
-export interface DeskLeft { readonly pictures: ReadonlyMap<string, KeptPicture>; readonly values: ReadonlyMap<string, unknown>; readonly lines: LinesLeft; readonly found: { readonly shown: Shown; readonly words: string; /** Where each stands in the photo. */ readonly things: readonly { readonly name: string; readonly box: ProgramBoxPlace }[] } | null }
+export interface DeskLeft { readonly pictures: ReadonlyMap<string, KeptPicture>; readonly values: ReadonlyMap<string, unknown>; readonly lines: LinesLeft; readonly found: { readonly shown: Shown; readonly words: string; readonly raw: readonly FoundThing[]; /** Where each stands in the photo. */ readonly things: readonly { readonly name: string; readonly box: ProgramBoxPlace }[] } | null }
 /** A mask of a large photo is a hundred megabytes as a picture, and of several that are found one or two are used: each becomes one when it is asked for. */
-function foundMask(cover: Uint8Array, { height, width }: Pixels, of: string): KeptPicture {
+export function foundMask(cover: Uint8Array, { height, width }: Pixels, of: string): KeptPicture {
   let made: Pixels | null = null;
   return {
     get pixels() { if (!made) { const data = new Uint8ClampedArray(cover.length * 4), all = new Uint32Array(data.buffer); for (let p = 0; p < cover.length; p += 1) all[p] = cover[p]! * 0x10101 + 0xff000000; made = { width, height, data }; } return made; },
@@ -37,7 +37,7 @@ function foundMask(cover: Uint8Array, { height, width }: Pixels, of: string): Ke
 export interface Shown { readonly pixels: Pixels; readonly shows: string }
 export interface DeskReply { readonly words: string; readonly pictures: readonly Shown[]; readonly isError?: true }
 /** What the box may read of the desk besides the given files, and who hears of each result as it leaves the box. */
-export interface DeskFiles { readonly names: readonly string[]; readonly read: (name: string) => ProgramBoxGiven | null; readonly onResult: (result: ProgramBoxResult) => void }
+export interface DeskFiles { readonly names: readonly string[]; readonly read: (name: string) => ProgramBoxGiven | null; /** The given photos as they stand on this desk, where that is not as they were given. */ readonly photo?: (name: string) => Promise<Pixels | null>; readonly onResult: (result: ProgramBoxResult) => void }
 export interface DeskJob extends Omit<PassJob, 'isLast' | 'run' | 'standsBy' | 'without'> {
   readonly files: readonly string[];
   readonly run: (program: string, tools: ProgramBoxTools, desk: DeskFiles) => Promise<ProgramBoxOutcome>;
@@ -171,15 +171,18 @@ export class Desk {
     for (const [n, { cover }] of things.entries()) this.pictures.set(`found${(n + 1).toString()}`, foundMask(cover, photo, name!));
     this.found = {
       shown: { pixels: sheetOf(photo, things), shows: `What is found in ${name!} already, each with its number, all else veiled` },
-      words: toldThings(things), things: things.map(({ box }, n) => ({ name: `found[${(n + 1).toString()}]`, box })),
+      words: toldThings(things), raw: things, things: things.map(({ box }, n) => ({ name: `found[${(n + 1).toString()}]`, box })),
     };
     return this.found;
   }
-  /** For the next words about the same photo. What went out is the `result` they begin with. */
+  /** For the next words about the same photo, as it is now: what is done here later changes nothing of it. What went out is the `result` they begin with, and has a line only when a line made it. */
   left(out: Pixels | null): DeskLeft {
-    const its = out && [...this.pictures].find(([name, { facts, pixels }]) => name !== 'result' && !facts.isMask && pixels.width === out.width && pixels.height === out.height && pixels.data.every((value, at) => value === out.data[at])), now = this.pictures.get('result');
-    if (its && !(now && out && now.pixels.data.length === out.data.length && now.pixels.data.every((value, at) => value === out.data[at]))) this.lay('result', its[1].pixels, { facts: its[1].facts, isSeen: true });
-    return { pictures: this.pictures, values: this.values, lines: this.lines, found: this.found };
+    const isOut = ({ pixels: { data, height, width } }: KeptPicture): boolean => width === out!.width && height === out!.height && data.every((value, at) => value === out!.data[at]), pictures = new Map(this.pictures), now = pictures.get('result');
+    if (out && !(now && isOut(now))) {
+      const its = [...pictures].find(([name, one]) => name !== 'result' && !one.facts.isMask && isOut(one))?.[1];
+      pictures.set('result', { pixels: out, facts: its?.facts ?? { left: 0, top: 0 }, isSeen: true });
+    }
+    return { pictures, values: new Map(this.values), lines: this.lines, found: this.found };
   }
   /** What the last program made to be handed over. */
   madeResults(): string[] { return this.lastMade.filter((name) => { const one = this.pictures.get(name); return one !== undefined && isResult(name, one); }); }
