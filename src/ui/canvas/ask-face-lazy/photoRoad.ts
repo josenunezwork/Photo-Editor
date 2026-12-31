@@ -314,7 +314,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
   const stayWith = (outcome: ProgramBoxOutcome, program: string): { readonly stay?: Stay } => {
     const at = leftWith.get(outcome), pictures = outcome.results.filter((one): one is Picture => one.kind === 'picture'), [one] = pictures, before = at?.on && !at.on.isKept ? at.on.stay.stands : own;
     if (!at || !before || !one || pictures.length > 1 || one.packed || outcome.results.length > 1 || outcome.answer?.did !== 'done') return {};
-    return { stay: stayOf({ before, stands: { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength) }, left: at.left, done: [...at.on?.stay.done ?? [], { words: at.on ? at.on.words : wish, program: program.split('\n\n// ---\n\n').at(-1) ?? '' }] }) };
+    return { stay: stayOf({ before, stands: { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength) }, left: at.left(), done: [...at.on?.stay.done ?? [], { words: at.on ? at.on.words : wish, program: program.split('\n\n// ---\n\n').at(-1) ?? '' }] }) };
   };
   desk.memory = memory;
   // The same name was another picture for the sentence before.
@@ -371,7 +371,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
   const used = new Set<Step>();
   let steps = 0, did: string | undefined;
   /** With whose hands a result was made, until the next wish. */
-  const leftWith = new WeakMap<ProgramBoxOutcome, { readonly left: DeskLeft; readonly on: GoesOn | null }>();
+  const leftWith = new WeakMap<ProgramBoxOutcome, { readonly left: () => DeskLeft; readonly on: GoesOn | null }>();
   const atDesk = async (handed: string, first: RoadEnd | null, on: GoesOn | null = null): Promise<Weighed> => {
     onDesk?.();
     // The photo is what the person sees: with a draft on it, that.
@@ -391,9 +391,10 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
       },
       run: async (text, tools, kept) => run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }, on ? { ...kept, photo } : kept),
       // A finished picture of the short way stays what stands until the desk has one that somebody looked at.
-      onStands: (one) => { if (first && one.isUnseen) return; const all = joined(one); leftWith.set(all.outcome, { left: one.left(), on }); job.onStands?.(all); },
+      onStands: (one) => { if (first && one.isUnseen) return; const all = joined(one); leftWith.set(all.outcome, { left: one.left, on }); job.onStands?.(all); },
     }), all = joined(made);
-    if (its) leftWith.set(all.outcome, { left: its, on });
+    const end = its;
+    if (end) leftWith.set(all.outcome, { left: () => end, on });
     return all;
   };
   // Before the desk has looked, the short way shows nobody a price: whether a picture is needed is not for its small writer to say.

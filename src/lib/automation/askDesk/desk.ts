@@ -34,6 +34,11 @@ export function foundMask(cover: Uint8Array, { height, width }: Pixels, of: stri
     held: () => made?.data.byteLength ?? 0, facts: { left: 0, top: 0, isMask: true, of }, isSeen: true,
   };
 }
+function isSame(one: Pixels, other: Pixels): boolean {
+  if (one.width !== other.width || one.height !== other.height) return false;
+  for (let at = 0; at < one.data.length; at += 1) if (one.data[at] !== other.data[at]) return false;
+  return true;
+}
 export interface Shown { readonly pixels: Pixels; readonly shows: string }
 export interface DeskReply { readonly words: string; readonly pictures: readonly Shown[]; readonly isError?: true }
 /** What the box may read of the desk besides the given files, and who hears of each result as it leaves the box. */
@@ -177,7 +182,7 @@ export class Desk {
   }
   /** For the next words about the same photo, as it is now: what is done here later changes nothing of it. What went out is the `result` they begin with, and has a line only when a line made it. */
   left(out: Pixels | null): DeskLeft {
-    const isOut = ({ pixels: { data, height, width } }: KeptPicture): boolean => width === out!.width && height === out!.height && data.every((value, at) => value === out!.data[at]), pictures = new Map(this.pictures), now = pictures.get('result');
+    const isOut = ({ pixels }: KeptPicture): boolean => isSame(pixels, out!), pictures = new Map(this.pictures), now = pictures.get('result');
     if (out && !(now && isOut(now))) {
       const its = [...pictures].find(([name, one]) => name !== 'result' && !one.facts.isMask && isOut(one))?.[1];
       pictures.set('result', { pixels: out, facts: its?.facts ?? { left: 0, top: 0 }, isSeen: true });
