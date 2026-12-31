@@ -1,4 +1,4 @@
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
@@ -8,22 +8,24 @@ import { STEPS, TAKES as STEPS_TAKE } from '@/lib/automation/programBox/kit/line
 import { FIRST_4 } from '@/lib/automation/programBox/kit/lineNames';
 import { seenEdge } from '@/lib/automation/programBox/seenUnit';
 
+import { canTestDesk } from '../pydesk/lockedPython';
 import { layCard } from './askCards.harness';
 import { carryOut } from './askCarry';
 import { GUIDE_HEAD, GUIDE_HEAD_4, guideText, stepsText } from './askGuide';
 import { standIn, type StandIn } from './askHands.harness';
+import { PROGRAM_HEAD } from './askProgramGuide';
 import { kitPage } from './askRun';
 import { askedIn, TAKES, type Word } from './askWords';
 
 const ROOT = join(import.meta.dirname, '../../..'), page = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
 /** Every page that tells somebody outside how the command is typed. */
-const PAGES: Readonly<Record<string, string>> = { 'the head of the guide': GUIDE_HEAD, 'the head for front 4': GUIDE_HEAD_4, 'docs/agents/ask-cli.md': page('docs/agents/ask-cli.md'), 'the skill': page('.claude/skills/creative-gates-ask/SKILL.md'), 'the rules of the agent kit': page('automation-agent-kit/AGENT_RULES.md') };
+const PAGES: Readonly<Record<string, string>> = { 'the head of the guide': GUIDE_HEAD, 'the head for front 4': GUIDE_HEAD_4, 'the head for Python': PROGRAM_HEAD, 'docs/agents/ask-cli.md': page('docs/agents/ask-cli.md'), 'the skill': page('.claude/skills/creative-gates-ask/SKILL.md'), 'the skill for Python': page('.claude/skills/creative-gates-python/SKILL.md'), 'the rules of the agent kit': page('automation-agent-kit/AGENT_RULES.md') };
 
 const made: StandIn[] = [];
 afterEach(() => { for (const { here } of made.splice(0)) rmSync(here, { recursive: true, force: true }); });
 
 interface Typed { readonly word: Word | 'way'; readonly argv: string[]; /** It names kinds of things, not things: `--in PHOTO`, `[--types]`. */ readonly isPattern: boolean }
-const BOOLEAN: ReadonlySet<string> = new Set(['yes', 'mend', 'json', 'types', 'dry-run']), PLACE = /^"?[A-Z][A-Z_]*(?:=[A-Z_]+)?"?$/u;
+const BOOLEAN: ReadonlySet<string> = new Set(['yes', 'mend', 'json', 'types', 'dry-run', 'guide']), PLACE = /^"?[A-Z][A-Z_]*(?:=[A-Z_]+)?"?$/u;
 /** Every command of `npm run ask` in a text, as far as it goes: a word, its flags with their values, and the bare words it takes. */
 function commandsIn(text: string): Typed[] {
   return [...text.replaceAll('\\|', '|').matchAll(/npm (?:--silent )?run ask(:way)?((?: +(?:"[^"\n]*"|[^\s`"]+))*)/gu)].flatMap(([, way, rest = '']): Typed[] => {
@@ -56,7 +58,7 @@ it('every command on the pages for outside writers is one that the command takes
       if (word === 'way' || asked?.is === 'help') { expect(asked?.is).toBe(word === 'way' ? 'way' : 'help'); continue; }
       const flags = argv.filter((one) => one.startsWith('--')).map((one) => one.slice(2));
       expect([name, argv.join(' '), flags.filter((flag) => !(TAKES[word].flags as readonly string[]).includes(flag))]).toEqual([name, argv.join(' '), []]);
-      if (asked) expect(asked.is).toBe(word);
+      if (asked) expect(asked.is === 'program' ? 'python' : asked.is).toBe(word);
     }
   }
 });
@@ -67,13 +69,15 @@ it('every example on those pages runs, in its order, in one folder: with no mode
     const one = standIn({ openPage: (address) => { void fetch(`${address}end`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: new URL(address).origin }, body: '{}' }); } }), examples = commandsIn(text).filter(({ isPattern, word }) => !isPattern && word !== 'way');
     made.push(one);
     layCard(one.here);
+    writeFileSync(join(one.here, 'program.py'), /```python\n([\s\S]*?)```/u.exec(PAGES['the skill for Python']!)![1]!);
     for (const { argv } of examples) {
       const asked = askedIn(argv);
-      if (asked.is === 'way' || asked.is === 'help') continue;
+      if (asked.is === 'way' || asked.is === 'help' || (asked.is === 'program' && !canTestDesk())) continue;
       // Each ends as the page says: all good, where it makes pictures at all.
       expect([name, argv.join(' '), await carryOut(asked, one.hands)]).toMatchObject([name, argv.join(' '), { check: 0, left: 0 }]);
     }
-    if (name !== 'the rules of the agent kit') expect([name, examples.some(({ word }) => word === 'line'), examples.some(({ word }) => word === 'look')]).toEqual([name, true, true]);
+    if (/Python/u.test(name)) expect([name, new Set(examples.map(({ argv }) => argv.find((one) => ['--run', '--show', '--guide'].includes(one)) ?? 'look')).size]).toEqual([name, name.includes('head') ? 3 : 4]);
+    else if (name !== 'the rules of the agent kit') expect([name, examples.some(({ word }) => word === 'line'), examples.some(({ word }) => word === 'look')]).toEqual([name, true, true]);
   }
 });
 

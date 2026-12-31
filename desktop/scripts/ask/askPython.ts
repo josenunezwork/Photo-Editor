@@ -1,7 +1,7 @@
 /** `npm run ask -- python`: a wish done by one Python program that Claude writes and that runs in stages in the desk's lock on this Mac (pydesk/oneGo.ts). */
-import { copyFileSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
@@ -9,9 +9,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { apiAddress } from '../../../scripts/claudeKey/claudeByKey';
 import { loadHandImage } from '../../../scripts/hand/io';
-import { deskTools } from '../askHarness/pyDeskTools';
 import { lacksDesk } from '../pydesk/lockedPython';
 import { goInOneGo } from '../pydesk/oneGo';
+import { handedBy, programText } from '../pydesk/ownProgram';
 import type { AskModel } from '../pydesk/resultEye';
 import { troubleText, type Asker } from './askAskers';
 import { openOut, photosIn } from './askFiles';
@@ -20,7 +20,7 @@ import { agreed, ceilingOf } from './askMoney';
 import { HIDDEN } from './askRecord';
 import { Sentence, type Asked } from './askWords';
 
-const RUN_MS = 20 * 60_000, PRICE = { aboutUsd: 0.06, mostUsd: 0.6 }, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, MOST_WORDS_FILE = 256 * 1024;
+const RUN_MS = 20 * 60_000, PRICE = { aboutUsd: 0.1, mostUsd: 0.6 }, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, MOST_WORDS_FILE = 256 * 1024;
 
 /** The desk's questions, asked as every question of this command is: words and pictures in the order they are said. `lead` writes on a plan: it made the fewest wrong pictures of all that were tried. */
 export function askedOver({ ask }: Pick<Asker, 'ask'>, writer: 'large' | 'lead'): AskModel {
@@ -33,7 +33,7 @@ export function askedOver({ ask }: Pick<Asker, 'ask'>, writer: 'large' | 'lead')
   };
 }
 
-export async function askPython(asked: Extract<Asked, { is: 'python' }>, { askerFor, here, relayAsker, savedWay, signal: stop, terminal, told, wayTrouble }: Hands): Promise<Counts> {
+export async function askPython(asked: Extract<Asked, { is: 'python' }>, { askerFor, deskTools, here, relayAsker, savedWay, signal: stop, terminal, told, wayTrouble }: Hands): Promise<Counts> {
   const { redo, relay } = asked, way = asked.way ?? savedWay(), trouble = lacksDesk() ?? (relay ? null : wayTrouble(way));
   if (trouble) throw new Sentence(trouble);
   try { if (relay) apiAddress({ GIMPSHOP_CLAUDE_API: relay }); } catch { throw new Sentence('After --relay comes an address on this computer, like http://127.0.0.1:8080.'); }
@@ -56,12 +56,16 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { asker
       const failed = asker.trouble();
       throw stop.aborted ? new Sentence('Stopped.') : late.aborted ? new Sentence('It took longer than 20 minutes, so it was stopped. Ask for less at once.') : failed ? new Sentence(troubleText(failed, PRICE)) : error;
     }
-    const { end: { doubts, end, files, note }, record: { answers, ran: stages, redos } } = ran, made = files.map((file) => { copyFileSync(file, join(out, basename(file))); return basename(file); });
-    for (const name of made) told.say(`Saved: ${join(out, name)}`);
+    const { end: { doubts, end, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
+    const handed = isMade ? await handedBy({ folder, given: [...given.names, ...texts].map(at), tools, signal: stop }, { program, files, note, isStraight: stages.length === program.length }).finally(() => { tools.close(); }) : { files: [], beside: [] };
+    for (const { name, path } of [...handed.files, ...handed.beside]) { mkdirSync(dirname(join(out, name)), { recursive: true }); copyFileSync(path, join(out, name)); }
+    for (const { name } of handed.files) told.say(`Saved: ${join(out, name)}`);
+    for (const { name } of handed.beside) told.say(`Saved with it, and looked at by nobody: ${join(out, name)}`);
     if (note) told.say(note);
     told.say(end === 'done' ? 'Done: nothing was found against it.' : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
+    if (isMade) { writeFileSync(join(folder, 'program.py'), programText(program)); told.say(`Its program, for going on by hand with --run: ${join(folder, 'program.py')}`); }
     told.say(spent());
-    told.row({ is: 'python', end, files: made, note, doubts, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - from) / 100) / 10, record: folder });
+    told.row({ is: 'python', end, files: [...handed.files, ...handed.beside].map(({ name }) => name), unseen: handed.beside.map(({ name }) => name), note, doubts, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - from) / 100) / 10, record: folder });
     return { good: Number(end === 'done'), check: Number(end === 'in doubt'), left: Number(end === 'refused') };
   } finally { rmSync(desk, { recursive: true, force: true }); }
 }

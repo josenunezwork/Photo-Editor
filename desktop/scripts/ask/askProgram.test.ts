@@ -1,0 +1,137 @@
+/** `npm run ask -- python` with a program of one's own, in the real Python with stand-ins for all else. Skipped, or failing, as pydesk/pyDesk.test.ts is. */
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { afterAll, describe, expect, it } from 'vitest';
+
+import { deskGuide } from '../pydesk/deskGuide';
+import { canTestDesk } from '../pydesk/lockedPython';
+import { carryOut } from './askCarry';
+import type { Asker } from './askAskers';
+import type { Counts } from './askHands';
+import { standIn, type StandIn } from './askHands.harness';
+import { askPython } from './askPython';
+import { askedIn, Sentence } from './askWords';
+
+const made: StandIn[] = [];
+afterAll(() => { for (const { here } of made.splice(0)) rmSync(here, { recursive: true, force: true }); });
+const fresh = (...given: Parameters<typeof standIn>): StandIn => { const one = standIn(...given); made.push(one); return one; };
+/** As it is typed after `npm run ask --`. */
+const typed = async ({ hands }: Pick<StandIn, 'hands'>, words: string): Promise<Counts> => { const asked = askedIn(words.split(' ')); if (asked.is === 'way' || asked.is === 'help') throw new Error('No word of this test.'); return carryOut(asked, hands); };
+const refused = async (work: Promise<unknown>): Promise<string> => work.then(() => 'It went through.', (error: unknown) => { if (!(error instanceof Sentence)) throw error; return error.message; });
+
+const OPEN = "# stage: open it\nimg = cg.open('mug.jpg')\ncut = cg.cutout(img)\nprint(cut.box)", SAVE = "# stage: hand it over\nfrom PIL import Image\nfrom psd_tools import PSDImage\nlaid = img.copy(); laid[cut.mask < 0.5, :3] = 240\ncg.save(laid, 'white.png'); cg.save(laid[:90], 'half.jpg')\nPSDImage.frompil(Image.fromarray(laid[..., :3])).save('page.psd')\ncg.finish('white.png', 'On white.')";
+const RUN = 'python --run program.py --in photos/mug.jpg --out out/mug';
+
+// Side by side: nearly all their time is the start of a Python.
+describe.runIf(canTestDesk()).concurrent('a program of one’s own', () => {
+  it('runs with nobody asked and nothing agreed to, and says where all of it lies', async () => {
+    const one = fresh(), { asked, here, rows, said } = one;
+    writeFileSync(join(here, 'program.py'), `${OPEN}\n${SAVE}`);
+    expect(await typed(one, RUN)).toEqual({ good: 1, check: 0, left: 0 });
+    // No writer, no look, no question: what makes them was never built.
+    expect([asked.askers, asked.questions, asked.boxes, asked.cuts]).toEqual([0, 0, 0, 1]);
+    expect(readdirSync(join(here, 'out/mug')).sort()).toEqual(['.ask', 'half.jpg', 'page.psd', 'white.png']);
+    const text = said.join('\n');
+    for (const name of ['white.png', 'half.jpg', 'page.psd']) expect(text).toContain(`: ${join(here, 'out/mug', name)}`);
+    expect(text).toContain('  | (80, 45, 160, 140)');
+    expect(rows.map(({ is, title }) => [is, title])).toEqual([['stage', 'open it'], ['stage', 'hand it over'], ['program', undefined]]);
+    expect(rows.at(-1)).toMatchObject({ end: 'finished', files: ['white.png', 'page.psd', 'half.jpg'], unmeasured: ['half.jpg'], note: 'On white.' });
+    // Every path that it tells is one that can be opened.
+    const paths = [...text.matchAll(/(\/\S+\.(?:jpg|png|psd))/gu)].map(([, path]) => path!);
+    expect([paths.length > 5, paths.filter((path) => !existsSync(path))]).toEqual([true, []]);
+  });
+
+  it('goes on in the same folder: the last result takes the place of the one before, and nothing that a person changed goes', async () => {
+    const one = fresh(), { asked, here, said } = one, out = join(here, 'out/mug'), names = (): string[] => readdirSync(out).filter((name) => name !== '.ask').sort();
+    writeFileSync(join(here, 'program.py'), `${OPEN}\n${SAVE}`);
+    await typed(one, RUN);
+    writeFileSync(join(out, 'half.jpg'), 'mine now');
+    writeFileSync(join(here, 'program.py'), `${OPEN}\n${SAVE.replace('= 240', '= 200').replace("'page.psd'", "'card.psd'")}`);
+    said.length = 0;
+    expect(await typed(one, RUN.replace(' --in photos/mug.jpg', ''))).toEqual({ good: 1, check: 0, left: 0 });
+    expect([said[0], asked.cuts, names(), readFileSync(join(out, 'half.jpg'), 'utf8')]).toEqual([expect.stringMatching(/^Stage 1 is as before and came back in /u), 1, ['card.psd', 'half (2).jpg', 'half.jpg', 'white.png'], 'mine now']);
+    // A program that stops leaves the last result where it is, and says so.
+    writeFileSync(join(here, 'program.py'), `${OPEN}\nmissing\n${SAVE}`);
+    said.length = 0;
+    expect(await typed(one, RUN)).toEqual({ good: 0, check: 0, left: 1 });
+    expect([said.at(-1)!.startsWith("Stopped in stage 1 of 2, open it:\nline 5 of program.py: missing\nNameError: name 'missing' is not defined\n"), said.at(-1)!.includes(`What lies in ${out} is of the last run`), names()]).toEqual([true, true, ['card.psd', 'half (2).jpg', 'half.jpg', 'white.png']]);
+    expect(existsSync(join(out, '.ask/python/tries/try-1/page.psd'))).toBe(true);
+  });
+
+  it('says what code found against a result, and passes the question of a program on', async () => {
+    const one = fresh(), { here, said } = one;
+    writeFileSync(join(here, 'program.py'), `${OPEN}\ncg.finish(img, 'Nothing was done.')`);
+    expect(await typed(one, RUN)).toEqual({ good: 0, check: 1, left: 0 });
+    expect(said.join('\n')).toMatch(/Code found against it:\n- mug|Code found against it:\n- result\.png, changed: /u);
+    writeFileSync(join(here, 'program.py'), `${OPEN}\ncg.ask('Which mug?')`);
+    expect(await typed(one, RUN)).toEqual({ good: 0, check: 0, left: 1 });
+    expect(said.at(-1)).toMatch(/^The program asks: Which mug\?\nAsk the person yourself/u);
+    // One that is not finished yet is no failure.
+    writeFileSync(join(here, 'program.py'), OPEN);
+    expect(await typed(one, RUN)).toEqual({ good: 0, check: 0, left: 0 });
+    expect(said.at(-1)).toMatch(/cg\.finish\(result, note\) is still to come[\s\S]*In memory: img: array \(180, 240, 4\) uint8/u);
+  });
+
+  it('shows the photos first, with a ruler and what code measured, and later a place of a result', async () => {
+    const one = fresh(), { here, said } = one;
+    writeFileSync(join(here, 'photos/prices.csv'), 'mug,12');
+    writeFileSync(join(here, 'program.py'), `${OPEN}\nprint(open('../given/prices.csv').read())\n${SAVE}`);
+    expect(await typed(one, 'python --in photos --out out/both')).toEqual({ good: 0, check: 0, left: 0 });
+    expect(said.filter((line) => /\.jpg: \/.*\n {2}240 wide, 180 high; cg\.cutout\(img\) finds one thing in \(80, 45, 160, 140\)/u.test(line))).toHaveLength(2);
+    await typed(one, 'python --run program.py --out out/both');
+    expect(said.join('\n')).toContain('  | mug,12');
+    said.length = 0;
+    await typed(one, 'python --show white.png --beside mug.jpg --at 70,40,110,60 --zoom 4 --out out/both');
+    expect(said[0]).toMatch(/^white\.png: \/\S+\.jpg, the place \(70, 40, 110, 60\) at 4\.00 times\./u);
+    expect(await refused(typed(one, 'python --show nothing --out out/both'))).toMatch(/name 'nothing' is not defined\nIn memory: /u);
+  });
+
+  it('takes no folder that is not its own, and says what is missing', async () => {
+    const one = fresh(), { here } = one, out = join(here, 'out/mug');
+    expect(await refused(typed(one, RUN))).toMatch(/There is no program at/u);
+    writeFileSync(join(here, 'program.py'), OPEN);
+    expect(await refused(typed(one, 'python --run program.py --out out/mug'))).toMatch(/after --in/u);
+    expect(await refused(typed(one, 'python --run program.py --in photos --out photos/new'))).toMatch(/cannot go into the folder of your photos/u);
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, 'mine.txt'), 'mine');
+    expect(await refused(typed(one, RUN))).toMatch(/files .* that this command did not make/u);
+    expect(readdirSync(out)).toEqual(['mine.txt']);
+    rmSync(join(out, 'mine.txt'));
+    await typed(one, RUN);
+    expect(await refused(typed(one, RUN.replace('mug.jpg', 'jar.jpg')))).toMatch(/is for .*mug\.jpg\. Leave --in out/u);
+  });
+
+  it('prints the guide that our own writer is given, with how the command is used before it', async () => {
+    const one = fresh(), { said } = one, whole = await deskGuide(), cg = whole.slice(whole.indexOf('What holds\n'), whole.indexOf('\nHow to write\n'));
+    await typed(one, 'python --guide');
+    expect([cg.length > 5000, said[0]!.includes(cg), said[0]!.includes('npm run ask -- python --run program.py')]).toEqual([true, true, true]);
+  });
+
+  /** A writer that gives this program, and eyes that find nothing. */
+  const writes = (...programs: readonly string[]): Asker => { let nth = 0; return { asks: 2, trouble: () => null, cost: () => 'It cost nothing.', usd: () => 0, ask: ({ model }) => Promise.resolve({ usd: 0, ms: 1, text: model === 'small' ? '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}' : `\`\`\`python\n${programs[Math.min(nth++, programs.length - 1)]!}\n\`\`\`` }) }; };
+  it.each([['as it ran', [`${OPEN}\n${SAVE}`]], ['after a stage of it was written again', [`${OPEN}\n${SAVE.replace("cg.finish('white.png'", "cg.save(img, 'wrong.png')\nmissing\ncg.finish('white.png'")}`, SAVE]]])('hands over all that the program of a wish saved, %s', async (_, programs) => {
+    const { hands, here, rows, said } = fresh({ askerFor: () => writes(...programs) });
+    expect(await askPython({ is: 'python', given: 'photos/mug.jpg', out: 'out', wish: 'on white, as a file with layers, too', relay: null, redo: null, json: false, way: null, mostUsd: 1, yes: true }, hands)).toEqual({ good: 1, check: 0, left: 0 });
+    expect(readdirSync(join(here, 'out')).sort()).toEqual(['.ask', 'half.jpg', 'page.psd', 'white.png']);
+    expect([said.some((line) => line === `Saved with it, and looked at by nobody: ${join(here, 'out/half.jpg')}`), rows.at(-1)]).toMatchObject([true, { files: ['white.png', 'page.psd', 'half.jpg'], unseen: ['half.jpg'] }]);
+    // Its program can be gone on with by hand, and what it asked the app for is kept.
+    writeFileSync(join(here, 'mended.py'), readFileSync(join(here, 'out/.ask/python/program.py'), 'utf8').replace('= 240', '= 250'));
+    const one = fresh();
+    expect(await carryOut(askedIn(['python', '--run', join(here, 'mended.py'), '--in', join(here, 'photos/mug.jpg'), '--out', join(here, 'out')]) as Parameters<typeof carryOut>[0], one.hands)).toEqual({ good: 1, check: 0, left: 0 });
+    expect(one.asked.cuts).toBe(0);
+  });
+});
+
+it('takes a program of one’s own only with what goes with it', () => {
+  const asked = (words: string): unknown => { try { return askedIn(words.split(' ')); } catch (error) { return error instanceof Sentence ? error.message : error; } };
+  expect(asked('python --run a.py --in p --out o')).toEqual({ is: 'program', does: 'run', file: 'a.py', given: 'p', out: 'o', json: false });
+  expect(asked('python --show cut.mask --at 1,2,30,40 --zoom 4 --over m --out o --json')).toEqual({ is: 'program', does: 'show', what: 'cut.mask', over: 'm', beside: null, at: [1, 2, 30, 40], zoom: 4, given: null, out: 'o', json: true });
+  expect(asked('python --in p --out o')).toMatchObject({ is: 'program', does: 'show', what: null });
+  expect(asked('python --in p --out o --say x')).toMatchObject({ is: 'python', wish: 'x' });
+  // Nothing that sends or spends goes with it, and nobody who meant to send is given a run without it.
+  for (const paid of ['--yes', '--most 1', '--with plan', '--relay http://127.0.0.1:1', '--redo look']) for (const own of ['--run a.py', '--show img', '--guide']) expect([paid, own, asked(`python ${own} --out o ${paid}`)]).toEqual([paid, own, expect.stringMatching(/asks nobody and spends nothing/u)]);
+  expect(asked('python --in p --out o --with plan')).toMatch(/Something is missing.*--say/u);
+  expect(asked('python --in p --out o --say x --run a.py')).toMatch(/Choose one of --say and --run/u);
+  for (const [words, wrong] of [['--run a.py --out o --zoom 4', /with --show/u], ['--show a --out o --at 1,2,3', /After --at/u], ['--show a --out o --at 9,2,3,4', /After --at/u], ['--show a --out o --zoom much', /After --zoom/u], ['--run a.py', /Something is missing.*--run/u], ['--show a', /Something is missing.*--show/u]] as const) expect([words, asked(`python ${words}`)]).toEqual([words, expect.stringMatching(wrong)]);
+});

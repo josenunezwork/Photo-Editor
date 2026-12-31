@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { deskGuide } from './deskGuide';
@@ -181,11 +181,11 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     await second.close();
   });
 
-  it('has a guide under 3,000 letters that names every function of cg', async () => {
-    const guide = await deskGuide(), names = execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-B', '-c', `import sys; sys.path.insert(0, '${resolve(import.meta.dirname, '../../python')}')\nimport cg\nprint(*[one for one in cg.__all__ if type(getattr(cg, one)) is type(cg.open)], '|', *[one for one in cg.check.__all__ if type(getattr(cg.check, one)) is type(cg.open)])`], { encoding: 'utf8' }).trim().split(' ');
-    const own = names.slice(0, names.indexOf('|')), checks = names.slice(own.length + 1), told = guide.split('\n').find((line) => line.startsWith('- cg.check:'))!.match(/\w+/gu)!;
-    expect([own.length > 5, checks.length > 5, checks.filter((name) => !told.includes(name))]).toEqual([true, true, []]);
-    expect(own.filter((name) => !guide.includes(`cg.${name}(`))).toEqual([]);
-    expect(guide.length).toBeLessThan(3000);
+  it('gives its writer the whole guide, whatever its length', async () => {
+    const { asked } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => fine }), guide = await deskGuide(), far = 40_000;
+    expect(asked[0]).toMatchObject({ to: 'writer', about: 'program', page: guide });
+    // That it holds every function with all of its help is held by python/test_guide.py.
+    console.info(`The guide of the Python desk has ${guide.length} letters.`);
+    if (guide.length > far) console.warn(`That is over ${far}: look whether some help says the same twice. It is no fault.`);
   });
 });

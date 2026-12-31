@@ -1,4 +1,4 @@
-"""Going back to an earlier stage, what a stage leaves, the guide, and what is measured of a result. Run: desktop/python/test.sh"""
+"""Going back to an earlier stage, what a stage leaves, and what is measured of a result. Run: desktop/python/test.sh"""
 import contextlib
 import io
 import json
@@ -14,7 +14,6 @@ from psd_tools import PSDImage
 
 import cg
 import glance
-from guide import guide
 from stages import Marks, what_is_left
 
 
@@ -56,23 +55,9 @@ class Back(unittest.TestCase):
 
     def test_the_last_picture_of_a_stage_is_seen(self):
         names = {'a': np.zeros((50, 60, 4), np.uint8), 'b': np.ones((50, 60)), 'n': 3}
-        for code, name, is_mask in (('b = 1\na = 2\nn = 3', 'a', False), ('a = 1\nb[2:3] = 4', 'b', True)):
+        for code, name, is_mask in (('b = 1\na = 2\nn = 3', 'a', False), ('a = 1\nb[2:3] = 4', 'b', True), ('a = 1\nb = 2\ncg.show(a, over=b)\nprint(a.shape)', 'b', True)):
             left, jpeg = what_is_left(code, names)
             self.assertEqual([left['name'], left['isMask'], left['width'], jpeg[:2]], [name, is_mask, 60, b'\xff\xd8'])
-
-
-class Guide(unittest.TestCase):
-    def test_a_new_function_is_told_and_a_full_guide_is_refused(self):
-        def many(count):
-            made = types.ModuleType('cg')
-            made.__all__ = [f'tool{n}' for n in range(count)]
-            for name in made.__all__:
-                exec(f'def {name}(img, mask):\n    """cg.{name}(img, mask) -> a picture. {"More of it. " * 9}"""', made.__dict__)
-            return made
-        written = guide(many(30))
-        self.assertTrue(all(f'cg.tool{n}(img, mask)' in written for n in range(30)) and len(written) < 3000)
-        with self.assertRaises(ValueError):
-            guide(many(200))
 
 
 class Glance(unittest.TestCase):

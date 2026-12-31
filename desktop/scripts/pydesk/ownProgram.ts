@@ -11,7 +11,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import type { DeskTools, Place } from './deskToolsPort';
 import { isRecord } from './frames';
 import type { CellLimits, StageLeft } from './kernelProcess';
-import { stagesOf } from './programStages';
+import { isNamedStage, stagesOf, type ProgramStage } from './programStages';
 import { openPyDesk, type CellResult, type PyDesk } from './pyDesk';
 import { filesIn, savedFor } from './savedFiles';
 
@@ -26,7 +26,8 @@ export interface OwnFolder {
   readonly env?: string;
 }
 export interface OwnProgram extends OwnFolder {
-  readonly program: string;
+  /** The text of a file, or the stages of a program that ran before. */
+  readonly program: string | readonly ProgramStage[];
   /** Of the file it stands in: errors name its lines. */
   readonly name: string;
   readonly signal: AbortSignal;
@@ -46,6 +47,8 @@ export interface OwnStage {
   readonly trouble: string | null;
   readonly stopped: CellResult['stopped'];
   readonly ms: number;
+  /** Of the first stage that ran: how long it took until those before it were back in memory. */
+  readonly backMs: number | null;
   readonly calls: CellResult['calls'];
   readonly views: readonly OwnView[];
   /** The last picture or mask that it made, small. */
@@ -55,13 +58,13 @@ export interface OwnStage {
 }
 export interface OwnFinding { readonly id: string; readonly file: string; readonly why: string; readonly at: Place | null }
 /** What code alone found. Nobody has looked. */
-export interface OwnCheck { readonly findings: readonly OwnFinding[]; readonly facts: readonly string[]; readonly views: readonly { readonly title: string; readonly path: string }[]; /** Checks that failed themselves. */ readonly broken: readonly string[] }
+export interface OwnCheck { readonly findings: readonly OwnFinding[]; readonly facts: readonly string[]; readonly views: readonly { readonly title: string; readonly path: string }[]; /** The checks that the goals called for. */ readonly checked: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[] }
 /** What a whole run handed over. The files lie in `folder`. */
 export interface OwnTry { readonly folder: string; /** What cg.finish was given. */ readonly files: readonly string[]; /** Saved beside that. */ readonly beside: readonly string[]; readonly note: string; readonly goals: readonly string[]; readonly check: OwnCheck | null }
 export interface OwnEnd {
   /** `asks`: ended by cg.ask. `open`: it ran to its end, and cg.finish is still to come. */
   readonly end: 'finished' | 'stopped' | 'asks' | 'open';
-  /** The question of cg.ask. */
+  /** The question of cg.ask, or what cg.look at the very end wants to see. */
   readonly question: string | null;
   readonly made: OwnTry | null;
   /** Nothing had changed, so nothing ran. */
@@ -70,7 +73,7 @@ export interface OwnEnd {
 
 interface OwnRecord { readonly is: 'creative-gates-own-program'; readonly version: 1; /** A print of all that the stages hang on beside their code. */ readonly ground: string; /** How many of the live cells are stages: looks come after them. */ readonly stages: number; readonly tries: number }
 
-const PYTHON = resolve(import.meta.dirname, '../../python'), MEASURE_MS = 120_000, MOST_MEASURED = 4, MOST_BESIDE = 8, PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu;
+const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_MEASURED = 4, MOST_BESIDE = 8, PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu;
 const readJson = async (path: string): Promise<unknown> => readFile(path, 'utf8').then((text) => JSON.parse(text) as unknown, () => null);
 const lay = (path: string, value: object): Promise<void> => writeFile(path, `${JSON.stringify(value, null, 1)}\n`);
 const copyTo = async (from: string, to: string): Promise<void> => { await mkdir(dirname(to), { recursive: true }); await copyFile(from, to, constants.COPYFILE_FICLONE); };
@@ -122,7 +125,7 @@ function troubleOf({ calls, finished, why }: CellResult): string | null {
 async function openEye({ env, home, store, tools }: { readonly home: string } & Pick<OwnFolder, 'env' | 'store' | 'tools'>, photos: readonly string[]): Promise<{ readonly run: (code: string) => Promise<{ readonly said: unknown; readonly views: readonly OwnView[]; readonly why: string | null }>; readonly lay: (path: string, name: string) => Promise<void>; readonly close: () => Promise<void> }> {
   const folder = join(home, 'eye'), eye = await openPyDesk({ folder, photos, store: store ?? join(home, 'store'), tools: { ...tools, close: () => undefined }, isLate: true, ...(env ? { env } : {}) });
   // Looks from before are not looked at again.
-  let from = eye.live()[0]?.cell;
+  let from: number | undefined = eye.live()[0]?.cell;
   return {
     run: async (code) => {
       const { printed, views, why } = await eye.run(code, { ms: MEASURE_MS }, from);
@@ -144,7 +147,7 @@ function photosFor(file: string, photos: readonly string[]): readonly string[] {
 /** What code alone can say of the first results: the checks that the goals call for, facts, and views of the whole and of each changed place. */
 async function measured(ask: OwnFolder, home: string, name: string, { files, folder, goals }: Omit<OwnTry, 'check'>): Promise<OwnCheck> {
   const photos = ask.given.filter((path) => PICTURE.test(path)), eye = await openEye({ ...ask, home }, photos);
-  const findings: OwnFinding[] = [], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [];
+  const findings: OwnFinding[] = [], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], checked = new Set<string>();
   try {
     for (const [n, file] of files.slice(0, MOST_MEASURED).entries()) {
       const laid = `${name}-${n + 1}-${basename(file)}`;
@@ -154,27 +157,31 @@ async function measured(ask: OwnFolder, home: string, name: string, { files, fol
       if (said.isPicture !== true) { facts.push(`${file} is no picture that code can measure`); continue; }
       facts.push(...texts(said.facts).map((fact) => `${file}: ${fact}`));
       broken.push(...texts(said.broken));
+      for (const one of texts(said.checked)) checked.add(one);
       views.push(...texts(said.views).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title}`, path: shown[k].path }] : [])));
       for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) findings.push({ id: String(one.id), file, why: String(one.why), at: Array.isArray(one.at) ? one.at as unknown as Place : null });
     }
     if (files.length > MOST_MEASURED) facts.push(`only the first ${MOST_MEASURED} of ${files.length} results were measured`);
   } finally { await eye.close(); }
-  return { findings, facts, views, broken };
+  return { findings, facts, views, broken, checked: [...checked] };
 }
 
+/** As one file that can be run again: a part without a stage line of its own gets one, for a cg.look ends the stage it stands in. */
+export const programText = (stages: readonly ProgramStage[]): string => `${stages.map((one) => (stages.length === 1 || isNamedStage(one) ? one.code : `# stage: ${one.title}\n${one.code}`)).join('\n\n')}\n`;
+
 export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
-  const { env, limits, name, onStage = () => undefined, program: text, signal, store, tools } = ask, { home, isSame, record, save } = await openFolder(ask);
-  const program = text.replace(/^\uFEFF/u, '').replace(NUMBERED, '$1:'), stages = stagesOf(program), begins: number[] = [];
+  const { env, limits, name, onStage = () => undefined, signal, store, tools } = ask, { home, isSame, record, save } = await openFolder(ask), text = typeof ask.program === 'string' ? ask.program : programText(ask.program);
+  const program = text.replace(/^\uFEFF/u, '').replace(NUMBERED, '$1:'), stages = typeof ask.program === 'string' ? stagesOf(program) : ask.program, begins: number[] = [];
   let read = 0;
   for (const { code } of stages) { const at = program.indexOf(code, read); read = at + code.length; begins.push(program.slice(0, at).split('\n').length); }
   await writeFile(join(home, 'program.py'), text);
-  const desk: PyDesk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isStaged: 'once', isLate: true, ...(limits ? { limits } : {}), ...(store ? { store } : {}), ...(env ? { env } : {}) });
+  const desk: PyDesk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isStaged: 'once', isLate: true, limits: { ms: STAGE_MS, ...limits }, ...(store ? { store } : {}), ...(env ? { env } : {}) });
   const stop = (): void => { void desk.close(); };
   signal.addEventListener('abort', stop, { once: true });
-  const told = (at: number, result: CellResult, isKept: boolean): OwnStage => {
+  const told = (at: number, result: CellResult, isKept: boolean, backMs: number | null = null): OwnStage => {
     const place = inFile(name, (cell, line) => { const nth = desk.live().findIndex((one) => one.cell === cell), of = nth >= 0 ? nth : cell === result.cell ? at : -1; return begins[of] === undefined ? null : begins[of] + line - 1; }), trouble = troubleOf(result), { left } = result;
     return {
-      stage: at + 1, of: stages.length, title: stages[at]!.title, isKept, printed: place(result.printed), trouble: trouble && place(trouble), stopped: result.stopped, ms: result.ms, calls: result.calls, names: left?.names ?? [],
+      stage: at + 1, of: stages.length, title: stages[at]!.title, isKept, printed: place(result.printed), trouble: trouble && place(trouble), stopped: result.stopped, ms: result.ms, backMs, calls: result.calls, names: left?.names ?? [],
       views: result.views.map(({ at: seen, file, scale }) => ({ path: join(home, 'views', file), at: seen, scale })), left: left?.seen ? { path: join(home, 'views', left.seen.file), name: left.seen.name, isMask: left.seen.isMask, width: left.seen.width, height: left.seen.height } : null,
     };
   };
@@ -191,24 +198,25 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
       // A stage that the program has no longer left nothing that counts.
       await save({ stages: kept });
       const made = last?.finished ? await tryIn(home, record.tries) : null;
-      if (!last?.finished || made) return { end: made ? 'finished' : 'open', question: null, made, isAgain: true };
+      if (!last?.finished || made) return { end: made ? 'finished' : 'open', question: made ? null : last?.look ?? null, made, isAgain: true };
       from = kept - 1;
     }
     for (let at = from; at < stages.length; at += 1) {
       signal.throwIfAborted();
-      const result = await desk.run(stages[at]!.code, undefined, at === from ? desk.live()[at]?.cell : undefined).catch((error: unknown) => { if (signal.aborted || at === 0) throw error; return null; });
+      const began = performance.now(), result = await desk.run(stages[at]!.code, undefined, at === from ? desk.live()[at]?.cell : undefined).catch((error: unknown) => { if (signal.aborted || at === 0) throw error; return null; });
       signal.throwIfAborted();
       // The stages before it did not come back as they were: then all of them run again, as at first.
       if (!result || result.again?.otherwise.length) { at = -1; from = 0; continue; }
       last = result;
       await save({ stages: desk.live().length });
-      const one = told(at, result, false);
+      const one = told(at, result, false, result.again ? performance.now() - began - result.ms - result.calls.reduce((sum, { ms }) => sum + ms, 0) : null);
       onStage(one);
       if (one.trouble !== null) return { end: 'stopped', question: null, made: null, isAgain: false };
       if (result.asked !== null) return { end: 'asks', question: result.asked, made: null, isAgain: false };
       if (result.finished) break;
     }
-    if (!last?.finished) return { end: 'open', question: null, made: null, isAgain: false };
+    // A look that has more stages after it was gone on from already.
+    if (!last?.finished) return { end: 'open', question: last?.look ?? null, made: null, isAgain: false };
     const { files: finished, note } = last.finished, goals = desk.live().findLast(({ result }) => result.goals)?.result.goals ?? [];
     await desk.close();
     const number = record.tries + 1, folder = join(home, 'tries', `try-${number}`), work = join(home, 'work'), { beside, files } = await savedFor(work, finished, note);
@@ -220,18 +228,32 @@ export async function runOwnProgram(ask: OwnProgram): Promise<OwnEnd> {
   } finally { signal.removeEventListener('abort', stop); await desk.close(); }
 }
 
+export interface HandedFile { readonly name: string; readonly path: string }
+/**
+ * All that the program behind the result of a wish (oneGo.ts) saved. `isStraight`: each of its stages ran once and nothing else did, so its folder is as it left it. Else other tries may have
+ * written over its files, and it runs once more in a folder of its own, with its costly calls out of the store. `files`: the result, as it was looked at; `beside`: all else, which nobody looked at.
+ */
+export async function handedBy(ask: OwnFolder & Pick<OwnProgram, 'signal'>, { files, isStraight, note, program }: { readonly program: readonly ProgramStage[]; readonly files: readonly string[]; readonly note: string; readonly isStraight: boolean }): Promise<{ readonly files: readonly HandedFile[]; readonly beside: readonly HandedFile[] }> {
+  const seen = new Map(files.map((path) => [basename(path), path])), work = join(ask.folder, 'work');
+  const saved = isStraight ? { folder: work, ...await savedFor(work, [...seen.keys()], note) }
+    : (await runOwnProgram({ ...ask, folder: join(ask.folder, 'handed'), store: join(ask.folder, 'store'), program, name: 'program.py', isUnmeasured: true }).catch((error: unknown) => { if (ask.signal.aborted) throw error; return null; }))?.made;
+  if (!saved) return { files: [...seen].map(([name, path]) => ({ name, path })), beside: [] };
+  const at = (name: string): HandedFile => ({ name, path: seen.get(name) ?? join(saved.folder, name) });
+  return { files: saved.files.map(at), beside: saved.beside.map(at) };
+}
+
 /** What to look at: a file, or what a program left in memory, by its name or as Python says it: `cut.rgba`. */
 export interface OwnLook { readonly what: string; readonly over: string | null; readonly beside: string | null; readonly at: Place | null; readonly zoom: number | null }
 export interface OwnSeen { readonly views: readonly OwnView[]; /** Of a given photo that is looked at whole: what code measured. */ readonly said: string | null; readonly trouble: string | null }
 
 /** Shows files, or what the last run left in memory. `fileOf`: where a file of that name lies, or null where it is none. */
-export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileOf: (name: string, home: string) => Promise<string | null>): Promise<readonly OwnSeen[]> {
-  const { env, store, tools } = ask, { home, isSame, record, save } = await openFolder(ask), eye = await openEye({ ...ask, home }, []), seen: OwnSeen[] = [];
+export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileOf: (name: string, home: string) => Promise<string | null>, onSeen: (seen: OwnSeen, nth: number) => void): Promise<void> {
+  const { env, store, tools } = ask, { home, isSame, record, save } = await openFolder(ask), eye = await openEye({ ...ask, home }, []);
   let desk: PyDesk | null = null;
   try {
     // What a program left of other photos is no longer true.
     if (!isSame) await save({ stages: 0 });
-    for (const { at, beside, over, what, zoom } of looks) {
+    for (const [nth, { at, beside, over, what, zoom }] of looks.entries()) {
       const paths = await Promise.all([what, over, beside].map((name) => (name === null ? null : fileOf(name, home)))), isAll = [what, over, beside].every((name, n) => name === null || paths[n]);
       // Two of them may have one name.
       const laid = paths.map((path, n) => path && `look-${n + 1}-${basename(path)}`);
@@ -239,15 +261,14 @@ export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileO
       const isWhole = isAll && !at && !zoom && !over && !beside && paths[0] === join(home, 'given', basename(paths[0]!));
       const said = (name: string, n: number): string => (laid[n] ? `cg.open(${JSON.stringify(isAll ? laid[n] : `../eye/given/${laid[n]}`)})` : name);
       const code = isWhole ? `import glance\nglance.given(${JSON.stringify(laid[0])})` : `cg.show(${[said(what, 0), ...(at ? [`at=(${at.join(', ')})`] : []), ...(zoom ? [`zoom=${zoom}`] : []), ...(over ? [`over=${said(over, 1)}`] : []), ...(beside ? [`beside=${said(beside, 2)}`] : [])].join(', ')})`;
-      if (isAll) { const { said: facts, views, why } = await eye.run(code); seen.push({ views, said: isRecord(facts) && typeof facts.says === 'string' ? facts.says : null, trouble: why && lastOf(why) }); continue; }
+      if (isAll) { const { said: facts, views, why } = await eye.run(code); onSeen({ views, said: isRecord(facts) && typeof facts.says === 'string' ? facts.says : null, trouble: why && lastOf(why) }, nth); continue; }
       desk ??= await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isLate: true, ...(store ? { store } : {}), ...(env ? { env } : {}) });
       const live = desk.live(), stages = isSame ? Math.min(record.stages, live.length) : 0;
-      if (!stages) { seen.push({ views: [], said: null, trouble: `There is no file ${JSON.stringify(what)}, and no program has left anything in memory yet.` }); continue; }
-      const { views, why } = await desk.run(code, undefined, live[stages]?.cell), names = live[stages - 1]!.result.left?.names ?? [];
-      seen.push({ views: views.map(({ at: place, file, scale }) => ({ path: join(home, 'views', file), at: place, scale })), said: null, trouble: why && `${lastOf(why)}${/^NameError/mu.test(why) && names.length ? `\nIn memory: ${names.map(([one]) => one).join(', ')}` : ''}` });
+      if (!stages) { onSeen({ views: [], said: null, trouble: `There is no file ${[what, over, beside].filter((name, n) => name !== null && !paths[n]).join(' or ')}, and no program has left anything in memory yet.` }, nth); continue; }
+      const { views, why } = await desk.run(code, undefined, live[stages]?.cell), names = live.slice(0, stages).findLast(({ result }) => result.left)?.result.left?.names ?? [];
+      onSeen({ views: views.map(({ at: place, file, scale }) => ({ path: join(home, 'views', file), at: place, scale })), said: null, trouble: why && `${lastOf(why)}${/^NameError/mu.test(why) && names.length ? `\nIn memory: ${names.map(([one]) => one).join(', ')}` : ''}` }, nth);
     }
   } finally { await desk?.close(); await eye.close(); }
-  return seen;
 }
 /** Without the line of our own that called it. */
 const lastOf = (why: string): string => why.replace(/^(?:in \w+, )?line \d+ of cell \d+: .*\n/gmu, '').replace(/^cg\.told\.WrongCall: /mu, '');

@@ -93,8 +93,10 @@ function askedOf({ args, pictures: [picture, ...more], tool }: KernelCall): { re
 }
 
 /** Any other tool: only one that whoever opened the desk brought, by its own key, with values it takes. */
-function namedOf({ more }: DeskTools, { args, pictures, tool }: KernelCall): NamedCall | null {
-  return tool !== 'find' && tool !== 'cutout' && more && Object.hasOwn(more, tool) && isRecord(args) ? more[tool]!(args, pictures) : null;
+async function namedOf({ more: held }: DeskTools, { args, pictures, tool }: KernelCall): Promise<NamedCall | null> {
+  if (tool === 'find' || tool === 'cutout' || !isRecord(args)) return null;
+  const more = typeof held === 'function' ? await held() : held;
+  return more && Object.hasOwn(more, tool) ? more[tool]!(args, pictures) : null;
 }
 
 async function inTime<T>(work: (signal: AbortSignal) => Promise<T>, stop: AbortSignal): Promise<T> {
@@ -135,13 +137,14 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
 
   const serveInto = (calls: CellResult['calls'][number][]) => async (call: KernelCall, stop: AbortSignal): Promise<KernelAnswer> => {
     const from = performance.now(), tell = (isKept: boolean, wrong?: string): void => { const ms = Math.round(performance.now() - from); record.spent.toolMs += ms; calls.push({ tool: call.tool, isKept, ms, ...(wrong ? { wrong } : {}) }); };
-    const cut = askedOf(call), named = cut ? null : namedOf(tools, call), asked = cut ?? named;
-    if (!asked) { tell(false, 'No such call.'); return { ok: false, why: 'The app has no such tool, or not with these values.' }; }
-    const { pictures, tool } = call, key = callDigest({ tools: tools.name, tool, args: asked.args, pictures: pictures.map(({ print }) => print) });
+    const { args, pictures, tool } = call, key = callDigest({ tools: tools.name, tool, args: isRecord(args) ? args : [args], pictures: pictures.map(({ print }) => print) });
     const answered = ({ masks, value }: DeskAnswer): KernelAnswer => ({ ok: true, value, blocks: masks });
+    // Only what a tool answered is kept, so a call that is there was good and needs no tool to say so.
     const kept = await store.read(key);
     if (kept) { tell(true); return answered(kept); }
     try {
+      const cut = askedOf(call), named = cut ? null : await namedOf(tools, call);
+      if (!cut && !named) { tell(false, 'No such call.'); return { ok: false, why: 'The app has no such tool, or not with these values.' }; }
       const pixels = await call.pixels();
       const photos = pictures.map(({ height, print, width }, n): DeskPicture => {
         const bytes = pixels[n];

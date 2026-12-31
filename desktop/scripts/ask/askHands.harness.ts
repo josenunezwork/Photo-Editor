@@ -19,6 +19,7 @@ import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun'
 import { seenEdge } from '@/lib/automation/programBox/seenUnit';
 import { gistOf } from '@/lib/automation/projectGist/facts';
 
+import type { DeskTools } from '../pydesk/deskToolsPort';
 import type { Asker } from './askAskers';
 import type { AskBox, Hands, Joined, MacTools, Made } from './askHands';
 import { runInKit } from './askKit.harness';
@@ -45,10 +46,10 @@ export function stateOf(folder: string): string[] {
   return walk('').sort();
 }
 
-export interface StandIn { readonly here: string; readonly hands: Hands; readonly said: string[]; readonly rows: Record<string, unknown>[]; /** How often each thing outside was asked for; `recipes`: the photo of each program of a recipe. */ readonly asked: { boxes: number; programs: number; askers: number; questions: number; recipes: string[]; mends: string[]; /** With what each program was started. */ readonly starts: BoxStart[] }; readonly halt: AbortController }
+export interface StandIn { readonly here: string; readonly hands: Hands; readonly said: string[]; readonly rows: Record<string, unknown>[]; /** How often each thing outside was asked for; `recipes`: the photo of each program of a recipe. */ readonly asked: { boxes: number; programs: number; askers: number; questions: number; recipes: string[]; mends: string[]; /** By a Python program. */ cuts: number; /** With what each program was started. */ readonly starts: BoxStart[] }; readonly halt: AbortController }
 /** `over`: what a test hands in instead. `photos`: so many drawn photos in `photos/`, mug.jpg first. `by`: so many times as large as 240 by 180. */
 export function standIn(over: Partial<Omit<Hands, 'joined'>> & { readonly joined?: Partial<Joined>; readonly photos?: number; readonly by?: number } = {}): StandIn {
-  const here = mkdtempSync(join(tmpdir(), 'ask-words-')), said: string[] = [], rows: Record<string, unknown>[] = [], halt = new AbortController(), asked: StandIn['asked'] = { boxes: 0, programs: 0, askers: 0, questions: 0, recipes: [], mends: [], starts: [] };
+  const here = mkdtempSync(join(tmpdir(), 'ask-words-')), said: string[] = [], rows: Record<string, unknown>[] = [], halt = new AbortController(), asked: StandIn['asked'] = { boxes: 0, programs: 0, askers: 0, questions: 0, recipes: [], mends: [], cuts: 0, starts: [] };
   mkdirSync(join(here, 'photos')); mkdirSync(join(here, 'shop/creative-gates/recipes'), { recursive: true });
   const names = ['mug.jpg', 'jar.jpg', ...Array.from({ length: Math.max(0, (over.photos ?? 2) - 2) }, (_, n) => `more-${(n + 1).toString()}.jpg`)].slice(0, over.photos ?? 2);
   names.forEach((name, n) => { writeFileSync(join(here, 'photos', name), drawn([40 + n * 20, 70, 170 - n * 15], over.by)); });
@@ -65,6 +66,12 @@ export function standIn(over: Partial<Omit<Hands, 'joined'>> & { readonly joined
     close: () => undefined,
   });
   const tools: MacTools = { cutOut: thing, imagine: darker, lacksCutter: () => false, close: () => undefined, cutout: (photo: Pixels) => Promise.resolve(coverOf(photo)) };
+  /** What a Python program reaches: the thing of a drawn photo, and of the kit all but words. */
+  const deskTools: DeskTools = {
+    name: 'drawn', close: () => undefined, find: () => Promise.reject(new Error('Not asked here.')),
+    more: async () => (await import('../askHarness/pyDeskToolsMore')).moreTools({ set: () => Promise.reject(new Error('No letters are here.')), close: () => undefined }),
+    cutout: ({ height, width }) => { asked.cuts += 1; const by = width / W; return Promise.resolve({ value: { box: [THING.left, THING.top, THING.right, THING.bottom].map((one) => Math.round(one * by)), sure: true, why: '' }, masks: [coverOf({ width, height })] }); },
+  };
   const fine = { see: 'x', ok: true };
   /** A writer that answers every wish with one line, and eyes that find nothing. */
   const asker: Asker = { asks: 2, trouble: () => null, cost: () => 'It cost 2 cents on your API key.', usd: () => 0.02, ask: (one: ModelAsk) => { asked.questions += 1; return Promise.resolve({ usd: 0.01, ms: 1, text: one.for === 'steer' ? '```js\nphoto.light(0.3)\n```' : JSON.stringify(one.page === WALK_PAGE ? { asked: [fine], stands: [], whole: [fine], first: fine } : { close: Array.from({ length: Number(/(\d+) close-up/u.exec(one.words)?.[1] ?? 0) }, () => fine) }) }); } };
@@ -75,7 +82,7 @@ export function standIn(over: Partial<Omit<Hands, 'joined'>> & { readonly joined
     here, said, rows, asked, halt,
     hands: {
       here, told: { say: (line) => { said.push(line); }, row: (row) => { rows.push(row as Record<string, unknown>); } }, terminal: null, signal: halt.signal,
-      openBox: () => { asked.boxes += 1; return Promise.resolve(box()); }, macTools: () => tools, today: () => '2026-12-31', savedWay: () => 'key', wayTrouble: () => null,
+      openBox: () => { asked.boxes += 1; return Promise.resolve(box()); }, macTools: () => tools, deskTools: () => deskTools, today: () => '2026-12-31', savedWay: () => 'key', wayTrouble: () => null,
       askerFor: () => { asked.askers += 1; return asker; },
       relayAsker: () => { asked.askers += 1; return asker; },
       openPage: () => undefined,

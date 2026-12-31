@@ -10,7 +10,9 @@ import { letters as bars } from '../ask/askKit.harness';
 import type { DeskTools } from '../pydesk/deskToolsPort';
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
+import { deskTools } from './pyDeskTools';
 import { moreTools } from './pyDeskToolsMore';
+import { DESK_TOOLS } from './pyDeskToolsName';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
@@ -39,6 +41,12 @@ inner, outer = cv2.erode(thing, np.ones((9, 9))) == 1, thing == 0
 import json
 def say(**facts): print(json.dumps(facts, default=float))
 `;
+
+it('has the name that the command line knows before it loads them: under another one it would give out old answers, or none', () => {
+  const all = deskTools(join(tmpdir(), 'no-masks'));
+  expect(all.name).toBe(DESK_TOOLS);
+  all.close();
+});
 
 describe.runIf(canTestDesk())('the tools behind cg', () => {
   let at = '', desk: PyDesk;
