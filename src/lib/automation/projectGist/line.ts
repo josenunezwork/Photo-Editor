@@ -2,6 +2,7 @@
 import { photosSheet } from '@/lib/automation/askSet/sheets';
 import type { SetAsk } from '@/lib/automation/askSet/types';
 import type { Pixels } from '@/lib/automation/askChain/types';
+import type { Front } from '@/lib/automation/programBox/programBox';
 import { toSeen } from '@/lib/automation/programBox/seenUnit';
 
 import type { Seen } from './eye';
@@ -9,13 +10,13 @@ import type { PhotoGist } from './facts';
 import type { GistGroup } from './groups';
 
 /** What a photo brings to the line of its group. */
-export interface Own { readonly file: string; readonly width: number; readonly height: number; /** Around the thing and all that touches it: left, top, right, bottom, in pixels of the small picture, as every place in a line. All of the photo where code found no thing. */ readonly box: readonly [number, number, number, number]; /** The same around its largest part alone, where several things stand apart from each other. */ readonly main: readonly [number, number, number, number]; readonly ground: string | null; readonly light: number }
+export interface Own { readonly file: string; readonly width: number; readonly height: number; /** Around the thing and all that touches it: left, top, right, bottom, in the unit of the front that the line is written in, as every place in it. All of the photo where code found no thing. */ readonly box: readonly [number, number, number, number]; /** The same around its largest part alone, where several things stand apart from each other. */ readonly main: readonly [number, number, number, number]; readonly ground: string | null; readonly light: number }
 
 const ROOM = 0.06;
 const hex = (color: readonly number[]): string => `#${color.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
 const ALL = { left: 0, top: 0, right: 1, bottom: 1 };
-export function ownOf({ facts, ground, height, light, name, thing, width }: PhotoGist): Own {
-  const around = ({ bottom, left, right, top }: typeof ALL): Own['box'] => { const more = Math.max((right - left) * width, (bottom - top) * height) * ROOM, [l, t, r, b] = toSeen([Math.max(0, left * width - more), Math.max(0, top * height - more), Math.min(width, right * width + more), Math.min(height, bottom * height + more)], { width, height }, 3) as [number, number, number, number]; return [Math.floor(l), Math.floor(t), Math.ceil(r), Math.ceil(b)]; }, box = around(facts?.box ?? ALL);
+export function ownOf({ facts, ground, height, light, name, thing, width }: PhotoGist, front: Front = 3): Own {
+  const around = ({ bottom, left, right, top }: typeof ALL): Own['box'] => { const more = Math.max((right - left) * width, (bottom - top) * height) * ROOM, [l, t, r, b] = toSeen([Math.max(0, left * width - more), Math.max(0, top * height - more), Math.min(width, right * width + more), Math.min(height, bottom * height + more)], { width, height }, front) as [number, number, number, number]; return [Math.floor(l), Math.floor(t), Math.ceil(r), Math.ceil(b)]; }, box = around(facts?.box ?? ALL);
   return { file: name, width, height, box, main: facts && thing && thing.pieces > 1 ? around(thing.main) : box, ground: ground && hex(ground.color), light: Math.round(light) };
 }
 /** The program as it runs on one photo. */
@@ -52,10 +53,14 @@ export function askLine(wish: string, seen: Pick<Seen, 'project' | 'same' | 'sta
     ].join('\n'),
   };
 }
-/** The program out of an answer; null when there is none, or when it names a photo or a number of its own. */
-export function lineIn(text: string): string | null {
+const NUMBER = String.raw`\s*-?\d+(?:\.\d+)?\s*`, POINT = String.raw`\s*\[${NUMBER},${NUMBER}\]\s*`;
+/** A box, an outline or a circle that somebody typed. Two numbers are a size, and what stays within 1 is a share or a curve. */
+const TYPED = new RegExp(String.raw`\[${NUMBER}(?:,${NUMBER}){3}\]|\[${POINT}(?:,${POINT}){2,}\]|\{\s*c[xy]\s*:[^{}]*\}`, 'gu');
+const namesAPlace = (line: string): boolean => (line.match(TYPED) ?? []).some((one) => (one.match(/\d+(?:\.\d+)?/gu) ?? []).some((value) => Number(value) > 1));
+/** The program out of an answer; null when there is none, or when it names a photo or a number of its own, and under front 4 also a place that was typed: it would be true of one photo only. */
+export function lineIn(text: string, front: Front = 3): string | null {
   const line = (/```(?:js|javascript)?\n([\s\S]*?)```/u.exec(text)?.[1] ?? '').trim();
-  return line && !/\bseen\(|\bfound\b|(?:readPicture|open)\(\s*['"`]/u.test(line) ? line : null;
+  return line && !/\bseen\(|\bfound\b|(?:readPicture|open)\(\s*['"`]/u.test(line) && !(front === 4 && namesAPlace(line)) ? line : null;
 }
 
 /** Middle and hardest of a group as the eye left it: of the photos that are in it. */

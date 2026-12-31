@@ -4,12 +4,14 @@ import { scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Talk } from '@/lib/automation/askDesk/talk';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { declaredIn, recipeFiles } from '@/lib/automation/lineRecipe/recipeFiles';
 import { EYE_PAGE } from '@/lib/automation/projectGist/eye';
 import { gistOf } from '@/lib/automation/projectGist/facts';
 import { GLANCE_PAGE } from '@/lib/automation/projectGist/glance';
 import { LINE_PAGE } from '@/lib/automation/projectGist/line';
 
 import { byGroups, type GroupKit } from './byGroups';
+import type { Tabled } from './factsTable';
 import { onceForAll, type OnceHands } from './onceForAll';
 import type { RunOne, SetEvent } from './types';
 
@@ -168,5 +170,29 @@ describe('the groups of a set, with its table and with fewer looks', () => {
     // The same again finds every verdict that was given, asks nothing, and still names the ones that nobody looked at.
     await byGroups(kit);
     expect([counts.pairs, passed.length]).toEqual([looked.length, 2 * (names.length - looked.length)]);
+  });
+
+  it('hands the front and the recipes to every line of a group, and what the programs declared to whoever asked', async () => {
+    const { hands, ran } = shop(), kept: (readonly string[])[] = [], fronts: unknown[] = [], one = hands.run;
+    const run: OnceHands['run'] = async (program, files, tools, desk, front) => {
+      const made = await one(program, files, tools, null), said = { kind: 'file', name: '~kept/~learned ground~1.json', bytes: new TextEncoder().encode('{"is":"value","value":"#e6dccb"}') } as const;
+      kept.push(desk?.names ?? []); fronts.push(front);
+      return { ...made, results: [...made.results, said] };
+    }, end = await go({ ...hands, run, front: 4, recipes: { files: recipeFiles({ brand: { colors: ['#112233'], fonts: [] } }), declaredIn } });
+    expect([new Set(fronts), new Set(kept.flat()), ran.length]).toEqual([new Set([4]), new Set(['~kept/~brand.json']), names.length]);
+    expect([states(end.rows), [...end.declared!.learned]]).toEqual([names.map(() => 'good'), [['ground', '#e6dccb']]]);
+  });
+
+  it('measures nothing again that the table of the set holds, and says which results only code has checked where a person chose that', async () => {
+    const { hands } = shop(), all = await go(hands), { asked, hands: few } = shop(), rows = new Map<string, Tabled>();
+    for (const name of names) { const photo = await few.load(name); rows.set(name, { row: { ...gistOf(name, photo, null), print: name, rim: null, isCut: false }, cover: null }); }
+    const load = vi.fn(few.load), whole = vi.fn((name: string) => Promise.resolve(rows.get(name)!)), cutout = vi.fn(), end = await go({ ...few, load, table: { whole }, onlyDoubted: true, work: { ...few.work, ports: { ...few.work.ports, cutout } } });
+    expect(all.onlyByCode).toBeUndefined();
+    expect(whole).toHaveBeenCalledTimes(names.length);
+    // Each photo is read once, for its own program, and nothing is cut out for the groups.
+    expect(load.mock.calls.length).toBe(names.length);
+    expect(end.onlyByCode!.length).toBeGreaterThan(0);
+    expect(end.say).toContain('nobody has looked at them');
+    expect(asked.filter((who) => who.startsWith('look')).length).toBeLessThan(names.length / 2);
   });
 });
