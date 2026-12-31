@@ -81,7 +81,7 @@ describe('the table of a set', () => {
   });
 
   it('tells the place of a thing just around it, as the shares beside it do', async () => {
-    const told = toldOf((await folder().run().whole('0.jpg'))!.row), { fail } = checkOf([{ ...told, ground: told.ground, kind: 'plain', shadow: null, colors: [] }], { margin: [0.2, 0.3] });
+    const told = toldOf((await folder().run().whole('0.jpg'))!.row), { fail } = checkOf([told], { margin: [0.2, 0.3] });
     // 20 of 90 are free below it, and 26 above.
     expect([told.box!.map((side) => Math.round(side * SIDE / (told.width / unitOf(told, 3)))), fail]).toEqual([[31, 26, 60, 70], []]);
   });
