@@ -43,3 +43,12 @@ by default: the new Ask stays off.
 
 **Open.** Taking a large thing away on uneven ground: the small model leaves a pale patch, and the look says so. With the larger model leading, both that were tried again were clean.
 Whether the larger model always leads for such wishes is not decided here.
+
+## Wishes about photos are written as lines (30 December, C5)
+
+The lead decided that the new Ask, which itself stays off by default, writes a wish about photos as a line of steps (`kit/photoChain.ts`, front version 2) and no longer with the page of commands.
+
+- **One switch:** `IN_LINES` in `program/programTask.ts`. False gives the page as before, to compare the two. In the bench it is `runRoad.ts --chain`.
+- **What goes out more than before:** where one photo is given, this Mac looks for what stands in it after the press on Ask. The small picture then goes to the same writer a second time, with a number on each thing, and a line for each: number, place, color. The card and the first text that is shown before say so. The masks stay on this Mac: the box reads them as files that only it knows (`askRoad/foundFirst.ts`).
+- **No new offer:** where the cut-out model is not on the Mac, nothing is numbered, for the photo's own edges are not sure enough. A cut-out offers the model as before. At the desk it is offered before the work, as before.
+- **Not in lines:** wishes about lists or layered files alone, and those about more than eight photos. They never went over the photo road.

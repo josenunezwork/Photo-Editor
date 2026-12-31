@@ -51,9 +51,11 @@ export interface ProgramTask {
   readonly answers?: readonly { readonly asked: string; readonly said: string }[];
   /** What stands in the one photo, a line for each number: the last of the pictures shows it (askRoad/foundFirst.ts). */
   readonly found?: string;
-  /** The guide for programs of one line. Off unless somebody compares the two. */
+  /** The guide for programs of one line. */
   readonly inLines?: boolean;
 }
+/** Whether a wish about photos is written as a line of steps in the new Ask. False: with the page of commands, to compare the two. */
+export const IN_LINES: boolean = false;
 
 /** Said with what the program made: before it counts, its writer looks at it with the eyes of the person. */
 const CHECK = [
