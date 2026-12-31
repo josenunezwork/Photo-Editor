@@ -107,10 +107,13 @@ export function buildGroupingReview(document: Document, selectedIds: readonly st
     const projected = projectLayerGrouping(document, plan, group);
     const afterPath = paths(projected);
     if (!sameFields(document, projected, ['layers', 'activeLayerId', 'revision'])) return failed;
+    const groupIsClipped = clippingBaseForLayer(projected.layers, id) !== null;
     const consequences: GroupingReview['consequences'][number][] = [];
     for (const layer of document.layers) {
       const after = projected.layers.find((entry) => entry.id === layer.id);
       if (!after || !sameFields(layer, after, ['parentId', 'clipToBelow', 'adjustmentScope'])) return failed;
+      // A clipped group took the clip of its layers, so they still show only on that base.
+      if (groupIsClipped && plan.rootIds.includes(layer.id)) continue;
       const beforeValue = relationship(document, layer), afterValue = relationship(projected, after);
       if (!sameFields(beforeValue, afterValue)) consequences.push({ id: layer.id, path: path(layer.id),
         before: describe(beforeValue, path, layer.type === 'adjustment', id),
