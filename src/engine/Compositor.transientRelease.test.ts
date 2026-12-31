@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { noteTextureBox, textureBox } from './carriedPixelBox';
 import { createDocument, type Document } from '@/model/Document';
 import { createLayerStyle, createRasterLayer, type Layer } from '@/model/Layer';
 
@@ -605,5 +606,19 @@ describe('Compositor.disposeLayerResource', () => {
     // The grid texture holds the old displacement, so it may not outlive the shadow that says where it is.
     expect([internals.liquifyTexture, internals.liquifyShadowData, internals.liquifyDirtyBounds]).toEqual([null, null, null]);
     compositor.dispose();
+  });
+});
+
+describe('a box carried with a texture', () => {
+  it('does not count again for a layer removed, brought back by Undo and painted on', () => {
+    const compositor = new Compositor(createMockWebGL2().canvas);
+    compositor.resources.ensureLayerTexture('photo', 40, 30);
+    const texture = compositor.resources.getTexture('photo')!;
+    compositor.bumpLayerSourceRevision('photo');
+    noteTextureBox(texture, { x: 1, y: 2, w: 3, h: 4 }, () => compositor.getSourceRevision('photo'));
+    compositor.disposeLayerResource('photo', true);
+    // Undo gives the layer its texture back, and a stroke raises its revision.
+    compositor.bumpLayerSourceRevision('photo');
+    expect(textureBox(texture)).toBeUndefined();
   });
 });

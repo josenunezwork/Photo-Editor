@@ -1,6 +1,7 @@
 import { colorManagementGLSL } from '@/engine/shaders/common';
 import { withCreativePartnerCaptureGlStateV1 } from './creativePartnerCaptureLease';
 import { discardStaleGlErrors, glBatchClean } from './glErrorPolicy';
+import { readPixelsThroughBuffer } from './readPixelsThroughBuffer';
 import type { Texture } from './texture';
 import { waitGpuFenceAsync } from './waitGpuFence';
 import { rememberedParameter } from './rememberedGlState';
@@ -759,7 +760,7 @@ export function createSubjectCutoutGpuRefiner(gl: WebGL2RenderingContext) {
           gl.readBuffer(gl.COLOR_ATTACHMENT0);
           gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
           for (const field of packFields) gl.pixelStorei(field, field === gl.PACK_ALIGNMENT ? 1 : 0);
-          gl.readPixels(0, 0, packedWidth, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+          readPixelsThroughBuffer(gl, 0, 0, packedWidth, height, gl.RGBA, gl.UNSIGNED_BYTE, raw);
           if (!glBatchClean(gl)) return null;
 
           if (rawStride === width) return raw;
