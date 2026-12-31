@@ -14,6 +14,31 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### The night to 31 December (2026-12-31)
+
+#### The command line (`npm run ask`)
+- The first word now says what to do. `look`, `line`, `guide`, `recipes`, `show`, `run`, `failed`, `keep`, `cards` and `review` ask no model, send nothing and cost nothing.
+- A wish now says what is sent and what it costs at most, and asks before anything goes out. Where nobody sits at a terminal it needs `--yes` with `--most DOLLARS`. Before, it was sent without a question.
+- `line` runs a line that you or your coding agent wrote, on one photo or a folder. The next line can go on from what it kept.
+- `run` puts a kept recipe over a whole folder with no model, in about 4 to 8 seconds a photo. Every photo comes out as good, to look at, or left, with the reason. "Good" means that code found nothing: nobody has looked.
+- `review` opens a page on your Mac to look through a run: photo and result side by side, doubts marked, a key for yes and one for no.
+- `cards` fills a layered file from a list, a card for each row in every size you ask for. The words stay text that you can change.
+- A wish takes up to 300 photos, not 8.
+- The same command typed again makes only what is missing, and `failed` names what did not come out, and why.
+- Results go into a new folder. One that holds other files is refused, and nothing in it is touched.
+- Not there yet: `mend`, `--mend` and `--keep-as`. The command says so and sends nothing.
+
+#### New Ask (off unless you turn it on), and wishes from the command line
+- A thing on a new background keeps the shadow it has in the photo where that can be told. Else it gets a new one, and the answer says which.
+- Hair and fur keep their strands on a new background, a bare arm keeps its own color, and the old background is gone from under a bag's handle. Very little loose hair still ends in a hard line.
+- Taking a thing away leaves the shadow of the thing beside it alone, and a mug or a bag goes with its handle. Where the ground could only be guessed, it says so and does not call it done.
+- A layered file saved by Photoshop comes back unchanged where nothing was asked, and words that Ask lays into one stay text.
+- Before a result reaches you, it is held against your wish: its shape, the number of pictures, and words that did not belong on the picture.
+- The large model now looks over every finished picture of a simple wish. By key such a wish is said to cost about 5 cents, not 4.
+- What was seen and not mended is told beside the result.
+- When the time for a hard wish runs out, you get what was saved, with a word that it is not finished.
+- Many versions from one layered file come as pictures. Ask for the layered files too if you want them.
+
 ### The night to 25 December (2026-12-25)
 
 #### Layers and light
