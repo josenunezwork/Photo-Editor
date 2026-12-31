@@ -20,7 +20,7 @@ import { isLaterBetter, type LaterBetter } from './better';
 import { isOnlyThere, trueFaults } from './trueFaults';
 import { placeOf, ruled, VIEW_EDGE } from './ruled';
 import { takenOver, type Standing } from './standing';
-import { bestOf, hasOnlySmall, isClose, type Tried, type Weighed } from './tries';
+import { bestOf, hasOnlySmall, isClose, weightOf, type Tried, type Weighed } from './tries';
 import { WayBack } from './wayBack';
 import { callsIn, roomFor, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
 import { Trail } from './trail';

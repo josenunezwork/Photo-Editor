@@ -1,7 +1,8 @@
 /**
  * Whether a small fault that an eye named is really there. A person who gets a red box on a good picture stops believing it, and each round
  * for nothing costs them half a minute. So a place counts when it is measured there (askLook/flaws.ts) or seen there from close by
- * (closeLook.ts); what neither finds is dropped. On 36 known faults the two together kept 33 to 35, and of 36 claims about clean places none to three.
+ * (closeLook.ts); what neither finds is dropped. Of 36 known faults the two together kept 35, all but one faint patch, and of 36
+ * claims about the same places in clean pictures they dropped 31.
  */
 import { flaws } from '@/lib/automation/askLook/flaws';
 import type { Doubt, Finished } from '@/lib/automation/askLook/look';
