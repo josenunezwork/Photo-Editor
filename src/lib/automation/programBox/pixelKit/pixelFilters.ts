@@ -378,10 +378,11 @@ function denoise(given: Picture, by: number | { readonly by?: number } = 0.5, ho
   const { first = 0.5 } = readNumberAndHow(by, how, 'by', [], DENOISE), much = inRange(first, 0, 1, 'denoise(picture, by)', '0.2 is gentle, 0.5 usual, 1 leaves smooth planes.'), picture = takePicture(given, DENOISE), { data, height, width } = picture;
   const out = new Uint8ClampedArray(data), many = width * height, square = squareOf(LOOKED + Math.round(LOOKED_MORE * much)), noise = 3 * (GRAIN_STEPS * much) ** 2;
   if (much === 0) return { ...picture, data: out };
-  // How much the colors differ within the square around each pixel: the mean of their squares less the square of their means.
-  const soften = softener(width, height), plane = new Float32Array(many), means = [0, 1, 2].map(() => new Uint16Array(many)), share = new Uint16Array(many);
-  const own = soften((y, line, from) => { for (let x = 0, at = y * width * 4; x < width; x += 1, at += 4) line[from + x] = data[at]! ** 2 + data[at + 1]! ** 2 + data[at + 2]! ** 2; }, square, new Float32Array(many));
-  for (let c = 0; c < 3; c += 1) { soften(channelOf(data, width, c), square, plane); const mean = means[c]!; for (let p = 0; p < many; p += 1) { const one = plane[p]!; own[p] = own[p]! - one * one; mean[p] = one * 256 + 0.5; } }
+  // How much the colors differ within the square around each pixel: the mean of their squares less the square of their means, each pixel counting by its cover, for a clear one has no color.
+  const soften = softener(width, height), plane = new Float32Array(many), means = [0, 1, 2].map(() => new Uint16Array(many)), share = new Uint16Array(many), cover = isSolid(data) ? null : soften(channelOf(data, width, 3), square, new Float32Array(many));
+  const own = soften((y, line, from) => { for (let x = 0, at = y * width * 4; x < width; x += 1, at += 4) line[from + x] = (data[at]! ** 2 + data[at + 1]! ** 2 + data[at + 2]! ** 2) * (cover ? data[at + 3]! : 1); }, square, new Float32Array(many));
+  if (cover) for (let p = 0; p < many; p += 1) own[p] = cover[p] ? own[p]! / cover[p]! : 0;
+  for (let c = 0; c < 3; c += 1) { soften((cover ? coveredOf : channelOf)(data, width, c), square, plane); const mean = means[c]!; for (let p = 0; p < many; p += 1) { const one = cover ? (cover[p] ? plane[p]! / cover[p]! : 0) : plane[p]!; own[p] = own[p]! - one * one; mean[p] = one * 256 + 0.5; } }
   // A square that differs no more than grain does becomes its mean; one with an edge in it keeps every pixel as it is.
   for (let p = 0; p < many; p += 1) { const spread = Math.max(0, own[p]!); own[p] = spread / (spread + noise); }
   // Each pixel lies in many squares, and takes the mean of what they say: so a square with an edge in it gives none of its mixed mean to the calm ones beside it.
