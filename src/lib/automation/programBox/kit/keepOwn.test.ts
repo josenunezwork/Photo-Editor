@@ -30,6 +30,12 @@ describe('what stays on a thing in a new color', () => {
     const isWick = (x: number, y: number): boolean => Math.abs(x - 160) < 8 && y > 60 && y < 160, named = mask((x, y) => Math.abs(x - 160) < 10 && y > 58 && y < 162);
     expect(keepOwn(photo((x, y) => (isWick(x, y) ? [176, 167, 148] : [232, 224, 204])), mask(inThing), named, { left: 151, top: 59, right: 170, bottom: 162 })).toEqual(named);
   });
+  it('ends at the edge where the wall mirrors in it, so that no color tells the two apart', () => {
+    const inBowl = (x: number, y: number): boolean => ((x - 160) / 100) ** 2 + ((y - 120) / 40) ** 2 < 1, drawn = (x: number, y: number): boolean => ((x - 160) / 104) ** 2 + ((y - 120) / 44) ** 2 < 1;
+    const made = keepOwn(photo((x, y) => (inBowl(x, y) ? [104, 98, 86] : [140, 132, 116])), mask(inThing), mask(drawn), { left: 56, top: 76, right: 265, bottom: 165 });
+    expect(shareOf(made, (x, y) => ((x - 160) / 97) ** 2 + ((y - 120) / 37) ** 2 < 1)).toBeGreaterThan(0.99);
+    expect(shareOf(made, (x, y) => drawn(x, y) && Math.abs(x - 160) < 60 && Math.abs(y - 120) > 41)).toBeLessThan(0.1);
+  });
   it('is told by its hue alone, in light and in shade, though the color was named only roughly', () => {
     const inCloth = (x: number, y: number): boolean => x + y > 300 && x < 270, made = keepHues(photo((x, y) => (inCloth(x, y) ? BEIGE : GREEN)), mask(inThing), box, [[200, 183, 154]])!;
     expect(shareOf(made, (x, y) => inThing(x, y) && x + y > 306 && x < 264)).toBeGreaterThan(0.98);
@@ -59,4 +65,12 @@ it('gives the thing back what only has the glow of the wood beside it, and keeps
   const kept = keepHues({ width: W, height: H, data, left: 0, top: 0 }, thing, { left: 0, top: 0, right: W, bottom: H }, [[200, 170, 130]])!, row = (x: number): number => kept[100 * W + x]!;
   expect([row(140), row(145), row(147)]).toEqual([0, 0, 0]);
   expect([row(153), row(200)]).toEqual([255, 255]);
+});
+it('gives the thing its own arm back in the sun, pale as the wall that was named, and a throw the rim that the thing shines on', () => {
+  const W = 300, H = 200, data = new Uint8ClampedArray(W * H * 4).fill(255), thing = new Uint8Array(W * H).fill(255), GREEN = [118, 124, 100], SUN = [214, 214, 204], THROW = [226, 214, 196];
+  // On the left the green cloth runs out into the sun, over sixty pixels; on the right lies a throw with an edge, greenish along it.
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { const sun = Math.max(0, Math.min(1, (70 - x) / 60)), shine = x >= 200 ? 0.5 * Math.max(0, 1 - (x - 200) / 12) : 0; data.set((x >= 200 ? THROW.map((one, c) => one + ([206, 210, 186][c]! - one) * shine) : GREEN.map((one, c) => one + (SUN[c]! - one) * sun)).map(Math.round), (y * W + x) * 4); }
+  const kept = keepHues({ width: W, height: H, data, left: 0, top: 0 }, thing, { left: 0, top: 0, right: W, bottom: H }, [[226, 214, 196], [232, 228, 222]])!, row = (x: number): number => kept[100 * W + x]!;
+  expect([row(5), row(40), row(120), row(190)]).toEqual([0, 0, 0, 0]);
+  expect([row(204), row(210), row(280)]).toEqual([255, 255, 255]);
 });
