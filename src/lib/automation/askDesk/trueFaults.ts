@@ -28,15 +28,15 @@ export async function trueFaults({ doubts, eye, one, wish }: Asked): Promise<{ r
   if (!small.length) return { doubts, answered: [], usd: 0 };
   const { before, carried, now } = one, beside = before && before.width === now.width && before.height === now.height ? before : null, { read, said } = closeAsk(wish, small.map(({ place, why }) => ({ before: beside ?? carried ?? null, isCarried: beside === null, now, box: place!.box, why })));
   const asked = eye(CLOSE_PAGE, said, 'large'), found = beside ? measured(beside, now) : [], isMeasured = (box: Box): boolean => found.some((flaw) => flaw.sure >= MEASURED && isNear(flaw.box, box)), got = await asked, seen = read(got.text);
-  const answered = new Map<Doubt, string>(), called = new Map<Doubt, string>();
+  const answered = new Map<Doubt, string>(), called = new Map<Doubt, Doubt>();
   for (const [n, doubt] of small.entries()) {
-    const { is = '', isThere, shows = '', stays } = seen[n] ?? {}, { box } = doubt.place!;
+    const { is = '', isThere, isUndone = false, shows = '', stays } = seen[n] ?? {}, { box } = doubt.place!;
     if (stays && beside && staysAsItWas(beside, now, box, stays)) answered.set(doubt, AS_IT_WAS);
     // Whoever takes a remark back says what is there instead; without that it stands.
     else if (isThere === false) { if (shows && !isMeasured(box)) answered.set(doubt, shows); }
-    else if (is) called.set(doubt, is);
+    else if (is || isUndone) called.set(doubt, { ...doubt, why: is || doubt.why, ...(isUndone ? { isMissed: true as const } : {}) });
   }
-  return { doubts: doubts.flatMap((doubt) => (answered.has(doubt) ? [] : called.has(doubt) ? [{ ...doubt, why: called.get(doubt)! }] : [doubt])), answered: [...answered].map(([{ why }, instead]) => ({ why, instead })), usd: got.usd };
+  return { doubts: doubts.flatMap((doubt) => (answered.has(doubt) ? [] : [called.get(doubt) ?? doubt])), answered: [...answered].map(([{ why }, instead]) => ({ why, instead })), usd: got.usd };
 }
 /** A measure that breaks says nothing; the look is still there. */
 function measured(before: Pixels, now: Pixels): ReturnType<typeof flaws> { try { return flaws(before, now); } catch { return []; } }
