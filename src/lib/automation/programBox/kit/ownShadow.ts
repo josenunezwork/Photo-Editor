@@ -39,9 +39,6 @@ const OTHER = 0.12;
 /** So near to the thing, as a share of the reach, another thing counts. */
 const CLOSE = 0.3;
 
-/** A thing's shadow lies close to it; where more than this share of it lies apart, it is the shade of the wall or the room. */
-const WALL = 0.35;
-const ON_WALL = 'the shade in this photo spreads over the wall or floor, and on an even ground it would be a gray smudge';
 const BUSY = 'the ground of this photo is not plain, so its shadow cannot be told apart from it';
 const NONE = 'no shadow of it is to be seen in this photo';
 const BESIDE = 'something else lies right beside it, so its shadow cannot be told apart';
@@ -100,7 +97,7 @@ function shadowIn({ by, dark: raw, h, isOpen, left, many, thing, tint, top, w }:
   const uneven = smooth.slice();
   for (let c = 0; c < count; c += 1) if (isOpen[c] && steps[c]! <= 2) { const x = c % w, y = (c - x) / w; let sum = 0, n = 0; for (let v = Math.max(0, y - ALONG); v <= Math.min(h - 1, y + ALONG); v += 1) for (let u = Math.max(0, x - ALONG); u <= Math.min(w - 1, x + ALONG); u += 1) { const q = v * w + u; if (steps[q] === steps[c]) { sum += uneven[q]! * many[q]!; n += many[q]!; } } smooth[c] = sum / n; }
   const isShade = Uint8Array.from(smooth, (one, c) => Number(isOpen[c] === 1 && one > starts && steps[c]! <= reach && tint[c]! < TINT + rough * 2 + one * DEEP_TINT)), own = new Uint8Array(count), apart = Math.max(3, Math.round(APART * Math.max(w, h)));
-  let taken = 0, farDeep = 0, spread = 0;
+  let taken = 0, farDeep = 0;
   for (let from = 0; from < count; from += 1) {
     if (isShade[from] !== 1) continue;
     const all = [from]; let most = 0, touches = 0, steep = 0, below = 0;
@@ -113,7 +110,7 @@ function shadowIn({ by, dark: raw, h, isOpen, left, many, thing, tint, top, w }:
       for (const q of [x > 0 ? c - 1 : -1, x < w - 1 ? c + 1 : -1, c - w, c + w]) if (q >= 0 && q < count && isShade[q] === 1) { isShade[q] = 2; all.push(q); }
     }
     if (all.length < LEAST_CELLS || most < Math.max(LEAST, starts) || (!touches && (most < LEAST * 2 || below < all.length * BELOW || steep > most * STEEP))) continue;
-    for (const c of all) { own[c] = 1; if (steps[c]! > apart) { spread += 1; if (smooth[c]! > DEEP) farDeep += 1; } }
+    for (const c of all) { own[c] = 1; if (steps[c]! > apart && smooth[c]! > DEEP) farDeep += 1; }
     taken += all.length;
   }
   // What is no shadow close to it: another thing, a floor line, a print.
@@ -121,7 +118,6 @@ function shadowIn({ by, dark: raw, h, isOpen, left, many, thing, tint, top, w }:
   for (let c = 0; c < count; c += 1) if (isOpen[c] && steps[c]! > 1 && steps[c]! <= reach * CLOSE) { open += 1; if (!own[c] && (Math.abs(smooth[c]!) > starts * 2 || tint[c]! > TINT * 2 + rough * 2)) other += 1; }
   if (other > open * OTHER || farDeep > taken * FEW) return { why: BESIDE };
   if (!taken) return { why: NONE };
-  if (spread > taken * WALL) return { why: ON_WALL };
   // Its soft end goes on past what is surely dark; there the ground is what lies around it, for the field may miss a little of its light.
   const around = stepsTo((c) => own[c] === 1, w, h, Math.round(ENDS * Math.max(w, h)) + 1), end = Math.round(ENDS * Math.max(w, h)), base = smooth.slice(), isKnown = new Uint8Array(count);
   for (let c = 0; c < count; c += 1) { if (isOpen[c] && around[c]! > end && Math.abs(smooth[c]!) < starts * 2) isKnown[c] = 1; else base[c] = 0; }
