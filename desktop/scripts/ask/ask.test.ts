@@ -55,6 +55,17 @@ it('stays with a plan that is used up or signed out: it asks once, sends nothing
   expect(send).not.toHaveBeenCalled();
 });
 
+it('goes on asking the usual model when the plan has no more of the strongest, and never asks that one by key', async () => {
+  const plan = planAsker(desk), send = vi.fn<KeyDeps['fetch']>();
+  fakeClaude({ is_error: true, terminal_reason: 'api_error', result: 'You’ve hit your limit · resets 3pm' });
+  await expect(plan.ask(question('lead'), never)).rejects.toMatchObject({ why: 'plan-used-up' });
+  expect(plan.trouble()).toBeNull();
+  fakeClaude({ is_error: false, result: 'fine' });
+  expect(await plan.ask(question('large'), never)).toMatchObject({ text: 'fine' });
+  await expect(keyAsker(KEY, 1, depsWith(send), desk).ask(question('lead'), never)).rejects.toThrow();
+  expect(send).not.toHaveBeenCalled();
+});
+
 it('never costs more than was said, whoever asks: one purse for the writer and for the looks', async () => {
   // Each answer costs all that was set aside for it.
   const sent: number[] = [], send = vi.fn<KeyDeps['fetch']>((_to, init) => { const { max_tokens: out, model } = JSON.parse(init!.body as string) as { max_tokens: number; model: string }; sent.push(out * (model.includes('sonnet') ? 10 : 0.5) / 1e6); return Promise.resolve(answer({ output_tokens: out })); });

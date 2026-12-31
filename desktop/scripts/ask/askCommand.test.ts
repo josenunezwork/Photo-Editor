@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
-import type { ModelAsk } from '@/lib/automation/askChain/types';
+import { NoAnswer, type ModelAsk } from '@/lib/automation/askChain/types';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
 import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import { lineRecipeText } from '@/lib/automation/lineRecipe/lineRecipe';
@@ -154,6 +154,18 @@ it('a wish in front 4: the price first, then the guide, the size and the box of 
   const written = asks.filter((one) => one.for === 'steer');
   expect(written.map(({ page, pictures }) => [page, pictures[0]!.width])).toEqual(([3, 4] as const).map((front) => [chainPage(kitPage(), front), seenEdge(front)]));
   expect([asked.starts.slice(0, 1), asked.starts.slice(-1), runOf(here, WISH.out).asked.front]).toEqual([[{ front: 3 }], [{ front: 4, desk: false }], 4]);
+});
+
+it('a hard wish on the plan is written by the strongest model, which the question says before; an easy one and any by key as ever; and without it the usual one writes, which is told', async () => {
+  const hard = 'Take the sticker off the mug', other = 'A bit brighter';
+  for (const [way, wish, isGone, who] of [['plan', hard, false, ['lead']], ['plan', hard, true, ['lead', 'large']], ['plan', other, false, ['large']], ['key', hard, false, ['large']]] as const) {
+    const wrote: string[] = [], questions: string[] = [], { hands, said: told } = fresh(), asker = hands.askerFor(way, 1, '');
+    await askWish({ ...WISH, wish, way }, { ...hands, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve('y'); } }, askerFor: () => ({ ...asker, ask: (one: ModelAsk, signal: AbortSignal) => {
+      if (one.for === 'steer') wrote.push(one.model);
+      return one.model === 'lead' && isGone ? Promise.reject(Object.assign(new NoAnswer('no'), { why: 'plan-used-up' })) : asker.ask(one, signal);
+    } }) });
+    expect([way, wish, wrote.slice(0, who.length), new Set(wrote.slice(who.length - 1)).size, questions[0]!.includes('Claude Opus'), told.some((one) => /no Claude Opus left.*Claude Sonnet went on/u.test(one))]).toEqual([way, wish, who, 1, who[0] === 'lead', isGone]);
+  }
 });
 
 it('a shape in a kept recipe of front 4 is counted on the usual photo of the folder, also for one that is made later', async () => {

@@ -63,6 +63,9 @@ export interface DeskTask extends DeskJob {
   readonly onStands?: (stands: Omit<Weighed, 'memory'> & { /** What stands on the desk with it, for the next wish. */ readonly left: () => DeskLeft }) => void;
   /** Milliseconds in which a person was asked something: that is no time of the work. */
   readonly waited?: () => number;
+  /** Who goes on with all that was said when `model` cannot be had, as when a plan has no more of it. `onInstead` hears why. */
+  readonly instead?: DeskModel;
+  readonly onInstead?: (error: unknown) => void;
   /** Who goes on at the same desk once the first one is stuck: the same faults came back twice, or it gave up. */
   readonly stronger?: DeskModel;
   /** `stronger` goes on at the first sign (trail.ts), when an advisor would be asked, and not only later. */
@@ -453,11 +456,11 @@ export async function takeDesk(given: DeskTask): Promise<DeskEnd> {
   } finally { clock.end(); }
 }
 async function leadDesk(task: DeskTask, onDesk: (desk: AtDesk) => void): Promise<DeskEnd> {
-  const { advisor, model, onTurn, page, signal, talk } = task;
+  const { advisor, onInstead, onTurn, page, signal, talk } = task;
   const freshEye: DeskTask['freshEye'] = async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: textIn(blocks), usd }; };
   const desk = await atDesk({ freshEye, ...task, mostShown: task.mostShown ?? talk.mostShown });
   onDesk(desk);
-  let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0, failed = 0, wasHeard = false, asked = model, advices = 0, { stronger } = task, /** What the first one had before somebody else took over from it. */ whole: readonly Turn[] | null = null;
+  let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0, failed = 0, wasHeard = false, { instead, model, stronger } = task, asked = model, advices = 0, /** What the first one had before somebody else took over from it. */ whole: readonly Turn[] | null = null;
   const tools = [...deskTools(task.front), ...(advisor?.isAsked ? [ADVISE_TOOL] : []), ...(task.beside?.tools ?? [])], mayAdvise = (): boolean => advisor !== undefined && advices < MOST_ADVICE && !desk.isLast();
   /** What the larger one says, for whoever goes on; nothing when it cannot be had, for the work goes on without it. */
   const advice = async (sign: Standing['sign'], question = ''): Promise<string> => {
@@ -483,6 +486,7 @@ async function leadDesk(task: DeskTask, onDesk: (desk: AtDesk) => void): Promise
       if (isPassing(error) && failed < 1 && !desk.isLast()) { failed += 1; await pause(error instanceof NotSent ? error.afterMs : BEAT, signal); continue; }
       // The stronger one cannot be had: the first one goes on.
       if (isHelped) { stronger = undefined; failed = 0; if (whole) { turns = whole; whole = null; } continue; }
+      if (instead) { model = instead; instead = undefined; failed = 0; onInstead?.(error); continue; }
       const best = desk.best();
       if (!best) throw error;
       return best;

@@ -11,6 +11,7 @@ import { photos, run as runInKit } from '@/lib/automation/askRoad/kitRun.harness
 import { writerPage } from '@/lib/automation/program/writerPage';
 import { KEPT } from '@/lib/automation/programBox/keptNames';
 import type { ProgramBoxJob } from '@/lib/automation/programBox/programBoxRun';
+import { WriterError } from '@/lib/automation/program/writeProgram';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { createBlankDocument, type Document } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
@@ -18,7 +19,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 
-const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], folders: [] as (readonly string[])[], eyes: null as unknown, desk: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], /** Wishes are written as lines. */ inLines: false, /** The one that the app speaks, and what the box was told of each program. */ front: 3 as 3 | 4, ran: [] as (readonly [program: string, front: unknown])[], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
+const fake = vi.hoisted(() => ({ /** Whose sign-in or key writes; which model each program was asked of; and what stops one. */ writer: 'claude', who: [] as string[], stops: null as ((who: string) => Error | null) | null, can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], folders: [] as (readonly string[])[], eyes: null as unknown, desk: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], /** Wishes are written as lines. */ inLines: false, /** The one that the app speaks, and what the box was told of each program. */ front: 3 as 3 | 4, ran: [] as (readonly [program: string, front: unknown])[], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
 vi.mock('@/ui/canvas/cutout-finder/subjectObjectFinder', () => ({ isSubjectObjectModelOnDevice: () => Promise.resolve(fake.isHere) }));
 vi.mock('@/lib/automation/program/programTask', async original => ({ ...await original<object>(), get IN_LINES() { return fake.inLines; } }));
 vi.mock('@/lib/automation/program/askFront', () => ({ get ASK_FRONT() { return fake.front; } }));
@@ -27,9 +28,9 @@ vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: a
 vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, engine: { status: () => Promise.resolve({ ok: true, value: { state: fake.engine } }), setup: () => Promise.resolve({ ok: true, value: { pictures: { chosen: fake.chosen } } }) }, models: { status: () => Promise.resolve({ ok: true, value: { available: [] } }) } }) }; });
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Promise.resolve(fake.can), engineAsk: (one: ModelAsk) => ((one.for === 'desk' ? fake.desk : fake.eyes) as (one: unknown) => unknown)(one), enginePaint: (one: unknown) => (fake.paint as (one: unknown) => unknown)(one) }));
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
-  ...await original<object>(), programWriters: () => Promise.resolve([{ id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]),
+  ...await original<object>(), programWriters: () => Promise.resolve([{ id: fake.writer, label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' }]),
   consentToWrite: (_writer: unknown, _document: string, look: unknown) => { fake.turns.push(look); return {}; },
-  askConnected: () => (prompt: string) => { fake.sent.push(prompt); return Promise.resolve(`\`\`\`js\n${fake.says.shift() ?? ''}\n\`\`\``); },
+  askConnected: () => (prompt: string, _pictures: unknown, _signal: unknown, who = 'small') => { fake.sent.push(prompt); fake.who.push(who); const why = fake.stops?.(who); if (why) return Promise.reject(why); return Promise.resolve(`\`\`\`js\n${fake.says.shift() ?? ''}\n\`\`\``); },
 }));
 /** Draws a dark spot and leaves the rest, and pays for it as the real one does. */
 vi.mock('@/lib/automation/askRoad/imagine', () => ({ imagine: (async ({ photo, words }, ports, signal) => {
@@ -68,7 +69,7 @@ async function begun(files: readonly File[] | null, pictures = true, words = 'Ta
 }
 
 beforeEach(() => {
-  Object.assign(fake, { inLines: false, front: 3, ran: [], can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], folders: [], eyes: eyes(false), /** An engine that knows no desk. */ desk: () => Promise.reject(new NoAnswer('This is no question.')), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
+  Object.assign(fake, { writer: 'claude', who: [], stops: null, inLines: false, front: 3, ran: [], can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], folders: [], eyes: eyes(false), /** An engine that knows no desk. */ desk: () => Promise.reject(new NoAnswer('This is no question.')), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
   resetCutoutFinderPromptForTests();
   setLacksHands(() => Promise.resolve({ offer: () => ({ words: 'offer', aboutUsd: 0, mostUsd: 0, gets: '', offer: { yes: 'Yes', no: 'No' } }), bring: () => { fake.fetched += 1; fake.isHere = true; return Promise.resolve(null); } }));
   events.length = 0;
@@ -590,6 +591,48 @@ it('does what is hard step by step over the same door: the card names the most o
 it('leaves a layered file and the list that fills it to one program: at the desk its many files would be lost', async () => {
   const port = {} as Parameters<typeof photoWay>[3], files = ['card.psd', 'prices.csv', 'mug.jpg'].map((name) => new File(['x'], name));
   await expect(photoWay(files, null, false, port, new AbortController().signal)).resolves.toBeNull();
+});
+
+const LIGHTER = "const photo = await readPicture('a.jpg'); for (let p = 0; p < photo.data.length; p += 4) photo.data[p] = 9; savePicture(photo, 'a-new.jpg'); answer({say: 'Done.'});", BROKEN = 'nothing.is.here();', HARD = 'Take the hand away', EASY = 'A bit brighter';
+it.each([
+  ['a hard wish on the plan', 'claude', HARD, [LIGHTER], ['large']], ['an easy one on the plan', 'claude', EASY, [LIGHTER], ['small']],
+  ['a hard one whose first two programs broke, on the plan', 'claude', HARD, [BROKEN, BROKEN, LIGHTER], ['large', 'large', 'large']], ['an easy one that broke twice, on the plan', 'claude', EASY, [BROKEN, BROKEN, LIGHTER], ['small', 'small', 'large']],
+  ['a hard one by key', 'claude-key', HARD, [LIGHTER], ['small']], ['an easy one by key', 'claude-key', EASY, [LIGHTER], ['small']],
+])('who writes %s', async (_what, writer, words, says, who) => {
+  Object.assign(fake, { writer, says: [...says] });
+  await begun([file('a.jpg')], true, words);
+  await until('done');
+  expect([of('done')[0]!.how, fake.who]).toEqual(['finished', who]);
+  expect(of('did')[0]!.lines.join(' ')).not.toMatch(/went on with this/u);
+});
+it('goes on with the usual model when the plan has no more of the strongest, and says so; with nothing left at all it ends as ever', async () => {
+  Object.assign(fake, { says: [BROKEN, LIGHTER], stops: (who: string) => (who === 'large' ? new WriterError('plan-used-up') : null) });
+  await begun([file('a.jpg')], true, HARD);
+  await until('done');
+  expect([of('done')[0]!.how, fake.who]).toEqual(['finished', ['large', 'small', 'small']]);
+  expect(of('did')[0]!.lines.join(' ')).toMatch(/no Claude Opus left for now\. It starts again.*Claude Sonnet went on/u);
+  Object.assign(fake, { who: [], stops: () => new WriterError('plan-used-up') });
+  events.length = 0;
+  await begun([file('a.jpg')], true, HARD);
+  await until('done');
+  expect([of('done')[0]!.how, of('did'), fake.who]).toEqual(['gave up', [], ['large', 'small']]);
+});
+it('leads at the desk by the same rule, and says before what of the plan that takes', async () => {
+  const RUN = '{"tool": "run", "look": [{"of": "result"}]}\n```js\nconst photo = await readPicture("a.jpg"); for (let p = 0; p < 4000; p += 4) photo.data[p] = 0; keep("result", photo);\n```', END = '{"tool": "finish", "pictures": [{"kept": "result", "as": "a.jpg"}], "say": "The hand is gone."}';
+  for (const [isGone, who] of [[false, ['lead', 'lead']], [true, ['lead', 'large', 'large']]] as const) {
+    const says = [RUN, END], led: string[] = [];
+    Object.assign(fake, { can: { ask: true, paint: true, say: '', asks: 3 }, desk: (one: ModelAsk) => {
+      if (!one.words.startsWith('## What is asked')) return Promise.resolve({ usd: 0, ms: 1, text: '{"asked": [{"see": "x", "ok": true}], "faults": []}' });
+      led.push(one.model);
+      return isGone && one.model === 'lead' ? Promise.reject(new NoAnswer('Your Claude plan is used up. It starts again at 14:00.')) : Promise.resolve({ usd: 0, ms: 1, text: says.shift()! });
+    } });
+    events.length = 0;
+    expect(await begun([file('a.jpg')], true, HARD)).toMatch(/Claude Opus leads[\s\S]*uses more of your plan/u);
+    await until('done');
+    expect([of('done')[0]!.how, led, fake.sent.length, of('did')[0]!.lines.join(' ').includes('no Claude Opus left for now. It starts again at 14:00. Claude Sonnet went on')]).toEqual(['finished', who, 0, isGone]);
+  }
+  fake.writer = 'claude-key';
+  expect(await begun([file('a.jpg')], true, HARD)).not.toContain('Claude Opus');
 });
 
 /** The finder sees one thing of 30 by 30 pixels. */

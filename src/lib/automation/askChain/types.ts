@@ -27,7 +27,7 @@ export const CHANGES_EDGE = 1480;
 export const MOST_DESK_PICTURES = 36, MOST_DESK_WORDS = 120_000;
 /** Of two questions only the page is the same, never the pictures. The `claude` command keeps all of both for the next one, at a quarter more; with a page of fewer characters than this nothing of it is ever read again. */
 export const PAGE_WORTH_KEEPING = 4000;
-export interface ModelAsk { readonly for: AskFor; /** At the desk: one look at what was made, no step of whoever leads. It is asked to think as little as every other look. */ readonly isLook?: true; /** `lead`: whoever works at the desk (askDesk/takeDesk.ts); nothing else is asked of it. */ readonly model: 'small' | 'large' | 'lead'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
+export interface ModelAsk { readonly for: AskFor; /** At the desk: one look at what was made, no step of whoever leads. It is asked to think as little as every other look. */ readonly isLook?: true; /** `lead`: whoever works at the desk (askDesk/takeDesk.ts), and on the command line the writer of a hard wish; nothing else is asked of it, and nothing with a key. */ readonly model: 'small' | 'large' | 'lead'; readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] }
 export interface ModelAnswer { readonly text: string; readonly usd: number; readonly ms: number }
 
 /** No answer can come for now: the credit is used up, the key is refused, the net is gone. What was done is kept. */
