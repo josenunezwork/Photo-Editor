@@ -5,21 +5,22 @@
 
 /**
  * How a place is counted. 3 or 4: on the photo as a writer of that front sees it, its longer side at most 640 or 1000, a smaller photo as it is.
- * 'own': in the picture's own pixels, as at the desk, where a ruler shows them.
+ * 'own': in the picture's own pixels, as at the desk, where a ruler shows them. 'recipe 3' and 'recipe 4': as 3 and 4, but a smaller photo counts as
+ * if it were shown that large, so that a place and a length of a kept recipe are the same share of every photo it runs on.
  */
-export type CountedAs = 3 | 4 | 'own';
+export type CountedAs = 3 | 4 | 'own' | 'recipe 3' | 'recipe 4';
 interface Size { readonly width: number; readonly height: number }
 interface Sides { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
 type Place = Sides | readonly number[];
 
-const EDGES = { 3: 640, 4: 1000 } as const;
+const EDGES = { 3: 640, 4: 1000, 'recipe 3': 640, 'recipe 4': 1000 } as const;
 /** The longer side of a whole photo as a writer of this front is shown it. */
-export const seenEdge = (front: Exclude<CountedAs, 'own'>): number => EDGES[front];
+export const seenEdge = (front: 3 | 4): number => EDGES[front];
 
-/** How many pixels of the photo one of the unit is: never under 1, for a photo under the edge is its own unit. Own pixels need no size. */
+/** How many pixels of the photo one of the unit is: never under 1, for a photo under the edge is its own unit, unless a recipe runs. Own pixels need no size. */
 export function unitOf(size: Size, counted: CountedAs): number;
 export function unitOf(size: null, counted: 'own'): number;
-export function unitOf(size: Size | null, counted: CountedAs): number { return counted === 'own' ? 1 : Math.max(1, Math.max(size!.width, size!.height) / EDGES[counted]); }
+export function unitOf(size: Size | null, counted: CountedAs): number { if (counted === 'own') return 1; const by = Math.max(size!.width, size!.height) / EDGES[counted]; return typeof counted === 'string' ? by : Math.max(1, by); }
 
 const isList = (place: Place): place is readonly number[] => Array.isArray(place);
 const listOf = (place: Place): readonly number[] => (isList(place) ? place : [place.left, place.top, place.right, place.bottom]);

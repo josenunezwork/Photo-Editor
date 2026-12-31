@@ -6,6 +6,7 @@
 import type { SetFacts } from '@/lib/automation/askSet/types';
 import { FRONT } from '@/lib/automation/programBox/kit/lineFront';
 import { knobsOf, lineRecipeName, recipeFunction, type Knobs } from '@/lib/automation/programBox/lineRecipeRules';
+import { FRONTS } from '@/lib/automation/programBox/programBox';
 import type { PhotoGist, ThingGist } from '@/lib/automation/projectGist/facts';
 import { lineIn } from '@/lib/automation/projectGist/line';
 import { APP_NAME } from '@/lib/brand';
@@ -109,7 +110,7 @@ export function readLineRecipe(text: string): LineRecipe {
   if (!hasOnly(file, 'is', 'version', 'name', 'front', 'takes', 'program', 'knobs', 'needs', 'wrote', 'on', 'did')) broken('its fields');
   const { did, front, knobs, name, needs, on, program, takes, wrote } = file, counts = (isRecord(did) ? [did.ran, did.good, did.check, did.left] : []) as readonly number[];
   if (!Number.isInteger(front) || (front as number) < 1) broken('front');
-  if ((front as number) > FRONT.version) throw new Error('This recipe was written for a newer version of the app, and nothing of it is used here: update the app to run it.');
+  if ((front as number) > Math.max(...FRONTS)) throw new Error('This recipe was written for a newer version of the app, and nothing of it is used here: update the app to run it.');
   if (takes !== 'photo') broken('takes');
   if (!isRecord(knobs)) broken('knobs');
   if (!Array.isArray(needs) || new Set(needs).size !== needs.length || !needs.every((need) => NEEDS.includes(need as RecipeNeed))) broken('needs');

@@ -15,7 +15,9 @@ import type { SECOND } from './lineNames';
 import type { Circle, Outline, Place, Share } from './linePieces';
 import type { Mask } from './maskOf';
 import type { areas, change, cut, measure } from './ownPlaces';
+import type { PhotoOfSet, PhotoSet } from './photoSet';
 import type { fill, Picture, resize } from './pictures';
+import type { RecipeNames } from './recipeNames';
 
 export const FRONT = { version: 3, isFrozen: true } as const;
 
@@ -175,6 +177,8 @@ export interface Trial<L> {
   scale(times: number): L;
   /** The thing elsewhere in its photo, in pixels as seen: to the right and down, below 0 to the left and up; refused before more than one kind of ground. (libmatch) */
   move(right: number, down?: number): L;
+  /** Glass or clear plastic: `clear` is the place around that part alone, and the new ground shows through it. (rims) */
+  ground(what: string | ColorRule | Picture | L, how?: GroundHow & { readonly clear?: Where<L> | readonly Where<L>[] }): L;
   /** With another surface. (libmatch) */
   color(color: string | ColorRule, how?: { readonly keep?: Keep<L>; readonly finish?: FinishOf }): L;
   /** The where-words of a mask, counted as the line counts: its rim fades out over so much; it is evened over so much; holes that are flaws are closed; only its largest piece, or so many; without what is thinner than that; only the letters and fine lines in it, none wider than that. */
@@ -211,12 +215,14 @@ export interface DataNames {
   /** The deep floor: plain functions on pictures and masks, each counting the pixels of what it is given. */ readonly px: PixelKit;
   /** Paints what the words say, for money; only where the app's tools stand behind the box. */ readonly imagine?: (photo: Picture, words: string, how?: { readonly at?: unknown; readonly keep?: unknown; readonly see?: unknown }) => Promise<Picture>;
 }
+/** What outlives a program under front 4: a line that is noted under a name, what a person kept of such lines, and what the project and its brand say, where whoever runs the box handed them in. */
+export interface LastingNames { readonly recipe: RecipeNames['recipe']; readonly recipes: RecipeNames['recipes']; readonly project?: RecipeNames['project']; readonly brand?: RecipeNames['brand'] }
 /** All that a program of front 4 finds in scope. An older name is not among it: it only says how it is spelled now (lineNames.ts). */
-export type Scope4<L> = Omit<Names<L>, 'readPicture'> & TrialNames<L> & DataNames;
+export type Scope4<L> = Omit<Names<L>, 'photos' | 'readPicture'> & { /** All of them, as a list and as one set (photoSet.ts). */ readonly photos: PhotoSet<L & PhotoOfSet> } & TrialNames<L> & DataNames & LastingNames;
 /** A list of every name of `T`: the compiler refuses one that `T` has not, and says in `lacks` which one is missing. */
 const everyName = <T>() => <const N extends readonly (keyof T)[]>(names: N & ([Exclude<keyof T, N[number]>] extends [never] ? unknown : { readonly lacks: Exclude<keyof T, N[number]> })): N => names;
 /** The one list of what is bound under front 4. */
-export const SCOPE_4 = everyName<Scope4<unknown>>()(['photo', 'photos', 'open', 'find', 'found', 'keep', 'kept', 'mix', 'layers', 'together', 'say', 'ask', 'refuse', 'files', 'readText', 'console', 'newFile', 'fill', 'words', 'resize', 'cut', 'measure', 'areas', 'change', 'px', 'imagine']);
+export const SCOPE_4 = everyName<Scope4<unknown>>()(['photo', 'photos', 'open', 'find', 'found', 'keep', 'kept', 'mix', 'layers', 'together', 'say', 'ask', 'refuse', 'files', 'readText', 'console', 'newFile', 'fill', 'words', 'resize', 'cut', 'measure', 'areas', 'change', 'px', 'imagine', 'recipe', 'recipes', 'project', 'brand']);
 
 type Step = keyof Omit<Line<unknown> & Trial<unknown>, (typeof HANDED)[number] | 'then'>;
 /** Of each call: how many values it takes, its options, and how it is written. All others are refused (lineGiven.ts). */
@@ -229,7 +235,7 @@ export const TAKES: Readonly<Record<Step, Takes>> = {
   grow: { most: 1, like: 'found[2].grow(1)' }, shrink: { most: 1, like: 'found[2].shrink(1)' }, rim: { most: 1, like: 'found[2].rim()' },
   color: { most: 2, how: options<Keeps & { all: unknown }>()('keep', 'all'), trial: ['finish'], like: "found[2].color('#2f6b46', {keep: found[1]})" },
   light: { most: 1, how: ['white', 'warmer'], like: 'photo.light(0.4), photo.light({white: place}) or photo.light({warmer: 0.3}); what stays as it is: photo.without(found[2]).light(0.4)' },
-  ground: { most: 2, how: options<GroundHow>()('size', 'on', 'shadow', 'fills', 'at'), like: "found[2].ground('#ffffff', {size: [1200, 1200]})" },
+  ground: { most: 2, how: options<GroundHow>()('size', 'on', 'shadow', 'fills', 'at'), trial: ['clear'], like: "found[2].ground('#ffffff', {size: [1200, 1200]})" },
   away: { most: 2, how: options<Keeps>()('keep'), like: 'photo.away([[120, 402], [240, 380], [246, 392]], {keep: found[1]})' },
   write: { most: 2, how: options<WriteHow<unknown>>()('keep', 'as', 'at', 'was', 'color', 'shape', 'small', 'size'), like: "photo.write(['Spring Sale', 'Until Sunday'], {keep: found[1], at: 'top right'})" },
   print: { most: 3, how: options<PrintHow<unknown>>()('on', 'size', 'at', 'keep'), like: "photo.print('logo.png', corners, {on: 'cloth', size: 'small'})" },
