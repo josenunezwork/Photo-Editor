@@ -319,6 +319,13 @@
       "scopes": ["fast", "gate"]
     },
     {
+      "test": "src/lib/automation/programBox/kit/front4Names.test.ts",
+      "reason": "Reads every sentence of the kit, so that none names a command that the newer front of the program box does not have.",
+      "include": ["^src/lib/automation/programBox/kit/(?:lettering/)?[^/]+\\.ts$"],
+      "exclude": ["\\.(?:test|harness)\\.ts$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/lib/automation/programBox/place.test.ts",
       "reason": "Follows every import of the program box's shared place to prove that it reaches no window, page, store or platform.",
       "include": [
