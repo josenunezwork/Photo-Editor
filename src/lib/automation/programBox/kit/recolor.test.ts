@@ -98,3 +98,13 @@ it('keeps the white sole and the small white letters of a red shoe, and not the 
   for (let y = 62; y < 118; y += 1) for (let x = 5; x < 195; x += 1) most = Math.max(most, at(made, x, y)[0]!);
   expect(most).toBeLessThan(90);
 });
+
+it.each([12, 24])('leaves a brown bag brown under its handles, %s pixels below them, when only the handles get a new color', (gap) => {
+  // The handles were cut out by themselves; the bag of the same leather is not their mirror image on a table.
+  const wall: Color = [226, 224, 220], leather: Color = [150, 92, 54], isHandle = (x: number, y: number): boolean => x >= 100 && x < 220 && y >= 40 && y < 120 && (y < 54 || x < 114 || x >= 206), isBag = (x: number, y: number): boolean => x >= 70 && x < 250 && y >= 120 + gap && y < 290;
+  const photo = pictureOf(320, 320, (x, y) => [...(isHandle(x, y) || isBag(x, y) ? leather : wall), 255]), handles: Named = { ...pictureOf(120, 80, (x, y) => [...leather, isHandle(x + 100, y + 40) ? 255 : 0]), left: 100, top: 40 }, made = recolor(photo, handles, '#1e3a6e');
+  expect(at(made, 106, 80)[2]!).toBeGreaterThan(at(made, 106, 80)[0]! + 30);
+  let most = 0;
+  for (let y = 122 + gap; y < 288; y += 1) for (let x = 72; x < 248; x += 1) for (let c = 0; c < 3; c += 1) most = Math.max(most, Math.abs(at(made, x, y)[c]! - leather[c]!));
+  expect(most).toBeLessThan(5);
+});
