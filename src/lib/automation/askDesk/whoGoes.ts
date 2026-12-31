@@ -11,6 +11,7 @@ import type { PassJob, Paying } from '@/lib/automation/askRoad/passes';
 import type { RoadEnd } from '@/lib/automation/askRoad/road';
 import { losesGood } from '@/lib/automation/askRoad/whatStands';
 import { WriterError } from '@/lib/automation/program/writeProgram';
+import { isBuiltOn } from '@/lib/automation/programBox/kit/unsure';
 
 import { isOver } from './isOver';
 import { againstOf, type Weighed } from './tries';
@@ -58,7 +59,7 @@ export const isForbidden = ({ memory, outcome }: Pick<RoadEnd, 'memory' | 'outco
 
 /** Thrown where the short way would show a price. A `WriterError`, so that what it had made before is still handed on. */
 class WantsPicture extends WriterError { constructor() { super('failed'); this.name = 'WantsPicture'; } }
-/** Thrown where a cut-out is refused: a small writer that mends its mask seldom gets the edge right, and pays for each try. */
+/** Thrown where a cut-out is refused and what was found is too unsure to build on: a small writer that mends its mask seldom gets the edge right, and pays for each try. */
 class CutRefused extends WriterError { constructor() { super('failed'); this.name = 'CutRefused'; } }
 
 export interface Ways {
@@ -72,7 +73,7 @@ export interface Ways {
 }
 export async function roadOrDesk({ desk, files = [], road, signal, wish }: Ways): Promise<RoadEnd> {
   const mustEnd = (error: unknown): boolean => signal.aborted || isOver(error), wanted: Paying[] = [], refused: string[] = [];
-  const watched = (cutOut: CutOut): CutOut => async (...given) => { const made = await cutOut(...given); if (made.ok || !made.isRefused) return made; refused.push(made.say); throw new CutRefused(); };
+  const watched = (cutOut: CutOut): CutOut => async (...given) => { const made = await cutOut(...given); if (made.ok || !made.isRefused || isBuiltOn(made.nearly)) return made; refused.push(made.say); throw new CutRefused(); };
   /** Null: it came to a picture that has to be paid or to a cut-out that was refused, and had made nothing before. `isAlone`: nobody leads at the desk, so the writer mends what it can. */
   const short = (isAlone: boolean): Promise<RoadEnd | null> => road(({ pictures }) => { wanted.push(...pictures); return Promise.reject(new WantsPicture()); }, isAlone ? (cutOut) => cutOut : watched)
     .catch((error: unknown) => { if ((error instanceof WantsPicture || error instanceof CutRefused) && !signal.aborted) return null; throw error; });

@@ -5,10 +5,19 @@ const BESIDE = 250;
 /** The rim of a thing is wider: light runs round it. */
 export const RIM = 90;
 export function besideOf(isSure: Uint8Array, width: number, height: number, part = BESIDE): Float32Array {
-  const reach = Math.max(2, Math.round(Math.max(width, height) / part)), far = new Float32Array(isSure.length);
-  for (let p = 0; p < far.length; p += 1) far[p] = isSure[p] ? 0 : Infinity;
-  for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) far[p] = Math.min(far[p]!, x > 0 ? far[p - 1]! + 1 : Infinity, y > 0 ? far[p - width]! + 1 : Infinity);
-  for (let y = height - 1, p = far.length - 1; y >= 0; y -= 1) for (let x = width - 1; x >= 0; x -= 1, p -= 1) far[p] = Math.min(far[p]!, x < width - 1 ? far[p + 1]! + 1 : Infinity, y < height - 1 ? far[p + width]! + 1 : Infinity);
-  for (let p = 0; p < far.length; p += 1) far[p] = Math.min(1, Math.max(0, 2 - far[p]! / reach));
-  return far;
+  const reach = Math.max(2, Math.round(Math.max(width, height) / part)), far = new Uint16Array(isSure.length), out = new Float32Array(isSure.length);
+  // From twice the reach on all is the same, so the steps are counted no farther.
+  const most = Math.min(65_534, reach * 2), nearness = Float32Array.from({ length: most + 1 }, (_, steps) => Math.min(1, Math.max(0, 2 - steps / reach)));
+  for (let y = 0, p = 0; y < height; y += 1) for (let x = 0, steps = most; x < width; x += 1, p += 1) {
+    steps = isSure[p] ? 0 : steps < most ? steps + 1 : most;
+    if (y > 0) { const above = far[p - width]! + 1; if (above < steps) steps = above; }
+    far[p] = steps;
+  }
+  for (let y = height - 1, p = far.length - 1; y >= 0; y -= 1) for (let x = width - 1, steps = most; x >= 0; x -= 1, p -= 1) {
+    const own = far[p]!;
+    steps = steps + 1 < own ? steps + 1 : own;
+    if (y < height - 1) { const below = far[p + width]! + 1; if (below < steps) steps = below; }
+    far[p] = steps; out[p] = nearness[steps]!;
+  }
+  return out;
 }

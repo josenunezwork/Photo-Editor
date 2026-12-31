@@ -5,12 +5,12 @@
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import jpeg from 'jpeg-js';
-import type { BlendMode, Layer as PsdLayer, LayerColor, LayerEffectsInfo, TextStyle } from 'ag-psd';
+import type { BlendMode, Layer as PsdLayer, LayerColor, LayerEffectsInfo, PlacedLayer, TextStyle } from 'ag-psd';
 
 import { PSD_TO_EDITOR_BLEND } from '@/lib/project/photoshopMixing';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
-import { joinPsd, type LayerRecord, type PsdParts, type Resource } from './container';
+import { joinPsd, type Block, type LayerRecord, type PsdParts, type Resource } from './container';
 import { drawLayers, whatCannotBeDrawn, type Drawable } from './draw';
 import { effectsOn } from './effects';
 import { colorsOf, haveSameNumbers, SAME as PLAIN, withEffectColors, type FileColors } from './fileColors';
@@ -22,6 +22,7 @@ import { boxIn } from './places';
 import * as records from './records';
 import { wordsDrawnAnew, type Styled, type WordStyle } from './redraw';
 import { noSlip } from './slips';
+import { photoInto } from './smartObject';
 import { rememberSigns } from './standing';
 import { checkWhole, rememberDpi, rememberLaid, rememberLayer, variantOf } from './whole';
 
@@ -62,7 +63,7 @@ export type Wanted = string | RegExp | ((layer: Layer) => unknown) | Partial<Rec
 
 const factsKept = new WeakMap<LayerRecord, PsdLayer>();
 /** Layers whose picture is not what they say: the words and colors it still shows, and why it could not be drawn. */
-interface Old { readonly shows: LayerRecord; readonly why: string }
+interface Old { readonly shows: LayerRecord; readonly why: string; readonly noRoom?: true }
 const old = new WeakMap<LayerRecord, Old>();
 const carry = (from: LayerRecord, to: LayerRecord): LayerRecord => { const own = old.get(from); if (own) old.set(to, own); return to; };
 /** The first picture of a shape and the color its fill had in it, kept with its newest pixels: a loop over many colors begins with it each time. */
@@ -184,6 +185,15 @@ export class Layer {
     return !effects ? null : colors === PLAIN ? effects : withEffectColors(effects, colors.outColor);
   }
   get adjustment(): string | null { return this.facts.adjustment?.type ?? null; }
+  get placed(): PlacedLayer | null { return this.facts.placedLayer ?? null; }
+  /** Another picture inside a smart object, as large as the old one; its place, turn, warp, mask and effects stay. */
+  async replaceContents(photo: Picture): Promise<this> { this.assertPixels('replaceContents'); await photoInto(this, checked(photo), `${this.name}.png`, () => undefined); return this; }
+  /** What `replaceContents` has made (smartObject.ts): the number of the new file inside, and what the layer shows of it. */
+  takeContents(id: string, shown: Picture, blocks: readonly Block[]): void {
+    this.doc.takeBlocks(blocks);
+    this.doc.noteColors();
+    this.become(records.withPixels(this.doc.file, records.pointedAt(this.record, this.placed!.id, id), this.doc.colors.into(shown), false), null);
+  }
   /** The file inside a smart object: { name, data }. */
   get embedded(): { name: string; data: Uint8Array } | null {
     const id = this.facts.placedLayer?.id, found = id ? this.doc.linkedFiles().find((file) => file.id === id) : undefined;
@@ -375,7 +385,7 @@ export class Layer {
     this.assertPixels('setPicture');
     const { kind } = this;
     if (kind === 'adjustment') throw new Error(`“${this.name}” is an adjustment layer and shows no picture. Use doc.add(picture, { name }).`);
-    if (kind !== 'picture' && !turnIntoPicture) throw new Error(`“${this.name}” is a ${kind}: as a plain picture it can no longer be edited as one. ${kind === 'text' ? 'For other words use setText(), for another size resize({ width }). ' : ''}If that is wanted: setPicture(picture, { turnIntoPicture: true }).`);
+    if (kind !== 'picture' && !turnIntoPicture) throw new Error(`“${this.name}” is a ${kind}: as a plain picture it can no longer be edited as one. ${kind === 'text' ? 'For other words use setText(), for another size resize({ width }). ' : kind === 'smart object' ? 'To put it inside the smart object: await layer.replaceContents(picture). ' : ''}If that is wanted: setPicture(picture, { turnIntoPicture: true }).`);
     this.doc.noteColors();
     rememberLayer(this, picture);
     return this.become(records.withPixels(this.doc.file, this.record, this.ownNumbers(checked(picture)), kind !== 'picture'), null);
@@ -446,6 +456,8 @@ export class Layer {
   }
   /** Why its new words could not be drawn here; null when its picture shows what it says. */
   get whyOld(): string | null { return old.get(this.record)?.why ?? null; }
+  /** They are too long for their place, so that Photoshop would not show them well, either. */
+  get hasNoRoom(): boolean { return old.get(this.record)?.noRoom === true; }
   /**
    * The words or their colors are changed, and the picture follows: it is right already, or takes its one new color, or is drawn anew in the
    * font of the old ones. Where that cannot be, only Photoshop can, and the notes say so. `isColor`: old words are not tried again for it.
@@ -464,7 +476,7 @@ export class Layer {
     }
     if (isColor && before && records.wordsIn(before.shows) !== this.text) return this.become(now.record, { ...before, shows: now.shows });
     const words = records.wordsIn(changed), drawn = this.drawnAnew(changed, words, fit);
-    if ('why' in drawn) return this.become(now.record, { shows: now.shows, why: drawn.why });
+    if ('why' in drawn) return this.become(now.record, { shows: now.shows, why: drawn.why, ...(drawn.noRoom ? { noRoom: true } : {}) });
     const [lacking] = drawn.lacking;
     if (lacking) this.doc.note(`“${this.name}”: the font ${lacking.font} has no letters for “${oneLine(lacking.letters.slice(0, 60))}”. They are drawn in another font here, and Photoshop may take yet another.`, lacks);
     let record = changed;
@@ -570,7 +582,7 @@ export class Layer {
     return {
       blendMode, clipping, facts, fillOpacity, hidden, name, opacity: record.opacity / 255, isStale: old.has(record), whyStale: this.whyOld,
       inside: inside && inside.map((layer) => layer.drawable()), coverage: () => this.coverage(),
-      pixels: () => records.readPixels(this.doc.file, record) ?? this.plainFill(),
+      pixels: () => records.readPixels(this.doc.file, record, true) ?? this.plainFill(),
     };
   }
   private plainFill(): Picture | null {
@@ -656,6 +668,7 @@ export class Doc {
   linkedFiles(): { id: string; name: string; data?: Uint8Array }[] {
     return this.linked ??= readPhotoshopFile(joinPsd({ ...this.file, records: [], resources: [], picture: new Uint8Array(2) }), { skipCompositeImageData: true, skipLayerImageData: true, skipThumbnail: true }).linkedFiles ?? [];
   }
+  takeBlocks(blocks: readonly Block[]): void { this.file.blocks = blocks; this.linked = null; }
   /** Photoshop's second list of all words. It makes a new one from the layers; an old one would bring the old words back. */
   forgetTextIndex(): void { this.file.blocks = this.file.blocks.filter(({ key }) => key !== 'Txt2'); }
   assertCanWritePixels(command: string): void {
@@ -777,6 +790,8 @@ export class Doc {
     if (name !== undefined) saved!.get(name)!.forEach((own, index) => { if (own) old.set(this.file.records[index]!, own); });
     return this;
   }
+  /** As they would be written now, bottom first. */
+  recordsNow(): LayerRecord[] { return this.inside.flatMap((layer) => recordsOf(layer)); }
   /** What the layers in it are for drawing, bottom first. */
   drawables(): Drawable[] { return this.inside.map((layer) => layer.drawable()); }
 

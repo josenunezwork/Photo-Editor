@@ -5,7 +5,7 @@
 import type { ChainPorts, Box, ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import type { Side } from '@/lib/automation/askChain/wholeness';
 import type { CutAsk, cutOut } from '@/lib/automation/cutTool/cutOut';
-
+import type { HasSmallFind } from '@/lib/automation/cutTool/smallFind';
 import type { WrongPlace } from '@/lib/automation/programBox/kit/maskOf';
 
 import type { BoughtOutlines } from './boughtOutlines';
@@ -15,7 +15,7 @@ export const FEWEST_ASKS = 4;
 
 export interface ToolPorts {
   /** Soft cover of what stands out in a photo; free, on this Mac. */
-  readonly cutout: ChainPorts['cutout'];
+  readonly cutout: ChainPorts['cutout'] & HasSmallFind;
   /** Another finder, free too: asked only where the cut of the first one is refused, before an image model is paid or an edge is traced by hand. */
   readonly cutoutElse?: ChainPorts['cutout'];
   /** `cutout` tells a thing from its neighbor when it looks close: the stronger model does. It is asked at each cut: the finder can be fetched in the middle of a wish. */
@@ -77,7 +77,7 @@ export type Tooled<T> =
   | { readonly ok: true; readonly made: T; readonly said: string; readonly usd: number; /** For the person, whoever looked: what our own code knows to be uncertain. */ readonly doubt?: string; /** It was measured, and is still being looked at: this is what it comes to in the end. */ readonly sure?: Promise<Tooled<T>>; /** The place that it filled. */ readonly at?: Box; /** And where these are several, each by itself. */ readonly places?: readonly Box[] }
   | { readonly ok: false; readonly say: string; readonly usd: number; /** It came to nothing because nothing was left to do, as far as can be told. */ readonly isSame?: true; /** The finders were asked, and none of what they found was it. */ readonly isRefused?: true; /** What a cutter found all the same, and why it was not given. */ readonly nearly?: Nearly };
 /** A cut that was refused: `is` says whether it holds the thing that was asked for (`it`, with a flaw; `more` or `part` of it) or another one. Null when nobody could say. */
-export interface Nearly { readonly thing: Thing; readonly is: 'it' | 'more' | 'part' | 'other' | null; readonly why: string; /** Where, as far as it could be measured. */ readonly wrong?: readonly WrongPlace[] }
+export interface Nearly { readonly thing: Thing; readonly is: 'it' | 'more' | 'part' | 'other' | null; readonly why: string; /** Where, as far as it could be measured. */ readonly wrong?: readonly WrongPlace[]; /** The share of its rim that lies on an edge of the photo, 0 to 1; 0 where nobody could say that it is the thing. */ readonly sure?: number }
 export type CutOut = (ask: CutOutAsk, ports: ToolPorts, signal: AbortSignal) => Promise<Tooled<Thing>>;
 /** What it makes is as large as the photo; what nobody asked to change is the photo's own. */
 export type Imagine = (ask: ImagineAsk, ports: ToolPorts, signal: AbortSignal) => Promise<Tooled<Pixels>>;
@@ -95,3 +95,6 @@ export async function askTwice<T>(ports: ToolPorts, one: ModelAsk, read: (answer
   }
   return { read: null, usd };
 }
+
+/** Without any finder: an even thing has the edge of the photo itself, which no eye draws as well. */
+export const BY_ITS_COLORS = 'where the thing is even in itself, by its own colors: `maskOf(photo).flood(seen(photo, [x, y]))` from a light, even place of it, `.join(maskOf(photo, seen(photo, points)).toEdge(4))` with a short outline of just the part that is still missing, a dark side or a corner, and `.cut(\'the jar\')`';

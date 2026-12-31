@@ -95,6 +95,7 @@ function withoutParts(thing: Named, parts: readonly Named[]): Named {
 /** They lie there again as they were in `before`. A pixel that such a part only shares got its share of the new color already, and none of the old one comes back. */
 const WHOLLY = 0.95;
 export function partsBack(made: Named, before: Picture, parts: readonly Named[]): Named {
+  if (!parts.length) return made;
   const data = made.data.slice();
   eachKept(made, parts, (at, cover) => { if (cover > WHOLLY) for (let c = 0; c < 4; c += 1) data[at + c] = data[at + c]! + (before.data[at + c]! - data[at + c]!) * cover; });
   return { ...made, data };

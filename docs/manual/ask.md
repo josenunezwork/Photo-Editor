@@ -122,6 +122,11 @@ which.
 - Ask also knows its own work: "what did you do", "what is left", "is everything saved" or "which ones changed since the export" is answered on your computer, and "undo that on photo 3" takes back only that photo.
 - Once a set is kept, undone or discarded, the next request starts fresh; when one photo is open in the editor, Ask changes only that photo unless you say "all of them", "the whole set" or "now the others too".
 
+In the new Ask of the Mac app, harder work on more than eight photos, such as "make every handle red" or "put each piece on gray, without its
+stand", is worked out once: Claude tries it on the two photos that differ most, then your Mac does all of them, and Claude looks
+over the results and mends the ones that are not right. A card names the price, the minutes and what is sent before you press **Send**. You can stop at any
+photo and go on later; nothing is paid twice.
+
 Over ten photos or more, Ask first changes three and shows them before and after: the one your wish is likely hardest on,
 and two that differ most from it. The rest starts only when you press **Go On** or say "go on"; **Leave Out**, or "the third
 one back, keep the rest", leaves one as it was. When you name some of the photos, such as "all the mugs on white", Ask looks

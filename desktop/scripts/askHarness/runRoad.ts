@@ -5,6 +5,7 @@
  *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app] [--shell <folder of a desktop.json>] [--no-sam]
  *
  * `--as-app` (with `--desk`): only what is hard by kind, or did not end well down the road (whoGoes.ts), goes to the desk.
+ * `--once` (with `--desk words:large --asker command`): the job holds a whole set, and one program is worked out for all of it (askSet/onceForAll.ts).
  * `--desk <talker.mjs>[:large]`: the free way instead (askDesk/takeDesk.ts), the model leading one conversation with tools; `--desk-usd` is the most of it, `--effort` how long it thinks. `--desk command:<model>`: the signed-in `claude` leads, for no API money.
  * Every program is written by the model of the app, and looked at when the app looks (writerGears.ts). `--writer turns` lets the small model
  * write the first two and always looks: answers that were saved that way are only found again with it. `--first-only` stops when the first program is written. With `--programs` the first program of each job is the given one, and ID-2.js to ID-6.js the next; the asked model writes the rest. For nothing: `--cases` lays pictures that were paid for before; answers of eyes come from <out>/../answers when they were given before. Without `--asker` nobody is asked
@@ -50,14 +51,16 @@ import { openBox } from './boxPort';
 import { takeDeskByCommand } from './deskByCommand';
 import { factsOf } from './wishFolder';
 import { fillHere } from './fillHere';
+import { onceHere } from './onceHere';
 import { talkInWords } from '@/lib/automation/askDesk/talkInWords';
 import { answersIn, askClaude, eyeByCommand, localTools, paintBy, takeSecrets, talkClaude } from './chainPorts';
 import { openMadeTruth, PLAYED_SORTS, playedPainter, savedFirst, type PlayedReply } from './playedPainter';
 import { Purse } from './purse';
 import { openShellModels } from './shellModels';
 import { isNearTruth, scoreAgainstTruth } from './truthScore';
+import { strongFinder } from './strongFinder';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, desk: { type: 'string' }, 'as-app': { type: 'boolean', default: false }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' }, without: { type: 'string', default: '' } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { strong: { type: 'string' }, once: { type: 'boolean', default: false }, jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, /** As on a Mac to which no cut-out model was ever loaded. */ 'no-finder': { type: 'boolean', default: false }, desk: { type: 'string' }, 'as-app': { type: 'boolean', default: false }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' }, without: { type: 'string', default: '' } } });
 /** Parts of the road that are left out, to see what each is worth: `large`, the next larger model; else the name of a command, whose lines then are not in the guide. */
 const without = new Set(args.without.split(',').filter(Boolean)), isLeftOut = (line: string): boolean => { const name = /^(?:- )?`(?:await )?(\w+)\(/u.exec(line)?.[1]; return name !== undefined && without.has(name); };
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
@@ -108,19 +111,20 @@ function drawingsOf(id: string, note: (line: string) => void, halt: AbortControl
   };
 }
 
-const shell = args.shell ? await openShellModels(args.shell) : null, tools = shell ? { cutout: shell.cutout, close: () => { void shell.close(); } } : localTools(), sam = args['no-sam'] ? null : shell?.sam ?? null, box = await openBox(), asker = args.asker ? askClaude({ asker: resolve(args.asker), env, desk: join(out, 'asked'), effort: 'low', purse }) : null, talk = talker === 'words' ? talkInWords(askClaude({ asker: talks !== 'small' ? null : resolve(args.asker!), env, desk: join(out, 'asked'), effort: args.effort, purse })) : talker && talker !== 'command' ? talkClaude({ asker: resolve(talker), env, desk: join(out, 'asked'), effort: args.effort, purse }) : null, painter = args.painter ? paintBy(resolve(args.painter), join(beside, 'paid'), env, purse) : null;
+const shell = args.shell ? await openShellModels(args.shell) : null, tools = shell ? { cutout: shell.cutout, close: () => { void shell.close(); } } : localTools(), sam = args['no-sam'] ? null : shell?.sam ?? null, box = await openBox(), asker = args.asker ? askClaude({ asker: args.asker === 'command' ? null : resolve(args.asker), env, desk: join(out, 'asked'), effort: 'low', purse }) : null, talk = talker === 'words' ? talkInWords(askClaude({ asker: talks !== 'small' ? null : resolve(args.asker!), env, desk: join(out, 'asked'), effort: args.effort, purse })) : talker && talker !== 'command' ? talkClaude({ asker: resolve(talker), env, desk: join(out, 'asked'), effort: args.effort, purse }) : null, painter = args.painter ? paintBy(resolve(args.painter), join(beside, 'paid'), env, purse) : null;
 const only = args.only?.split(','), list = readdirSync(jobs).filter((id) => (only ? only.includes(id) : /^J\d+$/u.test(id)));
 /** The model on this Mac gives the same outline for the same pixels, and takes long on a busy Mac: what it found once lies in <out>/../covers. */
-const covers = join(beside, shell ? 'covers-mac' : 'covers');
+const strong = args.strong ? strongFinder(resolve(args.strong)) : null, covers = join(beside, strong ? 'covers-strong' : shell ? 'covers-mac' : 'covers');
 mkdirSync(covers, { recursive: true });
 const cutout: typeof tools.cutout = async (photo, signal) => {
+  if (args['no-finder']) throw new NoAnswer('The cut-out model is not on this Mac.');
   const path = join(covers, `${createHash('sha256').update(`${photo.width.toString()} ${photo.height.toString()} `).update(photo.data).digest('hex')}.cover`), size = photo.width * photo.height;
   if (existsSync(path)) { const known = new Uint8Array(readFileSync(path)); if (known.length === size) return known; }
-  const found = await tools.cutout(photo, signal);
+  const found = await (strong ? strong(photo) : tools.cutout(photo, signal));
   writeFileSync(`${path}.${process.pid.toString()}`, found); renameSync(`${path}.${process.pid.toString()}`, path);
   return found;
 };
-console.log(`Cuts out with ${shell ? 'the Mac app’s' : 'the web’s'} free finder and ${sam ? 'SAM' : 'no SAM'}.`);
+console.log(`Cuts out with ${strong ? 'the strong' : shell ? 'the Mac app’s' : 'the web’s'} free finder and ${sam ? 'SAM' : 'no SAM'}.`);
 let isFree: Promise<unknown> = Promise.resolve();
 /** One box: jobs beside each other wait for it, not for each other's tools. */
 const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree.then(work); isFree = mine.catch(() => undefined); return mine; };
@@ -187,6 +191,17 @@ await Promise.all(list.map(async (id) => {
     const runDesk: Parameters<typeof takeDesk>[0]['run'] = (program, still, kept) => { passes += 1; written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), program); return inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...files, ...kept.names], open: null }, program, tools: still, readFile: (name) => { const own = kept.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name), pack: (one) => { kept.onResult(one); return Promise.resolve(one); } }, signal))); };
     const deskTask = { ...road, run: runDesk, photo: (name) => photo(name), page: deskPage(readFileSync(join(KIT, '../../askDesk/DESK.md'), 'utf8'), page, Boolean(drawn ?? playing ?? painter), road.task), limits: { usd: Number(args['desk-usd']), ms: (Number(args.minutes) - 0.5) * 60_000 }, onTurn: note, freshEye: talk && talker !== 'words' ? async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: blocks.map((one) => (one.type === 'text' && typeof one.text === 'string' ? one.text : '')).join(''), usd }; } : ((small, large): NonNullable<Parameters<typeof takeDesk>[0]['freshEye']> => (eyePage, said, size) => (size === 'large' ? large(eyePage, said) : small(eyePage, said)))(talk ? async (eyePage, said) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: 'small' }, signal); return { text: blocks.map((one) => (one.type === 'text' && typeof one.text === 'string' ? one.text : '')).join(''), usd }; } : eyeByCommand(join(desk, 'views'), signal, 'small'), eyeByCommand(join(desk, 'views'), signal)) }, toDesk = (handed = ''): ReturnType<typeof takeDesk> => (talk ? takeDesk({ ...deskTask, handed, model: talks as 'small' | 'large' | 'lead', ...(talker === 'words' && talks === 'large' ? { stronger: 'lead' as const } : {}), talk }) : takeDeskByCommand(deskTask, { model: talks, effort: args.effort, desk: join(desk, 'views') }));
     const ended = (one: Awaited<ReturnType<typeof takeDesk>>): typeof one => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }, short = (agree = road.agree, watched = (one: typeof road.cutOut): typeof road.cutOut => one): ReturnType<typeof takeRoad> => takeRoad({ ...road, agree, cutOut: watched(road.cutOut), run: (program, still) => road.run(program, still, files) });
+    if (args.once) {
+      if (!talk || !asker) throw new Error('--once needs --desk with a talker and --asker.');
+      // Each photo is read when it is worked on: a set is not held in memory.
+      const { end: set, usd } = await onceHere({ files, from: join(home, 'in'), out: desk, words: wish, signal, note, run: (program, names, still, kept) => inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program, tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name).finally(() => { seen.delete(name); }); }, readFacts: (name) => factsOf(join(home, 'in'), name), ...(kept ? { pack: (one) => { kept.onResult(one); return Promise.resolve(one); } } : {}) }, signal))),
+        work: { ...road, page: deskTask.page, talk, model: talks as 'small' | 'large' | 'lead', ports: { ...road.ports, asks: 6 } } });
+      answered = set.say;
+      note(`${id} came to its end: ${set.say} ${set.rows.map(({ name, state, why }) => `${name} ${state}${why ? ` (${why})` : ''}`).join('; ')}. $ ${JSON.stringify(usd)}`);
+      writeFileSync(join(desk, 'result.json'), JSON.stringify({ say: answered, seconds: Math.round((Date.now() - from) / 1000), usd }, null, 1));
+      console.log(log.at(-1));
+      return;
+    }
     const end = args['as-app'] && talker ? await roadOrDesk({ wish, signal, road: short, desk: async (handed) => { note(handed ? `to the desk, with: ${handed.slice(0, 300)}` : 'to the desk at once'); return ended(await toDesk(handed)); } }) : talker ? ended(await toDesk()) : await short();
     await keep(end.outcome, desk);
     answered = end.outcome.answer?.say ?? '';

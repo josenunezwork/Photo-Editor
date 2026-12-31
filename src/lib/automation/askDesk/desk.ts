@@ -9,17 +9,29 @@ import type { Thing } from '@/lib/automation/askRoad/contract';
 import { NotDrawnYet, runInPasses, type PassJob } from '@/lib/automation/askRoad/passes';
 import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptFacts, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import { findName } from '@/lib/automation/programBox/kit/folder';
+import { colorName } from '@/lib/automation/programBox/kit/pictures';
+import { isPicture } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxPlace, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { isRecord } from '@/lib/guards';
 
-import { ALL_FACTS, isFrom, outsideFacts, placeFacts, rimFacts, signFacts, Ways, type Facts } from './facts';
-import { BESIDE_EDGE, difference, placeOf, ruled, VIEW_EDGE } from './ruled';
+import { ALL_FACTS, isFrom, outsideFacts, placeFacts, rimFacts, signFacts, Told, Ways, type Facts } from './facts';
+import { findThings, sheetOf, type FoundThing } from './found';
+import { piecesOf } from './freshEye';
+import { BESIDE_EDGE, difference, LINE_TIMES, placeOf, RESULT_TIMES, ruled, timesOf, VIEW_EDGE } from './ruled';
 import { saidAtDesk } from './page';
 
 type Outside = Exclude<ProgramBoxResult, { kind: 'layer' | 'move' | 'picture' }>;
-export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean }
+export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean; /** What it holds in memory, where that is not all its pixels. */ readonly held?: () => number }
+/** A mask of a large photo is a hundred megabytes as a picture, and of several that are found one or two are used: each becomes one when it is asked for. */
+function foundMask(cover: Uint8Array, { height, width }: Pixels, of: string): KeptPicture {
+  let made: Pixels | null = null;
+  return {
+    get pixels() { if (!made) { const data = new Uint8ClampedArray(cover.length * 4), all = new Uint32Array(data.buffer); for (let p = 0; p < cover.length; p += 1) all[p] = cover[p]! * 0x10101 + 0xff000000; made = { width, height, data }; } return made; },
+    held: () => made?.data.byteLength ?? 0, facts: { left: 0, top: 0, isMask: true, of }, isSeen: true,
+  };
+}
 export interface Shown { readonly pixels: Pixels; readonly shows: string }
 export interface DeskReply { readonly words: string; readonly pictures: readonly Shown[]; readonly isError?: true }
 /** What the box may read of the desk besides the given files, and who hears of each result as it leaves the box. */
@@ -29,6 +41,10 @@ export interface DeskJob extends Omit<PassJob, 'isLast' | 'run' | 'standsBy' | '
   readonly run: (program: string, tools: ProgramBoxTools, desk: DeskFiles) => Promise<ProgramBoxOutcome>;
   /** So many pictures go with one answer of the desk: what is over it would be gone before anybody saw it. */
   readonly mostShown?: number;
+  /** The finder, where it is on this Mac already; null when it is not, and nothing is fetched for it. */
+  readonly standsOut?: (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
+  /** What stands in the photo, where somebody has looked already or looks elsewhere (foundAside.ts); without it the desk looks itself. */
+  readonly things?: (photo: Pixels, signal: AbortSignal) => Promise<readonly FoundThing[]>;
   /** Which free facts are told; all, when it says nothing. */
   readonly facts?: Partial<Facts>;
 }
@@ -40,7 +56,9 @@ const DIED: Readonly<Partial<Record<ProgramBoxError['code'], string>>> = {
   crashed: 'It ended without a word, most likely for want of memory. Work on a part, or on a smaller copy.',
 };
 const NOT_SHARP = ', and in light blue where it goes on faintly outside of that';
+const percent = (box: ProgramBoxPlace, edge: number): string => `, at ${Math.round(timesOf(box, edge, RESULT_TIMES) * 100).toString()} %`;
 const boxText = ({ bottom, left, right, top }: ProgramBoxPlace): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
+const isResult = (name: string, { facts }: KeptPicture): boolean => /^result/iu.test(name) && !facts.isMask;
 const plain = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?|json)$/iu, '');
 
 export class Desk {
@@ -50,11 +68,14 @@ export class Desk {
   /** Photoshop files, lists and the like, as a program saved them. */
   readonly others = new Map<string, Outside>();
   readonly programs: string[] = [];
+  /** Names of what the last program kept. */
+  private lastMade: readonly string[] = [];
   /** Pictures that were shown since the last answer of whoever leads. */
   private shown = 0;
   /** Views that were made, but that nobody has got yet. */
   private readonly onTheWay = new Set<KeptPicture>();
   private readonly ways = new Ways();
+  private readonly told = new Told();
   private readonly facts: Facts;
   constructor(private readonly job: DeskJob) { this.facts = { ...ALL_FACTS, ...job.facts }; }
   newTurn(): void { this.shown = 0; for (const one of this.onTheWay) one.isSeen = true; this.onTheWay.clear(); }
@@ -108,13 +129,16 @@ export class Desk {
     }
     return names;
   }
+  /** A picture that nothing at this desk made: it lies here as if it had been kept. */
+  lay(name: string, pixels: Pixels): void { this.values.delete(name); this.pictures.delete(name); this.pictures.set(name, { pixels, facts: { left: 0, top: 0 }, isSeen: false }); }
   /** The oldest go when too much is held. */
   private makeRoom(fresh: readonly string[]): string[] {
     const gone: string[] = [];
     // Results stay whatever they weigh, and so does what the last program made: only what may go is counted.
     const old = [...this.pictures].filter(([name]) => !/^result/iu.test(name) && !fresh.includes(name));
-    let held = old.reduce((sum, [, { pixels }]) => sum + pixels.data.byteLength, 0);
-    for (const [name, { pixels }] of old) { if (held <= MOST_HELD) break; held -= pixels.data.byteLength; this.pictures.delete(name); gone.push(name); }
+    const weighs = (one: KeptPicture): number => one.held?.() ?? one.pixels.data.byteLength;
+    let held = old.reduce((sum, [, one]) => sum + weighs(one), 0);
+    for (const [name, one] of old) { if (held <= MOST_HELD) break; held -= weighs(one); this.pictures.delete(name); gone.push(name); }
     return gone;
   }
   private saysOf(name: string): string {
@@ -126,6 +150,21 @@ export class Desk {
   /** All that is kept, in one line. */
   list(): string { return [...this.pictures.keys(), ...this.values.keys(), ...this.others.keys()].map((name) => this.saysOf(name)).join(' · ') || 'nothing'; }
 
+  /** What stands in the one given photo, found before anybody is asked: numbered on one picture, and kept as `found1`, `found2`, … for `found[1]` (kit/found.ts). */
+  async find(): Promise<{ readonly shown: Shown; readonly words: string } | null> {
+    const [name, ...others] = this.job.files.filter(isPicture), photo = name !== undefined && !others.length ? await this.job.photo(name) : null;
+    if (!photo) return null;
+    const things = await (this.job.things ? this.job.things(photo, this.job.signal) : findThings(photo, this.job.standsOut, this.job.signal)).catch((error: unknown) => { if (this.job.signal.aborted) throw error; return []; });
+    if (!things.length) return null;
+    for (const [n, { cover }] of things.entries()) this.pictures.set(`found${(n + 1).toString()}`, foundMask(cover, photo, name!));
+    return {
+      shown: { pixels: sheetOf(photo, things), shows: `What is found in ${name!} already, each with its number, all else veiled` },
+      words: things.map(({ box, color, isThin, partOf }, n) => `found[${(n + 1).toString()}]: ${partOf === null ? 'a thing by itself' : `${isThin ? 'a thin part that stands out' : 'a part'} of ${partOf.toString()}`}, ${colorName([1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)))} ${color}, inside ${boxText(box)}`).join('\n'),
+    };
+  }
+  /** What the last program made to be handed over. */
+  madeResults(): string[] { return this.lastMade.filter((name) => { const one = this.pictures.get(name); return one !== undefined && isResult(name, one); }); }
+
   async run(program: string): Promise<DeskReply> {
     const caught: ProgramBoxResult[] = [], from = Date.now(), since = (): string => `${((Date.now() - from) / 1000).toFixed(1)} s`;
     let isStandIn = false, isKilled = false, trouble = '', printed = '';
@@ -134,7 +173,8 @@ export class Desk {
     for (const name of this.job.memory.prints.keys()) if (isKeptName(name)) this.job.memory.prints.delete(name);
     const photo = (name: string): Promise<Pixels | null> => (isKeptName(name) ? Promise.resolve(this.pictures.get(plain(name.slice(KEPT.length)))?.pixels ?? null) : this.job.photo(name));
     try {
-      const outcome = await runInPasses(program, { ...this.job, ports: { ...this.job.ports, inOwnPixels: true }, photo, madeThing: (name, on) => this.thing(name, on), run: (text, tools) => {
+      // What it hands back, or what its last step made, is its `result`. On the same line, so that a mistake keeps its number.
+      const outcome = await runInPasses(`await handedBack(await (async () => {${program}\n})());`, { ...this.job, ports: { ...this.job.ports, inOwnPixels: true }, photo, madeThing: (name, on) => this.thing(name, on), run: (text, tools) => {
         caught.length = 0; isStandIn = false;
         return this.job.run(text, { ...tools, answer: async (question, signal) => { const given = await tools.answer(question, signal); if (typeof given.header.refused !== 'string' && typeof given.header.step !== 'string') isStandIn = true; return given; } }, this.files((one) => { caught.push(one); }));
       } });
@@ -146,7 +186,7 @@ export class Desk {
       if (isStandIn || error instanceof NotDrawnYet) caught.splice(0, caught.length, ...Desk.sure(caught));
       trouble = error.code === 'program' ? `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${saidAtDesk(error.detail)}` : DIED[error.code] ?? `The box could not run it (${error.code}${error.detail ? `: ${error.detail}` : ''}).`;
     }
-    const names = this.take(caught), gone = this.makeRoom(names), facts = await this.measured(names).catch((error: unknown) => { if (this.job.signal.aborted) throw error; return [] as string[]; });
+    const names = this.lastMade = this.take(caught), gone = this.makeRoom(names), facts = await this.measured(names).catch((error: unknown) => { if (this.job.signal.aborted) throw error; return [] as string[]; });
     return {
       ...(trouble ? { isError: true as const } : {}), pictures: [],
       words: [
@@ -164,10 +204,10 @@ export class Desk {
     const photos = (await Promise.all(this.job.files.slice(0, MOST_SHOWN).map(async (name) => ({ name, pixels: await this.job.photo(name) })))).flatMap(({ name, pixels }) => (pixels ? [{ name, pixels }] : []));
     for (const { name, one: { facts: { left, top }, pixels } } of made) {
       const box = { left, top, right: left + pixels.width, bottom: top + pixels.height };
-      if (!/^result/iu.test(name)) { const thing = this.facts.rim ? this.thing(`${KEPT}${name}.png`, { width: box.right, height: box.bottom }) : null, from = thing && photos.find((photo) => isFrom(photo.pixels, { box, pixels })); if (from) lines.push(rimFacts(name, from.pixels, { box, pixels })); continue; }
+      if (!/^result/iu.test(name)) { const thing = this.facts.rim ? this.thing(`${KEPT}${name}.png`, { width: box.right, height: box.bottom }) : null, from = thing && photos.find((photo) => isFrom(photo.pixels, { box, pixels })); if (from) lines.push(rimFacts(name, from.pixels, { box, pixels }, this.told)); continue; }
       const own = photos.find((photo) => photo.pixels.width === pixels.width && photo.pixels.height === pixels.height && isFrom(photo.pixels, { box, pixels })) ?? (photos.length === 1 ? photos[0]! : null);
       if (this.facts.outside && own) lines.push(outsideFacts(name, own.name, own.pixels, pixels));
-      if (this.facts.rim) lines.push(signFacts(name, own && own.pixels, pixels));
+      if (this.facts.rim) lines.push(signFacts(name, own && own.pixels, pixels, this.told));
     }
     return lines.filter(Boolean).slice(0, 3);
   }
@@ -194,6 +234,31 @@ export class Desk {
     for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) { const a = pixels.data[(y * pixels.width + x) * 4 + 3]!; if (a) out.data.set([255, 255, 255, a], ((y + top) * size.width + x + left) * 4); }
     return out;
   }
+  /** The photo a result was made of: the one of its size, or the only one. */
+  private async photoOf(pixels: Pixels): Promise<Pixels | null> {
+    const like = (await Promise.all(this.job.files.slice(0, MOST_SHOWN).map((name) => this.job.photo(name)))).filter((one): one is Pixels => one !== null && one.width === pixels.width && one.height === pixels.height);
+    return like.length === 1 ? like[0]! : null;
+  }
+  /**
+   * What the last program kept as a result, by itself: whole, and where it changed in pieces, near its own size. Nearly every program was
+   * followed by a step that only asked for this. What does not fit beside the views that were asked for is left out.
+   */
+  async lookAtMade(asked: unknown): Promise<readonly Shown[]> {
+    const made = this.lastMade.flatMap((name) => { const one = this.pictures.get(name); return one && isResult(name, one) ? [{ name, one }] : []; }), most = this.job.mostShown ?? MOST_SHOWN, seen = (Array.isArray(asked) ? asked as unknown[] : [asked]).flatMap((one) => (isRecord(one) && typeof one.of === 'string' && !Array.isArray(one.at) && !one.line && !one.strong ? [plain(one.of)] : [])), out: Shown[] = [];
+    for (const { name, one } of made) {
+      if (seen.includes(name) || this.shown + 1 > most) continue;
+      const box = placeOf(null, one.pixels);
+      out.push({ pixels: ruled(one.pixels, box, VIEW_EDGE, undefined, false, RESULT_TIMES), shows: `${name} as it is now, the whole${percent(box, VIEW_EDGE)}` });
+      this.shown += 1;
+      this.onTheWay.add(one);
+    }
+    if (made.length !== 1) return out;
+    const { name, one } = made[0]!, pieces = piecesOf({ before: await this.photoOf(one.pixels), now: one.pixels });
+    if (this.shown + pieces.length > most) return out;
+    for (const box of pieces) out.push({ pixels: ruled(one.pixels, box, BESIDE_EDGE, undefined, false, RESULT_TIMES), shows: `${name}, where it changed, ${boxText(box)}${percent(box, BESIDE_EDGE)}` });
+    this.shown += pieces.length;
+    return out;
+  }
   /** One or several views: `{of, at, against, line, strong}` each. */
   async look(input: unknown): Promise<DeskReply> {
     const wanted = Array.isArray(input) ? input as unknown[] : [input], all = wanted.slice(0, MOST_LOOKS), pictures: Shown[] = [], words: string[] = [], left: unknown[] = wanted.slice(MOST_LOOKS), most = this.job.mostShown ?? MOST_SHOWN;
@@ -205,8 +270,8 @@ export class Desk {
       try {
         const { against, at, line, of } = isRecord(one) ? one : { of: one, at: undefined, against: undefined, line: undefined }, now = await this.pictureOf(of), place = Array.isArray(at) && at.length === 4 && at.every((value) => typeof value === 'number' && Number.isFinite(value)) ? at as number[] : null, box = placeOf(place, now.pixels), where = `${now.name}, ${place ? `the place ${boxText(box)}` : `the whole, ${dimensionText(now.pixels.width, now.pixels.height)}`}`;
         const edge = all.length > 2 ? BESIDE_EDGE : VIEW_EDGE;
-        if (typeof line === 'string' && line) pictures.push({ pixels: ruled(now.pixels, box, edge, await this.lineOf(line, now.pixels)), shows: `${where}, with the rim of ${line} as a line in magenta${NOT_SHARP}` });
-        else if (against === undefined || against === null || against === '') pictures.push(isRecord(one) && one.strong === true ? { pixels: ruled(now.pixels, box, edge, undefined, true), shows: `${where}, its contrast raised` } : { pixels: ruled(now.pixels, box, edge), shows: where });
+        if (typeof line === 'string' && line) pictures.push({ pixels: ruled(now.pixels, box, edge, await this.lineOf(line, now.pixels), false, LINE_TIMES), shows: `${where}, with the rim of ${line} as a line in magenta${NOT_SHARP}` });
+        else if (against === undefined || against === null || against === '') pictures.push(isRecord(one) && one.strong === true ? { pixels: ruled(now.pixels, box, edge, undefined, true), shows: `${where}, its contrast raised` } : now.kept && isResult(now.name, now.kept) ? { pixels: ruled(now.pixels, box, edge, undefined, false, RESULT_TIMES), shows: `${where}${percent(box, edge)}` } : { pixels: ruled(now.pixels, box, edge), shows: where });
         else {
           const was = await this.pictureOf(against);
           if (was.pixels.width !== now.pixels.width || was.pixels.height !== now.pixels.height) {

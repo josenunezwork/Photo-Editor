@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 
+import { byteOf, middleOf } from './byColor';
 import { fixLight, measure, partOf } from './ownPlaces';
 import { blankPicture, change, fill, type Picture, type Rgb } from './pictures';
 import { recolor } from './recolor';
@@ -176,4 +177,9 @@ it('gives the half clear rim of a cut-out the new color in full, also when its p
   const made = recolor({ width: 60, height: 60, left: 0, top: 0, data }, '#1e5aa8', { keep: ['#ffffff'] }), at = (x: number, y: number): number[] => [...made.data.slice((y * 60 + x) * 4, (y * 60 + x) * 4 + 4)];
   expect(at(1, 30).slice(0, 3)).toEqual(at(10, 10).slice(0, 3));
   expect([at(1, 30)[3], at(30, 30)]).toEqual([128, [255, 255, 255, 255]]);
+});
+it('gives the byte and the middle that reckoning each one gives', () => {
+  const shown = (value: number): number => 255 * value ** (1 / 2.4), quick = byteOf(shown), some = Array.from({ length: 4000 }, (_, n) => ((n * 7919) % 4001) / 4000);
+  expect(some.map(quick)).toEqual([...Uint8ClampedArray.from(some, shown)]);
+  for (const list of [some, [3], [2, 1], [5, 5, 5, 1]]) expect(middleOf(Float64Array.from(list))).toBe([...list].sort((a, b) => a - b)[list.length >> 1]);
 });

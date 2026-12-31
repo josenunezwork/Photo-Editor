@@ -168,8 +168,9 @@ export function partOf(photo: Picture, place: Box | Picture | null, color: strin
   for (let p = 0; p < shares.length; p += 1) {
     const at = p * 4, alpha = data[at + 3]!;
     if (alpha === 0 || isIn?.[p] === 0) continue;
-    const lit = litAs?.[p] || 1, one = [data[at]! / lit, data[at + 1]! / lit, data[at + 2]! / lit];
     let share = shares[p]!;
+    if (share < 0.02 && !(beside && beside[p]! > 0)) continue;
+    const lit = litAs?.[p] || 1, one = [data[at]! / lit, data[at + 1]! / lit, data[at + 2]! / lit];
     if (share < 0.98 && beside && beside[p]! > 0) {
       let best = Infinity, held = 0;
       for (const other of others) {

@@ -62,14 +62,23 @@ export function isFrom(photo: Pixels, { box, pixels }: { readonly box: Box; read
   }
   return seen > 50 && same > seen * 0.8;
 }
-export function rimFacts(name: string, photo: Pixels, thing: { readonly box: Box; readonly pixels: Pixels }): string {
-  const wrong = wrongIn(photo, thing, null).filter(({ what }) => what !== 'hole').slice(0, 3);
+/** A place is told of once: named again after every step, a rim that is right was drawn anew six times. */
+export class Told {
+  private readonly places: { readonly what: string; readonly box: Box }[] = [];
+  isNew(what: string, box: Box): boolean {
+    if (this.places.some((one) => one.what === what && overlap(one.box, box) > 0.4)) return false;
+    this.places.push({ what, box });
+    return true;
+  }
+}
+export function rimFacts(name: string, photo: Pixels, thing: { readonly box: Box; readonly pixels: Pixels }, told = new Told()): string {
+  const wrong = wrongIn(photo, thing, null).filter(({ what }) => what !== 'hole').slice(0, 3).filter((one) => told.isNew(one.what, one));
   return wrong.length ? `Measured on the rim of ${name}, look there: ${wrong.map((one) => `${one.say} ${boxText(one)}`).join('; ')}.` : '';
 }
 /** Signs of a bad place in a result, two at the most; measured on a smaller copy. A rest of the old color is left out: it was no fault in 7 of 7 finished pictures. */
 const COPY = 1400;
-export function signFacts(name: string, before: Pixels | null, after: Pixels): string {
-  const small = scaled(after, COPY), by = after.width / small.width, signs = signsOf(before && scaled(before, COPY), small).filter(({ kind }) => kind !== 'rest').slice(0, 2);
+export function signFacts(name: string, before: Pixels | null, after: Pixels, told = new Told()): string {
+  const small = scaled(after, COPY), by = after.width / small.width, signs = signsOf(before && scaled(before, COPY), small).filter(({ kind }) => kind !== 'rest').slice(0, 2).filter(({ box, kind }) => told.isNew(kind, { left: box.left * by, top: box.top * by, right: box.right * by, bottom: box.bottom * by }));
   return signs.length ? `Measured in ${name}, look there: ${signs.map(({ box, words }) => `${words.replace(/[.\s]+$/u, '')} ${boxText({ left: box.left * by, top: box.top * by, right: box.right * by, bottom: box.bottom * by })}`).join('; ')}.` : '';
 }
 
@@ -92,9 +101,9 @@ export function outsideFacts(name: string, of: string, before: Pixels, after: Pi
 interface Sight { readonly of: string; readonly box: Box; readonly program: number }
 const COMMANDS = /\b(cutOut|clear|traced|recolor|newGround|maskOf)\s*\(/gu;
 const OTHER: Readonly<Record<string, string>> = {
-  cutOut: 'trace it from points that you read off along its rim, in enlarged pieces (`traced`)',
+  cutOut: '`find` with a box around it, or a spot on it and its color',
   traced: 'let the finder see it large: cut that part out, enlarge it three times, take `cutOut` or `maskOf` there, and lay the mask back',
-  maskOf: 'draw the outline from points along its rim, read off in enlarged pieces (`traced`)',
+  maskOf: '`find` with a box around it, or a spot on it and its color, then `.rim(4)`',
   clear: 'make the surface from the ring round the place: an even run of its light from side to side, with the grain of the ground on it',
   recolor: 'make a better mask of the part first, from points along its rim, and begin from the photo again',
   newGround: 'lay the cut-out on a ground of your own, and take its shadow from the photo',
@@ -113,6 +122,6 @@ export class Ways {
     const since = programs.slice(before.at(-2), now).map((text) => new Set([...text.matchAll(COMMANDS)].map(([, name]) => name!))), same = [...since[0]!].find((name) => !this.said.has(name) && since.every((one) => one.has(name)));
     if (since.length < 2 || same === undefined) return '';
     this.said.add(same);
-    return `You look at this place for the third time, and \`${same}\` made it each time. If it is still not right, take another way: ${OTHER[same]!}.`;
+    return `You look at this place for the third time, and \`${same}\` made it each time. Is nothing wrong there at 100 %, beside the photo, then it is good: leave it, and hand in. Is a fault plain to see, mend that spot in another way and leave the rest as it is: ${OTHER[same]!}.`;
   }
 }

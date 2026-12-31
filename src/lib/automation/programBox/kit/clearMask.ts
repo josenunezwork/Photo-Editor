@@ -1,5 +1,6 @@
 /** Takes away exactly what a mask covers: the light of the ground runs through from rim to rim, and the ground's own grain lies on it. For letters, lines and small marks on any ground, and for larger things on a soft one. */
 import { CLEAR } from './clearGround';
+import { withoutShade } from './lightBack';
 import type { Box, Picture } from './pictures';
 
 /** Beside letters a photo holds the ringing of its JPEG and a sharpened rim, lighter than the ground: so many pixels more go along. */
@@ -72,8 +73,9 @@ function grainOf(rest: Plane, known: Uint8Array, width: number, height: number):
   return out;
 }
 
-/** The photo without what `cover` holds, 0 to 255 for each of its pixels; what `kept` holds stays to the pixel, and is no ground to go by. */
-export function clearCover(photo: Picture, cover: Uint8Array, box: Box, kept: Uint8Array | null = null): Picture {
+/** The photo without what `cover` holds, 0 to 255 for each of its pixels; what `kept` holds stays to the pixel, and is no ground to go by. `isLit`: the soft shadow round it gets its light back; not where the shadow is in the cover already. */
+export function clearCover(given: Picture, cover: Uint8Array, box: Box, kept: Uint8Array | null = null, isLit = true): Picture {
+  const photo = !isLit ? given : withoutShade(given, box, (p) => cover[p]! >= 40, (p) => kept !== null && kept[p]! >= CLEAR);
   const left = Math.max(0, box.left - ROOM), top = Math.max(0, box.top - ROOM), right = Math.min(photo.width, box.right + ROOM), bottom = Math.min(photo.height, box.bottom + ROOM), width = right - left, height = bottom - top, goes = new Uint8Array(width * height), color = new Float32Array(width * height * 3), at = (p: number): number => (Math.floor(p / width) + top) * photo.width + p % width + left;
   for (let p = 0; p < goes.length; p += 1) {
     const q = at(p);

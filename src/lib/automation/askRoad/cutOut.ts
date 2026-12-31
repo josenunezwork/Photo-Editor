@@ -15,11 +15,12 @@ import type { CutEye } from '@/lib/automation/cutTool/cutEye';
 import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
 import { grown } from '@/lib/automation/cutTool/grown';
 import { sureCut } from '@/lib/automation/cutTool/sureCut';
+import { edgeShare } from '@/lib/automation/programBox/kit/inBox';
 import { isRecord } from '@/lib/guards';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import { coverOf, type BoughtOutline } from './boughtOutlines';
-import { askTwice, type CutOut, type Nearly, type Thing, type Tooled, type ToolPorts } from './contract';
+import { BY_ITS_COLORS, askTwice, type CutOut, type Nearly, type Thing, type Tooled, type ToolPorts } from './contract';
 import { fitOf, type Fit } from './fitsWish';
 import { opaque } from './opaque';
 import { withoutHoles } from './withoutHoles';
@@ -140,6 +141,14 @@ const CLEAR = /\b(?:glass|clear|crystal|transparent|see-through|lace|mesh|gauze|
 /** What a look says of holes in a thing. */
 const HOLES = /\bholes?\b|magenta|see-through|\bthrough\b|cut away/iu;
 
+/** Whether what was found is to be built on (programBox/kit/unsure.ts): a line through an even place is no edge, and a thing that nobody knew is none. */
+function sureOf(photo: Pixels, { is, thing: { box, pixels } }: Nearly): number {
+  if (is === null || is === 'other') return 0;
+  const cover = new Uint8Array(photo.width * photo.height);
+  for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) cover[(y + box.top) * photo.width + x + box.left] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
+  return edgeShare(photo, cover, box);
+}
+
 export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: given }, ports, signal) => {
   const asked = within(box, photo), why: string[] = [], words = given.replace(WITH_LIGHT, '');
   if (asked.right - asked.left < LEAST_SIDE || asked.bottom - asked.top < LEAST_SIDE) return { ok: false, usd: 0, say: `cutOut “${words}”: The box holds nothing of the picture. A box is [left, top, right, bottom].` };
@@ -237,10 +246,10 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
     const isBought = Boolean(ports.bought?.of(asked, reaches, words));
     // A mask that holds the thing with a flaw is nearer to it than any outline by eye.
     const isNear = rough !== null && rough.is !== 'other' && !isBought, head = `cutOut could not get “${words}” whole and alone.`, askThem = 'If nothing can do it, let `answer({did: \'ask\'})` ask the person to point at it, or for a photo where it lies free. `imagine` costs money and is only for what must be drawn, never for a color, a plain ground or an edge.';
-    const ways = isNear ? `What it found is not lost: the same call with \`{rough: true}\` after the box gives it as a mask.${wrong.length ? ` Measured: ${toldWrong(wrong, photo, ports.inOwnPixels)}.` : ''} Mend it there: \`const m = await cutOut(photo, words, box, {rough: true})\`, then \`m.without(m.flood(seen(photo, [x, y])))\` takes off what is too much, \`.join(part)\` adds what is missing, a rough cutOut of that part in a small box, and \`.smooth(4).cut('the jar')\` makes the thing of it. Better than an outline of the whole by eye. ${askThem}`
+    const ways = isNear ? `What it found is not lost: the same call with \`{rough: true}\` after the box gives it as a mask.${wrong.length ? ` Measured: ${toldWrong(wrong, photo, ports.inOwnPixels)}.` : ''} Mend it there: \`const m = await cutOut(photo, words, box, {rough: true})\`, then \`m.without(m.flood(seen(photo, [x, y])))\` takes off what is too much, \`.join(part)\` adds what is missing, a rough cutOut of that part in a small box, and \`.cut('the jar')\` makes the thing of it. Its rim lies on the thing already and true corners are in it: \`.smooth(2)\` before that only where it is really jagged. Not \`traced\`: an outline of the whole by eye is worse. ${askThem}`
       : isBought ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.'
-        : `Go the free ways first: once more with a box with all of it and a little ground on every side, and words that name what belongs to it; then \`traced(photo, name, seen(photo, points))\`, your own outline of it. ${askThem}`;
-    return { ok: false, usd, isRefused: true, ...(rough ? { nearly: { ...rough, wrong } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
+        : `Go the free ways first: once more with a box with all of it and a little ground on every side, and words that name what belongs to it; then ${BY_ITS_COLORS}; and only then \`traced(photo, name, seen(photo, points))\`, your own outline of it. ${askThem}`;
+    return { ok: false, usd, isRefused: true, ...(rough ? { nearly: { ...rough, wrong, ...(isNear ? { sure: sureOf(photo, rough) } : {}) } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
   };
   // It is used at once, and looked at meanwhile: what the look changes is made again. From close by one look of the finder is enough for that, and nobody is asked where the ground shows through.
   const near = isEarly && hasClose ? await by({ ...askOf(ports.cutout), eye: null, isClose: true }, signal).then(closeOf) : null, first = near ? null : await waysOf(ports.cutout, hasClose && !isEarly), used = near ?? (isEarly ? first?.[0] : undefined);

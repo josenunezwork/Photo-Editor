@@ -19,7 +19,10 @@ function sheet(cells: readonly { readonly picture: Pixels; readonly number: numb
   return { width: out.width, height: out.height, data: out.data };
 }
 
-export const photosSheet = (photos: readonly Pixels[]): Pixels => sheet(photos.map((picture, n) => ({ picture, number: n + 1 })), 4, 246);
+/** A question takes pictures of up to 1000 (chainService.ts). */
+const MOST = 996;
+/** All of them, however many: the cells get smaller so that it stays within what a question takes. */
+export const photosSheet = (photos: readonly Pixels[], numbers: readonly number[] = photos.map((_, n) => n + 1)): Pixels => { const columns = Math.max(4, Math.ceil(Math.sqrt(photos.length))); return sheet(photos.map((picture, n) => ({ picture, number: numbers[n]! })), columns, Math.floor((MOST + GAP) / columns) - GAP); };
 /** Neither is a color that many things have; of the two the one that the product has less of. */
 const STRONG = [[255, 0, 200], [0, 220, 70]] as const;
 /** On a strong color a hole or a lost part shows, which nobody sees on the light ground of a shop. */
@@ -30,3 +33,5 @@ export function onStrong({ data, height, width }: Pixels): Pixels {
 }
 /** In each row the photo, what was cut out of it on a strong color, and what came out; the number stands on all three. */
 export const looksSheet = (rows: readonly (readonly [photo: Pixels, alone: Pixels, result: Pixels])[]): Pixels => sheet(rows.flatMap(([photo, alone, result], n) => [photo, onStrong(alone), result].map((picture) => ({ picture, number: n + 1 }))), 3, 330);
+/** In each row a photo and what came out of it, with one number for both: two rows fit into what a question takes. */
+export const pairsSheet = (pairs: readonly (readonly [photo: Pixels, result: Pixels])[], /** Numbers that stand on the sheets before it. */ before = 0): Pixels => sheet(pairs.flatMap(([photo, result], n) => [photo, result].map((picture) => ({ picture, number: before + n + 1 }))), 2, 490);

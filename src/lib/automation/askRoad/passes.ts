@@ -15,7 +15,7 @@ import { isOver } from '@/lib/automation/askDesk/isOver';
 import { isRecord } from '@/lib/guards';
 
 import { boughtIn, mayBeOne, type BoughtOutline } from './boughtOutlines';
-import type { ClearAway, CutOut, Imagine, Nearly, Thing, Tooled, ToolPorts } from './contract';
+import { BY_ITS_COLORS, type ClearAway, type CutOut, type Imagine, type Nearly, type Thing, type Tooled, type ToolPorts } from './contract';
 import { freeFirst } from './freeFirst';
 
 /** Runs of one program: cut-outs, a drawing, one on top of it, the result, and one more. */
@@ -226,10 +226,10 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
   };
 }
 
-/** What a refused cut had, handed over to be mended: the step is done, and its doubt stays with whatever is made of it, so that it never passes for a clean cut. */
+/** What a refused cut had, handed over with how sure it is (programBox/kit/unsure.ts) or to be mended: the step is done, and its doubt stays with whatever is made of it, so that it never passes for a clean cut. */
 function asRough(step: Step, nearly: Nearly, on: Size): void {
   step.state = 'done'; step.made = { thing: nearly.thing, on: { width: on.width, height: on.height } }; step.nearly = nearly;
-  step.said = `cutOut “${step.words}”: refused, and given as a mask that is not good yet. ${nearly.why}`;
+  step.said = `cutOut “${step.words}”: it did not come out right, and what was found was given with that said. ${nearly.why}`;
   step.doubt = `The outline of ${step.words} did not come out right by itself and was mended. Please look close at its edge.`;
 }
 const withoutPaint = ({ paint: _, ...ports }: ToolPorts): ToolPorts => ports;
@@ -237,16 +237,19 @@ const withoutPaint = ({ paint: _, ...ports }: ToolPorts): ToolPorts => ports;
 /** Why a step gave nothing this time. The program can do without it, or say so: that is for its writer to decide. */
 function gaveNothing(step: Step, error: NotPaid | NoAnswer, isPlan: boolean): void {
   step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? (isPlan ? 0 : PICTURE_USD) : 0;
-  step.said = error instanceof NotPaid ? error.message : 'isRefusal' in error ? `${step.tool} “${step.words}”: no picture can be had for this wish, in any words. ${error.message} The app tells the person that by itself, so do not repeat it. Do it with the kit where that truly gives what they asked for, or refuse with \`answer\`.` : `${step.tool} “${step.words}”: no picture came. ${error.message} Say it in other words, do it with the kit, or let \`answer\` say what is missing.`;
+  step.said = error instanceof NotPaid ? error.message : 'isRefusal' in error ? `${step.tool} “${step.words}”: no picture can be had for this wish, in any words. ${error.message} The app tells the person that by itself, so do not repeat it. Do it with the kit where that truly gives what they asked for, or refuse with \`answer\`.` : `${step.tool} “${step.words}”: no picture came. ${error.message} ${step.tool === 'cutOut' ? `Nobody looked at the photo, so other words or another box do not help. Take it ${BY_ITS_COLORS}. An outline of the whole by eye is worse: \`traced\` only where no color tells the thing from what is beside it.` : 'Say it in other words, do it with the kit, or let `answer` say what is missing.'}`;
 }
 /** What was used before it was looked at. True when the looks changed anything: then the program runs again. */
-async function areChanged(steps: readonly Step[], onStep: PassJob['onStep']): Promise<boolean> {
+async function areChanged(steps: readonly Step[], canPaint: boolean, onStep: PassJob['onStep']): Promise<boolean> {
   const each = await Promise.all(steps.map(async (step) => {
-    const { made, sure } = step;
+    const { made, sure } = step, on = made && 'thing' in made ? made.on : null;
     try {
       const { usd, ...did } = await sure!;
       step.usd += usd;
-      if (did.ok) { step.said = did.said; if (did.doubt) step.doubt = did.doubt; if (made && 'thing' in made && made.thing.pixels === did.made.pixels) return false; step.made = { thing: did.made, on: made && 'thing' in made ? made.on : { width: did.made.pixels.width, height: did.made.pixels.height } }; return true; }
+      if (did.ok) { step.said = did.said; if (did.doubt) step.doubt = did.doubt; if (made && 'thing' in made && made.thing.pixels === did.made.pixels) return false;
+        step.made = { thing: did.made, on: on ?? did.made.pixels }; return true; }
+      // Where an outline may be bought it is asked for once more, with that way; else it comes back unsure, as one that nobody used before its look.
+      if (did.nearly?.sure !== undefined && !canPaint && on) { asRough(step, did.nearly, on); return true; }
       step.said = did.say; if (did.nearly) step.nearly = did.nearly;
     } catch (error) { if (!(error instanceof NoAnswer)) throw error; gaveNothing(step, error, true); }
     step.state = 'refused'; step.made = null;
@@ -333,7 +336,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       if (before?.state === 'done' && before.made) {
         if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
-        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough ? { wrong: before.nearly?.wrong ?? [] } : {}) }, data: bytesOf(pixels) };
+        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough || before.nearly ? { wrong: before.nearly?.wrong ?? [] } : {}), ...(!rough && before.nearly?.sure !== undefined ? { sure: before.nearly.sure } : {}) }, data: bytesOf(pixels) };
       }
       const free = tool === 'imagine' && !before && !job.isLast && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
       if (free !== null) return { header: { refused: free } };
@@ -353,7 +356,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     const unsure = [...asked].filter(({ sure }) => sure);
     if (unsure.length) {
       if (outcome && !failure && gave === 'nothing' && !noted.size) job.onEarly?.(outcome);
-      const isAgain = await areChanged(unsure, onStep);
+      const isAgain = await areChanged(unsure, job.ports.paint !== undefined, onStep);
       signal.throwIfAborted();
       if (job.ports.paint) for (const { key, state } of unsure) if (state === 'refused') { isLooked.add(key); steps.delete(key); }
       if (isAgain) { pass -= 1; continue; }
@@ -376,7 +379,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
           step.usd += usd;
           if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.sure) step.sure = did.sure as Promise<Tooled<Thing>>; if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
           // A second step that finds nothing to do must not take the good first one with it.
-          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && isRough) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
+          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && (isRough || did.nearly.sure !== undefined)) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {
           step.state = 'noted';
           if (!(error instanceof NotPaid || error instanceof NoAnswer)) throw error;

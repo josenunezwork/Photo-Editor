@@ -4,7 +4,7 @@ import { getLayerMaskImageData, initializeCanvas, writePsdUint8Array, type Layer
 
 import { readLayerPixels, readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
-import { joinPsd, splitPsd, type Block, type LayerRecord, type PsdParts } from './container';
+import { joinPsd, splitPsd, type Block, type Channel, type LayerRecord, type PsdParts } from './container';
 import { colorText, readColor, resize, type Picture } from './pictures';
 
 initializeCanvas(() => { throw new Error('No canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData);
@@ -21,6 +21,50 @@ function placesOf(data: Uint8Array, letters: string): number[] {
 
 // ── Reading and making through ag-psd ──
 
+/**
+ * The pixels of a layer that a program laid, as they are. Most pictures are drawn and never saved as layers, so they are packed the way
+ * Photoshop has them only when somebody asks for that, or when all that wait take too much room.
+ */
+class PlainPixels {
+  private static waiting: PlainPixels[] = [];
+  private packed: readonly Channel[] | null = null;
+  private data: Uint8ClampedArray<ArrayBuffer> | null;
+  private readonly file: Pick<PsdParts, 'version' | 'width' | 'height'>;
+  private readonly size: { readonly width: number; readonly height: number };
+  constructor({ height, version, width }: PsdParts, picture: Picture) {
+    this.file = { version, width, height };
+    this.size = { width: picture.width, height: picture.height };
+    // A program may go on painting in its own picture.
+    this.data = picture.data.slice();
+    PlainPixels.waiting.push(this);
+    let held = 0;
+    for (const one of [...PlainPixels.waiting].reverse()) if ((held += one.data?.length ?? 0) > MOST_PLAIN && one !== this) one.pack();
+  }
+  /** Instead of `made`, the ones of a small picture. */
+  channels(made: readonly Channel[]): Channel[] {
+    const channels = made.map(({ id }, n): Channel => { const its = (): Uint8Array => this.pack()[n]!.data; return { id, get data() { return its(); } }; });
+    for (const one of channels) if (one.id >= -1) plainPixelsOf.set(one, this);
+    return channels;
+  }
+  plain({ height, width }: { readonly width: number; readonly height: number }): Uint8ClampedArray<ArrayBuffer> | null { return width === this.size.width && height === this.size.height ? this.data : null; }
+  private pack(): readonly Channel[] {
+    if (!this.packed) {
+      this.packed = makeParts(this.file, { children: [{ name: 'x', ...plainPixels({ ...this.size, left: 0, top: 0, data: this.data! }) }] }).records[0]!.channels;
+      this.data = null;
+      PlainPixels.waiting = PlainPixels.waiting.filter((one) => one !== this);
+    }
+    return this.packed;
+  }
+}
+/** Bytes of plain pixels of all layers together: on a Mac with 8 GB a program has 2. */
+const MOST_PLAIN = 384 * 1024 * 1024;
+const plainPixelsOf = new WeakMap<Channel, PlainPixels>();
+/** The plain pixels of a record, when all of its own channels are still those of one laid picture. */
+function plainOf({ channels, rect }: LayerRecord): Uint8ClampedArray<ArrayBuffer> | null {
+  const own = channels.filter(({ id }) => id >= -1), all = own[0] && plainPixelsOf.get(own[0]);
+  return all && own.length === 4 && own.every((one) => plainPixelsOf.get(one) === all) ? all.plain({ width: rect.right - rect.left, height: rect.bottom - rect.top }) : null;
+}
+
 /** What ag-psd reads from these records alone. The last one is the layer; a group has its end mark before it. */
 export function readFacts(file: PsdParts, records: readonly LayerRecord[], withPixels = false): PsdLayer {
   const alone = joinPsd({
@@ -35,9 +79,12 @@ export function readFacts(file: PsdParts, records: readonly LayerRecord[], withP
 const to8 = (pixels: PixelData): Uint8ClampedArray<ArrayBuffer> => (pixels.data instanceof Uint16Array ? Uint8ClampedArray.from(pixels.data, (value) => value / 257)
   : pixels.data instanceof Float32Array ? Uint8ClampedArray.from(pixels.data, (value) => value * 255) : new Uint8ClampedArray(pixels.data));
 
-export function readPixels(file: PsdParts, record: LayerRecord): Picture | null {
+/** `isOnlyRead`: nobody writes into it, so what is there already is not copied. */
+export function readPixels(file: PsdParts, record: LayerRecord, isOnlyRead = false): Picture | null {
   const { bottom, left, right, top } = record.rect;
   if (right <= left || bottom <= top) return null;
+  const plain = plainOf(record);
+  if (plain) return { width: right - left, height: bottom - top, left, top, data: isOnlyRead ? plain : plain.slice() };
   const pixels = readLayerPixels(readFacts(file, [record], true));
   return pixels ? { width: pixels.width, height: pixels.height, left, top, data: to8(pixels) } : null;
 }
@@ -64,6 +111,10 @@ export function makeParts(file: Pick<PsdParts, 'version' | 'width' | 'height'>, 
   return splitPsd(writePsdUint8Array(psd, { noBackground: true, generateThumbnail: false, psb: version === 2 }));
 }
 export function makeRecords(file: PsdParts, layer: PsdLayer, picture?: Picture): LayerRecord[] {
+  if (picture && picture.data.length > 4) {
+    const made = makeRecords(file, layer, { width: 1, height: 1, left: 0, top: 0, data: new Uint8ClampedArray(4) }), left = picture.left | 0, top = picture.top | 0;
+    return made.map((record, n) => (n < made.length - 1 ? record : { ...record, rect: { left, top, right: left + picture.width, bottom: top + picture.height }, channels: new PlainPixels(file, picture).channels(record.channels) }));
+  }
   return [...makeParts(file, { children: [{ ...layer, ...(picture ? plainPixels(picture) : {}) }] }).records];
 }
 const makeRecord = (file: PsdParts, layer: PsdLayer, picture?: Picture): LayerRecord => makeRecords(file, layer, picture).at(-1)!;
@@ -109,6 +160,17 @@ const PICTURE_ONLY = ['TySh', 'tySh', 'SoLd', 'SoLE', 'PlLd', 'plLd', 'SoCo', 'G
 export function withPixels(file: PsdParts, record: LayerRecord, picture: Picture, turnsIntoPicture: boolean): LayerRecord {
   const made = makeRecord(file, { name: 'x' }, picture);
   return { ...(turnsIntoPicture ? withBlocks(record, PICTURE_ONLY, []) : record), rect: made.rect, flags: turnsIntoPicture ? record.flags & ~0x10 : record.flags, channels: [...made.channels.filter(({ id }) => !isMaskChannel(id)), ...record.channels.filter(({ id }) => isMaskChannel(id))] };
+}
+const PLACED = ['SoLd', 'SoLE', 'PlLd', 'plLd'];
+/** Its number for the file inside a smart object, written in one byte a letter or in two. Both are of one length. */
+export function pointedAt(record: LayerRecord, from: string, to: string): LayerRecord {
+  const wide = (text: string): string => [...text].map((letter) => `\0${letter}`).join('');
+  return { ...record, blocks: record.blocks.map((block) => {
+    if (!PLACED.includes(block.key)) return block;
+    const data = block.data.slice();
+    for (const [old, now] of [[wide(from), wide(to)], [from, to]] as const) for (const at of placesOf(data, old)) data.set(Uint8Array.from(now, (letter) => letter.charCodeAt(0)), at);
+    return { ...block, data };
+  }) };
 }
 export function withMask(file: PsdParts, record: LayerRecord, mask: Picture | null): LayerRecord {
   const channels = record.channels.filter(({ id }) => !isMaskChannel(id));

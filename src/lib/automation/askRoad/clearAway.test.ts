@@ -16,7 +16,9 @@ const photo = (): Pixels => {
 const fill: NonNullable<ToolPorts['fill']> = ({ data }, roles) => { const out = data.slice(); roles.forEach((role, p) => { if (role === FILL_HOLE) out.set([...GROUND, 255], p * 4); }); return Promise.resolve(out); };
 const sees = (is: (r: number, b: number) => boolean): ToolPorts['cutout'] => ({ data, height, width }) => Promise.resolve(Uint8Array.from({ length: width * height }, (_, p) => (is(data[p * 4]!, data[p * 4 + 2]!) ? 255 : 0)));
 const clear = (over: Partial<ClearAsk>, ports: Partial<ToolPorts> = {}): ReturnType<typeof clearAway> => clearAway({ photo: photo(), places: [], things: [], keep: [], ...over }, { cutout: sees(() => false), fill, ...ports } as ToolPorts, new AbortController().signal);
-const at = ({ data }: Pixels, x: number, y: number): number[] => [...data.subarray((y * WIDE + x) * 4, (y * WIDE + x) * 4 + 3)];
+const exact = ({ data }: Pixels, x: number, y: number): number[] => [...data.subarray((y * WIDE + x) * 4, (y * WIDE + x) * 4 + 3)];
+/** Ground is told by its color: a filling gets the light and the grain of what lies around it. */
+const at = (of: Pixels, x: number, y: number): number[] => { const color = exact(of, x, y); return color.every((one, c) => one >= GROUND[c]! && one <= GROUND[c]! + 4) ? GROUND : color; };
 /** Drawn by eye: some pixels short of the block at its left and top. */
 const SHORT = [103, 63, 139, 63, 139, 99, 103, 99, 103, 80];
 

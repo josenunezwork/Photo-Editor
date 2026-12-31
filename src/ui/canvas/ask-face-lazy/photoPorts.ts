@@ -4,6 +4,7 @@ import type { ToolPorts } from '@/lib/automation/askRoad/contract';
 import { coverAside } from '@/lib/automation/askSet/coverAside';
 import { cutOutAside } from '@/lib/automation/cutTool/cutOutAside';
 import { samCutFinder } from '@/lib/automation/cutTool/samCutFinder';
+import { asFinder } from '@/lib/automation/cutTool/smallFind';
 import { chainCan, engineAsk, enginePaint, type ChainCan } from '@/lib/automation/generalImage/chainClient';
 import { KEY_ASKS } from '@/lib/automation/askWay/askByKey';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
@@ -40,6 +41,16 @@ export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal, byK
   return { ...can, ...(canStart ? await drawsOnceOn() : {}), ask: (can.ask || canStart) && !isDeclined(lacks), isEngineOff: canStart, isCutDeclined: (can.ask || canStart) && isDeclined({ ...lacks, engine: false }) };
 }
 
+/** A wish over photos was sent: the cut-out model starts while the first answer is written. When Ask is closed its memory goes back. */
+export const warmCutter = (): void => { void import('@/ui/canvas/segmentation-lazy/strongCutterClient').then((one) => one.warmStrong()).catch(() => undefined); };
+export const restCutter = (): void => { void import('@/ui/canvas/segmentation-lazy/strongCutterClient').then((one) => { one.restStrong(); }).catch(() => undefined); };
+/** The same for a photo already made small by whoever holds it. */
+async function strongFoundSmall(input: Float32Array, signal: AbortSignal): Promise<SalientObjectProbability | null> {
+  try {
+    const { isStrongHere, strongPrepared } = await import('@/ui/canvas/segmentation-lazy/strongCutterClient');
+    return await isStrongHere() ? await strongPrepared(input, signal) : null;
+  } catch { signal.throwIfAborted(); return null; }
+}
 /** By the stronger cut-out model, where it is here. Null: the one of before is asked. */
 async function strongFound(source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal: AbortSignal): Promise<SalientObjectProbability | null> {
   try {
@@ -66,10 +77,10 @@ export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by'], as
     signal.throwIfAborted();
     return made.kind === 'ok' ? made.pixels : null;
   },
-  async cutout(photo, signal) {
+  cutout: asFinder(async (photo: Pixels, signal: AbortSignal) => {
     const { data, height, width } = photo;
-    return coverOr(await strongFound({ width, height, rgba: new Uint8Array(data) }, signal) ?? await spareFound(photo, signal), { width, height });
-  },
+    return coverOr(await strongFound({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, signal) ?? await spareFound(photo, signal), { width, height });
+  }, { small: strongFoundSmall }),
   // The two do not fail at the same things: where the stronger one is refused, the one of before often has it whole.
   isSharp: isStrongHere,
   ...(await isStrongHere() && await isSpareHere() ? { cutoutElse: async ({ data, height, width }, signal) => coverOr(await spareFound({ data, height, width }, signal), { width, height }) } satisfies Pick<ToolPorts, 'cutoutElse'> : {}),

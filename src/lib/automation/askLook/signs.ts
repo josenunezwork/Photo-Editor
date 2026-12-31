@@ -12,7 +12,7 @@ export type SignKind = 'edge' | 'rest' | 'rim' | 'strip';
 export interface Sign { readonly kind: SignKind; readonly box: Box; /** What was measured, for the one who looks. */ readonly words: string }
 
 /** How far a line of a side may lie from the side, and still be a strip. */
-const STRIP = 0.03, EVEN = 7, STEP = 14;
+const STRIP = 0.03, EVEN = 7, STEP = 14, /** From here on a step in the photo is an edge, and no shade. */ EDGE_STOOD = 12;
 const isLike = (one: Pixels, other: Pixels): boolean => one.width === other.width && one.height === other.height;
 
 /** What changed by more than saving the picture again does: single pixels along an edge do not count. */
@@ -57,14 +57,24 @@ function stepAt({ data, height, width }: Pixels, p: number): number {
   return most;
 }
 
-/** Hard edges that were not there, just where the change ends: a cut shadow, a ring around a filled place. */
+/** The hardest step within two pixels: a rim that is drawn anew lies a pixel beside the old one, and is the same rim. */
+function stepNear(from: Pixels, p: number): number {
+  const { height, width } = from, x = p % width, y = (p - x) / width;
+  let most = 0;
+  for (let v = Math.max(0, y - 2); v <= Math.min(height - 1, y + 2); v += 1) for (let u = Math.max(0, x - 2); u <= Math.min(width - 1, x + 2); u += 1) most = Math.max(most, stepAt(from, v * width + u));
+  return most;
+}
+/** Hard edges that were not there, just where the change ends: a cut shadow, a ring around a filled place. Where the photo has an edge already, the change ends at the rim of a thing, and that is where a new color ends. */
 function edges(before: Pixels, after: Pixels, changed: Uint8Array): Sign[] {
   const { height, width } = after, far = stepsTo((p) => changed[p] === 1, width, height, 3), deep = stepsTo((p) => changed[p] === 0, width, height, 3), rim: number[] = [], steps: number[] = [];
   for (let p = 0; p < changed.length; p += 1) if ((far[p]! > 0 && far[p]! <= 2) || (deep[p]! > 0 && deep[p]! <= 2)) { rim.push(p); steps.push(stepAt(before, p)); }
   if (rim.length < 24) return [];
   const noise = [...steps].sort((a, b) => a - b)[steps.length >> 1]!, least = Math.max(6, noise * 2.5), is = new Uint8Array(changed.length);
+  const around: number[] = [], hop = Math.max(1, Math.floor(changed.length / 4000));
+  for (let p = 0; p < changed.length; p += hop) around.push(stepAt(before, p));
+  const stood = Math.max(EDGE_STOOD, around.sort((a, b) => a - b)[around.length >> 1]! * 3);
   let count = 0;
-  rim.forEach((p, n) => { const now = stepAt(after, p); if (now >= least && steps[n]! < now / 2) { is[p] = 1; count += 1; } });
+  rim.forEach((p, n) => { const now = stepAt(after, p); if (now >= least && steps[n]! < now / 2 && stepNear(before, p) < stood) { is[p] = 1; count += 1; } });
   if (count < Math.max(24, rim.length * 0.06)) return [];
   return places(is, width, 3).map((box) => ({ kind: 'edge', box: densest(is, after, box), words: 'a hard edge that was not there before, where the change ends' }));
 }

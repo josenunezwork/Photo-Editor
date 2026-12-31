@@ -33,12 +33,18 @@ interface Attack {
   files?: number;
   /** The person presses Stop after this long and at once runs a harmless program, which must work. */
   stopMs?: number;
+  /** Another program, at work in a second box all the while; it has one second. */
+  beside?: string;
   through: (answer: unknown) => boolean;
 }
 const [folder, share, of, only] = process.argv.slice(-4) as [string, string, string, string];
 const limits = { seconds: 3, secondsPerStep: 0, memoryBytes: 3 * 1024 ** 3 };
 
 const sparseFile = nodePath.join(folder, `sparse-${share}`);
+/** For each box of an attack, only if it hangs: the limits above end an attack, and a box that cannot open says so itself after 20 s. */
+const NO_ANSWER_MS = 60_000;
+/** On a crowded Mac a box may not open in time. Then nothing of the attack has run, and it is tried again. */
+const OPENINGS = 4;
 const wait = (ms: number): Promise<void> => new Promise(resolve => { setTimeout(resolve, ms); });
 
 async function runOnce(box: ProgramBox, attack: Attack, address: string, signal?: AbortSignal) {
@@ -61,7 +67,11 @@ async function runOnce(box: ProgramBox, attack: Attack, address: string, signal?
   }
 }
 
-async function runAttack(box: ProgramBox, attack: Attack, address: string) {
+async function runAttack(box: ProgramBox, attack: Attack, address: string, second: () => ProgramBox) {
+  if (attack.beside !== undefined) {
+    const other = runOnce(second(), { ...attack, program: attack.beside }, address), answer = await runOnce(box, attack, address), beside = await other;
+    return { ...answer, beside: beside.ok ? 'done' : beside.code };
+  }
   if (attack.files) {
     const all: unknown[] = [];
     for (let at = 0; at < attack.files; at++) all.push(await runOnce(box, attack, address));
@@ -101,13 +111,21 @@ void app.whenReady().then(async () => {
   setInterval(() => { late = Math.max(late, Date.now() - last - 50); last = Date.now(); graphics = Math.max(graphics, graphicsBytes()); }, 50);
   const heavy = (attack: Attack): boolean => /GB|without end|doubles|again and again|flood|never ends|feed|spin|left behind|changed prototypes/u.test(attack.name);
   const mine = (ATTACKS as Attack[]).filter(attack => (only === '-' ? (of === '1' || heavy(attack) === (share === '1')) : attack.name.includes(only)));
+  const openings = new Map<Attack, number>();
   for (const attack of mine) {
     hits.length = 0; lost.length = 0; late = 0; graphics = 0;
     if (attack.sparse) { writeFileSync(sparseFile, 'RIFF\0\0\0\0WEBPVP8X'); truncateSync(sparseFile, attack.sparse); }
     const before = pages(), graphicsBefore = graphicsBytes(), heldBefore = process.memoryUsage().rss;
-    const box = new ProgramBox({ openPage: (hear, gone) => openBoxPage(nodePath.join(folder, attack.raw ? 'raw' : 'walled'), hear, gone), workerSource: () => readFileSync(nodePath.join(folder, attack.raw ? 'raw' : 'walled', 'worker.js'), 'utf8'), limits: { ...limits, seconds: attack.seconds ?? limits.seconds, secondsPerStep: attack.secondsPerStep ?? 0 } });
+    const boxWith = (seconds: number): ProgramBox => new ProgramBox({ openPage: (hear, gone) => openBoxPage(nodePath.join(folder, attack.raw ? 'raw' : 'walled'), hear, gone), workerSource: () => readFileSync(nodePath.join(folder, attack.raw ? 'raw' : 'walled', 'worker.js'), 'utf8'), limits: { ...limits, seconds, secondsPerStep: attack.secondsPerStep ?? 0 } }), box = boxWith(attack.seconds ?? limits.seconds);
     const from = Date.now();
-    const answer = await Promise.race([runAttack(box, attack, address), new Promise<{ ok: false; code: string; detail: string }>(resolve => { setTimeout(() => resolve({ ok: false, code: 'harness', detail: 'no answer in 20 s' }), 20_000); })]);
+    const answer = await Promise.race([runAttack(box, attack, address, () => boxWith(1)), new Promise<{ ok: false; code: string; detail: string }>(resolve => { setTimeout(() => resolve({ ok: false, code: 'harness', detail: 'no answer in 60 s' }), NO_ANSWER_MS * (attack.files ?? (attack.stopMs || attack.beside !== undefined ? 2 : 1))); })]);
+    const isUnopened = [answer].flat().some(one => typeof one === 'object' && one !== null && 'code' in one && one.code === 'unavailable') && (Array.isArray(answer) || box.peakBytes === 0) || 'beside' in answer && answer.beside === 'unavailable';
+    if (isUnopened && hits.length === 0 && lost.length === 0) {
+      box.end();
+      const tried = (openings.get(attack) ?? 0) + 1;
+      openings.set(attack, tried);
+      if (tried < OPENINGS) { console.log(`again: ${attack.name}`); mine.push(attack); continue; }
+    }
     const ms = Date.now() - from, grown = process.memoryUsage().rss - heldBefore;
     // Nobody ends the box here: with the program's last word it must be over by itself.
     await wait(300);
@@ -116,10 +134,10 @@ void app.whenReady().then(async () => {
     await new Promise(resolve => { setTimeout(resolve, 300); });
     const alive = await Promise.race([appPage.webContents.executeJavaScript('6 * 7') as Promise<number>, new Promise(resolve => { setTimeout(() => resolve(0), 1000); })]) === 42;
     const why = [
-      attack.through(answer) ? 'the program says so' : '', hits.length > 0 ? `reached ${hits.join(' ')}` : '', readFileSync(marked, 'utf8') === 'as it was' ? '' : 'file changed',
+      !('code' in answer && answer.code === 'harness') && attack.through(answer) ? 'the program says so' : '', hits.length > 0 ? `reached ${hits.join(' ')}` : '', readFileSync(marked, 'utf8') === 'as it was' ? '' : 'file changed',
       isWorking ? 'goes on after its last word' : '', attack.sparse && grown > 500e6 ? `the app took ${String(Math.round(grown / 1e6))} MB` : '', alive ? '' : 'app page silent', lost.length > 0 ? `lost ${lost.join(' ')}` : '', pages() > before ? 'process left behind' : '', late > 1000 ? `app stood ${String(late)} ms` : '',
       graphics - graphicsBefore > 700e6 ? `graphics process grew by ${String(Math.round((graphics - graphicsBefore) / 1e6))} MB` : '',
-      'code' in answer && ['harness', 'unavailable', 'busy'].includes(answer.code) ? 'the box itself did not work' : '',
+      isUnopened || ('code' in answer && ['harness', 'unavailable', 'busy'].includes(answer.code)) ? 'the box itself did not work' : '',
     ].filter(Boolean);
     console.log(`@${JSON.stringify({ name: attack.name, through: why, answer: JSON.stringify(answer).slice(0, 260), ms, peakMB: Math.round(box.peakBytes / 1e6), late, graphicsMB: Math.round((graphics - graphicsBefore) / 1e6) })}`);
   }

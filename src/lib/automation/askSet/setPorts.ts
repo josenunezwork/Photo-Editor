@@ -15,7 +15,7 @@ import type { KnowAsk } from './knowCut';
 import { packCut, unpackCut, type KeptCut } from './keptCuts';
 import { lookAtCuts, viewOf, type CutView } from './lookAtCut';
 import { bringsItsCut, knowPhoto, type KnownPhoto } from './photoFacts';
-import { places, type SideBySide } from './sideBySide';
+import { oneOf, places, type SideBySide } from './sideBySide';
 import { PhotoGone, Unanswered, type PhotoFacts, type Pixels, type RunOne, type SetAsk, type SetPorts } from './types';
 import { SOFT_WORDS, VERY_SOFT_WORDS, whyNot } from './words';
 
@@ -23,7 +23,8 @@ export type SetStep = 'reading' | 'cutting' | 'asking' | 'making' | 'saving';
 /** The cutter broke off, twice: that says nothing about the photo. */
 class CutBroke extends Error { constructor(options?: ErrorOptions) { super('Cutting it out broke off.', options); this.name = 'CutBroke'; } }
 export interface SetHands {
-  readonly box: ProgramBoxPort;
+  /** Each takes one program at a time. */
+  readonly boxes: readonly ProgramBoxPort[];
   /** Tells the bytes of this photo apart from those of any other. */
   readonly print: (name: string) => Promise<string>;
   readonly load: (name: string) => Promise<Pixels>;
@@ -75,8 +76,7 @@ const cutId = (print: string, { box, even, near, solid }: KnowAsk['how']): strin
 
 export function setPorts(hands: SetHands): SetPorts {
   const { timed } = hands, cuts = hands.cuts ?? new Map<string, KeptCut>(), pending = new Map<string, Promise<KeptCut>>();
-  /** The program box takes one program at a time. */
-  const inBox = places(1);
+  const inBox = oneOf(hands.boxes);
   /** Cuts mended after a look, for this run alone: one that is begun again looks at the same cuts as before, and so asks the same. */
   const mended = new Map<string, KeptCut>();
   /** Whole photos opened for a look at once. */
@@ -166,8 +166,8 @@ export function setPorts(hands: SetHands): SetPorts {
       const { known, photo } = cut, { box: _box, near: _near, even: _even, solid: _solid, ...rest } = own ?? {}, told: ToldProduct = { left: known.product?.left ?? 0, top: known.product?.top ?? 0, light: known.light, none: known.product ? null : whyNot('nothing'), lies, own: own ? rest : null };
       const all = new Map<string, () => ProgramBoxGiven>([[`photo/${name}`, () => given(photo)], [CUT, () => given(known.product!)], [TOLD, () => ({ bytes: new TextEncoder().encode(JSON.stringify(told)) })]]);
       try {
-        const once = (): ReturnType<typeof runProgramInBox> => runProgramInBox(hands.box, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal);
-        const { results } = await inBox(() => timed('making', async () => { for (let left = BOX_AGAIN; ; left -= 1) try { return await once(); } catch (error) { if (left === 0 || !isOfMac(error)) throw error; } }));
+        const once = (box: ProgramBoxPort): ReturnType<typeof runProgramInBox> => runProgramInBox(box, { folder: { files: [...all.keys()], open: null }, program: wrapped(program), readFile: (file) => Promise.resolve(all.get(file)?.() ?? null) }, signal);
+        const { results } = await inBox((box) => timed('making', async () => { for (let left = BOX_AGAIN; ; left -= 1) try { return await once(box); } catch (error) { if (left === 0 || !isOfMac(error)) throw error; } }));
         const made = results.find((one) => one.kind === 'picture' && one.name !== LAID), laid = results.find((one) => one.kind === 'picture' && one.name === LAID), placed: unknown = JSON.parse(new TextDecoder().decode(results.find((one) => one.kind === 'file' && one.name === PLACED)?.bytes) || '{}');
         if (made?.kind !== 'picture') return { made: null, why: 'It saved no picture.', isProgram: true };
         const picture: Pixels = { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) };

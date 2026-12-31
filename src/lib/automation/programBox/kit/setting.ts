@@ -118,13 +118,23 @@ export function arrange(list: readonly Named[], how: ArrangeOptions): Named[] {
 
 /** Three passes of a mean, along the rows and along the columns: as good as a soft light. */
 function blurred(of: Float32Array, width: number, height: number, by: number): void {
-  for (let pass = 0; pass < 3; pass += 1) for (const [long, many, step, next] of [[width, height, 1, width], [height, width, width, 1]] as const) {
-    const line = new Float32Array(long);
-    for (let l = 0; l < many; l += 1) {
+  const many = 2 * by + 1, line = new Float32Array(width), sums = new Float64Array(width), nothing = new Float32Array(width), /** The rows as they were, as far back as the mean reaches. */ was = Array.from({ length: by + 1 }, () => new Float32Array(width));
+  for (let pass = 0; pass < 3; pass += 1) {
+    for (let y = 0; y < height; y += 1) {
+      const row = of.subarray(y * width, (y + 1) * width);
       let sum = 0;
-      for (let i = -by; i <= by; i += 1) sum += i >= 0 && i < long ? of[l * next + i * step]! : 0;
-      for (let i = 0; i < long; i += 1) { line[i] = sum / (2 * by + 1); sum += (i + by + 1 < long ? of[l * next + (i + by + 1) * step]! : 0) - (i - by >= 0 ? of[l * next + (i - by) * step]! : 0); }
-      for (let i = 0; i < long; i += 1) of[l * next + i * step] = line[i]!;
+      for (let i = 0; i <= Math.min(by, width - 1); i += 1) sum += row[i]!;
+      for (let i = 0; i < width; i += 1) { line[i] = sum / many; sum += (i + by + 1 < width ? row[i + by + 1]! : 0) - (i - by >= 0 ? row[i - by]! : 0); }
+      row.set(line);
+    }
+    // All columns side by side: a walk down each of them would wait for memory at every step.
+    sums.fill(0);
+    for (let y = 0; y <= Math.min(by, height - 1); y += 1) for (let x = 0, p = y * width; x < width; x += 1, p += 1) sums[x]! += of[p]!;
+    for (let y = 0; y < height; y += 1) {
+      const row = of.subarray(y * width, (y + 1) * width), next = y + by + 1 < height ? of.subarray((y + by + 1) * width, (y + by + 2) * width) : nothing;
+      was[y % (by + 1)]!.set(row);
+      const last = y - by >= 0 ? was[(y - by) % (by + 1)]! : nothing;
+      for (let x = 0; x < width; x += 1) { row[x] = sums[x]! / many; sums[x]! += next[x]! - last[x]!; }
     }
   }
 }

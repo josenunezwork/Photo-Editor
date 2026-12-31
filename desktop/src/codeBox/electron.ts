@@ -69,15 +69,21 @@ export async function openBoxPage(folder: string, onMessage: (message: BoxPageMe
   port1.on('message', event => onMessage(event.data as BoxPageMessage));
   port1.start();
   contents.postMessage('program-box', null, [port2]);
-  void (async () => {
+  // Until something is sent only our own tools are in there, and a page that waits for its program costs no counting.
+  const count = async (): Promise<void> => {
     while (!gone) {
       const holds = await heldBy(boxProcesses());
       if (holds !== null && !gone) onMessage({ holds });
       await new Promise((resolve) => { setTimeout(resolve, COUNT_MS); });
     }
-  })();
+  };
+  let isCounted = false;
   return {
-    post: message => { if (!gone) port1.postMessage(message); },
+    post: message => {
+      if (gone) return;
+      if ('send' in message && !isCounted) { isCounted = true; void count(); }
+      port1.postMessage(message);
+    },
     resident: () => {
       const mine = boxProcesses();
       return app.getAppMetrics().reduce((sum, one) => (mine.has(one.pid) ? sum + one.memory.workingSetSize * 1024 : sum), 0);

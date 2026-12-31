@@ -11,7 +11,7 @@
 // channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
 
 import { isAskWay, isKeyModel, KEY_TROUBLES, type AskWay, type KeyModel, type KeyTrouble } from '@/lib/automation/askWay/askWay';
-import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from './programBoxFailures';
+import { MOST_PROGRAM_BOXES, PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from './programBoxFailures';
 
 export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
 export const DESKTOP_BRIDGE_GLOBAL = 'gimpshopDesktop' as const;
@@ -147,7 +147,9 @@ export const DESKTOP_AI_MIN_TIMEOUT_MS = 1000;
 export const DESKTOP_AI_MAX_TIMEOUT_MS = 600_000;
 /** One wish with the person's own key never costs more, whatever the page says. */
 export const DESKTOP_MOST_WISH_USD = 2;
-const MOST_ASK_WAY_IMAGES = 12, MOST_ASK_WAY_TEXT = 180_000;
+/** As many as a question of the desk holds (`MOST_DESK_PICTURES`; talkInWords.test.ts holds the two together). */
+export const MOST_ASK_WAY_IMAGES = 36;
+const MOST_ASK_WAY_TEXT = 180_000;
 export interface DesktopAskWayState { readonly chosen: AskWay | null; readonly hasKey: boolean; /** The last four characters, when they are plain. */ readonly hint: string | null }
 /** `wish`: all questions of one wish have it, and share `mostUsd`. `once`: the key was offered on the card of this wish and taken there. */
 export interface DesktopAskWayRequest {
@@ -830,9 +832,12 @@ const newAskState: Parse<{ readonly on: boolean; readonly isForced: boolean; rea
 const loginState: Parse<{ readonly openAtLogin: boolean }> = input => (
   hasExactKeys(input, ['openAtLogin']) && typeof input.openAtLogin === 'boolean' ? { openAtLogin: input.openAtLogin } : undefined
 );
-const boxFrame: Parse<{ readonly frame: Uint8Array }> = input => (
-  hasExactKeys(input, ['frame']) && isNonEmptyBytes(input.frame) ? { frame: input.frame } : undefined
+/** Which of the boxes; the first where nothing is said. */
+const isBoxNumber = (value: unknown): value is number | undefined => value === undefined || (Number.isInteger(value) && (value as number) >= 0 && (value as number) < MOST_PROGRAM_BOXES);
+const boxFrame: Parse<{ readonly frame: Uint8Array; readonly box?: number }> = input => (
+  hasExactKeys(input, ['frame'], ['box']) && isNonEmptyBytes(input.frame) && isBoxNumber(input.box) ? { frame: input.frame, ...(input.box === undefined ? {} : { box: input.box }) } : undefined
 );
+const boxEnd: Parse<{ readonly box?: number }> = input => (hasExactKeys(input, [], ['box']) && isBoxNumber(input.box) ? (input.box === undefined ? {} : { box: input.box }) : undefined);
 const boxAnswer: Parse<{ readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode }> = (input) => {
   if (!hasExactKeys(input, ['frame', 'failed'])) return undefined;
   if (input.failed === null) return isNonEmptyBytes(input.frame) ? { frame: input.frame, failed: null } : undefined;
@@ -1329,7 +1334,7 @@ export const DESKTOP_CHANNELS = Object.freeze({
   'programBox.known': { section: 'programBox', request: empty, response: newAskState },
   'programBox.start': { section: 'programBox', request: boxFrame, response: boxAnswer },
   'programBox.step': { section: 'programBox', request: boxFrame, response: boxAnswer },
-  'programBox.end': { section: 'programBox', request: empty, response: nothing },
+  'programBox.end': { section: 'programBox', request: boxEnd, response: nothing },
 } as const);
 
 export type DesktopChannelTable = typeof DESKTOP_CHANNELS;

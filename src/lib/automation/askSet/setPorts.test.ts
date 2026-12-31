@@ -18,7 +18,7 @@ type Cut = Awaited<ReturnType<typeof cutOut>>;
 const made = (use: 'yes' | 'look' | 'no', say: readonly string[]): Cut => { const width = box.right - box.left, height = box.bottom - box.top; return { ok: true, use, say, report: { by: 'finder' }, thing: 'the product', left: box.left, top: box.top, pixels: { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) } } as unknown as Cut; };
 function desk(said: Cut, isClear = false) {
   const cut = vi.fn<typeof cutOut>(() => Promise.resolve(said));
-  return { cut, ports: setPorts({ box: {}, know: async (ask: KnowAsk, load: () => Promise<Pixels>) => knowCut(await load(), ask, { cover: () => Promise.resolve(cover), cut }, signal), print: () => Promise.resolve('p'), load: () => Promise.resolve(photo(isClear)), timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands) };
+  return { cut, ports: setPorts({ boxes: [{}], know: async (ask: KnowAsk, load: () => Promise<Pixels>) => knowCut(await load(), ask, { cover: () => Promise.resolve(cover), cut }, signal), print: () => Promise.resolve('p'), load: () => Promise.resolve(photo(isClear)), timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands) };
 }
 
 it('looks for a small product where it stands, not in the whole photo, and tells what speaks against the cut', async () => {
@@ -48,7 +48,7 @@ it('clears an opening that still shows the old ground, and asks the very same wh
   for (let p = 0; p < WIDE * TALL; p += 1) if (isHole(p)) plate.data.set([228, 228, 228], p * 4);
   for (let p = 0; p < 60 * 90; p += 1) cut.pixels.data.set(plate.data.subarray(((Math.floor(p / 60) + box.top) * WIDE + p % 60 + box.left) * 4).subarray(0, 4), p * 4);
   const cuts = new Map(), round = async (): Promise<{ asked: string[]; looks: unknown; after: unknown; before: unknown }> => {
-    const asked: string[] = [], ports = setPorts({ cuts, box: {}, know: async (ask: KnowAsk, load: () => Promise<Pixels>) => knowCut(await load(), ask, { cover: () => Promise.resolve(cover), cut: () => Promise.resolve(cut) }, signal), print: () => Promise.resolve('p'), load: () => Promise.resolve(plate), timed: (_step: string, work: () => Promise<unknown>) => work(), ask: ({ page, pictures, words }: Parameters<SetHands['ask']>[0]) => { asked.push(JSON.stringify([words, pictures.map(({ data }) => data.reduce((sum, value) => sum + value, 0))])); return Promise.resolve(page.includes('"places"') ? '{"places": [{"see": "paper", "is": "background"}]}' : '{"why": "nothing", "whole": "yes", "only": "yes"}'); } } as unknown as SetHands);
+    const asked: string[] = [], ports = setPorts({ cuts, boxes: [{}], know: async (ask: KnowAsk, load: () => Promise<Pixels>) => knowCut(await load(), ask, { cover: () => Promise.resolve(cover), cut: () => Promise.resolve(cut) }, signal), print: () => Promise.resolve('p'), load: () => Promise.resolve(plate), timed: (_step: string, work: () => Promise<unknown>) => work(), ask: ({ page, pictures, words }: Parameters<SetHands['ask']>[0]) => { asked.push(JSON.stringify([words, pictures.map(({ data }) => data.reduce((sum, value) => sum + value, 0))])); return Promise.resolve(page.includes('"places"') ? '{"places": [{"see": "paper", "is": "background"}]}' : '{"why": "nothing", "whole": "yes", "only": "yes"}'); } } as unknown as SetHands);
     const before = await ports.know('a.jpg', {}, signal), looks = await ports.look([{ name: 'a.jpg', own: null, thing: 'a plate' }], signal);
     return { asked, before, looks, after: await ports.know('a.jpg', {}, signal) };
   }, first = await round();
@@ -59,19 +59,19 @@ it('tells a cutter that breaks off from a photo that cannot be read, and tries i
   const kept = await knowCut(photo(), { name: 'a.jpg', print: 'p', how: {} }, { cover: () => Promise.resolve(cover), cut: () => Promise.resolve(made('yes', [])) }, signal);
   const know = async (fails: number, load = (): Promise<Pixels> => Promise.resolve(photo())): Promise<{ not: unknown; cuts: number }> => {
     let cuts = 0;
-    const ports = setPorts({ box: {}, know: async (_ask: KnowAsk, read: () => Promise<Pixels>) => { await read(); cuts += 1; if (cuts <= fails) throw new Error('Cutting it out broke off.'); return kept; }, print: () => Promise.resolve('p'), load, timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands);
+    const ports = setPorts({ boxes: [{}], know: async (_ask: KnowAsk, read: () => Promise<Pixels>) => { await read(); cuts += 1; if (cuts <= fails) throw new Error('Cutting it out broke off.'); return kept; }, print: () => Promise.resolve('p'), load, timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands);
     return { not: (await ports.know('a.jpg', {}, signal)).not, cuts };
   };
   expect([await know(1), await know(9), await know(0, () => Promise.reject(new Error('gone')))]).toEqual([{ not: null, cuts: 2 }, { not: 'busy', cuts: 2 }, { not: 'unread', cuts: 0 }]);
 });
 it('opens two whole photos at once for small pictures, however many are asked for, and each photo once', async () => {
   let open = 0, most = 0, loads = 0;
-  const ports = setPorts({ load: async () => { open += 1; loads += 1; most = Math.max(most, open); await new Promise((done) => { setTimeout(done, 0); }); open -= 1; return photo(); }, timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands), names = Array.from({ length: 40 }, (_, n) => `${n.toString()}.jpg`);
+  const ports = setPorts({ boxes: [{}], load: async () => { open += 1; loads += 1; most = Math.max(most, open); await new Promise((done) => { setTimeout(done, 0); }); open -= 1; return photo(); }, timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands), names = Array.from({ length: 40 }, (_, n) => `${n.toString()}.jpg`);
   const small = await Promise.all(names.map((name) => ports.small({ name }, 250))), large = await Promise.all(names.map((name) => ports.small({ name }, 640)));
   expect([most, loads, small[0]!.width, large[0]!.width]).toEqual([2, 40, 250, WIDE]);
 });
 it('asks a question that got no answer once more, and ends when nothing is answered any more', async () => {
-  const none = new Unanswered('Claude did not answer in time.'), says = (ask: SetHands['ask']) => setPorts({ ask, timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands), one: SetAsk = { for: 'look', page: '', words: '', pictures: [] };
+  const none = new Unanswered('Claude did not answer in time.'), says = (ask: SetHands['ask']) => setPorts({ boxes: [{}], ask, timed: (_step: string, work: () => Promise<unknown>) => work() } as unknown as SetHands), one: SetAsk = { for: 'look', page: '', words: '', pictures: [] };
   let asks = 0;
   expect(await says(() => ((asks += 1) === 1 ? Promise.reject(none) : Promise.resolve('fine'))).ask(one, signal)).toBe('fine');
   const silent = says(() => Promise.reject(none)), said: unknown[] = [];
