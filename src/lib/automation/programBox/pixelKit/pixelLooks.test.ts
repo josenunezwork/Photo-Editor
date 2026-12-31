@@ -200,6 +200,10 @@ describe('marks, light and few colors', () => {
   it('adds light from a side, strongest at the edge and gone where it no longer reaches', () => {
     expect(lights(LOOKS.lightLeak(pic(2, 1, [gray(0), gray(0)]), { at: 'right', size: 1, strength: 1, color: '#ffffff' }))).toEqual([16, 143]);
     expect(pixelsOf(LOOKS.lightLeak(pic(1, 2, [gray(100), gray(100)]), { at: 'top', size: 0.5, strength: 1, color: [200, 100, 0] }))).toEqual([[150, 125, 100, 255], [100, 100, 100, 255]]);
+    // From a corner the light falls off with the distance from that corner, however the corner is spelled.
+    const corner = pic(2, 2, [gray(0), gray(0), gray(0), gray(0)]);
+    expect(lights(LOOKS.lightLeak(corner, { at: 'bottomLeft', size: 1, strength: 1, color: '#fff' }))).toEqual([11, 0, 107, 11]);
+    expect(LOOKS.lightLeak(corner, { at: 'left-bottom', size: 1, strength: 1, color: '#fff' }).data).toEqual(LOOKS.lightLeak(corner, { at: 'bottomLeft', size: 1, strength: 1, color: '#fff' }).data);
     expect(() => LOOKS.lightLeak(pic(1, 1, [RED]), { at: 'middle' })).toThrow("lightLeak(picture, {at}) is a side or a corner in words, like 'top', 'left' or 'bottom right', not 'middle'.");
   });
   it('shifts whole rows and pulls red and blue apart by one pixel each way, the same for the same seed', () => {

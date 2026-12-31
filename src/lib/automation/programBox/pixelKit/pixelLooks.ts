@@ -510,7 +510,7 @@ interface Leaked { readonly color?: unknown; readonly at?: string; readonly size
 /** The picture with warm light falling in from a side or a corner, added to its own as on film: `at` names the side in words like 'top right' or 'left', `size` from 0 to 1 is how far the light reaches in shares of the longer side, `strength` from 0 to 1 how bright it is, in `color`. */
 function lightLeak(picture: Picture, how?: Leaked): Picture {
   const form = 'lightLeak(picture, {color, at, size, strength})', { at = 'top right', color = '#ff8a3c', size = 0.5, strength = 0.5 } = optionsIn(how, form), { data, height, left, top, width } = checkedPicture(picture), out = data.slice();
-  const glow = anyColor(color, 'color'), words = typeof at === 'string' ? at.toLowerCase().split(/[\s,_-]+/u).filter(Boolean) : [], sides = ['top', 'bottom', 'left', 'right'];
+  const glow = anyColor(color, 'color'), words = typeof at === 'string' ? at.replace(/([a-z])([A-Z])/gu, '$1 $2').toLowerCase().split(/[\s,_-]+/u).filter(Boolean) : [], sides = ['top', 'bottom', 'left', 'right'];
   if (!words.length || words.length > 2 || !words.every((word) => sides.includes(word)) || (words.includes('top') && words.includes('bottom')) || (words.includes('left') && words.includes('right')) || words[0] === words[1]) throw new Error(`lightLeak(picture, {at}) is a side or a corner in words, like 'top', 'left' or 'bottom right', not ${shown(at)}.`);
   inRange(size, 0, 1, 'lightLeak(picture, {size})', 'It is how far the light reaches, in shares of the longer side.');
   inRange(strength, 0, 1, 'lightLeak(picture, {strength})', '0.5 is a soft glow, 1 burns out the edge.');
