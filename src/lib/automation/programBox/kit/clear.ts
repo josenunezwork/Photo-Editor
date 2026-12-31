@@ -34,7 +34,13 @@ interface Small extends Cells { readonly by: number }
 /** The mean of each square of `by` pixels. */
 function smaller({ data, width }: Picture, { bottom, left, right, top }: Box, by: number): Small {
   const wide = Math.floor((right - left) / by), high = Math.floor((bottom - top) / by), out = new Float32Array(wide * high * 3);
-  for (let y = 0; y < high * by; y += 1) for (let x = 0; x < wide * by; x += 1) { const from = ((y + top) * width + x + left) * 4, to = (Math.floor(y / by) * wide + Math.floor(x / by)) * 3; for (let c = 0; c < 3; c += 1) out[to + c]! += data[from + c]! / (by * by); }
+  // Each value counts for one pixel of the square, and all are added up one by one, as so small numbers are rounded.
+  const share = Float64Array.from({ length: 256 }, (_, value) => value / (by * by));
+  for (let y = 0; y < high * by; y += 1) for (let x = 0, from = ((y + top) * width + left) * 4, to = Math.floor(y / by) * wide * 3; x < wide; x += 1, to += 3) {
+    let r = out[to]!, g = out[to + 1]!, b = out[to + 2]!;
+    for (const end = from + by * 4; from < end; from += 4) { r = Math.fround(r + share[data[from]!]!); g = Math.fround(g + share[data[from + 1]!]!); b = Math.fround(b + share[data[from + 2]!]!); }
+    out[to] = r; out[to + 1] = g; out[to + 2] = b;
+  }
   return { width: wide, height: high, by, data: out };
 }
 

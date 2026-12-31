@@ -28,10 +28,16 @@ export function carryLight(image: Pixels, filled: Uint8Array | Uint8ClampedArray
   const by = Math.max(3, Math.round(area / Math.max(right - left, bottom - top) / CELLS)), l = Math.max(0, left - by * RING), t = Math.max(0, top - by * RING), wide = Math.ceil((Math.min(width, right + by * RING) - l) / by), high = Math.ceil((Math.min(height, bottom + by * RING) - t) / by), size = wide * high;
   if (size < 60) return;
   const sums = [new Float32Array(size * 3), new Float32Array(size * 3)] as const, counts = [new Float32Array(size), new Float32Array(size)] as const;
-  for (let y = t; y < Math.min(height, t + high * by); y += 1) for (let x = l, p = y * width + l, end = Math.min(width, l + wide * by), q = Math.floor((y - t) / by) * wide, n = 0; x < end; x += 1, p += 1) {
-    const role = roles[p], is = role === FILL_HOLE ? 1 : 0;
-    if (is || role === FILL_KNOWN) { const from = is ? filled : data, sum = sums[is], to = q * 3, at = p * 4; counts[is][q]! += 1; sum[to]! += LOG[from[at]!]!; sum[to + 1]! += LOG[from[at + 1]!]!; sum[to + 2]! += LOG[from[at + 2]!]!; }
-    n += 1; if (n === by) { n = 0; q += 1; }
+  /** The light of one row of a cell, where the pixels have this role, on top of the rows before. */
+  const add = (role: number, from: Uint8Array | Uint8ClampedArray, sum: Float32Array, count: Float32Array, q: number, first: number, last: number): void => {
+    let r = sum[q * 3]!, g = sum[q * 3 + 1]!, b = sum[q * 3 + 2]!, many = 0;
+    for (let p = first, at = first * 4; p < last; p += 1, at += 4) if (roles[p] === role) { many += 1; r = Math.fround(r + LOG[from[at]!]!); g = Math.fround(g + LOG[from[at + 1]!]!); b = Math.fround(b + LOG[from[at + 2]!]!); }
+    if (many) { count[q]! += many; sum[q * 3] = r; sum[q * 3 + 1] = g; sum[q * 3 + 2] = b; }
+  };
+  for (let y = t; y < Math.min(height, t + high * by); y += 1) for (let p = y * width + l, end = y * width + Math.min(width, l + wide * by), q = Math.floor((y - t) / by) * wide; p < end; p += by, q += 1) {
+    const last = Math.min(end, p + by), isNear = y >= top && y < bottom && last > y * width + left && p < y * width + right;
+    add(FILL_KNOWN, data, sums[0], counts[0], q, p, last);
+    if (isNear) add(FILL_HOLE, filled, sums[1], counts[1], q, p, last);
   }
   const shares = Array.from({ length: (2 * AROUND + 1) ** 2 }, (_, n) => Math.exp(-((n % (2 * AROUND + 1) - AROUND) ** 2 + (Math.floor(n / (2 * AROUND + 1)) - AROUND) ** 2) / AROUND / 1.2));
   /** The light right around each cell, from the one side alone; NaN where there is none of it. */
@@ -67,11 +73,13 @@ export function carryLight(image: Pixels, filled: Uint8Array | Uint8ClampedArray
     }
     for (let q = 0; q < size; q += 1) { const is = inside[q * 3 + c]!; more[q * 3 + c] = Number.isNaN(is) ? NaN : Math.max(-MOST, Math.min(MOST, now[q]! - is)) * share; }
   }
+  // Where a pixel lies between two cells is the same in every row.
+  const across = Float64Array.from({ length: right - left }, (_, n) => (n + left - l + 0.5) / by - 0.5), befores = Int32Array.from(across, (u) => Math.min(wide - 1, Math.max(0, Math.floor(u)))), afters = Int32Array.from(across, (u) => Math.min(wide - 1, Math.max(0, Math.floor(u) + 1)));
   for (let y = top; y < bottom; y += 1) {
     const v = (y - t + 0.5) / by - 0.5, j = Math.floor(v), b = v - j, over = Math.min(high - 1, Math.max(0, j)) * wide, under = Math.min(high - 1, Math.max(0, j + 1)) * wide;
     for (let x = left, p = y * width + left; x < right; x += 1, p += 1) {
       if (roles[p] !== FILL_HOLE) continue;
-      const u = (x - l + 0.5) / by - 0.5, i = Math.floor(u), a = u - i, i0 = Math.min(wide - 1, Math.max(0, i)), i1 = Math.min(wide - 1, Math.max(0, i + 1));
+      const u = across[x - left]!, a = u - Math.floor(u), i0 = befores[x - left]!, i1 = afters[x - left]!;
       let weight = 0, r = 0, g = 0, blue = 0;
       for (let n = 0; n < 4; n += 1) { const q = ((n < 2 ? over : under) + (n % 2 ? i1 : i0)) * 3, w = (n % 2 ? a : 1 - a) * (n < 2 ? 1 - b : b); if (Number.isNaN(more[q]!)) continue; weight += w; r += w * more[q]!; g += w * more[q + 1]!; blue += w * more[q + 2]!; }
       if (weight) { const to = p * 4; filled[to] = (filled[to]! + 2) * Math.exp(r / weight) - 2; filled[to + 1] = (filled[to + 1]! + 2) * Math.exp(g / weight) - 2; filled[to + 2] = (filled[to + 2]! + 2) * Math.exp(blue / weight) - 2; }
