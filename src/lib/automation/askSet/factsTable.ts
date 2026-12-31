@@ -78,7 +78,7 @@ function inFull(runs: Uint8Array, size: number): Uint8Array | null {
   return p === size ? all : null;
 }
 
-const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value), isCount = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
 /** A kept row, under the name it is asked by now: two files of the same bytes are one row. Null where it is none of this photo, or of another version. */
 function rowIn(kept: string, name: string, print: string): FirstRow | null {
   let said: unknown;
@@ -104,10 +104,10 @@ function tabledIn(kept: Uint8Array | null, name: string, print: string): Tabled 
   const length = new DataView(kept.buffer, kept.byteOffset, 4).getUint32(0);
   let said: unknown;
   try { said = JSON.parse(text(kept.subarray(4, 4 + length))); } catch { return null; }
-  if (4 + length > kept.length || !isRecord(said) || typeof said.row !== 'string' || !isNumber(said.width) || !isNumber(said.height) || said.width * said.height > COVER_EDGE * COVER_EDGE) return null;
-  const row = rowIn(said.row, name, print) as TableRow | null, alpha = inFull(kept.subarray(4 + length), said.width * said.height);
+  if (4 + length > kept.length || !isRecord(said) || typeof said.row !== 'string' || !isCount(said.width) || !isCount(said.height) || said.width * said.height > COVER_EDGE * COVER_EDGE) return null;
+  const row = rowIn(said.row, name, print) as Partial<TableRow> & FirstRow | null, alpha = inFull(kept.subarray(4 + length), said.width * said.height), isOrNone = (one: unknown): boolean => one === null || isRecord(one);
   // A thing is only ever kept with all that was measured of it.
-  return row?.isCut === true && alpha && 'facts' in row && 'ground' in row && 'thing' in row ? { row, cover: { width: said.width, height: said.height, alpha } } : null;
+  return row?.isCut === true && alpha && [row.facts, row.ground, row.thing].every(isOrNone) ? { row: row as TableRow, cover: { width: said.width, height: said.height, alpha } } : null;
 }
 
 function firstOf(name: string, print: string, photo: Pixels): FirstRow {

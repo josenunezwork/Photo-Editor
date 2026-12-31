@@ -16,7 +16,7 @@ function folder(find: TableHands['find'] = () => Promise.resolve(thing())) {
     load: (name) => { counts.read += 1; return Promise.resolve(photos.get(name) ?? null); }, find: (photo, name) => { counts.found += 1; return find(photo, name); },
     kept: { get: (key) => Promise.resolve(kept.get(key) ?? null), put: (key, bytes) => { kept.set(key, bytes); return Promise.resolve(); } },
   });
-  return { photos, counts, run, all: (cutter?: string) => { const table = run(cutter); return Promise.all(names.map((name) => table.whole(name))); } };
+  return { photos, kept, counts, run, all: (cutter?: string) => { const table = run(cutter); return Promise.all(names.map((name) => table.whole(name))); } };
 }
 
 describe('the table of a set', () => {
@@ -55,6 +55,13 @@ describe('the table of a set', () => {
     expect(counts.found).toBe(8);
     await all('finder 2');
     expect(counts.found).toBe(12);
+  });
+
+  it('measures anew what cannot be read from what was kept', async () => {
+    const { all, counts, kept } = folder(), first = await all();
+    for (const [key, bytes] of kept) kept.set(key, bytes.subarray(0, bytes.length >> 1));
+    expect(await all()).toEqual(first);
+    expect(counts).toEqual({ read: 8, found: 8 });
   });
 
   it('cuts two files of the same bytes once, and gives each its own name', async () => {
