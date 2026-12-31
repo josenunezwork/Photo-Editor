@@ -28,8 +28,8 @@ const AT_ONCE = 2;
 export const readJson = <T,>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
 /** Whole or not at all: a run that is stopped here leaves what was there. */
 export function write(path: string, what: Uint8Array | string): void { const part = `${path}.${process.pid.toString()}.new`; writeFileSync(part, what); renameSync(part, path); }
-/** How the program of a photo wanted its picture saved: the name says the format, and the quality how heavy the file may be. `doubt`: what a photo tool or the kit was not sure of in it, '' for nothing. */
-export interface SavedAs { readonly name: string; readonly quality: number | null; readonly doubt: string }
+/** How the program of a photo wanted its picture saved: the name says the format, and the quality how heavy the file may be. `doubts`: what a photo tool or the kit was not sure of in it. */
+export interface SavedAs { readonly name: string; readonly quality: number | null; readonly doubts: readonly string[] }
 
 export interface SetPhotos {
   readonly folder: string;
@@ -83,7 +83,7 @@ export function photosOfSet({ beside, box, cutOut, folder, hidden, ports, prints
       run: async (program, [name], still) => {
         const photo = await load(name!), doubts = new Set<string>(), tooled: typeof still = { ...still, answer: async (...asked) => { const given = await still.answer(...asked), why = given.data && doubtOf.get(given.data.buffer); if (why) doubts.add(why); return given; } };
         const outcome = await box.run(program, { given: one(name!), photos: new Map([[name!, photo]]), signal }, tooled, beside?.(), start), results = withoutKeptNames(outcome.results);
-        for (const own of results) if (own.kind === 'picture') said.set(name!, { name: own.name, quality: own.quality, doubt: [...doubts, ...new Set(signsOf(outcome.printed).map(signForPerson))].join(' ') });
+        for (const own of results) if (own.kind === 'picture') said.set(name!, { name: own.name, quality: own.quality, doubts: [...new Set([...doubts, ...signsOf(outcome.printed).map(signForPerson)])] });
         return { ...outcome, results };
       },
     },

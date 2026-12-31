@@ -15,7 +15,7 @@ import type { Front } from '@/lib/automation/programBox/programBox';
 import { loadHandImage } from '../../../scripts/hand/io';
 import type { Asker } from './askAskers';
 import type { Given } from './askFiles';
-import { macPorts, type AskBox, type BoxJob, type MacTools } from './askHands';
+import { besides, macPorts, type AskBox, type BoxJob, type KeptIn, type MacTools } from './askHands';
 import { Sentence } from './askWords';
 
 const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/kit');
@@ -30,7 +30,7 @@ export function readPhotos({ folder, names }: Given): ReadonlyMap<string, Pixels
 }
 
 export interface Ran { readonly end: RoadEnd; /** The wish needed a picture that only an image model can draw. */ readonly wantedPicture: boolean }
-export async function runWish({ ask, asks, box, files, front, onStage, tools, wish }: { readonly ask: Asker['ask']; readonly asks: number; readonly box: AskBox; readonly files: BoxJob; /** The front that the line is written in: its guide, its unit of places, and a shelf where it can keep things. */ readonly front: Front; readonly onStage: (stage: string) => void; readonly tools: MacTools; readonly wish: string }): Promise<Ran> {
+export async function runWish({ ask, asks, beside, box, files, front, onStage, tools, wish }: { readonly ask: Asker['ask']; readonly asks: number; readonly box: AskBox; readonly files: BoxJob; /** The front that the line is written in: its guide, its unit of places, and a shelf where it can keep things. */ readonly front: Front; /** What only the box reads for this program, such as what code measured of its photos together. */ readonly beside?: (program: string) => Promise<KeptIn | null>; readonly onStage: (stage: string) => void; readonly tools: MacTools; readonly wish: string }): Promise<Ran> {
   const { given: { names }, photos, signal } = files;
   // Whoever is asked makes the JPEG; until then a token stands for the pixels.
   const behind = new WeakMap<Uint8Array, Pixels>(), jpeg = (picture: Pixels): Promise<Uint8Array<ArrayBuffer>> => { const token = new Uint8Array(1); behind.set(token, picture); return Promise.resolve(token); };
@@ -44,7 +44,7 @@ export async function runWish({ ask, asks, box, files, front, onStage, tools, wi
     ports: { ...macPorts(tools, front), asks, ask },
     glance: (outcome) => box.glance(files, jpeg, outcome),
     write: async (prompt, pictures, _who, stop) => { const { page, task } = pageAndTask(prompt); return (await ask({ for: 'steer', model: 'large', page, words: task, pictures: pictures.map(({ jpeg: token }) => behind.get(token)!) }, stop)).text; },
-    run: (program, still, kept) => box.run(program, files, still, kept, { front, ...(kept?.isShelf ? { desk: false } : {}) }),
+    run: async (program, still, kept) => box.run(program, files, still, besides(await beside?.(program), kept), { front, ...(kept?.isShelf ? { desk: false } : {}) }),
   });
   return { end, wantedPicture: [...memory.steps.values()].some(({ tool }) => tool === 'imagine') };
 }

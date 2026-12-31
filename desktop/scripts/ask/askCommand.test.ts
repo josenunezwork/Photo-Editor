@@ -154,6 +154,12 @@ it('a wish in front 4: the price first, then the guide, the size and the box of 
   expect([asked.starts.slice(0, 1), asked.starts.slice(-1), runOf(here, WISH.out).asked.front]).toEqual([[{ front: 3 }], [{ front: 4, desk: false }], 4]);
 });
 
+it('a wish in front 4 over several photos may ask what code measured of them together', async () => {
+  const { hands, here, said } = fresh(), asker = hands.askerFor('key', 1, ''), asking = { ...hands, askerFor: () => ({ ...asker, ask: async (...given: Parameters<typeof asker.ask>) => { const one = await asker.ask(...given); return given[0].for === 'steer' ? { ...one, text: '```js\nconst facts = await photos.facts;\nsay(`${facts.length} photos on ${facts[0].ground.slice(0, 1)}`);\n```' } : one; } }) };
+  await askWish({ ...WISH, front: 4, given: 'photos', yes: true, mostUsd: 1 }, asking);
+  expect([said.some((one) => one.includes('2 photos on #')), runOf(here, WISH.out).photos.length]).toEqual([true, 2]);
+});
+
 it('a wish builds nobody and sends nothing before the one yes, never asks twice, and is held to what was typed', async () => {
   const mostOf: number[] = [], one = fresh(), { asked, hands, here } = one, counted = { ...hands, askerFor: (...given: Parameters<typeof hands.askerFor>) => { mostOf.push(given[1]); return hands.askerFor(...given); } };
   // Nobody at a terminal: only --yes together with --most lets it go.

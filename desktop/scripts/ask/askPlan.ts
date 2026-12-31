@@ -65,7 +65,7 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
   try {
     let table: KeptIn | null = null;
     // A photo's own program reads what is kept and leaves nothing: it may run at any time, and side by side with another.
-    const set = setOf({ given, prints, out: record.out, box, tools, signal, start, beside: () => besides(table, shelf?.files(() => undefined)) }), { gone, hands, keptAs, savedAs } = set, { file, print, rows } = await measured(set, given.names, front);
+    const set = setOf({ given, prints, out: record.out, box, tools, signal, start, beside: () => besides(table, shelf?.files(() => undefined)) }), { find, gone, hands, keptAs, savedAs } = set, { file, print, rows } = await measured(set, given.names, front);
     table = file;
     // The program makes nothing of so many photos: it says what is to be done with each of them.
     const photos = new ReadInTurn(given, readPhotos), outcome = await box.run(line, { given, photos, signal }, undefined, besides(file, lent?.files()), start).catch((error: unknown) => {
@@ -80,17 +80,23 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
     }
     if (!plan && !others.length) throw new Sentence(answer?.did === 'refuse' && answer.say ? answer.say : neverSaved(line, outcome) ? UNSAVED : noPlan);
     mkdirSync(agreed, { recursive: true });
+    /** What the plan says against a picture, and what its photo tools and the kit were not sure of. */
+    const doubtOf = (kept: string, why: string): string => [why, ...(savedAs(kept)?.doubts ?? []).filter((one) => !why.includes(one))].filter(Boolean).join(' ');
+    /** For the rules of a `check` in the line: a result as it was kept, and who finds the thing in it. */
+    const forCheck = { result: { keptAs, find } };
     const end = plan && await runPlan(plan, {
-      ...hands, samples: samplesOf(rows),
+      ...hands, ...forCheck, samples: samplesOf(rows),
       // What was made of a photo in this set is not what is made of it in another: its light and its usual are those of the set. The last word stands for what is kept of each.
       print: async (name) => `${await hands.print(name)} ${print} ${front.toString()} saved`,
       agreed: { get: (key) => Promise.resolve(existsSync(join(agreed, key))), put: (key) => { write(join(agreed, key), ''); return Promise.resolve(); } },
-      // Told with the samples, too: the person says yes to what they were told of.
-      held: (_, kept) => Promise.resolve(savedAs(kept)?.doubt ?? ''),
       // Nothing is sent and nothing is spent, so where nobody sits at a terminal it goes on.
       yes: async (samples) => {
         if (!terminal) return true;
-        for (const { kept, name, why } of samples) told.say(kept ? `Sample: ${join(record.out, HIDDEN, 'set', 'made', kept)}${why ? `. To look at: ${why}` : ''}` : `Sample: nothing was made of ${name}. ${why}`);
+        for (const { kept, name, why } of samples) {
+          // The person says yes to what they were told of.
+          const all = kept ? doubtOf(kept, why) : why;
+          told.say(kept ? `Sample: ${join(record.out, HIDDEN, 'set', 'made', kept)}${all ? `. To look at: ${all}` : ''}` : `Sample: nothing was made of ${name}. ${all}`);
+        }
         return /^\s*y(?:es)?\s*$/iu.test(await terminal.ask(`${countNoun(samples.length, 'sample')} of ${given.names.length.toString()} photos ${samples.length === 1 ? 'is' : 'are'} made. Make the others like this? (y/n) `));
       },
     });
@@ -100,7 +106,7 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
       const row = made.get(name);
       if (!row) continue;
       const { kept } = row;
-      await keepRows(record, { ...given, names: [name] }, [name], prints, { by: 'line', results: kept ? [asSaved(name, kept)] : [], doubt: () => row.why, none: () => gone.get(name) ?? (row.why || NOTHING), lasts: () => end?.isWhole !== false && !gone.has(name) }, desk);
+      await keepRows(record, { ...given, names: [name] }, [name], prints, { by: 'line', results: kept ? [asSaved(name, kept)] : [], doubt: () => (kept ? doubtOf(kept, row.why) : row.why), none: () => gone.get(name) ?? (row.why || NOTHING), lasts: () => end?.isWhole !== false && !gone.has(name) }, desk);
     }
     // A picture of all of them, like a sheet, was made at once: it is that of every photo in it which the plan does not name.
     return await keepRows(record, { ...given, names: [] }, todo.filter((name) => !made.has(name)), prints, { by: 'line', results: others, read: photos.asked, doubt: () => signsOf(outcome.printed).map(signForPerson).join(' '), none: (name) => gone.get(name) ?? NOTHING, lasts: () => !gone.size }, desk);

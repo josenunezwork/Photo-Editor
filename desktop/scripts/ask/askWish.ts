@@ -20,8 +20,9 @@ import { shellQuote } from '../../../scripts/catalogue/storage';
 import { answersIn } from '../askHarness/chainPorts';
 import { troubleText } from './askAskers';
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
-import type { Counts, Hands } from './askHands';
+import type { Counts, Hands, KeptIn } from './askHands';
 import { agreed, ceilingOf } from './askMoney';
+import { isOfSet, tableFor } from './askPlan';
 import { HIDDEN, openRecord, printOf } from './askRecord';
 import { keepRows, tellRows } from './askRows';
 import { readPhotos, runWish } from './askRun';
@@ -70,7 +71,9 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
             else {
               // Of a larger folder only what is not made yet: the others have their rows.
               const some = given.names.length > MOST_PHOTOS ? { ...given, names: todo } : given;
-              const { end: { doubts, looks, notes = [], outcome: { answer, results } }, wantedPicture } = await runWish({ ask, asks: asker.asks, box, front: asked.front, files: { given: some, photos: readPhotos(some), signal }, onStage: () => undefined, tools, wish: asked.wish }), isDone = answer?.did === 'done';
+              let table: ReturnType<typeof tableFor> | null = null;
+              const beside = async (program: string): Promise<KeptIn | null> => (some.names.length > 1 && isOfSet(program, asked.front) ? table ??= tableFor({ given: some, prints, out, box, tools, signal, start: { front: asked.front } }) : null);
+              const { end: { doubts, looks, notes = [], outcome: { answer, results } }, wantedPicture } = await runWish({ ask, asks: asker.asks, beside, box, front: asked.front, files: { given: some, photos: readPhotos(some), signal }, onStage: () => undefined, tools, wish: asked.wish }), isDone = answer?.did === 'done';
               const all = isDone ? [...doubts, ...notes] : [], none = answer?.did === 'ask' ? `It asks: ${answer.say} Put your answer into --say with your wish, then run it again.` : answer?.say || 'Nothing was made of it.';
               await keepRows(record, some, todo, prints, { by: 'wish', usd: asker.usd(), lasts: () => !tools.lacksCutter(), results: isDone ? results : [], none: () => none, doubt: (_, made) => [...looks.flatMap(({ doubts: found, name }) => (!made.includes(name) ? [] : found === null ? [`Nobody could look at ${name} close up.`] : found.map(({ why }) => why))), ...all].join(' ') }, desk);
               if (isDone && answer.say) told.say(answer.say);
