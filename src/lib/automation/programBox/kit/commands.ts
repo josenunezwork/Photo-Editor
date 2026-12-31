@@ -32,7 +32,7 @@ import { clear } from './clear';
 import { printOn, type PrintOptions } from './printOn';
 import { Mask, maskOf } from './maskOf';
 import { SCOPE_4, type DataNames, type TrialNames } from './lineFront';
-import { LEFT_SCOPE_4, noCommand } from './lineNames';
+import { inWordsOf, LEFT_SCOPE_4, noCommand, retold, spoken, spokenAll } from './lineNames';
 import { lineMemory } from './lineKept';
 import { hasApart, photoChains, Work, type ChainCommands, type Chains } from './photoChain';
 import { recolor } from './recolor';
@@ -52,7 +52,7 @@ import { blur, type BlurHow } from './blur';
 import { isOneGround } from './oneGround';
 import { laidOver, seenForLines } from './linePieces';
 import { measuring } from './lineSeen';
-import { patient, patientPixels } from './lineLater';
+import { nowOf, patient, patientPixels } from './lineLater';
 import { mendedThere } from './mendedThere';
 import { moved, type MoveHow } from './moved';
 import { like, LIKE_WAYS, type LikeOptions } from './like';
@@ -120,8 +120,11 @@ const NO_PX = new Proxy(Object.freeze({}), { get(own, name, whom) { if (typeof n
 export interface CommandsHow extends BoxStart { readonly pixelKit?: typeof pixelKit }
 const isAlike = (one: ArrayLike<number>, other: ArrayLike<number>): boolean => { if (one.length !== other.length) return false; for (let at = 0; at < one.length; at += 1) if (one[at] !== other[at]) return false; return true; };
 
-export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3, isRecipe = false, pixelKit: deep, usual }: CommandsHow = {}): { readonly names: Record<string, unknown>; readonly said: () => Answer | null; readonly unfinished: Unfinished; /** Runs the lines that begin with `photo`: when the program has been read to its end. `back`: what it returned, null for nothing; at the desk under front 4 that is kept as `result`, behind the lines, for what they saved is not kept a second time. */ readonly runLines: (back?: unknown) => Promise<void>; /** Names that only this program is given. */ readonly namesFor: (program: string) => Promise<Record<string, unknown>> } {
-  const { awaited, ...unfinished } = watched();
+export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, isRecipe = false, pixelKit: deep, usual }: CommandsHow = {}): { readonly names: Record<string, unknown>; readonly said: () => Answer | null; readonly unfinished: Unfinished; /** Runs the lines that begin with `photo`: when the program has been read to its end. `back`: what it returned, null for nothing; at the desk under front 4 that is kept as `result`, behind the lines, for what they saved is not kept a second time. */ readonly runLines: (back?: unknown) => Promise<void>; /** Names that only this program is given. */ readonly namesFor: (program: string) => Promise<Record<string, unknown>> } {
+  const { awaited: watching, ...unfinished } = watched();
+  // Under front 4 whatever is refused or printed is said in the words of that front, wherever in the kit it was written.
+  const awaited: Awaiting = front === 4 ? (work, call) => watching(work.catch((error: unknown) => { throw retold(error); }), call) : watching;
+  const folder = front === 4 ? new Proxy(its, { get: (whole, name) => (name === 'print' ? (line: string) => { its.print(inWordsOf(4, line)); } : Reflect.get(whole, name) as unknown) }) : its;
   let said: Answer | null = null;
   /** Saved with nothing in them. Any other result that holds nothing has left the box. */
   const empty = new Set<string>();
@@ -302,7 +305,7 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
   /** A layered file that this program has saved, as `openFile` opens it. */
   const savedHere = (path: string): string | undefined => folder.results.find((one) => one.kind === 'photoshop' && findName([one.name], path))?.name;
   const layers = (name: string): LayerSet => new LayerSet({
-    names: given, openFile, readPicture, readText, savePicture, ...(folder.makeRoom ? { makeRoom: folder.makeRoom } : {}), print, say: sayFor, begin: (work) => { const own = awaited(work, 'layers'); layering.push(work); return own; }, lines: lines.forLayers,
+    front, names: given, openFile, readPicture, readText, savePicture, ...(folder.makeRoom ? { makeRoom: folder.makeRoom } : {}), print, say: sayFor, begin: (work) => { const own = awaited(work, 'layers'); layering.push(work); return own; }, lines: lines.forLayers,
     savedAs: (path) => { const own = folder.results.find((one) => one.kind === 'picture' && findName([one.name], path)); return own ? readPicture(path).then((photo) => ({ photo, parts: {} })) : null; },
     saved: { last: () => { const last = folder.results.at(-1)!; return { name: last.name, bytes: last.bytes }; }, drop: () => { folder.results.pop(); } },
   }, typeof name === 'string' ? (front === 4 ? savedHere(name) : undefined) ?? nameOf(name) : name);
@@ -321,7 +324,7 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
   /** What would build on a cut asks first how sure it is (unsure.ts). */
   const withSure = (all: Record<string, unknown>): Record<string, unknown> => ({ ...all, ...Object.fromEntries(BUILDS.flatMap((name) => { const command = all[name]; return typeof command === 'function' ? [[name, (...now: unknown[]): unknown => { checkBuilt(name, now); return (command as (...now: unknown[]) => unknown)(...now); }]] : []; })) });
   /** What the app makes for a program: cut-outs, places cleared, pictures drawn. */
-  const made = asked ? photoTools(asked, awaited, (line) => { folder.print(`${CAREFUL}${line}`); }) : {}, app = 'clear' in made ? made.clear as (photo: Picture, what: unknown, how?: { readonly keep?: unknown }) => Picture | Promise<Picture> : null;
+  const made = asked ? photoTools(asked, awaited, (line) => { folder.print(`${CAREFUL}${line}`); }, front === 4) : {}, app = 'clear' in made ? made.clear as (photo: Picture, what: unknown, how?: { readonly keep?: unknown }) => Picture | Promise<Picture> : null;
   // Without its words on what an eye may still see: beside a thing that stays they are about that one, and the end is looked at anyway.
   const filled = asked ? photoTools(asked, awaited).clear as NonNullable<typeof app> : null;
   const marksIn = (value: unknown): readonly unknown[] => (Array.isArray(value) && !boxIn(value) && !isOutline(value) ? value : [value]);
@@ -355,7 +358,7 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
     const made = await withoutThing(isOne && filled ? async (...all) => { const done = await filled(...all); isSoft = false; return done; } : null, photo, maskOf(photo, thing).fillHoles(Infinity), stays);
     return { ...made, isSoft };
   };
-  const movedHere = async (photo: Picture, thing: CutThing, { keep, ...how }: MoveHow & { readonly keep?: unknown } = {}): ReturnType<typeof moved> => { const made = await moved(photo, thing, how, (first, was, isCovered) => behind(first, was, keep, isCovered)); for (const one of made.misfits) folder.print(`${CAREFUL}moved: ${one}.`); return made; };
+  const movedHere = async (photo: Picture, thing: CutThing, { isQuiet = false, keep, ...how }: MoveHow & { readonly keep?: unknown; /** Whoever calls it takes only the ground behind. */ readonly isQuiet?: boolean } = {}): ReturnType<typeof moved> => { const made = await moved(photo, thing, how, (first, was, isCovered) => behind(first, was, keep, isCovered)); if (!isQuiet) for (const one of made.misfits) folder.print(`${CAREFUL}moved: ${one}.`); return made; };
   /** One program of several on one desk (askDesk/desk.ts): what it saves is kept for the next one, places are the picture's own pixels, and the end is not a program's to say. */
   const foundNames = folder.names.filter((name) => name.startsWith(KEPT) && name.endsWith('.json') && name !== KEPT_LIST).map((name) => name.slice(KEPT.length, -5)), stands = (kept: (name: string) => Promise<unknown>): ReturnType<typeof foundThings> => foundThings({ given, keptNames: foundNames, kept, readPicture, print: folder.print, newGround: (photo, thing, color, how) => newGround(newFile, photo, thing, color, how), clear: filled, ...(desk ? { lineFrom: (one: Found) => lines.desk.lineFrom(one), goesOn: (...all: Parameters<Chains['desk']['goesOn']>) => lines.desk.goesOn(...all) } : {}) });
   const numbered = stands((shelf ?? keepFor(folder)).kept);
@@ -413,21 +416,28 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
   const MEASURES: Readonly<Partial<Record<string, (one: unknown) => unknown>>> = { cut: (one) => measuring(one as (...given: unknown[]) => unknown), px: (one) => patientPixels(one as PixelKit, awaited), measure: (one) => measuring(one as (...given: unknown[]) => unknown), areas: (one) => measuring(one as (...given: unknown[]) => unknown) };
   /** What code of the program's own calls with a picture, a place or a color: it waits for what it is handed. */
   const WAITS: ReadonlySet<string> = new Set(['cut', 'measure', 'areas', 'change', 'resize', 'fill', 'words', 'mix', 'imagine']);
+  /** A new file under front 4: a picture that is there already goes in as it is, and a place is two numbers. */
+  const newFile4 = (size: { width: number; height: number }): Doc => {
+    const doc = newFile(size), add = doc.add.bind(doc);
+    Object.defineProperty(doc, 'add', { configurable: true, value: (picture: Picture, how: Parameters<Doc['add']>[1] = {}) => { for (const side of ['left', 'top'] as const) if (how[side] !== undefined && !Number.isFinite(how[side])) throw new Error(`doc.add: ${side} is ${String(how[side])} and no number, so nobody knows where the picture goes. {left: 40, top: 60} is the corner of it in pixels of the file, and without them it lies where it was cut out.`); return add(checkedPicture(nowOf(picture, 'picture') as Picture), how); } });
+    return spokenAll(doc);
+  };
+  const aloud = (one: unknown): unknown => (typeof one === 'function' ? (...given: unknown[]): unknown => { try { return (one as (...given: unknown[]) => unknown)(...given); } catch (error) { throw retold(error); } } : one);
   /** Under front 4 a program finds the one list of that front, and an older name only says how it is spelled now. What lines call inside stays whole. */
-  const inScope = (): Record<string, unknown> => ({ ...Object.fromEntries(Object.entries(LEFT_SCOPE_4).map(([name, now]) => [name, () => { throw noCommand(name, now); }])), ...Object.fromEntries(SCOPE_4.flatMap((name) => { if (!(name in all)) return []; const own = MEASURES[name]?.(all[name]) ?? all[name]; return [[name, WAITS.has(name) ? patient(own as (...given: unknown[]) => unknown, name, awaited) : own]]; })) });
+  const inScope = (): Record<string, unknown> => ({ ...Object.fromEntries(Object.entries(LEFT_SCOPE_4).map(([name, now]) => [name, () => { throw noCommand(name, now); }])), ...Object.fromEntries(SCOPE_4.flatMap((name) => { if (!(name in all)) return []; const one = name === 'newFile' ? newFile4 : MEASURES[name]?.(all[name]) ?? all[name]; return [[name, aloud(WAITS.has(name) ? patient(one as (...given: unknown[]) => unknown, name, awaited) : one)]]; })) });
   const namesFor = async (program: string): Promise<Record<string, unknown>> => {
     if (front === 4) kept = await recipeNames(folder, (its) => { if (its !== front) throw new Error(`This recipe was written for front ${its.toString()} of the lines and this program for front ${front.toString()}, so its places would mean others here: it runs by itself, by its name.`); return { ...scope, ...kept }; }, { front, mayStandIn: () => hadStandIn });
     // A project and a brand are there where whoever runs the box handed one in.
-    return { ...await lines.before(program), ...Object.fromEntries(Object.entries(kept ?? {}).filter(([, one]) => one !== undefined)) };
+    return { ...await lines.before(program), ...Object.fromEntries(Object.entries(kept ?? {}).flatMap(([name, one]) => (one === undefined ? [] : [[name, front === 4 ? aloud(one) : one]]))) };
   };
   const scope = front === 3 ? all : inScope();
   return {
     said: () => { checkNames(folder); return said ?? (toSay.length && (!onDesk || isDesk4) ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); },
-    unfinished, runLines: async (back) => {
+    unfinished, runLines: (back) => spoken(front, async () => {
       for (let n = 0; n < layering.length; n += 1) await Promise.allSettled([layering[n]]);
       const its = isDesk4 && !hasResult() ? back : undefined, isLine = await lines.end(() => folder.results.length > 0, its);
       if (!isLine && isPlain(its) && !isSaved(its)) lines.desk.keep(hasResult() ? 'result 2' : 'result', its);
       const plan = await lines.noted(); if (plan) folder.results.push(planResult(plan));
-    }, namesFor, names: scope,
+    }), namesFor, names: scope,
   };
 }

@@ -17,7 +17,7 @@ export interface OnTop { readonly photo: Picture; /** Where the picture lies now
 /** `keep`: what was named to stay free; `found`: what stands in the photo, which a place that nobody named stays off as well. */
 export interface StaysFree { readonly keep: Mask | null; readonly found: readonly Mask[] }
 /** `near`: against a place of the photo instead of `at`. `calmest`: finds the free corner where the least is going on, null where none is free; without it the corners are held against each other here. */
-export interface WhereOnTop extends Omit<AddHow<never>, 'at' | 'keep'> { readonly at?: Corner | readonly [number, number]; readonly near?: Near; readonly calmest?: (size: { readonly width: number; readonly height: number }, keep: readonly Mask[]) => Box | null }
+export interface WhereOnTop extends Omit<AddHow<never>, 'at' | 'keep'> { readonly at?: Corner | readonly [number, number]; readonly near?: Near; /** In this box of the photo, as large as it has room there. */ readonly within?: Box; readonly calmest?: (size: { readonly width: number; readonly height: number }, keep: readonly Mask[]) => Box | null }
 
 const said = (word: Corner): string => (word === 'middle' ? 'in the middle' : `at the ${word}`);
 const covered = (masks: readonly Mask[], { bottom, left, right, top }: Box): number => { let many = 0; for (const { data, height, width } of masks) for (let y = Math.max(0, top); y < Math.min(height, bottom); y += 1) for (let x = Math.max(0, left); x < Math.min(width, right); x += 1) if (data[y * width + x]! >= HALF) many += 1; return many; };
@@ -46,19 +46,20 @@ function nextTo(photo: Picture, { height, width }: { readonly width: number; rea
   return { left, top, right: left + width, bottom: top + height };
 }
 
-export function laidOnTop(photo: Picture, given: Picture, { at, calmest, fills = FILLS, near, opacity = 1 }: WhereOnTop, { found, keep }: StaysFree): OnTop {
+export function laidOnTop(photo: Picture, given: Picture, { at, calmest, fills = FILLS, near, opacity = 1, within }: WhereOnTop, { found, keep }: StaysFree): OnTop {
   const whole = checkedPicture(given), ink = inkBox(whole);
   if (!ink) throw new Error('add: this picture is clear all over, so there is nothing to lay on the photo.');
   inRange(fills, 0.01, 1, 'fills', "It is the picture's longer side as a share of the photo's shorter one, 0.15 by itself.");
   inRange(opacity, 0, 1, 'opacity');
-  const own = cut(whole, ink), long = Math.max(1, Math.round(fills * Math.min(photo.width, photo.height))), { data, height, width } = resize(own, own.width >= own.height ? { width: long } : { height: long });
+  const own = cut(whole, ink), long = Math.max(1, Math.round(within ? Math.min((within.right - within.left) / own.width, (within.bottom - within.top) / own.height) * Math.max(own.width, own.height) : fills * Math.min(photo.width, photo.height))), { data, height, width } = resize(own, own.width >= own.height ? { width: long } : { height: long });
   const margin = marginOf(photo), roomX = Math.max(0, Math.min(margin, (photo.width - width) / 2)), roomY = Math.max(0, Math.min(margin, (photo.height - height) / 2));
   const placed = (x: number, y: number): Box => { const left = Math.round(x), top = Math.round(y); return { left, top, right: left + width, bottom: top + height }; };
   const boxAt = (word: Corner): Box => placed(word.includes('left') ? roomX : word.includes('right') ? photo.width - width - roomX : (photo.width - width) / 2, word.includes('top') ? roomY : word.includes('bottom') ? photo.height - height - roomY : (photo.height - height) / 2);
   const wrong: string[] = [];
   let box: Box, where: string;
-  const calm = at === undefined && !near ? calmest?.({ width, height }, [...(keep ? [keep] : []), ...found]) : null;
+  const calm = at === undefined && !near && !within ? calmest?.({ width, height }, [...(keep ? [keep] : []), ...found]) : null;
   if (near) { box = nextTo(photo, { width, height }, near, [...(keep ? [keep] : []), ...found]); where = { above: 'above it', beside: 'beside it', on: 'on it', under: 'under it' }[near.side]; }
+  else if (within) { const x = (within.left + within.right) / 2, y = (within.top + within.bottom) / 2; box = placed(x - width / 2, y - height / 2); where = said(wordAt(x / photo.width, y / photo.height)); }
   else if (calm) { box = calm; where = said(wordAt((calm.left + calm.right) / 2 / photo.width, (calm.top + calm.bottom) / 2 / photo.height)); }
   else if (at === undefined) {
     const calm = new Calm(photo), all = CORNERS.map((word) => { const place = boxAt(word), { over, rough, uneven } = calm.at(place); return { word, place, lies: covered([...(keep ? [keep] : []), ...found], place), busy: Math.round((16 * over + 5 * rough + 1.6 * uneven) * 1000) }; });

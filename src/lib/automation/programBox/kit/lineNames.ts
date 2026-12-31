@@ -34,15 +34,52 @@ const WORDS_4 = Object.keys(FIRST_4).join('|');
 const SPOKEN = new RegExp(String.raw`(?<=(?:\bphoto|\bfront|[\])\s(,:]|^)\.)(?:${WORDS_4})(?!\w)|^(?:${WORDS_4})(?=[ :])`, 'gu');
 /** How the kit's own commands name themselves in what they refuse, and the same in a line of front 4. */
 const COMMANDS: readonly (readonly [says: RegExp, now: string])[] = [
+  [/^(?:Careful: ){2,}/gu, 'Careful: '],
   [/what cutOut(?: or (?:traced|imagine))? gave(?: of (?:it|that photo|this photo))?/gu, 'a line'], [/put `await` before cutOut/gu, 'put `await` before it'], [/const (\w+) = await cutOut\(photo, .*?\)(?=[;.`]|$)/gu, 'const $1 = await found[1].cutout'], [/await cutOut\(photo, [^()]*\)/gu, 'found[1]'],
   [/seen with its longer side 640/gu, 'seen with its longer side 1000'], [/kit's cut, resize, turn and change/gu, 'kit\'s cut, resize and change'], [/await readPicture, fill, words, cut, resize, turn, change, layer\.picture\(\) and draw\(\)/gu, 'await open(\'b.jpg\'), fill, words, cut, resize, change, px and draw()'],
   [/\bseen\(photo, (\[[^()]*?\])\)/gu, '$1'], [/\bseen\(photo, …\)/gu, 'the places as you see them'],
-  [/\bstand\(thing, \{[^{}]*\}\)/gu, 'background(color, {size, at, fills})'], [/\bshadow\(thing, \{ on \}\)/gu, 'background(color, {on})'], [/\bshadow\(thing, /gu, 'shadow('],
+  [/\bstand\(thing, \{[^{}]*\}\)/gu, 'background(color, {size, at, fills})'], [/\bshadow\(thing, \{ on \}\)/gu, 'background(color, {on})'], [/\bshadow\(thing, \{(\w+)\}\)/gu, 'shadow: $1'], [/\bshadow\(thing, /gu, 'photo.shadow('],
   [/\bprintOn\(photo, /gu, 'photo.print('], [/\bwrite\(photo, /gu, 'photo.text('], [/\bpoint\(photo, \[\{to: /gu, 'photo.label([{at: '], [/\breword\(photo, place, /gu, 'photo.only(place).replaceText('],
+  // Whole sentences whose way is another one under front 4, or none.
+  [/For a Photoshop file use await openFile\(path\), then doc\.draw\(\) for its picture\./gu, "A Photoshop file is layers('menu.psd'), in lines of its own."], [/For the words in a Photoshop file use await openFile\(path\), then layer\.text\./gu, "The words of a Photoshop file stand in its layers: layers('menu.psd').set({Title: 'Rice'})."],
+  [/Layered files open with await openFile\(name\)\./gu, "A layered file is layers('menu.psd')."], [/ All else is code of your own: const doc = await openFile\('menu\.psd'\)\./gu, ''], [/ In code of your own: const f = await laidFlat\(await photo, corners\), then f\.picture, f\.at\(place\) and f\.back\(edited\)\./gu, ''],
+  [/(?: Longer lists go| Put it) into a file: saveFile\(text, name\)\./gu, ''], [/ Save it with saveFile\(text, "name\.csv"\) and say what it is\./gu, " Say in say('…') what it comes to."],
+  [/is a picture: await readPicture\(path\)\./gu, 'is a picture: open(name) is a line for it.'], [/read a file with await readPicture\(name\)/gu, 'open(name) is that file as a line'], [/and await readPicture\((it\.names\[1\])\) reads it/gu, 'and open($1) is that one'],
+  [/In a loop write `await savePicture\(…\)` and `await doc\.saveCopy\(…\)`/gu, "In a loop write `await photo.save('name.jpg')`"], [/savePicture\(doc\.draw\(\), path\)/gu, "open(doc.draw()).save('name.jpg')"],
+  [/Give it as cutOut gave it of this very photo; to set it elsewhere take `stand`\./gu, "Take it from this very photo; elsewhere it is set by found[1].background('#ffffff', {size: [1600, 1600], at: [0.5, 0.9]})."], [/, or cut the thing out with `cutOut` and recolor that\./gu, ", or name the thing: photo.find('the shirt', [left, top, right, bottom]).recolor('#2f6b46')."],
+  [/takes what cutOut or maskOf gave of this photo/gu, 'takes a thing that was found in this photo'], [/takes given photos and a line, as they are/gu, 'takes given photos, what was found in them and what imagine gave, as they are'], [/`keep` and `clear` take a line, as it gave it/gu, '`keep` takes a thing as it was found'],
+  [/^cutOut “/gu, 'find “'], [/^(Careful: )cutOut “/gu, '$1find “'], [/`?\bcutOut\(photo, words, box\)`?/gu, "photo.find('the jar with its lid', [left, top, right, bottom])"], [/Mend it first: const m = maskOf\(photo, thing\), then m\.without\(m\.flood\(\[x, y\]\)\) for what does not belong to it and m\.join\(maskOf\(photo, box\)\.flood\(\[x, y\]\)\) for what is missing, and give m here\./gu, 'Mend it first, behind the find: .without([left, top, right, bottom]) for what does not belong to it, .join([left, top, right, bottom]) for what is missing.'],
+  [/Nothing can be built on it before it is mended: maskOf\(photo, thing\) and then \.without\(…\), \.join\(…\) or \.flood\(…\), or another way to the thing\./gu, 'Nothing can be built on it before it is mended: .without(place) or .join(place) behind the find, or an outline of your own in place of the box.'],
+  [/Lay it on (one first|another one): maskOf\(photo, await kept\(('[^']*')\)\)(?:\.\w+\(…\))?/gu, 'Lay it on $1: photo.only(kept($2))'], [/maskOf\(photo, await kept\(('[^']*')\)\)/gu, 'photo.only(kept($1))'],
+  [/like\(photo, other, \{ground: true\}\) needs the thing, or it would change along with the ground: like\(photo, found\[1\], other\)\./gu, "photo.match(other, {ground: true}) needs the thing, or it would change along with the ground: found[1].match('other.jpg', {ground: true})."], [/\blike\(photo, thing, other(?:, )?/gu, 'match(other, '], [/\blike\(…, /gu, 'match(other, '], [/match\(other, \)/gu, 'match(other)'],
+  [/variants\(pattern, list, \{put: \{'layer': 'column'\}\}\)/gu, "layers('menu.psd').each('list.csv', (row) => ({'layer': row['column']}))"], [/hide it or draw a new one with shadow\(\)/gu, 'hide it'],
+  [/lay turn\(it, (-?[\d.…]+)\) on a level ground, and do not `keep` it/gu, "rotate it, found[1].rotate($1).background('#ffffff'), and do not `keep` it"], [/: turn\(thing, (-?[\d.…]+)\) before this/gu, ': .rotate($1) before this'],
+  [/([Ll]et|say so in) `answer`/gu, '$1 `say`'], [/answer with did: 'ask'/gu, "ask with ask('…')"], [/Say so with did: 'ask'/gu, "Say so with ask('…')"],
+  [/`?\bstraight\(photo, corners, \{ width, height \}\)`?/gu, 'photo.laidFlat(corners, (front) => …)'], [/\bthrough\(photo, \{(?:flat|\$?…): …?\}\)/gu, 'photo.laidFlat(corners, (front) => …)'], [/\bthrough\(photo, \{(\w+): (?:corners|…)\}(?:, \(front, at\) => …)?\)/gu, 'photo.laidFlat({$1: corners}, (front) => …)'], [/`traced\(photo, ('[^']*'), (?:seen\(photo, )?(\[\[x, y\], \[x, y\], …\])\)?\)`/gu, '`photo.find($1, $2)`'],
+  [/(?<![.\w])blur\(photo, /gu, 'photo.blur('], [/(?<![.\w])blur\(…, /gu, 'photo.blur(…, '], [/(?<![.\w])fit\(photo, /gu, 'open(picture).fit('], [/(?<![.\w])recolor\(…, /gu, 'found[1].recolor(…, '],
+  // A line that begins with `Careful` names itself by the step.
+  [/^Careful: moved: /gu, 'Careful: '], [/^(Careful: )?like: /gu, '$1match: '], [/^(Careful: )?clear: /gu, '$1erase: '],
+  [/savePicture writes \.png, \.jpg, \.webp or \.tif\. For layers use doc\.saveCopy\(path\)\./gu, "save writes .png, .jpg, .webp or .tif, like .save('light.jpg'), and layers as .psd."], [/^fixLight takes/gu, 'light takes'], [/^(Careful: )?newGround: /gu, '$1background: '], [/ Do this one with openFile, or in Photoshop\./gu, ' Do this one in Photoshop.'], [/, or a rough cutOut of what lies there/gu, ", or name what lies there: photo.find('the cap', [left, top, right, bottom])"], [/, where there is cutOut, the thing it gives as the place/gu, ' a find as the place'], [/, as cutOut gives one,/gu, ', as await found[1].cutout is,'],
+  [/\bfind\(photo, \[left, top, right, bottom\]\)|\bfind\(\[left, top, right, bottom\]\), find\(\[x, y\], '#e8e0d0'\)/gu, "photo.find('the jar with its lid', [left, top, right, bottom])"],
+  // What the app's own tools answer.
+  [/\bcutOut could not get “/gu, 'find could not get “'],
+  [/clear what `cutOut` gives of it\./gu, "take the whole thing away, photo.find('the cup', [left, top, right, bottom]).erase()."], [/`clear\(photo, maskOf\(photo, thatPlace\)\.letters\(\)\)`/gu, '`photo.only(thatPlace).letters().erase()`'], [/`recolor\(photo, thing, color\)`/gu, "`found[1].recolor('#2f6b46')`"], [/so `answer` says nothing of it/gu, 'so nothing has to be said of it'], [/, `shadow` makes a new one,/gu, ', `.shadow({strength: 0.5})` makes a new one,'],
+  [/, with `cutOut` or `traced`, and keep that\./gu, ", photo.find('the patch', [left, top, right, bottom]), and keep that."],
   [/\bnewGround\(photo, things?, /gu, 'found[1].background('], [/\bpartOf\(photo, place, /gu, 'photo.only(place).part('], [/\brecolor\(photo, (?:thing|box), /gu, 'found[1].recolor('], [/\bfixLight\(photo(?:, )?/gu, 'photo.light('], [/\bclear\(photo, /gu, 'photo.erase('],
 ];
 /** What a line tells its writer, in the words of its front. */
 export const inWordsOf = (front: Front, text: string): string => (front === 4 ? COMMANDS.reduce((said, [says, now]) => said.replace(says, now), text).replace(SPOKEN, (word) => FIRST_4[word as keyof typeof FIRST_4]) : text);
+/** The work of a step. What it refuses, at once or later, it says in the words of its front; under front 3 that is as it stands. */
+export function spoken<T>(front: Front, work: () => T): T {
+  if (front === 3) return work();
+  try { const made = work(); return (made instanceof Promise ? made.catch((error: unknown) => { throw retold(error); }) : made) as T; } catch (error) { throw retold(error); }
+}
+export const retold = (error: unknown): unknown => { if (error instanceof Error) error.message = inWordsOf(4, error.message); return error; };
+/** The same for all that an object of the kit does for a program: a new file is one. */
+export function spokenAll<T extends object>(one: T): T {
+  const names = Object.getOwnPropertyNames(Object.getPrototypeOf(one)).filter((name) => name !== 'constructor' && typeof Object.getOwnPropertyDescriptor(Object.getPrototypeOf(one), name)?.value === 'function');
+  return Object.defineProperties(one, Object.fromEntries(names.map((name) => { const own = (one as Record<string, unknown>)[name] as (...given: unknown[]) => unknown; return [name, { configurable: true, value: (...given: unknown[]): unknown => spoken(4, () => own.apply(one, given)) }]; })));
+}
 /** The other words for the step that this one names. */
 export const sameAs = (step: string): readonly string[] => { const first = (SECOND as Readonly<Record<string, string>>)[step] ?? step; return [first, ...Object.entries(SECOND).flatMap(([second, its]) => (its === first ? [second] : []))].filter((name) => name !== step); };
 /** Every name that a program calls behind a dot and that no step has: on a picture they are answered, too, for a picture itself holds no more than its pixels. */

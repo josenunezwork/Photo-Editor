@@ -85,6 +85,7 @@ export async function recipeNames(folder: KitFolder, namesOf: (front: number) =>
     const named = lineRecipeName(name);
     if (named in namesOf(front)) throw new Error(`“${named}” is a name of the kit already: a recipe takes a name of its own, like “${named}-set”.`);
     if (typeof line !== 'function') throw new Error("recipe(name, line, knobs) takes the line as a function of the photo and its knobs: recipe('white-4x5', (photo, knobs) => photo.find('the mug', own.box).ground(knobs.ground), {ground: '#ffffff'}).");
+    if (front === 4 && Object.prototype.toString.call(line) === '[object AsyncFunction]') throw new Error(`recipe('${named}', …): a recipe is one line of the photo and no async function, for nobody waits for one and nothing of it would be saved. Write it without async and await: recipe('${named}', (photo, knobs) => photo.find('the mug', own.box).background(knobs.ground), {ground: '#ffffff'}). What needs code of your own goes into the line: .own((picture, mask) => picture).`);
     const knobs = knobsOf(defaults), noted: BoxRecipe = { program: recipeFunction(Function.prototype.toString.call(line)), knobs, front };
     leave(`${RECIPE_KEPT}${named}`, noted);
     // By its name it is found in this program, too, as `photos.each('white-4x5')`; one of that name from before gives way, as it will for the next program.

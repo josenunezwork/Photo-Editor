@@ -15,6 +15,9 @@ type There = Readonly<Record<Slot, () => unknown>>;
 const THERE = new WeakMap<object, There>();
 export function isThere<T extends object>(one: T, there: There): T { THERE.set(one, there); return one; }
 
+/** The same of a value: itself, where nothing is known of it. */
+export const nowOf = (value: unknown, slot: Slot): unknown => (isObject(value) ? THERE.get(value)?.[slot]() ?? value : value);
+
 const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
 /** A name of something that stands for another: its tools work on that one itself. */
 export const ownOf = (from: object, name: PropertyKey): unknown => { const value = Reflect.get(from, name, from) as unknown; return typeof value === 'function' ? (value as (...given: unknown[]) => unknown).bind(from) : value; };
@@ -84,12 +87,14 @@ const ALL_COVERS: ReadonlySet<string> = new Set(['union', 'intersect', 'subtract
 const FIRST_COVER: ReadonlySet<string> = new Set(['bounds', 'count', 'coverage', 'components', 'grow', 'shrink', 'soften', 'close', 'fillHoles', 'biggest', 'centroid', 'symmetry', 'longAxis']);
 const SECOND_PICTURE: ReadonlySet<string> = new Set(['composite', 'multiply', 'screen', 'difference', 'same', 'alike', 'joinDetail', 'warp', 'unwarp']);
 const slotIn = (first: string) => (at: number): Slot => (ALL_COVERS.has(first) || (at === 0 ? FIRST_COVER.has(first) : !(at === 1 && SECOND_PICTURE.has(first)) && first !== 'multiply' && first !== 'screen') ? 'cover' : 'picture');
+/** How far a rim fades out where nobody says it: what `feather()` of a line has, in the pixels of the mask. */
+const softOf = (mask: unknown): number => { const { height = 0, width = 0 } = isObject(mask) ? mask as { readonly width?: number; readonly height?: number } : {}; return Math.max(1, Math.round(Math.max(width, height) * SOFT_SHARE)); }, SOFT_SHARE = 0.004;
 /** `px` under front 4: each of its functions waits for what it is handed, knows its boxes on a line (lineSeen.ts), and the color of an edge is a color. */
 export function patientPixels(kit: PixelKit, awaited: Awaiting): PixelKit {
   const measured = measuringAll(kit), all = Object.create(null) as Record<string, unknown>, own = Object.entries(Object.getOwnPropertyDescriptors(kit)), firsts = new Map<unknown, string>(own.filter(([, { enumerable }]) => enumerable).map(([name, { value }]) => [value, name]));
   for (const [name, { enumerable, value }] of own) {
     if (typeof value !== 'function') continue;
-    const first = firsts.get(value) ?? name, command = measured[name] as unknown as Command;
+    const first = firsts.get(value) ?? name, plain = measured[name] as unknown as Command, command: Command = first !== 'soften' ? plain : (mask, by, ...more) => plain(mask, by ?? softOf(mask), ...more);
     Object.defineProperty(all, name, { enumerable, value: patient(first === 'borderColor' ? (...given) => { const { color, even } = command(...given) as { readonly color: string; readonly even: number }; return new EdgeColor(color, even); } : command, `px.${name}`, awaited, slotIn(first)) });
   }
   return new Proxy(Object.freeze(all), { get: (its, name) => (Object.hasOwn(its, name) ? its[name as string] : Reflect.get(kit, name, kit) as unknown) }) as unknown as PixelKit;

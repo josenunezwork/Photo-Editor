@@ -3,6 +3,7 @@
  * braces, in the folder too, and `{number}` for the number of the row, or a function of the row gives the whole name. All files of a row share
  * their folder and their name and differ in their ending, as those of `variants` do.
  */
+import { nameKey, oneLine } from '@/lib/automation/programBox/fileNames';
 import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
 import { countNoun } from '@/lib/shell/copyFormat';
 
@@ -37,8 +38,11 @@ function together(names: readonly string[]): { readonly folder: string; readonly
   return { folder, stem, endings: [...new Set(parts.map(({ ending }) => ending))] };
 }
 
-/** `file`: the layered file; without a name its rows are pictures in a folder that is called as it is. `unique`: the column that names them then (`nameColumn`); without one they are numbered. */
-export function rowNames(names: readonly RowName[], file: string, columns: readonly string[], rows: readonly ListRow[], unique: string | null = null): RowNames {
+/**
+ * `file`: the layered file; without a name its rows are pictures in a folder that is called as it is. `unique`: the column that names them then (`nameColumn`);
+ * without one they are numbered. `ownNumber`: under front 4 `{number}` is the list's own column of that name, where it has one.
+ */
+export function rowNames(names: readonly RowName[], file: string, columns: readonly string[], rows: readonly ListRow[], unique: string | null = null, ownNumber = false): RowNames {
   const digits = Math.max(2, rows.length.toString().length), numbered = (number: number): string => number.toString().padStart(digits, '0'), placed = (folder: string, stem: string, number: number): RowPlace => ({ folder: folder ? `${folder}/` : '', stem: stem || numbered(number) });
   if (!names.length) return { endings: ['jpg'], place: (row, number) => placed(file.replace(/^.*\//u, '').replace(/\.[^.]+$/u, ''), inName(unique === null ? '' : row[unique] ?? ''), number) };
   const functions = names.filter((name) => typeof name === 'function');
@@ -52,13 +56,26 @@ export function rowNames(names: readonly RowName[], file: string, columns: reado
     const kinds = endings.join(' and .');
     return { endings, place: (row, number) => { const own = madeFor(row, number); if (own.endings.join(' and .') !== kinds) throw new Error(`its name ends in .${own.endings.join(' and .')}, and those of the other rows in .${kinds}: every row gets the same kinds of files`); return placed(own.folder, inName(own.stem), number); } };
   }
-  const { endings, folder, stem } = together(names.map(String)), like = (text: string): string => text.trim().toLowerCase(), HOLE = /\{([^{}]+)\}/gu, holes = [...`${folder}/${stem}`.matchAll(HOLE)].map(([, column]) => column!), columnFor = (hole: string): string | undefined => columns.find((one) => one === hole) ?? columns.find((one) => like(one) === like(hole));
-  const missing = holes.find((hole) => hole !== 'number' && columnFor(hole) === undefined);
+  const { endings, folder, stem } = together(names.map(String)), like = (text: string): string => text.trim().toLowerCase(), HOLE = /\{([^{}]+)\}/gu, holes = [...`${folder}/${stem}`.matchAll(HOLE)].map(([, column]) => column!), columnFor = (hole: string): string | undefined => columns.find((one) => one === hole) ?? columns.find((one) => like(one) === like(hole)), isCount = (hole: string): boolean => hole === 'number' && !(ownNumber && columnFor(hole) !== undefined);
+  const missing = holes.find((hole) => !isCount(hole) && columnFor(hole) === undefined);
   if (missing !== undefined) throw new Error(`The list has no column “${missing}” for the name of a file. It has: ${quoted(columns)}; {number} counts the rows.`);
   if (!holes.length && rows.length > 1) throw new Error(`each saves a file for every row, so their names take a column in braces, or {number}: ${LIKE}.`);
-  const filled = (text: string, row: ListRow, number: number): string => inName(text.replaceAll(HOLE, (_, hole: string) => (hole === 'number' ? numbered(number) : row[columnFor(hole)!] ?? '')));
+  const filled = (text: string, row: ListRow, number: number): string => inName(text.replaceAll(HOLE, (_, hole: string) => (isCount(hole) ? numbered(number) : row[columnFor(hole)!] ?? '')));
   // What is written out stays as it is; a cell makes no folder of its own, and an empty one leaves its folder out.
   return { endings, place: (row, number) => placed(folder.split('/').flatMap((part) => (part.includes('{') ? filled(part, row, number) || [] : part)).join('/'), filled(stem, row, number), number) };
+}
+
+/** Two rows with one name: the second would take a name that nobody wrote. Said before the first file is made, with both rows. */
+export function checkApart(naming: RowNames, rows: readonly ListRow[]): void {
+  const known = new Map<string, number>(), told = (n: number): string => { const cells = Object.values(rows[n]!).map((cell) => String(cell).trim()).filter(Boolean).slice(0, 3); return `row ${(n + 1).toString()}${cells.length ? ` (${oneLine(cells.join(', ')).slice(0, 80)})` : ''}`; };
+  for (const [n, row] of rows.entries()) {
+    let place: RowPlace;
+    // A row whose name cannot be made is left out and named when its turn comes.
+    try { place = naming.place(row, n + 1); } catch { continue; }
+    const name = `${place.folder}${place.stem}`, other = known.get(nameKey(name));
+    if (other !== undefined) throw new Error(`Nothing was made: ${told(other)} and ${told(n)} would both be “${name}”. Put a column that differs into the name, too, or the count of the rows: .save((row, n) => \`\${row.name}-\${n}.jpg\`).`);
+    known.set(nameKey(name), n);
+  }
 }
 
 /** One file too many and the host takes nothing of the program, so it is said before the first is made. */

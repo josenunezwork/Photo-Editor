@@ -21,11 +21,13 @@ export interface SetTools {
   readonly sheet: (photos: readonly Picture[], how: SheetHow) => Picture;
   /** A recipe by its name; it throws when there is none. */ readonly recipe: (name: string) => (one: Work) => unknown;
   /** What a function gave back for a photo, as a line named for it. */ readonly lineOf: (name: string, made: unknown) => Work;
+  /** To the person. */ readonly say?: (words: string) => void;
 }
 export interface SetHere {
   readonly kit: PhotoSetKit<Work>;
   /** Reads the table. Before the program runs, for a function of a set gets the row of its photo at once. */ readonly begin: () => Promise<void>;
   /** What the host is to do when the program has ended. */ readonly noted: () => Promise<SetPlan | null>;
+  /** Around the thing of that photo, as a place on its line, where the table knows it. */ readonly boxOf: (name: string) => readonly number[] | null;
 }
 
 /**
@@ -45,7 +47,7 @@ const small = (picture: Picture, edge: number): Picture => { const longer = Math
 /** The target as a plan takes it: a set stands on one line, and only that one is named. */
 const onOneLine = ({ center, foot, ...rest }: SameTarget): object => ({ ...rest, ...(center === null ? { foot } : { center }) });
 
-export function setHere({ counted, lighter, lineOf, names, read, recipe, sheet, table: readTable }: SetTools): SetHere {
+export function setHere({ counted, lighter, lineOf, names, read, recipe, say, sheet, table: readTable }: SetTools): SetHere {
   let table: SetTable | null = null;
   const rows = new Map<string, PhotoFacts>(), /** What a verb made of a photo here, or will make after this program, with the name of the photo. */ changed = new WeakMap<Work, string>(), nameOf = (one: Work): string => changed.get(one) ?? one.name;
   const unmeasured = (name: string): Error => new Error(`Nobody measured “${name}” for this program, so nothing is known of it but its picture. photos.each((one) => one.light(0.2)) needs no facts; of one photo, await one.facts tells what the line is for.`);
@@ -123,7 +125,7 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, sheet, 
   const door = names.length > MOST_AT_ONCE ? planDoor<Work, PhotoFacts>({ count: names.length, nameOf: ({ name }) => { if (!names.includes(name)) throw new Error(`“${String(name).slice(0, 80)}” is none of the photos of this program, and a set takes no other.`); return name; }, here: (_, lines) => lines }) : null;
 
   const kit: PhotoSetKit<Work> = {
-    counted, nameOf, isChanged: (one) => changed.has(one), isLater: (one) => door !== null && changed.has(one),
+    counted, nameOf, ...(say ? { say } : {}), isChanged: (one) => changed.has(one), isLater: (one) => door !== null && changed.has(one),
     uncutOf: async (one) => rowOf(nameOf(one)), factsOf: async (one) => rowOf(nameOf(one)),
     thumbOf: async ({ name }) => small(await read(name), THUMB),
     stepsOf: async (lines) => whole(lines, 'What is usual', ({ rows: all, steps }) => steps && { usual: steps.each.some(Boolean) ? steps.usual : null, each: lines.map((line) => { const one = steps.each[all.findIndex((row) => row.name === nameOf(line))]; return one ? { ...one, words: Object.fromEntries(one.words.map(({ trait, words }) => [trait, words])) } : null; }) }),
@@ -141,7 +143,7 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, sheet, 
     },
   };
   return {
-    kit, noted: async () => await door?.noted() ?? null,
+    kit, noted: async () => await door?.noted() ?? null, boxOf: (name) => rows.get(name)?.box ?? null,
     begin: async () => {
       table = await readTable();
       const its = table?.counted ?? 3;

@@ -3,6 +3,7 @@
  * line are gathered, run once, saved beside the given file and said to the person, whether the program waits for them or not.
  */
 import { nameKey } from '@/lib/automation/programBox/fileNames';
+import type { Front } from '@/lib/automation/programBox/programBox';
 
 import { faultsIn, lostIn, type CheckHow, type Fault } from './fileCheck';
 import { HEX, inLine, keyOf, lookOver, makeOne, pathed, patternOf, shareOf, type Doubt, type Kind, type ListRow, type Pair, type Pattern } from './filledPattern';
@@ -10,7 +11,7 @@ import { quoted } from './folder';
 import { filling, isFrame, layBack, photosFor, PICTURE, type Caution } from './intoPlace';
 import type { Doc, Layer } from './kit';
 import { listedAs, listOf, namesIn, type LayerPicture } from './layerList';
-import { answering } from './lineNames';
+import { answering, inWordsOf } from './lineNames';
 import { shiftedBy } from './lineWays';
 import { shapeOf } from './fit';
 import type { Layers, LayersMade, LayerValue, Size } from './lineFront';
@@ -18,13 +19,15 @@ import type { ForLayers, Made } from './photoChain';
 import { readColor, type Picture } from './pictures';
 import { laidAnew } from './relay';
 import { placedIn, roomOf } from './room';
-import { checkCount, rowFault, rowNames, type RowName } from './rowNames';
+import { checkApart, checkCount, rowFault, rowNames, type RowName } from './rowNames';
 import { contentsOf } from './smartObject';
 import { nameColumn, pairsFor, readRows } from './variants';
 import { rememberVariant } from './whole';
 
 type One = string | number | boolean | null;
 export interface LayerSetTools {
+  /** The front that the program is written in; 3 without a word. */
+  readonly front?: Front;
   readonly names: readonly string[];
   openFile(name: string): Promise<Doc>;
   readPicture(name: string): Promise<Picture>;
@@ -154,6 +157,7 @@ export class LayerSet implements Layers {
   /** It is worked out by itself: who waits for the line hears of a fault there, and may go another way. */
   private going: Promise<unknown> | null = null;
   readonly #tools: LayerSetTools;
+  static frontOf(one: unknown): Front { return one instanceof LayerSet ? one.#tools.front ?? 3 : 3; }
   constructor(tools: LayerSetTools, private readonly file: string, private readonly steps: Steps = NO_STEPS) {
     this.#tools = tools;
     if (typeof file !== 'string' || !LAYERED.test(file)) throw new Error("layers takes the name of a layered file: layers('menu.psd').set({Title: 'Tomato soup'}).");
@@ -201,7 +205,7 @@ export class LayerSet implements Layers {
 
   private async work(steps: Steps): Promise<LayersMade> {
     if (steps.rows) return this.forRows(steps, steps.rows);
-    const { hasLogo, how, sizes, values, words } = steps, names = steps.names.map((name) => { if (typeof name !== 'string' && typeof name !== 'function') throw new Error(`“${String(name)}” is no name for a file: .save('menu-red.psd', 'menu-red.jpg').`); if (typeof name === 'function') throw new Error("A name as a function of a row is for each: layers('card.psd').each(rows).save((row) => row.sku + '.jpg')."); return name; });
+    const { hasLogo, how, sizes, values, words } = steps, names = steps.names.map((name) => { if (typeof name !== 'string' && typeof name !== 'function') throw new Error(`“${String(name)}” is no name for a file: .save('menu-red.psd', 'menu-red.jpg').`); if (typeof name === 'function') throw new Error("A name as a function of a row is for each: layers('card.psd').each(rows).save((row) => row.sku + '.jpg')."); if (this.#tools.front === 4 && /\{[^{}]+\}/u.test(name)) throw new Error(`“${name}”: braces take a column of a list, a file for each of its rows, and this line has no list. With one: layers('${this.file}').each('list.csv', (row) => ({Title: row.name})).save('${name}'). One file has its name written out: .save('menu-red.psd', 'menu-red.jpg').`); return name; });
     const tools = this.#tools, given = await tools.openFile(this.file);
     if (!values.length && !sizes.length && !names.length) {
       if (!how) throw new Error(`Say what to change: layers('${this.file}').set({Layer: 'words'}). Its layers:\n${given.list({ show: ['place', 'text'] })}`);
@@ -239,6 +243,9 @@ export class LayerSet implements Layers {
     }
     told.push(...doubts.filter(({ caution, layer }) => !(caution === 'busy' && doubts.some((one) => one.caution === 'cut' && one.layer === layer)) && !(caution === 'pale' && faults.some(({ what }) => what === 'contrast'))).map((one) => LOOK[one.caution](one)));
     const what = wishes.map(({ kind, layer, value }) => `“${given.find(layer.name).length > 1 ? layer.path : layer.name}” ${kind === 'words' && value ? `says “${inLine(value)}”` : kind === 'photo' ? own.all.get(value)?.says ?? `shows ${value}` : kind === 'color' ? `is ${value}` : kind === 'show' ? 'is shown' : 'is hidden'}`);
+    // What held only those words goes with them, a button or a plate.
+    const wished = new Set(pairs.map(({ key }) => key)), first = pathed(given), along = tools.front === 4 ? [...touched].flatMap((key) => (!wished.has(key) && first.get(key)?.shown && now.get(key)?.hidden ? [first.get(key)!.name] : [])) : [];
+    if (along.length) told.push(`${quoted(along)} ${along.length > 1 ? 'are' : 'is'} hidden, too: ${along.length > 1 ? 'they' : 'it'} held only what is gone.`);
     const said = [words ?? `${made.join(', ')}: ${what.length ? `${what.slice(0, 12).join(', ')}${what.length > 12 ? ` and ${(what.length - 12).toString()} more` : ''}` : 'the same design'}.`, ...new Set([...told, ...faults.map((one) => one.say), ...(hasLogo ? [NO_LOGO] : [])])].join(' ');
     tools.print(said); tools.say(said);
     return { ok: !faults.length, names: made, wrong: faults.map((one) => one.say), said };
@@ -248,10 +255,11 @@ export class LayerSet implements Layers {
   private async forRows({ hasLogo, how, names, sizes, values, words }: Steps, { list, values: valuesOf }: NonNullable<Steps['rows']>): Promise<LayersMade> {
     const { file } = this, tools = this.#tools, readText = (name: string): Promise<string> => { if (!tools.readText) throw new Error(`each cannot read the list “${name}” here. Give it the rows themselves: .each([{name: 'Mug', price: '$16'}]).`); return tools.readText(name); };
     if (typeof list !== 'string' && !list.length) throw new Error(EACH_TAKES);
-    const given = await tools.openFile(file), { columns, rows } = await readRows({ readText }, list, 'each'), naming = rowNames(names, file, columns, rows, nameColumn(tools.names, columns, rows)), layered = /\.psb$/iu.test(file) ? 'psb' : 'psd';
+    const given = await tools.openFile(file), { columns, rows } = await readRows({ readText }, list, 'each'), isFour = tools.front === 4, naming = rowNames(names, file, columns, rows, nameColumn(tools.names, columns, rows), isFour), layered = /\.psb$/iu.test(file) ? 'psb' : 'psd';
     const formats = [{ width: given.width, height: given.height }, ...sizes.map((size) => sizeFor(given, size))].filter(({ height, width }, at, every) => every.findIndex((one) => one.width === width && one.height === height) === at), sized = ({ height, width }: { readonly width: number; readonly height: number }): string => `${width.toString()}x${height.toString()}`;
     if (given.file.depth !== 8 || given.file.mode !== 3) throw deepColors(file, given.file.mode, given.file.depth);
     checkCount(rows.length, formats.length, naming.endings.length);
+    if (isFour && names.length) checkApart(naming, rows);
     // Without a function each column finds its layer as `variants` finds it: by what the layer can hold, by its name and by its words.
     const found = valuesOf ? null : pairsFor(given, tools.names, columns, rows);
     if (found && values.length) throw new Error('each with a list alone takes no set beside it. Say both in a function of the row: .each(rows, (row) => ({Title: row.name, Badge: null})).');
@@ -350,15 +358,17 @@ export class LayerSet implements Layers {
     }
     const some = (names: readonly string[]): string => `${names.slice(0, 12).join(', ')}${names.length > 12 ? ` and ${(names.length - 12).toString()} more` : ''}`, toCheck = [...checked].map(([say, names]) => (names.length === done && done > 1 ? `In all of them: ${say}` : `${some(names)}: ${say}`));
     const not = patterns.filter(({ why }) => why !== null), count = rows.length * patterns.length;
+    // A layer that was named and that no row fills: every file shows what the pattern has, or nothing there.
+    const nowhere = isFour && done ? [...new Set([...silent.keys(), ...blank.keys()])].filter((layer) => new Set([...silent.get(layer) ?? [], ...blank.get(layer) ?? []]).size === done).map((layer) => `No row gives anything for “${layer}”: ${silent.has(layer) ? 'every file shows there what the pattern has' : 'it is left out in every file'}. Look at the name of its column. The list has: ${quoted(columns)}.`) : [], isTold = (layer: string): boolean => nowhere.some((one) => one.startsWith(`No row gives anything for “${layer}”:`));
     const went = found ? `${found.pairs.map(({ kind, layer, take }) => `“${layer.name}” ← “${String(take)}”${kind === 'words' ? '' : ` (${kind})`}`).join(', ')}${found.unused.length ? `. Not used: ${quoted(found.unused)}` : ''}.` : `Changed in each: ${quoted([...called])}.`;
     return tell([
       found?.lost.length ? `Careful: ${quoted(found.lost)} of the list went to no layer, so every file shows what the pattern has. Say where it belongs in a function of the row: .each(list, (row) => ({Layer: row.column})).` : '',
       words ?? `${done.toString()} of ${count.toString()} are made${patterns.length > 1 ? ` (${rows.length.toString()} rows in ${patterns.length.toString()} sizes)` : ''}. ${went}`,
-      ...[...silent].map(([layer, names]) => (names.length === done ? `Careful: no row gives anything for “${layer}”, so every file shows what the pattern has. Look at the name of its column. The list has: ${quoted(columns)}.` : `“${layer}” stays as in the pattern where its row gives nothing for it: ${some(names)}.`)),
-      ...[...blank].map(([layer, names]) => `“${layer}” is left out where its cell is empty: ${some(names)}.`),
+      ...nowhere, ...[...silent].filter(([layer]) => !isTold(layer)).map(([layer, names]) => (names.length === done ? `Careful: no row gives anything for “${layer}”, so every file shows what the pattern has. Look at the name of its column. The list has: ${quoted(columns)}.` : `“${layer}” stays as in the pattern where its row gives nothing for it: ${some(names)}.`)),
+      ...[...blank].filter(([layer]) => !isTold(layer)).map(([layer, names]) => `“${layer}” is left out where its cell is empty: ${some(names)}.`),
       ...not.map(({ size, why }) => `Not made in ${size}: ${why!}.`), wrong.length ? `Left out: ${wrong.slice(0, 20).join('; ')}${wrong.length > 20 ? `; and ${(wrong.length - 20).toString()} more` : ''}.` : '',
       looks.length ? `To look at: ${looks.slice(0, 12).join(' ')}${looks.length > 12 ? ` And ${(looks.length - 12).toString()} more.` : ''}` : '', how && done ? (toCheck.length ? `Checked: ${toCheck.slice(0, 12).join(' ')}${toCheck.length > 12 ? ` And ${(toCheck.length - 12).toString()} more.` : ''}` : 'Checked: nothing is wrong in them.') : '', hasLogo ? NO_LOGO : '', ...[...notes].slice(0, 6),
-    ].filter(Boolean).join(' '), saved, [...not.map(({ size, why }) => `${size} (${why!})`), ...wrong, ...toCheck]);
+    ].filter(Boolean).join(' '), saved, [...not.map(({ size, why }) => `${size} (${why!})`), ...wrong, ...nowhere, ...toCheck]);
   }
 
   /** What a layer gets: a picture of the program's own by the name that it has here, all else as it was given. */
@@ -416,4 +426,4 @@ export class LayerSet implements Layers {
     throw new Error(`Nothing was saved: read back, the new file has lost something that nobody named: ${lost.slice(0, 4).join('; ')}. Do this one with openFile, or in Photoshop.`);
   }
 }
-answering(LayerSet.prototype, (name) => new Error(`A line for a layered file has no “${name}”. It has set, each, sizes, check, save and say, and all for its layers as a list; what a layer holds is changed in set: layers('menu.psd').set({Title: 'Rice', Photo: (was) => was.light(0.3)}). All else is code of your own: const doc = await openFile('menu.psd').`));
+answering(LayerSet.prototype, (name, whom) => new Error(inWordsOf(LayerSet.frontOf(whom), `A line for a layered file has no “${name}”. It has set, each, sizes, check, save and say, and all for its layers as a list; what a layer holds is changed in set: layers('menu.psd').set({Title: 'Rice', Photo: (was) => was.light(0.3)}). All else is code of your own: const doc = await openFile('menu.psd').`)));
