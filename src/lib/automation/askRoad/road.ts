@@ -38,6 +38,7 @@ import { foundFirst, type KeptFiles, type Lent } from './foundFirst';
 import { endInWords, isUntouched, withoutHeld } from './neverOut';
 import { neverSaved } from './neverSaved';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
+import { leftOutSaid } from './wishWritten';
 import { plainlyNot, plainlySaid } from './plainlyNot';
 import { namesAPlace, thingsOf } from './unasked';
 import { besideNo, goneIn, isIn, looksOf, losesGood, olderOf, stepsIn, withOthers, withPlaces, type Judgement, type SeenOne } from './whatStands';
@@ -288,7 +289,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
     // One that is not handed out never stands before one that can be used, whatever else was found.
     if (isUsable !== (endOf(old.one).outcome.answer?.did === 'done')) return isUsable;
     if (riskOf(one.looks) >= riskOf(old.one.looks) || losesGood(one, old.one, files)) return false;
-    const gains = await Promise.all(finished.map((now) => { const before = olderOf(now.name, finished, old.seen.map((each) => each.finished), files, { now: one.outcome.results, old: old.one.outcome.results }); return before ? eyes.gain({ wish, before, now }, look, signal) : 0; }));
+    const gains = await Promise.all(finished.map((now) => { const before = olderOf(now.name, finished, old.seen.map((each) => each.finished), files, { now: one.outcome.results, old: old.one.outcome.results }); return before ? eyes.gain({ wish, before, now, known: leftOutSaid(wish, one.program) }, look, signal) : 0; }));
     return gains.reduce((sum, gain) => sum + gain, 0) >= 0;
   };
   const canPaint = ports.paint !== undefined, endOf = ({ emptied, filled: fills, looks, outcome, program: text, programOf, ran, untouched, used: steps }: Judgement, also?: ReadonlyMap<string, string>): RoadEnd => {
@@ -319,7 +320,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   /** The close look at one picture. `more`: what else is known of it. */
   const overOne = async (one: Finished, count: number, more: readonly string[], canMend: boolean, given: readonly Pixels[], stop: AbortSignal): Promise<Over> => {
     const photos = await Promise.all(files.map(photo)), found = given.length === 1 && !namesAPlace(wish) ? thingsOf(memory, files[photos.findIndex((is) => is !== null)]!, given[0]!) : null, asks = stop === signal ? { small: look, large: decide } : { small: eyesOf(ports.ask, stop), large: eyesOf(ports.ask, stop, 'large') };
-    return eyes.over({ wish, one, known: [one.known, one.besides, ...more].filter(Boolean).join('\n'), pictures: count, given, canMend, isLight: !usesTools && !goesOn && isLightOnly(program), ...(isEasy() ? { isCuts: true } : {}), ...(found?.things.length ? { found } : {}) }, asks.small, asks.large, stop);
+    return eyes.over({ wish, one, known: [one.known, one.besides, leftOutSaid(wish, program), ...more].filter(Boolean).join('\n'), pictures: count, given, canMend, isLight: !usesTools && !goesOn && isLightOnly(program), ...(isEasy() ? { isCuts: true } : {}), ...(found?.things.length ? { found } : {}) }, asks.small, asks.large, stop);
   };
   /** The last look, begun while the cuts of the result are still being looked at. */
   let ahead: { readonly outcome: ProgramBoxOutcome; readonly over: Promise<Over | null> } | null = null;

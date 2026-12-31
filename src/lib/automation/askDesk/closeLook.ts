@@ -30,10 +30,10 @@ function sameShare(before: Pixels, now: Pixels, { bottom, left, right, top }: Bo
 }
 const colorIn = (raw: unknown): readonly [number, number, number] | null => { const hex = typeof raw === 'string' ? /#([\da-f]{2})([\da-f]{2})([\da-f]{2})\b/iu.exec(raw) : null; return hex ? [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16), parseInt(hex[3]!, 16)] : null; };
 /** One question about all of them. */
-export function closeAsk(wish: string, places: readonly ClosePlace[]): { readonly said: readonly Said[]; readonly read: (answer: string) => readonly (CloseSeen | null)[] } {
+export function closeAsk(wish: string, places: readonly ClosePlace[], /** What a program checked. */ checked = ''): { readonly said: readonly Said[]; readonly read: (answer: string) => readonly (CloseSeen | null)[] } {
   const words = (text: string): Said => ({ is: 'words', text });
   return {
-    said: [words(`The owner asked: ${JSON.stringify(wish)}`), ...places.flatMap((place, n): Said[] => {
+    said: [words(`The owner asked: ${JSON.stringify(wish)}`), ...(checked ? [words(checked)] : []), ...places.flatMap((place, n): Said[] => {
       const box = pieceOf(place), wide = box.right - box.left, high = box.bottom - box.top, times = Math.min(MOST_TIMES, SHOWN / Math.max(wide, high)), show = (of: Pixels): Said => { const part = cut(of, box); return { is: 'picture', pixels: onSquares(sized(part, { width: Math.max(1, Math.round(wide * times)), height: Math.max(1, Math.round(high * times)) })) }; };
       const { before, now } = place, same = before && before.width === now.width && before.height === now.height ? before : null;
       return [...(same ? [words(`Place ${(n + 1).toString()}, the given photo, ${times.toFixed(1)} times enlarged:`), show(same)] : []), words(`Place ${(n + 1).toString()}, what came back, ${times.toFixed(1)} times enlarged:`), show(now), words(`${same && !place.isCarried ? `Of place ${(n + 1).toString()} ${Math.round(sameShare(same, now, place.box) * 100).toString()} % is the very same as in the photo, pixel for pixel. ` : ''}Said of place ${(n + 1).toString()}: ${JSON.stringify(place.why)}`)];

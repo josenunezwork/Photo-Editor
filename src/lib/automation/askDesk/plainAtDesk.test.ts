@@ -83,3 +83,11 @@ it('asks the same of a set: of the program for all of them, and of each photo by
   await takeDesk(task);
   expect(heard()).toContain('“in the sky” is written on it');
 });
+
+it('tells the eyes what code held back, so that they do not ask for it', async () => {
+  const wish = 'Write Long walks in the sky', told: string[] = [], eye: DeskTask['freshEye'] = (_page, said) => { told.push(said.map((one) => (one.is === 'words' ? one.text : '')).join('\n')); return Promise.resolve({ text: '{"faults":[]}', usd: 0 }); };
+  const { task } = atDesk(wish, [run("photo.write('Long walks in the sky') /* first */"), finish('result'), run("photo.write('Long walks') /* second */", 'result'), finish('result')], { first: [['result', flat(200, 120)]], second: [['result', flat(190, 110)]] }, { freshEye: eye });
+  expect((await takeDesk(task)).outcome.results).toHaveLength(1);
+  expect(told[0]).toMatch(/Found already[^]*“in the sky” is written on it/u);
+  expect(told.at(-1)).toMatch(/“in the sky”[^]*so it is not missing[^]*sent back for this[^]*“in the sky” is written on it/u);
+});

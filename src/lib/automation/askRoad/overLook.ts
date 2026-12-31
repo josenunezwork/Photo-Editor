@@ -18,7 +18,7 @@ export type Asks = (question: Omit<ModelAsk, 'model'>) => Promise<string | null>
 export interface LookStart { readonly wish: string; readonly one: Finished; readonly known: string; readonly pictures: number; readonly given: readonly Pixels[]; readonly canMend: boolean; /** Its program did nothing but light and color. */ readonly isLight?: boolean; /** Its program did nothing but cut things out and lay them on a plain ground (askLook/cutsOnly.ts). */ readonly isCuts?: boolean; /** What was cut out of the only photo: measured for what changed in it though nobody asked. */ readonly found?: { readonly things: readonly FoundThing[]; readonly isDrawn: boolean } }
 /** `now`: the picture with its faults mended; null when it is as it was. */
 export interface LookedOver { readonly looked: Looked; readonly now: Pixels | null }
-export interface GainStart { readonly wish: string; readonly before: Finished; readonly now: Finished }
+export interface GainStart { readonly wish: string; readonly before: Finished; readonly now: Finished; /** What a program checked, for whoever holds them against each other. */ readonly known?: string }
 
 export async function lookOver({ canMend, found, given, isCuts = false, isLight = false, known, one, pictures, wish }: LookStart, small: Asks, large: Asks): Promise<LookedOver> {
   const { before, now } = one;
@@ -34,7 +34,7 @@ export async function lookOver({ canMend, found, given, isCuts = false, isLight 
   const after = await mendedAt(wish, one, looked, given, large);
   return { looked: withUnasked(after.looked), now: after.now === one.now ? null : after.now };
 }
-export const gain = ({ before, now, wish }: GainStart, small: Asks): Promise<number> => gainOf(wish, before, now, async (question) => await small(question) ?? '');
+export const gain = ({ before, known, now, wish }: GainStart, small: Asks): Promise<number> => gainOf(wish, before, now, async (question) => await small(question) ?? '', known);
 
 /** All of it, in the page or aside. */
 export interface LookPort { readonly compare: (all: Parameters<typeof compared>, signal: AbortSignal) => Promise<Compared[]>; readonly over: (start: LookStart, small: Asks, large: Asks, signal: AbortSignal) => Promise<LookedOver>; readonly gain: (start: GainStart, small: Asks, signal: AbortSignal) => Promise<number> }

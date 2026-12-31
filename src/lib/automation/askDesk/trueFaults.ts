@@ -21,12 +21,12 @@ const MOST = 4;
 const isNear = (one: Box, other: Box): boolean => one.left < other.right + NEAR && one.right > other.left - NEAR && one.top < other.bottom + NEAR && one.bottom > other.top - NEAR;
 export const isSmall = ({ isMissed, place }: Doubt): boolean => place !== null && !isMissed;
 
-interface Asked { readonly wish: string; readonly one: Finished; readonly doubts: readonly Doubt[]; readonly eye: NonNullable<DeskTask['freshEye']> }
+interface Asked { readonly wish: string; readonly one: Finished; readonly doubts: readonly Doubt[]; readonly eye: NonNullable<DeskTask['freshEye']>; readonly checked?: string }
 /** What is left of them, in their order. What is no small place, a wish not done, stands as it is; and what nobody could look at, too. */
-export async function trueFaults({ doubts, eye, one, wish }: Asked): Promise<{ readonly doubts: readonly Doubt[]; readonly answered: readonly Answered[]; readonly usd: number }> {
+export async function trueFaults({ checked, doubts, eye, one, wish }: Asked): Promise<{ readonly doubts: readonly Doubt[]; readonly answered: readonly Answered[]; readonly usd: number }> {
   const small = doubts.filter(isSmall).slice(0, MOST);
   if (!small.length) return { doubts, answered: [], usd: 0 };
-  const { before, carried, now } = one, beside = before && before.width === now.width && before.height === now.height ? before : null, { read, said } = closeAsk(wish, small.map(({ place, why }) => ({ before: beside ?? carried ?? null, isCarried: beside === null, now, box: place!.box, why })));
+  const { before, carried, now } = one, beside = before && before.width === now.width && before.height === now.height ? before : null, { read, said } = closeAsk(wish, small.map(({ place, why }) => ({ before: beside ?? carried ?? null, isCarried: beside === null, now, box: place!.box, why })), checked);
   const asked = eye(CLOSE_PAGE, said, 'large'), found = beside ? measured(beside, now) : [], isMeasured = (box: Box): boolean => found.some((flaw) => flaw.sure >= MEASURED && isNear(flaw.box, box)), got = await asked, seen = read(got.text);
   const answered = new Map<Doubt, string>(), called = new Map<Doubt, Doubt>();
   for (const [n, doubt] of small.entries()) {

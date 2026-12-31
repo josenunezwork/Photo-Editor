@@ -6,7 +6,7 @@ import { fewerThanAsked } from './fewerThanAsked';
 import { neverSaved } from './neverSaved';
 import { plainlyNot, plainlySaid } from './plainlyNot';
 import { notInShape } from './shapeAsked';
-import { wishWritten } from './wishWritten';
+import { leftOutSaid, wishWritten } from './wishWritten';
 
 const made = (pictures: readonly (readonly [string, number, number])[], say = 'Here it is.', did = 'done'): ProgramBoxOutcome => ({ printed: '', answer: { did, say, value: null }, results: pictures.map(([name, width, height]) => ({ kind: 'picture', name, width, height })) }) as unknown as ProgramBoxOutcome;
 const shape = (wish: string, ...sizes: readonly (readonly [number, number])[]): boolean => notInShape(wish, made(sizes.map(([w, h], n) => [`${n.toString()}.png`, w, h])).results) !== null;
@@ -50,4 +50,13 @@ it('gives every door the same doubts, with a hint for the writer only', () => {
   const looks = plainlyNot({ wish: 'Write Sale in the sky, 1:1', files: ['a.jpg'], sizeOf: () => null, program: "photo.write('Sale in the sky')", outcome: made([['a.png', 1536, 1024]]) });
   expect(looks.map(({ doubts, name }) => [name, doubts?.length])).toEqual([['a.png', 1], ['a.png', 1]]);
   expect([plainlySaid(looks).includes('Write the words without it'), looks[1]!.doubts![0]!.why.includes('Write the words')]).toEqual([true, false]);
+});
+
+it('knows which words of the wish were left out on purpose, for whoever looks for them', () => {
+  const wish = 'Write Long walks, happy dogs in the sky';
+  expect(leftOutSaid(wish, "photo.text('Long walks, happy dogs', {at: 'top'})")).toMatch(/“in the sky”[^]*not missing/u);
+  expect(leftOutSaid(wish, "photo.text(['Long walks,', 'happy dogs'])")).toContain('“in the sky”');
+  expect(leftOutSaid('Write 20% OFF big behind the bowl', "words('20% OFF', {size: 130})")).toContain('“big”');
+  // They stand on it, they belong to the title, or nothing is written at all.
+  for (const [asked, program] of [[wish, "photo.text('Long walks, happy dogs in the sky')"], ['Write “Dancing in the sky” on it', "photo.text('Dancing')"], ['Write Handmade in Portugal under the mug', "photo.text('Handmade')"], ['Make the sky darker', 'photo.light(0.8)']] as const) expect(leftOutSaid(asked, program)).toBe('');
 });
