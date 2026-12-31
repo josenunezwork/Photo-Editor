@@ -3,6 +3,7 @@ a place is (x0, y0, x1, y1) in the picture's own pixels, and arrays are indexed 
 from . import check
 from .clearing import clear
 from .coloring import match, recolor, relight
+from .edges import lay
 from .layers import doc, text
 from .pictures import open, save
 from .seeing import NothingFound, cutout, find
@@ -11,7 +12,7 @@ from .talk import ask, finish, goals
 from .told import WrongCall
 from .view import show
 
-__all__ = ['open', 'save', 'show', 'find', 'cutout', 'goals', 'ask', 'finish',
+__all__ = ['open', 'save', 'show', 'find', 'cutout', 'lay', 'goals', 'ask', 'finish',
            'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc', 'check', 'NothingFound', 'WrongCall']
 
 
