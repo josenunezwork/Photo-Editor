@@ -166,7 +166,7 @@ function sideways(a: Float32Array, b: Float32Array, rows: number, most: number):
 
 /** The least half width of a strip whose ends were read from cells of this size, and how far to its sides it looks. */
 const narrowest = (cell: number): number => Math.ceil(1.5 * cell) + 1;
-const breadth = (cell: number): number => Math.max(narrowest(cell) + 2, Math.min(WIDEST, 4 * cell + 6)) + 2 * cell;
+const breadth = (cell: number): number => Math.max(narrowest(cell) + 2, Math.min(WIDEST, 7 * cell + 6)) + 2 * cell;
 
 /** Half the width that takes in the whole of a soft edge, and the other edge of a joint or a cable along with it. */
 function widthOf(steep: (row: number) => number, reach: number, cell: number): number {
@@ -217,17 +217,17 @@ const angle = (one: Point, other: Point): number => Math.abs((Math.atan2(one.x *
 
 /**
  * The strip that carries an edge from one end to the other, straight or gently bent. `cell` is the size of what the ends
- * were read from: they may be off by that much to the side.
+ * were read from: they may be off by that much to the side. The strip is at least as wide to each side as `least`.
  */
-export function stripBetween(picture: Picture, from: End, to: End, cell: number): Strip {
-  const reach = breadth(cell), span = Math.hypot(to.p.x - from.p.x, to.p.y - from.p.y);
+export function stripBetween(picture: Picture, from: End, to: End, cell: number, least = 0): Strip {
+  const reach = Math.max(breadth(cell), least + 2 * cell), span = Math.hypot(to.p.x - from.p.x, to.p.y - from.p.y);
   const first = new Tube(picture, from.p, from.d, from.reach, 1, reach, Math.max(64, span));
   let last = new Tube(picture, to.p, to.d, to.reach, -1, reach, Math.max(64, span));
   const a = slopes(first), b = slopes(last);
   const shift = sideways(a, b, first.rows, narrowest(cell));
   const home = { x: to.p.x + shift * last.nx, y: to.p.y + shift * last.ny };
   if (shift !== 0) last = new Tube(picture, home, to.d, to.reach, -1, reach, Math.max(64, span));
-  const half = widthOf((row) => steepness(a, row) + steepness(b, Math.max(0, Math.min(first.rows - 1, Math.round(row + shift)))), reach, cell);
+  const half = Math.max(least, widthOf((row) => steepness(a, row) + steepness(b, Math.max(0, Math.min(first.rows - 1, Math.round(row + shift)))), reach, cell));
 
   const v = { x: home.x - from.p.x, y: home.y - from.p.y }, length = Math.hypot(v.x, v.y);
   const straight = angle(from.d, v) < STRAIGHT && angle(v, { x: -to.d.x, y: -to.d.y }) < STRAIGHT;

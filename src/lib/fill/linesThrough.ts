@@ -15,6 +15,8 @@ const WIDE = 48;
 const SAME_GROUND = 1;
 /** A hole narrower than this has no room for a line to go wrong in. */
 const NARROW = 24;
+/** Two edges no more than so many cells apart that run alike (the cosine between them) are those of one bar. */
+const BAR = 12, PARALLEL = 0.985;
 
 /**
  * How far apart the grounds on the two sides of an edge lie, measured by how much they change from place to place: a
@@ -54,6 +56,18 @@ interface PathEnd extends End { readonly curve: number }
 /** A line through the hole, the ends from which it goes on outside, the step across it, whether another ground begins there, and whether it leaves the photo. */
 export interface Path { readonly strip: Strip; readonly ends: readonly PathEnd[]; readonly step: Color; readonly parts: boolean; readonly leaves: boolean }
 
+/** How far beside this end, in cells, the other edge of the same bar comes to the hole, some more with it; 0 where there is none. */
+function barAt(rays: readonly Ray[], end: Ray): number {
+  const steep = ({ after, before }: Ray): number => Math.hypot(before[0] - after[0], before[1] - after[1], before[2] - after[2]);
+  let wide = 0;
+  for (const ray of rays) {
+    const x = ray.p.x - end.p.x, y = ray.p.y - end.p.y, off = Math.abs(x * end.d.y - y * end.d.x);
+    if (ray !== end && off > wide && off < BAR && Math.abs(x * end.d.x + y * end.d.y) < BAR && ray.d.x * end.d.x + ray.d.y * end.d.y > PARALLEL && steep(ray) > steep(end) / 2) wide = off + 1.5;
+  }
+  return wide;
+}
+
+/** `state` is what the lines are drawn into; `small` may have been read before the hole got a little wider. */
 export function pathsOf(image: TextureFillImage, state: Uint8Array, small: SmallCopy): Path[] {
   const reader = new Reader(small), paths: Path[] = [];
   const { f, x0, y0 } = small;
@@ -67,12 +81,13 @@ export function pathsOf(image: TextureFillImage, state: Uint8Array, small: Small
   });
   const picture = { width: image.width, height: image.height, data: image.data, state };
   for (const walk of outlinesOf(small)) {
-    for (const { from, to, by, leaves = false } of carriedThrough(reader, walk, raysAt(reader, walk))) {
+    const rays = raysAt(reader, walk);
+    for (const { from, to, by, leaves = false } of carriedThrough(reader, walk, rays)) {
       const a = endOf(from), b = to && endOf(to);
       const parts = apartness(reader, to ? [from, to] : [from]) > SAME_GROUND;
       const step: Color = [from.before[0] - from.after[0], from.before[1] - from.after[1], from.before[2] - from.after[2]];
       if (by) paths.push({ ends: b ? [a, b] : [a], step, parts, leaves, strip: stripTo(picture, a, full(by), b, f) });
-      else if (b) paths.push({ ends: [a, b], step, parts, leaves, strip: stripBetween(picture, a, b, f) });
+      else if (b) paths.push({ ends: [a, b], step, parts, leaves, strip: stripBetween(picture, a, b, f, Math.ceil(f * Math.max(barAt(rays, from), to ? barAt(rays, to) : 0))) });
     }
   }
   return paths;
@@ -162,10 +177,11 @@ export function drawLines({ data, height, width }: TextureFillImage, state: Uint
   });
 }
 
-/** The grounds that meet in the hole: for each pixel the number of its ground, 0 where that is not known, and the lines between them. Null where all is one ground. */
-export function groundsOf(image: TextureFillImage, roles: Uint8Array): { readonly own: Uint8Array; readonly lines: readonly Path[] } | null {
+/** `state`: the hole that is drawn into, where it is wider than the one the lines were read at. The grounds that meet in the hole: for each pixel the number of its ground, 0 where that is not known, and the lines between them. Null where all is one ground. */
+export function groundsOf(image: TextureFillImage, roles: Uint8Array, state = roles): { readonly own: Uint8Array; readonly lines: readonly Path[] } | null {
   const box = boxOfValue(roles, FILL_HOLE, image.width);
   if (!box || Math.min(box[2] - box[0], box[3] - box[1]) < NARROW) return null;
-  const small = smallCopy(image, roles, { x0: box[0], y0: box[1], x1: box[2], y1: box[3] }), lines = pathsOf(image, roles, small).filter(({ leaves, parts }) => parts && !leaves);
-  return lines.length ? { own: partsOf(small, image.width, image.height, lines), lines } : null;
+  // A border or a strip between the two has a second edge: all lines are drawn, whether another ground begins there or not.
+  const small = smallCopy(image, roles, { x0: box[0], y0: box[1], x1: box[2], y1: box[3] }), lines = pathsOf(image, state, small).filter(({ leaves }) => !leaves), between = lines.filter(({ parts }) => parts);
+  return between.length ? { own: partsOf(small, image.width, image.height, between), lines } : null;
 }
