@@ -5,6 +5,7 @@
  */
 import { freeName, nameKey } from '@/lib/automation/programBox/fileNames';
 import { toSeen, unitOf, type CountedAs } from '@/lib/automation/programBox/seenUnit';
+import { THE_THING } from '@/lib/automation/programBox/seenWords';
 
 import { ownShadow } from './ownShadow';
 import type { State, Work } from './photoChain';
@@ -99,8 +100,8 @@ export function setHere({ counted, doubt, lighter, lineOf, names, read, recipe, 
     // Raised or lowered alone, it does not go sideways.
     const across = asked === null && fills === null ? (left + right) / 2 * unitOf(row, counted) / row.width : 0.5, place = { size, at: [across, stands] as const };
     // Its own ground stays: all of the photo gets the light, and the thing its size by the ground that is left around it.
-    if (ground === null) return litWhole().find('the thing', toCut(row)!).fit(size, { at: place.at, margin: Math.min(0.45, Math.max(0, (1 - share) / 2)) });
-    const thing = isThing ? line : line.find('the thing', toCut(row)!);
+    if (ground === null) return litWhole().find(THE_THING, toCut(row)!).fit(size, { at: place.at, margin: Math.min(0.45, Math.max(0, (1 - share) / 2)) });
+    const thing = isThing ? line : line.find(THE_THING, toCut(row)!);
     const lit = by ? thing.light(by) : thing;
     if (shadow !== undefined) return lit.ground(ground, { ...(isFramed ? { ...place, fills: share } : {}), ...strengthOf(shadow) });
     // `ground` draws a new shadow at full strength where that of the photo cannot be taken along, and makes both thinner by the same word.

@@ -7,6 +7,9 @@ import { patches } from './things';
 
 /** Below this, of 255, nothing is to be seen. */
 export const CLEAR = 8;
+/** From this share of clear pixels on a file is a logo or a cut out thing, and no photo. */
+const OF_LOGO = 0.05;
+export const isLogo = ({ data }: Picture): boolean => { let clear = 0; for (let at = 3; at < data.length; at += 4) clear += Number(data[at]! < 20); return clear * 4 >= data.length * OF_LOGO; };
 export function hasClear({ data }: Picture): boolean { for (let at = 3; at < data.length; at += 4) if (data[at]! < 255) return true; return false; }
 
 const GROUNDS = [[255, 255, 255], [0, 0, 0], [128, 128, 128], [0, 190, 0], [220, 0, 220]] as const;

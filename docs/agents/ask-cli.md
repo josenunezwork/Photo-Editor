@@ -4,6 +4,8 @@ One command for product photos, for a person at a terminal and for a coding agen
 
 An agent that writes its own lines runs `npm --silent run ask -- guide` first. It prints how to look at a photo and run a line, and then the guide for lines: the same text that the app's own writer is given, so the two cannot differ. This page lists the words, their flags, the record of a run, and the rules about money. `npm run ask -- --help` prints how each word is written.
 
+Three pages tell how a whole job is done with these words, each to be read by itself: [a folder of unlike photos to one look](../../.claude/skills/creative-gates-one-look/SKILL.md), [cards from a list of names and prices](../../.claude/skills/creative-gates-catalog/SKILL.md), [one change to one photo](../../.claude/skills/creative-gates-line/SKILL.md).
+
 ## The words
 
 | Command | What it does | Model and money |

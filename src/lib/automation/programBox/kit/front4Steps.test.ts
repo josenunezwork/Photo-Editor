@@ -66,7 +66,7 @@ it('a number off the scale is refused with the scale, and an unknown option with
 
 it('second words do what their first word does', async () => {
   for (const [second, first] of Object.entries(SECOND_4)) {
-    const given = first === 'label' ? "([{at: [100, 20], say: 'Rim'}])" : first === 'grayscale' ? '()' : '(0.4)', [a, b] = await run(`photo.${second}${given}.save('a.png'); photo.${first}${given}.save('b.png')`);
+    const GIVEN: Readonly<Record<string, string>> = { label: "([{at: [100, 20], say: 'Rim'}])", grayscale: '()', away: '()', flip: '()', color: "('#2f6b46')", ground: "('#ffffff')", outline: "('#ffffff', 8)", write: "('Sale', {keep: []})" }, given = GIVEN[first] ?? '(0.4)', of = ['away', 'color', 'ground', 'outline'].includes(first) ? 'found[1]' : 'photo', [a, b] = await run(`${of}.${second}${given}.save('a.png'); ${of}.${first}${given}.save('b.png')`);
     expect([second, apart(a, b).many]).toEqual([second, 0]);
   }
 });
