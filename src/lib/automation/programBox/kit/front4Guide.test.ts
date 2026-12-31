@@ -3,6 +3,9 @@ import { expect, it } from 'vitest';
 
 import { KEPT_LIST } from '@/lib/automation/programBox/keptNames';
 
+import { splitPsd } from './container';
+import type { KitFolder } from './folder';
+import { Doc } from './kit';
 import { at, made, ran, shelfOf, type One, type Start } from './lines.harness';
 import { fill, type Picture } from './pictures';
 
@@ -80,6 +83,18 @@ it('the inside of a line and the names that the box keeps are closed', async () 
   // `together` takes what was found by its number, too, and says so of a whole photo.
   expect(await run('together([1, 2])')).toEqual(await run('together([found[1], found[2]])'));
   await refused("together([found[1], open('green.png')])", 'one of these is a whole photo');
+});
+
+it('what its photo cuts off at the bottom gets no shadow on the floor of a layered file, also when a line laid it on nothing', async () => {
+  const cone = "const cone = change(fill(80, 80, '#c04030'), (r, g, b, a, x, y) => [r, g, b, Math.abs(x - 40) < 10 + y / 4 ? 255 : 0]), thing = {...cone, left: 100, top: 220}, doc = newFile({width: 300, height: 300});";
+  const card = new Uint8Array((await made(`${cone} doc.add(fill(300, 300, '#f2eee6'), {name: 'Ground'}); doc.add(shadow(thing), {name: 'Shadow'}); doc.add(thing, {name: 'Photo'}); doc.saveCopy('card.psd')`)).find(({ kind }) => kind === 'photoshop')!.bytes);
+  const photoTo = (bottom: number): Picture => { const of = { ...fill(320, 240, '#c8c8c4'), left: 0, top: 0 }; for (let y = 100; y < bottom; y += 1) for (let x = 100; x < 180; x += 1) of.data.set([40, 70, 170], (y * 320 + x) * 4); return of; };
+  for (const [bottom, has] of [[200, true], [240, false]] as const) for (const thing of ["photo.part('#2846aa')", "photo.part('#2846aa').background('transparent')"]) {
+    const all = await run(`layers('card.psd').set({Photo: ${thing}}).save('new.psd')`, { files: { 'a.jpg': photoTo(bottom), 'card.psd': card } }), doc = new Doc(splitPsd(new Uint8Array(all.find(({ kind }) => kind === 'photoshop')!.bytes)), null, {} as KitFolder);
+    expect(doc.one('Shadow').picture().data.some((value, n) => n % 4 === 3 && value > 0), `${thing} down to ${bottom.toString()}`).toBe(has);
+  }
+  // The same thing on a plain ground: what a color finds is cut off as well as what was found by words.
+  expect((await ran("const f = await photo.part('#2846aa').facts; say(f.cutOff.join())", [], { ...start, files: { 'a.jpg': photoTo(240) } })).said()!.say).toBe('bottom');
 });
 
 it('a layered file that the program has saved can be opened again as layers', async () => {

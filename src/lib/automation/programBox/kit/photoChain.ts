@@ -24,7 +24,7 @@ import { laidAt, laidOnTop, type OnTop } from './lineAdd';
 import { factsOf } from './lineFacts';
 import { checkGiven, isHow, pixelsOf } from './lineGiven';
 import { asRead, filledPart, flatOutline, hasClear, innerBox, isPlace, laidOver, mirrored, newName, pastedIn, seenForLines, sentence, sharedOut, shortly, type Many, type Outline, type Place, type Share, type Thing } from './linePieces';
-import { Mask, maskOf } from './maskOf';
+import { Mask, maskOf, withSides } from './maskOf';
 import { levelAngle } from './levelTurn';
 import { follow } from './ownWay';
 import { awayChecked, colorChecked, printChecked } from './lineChecks';
@@ -288,7 +288,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     used(place);
     return this.next(async (state) => {
       const { photo } = state, where = place === undefined ? isCut(state.on) ? this.cutThing(state, 'part') : state.on : isPlace(place) && this.list<Place | Ready>(place).length === 1 ? this.inPhoto(state, place, 'part') : (await this.masked(state, place)).cut('the place');
-      try { return { ...state, soft: 0, isShare: false, isOnly: false, isColored: true, off: null, doubt: state.doubt ?? null, isOld: false, called: `what was ${color}`, on: call(this.#shop.kit.partOf, photo, where, color) }; } catch (error) { throw isThing(where) ? error : new Error(`${(error as Error).message} In a line: .find('the shoe', [left, top, right, bottom]).part('${color}') looks only on that thing.`, { cause: error }); }
+      try { const on = call(this.#shop.kit.partOf, photo, where, color); return { ...state, soft: 0, isShare: false, isOnly: false, isColored: true, off: null, doubt: state.doubt ?? null, isOld: false, called: `what was ${color}`, on: this.#shop.front === 4 ? withSides(photo, on) : on }; } catch (error) { throw isThing(where) ? error : new Error(`${(error as Error).message} In a line: .find('the shoe', [left, top, right, bottom]).part('${color}') looks only on that thing.`, { cause: error }); }
     }, { isWhere: true });
   }
   /** The next steps change nothing outside of this place; by a rule of one's own only so much as it says. What is there already is narrowed by it. */
@@ -850,7 +850,14 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   /** The line belongs to another one, or to the program's own code. */
   taken(): void { this.isTaken = true; }
   /** For a layer of a layered file: the picture, and what is wrong with it. */
-  async pictured(isTaking = true): Promise<Made> { this.isTaken ||= isTaking; const state = await this.now(true), { doubt, on, photo, wrong } = state, isThing = this.before !== null && isCut(on) && !this.path.some(({ note }) => note.isChange); return { photo: isThing ? this.cutThing(state, 'set') : photo, parts: {}, wrong: [...wrong, ...(isThing && doubt ? [doubt] : [])] }; }
+  async pictured(isTaking = true): Promise<Made> {
+    this.isTaken ||= isTaking;
+    const state = await this.now(true), { doubt, on, photo, wrong } = state,
+      isAlone = this.before !== null && isCut(on) && !this.path.some(({ note }) => note.isChange),
+      // On nothing it is still cut off where its photo ended: a layer that takes it then gets no shadow on the floor there.
+      ends = this.#shop.front === 4 && isThing(on) && on.cutOff?.length && hasClear(photo) ? { ...photo, cutOff: on.cutOff } : photo;
+    return { photo: isAlone ? this.cutThing(state, 'set') : ends, parts: {}, wrong: [...wrong, ...(isAlone && doubt ? [doubt] : [])] };
+  }
   /** The line up to where it saves under this name. */
   saves(name: string): boolean { return this.note.names?.includes(name) === true; }
   /** Whether anything on this line changes the picture. */
