@@ -72,9 +72,24 @@ Thirty saved programs of the five photos. Candle 6, backpack 7, cap 5: the same,
 | sofa | 23.5 s | 30.7 s | 117, 122, 170 s | 9 | nearly: a pink spill of some 20 pixels on the wall at the left cushion, **not told** |
 | mug | 5.4 s | 41.8 s | 55, 64, 116 s | 10 | right; false mark "the coffee has turned greyer" |
 
-Ended there on the lead's word: backpack was not run, and one run each is no median.
+## Five more, once each, before the release
+Built from a9c826fd33, real answers, the lines on. The release of C5 ran beside the build and the first run (load 26 falling to 4).
+
+| run | seen | checked | round before, three each | cents | by eye at full size |
+|---|---|---|---|---|---|
+| sofa | 20.5 s | 60.1 s | 117 to 170 s | 14 | right, but for a faint step in the red at the foot of the left arm; no spill. The mark, a ragged green rest, was mended before the end: its picture shows the state before |
+| mug | 5.1 s | 88.8 s | 55 to 116 s | 20 | nearly: the coffee's far border is hard, with a notch in the foam; true mark. The model took #B88718 for the #C99A2E that was asked: a little darker |
+| backpack | 3.6 s | 9.5 s | 8 to 66 s | 4 | right, no mark |
+| candle | 2.8 s | 9.7 s | 8 to 36 s | 3 | right, no mark |
+| cap | 5.7 s | 35.6 s | 37 to 86 s | 11 | **not right**: a rough upright strip at the right, the beige cap cut flat; true mark |
+
+Median of the five: seen after 5.1 s (10.6 in the round before), checked after 35.6 s (65.4). Sofa and mug are not under 45 s each time: 30.7 and 60.1, 41.8 and 88.8. One run each: the spread is wide.
+
+The mend by code was asked five times in the seven runs. Twice it changed something, both on this sofa: the ragged rest was nearly gone, nothing was worse, and the close look still said no for a few gray pixels. So it has replaced nothing yet and cost that sofa about 5 seconds and one cent. It stays on: it made nothing worse.
 
 ## What is weak
 - **The spill on the sofa** is not from the first line, which is clean there when run again. The model did not hand that in, looked, and typed three outlines for the pale tip of the cushion, over the wall. Both eyes passed the result. What is likely needed: what is joined by a typed outline ends at the edge in the photo as what stays does (`found.ts`, `join`), and a first line that is clean by measure is handed in at once: the person saw nothing for 23 seconds.
 - **The false mark on the mug** cost 24 of its 42 seconds. `staysAsItWas` (`askDesk/trueFaults.ts`) finds a changed patch of 8 pixels at the coffee's border and lets the word stand, though 96 % of what is not of the mug's hue there is as it was. A share would tell it; it was not done, for there are too few true cases to set it by.
 - **The mend by code has cleaned nothing in the app yet.** In the mug it was asked twice, for a place 580 pixels wide, and rightly did nothing. On saved pictures it took away three red spots of four on the sofa and left the fourth. Asked for a place with no fault, the front lip of the mug, it made it worse: only the close look stands before that.
+- **A mark can show an old picture.** After a mend at the named places alone, `onlyMended` (`askDesk/takeDesk.ts`) takes the marks over from the state before, and their `place.now` is a piece cut out of that state. The person sees a fault under "Now" that is gone. The piece has to be cut anew from the picture that goes out.
+- **The cap** depends on what the model types. It kept a box, [390, 200, 720, 456], and the box cut the beige cap; its second program cleared with a wide mask and left a flat patch. `clear` with the found cap as what stays did it right in the round before.
