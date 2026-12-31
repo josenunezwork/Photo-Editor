@@ -37,14 +37,22 @@ export function scaled(from: Pixels, edge: number, most = 1): Pixels {
 }
 function meanOf(from: Pixels, to: Size): Pixels {
   const out = blank(to.width, to.height);
-  const kx = from.width / out.width, ky = from.height / out.height;
-  for (let y = 0; y < out.height; y += 1) for (let x = 0; x < out.width; x += 1) {
-    const x0 = Math.floor(x * kx), x1 = Math.max(x0 + 1, Math.min(from.width, Math.floor((x + 1) * kx))), y0 = Math.floor(y * ky), y1 = Math.max(y0 + 1, Math.min(from.height, Math.floor((y + 1) * ky)));
-    let r = 0, g = 0, b = 0, a = 0, n = 0;
-    for (let v = y0; v < y1; v += 1) for (let u = x0; u < x1; u += 1) { const at = (v * from.width + u) * 4, k = from.data[at + 3]!; r += from.data[at]! * k; g += from.data[at + 1]! * k; b += from.data[at + 2]! * k; a += k; n += 1; }
-    const to = (y * out.width + x) * 4;
-    if (a) { out.data[to] = r / a; out.data[to + 1] = g / a; out.data[to + 2] = b / a; }
-    out.data[to + 3] = a / n;
+  const kx = from.width / out.width, ky = from.height / out.height, { data } = from, left = new Int32Array(out.width), right = new Int32Array(out.width), sums = new Float64Array(out.width * 4);
+  for (let x = 0; x < out.width; x += 1) { left[x] = Math.floor(x * kx); right[x] = Math.max(left[x]! + 1, Math.min(from.width, Math.floor((x + 1) * kx))); }
+  for (let y = 0; y < out.height; y += 1) {
+    const y0 = Math.floor(y * ky), y1 = Math.max(y0 + 1, Math.min(from.height, Math.floor((y + 1) * ky)));
+    sums.fill(0);
+    // Whole numbers all the way: row by row the sums are the same as square by square, and the photo is read in its own order.
+    for (let v = y0; v < y1; v += 1) for (let x = 0, to = 0; x < out.width; x += 1, to += 4) {
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let at = (v * from.width + left[x]!) * 4, end = (v * from.width + right[x]!) * 4; at < end; at += 4) { const k = data[at + 3]!; r += data[at]! * k; g += data[at + 1]! * k; b += data[at + 2]! * k; a += k; }
+      sums[to]! += r; sums[to + 1]! += g; sums[to + 2]! += b; sums[to + 3]! += a;
+    }
+    for (let x = 0, to = 0; x < out.width; x += 1, to += 4) {
+      const a = sums[to + 3]!, at = y * out.width * 4 + to;
+      if (a) { out.data[at] = sums[to]! / a; out.data[at + 1] = sums[to + 1]! / a; out.data[at + 2] = sums[to + 2]! / a; }
+      out.data[at + 3] = a / ((right[x]! - left[x]!) * (y1 - y0));
+    }
   }
   return out;
 }

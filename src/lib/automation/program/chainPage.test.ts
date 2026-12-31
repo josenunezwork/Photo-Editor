@@ -24,7 +24,7 @@ async function runLine(line: string, photos: readonly string[] = ['a.jpg'], more
     newFile: ({ height, width }: { width: number; height: number }) => ({ add: (_: Picture, { name }: { name: string }) => { calls.push(name); }, draw: () => fill(width, height, '#ffffff') }), fill, stand: (of: Picture) => of, shadow: (of: Picture) => of, tallest: () => 2000, ...more,
   } as unknown as ChainCommands, { end, names } = photoChains(kit, (sentence) => { said.push(sentence); });
   await new makeFunction(...Object.keys(names), `"use strict";${line}`)(...Object.values(names));
-  await end();
+  await end(() => false);
   return { calls, saved, said };
 }
 
@@ -115,4 +115,42 @@ it('the page keeps what the person may count on, word for word, and is the same 
   const made = chainPage(page), rights = /^`answer\(\{say.*$/mu.exec(page)![0];
   expect(made).toContain(rights);
   expect(made.length).toBeLessThan(16_000);
+});
+
+const pixel = ({ data, width }: { readonly width: number; readonly data: Uint8Array }, x: number, y: number): number[] => [...data.slice((y * width + x) * 4, (y * width + x) * 4 + 3)];
+const all = async (program: string): Promise<{ readonly name: string; readonly width: number; readonly data: Uint8Array }[]> => (await run(program, noTools, ['a.jpg'])).results.map((one) => { const { bytes, name, width } = one as unknown as { readonly name: string; readonly width: number; readonly bytes: Uint8Array }; return { name, width, data: bytes }; });
+
+it('several lines for one photo are several changes of one picture', async () => {
+  const [one, ...others] = await all('photo.only([0, 0, 20, 60]).light(-0.8);\nphoto.only([60, 0, 80, 60]).light(-0.8);');
+  expect(others).toEqual([]);
+  const [left, middle, right] = [pixel(one!, 5, 5)[0]!, pixel(one!, 40, 5)[0]!, pixel(one!, 75, 5)[0]!];
+  expect([left < middle - 20, right < middle - 20]).toEqual([true, true]);
+});
+
+it('lines with names of their own each begin with the photo, and hold what stands before them', async () => {
+  const made = await all("photo.only([0, 0, 20, 60]).light(-0.8);\nfor (const [name, by] of [['one', 0.3], ['two', -0.3]]) photo.only([60, 0, 80, 60]).light(by).save(name + '.jpg');");
+  expect(made.map(({ name }) => name)).toEqual(['one.jpg', 'two.jpg']);
+  expect(made.map((one) => pixel(one, 5, 5)[0]! < pixel(one, 40, 5)[0]! - 20)).toEqual([true, true]);
+  expect(pixel(made[0]!, 75, 5)[0]!).toBeGreaterThan(pixel(made[1]!, 75, 5)[0]!);
+});
+
+it('own code takes the picture of a line, and what it does not use is not saved', async () => {
+  const made = await all("const tries = await Promise.all([-0.2, -0.5, -0.8].map((by) => photo.light(by)));\nconst dark = (one) => one.data[0];\ntries.sort((a, b) => dark(a) - dark(b))[0].say('The darkest of three.');");
+  expect(made.map(({ name }) => name)).toEqual(['a-new.jpg']);
+  const [darkest] = await all('photo.light(-0.8)');
+  expect(pixel(made[0]!, 5, 5)).toEqual(pixel(darkest!, 5, 5));
+});
+
+it('`await` before a line that nobody takes up saves it all the same, and so does `return`', async () => {
+  for (const program of ['await photo.light(-0.5);', 'return photo.light(-0.5);', 'return await photo.light(-0.5)']) expect((await all(program)).map(({ name }) => name)).toEqual(['a-new.jpg']);
+});
+
+it('a rule of its own says how much of a step each place takes, and a step of its own stands in the line', async () => {
+  const [soft] = await all('photo.only((x) => x).light(-0.9)'), across = [2, 40, 77].map((x) => pixel(soft!, x, 2)[0]!), was = (await all('photo.only([0, 0, 1, 1]).light(-0.1)'))[0]!;
+  expect(across[0]!).toBeGreaterThan(across[1]!);
+  expect(across[1]!).toBeGreaterThan(across[2]!);
+  expect(Math.abs(across[0]! - pixel(was, 2, 2)[0]!)).toBeLessThan(6);
+  const [own] = await all("photo.only([0, 0, 40, 60]).change((r, g, b, a) => [b, g, r, a]).own((picture) => ({ ...picture, data: picture.data.map((value, at) => (at < 4 ? 9 : value)) })).say('Done.')");
+  expect(pixel(own!, 0, 0)).toEqual([9, 9, 9]);
+  await expect(all('photo.own(() => 4)')).rejects.toMatchObject({ detail: expect.stringContaining('has to give a picture back') as string });
 });

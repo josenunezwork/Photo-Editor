@@ -1,9 +1,9 @@
 /** Takes out of a cut what is left of the old ground: the haze beside a hard rim, and the small gaps in which a colored ground shows. */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
-import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import { grown } from './grown';
+import { atLeast, below, labelComponents, maskOf } from './labelled';
 
 /** Of 255: what is covered less is nothing to the eye. */
 const CLEAR = 6;
@@ -33,9 +33,9 @@ const MOSTLY = 0.8;
 export function lineOnWhite(photo: Pixels, cover: Uint8Array, grid: number): Uint8Array | null {
   const { height, width } = photo, line = outlineAtFullSize({ width, height, rgba: photo.data.map((value, at) => (at % 4 === 3 ? value : Math.max(0, value - 14))) }, cover, grid);
   if (!line) return null;
-  const { components, labels } = labelComponents(cover.map((value) => Number(value < 128)), width, height, 4), covered = new Float64Array(components.length + 1);
-  labels.forEach((id, p) => { covered[id]! += cover[p]!; });
-  const clear = new Set(components.filter(({ id, pixels, touchesFrame }) => touchesFrame || covered[id]! < pixels * SEEN_CLEAR).map(({ id }) => id)), beside = grown(Uint8Array.from(labels, (id) => Number(clear.has(id))), width, height, Math.ceil(REACH * Math.max(1, Math.max(width, height) / grid)));
+  const { components, labels } = labelComponents(below(cover, 128), width, height, 4), covered = new Float64Array(components.length + 1);
+  for (let p = 0; p < labels.length; p += 1) covered[labels[p]!]! += cover[p]!;
+  const clear = new Set(components.filter(({ id, pixels, touchesFrame }) => touchesFrame || covered[id]! < pixels * SEEN_CLEAR).map(({ id }) => id)), beside = grown(maskOf(labels, clear, components), width, height, Math.ceil(REACH * Math.max(1, Math.max(width, height) / grid)));
   return line.map((value, p) => (beside[p] ? value : cover[p]!));
 }
 
@@ -43,19 +43,19 @@ export function lineOnWhite(photo: Pixels, cover: Uint8Array, grid: number): Uin
 export const cleaned = (photo: Pixels, cover: Uint8Array, grid: number): Uint8Array => withoutGround(photo, withoutHaze(cover, photo.width, photo.height, grid), grid);
 
 function withoutHaze(cover: Uint8Array, width: number, height: number, grid: number): Uint8Array {
-  const far = Math.max(FADES_LEAST, Math.round(FADES * Math.max(width, height) / grid)), body = cover.map((value) => Number(value >= 128)), near = grown(body, width, height, far), wide = grown(near, width, height, far);
-  const { components, labels } = labelComponents(body.map((value) => 1 - value), width, height, 4), outside = new Set(components.filter(({ touchesFrame }) => touchesFrame).map(({ id }) => id)), isHaze = (p: number): boolean => !near[p] && outside.has(labels[p]!);
+  const far = Math.max(FADES_LEAST, Math.round(FADES * Math.max(width, height) / grid)), body = atLeast(cover, 128), near = grown(body, width, height, far), wide = grown(near, width, height, far);
+  const { components, labels } = labelComponents(below(cover, 128), width, height, 4), outside = maskOf(labels, components.filter(({ touchesFrame }) => touchesFrame).map(({ id }) => id), components), isHaze = (p: number): boolean => !near[p] && outside[p] === 1;
   let haze = 0, line = 0;
   for (let p = 0; p < cover.length; p += 1) { if (cover[p]! > CLEAR && isHaze(p)) haze += 1; if (body[p] && (!body[p - 1] || !body[p + 1] || !body[p - width] || !body[p + width])) line += 1; }
   if (!haze || haze > line * SOFT) return cover;
-  const left = cover.map((value, p) => (!isHaze(p) ? value : wide[p] ? value >> 1 : 0)), rest = labelComponents(left.map((value) => Number(value > CLEAR)), width, height, 8), most = new Uint8Array(rest.components.length + 1);
+  const left = cover.map((value, p) => (!isHaze(p) ? value : wide[p] ? value >> 1 : 0)), rest = labelComponents(atLeast(left, CLEAR + 1), width, height, 8), most = new Uint8Array(rest.components.length + 1);
   // A thin line of it can stay where the drawn edge ended, with clear ground between it and the thing.
-  rest.labels.forEach((id, p) => { most[id] = Math.max(most[id]!, left[p]!); });
+  for (let p = 0; p < left.length; p += 1) { const id = rest.labels[p]!; if (left[p]! > most[id]!) most[id] = left[p]!; }
   return left.map((value, p) => (most[rest.labels[p]!]! < ALONE ? 0 : value));
 }
 
 function withoutGround({ data, height, width }: Pixels, cover: Uint8Array, grid: number): Uint8Array {
-  const step = Math.max(1, Math.max(width, height) / grid), body = cover.map((value) => Number(value >= 128)), beside = grown(body, width, height, Math.round(BESIDE * step)), touches = grown(cover.map((value) => Number(value > CLEAR)), width, height, Math.round(3 * step));
+  const step = Math.max(1, Math.max(width, height) / grid), body = atLeast(cover, 128), beside = grown(body, width, height, Math.round(BESIDE * step)), touches = grown(atLeast(cover, CLEAR + 1), width, height, Math.round(3 * step));
   const by = [0, 1, 2].map(() => new Uint32Array(256)), off = (p: number, ground: readonly number[]): number => Math.max(...ground.map((value, c) => Math.abs(data[p * 4 + c]! - value)));
   let around = 0, all = 0;
   for (let p = 0; p < cover.length; p += 1) { all += body[p]!; if (beside[p] && !touches[p]) { around += 1; by.forEach((one, c) => { one[data[p * 4 + c]!]! += 1; }); } }
@@ -65,10 +65,10 @@ function withoutGround({ data, height, width }: Pixels, cover: Uint8Array, grid:
   let same = 0;
   for (let p = 0; p < cover.length; p += 1) if (beside[p] && !touches[p] && off(p, ground) <= LIKE * 2) same += 1;
   const like = cover.map((value, p) => Number(value > CLEAR && off(p, ground) <= LIKE)), { components, labels } = labelComponents(like, width, height, 4), covered = new Float64Array(components.length + 1), isOpen = new Uint8Array(components.length + 1);
-  labels.forEach((id, p) => { covered[id]! += cover[p]!; if (id && [p - 1, p + 1, p - width, p + width].some((beside) => (cover[beside] ?? 0) <= CLEAR)) isOpen[id] = 1; });
+  for (let p = 0; p < labels.length; p += 1) { const id = labels[p]!; covered[id]! += cover[p]!; if (id && !isOpen[id] && [p - 1, p + 1, p - width, p + width].some((beside) => (cover[beside] ?? 0) <= CLEAR)) isOpen[id] = 1; }
   const mine = components.filter(({ id, pixels }) => pixels >= Math.max(6, all * GAP) && (isColored || (!isOpen[id] && covered[id]! < pixels * UNSURE)));
   if (same < around * PLAIN || !mine.length || mine.reduce((sum, { pixels }) => sum + pixels, 0) > all * OWN) return cover;
-  const ids = new Set(mine.map(({ id }) => id)), seed = Uint8Array.from(labels, (id) => Number(ids.has(id))), reach = Math.ceil(RIM * step), rim = grown(seed, width, height, reach * 2), out = cover.slice();
+  const ids = new Set(mine.map(({ id }) => id)), seed = maskOf(labels, ids, components), reach = Math.ceil(RIM * step), rim = grown(seed, width, height, reach * 2), out = cover.slice();
   for (let p = 0; p < cover.length; p += 1) {
     if (!rim[p]) continue;
     if (seed[p]) { out[p] = 0; continue; }

@@ -35,7 +35,7 @@ describe('things that are found already', () => {
     const { found } = kit(), saved: [string, Picture][] = [], one = photo();
     const { end, names } = photoChains({ files: { photos: ['mug.jpg'] }, readPicture: () => Promise.resolve(one), savePicture: (made: Picture, name: string) => { saved.push([name, made]); }, recolor, found, clear: (of: Picture, what: Mask, { keep }: { keep?: Mask } = {}) => { const data = of.data.slice(); for (let p = 0; p < what.data.length; p += 1) if (what.data[p]! > 127 && !(keep && keep.data[p]! > 127)) data.set([1, 2, 3], p * 4); return { ...of, data }; } } as unknown as ChainCommands, () => undefined, 'result');
     names.photo.find(found[1]!).color('#7C1F2B', { keep: 2 }).away(found[2]!);
-    await end();
+    await end(() => false);
     const [[name, made]] = saved as [[string, Picture]];
     expect(name).toBe('result');
     expect(at(made, 150, 150)[0]!).toBeGreaterThan(at(made, 150, 150)[1]! + 50);

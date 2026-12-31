@@ -3,11 +3,11 @@
  * whose color is not the ground's, a strip of the ground that came along. Read off the photo alone, so that it finds what each finder missed.
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { lookAt, middle, offGround, type Box as Cells } from '@/lib/selection/groundAround';
 import { openingsByGround } from '@/lib/selection/openingsByGround';
 
 import { grown } from './grown';
+import { atLeast, labelComponents } from './labelled';
 
 export interface Spot {
   /** `hole`: thing in the cut, ground by its color. `bite`: ground in the cut, not by its color. `strip`: as a hole, but at the rim. */
@@ -55,7 +55,7 @@ function flatGround(lab: Float32Array, on: Uint8Array, w: number, h: number, { x
 
 /** `cover` is as large as `photo`, which is a copy of at most about a thousand pixels. */
 export function spotsOf(photo: Pixels, cover: Uint8Array): Spots {
-  const { height: h, width: w } = photo, on = cover.map((value) => Number(value >= 128)), none: Spots = { width: w, height: h, all: [] };
+  const { height: h, width: w } = photo, on = atLeast(cover, 128), none: Spots = { width: w, height: h, all: [] };
   let area = 0, left = w, right = 0, top = h, foot = 0;
   on.forEach((value, p) => { if (value) { const x = p % w, y = (p - x) / w; area += 1; left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); foot = y + 1; } });
   if (area < 400) return none;
