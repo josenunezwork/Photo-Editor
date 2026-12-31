@@ -2,6 +2,8 @@
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { lookAt } from '@/lib/selection/groundAround';
 
+import { atLeast } from './labelled';
+
 export interface RimCheck {
   /** The longest stretch of the outline, as a share of it, with the photo's edge outside of it; inside of it; and with no edge at all. */
   readonly bitten: number; readonly beyond: number; readonly open: number;
@@ -24,8 +26,16 @@ export function checkRim(photo: Pixels, cover: Uint8Array): RimCheck {
   return most;
 }
 
+/** The colors of a copy, once for all the lines that are held against it. */
+const COLORS = new WeakMap<Pixels, Float32Array>();
+function colorsOf(photo: Pixels): Float32Array {
+  const { height: h, width: w } = photo, had = COLORS.get(photo), lab = had ?? lookAt(photo, new Uint8Array(w * h), 1, w, h, { x0: 0, y0: 0, x1: w, y1: h }).lab;
+  if (!had) COLORS.set(photo, lab);
+  return lab;
+}
+
 export function rimStretches(photo: Pixels, cover: Uint8Array): readonly RimStretch[] {
-  const { height: h, width: w } = photo, on = cover.map((value) => Number(value >= 128)), { lab } = lookAt(photo, on, 1, w, h, { x0: 0, y0: 0, x1: w, y1: h }), rim: number[] = [], is = { bitten: new Uint8Array(w * h), beyond: new Uint8Array(w * h), open: new Uint8Array(w * h) };
+  const { height: h, width: w } = photo, on = atLeast(cover, 128), lab = colorsOf(photo), rim: number[] = [], is = { bitten: new Uint8Array(w * h), beyond: new Uint8Array(w * h), open: new Uint8Array(w * h) };
   const apart = (a: number, b: number): number => Math.hypot(lab[a * 3]! - lab[b * 3]!, lab[a * 3 + 1]! - lab[b * 3 + 1]!, lab[a * 3 + 2]! - lab[b * 3 + 2]!), margin = TO + NEAR + 1;
   for (let y = margin; y < h - margin; y += 1) for (let x = margin; x < w - margin; x += 1) {
     const p = y * w + x;

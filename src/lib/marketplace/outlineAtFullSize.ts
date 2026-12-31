@@ -37,11 +37,11 @@ const coverAt = (mask: Uint8Array, w: number, h: number, x: number, y: number): 
 
 /** Every ring round pixels of at least 128, with the inside on the right hand. */
 function ringsOf(mask: Uint8Array, w: number, h: number): Ring[] {
-  const inside = (x: number, y: number) => coverAt(mask, w, h, x, y) >= 128;
+  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x]! >= 128;
   const seen = new Uint8Array(w * h), rings: Ring[] = [];
-  for (let sy = 0; sy < h; sy++) for (let sx = 0; sx < w; sx++) {
+  for (let sy = 0, p = 0; sy < h; sy++) for (let sx = 0; sx < w; sx++, p++) {
     // Each ring has a topmost side that runs to the right along the upper side of an inside pixel, or to the left under a pixel above an opening.
-    if (!inside(sx, sy) || seen[sy * w + sx] || inside(sx, sy - 1)) continue;
+    if (mask[p]! < 128 || (sy > 0 && mask[p - w]! >= 128) || seen[p]) continue;
     const points: number[] = [];
     let x = sx, y = sy, d = 0, twice = 0;
     do {
@@ -71,16 +71,17 @@ function smoothed(values: Float32Array, sigma: number): Float32Array {
 }
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, v) => v <= 10 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+/** As if every channel were darker by so many levels. */
+const darkened = (by: number) => by ? LINEAR.map((_, v) => LINEAR[Math.max(0, v - by)]!) : LINEAR;
 const root = (t: number) => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
 
 /** Lab of the photo between its pixels. */
-function readLab({ width: w, height: h, rgba }: Photo, x: number, y: number, out: Float32Array, at: number): void {
+function readLab({ width: w, height: h, rgba }: Photo, linear: Float32Array, x: number, y: number, out: Float32Array, at: number): void {
   const u = Math.max(0, Math.min(w - 1.001, x - 0.5)), v = Math.max(0, Math.min(h - 1.001, y - 0.5)), x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0;
-  const p = (y0 * w + x0) * 4, q = p + w * 4;
-  let r = 0, g = 0, b = 0;
-  for (const [i, part] of [[p, (1 - fx) * (1 - fy)], [p + 4, fx * (1 - fy)], [q, (1 - fx) * fy], [q + 4, fx * fy]] as const) {
-    r += LINEAR[rgba[i]!]! * part; g += LINEAR[rgba[i + 1]!]! * part; b += LINEAR[rgba[i + 2]!]! * part;
-  }
+  const p = (y0 * w + x0) * 4, q = p + w * 4, k = (1 - fx) * (1 - fy), l = fx * (1 - fy), m = (1 - fx) * fy, n = fx * fy;
+  const r = linear[rgba[p]!]! * k + linear[rgba[p + 4]!]! * l + linear[rgba[q]!]! * m + linear[rgba[q + 4]!]! * n;
+  const g = linear[rgba[p + 1]!]! * k + linear[rgba[p + 5]!]! * l + linear[rgba[q + 1]!]! * m + linear[rgba[q + 5]!]! * n;
+  const b = linear[rgba[p + 2]!]! * k + linear[rgba[p + 6]!]! * l + linear[rgba[q + 2]!]! * m + linear[rgba[q + 6]!]! * n;
   const X = root((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505), Y = root(0.2126 * r + 0.7152 * g + 0.0722 * b), Z = root((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089);
   out[at] = 116 * Y - 16; out[at + 1] = 500 * (X - Y); out[at + 2] = 200 * (Y - Z);
 }
@@ -88,7 +89,7 @@ function readLab({ width: w, height: h, rgba }: Photo, x: number, y: number, out
 interface Line { readonly x: Float32Array; readonly y: Float32Array; /** How far the line counts, 0 to 1: not where the outline as it was is better, nor where the edge is a soft one. */ readonly counts: Float32Array }
 
 /** The ring moved onto the photo's edge: each point at most `reach` along its normal, by the smoothest path along the strongest step of color. */
-function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell: number): Line {
+function onEdge(photo: Photo, linear: Float32Array, mask: Uint8Array, ring: Ring, reach: number, cell: number): Line {
   const { points } = ring, steps = points.length / 2, n = Math.max(24, Math.round(steps / APART)), px = new Float32Array(n), py = new Float32Array(n);
   for (let i = 0; i < n; i++) { const k = Math.floor(i * steps / n) * 2; px[i] = points[k]!; py[i] = points[k + 1]!; }
   // The steps of the coarse grid go; a corner this rounds is found again across the outline.
@@ -100,19 +101,14 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   }
   // Read a little further than a point may move, for the colors on both sides of it.
   const deep = Math.round((4 + 3 * cell) / FINE), wide = m + 2 * deep, lab = new Float32Array(n * wide * 3);
-  for (let i = 0; i < n; i++) for (let j = 0; j < wide; j++) readLab(photo, x[i]! + nx[i]! * (j - mid - deep) * FINE, y[i]! + ny[i]! * (j - mid - deep) * FINE, lab, (i * wide + j) * 3);
+  for (let i = 0; i < n; i++) for (let j = 0; j < wide; j++) readLab(photo, linear, x[i]! + nx[i]! * (j - mid - deep) * FINE, y[i]! + ny[i]! * (j - mid - deep) * FINE, lab, (i * wide + j) * 3);
   // The step of color over three pixels across (three half pixels to each side, of three numbers each), evened out with the two neighbors along the way.
   const step = new Float32Array(n * m);
+  const across = (at: number) => lab[at + 9]! + lab[at + 6]! - lab[at - 9]! - lab[at - 6]!;
   for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
+    const a = ((i - 1 + n) % n * wide + deep + j) * 3, b = (i * wide + deep + j) * 3, d = ((i + 1) % n * wide + deep + j) * 3;
     let sum = 0;
-    for (let c = 0; c < 3; c++) {
-      let v = 0;
-      for (const [k, part] of [[(i - 1 + n) % n, 0.25], [i, 0.5], [(i + 1) % n, 0.25]] as const) {
-        const at = (k * wide + deep + j) * 3 + c;
-        v += part * (lab[at + 9]! + lab[at + 6]! - lab[at - 9]! - lab[at - 6]!) / 2;
-      }
-      sum += v * v;
-    }
+    for (let c = 0; c < 3; c++) { const v = 0.25 * across(a + c) / 2 + 0.5 * across(b + c) / 2 + 0.25 * across(d + c) / 2; sum += v * v; }
     step[i * m + j] = Math.sqrt(sum);
   }
   const usual = Math.max(CLEAR, Float32Array.from(x, (_, i) => Math.max(...step.subarray(i * m, i * m + m))).sort()[Math.floor(n * 0.6)]!);
@@ -155,15 +151,17 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   const pull = (v: number) => v < CLEAR ? v * v / CLEAR : v;
   const cost = (i: number, j: number) => -Math.min(1.5, pull(step[i * m + j]!) / usual) + 0.1 * ((j - mid) / mid) ** 2 + SIDES * against[i * m + j]!
     + (thick[i]! < deep * 4 && was[i]! - j > thick[i]! * THIN ? 9 : 0);
+  const costs = new Float64Array(n * m);
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) costs[i * m + j] = cost(i, j);
   // Walked twice round, so that the end meets the beginning.
   const came = new Int8Array(2 * n * m);
   let before = new Float32Array(m), now = new Float32Array(m);
-  for (let j = 0; j < m; j++) before[j] = cost(0, j);
+  for (let j = 0; j < m; j++) before[j] = costs[j]!;
   for (let i = 1; i < 2 * n; i++) {
     for (let j = 0; j < m; j++) {
       let least = Infinity, from = 0;
       for (let k = -2; k <= 2; k++) { if (j + k < 0 || j + k >= m) continue; const v = before[j + k]! + BEND * k * k; if (v < least) { least = v; from = k; } }
-      now[j] = least + cost(i % n, j); came[i * m + j] = from;
+      now[j] = least + costs[i % n * m + j]!; came[i * m + j] = from;
     }
     [before, now] = [now, before];
   }
@@ -179,13 +177,13 @@ function onEdge(photo: Photo, mask: Uint8Array, ring: Ring, reach: number, cell:
   // `line` is below 0 where a hard line explains the photo's colors clearly better than the cut-out does.
   const [fade, line, within, beyond] = [0, 0, 0, 0].map(() => new Float32Array(n)) as [Float32Array, Float32Array, Float32Array, Float32Array];
   for (let i = 0; i < n; i++) {
-    const way = product.map((side, c) => side[i]! - ground[c]![i]!), along = (of: (c: number) => number) => way.reduce((sum, v, c) => sum + v * of(c), 0), long = along(c => way[c]!);
+    const [gl, ga, gb] = [ground[0]![i]!, ground[1]![i]!, ground[2]![i]!], [wl, wa, wb] = [product[0]![i]! - gl, product[1]![i]! - ga, product[2]![i]! - gb], long = wl * wl + wa * wa + wb * wb;
     for (let j = 0; j < m; j++) {
       const have = cover(i, j);
       fade[i] = fade[i]! + 4 * have * (1 - have) * FINE;
       // How much of the thing the photo's own color shows there. Where the two sides look alike it says nothing, and the cut-out is believed.
       if (long < CLEAR * CLEAR) continue;
-      const shows = part(along(c => lab[(i * wide + deep + j) * 3 + c]! - ground[c]![i]!) / long);
+      const at = (i * wide + deep + j) * 3, shows = part((wl * (lab[at]! - gl) + wa * (lab[at + 1]! - ga) + wb * (lab[at + 2]! - gb)) / long);
       line[i] = line[i]! + Math.abs(shows - part((mid - j) * FINE + even[i]! + 0.5)) - Math.abs(shows - have) * HARD_FITS;
     }
     within[i] = cover(i, Math.round(was[i]! - Math.min(m - 1 - mid + deep, thick[i]! * 0.5)));
@@ -215,33 +213,60 @@ function filled(lines: readonly { readonly x: Float32Array; readonly y: Float32A
     const k = (i + 1) % x.length, down = y[k]! > y[i]!, [ax, ay, bx, by] = down ? [x[i]!, y[i]!, x[k]!, y[k]!] : [x[k]!, y[k]!, x[i]!, y[i]!];
     for (let r = Math.max(0, Math.ceil(ay * ROWS - 0.5)); r < h * ROWS && (r + 0.5) / ROWS < by; r++) crossings[r]!.push({ at: ax + (bx - ax) * ((r + 0.5) / ROWS - ay) / (by - ay), way: down ? 1 : -1 });
   }
-  const out = new Uint8Array(w * h), row = new Float32Array(w);
+  const out = new Uint8Array(w * h), row = new Float32Array(w), spans: number[][] = [[], [], [], []];
   for (let y = 0; y < h; y++) {
-    row.fill(0);
-    for (let r = y * ROWS; r < (y + 1) * ROWS; r++) {
-      const line = crossings[r]!.sort((a, b) => a.at - b.at);
+    let left = w, right = 0;
+    for (let r = 0; r < ROWS; r++) {
+      const line = crossings[y * ROWS + r]!.sort((a, b) => a.at - b.at), mine = spans[r]!;
       let turns = 0;
+      mine.length = 0;
       for (let i = 0; i + 1 < line.length; i++) {
         turns += line[i]!.way;
         if (!turns) continue;
         const a = Math.max(0, line[i]!.at), b = Math.min(w, line[i + 1]!.at);
-        for (let x = Math.floor(a); x < b; x++) row[x] = row[x]! + Math.min(b, x + 1) - Math.max(a, x);
+        if (a >= b) continue;
+        mine.push(a, b); left = Math.min(left, Math.floor(a)); right = Math.max(right, Math.ceil(b));
       }
     }
-    for (let x = 0; x < w; x++) out[y * w + x] = Math.min(255, Math.round(row[x]! / ROWS * 255));
+    if (left >= right) continue;
+    // What lies well inside of the thing in all four lines is full, and nobody need add it up.
+    const full = new Map<number, number>();
+    for (let i = 0; i < spans[0]!.length; i += 2) {
+      let from = Math.ceil(spans[0]![i]!), end = Math.floor(spans[0]![i + 1]!);
+      for (let r = 1; r < ROWS && from < end; r++) {
+        const mine = spans[r]!, mid = (from + end) / 2;
+        let k = 0;
+        while (k < mine.length && !(mine[k]! <= mid && mine[k + 1]! >= mid)) k += 2;
+        if (k < mine.length) { from = Math.max(from, Math.ceil(mine[k]!)); end = Math.min(end, Math.floor(mine[k + 1]!)); } else end = from;
+      }
+      if (end - from > 8) full.set(from, end);
+    }
+    row.fill(0, left, right);
+    for (const mine of spans) for (let i = 0; i < mine.length; i += 2) {
+      const a = mine[i]!, b = mine[i + 1]!;
+      for (let x = Math.floor(a); x < b; x++) {
+        const end = full.get(x);
+        if (end) { x = end - 1; continue; }
+        row[x] = row[x]! + Math.min(b, x + 1) - Math.max(a, x);
+      }
+    }
+    for (let x = left; x < right; x++) {
+      const end = full.get(x);
+      if (end) { out.fill(255, y * w + x, y * w + end); x = end - 1; } else out[y * w + x] = Math.min(255, Math.round(row[x]! / ROWS * 255));
+    }
   }
   return out;
 }
 
 /** Whether the photo's rim shows a ground to read: not a white one, and not the colors hidden under a photo's own clear pixels. */
-function hasGround({ width: w, height: h, rgba }: Photo): boolean {
+function hasGround({ width: w, height: h, rgba }: Photo, darker: number): boolean {
   const rim = Math.max(3, Math.round(Math.min(w, h) * 0.03));
   let all = 0, white = 0;
   for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
-    if (Math.min(x, y, w - 1 - x, h - 1 - y) >= rim) continue;
+    if (Math.min(x, y, w - 1 - x, h - 1 - y) >= rim) { x = Math.max(x, w - rim - 2 & ~1); continue; }
     const p = (y * w + x) * 4;
     if (rgba[p + 3]! < 128) return false;
-    all++; white += +(Math.min(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!) >= WHITE);
+    all++; white += +(Math.min(rgba[p]!, rgba[p + 1]!, rgba[p + 2]!) - darker >= WHITE);
   }
   return white < all * WHITE_RIM;
 }
@@ -251,22 +276,31 @@ function hasGround({ width: w, height: h, rgba }: Photo): boolean {
  * grid, and enlarged they have steps, crumbs and bites. Which parts belong to the product does not change. Where the photo
  * shows no edge of its own the line only loses its steps, and where the colors on both sides speak against it, it stays.
  * Comes after `checkedOutlineAnswer`: a line that wavers where nothing shows an edge is a guess, and drawn evenly it would no
- * longer say so.
+ * longer say so. `darker`: the photo is read as if it were so many levels darker, which draws the line beside a white ground too.
  */
-export function outlineAtFullSize(photo: Photo, mask: Uint8Array, grid = FOUND_ON): Uint8Array | null {
+export function outlineAtFullSize(photo: Photo, mask: Uint8Array, grid = FOUND_ON, darker = 0): Uint8Array | null {
   const { width: w, height: h } = photo;
-  if (!hasGround(photo)) return null;
-  const cell = Math.max(1, Math.max(w, h) / grid), reach = Math.round(Math.max(5, Math.min(18, cell * 1.7 + 2))), rings = ringsOf(mask, w, h);
+  if (!hasGround(photo, darker)) return null;
+  const cell = Math.max(1, Math.max(w, h) / grid), reach = Math.round(Math.max(5, Math.min(18, cell * 1.7 + 2))), rings = ringsOf(mask, w, h), linear = darkened(darker);
   const largest = rings.reduce((most, { area }) => Math.max(most, area), 0);
-  const lines = rings.filter(({ area }) => area > 0 ? area >= largest * SMALL_PART : -area >= largest * SMALL_OPENING).map(ring => onEdge(photo, mask, ring, reach, cell));
+  const lines = rings.filter(({ area }) => area > 0 ? area >= largest * SMALL_PART : -area >= largest * SMALL_OPENING).map(ring => onEdge(photo, linear, mask, ring, reach, cell));
   if (!lines.length) return null;
-  const drawn = filled(lines, w, h), trust = new Float32Array(w * h), away = new Uint8Array(w * h).fill(255), near = reach + Math.ceil(cell);
+  // Only pixels near a line are touched: `close` is 255 less how far the nearest point of all lines lies, and 0 where none is near.
+  const drawn = filled(lines, w, h), trust = new Float32Array(w * h), close = new Uint8Array(w * h), near = reach + Math.ceil(cell), out = mask.slice(), touched: number[] = [];
   for (const { x, y, counts } of lines) for (let i = 0; i < x.length; i++) {
-    for (let v = Math.max(0, Math.floor(y[i]! - near)); v <= Math.min(h - 1, y[i]! + near); v++) for (let u = Math.max(0, Math.floor(x[i]! - near)); u <= Math.min(w - 1, x[i]! + near); u++) {
+    const px = x[i]!, py = y[i]!, count = counts[i]!;
+    for (let v = Math.max(0, Math.floor(py - near)); v <= Math.min(h - 1, py + near); v++) for (let u = Math.max(0, Math.floor(px - near)), k = v * w + u; u <= Math.min(w - 1, px + near); u++, k++) {
       // The nearest point of all lines speaks for a pixel.
-      const k = v * w + u, d = Math.hypot(u + 0.5 - x[i]!, v + 0.5 - y[i]!) / near * 254;
-      if (d <= 254 && d < away[k]!) { away[k] = d; trust[k] = counts[i]!; }
+      const a = u + 0.5 - px, b = v + 0.5 - py, was = 255 - close[k]!;
+      let d = Math.sqrt(a * a + b * b) / near * 254;
+      if (d > 254.001 || d > was + 0.001) continue;
+      // Close to a whole number the last bit decides.
+      if (Math.abs(d - Math.round(d)) < 1e-6) d = Math.hypot(a, b) / near * 254;
+      if (d > 254 || d >= was) continue;
+      if (was === 255) touched.push(k);
+      close[k] = 255 - Math.floor(d); trust[k] = count;
     }
   }
-  return mask.map((v, i) => trust[i] ? Math.round(v + (drawn[i]! - v) * trust[i]!) : v);
+  for (const k of touched) if (trust[k]) { const v = mask[k]!; out[k] = Math.round(v + (drawn[k]! - v) * trust[k]!); }
+  return out;
 }

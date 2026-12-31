@@ -3,7 +3,7 @@
  * about the cut. The finder is whoever calls's own (the free model of the app); an exact cut by an image model is asked for
  * only when the free one is refused.
  */
-import { boxOf, cut, cutCover, isEmpty, scaled, sized, whole, within } from '@/lib/automation/askChain/picture';
+import { boxOf, cut, isEmpty, scaled, whole, within } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 import { cutOff, type Side } from '@/lib/automation/askChain/wholeness';
 import { partOf, type Picture } from '@/lib/layer/fitToPlace';
@@ -17,10 +17,10 @@ import type { CutEye } from './cutEye';
 import { BY_COLORS, readCut, SURE, type CutReport } from './cutReport';
 import { evenRim } from './evenRim';
 import { FINDER_GRID as GRID, meant, openIn, roomy, sameAs, type Found } from './found';
-import { grown } from './grown';
-import { atLeast, below, labelComponents, maskOf } from './labelled';
+import { both, boxIn, chosenOf, eachRun, filledIn, grownRuns, less, moved, partsOf, pixelsIn, runsOf, wholeOf } from './runs';
 import { placesNamed, samLooks, type SamFinder } from './samLooks';
 import { settled } from './settleCut';
+import { covered, grownTo, viewOf } from './small';
 import type { HasSmallFind } from './smallFind';
 
 export type FindThing = ((part: Pixels, signal: AbortSignal) => Promise<Uint8Array>) & HasSmallFind;
@@ -115,7 +115,7 @@ export async function cutOut({ box, exact, exactFor = 'refused', eye, find, isCl
   }
   const hint = !sam ? BETTER : bySam ? null : SILENT;
   if (!made) return { ok: false, say: `Nothing that stands out was found in the box for “${thing}”. Give a box around all of it.${hint ? ` ${hint}` : ''}` };
-  return chosen(!hint || made.use === 'yes' || made.report.by === 'exact' ? made : { ...made, say: [...made.say, hint] });
+  return chosen(!hint || made.use === 'yes' || made.report.by === 'exact' ? made : { ...made, say: [...made.say, hint] }, photo, thing);
 }
 async function cutClose({ box, eye, find, photo, thing }: Required<Pick<CutAsk, 'eye' | 'find' | 'photo' | 'thing'>> & { readonly box: Box }, signal: AbortSignal): Promise<Cut> {
   const asked = within(box, photo);
@@ -126,25 +126,27 @@ async function cutClose({ box, eye, find, photo, thing }: Required<Pick<CutAsk, 
     if (made && !runsOut(made, area, photo) && (!best || made.report.doubt < best.made.report.doubt)) best = { made, how };
     if (best && best.made.report.doubt <= CLEAN) break;
   }
-  return best ? chosen(await settled(best.made, best.how, [], eye, finished, signal)) : { ok: false, say: `Nothing that stands out was found close round the box for “${thing}”.` };
+  return best ? chosen(await settled(best.made, best.how, [], eye, finished, signal), photo, thing) : { ok: false, say: `Nothing that stands out was found close round the box for “${thing}”.` };
 }
 /** A close look ends near the box: a thing that runs into that end, and not into the end of the photo, is cut off there. */
-const runsOut = ({ left, pixels, top }: Kept, area: Box, photo: Pixels): boolean => (left <= area.left + 1 && area.left > 0) || (top <= area.top + 1 && area.top > 0) || (left + pixels.width >= area.right - 1 && area.right < photo.width) || (top + pixels.height >= area.bottom - 1 && area.bottom < photo.height);
-/** One of several cuts; the old ground still shines through its rim. `cleanRim` takes it out: slow, so only the chosen one gets it. */
-export type Kept = Cut & { readonly ok: true; readonly cleanRim: () => Pixels };
-const chosen = ({ cleanRim, ...made }: Kept): Cut => ({ ...made, pixels: cleanRim() });
+const runsOut = ({ box }: Kept, area: Box, photo: Pixels): boolean => (box.left <= area.left + 1 && area.left > 0) || (box.top <= area.top + 1 && area.top > 0) || (box.right >= area.right - 1 && area.right < photo.width) || (box.bottom >= area.bottom - 1 && area.bottom < photo.height);
+/** One of several cuts, as what it covers of the part it was found in. Pixels are made of the chosen one alone, and there the old ground that still shines through its rim is taken out. */
+export interface Kept {
+  readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[]; readonly report: CutReport;
+  readonly area: Box; readonly cover: Uint8Array; /** In the photo. */ readonly box: Box;
+}
+function chosen({ area, box, cover, report, say, use }: Kept, photo: Pixels, thing: string): Cut {
+  const { part } = viewOf(photo, area), { height, width } = part, clean = cut(photo, area), seen = partOf({ width, height, data: new Uint8Array(part.data.buffer) }, { x: 0, y: 0, w: width, h: height }, Math.min(1, SEEN / Math.max(width, height)), cover);
+  for (const { pixels, rect } of cutoutEdgeTiles({ width, height, rgba: new Uint8Array(clean.data), kept: cover })) for (let y = 0; y < rect.h; y += 1) clean.data.set(pixels.subarray(y * rect.w * 4, (y + 1) * rect.w * 4), ((rect.y + y) * width + rect.x) * 4);
+  return { ok: true, seen, thing, left: box.left, top: box.top, pixels: covered(clean, { left: 0, top: 0 }, cover, width, { left: box.left - area.left, top: box.top - area.top, right: box.right - area.left, bottom: box.bottom - area.top }), report, use, say };
+}
 /** All that a cut is finished from; with `cover` the outline is known already, in the part `one` was found in. */
 export interface Finish { readonly photo: Pixels; readonly thing: string; readonly asked: Box; readonly one: Found; readonly agrees: number | null; readonly by: CutReport['by']; readonly cover?: Uint8Array; readonly unclear?: number }
 export type Finisher = (how: Finish) => Kept | null;
 /** Whether a cut has all of what another one has. */
 function holds(one: Kept, other: Kept): boolean {
-  let all = 0, both = 0;
-  for (let p = 3; p < other.pixels.data.length; p += 4) if (other.pixels.data[p]! >= 128) {
-    const at = (p - 3) / 4, x = at % other.pixels.width + other.left - one.left, y = Math.floor(at / other.pixels.width) + other.top - one.top;
-    all += 1;
-    if (x >= 0 && y >= 0 && x < one.pixels.width && y < one.pixels.height && one.pixels.data[(y * one.pixels.width + x) * 4 + 3]! >= 128) both += 1;
-  }
-  return both >= all * HOLDS;
+  const solid = ({ area, cover }: Kept): ReturnType<typeof runsOf> => runsOf(cover, area.right - area.left, area.bottom - area.top, 128), mine = solid(one), its = solid(other);
+  return pixelsIn(both(moved(its, other.area.left - one.area.left, other.area.top - one.area.top, mine.width, mine.height), mine)) >= pixelsIn(its) * HOLDS;
 }
 
 /** `reaches`: how far a free look saw it go. The box that was asked for can end inside of it, and then a corner would be cut off. */
@@ -157,7 +159,7 @@ async function byMask(photo: Pixels, asked: Box, exact: (part: Pixels, area: Box
 /** The same with a mask that whoever calls gets elsewhere: from an image model that cleared the ground, now or before. `area`: which part of the photo it is asked about. */
 export async function cutByMask({ box, eye, photo, reaches, thing }: Pick<CutAsk, 'box' | 'eye' | 'photo' | 'thing'> & { readonly reaches?: Box | null }, exact: (part: Pixels, area: Box) => Promise<Uint8Array | null>, signal: AbortSignal): Promise<Cut> {
   const asked = within(box ?? whole(photo), photo), one = await byMask(photo, asked, exact, signal, reaches), how: Finish | null = one && { photo, thing, asked, one, agrees: null, by: 'exact' }, made = how && finished(how);
-  return made ? chosen(await settled(made, how, [], eye ?? null, finished, signal)) : { ok: false, say: `The image model did not show “${thing}” where it lies in the photo.` };
+  return made ? chosen(await settled(made, how, [], eye ?? null, finished, signal), photo, thing) : { ok: false, say: `The image model did not show “${thing}” where it lies in the photo.` };
 }
 
 /** The finder's looks at it, near and with more room; print on a thing is ground to the one and not to the other. */
@@ -182,16 +184,15 @@ async function looks(photo: Pixels, asked: Box, find: FindThing, signal: AbortSi
 
 /** By color and edges against the ground around the box: finds what the model takes for a ground with a print on it, a book or a shirt. */
 async function byGround(photo: Pixels, asked: Box, byModel: readonly Found[], signal: AbortSignal): Promise<Found | null> {
-  const area = roomy(asked, 0.25, photo), part = cut(photo, area), copy = (edge: number): Small => { const { data, height, width } = scaled(part, edge); return { width, height, data: new Uint8Array(data.buffer) }; }, small = copy(BOX_EDGE), larger = copy(OUTLINE_EDGE), by = small.width / part.width;
+  const area = roomy(asked, 0.25, photo), { part } = viewOf(photo, area), copy = (edge: number): Small => { const { data, height, width } = scaled(part, edge); return { width, height, data: new Uint8Array(data.buffer) }; }, small = copy(BOX_EDGE), larger = copy(OUTLINE_EDGE), by = small.width / part.width;
   const x = Math.round((asked.left - area.left) * by), y = Math.round((asked.top - area.top) * by), thing = await cutOutInBox(small, { x, y, width: Math.round((asked.right - area.left) * by) - x, height: Math.round((asked.bottom - area.top) * by) - y }, () => new Promise((resolve) => { setTimeout(resolve, 0); }));
   signal.throwIfAborted();
   if (!thing) return null;
-  const gray: Pixels = { width: larger.width, height: larger.height, data: new Uint8ClampedArray(larger.width * larger.height * 4) };
-  sharpenCut(larger, thing, small.width, small.height).forEach((value, p) => { gray.data[p * 4 + 3] = value * 255; });
-  const full = sized(gray, part).data, found = meant(Uint8Array.from({ length: part.width * part.height }, (_, p) => full[p * 4 + 3]!), area, asked);
+  const found = meant(grownTo(sharpenCut(larger, thing, small.width, small.height).map((value) => value * 255), larger, part), area, asked);
   if (found && byModel.length) {
     const open = byModel.map((one) => openIn(one, part, area, asked));
-    for (let p = 0; p < found.cover.length; p += 1) if (open.every((one) => one[p])) found.cover[p] = 0;
+    const [one, other = one] = open as [Uint8Array, Uint8Array?];
+    for (let p = 0; p < found.cover.length; p += 1) if (one[p] && other[p]) found.cover[p] = 0;
   }
   return found && { ...found, area, grid: OUTLINE_EDGE };
 }
@@ -200,53 +201,50 @@ type Small = Parameters<typeof cutOutInBox>[0];
 /** What at least two of three say of each pixel: the one sees print as ground, another loses a handle, the third takes a cord along. */
 function voted(all: readonly [Found, Found, Found], photo: Size, asked: Box): Found | null {
   const area = within({ left: Math.min(...all.map((one) => one.area.left)), top: Math.min(...all.map((one) => one.area.top)), right: Math.max(...all.map((one) => one.area.right)), bottom: Math.max(...all.map((one) => one.area.bottom)) }, photo), width = area.right - area.left, raw = new Uint8Array(width * (area.bottom - area.top));
-  const says = ({ area: at, cover }: Found, x: number, y: number): number => (x >= at.left && x < at.right && y >= at.top && y < at.bottom ? cover[(y - at.top) * (at.right - at.left) + x - at.left]! : 0);
-  for (let p = 0; p < raw.length; p += 1) { const x = p % width + area.left, y = Math.floor(p / width) + area.top, a = says(all[0], x, y), b = says(all[1], x, y), c = says(all[2], x, y); raw[p] = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c)); }
+  const nothing = new Uint8Array(width), rows = all.map(() => new Uint8Array(width)) as [Uint8Array, Uint8Array, Uint8Array], [ones, twos, threes] = rows;
+  for (let y = area.top, p = 0; y < area.bottom; y += 1) {
+    all.forEach(({ area: at, cover }, n) => { const wide = at.right - at.left, from = (y - at.top) * wide; rows[n]!.set(nothing); if (y >= at.top && y < at.bottom) rows[n]!.set(cover.subarray(from, from + wide), at.left - area.left); });
+    for (let x = 0; x < width; x += 1, p += 1) { const a = ones[x]!, b = twos[x]!, c = threes[x]!, low = a < b ? a : b, high = a < b ? b : a, most = high < c ? high : c; raw[p] = low > most ? low : most; }
+  }
   const mine = meant(raw, area, asked);
   return mine && { ...mine, area, grid: GRID };
 }
 /** Pale parts of a thing are see-through to the finder: away from its outer rim it is as solid as its colors say, and small pale spots are solid in any case. An opening is quite clear, not pale. */
 function filledBy(one: Found, colors: Found): Found {
-  const { area, cover, grid } = one, width = area.right - area.left, height = area.bottom - area.top, { components, labels } = labelComponents(below(cover, 128), width, height, 4), outside = new Set(components.filter(({ touchesFrame }) => touchesFrame).map(({ id }) => id));
-  const rim = grown(maskOf(labels, outside, components), width, height, Math.ceil(RIM * Math.max(width, height) / grid)), out = cover.slice(), wide = colors.area.right - colors.area.left, seen = new Float64Array(components.length + 1), sizes = new Float64Array(components.length + 1);
-  for (let p = 0; p < cover.length; p += 1) { seen[labels[p]!]! += cover[p]!; sizes[labels[p]!]! += 1; }
-  const isPale = (p: number): boolean => !rim[p] && cover[p]! < SOLID && (!labels[p] || seen[labels[p]!]! / sizes[labels[p]!]! > QUITE_CLEAR);
-  let all = 0, filled = 0, pale = 0;
-  for (let p = 0; p < cover.length; p += 1) { if (cover[p]! >= 128) all += 1; if (isPale(p)) pale += 1; }
-  const areSpots = pale < all * SPOTS;
-  for (let p = 0; p < out.length; p += 1) {
-    if (rim[p]) continue;
-    const x = p % width + area.left, y = Math.floor(p / width) + area.top, isIn = x >= colors.area.left && x < colors.area.right && y >= colors.area.top && y < colors.area.bottom, says = areSpots && isPale(p) ? 255 : isIn ? colors.cover[(y - colors.area.top) * wide + x - colors.area.left]! : 0;
-    if (says > out[p]!) { if (says - out[p]! > 64) filled += 1; out[p] = says; }
-  }
-  return { ...one, cover: out, filled: all ? filled / all : 0 };
+  const { area, cover, grid } = one, width = area.right - area.left, height = area.bottom - area.top, under = runsOf(cover, width, height, 128, true), parts = partsOf(under, 0), covers = new Float64Array(parts.parts.length + 1);
+  const inside = less(wholeOf(width, height), grownRuns(chosenOf(under, parts, ({ touchesFrame }) => touchesFrame), Math.ceil(RIM * Math.max(width, height) / grid)));
+  eachRun(under, (from, end, run) => { const id = parts.ids[run]!; if (!parts.parts[id - 1]!.touchesFrame) for (let p = from; p < end; p += 1) covers[id]! += cover[p]!; });
+  const wide = colors.area.right - colors.area.left, pale = less(both(inside, runsOf(cover, width, height, SOLID, true)), chosenOf(under, parts, ({ id, pixels }) => covers[id]! / pixels <= QUITE_CLEAR)), all = pixelsIn(runsOf(cover, width, height, 128)), areSpots = pixelsIn(pale) < all * SPOTS;
+  let filled = 0, out: Uint8Array | null = null;
+  const fill = (p: number, says: number): void => { if (says > cover[p]!) { out ??= cover.slice(); if (says - cover[p]! > 64) filled += 1; out[p] = says; } };
+  if (areSpots) eachRun(pale, (from, end) => { for (let p = from; p < end; p += 1) fill(p, 255); });
+  eachRun(less(both(inside, runsOf(cover, width, height, 255, true)), areSpots ? pale : runsOf(new Uint8Array(cover.length), width, height, 1)), (from, end) => {
+    const y = Math.floor(from / width) + area.top, x = from % width + area.left;
+    if (y >= colors.area.top && y < colors.area.bottom) for (let p = from, q = (y - colors.area.top) * wide + x - colors.area.left, u = x; p < end; p += 1, q += 1, u += 1) if (u >= colors.area.left && u < colors.area.right) fill(p, colors.cover[q]!);
+  });
+  return { ...one, cover: out ?? cover, filled: all ? filled / all : 0 };
 }
 /** A spot inside of it is a fleck and no opening when nowhere more than so little is seen through it, and it is no larger than this share of the thing. */
 const FLECK = 100, FLECK_SHARE = 0.0005;
 /** The finder is unsure at single spots of a pattern: on another ground each of them would shine through. */
 function withoutFlecks(cover: Uint8Array, width: number, height: number): Uint8Array {
-  const { components, labels } = labelComponents(below(cover, SOLID), width, height, 4), least = new Uint8Array(components.length + 1).fill(255), all = atLeast(cover, 128).reduce((sum, value) => sum + value, 0);
-  for (let p = 0; p < labels.length; p += 1) { const id = labels[p]!; if (id && cover[p]! < least[id]!) least[id] = cover[p]!; }
-  const flecks = new Set(components.filter(({ id, pixels, touchesFrame }) => !touchesFrame && pixels <= all * FLECK_SHARE && least[id]! >= FLECK).map(({ id }) => id));
-  if (!flecks.size) return cover;
-  const isFleck = maskOf(labels, flecks, components), out = cover.slice();
-  for (let p = 0; p < out.length; p += 1) if (isFleck[p]) out[p] = 255;
-  return out;
+  const pale = runsOf(cover, width, height, SOLID, true), parts = partsOf(pale, 0), all = pixelsIn(runsOf(cover, width, height, 128)), isLarge = parts.parts.map(({ pixels, touchesFrame }) => touchesFrame || pixels > all * FLECK_SHARE);
+  eachRun(pale, (from, end, run) => { const n = parts.ids[run]! - 1; for (let p = from; p < end && !isLarge[n]; p += 1) if (cover[p]! < FLECK) isLarge[n] = true; });
+  return isLarge.every(Boolean) ? cover : filledIn(cover.slice(), chosenOf(pale, parts, ({ id }) => !isLarge[id - 1]), 255);
 }
-const shares = (cover: Uint8Array): Float32Array => { const out = new Float32Array(cover.length); for (let p = 0; p < out.length; p += 1) out[p] = cover[p]! / 255; return out; };
+/** The line drawn for what a finder saw: the same one is asked for again when its colors had nothing to fill. */
+const DRAWN = new WeakMap<Uint8Array, Uint8Array>();
+function drawn(part: Pixels, rough: Uint8Array, grid: number): Uint8Array {
+  const had = DRAWN.get(rough);
+  if (had) return had;
+  const made = withoutFlecks(evenRim(part, cleaned(part, outlineAtFullSize({ width: part.width, height: part.height, rgba: part.data }, rough, grid) ?? lineOnWhite(part, rough, grid) ?? rough, grid), grid), part.width, part.height);
+  DRAWN.set(rough, made);
+  return made;
+}
 /** The outline on the photo's own edge, and the report. */
 export function finished({ agrees, asked, by, cover: known, one: { area, cover: rough, filled = 0, grid, isLeftOut = false, loose }, photo, thing, unclear }: Finish): Kept | null {
-  const part = cut(photo, area), size: Size = part, rgba = new Uint8Array(part.data.buffer), cover = withoutFlecks(known ?? evenRim(part, cleaned(part, outlineAtFullSize({ ...size, rgba }, rough, grid) ?? lineOnWhite(part, rough, grid) ?? rough, grid), grid), size.width, size.height), box = boxOf(cover, size.width, 1);
+  const view = viewOf(photo, area), width = area.right - area.left, height = area.bottom - area.top, cover = known ? withoutFlecks(known, width, height) : drawn(view.part, rough, grid), box = boxIn(runsOf(cover, width, height, 1));
   if (!box) return null;
-  const alpha = cutCover(cover, size.width, box), covered = (from: Pixels): Pixels => { const out = cut(from, box); for (let p = 0, at = 3; p < alpha.length; p += 1, at += 4) { const share = alpha[p]!; if (share < 255) out.data[at] = share && Math.round(out.data[at]! * share / 255); } return out; };
-  const cleanRim = (): Pixels => {
-    const clean = cut(photo, area);
-    for (const { pixels, rect } of cutoutEdgeTiles({ ...size, rgba: new Uint8Array(clean.data), kept: cover })) for (let y = 0; y < rect.h; y += 1) clean.data.set(pixels.subarray(y * rect.w * 4, (y + 1) * rect.w * 4), ((rect.y + y) * size.width + rect.x) * 4);
-    return covered(clean);
-  };
-  const full = new Uint8Array(photo.width * photo.height);
-  for (let y = 0; y < size.height; y += 1) full.set(cover.subarray(y * size.width, (y + 1) * size.width), (y + area.top) * photo.width + area.left);
-  const { report, say, use } = readCut({ by, photo: part, cover, area, asked, thing, agrees, filled, isLeftOut, loose, unclear, ends: cutOff(full, photo), touches: SIDES.filter((side) => (side === 'left' ? area.left > 0 && box.left <= 1 : side === 'top' ? area.top > 0 && box.top <= 1 : side === 'right' ? area.right < photo.width && box.right >= size.width - 1 : area.bottom < photo.height && box.bottom >= size.height - 1)) });
-  const seen = partOf({ ...size, data: rgba }, { x: 0, y: 0, w: size.width, h: size.height }, Math.min(1, SEEN / Math.max(size.width, size.height)), shares(cover));
-  return { ok: true, seen, thing, left: area.left + box.left, top: area.top + box.top, pixels: covered(part), cleanRim, report, use, say };
+  const read = readCut({ by, view, cover, area, asked, thing, agrees, filled, isLeftOut, loose, unclear, ends: cutOff(cover, photo, area), touches: SIDES.filter((side) => (side === 'left' ? area.left > 0 && box.left <= 1 : side === 'top' ? area.top > 0 && box.top <= 1 : side === 'right' ? area.right < photo.width && box.right >= width - 1 : area.bottom < photo.height && box.bottom >= height - 1)) });
+  return { ...read, area, cover, box: { left: area.left + box.left, top: area.top + box.top, right: area.left + box.right, bottom: area.top + box.bottom } };
 }
