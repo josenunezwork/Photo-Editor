@@ -301,7 +301,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     if (isStrict && !never) strict += finished.length;
     checkedSaid = checkedNow(writes, faults.map(({ why }) => why));
     const lookedAt = never ? [] : await Promise.all(finished.slice(0, MOST_LOOKED_AT).map(async (one) => {
-      if (!freshEye) return eyes.over({ wish, one, known: one.known, pictures: finished.length, given, canMend: false }, small, large, signal);
+      if (!freshEye) return eyes.over({ wish, one, known: [one.known, one.besides].filter(Boolean).join('\n'), pictures: finished.length, given, canMend: false }, small, large, signal);
       // The person sees it already. After a mend at the named places alone only those are looked at again, from close by.
       const mended = await onlyMended(one);
       if (mended) return { looked: { name: one.name, ...mended, close: NO_CLOSE } };

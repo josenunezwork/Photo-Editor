@@ -8,7 +8,7 @@ import { isUntouched } from '@/lib/automation/askRoad/neverOut';
 import type { Memory } from '@/lib/automation/askRoad/passes';
 import { photosOf } from '@/lib/automation/askRoad/photosOf';
 import { NOT_MADE, plainlyNot } from '@/lib/automation/askRoad/plainlyNot';
-import { namesAPlace, thingsOf, unaskedIn } from '@/lib/automation/askRoad/unasked';
+import { askedOfEye, namesAPlace, thingsOf, unaskedIn, type Unasked } from '@/lib/automation/askRoad/unasked';
 import { isPicture, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxOutcome, ProgramBoxPlace } from '@/lib/automation/programBox/programBox';
 
@@ -35,7 +35,7 @@ export async function faultsIn(outcome: ProgramBoxOutcome, { carried = [], compa
   // Those that stand from before go out with these, so whoever looks must not miss them either.
   const finished = stands.length ? alone.map((one) => ({ ...one, besides: oneOfMany([...alone, ...stands], one.name, files.length) })) : alone;
   // One of several may be right as it was, where the owner is told so. All of them as they were is nothing done.
-  const say = outcome.answer?.say ?? '', stays = new Set(photos.length > 1 ? photos.filter((name) => saysItStays(say, name, photos)) : []), all = [...outcome.results, ...carried].filter(({ kind }) => kind === 'picture'), from = sourcesOf(all, photos), isSame = new Set(finished.filter(({ now }) => isUntouched(now, given)).map(({ name }) => name)), isAnyMade = all.some(({ name }) => !isSame.has(name));
+  const say = outcome.answer?.say ?? '', stays = new Set(photos.length > 1 ? photos.filter((name) => saysItStays(say, name, photos)) : []), all = [...outcome.results, ...carried].filter(({ kind }) => kind === 'picture'), from = sourcesOf(all, photos), isSame = new Set(finished.filter(({ now }) => isUntouched(now, given)).map(({ name }) => name)), isAnyMade = all.some(({ name }) => !isSame.has(name)), toEye = new Map<string, string>();
   for (const one of finished) {
     if (isEmptied(wish, one.now, given)) { faults.push({ name: one.name, why: 'Nothing but an empty ground is left in it.', never: true }); continue; }
     if (isSame.has(one.name)) {
@@ -45,17 +45,20 @@ export async function faultsIn(outcome: ProgramBoxOutcome, { carried = [], compa
     }
     const small = tooSmall(one.now, given, wish);
     if (small) faults.push({ name: one.name, why: small });
+    const measured: Unasked[] = [];
     if (given.length === 1 && one.now.width === given[0]!.width && one.now.height === given[0]!.height && !namesAPlace(wish)) {
       const file = files.find(isPicture)!, found = thingsOf(memory, file, given[0]!);
-      if (found.things.length) for (const { box, why } of unaskedIn(wish, given[0]!, one.now, { ...found, laid: one.laid, known: things.map((thing) => thing.box) })) faults.push({ name: one.name, why, ...(box ? { at: box } : {}) });
+      if (found.things.length) measured.push(...unaskedIn(wish, given[0]!, one.now, { ...found, laid: one.laid, known: things.map((thing) => thing.box) }));
     }
     // Also where the wish names a place: the candle that was to stand lower was not to grow.
-    if (given.length === 1 && !namesASize(wish) && !faults.some(({ why }) => / (?:larger|smaller) than in your photo/u.test(why))) for (const { box, name } of things) { const longer = longerNow(given[0]!, one.now, box); if (longer) faults.push({ name: one.name, why: toldLonger(name, longer) }); }
+    if (given.length === 1 && !namesASize(wish) && !measured.some(({ why }) => / (?:larger|smaller) than in your photo/u.test(why))) for (const { box, name } of things) { const longer = longerNow(given[0]!, one.now, box); if (longer) measured.push({ why: toldLonger(name, longer), box: null }); }
+    for (const { box, isFault, why } of measured) if (isFault) faults.push({ name: one.name, why, ...(box ? { at: box } : {}) });
+    toEye.set(one.name, askedOfEye(measured, one.now));
   }
   const plain = plainlyNot({ wish, files: photos, program, sizeOf: (name) => known.get(name) ?? null, outcome: { ...outcome, results: [...outcome.results, ...carried] } }).flatMap(({ doubts, name }) => (doubts ?? []).map(({ hint, why }): Fault => (why === NOT_MADE ? { name: '', why: `There is no finished picture of ${name}.` } : { name, why, ...(hint ? { hint } : {}) }))), isMissing = plain.some(({ name }) => !name);
   // A format that is not the one they named was said above already.
   faults.push(...plain.filter(({ hint, name }) => !unlike || !name || hint));
   const made = new Set(all.map(({ name }) => from(name))), left = [...stays].filter((name) => !made.has(name)).length;
   if (!isMissing && photos.length > 1 && EACH.test(wish) && all.length > 1 && all.length + left < photos.length) faults.push({ name: '', why: `They gave ${photos.length.toString()} photos and only ${all.length.toString()} are finished.`, hint: 'If one of them is right as it was, say in `say` which one, and why.' });
-  return { faults, finished, given, photos };
+  return { faults, finished: finished.map((one) => { const question = toEye.get(one.name); return question ? { ...one, besides: [one.besides, question].filter(Boolean).join('\n\n') } : one; }), given, photos };
 }
