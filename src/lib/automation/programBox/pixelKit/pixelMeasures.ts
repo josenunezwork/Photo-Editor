@@ -40,7 +40,7 @@ type Options<Name extends string> = { readonly [name in Name]?: unknown };
 /** The options of a call by their names; one that is not known is refused with those that are. `usage` is the call as it is written. */
 export function optionsGiven<Name extends string>(given: unknown, names: readonly Name[], usage: string): Options<Name> {
   if (given === undefined || given === null) return {} as Options<Name>;
-  if (!isRecord(given) || given instanceof Mask || 'data' in given || isThenable(given)) throw new Error(`${nameOf(usage)} takes its options as {${names.join(', ')}}, as in ${usage}; this is ${shownGiven(given)}.`);
+  if (!isRecord(given) || given instanceof Mask || 'data' in given || isThenable(given) || isList(given)) throw new Error(`${nameOf(usage)} takes its options as {${names.join(', ')}}, as in ${usage}; this is ${shownGiven(given)}.`);
   for (const name of Object.keys(given)) if (!names.includes(name as Name)) throw new Error(`“${name}” is no option of ${nameOf(usage)}: it knows ${names.join(', ')}, as in ${usage}.`);
   return given as Options<Name>;
 }
@@ -55,6 +55,7 @@ function wholeGiven(value: unknown, least: number, most: number, name: string, h
 
 /** A color as its red, green and blue from 0 to 255, from every form a program writes it in. */
 export function rgbGiven(color: unknown): Rgb {
+  if (isThenable(color)) throw new Error('This color is a promise: put `await` before it.');
   if (typeof color === 'string') {
     const text = color.trim(), long = /^#([0-9a-f]{6})$/iu.exec(text)?.[1], short = /^#([0-9a-f]{3})$/iu.exec(text)?.[1], digits = long ?? short?.replace(/./gu, '$&$&');
     if (digits) { const value = Number.parseInt(digits, 16); return [value >>> 16, value >>> 8 & 255, value & 255]; }
@@ -93,9 +94,9 @@ const isPictureLike = (value: unknown): value is Picture => isRecord(value) && !
 const isPlaceGiven = (given: unknown): boolean => isMaskGiven(given) || isPictureLike(given) || boxIn(given) !== null || isOutline(given) || (Array.isArray(given) && given.length > 0 && given.every(isPlaceGiven));
 /** A mask of the photo's own size from whatever limits a measure or goes into a set: a mask, a grid, a box, an outline, a thing that was cut out, or a list of these. */
 export function maskInPhoto(photo: Picture, given: unknown, called: string): Mask {
-  const { height, width } = photo;
+  const { height, width } = photo, misfit = (one: unknown): Sized | null => (isMaskGiven(one) ? (one.width === width && one.height === height ? null : one) : Array.isArray(one) ? one.map(misfit).find((each) => each !== null) ?? null : null), other = misfit(given);
   if (isThenable(given)) throw new Error(`${called}: the mask is a promise: put \`await\` before it.`);
-  if (isMaskGiven(given) && (given.width !== width || given.height !== height)) throw new Error(`${called}: the mask is ${given.width.toString()} by ${given.height.toString()} pixels and the picture ${width.toString()} by ${height.toString()}. A mask goes with a picture of its own size: make it of this one, as mask(picture, …) does.`);
+  if (other) throw new Error(`${called}: the mask is ${other.width.toString()} by ${other.height.toString()} pixels and the picture ${width.toString()} by ${height.toString()}. A mask goes with a picture of its own size: make it of this one, as mask(picture, …) does.`);
   if (!isPlaceGiven(given)) throw new Error(`${called}: a mask is what mask(picture, …), threshold or colorMask gave, a grid {width, height, data}, a box [left, top, right, bottom], an outline [[x, y], [x, y], [x, y], …] or a thing that was cut out of the picture; this is ${shownGiven(given)}.`);
   return maskOf(photo, isPictureLike(given) ? checkedPicture(given) : given);
 }

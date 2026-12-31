@@ -190,6 +190,7 @@ describe('colors as values', () => {
   });
   it('colorDistance refuses what has no color', () => {
     expect(() => colorDistance('#ffffff', 'transparent')).toThrow("'transparent' has no red, green and blue, so it is no color here: write one as '#rrggbb', '#rgb' or [r, g, b].");
+    expect(() => colorDistance('#ffffff', Promise.resolve('#000000') as unknown as string)).toThrow('This color is a promise: put `await` before it.');
   });
 
   it('hex gives the three numbers of a color', () => {

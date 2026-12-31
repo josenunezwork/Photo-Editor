@@ -133,6 +133,7 @@ describe('masks as sets', () => {
     expect(() => subtract(TWO)).toThrow('subtract needs what is to go, too: subtract(mask, other).');
     expect(() => union(TWO, undefined)).toThrow('union: one of the masks is undefined. Each is a mask, as mask(picture, …) gives one, or a place in the picture.');
     expect(() => intersect(TWO, drawn('##', '##'))).toThrow('intersect: the mask is 2 by 2 pixels and the picture 8 by 6. A mask goes with a picture of its own size: make it of this one, as mask(picture, …) does.');
+    expect(() => union(TWO, [OVER, drawn('##', '##')])).toThrow('union: the mask is 2 by 2 pixels and the picture 8 by 6.');
     expect(() => subtract(TWO, 'the jar')).toThrow('subtract: a mask is what mask(picture, …), threshold or colorMask gave, a grid {width, height, data}, a box [left, top, right, bottom], an outline [[x, y], [x, y], [x, y], …] or a thing that was cut out of the picture; this is “the jar”.');
   });
 });
