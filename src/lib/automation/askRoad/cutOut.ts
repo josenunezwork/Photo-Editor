@@ -4,7 +4,6 @@
  * is taken from there. Never its pixels.
  */
 import { coverFrom, keyFor } from '@/lib/automation/askChain/keyed';
-import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import { wholePart } from '@/lib/automation/askChain/part';
 import { cut, sized, whole, within } from '@/lib/automation/askChain/picture';
 import { EDGE, outlined, roomy, view } from '@/lib/automation/askChain/shown';
@@ -14,13 +13,16 @@ import { CLEAN, cutByMask, cutOut as cutFree, type Cut, type CutThing } from '@/
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
 import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
 import { grown } from '@/lib/automation/cutTool/grown';
+import { partsOf, runsOf } from '@/lib/automation/cutTool/runs';
+import { alphaOf } from '@/lib/automation/cutTool/small';
 import { sureCut } from '@/lib/automation/cutTool/sureCut';
 import { edgeShare } from '@/lib/automation/programBox/kit/inBox';
 import { isRecord } from '@/lib/guards';
-import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import { coverOf, type BoughtOutline } from './boughtOutlines';
 import { BY_ITS_COLORS, askTwice, type CutOut, type Nearly, type Thing, type Tooled, type ToolPorts } from './contract';
+import { besideIt } from './besideIt';
+import { filledInside } from './filledInside';
 import { fitOf, type Fit } from './fitsWish';
 import { opaque } from './opaque';
 import { withoutHoles } from './withoutHoles';
@@ -83,48 +85,18 @@ function shown(photo: Pixels, asked: Box, one: Laid): readonly Pixels[] {
 /** Two cuts of one thing, over both their boxes: whether they part anywhere by more than so many pixels of the copy, over more than so much of the thing. A strip of the neighbor is thin, and long. */
 const APART = 2, STRIP = 0.0015;
 function isAlike(one: Laid, other: Laid): boolean {
-  const all = around(boxOf(one), boxOf(other)), width = all.right - all.left, height = all.bottom - all.top, by = Math.min(1, COPY / Math.max(width, height)), w = Math.max(1, Math.round(width * by)), h = Math.max(1, Math.round(height * by));
-  const solidOf = ({ left, pixels, top }: Laid): Uint8Array => Uint8Array.from({ length: w * h }, (_, p) => { const x = Math.floor((p % w + 0.5) / by) + all.left - left, y = Math.floor((Math.floor(p / w) + 0.5) / by) + all.top - top; return Number(x >= 0 && y >= 0 && x < pixels.width && y < pixels.height && pixels.data[(y * pixels.width + x) * 4 + 3]! >= 128); });
+  const all = around(boxOf(one), boxOf(other)), width = all.right - all.left, height = all.bottom - all.top, by = Math.min(1, COPY / Math.max(width, height)), w = Math.max(1, Math.round(width * by)), h = Math.max(1, Math.round(height * by)), xs = Int32Array.from({ length: w }, (_, x) => Math.floor((x + 0.5) / by) + all.left);
+  const solidOf = ({ left, pixels, top }: Laid): Uint8Array => {
+    const out = new Uint8Array(w * h);
+    for (let v = 0, p = 0; v < h; v += 1) { const y = Math.floor((v + 0.5) / by) + all.top - top, isIn = y >= 0 && y < pixels.height; for (let u = 0; u < w; u += 1, p += 1) { const x = xs[u]! - left; if (isIn && x >= 0 && x < pixels.width && pixels.data[(y * pixels.width + x) * 4 + 3]! >= 128) out[p] = 1; } }
+    return out;
+  };
   const a = solidOf(one), b = solidOf(other), nearA = grown(a, w, h, APART), nearB = grown(b, w, h, APART), size = Math.max(1, a.reduce((sum, value) => sum + value, 0));
   return a.reduce((sum, value, p) => sum + Number((value && !nearB[p]) || (b[p] && !nearA[p])), 0) < size * STRIP;
 }
 
 /** How near a refused cut came to the thing that was asked for. */
 const nearTo = (is: Nearly['is']): number => (is === 'it' ? 3 : is === 'more' || is === 'part' ? 2 : is === null ? 1 : 0);
-
-/** A closed clear place smaller than this share of the thing, or than so many pixels, is a speck in its print, and no opening. */
-const SPECK = 0.00005, SPECK_LEAST = 4;
-/** From this step on, a half-clear place is no edge when at least half of the rim around it is full at the same depth: it is print as pale as the ground. A soft edge is full nowhere at that depth. */
-const HARD = 4, FULL_AROUND = 0.5;
-function paleInRim(cover: (p: number) => number, far: ArrayLike<number>, width: number, height: number, deep: number): Set<number> {
-  const row = width + 1, all = new Uint32Array(row * (height + 1)), full = new Uint32Array(all.length), found = new Set<number>(), reach = 3 * deep;
-  for (let depth = HARD; depth <= deep; depth += 1) {
-    const pale: number[] = [];
-    for (let p = 0; p < far.length; p += 1) {
-      const at = p + row + (p - p % width) / width + 1, isHere = far[p] === depth, isFull = isHere && cover(p) > 250;
-      all[at] = all[at - 1]! + all[at - row]! - all[at - row - 1]! + Number(isHere);
-      full[at] = full[at - 1]! + full[at - row]! - full[at - row - 1]! + Number(isFull);
-      if (isHere && !isFull) pale.push(p);
-    }
-    for (const p of pale) {
-      const x = p % width, y = (p - x) / width, l = Math.max(0, x - reach), r = Math.min(width, x + reach + 1), t = Math.max(0, y - reach) * row, b = Math.min(height, y + reach + 1) * row, within = (sums: Uint32Array): number => sums[b + r]! - sums[t + r]! - sums[b + l]! + sums[t + l]!;
-      if (within(full) >= FULL_AROUND * within(all)) found.add(p);
-    }
-  }
-  return found;
-}
-/** Deeper inside than its edge it gets the photo's pixels in full. Where the photo ends it, there is no edge. */
-function solid(photo: Pixels, { left, pixels, report: { cutOff }, top }: CutThing): Pixels {
-  const { height, width } = pixels, data = pixels.data.slice(), deep = Math.max(3, Math.round(Math.max(width, height) / 90)), clear = Uint8Array.from({ length: width * height }, (_, p) => Number(pixels.data[p * 4 + 3]! < 25)), { components, labels } = labelComponents(clear, width, height, 4), least = Math.max(SPECK_LEAST, (clear.length - clear.reduce((sum, one) => sum + one, 0)) * SPECK);
-  const open = new Set(components.filter(({ pixels: many, touchesFrame }) => touchesFrame || many >= least).map(({ id }) => id)), far = stepsTo((p) => open.has(labels[p]!), width, height, deep + 1);
-  const steps = Float64Array.from(far, (step, p) => { const x = p % width, y = (p - x) / width; return Math.min(step, cutOff.includes('left') ? Infinity : x + 1, cutOff.includes('right') ? Infinity : width - x, cutOff.includes('top') ? Infinity : y + 1, cutOff.includes('bottom') ? Infinity : height - y); }), pale = paleInRim((p) => data[p * 4 + 3]!, steps, width, height, deep);
-  for (let p = 0; p < steps.length; p += 1) {
-    if (data[p * 4 + 3] === 255 || (steps[p]! <= deep && !pale.has(p))) continue;
-    const x = p % width, from = ((p - x) / width + top) * photo.width + x + left;
-    data.set(photo.data.subarray(from * 4, from * 4 + 3), p * 4); data[p * 4 + 3] = 255;
-  }
-  return { width, height, data };
-}
 
 const saidOf = (words: string, { box, cutOff, exact, foot }: Thing): string => `cutOut “${words}”: ${(box.right - box.left).toString()} × ${(box.bottom - box.top).toString()} at [${[box.left, box.top].join(', ')}], stands on y ${foot.toString()}${cutOff.length ? `, cut off by the photo itself at the ${cutOff.join(' and the ')}` : ''}${exact ? '; its edge came from the image model' : ''}`;
 
@@ -137,7 +109,12 @@ function sureOf(photo: Pixels, { is, thing: { box, pixels } }: Nearly): number {
 }
 
 /** To the pixel. */
-const isSame = (one: Thing, other: Thing): boolean => one.box.left === other.box.left && one.box.top === other.box.top && one.pixels.width === other.pixels.width && one.pixels.height === other.pixels.height && one.pixels.data.every((value, n) => value === other.pixels.data[n]);
+function isSame(one: Thing, other: Thing): boolean {
+  if (one.box.left !== other.box.left || one.box.top !== other.box.top || one.pixels.width !== other.pixels.width || one.pixels.height !== other.pixels.height) return false;
+  const [a, b] = [one, other].map(({ pixels: { data } }) => new Uint32Array(data.buffer, data.byteOffset, data.byteLength >> 2)) as [Uint32Array, Uint32Array];
+  for (let p = 0; p < a.length; p += 1) if (a[p] !== b[p]) return false;
+  return true;
+}
 /** One way a finder drew the thing, and what the look says of it. */
 interface Way { readonly one: CutThing & { readonly use: 'yes' | 'look' | 'no' }; /** Filled inside, as a thing is that nobody can see through. */ readonly full: Pixels; readonly pixels: Pixels; readonly fit: Fit | null }
 const RANK = { good: 0, small: 1, bad: 2 };
@@ -145,7 +122,7 @@ const RANK = { good: 0, small: 1, bad: 2 };
 const BITTEN = 0.05;
 const measured = (fit: Fit | null, { report: { rim } }: CutThing): Fit | null => (fit && fit.use !== 'bad' && rim.bitten >= BITTEN ? { ...fit, use: 'bad', is: 'part', why: `It was measured: along ${Math.round(rim.bitten * 100).toString()} % of its outline the photo shows the edge of the thing farther out, so a piece of it is left behind there.` } : fit);
 /** Close to a pale thing the finder takes its paper for the ground and leaves the print: then what it drew is loose pieces, and none of them is most of it. */
-const inPieces = ({ pixels: { data, height, width } }: Laid): boolean => { const { components } = labelComponents(Uint8Array.from({ length: width * height }, (_, p) => Number(data[p * 4 + 3]! >= 128)), width, height); return Math.max(0, ...components.map(({ pixels }) => pixels)) < components.reduce((sum, { pixels }) => sum + pixels, 0) * WHOLE; };
+const inPieces = ({ pixels }: Laid): boolean => { const { parts } = partsOf(runsOf(alphaOf(pixels), pixels.width, pixels.height, 128), 1); return parts.reduce((most, { pixels: many }) => Math.max(most, many), 0) < parts.reduce((sum, { pixels: many }) => sum + many, 0) * WHOLE; };
 const WHOLE = 0.9;
 /** Only a guess, for what is shown first: whoever looks says whether one sees through it. */
 const CLEAR = /\b(?:glass|clear|crystal|transparent|see-through|lace|mesh|gauze|tulle|wire|net)\b/iu;
@@ -182,12 +159,12 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
   const thingOf = ({ one }: Way, pixels: Pixels): Thing => ({ box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact: false });
   /** Refused, but not thrown away: whoever drew an outline by eye in its place may have made a worse one. The one that came nearest to the thing counts, and of two alike the first. */
   const refuse = (way: Way, is: Nearly['is'], reason: string): void => { why.push(reason); drawn.push({ ...thingOf(way, way.pixels), foot: way.one.report.box.bottom, is }); if (!nearly || nearTo(is) > nearTo(nearly.is)) nearly = { is, why: reason, thing: thingOf(way, way.pixels) }; };
-  const wayOf = (one: Way['one']): Way => { const full = solid(photo, one); return { one, full, pixels: CLEAR.test(words) ? one.pixels : full, fit: null }; };
+  const wayOf = (one: Way['one']): Way => { const full = filledInside(photo, one); return { one, full, pixels: CLEAR.test(words) ? one.pixels : full, fit: null }; };
   const by = ports.cut ?? cutFree, askOf = (find: ToolPorts['cutout']) => ({ photo, thing: words, box: asked, eye, find, sam: ports.sam ?? null }), hasClose = !ports.sam && await ports.isSharp?.() === true;
   const closeOf = (one: Cut): Way | null => (one.ok && one.use !== 'no' && !inPieces(one) ? wayOf(one) : null);
-  /** What a finder drew, each way that is another one. Where two ways are alike, what is said of one is true of both. `isNearFirst`: the close look is seen already and goes first, so that nothing changes before the person's eyes without a reason; `had`: that look itself. */
-  const waysOf = async (find: ToolPorts['cutout'], isCloseToo: boolean, isNearFirst = false, had: Way | null = null): Promise<Way[]> => {
-    const [one, near] = await Promise.all([by(askOf(find), signal), had ?? (isCloseToo ? by({ ...askOf(find), isClose: true }, signal).then(closeOf) : null)]), far = one.ok && one.use !== 'no' ? wayOf(one) : null;
+  /** What a finder drew, each way that is another one. Where two ways are alike, what is said of one is true of both. `isNearFirst`: the close look is seen already and goes first, so that nothing changes before the person's eyes without a reason; `had`: that look itself; `begun`: the look from further off, where it is under way. */
+  const waysOf = async (find: ToolPorts['cutout'], isCloseToo: boolean, isNearFirst = false, had: Way | null = null, begun: Promise<Cut> | null = null): Promise<Way[]> => {
+    const [one, near] = await Promise.all([begun ?? by(askOf(find), signal), had ?? (isCloseToo ? by({ ...askOf(find), isClose: true }, signal).then(closeOf) : null)]), far = one.ok && one.use !== 'no' ? wayOf(one) : null;
     isCutOff = one.ok && one.report.cutOff.length > 0;
     if (one.ok) reaches = boxOf(one);
     const ways = [near, far].filter((way) => way !== null);
@@ -238,7 +215,7 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
           const doubt = bought && look.read && !look.read.isRight && (look.read.isIt || names(look.read.inside, words)) ? look.read.faults : '';
           if (look.read && !look.read.isRight && !doubt) no(look.read.isIt ? 'it' : 'other', `A look at its outline says: ${look.read.see}.`, one);
           else {
-            const made: Thing = { box: boxOf(one), pixels: look.read?.isSolid ? solid(photo, one) : one.pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact: true }, said = `${saidOf(words, made)}${bought ? `. That outline was bought for “${bought.words}” and is not paid again` : ''}`;
+            const made: Thing = { box: boxOf(one), pixels: look.read?.isSolid ? filledInside(photo, one) : one.pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact: true }, said = `${saidOf(words, made)}${bought ? `. That outline was bought for “${bought.words}” and is not paid again` : ''}`;
             return doubt ? { ok: true, usd, made, said: `${said}. A look at it says: ${doubt}. Look yourself: if that is so, go another way than cutOut; if not, use it. Either way let \`answer\` say it`, doubt: `The outline of ${words} was bought once and not again. A look at it found: ${doubt}.` } : { ok: true, usd, made, said };
           }
         }
@@ -255,12 +232,16 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
     return { ok: false, usd, isRefused: true, ...(rough ? { nearly: { ...rough, wrong, ...(isNear ? { sure: sureOf(photo, rough) } : {}) } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
   };
   // It is used at once, and looked at meanwhile: what the look changes is made again. From close by one look of the finder is enough for that, and nobody is asked where the ground shows through.
-  const near = isEarly && hasClose ? await by({ ...askOf(ports.cutout), eye: null, isClose: true }, signal).then(closeOf) : null, first = near ? null : await waysOf(ports.cutout, hasClose && !isEarly), used = near ?? (isEarly ? first?.[0] : undefined);
+  // While that one look is worked out the finder has nothing to do: the look from further off begins then. It asks nobody before the near one is found wanting, and ends when that is good.
+  const far = isEarly && hasClose ? besideIt(ports.cutout, signal, (find, stop, isWanted) => by({ ...askOf(ports.cutout), find, eye: async (question, end) => (await isWanted ? eye(question, end) : null) }, stop)) : null;
+  const near = far ? await by({ ...askOf(far.find), eye: null, isClose: true }, signal).then(closeOf).catch((error: unknown) => { far.drop(); throw error; }) : null, first = near ? null : await waysOf(ports.cutout, hasClose && !isEarly, false, null, far?.wanted() ?? null), used = near ?? (isEarly ? first?.[0] : undefined);
   const surely = async (ways: readonly Way[]): Promise<Tooled<Thing>> => await freely(ways) ?? byPaint();
   if (!used) return surely(first ?? []);
   const made = thingOf(used, used.pixels), sure = (async () => {
     // Good is good: only where the look has something against it, or where places in it may be openings, the thing is cut another way, too.
-    const seen = near && !near.one.report.unsureInside ? await look(near, near.pixels) : null, got = seen?.fit?.use === 'good' ? handed(asSolid(seen)) : await surely(first ?? await waysOf(ports.cutout, true, true, seen));
+    const seen = near && !near.one.report.unsureInside ? await look(near, near.pixels).catch((error: unknown) => { far?.drop(); throw error; }) : null;
+    if (seen?.fit?.use === 'good') far?.drop();
+    const got = seen?.fit?.use === 'good' ? handed(asSolid(seen)) : await surely(first ?? await waysOf(ports.cutout, true, true, seen, far?.wanted() ?? null));
     return got.ok && isSame(got.made, made) ? { ...got, made: { ...got.made, pixels: made.pixels } } : got;
   })();
   sure.catch(() => undefined);

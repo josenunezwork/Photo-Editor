@@ -3,9 +3,10 @@
  * whole and whether it will do were three to seven questions before, and they were asked until one of them said yes: of 43 cuts looked at by
  * eye, a bitten ear cup and a stand without its foot came through that way, while a bag with a sliver of its neighbor was refused.
  */
-import { cut, scaled, within } from '@/lib/automation/askChain/picture';
+import { cut, scaled, scaledPart, within } from '@/lib/automation/askChain/picture';
 import { outlined, roomy } from '@/lib/automation/askChain/shown';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
+import { alphaIn, shrunk } from '@/lib/automation/cutTool/small';
 import { isRecord } from '@/lib/guards';
 
 import { askTwice, type Nearly, type ToolPorts } from './contract';
@@ -46,12 +47,10 @@ export function readFit(answer: string): Fit | null {
 const EDGE = 900, ROOM = 0.15, MAGENTA = [214, 0, 170] as const;
 /** What the look is shown and asked. `box`: where the thing was asked for: a part that was not found lies there. */
 export function fitQuestion(photo: Pixels, box: Box, { left, pixels, top }: { readonly left: number; readonly top: number; readonly pixels: Pixels }, words: string, wish: string): { readonly page: string; readonly words: string; readonly pictures: readonly Pixels[] } {
-  const { data, height, width } = pixels, both: Box = { left: Math.min(box.left, left), top: Math.min(box.top, top), right: Math.max(box.right, left + width), bottom: Math.max(box.bottom, top + height) }, area = within(roomy(both, photo, ROOM), photo), here = cut(photo, area), wide = here.width;
-  const gray: Pixels = { width: wide, height: here.height, data: new Uint8ClampedArray(here.data.length) }, only: Pixels = { width: wide, height: here.height, data: here.data.slice() };
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) gray.data[((y + top - area.top) * wide + x + left - area.left) * 4 + 3] = data[(y * width + x) * 4 + 3]!;
-  for (let p = 0; p < only.data.length; p += 4) { const a = gray.data[p + 3]! / 255; for (let c = 0; c < 3; c += 1) only.data[p + c] = here.data[p + c]! * a + MAGENTA[c]! * (1 - a); }
-  const small = scaled(here, EDGE), cover = scaled(gray, EDGE).data;
-  return { page: FIT_PAGE, words: `The person asked: “${wish}”\nThe thing that was to be cut out for it: ${words}.`, pictures: [small, outlined(small, Uint8Array.from({ length: small.width * small.height }, (_, p) => cover[p * 4 + 3]!)), scaled(only, EDGE)] };
+  const { height, width } = pixels, both: Box = { left: Math.min(box.left, left), top: Math.min(box.top, top), right: Math.max(box.right, left + width), bottom: Math.max(box.bottom, top + height) }, area = within(roomy(both, photo, ROOM), photo), only = cut(photo, area), mask = alphaIn({ left, pixels, top }, area);
+  for (let p = 0; p < mask.length; p += 1) { const share = mask[p]!; if (share === 255) continue; const a = share / 255; for (let c = 0; c < 3; c += 1) only.data[p * 4 + c] = only.data[p * 4 + c]! * a + MAGENTA[c]! * (1 - a); }
+  const small = scaledPart(photo, area, EDGE);
+  return { page: FIT_PAGE, words: `The person asked: “${wish}”\nThe thing that was to be cut out for it: ${words}.`, pictures: [small, outlined(small, shrunk(mask, only, EDGE)), scaled(only, EDGE)] };
 }
 export const fitOf = (photo: Pixels, box: Box, thing: Parameters<typeof fitQuestion>[2], words: string, wish: string, ports: ToolPorts, signal: AbortSignal): Promise<{ readonly read: Fit | null; readonly usd: number }> =>
   askTwice(ports, { for: 'mask', model: 'small', ...fitQuestion(photo, box, thing, words, wish) }, readFit, signal);

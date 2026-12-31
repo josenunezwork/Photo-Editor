@@ -32,12 +32,16 @@ export function boxOf(cover: ArrayLike<number>, width: number, least = 128): Box
 
 /** As a model sees it: made smaller by the mean of what each pixel covers, or larger, at most `most` times. */
 export function scaled(from: Pixels, edge: number, most = 1): Pixels {
-  const by = Math.min(most, edge / Math.max(from.width, from.height));
-  return meanOf(from, { width: Math.max(1, Math.round(from.width * by)), height: Math.max(1, Math.round(from.height * by)) });
+  return scaledPart(from, whole(from), edge, most);
 }
-function meanOf(from: Pixels, to: Size): Pixels {
-  const out = blank(to.width, to.height);
-  const kx = from.width / out.width, ky = from.height / out.height, { data } = from, left = new Int32Array(out.width), right = new Int32Array(out.width), sums = new Float64Array(out.width * 4);
+/** The same of a part of a photo, which need not be cut out for it. */
+export function scaledPart(from: Pixels, area: Box, edge: number, most = 1): Pixels {
+  const width = area.right - area.left, height = area.bottom - area.top, by = Math.min(most, edge / Math.max(width, height));
+  return meanOf(from, { width: Math.max(1, Math.round(width * by)), height: Math.max(1, Math.round(height * by)) }, area);
+}
+function meanOf({ data, width: row }: Pixels, to: Size, area: Box): Pixels {
+  const out = blank(to.width, to.height), from: Size = { width: area.right - area.left, height: area.bottom - area.top };
+  const kx = from.width / out.width, ky = from.height / out.height, left = new Int32Array(out.width), right = new Int32Array(out.width), sums = new Float64Array(out.width * 4);
   for (let x = 0; x < out.width; x += 1) { left[x] = Math.floor(x * kx); right[x] = Math.max(left[x]! + 1, Math.min(from.width, Math.floor((x + 1) * kx))); }
   for (let y = 0; y < out.height; y += 1) {
     const y0 = Math.floor(y * ky), y1 = Math.max(y0 + 1, Math.min(from.height, Math.floor((y + 1) * ky)));
@@ -45,7 +49,7 @@ function meanOf(from: Pixels, to: Size): Pixels {
     // Whole numbers all the way: row by row the sums are the same as square by square, and the photo is read in its own order.
     for (let v = y0; v < y1; v += 1) for (let x = 0, to = 0; x < out.width; x += 1, to += 4) {
       let r = 0, g = 0, b = 0, a = 0;
-      for (let at = (v * from.width + left[x]!) * 4, end = (v * from.width + right[x]!) * 4; at < end; at += 4) { const k = data[at + 3]!; r += data[at]! * k; g += data[at + 1]! * k; b += data[at + 2]! * k; a += k; }
+      for (let at = ((v + area.top) * row + area.left + left[x]!) * 4, end = at + (right[x]! - left[x]!) * 4; at < end; at += 4) { const k = data[at + 3]!; r += data[at]! * k; g += data[at + 1]! * k; b += data[at + 2]! * k; a += k; }
       sums[to]! += r; sums[to + 1]! += g; sums[to + 2]! += b; sums[to + 3]! += a;
     }
     for (let x = 0, to = 0; x < out.width; x += 1, to += 4) {
@@ -83,4 +87,4 @@ export function enlarged(from: Pixels, { height, width }: Size): Pixels {
   return out;
 }
 /** In just this size, whatever its shape was. */
-export const sized = (from: Pixels, to: Size): Pixels => (from.width === to.width && from.height === to.height ? from : to.width * 1.5 < from.width || to.height * 1.5 < from.height ? meanOf(from, to) : enlarged(from, to));
+export const sized = (from: Pixels, to: Size): Pixels => (from.width === to.width && from.height === to.height ? from : to.width * 1.5 < from.width || to.height * 1.5 < from.height ? meanOf(from, to, whole(from)) : enlarged(from, to));

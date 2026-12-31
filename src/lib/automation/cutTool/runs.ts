@@ -87,7 +87,8 @@ export function grownRuns(one: Runs, by: number): Runs {
   const empty: Runs = { ...rows, first: new Int32Array(height), last: new Int32Array(height) };
   /** In each block of rows all from its first row down to each, or from its last row up to each. */
   const summed = (from: number, way: 1 | -1, isNew: (y: number) => boolean): Runs => {
-    let sum = writer(width, height), soFar = sum.done();
+    const sum = writer(width, height);
+    let soFar = sum.done();
     for (let y = from; y >= 0 && y < height; y += way) { sum.begin(y); unite(rows, y, isNew(y) ? empty : soFar, isNew(y) ? y : y - way, sum.join); sum.end(y); soFar = sum.done(); }
     return soFar;
   };
@@ -116,6 +117,12 @@ export function less(one: Runs, other: Runs): Runs {
     }
     out.end(y);
   }
+  return out.done();
+}
+/** What is in either. */
+export function joined(one: Runs, other: Runs): Runs {
+  const out = writer(one.width, one.height);
+  for (let y = 0; y < one.height; y += 1) { out.begin(y); unite(one, y, other, y, out.join); out.end(y); }
   return out.done();
 }
 export const both = (one: Runs, other: Runs): Runs => less(one, less(one, other));

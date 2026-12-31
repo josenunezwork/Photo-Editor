@@ -1,5 +1,5 @@
 /** Small copies of a part of a photo and of what is covered in it, each made once: every way of cutting a thing asks for them. */
-import { blank, cut, scaled } from '@/lib/automation/askChain/picture';
+import { blank, cut, scaledPart } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 
 import { wordsOf } from './runs';
@@ -20,8 +20,25 @@ export function viewOf(photo: Pixels, area: Box): PartView {
   };
   return {
     get part() { return partOf(); },
-    small: (edge) => { const at = `${key} ${edge.toString()}`, had = views.small.get(at); if (had) return had; const made = scaled(partOf(), edge); views.small.set(at, made); return made; },
+    small: (edge) => { const at = `${key} ${edge.toString()}`, had = views.small.get(at); if (had) return had; const made = scaledPart(photo, area, edge); views.small.set(at, made); return made; },
   };
+}
+
+const ALPHAS = new WeakMap<Pixels, Uint8Array>();
+/** What is covered of a cut. */
+export function alphaOf(pixels: Pixels): Uint8Array {
+  const had = ALPHAS.get(pixels);
+  if (had) return had;
+  const { data, height, width } = pixels, out = new Uint8Array(width * height);
+  for (let p = 0, at = 3; p < out.length; p += 1, at += 4) out[p] = data[at]!;
+  ALPHAS.set(pixels, out);
+  return out;
+}
+/** The same in a part of the photo with all of the cut in it. */
+export function alphaIn({ left, pixels, top }: { readonly left: number; readonly top: number; readonly pixels: Pixels }, area: Box): Uint8Array {
+  const mine = alphaOf(pixels), wide = area.right - area.left, out = new Uint8Array(wide * (area.bottom - area.top));
+  for (let y = 0; y < pixels.height; y += 1) out.set(mine.subarray(y * pixels.width, (y + 1) * pixels.width), (y + top - area.top) * wide + left - area.left);
+  return out;
 }
 
 /** What `scaled` makes of a cover: the mean of what each pixel of the copy holds. */

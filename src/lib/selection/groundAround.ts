@@ -30,7 +30,7 @@ export function lookAt({ data, width }: Photo, on: Uint8Array, by: number, w: nu
   return { w, h, lab: soft, inside };
 }
 
-/** The same colors as `lookAt` gives cell by cell of one pixel each, but only where somebody asks: `at` makes sure of a place, and its three numbers stand at three times that. Not for the outermost pixels. */
+/** The same colors as `lookAt` gives cell by cell of one pixel each, but only where somebody asks: `at` makes sure of a place, and its three numbers stand at three times that. */
 export function colorsAt({ data, width }: Photo): { readonly lab: Float32Array; readonly at: (p: number) => void } {
   const raw = new Float32Array(data.length / 4 * 3), lab = new Float32Array(raw.length), is = new Uint8Array(data.length / 4);
   const read = (p: number): void => {
@@ -42,7 +42,10 @@ export function colorsAt({ data, width }: Photo): { readonly lab: Float32Array; 
   return { lab, at: (p) => {
     if (is[p]! & 2) return;
     is[p]! |= 2;
-    read(p); read(p - 1); read(p + 1); read(p - width); read(p + width);
+    const x = p % width;
+    read(p);
+    if (x === 0 || x === width - 1 || p < width || p >= is.length - width) { for (let o = p * 3; o < p * 3 + 3; o += 1) lab[o] = raw[o]!; return; }
+    read(p - 1); read(p + 1); read(p - width); read(p + width);
     for (let o = p * 3; o < p * 3 + 3; o += 1) lab[o] = raw[o]! / 2 + (raw[o - 3]! + raw[o + 3]! + raw[o - width * 3]! + raw[o + width * 3]!) / 8;
   } };
 }

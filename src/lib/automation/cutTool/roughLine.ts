@@ -3,7 +3,9 @@
  * but its line lies on the edge the photo shows. Read off 60 saved cuts.
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { lookAt } from '@/lib/selection/groundAround';
+import { colorsAt } from '@/lib/selection/groundAround';
+
+import { atLeast } from './labelled';
 
 export interface RoughLine {
   /** The share of it that wavers there. */
@@ -26,14 +28,14 @@ const WAVERS = 1.2, STRETCH = 120, ON = 30;
 
 /** `cover` is as large as `photo`. */
 export function roughLine(photo: Pixels, cover: Uint8Array): RoughLine {
-  const { height: h, width: w } = photo, on = cover.map((value) => Number(value >= 128)), line = longest(on, w, h), n = line.length, none: RoughLine = { beside: 0, wavers: 0, worst: 0, at: { x: 0, y: 0 } };
+  const { height: h, width: w } = photo, on = atLeast(cover, 128), line = longest(on, w, h), n = line.length, none: RoughLine = { beside: 0, wavers: 0, worst: 0, at: { x: 0, y: 0 } };
   if (n < STRETCH) return none;
-  const { lab } = lookAt(photo, on, 1, w, h, { x0: 0, y0: 0, x1: w, y1: h }), evened = (by: number): Float32Array => {
+  const { at: read, lab } = colorsAt(photo), evened = (by: number): Float32Array => {
     const reach = Math.ceil(by * 2.5), weight = Array.from({ length: 2 * reach + 1 }, (_, i) => Math.exp(-((i - reach) ** 2) / 2 / by / by)), all = weight.reduce((sum, one) => sum + one, 0), out = new Float32Array(n * 2);
     for (let i = 0; i < n; i += 1) for (let j = -reach; j <= reach; j += 1) { const p = line[(i + j + n) % n]!, by = weight[j + reach]! / all; out[i * 2]! += p % (w + 1) * by; out[i * 2 + 1]! += Math.floor(p / (w + 1)) * by; }
     return out;
   };
-  const little = evened(LITTLE), much = evened(MUCH), place = (x: number, y: number): number => Math.min(h - 1, Math.max(0, Math.round(y))) * w + Math.min(w - 1, Math.max(0, Math.round(x))), apart = (a: number, b: number): number => Math.hypot(lab[a * 3]! - lab[b * 3]!, lab[a * 3 + 1]! - lab[b * 3 + 1]!, lab[a * 3 + 2]! - lab[b * 3 + 2]!), off = new Float32Array(n), isPlain = new Uint8Array(n);
+  const little = evened(LITTLE), much = evened(MUCH), place = (x: number, y: number): number => Math.min(h - 1, Math.max(0, Math.round(y))) * w + Math.min(w - 1, Math.max(0, Math.round(x))), apart = (a: number, b: number): number => (read(a), read(b), Math.hypot(lab[a * 3]! - lab[b * 3]!, lab[a * 3 + 1]! - lab[b * 3 + 1]!, lab[a * 3 + 2]! - lab[b * 3 + 2]!)), off = new Float32Array(n), isPlain = new Uint8Array(n);
   let wavers = 0;
   for (let i = 0; i < n; i += 1) {
     const x = little[i * 2]!, y = little[i * 2 + 1]!, a = (i + 4) % n * 2, b = (i - 4 + n) % n * 2, gx = little[a]! - little[b]!, gy = little[a + 1]! - little[b + 1]!, long = Math.hypot(gx, gy) || 1, nx = gy / long, ny = -gx / long;
