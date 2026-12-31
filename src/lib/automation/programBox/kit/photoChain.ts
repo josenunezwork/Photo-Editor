@@ -59,7 +59,7 @@ import { seeThrough } from './seeThrough';
 import { markStood } from './standing';
 import { oneTone } from './standsBehind';
 import { liesInPhoto } from './withoutHaze';
-import { isBuiltOn, SURE } from './unsure';
+import { isBuiltOn, rimSaid, SURE } from './unsure';
 
 export type { Circle, Place } from './linePieces';
 type Call<T> = (...given: never[]) => T;
@@ -143,10 +143,10 @@ const SPOTS_WAYS = /(?:Give a box|Begin at a smoother spot)/u, LINES_SPOT = "In 
 function doubtIn(thing: Thing, called: string | null, told: ToldAs): string | null {
   if (thing.sure === undefined || isBuiltOn(thing)) return null;
   const places = (thing.wrong ?? []).slice(0, 3).map(({ say, ...place }) => ` At ${told(place)} ${say}.`).join('');
-  return `“${called ?? 'the thing'}” did not come out right: only ${Math.round(thing.sure * 100).toString()} % of its rim lies on an edge of the photo, ${(SURE * 100).toString()} are needed.${places} Mend it in the line: .find(…).join(place) for what is missing, .without(place) for what does not belong to it, .rim() for a rim that is a little off; or give an outline of your own in place of the box, 8 to 60 points close round it.`;
+  return `“${called ?? 'the thing'}” ${thing.unmeasured ? `cannot be built on: ${rimSaid(thing)}.` : `did not come out right: only ${rimSaid(thing)}, ${(SURE * 100).toString()} are needed.`}${places} ${thing.unmeasured === 'unseen' ? 'Find it once more with a box close around all of it, or mend' : 'Mend'} it in the line: .find(…).join(place) for what is missing, .without(place) for what does not belong to it, .rim() for a rim that is a little off; or give an outline of your own in place of the box, 8 to 60 points close round it.`;
 }
 /** For the kit's commands, which stop at an unsure cut by themselves: the line has written it down already. */
-const taken = (thing: Thing): Thing => { if (thing.sure === undefined || isBuiltOn(thing)) return thing; const { sure, wrong, ...rest } = thing; void sure; void wrong; return rest; };
+const taken = (thing: Thing): Thing => { if (thing.sure === undefined || isBuiltOn(thing)) return thing; const { sure, unmeasured, wrong, ...rest } = thing; void sure; void unmeasured; void wrong; return rest; };
 /** Pixels of the photo as it was seen, in pixels of the picture as it is now. */
 const inPixels = ({ given, way: [a, b, , d, e] }: From, px: number, counted: CountedAs): number => px * unitOf(given, counted) * Math.sqrt(Math.abs(a * e - b * d));
 /** A thing that was set down in the picture as it was given, as it lies there now. */

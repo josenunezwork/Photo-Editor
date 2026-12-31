@@ -16,3 +16,11 @@ it('a picture that a command made and tells of is no cut: a doubt in it stops no
   const made = { name: 'the shoe', data: [], said: 'It stands on white.', sure: 0.52, wrong: ['It leans by 10 degrees.', 'It is a little soft.'] };
   expect(() => { checkBuilt('savePicture', [made, 'shoe.png']); }).not.toThrow();
 });
+
+it('says of a cut that nobody has looked at just that, and no share of its rim, and still builds nothing on it', () => {
+  const unseen = { ...lid(0), unmeasured: 'unseen' as const };
+  expect(warned('the lid', unseen)).toMatch(/nobody has looked at it.*Nothing can be built on it.*a box close around all of it/u);
+  expect(warned('the lid', unseen)).not.toContain('%');
+  expect(() => { checkBuilt('recolor', [{ data: [] }, unseen]); }).toThrow(/“the lid” cannot be built on: nobody has looked at it/u);
+  expect(warned('the lid', { ...lid(0), unmeasured: 'other' })).toContain('saw another thing in it');
+});

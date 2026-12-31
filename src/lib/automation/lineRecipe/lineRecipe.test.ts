@@ -1,7 +1,8 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import { knobsFromText, withKnobs } from '@/lib/automation/programBox/lineRecipeRules';
 
+import { cutByMeasure } from './cutByMeasure';
 import { gistOfDrawn } from './drawn.harness';
 import { countedRun, kindOf, lineRecipeOf, lineRecipeText, readLineRecipe, type RecipeRan } from './lineRecipe';
 
@@ -45,4 +46,12 @@ it('counts nothing against a recipe that this Mac was too busy for', () => {
 it('is made on the most unlike of the photos it came out right on: many of one kind never take the place of the only one of another', () => {
   const gray = Array.from({ length: 11 }, (_, n) => kindOf(gistOfDrawn(`g${n.toString()}.jpg`, { ground: [240 - n, 240 - n, 240 - n] }))), pink = kindOf(gistOfDrawn('pink.jpg', { ground: [230, 120, 160] }));
   for (const at of [1, 4, 11]) { const kinds = [...gray.slice(0, at), pink, ...gray.slice(at)], { on } = lineRecipeOf({ name: 'one', program: '(photo, knobs) => photo.light(0.1)', wrote: { by: 'a test', door: 'line', on: '2026-12-31', wish: '' }, rows: kinds.map((one) => ({ state: 'good', ran: true, kind: one, needs: [] })) }); expect([on.length, on.filter((one) => one.ground?.color[1] === pink.ground?.color[1]).length]).toEqual([6, 1]); }
+});
+
+it('uses no cut of which only a part may have been found, for nobody looks at it here, and uses the same one out of a close box', async () => {
+  const photo = { width: 40, height: 40, data: new Uint8ClampedArray(6400).fill(255) }, by = async (share: number) => {
+    const cut = () => Promise.resolve({ ok: true, use: 'look', say: ['x'], thing: 'jar', left: 0, top: 0, pixels: photo, seen: photo, report: { empty: { side: 'top', share }, cutOff: [], foot: null, box: { left: 0, top: 0, right: 40, bottom: 40 }, rim: { bitten: 0 } } });
+    return cutByMeasure({ box: { left: 0, top: 0, right: 40, bottom: 40 }, photo, words: 'the jar' }, { cut, cutout: vi.fn() } as never, new AbortController().signal);
+  };
+  expect([(await by(0.4)).ok, (await by(0.1)).ok]).toEqual([false, true]);
 });

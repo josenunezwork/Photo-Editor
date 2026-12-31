@@ -181,7 +181,10 @@ export const SURE = 0.975;
 export const BY_COLORS = 0.2;
 /** What stands in front of a thing has its foot lower in the picture: past the bottom of the box counts much sooner than past a side. */
 const LOWER = 0.025;
-const LOOK = { agrees: SURE, past: 0.07, pieces: 3, unsure: 0.02, filled: 0.02, soft: 0.012, empty: 0.13, beside: 0.35 }, REFUSE = { agrees: 0.72, unsure: 0.12, empty: 0.25 };
+const LOOK = { agrees: SURE, past: 0.07, pieces: 3, unsure: 0.02, filled: 0.02, soft: 0.012, empty: 0.13, beside: 0.35 }, REFUSE = { agrees: 0.72, unsure: 0.12 };
+/** From here on a box is so empty at one side that only a part of the thing may have been found, or that the box was drawn with much room: only eyes can tell the two apart. Where nobody looks at the cut, it is not used. */
+const MOSTLY_EMPTY = 0.25;
+export const mayBeAPart = ({ empty }: Pick<CutReport, 'empty'>): boolean => empty.share > MOSTLY_EMPTY;
 /** What is left to say about a cut once its rim is known to be right. */
 export function withRimShared(report: CutReport, thing: string): { readonly report: CutReport; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
   const shared = { ...report, isRimShared: true }, { doubt, say, use } = judged(shared, thing);
@@ -193,7 +196,7 @@ function judged(report: Omit<CutReport, 'doubt'>, thing: string): { readonly dou
   const { agrees, beside, by, cutOff, empty, filled, isLeftOut, isRimShared, past, pieces, ragged, rim, soft, touches, unclear, unclearAt, unsureInside } = report, say: string[] = [];
   let doubt = by === 'colors' ? BY_COLORS : 0, isBad = false;
   const tell = (by: number, tooMuch: boolean, words: string): void => { doubt += by; isBad ||= tooMuch; say.push(words); };
-  if (empty.share > LOOK.empty) tell(empty.share * 2, empty.share > REFUSE.empty, `Only a part of “${thing}” was found: ${share(empty.share)} of the box stays empty at the ${empty.side}. Give a box close around all of it.`);
+  if (empty.share > LOOK.empty) tell(empty.share * 2, false, `${share(empty.share)} of the box stays empty at the ${empty.side}: the box has much room there, or only a part of “${thing}” was found. Give a box close around all of it.`);
   if (unsureInside > LOOK.unsure) tell(unsureInside * 3, unsureInside > REFUSE.unsure, `It is half see-through in ${share(unsureInside)} of its inside: glass, or a part that was not told from the ground.`);
   if (filled > LOOK.filled) tell(filled / 2, false, `${share(filled)} of its inside is as pale as the ground and was filled in: see whether there is an opening.`);
   if (soft > LOOK.soft) tell(soft * 5, false, 'A part of its rim fades out: fur or haze on it, or no clear edge there.');

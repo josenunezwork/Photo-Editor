@@ -4,6 +4,7 @@ import { blank } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
 import { cutOut, type FindThing } from './cutOut';
+import { mayBeAPart } from './cutReport';
 
 const W = 320, H = 240, signal = new AbortController().signal;
 type Is = (x: number, y: number) => boolean;
@@ -99,4 +100,12 @@ it('calls room that nobody typed no missing part of the thing: with its measured
   expect(await say({ left: 150, top: 20, right: 180, bottom: 220 })).toEqual([]);
   // A part that was measured and not found is still missed.
   expect((await say({ left: 80, top: 20, right: 180, bottom: 220 })).join(' ')).toContain('stays empty at the left');
+});
+
+it('asks for a look, and refuses nothing, where a whole thing stands in a roomy box; that only a part may have been found is still told', async () => {
+  const photo = photoOf(inside(THING)), roomy: Box = { left: 0, top: 0, right: W, bottom: H }, made = await cutOut({ photo, thing: 'box', box: roomy, find: seesRed }, signal);
+  if (!made.ok) throw new Error(made.say);
+  near(made.report.box, THING);
+  expect([made.use, mayBeAPart(made.report), made.say.join(' ').includes('only a part of “box” was found')]).toEqual(['look', true, true]);
+  expect(made.report.doubt).toBeGreaterThan(0.5);
 });

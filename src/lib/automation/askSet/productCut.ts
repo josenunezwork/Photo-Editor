@@ -1,6 +1,7 @@
 /** The product of a set's photo, cut out by the one tool that cuts out for all of Ask (cutTool/cutOut.ts). */
 import { boxOf, printOf } from '@/lib/automation/askChain/picture';
 import { cutOut, SAM_HINTS, type CutAsk, type CutThing } from '@/lib/automation/cutTool/cutOut';
+import { mayBeAPart } from '@/lib/automation/cutTool/cutReport';
 
 import type { PlainCutter } from './plainAside';
 import { bringsItsCut, withoutBits } from './photoFacts';
@@ -45,5 +46,5 @@ export async function cutProduct(photo: Pixels, print: string, looked: Box | und
   const made = await cut({ photo, thing: 'the product', box, find, sam: sam ?? null }, signal);
   if (!made.ok) return { cover: raw, doubt: '', isRefused: true };
   const doubt = made.say.filter((one) => !SAM_HINTS.has(one)).join(' ');
-  return made.use === 'no' ? { cover: coverOf(made, photo), doubt, isRefused: true } : { cover: coverOf(made, photo), made, doubt, isRefused: false, ...(made.use !== 'yes' && made.report.by === 'colors' ? { isByColors: true as const } : {}) };
+  return made.use === 'no' || mayBeAPart(made.report) ? { cover: coverOf(made, photo), doubt, isRefused: true } : { cover: coverOf(made, photo), made, doubt, isRefused: false, ...(made.use !== 'yes' && made.report.by === 'colors' ? { isByColors: true as const } : {}) };
 }

@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 
 import { blank } from '@/lib/automation/askChain/picture';
+import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { boughtIn } from './boughtOutlines';
 import type { ToolPorts } from './contract';
@@ -256,4 +257,14 @@ it('reads what a look says of a cut, and nothing into an answer that does not sa
   expect([readFit(looked({ is: 'other', use: 'good' }))?.use, readFit(looked({ use: 'good', tell: 'Fine.' }))?.tell]).toEqual(['bad', '']);
   expect([readFit('{"is":"it"}'), readFit('It looks good'), readFit('{"use":"perhaps"}')]).toEqual([null, null, null]);
   expect(readFit(looked({ use: 'bad', missing: 'None.', along: 'a hand at the left' }))?.why).toBe('a hand at the left');
+});
+
+it('has a whole thing in a roomy box looked at: it is given where the look says so, and refused where the look sees a part, or where nobody looks', async () => {
+  const photo = blank(320, 240), isIn = (x: number, y: number): boolean => x >= 110 && x < 200 && y >= 70 && y < 170;
+  for (let p = 0; p < 320 * 240; p += 1) photo.data.set(isIn(p % 320, Math.floor(p / 320)) ? [150, 30, 40, 255] : [190, 190, 186, 255], p * 4);
+  const cutout = (part: Pixels): Promise<Uint8Array> => Promise.resolve(Uint8Array.from({ length: part.width * part.height }, (_, p) => (part.data[p * 4 + 1]! < 60 ? 255 : 0)));
+  const cut = (text: string) => cutOut({ photo, words: 'the box', box: { left: 0, top: 0, right: 320, bottom: 240 } }, { cutout, ask: () => Promise.resolve({ usd: 0, text }) } as unknown as ToolPorts, new AbortController().signal);
+  expect(await cut(looked())).toMatchObject({ ok: true });
+  expect(await cut(looked({ is: 'part', use: 'bad', missing: 'all but the print' }))).toMatchObject({ ok: false, nearly: { is: 'part' } });
+  expect(await cut('I cannot say')).toMatchObject({ ok: false, nearly: { is: null, sure: 0 } });
 });
