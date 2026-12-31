@@ -58,7 +58,7 @@ answer({say: 'The card is made.', did: 'done'});
 
 The photos bring their own ground into the card. So give `Ground` the very color that the run gave the photos, or a box shows around the thing. `out/set/run.json` has that color. If the person wants another ground, run the photos anew on it first: the card cannot change it. Make the title as long as a usual one of the list, and leave free ground to its right: a longer one runs on there and then gets a second line.
 
-**Make one card file for each shape**, and run `cards` once with each, into a folder each. Square is `H = 1080`, the photo 880 at `top: 0`, title at 870, price at 964. Wide is `W = 1920, H = 1080`, the photo 960 at `left: 0, top: 60`, title and price at `left: 880`, `top` 440 and 580.
+**Make one card file for each shape**, and run `cards` once with each, into a folder each. Square is `H = 1080`, the photo 880 at `top: 0`, title of size 64 at 870, price of size 48 at 964. Wide is `W = 1920, H = 1080`, the photo 960 at `left: 0, top: 60`, title of size 68 and price of size 56 at `left: 880`, `top` 440 and 580. Larger letters leave less room: a title of 90 letters just fits with these.
 
 ## 4. Make the cards
 
@@ -84,6 +84,6 @@ Each row that got no card is named with why.
 
 Open the `.jpg` of every card, in every size: up to 40, else 40 spread over the list. Is it the right thing for the name? Is the price the one in the list? Is a word cut off or very small beside the others? Does a box show around the thing, or does its shadow end in a straight line?
 
-Tell the person: how many rows, how many cards in which sizes, which rows have none and what each needs, which have no price, and that nobody but you has looked. They look through with `npm run ask -- review --out out/cards`.
+Tell the person, with the numbers from the sum that `cards` prints: how many rows, how many cards in which sizes, which rows have none and what each needs, which have no price, and that nobody but you has looked. They look through with `npm run ask -- review --out out/cards`.
 
 All words and flags: `docs/agents/ask-cli.md`.
