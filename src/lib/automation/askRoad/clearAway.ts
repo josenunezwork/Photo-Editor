@@ -108,7 +108,7 @@ function partOf({ data, height, width }: Pixels, labels: Int32Array, stays: Mark
 /** What does not have to be done twice while ways are tried on one copy: one place after its light was given back, by its mark; and all that was filled so far. */
 interface Tried { readonly lit: Map<Mark, { readonly data: Uint8ClampedArray<ArrayBuffer>; readonly roles: Uint8Array<ArrayBuffer>; readonly isMissing: boolean }>; readonly made: { readonly data: Uint8ClampedArray; readonly roles: Uint8Array }[] }
 /** The photo with the marked places filled, the smallest first: the ground beside the largest is whole by then. Null where there is too little ground, `same` where that was tried already. */
-async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, { isLit, way }: { readonly way: Way; /** Whether soft shadows get their light back. */ readonly isLit: boolean }, fill: NonNullable<ToolPorts['fill']>, signal: AbortSignal, tried: Tried | null = null): Promise<{ readonly picture: Pixels; /** What was filled, on the small copy: ground that only got its light back is the photo's own. */ readonly filled: Mark } | 'same' | null> {
+async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, { isLit, way }: { readonly way: Way; /** Whether soft shadows get their light back. */ readonly isLit: boolean }, fill: NonNullable<ToolPorts['fill']>, signal: AbortSignal, held: Mark, tried: Tried | null = null): Promise<{ readonly picture: Pixels; /** What was filled, on the small copy: ground that only got its light back is the photo's own. */ readonly filled: Mark } | 'same' | null> {
   const laid = mark.slice(), { components, labels } = holesIn(mark, small.width, small.height), now: Pixels = { ...photo, data: photo.data.slice() }, by = small.width / photo.width;
   for (const { box, id } of [...components].sort((a, b) => a.pixels - b.pixels)) {
     signal.throwIfAborted();
@@ -118,10 +118,12 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
       // The soft shadow round it gets its light back; what is left of a hard one goes with the thing.
       const told = isLit ? lightRound(image, roles) : null;
       isGiven = Boolean(told?.missing);
+      // Ground that was named as staying is ground to go on from, and no rim goes along there.
+      const isHeld = (p: number): boolean => held[Math.min(small.height - 1, Math.floor((Math.floor(p / image.width) + top + 0.5) * by)) * small.width + Math.min(small.width - 1, Math.floor((p % image.width + left + 0.5) * by))] === 1;
       // Where veins, folds or a rough ground hide it, its darkest part goes with the thing.
-      if (told && !isGiven && told.varies > HIDES) widen(roles, image, Math.round(told.thick * FOOT));
+      if (told && !isGiven && told.varies > HIDES) widen(roles, image, Math.round(told.thick * FOOT), isHeld);
       // Right beside the thing its shadow is so dark, and mixed with its rim, that this ground is no use.
-      if (isGiven) widen(roles, image, Math.max(2, Math.round(RIM * Math.max(photo.width, photo.height))));
+      if (isGiven) widen(roles, image, Math.max(2, Math.round(RIM * Math.max(photo.width, photo.height))), isHeld);
       if (components.length === 1) tried?.lit.set(mark, { data: new Uint8ClampedArray(image.data), roles: roles.slice(), isMissing: isGiven });
     }
     if (way === 'lit') lightShadow(image, roles, ANYWHERE);
@@ -152,11 +154,11 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
   return { picture: now, filled: laid };
 }
 /** The hole, wider by so many pixels all around. */
-function widen(roles: Uint8Array, { height, width }: Pixels, by: number): void {
+function widen(roles: Uint8Array, { height, width }: Pixels, by: number, isHeld: (p: number) => boolean): void {
   const box = boxOfValue(roles, FILL_HOLE, width);
   if (!box) return;
   const far = stepsToValue(roles, FILL_HOLE, width, height, by + 1);
-  for (let y = Math.max(0, box[1] - by); y < Math.min(height, box[3] + by); y += 1) for (let p = y * width + Math.max(0, box[0] - by), end = y * width + Math.min(width, box[2] + by); p < end; p += 1) if (roles[p] === FILL_KNOWN && far[p]! <= by) roles[p] = FILL_HOLE;
+  for (let y = Math.max(0, box[1] - by); y < Math.min(height, box[3] + by); y += 1) for (let p = y * width + Math.max(0, box[0] - by), end = y * width + Math.min(width, box[2] + by); p < end; p += 1) if (roles[p] === FILL_KNOWN && far[p]! <= by && !isHeld(p)) roles[p] = FILL_HOLE;
 }
 /** Whether a shadow lies beside the upper part of the thing, too. */
 function hasMoreShade(small: Pixels, mark: Mark, stays: Mark): boolean {
@@ -235,7 +237,7 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   const tryRoad = async ({ barred, marks, stays }: Road, isLit: boolean): Promise<Tooled<Pixels> | null> => {
     const drawn: Drawn[] = [], tried: Tried = { lit: new Map(), made: [] }, ways: (readonly [Mark, Way])[] = marks.map((mark) => [mark, 'foot']);
     if (hasMoreShade(small, marks.at(-1)!, barred)) ways.push(...marks.map((mark) => [mark, 'lit'] as const));
-    const made = async (of: Pixels, mark: Mark, way: Way, isFirst: boolean): Promise<Drawn | null> => { const one = await filledIn(of, small, mark, barred, { way, isLit }, fill, signal, isFirst ? tried : null); if (!one || one === 'same') return null; const view = of === small ? one.picture : scaled(one.picture, PLAN); return { picture: one.picture, view, place: one.filled, changed: changedBy(small, [view], mark), mark, way }; };
+    const made = async (of: Pixels, mark: Mark, way: Way, isFirst: boolean): Promise<Drawn | null> => { const one = await filledIn(of, small, mark, barred, { way, isLit }, fill, signal, stays, isFirst ? tried : null); if (!one || one === 'same') return null; const view = of === small ? one.picture : scaled(one.picture, PLAN); return { picture: one.picture, view, place: one.filled, changed: changedBy(small, [view], mark), mark, way }; };
     for (const [mark, way] of ways) { const one = await made(copy, mark, way, true); if (one && !drawn.some((other) => isAlike(other.view.data, one.view.data))) drawn.push(one); }
     if (!drawn.length) return null;
     const all = join(size, ...drawn.map(({ place }) => place)), says = judged(small, drawn, stays), sound = drawn.map((one, n) => ({ ...one, says: says[n]! })).filter(({ says: { faults } }) => !faults.length);
