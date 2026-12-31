@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 
+import { bareGroundOf } from './bareGroundOf';
 import { shadow } from './castShadow';
 import type { Doc } from './kit';
 import { newGround, type GroundOptions } from './newGround';
@@ -16,6 +17,8 @@ const jar = (): Named => {
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const isIn = y < height - 14 || ((x - 60) / 60) ** 2 + ((y - height + 14) / 14) ** 2 < 1; data.set([150, 60, 40, isIn ? 255 : 0], (y * width + x) * 4); }
   return { width, height, left: 140, top: 110, data, name: 'jar' };
 };
+/** Something faint and dark that lies apart below it. */
+const blot = (across: number, down: number): Picture => { const width = across * 2, height = down * 2, data = new Uint8ClampedArray(width * height * 4); for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data[(y * width + x) * 4 + 3] = 17 * Math.max(0, 1 - ((x - across) / across) ** 2 - ((y - down) / down) ** 2); return { width, height, left: 200 - across, top: 275 - down, data }; };
 /** The jar on a ground of its own light, with the shadow given; the grain is the same each time. */
 function photoOf(thing: Named, cast: Picture | null, groundAt: (x: number, y: number) => number): Picture {
   const data = new Uint8ClampedArray(W * H * 4), over = ({ data: from, height, left, top, width }: Picture, x: number, y: number): readonly number[] => (x < left || y < top || x >= left + width || y >= top + height ? [0, 0, 0, 0] : [...from.subarray(((y - top) * width + x - left) * 4, ((y - top) * width + x - left) * 4 + 4)]);
@@ -38,13 +41,19 @@ it('takes the shadow off a ground whose own light falls off, as deep as it was a
 });
 
 it('finds the faint shadow far below a thing in the air, all of it, and takes no faint stain for one', () => {
-  const thing = { ...jar(), top: 40 }, blot = (across: number, down: number): Picture => { const width = across * 2, height = down * 2, data = new Uint8ClampedArray(width * height * 4); for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) data[(y * width + x) * 4 + 3] = 17 * Math.max(0, 1 - ((x - across) / across) ** 2 - ((y - down) / down) ** 2); return { width, height, left: 200 - across, top: 275 - down, data }; };
+  const thing = { ...jar(), top: 40 };
   const made = ownShadow(photoOf(thing, blot(80, 18), () => 215), [thing]);
   if (!('shadow' in made)) throw new Error(made.why);
   const { data, left, top, width } = made.shadow, at = (x: number, y: number): number => data[((y - top) * width + x - left) * 4 + 3] ?? 0;
   expect(at(200, 275)).toBeGreaterThan(9);
   expect(Math.min(at(155, 275), at(245, 275))).toBeGreaterThan(5);
   expect('why' in ownShadow(photoOf(thing, blot(20, 18), () => 215), [thing])).toBe(true);
+});
+
+it('the ground without a thing in the air has not its shadow either, so that one goes along with it', () => {
+  const thing = { ...jar(), top: 40 }, ground = (x: number, y: number): number => 215 - x * 0.03 - y * 0.02, bare = bareGroundOf(photoOf(thing, blot(80, 18), ground), thing), plain = photoOf({ ...thing, data: new Uint8ClampedArray(thing.data.length) }, null, ground);
+  const light = ({ data }: Picture, at: number, down: number): number => { let sum = 0; for (let y = down - 4; y <= down + 4; y += 1) for (let x = at - 4; x <= at + 4; x += 1) sum += data[(y * W + x) * 4 + 1]! / 81; return sum; };
+  for (const [x, y] of [[200, 275], [160, 275], [240, 275], [200, 120]] as const) expect(Math.abs(light(bare!, x, y) - light(plain, x, y))).toBeLessThan(2.5);
 });
 
 it('says why where there is none, and where the ground is not plain', () => {

@@ -33,11 +33,15 @@ const TINT = 0.05, DEEP_TINT = 0.45;
 /** It runs out within so many times the thing's long side. */
 const REACH = 0.9;
 /** One that does not touch its thing lies below it, for so much of it, and gets deeper by no more than this share of its depth from one cell to the next but one: a stain has an edge. */
-const BELOW = 0.7, STEEP = 0.3;
+export const BELOW = 0.7;
+const STEEP = 0.3;
 /** A faint one, less deep than this, is one only where it lies flat under its thing: over so much of the thing's width, and so many times as wide as it is high. */
 const FAINT = 0.1, ACROSS = 0.3, FLAT = 2.5;
 /** Such a one is followed out to this share of what surely is dark: most of it lies below that line. */
-const FOLLOWED = 0.4;
+export const FOLLOWED = 0.4;
+interface Ends { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+/** Whether something faint and dark apart from a thing lies as the shadow of a thing in the air does: flat, and below it. */
+export const liesFlat = (part: Ends, thing: Ends): boolean => part.top >= (thing.top + thing.bottom) / 2 && part.right - part.left >= (thing.right - thing.left) * ACROSS && part.right - part.left >= (part.bottom - part.top) * FLAT;
 /** So much of what is dark close to the thing may be something else. */
 const OTHER = 0.12;
 /** So near to the thing, as a share of the reach, another thing counts. */
@@ -115,8 +119,7 @@ function shadowIn({ by, dark: raw, h, isOpen, left, many, thing, tint, top, w }:
       if (x > 0 && x < w - 1 && y > 0 && y < h - 1) steep = Math.max(steep, Math.abs(smooth[c + 1]! - smooth[c - 1]!), Math.abs(smooth[c + w]! - smooth[c - w]!));
       for (const q of [x > 0 ? c - 1 : -1, x < w - 1 ? c + 1 : -1, c - w, c + w]) if (q >= 0 && q < count && isShade[q] === 1) { isShade[q] = 2; all.push(q); }
     }
-    const liesFlat = t >= box.top + (box.bottom - box.top) / 2 && r - l >= (box.right - box.left) * ACROSS && r - l >= (b - t) * FLAT;
-    if (all.length < LEAST_CELLS || most < Math.max(LEAST, starts) || (!touches && ((most < FAINT && !liesFlat) || below < all.length * BELOW || steep > most * STEEP))) continue;
+    if (all.length < LEAST_CELLS || most < Math.max(LEAST, starts) || (!touches && ((most < FAINT && !liesFlat({ left: l, top: t, right: r, bottom: b }, box)) || below < all.length * BELOW || steep > most * STEEP))) continue;
     if (!touches && most < FAINT) {
       isFaint = true;
       for (const c of all) { const x = c % w; for (const q of [x > 0 ? c - 1 : -1, x < w - 1 ? c + 1 : -1, c - w, c + w]) if (q >= 0 && q < count && !isShade[q] && isOpen[q] && smooth[q]! > low && steps[q]! <= reach && Math.floor(q / w) >= box.top + (box.bottom - box.top) / 2) { isShade[q] = 2; all.push(q); } }
