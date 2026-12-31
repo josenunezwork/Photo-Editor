@@ -14,6 +14,10 @@ it('reads a call with its program out of an answer, and leaves what is none as w
   expect(blocksIn('I trace it.\n```json\n{"tool": "run"}\n```\n```js\nkeep("x", a);\n```', 'n')).toEqual([{ type: 'text', text: 'I trace it.' }, { type: 'tool_use', id: 'n', name: 'run', input: { program: 'keep("x", a);' } }]);
   expect(blocksIn('{"tool": "run"}\n```\nkeep("x", a);\n```', 'n')).toEqual([{ type: 'tool_use', id: 'n', name: 'run', input: { program: 'keep("x", a);' } }]);
   expect(blocksIn('Done.', 'n')).toEqual([{ type: 'text', text: 'Done.' }]);
+  // Written before its call, or with none, a program is not lost.
+  const ran = [{ type: 'text', text: 'I trace it.' }, { type: 'tool_use', id: 'n', name: 'run', input: { program: 'const a = [1];\nkeep("x", a);' } }], block = 'I trace it.\n```js\nconst a = [1];\nkeep("x", a);\n```';
+  expect([`${block}\n{"tool": "run"}`, `${block}\n\n\`\`\`json\n{"tool": "run"}\n\`\`\``, block].map((one) => blocksIn(one, 'n'))).toEqual([ran, ran, ran]);
+  expect(blocksIn(`${block}\n{"tool": "look", "views": []}`, 'n').at(-1)).toEqual({ type: 'tool_use', id: 'n', name: 'look', input: { views: [] } });
 });
 it('always shows the given photo and the newest views as they come from the desk, never more than the door takes', async () => {
   const turns: Turn[] = [{ by: 'desk', replies: [], said: [{ is: 'words', text: 'Make it red' }, { is: 'picture', pixels: view(0) }] }, ...Array.from({ length: 20 }, (_, n): Turn[] => [{ by: 'model', blocks: [{ type: 'tool_use', id: 'a', name: 'run', input: { program: `// ${n.toString()}\n${'x'.repeat(900)}` } }] }, { by: 'desk', said: [], replies: [{ id: 'a', isError: false, said: [{ is: 'words', text: `view ${n.toString()}` }, { is: 'picture', pixels: view(n + 1) }] }] }]).flat()];
