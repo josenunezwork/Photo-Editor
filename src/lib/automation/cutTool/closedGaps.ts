@@ -21,8 +21,12 @@ const HELD = 0.15;
 const LEAST = 30, ASKED = 0.001, OPEN = 0.03;
 /** Of 255: what is covered less the finder saw through, and over this share of a gap that is enough; what is covered no more than this is clear. */
 const THROUGH = 200, SEEN = 0.25, CLEAR = 6;
-/** So near, as a share of the long side, a gap goes on behind a stud or a cord; in the same hue and light, unless they touch. */
-const GOES_ON = 0.03, TOUCHES = 2, SAME_LIGHT = 0.08;
+/** So near, as a share of the long side, a gap goes on behind a stud or a cord, in the same hue and light. What touches it may lie in deeper shade; still darker and never seen through it is the thing: a dark ring round its own clear hole. */
+const GOES_ON = 0.03, TOUCHES = 2, SAME_LIGHT = 0.08, SHADE = 0.25, SEEN_AT_ALL = 0.1;
+/** Of 255: with no more cover than this it is as good as clear; along so much of its rim beside that, and nowhere deeper than its own rim, it is the soft line of a hole and no gap. */
+const FAINT = 64, BESIDE_CLEAR = 0.25;
+/** In a deeper shade than this gray print and gray yarn look just the same: there no gap is begun and none asked about. */
+const SURE_LIGHT = 0.75;
 /** What lies behind a thin part of the thing, along so much of its rim, and how thin, as a share of the long side: print lies farther inside. */
 const THIN = 0.3, BEHIND = 0.08;
 
@@ -31,9 +35,9 @@ export interface ClosedGaps { /** The ground, and to be cleared, all gaps togeth
 
 /** `cover` is as large as `photo`, a copy of at most about a thousand pixels. */
 export function closedGaps(photo: Pixels, cover: Uint8Array): ClosedGaps {
-  const { height, width } = photo, all = pixelsIn(runsOf(cover, width, height, 128)), near = Math.max(width, height) * GOES_ON, { places: found, widened } = groundInside(photo, cover), places = found.filter(({ edged, level }) => edged >= EDGED && level <= GLOSS), open = places.filter(({ hue, seen }) => hue <= SAME_HUE && seen >= SEEN), rest = places.filter((one) => !open.includes(one));
-  for (const one of open) for (const other of [...rest]) { const far = apart(one.cells, other.cells, width, near); if (far <= TOUCHES || (far <= near && other.hue <= SAME_HUE && Math.abs(one.level - other.level) <= SAME_LIGHT)) { rest.splice(rest.indexOf(other), 1); open.push(other); } }
-  return { open: widened(open.filter(({ held }) => held > HELD).flatMap(({ cells }) => cells)), unclear: rest.filter(({ cells, edged, hue, thin }) => hue <= ASKED_HUE && cells.length >= all * ASKED && edged >= EDGED_SOLID && thin >= THIN).map(({ cells }) => cells) };
+  const { height, width } = photo, all = pixelsIn(runsOf(cover, width, height, 128)), near = Math.max(width, height) * GOES_ON, { places: found, widened } = groundInside(photo, cover), places = found.filter(({ edged, level }) => edged >= EDGED && level <= GLOSS), open = places.filter(({ hue, level, seen }) => hue <= SAME_HUE && level >= SURE_LIGHT && seen >= SEEN), rest = places.filter((one) => !open.includes(one));
+  for (const one of open) for (const other of [...rest]) { const far = apart(one.cells, other.cells, width, near); const darker = Math.abs(one.level - other.level); if ((far <= TOUCHES && (darker <= SHADE || other.seen >= SEEN_AT_ALL)) || (far <= near && other.hue <= SAME_HUE && darker <= SAME_LIGHT)) { rest.splice(rest.indexOf(other), 1); open.push(other); } }
+  return { open: widened(open.filter(({ held }) => held > HELD).flatMap(({ cells }) => cells)), unclear: rest.filter(({ cells, edged, hue, level, thin }) => hue <= ASKED_HUE && level >= SURE_LIGHT && cells.length >= all * ASKED && edged >= EDGED_SOLID && thin >= THIN).map(({ cells }) => cells) };
 }
 
 /** The least way between two places, or more than `most`. */
@@ -78,20 +82,22 @@ function groundInside({ data, height, width }: Pixels, cover: Uint8Array): { rea
   function beside(p: number): number[] { const x = p % width; return [...(x > 0 ? [p - 1] : []), ...(x < width - 1 ? [p + 1] : []), ...(p >= width ? [p - width] : []), ...(p < many - width ? [p + width] : [])]; }
   function placeOf(cells: readonly number[], mine: ReadonlySet<number>): Place | null {
     const reach = Math.round(Math.max(width, height) * BEHIND), off = [0, 0, 0];
-    let rim = 0, edged = 0, thin = 0, open = 0, seen = 0, held = 0, level = 0;
+    let rim = 0, edged = 0, thin = 0, open = 0, seen = 0, held = 0, level = 0, clear = 0, deep = 0;
     for (const p of cells) {
-      const x = p % width, y = (p - x) / width, ground = grounds[squareOf(p)]!, its = levelOf(p, ground);
+      const x = p % width, y = (p - x) / width, ground = grounds[squareOf(p)]!, its = levelOf(p, ground), before = rim;
       level += its; if (cover[p]! < THROUGH) seen += 1; if (cover[p]! > CLEAR) held += 1;
       ground.forEach((value, c) => { off[c]! += data[p * 4 + c]! - value * its; });
       for (const [by, most] of [[-1, x], [1, width - 1 - x], [-width, y], [width, height - 1 - y]] as const) if (!mine.has(p + by)) {
         rim += 1;
         if (most === 0 || isOut[p + by]) { open += 1; continue; }
+        if (cover[p + by]! <= FAINT) clear += 1;
         for (let k = 1; k <= Math.min(4, most); k += 1) if (step(p, p + by * k) >= SHARP) { edged += 1; break; }
         for (let k = 1; k <= Math.min(reach, most); k += 1) if (isOut[p + by * k]) { thin += 1; break; }
       }
+      if (rim === before) deep += 1;
     }
     const all = cells.length;
-    return open > rim * OPEN ? null : { cells, seen: seen / all, held: held / all, level: level / all, hue: Math.max(...off.map((value) => Math.abs(value / all))), edged: edged / rim, thin: thin / rim };
+    return open > rim * OPEN || (!deep && clear > rim * BESIDE_CLEAR) ? null : { cells, seen: seen / all, held: held / all, level: level / all, hue: Math.max(...off.map((value) => Math.abs(value / all))), edged: edged / rim, thin: thin / rim };
   }
 }
 

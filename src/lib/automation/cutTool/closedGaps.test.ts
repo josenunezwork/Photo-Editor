@@ -40,6 +40,12 @@ it('leaves the line of a gap alone that is clear already', () => {
   expect(closedGaps(bag, covers((x, y) => (isThing(x, y) ? 255 : 0))).open).toEqual([]);
 });
 
+it('takes neither a gray thing round its own clear hole for the shade of a white ground, nor the soft line of that hole for a gap', () => {
+  const RING = [40, 40, 160, 160], HOLE = [60, 60, 140, 140], WHITE = [250, 250, 250], isRim = (x: number, y: number): boolean => isIn(x, y, HOLE) && !isIn(x, y, [61, 61, 139, 139]);
+  const ring = drawn((x, y) => (isRim(x, y) ? [200, 200, 200] : isIn(x, y, HOLE) || !isIn(x, y, RING) ? WHITE : isIn(x, y, [50, 50, 150, 150]) ? [155, 155, 155] : [70, 70, 70]));
+  expect(closedGaps(ring, covers((x, y) => (isRim(x, y) ? 120 : isIn(x, y, HOLE) || !isIn(x, y, RING) ? 0 : 255)))).toEqual({ open: [], unclear: [] });
+});
+
 it('makes a bare arm solid that the finder was not quite sure of, but not a pane that shows the ground', () => {
   const ARM = [90, 40, 110, 160], SKIN = [150, 110, 85], cover = covers((x, y) => (isIn(x, y, ARM) ? 228 : 0)), arm = drawn((x, y) => (isIn(x, y, ARM) ? SKIN : GROUND));
   const made = firmed(arm, cover, 1024);
