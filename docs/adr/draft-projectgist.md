@@ -30,8 +30,8 @@ looked at twice. Nothing is kept in the project before the person presses Keep.
 **What code cannot see is looked at by the large model, two pairs to a question.** With 24 pairs and 14 planted faults it found 13, the small one 9 to
 11; code found 11 and together with the large one all 14.
 
-**What cannot be told small is looked at once more, large,** before anything is mended: a wrong "I cannot tell" had cost up to 22 cents at the desk for a
-photo that was right.
+**What cannot be told small is looked at once more, large,** before anything is mended: "I cannot tell" had gone to the desk at once, for up to
+22 cents. The larger look costs half a cent.
 
 **A single photo that comes back gets 12 cents and four minutes,** not 30 cents and eight. What is not better by then is named to the person. Its
 later turns were dear and seldom helped.

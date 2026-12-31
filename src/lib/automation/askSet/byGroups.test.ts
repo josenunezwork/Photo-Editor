@@ -73,6 +73,15 @@ describe('a set worked out group by group', () => {
     expect([asked.length, ran.length]).toEqual(count);
   });
 
+  it('looks at the set anew where the plan that was kept is damaged', async () => {
+    const { asked, hands, ran } = shop();
+    await go(hands);
+    const get = hands.program.get, count = [asked.length, ran.length], end = await go({ ...hands, program: { ...hands.program, get: async (key) => { const one = await get(key); return one && { ...one, program: one.program.slice(0, 40) }; } } });
+    expect(states(end.rows)).toEqual(names.map(() => 'good'));
+    // The look and both lines once more; the same lines give the same programs, so nothing is made or looked at twice.
+    expect([asked.length, ran.length]).toEqual([count[0]! + 3, count[1]]);
+  });
+
   it('tells the line once where many of a group are wrong, and runs it over these alone', async () => {
     const back = ['4.jpg', '5.jpg', '6.jpg'], { asked, hands, ran, talk } = shop({ wrong: (name, program) => (back.includes(name) && !program.includes(BETTER) ? 'the stand is still there' : '') }), end = await go(hands);
     expect(states(end.rows)).toEqual(names.map(() => 'good'));

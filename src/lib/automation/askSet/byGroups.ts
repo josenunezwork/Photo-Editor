@@ -59,6 +59,14 @@ export interface GroupKit {
   readonly onPlanned: (tried: readonly string[]) => void;
 }
 
+/** A plan that was kept; null where there is none, or none that can be read any more: then the set is looked at anew, and only that is paid again. */
+function planIn(kept: string | null, names: readonly string[]): Plan | null {
+  try {
+    const plan = JSON.parse(kept ?? 'null') as Plan | null, groups = plan?.seen.groups ?? [];
+    return plan && groups.length && plan.lines.length === groups.length && plan.trials.length === groups.length && groups.every(({ photos }) => photos.every((name) => names.includes(name) && plan.owns[name])) ? plan : null;
+  } catch { return null; }
+}
+
 /** What of a photo the wish changes, so that code holds only the rest against it. */
 const howOf = ({ matters }: Seen): Parameters<typeof heldAgainst>[4] => ({ hasNewGround: matters.includes('ground'), isMoved: matters.includes('size') || matters.includes('writing'), keepsColor: !matters.includes('color') && !matters.includes('light'), keepsRest: !matters.some((one) => one !== 'color') });
 
@@ -92,7 +100,7 @@ export async function byGroups(kit: GroupKit): Promise<ForAll & { readonly tried
     await kit.plan.put(JSON.stringify({ ...plan, lines }));
     return { ...plan, lines };
   };
-  const begun = await kit.plan.get(), plan = begun === null ? await planned() : JSON.parse(begun) as Plan;
+  const plan = planIn(await kit.plan.get(), names) ?? await planned();
   if (!plan) return null;
   const { lines, owns, seen, trials } = plan, how = howOf(seen), held = new Map<string, Held>(), setOf = (line: string, group: Seen['groups'][number]) => (name: string): ForAll => ({ program: forPhoto(line, owns[name]!), note: `${group.work}${seen.same ? ` Alike on all: ${seen.same}` : ''}` });
   kit.onPlanned([...new Set(trials.flatMap(({ hardest, middle }, n) => (lines[n] === null ? [] : [middle, hardest])))]);
