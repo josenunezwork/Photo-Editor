@@ -561,17 +561,23 @@ const CELLS = 64;
 function threeColors(picture: Picture, colors: readonly unknown[] | { readonly colors?: readonly unknown[] }): Picture {
   const { data, height, left, top, width } = checkedPicture(picture), list = Array.isArray(colors) ? colors as readonly unknown[] : optionsIn(colors as { colors?: readonly unknown[] }, 'threeColors(picture, {colors})').colors;
   if (!Array.isArray(list) || list.length < 2 || list.length > 256) throw new Error(`threeColors(picture, colors) needs a list of 2 to 256 colors, like ['#1d3557', '#e63946', '#f1faee'], not ${shown(list)}.`);
-  const inks = list.map((one) => anyColor(one, 'each of colors')), seen = inks.map(([r, g, b]) => oklabOf(SRGB8_TO_LINEAR[r]!, SRGB8_TO_LINEAR[g]!, SRGB8_TO_LINEAR[b]!)), nearest = new Uint8Array(CELLS ** 3), out = data.slice();
-  for (let cell = 0; cell < nearest.length; cell += 1) {
-    const [l, a, b] = oklabOf(SRGB8_TO_LINEAR[(cell >> 12) * 4 + 2]!, SRGB8_TO_LINEAR[(cell >> 6 & 63) * 4 + 2]!, SRGB8_TO_LINEAR[(cell & 63) * 4 + 2]!);
-    let best = Infinity;
-    for (let n = 0; n < seen.length; n += 1) { const far = (seen[n]![0] - l) ** 2 + (seen[n]![1] - a) ** 2 + (seen[n]![2] - b) ** 2; if (far < best) { best = far; nearest[cell] = n; } }
-  }
-  // An ink itself stays that ink, also where another one lies in the same cell.
-  for (let n = inks.length - 1; n >= 0; n -= 1) nearest[(inks[n]![0] >> 2) << 12 | (inks[n]![1] >> 2) << 6 | inks[n]![2] >> 2] = n;
+  const inks = list.map((one) => anyColor(one, 'each of colors')), seen = inks.map(([r, g, b]) => oklabOf(SRGB8_TO_LINEAR[r]!, SRGB8_TO_LINEAR[g]!, SRGB8_TO_LINEAR[b]!)), nearest = new Int16Array(CELLS ** 3), out = data.slice();
+  const nearestTo = (r: number, g: number, b: number): number => {
+    const [l, a, blue] = oklabOf(SRGB8_TO_LINEAR[r]!, SRGB8_TO_LINEAR[g]!, SRGB8_TO_LINEAR[b]!);
+    let best = Infinity, ink = 0;
+    for (let n = 0; n < seen.length; n += 1) { const far = (seen[n]![0] - l) ** 2 + (seen[n]![1] - a) ** 2 + (seen[n]![2] - blue) ** 2; if (far < best) { best = far; ink = n; } }
+    return ink;
+  };
+  for (let cell = 0; cell < nearest.length; cell += 1) nearest[cell] = nearestTo((cell >> 12) * 4 + 2, (cell >> 6 & 63) * 4 + 2, (cell & 63) * 4 + 2);
+  // An ink itself stays that ink; where another one lies in the same cell, each color there is asked by itself.
+  const own = new Map<number, string>();
+  inks.forEach((ink, n) => {
+    const cell = (ink[0] >> 2) << 12 | (ink[1] >> 2) << 6 | ink[2] >> 2, name = ink.slice(0, 3).join(), other = own.get(cell);
+    if (other === undefined) { own.set(cell, name); nearest[cell] = n; } else if (other !== name) nearest[cell] = -1;
+  });
   for (let at = 0; at < out.length; at += 4) {
     if (!out[at + 3]) continue;
-    const ink = inks[nearest[(out[at]! >> 2) << 12 | (out[at + 1]! >> 2) << 6 | out[at + 2]! >> 2]!]!;
+    const r = out[at]!, g = out[at + 1]!, b = out[at + 2]!, found = nearest[(r >> 2) << 12 | (g >> 2) << 6 | b >> 2]!, ink = inks[found < 0 ? nearestTo(r, g, b) : found]!;
     out[at] = ink[0]; out[at + 1] = ink[1]; out[at + 2] = ink[2];
   }
   return { width, height, left, top, data: out };

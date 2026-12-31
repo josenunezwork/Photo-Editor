@@ -228,6 +228,7 @@ describe('marks, light and few colors', () => {
     const inks = ['#ff0000', '#000000', '#ffffff'], given = pic(4, 1, [[250, 10, 10, 255], [20, 20, 30, 128], [230, 240, 235, 255], [9, 9, 9, 0]]);
     expect(pixelsOf(LOOKS.threeColors(given, inks))).toEqual([[255, 0, 0, 255], [0, 0, 0, 128], [255, 255, 255, 255], [9, 9, 9, 0]]);
     expect(pixelsOf(LOOKS.threeColors(pic(1, 1, [[10, 20, 200, 255]]), { colors: ['#f00', [0, 0, 255]] }))).toEqual([[0, 0, 255, 255]]);
+    expect(pixelsOf(LOOKS.threeColors(pic(2, 1, [[241, 250, 238, 255], [240, 248, 236, 255]]), ['#f1faee', '#f0f8ec']))).toEqual([[241, 250, 238, 255], [240, 248, 236, 255]]);
     expect(() => LOOKS.threeColors(given, ['#ff0000'])).toThrow("threeColors(picture, colors) needs a list of 2 to 256 colors, like ['#1d3557', '#e63946', '#f1faee'], not ['#ff0000'].");
   });
   it('strews dots where a picture is dark and none where it is white', () => {
