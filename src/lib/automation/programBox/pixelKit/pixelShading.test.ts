@@ -34,10 +34,12 @@ describe('shadingOf', () => {
     expect(light).toBeInstanceOf(Mask);
     expect(new Set(light.data)).toEqual(new Set([128]));
   });
-  it('follows the folds of a cloth and not its grain: each step of it is the same share of light', () => {
+  it('follows the folds of a cloth and not its grain: each step of it is the same share of light, and its lit side is 128', () => {
     const light = SHADING.shadingOf(plain).data, shares = Array.from(light, (one, p) => one / fold(p % WIDE, Math.floor(p / WIDE))), usual = shares.reduce((sum, one) => sum + one, 0) / shares.length;
     expect(spread(shares) / usual).toBeLessThan(0.012);
-    expect(Math.abs(light.reduce((sum, one) => sum + one, 0) / light.length - 128)).toBeLessThan(1);
+    // The folds leave 0.44 of the light at their deepest: 56 of 128.
+    expect(Math.abs(usual - 128)).toBeLessThan(4);
+    expect(Math.abs(Math.min(...light) - 56)).toBeLessThan(4);
   });
   it('takes a thin crease for light, as it does a wide fold', () => {
     const isCrease = (x: number, y: number): boolean => Math.abs((x + y) % 60 - 30) < 2, next = throws(5), creased = painted(WIDE, HIGH, (x, y) => { const light = fold(x, y) * (isCrease(x, y) ? 0.75 : 1), grain = next() * 3; return [190 * light + grain, 70 * light + grain, 60 * light + grain]; });
@@ -58,8 +60,8 @@ describe('shadingOf', () => {
     const light = SHADING.shadingOf(plain, [40, 30, 120, 90]).data, inside = Array.from(light).filter((_, p) => p % WIDE >= 40 && p % WIDE < 120 && Math.floor(p / WIDE) >= 30 && Math.floor(p / WIDE) < 90);
     expect(light[0]).toBe(128);
     expect(light[35 * WIDE + 39]).toBe(128);
-    expect(inside.filter((one) => one !== 128).length).toBeGreaterThan(inside.length * 0.9);
-    expect(Math.abs(inside.reduce((sum, one) => sum + one, 0) / inside.length - 128)).toBeLessThan(1);
+    expect(inside.filter((one) => one < 128).length).toBeGreaterThan(inside.length * 0.9);
+    expect(Math.abs(Math.max(...inside) - 128)).toBeLessThan(5);
   });
   it('reads a surface of more than 1536 pixels on a smaller copy, and still tells its folds and gives the picture back', () => {
     const wide = 1600, high = 1540, data = new Uint8ClampedArray(wide * high * 4), next = throws(7), light = (x: number, y: number): number => fold(x / 10, y / 10);
@@ -82,11 +84,11 @@ describe('flatColor', () => {
   it('leaves a surface in one light as it is', () => {
     expect(SHADING.flatColor(flat).data).toEqual(flat.data);
   });
-  it('takes the folds out of a cloth: what is left is its color with its grain', () => {
+  it('takes the folds out of a cloth: what is left is its own color, as on its lit side, with its grain', () => {
     const even = SHADING.flatColor(plain);
     expect(spread(reds(plain))).toBeGreaterThan(20);
-    expect(spread(reds(even))).toBeLessThan(2.5);
-    expect(Math.abs(reds(even).reduce((sum, one) => sum + one, 0) / (WIDE * HIGH) - reds(plain).reduce((sum, one) => sum + one, 0) / (WIDE * HIGH))).toBeLessThan(4);
+    expect(spread(reds(even))).toBeLessThan(3);
+    expect(Math.abs(reds(even).reduce((sum, one) => sum + one, 0) / (WIDE * HIGH) - 190)).toBeLessThan(6);
   });
   it('changes nothing beside its mask', () => {
     const even = SHADING.flatColor(plain, [40, 30, 120, 90]), isBeside = (at: number): boolean => { const p = at >> 2, x = p % WIDE, y = Math.floor(p / WIDE); return x < 40 || x >= 120 || y < 30 || y >= 90; };
@@ -113,9 +115,10 @@ describe('relit', () => {
     for (const picture of [plain, cloth((x) => (x % 24 < 6 ? [120, 150, 90] : null))]) expect(farthest(SHADING.relit(SHADING.flatColor(picture), SHADING.shadingOf(picture)), picture)).toBeLessThanOrEqual(1);
     expect(farthest(SHADING.relit(SHADING.flatColor(plain, [40, 30, 120, 90]), SHADING.shadingOf(plain, [40, 30, 120, 90])), plain)).toBeLessThanOrEqual(1);
   });
-  it('lays the folds of one cloth on another', () => {
-    const light = SHADING.shadingOf(plain), dressed = SHADING.relit(painted(WIDE, HIGH, () => [60, 120, 200]), light), shares = Array.from({ length: WIDE * HIGH }, (_, p) => dressed.data[p * 4 + 1]! / fold(p % WIDE, Math.floor(p / WIDE)));
+  it('lays the folds of one cloth on another, which is nowhere lighter than itself but in a gleam', () => {
+    const light = SHADING.shadingOf(plain), dressed = SHADING.relit(painted(WIDE, HIGH, () => [60, 120, 240]), light), shares = Array.from({ length: WIDE * HIGH }, (_, p) => dressed.data[p * 4 + 1]! / fold(p % WIDE, Math.floor(p / WIDE)));
     expect(spread(shares) / (shares.reduce((sum, one) => sum + one, 0) / shares.length)).toBeLessThan(0.015);
+    expect(Math.max(...Array.from({ length: WIDE * HIGH }, (_, p) => dressed.data[p * 4 + 2]!))).toBeLessThan(252);
   });
   it('refuses a shading of another size, and a picture where a shading is meant', () => {
     expect(() => SHADING.relit(flat, SHADING.shadingOf(plain))).toThrow('relit(colorPicture, shading): the color picture is 16 by 16 pixels and the shading 160 by 120 pixels. They must be of one size: bring the color picture to the size of the shading first.');
