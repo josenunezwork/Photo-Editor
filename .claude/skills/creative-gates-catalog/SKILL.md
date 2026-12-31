@@ -76,7 +76,7 @@ For each card and size you get a `.psd` whose words can still be changed, and a 
 
 Each row that got no card is named with why.
 
-- **"nobody has accepted it"**: the photo is to look at. Only a person can let it in: start `npm run ask -- review --out out/set` in the background, give them the address, and type the `cards` command again when they are done. Never answer for them, and never change a record or a list to get round it.
+- **"nobody has accepted it"**: the photo is to look at. The reason in the row is a measure of the code and often a false alarm, most of all "only a part was found". Open the photo and tell the person what you see, not what the row says. Only a person can let it in: start `npm run ask -- review --out out/set` in the background, give them the address, and type the `cards` command again when they are done. Never answer for them, and never change a record or a list to get round it.
 - **"is not in this run"**: the name in the list fits no photo. Tell the person.
 - **"too long for its place"**: at 60 to 80 % of the size a card is made and is to look at; below that none is made in that size. Give the title more room in the card file, or ask the person for a shorter one.
 
