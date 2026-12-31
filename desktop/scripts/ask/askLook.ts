@@ -8,12 +8,15 @@ import { join, resolve } from 'node:path';
 import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import { foundFirst } from '@/lib/automation/askRoad/foundFirst';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
+import { measurePhoto } from '@/lib/automation/lineRecipe/runLineRecipe';
+import { factsOfGist } from '@/lib/automation/programBox/kit/photoSet';
+import type { Front } from '@/lib/automation/programBox/programBox';
 import { gistOf } from '@/lib/automation/projectGist/facts';
 import { ownOf } from '@/lib/automation/projectGist/line';
 import { freeName } from '@/lib/automation/programBox/fileNames';
 
 import { saveHandImage } from '../../../scripts/hand/io';
-import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
+import { MOST_PHOTOS, openOut, photosIn, type Given } from './askFiles';
 import type { Counts, Hands } from './askHands';
 import { findKeepable } from './askKeepable';
 import { HIDDEN, printOf } from './askRecord';
@@ -21,11 +24,32 @@ import { readPhotos } from './askRun';
 import { Sentence, type Asked } from './askWords';
 
 interface LookFile { readonly is: 'creative-gates-look'; readonly version: 1; readonly name: string; readonly print: string; readonly front: number; readonly seen: { readonly file: string; readonly width: number; readonly height: number }; readonly found: { readonly file: string; readonly told: string } | null; readonly own: object; readonly measured: object }
-const TOO_MANY = 'A writer is shown so many at once. Put fewer into a folder, then look at the others after them.';
 const stem = (name: string): string => name.replace(/\.[^.]*$/u, '');
 
+const TABLE = 'photos.csv', COLUMNS = ['name', 'width', 'height', 'fills', 'foot', 'ground', 'kind', 'light'] as const;
+type Measured = Readonly<Record<(typeof COLUMNS)[number], string | number>>;
+const cell = (value: string | number): string => (typeof value === 'string' && /[",\n]/u.test(value) ? `"${value.replaceAll('"', '""')}"` : String(value));
+/** What code measures of each photo of a larger folder, a row each: a writer is shown a few pictures at once, and a table of any number. */
+async function tellTable({ folder, names }: Given, out: string, front: Front, { macTools, signal, told }: Hands): Promise<void> {
+  const tools = macTools(join(out, HIDDEN, 'cuts')), rows: Measured[] = [];
+  try {
+    for (const name of names) {
+      signal.throwIfAborted();
+      let pixels: Pixels;
+      try { pixels = readPhotos({ folder, names: [name], left: [] }).get(name)!; } catch (error) { if (!(error instanceof Sentence)) throw error; told.say(error.message); continue; }
+      const { gist } = await measurePhoto({ name, pixels }, { ports: tools, signal }), { fills, foot, ground, kind } = factsOfGist(gist, gist.ground?.color ?? [255, 255, 255], front);
+      rows.push({ name, width: gist.width, height: gist.height, fills: fills ?? '', foot: foot ?? '', ground: gist.ground ? ground ?? '' : '', kind, light: Math.round(gist.light) });
+    }
+  } finally { tools.close(); }
+  const text = `${[COLUMNS.join(','), ...rows.map((row) => COLUMNS.map((column) => cell(row[column])).join(','))].join('\n')}\n`, isThere = existsSync(join(out, TABLE)) && readFileSync(join(out, TABLE), 'utf8') === text, file = isThere ? TABLE : freeName(TABLE, (taken) => existsSync(join(out, taken)));
+  if (!isThere) writeFileSync(join(out, file), text, { flag: 'wx' });
+  for (const row of rows) told.row({ is: 'measured', ...row });
+  told.say(`${names.length.toString()} photos, measured in ${join(out, file)}:\n${text}“fills” is the share of the picture that the thing takes, “foot” how far down it stands, “light” goes from 0 to 255. The first ${MOST_PHOTOS.toString()} are shown as a writer sees them:`);
+}
+
 export async function askLook({ front, given: path, outDir }: Extract<Asked, { is: 'look' }>, hands: Hands): Promise<Counts> {
-  const { here, signal, told } = hands, given = photosIn(resolve(here, path), MOST_PHOTOS, TOO_MANY), out = openOut(resolve(here, outDir), given);
+  const { here, signal, told } = hands, all = photosIn(resolve(here, path), Infinity), given: Given = { ...all, names: all.names.slice(0, MOST_PHOTOS) }, out = openOut(resolve(here, outDir), all), isFolder = all.names.length > MOST_PHOTOS;
+  if (isFolder) await tellTable(all, out, front, hands);
   // Its files are called after the photo without its ending, or with it where two photos differ in nothing else.
   const base = (name: string): string => (given.names.filter((other) => stem(other) === stem(name)).length > 1 ? name : stem(name));
   const prints = new Map(given.names.map((name) => [name, printOf(join(given.folder, name))])), fileOf = (name: string): string => join(out, `${base(name)}.look.json`);
@@ -64,6 +88,6 @@ export async function askLook({ front, given: path, outDir }: Extract<Asked, { i
     if (tools.lacksCutter()) told.say('The model that cuts things out is not on this Mac, so things are found by the edges and colors of the photo alone, and less was measured.');
   }
   for (const name of given.names) { const one = before(name); if (one) tell(one, fileOf(name)); }
-  told.row({ is: 'sum', word: 'look', photos: given.names.length, out });
-  return { good: given.names.length, check: 0, left: 0 };
+  told.row({ is: 'sum', word: 'look', photos: all.names.length, out });
+  return { good: all.names.length, check: 0, left: 0 };
 }

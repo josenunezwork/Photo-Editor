@@ -238,3 +238,26 @@ it('a mend says the most it may cost, is held to what was typed, keeps what was 
   await askMend({ ...MEND, yes: true, mostUsd: 5, only: ['jar.jpg'] }, doubting);
   expect([asked.mends, mostOf.at(-1), runOf(here, 'out/white').sum]).toMatchObject([['more-1.jpg', 'jar.jpg'], 0.12, { good: 3, check: 0 }]);
 });
+
+it('a dry run names the photos that would be left, and writes, cuts and counts nothing', async () => {
+  const { asked, hands, here, rows, said: told } = fresh({ photos: 3 }), one = recipeOn(), [own] = one.on, before = stateOf(here);
+  keepIn(here, { ...one, name: 'others', on: [{ ...own!, ground: own!.ground && { ...own!.ground, kind: 'busy' }, facts: null, thing: null }] });
+  const kept = stateOf(join(here, 'shop'));
+  await askRunRecipe({ ...RUN, name: 'others', dryRun: true }, hands);
+  expect([told.filter((line) => /^Would be left: .*not like the photos/u.test(line)).length, told.at(-1), rows.at(-1)]).toMatchObject([3, expect.stringMatching(/^0 of 3 photos would go through others/u), { unlike: ['jar.jpg', 'more-1.jpg', 'mug.jpg'], isDryRun: true }]);
+  told.length = 0;
+  await askRunRecipe({ ...RUN, dryRun: true }, hands);
+  expect(told.at(-1)).toMatch(/^3 photos would go through white-4x5/u);
+  expect([asked.boxes, asked.programs, stateOf(join(here, 'shop')), stateOf(here).length]).toEqual([0, 0, kept, before.length + 1]);
+});
+
+it('looks over a folder of any size: a row of numbers for each photo, the first few as a writer sees them, and nothing twice', async () => {
+  const { hands, here } = fresh({ photos: 10 }), look = { is: 'look', front: 4, given: 'photos', outDir: 'views', json: false } as const;
+  expect(await askLook(look, hands)).toMatchObject({ good: 10 });
+  const [head, ...rows] = readFileSync(join(here, 'views/photos.csv'), 'utf8').trim().split('\n');
+  expect([head, rows.length, rows.every((row) => /^[\w.-]+\.jpg,240,180,0\.\d+,0\.\d+,#[0-9a-f]{6},plain,\d+$/u.test(row))]).toEqual(['name,width,height,fills,foot,ground,kind,light', 10, true]);
+  expect(readdirSync(join(here, 'views')).filter((name) => name.endsWith('.seen.jpg'))).toHaveLength(8);
+  const views = stateOf(join(here, 'views'));
+  await askLook(look, hands);
+  expect(stateOf(join(here, 'views'))).toEqual(views);
+});

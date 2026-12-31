@@ -11,7 +11,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { plainlyNot } from '@/lib/automation/askRoad/plainlyNot';
 import { kindOf, type LineRecipe } from '@/lib/automation/lineRecipe/lineRecipe';
 import { countOnShelf } from '@/lib/automation/lineRecipe/recipeShelf';
-import { amongRun, measurePhoto, RECIPE_RUN_SAYS, runLineRecipe, usualOf, whyNotAlone, type RecipeHands, type RecipeRow } from '@/lib/automation/lineRecipe/runLineRecipe';
+import { amongRun, measurePhoto, RECIPE_RUN_SAYS, runLineRecipe, usualOf, whyNotAlone, whyUnlike, type RecipeHands, type RecipeRow } from '@/lib/automation/lineRecipe/runLineRecipe';
 import { knobsFromText, type Knobs } from '@/lib/automation/programBox/lineRecipeRules';
 import type { Front, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { parseImageDisplayDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
@@ -80,6 +80,19 @@ export async function runOverPhotos({ by, isProof = false, knobs, recipe }: Over
     return ran;
   } finally { rmSync(desk, { recursive: true, force: true }); }
 }
+/** The photos of a folder that a recipe would leave, as code measures them now: nothing is cut out, made or kept. */
+async function unlikeIn({ folder, names }: Given, recipe: LineRecipe, { macTools, signal }: Hands): Promise<{ readonly name: string; readonly why: string }[]> {
+  const desk = mkdtempSync(join(tmpdir(), 'ask-dry-')), tools = macTools(desk), out: { name: string; why: string }[] = [];
+  try {
+    for (const name of names) {
+      if (signal.aborted) break;
+      let why: string | null;
+      try { why = whyUnlike((await measurePhoto({ name, pixels: readPhotos({ folder, names: [name], left: [] }).get(name)! }, { ports: tools, signal })).gist, recipe); } catch (error) { if (signal.aborted) break; if (!(error instanceof Sentence)) throw error; why = error.message; }
+      if (why) out.push({ name, why });
+    }
+    return out;
+  } finally { tools.close(); rmSync(desk, { recursive: true, force: true }); }
+}
 /** How many of them were like what the recipe was made on: the others did not run. */
 export const likeText = (ran: readonly RecipeRow[]): string => { const unlike = ran.filter((row) => !row.ran).length; return unlike ? `${countNoun(ran.length, 'photo')}: ${(ran.length - unlike).toString()} ${ran.length - unlike === 1 ? 'is' : 'are'} like what it was made on; ${unlike.toString()} ${unlike === 1 ? 'is' : 'are'} not, and ${unlike === 1 ? 'is' : 'are'} left.` : ''; };
 
@@ -90,8 +103,11 @@ export async function askRunRecipe(asked: Extract<Asked, { is: 'run' }>, hands: 
   const given = photosIn(resolve(here, asked.given), Infinity), { folder, names } = given;
   told.say(RECIPE_RUN_SAYS);
   if (asked.dryRun) {
-    told.say(`${countNoun(names.length, 'photo')} would go through ${recipe.name}${Object.keys(knobs).length ? ` with ${knobsText(knobs)}` : ''}, each by itself. Nothing was written.`);
-    told.row({ is: 'sum', word: 'run', recipe: recipe.name, knobs, photos: names.length, isDryRun: true });
+    const unlike = await unlikeIn(given, recipe, hands), runs = names.length - unlike.length;
+    for (const { name, why } of unlike) { told.say(`Would be left: ${name}. ${why}`); told.row({ is: 'unlike', name, why }); }
+    if (signal.aborted) throw new Sentence('Stopped. Nothing was written.');
+    told.say(`${runs === names.length ? '' : `${runs.toString()} of `}${countNoun(names.length, 'photo')} would go through ${recipe.name}${Object.keys(knobs).length ? ` with ${knobsText(knobs)}` : ''}, each by itself. Nothing was written.`);
+    told.row({ is: 'sum', word: 'run', recipe: recipe.name, knobs, photos: names.length, unlike: unlike.map(({ name }) => name), isDryRun: true });
     return { good: 0, check: 0, left: 0 };
   }
   const out = openOut(resolve(here, asked.out), given), record = await openRecord(out, folder, names, { word: 'run', what: recipe.name, program: recipe.program, knobs, front: recipe.front }, 'code');
