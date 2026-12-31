@@ -1,5 +1,6 @@
 /** The finished pictures of a program, each beside the given photo it still is: what the one who looks at them is handed. */
 import type { Pixels } from '@/lib/automation/askChain/types';
+import { asItLies, liesIn, type Lies } from '@/lib/automation/askLook/lies';
 import type { Finished } from '@/lib/automation/askLook/look';
 import { partAsGiven, partOf, type PartOf } from '@/lib/automation/askLook/partOf';
 import { turnedFrom } from '@/lib/automation/askLook/turned';
@@ -7,6 +8,7 @@ import { sheetOf, smaller } from '@/lib/automation/programBox/kit/sheet';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { CAREFUL, signsOf } from '@/lib/automation/programBox/seenWords';
+import { isHere } from '@/lib/automation/programBox/kit/lineWays';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { cropSaid, lostIn, lostOf, type Lost } from './cropTold';
@@ -65,28 +67,39 @@ export function tooSmall({ height, width }: Pixels, given: readonly Pixels[], wi
 export const standingIn = (printed: string, name: string): string[] => signsOf(printed).flatMap((sign) => { const start = `${CAREFUL}in ${name} `; return sign.startsWith(start) ? [sign.slice(start.length)] : []; });
 
 type Shown = Extract<ProgramBoxOutcome['results'][number], { kind: 'picture' }>;
+const stemOf = (name: string): string => name.replace(/\.[^.]*$/u, ''), /** As the kit names what it saves of a photo. */ savedStem = (name: string): string => stemOf(name).replace(/-new(?:-\d+)?$/u, '');
+/** Of more photos than these each picture is only looked for in the one it is named after. */
+const MOST_SOUGHT = 4;
+/** Where the photo lies in it, when it was set elsewhere or made larger or smaller. `own`: the photo it is named after, or the only one. */
+function carriedIn(now: Pixels, given: readonly Pixels[], own: Pixels | null): { readonly was: Pixels; readonly lies: Lies } | null {
+  const found = (own ? [own] : given.length <= MOST_SOUGHT ? given : []).flatMap((was) => { const lies = liesIn(was, now); return lies ? [{ was, lies }] : []; }).sort((one, other) => other.lies.alike - one.lies.alike)[0];
+  return found && !(isHere(found.lies.way) && found.was.width === now.width && found.was.height === now.height) ? found : null;
+}
+const CARRIED = 'A program measured where the photo lies in the finished picture: what is in it was set elsewhere in the frame, or made larger or smaller. That is no fault in itself, unless they asked that it stays as it lies. Close-ups in pairs show the same part of the thing both times; an even gray in the left half is outside of the photo.';
 /** What a finished picture is held against, for the eyes. `before`: which of the given photos it comes from. */
-export interface Compared { readonly before: number | null; readonly given: Pixels | null; readonly known: string; readonly turned?: string; /** Cropped from the only photo. */ readonly part?: PartOf; /** What of its photo a crop does not show. */ readonly lost?: Lost }
+export interface Compared { readonly before: number | null; readonly given: Pixels | null; readonly known: string; readonly turned?: string; /** The photo as it lies in it (look.ts). */ readonly carried?: Pixels; /** Cropped from the only photo. */ readonly part?: PartOf; /** What of its photo a crop does not show. */ readonly lost?: Lost }
 /** The arithmetic of it: seconds on large photos, so the app has it done away from the window (overLook.ts). */
-export function compared(pictures: readonly Pick<Shown, 'bytes' | 'height' | 'laid' | 'name' | 'width'>[], given: readonly Pixels[], lists: string): Compared[] {
+export function compared(pictures: readonly Pick<Shown, 'bytes' | 'height' | 'laid' | 'name' | 'width'>[], given: readonly Pixels[], lists: string, /** Of the photos. */ names: readonly string[] = []): Compared[] {
   const sheet = given.length ? sheetOf(given.slice(0, ON_SHEET).map((one) => smaller({ ...one, left: 0, top: 0 }, EDGE)), EDGE) : null;
   return pictures.map(({ bytes, height, laid, name, width }) => {
-    const now: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, [best] = given.map((was) => ({ was, share: leftOf(was, now) })).sort((a, b) => b.share - a.share);
+    const now: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, namesakes = given.filter((_, n) => names[n] !== undefined && savedStem(names[n]) === savedStem(name)), own = given.length === 1 ? given[0]! : namesakes.length === 1 ? namesakes[0]! : null;
+    // Three photos on the same new ground: by what is left of it a result is most like the photo that had this ground already, and that is another woman.
+    const [best] = (own ? [own] : given).map((was) => ({ was, share: leftOf(was, now) })).sort((a, b) => b.share - a.share);
     // The only photo in its own size, and nothing laid on it: it is that photo, however much its light has moved.
-    const isIt = best !== undefined && given.length === 1 && best.was.width === width && best.was.height === height && !laid?.length, turn = laid?.length ? undefined : given.flatMap((was) => { const words = turnedFrom(was, now); return words ? [{ was, words }] : []; })[0], before = turn?.was ?? (best && (isIt || best.share >= LEAST_LEFT) ? best.was : null);
+    const isIt = best !== undefined && given.length === 1 && best.was.width === width && best.was.height === height && !laid?.length, turn = laid?.length ? undefined : given.flatMap((was) => { const turned = turnedFrom(was, now); return turned ? [{ was, ...turned }] : []; })[0], still = best && (isIt || best.share >= LEAST_LEFT) ? best.was : null;
     // Cropped after it was changed: without the same part as it was given nobody sees what a step before the crop did there.
-    const found = before === null && given.length === 1 ? partOf(given[0]!, now) : null, part = found && found.alike >= SAME_PART ? found : null, was = part ? partAsGiven(given[0]!, part, now) : before;
-    const drift = was && !turn ? lightSaid(name, was, now) : '';
-    const lost = before ? null : part ? lostOf(part, given[0]!, now) : given.reduce<Lost | null>((had, one) => had ?? lostIn(one, now), null);
-    return { before: before && given.indexOf(before), given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift, cropSaid(name, lost), shadowSaid(name, turn ? null : was, now)].filter(Boolean).join('\n\n'), ...(part ? { part } : {}), ...(lost ? { lost } : {}), ...(turn ? { turned: turn.words } : {}) };
+    const found = !turn && still === null && given.length === 1 ? partOf(given[0]!, now) : null, part = found && found.alike >= SAME_PART ? found : null, moved = turn ? { was: turn.was, lies: { way: turn.way, alike: 1 } } : part ? null : carriedIn(now, given, own), before = moved ? null : still, was = part ? partAsGiven(given[0]!, part, now) : before;
+    const drift = was ? lightSaid(name, was, now) : '';
+    const lost = before || turn ? null : part ? lostOf(part, given[0]!, now) : given.reduce<Lost | null>((had, one) => had ?? lostIn(one, now), null);
+    return { before: before && given.indexOf(before), given: before && given.length === 1 ? null : sheet, known: [lists && `Their lists:\n${lists}`, drift, moved && !turn ? CARRIED : '', cropSaid(name, lost), shadowSaid(name, was, now)].filter(Boolean).join('\n\n'), ...(part ? { part } : {}), ...(lost ? { lost } : {}), ...(turn ? { turned: turn.words } : {}), ...(moved ? { carried: asItLies(moved.was, moved.lies, now) } : {}) };
   });
 }
 export type Compare = (...all: Parameters<typeof compared>) => Promise<Compared[]>;
 export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly string[], photo: (name: string) => Promise<Pixels | null>, lists: string, compare: Compare = (...all) => Promise.resolve(compared(...all))): Promise<Finished[]> {
-  const all = await Promise.all(files.map(photo)), given = all.filter((one) => one !== null), stem = (name: string): string => name.replace(/\.[^.]*$/u, ''), pictures = results.flatMap((one) => (one.kind === 'picture' && !one.packed ? [one] : [])).slice(0, MOST_LOOKED_AT);
+  const all = await Promise.all(files.map(photo)), given = all.filter((one) => one !== null), pictures = results.flatMap((one) => (one.kind === 'picture' && !one.packed ? [one] : [])).slice(0, MOST_LOOKED_AT);
   if (!pictures.length) return [];
   // Little may be left of a photo whose hand and ground went: of several it is then the one it is named after, in the same size.
-  const namesake = ({ height, name, width }: Shown): Pixels | null => { const one = all.filter((_, n) => stem(files[n]!) === stem(name)); return given.length > 1 && one.length === 1 && one[0]?.width === width && one[0].height === height ? one[0] : null; };
-  const made = (await compare(pictures, given, lists)).map(({ before, ...more }, n): Finished => { const { bytes, height, laid, name, width } = pictures[n]!; return { ...more, name, now: { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, before: before !== null ? given[before]! : more.part ? partAsGiven(given[0]!, more.part, pictures[n]!) : namesake(pictures[n]!), ...(laid ? { laid } : {}) }; });
+  const namesake = ({ height, name, width }: Shown): Pixels | null => { const one = all.filter((_, n) => stemOf(files[n]!) === stemOf(name)); return given.length > 1 && one.length === 1 && one[0]?.width === width && one[0].height === height ? one[0] : null; };
+  const made = (await compare(pictures, given, lists, files.filter((_, n) => all[n] !== null))).map(({ before, ...more }, n): Finished => { const { bytes, height, laid, name, width } = pictures[n]!; return { ...more, name, now: { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, before: before !== null ? given[before]! : more.part ? partAsGiven(given[0]!, more.part, pictures[n]!) : more.carried ? null : namesake(pictures[n]!), ...(more.carried && given.length === 1 ? { given: given[0]! } : {}), ...(laid ? { laid } : {}) }; });
   return made.length < 2 ? made : made.map((one) => ({ ...one, besides: oneOfMany(made, one.name, files.length) }));
 }

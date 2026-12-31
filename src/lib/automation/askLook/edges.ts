@@ -79,14 +79,14 @@ const OLD = { asked: { share: 0.2, count: 6 }, sure: { share: 0.3, count: 15 } }
 /** Larger pictures are searched in a smaller copy: a fault that counts is seen there, too. */
 const MOST_EDGE = 2700;
 
-const sizeOf = ({ height, width }: Pixels): number => Math.max(width, height), isPair = ({ before, now }: Finished): boolean => before !== null && before.width === now.width && before.height === now.height;
+const sizeOf = ({ height, width }: Pixels): number => Math.max(width, height), isPair = ({ before, now }: Finished): boolean => before !== null && before.width === now.width && before.height === now.height, /** What is shown beside it, place for place. */ besideOf = (one: Finished): Pixels | null => (isPair(one) ? one.before : one.carried ?? null);
 const listIn = (answer: string | null, name: string): Record<string, unknown>[] | null => {
   try { const raw: unknown = JSON.parse(answer!.slice(answer!.indexOf('{'), answer!.lastIndexOf('}') + 1)), list = isRecord(raw) ? raw[name] : null; return Array.isArray(list) && list.every(isRecord) ? list : null; } catch { return null; }
 };
 const textOf = (raw: unknown): string => (typeof raw === 'string' ? raw.trim().slice(0, 240) : ''), numberOf = (raw: unknown): number => (typeof raw === 'number' && Number.isFinite(raw) ? raw : 0);
 const KINDS: readonly unknown[] = ['rim', 'torn', 'rest', 'color', 'shadow'];
 const around = ({ before, given, now }: Finished, edge: number): Pixels[] => [before ?? given ?? now, now].map((one) => view(one, '', undefined, edge).pixels);
-const pieceOf = ({ before, now }: Finished, box: Box, edge: number): Pixels => { const is = view(now, '', box, edge).pixels; return before && before.width === now.width && before.height === now.height ? beside(view(before, '', box, edge).pixels, is) : is; };
+const pieceOf = (one: Finished, box: Box, edge: number): Pixels => { const is = view(one.now, '', box, edge).pixels, was = besideOf(one); return was ? beside(view(was, '', box, edge).pixels, is) : is; };
 /** Around a middle, inside of the picture. */
 function square({ height, width }: Pixels, x: number, y: number, side: number): Box { const left = Math.max(0, Math.round(x - side / 2)), top = Math.max(0, Math.round(y - side / 2)); return { left, top, right: Math.min(width, left + Math.round(side)), bottom: Math.min(height, top + Math.round(side)) }; }
 
@@ -107,7 +107,7 @@ export async function alongEdges(wish: string, finished: Finished, small: Asker)
   const made = madeIn(old, seen), boxes = (made ? piecesAlong(made, seen, side, MOST_PIECES) : piecesOver(seen, side, MOST_PIECES)).map(({ bottom, left, right, top }): Box => ({ left: Math.floor(left / by), top: Math.floor(top / by), right: Math.min(now.width, Math.ceil(right / by)), bottom: Math.min(now.height, Math.ceil(bottom / by)) }));
   const groups = Array.from({ length: Math.ceil(boxes.length / AT_ONCE) }, (_, n) => boxes.slice(n * AT_ONCE, (n + 1) * AT_ONCE)), measured = old ? oldAlong(old, seen) : null;
   const all = await Promise.all(groups.map(async (some): Promise<Suspect[] | null> => {
-    const answer = await small({ for: 'result', page: EDGES_PAGE, words: `The person said: ${quoted(wish)}\n\nPicture 1: what they gave. Picture 2: the finished picture. Then ${some.length.toString()} pieces of the finished picture, enlarged${isPair(finished) ? ', each a pair: as given on the left, now on the right' : ''}.`, pictures: [...around(finished, SMALL), ...some.map((box, n) => numbered(pieceOf(finished, box, PIECE), n))] }), said = listIn(answer, 'pieces');
+    const answer = await small({ for: 'result', page: EDGES_PAGE, words: `The person said: ${quoted(wish)}\n\nPicture 1: what they gave. Picture 2: the finished picture. Then ${some.length.toString()} pieces of the finished picture, enlarged${besideOf(finished) ? ', each a pair: as given on the left, now on the right' : ''}.`, pictures: [...around(finished, SMALL), ...some.map((box, n) => numbered(pieceOf(finished, box, PIECE), n))] }), said = listIn(answer, 'pieces');
     return said?.length === some.length ? said.flatMap(({ fault, sure, where }, n) => (KINDS.includes(fault) ? [{ box: some[n]!, kind: fault as FaultKind, where: textOf(where), sure: numberOf(sure) }] : [])) : null;
   }));
   if (all.every((one) => one === null)) return null;
@@ -137,7 +137,7 @@ function surest(all: readonly Suspect[], most: number): Suspect[] {
 const PRINTED = ' (here the left half is the piece as it is now, and the right half the same piece as a test print, where white is the even ground and what is faint is strongly exaggerated: a shadow that breaks off in a line, a corner or ragged steps there does so in the picture, too, more faintly, and is a flaw; a round, fading one is none)';
 async function decided(wish: string, finished: Finished, suspects: readonly Suspect[], large: Asker, isCuts: boolean): Promise<Doubt[] | null> {
   if (!suspects.length) return [];
-  const { before, now } = finished, twice = isPair(finished), ground = suspects.some(({ kind }) => kind === 'shadow') ? evenGround(now) : null, percent = (at: number, of: number): string => Math.round(at / of * 100).toString();
+  const { now } = finished, was = besideOf(finished), twice = was !== null, ground = suspects.some(({ kind }) => kind === 'shadow') ? evenGround(now) : null, percent = (at: number, of: number): string => Math.round(at / of * 100).toString();
   const lines = suspects.map(({ box, kind, where }, n) => `Piece ${(n + 1).toString()}, at ${percent((box.left + box.right) / 2, now.width)} % from the left and ${percent((box.top + box.bottom) / 2, now.height)} % from the top${kind === 'shadow' && ground ? PRINTED : ''}. The remark: ${where}`).join('\n');
   const said = listIn(await large({
     for: 'result', page: isCuts ? `${DECIDE_PAGE}\n\n${AGAIN}` : DECIDE_PAGE, words: `The person said: ${quoted(wish)}\n\nPicture 1: what they gave. Picture 2: the finished picture. Then ${suspects.length.toString()} pieces${twice ? ', each a pair: as given on the left, now on the right' : ' of the finished picture'}.\n${lines}`,
@@ -147,7 +147,7 @@ async function decided(wish: string, finished: Finished, suspects: readonly Susp
   const flaws = suspects.flatMap((one, n) => { const { again, flaw, see } = said[n]!; return flaw === 'plain' || flaw === 'slight' ? [{ one, isPlain: flaw === 'plain', isSlight: isCuts && !(flaw === 'plain' && isBig(again)), see: textOf(see) || one.where }] : []; });
   // One or two that are hard to see are in right pictures, too, and nobody is bothered for them.
   if (flaws.length < MANY && !flaws.some(({ isPlain, one }) => isPlain || one.sure > 100)) return [];
-  return flaws.map(({ isSlight, one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(before, now, one.box), why: see, ...(one.kind === 'said' ? {} : { kind: one.kind }), ...(isSlight ? { isSlight: true as const } : {}) }));
+  return flaws.map(({ isSlight, one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(was, now, one.box), why: see, ...(one.kind === 'said' ? {} : { kind: one.kind }), ...(isSlight ? { isSlight: true as const } : {}) }));
 }
 
 /** What the first look found and what lies along the edges, decided by the large model. `pictures`: finished ones of this wish. `isCuts`: nothing but cut-outs on a plain ground, each looked at all round its edge before (cutsOnly.ts). Without its answer the first look stands. */

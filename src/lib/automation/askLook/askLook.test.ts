@@ -123,9 +123,9 @@ it('keeps a doubt that nobody weighed', async () => {
 it('knows a photo that was turned or mirrored, and tells whoever weighs a doubt about it', async () => {
   // Light at the left, a dark block at the top.
   const photo = drawn(80, 60, (x, y) => (y < 20 && x > 50 ? [20, 20, 20, 255] : [240 - x * 2, 200, 180, 255])), turned = drawn(60, 80, (x, y) => { const at = ((59 - x) * 80 + y) * 4; return [photo.data[at]!, photo.data[at + 1]!, photo.data[at + 2]!, 255]; }), lighter = { ...photo, data: photo.data.map((one, n) => (n % 4 === 3 ? one : one + 12)) };
-  expect([turnedFrom(photo, turned)?.includes('a quarter to the right'), turnedFrom(photo, photo), turnedFrom(photo, lighter)]).toEqual([true, null, null]);
+  expect([turnedFrom(photo, turned)?.words.includes('a quarter to the right'), turnedFrom(photo, photo), turnedFrom(photo, lighter)]).toEqual([true, null, null]);
   let words = '';
-  await weighed('Stand them upright', { before: photo, given: null, name: 'a.jpg', now: turned, turned: turnedFrom(photo, turned)! }, [{ place: null, why: 'It lies on its side.' }], { files: ['a.jpg'], others: [] }, (question) => { ({ words } = question); return Promise.resolve(null); });
+  await weighed('Stand them upright', { before: photo, given: null, name: 'a.jpg', now: turned, turned: turnedFrom(photo, turned)!.words }, [{ place: null, why: 'It lies on its side.' }], { files: ['a.jpg'], others: [] }, (question) => { ({ words } = question); return Promise.resolve(null); });
   expect(words).toContain('done on purpose');
 });
 
