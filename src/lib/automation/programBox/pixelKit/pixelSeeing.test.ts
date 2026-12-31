@@ -58,6 +58,9 @@ describe('calmest', () => {
   it('takes the upper left one of the places that are as calm', () => {
     expect(SEEING.calmest(scene, 8)).toEqual({ left: 1, top: 1, right: 9, bottom: 9 });
     expect(SEEING.calmest(scene, { width: 10, height: 4 }, { margin: 0 })).toEqual({ left: 0, top: 0, right: 10, bottom: 4 });
+    // In the grain of a photo no place is calmer than another to the eye: the upper left one it is.
+    const next = throws(4);
+    expect(SEEING.calmest(painted(200, 100, () => gray(200 + next() * 3)), 30)).toEqual({ left: 3, top: 3, right: 33, bottom: 33 });
   });
   it('keeps off what is to be kept, by a box as by a mask, and leaves its margin to it', () => {
     const left = [0, 0, 20, 20];

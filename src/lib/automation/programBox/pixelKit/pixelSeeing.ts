@@ -129,8 +129,8 @@ function freeOf(of: Picture, keep: unknown): (left: number, top: number, right: 
   };
 }
 
-/** Two places as calm as each other to a tenth of what a bare wall has are one: the first of them is taken, the upper left one. And numbers that differ by less than TIE differ by nothing. */
-const AS_CALM = 0.001, TIE = 1e-9;
+/** Two places as calm as each other to half of what a bare wall has are one to the eye, also where the light falls off a little toward a corner: the first of them is taken, the upper left one. And numbers that differ by less than TIE differ by nothing. */
+const AS_CALM = 0.005, TIE = 1e-9;
 const stepsBetween = (from: number, to: number, by: number): number[] => { const all = new Set<number>(); for (let at = from; at < to; at += by) all.add(Math.round(at)); all.add(to); return [...all]; };
 
 /** The box of `size` ({width, height} in pixels, or one number for a square) where the least is going on, as {left, top, right, bottom}, the upper left one of several that are as calm: it touches nothing of `keep` (a mask, a box or a list of them), `margin` (0.03 of the shorter side) stays free around it to the edges of the picture and to what is kept, and with `corners: true` only the four corners are tried. */
