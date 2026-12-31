@@ -90,6 +90,23 @@ function apartFrom(cover: Uint8Array, { height, width }: Size, least: number): U
   const { components, labels } = labelComponents(cover.map((one) => (one >= HARD ? 1 : 0)), width, height, 8);
   return components.filter(({ pixels }) => pixels >= least).sort((a, b) => b.pixels - a.pixels).slice(0, MOST).map(({ id }) => cover.map((_, p) => (labels[p] === id ? 255 : 0)));
 }
+/** Two whole things that stand close both hold the pixels in between: each of these goes to the one it hangs on, and only then to the nearer one, or a change of the one would take a slice of the other along. */
+function settled(covers: readonly Uint8Array[], { height, width }: Size): void {
+  if (covers.length < 2) return;
+  const owner = new Int8Array(width * height).fill(-1), open: number[] = [];
+  for (let p = 0; p < owner.length; p += 1) { let many = 0, last = -1; covers.forEach((one, n) => { if (one[p]) { many += 1; last = n; } }); if (many === 1) owner[p] = last; else if (many) { owner[p] = -2; open.push(p); } }
+  if (!open.length) return;
+  for (const least of [HARD, 1]) {
+    let edge = open.filter((p) => owner[p] === -2 && covers.some((one) => one[p]! >= least));
+    for (;;) {
+      const now = edge.flatMap((p) => { const x = p % width, near = [x ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width].find((q) => q >= 0 && q < owner.length && owner[q]! >= 0 && covers[owner[q]!]![q]! >= least); return near === undefined ? [] : [[p, owner[near]!] as const]; });
+      if (!now.length) break;
+      for (const [p, own] of now) owner[p] = own;
+      edge = edge.filter((p) => owner[p] === -2);
+    }
+  }
+  for (const p of open) covers.forEach((one, n) => { if (owner[p] !== n) one[p] = 0; });
+}
 const scaledBox = ({ bottom, left, right, top }: Box, by: number, { height, width }: Size, room = 0): Box => ({ left: Math.max(0, Math.floor((left - room) * by)), top: Math.max(0, Math.floor((top - room) * by)), right: Math.min(width, Math.ceil((right + room) * by)), bottom: Math.min(height, Math.ceil((bottom + room) * by)) });
 
 interface One { readonly small: Uint8Array; readonly cover: Uint8Array; /** The whole it is a part of, or -1. */ readonly of: number; readonly isThin?: boolean }
@@ -103,6 +120,7 @@ export async function findThings(photo: Pixels, standsOut: Finder | undefined, s
   const seen = standsOut ? await standsOut(photo, signal).catch((error: unknown) => { if (signal.aborted) throw error; return null; }) : null, seenSmall = seen && laidOn(seen, photo, small);
   await breath(signal);
   const wholes = seen && seenSmall && count(seenSmall) < all * LARGEST ? apartFrom(seenSmall, small, all * LEAST_WHOLE).map((one): One => { const near = laidOn(grown(one, small, 3), small, photo, true); return { small: one, cover: seen.map((value, p) => (near[p] ? value : 0)), of: -1 }; }) : [];
+  settled(wholes.map((one) => one.cover), photo);
   // Parts are looked for inside of a whole thing, enlarged; without one the photo is looked through.
   const parts: One[] = [];
   for (const [of, box] of wholes.length ? wholes.slice(0, 3).map((one, n) => [n, scaledBox(boxOf(one.small, small), by, photo, 3)] as const) : [[-1, { left: 0, top: 0, right: photo.width, bottom: photo.height }] as const]) {

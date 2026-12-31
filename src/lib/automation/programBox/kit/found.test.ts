@@ -10,7 +10,7 @@ const photo = (): Picture => { const data = new Uint8ClampedArray(W * H * 4).fil
 const box = (off = 0): Uint8Array => Uint8Array.from({ length: W * H }, (_, p) => (inBox(p % W + off, Math.floor(p / W)) ? 255 : 0));
 function kit(): { readonly said: string[] } & ReturnType<typeof foundThings> {
   const one = photo(), said: string[] = [];
-  return { said, ...foundThings({ given: ['mug.jpg'], keptNames: ['found1', 'found2', 'other'], readPicture: () => Promise.resolve(one), kept: (name) => Promise.resolve(new Mask(one, name === 'found1' ? box() : Uint8Array.from(box(), (value, p) => (Math.floor(p / W) < 100 ? value : 0)))), print: (line) => { said.push(line); }, newGround: () => one }) };
+  return { said, ...foundThings({ given: ['mug.jpg'], keptNames: ['found1', 'found2', 'other'], readPicture: () => Promise.resolve(one), kept: (name) => Promise.resolve(new Mask(one, name === 'found1' ? box() : Uint8Array.from(box(), (value, p) => (Math.floor(p / W) < 100 ? value : 0)))), print: (line) => { said.push(line); }, newGround: () => one, clear: null }) };
 }
 const at = ({ data }: Picture, x: number, y: number): number[] => [...data.subarray((y * W + x) * 4, (y * W + x) * 4 + 3)];
 
@@ -43,8 +43,17 @@ describe('things that are found already', () => {
     await expect(find([[1, 2], [3, 4], [5, 6]]).mask).rejects.toThrow('a box around the thing');
   });
 
+  it('takes the dark at its foot along, and leaves what was found beside it as it was, though nobody named it', async () => {
+    const one = photo(), beside = (x: number, y: number): boolean => x >= 212 && x < 260 && y >= 90 && y < 180, foot = (x: number, y: number): boolean => x >= 95 && x < 205 && y >= 180 && y < 184;
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (beside(x, y)) one.data.set([170, 40, 60], (y * W + x) * 4); else if (foot(x, y)) one.data.set([20, 22, 26], (y * W + x) * 4);
+    const covers = [box(), Uint8Array.from({ length: W * H }, (_, p) => (beside(p % W, Math.floor(p / W)) ? 255 : 0))];
+    const { found } = foundThings({ given: ['a.jpg'], keptNames: ['found1', 'found2'], readPicture: () => Promise.resolve(one), kept: (name) => Promise.resolve(new Mask(one, covers[Number(name.slice(-1)) - 1]!)), print: () => undefined, newGround: () => one, clear: null }), made = await found[1]!.away();
+    for (const [x, y] of [[150, 120], [150, 177], [150, 182]] as const) expect(Math.max(...at(made, x, y).map((value, c) => Math.abs(value - [70, 84, 96][c]!)))).toBeLessThan(12);
+    for (const [x, y] of [[212, 120], [240, 150]] as const) expect(at(made, x, y)).toEqual([170, 40, 60]);
+  });
+
   it('lays a rim that is a little off along the edge in the photo', async () => {
-    const one = photo(), { found } = foundThings({ given: ['a.jpg'], keptNames: ['found1'], readPicture: () => Promise.resolve(one), kept: () => Promise.resolve(new Mask(one, box(2))), print: () => undefined, newGround: () => one }), mask = await found[1]!.rim(4).mask;
+    const one = photo(), { found } = foundThings({ given: ['a.jpg'], keptNames: ['found1'], readPicture: () => Promise.resolve(one), kept: () => Promise.resolve(new Mask(one, box(2))), print: () => undefined, newGround: () => one, clear: null }), mask = await found[1]!.rim(4).mask;
     expect([mask.data[120 * W + 91], mask.data[120 * W + 206], mask.data[120 * W + 86], mask.data[120 * W + 213]].map((value) => value! > 127)).toEqual([true, true, false, false]);
     expect(edgeShare(one, mask.data, mask.box)).toBeGreaterThan(0.9);
   });
