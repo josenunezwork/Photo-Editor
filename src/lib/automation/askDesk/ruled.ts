@@ -82,7 +82,7 @@ export function strong(from: Pixels): Pixels {
 }
 /** One view with its ruler in a dark band below and on the right, so that the picture begins at 0, 0 of the view and no width of a band gets into a place that is read off it; `line`: a mask of the same size whose rim is drawn over it; `isStrong`: with its contrast raised; `most`: enlarged so many times at most; `counted`: what the ruler counts. */
 export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels, isStrong = false, most = MOST_TIMES, counted: CountedAs = 'own'): Pixels {
-  const own = cut(from, box), seen = isStrong ? strong(own) : own, part = counted === 'own' ? onGreen(seen) : seen, by = shownTimes(from, box, edge, most, counted), one = unitOf(from, counted);
+  const own = cut(from, box), seen = isStrong ? strong(own) : own, part = seen, by = shownTimes(from, box, edge, most, counted), one = unitOf(from, counted);
   const shown = onSquares(by === 1 ? part : by < 1 ? scaled(part, Math.round(Math.max(part.width, part.height) * by)) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) }));
   if (line) lineOver(shown, line, box);
   const out = blank(shown.width + SIDE, shown.height + BAND), kx = shown.width / part.width, ky = shown.height / part.height;
