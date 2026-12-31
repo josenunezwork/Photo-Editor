@@ -16,7 +16,7 @@ import { pixelsOf } from './lineGiven';
 import { colorText, inRange, readColor, type Picture } from './pictures';
 import { apart } from './tones';
 
-/** Of those in which a thing was found, so many lie within what a person sees side by side: then one that does not stands out, and then they have a size in common. */
+/** So many of those in which a thing was found have to lie within what a person sees side by side: only then does one that lies further stand out, and only then have they a size in common. */
 const AGREE = 0.75;
 /** Fewer have no odd one. */
 const FEWEST = 4;
@@ -137,6 +137,7 @@ export type SetStage<L> =
 
 /** What a set is made with. Each call is for the lines it names and for no others; `all` are in the order of the set. */
 export interface PhotoSetKit<L> {
+  /** What needs no mask. It never waits for one. */
   uncutOf(one: L): Promise<UncutFacts>;
   /** It waits for the mask of the thing. Asked for all photos at once: it takes its own turns. */
   factsOf(one: L): Promise<PhotoFacts>;
@@ -459,7 +460,8 @@ export class PhotoSet<L extends PhotoOfSet> extends Array<L> {
   /** Rows against rules, by code; and the stage goes out, so that whoever makes these photos holds what it makes against the same rules. */
   check(rules: SetRules): Promise<SetCheck> {
     testsOf(rules);
-    const lines = this.#kit.plan({ verb: 'check', rules }, this.#lines()), hasCutRule = rules.fills !== undefined || rules.margin !== undefined;
+    const lines = this.#lines(), hasCutRule = rules.fills !== undefined || rules.margin !== undefined;
+    this.#kit.plan({ verb: 'check', rules }, lines);
     const check = Promise.all(lines.map((one): Promise<CheckedRow> => rowOf(this.#kit, one, hasCutRule))).then((rows) => checkOf(rows, rules));
     check.catch(() => undefined);
     return check;

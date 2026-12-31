@@ -63,7 +63,7 @@ it('gives a row for each photo, in the words of a program, and measures each onc
   expect(a).toEqual({ name: 'a.jpg', width: 1000, height: 1000, brightness: 200 / 255, sharpness: 0.7, ground: '#fafafa', kind: 'plain', box: [224, 192, 416, 576], fills: 0.6, foot: 0.9, shadow: 0.05, colors: [] });
   expect(b).toMatchObject({ width: 800, height: 600, box: [240, 192, 400, 432], fills: 0.5 });
   expect(none).toMatchObject({ kind: 'nothing found', box: null, fills: null, foot: null, shadow: null });
-  await photos.facts; await photos.slice(1).usual; await photos.filter(({ name }) => name !== 'b.jpg').facts; await photos.concat(photos).groups('kind');
+  await photos.facts; await photos.slice(1).usual; await photos.filter(({ name }) => name !== 'b.jpg').check({ fills: 0.5 }); await photos.concat(photos).groups('kind');
   expect(asked.whole).toEqual(['a.jpg', 'b.jpg', 'none.jpg']);
 });
 it('takes a row from what the app knows of a photo, and refuses one in which a share is no share', async () => {
