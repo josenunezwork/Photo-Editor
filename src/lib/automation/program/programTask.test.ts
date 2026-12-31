@@ -26,6 +26,16 @@ it('lets a mend look first only while another program is left after it', () => {
   expect([2, 1].map((left) => /without `answer`/u.test(mend(left)))).toEqual([true, false]);
 });
 
+it('asks a wish in few words or in another language, too: all commands do not fit, so lettering goes first, and what is left out is named', () => {
+  const [page, photo] = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(`src/lib/automation/programBox/kit/${name}`, 'utf8')) as [string, string], open = '“IMG_3246” is open, 1817 × 2272 px: `await openFile()` without a name gives it. Hand new layers back with doc.add(picture, {name, left, top}).', several = 'a.jpg: photo\nb.jpg: photo\nc.jpg: photo';
+  const told = (about: string, words: string): string => promptFor(`${page.trim()}\n\n${photo.trim()}`, { words, about, pictures: 1 }, [], 3);
+  for (const about of [open, several, `${open}\n${'x'.repeat(5000)}`, 'a.jpg: photo\nprices.csv', 'thing.xyz']) for (const words of ['The other one too, please.', 'Nicer', 'Mach das andere auch so.', 'もっときれいに', 'Take the glass out, make it brighter, write “Sale” on it and put it on white', 'Nicer. '.repeat(90)]) expect(told(about, words).length, `${about.slice(0, 20)} ${words}`).toBeLessThanOrEqual(DESKTOP_MAX_AI_PROMPT_LENGTH);
+  for (const group of ['Cut and place', 'Light and color', 'Take away and add']) expect(told(open, 'Nicer')).toContain(`## ${group}\n`);
+  expect(told(open, 'Nicer')).not.toContain('## Text and layout\n');
+  expect(told(open, 'Nicer')).toContain('- Text and layout: `');
+  expect(told('a.jpg: photo\nprices.csv', 'Nicer')).toContain('## Text and layout\n');
+});
+
 it('explains to a wish the commands its files and words call for, names the others, and explains the rest once a program stopped', () => {
   const [page, photo] = ['PAGE.md', 'PHOTO.md'].map((name) => readFileSync(`src/lib/automation/programBox/kit/${name}`, 'utf8')) as [string, string], road = `${page.trim()}\n\n${photo.trim()}`;
   const told = (about: string, words: string, earlier: readonly EarlierTry[] = [], all = page): string => promptFor(all, { words, about, pictures: 1 }, earlier, 1), heads = (text: string): string[] => [...new Set([...text.matchAll(/^## (?!Program )(.+)$/gmu)].map(([, name]) => name!))];
