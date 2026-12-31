@@ -358,7 +358,7 @@ function belonging(lab: Float32Array, is: Uint8Array, width: number): Uint8Array
   // Rounded as it is stored: else a way would seem shorter than itself, again and again.
   const push = (q: number, way: number, label: number): void => { const far = Math.fround(way); if (far >= cost[q]!) return; cost[q] = far; out[q] = label; (slots[Math.min(SLOTS, Math.floor(far * 400))] ??= []).push(q); };
   for (let q = 0; q < is.length; q += 1) if (is[q] === 1 || is[q] === 2) push(q, 0, is[q]!);
-  for (let slot = 0; slot < slots.length; slot += 1) for (let list = slots[slot]; list?.length;) {
+  for (let slot = 0; slot < slots.length; slot += 1) for (const list = slots[slot]; list?.length;) {
     const q = list.pop()!, x = q % width, far = cost[q]!;
     if (Math.min(SLOTS, Math.floor(far * 400)) < slot) continue;
     for (const next of [x > 0 ? q - 1 : -1, x < width - 1 ? q + 1 : -1, q - width, q + width]) if (next >= 0 && next < is.length && is[next] === 0) push(next, far + FLAT + apart(lab, q, lab, next) ** 2 * 20, out[q]!);
