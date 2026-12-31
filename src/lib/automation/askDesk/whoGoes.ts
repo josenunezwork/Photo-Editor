@@ -42,10 +42,10 @@ export function hardKind(wish: string): HardKind | null {
   return wish.split(/(?<=[.;!?])\s+|,\s+(?:and |then )?/u).some((part) => RECOLOR.test(part) && !NO_THING.test(part)) ? 'part' : null;
 }
 
-/** What is still against it: a fault that was seen, or that nothing came of it. A question to the owner is a good end. */
+/** What is still against it: a fault that was seen, or that nothing came of it. A question to the owner is a good end, and so is a picture with a fault that they can live with and read of. */
 export function doubtsIn({ doubts, looks, outcome }: Pick<RoadEnd, 'doubts' | 'looks' | 'outcome'>): readonly string[] {
   if (outcome.answer?.did === 'ask') return [];
-  const seen = [...doubts, ...looks.flatMap(({ doubts: found, name }) => (found ?? []).map(({ place, why }) => `${name}${place ? `, inside [${[place.box.left, place.box.top, place.box.right, place.box.bottom].map(Math.round).join(', ')}]` : ''}: ${why}`))];
+  const seen = [...doubts, ...looks.flatMap(({ doubts: found, name }) => (found ?? []).filter(({ isSlight }) => !isSlight).map(({ place, why }) => `${name}${place ? `, inside [${[place.box.left, place.box.top, place.box.right, place.box.bottom].map(Math.round).join(', ')}]` : ''}: ${why}`))];
   return outcome.answer?.did === 'refuse' && !outcome.results.length ? [outcome.answer.say || 'It was given up.', ...seen] : seen;
 }
 const MOST_HANDED = 6000;
