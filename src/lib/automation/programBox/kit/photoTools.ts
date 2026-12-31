@@ -174,14 +174,18 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     const fill = async (from: number): Promise<Picture> => {
       const ref = refOf(now), { header, payload } = await ask({ tool: 'clear', words: 'clear', of: ref ?? { own: { width: now.width, height: now.height } }, box: null, see: listOf(stays.things, 'keep', MOST_KEEP), keep: from ? [] : listOf(lifted.left, 'keep', MOST_KEEP), places: places.slice(from, from + MOST_KEEP), keepPlaces: [...stays.boxes, ...stays.outlines] }, ref ? null : now.data);
       failed(header);
+      if (typeof header.doubt === 'string') { isDoubted = true; tell(`${header.doubt}.`); }
       now = known({ width: of.width, height: of.height, left: of.left || 0, top: of.top || 0, data: header.same === true ? now.data.slice() : payload }, typeof header.step === 'string' ? { step: header.step } : { standIn: true });
       return from + MOST_KEEP < places.length ? fill(from + MOST_KEEP) : now;
     };
     return awaited(fill(0), 'clear');
   };
+  let isDoubted = false;
   /** With a word on what an eye still sees of the place: on the small picture nobody notices a faint patch. */
   const clearTelling = (photo: Picture, what: unknown, how?: { keep?: unknown }): Picture | Promise<Picture> => {
-    const telling = (made: Picture): Picture => { for (const line of patchesTold(photo, made)) tell(`clear: ${line}. Look there at full size; marked once more in the photo as it was, wider and with its whole shadow, it comes out cleaner.`); return made; }, made = clear(photo, what, how);
+    isDoubted = false;
+    // Where only a drawn picture helps, another try with a wider mark is no advice.
+    const telling = (made: Picture): Picture => { if (!isDoubted) for (const line of patchesTold(photo, made)) tell(`clear: ${line}. Look there at full size; marked once more in the photo as it was, wider and with its whole shadow, it comes out cleaner.`); return made; }, made = clear(photo, what, how);
     return made instanceof Promise ? awaited(made.then(telling), 'clear') : telling(made);
   };
   return { seen, clear: clearTelling, cutOut: (photo: Picture, words: string, box: unknown, how?: { rough?: boolean }) => awaited(cutOut(photo, words, box, how), 'cutOut'), imagine: (photo: Picture, words: string, how?: { at?: unknown; keep?: unknown; see?: unknown }) => awaited(imagine(photo, words, how), 'imagine') };

@@ -55,3 +55,9 @@ it('says how much darker or smoother a filled place is, names what it cut off, a
   expect(patchesTold(photo, dark)).toEqual([expect.stringMatching(/is (?:9|10|11) % darker than the ground around it/u)]);
   expect(patchesTold(long, cut)).toEqual([expect.stringContaining('cuts something off at')]);
 });
+
+it('tells the dark edge of a shadow that was left standing around a place', () => {
+  const photo = ground(0.3, 60), now = ground(0.3, null), bare = ground(0, null);
+  for (let p = 0; p < WIDE * HIGH; p += 1) if (isIn(p % WIDE, Math.floor(p / WIDE))) now.data.set(bare.data.subarray(p * 4, p * 4 + 4), p * 4);
+  expect(patchesTold(photo, now).join()).toMatch(/has a dark edge left around \d+ % of it/u);
+});

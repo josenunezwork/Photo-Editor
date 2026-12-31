@@ -188,3 +188,41 @@ export function judged(photo: Pixels, fillings: readonly { readonly view: Pixels
     return { faults, rough: born.mass };
   });
 }
+
+/** Edges that end at the rim of a place, by their steps and in lengths of the place, and grounds around it that are so far apart, of 255 in three colors: together they say that nobody could see how it goes on in there. */
+const ENDS = 1.5, UNLIKE = 150;
+/** It is followed so far into the place, in pixels of the plan, and goes on where it is met at half of those steps. */
+const FROM = 9, TO = 21, GOES_ON = 0.5;
+/** The color around it is read in so many directions. */
+const WAYS = 16;
+/**
+ * Whether a filling without a fault is a guess all the same: what stood there hid where several unlike things meet. The numbers were set on 281 fillings,
+ * 276 of them with the truth beside them (docs/adr/draft-cleaner.md).
+ */
+export function isGuess(view: Pixels, place: Uint8Array, stays: Uint8Array): boolean {
+  const box = boxOf(place, view);
+  if (box[2] <= box[0]) return false;
+  const seen = new Looked(view, place, box), { across, down, high, hole, wide } = seen, near = seen.sums(seen.part((p) => stays[p]!, view.width), 6), length = Math.sqrt(hole.reduce((sum, is) => sum + is, 0));
+  let ends = 0;
+  for (const { along, by, over, step, x, y } of seen.arrivals.all) {
+    // The rim of a thing that stays is no ground that should go on.
+    if (near[y * wide + x]! > 0) continue;
+    const size = dot(by, by);
+    let asked = 0, met = 0;
+    for (let k = FROM; k <= TO; k += 2) {
+      const aside = 2 + Math.round(k * 0.2);
+      let best = -1, isIn = false;
+      for (let off = -aside; off <= aside; off += 1) { const u = Math.round(x + along[0] * k + over[0] * off), v = Math.round(y + along[1] * k + over[1] * off); if (u < 0 || v < 0 || u >= wide || v >= high) continue; const p = v * wide + u; isIn ||= hole[p]! > 0; best = Math.max(best, by.reduce((sum, want, c) => sum + (across[c]![p]! * over[0] + down[c]![p]! * over[1]) * want, 0) / size); }
+      if (isIn) { asked += 1; if (best >= MET) met += 1; }
+    }
+    if (asked >= 4 && met < asked * GOES_ON) ends += step;
+  }
+  return ends >= ENDS * length && unlikeAround(view, seen, [(box[0] + box[2]) / 2 - seen.left, (box[1] + box[3]) / 2 - seen.top]) >= UNLIKE;
+}
+/** How far apart the two most unlike colors are that lie around a place, each the mean of one direction. */
+function unlikeAround({ data, width }: Pixels, seen: Looked, [midX, midY]: readonly [number, number]): number {
+  const { high, left, top, wide } = seen, inner = seen.wider(3), outer = seen.wider(14), sums = Array.from({ length: WAYS }, () => [0, 0, 0, 0] as [number, number, number, number]);
+  for (let y = 0, q = 0; y < high; y += 1) for (let x = 0; x < wide; x += 1, q += 1) if (outer[q] && !inner[q]) { const one = sums[Math.floor((Math.atan2(y - midY, x - midX) / Math.PI + 1) * WAYS / 2) % WAYS]!, p = ((y + top) * width + x + left) * 4; one[0] += data[p]!; one[1] += data[p + 1]!; one[2] += data[p + 2]!; one[3] += 1; }
+  const colors = sums.filter((one) => one[3] > 20).map(([r, g, b, many]) => [r / many, g / many, b / many] as const);
+  return colors.reduce((most, one) => colors.reduce((far, other) => Math.max(far, Math.hypot(one[0] - other[0], one[1] - other[1], one[2] - other[2])), most), 0);
+}

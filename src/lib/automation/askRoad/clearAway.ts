@@ -21,7 +21,7 @@ import { carryLight } from './carriedLight';
 import { keptThings, ownIn, restIn, thingsIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, Tooled, ToolPorts } from './contract';
 import { evenHole } from './evenGround';
-import { boxOf, judged, type FillFault } from './fillFaults';
+import { boxOf, isGuess, judged, type FillFault } from './fillFaults';
 import { grainBack } from './grainBack';
 import { broughtBack, isSoft } from './softGround';
 import { softSeam } from './softSeam';
@@ -45,6 +45,10 @@ interface How { readonly isLit: boolean; readonly isApart: boolean; readonly isP
 /** The edge of a shade on one ground may look like the border of two: where nothing sound comes of each by itself, they are one. */
 const HOWS: readonly How[] = [{ isLit: true, isApart: true }, { isLit: true, isApart: false }, { isLit: false, isApart: true }], PLAIN: readonly How[] = [{ isLit: false, isApart: false, isPlain: true }];
 const NO_WAY = '`imagine` is the way here.';
+/** So much of the thing seen in a box is of one piece with what runs out over the rim of the box, and nothing says where the one ends. */
+const TIED = 0.2, ONE_PIECE = 'the thing in this box hangs together with another one that runs out of the box, and nothing here tells the two apart, so nothing was changed. Cut it out by its name with `cutOut` and give that to `clear`; what it hides of the other one only `imagine` can draw, about 6 cents.';
+/** Where what lay behind it could only be guessed: for the program, and for the person. */
+const GUESSED = 'but it is NOT DONE: several unlike things meet behind what went, and how they go on in there could not be seen. Do not call it done. Next step: `imagine` with `at` around that place, about 6 cents; without it, say in the answer that the place is not clean', DOUBT = 'Nothing in the photo shows what was behind the thing that went. What is there now is a guess, so please look at that place.';
 /** Thin things go on any ground, and nothing is drawn for it. */
 const THIN = 'Letters, a line, a scratch or a small mark go here too, to the pixel: `clear(photo, maskOf(photo, thatPlace).letters())`; for anything larger';
 
@@ -248,6 +252,8 @@ function boxed(place: readonly number[]): readonly number[] {
   return place.length === 8 && new Set(xs).size === 2 && new Set(ys).size === 2 && xs.every((x, n) => (x === xs[(n + 1) % 4]) !== (ys[n] === ys[(n + 1) % 4])) ? box : place;
 }
 
+export function isOnePiece(thing: Mark, neighbors: Mark): boolean { let all = 0, both = 0; thing.forEach((is, p) => { if (is) { all += 1; both += Number(neighbors[p] === 1); } }); return both > all * TIED; }
+
 export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, things }, { cutout, fill }, signal) => {
   const places = drawn.map(boxed), keep = named.map((one) => ('pixels' in one ? one : boxed(one)));
   const no = (say: string) => ({ ok: false, say: `clear: ${say}`, usd: 0 }) as const;
@@ -266,6 +272,7 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
   for (const place of places) if (place.length !== 4) {
     const mark = draw(empty(), place), seen = await goingIn(small, mark, { cutout }, signal); drawnBy.push({ mark, seen: seen && { thing: join(size, seen.thing, ownIn(small, mark)), beside: seen.beside } });
   }
+  if (inBoxes.some(({ over, seen }) => over !== null && seen !== null && isOnePiece(seen.thing, over.neighbors))) return no(ONE_PIECE);
   const keepSeen = new Map<unknown, Promise<Traced | null>>(), seenIn = (of: unknown, box: Mark): Promise<Traced | null> => { const had = keepSeen.get(of) ?? tracedMark(small, box, { cutout }, signal); keepSeen.set(of, had); return had; };
 
   /** What goes and what stays; `isBox`: a box as it was drawn, whatever was seen in it. */
@@ -316,8 +323,9 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
     for (const one of order) {
       const last = isLarge ? await made(photo, one.mark, one.way, false) : one, wrong = isLarge && last ? judged(small, [last], stays)[0]!.faults[0] : undefined;
       if (!last || wrong) { fault ??= wrong ?? null; continue; }
+      const isGuessed = isGuess(last.view, last.place, stays);
       const [left, top, right, bottom] = boxOf(last.changed, small).map((side) => side / by) as [number, number, number, number], apart = holesIn(last.changed, small.width, small.height).components.map(({ box: { height, width, x, y } }) => ({ left: x / by, top: y / by, right: (x + width) / by, bottom: (y + height) / by }));
-      return { ok: true, at: { left, top, right, bottom }, places: apart, made: last.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around`, usd: 0 };
+      return { ok: true, at: { left, top, right, bottom }, places: apart, made: last.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around${isGuessed ? `, ${GUESSED}` : ''}`, usd: 0, ...(isGuessed ? { doubt: DOUBT } : {}) };
     }
     return null;
   };
