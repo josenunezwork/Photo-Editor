@@ -37,11 +37,13 @@ async function deskWith(): Promise<Desk> {
 }
 async function after(...programs: string[]): Promise<Desk> { const desk = await deskWith(); for (const program of programs) { const { isError, words } = await desk.run(program); if (isError) throw new Error(words); } return desk; }
 const at = (desk: Desk, x: number, y: number, name = 'result'): number[] => { const { data, width } = desk.pictures.get(name)!.pixels; return [...data.slice((y * width + x) * 4, (y * width + x) * 4 + 3)]; };
+/** How many numbers differ, and by how much at most; the lists themselves would take a failing test minutes to print. */
+const apart = (one: Desk, other: Desk): { readonly many: number; readonly most: number } => { const [a, b] = [one, other].map((desk) => desk.pictures.get('result')!.pixels), differences = a!.data.length === b!.data.length ? Array.from(a!.data, (value, n) => Math.abs(value - b!.data[n]!)).filter((by) => by > 0) : [Infinity]; return { many: differences.length, most: differences.reduce((most, by) => Math.max(most, by), 0) }; };
 const isGreen = ([r, g, b]: readonly number[]): boolean => g! > r! + 25 && g! > b! + 10, isBlue = ([r, , b]: readonly number[]): boolean => b! > r! + 60;
 
 it('the next program writes only what is new: the line goes on from its result, with its thing', async () => {
   const [two, one] = await Promise.all([after("return found[1].color('#2f8b46');", "return kept('result').light(-0.5);"), after("return found[1].color('#2f8b46').light(-0.5);")]);
-  expect(two.pictures.get('result')!.pixels.data).toEqual(one.pictures.get('result')!.pixels.data);
+  expect(apart(two, one)).toEqual({ many: 0, most: 0 });
   expect([isGreen(at(two, 100, 120)), at(two, 220, 120), at(two, 20, 20)]).toEqual([true, [170, 50, 40], [200, 200, 196]]);
 });
 it('a line is kept with the newest outline of its thing, and gives it to the next one', async () => {
@@ -54,7 +56,7 @@ it('what stands is not worked out again, also when the whole line is written ane
   const desk = await after("return found[1].color('#2f8b46');", "return found[1].color('#2f8b46').light(-0.2);", "return found[1].color('#2f8b46').light(-0.2);");
   expect(recolored).toHaveBeenCalledTimes(1);
   const fresh = await after("return found[1].color('#2f8b46').light(-0.2);");
-  expect(desk.pictures.get('result')!.pixels.data).toEqual(fresh.pictures.get('result')!.pixels.data);
+  expect(apart(desk, fresh)).toEqual({ many: 0, most: 0 });
   recolored.mockClear();
   await desk.run("return found[1].color('#8b2f46').light(-0.2);");
   expect([recolored.mock.calls.length, isGreen(at(desk, 100, 120))]).toEqual([1, false]);
@@ -63,7 +65,7 @@ it('taking away is slow, so what it left is there for the next program, though n
   const programs = [-0.1, -0.2].map((by) => `return found[1].away().light(${by.toString()});`), [desk, fresh] = [await after(programs[0]!), await after(programs[1]!)], calls = cleared.mock.calls.length;
   await desk.run(programs[1]!);
   expect(cleared).toHaveBeenCalledTimes(calls);
-  expect(desk.pictures.get('result')!.pixels.data).toEqual(fresh.pictures.get('result')!.pixels.data);
+  expect(apart(desk, fresh)).toEqual({ many: 0, most: 0 });
   // A number means something else once somebody kept another mask under it.
   await desk.run("keep('found1', await found[2].mask);"); await desk.run(programs[1]!);
   expect(isBlue(at(desk, 100, 120))).toBe(true);
@@ -71,6 +73,21 @@ it('taking away is slow, so what it left is there for the next program, though n
 it('a rule and a step of the program’s own are worked out each time, for nobody knows what they read', async () => {
   const desk = await after('const by = -0.9; return photo.change((r, g, b) => [r + r * by, g + g * by, b + b * by]);', 'const by = -0.1; return photo.change((r, g, b) => [r + r * by, g + g * by, b + b * by]);');
   expect(at(desk, 20, 20)[0]).toBeGreaterThan(150);
+});
+it('a new ground and a new format go on, too, and the thing is found again in them', async () => {
+  const desk = await after("return found[1].color('#2f8b46').fit([200, 200]);", "keep('g', found[1].ground('#ffffff', {size: [400, 400], shadow: false}));", "keep('b', kept('g').color('#2f8b46')); return kept('result').light(-0.5);");
+  const { height, width } = desk.pictures.get('result')!.pixels, fresh = await after("return found[1].color('#2f8b46').fit([200, 200]).light(-0.5);");
+  expect([width, height, apart(desk, fresh)]).toEqual([200, 200, { many: 0, most: 0 }]);
+  expect([isGreen(at(desk, 200, 200, 'b')), at(desk, 5, 5, 'b')]).toEqual([true, [255, 255, 255]]);
+});
+it('a program that only keeps something on the side leaves the result as it is; without a result it is the first one', async () => {
+  const desk = await after("return found[1].color('#2f8b46');", "keep('a', found[2].color('#2f8b46'));", "const p = await found[2].away(); keep('b', p);");
+  expect([isGreen(at(desk, 100, 120)), at(desk, 220, 120), isGreen(at(desk, 220, 120, 'a')), at(desk, 220, 120, 'b')[0]! > 190]).toEqual([true, [170, 50, 40], true, true]);
+  expect(isGreen(at(await after("keep('a', found[1].color('#2f8b46'));"), 100, 120))).toBe(true);
+});
+it('the first step of a find takes all that a line takes', async () => {
+  const desk = await after("keep('bag', found[1]); return found[1].ground((x, y) => mix('#ffe000', '#ff0000', y), {shadow: false});", "return found[1].join(found[2]).color('#2f8b46', {all: true, keep: photo.find(kept('bag'))});");
+  expect([isBlue(at(desk, 100, 120)), isGreen(at(desk, 220, 120))]).toEqual([true, true]);
 });
 it('own code in between takes nothing away: what it kept goes on as a line, too', async () => {
   const desk = await after("const p = await found[1].color('#2f8b46'); p.data.fill(0, 0, 4); keep('a', p);", "return kept('a').light(-0.5);");

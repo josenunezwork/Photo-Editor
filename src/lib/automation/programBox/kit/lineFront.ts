@@ -1,6 +1,6 @@
 /**
  * THE FRONT of the lines: every name a program can use in one, what it takes and what it gives back. `Work` in photoChain.ts has to fit it, the
- * guide (program/chainPage.ts) tells it to models, lineFront.test.ts holds each promise.
+ * guide (program/chainPage.ts) tells it to models, lineFront.test.ts holds each promise, askDesk/linesLeft.test.ts those of `keep` and `kept`.
  *
  * What stands behind a call may be made better at any time. The front changes by these rules only: once `isFrozen` is true, calls and options are
  * added and never renamed, taken away or given another meaning, for saved programs go on running; a new one begins under `TRIAL` and is not told

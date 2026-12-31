@@ -568,7 +568,9 @@ function numberedLines(count: number, one: (n: number) => Work): readonly Work[]
 const TAKES_PHOTO = new RegExp(`\\bphoto\\b(?!\\s*\\.\\s*(?:${[...STEPS, 'mask', 'sure', 'parts', 'wrong'].join('|')})\\b)`, 'u'), NAMES_PHOTO = /\b(?:const|let|var)\s+photo\b/u;
 /** `await photo.light(0.4);` alone: whoever writes so means the line itself. */
 const A_LINE = String.raw`(?:photo|open\([^()]*\)|photos\[\d+\]|found\[\d+\]|find)\s*[.(]`, IS_IDLE = new RegExp(String.raw`(?<![[(,=:?&|+.]\s*)(?<!\w[ \t]*)await\s+${A_LINE}`, 'u'), IS_RETURNED = new RegExp(String.raw`\breturn\s+(?:await\s+)?${A_LINE}`, 'u');
-export interface Chains { /** At the desk: what stays, and how a find goes on as a line. */ readonly desk: { readonly keep: (name: string, value: unknown) => Promise<void> | undefined; readonly kept: (name: string) => Work; readonly lineFrom: (found: Found) => Work; readonly goesOn: (found: Found, step: readonly unknown[], says: string, work: () => Promise<Picture>) => Work }; /** What else this program is given: `photo` read already, where it hands it to a command. */ readonly before: (program: string) => Promise<{ readonly photo?: Picture }>; readonly names: Omit<Names<Work>, 'layers'> & TrialNames<Work>; /** Runs what was written; what it did is told as one sentence for each photo. `hasSaved`: the program's own code saved something. */ readonly end: (hasSaved: () => boolean) => Promise<void> }
+export interface Chains { /** At the desk: what stays, and how a find goes on as a line. */ readonly desk: { readonly keep: (name: string, value: unknown) => Promise<void> | undefined; readonly kept: (name: string) => Work; /** Whether the program has put this very one under a name. */ readonly hasName: (made: unknown) => boolean; readonly lineFrom: (found: Found) => Work; readonly goesOn: (found: Found, step: readonly unknown[], says: string, work: () => Promise<Picture>) => Work }; /** What else this program is given: `photo` read already, where it hands it to a command. */ readonly before: (program: string) => Promise<{ readonly photo?: Picture }>; readonly names: Omit<Names<Work>, 'layers'> & TrialNames<Work>; /** Runs what was written; what it did is told as one sentence for each photo. `hasSaved`: the program's own code saved something. */ readonly end: (hasSaved: () => boolean) => Promise<void> }
+/** What the steps of a find know themselves, besides `keep` (found.ts). */
+const OWN_OPTIONS: Readonly<Record<string, readonly string[]>> = { color: ['finish'], away: [], ground: ['on'] };
 /** What is kept has to be read first: whoever takes a line for its picture hears that. */
 const toWaitFor = (line: Work, called: string): Work => new Proxy(line, { get(target, name) { const own = Reflect.get(target, name, target) as unknown; if (own === undefined && typeof name === 'string' && !(name in target) && name !== 'toJSON') throw new Error(`Reading takes a moment: write “await ${called}”.`); return typeof own === 'function' ? (own as (...given: unknown[]) => unknown).bind(target) : own; } });
 /** `saveAs`: the name of what came out when the line gives none, where it is not the photo's own with “-new”. */
@@ -587,7 +589,9 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
   let isIdle = false, isReturned = false, tail: Promise<void> = Promise.resolve();
   /** Lines that were kept in this program, and what is still being worked out for it. */
   const lines = new Map<string, Work>(), leaving: Promise<void>[] = [];
+  const named = new WeakSet<object>(), hasName = (made: unknown): boolean => typeof made === 'object' && made !== null && named.has(made);
   const keep = (name: string, value: unknown): Promise<void> | undefined => {
+    if (typeof value === 'object' && value !== null) named.add(value);
     const plain = plainName(name), line = value instanceof Work ? value : value instanceof Found ? lineFrom(value) : null, was = typeof value === 'object' && value !== null ? states.get(value) : undefined;
     /** With the key by which the next program finds it; where nobody can say how it came about, by what it holds. */
     const put = (state: State, key: string | null): void => { const own = key ?? stateKey(state); desk!.keep(plain, state.photo, own); memory!.beside(own, state); };
@@ -619,16 +623,21 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
     return toWaitFor(new Work(shop, { name: only, isMade: true, open: async () => (await state()).photo, state, plain, key }), `kept('${name}')`);
   };
   const lineFrom = (found: Found): Work => { const of = found.made?.[0] === 'find' ? found.made[1] : null; return new Work(shop, { name: typeof of === 'string' ? () => of : only, open: () => found.mask.then((mask) => (mask as unknown as { photo: Picture }).photo), ...(typeof of === 'object' && of !== null ? { isMade: true as const } : {}) }).find(found); };
-  /** The first step of a find is its own; behind another change it is the line's. */
+  /** Whether a find's own step does all that was asked for; else the line does it, and nothing is left out in silence. */
+  const isOwn = (name: string, what: unknown, how: unknown): boolean => {
+    const { keep: stays, ...rest } = (name === 'away' ? what : how) as { readonly keep?: unknown } | undefined ?? {};
+    return (name === 'away' || typeof what === 'string') && ![stays].flat().some((one) => one instanceof Work) && Object.keys(rest).every((option) => OWN_OPTIONS[name]?.includes(option));
+  };
+  /** The first step of a find is its own; behind another change, or with more than it knows, it is the line's. */
   const goesOn: Chains['desk']['goesOn'] = (found, [name, ...given], says, work) => {
-    const line = lineFrom(found) as Work, usual = name === 'color' ? line.color(given[0] as string, given[1] as object) : name === 'away' ? line.away(given[0] as object) : line.ground(given[0] as string, given[1] as GroundHow);
+    const own = isOwn(name as string, given[0], given[1]), line = lineFrom(found) as Work, usual = name === 'color' ? line.color(given[0] as string, given[1] as object) : name === 'away' ? line.away(given[0] as object) : line.ground(given[0] as string, given[1] as GroundHow);
     shop.all.splice(shop.all.indexOf(usual), 1); line.hasMore = false;
-    const made = new Work(shop, line.source, line, async (state, all) => { if (state.said.length || state.photo !== state.given) return usual.step!(state, all); const mask = maskOf(state.photo, state.on), photo = await work(); return { ...state, photo, isOld: true, parts: { mask }, said: [sentence(says)] }; }, { made: ['found', name, ...given], isChange: true });
+    const made = new Work(shop, line.source, line, async (state, all) => { if (!own || state.said.length || state.photo !== state.given) return usual.step!(state, all); const mask = maskOf(state.photo, state.on), photo = await work(); return { ...state, photo, isOld: true, parts: { mask }, said: [sentence(says)] }; }, { made: ['found', name, ...given], isChange: true });
     made.taken();
     return made;
   };
   return {
-    desk: { keep, kept, lineFrom, goesOn },
+    desk: { keep, kept, hasName, lineFrom, goesOn },
     names: {
       readPicture: async (name) => new Work(shop, { name: () => name, open: async () => call(kit.readPicture, name) }).opened() as Promise<Given<Work>>,
       photo, mix, photos: photos.map((name) => begin(() => name)), find: (what: string | Ready, place?: Many<Place | Ready>) => photo.find(what, place),
