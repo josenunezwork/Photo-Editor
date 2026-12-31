@@ -87,7 +87,7 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
     const end = plan && await runPlan(plan, {
       ...hands, ...forCheck, samples: samplesOf(rows),
       // What was made of a photo in this set is not what is made of it in another: its light and its usual are those of the set. The last word stands for what is kept of each.
-      print: async (name) => `${await hands.print(name)} ${print} ${front.toString()} saved`,
+      print: async (...of) => `${await hands.print(...of)} ${print} ${front.toString()} saved`,
       agreed: { get: (key) => Promise.resolve(existsSync(join(agreed, key))), put: (key) => { write(join(agreed, key), ''); return Promise.resolve(); } },
       // Nothing is sent and nothing is spent, so where nobody sits at a terminal it goes on.
       yes: async (samples) => {
