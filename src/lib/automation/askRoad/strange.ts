@@ -34,36 +34,48 @@ function groundOf({ height, width }: Pixels, place: Uint8Array): Ground | null {
   for (let y = 0; y < cellsHigh; y += 1) rows[y + 1]! += rows[y]!;
   return { x0, y0, wide, high, by, cellsWide, cellsHigh, across, down, inside, some, rows, isGround };
 }
-/** The mean color of each cell, and for each patch the sum over its cells. */
-interface Colors { readonly cells: Float32Array; readonly sums: Float32Array }
+/** Ways a patch may change over its cells, each as long as 1 and none like another: from side to side, from top to bottom, from the middle out both ways, and from corner to corner. */
+const OUTWARD = [2, -1, -2, -1, 2], TURNS = [(u: number) => (u - 2) / Math.sqrt(50), (_: number, v: number) => (v - 2) / Math.sqrt(50), (u: number) => OUTWARD[u]! / Math.sqrt(70), (_: number, v: number) => OUTWARD[v]! / Math.sqrt(70), (u: number, v: number) => (u - 2) * (v - 2) / 10].map((way) => Float64Array.from({ length: PATCH ** 2 }, (_, n) => way(n % PATCH, Math.floor(n / PATCH)) / Math.sqrt(3)));
+/** So many numbers tell a patch in short: its three colors, and how its light changes in each of these ways. Two patches are never more alike than these numbers of them are. */
+const SHORT = 3 + TURNS.length;
+/** The mean color of each cell, and each patch in short. */
+interface Colors { readonly cells: Float32Array; readonly short: Float32Array }
 function colorsOf({ data, width }: Pixels, { across, by, cellsHigh, cellsWide, down, high, wide, x0, y0 }: Ground): Colors {
-  const cells = new Float32Array(cellsWide * cellsHigh * 3), count = new Uint32Array(cellsWide * cellsHigh), sums = new Float32Array(cells.length);
+  const cells = new Float32Array(cellsWide * cellsHigh * 3), count = new Uint32Array(cellsWide * cellsHigh), short = new Float32Array(count.length * SHORT);
   for (let y = 0; y < high; y += 1) for (let x = 0, p = ((y + y0) * width + x0) * 4, q = Math.floor(y / by) * cellsWide, n = 0; x < wide; x += 1, p += 4) { const to = q * 3; count[q]! += 1; cells[to]! += data[p]!; cells[to + 1]! += data[p + 1]!; cells[to + 2]! += data[p + 2]!; n += 1; if (n === by) { n = 0; q += 1; } }
   for (let q = 0; q < count.length; q += 1) for (let c = 0; c < 3; c += 1) cells[q * 3 + c]! /= count[q]!;
-  for (let y = 0; y < down; y += 1) for (let x = 0; x < across; x += 1) for (let c = 0; c < 3; c += 1) { let sum = 0; for (let v = 0; v < PATCH; v += 1) for (let u = 0; u < PATCH; u += 1) sum += cells[((y + v) * cellsWide + x + u) * 3 + c]!; sums[(y * cellsWide + x) * 3 + c] = sum; }
-  return { cells, sums };
+  const of = new Float64Array(SHORT);
+  for (let y = 0; y < down; y += 1) for (let x = 0; x < across; x += 1) {
+    of.fill(0);
+    for (let n = 0; n < PATCH ** 2; n += 1) { const q = ((y + Math.floor(n / PATCH)) * cellsWide + x + n % PATCH) * 3, r = cells[q]!, g = cells[q + 1]!, b = cells[q + 2]!; of[0]! += r / PATCH; of[1]! += g / PATCH; of[2]! += b / PATCH; for (let k = 3; k < SHORT; k += 1) of[k]! += (r + g + b) * TURNS[k - 3]![n]!; }
+    short.set(of, (y * cellsWide + x) * SHORT);
+  }
+  return { cells, short };
 }
-/** For each patch of `places` how far it lies from its most alike one on the ground; none of `own` counts. The nearest rows come first, and what cannot be more alike than the best so far, by its way or by its mean color, is not looked at. */
-function offsOf({ cells, sums }: Colors, { cellsHigh, cellsWide: wide, rows, some }: Ground, places: readonly number[], own: Uint8Array | null): number[] {
+/** For each patch of `places` how far it lies from its most alike one on the ground; none of `own` counts. The nearest rows come first, and what cannot be more alike than the best so far, by its way or by what is told of it in short, is not looked at. */
+function offsOf({ cells, short }: Colors, { cellsHigh, cellsWide: wide, rows, some }: Ground, places: readonly number[], own: Uint8Array | null): number[] {
   const size = PATCH ** 2 * 3, way = FAR ** 2 * size;
+  let at = 0, x = 0, best = Infinity, found = -1;
+  /** Those of one row of cells, `start`, whose way up or down alone costs `least`. */
+  const hold = (from: number, end: number, start: number, least: number): void => {
+    const s = at * SHORT, s0 = short[s]!, s1 = short[s + 1]!, s2 = short[s + 2]!, s3 = short[s + 3]!, s4 = short[s + 4]!, s5 = short[s + 5]!, s6 = short[s + 6]!, s7 = short[s + 7]!;
+    for (let k = from; k < end; k += 1) {
+      const to = some[k]!, u = x - to + start;
+      let sum = u * u * way + least;
+      if (sum >= best || (own && own[to])) continue;
+      const t = to * SHORT, d0 = s0 - short[t]!, d1 = s1 - short[t + 1]!, d2 = s2 - short[t + 2]!, d3 = s3 - short[t + 3]!, d4 = s4 - short[t + 4]!, d5 = s5 - short[t + 5]!, d6 = s6 - short[t + 6]!, d7 = s7 - short[t + 7]!;
+      if (sum + (d0 * d0 + d1 * d1 + d2 * d2 + d3 * d3 + d4 * d4 + d5 * d5 + d6 * d6 + d7 * d7) * 0.999 - 0.01 >= best) continue;
+      for (let row = 0; row < PATCH && sum < best; row += 1) for (let i = (at + row * wide) * 3, j = (to + row * wide) * 3, stop = i + PATCH * 3; i < stop; i += 1, j += 1) { const off = cells[i]! - cells[j]!; sum += off * off; }
+      if (sum < best) { best = sum; found = k; }
+    }
+  };
   // What was most alike to the last patch lies beside what is most alike to this one, mostly.
   let last = -1;
-  return places.map((at, n) => {
-    const x = at % wide, y = Math.floor(at / wide), r = sums[at * 3]!, g = sums[at * 3 + 1]!, b = sums[at * 3 + 2]!;
-    let best = Infinity, found = -1;
-    const hold = (from: number, end: number): void => {
-      for (let k = from; k < end; k += 1) {
-        const to = some[k]!, u = x - to % wide, v = y - Math.floor(to / wide);
-        let sum = (u * u + v * v) * way;
-        if (sum >= best || (own && own[to])) continue;
-        const dr = r - sums[to * 3]!, dg = g - sums[to * 3 + 1]!, db = b - sums[to * 3 + 2]!;
-        if (sum + (dr * dr + dg * dg + db * db) / PATCH ** 2 * 0.999 - 0.01 >= best) continue;
-        for (let row = 0; row < PATCH && sum < best; row += 1) for (let i = (at + row * wide) * 3, j = (to + row * wide) * 3, stop = i + PATCH * 3; i < stop; i += 1, j += 1) { const off = cells[i]! - cells[j]!; sum += off * off; }
-        if (sum < best) { best = sum; found = k; }
-      }
-    };
-    if (last >= 0 && n) hold(Math.max(0, last - 1), Math.min(some.length, last + 3));
-    for (let step = 0; step < cellsHigh && step * step * way < best; step += 1) { if (y - step >= 0) hold(rows[y - step]!, rows[y - step + 1]!); if (step && y + step < cellsHigh) hold(rows[y + step]!, rows[y + step + 1]!); }
+  return places.map((place) => {
+    const y = Math.floor(place / wide), row = (v: number, from = rows[v]!, end = rows[v + 1]!): void => { hold(from, end, v * wide, (v - y) ** 2 * way); };
+    at = place; x = place % wide; best = Infinity; found = -1;
+    if (last >= 0) { const v = Math.floor(some[last]! / wide); row(v, Math.max(rows[v]!, last - 1), Math.min(rows[v + 1]!, last + 3)); }
+    for (let step = 0; step < cellsHigh && step * step * way < best; step += 1) { if (y - step >= 0) row(y - step); if (step && y + step < cellsHigh) row(y + step); }
     last = found;
     return Math.sqrt(best / size);
   });

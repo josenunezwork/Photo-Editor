@@ -68,39 +68,42 @@ const fall = (at: number, stays: number): number => { if (at >= 1) return 0; if 
 
 interface Stretch { readonly x: number; readonly y: number; /** Missing light at the rim; 0 where there is no shadow. */ dark: number; readonly end: number; readonly stays: number; readonly tint: readonly number[]; readonly gain: number; /** The light of the open ground beside it: no place gets lighter than that. */ readonly most: number }
 
+/** Left, top, right, bottom. */
+type Bounds = readonly [number, number, number, number];
 /** Gives the ground beside the hole its light back: changes `image`, and `roles` where a sliver of the thing stands out of its mark. `roles` as of a filling. Null where too little ground is to be seen. */
 export function lightRound(image: Pixels, roles: Uint8Array): Round | null {
-  const { height, width } = image;
-  const box = boxOfValue(roles, FILL_HOLE, width);
-  if (!box) return null;
-  const [left, top, right, bottom] = box;
-  // Only what lies around the hole is read: a photo may be far larger.
-  const room = Math.ceil(MOST_REACH * Math.max(right - left, bottom - top)) + SOME * 2, x0 = Math.max(0, left - room), y0 = Math.max(0, top - room), wide = Math.min(width, right + room) - x0, high = Math.min(height, bottom + room) - y0, part = new Uint8ClampedArray(wide * high * 4), own = new Uint8Array(wide * high);
-  for (let y = 0; y < high; y += 1) { const from = (y + y0) * width + x0; part.set(image.data.subarray(from * 4, (from + wide) * 4), y * wide * 4); own.set(roles.subarray(from, from + wide), y * wide); }
-  const told = around({ width: wide, height: high, data: part }, own, [left - x0, top - y0, right - x0, bottom - y0]);
-  if (told?.missing) for (let y = 0; y < high; y += 1) { const to = (y + y0) * width + x0; image.data.set(part.subarray(y * wide * 4, (y + 1) * wide * 4), to * 4); roles.set(own.subarray(y * wide, (y + 1) * wide), to); }
-  return told;
+  const box = boxOfValue(roles, FILL_HOLE, image.width);
+  return box && around(image, roles, box, reachOf(roles, image.width, image.height, box));
 }
 /** The photo with the shadow given its light back that lies beside what goes; the same photo where there is none. Nothing of what stays changes. All that goes lies in `place`; only that and the ground around it is read, for a photo may be far larger. */
 export function withoutShade(photo: Picture, place: Box, isGoing: (p: number) => boolean, isStaying: (p: number) => boolean): Picture {
-  const room = Math.ceil(MOST_REACH * Math.max(place.right - place.left, place.bottom - place.top)) + SOME * 2, left = Math.max(0, place.left - room), top = Math.max(0, place.top - room), width = Math.min(photo.width, place.right + room) - left, height = Math.min(photo.height, place.bottom + room) - top, data = new Uint8ClampedArray(width * height * 4), roles = new Uint8Array(width * height);
+  const placeWide = Math.max(0, place.right - place.left), placeHigh = Math.max(0, place.bottom - place.top), goes = new Uint8Array(placeWide * placeHigh);
+  for (let y = 0, q = 0; y < placeHigh; y += 1) for (let x = 0, p = (y + place.top) * photo.width + place.left; x < placeWide; x += 1, p += 1, q += 1) if (isGoing(p)) goes[q] = FILL_HOLE;
+  const box = boxOfValue(goes, FILL_HOLE, placeWide);
+  if (!box) return photo;
+  // No more of the photo is copied than a shadow of this thing can reach, and its last cell whole.
+  const reach = reachOf(goes, placeWide, placeHigh, box), most = Math.ceil(MOST_REACH * Math.max(placeWide, placeHigh)) + SOME * 2, by = cellOf(reach), room = reach + by, left = Math.max(0, place.left - most, place.left + box[0] - room), top = Math.max(0, place.top - most, place.top + box[1] - room), width = Math.min(photo.width, place.right + most, place.left + box[2] + room + by) - left, height = Math.min(photo.height, place.bottom + most, place.top + box[3] + room + by) - top, data = new Uint8ClampedArray(width * height * 4), roles = new Uint8Array(width * height);
   for (let y = 0; y < height; y += 1) {
-    const from = (y + top) * photo.width + left;
+    const from = (y + top) * photo.width + left, v = y + top - place.top, u = left - place.left;
     data.set(photo.data.subarray(from * 4, (from + width) * 4), y * width * 4);
-    const first = y + top >= place.top && y + top < place.bottom ? place.left - left : width, last = place.right - left;
-    for (let x = 0; x < width; x += 1) roles[y * width + x] = x >= first && x < last && isGoing(from + x) ? FILL_HOLE : photo.data[(from + x) * 4 + 3]! < CLEAR || isStaying(from + x) ? FILL_IGNORED : FILL_KNOWN;
+    for (let x = 0; x < width; x += 1) roles[y * width + x] = v >= 0 && v < placeHigh && x + u >= 0 && x + u < placeWide && goes[v * placeWide + x + u] ? FILL_HOLE : photo.data[(from + x) * 4 + 3]! < CLEAR || isStaying(from + x) ? FILL_IGNORED : FILL_KNOWN;
   }
-  if (!lightRound({ width, height, data }, roles)?.missing) return photo;
+  const x0 = place.left - left, y0 = place.top - top;
+  if (!around({ width, height, data }, roles, [box[0] + x0, box[1] + y0, box[2] + x0, box[3] + y0], reach)?.missing) return photo;
   const now = { ...photo, data: photo.data.slice() };
   for (let y = 0; y < height; y += 1) now.data.set(data.subarray(y * width * 4, (y + 1) * width * 4), ((y + top) * photo.width + left) * 4);
   return now;
 }
-/** How thick the thing is: the way from its middle to its rim. */
-function thickOf(roles: Uint8Array, width: number, height: number, [left, top, right, bottom]: readonly [number, number, number, number]): number {
+/** How far a shadow of the thing in the hole may reach. */
+function reachOf(roles: Uint8Array, width: number, height: number, [left, top, right, bottom]: Bounds): number {
+  // How thick the thing is: the way from its middle to its rim.
   const l = Math.max(0, left - 1), t = Math.max(0, top - 1), wide = Math.min(width, right + 1) - l, high = Math.min(height, bottom + 1) - t, open = new Uint8Array(wide * high);
   for (let y = 0, q = 0; y < high; y += 1) for (let x = 0, p = (y + t) * width + l; x < wide; x += 1, p += 1, q += 1) open[q] = roles[p] === FILL_HOLE ? 0 : 1;
-  return stepsToValue(open, 1, wide, high, Math.min(60_000, Math.max(width, height))).reduce((most, one) => (one > most ? one : most), 0);
+  const thick = stepsToValue(open, 1, wide, high, Math.min(60_000, Math.max(width, height))).reduce((most, one) => (one > most ? one : most), 0);
+  return Math.min(Math.round(REACH * thick) + SOME, Math.max(SOME, Math.round(MOST_REACH * Math.max(right - left, bottom - top))));
 }
+/** So many pixels to a cell. */
+const cellOf = (reach: number): number => Math.max(1, Math.round(reach / CELLS));
 /** The falls that are tried, one after the other: where it ends, and how long it stays. */
 const FALLS = ENDS.flatMap((end) => STAYS.map((stays) => ({ end, stays })));
 /** The cells beside one stretch of the rim, how much each counts, and the light that is laid through them: a slope, with or without a shadow of one fall on it. */
@@ -136,15 +139,16 @@ class Beside {
 }
 const middleOf = (all: Float64Array): number => all.sort()[all.length >> 1] ?? 0;
 
-function around({ data, height, width }: Pixels, roles: Uint8Array, box: readonly [number, number, number, number]): Round | null {
-  const [left, top, right, bottom] = box, thick = thickOf(roles, width, height, box), reach = Math.min(Math.round(REACH * thick) + SOME, Math.max(SOME, Math.round(MOST_REACH * Math.max(right - left, bottom - top))));
-  const by = Math.max(1, Math.round(reach / CELLS)), l = Math.max(0, left - reach - by), t = Math.max(0, top - reach - by), wide = Math.ceil((Math.min(width, right + reach + by) - l) / by), high = Math.ceil((Math.min(height, bottom + reach + by) - t) / by), size = wide * high, out = stepsToValue(roles, FILL_HOLE, width, height, RIM + 1), long = reach / by, endX = Math.min(width, l + wide * by), endY = Math.min(height, t + high * by);
+function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, right, bottom]: Bounds, reach: number): Round | null {
+  const by = cellOf(reach), l = Math.max(0, left - reach - by), t = Math.max(0, top - reach - by), wide = Math.ceil((Math.min(width, right + reach + by) - l) / by), high = Math.ceil((Math.min(height, bottom + reach + by) - t) / by), size = wide * high, long = reach / by, endX = Math.min(width, l + wide * by), endY = Math.min(height, t + high * by), across = endX - l, own = new Uint8Array(across * (endY - t));
+  for (let y = t; y < endY; y += 1) own.set(roles.subarray(y * width + l, y * width + endX), (y - t) * across);
+  const out = stepsToValue(own, FILL_HOLE, across, endY - t, RIM + 1);
   const light = new Float32Array(size * 3), count = new Uint32Array(size), hole = new Uint8Array(size), open = new Uint8Array(size);
   for (let y = t; y < endY; y += 1) {
     const first = Math.floor((y - t) / by) * wide;
-    for (let x = l, p = y * width + l, q = first, n = 0; x < endX; x += 1, p += 1) {
+    for (let x = l, p = y * width + l, o = (y - t) * across, q = first, n = 0; x < endX; x += 1, p += 1, o += 1) {
       const role = roles[p];
-      if (role === FILL_HOLE) hole[q] = 1; else if (role === FILL_KNOWN && out[p]! > RIM) { const to = q * 3, from = p * 4; count[q]! += 1; light[to]! += LOG[data[from]!]!; light[to + 1]! += LOG[data[from + 1]!]!; light[to + 2]! += LOG[data[from + 2]!]!; }
+      if (role === FILL_HOLE) hole[q] = 1; else if (role === FILL_KNOWN && out[o]! > RIM) { const to = q * 3, from = p * 4; count[q]! += 1; light[to]! += LOG[data[from]!]!; light[to + 1]! += LOG[data[from + 1]!]!; light[to + 2]! += LOG[data[from + 2]!]!; }
       n += 1; if (n === by) { n = 0; q += 1; }
     }
   }
