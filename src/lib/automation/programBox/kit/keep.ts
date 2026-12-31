@@ -9,8 +9,10 @@ import { checkedPicture, type Picture } from './pictures';
 import { standingSignsOf } from './standing';
 import { laidOn } from './whole';
 
+/** Pictures that a line made, by its key. */
+export const lineOf = new WeakMap<object, string>();
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,59}$/u, MOST_VALUE = 400_000;
-const plainName = (name: unknown): string => {
+export const plainName = (name: unknown): string => {
   const plain = typeof name === 'string' ? name.trim().replace(/\.(?:png|jpe?g|webp|tiff?|json)$/iu, '') : '';
   if (!NAME.test(plain)) throw new Error('keep(name, what) and kept(name) take a short name of letters and numbers first, like "jar".');
   return plain;
@@ -57,7 +59,7 @@ function bare(name: string, { height, width }: Picture, data: Uint8Array): objec
 const photoOf = (mask: Mask): Picture | null => (mask as unknown as { photo?: Picture }).photo ?? null;
 
 /** `mayStandIn`: whether this program was handed a stand-in for something that is not made yet. */
-export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => false): { readonly keep: (name: string, value: unknown) => void; readonly kept: (name: string) => Promise<unknown> } {
+export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => false): { readonly keep: (name: string, value: unknown, /** Of a picture: the line that made it. */ line?: string) => void; readonly kept: (name: string) => Promise<unknown> } {
   const now = new Map<string, unknown>();
   let count = 0;
   /** By their pixels: pictures that were kept in this program. */
@@ -68,7 +70,7 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
   const say = (name: string, said: KeptSaid): void => { const text = JSON.stringify(said); if (text.length > MOST_VALUE) throw new Error(`“${name}” is too long to be kept as a value. Pictures and masks are kept as pictures.`); folder.results.push({ kind: 'file', name: outName(name, count, 'json'), bytes: new TextEncoder().encode(text) }); };
   /** What is written into it stays with whoever asked for it, as it does in the next program. */
   const copyOf = (mask: Mask): object => { const photo = photoOf(mask); return photo ? new Mask(photo, mask.data.slice(), mask.wrong) : mask; };
-  const keepOne: ReturnType<typeof keepFor>['keep'] = (named, value) => {
+  const keepOne: ReturnType<typeof keepFor>['keep'] = (named, value, line) => {
       const name = plainName(named);
       count += 1;
       if (value === null || value === undefined) { now.set(name, null); say(name, { is: 'gone' }); return; }
@@ -86,10 +88,11 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
         return;
       }
       const { data, height, width } = checkedPicture(value), { cutOff, foot, name: called } = value as Partial<KeptFacts>, step = stepOf(value), own = { ...value, data: data.slice() };
+      if (line !== undefined) lineOf.set(own, line);
       now.set(name, step === null ? own : known(own, { step }));
       // A mask of it that is kept later finds it under this name.
       keptAs.set(value.data, `${KEPT}${name}.png`);
-      say(name, { is: 'picture', facts: { left: Math.round(value.left || 0), top: Math.round(value.top || 0), ...(typeof foot === 'number' ? { foot } : {}), ...(Array.isArray(cutOff) ? { cutOff } : {}), ...(typeof called === 'string' ? { name: called } : {}), ...(step === null ? {} : { step }), ...mark() } });
+      say(name, { is: 'picture', facts: { left: Math.round(value.left || 0), top: Math.round(value.top || 0), ...(typeof foot === 'number' ? { foot } : {}), ...(Array.isArray(cutOff) ? { cutOff } : {}), ...(typeof called === 'string' ? { name: called } : {}), ...(step === null ? {} : { step }), ...(line === undefined ? {} : { line }), ...mark() } });
       folder.results.push({ kind: 'picture', name: outName(name, count, 'png'), width, height, quality: null, ...laidOn(value), bytes: new Uint8Array(data) });
       for (const sign of standingSignsOf(value)) folder.print(`${CAREFUL}in ${name} ${sign}`);
       for (const [its, mask] of [...alone]) if (photoOf(mask)?.data === value.data && now.get(its) === mask) keepOne(its, mask);
@@ -98,7 +101,7 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
     keep: keepOne,
     kept: async (named) => {
       const name = plainName(named);
-      if (now.has(name)) { const own = now.get(name); if (own instanceof Mask) return copyOf(own); if (isMask(own)) return bare(name, own as unknown as Picture, Uint8Array.from((own as unknown as Picture).data)); if (isPicture(own)) { const copy = { ...own, data: own.data.slice() }, step = stepOf(own); return step === null ? copy : known(copy, { step }); } if (own !== null) return asBox(JSON.parse(JSON.stringify(own))); }
+      if (now.has(name)) { const own = now.get(name); if (own instanceof Mask) return copyOf(own); if (isMask(own)) return bare(name, own as unknown as Picture, Uint8Array.from((own as unknown as Picture).data)); if (isPicture(own)) { const copy = { ...own, data: own.data.slice() }, step = stepOf(own), line = lineOf.get(own); if (line !== undefined) lineOf.set(copy, line); return step === null ? copy : known(copy, { step }); } if (own !== null) return asBox(JSON.parse(JSON.stringify(own))); }
       const all = folder.names.filter((one) => one.startsWith(KEPT) && one.endsWith('.json') && !one.startsWith(`${KEPT}~`)).map((one) => one.slice(KEPT.length, -5)), found = now.has(name) ? undefined : all.find((one) => one === name) ?? all.find((one) => one.toLowerCase() === name.toLowerCase());
       if (found === undefined) throw new Error(`Nothing is kept as “${name}”. Kept are: ${quoted(all)}.`);
       const facts = await folder.read(`${KEPT}${found}.json`);
@@ -107,7 +110,7 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
       if (said.is === 'value') return asBox(said.value);
       const file = `${KEPT}${found}.png`, picture = await folder.read(file);
       if (!picture || picture instanceof Uint8Array || said.is !== 'picture') throw new Error(`“${name}” cannot be read.`);
-      const { isMask: isOne, mayStandIn: _, of, step, was, wrong, ...where } = said.facts;
+      const { isMask: isOne, line, mayStandIn: _, of, step, was, wrong, ...where } = said.facts;
       if (isOne) {
         const numbers = oneOf(picture), isThere = of !== undefined && folder.names.includes(of), photo = isThere ? await folder.read(of) : null;
         // Of a picture that nobody kept only its numbers are left: `maskOf(photo, kept)` lays them on one again.
@@ -119,7 +122,9 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
         const its = of.startsWith(KEPT) ? await folder.read(`${of.slice(0, -4)}.json`) : null, own = its instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(its)) as KeptSaid : null, at = own?.is === 'picture' ? { left: own.facts.left, top: own.facts.top } : {};
         return new Mask(known({ ...photo, ...at }, { file: of }), numbers, (wrong ?? []) as Mask['wrong']);
       }
-      return known({ ...picture, ...where }, step === undefined ? { file } : { step });
+      const back = known({ ...picture, ...where }, step === undefined ? { file } : { step });
+      if (line !== undefined) lineOf.set(back, line);
+      return back;
     },
   };
 }

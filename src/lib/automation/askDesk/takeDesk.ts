@@ -11,7 +11,7 @@ import type { ProgramBoxAnswer, ProgramBoxOutcome, ProgramBoxResult } from '@/li
 import { resultName } from '@/lib/automation/programBox/fileNames';
 import { isRecord } from '@/lib/guards';
 
-import { Desk, type DeskJob, type DeskReply, type Shown } from './desk';
+import { Desk, type DeskJob, type DeskLeft, type DeskReply, type Shown } from './desk';
 import { EYE_PAGE, eyeAsk } from './freshEye';
 import { faultsIn } from './handOver';
 import { isOver } from './isOver';
@@ -35,6 +35,9 @@ export interface DeskTask extends DeskJob {
   readonly isCompared?: boolean;
   /** One more kind of work at the same desk (forAll.ts): its tools, what lies there from the start, and who takes a call first. Another call that comes back is done in place of the one that was made. */
   readonly beside?: { readonly tools?: readonly Tool[]; readonly first?: readonly Shown[]; readonly lies?: readonly { readonly name: string; readonly pixels: Pixels }[]; readonly call?: (call: ToolCall, desk: Desk) => Promise<DeskReply | ToolCall> };
+  /** What stood on the desk when the first words of this wish were done; `onLeft` hands it out at the end. It holds pictures, so nobody keeps it who does not go on. */
+  readonly before?: DeskLeft;
+  readonly onLeft?: (left: DeskLeft) => void;
   /** What the road before found and why it did not end well, in words. */
   readonly handed?: string;
   /** What the owner was asked before and answered, each in a line: “Yes” alone says nothing. No rule reads it for a wish. */
@@ -69,6 +72,8 @@ const own = (name: string, ending: string): string => `${name.replace(/\.[^.]+$/
 
 /** The desk with its four tools, whoever calls them: our own conversation (`takeDesk`), or a command that leads its own (the signed-in `claude`). */
 export interface AtDesk {
+  /** Hands out what stands here, to whoever goes on with it. */
+  readonly left: (end: DeskEnd) => void;
   /** What stands in front of whoever begins. */
   readonly first: readonly Said[];
   readonly call: (call: ToolCall) => Promise<DeskReply | DeskEnd>;
@@ -86,7 +91,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   const { eyes = lookHere, files, freshEye, handed = '', limits, lists, memory, onStands, onTurn, photo, signal, talked = '', wish } = task;
   // Whoever is asked by a photo tool or looks at the end is paid from the same money.
   const ask = askInLanes(async (one, stop) => { const got = await task.ports.ask(one, stop); usd += got.usd; return got; }, task.ports.asks), small = eyesOf(ask, signal), large = eyesOf(ask, signal, 'large');
-  const desk = new Desk({ ...task, ports: { ...task.ports, ask } }), from = Date.now(), photos = files.filter(isPicture), wayBack = new WayBack(desk);
+  const desk = new Desk({ ...task, ports: { ...task.ports, ask } }, task.before), from = Date.now(), photos = files.filter(isPicture), wayBack = new WayBack(desk);
   let usd = 0, count = 0, backs = 0, noes = 0, isWarned = false, isLast = false;
   /** All that was handed in to be finished, for the best of it. */
   const tried: Tried[] = [];
@@ -288,7 +293,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       ...(task.beside?.first ?? []).flatMap(({ pixels, shows }): Said[] => [{ is: 'words', text: shows }, { is: 'picture', pixels }]),
       ...first.flatMap(({ pixels, shows }): Said[] => [{ is: 'words', text: shows }, { is: 'picture', pixels }]),
       ...(found ? [{ is: 'words', text: found.shown.shows }, { is: 'picture', pixels: found.shown.pixels }] satisfies Said[] : []),
-      { is: 'words', text: [`Given: ${files.join(', ')}.${photos.length > first.length ? ` Only ${first.length.toString()} are shown here.` : ''}`, found ? `Found in it already, ready to use:\n${found.words}` : '', lists ? `The lists among them:\n${lists}` : '', handed ? `Somebody tried it with one program before you, and it did not end well. What they found:\n${handed}` : '', `You have about ${Math.max(1, Math.round(limits.ms / 60_000)).toString()} minutes.`, `The owner's words: ${wish}`, talked ? `What was said between you and the owner, in turn:\n${talked}` : ''].filter(Boolean).join('\n\n') },
+      { is: 'words', text: [`Given: ${files.join(', ')}.${photos.length > first.length ? ` Only ${first.length.toString()} are shown here.` : ''}`, found ? `Found in it already, ready to use:\n${found.words}` : '', lists ? `The lists among them:\n${lists}` : '', task.before ? `The first part of these words is done, and the owner has it. It stands here as it was left: ${desk.list()}. Go on from it, \`kept('result')\`, and write only what is new.` : '', handed ? `Somebody tried it with one program before you, and it did not end well. What they found:\n${handed}` : '', `You have about ${Math.max(1, Math.round(limits.ms / 60_000)).toString()} minutes.`, `The owner's words: ${wish}`, talked ? `What was said between you and the owner, in turn:\n${talked}` : ''].filter(Boolean).join('\n\n') },
     ],
     call: async (call) => { const reply = await doCall(call); if (!('outcome' in reply)) onTurn?.(`  ${call.name}: ${reply.words.replace(/\s+/gu, ' ').slice(0, 500)}`); return reply; },
     note: () => {
@@ -302,6 +307,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     isStuck: () => seenBacks > 1 || noes > 0 || (seenBacks > 0 && share() >= HALF),
     pay: (more) => { usd += more; count += 1; desk.newTurn(); return { usd, turn: count }; },
     best: bestThere,
+    left: ({ outcome }) => { const out = outcome.results.find((one) => one.kind === 'picture'); task.onLeft?.(desk.left(out?.kind === 'picture' ? { width: out.width, height: out.height, data: new Uint8ClampedArray(out.bytes) } : null)); },
     nothing: () => wordsOnly('refuse', 'It did not come to a good end in the time and for the money that was agreed to, so your photo is as it was.', true),
   };
 }
@@ -355,7 +361,7 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
     const wasLast = desk.isLast(), replies: { id: string; isError: boolean; said: readonly Said[] }[] = [];
     for (const call of calls) {
       const reply = answer.isCut && call === calls.at(-1) && call.name === 'run' ? { words: 'That program was too long and broke off, so it was not run. Do less in one step.', pictures: [], isError: true as const } : await desk.call(call);
-      if ('outcome' in reply) return reply;
+      if ('outcome' in reply) { desk.left(reply); return reply; }
       replies.push({ id: call.id, isError: reply.isError === true, said: saidOf(reply) });
     }
     // The last answer may hear once that a name in it was wrong.
@@ -364,5 +370,7 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
     const note = desk.note();
     turns = [...turns, { by: 'model', blocks: answer.blocks }, { by: 'desk', replies, said: note ? [{ is: 'words', text: note }] : [] }];
   }
-  return desk.best() ?? desk.nothing();
+  const end = desk.best() ?? desk.nothing();
+  desk.left(end);
+  return end;
 }

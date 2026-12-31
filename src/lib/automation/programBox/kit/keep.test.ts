@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { KEPT, KEPT_LIST, nameOfOut } from '@/lib/automation/programBox/keptNames';
+import { KEPT, KEPT_LIST, lineKeyIn, nameOfOut } from '@/lib/automation/programBox/keptNames';
 
 import { makeCommands } from './commands';
 import type { KitFolder, KitResult } from './folder';
@@ -98,7 +98,7 @@ it('takes a line at the desk: what was found by its number, and what it made is 
   const desk = after(one.results), { names, runLines, said } = makeCommands(desk), { photo: line, found, handedBack } = names as { photo: Work; found: Found[]; handedBack: (back: unknown) => Promise<void> };
   await handedBack(line.only(found[1]!).light(-0.8));
   await runLines();
-  expect([...new Set(desk.results.map(({ name }) => nameOfOut(name)))]).toEqual(['result']);
+  expect([...new Set(desk.results.map(({ name }) => nameOfOut(name)))].filter((name) => lineKeyIn(name!) === null)).toEqual(['result']);
   const [{ data }] = [await keepFor(after(desk.results)).kept('result') as { data: Uint8ClampedArray }];
   expect([data[0]! < 150, data[12 * 4]]).toEqual([true, 200]);
   // What is said is `finish`'s to say.

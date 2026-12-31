@@ -1,0 +1,93 @@
+import { afterEach, expect, it, vi } from 'vitest';
+
+import type { Pixels } from '@/lib/automation/askChain/types';
+import { newMemory } from '@/lib/automation/askRoad/passes';
+import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { makeCommands } from '@/lib/automation/programBox/kit/commands';
+import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
+import * as recoloring from '@/lib/automation/programBox/kit/recolor';
+
+import { Desk, type DeskJob } from './desk';
+import { LinesLeft } from './linesLeft';
+
+vi.mock('@/lib/automation/programBox/kit/recolor', async (original) => { const real = await original<typeof recoloring>(); return { ...real, recolor: vi.fn(real.recolor) }; });
+const recolored = vi.mocked(recoloring.recolor);
+afterEach(() => { recolored.mockClear(); });
+
+const W = 320, H = 240, LEFT = [60, 60, 140, 180], RIGHT = [180, 60, 260, 180];
+const isIn = ([left, top, right, bottom]: readonly number[], p: number): boolean => { const x = p % W, y = Math.floor(p / W); return x >= left! && x < right! && y >= top! && y < bottom!; };
+/** A blue and a red thing on gray, both found. */
+const photo = (): Pixels => { const data = new Uint8ClampedArray(W * H * 4).fill(255); for (let p = 0; p < W * H; p += 1) data.set(isIn(LEFT, p) ? [40, 70, 170] : isIn(RIGHT, p) ? [170, 50, 40] : [200, 200, 196], p * 4); return { width: W, height: H, data }; };
+const makeFunction = (async () => undefined).constructor as new (...text: string[]) => (...values: unknown[]) => Promise<unknown>;
+/** A desk whose programs run here, with the commands of the box and what the desk hands in. */
+async function deskWith(): Promise<Desk> {
+  const run: DeskJob['run'] = async (program, _, desk) => {
+    const results: ProgramBoxResult[] = [], printed: string[] = [];
+    const read = (name: string): Promise<unknown> => { const given = name === 'a.jpg' ? photo() : desk.read(name); if (!given) return Promise.resolve(null); return Promise.resolve('bytes' in given ? new Uint8Array(given.bytes) : { width: given.width, height: given.height, left: 0, top: 0, data: new Uint8ClampedArray(given.data) }); };
+    const { names, namesFor, runLines } = makeCommands({ names: ['a.jpg', ...desk.names], open: null, read, results, print: (line: string) => { printed.push(line); }, advance: null, letters: () => null, ask: () => Promise.reject(new Error('nobody is asked')) } as unknown as KitFolder), all = { ...names, ...await namesFor(program) };
+    try { await new makeFunction(...Object.keys(all), `"use strict";{${program}\n}`)(...Object.values(all)); await runLines(); } catch (error) { throw new ProgramBoxError('program', (error as Error).message, null, printed.join('\n')); } finally { for (const one of results) desk.onResult(one); }
+    return { results, answer: null, printed: printed.join('\n') };
+  };
+  const cover = (place: readonly number[]): Uint8Array => Uint8Array.from({ length: W * H }, (_, p) => (isIn(place, p) ? 255 : 0));
+  const desk = new Desk({ files: ['a.jpg'], run, photo: (name: string) => Promise.resolve(name === 'a.jpg' ? photo() : null), memory: newMemory(), signal: new AbortController().signal, wish: '', ports: {}, facts: { rim: false, outside: false }, things: () => Promise.resolve([LEFT, RIGHT].map((place) => ({ cover: cover(place), box: { left: place[0]!, top: place[1]!, right: place[2]!, bottom: place[3]! }, color: '#000000', partOf: null, isThin: false }))) } as unknown as DeskJob);
+  await desk.find();
+  return desk;
+}
+async function after(...programs: string[]): Promise<Desk> { const desk = await deskWith(); for (const program of programs) { const { isError, words } = await desk.run(program); if (isError) throw new Error(words); } return desk; }
+const at = (desk: Desk, x: number, y: number, name = 'result'): number[] => { const { data, width } = desk.pictures.get(name)!.pixels; return [...data.slice((y * width + x) * 4, (y * width + x) * 4 + 3)]; };
+const isGreen = ([r, g, b]: readonly number[]): boolean => g! > r! + 25 && g! > b! + 10, isBlue = ([r, , b]: readonly number[]): boolean => b! > r! + 60;
+
+it('the next program writes only what is new: the line goes on from its result, with its thing', async () => {
+  const [two, one] = await Promise.all([after("return found[1].color('#2f8b46');", "return kept('result').light(-0.5);"), after("return found[1].color('#2f8b46').light(-0.5);")]);
+  expect(two.pictures.get('result')!.pixels.data).toEqual(one.pictures.get('result')!.pixels.data);
+  expect([isGreen(at(two, 100, 120)), at(two, 220, 120), at(two, 20, 20)]).toEqual([true, [170, 50, 40], [200, 200, 196]]);
+});
+it('a line is kept with the newest outline of its thing, and gives it to the next one', async () => {
+  const desk = await after("keep('s', found[1].shrink(20));", "return kept('s').color('#2f8b46');", "keep('other', photo.find(kept('result')).light(-0.9));", "return kept('result').find(2).color('#2f8b46');");
+  expect([isBlue(at(desk, 65, 120)), isGreen(at(desk, 100, 120)), isGreen(at(desk, 220, 120))]).toEqual([true, true, true]);
+  // The photo as it was, dark only where the mended outline is.
+  expect([at(desk, 65, 120, 'other'), at(desk, 100, 120, 'other')[2]! < 120, at(desk, 220, 120, 'other')]).toEqual([[40, 70, 170], true, [170, 50, 40]]);
+});
+it('steps that did not change are not worked out again, also when the whole line is written anew', async () => {
+  const desk = await after("return found[1].color('#2f8b46').light(-0.5);");
+  expect(recolored).toHaveBeenCalledTimes(1);
+  await desk.run("return found[1].color('#2f8b46').light(-0.2);");
+  await desk.run("found[1].color('#2f8b46').light(-0.2).save('result');");
+  expect(recolored).toHaveBeenCalledTimes(1);
+  const fresh = await after("return found[1].color('#2f8b46').light(-0.2);");
+  expect(desk.pictures.get('result')!.pixels.data).toEqual(fresh.pictures.get('result')!.pixels.data);
+  recolored.mockClear();
+  // Another color begins at its step, and what stands behind it is worked out on it.
+  await desk.run("return found[1].color('#8b2f46').light(-0.2);");
+  expect([recolored.mock.calls.length, isGreen(at(desk, 100, 120))]).toEqual([1, false]);
+});
+it('a rule and a step of the program’s own are worked out each time, for nobody knows what they read', async () => {
+  const desk = await after("const by = -0.9; return photo.change((r, g, b) => [r + r * by, g + g * by, b + b * by]);", "const by = -0.1; return photo.change((r, g, b) => [r + r * by, g + g * by, b + b * by]);");
+  expect(at(desk, 20, 20)[0]).toBeGreaterThan(150);
+});
+it('own code in between takes nothing away: what it kept goes on as a line, too', async () => {
+  const desk = await after("const p = await found[1].color('#2f8b46'); p.data.fill(0, 0, 4); keep('a', p);", "return kept('a').light(-0.5);");
+  expect([at(desk, 0, 0), isGreen(at(desk, 100, 120)), at(desk, 220, 120)]).toEqual([[0, 0, 0], true, [170, 50, 40]]);
+});
+it('kept in one program and gone on from in the same; the later of two with one name counts', async () => {
+  const desk = await after("keep('a', found[1].color('#2f8b46')); keep('a', found[2].color('#2f8b46')); return kept('a').light(-0.3);");
+  expect([isBlue(at(desk, 100, 120)), isGreen(at(desk, 220, 120)), isGreen(at(desk, 220, 120, 'a'))]).toEqual([true, true, true]);
+});
+it('`await` gives what was kept as before: a picture, a mask, a value, or that nothing is there', async () => {
+  const desk = await after("keep('n', [1, 2]); keep('m', await found[1].mask); keep('p', await photo.light(-0.5));");
+  const { words } = await desk.run("const m = await kept('m'), p = await kept('p'); console.log((await kept('n')).length, m.box.left, p.width, p.data.length, await kept('x').catch(() => 'none')); keep('q', recolor(photo, kept('m'), '#2f8b46')); keep('r', kept('m').color('#2f8b46'));");
+  expect(words).toContain(`2 60 ${W.toString()} ${(W * H * 4).toString()} none`);
+  expect([isGreen(at(desk, 100, 120, 'q')), isGreen(at(desk, 100, 120, 'r'))]).toEqual([true, true]);
+  for (const [program, says] of [["return kept('n').light(0.2);", 'is kept as a value'], ["const { width } = kept('p');", 'write “await kept(\'p\')”'], ["return kept('x').light(0.2);", 'Nothing is kept as “x”']] as const) expect((await desk.run(program)).words).toContain(says);
+});
+it('what a program kept before its mistake is there, and goes on', async () => {
+  const desk = await deskWith();
+  expect((await desk.run("await keep('a', found[1].color('#2f8b46')); await photo.find('nothing');")).isError).toBe(true);
+  await desk.run("return kept('a').light(-0.3);");
+  expect(isGreen(at(desk, 100, 120))).toBe(true);
+});
+it('holds only so much: the oldest state goes, and its steps are worked out again', () => {
+  const left = new LinesLeft(100), state = (key: string, many: number): ProgramBoxResult => ({ kind: 'file', name: `~kept/~line ${key}~1.json`, bytes: new Uint8Array(many) });
+  expect([left.take(state('a', 60)), left.take(state('b', 60)), left.take({ kind: 'file', name: '~kept/n~2.json', bytes: new Uint8Array(1) })]).toEqual([true, true, false]);
+  expect([left.names, left.read('~kept/~line a.json'), left.read('~kept/~line b.json')?.length, left.read('~kept/b.json')]).toEqual([['~kept/~line b.json'], null, 60, null]);
+});
