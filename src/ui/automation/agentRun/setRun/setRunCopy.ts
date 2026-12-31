@@ -8,8 +8,8 @@ import type { SetWork } from './setRunJob';
 export const centsFor = (photos: number): number => Math.max(1, Math.round(photos * 0.15));
 /** Said on the card. No question is sent from five cents below it: what is under way at that moment is still answered. */
 export const mostCentsFor = (photos: number, work: SetWork = 'look'): number => (work === 'once' ? onceCents(photos)[1] : centsFor(photos) * 2 + 7);
-/** Worked out once: the program costs the same for few and many, those that are sent back up to a dollar each. By trial 20 photos took $3.01 and $6.83, in 15 and 23 minutes. About, and at the most. */
-const onceCents = (photos: number): readonly [number, number] => [200 + photos * 10, 400 + photos * 15];
+/** Worked out once: the program costs the same for few and many, a photo that is sent back about 5 cents. By trial 20 photos took $0.77 in 10 minutes and 8 hard ones $0.88 in 9. About, and at the most: there the set ends with what it has made. */
+const onceCents = (photos: number): readonly [number, number] => [60 + photos * 2, 140 + photos * 3];
 /** `cuts`: photos this Mac cuts out at once, each about six a minute; `asks`: questions at once, each photo has about two of six seconds (60 photos took 278 seconds with four questions at once). The slower of the two counts, for they run side by side. */
 const minutes = (photos: number, { asks, cuts }: Pick<SideBySide, 'asks' | 'cuts'>): string => (photos <= 20 ? 'one to three minutes' : `about ${Math.max(3, Math.round(2 + Math.max(photos / (6 * cuts), photos * 0.2 / asks))).toString()} minutes`);
 
@@ -22,7 +22,7 @@ export const SET_RUN_COPY = {
     label: 'Same work',
     title: (photos: number, project: string) => `The same work on ${countNoun(photos, 'photo')} of ${project}`,
     goes: (byKey: boolean) => `Your words, small pictures of these photos and of the results, and enlarged parts of a few of them go to Claude, with ${byKey ? 'your API key' : 'your own sign-in'}. The files themselves stay on this Mac, and so do their names.`,
-    price: (photos: number, byKey = false) => `About ${moneyText(onceCents(photos)[0] / 100)} ${byKey ? 'on your API key' : 'of your Claude plan'}, never more than ${moneyText(onceCents(photos)[1] / 100)}. Claude works it out on two photos, then this Mac does them all: about ${Math.round(12 + photos * 0.5).toString()} minutes.`,
+    price: (photos: number, byKey = false) => `About ${moneyText(onceCents(photos)[0] / 100)} ${byKey ? 'on your API key' : 'of your Claude plan'}, never more than ${moneyText(onceCents(photos)[1] / 100)}. Claude works it out on two photos, then this Mac does them all: about ${Math.round(8 + photos * 0.25).toString()} minutes.`,
     start: 'Looking at the photos', reads: (done: number, of: number) => `Looking at the photos: ${done.toString()} of ${of.toString()}`, writes: 'Claude is working it out on two of them. This takes the longest',
   },
   again: 'This set was begun before. It goes on where it was: what Claude has answered is not asked again.',
