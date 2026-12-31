@@ -51,3 +51,12 @@ it('keeps what has a border of its own, and no glow that fades out on the thing 
   expect(kept[95 * W + 180]).toBe(255);
   expect(kept[100 * W + 65]).toBe(0);
 });
+
+it('gives the thing back what only has the glow of the wood beside it, and keeps the wood', () => {
+  const W = 240, H = 200, WOOD = 150, data = new Uint8ClampedArray(W * H * 4).fill(255), thing = new Uint8Array(W * H).fill(255);
+  // Wood on the right; on the green cloth its warm glow, strongest at the border and gone after some pixels.
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { const glow = x < WOOD ? 0.35 * Math.max(0, 1 - (WOOD - x) / 14) : 0; data.set(x >= WOOD ? [205, 172, 130] : [118, 124, 100].map((one, c) => Math.round(one + ([150, 112, 68][c]! - one) * glow)), (y * W + x) * 4); }
+  const kept = keepHues({ width: W, height: H, data, left: 0, top: 0 }, thing, { left: 0, top: 0, right: W, bottom: H }, [[200, 170, 130]])!, row = (x: number): number => kept[100 * W + x]!;
+  expect([row(140), row(145), row(147)]).toEqual([0, 0, 0]);
+  expect([row(153), row(200)]).toEqual([255, 255]);
+});
