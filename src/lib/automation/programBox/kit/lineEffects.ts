@@ -22,7 +22,7 @@ export const SLIDERS = {
 } as const;
 export type Slider = keyof typeof SLIDERS;
 /** At -1 a photo is softened by so many pixels as they are seen. */
-const SOFTEST = 6;
+const SOFTEST = 9;
 export const sliderIn = (name: Slider, by: number): number => inRange(by, -1, 1, `${name}(by)`, `It is a slider from -1 to 1, and 0 changes nothing: ${SLIDERS[name][0]}`);
 /** `unit`: how many pixels of the photo one is that was seen. */
 export const slid = (px: PixelKit, photo: Picture, name: Slider, by: number, unit: number): Picture => (name === 'sharpen' && by < 0 ? run(px, 'blur', photo, -by * SOFTEST * unit) : name === 'shadows' || name === 'highlights' ? run(px, 'adjust', photo, { [name]: by }) : run(px, name, photo, by));

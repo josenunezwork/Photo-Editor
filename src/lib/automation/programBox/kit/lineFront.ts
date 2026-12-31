@@ -49,8 +49,8 @@ export type Side = 'left' | 'top' | 'right' | 'bottom';
 export type Size = string | readonly [number, number];
 
 /**
- * One unit: places and `soft`, `grow`, `shrink`, `rim` count the pixels of the photo as it was seen, its longer side 640 (`seenEdge(3)`, seenUnit.ts), however large
- * the file is. Rules count from 0 to 1. Only `size` counts the pixels of the file.
+ * One unit: places and `soft`, `grow`, `shrink`, `rim` count the pixels of the photo as it was seen, its longer side 640 under front 3 and 1000 under front 4
+ * (`seenEdge`, seenUnit.ts), however large the file is; a smaller photo counts its own. Rules count from 0 to 1. Only `size` counts the pixels of the file.
  */
 export interface GroundHow {
   /** Another size than the photo's; the thing stands large in its middle then. A shape alone holds all of the photo. */

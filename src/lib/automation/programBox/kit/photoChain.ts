@@ -8,7 +8,7 @@
  */
 import { nameOfShape, type Fitted, type Shape } from './fit';
 import { asCover, asPicture, isCoverGrid, isPictureGrid } from './grids';
-import { besideOne, Found, foundIn } from './found';
+import { besideOne, Found, foundIn, type ToldAs } from './found';
 import type { FinishOf } from './finish';
 import type { FlatHow } from './flat';
 import type { Moved, MoveHow } from './moved';
@@ -37,6 +37,7 @@ import type { PixelKit } from '@/lib/automation/programBox/pixelKit/pixelKit';
 import type { Front } from '@/lib/automation/programBox/programBox';
 import { toldPlace, unitOf, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { besideOf, noRoomFor } from './lineBeside';
+import { handedOver, strictly } from './lineSeen';
 import { besideLine, calmCorner, dropped, effectIn, laidBelow, lineColor, mirrorBelow, rimToward, shadowIn, sliderIn, SLIDERS, slid, spotOn, withEnds, type Slider, type Subject } from './lineEffects';
 import { PhotoSet } from './photoSet';
 import { alongEdge } from './rimPath';
@@ -56,7 +57,7 @@ export interface ChainCommands {
   /** Where one program follows the other: what stays for the next one. `leavesRefused`: a line that refuses leaves what it had before. */
   readonly shelf?: { readonly keep: (name: string, value: unknown, line?: string) => void; readonly kept: (name: string) => Promise<unknown>; readonly memory: LineMemory; readonly leavesRefused: boolean };
   /** At the desk (askDesk/desk.ts): what stands in a box or at a spot. */
-  readonly desk?: { readonly findAt: (photo: Picture, place: readonly number[], color: string | null) => Promise<Mask> };
+  readonly desk?: { readonly findAt: (photo: Picture, place: readonly number[], color: string | null, told?: ToldAs) => Promise<Mask> };
   readonly files: { readonly photos: readonly string[] };
   readonly readPicture: Call<Promise<Picture>>; readonly savePicture: Call<void>;
   readonly seen: Call<Place>; readonly cutOut: Call<Promise<Thing>>; readonly traced: Call<Thing>; readonly partOf: Call<Thing>;
@@ -102,7 +103,7 @@ const isPicture = (value: unknown): value is Picture => !(value instanceof Mask)
 const SLOW: ReadonlySet<string> = new Set<keyof typeof TAKEN>(['away', 'scale', 'move']);
 const begun = (photo: Picture, wrong: readonly string[] = []): State => ({ photo, given: photo, way: HERE, ...froms.get(photo), called: null, on: null, soft: 0, said: [], parts: {}, wrong });
 const IS_NAME = /\.(?:png|jpe?g|webp|tiff?|heic)$/iu;
-const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, RIM = 1, ROOM = 60, WIDER = 3, /** Less of what `fills` asked for is told. */ NEARLY = 0.97;
+const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, /** Counted as the front counts, and the same share of a photo under both. */ RIM = { 3: 1, 4: 1.5 } as const, ROOM = 60, WIDER = { 3: 3, 4: 5 } as const, /** Less of what `fills` asked for is told. */ NEARLY = 0.97;
 /** The name of the picture in `laidFlat`, and what followed in `like` as a person says it. */
 const LIES_FLAT = '\u0000flat', TAKES = { light: 'light', color: 'tint', ground: 'ground', shadow: 'shadow' } as const, FINISHES = { matte: 'matte', satin: 'satin', gloss: 'glossy' } as const;
 const call = <T>(command: Call<T>, ...given: unknown[]): T => (command as unknown as (...all: unknown[]) => T)(...given);
@@ -114,9 +115,9 @@ const KITS_WAYS = /(?:What it found is not lost|Go the free ways first|Its outli
 /** What the desk's `find` says next where a spot found nothing, and what a line does. */
 const SPOTS_WAYS = /(?:Give a box|Begin at a smoother spot)/u, LINES_SPOT = "In a line: photo.find('the jar with its lid', [left, top, right, bottom]) finds a thing by its words and a box around all of it; photo.find([x, y], {apart: 12}) takes the even place at a spot by itself, the ground too.";
 /** What was built on a cut that did not come out right (unsure.ts) is not saved by itself; the line names its own ways on. */
-function doubtIn(thing: Thing, called: string | null): string | null {
+function doubtIn(thing: Thing, called: string | null, told: ToldAs): string | null {
   if (thing.sure === undefined || isBuiltOn(thing)) return null;
-  const places = (thing.wrong ?? []).slice(0, 3).map(({ say, ...place }) => ` At ${toldPlace(place, null, 'own')} of the photo's own pixels ${say}.`).join('');
+  const places = (thing.wrong ?? []).slice(0, 3).map(({ say, ...place }) => ` At ${told(place)} ${say}.`).join('');
   return `“${called ?? 'the thing'}” did not come out right: only ${Math.round(thing.sure * 100).toString()} % of its rim lies on an edge of the photo, ${(SURE * 100).toString()} are needed.${places} Mend it in the line: .find(…).join(place) for what is missing, .without(place) for what does not belong to it, .rim() for a rim that is a little off; or give an outline of your own in place of the box, 8 to 60 points close round it.`;
 }
 /** For the kit's commands, which stop at an unsure cut by themselves: the line has written it down already. */
@@ -179,6 +180,8 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   private told(state: State, takesThing: boolean, wrong: readonly string[] = []): State { const doubt = takesThing ? state.doubt ?? null : null; return { ...state, doubt: doubt ? null : state.doubt ?? null, wrong: [...state.wrong, ...(doubt ? [doubt] : []), ...wrong] }; }
   private makes(says: string | ((called: string) => string), work: (state: State) => Promise<Picture> | Picture, note: Note = {}): Work { return this.checked(says, async (state) => ({ photo: await work(state), parts: {} }), { note }); }
   private inPixels(from: From, px: number): number { return inPixels(from, px, this.shop.unit); }
+  /** A place in the picture as it is now, in the words of the front: as a number on a line would name it, where the photo still lies as it was given. */
+  private toldIn({ given, way }: From, place: Box | readonly number[]): string { return this.shop.front === 4 && isHere(way) ? toldPlace(place, given, this.shop.unit) : `${toldPlace(place, null, 'own')} of the photo's own pixels`; }
   private inPhoto({ given, lost, way }: From & Pick<State, 'lost'>, place: Place, called: string): readonly number[] | Outline {
     if (lost) throw new Error(LOST);
     if (!isPlace(place)) throw new Error(`${called} takes a place as you see it on the small picture: [left, top, right, bottom], an outline [[x, y], [x, y], [x, y]] or a circle {cx, cy, r}.`);
@@ -244,10 +247,17 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     used(what, place);
     if (hasApart(place) && !numbers(what, 2)) throw new Error('`apart` goes with a spot: photo.find([x, y], {apart: 20}) is what hangs together with it, as far as its color may lie off.');
     // At the desk a box or a spot is enough, with the color it has where that helps.
-    if (Array.isArray(what)) return this.next(async (state) => { const { desk } = this.shop.kit, at = what as readonly number[]; if (numbers(at, 2) && (!desk || hasApart(place))) return { ...state, ...NOWHERE, isOld: true, on: await this.atSpot(state, at, place) }; if (!desk || ![2, 4].includes(at.length)) throw new Error("find('the jar with its lid', [left, top, right, bottom]) needs to know what is there, too."); return { ...state, ...NOWHERE, isOld: true, on: await desk.findAt(state.photo, isHere(state.way) ? at : at.length === 2 ? pointBy(state.way, at) : placeBy(state.way, at) as number[], typeof place === 'string' ? place : null) }; }, { isWhere: true, isAnew: true });
+    if (Array.isArray(what)) return this.next(async (state) => { const { desk } = this.shop.kit, at = what as readonly number[]; if (numbers(at, 2) && (!desk || hasApart(place))) return { ...state, ...NOWHERE, isOld: true, on: await this.atSpot(state, at, place) }; if (!desk || ![2, 4].includes(at.length)) throw new Error("find('the jar with its lid', [left, top, right, bottom]) needs to know what is there, too."); return { ...state, ...NOWHERE, isOld: true, on: await this.atDesk(state, at, typeof place === 'string' ? place : null) }; }, { isWhere: true, isAnew: true });
     if (typeof what !== 'string') return this.next(async (state) => ({ ...state, soft: 0, isShare: false, isOnly: false, isColored: false, off: null, doubt: null, called: null, isOld: true, on: await this.ready(state, what as Ready) }), { isWhere: true, isAnew: true });
     const called = shortly(what);
-    return this.next(async (state) => { const on = await this.thing(state, what, place as Many<Place | Ready>); return { ...state, soft: 0, isShare: false, isOnly: false, isColored: false, off: null, doubt: doubtIn(on, called), called, isOld: false, on }; }, { isWhere: true, isAnew: true, ...(this.before ? {} : { named: [what, place as Many<Place | Ready>] as const }) });
+    return this.next(async (state) => { const on = await this.thing(state, what, place as Many<Place | Ready>); return { ...state, soft: 0, isShare: false, isOnly: false, isColored: false, off: null, doubt: doubtIn(on, called, (place) => this.toldIn(state, place)), called, isOld: false, on }; }, { isWhere: true, isAnew: true, ...(this.before ? {} : { named: [what, place as Many<Place | Ready>] as const }) });
+  }
+  /** Under front 3 a place at the desk is one in the photo's own pixels; under front 4 it counts as everywhere, and so does what is told of the thing. */
+  private atDesk(state: State, place: readonly number[], color: string | null): Promise<Mask> {
+    const { given, lost, photo, way } = state, { desk, seen } = this.shop.kit, isUnit = this.shop.front === 4;
+    if (lost && isUnit) throw new Error(LOST);
+    const at = isUnit ? call(seen, given, place) as readonly number[] : place, own = isHere(way) ? at : at.length === 2 ? pointBy(way, at) : placeBy(way, at) as number[];
+    return isUnit ? desk!.findAt(photo, own, color, (one) => this.toldIn(state, one)) : desk!.findAt(photo, own, color);
   }
   /** What hangs together with a spot: with `apart` as a mask floods from it, else what the desk's `find` takes for the thing there. */
   private async atSpot(state: State, spot: readonly number[], given: unknown): Promise<Mask> {
@@ -257,7 +267,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     const read = call(this.shop.kit.seen, state.given, spot) as readonly number[], [x, y] = (isHere(way) ? read : pointBy(way, read)).map((one, n) => Math.min((n ? photo.height : photo.width) - 1, Math.max(0, Math.round(one)))) as [number, number];
     if (hasApart(given)) return maskOf(photo).flood([x, y], given);
     // What the desk prints of a find counts the photo's own pixels, and the road counts the photo as it was seen: here it is not told.
-    try { return await foundIn(photo, [x, y], typeof given === 'string' ? given : null, () => undefined); } catch (error) { throw error instanceof Error ? new Error(`${error.message.split(SPOTS_WAYS)[0]!.trim()} ${LINES_SPOT}`, { cause: error }) : error; }
+    try { return await foundIn(photo, [x, y], typeof given === 'string' ? given : null, () => undefined, this.shop.front === 4 ? (one) => this.toldIn(state, one) : undefined); } catch (error) { throw error instanceof Error ? new Error(`${error.message.split(SPOTS_WAYS)[0]!.trim()} ${LINES_SPOT}`, { cause: error }) : error; }
   }
   /** What has this color: in a place, else in what the line is for already, else everywhere. */
   part(color: string, place?: Many<Place | Ready>): Work {
@@ -285,7 +295,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   grow(px: number): Work { return this.shaped((mask, state) => mask.grow(this.inPixels(state, px))); }
   shrink(px: number): Work { return this.shaped((mask, state) => mask.shrink(this.inPixels(state, px))); }
   /** Its rim laid anew along the edge in the photo, at most so many pixels off. */
-  rim(px = RIM): Work { return this.shaped((mask, state) => { const { photo } = state; return new Mask(photo, alongEdge(photo, mask.data, photo, this.inPixels(state, px), { left: 0, top: 0, right: photo.width, bottom: photo.height }, 1)); }); }
+  rim(px: number = RIM[this.shop.front]): Work { return this.shaped((mask, state) => { const { photo } = state; return new Mask(photo, alongEdge(photo, mask.data, photo, this.inPixels(state, px), { left: 0, top: 0, right: photo.width, bottom: photo.height }, 1)); }); }
   /** Its rim fades out over so much: the next steps take there as much as the place says. */
   soften(px: number): Work { return this.shaped((mask, state) => mask.soften(this.inPixels(state, px)), { isShare: true }); }
   smooth(px: number): Work { return this.shaped((mask, state) => mask.smooth(this.inPixels(state, px))); }
@@ -410,10 +420,10 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
         const all = (some: readonly unknown[]): Mask => some.map((one) => maskOf(photo, one)).reduce((sum, one) => sum.join(one)), mask = all(places ? goes as readonly On[] : [goes]);
         const stays = [...(await this.stays(state, keep)).keep ?? [], ...await this.beside(state, mask)];
         const kept = stays.length ? all(stays) : null;
-        return { ...await awayChecked(photo, mask, { kept, wider: this.inPixels(state, WIDER) }, (now) => call(clear, photo, now, kept ? { keep: kept } : {})), parts: { mask } };
+        return { ...await awayChecked(photo, mask, { kept, wider: this.inPixels(state, WIDER[this.shop.front]) }, (now) => call(clear, photo, now, kept ? { keep: kept } : {})), parts: { mask } };
       }
       const mask = maskOf(photo, goes), stays = await this.stays(state, keep), kept = stays.keep?.length ? maskOf(photo, stays.keep) : null;
-      return { ...await awayChecked(photo, mask, { kept, wider: this.inPixels(state, WIDER) }, (now) => call(clear, photo, now !== mask ? now : isThing(goes as On) ? taken(goes as Thing) : goes, stays)), parts: { mask } };
+      return { ...await awayChecked(photo, mask, { kept, wider: this.inPixels(state, WIDER[this.shop.front]) }, (now) => call(clear, photo, now !== mask ? now : isThing(goes as On) ? taken(goes as Thing) : goes, stays)), parts: { mask } };
     }, { takesThing: places === null });
   }
   /** `logo`: a file, or a picture that the program's own code or a line made. */
@@ -637,20 +647,20 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     if (Math.hypot(one[0] - other[0], one[1] - other[1]) < gap * 2 + 4) throw new Error(`${called}: its two ends lie on the same place. Give two that are apart: ${TAKES_4[called as 'arrow' | 'measure'].like}.`);
     return { one, other, masks: [a, b].flatMap(({ mask }) => (mask ? [mask] : [])) };
   }
-  arrow(from: Noted4<Work>['at'], to: Noted4<Work>['at'], { color, width = 4 }: { readonly color?: string; readonly width?: number } = {}): Work {
+  arrow(from: Noted4<Work>['at'], to: Noted4<Work>['at'], { color, width = 6 }: { readonly color?: string; readonly width?: number } = {}): Work {
     used(from, to);
     return this.checked('an arrow points to it now', async (state) => {
-      const { one, other } = await this.ends(state, from, to, this.inPixels(state, 6), 'arrow'), { photo } = state;
+      const { one, other } = await this.ends(state, from, to, this.inPixels(state, 9), 'arrow'), { photo } = state;
       return { photo: call(this.shop.kit.px.arrow as unknown as Call<Picture>, photo, one, other, { color: color ?? lineColor(photo, one, other), width: this.inPixels(state, inRange(width, 0.5, 100, 'arrow: width', 'It counts the pixels of a line.')) }), parts: {} };
     });
   }
-  measure(from: Noted4<Work>['at'], to: Noted4<Work>['at'], words: string, { color, width = 2 }: { readonly color?: string; readonly width?: number } = {}): Work {
+  measure(from: Noted4<Work>['at'], to: Noted4<Work>['at'], words: string, { color, width = 3 }: { readonly color?: string; readonly width?: number } = {}): Work {
     used(from, to);
     if ((typeof words !== 'string' && typeof words !== 'number') || !String(words).trim()) throw new Error(`measure needs the words of the line, too: ${TAKES_4.measure.like}.`);
     return this.checked(`“${words}” is measured on it now`, async (state) => {
       const { on, photo } = state, { kit } = this.shop, [a, b] = [await this.spot(state, from, 'measure'), await this.spot(state, to, 'measure')], unit = this.inPixels(state, 1), one = a.point, other = b.point;
       if (Math.hypot(one[0] - other[0], one[1] - other[1]) < 4 * unit) throw new Error(`measure: its two ends lie on the same place. Give two that are apart: ${TAKES_4.measure.like}.`);
-      const wide = unit * inRange(width, 0.5, 100, 'measure: width', 'It counts the pixels of a line.'), ink = color ?? lineColor(photo, one, other), text = call(kit.words, String(words).trim(), { size: Math.max(12, Math.round(Math.sqrt(photo.width * photo.height) * 0.036)), color: ink, bold: true }), written = call(kit.cut, { ...text, left: 0, top: 0 });
+      const wide = unit * inRange(width, 0.5, 100, 'measure: width', 'It counts the pixels of a line.'), ink = color ?? lineColor(photo, one, other), set = (font: string): Picture => call(kit.words, String(words).trim(), { size: Math.max(12, Math.round(Math.sqrt(photo.width * photo.height) * 0.036)), color: ink, bold: true, font }), text = ((): Picture => { try { return set('Avenir Next'); } catch { return set('Helvetica'); } })(), written = call(kit.cut, { ...text, left: 0, top: 0 });
       // Over what the line runs across by itself its words may stand, and over nothing else that is known.
       const keep = [...(isCut(on) ? [maskOf(photo, on)] : []), ...await this.numbered(state)].filter((mask) => ![one, other].some(([x, y]) => x > mask.box.left && x < mask.box.right && y > mask.box.top && y < mask.box.bottom)), box = besideLine(photo, one, other, written, wide + Math.max(4, written.height * 0.35), keep);
       if (!box) throw new Error(`measure: beside this line there is no free place for “${words}”. Move the line a little off the thing, shorten the words, or give the photo more ground first: photo.fit('wide').`);
@@ -858,13 +868,16 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     }
   }
 }
+/** What a step was given: a place that was read already as it was read, and under front 4 a box that code has measured as the place it is. */
+const asPlace = (box: Box, of: Picture | Mask): Mask => { const mask = maskOf(of instanceof Mask ? of.picture : of, [box.left, box.top, box.right, box.bottom]), from = froms.get(of); if (from) froms.set(mask, from); return mask; };
+const asGiven = (front: Front, all: readonly unknown[]): unknown[] => { const read = all.map(asRead); return front === 3 ? read : read.map((one) => handedOver(one, asPlace)); };
 for (const [step, takes] of Object.entries(TAKEN)) {
   const own = Work.prototype as unknown as Record<string, (...given: unknown[]) => Work>, made = own[step]!;
-  own[step] = function checked(this: Work, ...all: unknown[]): Work { const given = all.map(asRead), front = Work.frontOf(this); const { trial = [], ...told } = takes, more = front === 4 ? MORE_4[step as keyof typeof MORE_4] ?? [] : []; return spoken(front, () => { checkGiven(step, { ...told, trial: [...trial, ...more] }, given); return made.apply(this, given).madeBy([stepWord(front, step), ...given], this); }); };
+  own[step] = function checked(this: Work, ...all: unknown[]): Work { const front = Work.frontOf(this), given = asGiven(front, all); const { trial = [], ...told } = takes, more = front === 4 ? MORE_4[step as keyof typeof MORE_4] ?? [] : []; return spoken(front, () => { checkGiven(step, { ...told, trial: [...trial, ...more] }, given); return made.apply(this, given).madeBy([stepWord(front, step), ...given], this); }); };
 }
 // What front 3 has no step for it answers as before, also with a step of front 4 on this very line.
 for (const [step, takes] of Object.entries(TAKES_4)) {
-  const own = Work.prototype as unknown as Record<string, (...given: unknown[]) => Work>, made = own[step]!, checked = function checked(this: Work, ...all: unknown[]): Work { const given = all.map(asRead); return spoken(4, () => { checkGiven(step, takes, given); return made.apply(this, given).madeBy([step, ...given], this); }); };
+  const own = Work.prototype as unknown as Record<string, (...given: unknown[]) => Work>, made = own[step]!, checked = function checked(this: Work, ...all: unknown[]): Work { const given = asGiven(4, all); return spoken(4, () => { checkGiven(step, takes, given); return made.apply(this, given).madeBy([step, ...given], this); }); };
   Object.defineProperty(Work.prototype, step, { configurable: true, get(this: Work) { if (Work.frontOf(this) === 3) throw noStep(step, 3); return checked; } });
 }
 for (const [second, first] of Object.entries(SECOND_4)) Object.defineProperty(Work.prototype, second, { configurable: true, get(this: Work) { if (Work.frontOf(this) === 3) throw noStep(second, 3); return (this as unknown as Record<string, unknown>)[first]; } });
@@ -918,8 +931,9 @@ const OWN_OPTIONS: Readonly<Record<string, readonly string[]>> = { color: ['fini
 /** What is kept has to be read first: whoever takes a line for its picture hears that. */
 const toWaitFor = (line: Work, called: string): Work => new Proxy(line, { get(target, name) { const own = Reflect.get(target, name, target) as unknown; if (own === undefined && typeof name === 'string' && !(name in target) && name !== 'toJSON') throw new Error(`Reading takes a moment: write “await ${called}”.`); return typeof own === 'function' ? (own as (...given: unknown[]) => unknown).bind(target) : own; } });
 /** `saveAs`: the name of what came out when the line gives none, where it is not the photo's own with “-new”. */
-export function photoChains(kit: ChainCommands, say: (sentence: string) => void, saveAs: string | null = null, front: Front = 3, unit: CountedAs = kit.desk ? 'own' : 3): Chains {
-  const { desk, shelf } = kit, memory = shelf?.memory ?? null, shop: Shop = { kit, front, unit, leaveRefused: (had, words) => (shelf?.leavesRefused && had && (had.on || had.said.length) && !words.includes(REFUSED_KEPT) ? (put('refused', had, null), `${words} ${REFUSED_KEPT}`) : words), counted: new Set(), strange: [], pictured: async (value) => { const own = typeof value === 'string' ? byName(value) : pictureOf(value); if (own) return own; const plain: unknown = await value, came = typeof plain === 'string' && plain !== value ? byName(plain) : pictureOf(plain); if (!came) throw new Error(`Here a picture is wanted: a line, what \`await\` gives of one, the name of a file, or pixels of your own, {width, height, data} with four bytes a pixel; and it is ${typeof plain === 'object' ? 'something else' : String(plain)}.`); return came; }, all: [], printed: new Set(), memory }, { photos } = kit.files, files = new Map<string, Promise<Picture>>();
+export function photoChains(given: ChainCommands, say: (sentence: string) => void, saveAs: string | null = null, front: Front = 3, unit: CountedAs = front === 4 ? 4 : given.desk ? 'own' : 3): Chains {
+  // Under front 3 `seen` still guesses that a number far outside is one of the photo's own pixels; a recipe runs on many photos, and there no guess holds.
+  const kit: ChainCommands = front === 4 || unit === 'recipe 3' ? { ...given, seen: strictly(unit) as unknown as ChainCommands['seen'] } : given, { desk, shelf } = kit, memory = shelf?.memory ?? null, shop: Shop = { kit, front, unit, leaveRefused: (had, words) => (shelf?.leavesRefused && had && (had.on || had.said.length) && !words.includes(REFUSED_KEPT) ? (put('refused', had, null), `${words} ${REFUSED_KEPT}`) : words), counted: new Set(), strange: [], pictured: async (value) => { const own = typeof value === 'string' ? byName(value) : pictureOf(value); if (own) return own; const plain: unknown = await value, came = typeof plain === 'string' && plain !== value ? byName(plain) : pictureOf(plain); if (!came) throw new Error(`Here a picture is wanted: a line, what \`await\` gives of one, the name of a file, or pixels of your own, {width, height, data} with four bytes a pixel; and it is ${typeof plain === 'object' ? 'something else' : String(plain)}.`); return came; }, all: [], printed: new Set(), memory }, { photos } = kit.files, files = new Map<string, Promise<Picture>>();
   const hasFile = (name: string): boolean => photos.includes(name) || (Array.isArray(kit.files) && (kit.files as readonly unknown[]).includes(name));
   const read = (name: string): Promise<Picture> => { const known = files.get(name) ?? call(kit.readPicture, name); files.set(name, known); return known; };
   const savedAs = (name: string, before = shop.all.length): Promise<Made> | null => shop.all.slice(0, before).filter((one) => one.saves(name)).at(-1)?.pictured(false) ?? null;
@@ -996,8 +1010,21 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
     const own = isOwn(name as string, given[0], given[1]), line = lineFrom(found) as Work, usual = name === 'color' ? line.color(given[0] as string, given[1] as object) : name === 'away' ? line.away(given[0] as object) : line.ground(given[0] as string, given[1] as GroundHow);
     shop.all.splice(shop.all.indexOf(usual), 1); line.hasMore = false;
     const made = new Work(shop, line.source, line, async (state, all) => { if (!own || state.said.length || state.photo !== state.given) return usual.step!(state, all); const mask = maskOf(state.photo, state.on), photo = await work(); return { ...state, photo, isOld: true, parts: { mask }, said: [sentence(says)] }; }, { made: ['found', name, ...given], isChange: true });
-    made.taken();
+    // Under front 4 nobody asks for the last step of a find: a line that nobody took is kept by the end of the lines.
+    if (front === 3) made.taken();
     return made;
+  };
+  /** `found[n]`. At the desk its first color, clearing or plain ground is still the find's own code, which settles by the colors where what stays begins: the road's differs there. */
+  const asNumber = new WeakMap<Work, number>(), offered = (n: number): Work => {
+    const line = new Work(shop, { name: only, open: () => read(only()) }, photo, async (state) => ({ ...state, on: maskOf(state.photo, await found![n]!.mask), isOld: true }), { isOffered: true, isWhere: true });
+    if (!desk) return line;
+    asNumber.set(line, n);
+    const asFound = (one: unknown): unknown => (one instanceof Work && asNumber.has(one) ? found![asNumber.get(one)!] : Array.isArray(one) ? one.map(asFound) : isHow(one) && 'keep' in one ? { ...one, keep: asFound(one.keep) } : one);
+    for (const [step, takes] of [['color', (what: unknown) => typeof what === 'string'], ['ground', (what: unknown) => typeof what === 'string'], ['away', (what: unknown) => what === undefined || isHow(what)]] as const) {
+      const usual = (line as unknown as Record<string, (...given: unknown[]) => unknown>)[step]!, own = (...given: unknown[]): unknown => (takes(given[0]) ? spoken(4, () => (found![n] as unknown as Record<string, (...given: unknown[]) => unknown>)[step]!(...asGiven(4, given).map(asFound))) : usual.apply(line, given));
+      for (const word of [step, ...Object.entries(SECOND).flatMap(([second, first]) => (first === step ? [second] : []))]) Object.defineProperty(line, word, { value: own });
+    }
+    return line;
   };
   const forLayers: ForLayers = {
     take: (value) => { used(value); }, pictureOf,
@@ -1032,7 +1059,7 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
         const make = (): NonNullable<typeof made> => made ??= Promise.all((things as readonly unknown[]).map(async (one) => (one instanceof Work ? one.thingItself() : { thing: one instanceof Found ? await one.cut() : one instanceof Mask ? one.cut() : one, wrong: [] }))).then((all) => { const group = call(kit.together, all.map(({ thing }) => thing), how); return Object.assign(group, { doubts: [...all.flatMap(({ wrong }) => wrong), ...(group.asks ? [group.asks] : [])] }); });
         return new Work(shop, { name: () => 'together.jpg', open: make, isMade: true }).next(async (state) => { const { asks, doubts, parts: { shadows, things: set }, said, wrong } = await make(); void shadows; void set; return { ...state, wrong: [...state.wrong, ...doubts], said: [said, ...wrong.filter((one) => one !== asks)] }; }, { isChange: true });
       },
-      ...(found && !saveAs ? { found: numberedLines(found.length, (n) => new Work(shop, { name: only, open: () => read(only()) }, photo, async (state) => ({ ...state, on: maskOf(state.photo, await found[n]!.mask), isOld: true }), { isOffered: true, isWhere: true })) } : {}),
+      ...(found && (!saveAs || front === 4) ? { found: numberedLines(found.length, offered) } : {}),
     },
     before: async (program) => { shop.strange = strangeIn(program, front); isIdle = IS_IDLE.test(program); isReturned = IS_RETURNED.test(program); numbered = await kit.foundIn?.() ?? null; await set?.begin(); if (!TAKES_PHOTO.test(program) || NAMES_PHOTO.test(program)) return {}; try { return { photo: await photo.opened() }; } catch { return {}; } },
     noted: async () => await set?.noted() ?? null,

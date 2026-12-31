@@ -35,7 +35,7 @@ const both = async (step: string, floor: string, more: Partial<Start> = {}): Pro
 describe('a step and its function of the deep floor give the same picture for the same number', () => {
   it.each([
     ['contrast(0.3)', 'px.contrast(await photo, 0.3)'], ['contrast(-0.4)', 'px.contrast(await photo, -0.4)'], ['saturation(0.5)', 'px.saturation(await photo, 0.5)'], ['warmth(-0.3)', 'px.warmth(await photo, -0.3)'],
-    ['sharpen(0.6)', 'px.sharpen(await photo, 0.6)'], ['sharpen(-0.5)', 'px.blur(await photo, 3)'], ['shadows(0.4)', 'px.adjust(await photo, {shadows: 0.4})'], ['highlights(-0.4)', 'px.adjust(await photo, {highlights: -0.4})'],
+    ['sharpen(0.6)', 'px.sharpen(await photo, 0.6)'], ['sharpen(-0.5)', 'px.blur(await photo, 4.5)'], ['shadows(0.4)', 'px.adjust(await photo, {shadows: 0.4})'], ['highlights(-0.4)', 'px.adjust(await photo, {highlights: -0.4})'],
     ['grayscale()', 'px.saturation(await photo, -1)'], ['grayscale(0.5)', 'px.saturation(await photo, -0.5)'], ['grain()', 'px.grain(await photo, 0.3)'], ['vignette(0.7)', 'px.vignette(await photo, 0.7)'], ['opacity(0.5)', 'px.opacity(await photo, 0.5)'], ['fade(0.25)', 'px.opacity(await photo, 0.75)'],
   ])('%s', (step, floor) => both(`photo.${step}`, floor));
   it('a rim and a glow around a picture on clear ground, which grows for them', async () => {
