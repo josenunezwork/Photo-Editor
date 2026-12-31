@@ -34,6 +34,10 @@ describe('halftone', () => {
     expect(rows(made, 3)).toEqual([[0, 0, 0, 0], [0, 202, 202, 0], [0, 202, 202, 0], [0, 0, 0, 0]]);
     expect(pixel(made, 1, 1).slice(0, 3)).toEqual([0, 0, 0]);
   });
+  it('is all ink to the rim of a black thing that was cut out', () => {
+    const made = halftone(picture(Array.from({ length: 144 }, (_, p) => [0, 0, 0, p % 12 < 6 ? 255 : 0]), 12), { cell: 4, angle: 30, ink: '#000000', paper: '#ffffff' });
+    expect(rows(made).map((row) => row.slice(0, 6))).toEqual(Array.from({ length: 12 }, () => [0, 0, 0, 0, 0, 0]));
+  });
   it('refuses a cell too small for a dot and an option it does not know', () => {
     expect(() => halftone(DOT, { cell: 1 })).toThrow('cell goes from 2 to 2000, not 1. It is the way from dot to dot in pixels');
     expect(() => halftone(DOT, { dots: 3 } as never)).toThrow('halftone(picture, {cell: 12, angle: 45}) knows no dots: it takes {cell, angle, ink, paper}.');
