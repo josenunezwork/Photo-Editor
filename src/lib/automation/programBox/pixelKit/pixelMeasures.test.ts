@@ -80,6 +80,15 @@ describe('the colors of a picture', () => {
     expect(colorDistance([200, 30, 30], [200, 60, 30])).toBeLessThan(20);
     expect(dominantColors(reds)).toEqual([{ color: '#c81e1e', name: 'red', share: 1 }]);
   });
+  it('dominantColors tells a thing from a ground that is nearly as light, and the shades of one cloth as one color', () => {
+    // A cream mug on light blue, 19 apart: hardly a pixel lies between the two.
+    const mug = drawn(60, 60, (x, y) => { const grain = (x * 7 + y * 13) % 5 - 2; return (Math.hypot(x - 30, y - 30) < 15 ? [202, 192, 175] : [162, 189, 206]).map((one) => one + grain); }), told = dominantColors(mug);
+    expect(told).toHaveLength(2);
+    expect(told[1]!.name).toBe('beige');
+    expect(told[1]!.share).toBeGreaterThan(0.17);
+    // The same red from its shade to its lit side.
+    expect(dominantColors(drawn(60, 60, (x) => [228, 98, 96].map((one) => one * (0.72 + x / 210))))).toHaveLength(1);
+  });
   it('dominantColors refuses more colors than a picture is told in, and half a color', () => {
     expect(() => dominantColors(FLAG, 7)).toThrow('many goes from 1 to 6, not 7. A picture is told in 6 main colors at most.');
     expect(() => dominantColors(FLAG, 2.5)).toThrow('many is a whole number from 1 to 6, not 2.5.');
