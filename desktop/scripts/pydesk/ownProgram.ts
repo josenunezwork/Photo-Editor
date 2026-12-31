@@ -73,7 +73,7 @@ export interface OwnEnd {
 
 interface OwnRecord { readonly is: 'creative-gates-own-program'; readonly version: 1; /** A print of all that the stages hang on beside their code. */ readonly ground: string; /** How many of the live cells are stages: looks come after them. */ readonly stages: number; readonly tries: number }
 
-const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u, /** How glance.py begins a sign, which is no verdict. */ SIGN = 'a place to look at, which may be right: ';
+const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u;
 const readJson = async (path: string): Promise<unknown> => readFile(path, 'utf8').then((text) => JSON.parse(text) as unknown, () => null);
 const lay = (path: string, value: object): Promise<void> => writeFile(path, `${JSON.stringify(value, null, 1)}\n`);
 const copyTo = async (from: string, to: string): Promise<void> => { await mkdir(dirname(to), { recursive: true }); await copyFile(from, to, constants.COPYFILE_FICLONE); };
@@ -158,7 +158,12 @@ async function measured(ask: OwnFolder, home: string, name: string, program: str
       const { said, views: shown, why } = await eye.run(`import glance\nglance.result(${JSON.stringify(laid)}, ${JSON.stringify(photosFor(file, photos.map((path) => basename(path))))}, ${JSON.stringify(goals)}, ${files.length}, '', ${TURNS.test(program) ? 'True' : 'False'})`);
       if (why !== null || !isRecord(said)) { broken.push(`${file}: ${why ?? 'nothing was said of it'}`); continue; }
       if (said.isPicture !== true) { facts.push(`${file} is no picture that code can measure`); continue; }
-      for (const fact of texts(said.facts)) if (fact.startsWith(SIGN)) doubts.push({ id: 'signs of work', file, why: fact.slice(SIGN.length), at: null }); else if (n < MOST_SHOWN) facts.push(`${file}: ${fact}`);
+      // A sign is no verdict: it says where to look.
+      const signs = texts(said.signs);
+      if (n < MOST_SHOWN) {
+        doubts.push(...signs.map((why) => ({ id: 'signs of work', file, why, at: null })));
+        facts.push(...texts(said.facts).filter((fact) => !signs.some((why) => fact.endsWith(why))).map((fact) => `${file}: ${fact}`));
+      }
       broken.push(...texts(said.broken));
       for (const one of texts(said.checked)) checked.add(one);
       // The places of a layered file are those of the flat picture beside it.

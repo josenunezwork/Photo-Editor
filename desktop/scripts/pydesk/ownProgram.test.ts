@@ -12,8 +12,8 @@ import { fileInRequest, handedBy, lookAtOwn, runOwnProgram, type OwnEnd, type Ow
 const python = <T,>(code: string): T => JSON.parse(execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-c', `import json; from PIL import Image\n${code}`], { encoding: 'utf8' })) as T;
 const never = new AbortController().signal, THING = [10, 10, 60, 70] as const;
 
-// Side by side, each in a folder of its own: nearly all their time is the start of a Python.
-describe.runIf(canTestDesk()).concurrent('a program of one’s own', () => {
+// Side by side, each in a folder of its own: nearly all their time is the start of a Python, which on a full Mac takes many times as long.
+describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 90_000 }, () => {
   let home = '';
   beforeAll(() => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'own-program-')));

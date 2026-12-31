@@ -116,7 +116,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
       });
       if (what === null) {
         if (photos.names.length > all.length) told.say(`The first ${all.length} of ${photos.names.length} photos. See another with --show NAME.`);
-        told.say(`Now write a program by the guide and run it: npm run ask -- python --run program.py --out ${asked.out}`);
+        told.say(`Now write a program by the guide and run it: npm --silent run ask -- python --run program.py --out ${/\s/u.test(asked.out) ? `"${asked.out}"` : asked.out}`);
       }
       return none;
     }
@@ -136,10 +136,10 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
     const row = (more: object): void => { told.row({ is: 'program', end: end.end, isAgain: end.isAgain, ...more, seconds: Math.round((Date.now() - began) / 100) / 10, record: folder }); };
     if (!end.made) { row({ question: end.question, files: [] }); return tellEnd(end, stages, was?.laid.length ? out : null, told); }
     if (end.isAgain) told.say('Nothing changed since the last run, so nothing ran.');
-    const laid = layOut(out, end.made, was?.laid ?? []), { beside, check, files, note } = end.made;
+    const laid = layOut(out, end.made, was?.laid ?? []), { check, files, note } = end.made;
     bindFolder(folder, from, out, laid.map(({ name }) => name));
     row({ files: laid.map(({ name }) => name), unmeasured: laid.slice(files.length).map(({ name }) => name), note, check });
-    return tellMade(out, { ...end.made, beside }, laid, told);
+    return tellMade(out, end.made, laid, told);
   } catch (error) {
     // Whoever wrote the program can do something with the reason.
     throw signal.aborted || error instanceof Sentence ? error : new Sentence(`This could not be run. ${error instanceof Error ? error.message : String(error)}`);

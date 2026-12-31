@@ -24,8 +24,8 @@ const refused = async (work: Promise<unknown>): Promise<string> => work.then(() 
 const OPEN = "# stage: open it\nimg = cg.open('mug.jpg')\ncut = cg.cutout(img)\nprint(cut.box)", SAVE = "# stage: hand it over\nfrom PIL import Image\nfrom psd_tools import PSDImage\nlaid = img.copy(); laid[cut.mask < 0.5, :3] = 240\ncg.save(laid, 'white.png'); cg.save(laid[:90], 'half.jpg')\nPSDImage.frompil(Image.fromarray(laid[..., :3])).save('page.psd')\ncg.finish('white.png', 'On white.')";
 const RUN = 'python --run program.py --in photos/mug.jpg --out out/mug';
 
-// Side by side: nearly all their time is the start of a Python.
-describe.runIf(canTestDesk()).concurrent('a program of one’s own', () => {
+// Side by side: nearly all their time is the start of a Python, which on a full Mac takes many times as long.
+describe.runIf(canTestDesk()).concurrent('a program of one’s own', { timeout: 90_000 }, () => {
   it('runs with nobody asked and nothing agreed to, and says where all of it lies', async () => {
     const one = fresh(), { asked, here, rows, said } = one;
     writeFileSync(join(here, 'program.py'), `${OPEN}\n${SAVE}`);
