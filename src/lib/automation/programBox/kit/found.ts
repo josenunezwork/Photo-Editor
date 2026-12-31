@@ -2,6 +2,7 @@
  * Things that are found already, ready to be changed: `return found[2].color('#7C1F2B', {keep: [4]})` is a whole program at the desk. Nobody
  * types an outline: what is not among them is found by a box or a spot, and a rim is mended by one call along the edge in the photo.
  */
+import { toSeen } from '@/lib/automation/programBox/seenUnit';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { clearCover } from './clearMask';
@@ -245,7 +246,7 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
   const allOf = (): Promise<Mask[]> => Promise.all(Array.from({ length: many }, (_, at) => kit.kept(`found${(at + 1).toString()}`) as Promise<Mask>)), beside: Beside = async (photo, goes) => (many ? besideOne(photo, goes, (await allOf()).filter(({ height, width }) => width === photo.width && height === photo.height)) : []);
   const number = (n: number): Found => {
     if (!Number.isInteger(n) || n < 1 || n > many) throw new Error(many ? `found[${String(n)}] is not there: they go from 1 to ${many.toString()}. Something else is found by a box around it, or a spot on it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').` : "Nothing was found before you began. A box around the thing, or a spot on it, finds it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').");
-    return new Found(kit, number, end, async () => { const mask = await kit.kept(`found${n.toString()}`) as Mask; return { photo: (mask as unknown as { photo: Picture }).photo, mask }; }, beside, ['found', n]);
+    return new Found(kit, number, end, async () => { const mask = await kit.kept(`found${n.toString()}`) as Mask; return { photo: mask.picture, mask }; }, beside, ['found', n]);
   };
   /** A box around what has a number, with its own color, is that thing, or those parts of it: they are cut already, and a flood from the color would bring back a piece. */
   const numberedIn = async (photo: Picture, place: readonly number[], color: string | null): Promise<Mask | null> => {
@@ -255,7 +256,7 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
     let all: Mask | null = null;
     const numbered = await allOf();
     for (const [at, mask] of numbered.entries()) {
-      if (mask.only(around).size < IN_PLACE * mask.size || !isOneSight(photo, (mask as unknown as { photo: Picture }).photo) || !isItsColor(photo, mask, want)) continue;
+      if (mask.only(around).size < IN_PLACE * mask.size || !isOneSight(photo, mask.picture) || !isItsColor(photo, mask, want)) continue;
       all = all ? all.join(mask) : mask;
       its.push(at + 1);
     }
@@ -284,7 +285,7 @@ export const viewTimes = ({ height, width }: { readonly height: number; readonly
 const CLOSE = 0.7, /** Below this it is a piece of something else. */ PIECE = 0.25, /** So near the ground's color, in each part, and so much of it: that is ground, seen through an opening. */ ALIKE = 16, BARE = 0.9;
 interface Seen { readonly mask: Mask; readonly sure: number }
 const sameBox = (one: Box, other: Box): number => { const both = Math.max(0, Math.min(one.right, other.right) - Math.max(one.left, other.left)) * Math.max(0, Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top)), size = ({ bottom, left, right, top }: Box): number => (right - left) * (bottom - top); return both / Math.max(1, size(one) + size(other) - both); };
-const listOf = ({ bottom, left, right, top }: Box): string => [left, top, right, bottom].join(', ');
+const listOf = (box: Box): string => toSeen(box, null, 'own').join(', ');
 const boxOf = ({ height, width }: Picture, [left = 0, top = 0, right = 0, bottom = 0]: readonly number[]): Box | null => { const box = { left: Math.max(0, left), top: Math.max(0, top), right: Math.min(width, right), bottom: Math.min(height, bottom) }; return box.right - box.left < 4 || box.bottom - box.top < 4 ? null : box; };
 
 /** Several ways side by side, and the one whose rim lies on edges of the photo. */

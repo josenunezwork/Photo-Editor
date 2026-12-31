@@ -34,7 +34,7 @@ import type { StandSetOptions } from './standSet';
 import type { Group, TogetherOptions } from './together';
 import type { Told } from './told';
 import type { Front } from '@/lib/automation/programBox/programBox';
-import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
+import { toldPlace, unitOf } from '@/lib/automation/programBox/seenUnit';
 import { alongEdge } from './rimPath';
 import { oneTone } from './standsBehind';
 import { isBuiltOn, SURE } from './unsure';
@@ -100,13 +100,13 @@ const SPOTS_WAYS = /(?:Give a box|Begin at a smoother spot)/u, LINES_SPOT = "In 
 /** What was built on a cut that did not come out right (unsure.ts) is not saved by itself; the line names its own ways on. */
 function doubtIn(thing: Thing, called: string | null): string | null {
   if (thing.sure === undefined || isBuiltOn(thing)) return null;
-  const places = (thing.wrong ?? []).slice(0, 3).map(({ bottom, left, right, say, top }) => ` At [${[left, top, right, bottom].join(', ')}] of the photo's own pixels ${say}.`).join('');
+  const places = (thing.wrong ?? []).slice(0, 3).map(({ say, ...place }) => ` At ${toldPlace(place, null, 'own')} of the photo's own pixels ${say}.`).join('');
   return `“${called ?? 'the thing'}” did not come out right: only ${Math.round(thing.sure * 100).toString()} % of its rim lies on an edge of the photo, ${(SURE * 100).toString()} are needed.${places} Mend it in the line: .find(…).join(place) for what is missing, .without(place) for what does not belong to it, .rim() for a rim that is a little off; or give an outline of your own in place of the box, 8 to 60 points close round it.`;
 }
 /** For the kit's commands, which stop at an unsure cut by themselves: the line has written it down already. */
 const taken = (thing: Thing): Thing => { if (thing.sure === undefined || isBuiltOn(thing)) return thing; const { sure, wrong, ...rest } = thing; void sure; void wrong; return rest; };
 /** Pixels of the photo as it was seen, in pixels of the picture as it is now. `isRuled`: it was seen with a ruler in its own pixels, as at the desk. */
-const inPixels = ({ given, way: [a, b, , d, e] }: From, px: number, isRuled: boolean): number => px * (isRuled ? 1 : Math.max(1, Math.max(given.width, given.height) / SEEN_EDGE)) * Math.sqrt(Math.abs(a * e - b * d));
+const inPixels = ({ given, way: [a, b, , d, e] }: From, px: number, isRuled: boolean): number => px * unitOf(given, isRuled ? 'own' : 3) * Math.sqrt(Math.abs(a * e - b * d));
 /** What a line is for, as it lies after a step that set the photo elsewhere. */
 function movedOn(on: On | null, by: Way, was: Picture, now: Picture): On | null {
   if (on === null || (isHere(by) && was.width === now.width && was.height === now.height)) return on;
@@ -797,7 +797,7 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
     const plain = (): Promise<unknown> => { value ??= desk!.kept(name); return value; };
     const state = async (): Promise<State> => {
       const one = await plain();
-      if (one instanceof Mask) return { ...begun((one as unknown as { photo: Picture }).photo), isOld: true, on: one };
+      if (one instanceof Mask) return { ...begun(one.picture), isOld: true, on: one };
       if (isPicture(one)) { const key = lineOf.get(one); return (key === undefined ? null : await memory!.get(key, one)) ?? begun(one); }
       const given = typeof one === 'object' && one !== null && 'data' in one && 'width' in one ? await read(only()) : null;
       if (!given) throw new Error(`“${name}” is kept as a value and is no picture that a step can go on from: await kept('${name}') gives it.`);
@@ -806,7 +806,7 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
     const key = async (): Promise<string | null> => { const one = await plain(); return isPicture(one) ? lineOf.get(one) ?? picturePrint(one) : null; };
     return toWaitFor(new Work(shop, { name: only, isMade: true, open: async () => (await state()).photo, state, plain, key }), `kept('${name}')`);
   };
-  const lineFrom = (found: Found): Work => { const of = found.made?.[0] === 'find' ? found.made[1] : null; return new Work(shop, { name: typeof of === 'string' ? () => of : only, open: () => found.mask.then((mask) => (mask as unknown as { photo: Picture }).photo), ...(typeof of === 'object' && of !== null ? { isMade: true as const } : {}) }).find(found); };
+  const lineFrom = (found: Found): Work => { const of = found.made?.[0] === 'find' ? found.made[1] : null; return new Work(shop, { name: typeof of === 'string' ? () => of : only, open: () => found.mask.then((mask) => mask.picture), ...(typeof of === 'object' && of !== null ? { isMade: true as const } : {}) }).find(found); };
   /** Whether a find's own step does all that was asked for; else the line does it, and nothing is left out in silence. */
   const isOwn = (name: string, what: unknown, how: unknown): boolean => {
     const { keep: stays, ...rest } = (name === 'away' ? what : how) as { readonly keep?: unknown } | undefined ?? {};

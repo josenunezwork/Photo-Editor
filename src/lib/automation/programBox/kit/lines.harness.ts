@@ -2,6 +2,7 @@
 import { writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 
 import { KEPT } from '@/lib/automation/programBox/keptNames';
+import { pixelKit } from '@/lib/automation/programBox/pixelKit/pixelKit';
 import type { Front } from '@/lib/automation/programBox/programBox';
 
 import { makeCommands, type Answer } from './commands';
@@ -34,7 +35,7 @@ export async function ran(program: string, more: readonly string[] = [], front?:
   const files = [LEFT, RIGHT].map((place) => { const data = new Uint8ClampedArray(W * H * 4).fill(255); for (let p = 0; p < W * H; p += 1) data.fill(isIn(place, p) ? 255 : 0, p * 4, p * 4 + 3); return { width: W, height: H, left: 0, top: 0, data }; });
   const read = (name: string): Promise<Picture | Uint8Array> => Promise.resolve(name === 'a.psd' ? new Uint8Array(LAYERED) : name === 'green.png' ? fill(W, H, '#28a046') : !name.startsWith(KEPT) ? photo() : name.endsWith('.json') ? new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, isMask: true, of: 'a.jpg' } })) : files[Number(/\d+/u.exec(name)![0]) - 1]!);
   const folder = { names: ['a.jpg', 'a.psd', ...more, ...[1, 2].flatMap((n) => [`${KEPT}found${n.toString()}.json`, `${KEPT}found${n.toString()}.png`])], open: null, read, results: [], print: () => undefined, advance: null, letters, ask: () => Promise.reject(new Error('nobody is asked')) } as unknown as KitFolder;
-  const { names, namesFor, runLines, said, unfinished } = makeCommands(folder, { front }), all = { ...names, ...await namesFor(program) };
+  const { names, namesFor, runLines, said, unfinished } = makeCommands(folder, { front, pixelKit }), all = { ...names, ...await namesFor(program) };
   await new makeFunction(...Object.keys(all), `"use strict";${program}\n`)(...Object.values(all));
   await runLines();
   while (unfinished.atWork.size) await Promise.allSettled(unfinished.atWork);

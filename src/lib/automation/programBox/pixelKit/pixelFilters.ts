@@ -59,7 +59,7 @@ export function takePicture(value: unknown, call: string): Picture {
   return picture;
 }
 
-const photoOf = (mask: Mask): Picture => (mask as unknown as { readonly photo: Picture }).photo;
+const photoOf = (mask: Mask): Picture => mask.picture;
 const placeOf = (value: number | undefined): number => (Number.isFinite(value) ? value! : 0);
 /** What is painted, 0 to 255 for each pixel, and where it lies: of a mask or a grid its own numbers, of a picture how much each pixel covers. */
 export interface PaintedCover { readonly width: number; readonly height: number; readonly left: number; readonly top: number; readonly cover: Uint8Array; readonly mask: Mask | null; readonly isGrid: boolean }
