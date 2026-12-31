@@ -30,11 +30,15 @@ const RUNS_AS = 1;
 export const recipeRunKey = (recipe: Pick<LineRecipe, 'front' | 'program'>, knobs: Knobs, photoPrint: string): Promise<string> => hashOf(`recipe run ${RUNS_AS.toString()}`, lineRecipePrint(recipe, knobs), photoPrint);
 
 /** What the box is told beside the program: the front its names are bound by, and that a recipe counts every photo as seen at that front's full width, also a small one. */
-export interface RecipeStart { readonly front: number; readonly isRecipe: boolean }
+export interface RecipeStart { readonly front: number; readonly isRecipe: boolean; /** Of the whole folder (`usualOf`): what a shape like '4:5' is counted on, so that all photos come out in one size. */ readonly usual?: Size }
+/** The size that three of four photos of a folder have at least, so that hardly one is enlarged; null of none. */
+export function usualOf(sizes: readonly Size[]): Size | null { const [one] = [...sizes].sort((a, b) => a.width * a.height - b.width * b.height).slice(Math.floor(sizes.length / 4)); return one ? { width: one.width, height: one.height } : null; }
 export interface RecipeHands {
   /** The finder and the fill of this Mac. A way to a model or to money that the same object holds besides is not taken along. */
   readonly ports: Pick<ToolPorts, 'cutout' | 'cutoutElse' | 'isSharp' | 'sam' | 'cut' | 'fill'>;
   readonly clear?: ClearAway;
+  /** Where it runs over a folder: `usualOf` its photos. */
+  readonly usual?: Size;
   /** One program over this photo alone, in the box; its pictures come back as pixels, for code holds them against the photo. */
   readonly run: (program: string, name: string, tools: ProgramBoxTools, start: RecipeStart) => Promise<ProgramBoxOutcome>;
   readonly signal: AbortSignal;
@@ -108,7 +112,7 @@ export async function runLineRecipe(recipe: LineRecipe, photo: RecipePhoto, hand
   if (paid) throw new Error(paid);
   const knobs = withKnobs(recipe.knobs, given), { name, pixels } = photo, { cover, gist } = photo.measured ?? await measurePhoto(photo, hands), kind = kindOf(gist);
   if (nearestOf(gist, recipe.on.map((one) => [{ ...one, name: '' }])) === null) return { name, state: 'left', why: unlikeWhy(gist, recipe.on), ran: false, picture: null, held: null, own: null, kind, needs: [], refusal: null };
-  const own = ownOf(gist), { memory, outcome, stopped } = await runWithNoModel(recipeForPhoto(recipe, own, knobs), photo, hands, { front: recipe.front, isRecipe: true });
+  const own = ownOf(gist), { memory, outcome, stopped } = await runWithNoModel(recipeForPhoto(recipe, own, knobs), photo, hands, { front: recipe.front, isRecipe: true, ...(hands.usual ? { usual: hands.usual } : {}) });
   const needs = [...new Set([...memory.steps.values()].map(({ tool }) => TOOL_NEEDS[tool]))];
   const row = (state: RecipeState, why: string, more: Partial<RecipeRow> = {}): RecipeRow => ({ name, state, why, ran: true, picture: null, held: null, own, kind, needs, refusal: null, ...more });
   if (stopped) {

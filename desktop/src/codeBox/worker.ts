@@ -233,7 +233,7 @@ async function start(header: Record<string, unknown>): Promise<void> {
     outgoing = [];
     const still = header.still as { readonly now: number; readonly seed: number } | undefined;
     if (still) holdStill(still);
-    const { names, namesFor, runLines, said, unfinished } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed, still !== undefined), { front: header.front === 4 ? 4 : 3, desk: header.desk !== false, isRecipe: header.isRecipe === true, pixelKit });
+    const { names, namesFor, runLines, said, unfinished } = makeCommands(openFolder(header.folder as ProgramBoxFolder, printed, still !== undefined), { front: header.front === 4 ? 4 : 3, desk: header.desk !== false, isRecipe: header.isRecipe === true, ...(header.usual ? { usual: header.usual as { width: number; height: number } } : {}), pixelKit });
     if (PROGRAM_BOX_INNER_WALL) closeInnerWall();
     else Object.assign(globalThis, { post: (word: string) => (names.answer as (what: unknown) => void)({ say: word }), sendResult: (result: KitResult) => outgoing.push(result) });
     // As globals, the commands give way to a program's own names: as parameters, `const row = …` would not even start.

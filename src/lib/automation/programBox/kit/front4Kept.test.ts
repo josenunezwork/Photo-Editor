@@ -16,10 +16,10 @@ const edgeOf = (one: One): number => { let x = 0; while (at(one, x, 3)[0]! < 90)
 
 it('a start says its front, its desk and whether a recipe runs, each only where somebody said it', async () => {
   const started: unknown[] = [], closed = Promise.resolve({ frame: null, failed: 'unavailable' as const });
-  const port: ProgramBoxPort = { start: (frame) => { const { desk, front, isRecipe } = readBoxFrame(frame).header as Record<string, unknown>; started.push({ desk, front, isRecipe }); return closed; }, step: () => closed, end: () => undefined };
+  const port: ProgramBoxPort = { start: (frame) => { const { desk, front, isRecipe, usual } = readBoxFrame(frame).header as Record<string, unknown>; started.push({ desk, front, isRecipe, usual }); return closed; }, step: () => closed, end: () => undefined };
   const job = { folder: { files: [], open: null }, program: '', readFile: () => Promise.resolve(null) };
-  await Promise.allSettled([runProgramInBox(port, job), runProgramInBox(port, { ...job, front: 4, desk: false, isRecipe: true })]);
-  expect(started).toEqual([{}, { front: 4, desk: false, isRecipe: true }]);
+  await Promise.allSettled([runProgramInBox(port, job), runProgramInBox(port, { ...job, front: 4, desk: false, isRecipe: true, usual: { width: 600, height: 750 } })]);
+  expect(started).toEqual([{}, { front: 4, desk: false, isRecipe: true, usual: { width: 600, height: 750 } }]);
 });
 
 it('a shelf that is no desk leaves the road as it is: the same file, the same places, and `keep` and `kept` beside them', async () => {

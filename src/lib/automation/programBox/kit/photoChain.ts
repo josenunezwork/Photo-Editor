@@ -7,6 +7,8 @@
  * `await line` gives its picture to the program's own code, which may go on with it as it does with `photo`.
  */
 import { nameOfShape, type Fitted, type Shape } from './fit';
+import { enlargeWithDetail } from './enlarge';
+import { MOST_ENLARGED, PLAIN_ENLARGED } from './setting';
 import { asCover, asPicture, isCoverGrid, isPictureGrid } from './grids';
 import { besideOne, Found, foundIn, type ToldAs } from './found';
 import type { FinishOf } from './finish';
@@ -60,6 +62,10 @@ export interface ChainCommands {
   /** At the desk (askDesk/desk.ts): what stands in a box or at a spot. */
   readonly desk?: { readonly findAt: (photo: Picture, place: readonly number[], color: string | null, told?: ToldAs) => Promise<Mask> };
   readonly files: { readonly photos: readonly string[] };
+  /** What stands out in a picture that is made all the same: the photo is one to look at (seenWords.ts, `CAREFUL`). */
+  readonly doubt?: (words: string) => void;
+  /** In a recipe: the photo that a shape like '4:5' is counted on, whatever photo it runs on, so that a folder comes out in one size. */
+  readonly usual?: { readonly width: number; readonly height: number };
   readonly readPicture: Call<Promise<Picture>>; readonly savePicture: Call<void>;
   readonly seen: Call<Place>; readonly cutOut: Call<Promise<Thing>>; readonly traced: Call<Thing>; readonly partOf: Call<Thing>;
   readonly recolor: Call<Picture>; readonly fixLight: Call<Picture>; readonly newGround: Call<Picture>; readonly clear: Call<Picture | Promise<Picture>>;
@@ -106,7 +112,7 @@ const isPicture = (value: unknown): value is Picture => !(value instanceof Mask)
 const SLOW: ReadonlySet<string> = new Set<keyof typeof TAKEN>(['away', 'scale', 'move']);
 const begun = (photo: Picture, wrong: readonly string[] = []): State => ({ photo, given: photo, way: HERE, ...froms.get(photo), called: null, on: null, soft: 0, said: [], parts: {}, wrong });
 const IS_NAME = /\.(?:png|jpe?g|webp|tiff?|heic)$/iu;
-const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, /** Counted as the front counts, and the same share of a photo under both. */ RIM = { 3: 1, 4: 1.5 } as const, ROOM = 60, WIDER = { 3: 3, 4: 5 } as const, /** Less of what `fills` asked for is told. */ NEARLY = 0.97;
+const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, /** Counted as the front counts, and the same share of a photo under both. */ RIM = { 3: 1, 4: 1.5 } as const, ROOM = 60, WIDER = { 3: 3, 4: 5 } as const, /** Less of what `fills` asked for is told. */ NEARLY = 0.97, /** On this a photo of 600 pixels still gives a sharp thing. */ USUAL = { width: 1000, height: 1000 } as const;
 /** The name of the picture in `laidFlat`, and what followed in `like` as a person says it. */
 const LIES_FLAT = '\u0000flat', TAKES = { light: 'light', color: 'tint', ground: 'ground', shadow: 'shadow' } as const, FINISHES = { matte: 'matte', satin: 'satin', gloss: 'glossy' } as const;
 const call = <T>(command: Call<T>, ...given: unknown[]): T => (command as unknown as (...all: unknown[]) => T)(...given);
@@ -356,9 +362,9 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     effectIn('background: reflection', reflection, 'It is how strong the mirror image below the thing is: 0.35 is a polished table, 1 a mirror.');
     return this.next(async (state, { hasWords }) => {
       const { called, photo, way } = state, { kit } = this.shop, thing = this.cutThing(state, 'ground'), isClear = what === 'transparent', said = [...state.said, sentence(isClear ? `${called ?? 'it'} has no ground any more` : isPlain ? `${called ?? 'it'} is on a plain ground now, ${what}` : `${called ?? 'it'} is on a new ground now`)];
-      const isSet = asked !== undefined || fills !== undefined || stands !== undefined, size = asked === undefined ? { width: photo.width, height: photo.height } : pixelsOf('ground', asked, photo), at = isSet ? this.stood(thing, size, hasWords, how) : thing;
+      const isSet = asked !== undefined || fills !== undefined || stands !== undefined, size = asked === undefined ? { width: photo.width, height: photo.height } : pixelsOf('ground', asked, this.sizedBy(photo)), at = isSet ? this.stood(thing, size, hasWords, how) : thing, isRecipe = this.shop.unit === 'recipe 4';
       // What the photo ends at the bottom has its foot outside: it lies there, with a soft edge of shade all around.
-      const hasNoFoot = thing.cutOff?.includes('bottom') === true && on !== 'wall', under = shade === false || on === false ? false : hasNoFoot ? isSet && on === undefined && 'wall' : on ?? 'floor', layers: { ground?: Picture; shadow?: Picture; thing?: Picture } = {};
+      const hasNoFoot = thing.cutOff?.includes('bottom') === true && on !== 'wall', under = shade === false || on === false ? false : hasNoFoot ? this.shop.front === 3 && isSet && on === undefined && 'wall' : on ?? 'floor', layers: { ground?: Picture; shadow?: Picture; thing?: Picture } = {};
       const below = isPlain || typeof what === 'function' ? null : await this.shop.pictured(what), dark = typeof shade === 'object' ? await this.shop.pictured(shade) : null;
       if (!isClear) layers.ground = below ? call(kit.resize, below.photo, { ...size, fit: 'cover' }) : typeof what === 'function' ? drawnBy(size.width, size.height, what) : call(kit.fill, size.width, size.height, what as string);
       if (dark) layers.shadow = dark.photo; else if (!isClear && under) { const own = on === undefined && at === thing && !hasNoFoot && liesInPhoto(photo, thing, 2) ? ownShadow({ ...photo, left: 0, top: 0 }, [{ ...thing, left: thing.left - (photo.left || 0), top: thing.top - (photo.top || 0) }]) : null, drawn = own && 'shadow' in own ? own.shadow : call(kit.shadow, at, { on: under }); if (own) said.push(sentence('shadow' in own ? 'its shadow is the photo’s own' : `its shadow is a new one: ${own.why}`)); layers.shadow = typeof shade === 'number' ? thinner(drawn, Math.min(1, Math.max(0, shade))) : drawn; }
@@ -368,8 +374,9 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
       layers.thing = !open?.share ? at : at === thing ? open.thing : markStood({ ...at, data: call(kit.resize, call(kit.cut, { ...open.thing, left: 0, top: 0 }, { left: ink.left - thing.left, top: ink.top - thing.top, right: ink.right - thing.left, bottom: ink.bottom - thing.top }), { width: at.width, height: at.height, fit: 'stretch' }).data });
       const doc = call(kit.newFile, size);
       for (const [name, layer] of Object.entries(layers)) { if (name === 'thing' && reflection) doc.add(mirrorBelow(kit.px, at, reflection), { name: 'reflection' }); doc.add(layer, { name }); }
-      // Asked for in so many words: smaller is not what they said.
-      const wrong = fills !== undefined && much < fills * NEARLY ? [`${called ?? 'The thing'} fills only ${Math.round(much * 100).toString()} % of the picture and not ${Math.round(fills * 100).toString()} %: the photo has no more pixels of it, larger it would get soft. Take {fills: ${(Math.floor(much * 100) / 100).toString()}}, or a smaller size.`] : [];
+      // Asked for in so many words: smaller is not what they said. In a recipe the other photos of the folder say how large, so it is made as large as it can be, and told.
+      const wanted = fills ?? (isRecipe && isSet ? (hasWords ? FILLS_BELOW_WORDS : FILLS) : 0), small = much < wanted * NEARLY ? `${called ?? 'The thing'} fills only ${Math.round(much * 100).toString()} % of the picture and not ${Math.round(wanted * 100).toString()} %: the photo has no more pixels of it, larger it would get soft.` : null, wrong = small && !isRecipe ? [`${small} Take {fills: ${(Math.floor(much * 100) / 100).toString()}}, or a smaller size.`] : [];
+      if (small && isRecipe) kit.doubt?.(small);
       if (open && !open.share) wrong.push('Nothing could be made clear at the place of `clear`, so the old ground is still seen in it: the ground around it is not even, or what lies there is solid. Put the place around the clear part alone, or leave `clear` out.');
       wrong.push(...below?.wrong ?? [], ...dark?.wrong ?? []);
       return { ...this.told(state, true, wrong), said, on: at, isOld: false, isShare: false, isOnly: false, photo: doc.draw(), parts: layers, way: at === thing ? way : thenBy(way, shiftedBy(at.left - ink.left * scale, at.top - ink.top * scale, scale)) };
@@ -377,10 +384,17 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   }
   /** Large in the middle. A side where the photo ended it lies on that edge of the picture, or one would see the cut. */
   private stood(thing: Thing, { height, width }: { readonly width: number; readonly height: number }, hasWords: boolean, { at, fills: most }: GroundHow): Thing {
-    const { kit } = this.shop, ends = (side: string): boolean => thing.cutOff?.includes(side) === true, shape = thing.width / thing.height, fills = most ?? (hasWords ? FILLS_BELOW_WORDS : FILLS);
+    const { kit } = this.shop, ends = (side: string): boolean => thing.cutOff?.includes(side) === true, shape = thing.width / thing.height, fills = most ?? (hasWords ? FILLS_BELOW_WORDS : FILLS), isFour = this.shop.front === 4;
     const tall = Math.round(ends('top') && ends('bottom') ? height : ends('left') && ends('right') ? width / shape : Math.min(fills * height, call(kit.tallest, thing), (most ?? FILLS) * width / shape)), wide = tall * shape;
-    return call(kit.stand, thing, { centerX: Math.round(at ? at[0] * width : ends('left') ? wide / 2 : ends('right') ? width - wide / 2 : width / 2), foot: at ? Math.round(at[1] * height) : ends('bottom') ? height : ends('top') ? tall : Math.round(hasWords ? Math.max(tall, FOOT_BELOW_WORDS * height) : (height + tall) / 2), height: tall });
+    // Under front 4 the edge where the photo cut it counts before `at`: a person who ends at the hips stands on the lower edge, never above it.
+    const across = isFour && (ends('left') || ends('right')) ? undefined : at?.[0], down = isFour && (ends('bottom') || ends('top')) ? undefined : at?.[1], sharpest = this.shop.unit === 'recipe 4' ? call(kit.tallest, thing) : Infinity;
+    let whole: Thing = thing;
+    // From one edge to the other it can be no smaller, or one would see where the photo ended.
+    if (tall > sharpest) { kit.doubt?.(`${thing.name ?? 'The thing'} goes from one edge of the photo to the other, so it is enlarged ${(tall / sharpest * MOST_ENLARGED).toFixed(1)} times and soft.`); whole = { ...thing, ...enlargeWithDetail(thing, { width: Math.round(thing.width * tall / thing.height), height: tall }) }; }
+    return call(kit.stand, whole, { centerX: Math.round(across !== undefined ? across * width : ends('left') ? wide / 2 : ends('right') ? width - wide / 2 : width / 2), foot: down !== undefined ? Math.round(down * height) : ends('bottom') ? height : ends('top') ? tall : Math.round(hasWords ? Math.max(tall, FOOT_BELOW_WORDS * height) : (height + tall) / 2), height: tall });
   }
+  /** The photo that a shape is counted on: in a recipe of front 4 the same one for all. */
+  private sizedBy(photo: Picture): { readonly width: number; readonly height: number } { return this.shop.unit === 'recipe 4' ? this.shop.kit.usual ?? USUAL : photo; }
   /** What was found beside it. */
   private async beside({ photo, way }: State, mask: Mask): Promise<readonly Mask[]> {
     const { found = [] } = this.shop.kit;
@@ -536,10 +550,19 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     if (!all.length) throw new Error("fit takes a size or a list of them: photo.fit(['4:5', 'square', 'story']).");
     return this.next(async (state) => {
       const { on, photo, said, way } = state, stays = keep === undefined ? on === null ? undefined : [isCut(on) ? maskOf(photo, on).box : on] : (await this.stays(state, keep)).keep;
-      const made = all.map((one) => ({ name: nameOfShape(one), photo: call(this.shop.kit.fit, photo, one, { ...more, ...(stays ? { keep: stays } : {}) }) })), [{ photo: now }] = made as [typeof made[number]], { by, left, top } = now.came, moved = shiftedBy(-left * by, -top * by, by), stops = [...new Set(made.flatMap(({ photo: { stops } }) => stops))];
+      const made = all.map((one) => ({ name: nameOfShape(one), photo: this.inOneSize(one, photo, (shape) => call(this.shop.kit.fit, photo, shape, { ...more, ...(stays ? { keep: stays } : {}) }), more.weight !== undefined) })), [{ photo: now }] = made as [typeof made[number]], { by, left, top } = now.came, moved = shiftedBy(-left * by, -top * by, by), stops = [...new Set(made.flatMap(({ photo: { stops } }) => stops))];
       const look = [...new Set(made.flatMap(({ photo: { wrong } }) => wrong))].filter((one) => !stops.includes(one));
       return { ...this.told(state, on !== null, stops), photo: now, parts: {}, way: thenBy(way, moved), on: movedOn(on, moved, photo, now), off: null, isOld: true, isShare: false, isOnly: false, said: [...said, ...(isList ? [`There are ${all.length.toString()} formats of it now: ${made.map(({ name }) => name).join(', ')}.`] : [now.said]), ...look], ...(isList ? { formats: made } : {}) };
     }, { isChange: true });
+  }
+  /** In a recipe of front 4 a shape comes out in the same pixels on every photo; a small one is enlarged to that, and told. */
+  private inOneSize(shape: Shape, photo: Picture, fitted: (shape: Shape) => Fitted, isLight: boolean): Fitted {
+    if (this.shop.unit !== 'recipe 4') return fitted(shape);
+    const { height, width } = pixelsOf('fit', shape as Size, this.sizedBy(photo)), told = `${width.toString()} by ${height.toString()}`;
+    if (isLight) return fitted([width, height]);
+    const made = fitted(typeof shape === 'string' && !/^\s*\d{3}/u.test(shape) ? shape : `${width.toString()}:${height.toString()}`), by = width / made.width, size = { width, height };
+    if (by > MOST_ENLARGED) this.shop.kit.doubt?.(`The photo is too small for ${told} pixels, so it is enlarged ${by.toFixed(1)} times and soft.`);
+    return { ...made, ...(by > PLAIN_ENLARGED ? enlargeWithDetail(made, size) : call(this.shop.kit.resize, made, { ...size, fit: 'stretch' })), said: made.said.replace(`${width.toString()}:${height.toString()}`, told), came: { ...made.came, by: made.came.by * by } };
   }
   /** Alone on a picture of a given size, as large as looks even beside the others of a set, and on the line they all stand on. */
   stand(how: StandSetOptions = {}): Work {
@@ -612,7 +635,9 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   }
   shadow(given: ShadowHow | number = {}): Work {
     const how = shadowIn(given, 'shadow') ?? {}, isDrop = how.soft !== undefined || how.right !== undefined || how.down !== undefined;
-    return this.below('shadow', (called) => `${called} has a shadow now`, (over, state, isLaid) => (isLaid || isDrop ? dropped(this.shop.kit.px, over, how, this.inPixels(state, 1)) : thinner(call(this.shop.kit.shadow, over, { on: 'floor' }), how.strength ?? 1)));
+    // Where the photo cuts it off its foot is outside, and so is the shadow of it.
+    let isOutside = false;
+    return this.below('shadow', (called) => (isOutside ? `the photo cuts ${called} off at the bottom, so no shadow of it on the ground is seen` : `${called} has a shadow now`), (over, state, isLaid) => { isOutside = !isLaid && !isDrop && isThing(over) && over.cutOff?.includes('bottom') === true; return isLaid || isDrop ? dropped(this.shop.kit.px, over, how, this.inPixels(state, 1)) : thinner(call(this.shop.kit.shadow, over, { on: 'floor' }), isOutside ? 0 : how.strength ?? 1); });
   }
   private thinned(step: 'fade' | 'opacity', share: number): Work {
     return this.next(async (state) => {
