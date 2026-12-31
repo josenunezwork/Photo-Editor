@@ -50,8 +50,8 @@ import { followed } from './ownWay';
 import { bareGroundOf, type BareGround } from './bareGroundOf';
 import { blur, type BlurHow } from './blur';
 import { isOneGround } from './oneGround';
-import { laidOver, seenForLines } from './linePieces';
-import { measuring } from './lineSeen';
+import { flatOutline, isPlace, laidOver, seenForLines } from './linePieces';
+import { measuring, strictly } from './lineSeen';
 import { nowOf, patient, patientPixels } from './lineLater';
 import { mendedThere } from './mendedThere';
 import { moved, type MoveHow } from './moved';
@@ -410,7 +410,7 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
     table: async () => { const bytes = folder.names.includes(TABLE_FILE) ? await folder.read(TABLE_FILE) : null; return bytes instanceof Uint8Array ? tableIn(bytes) : null; },
     read: readPicture, sheet: (photos: readonly Picture[], how: { readonly labels?: readonly (string | number)[]; readonly columns?: number }) => sheet(letters, photos, how), recipe: (name: string) => { const call = kept!.recipes[name]!; return (one: unknown): unknown => call(one); },
   };
-  const lines: Chains = photoChains({ ...names, set: setTools, doubt: (words: string) => { folder.print(`${CAREFUL}${words}`); }, ...(usual ? { usual } : {}), ...(shelf ? { shelf: { ...shelf, memory: lineMemory(folder, () => hadStandIn), leavesRefused: !desk || front === 4 } } : {}), ...(desk ? { desk: { findAt: numbered.findAt } } : {}), ...((desk && front === 4) || (!desk && firstFound !== undefined) ? { found: numbered.found, foundIn: async () => { if (firstFound === undefined) return null; const facts = await folder.read(`${KEPT}${firstFound}.json`), said = facts instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(facts)) as KeptSaid : null; return said?.is === 'picture' ? said.facts.of ?? null : null; } } : {}) } as unknown as ChainCommands, sayFor, onDesk ? 'result' : null, front, counted);
+  const lines: Chains = photoChains({ ...names, set: setTools, ...(isRecipe ? {} : { note: folder.print }), doubt: (words: string) => { folder.print(`${CAREFUL}${words}`); }, ...(usual ? { usual } : {}), ...(shelf ? { shelf: { ...shelf, memory: lineMemory(folder, () => hadStandIn), leavesRefused: !desk || front === 4 } } : {}), ...(desk ? { desk: { findAt: numbered.findAt } } : {}), ...((desk && front === 4) || (!desk && firstFound !== undefined) ? { found: numbered.found, foundIn: async () => { if (firstFound === undefined) return null; const facts = await folder.read(`${KEPT}${firstFound}.json`), said = facts instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(facts)) as KeptSaid : null; return said?.is === 'picture' ? said.facts.of ?? null : null; } } : {}) } as unknown as ChainCommands, sayFor, onDesk ? 'result' : null, front, counted);
   const all: Record<string, unknown> = { ...lines.names, ...names, together: lines.names['together'], readPicture: lines.names['readPicture'], ...(shelf ? { keep: lines.desk.keep, kept: lines.desk.kept } : {}) };
   /** Boxes that these give are known on a line as what they are (lineSeen.ts). */
   const MEASURES: Readonly<Partial<Record<string, (one: unknown) => unknown>>> = { cut: (one) => measuring(one as (...given: unknown[]) => unknown), px: (one) => patientPixels(one as PixelKit, awaited), measure: (one) => measuring(one as (...given: unknown[]) => unknown), areas: (one) => measuring(one as (...given: unknown[]) => unknown) };
@@ -422,9 +422,14 @@ export function makeCommands(its: KitFolder, { desk: isDesk = true, front = 3, i
     Object.defineProperty(doc, 'add', { configurable: true, value: (picture: Picture, how: Parameters<Doc['add']>[1] = {}) => { for (const side of ['left', 'top'] as const) if (how[side] !== undefined && !Number.isFinite(how[side])) throw new Error(`doc.add: ${side} is ${String(how[side])} and no number, so nobody knows where the picture goes. {left: 40, top: 60} is the corner of it in pixels of the file, and without them it lies where it was cut out.`); return add(checkedPicture(nowOf(picture, 'picture') as Picture), how); } });
     return spokenAll(doc);
   };
+  /** Under front 4 a place that is typed for `imagine` counts the photo as it was seen, like every other one, and a single place is no list. What was measured goes in as it is. */
+  const imagine4 = (photo: Picture, words: string, how: { readonly at?: unknown; readonly keep?: unknown } = {}): unknown => {
+    const read = (one: unknown): unknown => (isPlace(one) ? strictly(counted ?? 4)(photo, flatOutline(one)) : one), isBoxed = how.at instanceof Mask, stays = how.keep === undefined || how.keep === null ? undefined : (isPlace(how.keep) || boxIn(how.keep) || !Array.isArray(how.keep) ? [how.keep] : how.keep as readonly unknown[]).map((one) => (isPlace(one) || boxIn(one) ? maskOf(photo, read(one)) : one));
+    return (names.imagine as (photo: Picture, words: string, how: object) => unknown)(photo, words, { ...how, ...(how.at === undefined ? {} : { at: isBoxed ? (how.at as Mask).box : read(how.at) }), ...(stays ? { keep: stays } : {}) });
+  };
   const aloud = (one: unknown): unknown => (typeof one === 'function' ? (...given: unknown[]): unknown => { try { return (one as (...given: unknown[]) => unknown)(...given); } catch (error) { throw retold(error); } } : one);
   /** Under front 4 a program finds the one list of that front, and an older name only says how it is spelled now. What lines call inside stays whole. */
-  const inScope = (): Record<string, unknown> => ({ ...Object.fromEntries(Object.entries(LEFT_SCOPE_4).map(([name, now]) => [name, () => { throw noCommand(name, now); }])), ...Object.fromEntries(SCOPE_4.flatMap((name) => { if (!(name in all)) return []; const one = name === 'newFile' ? newFile4 : MEASURES[name]?.(all[name]) ?? all[name]; return [[name, aloud(WAITS.has(name) ? patient(one as (...given: unknown[]) => unknown, name, awaited) : one)]]; })) });
+  const inScope = (): Record<string, unknown> => ({ ...Object.fromEntries(Object.entries(LEFT_SCOPE_4).map(([name, now]) => [name, () => { throw noCommand(name, now); }])), ...Object.fromEntries(SCOPE_4.flatMap((name) => { if (!(name in all)) return []; const one = name === 'newFile' ? newFile4 : name === 'imagine' ? imagine4 : MEASURES[name]?.(all[name]) ?? all[name]; return [[name, aloud(WAITS.has(name) ? patient(one as (...given: unknown[]) => unknown, name, awaited) : one)]]; })) });
   const namesFor = async (program: string): Promise<Record<string, unknown>> => {
     if (front === 4) kept = await recipeNames(folder, (its) => { if (its !== front) throw new Error(`This recipe was written for front ${its.toString()} of the lines and this program for front ${front.toString()}, so its places would mean others here: it runs by itself, by its name.`); return { ...scope, ...kept }; }, { front, mayStandIn: () => hadStandIn });
     // A project and a brand are there where whoever runs the box handed one in.
