@@ -1,0 +1,30 @@
+/** The text of a program in stages: taken out of an answer, and split at its lines `# stage: …`. */
+export interface ProgramStage { readonly title: string; /** With its own first line, so that a line number in an error is the one the writer sees. */ readonly code: string }
+
+const BLOCK = /```(?:python|py)?[ \t]*\r?\n([\s\S]*?)```/giu, LINE = /^# ?stage\s*:[ \t]*(.*)$/imu;
+
+/** The longest block of an answer, or null where there is none that ends. */
+export function programIn(answer: string): string | null {
+  const blocks = [...answer.matchAll(BLOCK)].map(([, code]) => code!.trimEnd()).filter((code) => code.trim());
+  return blocks.length ? blocks.reduce((long, one) => (one.length > long.length ? one : long)) : null;
+}
+
+/** What stands before the first stage line belongs to the first stage. A program without such a line is one stage. */
+export function stagesOf(program: string): readonly ProgramStage[] {
+  const parts = program.split(/^(?=# ?stage\s*:)/imu), first = parts[0]!;
+  const whole = parts.length > 1 && !LINE.test(first) ? [first + parts[1]!, ...parts.slice(2)] : parts;
+  return whole.map((code) => ({ title: LINE.exec(code)?.[1]?.trim().slice(0, 120) || 'the whole program', code: code.trimEnd() }));
+}
+
+/** An answer to a question for one stage: all of it is that stage, whatever lines it holds. */
+export function stageIn(answer: string, { title }: ProgramStage): ProgramStage | null {
+  const code = programIn(answer);
+  return code === null ? null : { title, code: LINE.test(code) ? code : `# stage: ${title}\n${code}` };
+}
+
+const WORD = String.raw`[A-Za-z_]\w*`, GIVEN = new RegExp(String.raw`^[ \t]*(?:(?:def|class)[ \t]+(${WORD})|(${WORD}(?:[ \t]*,[ \t]*${WORD})*)[ \t]*=(?!=))`, 'gmu');
+/** The names that a stage gives something and that a later stage writes. */
+export function namesUsedLater(program: readonly ProgramStage[], at: number): readonly string[] {
+  const names = new Set([...program[at]!.code.matchAll(GIVEN)].flatMap(([, own, values]) => own ?? values!.split(',').map((one) => one.trim()))), later = new Set(program.slice(at + 1).flatMap(({ code }) => code.match(/[A-Za-z_]\w*/gu) ?? []));
+  return [...names].filter((name) => later.has(name));
+}

@@ -1,0 +1,172 @@
+"""What the app measures and shows of photos and results, in a process of its own: no program of a model runs in here, so none can change what is seen.
+Each function prints one line of JSON and shows views in the order that the line names them."""
+import json
+
+import cv2
+import numpy as np
+from scipy import ndimage
+
+import cg
+
+MOST_PLACES, CHANGED, FAR, STAGE_CHANGED = 4, 14, 22, 5
+# Each takes the result and the given photos {name: picture} and gives what cg.check gives: .ok, .why and .faults, each with .why, .box and .sure.
+CHECKS = {}
+
+
+def _say(value):
+    print(json.dumps(value))
+
+
+def _hex(color):
+    return '#' + ''.join(f'{int(v):02x}' for v in color)
+
+
+def _whole(box, size, room=0.0):
+    x0, y0, x1, y1 = box
+    dx, dy = (x1 - x0) * room, (y1 - y0) * room
+    return [max(0, int(x0 - dx)), max(0, int(y0 - dy)), min(size[1], int(np.ceil(x1 + dx))), min(size[0], int(np.ceil(y1 + dy)))]
+
+
+def _ground(img):
+    """The color along the edge, and the share of the edge that has it."""
+    deep = max(1, min(img.shape[:2]) // 60)
+    edge = np.concatenate([part.reshape(-1, 4) for part in (img[:deep], img[-deep:], img[:, :deep], img[:, -deep:])])
+    color = np.median(edge, axis=0)
+    return color, float((np.abs(edge - color).max(axis=1) < FAR).mean())
+
+
+def given(name):
+    """One given photo: its facts, and a view with its ruler."""
+    img = cg.open(name)
+    height, width = img.shape[:2]
+    says = [f'{width} wide, {height} high']
+    clear = float((img[..., 3] < 250).mean())
+    if clear > 0.01:
+        ys, xs = np.nonzero(img[..., 3] > 127)
+        box = [int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1] if len(xs) else None
+        says.append(f'{clear:.0%} of it is see-through' + (f'; what is drawn lies in ({", ".join(map(str, box))})' if box else ''))
+    else:
+        try:
+            mask = cg.cutout(img)
+            box = [int(v) for v in mask.box]
+            says.append(f'cg.cutout(img) finds one thing in ({", ".join(map(str, box))}), {float(mask.mean()):.0%} of the picture' + ('' if mask.sure else f', and is not sure of it: {mask.why}'))
+        except (cg.NothingFound, RuntimeError):
+            box = None
+            says.append('cg.cutout(img) finds nothing that stands out')
+        color, share = _ground(img)
+        says.append(f'its edge is {_hex(color[:3])} along {share:.0%}')
+    cg.show(img)
+    _say({'box': box, 'says': '; '.join(says)})
+
+
+def _boxes(is_on):
+    """The largest places of a map, joined where they nearly touch; one that fills much of the picture comes in two halves."""
+    height, width = is_on.shape
+    tile = max(4, max(height, width) // 60)
+    rows, columns = -(-height // tile), -(-width // tile)
+    grid = cv2.resize(is_on.astype(np.float32), (columns, rows), interpolation=cv2.INTER_AREA) > 0.08
+    parts, _ = ndimage.label(ndimage.binary_dilation(grid))
+    found = []
+    for number, (ys, xs) in enumerate(ndimage.find_objects(parts), 1):
+        many = int(((parts[ys, xs] == number) & grid[ys, xs]).sum())
+        found.append((many, [xs.start * tile, ys.start * tile, min(width, xs.stop * tile), min(height, ys.stop * tile)]))
+    places = []
+    for many, (x0, y0, x1, y1) in sorted(found, key=lambda one: -one[0]):
+        if many < 2 and places:
+            continue
+        if (x1 - x0) * (y1 - y0) < 0.2 * height * width:
+            places.append([x0, y0, x1, y1])
+        elif x1 - x0 > y1 - y0:
+            places += [[x0, y0, (x0 + x1) // 2, y1], [(x0 + x1) // 2, y0, x1, y1]]
+        else:
+            places += [[x0, y0, x1, (y0 + y1) // 2], [x0, (y0 + y1) // 2, x1, y1]]
+    return places[:MOST_PLACES]
+
+
+def _changed(img, photos):
+    """The given photo that lies in the result just as it was, and the map of what is new; without one, all that is not ground."""
+    alike = [(name, one) for name, one in photos.items() if one.shape == img.shape]
+    if alike:
+        maps = [(name, np.abs(one.astype(np.int16) - img).max(axis=2) > CHANGED) for name, one in alike]
+        name, is_new = min(maps, key=lambda one: one[1].mean())
+        if is_new.mean() < 0.97:
+            return name, is_new
+    color, _ = _ground(img)
+    return None, np.abs(img - color).max(axis=2) > FAR
+
+
+def _checked(img, photos):
+    findings, broken = [], []
+    for name, check in CHECKS.items():
+        try:
+            said = check(img, photos)
+        except Exception as error:
+            broken.append(f'{name}: {type(error).__name__}: {error}'[:300])
+            continue
+        if not said.ok:
+            faults = [one for one in getattr(said, 'faults', ()) if one.sure >= 0.5]
+            findings += [{'id': name, 'why': one.why, 'at': None if one.box is None else [int(v) for v in one.box]} for one in faults] or [{'id': name, 'why': said.why, 'at': None}]
+    return findings, broken
+
+
+def result(name, given_names):
+    """One result: what the checks say, facts, the whole of it, and the changed places enlarged, beside the photo where it lies in there as it was."""
+    try:
+        img = cg.open(name)
+    except Exception:
+        _say({'isPicture': False, 'facts': [], 'views': [], 'findings': [], 'broken': []})
+        return
+    photos = {one: cg.open(one) for one in given_names}
+    height, width = img.shape[:2]
+    source, is_new = _changed(img, photos)
+    color, share = _ground(img)
+    facts = [f'{width} wide, {height} high' + (', square' if width == height else '')]
+    if (img[..., 3] < 250).any():
+        facts.append(f'{float((img[..., 3] < 250).mean()):.0%} of it is see-through')
+    facts.append(f'{float(is_new.mean()):.1%} of its pixels differ from {source}, which is as large' if source else f'its edge is {_hex(color[:3])} along {share:.0%}')
+    findings, broken = _checked(img, photos)
+    cg.show(img)
+    views = ['all of it']
+    for box in _boxes(is_new):
+        at = _whole(box, (height, width), 0.12)
+        cg.show(img if source is None else photos[source], at=at, **({} if source is None else {'beside': img}))
+        views.append(f'enlarged, the place ({", ".join(map(str, at))})' + (f': {source} on the left, the finished one on the right' if source else ''))
+    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken})
+
+
+def place(name, at):
+    """One place of a result, enlarged."""
+    img = cg.open(name)
+    cg.show(img, at=_whole(at, img.shape[:2], 0.15))
+    _say({})
+
+
+def two(first, second, at=None):
+    """Two results: both whole, and the same place of both. `at` counts in the first one."""
+    one, other = cg.open(first), cg.open(second)
+    cg.show(one)
+    cg.show(other)
+    views = ['picture 1, all of it', 'picture 2, all of it']
+    if at:
+        by = other.shape[1] / one.shape[1], other.shape[0] / one.shape[0]
+        cg.show(one, at=_whole(at, one.shape[:2], 0.15))
+        cg.show(other, at=_whole([at[0] * by[0], at[1] * by[1], at[2] * by[0], at[3] * by[1]], other.shape[:2], 0.15))
+        views += ['picture 1, the place, enlarged', 'picture 2, the place, enlarged']
+    _say({'views': views})
+
+
+def stages_at(size, seen, places):
+    """For each place of a result (width, height) the stages that changed it. `seen`: [stage, file, width, height] of the pictures that the stages left."""
+    pictures = [(stage, cg.open(file)[..., :3].astype(np.float32)) for stage, file, width, height in seen if [width, height] == list(size)]
+    out = []
+    for at in places:
+        by, before = [], None
+        for stage, picture in pictures:
+            height, width = picture.shape[:2]
+            x0, y0 = int(at[0] * width / size[0]), int(at[1] * height / size[1])
+            part = picture[y0:max(y0 + 1, int(np.ceil(at[3] * height / size[1]))), x0:max(x0 + 1, int(np.ceil(at[2] * width / size[0])))]
+            if before is None or part.size and float(np.abs(part - before).mean()) > STAGE_CHANGED:
+                by.append(stage)
+            before = part
+        out.append(by)
+    _say(out)
