@@ -2,6 +2,7 @@
  * Things that are found already, ready to be changed: `return found[2].color('#7C1F2B', {keep: [4]})` is a whole program at the desk. Nobody
  * types an outline: what is not among them is found by a box or a spot, and a rim is mended by one call along the edge in the photo.
  */
+import { toSeen } from '@/lib/automation/programBox/seenUnit';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { clearCover } from './clearMask';
@@ -284,7 +285,7 @@ export const viewTimes = ({ height, width }: { readonly height: number; readonly
 const CLOSE = 0.7, /** Below this it is a piece of something else. */ PIECE = 0.25, /** So near the ground's color, in each part, and so much of it: that is ground, seen through an opening. */ ALIKE = 16, BARE = 0.9;
 interface Seen { readonly mask: Mask; readonly sure: number }
 const sameBox = (one: Box, other: Box): number => { const both = Math.max(0, Math.min(one.right, other.right) - Math.max(one.left, other.left)) * Math.max(0, Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top)), size = ({ bottom, left, right, top }: Box): number => (right - left) * (bottom - top); return both / Math.max(1, size(one) + size(other) - both); };
-const listOf = ({ bottom, left, right, top }: Box): string => [left, top, right, bottom].join(', ');
+const listOf = (box: Box): string => toSeen(box, null, 'own').join(', ');
 const boxOf = ({ height, width }: Picture, [left = 0, top = 0, right = 0, bottom = 0]: readonly number[]): Box | null => { const box = { left: Math.max(0, left), top: Math.max(0, top), right: Math.min(width, right), bottom: Math.min(height, bottom) }; return box.right - box.left < 4 || box.bottom - box.top < 4 ? null : box; };
 
 /** Several ways side by side, and the one whose rim lies on edges of the photo. */

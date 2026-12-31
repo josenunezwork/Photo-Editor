@@ -42,7 +42,7 @@ export type Side = 'left' | 'top' | 'right' | 'bottom';
 export type Size = string | readonly [number, number];
 
 /**
- * One unit: places and `soft`, `grow`, `shrink`, `rim` count the pixels of the photo as it was seen, its longer side `SEEN_EDGE` = 640, however large
+ * One unit: places and `soft`, `grow`, `shrink`, `rim` count the pixels of the photo as it was seen, its longer side 640 (`seenEdge(3)`, seenUnit.ts), however large
  * the file is. Rules count from 0 to 1. Only `size` counts the pixels of the file.
  */
 export interface GroundHow {
