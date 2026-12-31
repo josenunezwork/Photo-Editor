@@ -21,10 +21,12 @@ import { blankPicture, checkedPicture as checked, colorText, fill, inRange, read
 import { sameTo, stretchMiddle } from './layout';
 import { boxIn } from './places';
 import * as records from './records';
+import { holds, isGround, placedIn } from './room';
 import { wordsDrawnAnew, type Styled, type WordStyle } from './redraw';
 import { noSlip } from './slips';
 import { photoInto } from './smartObject';
 import { rememberSigns } from './standing';
+import { alignedAsLaid, recordOfWords } from './textLayer';
 import { checkWhole, rememberDpi, rememberLaid, rememberLayer, variantOf } from './whole';
 
 const LABELS: readonly LayerColor[] = ['none', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'gray'];
@@ -623,6 +625,8 @@ export class Doc {
   readonly inside: Layer[] = [];
   private original: { readonly records: readonly LayerRecord[]; readonly width: number; readonly height: number };
   private readonly notes = new Map<string, string>();
+  /** Layers that `add` made of words, until they are saved. */
+  private readonly written = new Set<Layer>();
   private linked: { id: string; name: string; data?: Uint8Array }[] | null = null;
   private nextId: number;
   /** Layers with this number or a higher one were made by the program. */
@@ -727,15 +731,20 @@ export class Doc {
     return [`${dimensionText(this.width, this.height, '')}${this.dpi && has('place') ? ` ${this.dpi.toString()} dpi` : ''}`, ...this.layers.flatMap((layer) => line(layer, 0))].join('\n');
   }
 
-  /** On top of everything. It lies where the picture says it does. */
+  /** On top of everything. It lies where the picture says it does. What `words` made is a text layer, every other picture a picture. */
   add(picture: Picture, { name = 'Picture', left = picture.left, top = picture.top }: { name?: string; left?: number; top?: number } = {}): Layer {
     this.assertCanWritePixels('add');
     this.noteColors();
-    return rememberLayer(this.lay({ ...this.colors.into(checked(picture)), left: Math.round(left), top: Math.round(top) }, name), picture);
+    const laid = { ...this.colors.into(checked(picture)), left: Math.round(left), top: Math.round(top) }, words = recordOfWords(this.file, () => ({ name, id: this.freshId() }), picture, laid, this.colors.intoColor);
+    if (words && 'why' in words) this.note(`“${name}” is a picture and no text layer: ${words.why}.`);
+    if (!words || 'why' in words) return rememberLayer(this.lay(laid, name), picture);
+    const layer = this.onTop(words);
+    this.written.add(layer);
+    return rememberLayer(layer, picture);
   }
-  lay(picture: Picture, name: string): Layer {
-    const [record] = records.makeRecords(this.file, { name, id: this.freshId() }, picture);
-    const layer = new Layer(this, record!, null);
+  lay(picture: Picture, name: string): Layer { return this.onTop(records.makeRecords(this.file, { name, id: this.freshId() }, picture)[0]!); }
+  private onTop(record: LayerRecord): Layer {
+    const layer = new Layer(this, record, null);
     this.inside.push(layer);
     return layer;
   }
@@ -806,7 +815,17 @@ export class Doc {
     checkWhole(this.width, this.height, inOrder(this.inside));
     return waitable(this.folder, path === undefined ? this.giveLayers() : this.giveCopy(path, picture));
   }
+  /** Words that `add` made layers of, set as they lie now. */
+  private setAsLaid(): void {
+    const placed = placedIn(this.all());
+    for (const own of placed) if (this.written.has(own.layer) && own.layer.kind === 'text') {
+      const plate = placed.slice(placed.indexOf(own) + 1).filter((one) => holds(one.box, own.box, 2) && !isGround(one, this.width, this.height)).sort((a, b) => a.layer.width * a.layer.height - b.layer.width * b.layer.height)[0], { layer } = own;
+      layer.record = carry(layer.record, alignedAsLaid(this.file, layer.record, records.readFacts(this.file, [layer.record]).text!, plate?.box ?? { left: 0, right: this.width }, !plate));
+      this.written.delete(layer);
+    }
+  }
   private giveCopy(path: string, picture?: Picture): SaveReport {
+    this.setAsLaid();
     const { file, original } = this, now = this.inside.flatMap((layer) => recordsOf(layer)), notes = this.noted;
     for (const layer of this.all()) { const own = old.get(layer.record); if (own) notes.push(`“${layer.name}”${layer.text !== null && records.wordsIn(own.shows) !== layer.text ? OLD_WORDS : OLD_COLOR}`); }
     const save = (parts: PsdParts): SaveReport => {

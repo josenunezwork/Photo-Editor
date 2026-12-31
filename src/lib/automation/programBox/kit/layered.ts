@@ -10,8 +10,8 @@ import { unlike } from './finished';
 import type { KitFolder } from './folder';
 import { Layer, type Doc } from './kit';
 import { blankPicture, checkedPicture, colorText, cut, fill, inkBox, type Box, type Picture, type Rgb } from './pictures';
-import { makeRecords } from './records';
 import { familyOf, likeness, wordsDrawnAnew, type WordStyle } from './redraw';
+import { FONTS, textRecord } from './textLayer';
 import { isScene, patches, solve, termsAt, things } from './things';
 
 export interface FlatWords {
@@ -30,14 +30,6 @@ export interface LayeredTools extends Pick<KitFolder, 'letters' | 'advance' | 'p
 type Align = 'left' | 'center' | 'right';
 
 const CALL = "layered(photo, { words: [{ text: 'Terra Mug', box: [60, 1125, 432, 1205], name: 'name' }] })";
-/** By their names in Photoshop; `familyOf` tells family and weight. One that is not on this Mac is passed over. */
-const FONTS = [
-  ...['Regular', 'Medium', 'DemiBold', 'Bold', 'Heavy', 'Italic', 'BoldItalic'].flatMap((cutName) => [`AvenirNext-${cutName}`, `AvenirNextCondensed-${cutName}`]), 'Avenir-Light', 'Avenir-Medium', 'Avenir-Heavy', 'Avenir-Black',
-  'HelveticaNeue-Light', 'HelveticaNeue', 'HelveticaNeue-Medium', 'HelveticaNeue-Bold', 'HelveticaNeue-Italic', 'HelveticaNeue-BoldItalic', 'ArialMT', 'Arial-BoldMT', 'Arial-ItalicMT', 'ArialNarrow', 'ArialNarrow-Bold', 'Verdana', 'Verdana-Bold', 'Tahoma', 'Tahoma-Bold', 'TrebuchetMS', 'TrebuchetMS-Bold', 'Impact',
-  'Futura-Medium', 'Futura-Bold', 'GillSans-Light', 'GillSans', 'GillSans-SemiBold', 'GillSans-Bold', 'Optima-Regular', 'Optima-Bold', 'DINAlternate-Bold', 'DINCondensed-Bold', 'Copperplate', 'Copperplate-Bold',
-  'Georgia', 'Georgia-Bold', 'Georgia-Italic', 'TimesNewRomanPSMT', 'TimesNewRomanPS-BoldMT', 'TimesNewRomanPS-ItalicMT', 'Baskerville', 'Baskerville-SemiBold', 'Baskerville-Bold', 'Baskerville-Italic', 'Palatino-Roman', 'Palatino-Bold', 'Charter-Roman', 'Charter-Bold', 'Charter-Black', 'Didot', 'Didot-Bold', 'Didot-Italic', 'HoeflerText-Regular', 'Cochin', 'Cochin-Bold',
-  'Rockwell-Regular', 'Rockwell-Bold', 'AmericanTypewriter', 'AmericanTypewriter-Semibold', 'AmericanTypewriter-Bold', 'CourierNewPSMT', 'CourierNewPS-BoldMT', ...['Montserrat', 'Poppins', 'Roboto', 'OpenSans', 'Lato', 'Inter'].flatMap((name) => ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black'].map((cutName) => `${name}-${cutName}`)),
-];
 /** Below the first the words are not what stands there. */
 const NOT_THERE = 0.3;
 /** Ground that differs this much, of 255, from one smooth light is busy. */
@@ -557,8 +549,8 @@ function layWords(tools: LayeredTools, doc: Doc, { cover, fit, ink, isMany, isSt
   const picture = said.font ? drawn.picture : laidOn(drawn.picture, cover), textStyle: TextStyle = { font: { name: style.font }, fontSize: style.size, tracking: style.tracking, strikethrough: isStruck, autoLeading: false, leading, fillColor: { r: ink[0], g: ink[1], b: ink[2] } };
   // Where the foot line of the first line begins, ends or has its middle.
   const first = lineIn(tools, said.text.split('\n')[0]!, style.font, style.size, fit.spacing, isStruck), x = align === 'left' ? picture.left - (first?.left ?? 0) : align === 'right' ? picture.left + picture.width : picture.left + picture.width / 2, y = picture.top - (first?.top ?? 0);
-  const [record] = makeRecords(doc.file, { name, id: doc.freshId(), text: { text: said.text, transform: [1, 0, 0, 1, x, y], antiAlias: 'smooth', style: textStyle, styleRuns: [{ length: said.text.length, style: textStyle }], paragraphStyle: { justification: align } } }, picture);
-  const layer = new Layer(doc, record!, null);
+  const record = textRecord(doc.file, { name, id: doc.freshId() }, { text: said.text, style: textStyle, align, at: [x, y] }, picture);
+  const layer = new Layer(doc, record, null);
   doc.inside.push(layer);
   if (shadowed) layer.setEffects(shadowed);
   return `“${said.text}” is a text layer: ${style.font}, ${style.size.toString()} px, ${style.color}, ${fit.like > 0.6 ? `${Math.round(fit.like * 100).toString()} % alike` : 'set anew as asked, and unlike the old letters'}.`;
