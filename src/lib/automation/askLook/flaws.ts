@@ -104,7 +104,11 @@ const inPixels = (value: number): string => `${value < 10 ? value.toFixed(1) : M
 /** What the rim says. `by`: how many pixels of the picture one of these is. */
 function edgeFlaws(rings: readonly (readonly RimPoint[])[], by: number, size: Size): Flaw[] {
   const out: Flaw[] = [];
-  const add = (kind: 'bumpy' | 'halo' | 'scrap' | 'spill', { points, worst }: Run, strength: number, sure: number): void => { out.push({ kind, box: around(points, 6 * by, size), at: [Math.round(worst.x), Math.round(worst.y)], strength, sure: clamp(sure), words: EDGE[kind](inPixels(strength)), todo: kind === 'bumpy' ? 'look' : 'mend' }); };
+  const add = (kind: 'bumpy' | 'halo' | 'scrap' | 'spill', { points, worst }: Run, strength: number, sure: number): void => {
+    // Where the same ground lies on both sides now, a thing was taken away: what is left of it belongs to the clearing, and no edge gets a color there.
+    const isGone = kind !== 'spill' && points.filter(({ seam }) => seam !== null).length > points.length / 2;
+    out.push({ kind, box: around(points, 6 * by, size), at: [Math.round(worst.x), Math.round(worst.y)], strength, sure: clamp(sure), words: isGone ? `a rest of what was taken away, about ${inPixels(strength)} wide` : EDGE[kind](inPixels(strength)), todo: kind === 'bumpy' || isGone ? 'look' : 'mend' });
+  };
   for (const ring of rings) {
     const told = ring.filter(({ isTold }) => isTold);
     if (told.length < 12) continue;
