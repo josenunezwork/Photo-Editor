@@ -126,14 +126,16 @@ utility processes and opens Prepare's page as a hidden window with a session of 
 four modules that need more than the app has: `vite-node` workers, Playwright, Vite and `import.meta.url`. The package
 does not carry the bundle yet.
 
-## The Python desk (no door yet)
+## The Python desk
 
 `scripts/pydesk/` runs cells of Python for a request in one locked process, with `python/cg/` as the only package of our own.
-`scripts/askHarness/pyDeskTools.ts` gives it the cut-out tools. Nothing in the app starts it. macOS only.
+`scripts/askHarness/pyDeskTools.ts` gives it the app's own tools. `oneGo.ts` has a model write one program in stages for a wish, checks
+the result, and has the stage at fault done again; `npm run ask -- python` is its door. Nothing in the app starts it. macOS only.
 
 ```sh
 desktop/python/setup.sh   # once a Mac, for all working copies: needs uv and Python 3.12; pinned packages from PyPI into the folder that python/place.txt names
-npx vitest run --root desktop scripts/pydesk/pyDesk.test.ts
+npx vitest run --root desktop scripts/pydesk/pyDesk.test.ts scripts/pydesk/oneGo.test.ts
+desktop/python/setup.sh --where # its python prints the guide that a model gets: PLACE/bin/python -I -B desktop/python/guide.py
 desktop/python/test.sh    # the tests of cg alone; the line above runs them too
 npx vite-node desktop/scripts/askHarness/pyDeskOnSample.ts # the real cut-out on a sample photo, and the times
 ```

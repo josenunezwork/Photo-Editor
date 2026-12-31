@@ -13,11 +13,13 @@ import { seenEdge } from '@/lib/automation/programBox/seenUnit';
 import { parseImageDisplayDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { mostCentsFor } from '@/ui/automation/agentRun/setRun/setRunCopy';
 
+import { canTestDesk } from '../pydesk/lockedPython';
 import { askMend, tellFailed } from './askFailed';
 import type { AskBox } from './askHands';
 import { recipeOn, standIn, stateOf, type StandIn } from './askHands.harness';
 import { askLine } from './askLine';
 import { askLook } from './askLook';
+import { askPython } from './askPython';
 import { keepRecipe, tellRecipe, tellRecipes } from './askRecipes';
 import type { RunFile } from './askRecord';
 import { kitPage } from './askRun';
@@ -168,6 +170,19 @@ it('a wish in front 4 over several photos may ask what code measured of them tog
   const { hands, here, said } = fresh(), asker = hands.askerFor('key', 1, ''), asking = { ...hands, askerFor: () => ({ ...asker, ask: async (...given: Parameters<typeof asker.ask>) => { const one = await asker.ask(...given); return given[0].for === 'steer' ? { ...one, text: '```js\nconst facts = await photos.facts;\nsay(`${facts.length} photos on ${facts[0].ground.slice(0, 1)}`);\n```' } : one; } }) };
   await askWish({ ...WISH, front: 4, given: 'photos', yes: true, mostUsd: 1 }, asking);
   expect([said.some((one) => one.includes('2 photos on #')), runOf(here, WISH.out).photos.length]).toEqual([true, 2]);
+});
+
+it.runIf(canTestDesk())('a wish by a Python program says what goes where before the one yes, and to no relay but one on this computer', async () => {
+  const { asked, hands, here } = fresh(), wish = { is: 'python', given: 'photos', out: 'out', wish: 'a price in a corner', relay: null, json: false, way: null, mostUsd: null, yes: false } as const, questions: string[] = [];
+  writeFileSync(join(here, 'photos/prices.csv'), 'mug,12');
+  const atTerminal = { ...hands, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve('n'); } } };
+  expect(await said(askPython(wish, hands))).toMatch(/--yes together with --most/u);
+  expect(await said(askPython(wish, atTerminal))).toMatch(/Nothing was sent/u);
+  expect(questions[0]).toMatch(/what stands in prices\.csv, and small pictures.*go to Claude.*never more than/u);
+  for (const relay of ['https://example.com', 'http://192.168.0.2:80', 'nonsense']) expect(await said(askPython({ ...wish, relay, yes: true, mostUsd: 1 }, hands))).toMatch(/on this computer/u);
+  writeFileSync(join(here, 'out/mine.txt'), 'x');
+  expect(await said(askPython({ ...wish, yes: true, mostUsd: 1 }, hands))).toMatch(/Name a new folder/u);
+  expect(asked.askers).toBe(0);
 });
 
 it('a wish builds nobody and sends nothing before the one yes, never asks twice, and is held to what was typed', async () => {

@@ -1,6 +1,6 @@
 /** A program run in stages by the real Python in its lock, with a stand-in for the model. Skipped, or failing, as pyDesk.test.ts is. */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -50,7 +50,9 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
       wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
       ask: (question) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); return Promise.resolve({ text: answer(nth, question), usd: 0.01 }); },
     });
-    return { asked, cuts, end, folder, record, printed: record.ran.map(({ printed }) => printed.trim()), words: (about: Question['about']) => asked.filter((one) => one.about === about).map(({ said }) => said.filter((one) => typeof one === 'string').join('\n')) };
+    /** Cells before which the process had to come back and run earlier stages again. */
+    const replays = readdirSync(join(folder, 'cells')).filter((name) => name.endsWith('.json') && 'again' in (JSON.parse(readFileSync(join(folder, 'cells', name), 'utf8')) as object));
+    return { asked, cuts, end, folder, record, replays, printed: record.ran.map(({ printed }) => printed.trim()), words: (about: Question['about']) => asked.filter((one) => one.about === about).map(({ said }) => said.filter((one) => typeof one === 'string').join('\n')) };
   };
 
   it('runs it stage by stage and keeps a record of each', async () => {
@@ -62,10 +64,10 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   });
 
   it('asks only for the stage that crashed, and runs none before it again', async () => {
-    const { asked, cuts, end, printed, words } = await go({ program: () => block([ONE, TWO, THREE.replace('cg.finish', 'red[:] = 0; missing\ncg.finish')].join('\n')), crash: () => block(THREE), look: () => fine });
+    const { asked, cuts, end, printed, replays, words } = await go({ program: () => block([ONE, TWO, THREE.replace('cg.finish', 'red[:] = 0; missing\ncg.finish')].join('\n')), crash: () => block(THREE), look: () => fine });
     expect([end.end, printed]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran three']]);
     // One for the facts of the photo, one for the program.
-    expect(cuts).toBe(2);
+    expect([cuts, replays]).toEqual([2, []]);
     expect(asked.filter(({ about }) => about === 'crash')).toHaveLength(1);
     const [told] = words('crash');
     expect(told).toContain("name 'missing' is not defined");
@@ -81,9 +83,9 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const better = (nth: number): string => JSON.stringify({ place: nth % 2 ? 2 : 1, whole: 0 });
 
   it('redoes the stage of a finding and all after it, and not the one before', async () => {
-    const { cuts, end, printed, record, words } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: () => block(TWO.replace('= 90', '= 20').replace('ran two', 'ran two anew')), compare: better });
+    const { cuts, end, printed, record, replays, words } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: () => block(TWO.replace('= 90', '= 20').replace('ran two', 'ran two anew')), compare: better });
     expect([end.end, printed]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two anew', 'ran three']]);
-    expect([cuts, record.redos.map(({ isKept, stage }) => [stage, isKept])]).toEqual([2, [[1, true]]]);
+    expect([cuts, replays, record.redos.map(({ isKept, stage }) => [stage, isKept])]).toEqual([2, [], [[1, true]]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 20, 20, 255]);
     expect(words('redo')[0]).toContain('Later stages use of this one: red.');
     expect(words('redo')[0]).not.toContain("print('ran one')");
@@ -127,9 +129,10 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   });
 
   it('has a guide under 3,000 letters that names every function of cg', async () => {
-    const guide = await deskGuide(), names = execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-B', '-c', `import sys; sys.path.insert(0, '${resolve(import.meta.dirname, '../../python')}')\nimport cg\nprint(*[one for one in cg.__all__ if type(getattr(cg, one)) is type(cg.open)], *[one for one in cg.check.__all__ if type(getattr(cg.check, one)) is type(cg.open)])`], { encoding: 'utf8' }).trim().split(' ');
-    expect(names.length).toBeGreaterThan(5);
-    expect(names.filter((name) => !guide.includes(` ${name}(`) && !guide.includes(`cg.${name}(`))).toEqual([]);
+    const guide = await deskGuide(), names = execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-B', '-c', `import sys; sys.path.insert(0, '${resolve(import.meta.dirname, '../../python')}')\nimport cg\nprint(*[one for one in cg.__all__ if type(getattr(cg, one)) is type(cg.open)], '|', *[one for one in cg.check.__all__ if type(getattr(cg.check, one)) is type(cg.open)])`], { encoding: 'utf8' }).trim().split(' ');
+    const own = names.slice(0, names.indexOf('|')), checks = names.slice(own.length + 1), told = guide.split('\n').find((line) => line.startsWith('- cg.check:'))!.match(/\w+/gu)!;
+    expect([own.length > 5, checks.length > 5, checks.filter((name) => !told.includes(name))]).toEqual([true, true, []]);
+    expect(own.filter((name) => !guide.includes(`cg.${name}(`))).toEqual([]);
     expect(guide.length).toBeLessThan(3000);
   });
 });

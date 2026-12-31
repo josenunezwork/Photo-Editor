@@ -46,12 +46,13 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { asker
 
   const desk = mkdtempSync(join(tmpdir(), 'gimpshop-ask-')), late = AbortSignal.timeout(RUN_MS), at = (name: string): string => join(given.folder, name), folder = join(out, HIDDEN, 'python'), from = Date.now();
   try {
+    const spent = (): string => (relay ? `The relay's answers would have cost ${moneyText(asker.usd())}.` : asker.cost());
     const asker = relay ? relayAsker(relay, mostUsd, desk, 'medium') : askerFor(way, mostUsd, desk, 'medium');
     let ran: Awaited<ReturnType<typeof goInOneGo>>;
     try {
       ran = await goInOneGo({ wish: asked.wish, photos: given.names.map(at), texts: texts.map(at), folder, tools: deskTools(join(out, HIDDEN, 'cuts')), ask: askedOver(asker), signal: AbortSignal.any([stop, late]), onStep: (step) => { told.say(step); } });
     } catch (error) {
-      told.say(asker.cost());
+      told.say(spent());
       const failed = asker.trouble();
       throw stop.aborted ? new Sentence('Stopped.') : late.aborted ? new Sentence('It took longer than 20 minutes, so it was stopped. Ask for less at once.') : failed ? new Sentence(troubleText(failed, PRICE)) : error;
     }
@@ -59,7 +60,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { asker
     for (const name of made) told.say(`Saved: ${join(out, name)}`);
     if (note) told.say(note);
     told.say(end === 'done' ? 'Done: nothing was found against it.' : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
-    told.say(asker.cost());
+    told.say(spent());
     told.row({ is: 'python', end, files: made, note, doubts, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - from) / 100) / 10, record: folder });
     return { good: Number(end === 'done'), check: Number(end === 'in doubt'), left: Number(end === 'refused') };
   } finally { rmSync(desk, { recursive: true, force: true }); }

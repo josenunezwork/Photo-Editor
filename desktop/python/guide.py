@@ -33,42 +33,40 @@ def _functions(package, name):
 
 
 def _parts(package):
-    """A part of the package with functions of its own takes one line: what it is, and how each is called."""
+    """A part of the package with functions of its own takes one line: what it is, and their names. A call without what it needs is told so by Python."""
     for one in package.__all__:
         part = getattr(package, one)
         if isinstance(part, types.ModuleType):
-            calls = [f'{name}({", ".join(key for key, how in inspect.signature(function).parameters.items() if how.default is how.empty)})' for name, function in _functions(part, '')]
-            yield f'- {package.__name__}.{one}: {" ".join((inspect.getdoc(part) or "").split())} {", ".join(call.lstrip(".") for call in calls)}'
+            yield f'- {package.__name__}.{one}: {" ".join((inspect.getdoc(part) or "").split())} {", ".join(name.lstrip(".") for name, _ in _functions(part, ""))}.\n'
 
 
 def _ways(name, function):
-    """The function told in three lengths: how it is called, that and its first sentence, all of its help."""
+    """The function told at more and more length: how it is called, then its help with one more sentence each time."""
     call = f'{name}{re.sub(r" -> .*$", "", str(inspect.signature(function)))}'
-    whole = ' '.join(inspect.getdoc(function).split()) if function.__doc__ else ''
-    if not whole:
-        return [call] * 3
-    if not whole.startswith(f'{name}('):
-        whole = f'{call}: {whole}'
-    first = re.split(r'(?<=[.:])\s', whole if not whole.startswith(f'{call}: ') else whole[len(call) + 2:], maxsplit=1)[0]
-    return [call, first if first.startswith(name) else f'{call}: {first}', whole]
+    help = ' '.join((inspect.getdoc(function) or '').split())
+    sentences = re.split(r'(?<=\.)\s', help) if help else []
+    # A first sentence may go on after a colon; what is said before it is whole.
+    sentences[:1] = re.split(r'(?<=:)\s', sentences[0], maxsplit=1) if sentences else []
+    begin = '' if help.startswith(f'{name}(') else f'{call}: '
+    return [call, *(begin + ' '.join(sentences[:many + 1]).rstrip(':') for many in range(len(sentences)))]
 
 
 def guide(package, most=MOST):
     every = list(_functions(package, package.__name__))
-    ways = [_ways(name, function) for name, function in every]
-    parts = list(_parts(package))
+    ways, parts = [_ways(name, function) for name, function in every], ''.join(_parts(package))
     order = sorted(range(len(every)), key=lambda at: every[at][0] in LAST)
     long = [0] * len(ways)
 
     def written():
-        return f'{HEAD}\ncg: what those libraries lack\n' + '\n'.join(f'- {way[size]}' for way, size in zip(ways, long)) + '\n' + ''.join(f'{part}\n' for part in parts) + FOOT + '\n'
+        return f'{HEAD}\ncg: what those libraries lack\n' + ''.join(f'- {way[size]}\n' for way, size in zip(ways, long)) + parts + FOOT + '\n'
     if len(written()) > most:
         raise ValueError(f'The guide has no room for {len(ways)} functions of cg: {len(written())} letters, and {most} at most.')
-    for size in (1, 2):
+    for size in range(1, max(map(len, ways), default=0)):
         for at in order:
-            was, long[at] = long[at], size
-            if len(written()) > most:
-                long[at] = was
+            if size < len(ways[at]) and long[at] == size - 1:
+                long[at] = size
+                if len(written()) > most:
+                    long[at] = size - 1
     return written()
 
 
