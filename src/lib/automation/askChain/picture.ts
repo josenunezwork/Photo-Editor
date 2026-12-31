@@ -39,20 +39,36 @@ export function scaledPart(from: Pixels, area: Box, edge: number, most = 1): Pix
   const width = area.right - area.left, height = area.bottom - area.top, by = Math.min(most, edge / Math.max(width, height));
   return meanOf(from, { width: Math.max(1, Math.round(width * by)), height: Math.max(1, Math.round(height * by)) }, area);
 }
-function meanOf({ data, width: row }: Pixels, to: Size, area: Box): Pixels {
-  const out = blank(to.width, to.height), from: Size = { width: area.right - area.left, height: area.bottom - area.top };
+/** `scaled(now, edge)`, where `seen` is that of `was`: only what changed since is reckoned again. */
+export function scaledAgain(now: Pixels, was: Pixels, seen: Pixels, edge: number): Pixels {
+  if (seen === was || now.data.byteOffset % 4 || was.data.byteOffset % 4 || now.data.length !== was.data.length) return scaled(now, edge);
+  const { height, width } = now, one = new Uint32Array(now.data.buffer, now.data.byteOffset, width * height), other = new Uint32Array(was.data.buffer, was.data.byteOffset, width * height), box = { left: width, top: height, right: 0, bottom: 0 };
+  for (let y = 0; y < height; y += 1) {
+    const start = y * width, end = start + width;
+    let p = start, q = end - 1;
+    while (p < end && one[p] === other[p]) p += 1;
+    if (p === end) continue;
+    while (one[q] === other[q]) q -= 1;
+    box.left = Math.min(box.left, p - start); box.right = Math.max(box.right, q - start + 1); box.top = Math.min(box.top, y); box.bottom = y + 1;
+  }
+  return box.right ? meanOf(now, seen, whole(now), { seen, box }) : { ...seen, data: seen.data.slice() };
+}
+/** `had`: all outside of the box is as it was seen before. */
+function meanOf({ data, width: row }: Pixels, to: Size, area: Box, had?: { readonly seen: Pixels; readonly box: Box }): Pixels {
+  const out: Pixels = had ? { width: to.width, height: to.height, data: had.seen.data.slice() } : blank(to.width, to.height), from: Size = { width: area.right - area.left, height: area.bottom - area.top };
   const kx = from.width / out.width, ky = from.height / out.height, left = new Int32Array(out.width), right = new Int32Array(out.width), sums = new Float64Array(out.width * 4);
   for (let x = 0; x < out.width; x += 1) { left[x] = Math.floor(x * kx); right[x] = Math.max(left[x]! + 1, Math.min(from.width, Math.floor((x + 1) * kx))); }
-  for (let y = 0; y < out.height; y += 1) {
+  const cells = had ? { left: Math.max(0, Math.floor(had.box.left / kx) - 1), top: Math.max(0, Math.floor(had.box.top / ky) - 1), right: Math.min(out.width, Math.ceil(had.box.right / kx) + 1), bottom: Math.min(out.height, Math.ceil(had.box.bottom / ky) + 1) } : { left: 0, top: 0, right: out.width, bottom: out.height };
+  for (let y = cells.top; y < cells.bottom; y += 1) {
     const y0 = Math.floor(y * ky), y1 = Math.max(y0 + 1, Math.min(from.height, Math.floor((y + 1) * ky)));
     sums.fill(0);
     // Whole numbers all the way: row by row the sums are the same as square by square, and the photo is read in its own order.
-    for (let v = y0; v < y1; v += 1) for (let x = 0, to = 0; x < out.width; x += 1, to += 4) {
+    for (let v = y0; v < y1; v += 1) for (let x = cells.left, to = x * 4; x < cells.right; x += 1, to += 4) {
       let r = 0, g = 0, b = 0, a = 0;
       for (let at = ((v + area.top) * row + area.left + left[x]!) * 4, end = at + (right[x]! - left[x]!) * 4; at < end; at += 4) { const k = data[at + 3]!; r += data[at]! * k; g += data[at + 1]! * k; b += data[at + 2]! * k; a += k; }
       sums[to]! += r; sums[to + 1]! += g; sums[to + 2]! += b; sums[to + 3]! += a;
     }
-    for (let x = 0, to = 0; x < out.width; x += 1, to += 4) {
+    for (let x = cells.left, to = x * 4; x < cells.right; x += 1, to += 4) {
       const a = sums[to + 3]!, at = y * out.width * 4 + to;
       if (a) { out.data[at] = sums[to]! / a; out.data[at + 1] = sums[to + 1]! / a; out.data[at + 2] = sums[to + 2]! / a; }
       out.data[at + 3] = a / ((right[x]! - left[x]!) * (y1 - y0));

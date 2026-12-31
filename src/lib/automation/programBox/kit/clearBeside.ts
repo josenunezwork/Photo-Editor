@@ -116,9 +116,14 @@ export function clearBeside(photo: Picture, marks: readonly Stay[], stays: reado
   try { light = lightOf(small, (x, y) => !near[y * width + x] && !kept[y * width + x] && !boxed[y * width + x]); } catch { return null; }
   const limit = Math.max(OFF, light.usual * 4);
   if (limit > UNEVEN) return null;
-  const usual = Float32Array.from({ length: size * 3 }, (_, n) => { const at = Math.floor(n / 3); return light.at(at % width, Math.floor(at / width), n % 3); });
-  const dark = Float32Array.from({ length: size }, (_, at) => (usual[at * 3]! + usual[at * 3 + 1]! + usual[at * 3 + 2]! - data[at * 3]! - data[at * 3 + 1]! - data[at * 3 + 2]!) / 3), offs = Float32Array.from({ length: size }, (_, at) => Math.max(...[0, 1, 2].map((c) => Math.abs(data[at * 3 + c]! - usual[at * 3 + c]!))));
-  const isShade = (at: number): boolean => { const left = [0, 1, 2].map((c) => data[at * 3 + c]! / Math.max(1, usual[at * 3 + c]!)), share = (left[0]! + left[1]! + left[2]!) / 3; return share >= SHADE && share <= 1.01 && left.every((one, c) => Math.abs(one - share) * usual[at * 3 + c]! <= ALIKE); };
+  const usual = light.all(), dark = new Float32Array(size), offs = new Float32Array(size), shade = new Uint8Array(size);
+  for (let at = 0, n = 0; at < size; at += 1, n += 3) {
+    const r = data[n]!, g = data[n + 1]!, b = data[n + 2]!, ur = usual[n]!, ug = usual[n + 1]!, ub = usual[n + 2]!, lr = r / Math.max(1, ur), lg = g / Math.max(1, ug), lb = b / Math.max(1, ub), share = (lr + lg + lb) / 3;
+    dark[at] = (ur + ug + ub - r - g - b) / 3;
+    offs[at] = Math.max(Math.abs(r - ur), Math.abs(g - ug), Math.abs(b - ub));
+    if (share >= SHADE && share <= 1.01 && Math.abs(lr - share) * ur <= ALIKE && Math.abs(lg - share) * ug <= ALIKE && Math.abs(lb - share) * ub <= ALIKE) shade[at] = 1;
+  }
+  const isShade = (at: number): boolean => shade[at] === 1;
   const all = sorted(offs, isShade, marked, kept, boxed, small, slack, limit, marks.every(isCorners));
   if (!all) return null;
   const { goes } = all, others = peeled(small, all, kept, isShade, (at) => dark[at]! > light.usual), held = wider(others, width, height, 1), thing = wider(goes, width, height, 2).map((is, at) => Number(is && !held[at])), open = Uint8Array.from(thing, (_, at) => Number(!goes[at])), least = Math.max(1, light.usual), inner = nearestSet(open, { width, height });

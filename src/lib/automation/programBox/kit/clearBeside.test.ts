@@ -33,3 +33,10 @@ it('takes a thing with its own shadow, and leaves its neighbor with the one that
 it('takes the floor under a wall for no neighbor, and leaves such a ground to the app', () => {
   expect(clearBeside(paper([[GOES, BLUE], [STAYS, RED]], true), [MARK], [])).toBeNull();
 });
+
+it('lays no dark band along the side of a neighbor whose shadow lies at its foot only', () => {
+  const footed = (one: Picture): Picture => { for (let y = 190; y < 230; y += 1) for (let x = 150; x < 300; x += 1) for (let c = 0; c < 3; c += 1) one.data[(y * WIDE + x) * 4 + c]! *= 0.25 + (y - 190) * 0.01875; return one; };
+  const photo = footed(paper([[GOES, BLUE], [STAYS, RED]])), clean = footed(paper([[STAYS, RED]])), made = clearBeside(photo, [MARK], []);
+  expect(made).not.toBeNull();
+  expect(off(made!, clean, [150, 80, 192, 150])).toBeLessThan(6);
+});
