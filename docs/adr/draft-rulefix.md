@@ -1,0 +1,86 @@
+# A limit or a doubt in Ask ends no wish, and fifteen rules that stopped good work are mended by that
+
+Built by one lane, 31 December 2026, after an audit held every cap, threshold and refusal of Ask against its saved runs.
+
+**Why.** Many of our own rules stopped work that was right: a clean cut refused unseen, a lighter file taken for a photo that nobody had touched, a
+wish in Spanish read by English words. Each rule had a reason once. The mends keep what a rule caught and take away what it only guessed.
+
+## What holds for all of them
+
+- **A limit or a doubt ends no wish.** With a person there it is done, and the doubt is told. In a folder run that photo is set aside with the reason,
+  and the others go on. Safety, privacy, money and an empty result still stop.
+- **A new limit needs a written reason, a date and at least three unlike cases that show the need.** Limits are defaults, not laws.
+
+Both stand in `AGENTS.md`.
+
+## Rule by rule
+
+**1. A cut from a roomy box.** *Was:* a cut was refused, and nobody looked at it, when a quarter of its box stayed empty at one side; it was then told
+as "0 % of its rim lies on an edge". *Why:* a found part, as the print of a shirt, leaves its box empty. *Cost:* 33 cuts in the two test ladders of
+31 December were refused for that alone; the six of one run that were looked at again were all whole. *Now:* somebody looks at it. A cut that nobody
+has looked at is told as not looked at. Where nobody looks, in a kept recipe, the refusal stays.
+
+**2. A cut on which two looks of the finder disagree.** *Was:* refused unseen. *Cost:* of 148 refused cuts of 30 December 17 were refused for
+that alone and 3 more for that with an empty side; of 21 seen, 11 or 12 paper bags were whole or nearly so. *Now:* it is looked at. A cut that is half
+see-through inside, or in pieces, is still refused by code: those 7 or 8 were plainly wrong.
+
+**3. One of several pictures.** *Was:* whoever looked at one picture that was handed in after others was not told of the others, and missed them in it:
+12 of 41 hand-ins. *Now:* it is told, also when they came earlier. One picture where several were asked for gets no such word, so a true gap is seen.
+
+**4. Which of two results stands, on the short way.** *Was:* with as many doubts the earlier one stood, and in 33 of 52 runs nobody had held the two
+against each other. *Now:* the later one stands, unless the looks speak for the earlier one. One that nobody looked at never wins a tie.
+
+**5. Which of two results stands, at the desk.** *Was:* one look of two could throw the later one away. *Cost:* of 23 such pairs the later picture was better
+in 7 and worse in 3. *Now:* both looks must say so. Where both did, the later one was never better and in 13 of 21 worse.
+
+**6. A logo of nearly the color of what it goes on.** *Was:* refused; three of three runs of one wish ended in a question. *Now:* a logo of one ink is
+printed in a light or dark form, a label or one of several inks gets a thin edge, and that is told. `anyway: true` prints it as it is.
+
+**7. How far a thing is enlarged.** *Was:* 1.6 times, and a wish for more was refused with "fills only 44 % of the picture". *Cost:* five refusals in
+one run. *Now:* a size that the wish names is made up to 3 times, and the answer says how much. Without a named size, and in a kept
+recipe, 1.6 stays. *The new limit:* set 31 December 2026, because past it one sees that detail is made up. Seen at 100 %, enlarged 1.6, 3 and 4.5 times:
+the linen of a lamp, the mesh of a shoe, the cloth and leather of a bag. All three are clean at 3. At 4.5 the weave turns into beads, the mesh into
+worm-like lines, and the leather gets a pale second edge.
+
+**8. A blur on a found thing.** *Was:* refused with the question whether the thing or its surroundings were meant, 11 times in the saved runs. *Now:* the
+line is for the thing, as with every other step, so the thing gets soft and the answer says so. `keep` still names what stays sharp.
+
+**9. A missing `await`.** *Was:* the program stopped, in 49 of 1,399 runs, and in 30 of them the next program was the same but for that word. *Now:*
+under front 3 a command that is handed a picture still being made waits for it, and says so once; under front 4 it did already. Code that reads such a picture
+itself, or lays it into a file with `doc.add`, is still stopped: there the order counts.
+
+**10. A photo as it was.** *Was:* a result whose pixels are the photo's could never be handed in. *Why:* 6 of 235 programs changed nothing and said
+done. *Cost:* "under 500 KB but keep all the pixels" could not be done at the desk, which also lost how strongly a file was to be pressed. *Now:* it may go where the file was
+pressed to be light, or has a format or name that stands in the wish. Whoever looks is told that only the file differs. A plain copy is still held back. A kept
+recipe that only calls `fit` and `save` with a weight or a format counts as done.
+
+**11. "Nobody asked for it".** *Was:* code called a thing larger, moved, reshaped or recolored a fault unless the wish held one of about a hundred
+English words. *Cost:* 8 of 8 such hand-ins were sent back wrongly. *Now:* the measure goes to whoever looks, with the place, as a question beside the wish.
+A thing that lost its fine texture is still a fault by code: no wish is read for that.
+
+**12. Size, format and ground read off single words.** *Was:* "off white background" was held to #ffffff, "open 9:30" to a format, "the square box" to
+a square. *Cost:* 6 of 7 hand-ins held to white were wrong. *Now:* a ground is held only where the wish gives it as a number, or as none at all; a
+format as the short way reads it. The rest is for whoever looks.
+
+**13. A logo counted as a photo.** *Was:* "They gave 7 photos and only 6 are finished", 4 of 4 times about a logo. *Now:* a picture with a clear ground that
+a program names is one it used, and needs no finished picture. One that no program names still counts, and so do cut-outs where all are cut-outs.
+
+**14. The page at the desk under front 3.** *Was:* it explained only the commands that English words of the wish called for, to save tokens. *Now:* all of
+them, always the same, so that it can also be read from the cache.
+
+**15. The advice to trace a thing by hand.** *Was:* a refused cut led to `traced`, and a traced result with a fault was then withheld: 28 of 28 of those
+could not be used. *Now:* the advice names the rough mask, the thing's own colors and its parts in small boxes. The withholding stays.
+
+## What still may not happen
+
+- Nothing here changes what leaves the device, what may be spent, what is asked first, or when a second look is taken. Rules 1, 2, 5 and 11 lead to more
+  looks, not fewer.
+- An empty result never goes out, and neither does a photo that nobody changed.
+
+## Not proven
+
+- No model was asked. That whoever looks answers the questions of rules 1, 2, 11 and 12 rightly is not measured.
+- The page of rule 14 is longer: it was 13 to 44 % shorter before. What that costs with the cache was not measured.
+- `scale` on a found thing still refuses past 1.6 times.
+- In a line, the way out of a refused cut is still an outline of one's own.
+- The pictures of the cuts in rule 2 were not opened again, so their rims were not measured a second time.
