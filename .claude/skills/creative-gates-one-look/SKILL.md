@@ -53,8 +53,10 @@ npm run ask -- failed --out out/set
 ```
 
 - **left**: nothing was made. "The photo has no more pixels" is true: a smaller share for all, or that photo stays out. Never make one photo smaller than the others without saying so.
-- **check**: made, and code doubts it. Open it beside its photo.
+- **check**: made, and code doubts it. A doubt is a measure, not something seen: open the result beside its photo and say what you see yourself. "Only a part was found: 13 % of the box stays empty" is mostly a false alarm, for the box was wider than the thing. If the thing is whole, say that it is whole.
 - **good**: code found nothing. Nobody has looked. About every second doubt is a false alarm, and some good ones are not good, so open **every** result beside its photo.
+
+Leave the results where the run wrote them. `review`, `failed` and `cards` know only that folder, not one that you put together by hand.
 
 ## 5. Those that are still unlike
 
