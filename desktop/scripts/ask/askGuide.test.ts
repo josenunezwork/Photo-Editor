@@ -7,6 +7,7 @@ import { chainPage } from '@/lib/automation/program/chainPage';
 import { STEPS, TAKES as STEPS_TAKE } from '@/lib/automation/programBox/kit/lineFront';
 import { FIRST_4 } from '@/lib/automation/programBox/kit/lineNames';
 
+import { layCard } from './askCards.harness';
 import { carryOut } from './askCarry';
 import { GUIDE_HEAD, GUIDE_HEAD_4, guideText, stepsText } from './askGuide';
 import { standIn, type StandIn } from './askHands.harness';
@@ -61,8 +62,10 @@ it('every command on the pages for outside writers is one that the command takes
 
 it('every example on those pages runs, in its order, in one folder: with no model, and with stand-ins for the parts that other folders bring', async () => {
   for (const [name, text] of Object.entries(PAGES)) {
-    const one = standIn(), examples = commandsIn(text).filter(({ isPattern, word }) => !isPattern && word !== 'way');
+    // Nobody sits before the page of `review`: it is opened and ended.
+    const one = standIn({ openPage: (address) => { void fetch(`${address}end`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: new URL(address).origin }, body: '{}' }); } }), examples = commandsIn(text).filter(({ isPattern, word }) => !isPattern && word !== 'way');
     made.push(one);
+    layCard(one.here);
     for (const { argv } of examples) {
       const asked = askedIn(argv);
       if (asked.is === 'way' || asked.is === 'help') continue;

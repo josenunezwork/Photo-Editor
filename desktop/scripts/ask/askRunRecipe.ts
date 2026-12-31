@@ -55,7 +55,7 @@ export async function runOverPhotos({ by, isProof = false, knobs, recipe }: Over
       // What came after the stop is not kept: the same command makes it again.
       const row = await made().catch((error: unknown) => { if (signal.aborted) return null; throw error; });
       if (!row || signal.aborted) break;
-      await keepRows(record, one, [name], prints, { by, results: row.picture ? [pictureOf(name, row.picture)] : [], doubt: () => (row.state === 'check' ? row.why || 'Something stands out in it.' : ''), none: () => row.why || 'Nothing was made of it.', lasts: () => !row.isMac }, desk);
+      await keepRows(record, one, [name], prints, { by, results: row.picture ? [pictureOf(name, row.picture)] : [], doubt: () => (row.state === 'check' ? row.why || 'Something stands out in it.' : ''), none: () => row.why || 'Nothing was made of it.', marks: row.held?.faults.flatMap(({ at, why }) => (at ? [{ at, why }] : [])) ?? [], lasts: () => !row.isMac }, desk);
       ran.push({ ...row, picture: row.picture && NOTHING });
     }
     // What only all results together show: a ground that is not the one of the others, no shadow where they have one.

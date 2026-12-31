@@ -14,6 +14,8 @@ export interface Came {
   /** Why nothing was made of a photo. */
   readonly none: (photo: string) => string;
   readonly by: PhotoRow['by'];
+  /** Where code found what `doubt` says. */
+  readonly marks?: PhotoRow['marks'];
   /** What the whole of it cost; it is laid on the photos evenly. */
   readonly usd?: number;
   /** False: what was left was left for want of something on this Mac, so the same command tries it again. */
@@ -26,23 +28,25 @@ const NO_FAILURE: ReadonlySet<string> = new Set(Object.values(ASIDE));
 export const isAside = ({ state, why }: Pick<PhotoRow, 'state' | 'why'>): boolean => state === 'left' && NO_FAILURE.has(why);
 
 /** `todo`: the photos without a row; `prints`: of each photo's bytes. Gives the files that are of no single photo. */
-export async function keepRows(record: AskRecord, given: Given, todo: readonly string[], prints: ReadonlyMap<string, string>, { by, doubt, lasts = () => true, none, results, usd = 0 }: Came, desk: string): Promise<string[]> {
+export async function keepRows(record: AskRecord, given: Given, todo: readonly string[], prints: ReadonlyMap<string, string>, { by, doubt, lasts = () => true, marks, none, results, usd = 0 }: Came, desk: string): Promise<string[]> {
   const from = sourcesOf(results, given.names, { anyKind: true }), sourceOf = (one: ProgramBoxResult): string | null => (one.kind === 'move' ? one.from : from(one.name));
   const saved = await saveResults(results.filter((one) => { const source = sourceOf(one); return source === null || todo.includes(source); }), given.folder, record.out, desk), cents = Math.ceil(usd * 100 / Math.max(1, todo.length) - 1e-6);
   for (const name of todo) {
     const mine = saved.filter(({ of }) => sourceOf(of) === name), why = mine.length ? doubt(name, mine.map(({ of }) => of.name)) : none(name);
-    await record.add({ is: 'photo', name, print: prints.get(name)!, state: mine.length ? (why ? 'check' : 'good') : 'left', why, by, cents, files: mine.map(({ name: file }) => file) }, mine.length > 0 || lasts());
+    await record.add({ is: 'photo', name, print: prints.get(name)!, state: mine.length ? (why ? 'check' : 'good') : 'left', why, by, cents, files: mine.map(({ name: file }) => file), ...(why && marks?.length ? { marks } : {}) }, mine.length > 0 || lasts());
   }
   return saved.filter(({ of }) => sourceOf(of) === null).map(({ name }) => name);
 }
 
+/** What a row says of what was left: a card was not made, and of a photo that a person said no to a picture lies there. */
+export const leftAs = ({ files, is }: Pick<PhotoRow, 'files' | 'is'>): string => (is === 'card' ? 'not made' : files.length ? `left, and ${files.join(', ')} is not to be used` : 'left as it was');
 /** The rows and their sum, told; what it comes to decides how the command ends. */
 export function tellRows(rows: readonly PhotoRow[], { row, say }: Told, word: string, out: string, more: { readonly looked?: 'code' | 'model' } & Readonly<Record<string, unknown>> = {}): Counts {
   const isAllAside = rows.length > 0 && rows.every(isAside), counts = isAllAside ? { good: 0, check: 0, left: 0 } : countsOf(rows), cents = rows.reduce((sum, one) => sum + one.cents, 0);
   for (const one of rows) {
     row(one);
     if (one.state === 'check') say(`Look at ${one.files.join(', ')}: ${one.why}`);
-    if (one.state === 'left' && !isAllAside) say(`Left as it was: ${one.name}. ${one.why}`);
+    if (one.state === 'left' && !isAllAside) say(one.is === 'card' || one.files.length ? `${one.name}: ${leftAs(one)}. ${one.why}` : `Left as it was: ${one.name}. ${one.why}`);
   }
   say(isAllAside ? `${rows[0]!.why} The photos are as they were, as they were to be.` : `${countsText(counts)}.${more.looked === 'code' && counts.good ? ' Good is what code found nothing against: nobody has looked at it.' : ''}${counts.check + counts.left ? ` What these are, and why: npm run ask -- failed --out ${out}` : ''}`);
   row({ is: 'sum', word, ...counts, cents, out, ...more });

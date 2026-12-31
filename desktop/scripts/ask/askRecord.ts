@@ -12,8 +12,8 @@ import { countsOf, type Counts, type PhotoRow } from './askHands';
 import { Sentence } from './askWords';
 
 export const RUN_FILE = 'run.json', HIDDEN = '.ask';
-/** What a run was asked. `what`: the wish, the line, or the name of the recipe. A change of any of it makes its photos anew. */
-export interface Asking { readonly word: 'wish' | 'line' | 'run'; readonly what: string; /** Of a recipe: its text as it ran. */ readonly program?: string; readonly knobs: Readonly<Record<string, unknown>>; /** The version of the lines it was written for. */ readonly front: number }
+/** What a run was asked. `what`: the wish, the line, the name of the recipe, or of the layered file. A change of any of it makes its photos anew. */
+export interface Asking { readonly word: 'wish' | 'line' | 'run' | 'cards'; readonly what: string; /** Of a recipe: its text as it ran. */ readonly program?: string; readonly knobs: Readonly<Record<string, unknown>>; /** The version of the lines it was written for. */ readonly front: number }
 export type Looked = 'code' | 'model';
 export interface RunFile { readonly is: 'creative-gates-run'; readonly version: 1; readonly asked: Asking; /** Who looked at the results. */ readonly looked: Looked; readonly photos: readonly PhotoRow[]; readonly sum: Counts & { readonly cents: number; /** Photos of the folder that are not made yet. */ readonly missing: number } }
 /** Whose photos an output folder is for. */
@@ -35,7 +35,7 @@ export interface AskRecord {
 
 export const printOf = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex');
 const read = <T,>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
-const NOUN = { wish: 'a wish', line: 'a line', run: 'a recipe' } as const;
+const NOUN = { wish: 'a wish', line: 'a line', run: 'a recipe', cards: 'cards' } as const;
 const boundIn = (out: string): Bound | null => { const one = read<Bound>(join(out, HIDDEN, 'asked.json')); return one?.is === 'creative-gates-ask' && one.version === 1 ? one : null; };
 
 /** `names`: the photos of the folder as it is now. Throws where the folder is not this run's to write to. */

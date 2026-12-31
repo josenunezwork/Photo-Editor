@@ -1,10 +1,12 @@
 /** Each word of `npm run ask`, and what carries it out: for the command (askCli.ts) and for the test that runs every example of the pages. */
+import { askCards } from './askCards';
 import { askMend, tellFailed } from './askFailed';
 import { guideText } from './askGuide';
 import type { Counts, Hands } from './askHands';
 import { askLine } from './askLine';
 import { askLook } from './askLook';
 import { keepRecipe, tellRecipe, tellRecipes } from './askRecipes';
+import { askReview } from './askReview';
 import { askRunRecipe } from './askRunRecipe';
 import { askWish } from './askWish';
 import type { Asked } from './askWords';
@@ -18,6 +20,8 @@ export async function carryOut(asked: Exclude<Asked, { is: 'way' | 'help' }>, ha
     case 'recipes': return tellRecipes(asked, hands);
     case 'show': return tellRecipe(asked, hands);
     case 'run': return askRunRecipe(asked, hands);
+    case 'cards': return askCards(asked, hands);
+    case 'review': return askReview(asked, hands);
     case 'failed': return tellFailed(asked, hands);
     case 'mend': return askMend(asked, hands);
     case 'keep': return keepRecipe(asked, hands);
