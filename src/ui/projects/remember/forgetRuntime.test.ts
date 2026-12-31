@@ -25,7 +25,7 @@ vi.mock('@/lib/automation/project/jobs/projectMethodUndoAll', () => ({ undoProje
 vi.mock('@/lib/automation/project/jobs/projectMethodKeep', () => ({ keepProjectMethodResults: mocks.keep }));
 vi.mock('@/lib/automation/project/record/projectRecordHandle', () => ({ projectRecord: () => mocks.db }));
 vi.mock('@/lib/library/projectDeliveryLedger', async importOriginal => ({
-  ...await importOriginal<typeof import('@/lib/library/projectDeliveryLedger')>(), readProjectDeliveryHeads: mocks.ledger,
+  ...await importOriginal<typeof import('@/lib/library/projectDeliveryLedger')>(), loadProjectDeliveryHeads: mocks.ledger,
 }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodKeepHost', () => ({
   projectMethodKeepPorts: () => ({}),
@@ -84,13 +84,13 @@ describe('exported kept photos', () => {
     const { photoDeliveryHeadWitness } = await import('@/lib/library/projectDeliveryLedger');
     mocks.ledger.mockReturnValue({ projectId: 'project', projectCreatedAt: 1, receiptId: 'r', at: 9,
       heads: { 'photo-0': photoDeliveryHeadWitness(refs[0]!), 'photo-1': 'older' } });
-    expect([...exportedRefIds(project, refs.slice(0, 3))]).toEqual(['photo-0']);
-    expect(mocks.ledger).toHaveBeenCalledWith('project', 1);
+    expect([...await exportedRefIds(project, refs.slice(0, 3))]).toEqual(['photo-0']);
+    expect(mocks.ledger).toHaveBeenCalledWith({ projectId: 'project', projectCreatedAt: 1 });
   });
 
   it('counts none when this device has no export list for the project', async () => {
     const { exportedRefIds } = await import('./forgetRuntime');
-    expect(exportedRefIds(project, refs).size).toBe(0);
+    expect((await exportedRefIds(project, refs)).size).toBe(0);
   });
 
   it('names the exported kept photos for the dialog, never a draft', async () => {
@@ -98,7 +98,7 @@ describe('exported kept photos', () => {
     const { photoDeliveryHeadWitness } = await import('@/lib/library/projectDeliveryLedger');
     mocks.ledger.mockReturnValue({ projectId: 'project', projectCreatedAt: 1, receiptId: 'r', at: 9,
       heads: Object.fromEntries(refs.map(row => [row.id, photoDeliveryHeadWitness(row)])) });
-    const opening = openForget(project, 'fix-1', [
+    const opening = await openForget(project, 'fix-1', [
       { fixId: 'fix-1', jobId: 'run', ordinal: 0, refId: 'photo-0', now: 'kept' },
       { fixId: 'fix-1', jobId: 'run', ordinal: 1, refId: 'photo-1', now: 'draft' },
       { fixId: 'fix-2', jobId: 'run', ordinal: 2, refId: 'photo-2', now: 'kept' },
@@ -153,7 +153,7 @@ describe('the Hold port with the real Holds list', () => {
     const { keepAllReadyOnPage } = await import('@/ui/projects/catalogue-flow/catalogueKeepAllReady');
     mocks.undo.mockResolvedValueOnce({ results: [{ ordinal: 4, outcome: 'undone' }], notTried: [] });
     mocks.keep.mockImplementation(async (_jobId: string, ordinals: readonly number[]) => ordinals.map(() => 'kept'));
-    const { plan } = openForget(project, 'fix-1', [
+    const { plan } = await openForget(project, 'fix-1', [
       { fixId: 'fix-1', jobId: 'run', ordinal: 2, refId: 'photo-2', now: 'draft' },
       { fixId: 'fix-1', jobId: 'run', ordinal: 4, refId: 'photo-4', now: 'kept' },
     ]);
@@ -169,7 +169,7 @@ describe('the Hold port with the real Holds list', () => {
     const { openForget, runForget } = await import('./forgetRuntime');
     // The person's own Holds on 20 other runs: the list is full.
     for (let index = 0; index < 20; index++) expect(setHold({ id: 'project', createdAt: 1 }, `other-${index}`, 0, `own-${index}`, true)).toBe(true);
-    const { plan } = openForget(project, 'fix-1', [
+    const { plan } = await openForget(project, 'fix-1', [
       { fixId: 'fix-1', jobId: 'run', ordinal: 2, refId: 'photo-2', now: 'draft' },
       { fixId: 'fix-1', jobId: 'run', ordinal: 4, refId: 'photo-4', now: 'kept' },
     ]);

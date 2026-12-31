@@ -249,7 +249,6 @@ function removeKeys(removal: Removal, jobIds: readonly string[], idInUse: boolea
   rewriteList(storage, 'gimpshop.projectPins.v1', 'pins', thisProject);
   rewriteList(storage, 'gimpshop.givenEdits', 'given', row => isRecord(row) && row.projectId === id && row.createdAt === createdAt);
   const ofPhoto = (row: unknown) => isRecord(row) && typeof row.key === 'string' && row.key.startsWith(`[${JSON.stringify(id)},${createdAt},`);
-  rewriteList(storage, 'gimpshop:ask-photo-conversations:v1', null, ofPhoto);
   rewriteList(storage, 'gimpshop:ask-photo-edit-memory:v1', 'photos', ofPhoto);
   rewriteList(storage, 'gimpshop.runStoppedByQuit.v1', null, row => jobIds.includes(row as string));
   if (idInUse) return;
@@ -292,13 +291,18 @@ async function removeOne(openLibrary: OpenLibrary, removal: Removal): Promise<bo
   };
   const steps = await Promise.allSettled([
     removeRuns(),
-    (async () => removeKeys(removal, jobIds, current !== null))(),
+    // The list these rows were in before goes first, or a move under way could put a row back.
+    (async () => {
+      removeKeys(removal, jobIds, current !== null);
+      await (await import('./projectRows')).deleteProjectRows({ projectId, projectCreatedAt });
+    })(),
     removeUnusedImportedOriginals(openLibrary, removal.originals).then(done => { if (!done) throw new Error(FAILED); }),
     removePrep(removal),
     removeSimilarShots(removal),
     import('./projectConsistencyDatabase').then(({ deleteProjectConsistency }) => deleteProjectConsistency({ id: projectId, createdAt: projectCreatedAt })),
     import('./projectFilmDatabase').then(({ deleteProjectFilm }) => deleteProjectFilm({ id: projectId, createdAt: projectCreatedAt })),
     import('./shownOutlineStore').then(({ deleteShownOutlines }) => deleteShownOutlines({ projectId, projectCreatedAt })),
+    import('./askPhotoConversations').then(({ deleteAskPhotoConversations }) => deleteAskPhotoConversations({ projectId, projectCreatedAt })),
     import('./deliverables/deliveryStore').then(({ removeProjectDeliveries }) => removeProjectDeliveries({ projectId, projectCreatedAt })),
     Promise.all([import('@/lib/automation/project/jobs/database'), import('@/lib/automation/project/record/deleteProjectRecord')])
       .then(([{ automationJobsDatabase }, { removeProjectRecordOrQueue }]) => removeProjectRecordOrQueue(automationJobsDatabase, { projectId, projectCreatedAt })),
@@ -317,8 +321,12 @@ export function finishProjectRemovals(openLibrary: OpenLibrary): Promise<void> {
   }).catch(() => undefined);
 }
 
-/** A removed photo's preparation is worked out from its pixels, so it goes at once, with any outline a person showed. Best effort. */
+/** A removed photo's preparation is worked out from its pixels, so it goes at once, with any outline a person showed and what was said about it. Best effort. */
 export async function removePhotoPrep(project: LibraryProject, photoIds: readonly string[]): Promise<void> {
+  try {
+    const { deleteAskPhotoConversations } = await import('./askPhotoConversations');
+    await deleteAskPhotoConversations({ projectId: project.id, projectCreatedAt: project.createdAt }, photoIds);
+  } catch { /* The project's own removal takes what is left. */ }
   try {
     const { deleteShownOutlines } = await import('./shownOutlineStore');
     await deleteShownOutlines({ projectId: project.id, projectCreatedAt: project.createdAt }, photoIds);

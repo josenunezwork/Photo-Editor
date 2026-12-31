@@ -8,6 +8,7 @@ import { FRONT } from '@/lib/automation/programBox/kit/lineFront';
 import { knobsOf, lineRecipeName, recipeFunction, type Knobs } from '@/lib/automation/programBox/lineRecipeRules';
 import { FRONTS } from '@/lib/automation/programBox/programBox';
 import type { PhotoGist, ThingGist } from '@/lib/automation/projectGist/facts';
+import { unlikeOnes } from '@/lib/automation/projectGist/groups';
 import { lineIn } from '@/lib/automation/projectGist/line';
 import { APP_NAME } from '@/lib/brand';
 import { isRecord } from '@/lib/guards';
@@ -58,7 +59,6 @@ export const kindOf = ({ copy: _, name: __, ...kind }: PhotoGist): PhotoKind => 
 /** One photo that a recipe was run on, or was not, for its counts. */
 export interface RecipeRan { readonly state: RecipeState; /** False where it was not like the photos of the recipe: then it did not run. */ readonly ran: boolean; readonly kind: PhotoKind; readonly needs: readonly RecipeNeed[]; /** This Mac did not get it done, and may the next time: it says nothing of the recipe. */ readonly isMac?: true }
 const NEEDS: readonly RecipeNeed[] = ['find', 'away', 'imagine'];
-const spread = <T>(all: readonly T[], most: number): T[] => { const step = Math.max(1, all.length / most); return Array.from({ length: Math.min(most, all.length) }, (_, n) => all[Math.floor(n * step)]!); };
 /** The same recipe with these photos counted. */
 export function countedRun(recipe: LineRecipe, rows: readonly RecipeRan[]): LineRecipe {
   const ran = rows.filter((one) => one.ran && !one.isMac), count = (state: RecipeState): number => ran.filter((one) => one.state === state).length, { did } = recipe;
@@ -68,7 +68,7 @@ export function countedRun(recipe: LineRecipe, rows: readonly RecipeRan[]): Line
 export function lineRecipeOf({ front = FRONT.version, knobs, name, program, rows, wrote }: Pick<LineRecipe, 'name' | 'program' | 'wrote'> & { readonly front?: number; readonly knobs?: unknown; readonly rows: readonly RecipeRan[] }): LineRecipe {
   const good = rows.filter(({ ran, state }) => ran && state === 'good');
   if (!good.length) throw new Error('A recipe is kept of a line that came out right on a photo, and this one did on none.');
-  const empty: LineRecipe = { is: 'creative-gates-recipe', version: 1, name: lineRecipeName(name), front, takes: 'photo', program: recipeProgram(program, front), knobs: knobsOf(knobs), needs: NEEDS.filter((need) => rows.some(({ needs }) => needs.includes(need))), wrote: { ...wrote, wish: wrote.wish.slice(0, MOST_WISH) }, on: spread(good.map(({ kind }) => kind), MOST_ON), did: { ran: 0, good: 0, check: 0, left: 0, failedOn: [] } };
+  const empty: LineRecipe = { is: 'creative-gates-recipe', version: 1, name: lineRecipeName(name), front, takes: 'photo', program: recipeProgram(program, front), knobs: knobsOf(knobs), needs: NEEDS.filter((need) => rows.some(({ needs }) => needs.includes(need))), wrote: { ...wrote, wish: wrote.wish.slice(0, MOST_WISH) }, on: unlikeOnes(good.map(({ kind }) => kind), MOST_ON), did: { ran: 0, good: 0, check: 0, left: 0, failedOn: [] } };
   return readLineRecipe(lineRecipeText(countedRun(empty, rows)));
 }
 /** After three clean photos it is more than a line that fitted one photo. */

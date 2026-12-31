@@ -1,3 +1,4 @@
+import { storageRoom } from './storageRoom';
 import { shortDateText, weekdayText } from '@/lib/shell/timeFormat';
 import { IDBFactory, IDBKeyRange, IDBObjectStore, IDBTransaction } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1353,6 +1354,7 @@ describe('more recovery copies than one window can have tabs', () => {
     await crashedCopies();
     await save('newest', 'Newest', 201);
     estimate = async () => ({ quota: 1000, usage: 1000 });
+    await storageRoom({ fresh: true });
     await expect(save('newest', 'Newest, edited', 202)).resolves.toMatchObject({ status: 'quota' });
     expect(autosaveProtectionSnapshot().code).toBe('quota');
     expect(await shadeOf('newest')).toBe(201);

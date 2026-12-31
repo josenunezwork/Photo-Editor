@@ -12,8 +12,9 @@ import {
   type ExportRecordPort,
 } from '@/lib/library/exportRecord/exportRecordWriter';
 import { teeProjectExport, type ExportTee } from '@/lib/library/exportRecord/exportTee';
-import { captureDeliveryHeads, deliveredPhotoIds, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
-import { beginProjectExportInFlight, newProjectExportReceiptId, readProjectExportActivity, recordProjectExportReceipt, type ProjectExportActivityOutcome, type ProjectExportInFlight, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
+import { captureDeliveryHeads, deliveredPhotoIds, leaveProjectDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { readLastProjectExport, recordProjectExportReceipt } from '@/lib/library/lastProjectExports';
+import { beginProjectExportInFlight, newProjectExportReceiptId, type ProjectExportActivityOutcome, type ProjectExportInFlight, type ProjectExportReceipt } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createRunWakeLock, type RunWakeLock } from '@/lib/platform/runWakeLock';
@@ -27,6 +28,7 @@ import type { ConfirmedBatchExportReview } from './batch-export-review-lazy/Proj
 import type { ProjectDocumentBatchResult } from './projectDocumentBatch';
 import { PROJECT_BATCH_EXPORT_COPY as COPY, projectBatchExportUnconfirmedDetail } from './projectBatchExportCopy';
 import { addExportPaceSample, exportPace, isExportFinishing, type ExportFinishing, type ExportPace, type ExportPaceSample } from './projectBatchExportPace';
+import { sayIfMarksAreNotSaved } from '@/ui/projects/deliveredMarksNotice';
 
 type Destination = 'detail' | 'dock' | 'ask' | 'hub';
 export interface ProjectExportReservation { current: () => boolean; }
@@ -291,7 +293,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
     let receiptRecorded = false;
     const receiptId = newProjectExportReceiptId();
     // Finishing a folder export that broke off: a photo "Skip it" finds there was written by that export, so it counts as delivered.
-    const newest = readProjectExportActivity().find(entry => entry.projectId === targetId && entry.projectCreatedAt === createdAt);
+    const newest = readLastProjectExport({ projectId: targetId, projectCreatedAt: createdAt });
     const brokenOffAt = newest?.outcome === 'interrupted' && newest.delivery === 'folder' && deps.delivery?.kind === 'folder' ? newest.at : null;
     // Head witnesses as the export started; settlement records only the photos it delivered.
     const deliveryHeads = captureDeliveryHeads(documents);
@@ -308,7 +310,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
         receiptId,
         contentKeys: contentAtStart,
         onFlushed: delivered => {
-          recordProjectDeliveryHeads({ projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered });
+          void recordProjectDeliveryHeads({ projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered });
         },
       })
       : null;
@@ -318,7 +320,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
       void stream.flush();
       const unrecorded = [...stream.seenIds].filter(id => !stream.writtenIds.has(id));
       if (unrecorded.length > 0) {
-        recordProjectDeliveryHeads({ projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered: unrecorded });
+        leaveProjectDeliveryHeads({ projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered: unrecorded });
       }
     };
     if (stream && typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide);
@@ -494,7 +496,7 @@ export function useProjectBatchExportWorkflow(destination: Destination, projectI
           ...documents.filter(ref => alreadyThere.has(ref.id) && !(ref.versions ?? []).some(version => version.savedAt > brokenOffAt!)).map(ref => ref.id)];
         if (delivered.length > 0) {
           const heads = { projectId: targetId, projectCreatedAt: createdAt, receiptId, at: Date.now(), heads: deliveryHeads, delivered };
-          record(() => { recordProjectDeliveryHeads(heads); });
+          record(() => { sayIfMarksAreNotSaved(recordProjectDeliveryHeads(heads)); });
         }
         writeRecord(result.termination, result);
       }

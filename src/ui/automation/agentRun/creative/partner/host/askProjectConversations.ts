@@ -1,4 +1,5 @@
 import { isStoredAskSavedPhotos, storedAskSavedPhotos } from '@/lib/library/askPhotoConversations';
+import { createProjectRows, type ProjectRowKey } from '@/lib/library/projectRows';
 import { ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
 import { useCallback, useSyncExternalStore } from 'react';
 import type { AskMessage } from '@/ui/automation/agentRun/creative/partner/askPresentationTypes';
@@ -8,7 +9,8 @@ import { listJsonKeepingUnreadable, storedText, storeText, withRowsOfOtherWindow
 import { ASK_PROJECT_COPY } from './askProjectCopy';
 
 const PREFIX = 'gimpshop:ask-project-conversation:v1:';
-const LIMIT = 100;
+/** The newest lines, read at once from their own localStorage key. The lines before them have a row in the project's notes. */
+const NEWEST = 100;
 const EMPTY: readonly AskMessage[] = [];
 const cache = new Map<string, readonly AskProjectThreadLine[]>();
 /** Per thread, the lines this window last read or handed in: they tell its own removals from another window's new lines. */
@@ -52,9 +54,9 @@ export function askProjectThreadForDisplay(lines: readonly AskProjectThreadLine[
     : line);
 }
 
-/** Persist only a bounded transcript of words and saved-photo navigation references, never a draft, source, review, grant, or native frame. */
+/** Persist only words and saved-photo navigation references, never a draft, source, review, grant, or native frame. */
 export function projectConversationWords(messages: readonly AskProjectThreadLine[]): readonly AskProjectThreadLine[] {
-  return messages.slice(-LIMIT).map(message => ({ id: message.id.slice(0, 160), role: message.role, text: (message.role === 'assistant' ? message.text.replace(ASK_SET_REVIEW_COPY.legacyUndoHint, '') : message.text).slice(0, 8000),
+  return messages.map(message => ({ id: message.id.slice(0, 160), role: message.role, text: (message.role === 'assistant' ? message.text.replace(ASK_SET_REVIEW_COPY.legacyUndoHint, '') : message.text).slice(0, 8000),
     ...(message.reply === undefined ? {} : { reply: (message.reply === ASK_WORK_UNDOING ? ASK_WORK_UNDO_UNFINISHED : message.reply).replace(ASK_SET_REVIEW_COPY.legacyUndoHint, '').slice(0, 8000) }),
     ...(message.requestOrdinal === undefined ? {} : { requestOrdinal: message.requestOrdinal }),
     ...(message.savedPhotos ? { savedPhotos: storedAskSavedPhotos(message.savedPhotos) } : {}),
@@ -77,16 +79,53 @@ function storedLines(encoded: string | null): readonly AskProjectThreadLine[] {
   const raw: unknown = encoded ? JSON.parse(encoded) : [];
   return Array.isArray(raw) ? raw.map(parseLine).filter(line => line !== null) : EMPTY;
 }
+/** A row with a line only a newer version can read is left alone whole. */
+function rowLines(value: unknown): readonly AskProjectThreadLine[] | null {
+  const lines = Array.isArray(value) ? value.map(parseLine) : [null];
+  return lines.every(line => line !== null) ? lines : null;
+}
+
+const earlierRows = createProjectRows<readonly AskProjectThreadLine[]>({ kind: 'ask-earlier', parse: rowLines });
+const projectOf = (key: string): ProjectRowKey => {
+  const end = key.lastIndexOf(':');
+  return { projectId: decodeURIComponent(key.slice(PREFIX.length, end)), projectCreatedAt: Number(key.slice(end + 1)) };
+};
+const sameLine = (a: AskProjectThreadLine) => (b: AskProjectThreadLine) => a.id === b.id && a.role === b.role && a.text.slice(0, 8000) === b.text.slice(0, 8000);
+/** `earlier`, then every line of `later`; a line in both is said once, as `later` has it. */
+const saidOnce = (earlier: readonly AskProjectThreadLine[], later: readonly AskProjectThreadLine[]) => {
+  const beyond = earlier.filter(line => !later.some(sameLine(line)));
+  return beyond.length ? [...beyond, ...later] : later;
+};
+const earlierLines = (key: string) => earlierRows.read(projectOf(key)) ?? EMPTY;
+const idsOf = (lines: readonly AskProjectThreadLine[]) => lines.map(line => line.id);
+/** Every stored line this window can see: a line on its way to the row is in one of the two, or in both. */
+const knownLines = (key: string) => saidOnce(earlierLines(key), storedLines(storedText(key)));
+
 export function readAskProjectConversation(key: string): readonly AskProjectThreadLine[] {
   const current = cache.get(key);
   if (current) return current;
   let messages: readonly AskProjectThreadLine[] = EMPTY;
-  try { messages = storedLines(storedText(key)).slice(-LIMIT); } catch { /* Unavailable storage leaves the current conversation usable. */ }
+  try { messages = knownLines(key); } catch { /* Unavailable storage leaves the current conversation usable. */ }
   cache.set(key, messages);
-  seenIds.set(key, messages.map(line => line.id));
+  seenIds.set(key, idsOf(messages));
   storedIds.set(key, seenIds.get(key)!);
+  void earlierRows.load(projectOf(key)).then(() => heard({ key }));
   return messages;
 }
+
+/** Moves all but the newest lines to their row. They leave localStorage only once that row is stored. */
+async function moveEarlier(key: string, words: readonly AskProjectThreadLine[]): Promise<void> {
+  const earlier = words.slice(0, -NEWEST);
+  if (!await earlierRows.change(projectOf(key), stored => saidOnce(stored ?? EMPTY, earlier))) return;
+  try {
+    const encoded = storedText(key);
+    const kept = storedLines(encoded);
+    const left = kept.filter(line => !earlier.some(sameLine(line)));
+    // Refused or not a list: the lines are in both places until the next one is said.
+    if (left.length < kept.length) storeText(key, listJsonKeepingUnreadable(left, encoded, parseLine));
+  } catch { /* As above. */ }
+}
+
 /**
  * Stores this window's thread. Lines another window stored since this one last read or wrote the thread stay, and so
  * do lines this version cannot read. False when storage holds something other than a list.
@@ -96,13 +135,20 @@ export function writeAskProjectConversation(key: string, messages: readonly AskP
   let saved = false;
   try {
     const encoded = storedText(key);
+    const earlier = earlierLines(key), seen = seenIds.get(key) ?? [];
     // A thread that is gone as a whole was cleared with site data or elsewhere, which `heard` tells; what is on the screen is written again.
-    const lines = encoded === null ? messages : withRowsOfOtherWindows(messages, storedLines(encoded), seenIds.get(key) ?? [], line => line.id);
-    saved = storeText(key, listJsonKeepingUnreadable(projectConversationWords(lines), encoded, parseLine));
+    const lines = encoded === null && !earlier.length ? messages : withRowsOfOtherWindows(messages, knownLines(key), seen, line => line.id);
+    const words = projectConversationWords(lines);
+    const unmoved = words.length > NEWEST ? words.filter((line, index) => index >= words.length - NEWEST || !earlier.some(sameLine(line))) : words;
+    saved = storeText(key, listJsonKeepingUnreadable(unmoved, encoded, parseLine));
     if (saved) {
       cache.set(key, lines);
-      seenIds.set(key, messages.map(line => line.id));
-      storedIds.set(key, lines.slice(-LIMIT).map(line => line.id));
+      seenIds.set(key, idsOf(messages));
+      storedIds.set(key, idsOf(lines));
+      // Clear Steps takes a line away wherever it is stored.
+      const shown = new Set(idsOf(lines)), known = new Set(seen), cleared = (line: AskProjectThreadLine) => known.has(line.id) && !shown.has(line.id);
+      if (earlier.some(cleared)) void earlierRows.change(projectOf(key), stored => { const left = stored?.filter(line => !cleared(line)); return left?.length ? left : null; });
+      if (unmoved.length > NEWEST) void moveEarlier(key, words);
     }
   } catch { /* Not a list: a newer version's, which stays. */ }
   for (const listener of listeners) listener();
@@ -111,26 +157,33 @@ export function writeAskProjectConversation(key: string, messages: readonly AskP
 export function clearAskProjectConversation(key: string): boolean {
   cache.set(key, EMPTY);
   seenIds.delete(key);
+  void earlierRows.change(projectOf(key), () => null);
   const cleared = storeText(key, null);
   for (const listener of listeners) listener();
   return cleared;
 }
-/** Another window's lines join the open thread, whose own lines keep what is never stored, such as a draft's state. */
-function heard({ key }: StorageEvent): void {
+/** The earlier lines, and another window's, join the open thread, whose own lines keep what is never stored, such as a draft's state. */
+function heard({ key }: Pick<StorageEvent, 'key'>): void {
+  let isNew = false;
   for (const [thread, lines] of cache) {
     if (key !== null && key !== thread) continue;
     try {
-      const stored = storedLines(storedText(thread));
-      cache.set(thread, withRowsOfOtherWindows(lines, stored, storedIds.get(thread) ?? [], line => line.id));
-      storedIds.set(thread, stored.map(line => line.id));
+      const stored = knownLines(thread);
+      const next = withRowsOfOtherWindows(lines, stored, storedIds.get(thread) ?? [], line => line.id);
+      storedIds.set(thread, idsOf(stored));
+      if (next.length === lines.length && next.every((line, index) => line === lines[index])) continue;
+      cache.set(thread, next);
+      seenIds.set(thread, [...new Set([...seenIds.get(thread) ?? [], ...idsOf(next)])]);
+      isNew = true;
     } catch { /* A newer version's: this window keeps what it shows. */ }
   }
-  for (const listener of listeners) listener();
+  if (isNew) for (const listener of listeners) listener();
 }
+let stopRows: (() => void) | null = null;
 const subscribe = (listener: () => void) => {
-  if (!listeners.size) window.addEventListener('storage', heard);
+  if (!listeners.size) { window.addEventListener('storage', heard); stopRows = earlierRows.subscribe(() => heard({ key: null })); }
   listeners.add(listener);
-  return () => { listeners.delete(listener); if (!listeners.size) window.removeEventListener('storage', heard); };
+  return () => { listeners.delete(listener); if (!listeners.size) { window.removeEventListener('storage', heard); stopRows?.(); } };
 };
 export function useAskProjectConversation(key: string | null) {
   const messages = useSyncExternalStore(subscribe, () => key ? readAskProjectConversation(key) : EMPTY);

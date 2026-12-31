@@ -22,6 +22,13 @@ function dead(artifacts: Record<string, string>, extra: { precached?: string[]; 
 }
 
 describe('findOfflineDeadCode', () => {
+  it('counts the script in the head of the page as run, though its name has no hash', () => {
+    const head = 'const kept = () => 1; window.first = kept();';
+    const found = (indexHtml: string) => findOfflineDeadCode({ artifacts: { 'theme.js': head }, precached: ['./theme.js'], indexHtml, startedByWorkerCode: [], sourceMap: () => null });
+    expect(found('<script src="./theme.js"></script>')).toEqual([]);
+    expect(found('')).not.toEqual([]);
+  });
+
   it('finds the half of a live installed chunk that only an on-demand chunk calls', () => {
     expect(dead({
       [ENTRY]: 'import{u as t}from"./shared-BBBBBBBB.js";t();import("../agent-lazy/run-CCCCCCCC.js");',

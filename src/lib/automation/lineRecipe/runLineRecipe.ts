@@ -4,7 +4,7 @@
  * nothing leaves the Mac and nothing is paid. Nobody looks at the result either, and every summary has to say so (`RECIPE_RUN_SAYS`).
  */
 import { NoAnswer, type Pixels, type Size } from '@/lib/automation/askChain/types';
-import type { ClearAway, Imagine, ToolPorts } from '@/lib/automation/askRoad/contract';
+import type { ClearAway, CutOut, Imagine, ToolPorts } from '@/lib/automation/askRoad/contract';
 import { hashOf, newMemory, runInPasses, type Memory } from '@/lib/automation/askRoad/passes';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
 import type { Cover } from '@/lib/automation/askSet/foundAhead';
@@ -18,7 +18,7 @@ import { gistOf, type PhotoGist } from '@/lib/automation/projectGist/facts';
 import { nearestOf } from '@/lib/automation/projectGist/groups';
 import { ownOf, type Own } from '@/lib/automation/projectGist/line';
 
-import { cutByMeasure } from './cutByMeasure';
+import { cutByMeasure, cutMeasured } from './cutByMeasure';
 import { heldByCode } from './heldByCode';
 import { kindOf, lineRecipePrint, type LineRecipe, type PhotoKind, type RecipeNeed, type RecipeRan, type RecipeState } from './lineRecipe';
 
@@ -42,6 +42,8 @@ export interface RecipeHands {
   /** One program over this photo alone, in the box; its pictures come back as pixels, for code holds them against the photo. */
   readonly run: (program: string, name: string, tools: ProgramBoxTools, start: RecipeStart) => Promise<ProgramBoxOutcome>;
   readonly signal: AbortSignal;
+  /** What a place of front 3 counts where `run` starts a recipe as one: the kit then takes a photo under 640 pixels as if it were shown that large, and its box has to say so too. */
+  readonly counted?: 'recipe 3';
 }
 export interface PhotoMeasured { readonly gist: PhotoGist; /** What the finder holds for the thing, over the whole photo; null where it found none. */ readonly cover: Cover | null }
 export interface RecipePhoto { readonly name: string; readonly pixels: Pixels; /** Measured before, by whoever keeps that: then the finder is not asked again. */ readonly measured?: PhotoMeasured }
@@ -70,10 +72,10 @@ export async function measurePhoto({ name, pixels }: Pick<RecipePhoto, 'name' | 
 }
 
 /** One program alone with one photo and the photo tools of this Mac: no model is asked and nothing is paid, whatever it calls. `stopped`: why it did not come to its end. */
-export async function runWithNoModel(program: string, { name, pixels }: Pick<RecipePhoto, 'name' | 'pixels'>, { clear, ports: { cut, cutout, cutoutElse, fill, isSharp, sam }, run, signal }: RecipeHands, start: RecipeStart): Promise<{ readonly memory: Memory; readonly outcome: ProgramBoxOutcome; readonly stopped: null } | { readonly memory: Memory; readonly outcome: null; readonly stopped: ProgramBoxError }> {
+export async function runWithNoModel(program: string, { name, pixels }: Pick<RecipePhoto, 'name' | 'pixels'>, { clear, ports: { cut, cutout, cutoutElse, fill, isSharp, sam }, run, signal }: RecipeHands, start: RecipeStart, cutOut: CutOut = cutByMeasure): Promise<{ readonly memory: Memory; readonly outcome: ProgramBoxOutcome; readonly stopped: null } | { readonly memory: Memory; readonly outcome: null; readonly stopped: ProgramBoxError }> {
   const memory = newMemory(), ports: ToolPorts = { cutout, ask: nobody, ...(cut ? { cut } : {}), ...(cutoutElse ? { cutoutElse } : {}), ...(fill ? { fill } : {}), ...(isSharp ? { isSharp } : {}), ...(sam ? { sam } : {}) };
   try {
-    return { memory, stopped: null, outcome: await runInPasses(program, { wish: '', photo: (one) => Promise.resolve(one === name ? pixels : null), memory, signal, ports, cutOut: cutByMeasure, imagine: noPicture, ...(clear ? { clear } : {}), agree: () => Promise.resolve(false), endsAtCut: true, run: (text, tools) => run(text, name, tools, start) }) };
+    return { memory, stopped: null, outcome: await runInPasses(program, { wish: '', photo: (one) => Promise.resolve(one === name ? pixels : null), memory, signal, ports, cutOut, imagine: noPicture, ...(clear ? { clear } : {}), agree: () => Promise.resolve(false), endsAtCut: true, run: (text, tools) => run(text, name, tools, start) }) };
   } catch (error) {
     if (signal.aborted || !(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
     return { memory, outcome: null, stopped: error };
@@ -86,6 +88,13 @@ export const recipeForPhoto = ({ program }: Pick<LineRecipe, 'program'>, own: Ow
 /** Why a recipe cannot run with no model at all; null when it can. */
 export const whyNotAlone = ({ needs, program }: Pick<LineRecipe, 'needs' | 'program'>): string | null => (needs.includes('imagine') || /\bimagine\s*\(/u.test(program) ? 'This recipe has a picture drawn by an image model, which is paid and leaves this Mac: it does not run by itself. Ask for it in a sentence, where the price is said first.' : null);
 
+/** In the photo's own pixels: the box it brings to a line, and its thing without the room around it. */
+function ownBoxOf(gist: PhotoGist): Parameters<typeof cutMeasured>[0] {
+  const { facts, height, width } = gist, [left, top, right, bottom] = ownOf(gist, 'own').box;
+  return facts && { box: { left, top, right, bottom }, thing: { left: facts.box.left * width, top: facts.box.top * height, right: facts.box.right * width, bottom: facts.box.bottom * height } };
+}
+/** Whether a recipe runs on this photo: null, or the sentence why it is left. */
+export const whyUnlike = (gist: PhotoGist, { on }: Pick<LineRecipe, 'on'>): string | null => (nearestOf(gist, on.map((one) => [{ ...one, name: '' }])) === null ? unlikeWhy(gist, on) : null);
 /** In words a person understands, why a photo is not like those a recipe was made on. */
 function unlikeWhy(one: PhotoGist, on: readonly PhotoKind[]): string {
   const kind = one.ground?.kind ?? null, isNew = !on.some(({ ground }) => (ground?.kind ?? null) === kind);
@@ -109,8 +118,9 @@ export async function runLineRecipe(recipe: LineRecipe, photo: RecipePhoto, hand
   const paid = whyNotAlone(recipe);
   if (paid) throw new Error(paid);
   const knobs = withKnobs(recipe.knobs, given), { name, pixels } = photo, { cover, gist } = photo.measured ?? await measurePhoto(photo, hands), kind = kindOf(gist);
-  if (nearestOf(gist, recipe.on.map((one) => [{ ...one, name: '' }])) === null) return { name, state: 'left', why: unlikeWhy(gist, recipe.on), ran: false, picture: null, held: null, own: null, kind, needs: [], refusal: null };
-  const own = ownOf(gist, recipe.front === 4 ? 'recipe 4' : 3), { memory, outcome, stopped } = await runWithNoModel(recipeForPhoto(recipe, own, knobs), photo, hands, { front: recipe.front, isRecipe: true, ...(hands.usual ? { usual: hands.usual } : {}) });
+  const unlike = whyUnlike(gist, recipe);
+  if (unlike) return { name, state: 'left', why: unlike, ran: false, picture: null, held: null, own: null, kind, needs: [], refusal: null };
+  const own = ownOf(gist, recipe.front === 4 ? 'recipe 4' : hands.counted ?? 3), { memory, outcome, stopped } = await runWithNoModel(recipeForPhoto(recipe, own, knobs), photo, hands, { front: recipe.front, isRecipe: true, ...(hands.usual ? { usual: hands.usual } : {}) }, cutMeasured(ownBoxOf(gist)));
   const needs = [...new Set([...memory.steps.values()].map(({ tool }) => TOOL_NEEDS[tool]))];
   const row = (state: RecipeState, why: string, more: Partial<RecipeRow> = {}): RecipeRow => ({ name, state, why, ran: true, picture: null, held: null, own, kind, needs, refusal: null, ...more });
   if (stopped) {

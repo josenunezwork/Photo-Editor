@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { runControlledProjectExport } from '@/lib/library/batchExport';
@@ -229,7 +230,7 @@ it('names files an earlier export left behind, but not after an export of only s
   expect(lines).toEqual([COPY.earlierExportFiles(['old.jpg'])]);
 
   // The other four are in the folder as they should be: this export was a part, and nothing is left over.
-  recordProjectDeliveryHeads({
+  await recordProjectDeliveryHeads({
     projectId: project.id, projectCreatedAt: project.createdAt, receiptId: 'r1', at: 2,
     heads: captureDeliveryHeads(photos), delivered: photos.map(ref => ref.id),
   });

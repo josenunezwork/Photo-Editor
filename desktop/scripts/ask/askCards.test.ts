@@ -21,10 +21,10 @@ const CARDS = { is: 'cards', card: 'card.psd', list: 'rows.csv', photos: 'out/wh
 const runOf = (here: string, out: string): RunFile => JSON.parse(readFileSync(join(here, out, 'run.json'), 'utf8')) as RunFile;
 const said = async (work: Promise<unknown>): Promise<string> => { try { await work; return ''; } catch (error) { if (!(error instanceof Sentence)) throw error; return error.message; } };
 /** A stand-in with a finished run over its photos, the layered file and the list. */
-async function shop(list = LIST, photos = 2): Promise<StandIn> {
+async function shop(list = LIST, photos = 2, paper?: string): Promise<StandIn> {
   const one = standIn({ photos });
   made.push(one);
-  layCard(one.here, list);
+  layCard(one.here, list, paper);
   await askRunRecipe({ is: 'run', name: 'white-4x5', front: null, given: 'photos', out: 'out/white', project: 'shop/creative-gates', sets: [], dryRun: false, json: false }, one.hands);
   Object.assign(one.asked, { programs: 0, boxes: 0 }); one.said.length = 0; one.rows.length = 0;
   return one;
@@ -112,4 +112,12 @@ it('goes on where it was stopped, and tries a card again that this Mac did not g
   count = 0;
   expect(await said(askCards({ ...CARDS, out: 'out/again' }, some(() => { halt.abort(); })))).toMatch(/^Stopped\. 1 of 2 cards are done/u);
   expect(runOf(here, 'out/again').sum).toMatchObject({ good: 1, missing: 1 });
+});
+
+it('names a photo that shows as a box on its card, where the one in the file goes over into the ground', async () => {
+  const { hands, here } = await shop(LIST, 2, '#3366aa');
+  expect(await askCards({ ...CARDS, sizes: ['1:1'] }, hands)).toEqual({ good: 0, check: 2, left: 0 });
+  const [{ files, why }] = runOf(here, 'out/cards').photos as [PhotoRow];
+  expect(files).toHaveLength(4);
+  expect(why).toMatch(/^In 480x600 the photo shows as a box: its ground is #[0-9a-f]{6}, and the card’s is #3366aa\. Run the photos on #3366aa, or without a ground\. In 480x480 /u);
 });

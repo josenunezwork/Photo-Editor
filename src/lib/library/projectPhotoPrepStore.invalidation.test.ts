@@ -1,3 +1,4 @@
+import { storageRoom } from '@/lib/platform/storageRoom';
 import { IDBFactory } from 'fake-indexeddb';
 import { deflateSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -142,6 +143,7 @@ describe('disposable prep bound to a stored photo head', () => {
         };
       });
       estimate.mockResolvedValue({ usage: 0, quota: (total + 32) * 10 });
+      await storageRoom({ fresh: true });
       now.mockReturnValue(40);
       await cacheFor(c, owner);
       expect(await readValidPhotoPrep(owner, a.id)).not.toBeNull();

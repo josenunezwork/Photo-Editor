@@ -1,21 +1,13 @@
 // @vitest-environment jsdom
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { forgetProjectRowsForTests } from '@/lib/library/projectRows';
 import { fakeLocks } from '@/test/fakeLocks';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 
-import {
-  PROJECT_EXPORT_ACTIVITY_KEY,
-  PROJECT_EXPORT_ACTIVITY_LIMIT,
-  PROJECT_EXPORTS_IN_FLIGHT_KEY,
-  beginProjectExportInFlight,
-  parseProjectExportReceipt,
-  projectExportReceiptStatus,
-  readProjectExportActivity,
-  recordProjectExportReceipt,
-  subscribeProjectExportActivity,
-  type ProjectExportReceipt,
-} from './projectExportActivity';
+import { readLastProjectExport, recordProjectExportReceipt, subscribeLastProjectExports } from './lastProjectExports';
+import { PROJECT_EXPORT_ACTIVITY_KEY, PROJECT_EXPORT_ACTIVITY_LIMIT, PROJECT_EXPORTS_IN_FLIGHT_KEY, beginProjectExportInFlight, parseProjectExportReceipt, projectExportReceiptStatus, readProjectExportActivity, type ProjectExportReceipt } from './projectExportActivity';
 
 const receipt = (overrides: Partial<ProjectExportReceipt> = {}): ProjectExportReceipt => ({
   id: 'r-1', projectId: 'library-project-1', projectCreatedAt: 10, at: 100, delivery: 'zip',
@@ -64,7 +56,7 @@ it('calls only a complete attempt complete', () => {
 
 it('stores versioned receipts newest first, keeps 50 and ignores a replayed attempt', () => {
   const listener = vi.fn();
-  const unsubscribe = subscribeProjectExportActivity(listener);
+  const unsubscribe = subscribeLastProjectExports(listener);
   for (let index = 0; index < PROJECT_EXPORT_ACTIVITY_LIMIT + 1; index += 1) {
     expect(recordProjectExportReceipt(receipt({ id: `r-${index}`, at: 1_000 + index }))).toBe(true);
   }
@@ -116,7 +108,7 @@ it('keeps a running export as the receipt it would leave, and takes it away when
   running.update({ requested: 3, failed: 1 });
   expect(inFlight()).toEqual([]);
   await settle();
-  const unsubscribe = subscribeProjectExportActivity(vi.fn());
+  const unsubscribe = subscribeLastProjectExports(vi.fn());
   await settle();
   unsubscribe();
   expect(readProjectExportActivity()).toEqual([]);
@@ -130,8 +122,8 @@ it('files an export whose tab ended, once, and leaves one still running in anoth
   localStorage.setItem(PROJECT_EXPORTS_IN_FLIGHT_KEY, JSON.stringify({ version: 1, exports: [left] }));
   const otherTab = locks.hold('gimpshop-project-export:run-other');
   const listener = vi.fn();
-  const first = subscribeProjectExportActivity(listener);
-  const second = subscribeProjectExportActivity(vi.fn());
+  const first = subscribeLastProjectExports(listener);
+  const second = subscribeLastProjectExports(vi.fn());
   await settle();
   expect(readProjectExportActivity()).toEqual([old]);
   otherTab();
@@ -183,4 +175,18 @@ it('gives other tabs time to see that an export ended before its lock comes free
     await vi.advanceTimersByTimeAsync(1_000);
     expect(otherTab).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
+});
+
+it('still knows a project’s last export after 60 exports of others, also one an earlier build kept only in the list', async () => {
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  forgetProjectRowsForTests();
+  const before = receipt({ id: 'before', projectId: 'project-before', at: 1 });
+  localStorage.setItem(PROJECT_EXPORT_ACTIVITY_KEY, JSON.stringify({ version: 1, receipts: [before] }));
+  for (let index = 0; index < 60; index += 1) recordProjectExportReceipt(receipt({ id: `run-${index}`, projectId: `project-${index}`, at: 100 + index }));
+  expect(readProjectExportActivity().some(entry => entry.projectId === 'project-0')).toBe(false);
+  for (const [projectId, id] of [['project-0', 'run-0'], ['project-59', 'run-59'], ['project-before', 'before']] as const) {
+    await vi.waitFor(() => expect(readLastProjectExport({ projectId, projectCreatedAt: 10 })?.id).toBe(id));
+  }
+  await vi.waitFor(() => expect(readLastProjectExport({ projectId: 'project-0', projectCreatedAt: 11 })).toBeNull());
+  vi.unstubAllGlobals();
 });

@@ -41,3 +41,8 @@ it('refuses a knob of the wrong kind with its sentence, and never leaves one out
 it('counts nothing against a recipe that this Mac was too busy for', () => {
   expect(countedRun(kept, [{ ...ran('left'), isMac: true }]).did).toEqual(kept.did);
 });
+
+it('is made on the most unlike of the photos it came out right on: many of one kind never take the place of the only one of another', () => {
+  const gray = Array.from({ length: 11 }, (_, n) => kindOf(gistOfDrawn(`g${n.toString()}.jpg`, { ground: [240 - n, 240 - n, 240 - n] }))), pink = kindOf(gistOfDrawn('pink.jpg', { ground: [230, 120, 160] }));
+  for (const at of [1, 4, 11]) { const kinds = [...gray.slice(0, at), pink, ...gray.slice(at)], { on } = lineRecipeOf({ name: 'one', program: '(photo, knobs) => photo.light(0.1)', wrote: { by: 'a test', door: 'line', on: '2026-12-31', wish: '' }, rows: kinds.map((one) => ({ state: 'good', ran: true, kind: one, needs: [] })) }); expect([on.length, on.filter((one) => one.ground?.color[1] === pink.ground?.color[1]).length]).toEqual([6, 1]); }
+});

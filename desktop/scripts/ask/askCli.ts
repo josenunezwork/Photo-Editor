@@ -22,7 +22,9 @@ import { keyAsker, planAsker, troubleText } from './askAskers';
 import { macTools, openAskBox } from './askBox';
 import { carryOut } from './askCarry';
 import type { Hands } from './askHands';
+import { keepAs } from './askKeepAs';
 import { KEY_PLACE, RELAY_KEY, takeKey, withoutKeys } from './askKey';
+import { mendOne } from './askMendOne';
 import { priceOf } from './askWish';
 import { askedIn, helpText, Sentence } from './askWords';
 
@@ -53,7 +55,7 @@ const hands: Hands = {
   relayAsker: (address, mostUsd, desk, effort) => keyAsker(RELAY_KEY, mostUsd, keyDeps({ GIMPSHOP_CLAUDE_API: address }), desk, effort),
   today: () => new Date().toISOString().slice(0, 10),
   openPage: (address) => { spawn('open', [address], { stdio: 'ignore', detached: true }).on('error', () => undefined).unref(); },
-  joined: { mendOne: null },
+  joined: { mendOne, keepAs },
 };
 
 try {

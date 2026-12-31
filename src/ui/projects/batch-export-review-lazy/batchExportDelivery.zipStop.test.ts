@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { forgetProjectRowsForTests } from '@/lib/library/projectRows';
 import { File as NodeFile } from 'node:buffer';
 
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
@@ -15,7 +16,7 @@ import * as batchExport from '@/lib/library/batchExport';
 import { lastExportOf, sameContentIds } from '@/lib/library/exportRecord/exportChanged';
 import { exportContentKeysFromRecord } from '@/lib/library/exportRecord/exportRecordWriter';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportDestination } from '@/lib/library/batchExportSettings';
-import { captureDeliveryHeads, readProjectDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { captureDeliveryHeads, loadProjectDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { projectExportReceiptStatus, readProjectExportActivity } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
@@ -136,9 +137,9 @@ async function exportWith(destination: BatchExportDestination, request: { curren
 }
 
 /** What the two stores hold, with timestamps and random ids reduced to their shape. */
-function recorded() {
+async function recorded() {
   const receipts = readProjectExportActivity().map(({ id, at, ...rest }) => ({ ...rest, id: typeof id, at: typeof at }));
-  const ledger = readProjectDeliveryHeads(project.id, project.createdAt);
+  const ledger = await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt });
   return { receipts, heads: ledger ? Object.keys(ledger.heads).sort() : [] };
 }
 
@@ -151,6 +152,8 @@ function stopAtSecondPreset() {
 
 beforeEach(async () => {
   localStorage.clear();
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  forgetProjectRowsForTests();
   downloads.names = [];
   downloads.fail = false;
   disk.closeFails = false;
@@ -173,7 +176,7 @@ describe('a several-preset ZIP export records only what the saved archive holds'
     // No preset's own receipt is kept; one stopped receipt says the export was tried and nothing was requested.
     const stopped = { projectId: project.id, projectCreatedAt: 7, total: 3, requested: 0, failed: 0, unrequested: 3,
       delivery: 'zip', outcome: 'stopped', id: 'string', at: 'number' };
-    expect(recorded()).toEqual({ receipts: [stopped], heads: [] });
+    expect(await recorded()).toEqual({ receipts: [stopped], heads: [] });
   });
 
   it('a ZIP that fails to save records nothing', async () => {
@@ -181,11 +184,11 @@ describe('a several-preset ZIP export records only what the saved archive holds'
     disk.closeFails = true;
     await exportWith({ kind: 'zip' }, { current: () => true }, runs);
     expect(downloads.names).toEqual([]);
-    expect(recorded()).toEqual({ receipts: [], heads: [] });
+    expect(await recorded()).toEqual({ receipts: [], heads: [] });
     disk.closeFails = false;
     downloads.fail = true;
     await exportWith({ kind: 'zip' }, { current: () => true }, runs);
-    expect(recorded()).toEqual({ receipts: [], heads: [] });
+    expect(await recorded()).toEqual({ receipts: [], heads: [] });
   });
 
   it('run to completion: emits one aggregate receipt and delivery record after the archive downloads', async () => {
@@ -194,18 +197,18 @@ describe('a several-preset ZIP export records only what the saved archive holds'
     expect(downloads.names).toEqual(['Catalogue.zip']);
     const receipt = { projectId: project.id, projectCreatedAt: 7, total: 3, requested: 3, failed: 0, unrequested: 0,
       delivery: 'zip', outcome: 'completed', id: 'string', at: 'number' };
-    expect(recorded()).toEqual({ receipts: [receipt], heads: ['p0', 'p1', 'p2'] });
+    expect(await recorded()).toEqual({ receipts: [receipt], heads: ['p0', 'p1', 'p2'] });
     const [only] = readProjectExportActivity();
-    expect(readProjectDeliveryHeads(project.id, project.createdAt)?.receiptId).toBe(only!.id);
+    expect((await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt }))?.receiptId).toBe(only!.id);
   });
 
   it('a stopped ZIP leaves an earlier delivery record (as main writes it) reading unchanged', async () => {
     const earlier = { projectId: project.id, projectCreatedAt: project.createdAt, receiptId: 'receipt-earlier', at: 5,
       heads: captureDeliveryHeads(photos.slice(0, 1)), delivered: ['p0'] };
-    expect(recordProjectDeliveryHeads(earlier)).toBe(true);
-    const before = readProjectDeliveryHeads(project.id, project.createdAt);
+    expect(await recordProjectDeliveryHeads(earlier)).toBe(true);
+    const before = await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt });
     await exportWith({ kind: 'zip' }, stopAtSecondPreset(), runs);
-    expect(readProjectDeliveryHeads(project.id, project.createdAt)).toEqual(before);
+    expect(await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt })).toEqual(before);
     expect(before?.receiptId).toBe('receipt-earlier');
   });
 });
@@ -215,8 +218,8 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     const hold = vi.spyOn(exportRecords, 'createProjectExportRecordHold');
     const folder = memoryDirectory();
     await exportWith({ kind: 'folder', directory: folder.handle }, stopAtSecondPreset(), runs);
-    expect(recorded().heads).toEqual([]);
-    expect(recorded().receipts.map(receipt => [receipt.delivery, receipt.outcome, receipt.requested, receipt.unrequested])).toEqual([
+    expect((await recorded()).heads).toEqual([]);
+    expect((await recorded()).receipts.map(receipt => [receipt.delivery, receipt.outcome, receipt.requested, receipt.unrequested])).toEqual([
       ['folder', 'stopped', 0, 3],
     ]);
     expect(hold).toHaveBeenCalledTimes(1);
@@ -227,17 +230,17 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     mockConversion();
     await exportWith({ kind: 'zip' }, { current: () => true });
     expect(hold).toHaveBeenCalledTimes(0);
-    expect(recorded().receipts).toHaveLength(1);
+    expect((await recorded()).receipts).toHaveLength(1);
     await exportWith({ kind: 'zip' }, { current: () => true }, runs);
     expect(hold).toHaveBeenCalledTimes(1);
-    expect(recorded().receipts).toHaveLength(2);
+    expect((await recorded()).receipts).toHaveLength(2);
   });
 
   it('a one-preset ZIP stopped part way records what it wrote, as main does', async () => {
     let stopped = false;
     mockConversion(count => { if (count === 2) stopped = true; });
     await exportWith({ kind: 'zip' }, { current: () => !stopped });
-    expect(recorded().receipts.map(receipt => receipt.outcome)).toEqual(['stopped']);
+    expect((await recorded()).receipts.map(receipt => receipt.outcome)).toEqual(['stopped']);
   });
 
   it('preset 1 failing 1 photo while preset 2 succeeds leaves that photo undelivered, writes one partial receipt, and flags exportRun.problem', async () => {
@@ -249,7 +252,7 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     const folder = memoryDirectory();
     const { outcome } = await exportWith({ kind: 'folder', directory: folder.handle }, { current: () => true }, runs);
     expect(outcome?.summary.failed.map(failure => failure.id)).toEqual(['p1']);
-    expect(recorded().heads).toEqual(['p0', 'p2']);
+    expect((await recorded()).heads).toEqual(['p0', 'p2']);
     const receipts = readProjectExportActivity();
     expect(receipts).toHaveLength(1);
     expect(projectExportReceiptStatus(receipts[0]!)).toBe('partial');
@@ -359,7 +362,7 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
         : { kind: 'zip' };
       const { outcome } = await exportWith(destination, { current: () => true }, runs);
       expect(outcome?.summary.failed.map(failure => failure.id)).toEqual(['p1']);
-      expect(recorded().heads).toEqual(['p0', 'p2']);
+      expect((await recorded()).heads).toEqual(['p0', 'p2']);
       const receipts = readProjectExportActivity();
       expect(receipts).toHaveLength(1);
       expect(projectExportReceiptStatus(receipts[0]!)).toBe('partial');
@@ -393,7 +396,7 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
       settings: { ...run.settings, conflictPolicy: 'skip' },
     }));
     await exportWith({ kind: 'folder', directory: folder.handle }, { current: () => true }, skipRuns);
-    expect(recorded().heads).toEqual(['p0', 'p2']);
+    expect((await recorded()).heads).toEqual(['p0', 'p2']);
     await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
     const exported = await recordRows('exported');
     expect((await recordRows('export-finished'))[0]).toMatchObject({
@@ -468,8 +471,8 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     const twoOutcome = await runFolderStoppingAfter(runs, 'Market');
     expect(twoOutcome?.delivery?.written).toEqual(['p0']);
     expect(twoOutcome?.summary.succeeded).toBe(1);
-    expect(recorded().heads).toEqual(['p0']);
-    expect(recorded().receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'stopped', requested: 1, failed: 0, unrequested: 2 });
+    expect((await recorded()).heads).toEqual(['p0']);
+    expect((await recorded()).receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'stopped', requested: 1, failed: 0, unrequested: 2 });
     await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
     const twoFinished = await recordRows('export-finished');
     const twoExported = await recordRows('exported');
@@ -484,6 +487,8 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
 
     // Reset stores for 3 presets: Large writes p0,p1,p2; Thumb writes p0 to disk then Stop is pressed; Square never runs.
     localStorage.clear();
+    vi.stubGlobal('indexedDB', new IDBFactory());
+    forgetProjectRowsForTests();
     const database = new AutomationJobsDatabase({ databaseName: `zip-stop-record-${databases += 1}`, indexedDb: new IDBFactory() });
     await database.list();
     record.db = createProjectRecordDb(database, { now: () => 1_000, keyRange: IDBKeyRange });
@@ -495,8 +500,8 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     const threeOutcome = await runFolderStoppingAfter(threeRuns, 'Thumb');
     expect(threeOutcome?.delivery?.written).toEqual([]);
     expect(threeOutcome?.summary.succeeded).toBe(0);
-    expect(recorded().heads).toEqual([]);
-    expect(recorded().receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'stopped', requested: 0, failed: 0, unrequested: 3 });
+    expect((await recorded()).heads).toEqual([]);
+    expect((await recorded()).receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'stopped', requested: 0, failed: 0, unrequested: 3 });
     await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
     const threeFinished = await recordRows('export-finished');
     const threeExported = await recordRows('exported');
@@ -545,8 +550,8 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     expect(outcome?.termination).toBe('stopped');
     expect(outcome?.summary.succeeded).toBe(0);
     expect(outcome?.delivery?.written).toEqual([]);
-    expect(recorded().heads).toEqual([]);
-    expect(recorded().receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'unconfirmed', requested: 0, unrequested: 3 });
+    expect((await recorded()).heads).toEqual([]);
+    expect((await recorded()).receipts[0]).toMatchObject({ delivery: 'folder', outcome: 'unconfirmed', requested: 0, unrequested: 3 });
     await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
     const exported = await recordRows('exported');
     expect((await recordRows('export-finished'))[0]).toMatchObject({
@@ -566,7 +571,7 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     mockConversion(count => { if (count === 2) stoppedFolder = true; });
     const folder = memoryDirectory();
     await exportWith({ kind: 'folder', directory: folder.handle }, { current: () => !stoppedFolder });
-    expect(recorded().heads).toEqual(['p0']);
+    expect((await recorded()).heads).toEqual(['p0']);
     await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
     expect((await recordRows('export-finished'))[0]).toMatchObject({ destination: 'folder', outcome: 'stopped', written: 1, notReached: 2 });
     const folderExported = await recordRows('exported');
@@ -577,7 +582,7 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     mockConversion(count => { if (count === 2) stoppedZip = true; });
     await exportWith({ kind: 'zip' }, { current: () => !stoppedZip });
     // Stopped single-preset ZIP does not overwrite earlier delivery heads and writes 0 exported rows.
-    expect(recorded().heads).toEqual(['p0']);
+    expect((await recorded()).heads).toEqual(['p0']);
     await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(2));
     const finished = await recordRows('export-finished');
     expect(finished[1]).toMatchObject({ destination: 'zip', outcome: 'stopped', written: 0, notReached: 3 });
@@ -592,7 +597,7 @@ describe('multi-preset folder and ZIP aggregate settlement, progress, and Show F
     const { outcome } = await exportWith({ kind: 'folder', directory: folder.handle }, { current: () => true }, presetRuns);
     expect(outcome?.folderName).toBe('Autumn-Drop-Folder');
     await waitFor(async () => expect(await recordRows('export-finished')).toHaveLength(1));
-    const stored = JSON.stringify([{ ...localStorage }, readProjectExportActivity(), await recordRows('export-finished'), await recordRows('exported')]);
+    const stored = JSON.stringify([{ ...localStorage }, readProjectExportActivity(), await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt }), await recordRows('export-finished'), await recordRows('exported')]);
     expect(stored).toContain('p0');
     expect(stored).not.toContain('Autumn-Drop-Folder');
   });
