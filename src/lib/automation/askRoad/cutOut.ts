@@ -128,6 +128,14 @@ function solid(photo: Pixels, { left, pixels, report: { cutOff }, top }: CutThin
 
 const saidOf = (words: string, { box, cutOff, exact, foot }: Thing): string => `cutOut “${words}”: ${(box.right - box.left).toString()} × ${(box.bottom - box.top).toString()} at [${[box.left, box.top].join(', ')}], stands on y ${foot.toString()}${cutOff.length ? `, cut off by the photo itself at the ${cutOff.join(' and the ')}` : ''}${exact ? '; its edge came from the image model' : ''}`;
 
+/** Whether what was found is to be built on (programBox/kit/unsure.ts): a line through an even place is no edge, and a thing that nobody knew is none. */
+function sureOf(photo: Pixels, { is, thing: { box, pixels } }: Nearly): number {
+  if (is === null || is === 'other') return 0;
+  const cover = new Uint8Array(photo.width * photo.height);
+  for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) cover[(y + box.top) * photo.width + x + box.left] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
+  return edgeShare(photo, cover, box);
+}
+
 /** To the pixel. */
 const isSame = (one: Thing, other: Thing): boolean => one.box.left === other.box.left && one.box.top === other.box.top && one.pixels.width === other.pixels.width && one.pixels.height === other.pixels.height && one.pixels.data.every((value, n) => value === other.pixels.data[n]);
 /** One way a finder drew the thing, and what the look says of it. */
@@ -143,14 +151,6 @@ const WHOLE = 0.9;
 const CLEAR = /\b(?:glass|clear|crystal|transparent|see-through|lace|mesh|gauze|tulle|wire|net)\b/iu;
 /** What a look says of holes in a thing. */
 const HOLES = /\bholes?\b|magenta|see-through|\bthrough\b|cut away/iu;
-
-/** Whether what was found is to be built on (programBox/kit/unsure.ts): a line through an even place is no edge, and a thing that nobody knew is none. */
-function sureOf(photo: Pixels, { is, thing: { box, pixels } }: Nearly): number {
-  if (is === null || is === 'other') return 0;
-  const cover = new Uint8Array(photo.width * photo.height);
-  for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) cover[(y + box.top) * photo.width + x + box.left] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
-  return edgeShare(photo, cover, box);
-}
 
 export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: given }, ports, signal) => {
   const asked = within(box, photo), why: string[] = [], words = given.replace(WITH_LIGHT, '');

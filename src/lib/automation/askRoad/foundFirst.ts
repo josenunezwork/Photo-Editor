@@ -1,0 +1,41 @@
+/**
+ * What stands in the one photo of a wish, found on this Mac before anybody is asked, for a program of one line: its writer sees each thing with a
+ * number and takes `found[2]`, instead of typing a box and waiting for a cut. The box reads the masks as files that only it knows, so nothing of
+ * them is sent; the picture with the numbers goes to the same writer as the small photo does.
+ */
+import { findThings, sheetOf, toldThings, type FoundThing } from '@/lib/automation/askDesk/found';
+import type { Pixels } from '@/lib/automation/askChain/types';
+import { KEPT } from '@/lib/automation/programBox/keptNames';
+import type { ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
+import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
+
+/** Files that only the box reads, besides the given ones. */
+export interface KeptFiles { readonly names: readonly string[]; readonly read: (name: string) => ProgramBoxGiven | null }
+export interface FoundFirst { readonly sheet: Pixels; readonly words: string; readonly kept: KeptFiles }
+export interface Looking { readonly files: readonly string[]; readonly photo: (name: string) => Promise<Pixels | null>; readonly things?: ((photo: Pixels, signal: AbortSignal) => Promise<readonly FoundThing[]>) | undefined; readonly standsOut?: ((photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>) | undefined; readonly signal: AbortSignal }
+
+const PICTURE = /\.(?:png|jpe?g|webp|tiff?|heic|avif|bmp|gif)$/iu, /** From this share of clear pixels on a picture is a logo or a cut thing, and no photo. */ CLEAR = 0.05;
+function isPhoto({ data }: Pixels): boolean { let clear = 0, all = 0; for (let at = 3; at < data.length; at += 4 * 97) { all += 1; clear += Number(data[at]! < 20); } return clear < all * CLEAR; }
+function filesOf(name: string, { height, width }: Pixels, things: readonly FoundThing[]): KeptFiles {
+  const nameOf = (n: number): string => `${KEPT}found${(n + 1).toString()}`, said = new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, isMask: true, of: name } }));
+  return {
+    names: things.flatMap((_, n) => [`${nameOf(n)}.json`, `${nameOf(n)}.png`]),
+    read: (one) => {
+      const n = things.findIndex((_, at) => one.startsWith(`${nameOf(at)}.`));
+      if (n < 0) return null;
+      if (one.endsWith('.json')) return { bytes: said };
+      const { cover } = things[n]!, data = new Uint8Array(cover.length * 4), all = new Uint32Array(data.buffer);
+      for (let p = 0; p < cover.length; p += 1) all[p] = (cover[p]! * 0x10101 + 0xff000000) >>> 0;
+      return { width, height, data };
+    },
+  };
+}
+/** Null where there is no single photo, or nothing stands out in it: then things are found by their words, as before. */
+export async function foundFirst({ files, photo, signal, standsOut, things }: Looking): Promise<FoundFirst | null> {
+  const pictures = files.filter((name) => PICTURE.test(name));
+  if (!pictures.length || pictures.length > 3 || pictures.length < files.length) return null;
+  const read = await Promise.all(pictures.map(async (name) => ({ name, pixels: await photo(name) }))), photos = read.flatMap(({ name, pixels }) => (pixels && isPhoto(pixels) ? [{ name, pixels }] : [])), [one] = photos;
+  if (!one || photos.length > 1) return null;
+  const found = await (things ? things(one.pixels, signal) : findThings(one.pixels, standsOut, signal)).catch((error: unknown) => { if (signal.aborted) throw error; return []; });
+  return found.length ? { sheet: sheetOf(one.pixels, found), words: toldThings(found, Math.max(1, Math.max(one.pixels.width, one.pixels.height) / SEEN_EDGE)), kept: filesOf(one.name, one.pixels, found) } : null;
+}

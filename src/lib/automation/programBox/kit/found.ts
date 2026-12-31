@@ -13,6 +13,7 @@ import { Mask, maskOf } from './maskOf';
 import { outlinesOf } from './maskLines';
 import { evened } from './maskEven';
 import { HALF, shrunk } from './maskPixels';
+import { partOf } from './ownPlaces';
 import { stepsTo } from '@/lib/pixelOps/stepsTo';
 import { recolor } from './recolor';
 import type { RecolorOptions } from './keptParts';
@@ -20,7 +21,7 @@ import type { CutThing } from './photoTools';
 import { colorName, type Box, type Picture } from './pictures';
 
 export type Stays = number | string | Found | object;
-export interface ChangeHow { readonly keep?: Stays | readonly Stays[] }
+export interface ChangeHow { readonly keep?: Stays | readonly Stays[]; /** Of `color` alone: its surface. */ readonly finish?: RecolorOptions['finish'] }
 interface FoundKit {
   readonly given: readonly string[];
   readonly readPicture: (name: string) => Promise<Picture>;
@@ -47,6 +48,9 @@ function roundIn(photo: Picture, [left = 0, top = 0, right = 0, bottom = 0]: rea
 /** Of these only the place is known. */
 const ROUGH = new WeakSet<Mask>();
 const sameOf = ({ data }: Mask, other: Mask): number => data.reduce((sum, one, p) => sum + Number(one >= HALF && other.data[p]! >= HALF), 0);
+
+/** Of all that was found, what only stands beside a thing and stays when that one goes; a part of it and its whole do not. */
+export const besideOne = (mask: Mask, all: readonly Mask[]): Mask[] => all.filter((one) => sameOf(one, mask) < APART * Math.min(one.size, mask.size));
 
 /** Where a thing goes that stood close to another: the narrow strip of ground between them goes along, for left there it is a line of other light; and the rim of the one that stays, which holds some of the other's color, ends a pixel further in, soft and even. For each pixel of that rim how much of the photo stays. */
 const STRIP = 0.04, MOST_STRIP = 24, RIM_NEAR = 5;
@@ -114,18 +118,21 @@ export class Found {
   rim(px = RIM): Found { return this.changed(({ photo, mask }) => new Mask(photo, alongEdge(photo, mask.data, photo, px, { left: 0, top: 0, right: photo.width, bottom: photo.height }, 1))); }
   join(other: unknown): Found { return this.changed(async ({ mask }) => mask.join(await this.masked(other))); }
   without(other: unknown): Found { return this.changed(async ({ mask }) => mask.without(await this.masked(other))); }
+  /** Only what of it lies there, and what of it has that color, as in the lines (lineFront.ts). */
+  only(place: unknown): Found { return this.changed(async ({ mask }) => mask.only(await this.masked(place))); }
+  part(color: string, place?: unknown): Found { return this.changed(async ({ photo, mask }) => maskOf(photo, partOf(photo, (place === undefined ? mask : maskOf(photo, await this.masked(place))).cut('the thing'), color))); }
   grow(px: number): Found { return this.changed(({ mask }) => mask.grow(px)); }
   shrink(px: number): Found { return this.changed(({ mask }) => mask.shrink(px)); }
   private async masked(one: unknown): Promise<unknown> { const it = typeof one === 'number' ? this.all(one) : one; return it instanceof Found ? it.mask : it; }
 
   /** The photo with it in a new color; light, folds and shine stay. */
-  color(color: string, { keep }: ChangeHow = {}): Promise<Picture> {
-    return this.end((async () => { const { photo, mask } = await this.read(), { masks: named, rest } = await this.stays(keep), masks = named.map((one) => (one.size ? new Mask(photo, keepOwn(photo, mask.data, one.data, one.box, ROUGH.has(one))) : one)), how: RecolorOptions = { keep: [...masks.map((one) => one.cut('what stays')), ...rest as string[]] }; return recolor(photo, mask.cut('the thing'), color, masks.length || rest.length ? how : {}); })());
+  color(color: string, { finish, keep }: ChangeHow = {}): Promise<Picture> {
+    return this.end((async () => { const { photo, mask } = await this.read(), { masks: named, rest } = await this.stays(keep), masks = named.map((one) => (one.size ? new Mask(photo, keepOwn(photo, mask.data, one.data, one.box, ROUGH.has(one))) : one)), how: RecolorOptions = { keep: [...masks.map((one) => one.cut('what stays')), ...rest as string[]] }; return recolor(photo, mask.cut('the thing'), color, { ...(masks.length || rest.length ? how : {}), ...(finish ? { finish } : {}) }); })());
   }
   recolor(color: string, how?: ChangeHow): Promise<Picture> { return this.color(color, how); }
   /** The photo without it: the ground goes on in its place. What was found beside it stays as it is, asked for or not. */
   away({ keep }: ChangeHow = {}): Promise<Picture> {
-    return this.end((async () => { const { photo, mask } = await this.read(), { masks } = await this.stays(keep), beside = (await this.others()).filter((one) => sameOf(one, mask) < APART * Math.min(one.size, mask.size)); return withoutThing(this.kit.clear, photo, mask, [...masks, ...beside]); })());
+    return this.end((async () => { const { photo, mask } = await this.read(), { masks } = await this.stays(keep), beside = besideOne(mask, await this.others()); return withoutThing(this.kit.clear, photo, mask, [...masks, ...beside]); })());
   }
   /** It alone: on nothing, or on a plain new ground. */
   async cut(name = 'the thing'): Promise<CutThing> { return (await this.read()).mask.cut(name); }

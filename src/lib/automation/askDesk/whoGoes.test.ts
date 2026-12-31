@@ -70,7 +70,7 @@ describe('roadOrDesk', () => {
 describe('a picture that has to be paid', () => {
   /** The road itself, whose writer answers with these programs, and whoever looks finds no kitchen. */
   const roadWith = (programs: string[], memory = newMemory(), cutter: PassJob['cutOut'] = thing) => (agree: PassJob['agree'], watched: (one: PassJob['cutOut']) => PassJob['cutOut'] = (one) => one): Promise<RoadEnd> => takeRoad({
-    wish: 'The mug in a kitchen', files, lists: '', page: 'THE PAGE', task: { words: 'The mug in a kitchen', about: 'a.jpg: photo', pictures: 1 }, pictures: [], memory, run, agree,
+    wish: 'The mug in a kitchen', files, lists: '', page: 'THE PAGE', task: { words: 'The mug in a kitchen', about: 'a.jpg: photo', pictures: 1 }, pictures: [], memory, run: (program, tools) => run(program, tools), agree,
     photo: (name) => Promise.resolve(photos[name] ?? null), cutOut: watched(cutter), ports: { ask: ({ page }) => Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify(page === WALK_PAGE ? { asked: [{ what: 'the kitchen', see: 'it is only darker', ok: false }], stands: [], whole: [{ see: 'x', ok: true }], first: { see: 'x', ok: true } } : { close: [] }) }), cutout: vi.fn(), paint: () => Promise.reject(new Error('This was paid.')) },
     imagine: async (_, ports, signal) => { await ports.paint!({} as never, signal); return { ok: false, usd: 0, say: '' }; },
     signal: new AbortController().signal, glance: () => Promise.resolve({ words: 'It answered.', pictures: [] }), look: 'always', jpeg: () => Promise.resolve(new Uint8Array(2)), onStage: () => undefined,

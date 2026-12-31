@@ -1,0 +1,176 @@
+/**
+ * THE FRONT of the lines: every name a program can use in one, what it takes and what it gives back. `Work` in photoChain.ts has to fit it, the
+ * guide (program/chainPage.ts) tells it to models, lineFront.test.ts holds each promise.
+ *
+ * What stands behind a call may be made better at any time. The front is frozen: calls and options are added
+ * and never renamed, taken away or given another meaning, for saved programs go on running; a new one begins under `TRIAL` and is not told to
+ * models. `version` goes up when something is added to what models are told. The names `project`, `brand` and `recipe` are kept for later doors.
+ */
+import type { FinishOf } from './finish';
+import type { ColorRule } from './lineRules';
+import type { Circle, Outline, Place, Share } from './linePieces';
+import type { Mask } from './maskOf';
+import type { Picture } from './pictures';
+
+export const FRONT = { version: 1, isFrozen: true } as const;
+
+/** What goes wherever a place goes: a number of a find, a mask, or a line, meant is what that line is for. */
+export type Named<L> = number | Mask | L;
+export type Where<L> = Place | Named<L>;
+/** What stays: also a color by its name, `'#ffffff'`. */
+export type Keep<L> = Where<L> | string | readonly (Where<L> | string)[];
+/** What a line gives to code: a picture that goes on like `photo`. `wrong`: what was measured against it, for the writer; empty when nothing was. */
+export type Given<L> = Picture & Omit<L, 'mask' | 'sure' | 'parts' | 'then'> & { readonly wrong: readonly string[] };
+/** What the last step was made of; what it has none of is missing. */
+export interface Parts { readonly ground?: Picture; readonly shadow?: Picture; readonly thing?: Picture; readonly mask?: Mask }
+/** The size of a picture, spelled one way in every call: '4:5', 'square', 'portrait', 'landscape', 'story', 'wide', 'banner', or [width, height] in its own pixels. */
+export type Size = string | readonly [number, number];
+
+/**
+ * One unit: places and `soft`, `grow`, `shrink`, `rim` count the pixels of the photo as it was seen, its longer side `SEEN_EDGE` = 640, however large
+ * the file is. Rules count from 0 to 1. Only `size` counts the pixels of the file.
+ */
+export interface GroundHow {
+  /** Another size than the photo's; the thing stands large in its middle then. A shape alone holds all of the photo. */
+  readonly size?: Size;
+  /** Where the shadow falls; false for none. */
+  readonly on?: 'floor' | 'wall' | false;
+  /** How strong the shadow is, 1 as it is by itself; or a picture of one's own. */
+  readonly shadow?: number | false | Picture;
+  /** How much of the picture's height or width the thing fills, and where the middle of its foot stands: shares from 0 to 1. When the photo has no pixels for that, `wrong` says so. */
+  readonly fills?: number; readonly at?: readonly [number, number];
+}
+export interface WriteHow<L> {
+  /** What nothing may lie on; not needed when the line is for a thing. */ readonly keep?: Keep<L>;
+  readonly as?: 'title' | 'badge' | 'price' | 'tag' | 'caption' | 'strip'; readonly at?: Corner; readonly was?: string;
+  readonly color?: string; readonly shape?: 'round' | 'label'; /** Of the whole picture with its strip. */ readonly size?: Size;
+}
+export type Corner = 'top left' | 'top' | 'top right' | 'left' | 'middle' | 'right' | 'bottom left' | 'bottom' | 'bottom right';
+export interface FitHow<L> {
+  /** What stays whole; not needed when the line is for a thing. */ readonly keep?: Keep<L>;
+  /** Where the middle of its foot stands, in shares of the new picture, as in `ground`. */ readonly at?: readonly [number, number];
+  /** Free ground around it, a share of the shorter side. */ readonly margin?: number; /** The file is no heavier than so many kB. */ readonly weight?: number;
+}
+export interface PrintHow<L> { readonly on: 'flat' | 'cloth' | 'round'; readonly size?: 'small' | 'medium' | 'large'; readonly at?: readonly [number, number] | 'spot'; readonly keep?: Keep<L> }
+
+/**
+ * One line. A step changes nothing by itself and gives a line that is one step longer. Places are of the small picture as it was seen, and stay
+ * good behind each step. What a step cannot stand behind it adds to `wrong`: `await` gives the picture all the same, and only a line that is saved by
+ * itself refuses, with what is wrong and a next step. An option or a value that a call does not know is refused, never left out in silence.
+ */
+export interface Line<L> extends PromiseLike<Given<L>> {
+  // Where
+  /** A box: cut out by the model, whole. An outline: taken as it is, its rim laid on the edge near by. A find, a mask or a line: looked for in the box around that. A list: one thing in several pieces. */
+  find(what: string, place: Where<L> | readonly Where<L>[]): L;
+  find(what: Named<L>): L;
+  part(color: string, place?: Where<L> | readonly Where<L>[]): L;
+  /** Narrows what is there: after a thing it stays inside of it. */
+  only(place: Where<L> | readonly Where<L>[] | Share, how?: { /** Over so much it fades out. */ readonly soft?: number }): L;
+  join(other: Where<L> | readonly Where<L>[]): L;
+  /** On its own: all but that. */
+  without(other: Where<L> | readonly Where<L>[]): L;
+  grow(px: number): L;
+  shrink(px: number): L;
+  rim(px?: number): L;
+  // What
+  /** What has another color, print, leather, metal, stays by itself; with `all` it takes the new one, too: an opal, a melange, a pattern. */
+  color(color: string | ColorRule, how?: { readonly keep?: Keep<L>; readonly all?: boolean }): L;
+  light(by: number | { /** What is white in truth. */ readonly white: Where<L> }): L;
+  ground(what: string | ColorRule | Picture | L, how?: GroundHow): L;
+  away(where?: Where<L> | readonly Where<L>[] | { readonly keep?: Keep<L> }, how?: { readonly keep?: Keep<L> }): L;
+  write(lines: string | readonly string[], how?: WriteHow<L>): L;
+  print(logo: string | Picture | L, corners: Outline, how: PrintHow<L>): L;
+  reword(place: Where<L>, old: string, now: string): L;
+  /** The whole photo, clockwise; refused right behind a thing. No empty corner is left, and a quarter turn loses nothing. */
+  turn(degrees: number, how?: { readonly level?: boolean }): L;
+  /** The same photo in another format or size: even ground goes on, else it is cropped, words are not cut. A list gives a file for each and comes last. */
+  fit(size: Size | readonly Size[], how?: FitHow<L>): L;
+  fit(width: number, height: number, how?: FitHow<L>): L;
+  // Own code
+  /** `x` and `y` go from 0 to 1 over what the line is for, as in `color`. */
+  change(rule: (r: number, g: number, b: number, a: number, x: number, y: number) => readonly number[]): L;
+  /** Behind `only` what comes back is laid over the picture there and nowhere else, so a picture of the same size put in so shows only there. */
+  own(work: (picture: Picture, mask: Mask) => Picture | L | Promise<Picture>): L;
+  // The end
+  /** The picture as it is at this point, under each of these names; a line may save several times. */
+  save(...names: readonly string[]): L;
+  say(words: string): L;
+  // Handed back
+  readonly mask: Promise<Mask>;
+  /** How much of its rim lies on an edge of the photo, 0 to 1. */
+  readonly sure: Promise<number>;
+  /** `ground`, `shadow` and `thing` of a new ground; the `mask` of what else changed. */
+  readonly parts: Promise<Parts>;
+}
+/** The names beside a line. */
+export interface Names<L> {
+  /** The one photo; it stays the photo, whatever is made of it. */ readonly photo: L;
+  /** All of them. */ readonly photos: readonly L[];
+  /** One by its name, or a picture that the program's own code made. */ readonly open: (one: string | Picture) => L;
+  readonly find: Line<L>['find'];
+  /** What stands in the one photo, by its number from 1 on, and a list for code: `for (const one of found)`, `found.map(…)`. Missing where nothing was found. */ readonly found?: readonly L[];
+  /** What it reads goes on like `photo`, too. */ readonly readPicture: (name: string) => Promise<Given<L>>;
+  /** Between two colors, 0 to 1, for a rule. */ readonly mix: (one: string | readonly number[], other: string | readonly number[], share: number) => number[];
+  /** One layered file, in lines of its own. */ readonly layers: (file: string) => Layers;
+}
+
+/** Words, the name of a picture, a color, null for hidden, true for shown; for several layers also a list, or a function of the old words. */
+export type LayerValue = LayerOne | readonly LayerOne[] | ((was: string, number: number) => LayerOne);
+type LayerOne = string | number | boolean | null;
+/** A line for a layered file: each step gives a new one here, too. It is saved beside the given file, layered and as a picture. */
+export interface Layers extends PromiseLike<LayersMade> {
+  /** `{Title: 'Tomato soup', Photo: 'soup.jpg', Plate: '#2f6b46', Badge: null, 'Price *': (was) => …}` */
+  set(values: Readonly<Record<string, LayerValue>>): Layers;
+  /** The same design in these formats as well. */
+  sizes(...all: readonly (Size | readonly string[])[]): Layers;
+  /** What the file has to keep to; alone it only looks and saves nothing. */
+  check(how?: { readonly colors?: readonly string[]; readonly fonts?: readonly string[]; readonly smallest?: number; readonly contrast?: number }): Layers;
+  save(...names: readonly (string | readonly string[])[]): Layers;
+  say(words: string): Layers;
+}
+/** `wrong`: what to look at, one sentence each. A layered file is saved with it, for all of it can be changed there, and the person is told. */
+export interface LayersMade { readonly ok: boolean; readonly names: readonly string[]; readonly wrong: readonly string[]; readonly said: string }
+
+
+/** The steps that the guide tells of, in its order. */
+export const STEPS = ['find', 'part', 'only', 'join', 'without', 'grow', 'shrink', 'rim', 'color', 'light', 'ground', 'away', 'write', 'print', 'reword', 'turn', 'fit', 'change', 'own', 'save', 'say'] as const satisfies readonly (keyof Line<unknown>)[];
+/** Planned and built, with the shape that is agreed; into `Line` and the guide when they hold on several unlike photos. Until then no model is told of them. */
+export interface Trial<L> {
+  /** Alone on a picture of a given size, as large as looks even beside the others of a set, and on the line that all stand on. `margin` and `line`: shares. (libfit) */
+  stand(how?: { readonly size?: Size; readonly ground?: string; readonly margin?: number; readonly on?: 'floor' | 'wall'; readonly line?: number }): L;
+  /** In the light and tint, and after `find` on the ground, of another photo, which leads and stays as it is; the thing keeps its colors. (libmatch) */
+  like(other: string | Picture | L, how?: { readonly light?: boolean | number; readonly color?: boolean | number; readonly ground?: boolean; readonly shadow?: boolean | number }): L;
+  /** A slanted face, 4 corners, or a round one, 6 points, laid flat in even light, worked on, and put back; places in it are still those of the photo. (libmatch) */
+  laidFlat(place: Where<L>, work: (front: Given<L>, at: (place: Place) => unknown) => unknown, how?: { readonly keep?: Keep<L>; readonly light?: boolean }): L;
+  /** With another surface. (libmatch) */
+  color(color: string | ColorRule, how?: { readonly keep?: Keep<L>; readonly finish?: FinishOf }): L;
+}
+export interface TrialNames<L> {
+  /** Several things as one picture, a line like others. `gap`: a share of the shorter side. (libfit) */
+  readonly together: (things: readonly (Named<L> | Picture)[], how?: { readonly size?: Size; readonly ground?: string; readonly gap?: number; readonly tall?: readonly (number | string | null)[] | 'alike'; readonly labels?: readonly (string | number)[]; readonly on?: 'floor' | 'wall' }) => L;
+}
+export const TRIAL = ['stand', 'together', 'like', 'laidFlat', 'finish'] as const;
+
+type Step = keyof Omit<Line<unknown> & Trial<unknown>, 'then' | 'mask' | 'sure' | 'parts'>;
+/** Of each call: how many values it takes, its options, and how it is written. All others are refused (lineGiven.ts). */
+export interface Takes { readonly most: number; readonly how?: readonly string[]; /** Taken, and not named to anybody. */ readonly trial?: readonly string[]; readonly like: string }
+const options = <T>() => (...all: readonly (keyof T & string)[]): readonly string[] => all;
+type Keeps = { readonly keep: unknown };
+export const TAKES: Readonly<Record<Step, Takes>> = {
+  find: { most: 2, like: "photo.find('the jar with its lid', [130, 90, 480, 420])" }, part: { most: 2, like: "photo.part('#e2702a', [130, 90, 480, 420])" },
+  only: { most: 2, how: ['soft'], like: 'photo.only([130, 90, 480, 420], {soft: 20})' }, join: { most: 1, like: 'found[2].join([130, 90, 480, 420])' }, without: { most: 1, like: 'photo.without(found[2])' },
+  grow: { most: 1, like: 'found[2].grow(1)' }, shrink: { most: 1, like: 'found[2].shrink(1)' }, rim: { most: 1, like: 'found[2].rim()' },
+  color: { most: 2, how: options<Keeps & { all: unknown }>()('keep', 'all'), trial: ['finish'], like: "found[2].color('#2f6b46', {keep: found[1]})" },
+  light: { most: 1, how: ['white'], like: 'photo.light(0.4), or photo.light({white: place}); what stays as it is: photo.without(found[2]).light(0.4)' },
+  ground: { most: 2, how: options<GroundHow>()('size', 'on', 'shadow', 'fills', 'at'), like: "found[2].ground('#ffffff', {size: [1200, 1200]})" },
+  away: { most: 2, how: options<Keeps>()('keep'), like: 'photo.away([[120, 402], [240, 380], [246, 392]], {keep: found[1]})' },
+  write: { most: 2, how: options<WriteHow<unknown>>()('keep', 'as', 'at', 'was', 'color', 'shape', 'size'), like: "photo.write(['Spring Sale', 'Until Sunday'], {keep: found[1], at: 'top right'})" },
+  print: { most: 3, how: options<PrintHow<unknown>>()('on', 'size', 'at', 'keep'), like: "photo.print('logo.png', corners, {on: 'cloth', size: 'small'})" },
+  reword: { most: 3, like: "photo.reword([190, 220, 420, 260], 'Amber Vanilla', 'Honey Oat')" }, turn: { most: 2, how: ['level'], like: 'photo.turn(-3, {level: true})' },
+  fit: { most: 3, how: options<FitHow<unknown>>()('keep', 'at', 'margin', 'weight'), like: "photo.fit('4:5', {keep: [130, 90, 480, 420]})" },
+  change: { most: 1, like: 'photo.change((r, g, b, a, x, y) => [r, g, b, a])' }, own: { most: 1, like: 'photo.own((picture, mask) => picture)' },
+  save: { most: Infinity, like: "photo.light(0.4).save('mug.jpg')" }, say: { most: 1, like: "photo.light(0.4).say('Das Foto ist jetzt heller.')" },
+  stand: { most: 1, how: ['size', 'ground', 'margin', 'on', 'line'], like: "found[2].stand({size: [1600, 1600], ground: '#ffffff'})" }, like: { most: 2, how: ['light', 'color', 'ground', 'shadow'], like: "found[2].like('other.jpg', {shadow: 0.5})" },
+  laidFlat: { most: 3, how: ['keep', 'light'], like: 'photo.laidFlat(corners, (front) => front.away(place))' },
+};
+export type { Circle, ColorRule, Outline, Place, Share };
