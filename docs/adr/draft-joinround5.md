@@ -21,6 +21,10 @@ Status: draft. No number: the leader gives it one. It goes on from 2246, the rec
 - **A label on a thing is another stuff, too, though nobody named it** (`kit/paleStuff.ts`). A JPEG spreads the color of a pink collar over the white label in it. Taken for a gleam, the label
   was lifted toward white in blocks, and its letters were gone. A gleam with so little of the thing's color would be nearly white; what is darker, sharp at its edge and lighter than the thing
   keeps its light. Below a share of 0.12 of its color a pixel is none of the thing's: a wall seen through a collar stays gray. With a finish the white of a gleam still changes.
+- **What the finder sees in a box counts only where it is sure** (`askRoad/tracedMark.ts`, `clearAway.ts`). Cleanaway lets it say what in a box goes and keeps the rest as a neighbor. With one
+  thing alone in its box that is right: 54 boxes and 36 outlines on grounds with a known truth, 50 clearly better than in C3, 3 worse, and 13 done that C3 refused. With several things, glass, or a thing
+  that runs into the edge of the box it was wrong: one of three beans stayed, half a bottle too, a pad was bitten. There a box now goes as it was drawn, filled as in C3 and refused as in C3. On
+  27 photos not used before, 27 of 40 places come out as in C3, 6 look better and none worse, and one is refused that C3 smeared.
 - **A photo only a little too large for a view at the desk is shown in its own size** (up to 1,250 px, if a model takes it whole). Made smaller by a tenth, places were read off the view and not
   off the ruler, and all of them were wrong by a tenth. What is read off a view all the same is put right by `found.ts`.
 - **The card of a set names about 0.80 dollars for 20 photos and never more than 2**, though the trials cost 0.30 to 0.55. More than the upper limit is never spent: the photos that are left are

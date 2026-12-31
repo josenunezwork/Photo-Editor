@@ -87,6 +87,13 @@ it('takes only the thing out of a box: the ground in it stays as it is, and so d
   expect([at(done.made, 120, 80), exact(done.made, 88, 48), exact(done.made, 146, 80)]).toEqual([GROUND, exact(photo(), 88, 48), [190, 30, 30]]);
 });
 
+it('goes by the box as it was drawn where the finder is unsure of the thing in it, or sees one that runs into the edge of the box', async () => {
+  // Ground in the box stays as it is only where the thing in it is told clearly.
+  const isLeft = async (place: number[], cutout: ToolPorts['cutout']): Promise<boolean> => { const done = await clear({ places: [place] }, { cutout }); if (!done.ok) throw new Error(done.say); expect(at(done.made, 120, 80)).toEqual(GROUND); return exact(done.made, 110, 49).join() === exact(photo(), 110, 49).join(); };
+  const blue = sees((r, b) => b > r), glass: ToolPorts['cutout'] = async (...of) => { const cover = await blue(...of); return cover && cover.map((one) => one * 0.8); };
+  expect([await isLeft([84, 44, 152, 116], blue), await isLeft([84, 44, 152, 116], glass), await isLeft([104, 44, 152, 116], blue)]).toEqual([true, false, false]);
+});
+
 it('takes the end of a thing along that runs out of its outline', async () => {
   const now = photo();
   for (let y = 24; y < 60; y += 1) for (let x = 117; x < 123; x += 1) now.data.set([...THING, 255], (y * WIDE + x) * 4);
