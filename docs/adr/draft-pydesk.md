@@ -9,7 +9,7 @@ Off: no part of the app starts it, and no command offers it.
 - The desktop side may start one Python process for a request (`desktop/scripts/pydesk/`, `desktop/python/kernel.py`). It runs text that a model wrote, a cell at a time, and names stay from cell to cell.
 - The process is inside a lock of macOS (`desktop/python/lock.sb`) that refuses all that it does not name. It may read its own libraries, the fonts and libraries of the system, and the folder of
   the request; it may write in `work` inside that folder and nowhere else.
-- A cell may ask the app for two things, `find` and `cutout`. They are the cut-out tools that Ask has already, on this Mac. What they gave is kept on disk under a print of the pixels, the values
+- A cell may ask the app for two things, `find` and `cutout`. They are the cut-out tools that Ask has already, on this Mac (`desktop/scripts/askHarness/pyDeskTools.ts`). What they gave is kept on disk under a print of the pixels, the values
   and the tools, and the same call is not worked out twice.
 - A cell that runs over its time or memory is ended from outside. A new process then runs the earlier cells again, with their costly calls out of the store.
 

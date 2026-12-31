@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import type { DeskTools } from './deskTools';
+import type { DeskTools } from './deskToolsPort';
 import { DESK_ENV } from './lockedPython';
 import { openPyDesk, type PyDesk, type PyDeskAsk } from './pyDesk';
 
@@ -116,6 +116,12 @@ print(sorted(os.environ), 'the key' in str(os.environ))`);
     const one = await desk(), kept = async (code: string): Promise<boolean[]> => (await one.run(code)).calls.map(({ isKept }) => isKept);
     expect(await kept(`${PICTURE}\ncg.cutout(img); cg.cutout(img.copy()); cg.cutout(img, box=(0, 0, 9, 9)); cg.find(img)`)).toEqual([false, true, false, false]);
     expect(await kept('img[0, 0, 0] = 1\ncg.cutout(img)')).toEqual([false]);
+  });
+
+  it('keeps no answer that was made without a tool', async () => {
+    const one = await desk({ tools: { ...counting, find: () => { made.push('find'); return Promise.resolve({ value: { things: [] }, masks: [], isPassing: true }); } } });
+    await one.run(`${PICTURE}\ncg.find(img); cg.find(img)`);
+    expect(made).toEqual(['find', 'find']);
   });
 
   it('keeps nothing under a print that is not that of the pixels', async () => {

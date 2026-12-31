@@ -128,13 +128,14 @@ does not carry the bundle yet.
 
 ## The Python desk (no door yet)
 
-`scripts/pydesk/` runs cells of Python for a request in one locked process, with `python/cg/` as the only package of our own; nothing in the app starts it. macOS only.
+`scripts/pydesk/` runs cells of Python for a request in one locked process, with `python/cg/` as the only package of our own.
+`scripts/askHarness/pyDeskTools.ts` gives it the cut-out tools. Nothing in the app starts it. macOS only.
 
 ```sh
 desktop/python/setup.sh                                   # needs uv and Python 3.12; pinned packages from PyPI into .tmp/pydesk/env
 npx vitest run --root desktop scripts/pydesk/pyDesk.test.ts
 .tmp/pydesk/env/bin/python -B -m unittest discover -s desktop/python
-npx vite-node desktop/scripts/pydesk/tryOnSample.ts       # the real cut-out on a sample photo, and the times
+npx vite-node desktop/scripts/askHarness/pyDeskOnSample.ts # the real cut-out on a sample photo, and the times
 ```
 
 ## Native segmentation models

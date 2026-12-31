@@ -7,11 +7,9 @@ import { constants } from 'node:fs';
 import { copyFile, mkdir, open, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
-import type { Pixels } from '@/lib/automation/askChain/types';
-import { isRecord } from '@/lib/guards';
-
-import { callDigest, deskStore, pictureDigest, type DeskAnswer } from './deskStore';
-import { toldFailure, type DeskTools, type Place } from './deskTools';
+import { callDigest, deskStore, pictureDigest } from './deskStore';
+import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type Place } from './deskToolsPort';
+import { isRecord } from './frames';
 import { startKernel, type CellEnd, type CellLimits, type Kernel, type KernelAnswer, type KernelCall, type Stopped } from './kernelProcess';
 
 export interface DeskRecord {
@@ -126,13 +124,13 @@ export async function openPyDesk({ env, folder, limits: own, photos = [], store:
       const [bytes] = await call.pixels();
       // A cell's word for a picture is not taken: an answer kept under the print of another photo would be given out for that one.
       if (!bytes || bytes.length !== width * height * 4 || pictureDigest(width, height, bytes) !== print) throw new Error('The pixels are not those of the print.');
-      const photo: Pixels = { width, height, data: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.length) };
+      const photo: DeskPicture = { width, height, data: new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.length) };
       const made = await inTime((signal) => tools[tool](photo, args, signal), stop);
       if (made.masks.some(({ length }) => length !== width * height)) throw new Error('A mask is not as large as its picture.');
-      await store.keep(key, made);
+      if (!made.isPassing) await store.keep(key, made);
       tell(false);
       return answered(made);
-    } catch (error) { tell(false, error instanceof Error ? error.message : String(error)); return { ok: false, why: toldFailure(error) }; }
+    } catch (error) { tell(false, error instanceof Error ? error.message : String(error)); return { ok: false, why: error instanceof ToldFailure ? error.message : 'The tool failed.' }; }
   };
 
   let kernel: Kernel | null = null;

@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { deflate, inflate } from 'node:zlib';
 
-import { isRecord } from '@/lib/guards';
+import type { DeskAnswer } from './deskToolsPort';
+import { isRecord } from './frames';
 
-export interface DeskAnswer { /** Plain values, as JSON has them. */ readonly value: Readonly<Record<string, unknown>>; /** One byte a pixel, each as large as the picture. */ readonly masks: readonly Uint8Array[] }
 export interface DeskStore { readonly read: (print: string) => Promise<DeskAnswer | null>; readonly keep: (print: string, answer: DeskAnswer) => Promise<void> }
 
 const pack = promisify<Uint8Array, { level: number }, Buffer>(deflate), unpack = promisify<Uint8Array, { maxOutputLength: number }, Buffer>(inflate);

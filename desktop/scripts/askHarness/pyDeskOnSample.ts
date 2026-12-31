@@ -1,15 +1,16 @@
 /**
  * The desk with the real tools on one of the app's sample photos, and what it takes: one line of JSON.
- *   npx vite-node desktop/scripts/pydesk/tryOnSample.ts -- [--env <Python environment>] [--keep <folder>]
+ *   npx vite-node desktop/scripts/askHarness/pyDeskOnSample.ts -- [--env <Python environment>] [--keep <folder>]
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { deskTools, type DeskTools } from './deskTools';
-import { startKernel } from './kernelProcess';
-import { openPyDesk } from './pyDesk';
+import type { DeskTools } from '../pydesk/deskToolsPort';
+import { startKernel } from '../pydesk/kernelProcess';
+import { openPyDesk } from '../pydesk/pyDesk';
+import { deskTools } from './pyDeskTools';
 
 const SAMPLE = resolve(import.meta.dirname, '../../../src/ui/hub/samples/sample-product-mug.jpg');
 const { values: { env, keep } } = parseArgs({ args: process.argv.slice(process.argv.indexOf('--') + 1 || 2), options: { env: { type: 'string' }, keep: { type: 'string' } } });

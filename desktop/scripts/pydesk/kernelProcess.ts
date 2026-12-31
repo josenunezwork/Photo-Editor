@@ -1,9 +1,7 @@
 /** The desk's Python as a process of its own: started in the lock, given cells, and ended from outside when a cell runs over its time or memory. */
 import { execFile, spawn } from 'node:child_process';
 
-import { isRecord } from '@/lib/guards';
-
-import { messageReader, writtenMessage, type Block, type Message } from './frames';
+import { isRecord, messageReader, writtenMessage, type Block, type Message } from './frames';
 import { lockedPython } from './lockedPython';
 
 export interface CellLimits { /** Of the cell's own work: while the app works for it the clock stands still. */ readonly ms: number; readonly mb: number }

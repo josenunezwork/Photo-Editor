@@ -1,8 +1,7 @@
 /** Messages of the desk's Python: one line of JSON, and after it as many raw bytes as its `bytes` says. What comes up is a cell's word, so each size is held to a limit before room is made for it. */
-import { isRecord } from '@/lib/guards';
-
 export type Message = Readonly<Record<string, unknown>> & { readonly is: string };
 export type Block = Buffer<ArrayBuffer>;
+export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** In bytes: one line, and all that follows it. */
 const MOST_LINE = 4_000_000, MOST_AFTER = 1_000_000_000, MOST_BLOCKS = 16;

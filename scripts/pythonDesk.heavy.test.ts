@@ -11,7 +11,7 @@ import { expect, it } from 'vitest';
 
 /** A change of any of these chooses this test (`scripts/test-heavy.mjs`). */
 const DESK = [
-  'desktop/scripts/pydesk/tryOnSample.ts', 'desktop/scripts/pydesk/pyDesk.ts', 'desktop/scripts/pydesk/deskTools.ts', 'desktop/scripts/pydesk/deskStore.ts', 'desktop/scripts/pydesk/kernelProcess.ts', 'desktop/scripts/pydesk/frames.ts',
+  'desktop/scripts/askHarness/pyDeskOnSample.ts', 'desktop/scripts/pydesk/pyDesk.ts', 'desktop/scripts/askHarness/pyDeskTools.ts', 'desktop/scripts/pydesk/deskStore.ts', 'desktop/scripts/pydesk/kernelProcess.ts', 'desktop/scripts/pydesk/frames.ts',
   'desktop/python/kernel.py', 'desktop/python/cg/seeing.py', 'desktop/python/lock.sb',
 ];
 const isReady = process.platform === 'darwin' && existsSync('.tmp/pydesk/env/bin/python') && existsSync(join(homedir(), '.cache/gimpshop/models/isnet-general-use-1024-f32.tflite'));
