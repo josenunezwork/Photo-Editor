@@ -13,7 +13,7 @@ const looked = (says: Record<string, unknown> = {}): string => JSON.stringify({ 
 async function asksForAnOutline(is: 'part' | 'more'): Promise<boolean> {
   const photo = blank(200, 200), pixels = blank(120, 100), paint = vi.fn(() => Promise.resolve({ patch: blank(1, 1), usd: 0.06 }));
   photo.data.fill(255); pixels.data.fill(255);
-  const free = { ok: true, use: 'look', say: ['x'], thing: 'drum', left: 0, top: 50, pixels, report: { cutOff: ['left'], unsureInside: 0, foot: null, box: { left: 0, top: 50, right: 120, bottom: 150 } } };
+  const free = { ok: true, use: 'look', say: ['x'], thing: 'drum', left: 0, top: 50, pixels, report: { rim: { bitten: 0 }, cutOff: ['left'], unsureInside: 0, foot: null, box: { left: 0, top: 50, right: 120, bottom: 150 } } };
   const ports = { cutout: vi.fn(), cut: () => Promise.resolve(free), paint, ask: () => Promise.resolve({ usd: 0, text: looked({ is, use: 'bad', missing: 'y' }) }) } as unknown as ToolPorts;
   await cutOut({ photo, words: 'the drum', box: { left: 0, top: 40, right: 140, bottom: 160 } }, ports, new AbortController().signal);
   return paint.mock.calls.length > 0;
@@ -37,7 +37,7 @@ it('fills what is half there in a solid thing before it is looked at part by par
   const inside = (50 * 120 + 60) * 4 + 3; pixels.data[inside] = 210;
   // A speck of its print that was taken for ground, and what is half there beside it.
   const speck = (30 * 120 + 60) * 4 + 3; pixels.data[speck] = 0; pixels.data[speck + 8] = 120;
-  const free = { ok: true, use: 'look', say: ['x'], thing: 'soap', left: 40, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
+  const free = { ok: true, use: 'look', say: ['x'], thing: 'soap', left: 40, top: 50, pixels, report: { rim: { bitten: 0 }, cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
   const run = (use: string) => cutOut({ photo, words: 'the soap', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), paint, ask: ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: page === FIT_PAGE ? looked({ use, missing: 'a corner' }) : JSON.stringify({ inside: 'soap', is: true, see: 'y', whole: true, only: true, solid: true }) }) } as unknown as ToolPorts, new AbortController().signal);
   const good = await run('good');
   expect([...[inside, speck, speck + 8].map((at) => good.ok && good.made.pixels.data[at]), paint.mock.calls.length]).toEqual([255, 255, 255, 0]);
@@ -51,7 +51,7 @@ it('fills pale print close behind a hard edge, and leaves a soft edge soft', asy
   // Its right edge is soft over eight pixels; its print is half clear six pixels behind the hard top edge.
   for (let y = 0; y < 400; y += 1) for (let x = 892; x < 900; x += 1) pixels.data[at(x, y)] = 30 * (900 - x);
   for (let x = 300; x < 312; x += 1) pixels.data[at(x, 6)] = 150;
-  const free = { ok: true, use: 'look', say: ['x'], thing: 'purse', left: 50, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 50, top: 50, right: 950, bottom: 450 } } };
+  const free = { ok: true, use: 'look', say: ['x'], thing: 'purse', left: 50, top: 50, pixels, report: { rim: { bitten: 0 }, cutOff: [], unsureInside: 0, foot: null, box: { left: 50, top: 50, right: 950, bottom: 450 } } };
   const got = await cutOut({ photo, words: 'the purse', box: { left: 40, top: 40, right: 960, bottom: 460 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), ask: () => Promise.resolve({ usd: 0, text: looked() }) } as unknown as ToolPorts, new AbortController().signal);
   expect([at(305, 6), at(894, 200)].map((one) => got.ok && got.made.pixels.data[one])).toEqual([255, 180]);
 });
@@ -70,7 +70,7 @@ it.each([
 it('buys an outline of all that the free look saw, also where the box that was asked for ends inside of the thing', async () => {
   const photo = blank(1000, 1000), pixels = blank(400, 800), seen: number[] = [];
   photo.data.fill(255); pixels.data.fill(255);
-  const free = { ok: true, use: 'no', say: ['x'], thing: 'case', left: 300, top: 100, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 300, top: 100, right: 700, bottom: 900 } } };
+  const free = { ok: true, use: 'no', say: ['x'], thing: 'case', left: 300, top: 100, pixels, report: { rim: { bitten: 0 }, cutOff: [], unsureInside: 0, foot: null, box: { left: 300, top: 100, right: 700, bottom: 900 } } };
   const paint = vi.fn(({ part }: { part: { width: number; height: number } }) => { seen.push(part.height / part.width); return Promise.reject(new Error('enough')); });
   const buy = (bottom: number) => cutOut({ photo, words: 'the case', box: { left: 300, top: 100, right: 700, bottom } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), paint, ask: vi.fn() } as unknown as ToolPorts, new AbortController().signal).catch(() => null);
   await buy(500); await buy(880);
@@ -126,7 +126,7 @@ it('does pay for a thing that lies elsewhere in the photo', async () => {
 it('refuses a free cut of another thing, also where its look calls it good, and one nobody could judge', async () => {
   const photo = blank(200, 200), pixels = blank(120, 100);
   photo.data.fill(255); pixels.data.fill(255);
-  const free = { ok: true, use: 'look', say: ['x'], thing: 'drum', left: 40, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
+  const free = { ok: true, use: 'look', say: ['x'], thing: 'drum', left: 40, top: 50, pixels, report: { rim: { bitten: 0 }, cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
   const made = async (text: string): Promise<boolean> => (await cutOut({ photo, words: 'the drum', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), ask: () => Promise.resolve({ usd: 0, text }) } as unknown as ToolPorts, new AbortController().signal)).ok;
   expect([await made(looked()), await made(looked({ is: 'other' })), await made(looked({ is: 'more', use: 'bad' })), await made('I cannot tell')]).toEqual([true, false, false, false]);
 });
@@ -137,7 +137,7 @@ it('uses a cut with a gnawed edge that every look passed, and tells the person w
   for (let y = 100; y < 300; y += 1) for (let x = 100; x < 400; x += 1) photo.data.set([40, 60, 120], (y * 500 + x) * 4);
   const told = async (isGnawed: boolean) => {
     for (let p = 0; p < 300 * 200; p += 1) pixels.data[p * 4 + 3] = isGnawed && Math.floor(p / 300) > 184 + 9 * Math.sin(p % 300 / 5) ? 0 : 255;
-    const free = { ok: true, use: 'yes', say: [], thing: 'card', left: 100, top: 100, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 100, top: 100, right: 400, bottom: 300 } } };
+    const free = { ok: true, use: 'yes', say: [], thing: 'card', left: 100, top: 100, pixels, report: { rim: { bitten: 0 }, cutOff: [], unsureInside: 0, foot: null, box: { left: 100, top: 100, right: 400, bottom: 300 } } };
     const got = await cutOut({ photo, words: 'the card', box: { left: 80, top: 80, right: 420, bottom: 320 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), ask: () => Promise.resolve({ usd: 0, text: looked() }) } as unknown as ToolPorts, new AbortController().signal);
     return got.ok && got.doubt;
   };
@@ -149,7 +149,7 @@ function block(cutOf: (way: 'far' | 'close') => { left: number; width: number },
   const photo = blank(300, 200), cutout = vi.fn();
   photo.data.fill(255);
   for (let y = 40; y < 160; y += 1) for (let x = 100; x < 180; x += 1) photo.data.set([40, 40, 50], (y * 300 + x) * 4);
-  const cut = vi.fn(({ isClose }: { isClose?: boolean }) => { const { left, width } = cutOf(isClose ? 'close' : 'far'), pixels = blank(width, 120); pixels.data.fill(255); return Promise.resolve({ ok: true, use: 'look', say: ['x'], thing: 'block', left, top: 40, pixels, report: { doubt: 0.2, cutOff: [], foot: null, box: { left, top: 40, right: left + width, bottom: 160 } } }); });
+  const cut = vi.fn(({ isClose }: { isClose?: boolean }) => { const { left, width } = cutOf(isClose ? 'close' : 'far'), pixels = blank(width, 120); pixels.data.fill(255); return Promise.resolve({ ok: true, use: 'look', say: ['x'], thing: 'block', left, top: 40, pixels, report: { rim: { bitten: 0 }, doubt: 0.2, cutOff: [], foot: null, box: { left, top: 40, right: left + width, bottom: 160 } } }); });
   /** The outline is drawn on the second picture; how wide the thing is tells the third: what is not magenta. */
   const ask = vi.fn(({ pictures }: { pictures: readonly { width: number; height: number; data: Uint8ClampedArray }[] }) => { const { data, height, width } = pictures[2]!, row = Math.floor(height / 2) * width; let wide = 0; for (let x = 0; x < width; x += 1) if (data[(row + x) * 4 + 1]! > 20) wide += 1; return Promise.resolve({ usd: 0.001, text: says(wide) }); });
   return { cut, ask, cutIt: (also: Record<string, unknown> = {}) => cutOut({ photo, words: 'the block', box: { left: 90, top: 30, right: 200, bottom: 170 }, wish: 'The block on white.', ...also }, { cutout, cut, ask, isSharp: () => Promise.resolve(true), ...more } as unknown as ToolPorts, new AbortController().signal) };
@@ -193,11 +193,21 @@ it('cuts another way only where the look has something against what is seen, kee
   expect(await comesTo((wide) => looked(wide > 84 ? {} : { use: 'bad', is: 'part', missing: 'its left side' }))).toEqual([false, 92, 2, 2]);
 });
 
+it('lets no cut through that is measured to leave a piece behind, whatever a look says of it', async () => {
+  const comesTo = async (bitten: number): Promise<boolean> => { const one = block(() => ({ left: 100, width: 80 }), () => looked()), free = await one.cut({}); one.cut.mockImplementation(() => Promise.resolve({ ...free, report: { ...free.report, rim: { bitten } } })); return (await one.cutIt()).ok; };
+  expect([await comesTo(0.036), await comesTo(0.12)]).toEqual([true, false]);
+});
+
+it('says that a cut is measured as good only when little speaks against it, and not of one that was found by its colors alone', async () => {
+  const comesTo = async (more: Record<string, unknown>): Promise<unknown> => { const one = block(() => ({ left: 100, width: 80 }), () => looked()), free = await one.cut({}); one.cut.mockImplementation(() => Promise.resolve({ ...free, report: { ...free.report, ...more } })); const got = await one.cutIt({ isEarly: true }); return got.ok && got.isClean; };
+  expect([await comesTo({ by: 'finder' }), await comesTo({ by: 'finder', doubt: 0.4 }), await comesTo({ by: 'colors' })]).toEqual([true, undefined, undefined]);
+});
+
 it('fills a hole where the look saw one, and asks about that once more', async () => {
   const photo = blank(200, 200), pixels = blank(120, 100), answers = [looked({ use: 'bad', missing: 'a hole in its label' }), looked()], ask = vi.fn(() => Promise.resolve({ usd: 0, text: answers.shift() ?? '' }));
   photo.data.fill(255); pixels.data.fill(255);
   for (let y = 40; y < 60; y += 1) for (let x = 50; x < 70; x += 1) pixels.data[(y * 120 + x) * 4 + 3] = 0;
-  const free = { ok: true, use: 'look', say: ['x'], thing: 'soap', left: 40, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
+  const free = { ok: true, use: 'look', say: ['x'], thing: 'soap', left: 40, top: 50, pixels, report: { rim: { bitten: 0 }, cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
   const got = await cutOut({ photo, words: 'the soap', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), ask } as unknown as ToolPorts, new AbortController().signal);
   expect([ask.mock.calls.length, got.ok && got.made.pixels.data[(50 * 120 + 60) * 4 + 3]]).toEqual([2, 255]);
 });
@@ -205,7 +215,7 @@ it('fills a hole where the look saw one, and asks about that once more', async (
 it('asks the other finder only where the cut of the first one is refused, and before anything is paid', async () => {
   const photo = blank(200, 200), pixels = blank(120, 100), first = vi.fn(), other = vi.fn(), paint = vi.fn();
   photo.data.fill(255); pixels.data.fill(255);
-  const made = { ok: true, use: 'yes', say: [], thing: 'drum', left: 40, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
+  const made = { ok: true, use: 'yes', say: [], thing: 'drum', left: 40, top: 50, pixels, report: { rim: { bitten: 0 }, cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
   const asked = async (good: unknown) => {
     const by: unknown[] = [], cut = ({ find }: { find: unknown }) => { by.push(find); return Promise.resolve(find === good ? made : { ok: false, say: 'x' }); };
     const got = await cutOut({ photo, words: 'the drum', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: first, cutoutElse: other, cut, paint, ask: () => Promise.resolve({ usd: 0, text: looked() }) } as unknown as ToolPorts, new AbortController().signal);
@@ -216,7 +226,7 @@ it('asks the other finder only where the cut of the first one is refused, and be
 
 it('takes what the other finder drew for a missing part only when it is the same thing', async () => {
   const photo = blank(300, 200), first = vi.fn(), other = vi.fn(); photo.data.fill(255);
-  const jar = (left: number) => { const pixels = blank(80, 120); pixels.data.fill(255); return { ok: true, use: 'look', say: ['x'], thing: 'jar', left, top: 40, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left, top: 40, right: left + 80, bottom: 160 } } }; };
+  const jar = (left: number) => { const pixels = blank(80, 120); pixels.data.fill(255); return { ok: true, use: 'look', say: ['x'], thing: 'jar', left, top: 40, pixels, report: { rim: { bitten: 0 }, cutOff: [], unsureInside: 0, foot: null, box: { left, top: 40, right: left + 80, bottom: 160 } } }; };
   const told = async (left: number, second: string) => {
     let which = 0;
     const ask = () => Promise.resolve({ usd: 0, text: looked({ missing: 'a bite at the top', use: 'bad', is: (which += 1) === 1 ? 'it' : second }) });
