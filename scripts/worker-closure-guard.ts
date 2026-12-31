@@ -127,16 +127,20 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-30: new; Ask measures a finished picture for its last look here, away from the window (37.4 kB measured).
   // 2026-12-30: raised from 41 kB; the clearing it mends leftovers with gives soft shadows their light back, and a layered file is read in one line (44.03 kB measured, all lanes together).
   // 2026-12-30: raised from 45 kB, decided by the lead; it finds the thing in a box as the clearing does, and the fine check measures here (47.20 kB measured).
-  'worker-lazy/overLook.worker': 48 * KB,
+  // 2026-12-30: raised from 48 kB, decided by the lead; a cut works only where its rim is, two to five times faster with the same bytes (49.08 kB measured).
+  'worker-lazy/overLook.worker': 50 * KB,
   // 2026-12-29: new; Ask cuts a thing out of a photo or of every photo of a set here, away from the window (38.85 kB measured).
   'worker-lazy/cover.worker': 2 * KB,
   // 2026-12-30: raised from 42 kB; the outline of a large photo is worked out in half the time, with the same bytes (43.75 kB measured).
-  'worker-lazy/cutOut.worker': 45 * KB,
+  // 2026-12-30: raised from 45 kB, decided by the lead; a cut works only where its rim is, two to five times faster with the same bytes (51.85 kB measured).
+  'worker-lazy/cutOut.worker': 53 * KB,
   // 2026-12-29: new; Ask cuts out and measures the photos of a set here, several at once (83.67 kB measured). It loads with the first set, never at the start.
   // 2026-12-30: raised from 87 kB; the same quicker outline is in here, too (88.19 kB measured).
-  'worker-lazy/knowCut.worker': 90 * KB,
+  // 2026-12-30: raised from 90 kB, decided by the lead; a cut works only where its rim is, two to five times faster with the same bytes (96.13 kB measured).
+  'worker-lazy/knowCut.worker': 98 * KB,
   // 2026-12-30: new; the cut along a plain ground, which few photos of a set need.
-  'worker-lazy/plainCut.worker': 4 * KB,
+  // 2026-12-30: raised from 4 kB, decided by the lead; a cut works only where its rim is, two to five times faster with the same bytes (4.04 kB measured).
+  'worker-lazy/plainCut.worker': 4.5 * KB,
   'worker-lazy/detailUpscale.worker': 8 * KB,
   // 2026-12-25: raised from 21 kB; telling scan dust from stars, lamps and freckles, and following hairs, adds 3.4 kB.
   'worker-lazy/findSpecks.worker': 25 * KB,
@@ -179,7 +183,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-27: 25 kB for a day, back to 24 kB; Move a Thing compares two looks of the finder and closes its holes here (23.62 kB measured on the joined build).
   // 2026-12-27: raised from 24 kB; Move a Thing takes a photo with even ground apart into ground, shade and thing here (7.7 kB more by esbuild gzip-9).
   // 2026-12-27: raised from 33 kB; a moved thing keeps its loose hair and its soft shadow (39.23 kB measured on the joined build). It loads with the first such move, never at the start.
-  'worker-lazy/otherPhoto.worker': 41 * KB,
+  // 2026-12-30: raised from 41 kB, decided by the lead; a cut works only where its rim is, two to five times faster with the same bytes (43.88 kB measured).
+  'worker-lazy/otherPhoto.worker': 45 * KB,
   'worker-lazy/openRasterLooksDifferent.worker': 5 * KB,
   'worker-lazy/panorama.worker': 35 * KB,
   // 2026-12-25: dedicated worker for light-repair, local-contrast and surface-blur filters (~17.57 kB esbuild gzip-9).

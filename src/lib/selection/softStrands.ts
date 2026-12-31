@@ -55,41 +55,123 @@ const EVEN = /* @__PURE__ */ LINEAR.map((v) => v ** 0.8);
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 const ramp = (v: number, from: number, to: number) => clamp((v - from) / (to - from));
 
+/** `Math.hypot(a, b, c) < limit`, which is slow, asked only where its last digits count. */
+function isShorter(a: number, b: number, c: number, limit: number): boolean {
+  const long = Math.sqrt(a * a + b * b + c * c);
+  return Math.abs(long - limit) > 1e-9 * (long + 1) ? long < limit : Math.hypot(a, b, c) < limit;
+}
+
+/** The squares, so many pixels a side, in which a mask is read: most of a large one holds the same number all over. */
+export const CALM_SIDE = 32;
+
+/** Per square 1 where all of the mask is 0, 2 where all of it is 255, 0 where it is mixed. */
+export function wholeSquares(mask: Uint8Array, w: number, h: number): Uint8Array {
+  const across = Math.ceil(w / CALM_SIDE), down = Math.ceil(h / CALM_SIDE), out = new Uint8Array(across * down), bytes = new DataView(mask.buffer, mask.byteOffset, mask.length);
+  for (let cy = 0; cy < down; cy += 1) for (let cx = 0; cx < across; cx += 1) {
+    const x0 = cx * CALM_SIDE, x1 = Math.min(w, x0 + CALM_SIDE), y1 = Math.min(h, (cy + 1) * CALM_SIDE), value = mask[cy * CALM_SIDE * w + x0]!;
+    if (value !== 0 && value !== 255) continue;
+    const four = value === 0 ? 0 : -1;
+    let isWhole = true;
+    for (let y = cy * CALM_SIDE; y < y1 && isWhole; y += 1) {
+      let i = y * w + x0; const end = y * w + x1;
+      while (i + 4 <= end && bytes.getInt32(i) === four) i += 4;
+      while (i < end && mask[i] === value) i += 1;
+      isWhole = i === end;
+    }
+    if (isWhole) out[cy * across + cx] = value === 0 ? 1 : 2;
+  }
+  return out;
+}
+
+/** The same squares, but only those with none of another kind beside them: up to a square's side round them nothing changes. */
+export function calmSquares(whole: Uint8Array, w: number, h: number): Uint8Array {
+  const across = Math.ceil(w / CALM_SIDE), down = Math.ceil(h / CALM_SIDE), out = whole.slice();
+  for (let cy = 0, c = 0; cy < down; cy += 1) for (let cx = 0; cx < across; cx += 1, c += 1) {
+    if (!whole[c]) continue;
+    for (let y = Math.max(0, cy - 1); y <= Math.min(down - 1, cy + 1); y += 1) for (let x = Math.max(0, cx - 1); x <= Math.min(across - 1, cx + 1); x += 1) if (whole[y * across + x] !== whole[c]) out[c] = 0;
+  }
+  return out;
+}
+
+/** Row by row, the pieces of each row that lie in squares not marked in `leave`. */
+function eachIn(leave: Uint8Array, w: number, h: number, take: (from: number, end: number, y: number) => void): void {
+  const across = Math.ceil(w / CALM_SIDE);
+  for (let y = 0; y < h; y += 1) for (let cx = 0, row = Math.floor(y / CALM_SIDE) * across; cx < across; cx += 1) if (!leave[row + cx]) take(y * w + cx * CALM_SIDE, Math.min((y + 1) * w, y * w + (cx + 1) * CALM_SIDE), y);
+}
+
+/** The squares whose pixels all lie more than so many steps from the next pixel of the other kind: `inner` for what is wholly covered, `outer` for what is wholly clear. */
+function farSquares(whole: Uint8Array, w: number, h: number, inner: number, outer: number): Uint8Array {
+  const across = Math.ceil(w / CALM_SIDE), out = whole.slice();
+  let ring = calmSquares(whole, w, h);
+  // Whoever is still calm after so many rounds has so many squares of its own kind on every side.
+  for (let round = 1; (round - 1) * CALM_SIDE <= Math.max(inner, outer); round += 1) {
+    for (let c = 0; c < out.length; c += 1) if (!ring[c] && round <= Math.ceil((whole[c] === 2 ? inner : outer) / CALM_SIDE)) out[c] = 0;
+    ring = calmSquares(ring, across * CALM_SIDE, Math.ceil(h / CALM_SIDE) * CALM_SIDE);
+  }
+  return out;
+}
+
 /** City-block steps, up to 255, to the nearest pixel of `kind` that is `target`. */
 function stepsTo(kind: Uint8Array, target: number, w: number, h: number): Uint8Array {
-  const steps = new Uint8Array(kind.length);
-  for (let y = 0, i = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, i += 1) {
-    let least = 255;
-    if (kind[i] === target) least = 0; else { if (y > 0) least = Math.min(least, steps[i - w]! + 1); if (x > 0) least = Math.min(least, steps[i - 1]! + 1); }
+  // A row beyond the first and the last from which nothing is reached.
+  const n = w * h, all = new Uint8Array(n + w * 2).fill(255), steps = all.subarray(w, w + n);
+  for (let y = 0, i = 0; y < h; y += 1) for (let x = 0, least = 255; x < w; x += 1, i += 1) {
+    if (kind[i] === target) least = 0; else { const up = all[i]!; if (up < least) least = up; if (least < 255) least += 1; }
     steps[i] = least;
   }
-  for (let y = h - 1, i = w * h - 1; y >= 0; y -= 1) for (let x = w - 1; x >= 0; x -= 1, i -= 1) {
-    let least = steps[i]!;
-    if (y < h - 1 && steps[i + w]! + 1 < least) least = steps[i + w]! + 1;
-    if (x < w - 1 && steps[i + 1]! + 1 < least) least = steps[i + 1]! + 1;
-    steps[i] = least;
+  for (let y = h - 1, i = n - 1; y >= 0; y -= 1) for (let x = w - 1, least = 255; x >= 0; x -= 1, i -= 1) {
+    const mine = steps[i]!, down = all[i + w * 2]!;
+    if (down < least) least = down;
+    if (least + 1 < mine) { least += 1; steps[i] = least; } else least = mine;
   }
   return steps;
 }
 
+/** Of a mask of 0 and 1: in each 1 the steps to the nearest 0, and in each 0 those to the nearest 1. The squares in `far` are left out: 255 stands there, and more than the true number may stand behind them. */
+function stepsInAndOut(solid: Uint8Array, w: number, h: number, far: Uint8Array | null = null): { readonly inside: Uint8Array; readonly outside: Uint8Array } {
+  const n = w * h, ins = new Uint8Array(n + w * 2), outs = new Uint8Array(n + w * 2), across = Math.ceil(w / CALM_SIDE);
+  for (const all of [ins, outs]) { all.fill(255, 0, w); all.fill(255, n + w); }
+  for (let y = 0; y < h; y += 1) for (let cx = 0, a = 255, b = 255, row = Math.floor(y / CALM_SIDE) * across; cx < across; cx += 1) {
+    const from = y * w + cx * CALM_SIDE, end = Math.min((y + 1) * w, from + CALM_SIDE), is = far ? far[row + cx]! : 0;
+    if (is) { (is === 2 ? ins : outs).fill(255, from + w, end + w); a = is === 2 ? 255 : 0; b = is === 2 ? 0 : 255; continue; }
+    for (let i = from; i < end; i += 1) {
+      if (solid[i]) { const up = ins[i]!; if (up < a) a = up; if (a < 255) a += 1; b = 0; ins[i + w] = a; } else { const up = outs[i]!; if (up < b) b = up; if (b < 255) b += 1; a = 0; outs[i + w] = b; }
+    }
+  }
+  for (let y = h - 1; y >= 0; y -= 1) for (let cx = across - 1, a = 255, b = 255, row = Math.floor(y / CALM_SIDE) * across; cx >= 0; cx -= 1) {
+    const from = y * w + cx * CALM_SIDE, end = Math.min((y + 1) * w, from + CALM_SIDE), is = far ? far[row + cx]! : 0;
+    if (is) { a = is === 2 ? 255 : 0; b = is === 2 ? 0 : 255; continue; }
+    for (let i = end - 1, at = i + w; i >= from; i -= 1, at -= 1) {
+      if (solid[i]) { const mine = ins[at]!, down = ins[at + w]!; if (down < a) a = down; if (a + 1 < mine) { a += 1; ins[at] = a; } else a = mine; b = 0; } else { const mine = outs[at]!, down = outs[at + w]!; if (down < b) b = down; if (b + 1 < mine) { b += 1; outs[at] = b; } else b = mine; a = 0; }
+    }
+  }
+  return { inside: ins.subarray(w, w + n), outside: outs.subarray(w, w + n) };
+}
+
 /** Sums over the `around` cells on each side, `size` numbers per cell. */
 function summed(cells: Float32Array, size: number, gw: number, gh: number, around: number): Float32Array {
-  let from = cells;
-  for (const [lines, length, stride, next] of [[gh, gw, 1, gw], [gw, gh, gw, 1]] as const) {
-    const to = new Float32Array(from.length);
-    for (let line = 0; line < lines; line += 1) for (let c = 0; c < size; c += 1) {
-      let sum = 0;
-      const at = (k: number) => (line * next + k * stride) * size + c;
-      for (let k = 0; k < Math.min(length, around); k += 1) sum += from[at(k)]!;
-      for (let k = 0; k < length; k += 1) {
-        if (k + around < length) sum += from[at(k + around)]!;
-        if (k - around - 1 >= 0) sum -= from[at(k - around - 1)]!;
-        to[at(k)] = sum;
-      }
+  const wide = gw * size, across = new Float32Array(cells.length), out = new Float32Array(cells.length), reach = around * size, sums = new Float64Array(wide);
+  for (let y = 0; y < gh; y += 1) for (let c = 0; c < size; c += 1) {
+    const from = y * wide + c, end = (y + 1) * wide;
+    let sum = 0;
+    for (let at = from; at < Math.min(end, from + reach); at += size) sum += cells[at]!;
+    for (let at = from; at < end; at += size) {
+      if (at + reach < end) sum += cells[at + reach]!;
+      if (at - reach - size >= from) sum -= cells[at - reach - size]!;
+      across[at] = sum;
     }
-    from = to;
   }
-  return from;
+  for (let y = 0; y < Math.min(gh, around); y += 1) for (let k = 0, at = y * wide; k < wide; k += 1, at += 1) sums[k]! += across[at]!;
+  for (let y = 0; y < gh; y += 1) {
+    const at = y * wide, more = y + around < gh ? (y + around) * wide : -1, less = y - around - 1 >= 0 ? (y - around - 1) * wide : -1;
+    for (let k = 0; k < wide; k += 1) {
+      let sum = sums[k]!;
+      if (more >= 0) sum += across[more + k]!;
+      if (less >= 0) sum -= across[less + k]!;
+      sums[k] = sum; out[at + k] = sum;
+    }
+  }
+  return out;
 }
 
 /** A photo with a cut-out, as large as it is worked on, and where along the rim the strands are. */
@@ -111,46 +193,77 @@ interface Rim {
   readonly much: Float32Array;
 }
 
-/** The part of the photo round the thing, smaller where the photo is large; null without a thing. */
-function partOf(kept: Uint8Array, { data, height, long: whole, width }: Photo): Pick<Rim, 'by' | 'w' | 'h' | 'data' | 'kept' | 'left' | 'top' | 'long'> | null {
+/** The part of the photo round the thing, smaller where the photo is large; null without a thing, or where the photo is not opaque: a see-through pixel has no ground of its own to tell from. */
+/** `whole`: its squares that are wholly clear or wholly covered. */
+type Part = Pick<Rim, 'by' | 'w' | 'h' | 'data' | 'kept' | 'left' | 'top' | 'long'> & { readonly whole: Uint8Array };
+function partOf(kept: Uint8Array, { data: bytes, height, long: whole, width }: Photo): Part | null {
   const by = Math.ceil(Math.sqrt(width * height / MOST_PIXELS)), side = whole ?? Math.max(width, height), round = Math.ceil(side * MOST * 3);
-  let left = width, right = -1, top = height, foot = -1;
-  for (let y = 0, i = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, i += 1) if (kept[i]! >= 128) { if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; foot = y; }
+  // A pixel at once: red and blue, green and opacity are added up in pairs.
+  const data = bytes.byteOffset % 4 ? new Uint8Array(bytes) : bytes, pixels = new Int32Array(data.buffer, data.byteOffset, data.length >> 2), PAIR = 0x00ff00ff, fours = new DataView(kept.buffer, kept.byteOffset, kept.length);
+  /** The first covered pixel from `i` on, before `end`. */
+  const next = (i: number, end: number): number => { while (i + 4 <= end && (fours.getInt32(i) & 0x80808080) === 0) i += 4; while (i < end && kept[i]! < 128) i += 1; return i; };
+  let left = width, right = -1, top = 0, foot = height - 1;
+  while (top < height && next(top * width, (top + 1) * width) === (top + 1) * width) top += 1;
+  while (foot > top && next(foot * width, (foot + 1) * width) === (foot + 1) * width) foot -= 1;
+  for (let y = top; y <= foot; y += 1) {
+    const row = y * width; left = next(row, row + left) - row;
+    let x = width - 1; while (x > right && (x - 3 > right && (fours.getInt32(row + x - 3) & 0x80808080) === 0)) x -= 4;
+    while (x > right && kept[row + x]! < 128) x -= 1;
+    right = x;
+  }
   if (right < 0) return null;
   left = Math.max(0, left - round); top = Math.max(0, top - round); left -= left % by; top -= top % by;
-  const w = Math.floor((Math.min(width, right + round) - left) / by), h = Math.floor((Math.min(height, foot + round) - top) / by), colors = new Uint8Array(w * h * 4), small = new Uint8Array(w * h), all = by * by;
+  const w = Math.floor((Math.min(width, right + round) - left) / by), h = Math.floor((Math.min(height, foot + round) - top) / by), colors = new Uint8Array(w * h * 4), to = new Int32Array(colors.buffer), small = new Uint8Array(w * h), all = by * by;
+  // The mean of so many bytes by their sum, rounded.
+  const mean = Uint8Array.from({ length: all * 255 + 1 }, (_, sum) => sum / all + 0.5);
+  let opaque = -1;
   for (let y = 0, i = 0; y < h; y += 1) {
     const from = (y * by + top) * width + left;
-    if (by === 1) { colors.set(data.subarray(from * 4, (from + w) * 4), i * 4); small.set(kept.subarray(from, from + w), i); i += w; continue; }
+    if (by === 1) { to.set(pixels.subarray(from, from + w), i); small.set(kept.subarray(from, from + w), i); for (const end = i + w; i < end; i += 1) opaque &= to[i]!; continue; }
+    if (by === 2) {
+      for (let x = 0, a = from, c = from + width; x < w; x += 1, i += 1, a += 2, c += 2) {
+        const p = pixels[a]!, q = pixels[a + 1]!, r = pixels[c]!, s = pixels[c + 1]!;
+        small[i] = (kept[a]! + kept[a + 1]! + kept[c]! + kept[c + 1]! + 2) >> 2; opaque &= p & q & r & s;
+        to[i] = (((p & PAIR) + (q & PAIR) + (r & PAIR) + (s & PAIR) + 0x00020002) >>> 2) & PAIR | ((((p >>> 8) & PAIR) + ((q >>> 8) & PAIR) + ((r >>> 8) & PAIR) + ((s >>> 8) & PAIR) + 0x00020002) << 6) & ~PAIR;
+      }
+      continue;
+    }
     for (let x = 0; x < w; x += 1, i += 1) {
-      let share = 0, r = 0, g = 0, b = 0, clear = 255;
-      for (let line = 0, a = from + x * by; line < by; line += 1, a += width) for (let k = a; k < a + by; k += 1) { share += kept[k]!; r += data[k * 4]!; g += data[k * 4 + 1]!; b += data[k * 4 + 2]!; if (data[k * 4 + 3]! < clear) clear = data[k * 4 + 3]!; }
-      small[i] = share / all + 0.5; colors[i * 4] = r / all + 0.5; colors[i * 4 + 1] = g / all + 0.5; colors[i * 4 + 2] = b / all + 0.5; colors[i * 4 + 3] = clear;
+      let share = 0, even = 0, odd = 0;
+      for (let line = 0, a = from + x * by; line < by; line += 1, a += width) for (let k = a; k < a + by; k += 1) { const p = pixels[k]!; share += kept[k]!; even += p & PAIR; odd += (p >>> 8) & PAIR; opaque &= p; }
+      small[i] = mean[share]!; to[i] = mean[even & 0xffff]! | mean[odd & 0xffff]! << 8 | mean[even >>> 16]! << 16 | mean[odd >>> 16]! << 24;
     }
   }
-  return { by, w, h, data: colors, kept: small, left, top, long: side / by };
+  if (opaque >>> 24 !== 255) return null;
+  return { by, w, h, data: colors, kept: small, left, top, long: side / by, whole: wholeSquares(small, w, h) };
 }
 
 /** Where strands stand in front of a calm ground of another color; null where they do nowhere. */
-function findRim(mask: Uint8Array, photo: Photo, sign: Sign, hair: HairMap | null = null): Rim | null {
-  const part = partOf(mask, photo);
-  if (!part) return null;
+function findRim(part: Part, photo: Photo, sign: Sign, hair: HairMap | null = null): Rim | null {
   if (sign === 'mask' && !holdsStrands(part)) return null;
   const known = sign !== 'photo', gate = known ? KNOWN : GATE, { data, h, kept, long, w } = part, n = w * h, span = Math.min(250, Math.round(long * MOST)), most = known ? Math.min(250, span * DEPTH.far) : span, least = leastBand(long), cell = Math.max(6, Math.round(long * CELL)), solid = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) {
-    if (kept[i]! >= 128) solid[i] = 1;
-    // A see-through pixel has no ground of its own to tell from.
-    if (data[i * 4 + 3] !== 255) return null;
-  }
-  let inside = stepsTo(solid, 0, w, h), outside = stepsTo(solid, 1, w, h);
+  for (let i = 0; i < n; i += 1) solid[i] = kept[i]! >> 7;
+  // Deep in the thing nothing but that is asked: so deep that `least` is passed twice.
+  const { whole } = part, calm = calmSquares(whole, w, h), isDeepCalm = least * 2 <= CALM_SIDE;
+  let { inside, outside } = stepsInAndOut(solid, w, h, isDeepCalm ? calm.map((is) => (is === 2 ? 2 : 0)) : null);
   const gw = Math.ceil(w / cell), gh = Math.ceil(h / cell), around = Math.ceil(span * 1.2 / cell);
-  const meanOf = (take: (i: number) => boolean, reach = around): Float32Array => {
-    const cells = new Float32Array(gw * gh * 5), step = Math.max(1, Math.floor(cell / 6));
-    for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) {
-      const i = y * w + x; if (!take(i)) continue;
-      const at = (Math.floor(y / cell) * gw + Math.floor(x / cell)) * 5, r = data[i * 4]!, g = data[i * 4 + 1]!, b = data[i * 4 + 2]!;
-      cells[at]! += 1; cells[at + 1]! += r; cells[at + 2]! += g; cells[at + 3]! += b; cells[at + 4]! += r * r + g * g + b * b;
+  const step = Math.max(1, Math.floor(cell / 6)), firstAt = (c: number) => Math.ceil(c * cell / step) * step;
+  // Whole numbers are summed; more than these many squares of a color would not fit into a cell to the last digit, and are rounded one by one as ever.
+  const isExact = Math.ceil(cell / step) ** 2 * 195_075 < 2 ** 24;
+  /** Adds the colors of a cell's pixels that `take` names, in every `step`th row and column. */
+  const addCell = (cells: Float32Array, cx: number, cy: number, take: Uint8Array, value: number, g: number) => {
+    let count = 0, r = 0, gr = 0, b = 0, all = 0;
+    for (let y = firstAt(cy), y1 = Math.min(h, (cy + 1) * cell), x0 = firstAt(cx), x1 = Math.min(w, (cx + 1) * cell); y < y1; y += step) for (let i = y * w + x0, end = y * w + x1; i < end; i += step) {
+      if (take[i] !== value) continue;
+      const u = data[i * 4]!, v = data[i * 4 + 1]!, z = data[i * 4 + 2]!, long = u * u + v * v + z * z;
+      count += 1; r += u; gr += v; b += z; all = isExact ? all + long : Math.fround(all + long);
     }
+    cells[g] = count; cells[g + 1] = r; cells[g + 2] = gr; cells[g + 3] = b; cells[g + 4] = all;
+  };
+  /** The same for every cell that holds such pixels, by its bit in `holds`. */
+  const sumsOf = (take: Uint8Array, value: number, holds: Uint8Array): Float32Array => { const cells = new Float32Array(gw * gh * 5); for (let cy = 0, c = 0; cy < gh; cy += 1) for (let cx = 0; cx < gw; cx += 1, c += 1) if (holds[c]! & value) addCell(cells, cx, cy, take, value, c * 5); return cells; };
+  /** Mean color and unrest per cell, from the sums of the cells round it. */
+  const meanOf = (cells: Float32Array, reach = around): Float32Array => {
     const stats = summed(cells, 5, gw, gh, reach);
     for (let at = 0; at < stats.length; at += 5) {
       const count = stats[at]!; if (count < 6) { stats.fill(0, at, at + 5); continue; }
@@ -165,19 +278,32 @@ function findRim(mask: Uint8Array, photo: Photo, sign: Sign, hair: HairMap | nul
     return ramp(smoothly({ cell: 1, gw: hair.width, gh: hair.height }, hair.data, x / photo.width * hair.width, y / photo.height * hair.height) / 255, 0.4, 0.7);
   });
   // Dark hair beside a bright cheek is told from the ground by its own color, not by the skin's.
-  const isThing = (i: number) => inside[i]! > least * 2 && kept[i]! >= 250 && (!hairy || hairy[Math.floor(Math.floor(i / w) / cell) * gw + Math.floor(i % w / cell)]! > 0.5);
-  const beside = (i: number) => outside[i]! < 255 && (outside[i]! > span || (outside[i]! > least * 2 && kept[i] === 0));
-  const thing = meanOf(isThing), first = meanOf(beside);
+  const THINGS = 1, BESIDE = 2, CHANGED = 4, take = new Uint8Array(n), holds = new Uint8Array(gw * gh);
+  for (let y = 0; y < h; y += step) for (let cx = 0, row = y * w, c = Math.floor(y / cell) * gw; cx < gw; cx += 1, c += 1) {
+    const isRead = !hairy || hairy[c]! > 0.5;
+    let any = 0;
+    for (let i = row + firstAt(cx), end = row + Math.min(w, (cx + 1) * cell); i < end; i += step) {
+      const deep = inside[i]!;
+      if (deep > 0) { if (deep > least * 2 && isRead && kept[i]! >= 250) { take[i] = THINGS; any |= THINGS; } continue; }
+      const off = outside[i]!;
+      if (off < 255 && (off > span || (off > least * 2 && kept[i] === 0))) { take[i] = BESIDE; any |= BESIDE; }
+    }
+    holds[c]! |= any;
+  }
+  const things = sumsOf(take, THINGS, holds), besides = sumsOf(take, BESIDE, holds), thing = meanOf(things), first = meanOf(besides);
   // A long hair ends far from the head it belongs to.
-  if (known) for (const far of [2, 4]) { const wider = meanOf(isThing, around * far); for (let g = 0; g < thing.length; g += 5) if (!thing[g] && wider[g]) thing.set(wider.subarray(g, g + 5), g); }
+  if (known) for (const far of [2, 4]) { const wider = meanOf(things, around * far); for (let g = 0; g < thing.length; g += 5) if (!thing[g] && wider[g]) thing.set(wider.subarray(g, g + 5), g); }
   // Loose hairs lie over the ground as well: what leans to the thing's color there is no unrest of the ground.
-  const ground = meanOf((i) => {
-    if (!beside(i)) return false;
-    const y = Math.floor(i / w), g = (Math.floor(y / cell) * gw + Math.floor((i - y * w) / cell)) * 5;
-    if (!first[g] || !thing[g]) return true;
-    const gr = first[g + 1]!, gg = first[g + 2]!, gb = first[g + 3]!, dr = thing[g + 1]! - gr, dg = thing[g + 2]! - gg, db = thing[g + 3]! - gb;
-    return (data[i * 4]! - gr) * dr + (data[i * 4 + 1]! - gg) * dg + (data[i * 4 + 2]! - gb) * db < 0.2 * (dr * dr + dg * dg + db * db);
-  });
+  for (let cy = 0, g = 0; cy < gh; cy += 1) for (let cx = 0; cx < gw; cx += 1, g += 5) {
+    if (!besides[g] || !first[g] || !thing[g]) continue;
+    const gr = first[g + 1]!, gg = first[g + 2]!, gb = first[g + 3]!, dr = thing[g + 1]! - gr, dg = thing[g + 2]! - gg, db = thing[g + 3]! - gb, most = 0.2 * (dr * dr + dg * dg + db * db);
+    let isOther = false;
+    for (let y = firstAt(cy), y1 = Math.min(h, (cy + 1) * cell), x0 = firstAt(cx), x1 = Math.min(w, (cx + 1) * cell); y < y1; y += step) for (let i = y * w + x0, end = y * w + x1; i < end; i += step) {
+      if (take[i] === BESIDE && !((data[i * 4]! - gr) * dr + (data[i * 4 + 1]! - gg) * dg + (data[i * 4 + 2]! - gb) * db < most)) { take[i] = 0; isOther = true; }
+    }
+    if (isOther) addCell(besides, cx, cy, take, BESIDE, g);
+  }
+  const ground = meanOf(besides);
   const r = Math.max(3, Math.round(long * 0.0016)), may = new Uint8Array(gw * gh), round = Math.max(1, Math.round(around / 3));
   // Every thing has shadows: before a nearly black ground no color tells the two apart.
   for (let c = 0; c < may.length; c += 1) {
@@ -192,28 +318,41 @@ function findRim(mask: Uint8Array, photo: Photo, sign: Sign, hair: HairMap | nul
   const core = solid.slice(), queue: number[] = [], isGround = (i: number, c: number) => {
     const g = c * 5; if (!may[c]) return false;
     const most = 2 * ground[g + 4]! + 12;
-    return Math.hypot(data[i * 4]! - ground[g + 1]!, data[i * 4 + 1]! - ground[g + 2]!, data[i * 4 + 2]! - ground[g + 3]!) < (known ? Math.min(most, 0.4 * Math.hypot(thing[g + 1]! - ground[g + 1]!, thing[g + 2]! - ground[g + 2]!, thing[g + 3]! - ground[g + 3]!)) : most);
+    return isShorter(data[i * 4]! - ground[g + 1]!, data[i * 4 + 1]! - ground[g + 2]!, data[i * 4 + 2]! - ground[g + 3]!, known ? Math.min(most, 0.4 * Math.hypot(thing[g + 1]! - ground[g + 1]!, thing[g + 2]! - ground[g + 2]!, thing[g + 3]! - ground[g + 3]!)) : most);
   };
-  for (let i = 0; i < n; i += 1) if (inside[i] === 1) queue.push(i);
+  /** The square a pixel lies in is not whole any more. */
+  const across = Math.ceil(w / CALM_SIDE), left = whole.slice(), touch = (i: number, x: number) => { left[Math.floor((i - x) / w / CALM_SIDE) * across + Math.floor(x / CALM_SIDE)] = 0; };
+  eachIn(calm, w, h, (from, end) => { for (let i = from; i < end; i += 1) if (inside[i] === 1) queue.push(i); });
   for (let k = 0; k < queue.length; k += 1) {
     const i = queue[k]!, x = i % w, y = (i - x) / w;
     if (!core[i] || !isGround(i, Math.floor(y / cell) * gw + Math.floor(x / cell))) continue;
-    core[i] = 0;
+    core[i] = 0; touch(i, x);
     if (x > 0) queue.push(i - 1); if (x < w - 1) queue.push(i + 1); if (y > 0) queue.push(i - w); if (y < h - 1) queue.push(i + w);
   }
-  inside = stepsTo(core, 0, w, h);
-  const broad = new Uint8Array(n);
-  for (let i = 0; i < n; i += 1) if (inside[i]! > r) broad[i] = 1;
-  const back = stepsTo(broad, 1, w, h);
-  for (let i = 0; i < n; i += 1) if (core[i] && back[i]! <= r + 1) broad[i] = 1;
-  solid.set(broad); inside = stepsTo(solid, 0, w, h); outside = stepsTo(solid, 1, w, h);
+  // What lies at most `r` steps inside goes, but for what is at most one more from the rest: all of it was met on the way or hangs together with that.
+  const ring: number[] = [], back: number[] = [], seen = new Uint8Array(n);
+  for (const i of queue) if (core[i] && solid[i] && !seen[i]) { seen[i] = 1; ring.push(i); }
+  const spread = (list: number[], steps: number, isNext: (i: number) => boolean) => {
+    for (let round = 1, from = 0; round < steps; round += 1) for (const to = list.length; from < to; from += 1) {
+      const i = list[from]!, x = i % w;
+      if (x > 0 && isNext(i - 1)) list.push(i - 1); if (x < w - 1 && isNext(i + 1)) list.push(i + 1); if (i >= w && isNext(i - w)) list.push(i - w); if (i + w < n && isNext(i + w)) list.push(i + w);
+    }
+  };
+  spread(ring, r, (i) => { if (!core[i] || seen[i]) return false; seen[i] = 1; return true; });
+  const isBroad = (i: number) => core[i] === 1 && seen[i] === 0;
+  for (const i of ring) { const x = i % w; if ((x > 0 && isBroad(i - 1)) || (x < w - 1 && isBroad(i + 1)) || (i >= w && isBroad(i - w)) || (i + w < n && isBroad(i + w))) back.push(i); }
+  for (const i of back) seen[i] = 2;
+  spread(back, r + 1, (i) => { if (seen[i] === 2 || isBroad(i)) return false; seen[i] = 2; return true; });
+  solid.set(core);
+  for (const i of ring) if (seen[i] === 1) { solid[i] = 0; touch(i, i % w); }
+  ({ inside, outside } = stepsInAndOut(solid, w, h, known ? null : farSquares(left, w, h, Math.max(span * 0.5, least * 2), most * 2)));
   // Where the thing itself has the ground's color deep inside, as a beard before dark leaves, no color tells the two apart.
   const alike = new Float32Array(gw * gh * 2);
   for (let y = 0; y < h; y += 3) for (let x = 0; x < w; x += 3) {
     const i = y * w + x, c = Math.floor(y / cell) * gw + Math.floor(x / cell), g = c * 5;
     if (inside[i]! < span * 0.5 || !ground[g]) continue;
     alike[c * 2]! += 1;
-    if (Math.hypot(data[i * 4]! - ground[g + 1]!, data[i * 4 + 1]! - ground[g + 2]!, data[i * 4 + 2]! - ground[g + 3]!) < 2 * ground[g + 4]! + 10) alike[c * 2 + 1]! += 1;
+    if (isShorter(data[i * 4]! - ground[g + 1]!, data[i * 4 + 1]! - ground[g + 2]!, data[i * 4 + 2]! - ground[g + 3]!, 2 * ground[g + 4]! + 10)) alike[c * 2 + 1]! += 1;
   }
   const twins = summed(alike, 2, gw, gh, around);
   for (let c = 0; c < may.length; c += 1) if (twins[c * 2]) may[c] = Math.round(may[c]! * (1 - ramp(twins[c * 2 + 1]! / twins[c * 2]!, gate.alike, gate.alike * 2)));
@@ -223,34 +362,47 @@ function findRim(mask: Uint8Array, photo: Photo, sign: Sign, hair: HairMap | nul
   const even = summed(full, 1, gw, gh, 2);
   // Strands are thin and stand out from the rim: across them the color rises above what lies a few pixels to either side. A
   // line along the rim is a shadow or a tube, and what the ground has further out as well is its own grain.
-  const wide = known ? thing : meanOf((i) => inside[i]! > least * 2 && kept[i]! >= 250, around * 2), signs = new Float32Array(gw * gh * 3), thin = new Uint8Array(n), each = new Float32Array(gw * gh), much = new Float32Array(gw * gh), loose = new Float32Array(gw * gh), ways = [r, r * 2].flatMap((k) => [[k, 1, 0], [k * w, 0, 1], [k * w + k, 0.7, 0.7], [k * w - k, -0.7, 0.7]] as const);
+  if (!known) for (let y = 0; y < h; y += step) for (let cx = 0, row = y * w, c = Math.floor(y / cell) * gw; cx < gw; cx += 1, c += 1) {
+    if (!(holds[c]! & THINGS)) continue;
+    // Only less than before is that deep.
+    for (let i = row + firstAt(cx), end = row + Math.min(w, (cx + 1) * cell); i < end; i += step) if (take[i] === THINGS && inside[i]! <= least * 2) { take[i] = 0; holds[c]! |= CHANGED; }
+  }
+  if (!known) for (let c = 0; c < holds.length; c += 1) if (holds[c]! & CHANGED) addCell(things, c % gw, Math.floor(c / gw), take, THINGS, c * 5);
+  const wide = known ? thing : meanOf(things, around * 2), signs = new Float32Array(gw * gh * 3), thin = new Uint8Array(n), each = new Float32Array(gw * gh), much = new Float32Array(gw * gh), loose = new Float32Array(gw * gh), ways = [r, r * 2].flatMap((k) => [[k, 1, 0], [k * w, 0, 1], [k * w + k, 0.7, 0.7], [k * w - k, -0.7, 0.7]] as const);
   let found = false;
   if (!known) {
     const beyond = new Float32Array(gw * gh * 2);
-    for (let y = r * 2; y < h - r * 2; y += 1) for (let x = r * 2; x < w - r * 2; x += 1) {
-      const i = y * w + x, off = outside[i]!;
-      if (off > most * 2 || (solid[i] && inside[i] !== 1)) continue;
-      const cy = Math.floor(y / cell), cx = Math.floor(x / cell), c = cy * gw + cx, g = c * 5;
-      if (solid[i]) { signs[c * 3]! += 1; continue; }
-      if (off <= 2 || !ground[g] || !wide[g]) continue;
-      const near = off <= most;
-      // Its own grain is read in every fourth pixel, and strands only where they could be told.
-      if (near ? !may[c] : ((x | y) & 1) === 1) continue;
-      if (near) signs[c * 3 + 1]! += 1; else beyond[c * 2]! += 1;
-      const gr = ground[g + 1]!, gg = ground[g + 2]!, gb = ground[g + 3]!, dr = wide[g + 1]! - gr, dg = wide[g + 2]! - gg, db = wide[g + 3]! - gb, o = 1 / Math.max(900, dr * dr + dg * dg + db * db);
-      const on = (p: number) => ((data[p * 4]! - gr) * dr + (data[p * 4 + 1]! - gg) * dg + (data[p * 4 + 2]! - gb) * db) * o, own = on(i), rise = Math.max(GATE.ridge, 1.5 * ground[g + 4]! * Math.sqrt(o));
-      // Darker or lighter than the thing itself is a shadow or a glint, no hair.
-      if (own < rise || own > GATE.over) continue;
-      const nx = even[cy * gw + Math.min(gw - 1, cx + 1)]! - even[cy * gw + Math.max(0, cx - 1)]!, ny = even[Math.min(gh - 1, cy + 1) * gw + cx]! - even[Math.max(0, cy - 1) * gw + cx]!, length = Math.hypot(nx, ny);
-      for (const [d, ax, ay] of ways) {
-        if (own - Math.max(on(i - d), on(i + d)) <= rise) continue;
-        if (!near) beyond[c * 2 + 1]! += 1; else if (length === 0 || Math.abs(ax * nx + ay * ny) < 0.55 * length) { signs[c * 3 + 2]! += 1; thin[i] = 1; } else continue;
-        break;
+    const wayBy = Int32Array.from(ways, ([d]) => d), isAcross = new Uint8Array(ways.length);
+    for (let cy = 0, c = 0; cy < gh; cy += 1) for (let cx = 0; cx < gw; cx += 1, c += 1) {
+      const g = c * 5, isTold = !!ground[g] && !!wide[g], isOpen = may[c]! > 0, x0 = Math.max(r * 2, cx * cell), x1 = Math.min(w - r * 2, (cx + 1) * cell), y1 = Math.min(h - r * 2, (cy + 1) * cell);
+      const gr = ground[g + 1]!, gg = ground[g + 2]!, gb = ground[g + 3]!, dr = wide[g + 1]! - gr, dg = wide[g + 2]! - gg, db = wide[g + 3]! - gb, o = 1 / Math.max(900, dr * dr + dg * dg + db * db), rise = Math.max(GATE.ridge, 1.5 * ground[g + 4]! * Math.sqrt(o));
+      const nx = even[cy * gw + Math.min(gw - 1, cx + 1)]! - even[cy * gw + Math.max(0, cx - 1)]!, ny = even[Math.min(gh - 1, cy + 1) * gw + cx]! - even[Math.max(0, cy - 1) * gw + cx]!, length = isTold ? Math.hypot(nx, ny) : 0;
+      ways.forEach(([, ax, ay], k) => { isAcross[k] = length === 0 || Math.abs(ax * nx + ay * ny) < 0.55 * length ? 1 : 0; });
+      let rim = 0, near = 0, strands = 0, far = 0, grains = 0;
+      for (let y = Math.max(r * 2, cy * cell); y < y1; y += 1) for (let x = x0, i = y * w + x; x < x1; x += 1, i += 1) {
+        const off = outside[i]!;
+        if (off === 0) { if (inside[i] === 1) rim += 1; continue; }
+        if (!isTold || off <= 2 || off > most * 2) continue;
+        // Its own grain is read in every fourth pixel, and strands only where they could be told.
+        const isNear = off <= most;
+        if (isNear) { if (!isOpen) continue; near += 1; } else { if (((x | y) & 1) === 1) continue; far += 1; }
+        const own = ((data[i * 4]! - gr) * dr + (data[i * 4 + 1]! - gg) * dg + (data[i * 4 + 2]! - gb) * db) * o;
+        // Darker or lighter than the thing itself is a shadow or a glint, no hair.
+        if (own < rise || own > GATE.over) continue;
+        for (let k = 0; k < wayBy.length; k += 1) {
+          const d = wayBy[k]!, p = (i - d) * 4, q = (i + d) * 4;
+          if (own - Math.max(((data[p]! - gr) * dr + (data[p + 1]! - gg) * dg + (data[p + 2]! - gb) * db) * o, ((data[q]! - gr) * dr + (data[q + 1]! - gg) * dg + (data[q + 2]! - gb) * db) * o) <= rise) continue;
+          if (!isNear) grains += 1; else if (isAcross[k]) { strands += 1; thin[i] = 1; } else continue;
+          break;
+        }
       }
+      signs[c * 3] = rim; signs[c * 3 + 1] = near; signs[c * 3 + 2] = strands; beyond[c * 2] = far; beyond[c * 2 + 1] = grains;
     }
     // Each strand by itself, counted where it begins.
+    const fours = new DataView(thin.buffer);
     for (let start = 0; start < n; start += 1) {
-      if (thin[start] !== 1) continue;
+      while (start + 4 <= n && fours.getInt32(start) === 0) start += 4;
+      if (start >= n || thin[start] !== 1) continue;
       const line = [start]; thin[start] = 2;
       for (let k = 0; k < line.length; k += 1) for (const d of [1, w - 1, w, w + 1, -1, 1 - w, -w, -w - 1]) if (thin[line[k]! + d] === 1) { thin[line[k]! + d] = 2; line.push(line[k]! + d); }
       if (line.length >= r * 3) each[Math.floor(Math.floor(start / w) / cell) * gw + Math.floor(start % w / cell)]! += 1;
@@ -296,23 +448,28 @@ function findRim(mask: Uint8Array, photo: Photo, sign: Sign, hair: HairMap | nul
   // Evened out, so that one way passes into the other unseen. Where a person's ground is only half to be trusted, it goes half the way: a glint on a hair is no gap.
   const soft = summed(much, 1, gw, gh, GATE.smooth), side = (GATE.smooth * 2 + 1) ** 2;
   for (let c = 0; c < much.length; c += 1) much[c] = may[c] ? soft[c]! / side * (hairy ? may[c]! / 255 : 1) : 0;
+  // Left out before, but asked for from here on.
+  if (!known) ({ inside, outside } = stepsInAndOut(solid, w, h));
   return { ...part, known, most, haze: long * MOST * (known ? DEPTH.known : holdsStrands(part) ? DEPTH.haze : 0), cell, gw, gh, ground, thing, inside, outside, much: summed(much, 1, gw, gh, 1).map((v) => clamp(v / 9 * 1.15)) };
 }
 
 /** Whether a cut-out is hair or fur on the whole, by its shares alone: half-covered strands and gaps to the length of its rim. Of the products the most, berries on a plate, has 0.37. */
-function holdsStrands({ h, kept, long, w }: Pick<Rim, 'h' | 'kept' | 'long' | 'w'>): boolean {
+function holdsStrands({ h, kept, long, w, whole }: Pick<Part, 'h' | 'kept' | 'long' | 'w' | 'whole'>): boolean {
   const r = Math.max(3, Math.round(long * 0.0016)), half = (v: number) => v > 25 && v < 230;
   let rim = 0, strands = 0;
-  for (let y = r * 2; y < h - r * 2; y += 1) for (let x = r * 2, i = y * w + x; x < w - r * 2; x += 1, i += 1) {
-    const v = kept[i]!;
-    if (v >= 128 && (kept[i - 1]! < 128 || kept[i + 1]! < 128 || kept[i - w]! < 128 || kept[i + w]! < 128)) rim += 1;
-    for (const d of [r, r * w, r * w + r, r * w - r]) {
-      const a = kept[i - d]!, b = kept[i + d]!, most = Math.max(a, b);
-      if (v - most <= 40 && Math.min(a, b) - v <= 40) continue;
-      if (half(v) || half(most)) strands += 1;
-      break;
+  eachIn(r <= CALM_SIDE ? calmSquares(whole, w, h) : new Uint8Array(whole.length), w, h, (from, end, y) => {
+    if (y < r * 2 || y >= h - r * 2) return;
+    for (let i = Math.max(from, y * w + r * 2), to = Math.min(end, (y + 1) * w - r * 2); i < to; i += 1) {
+      const v = kept[i]!;
+      if (v >= 128 && (kept[i - 1]! < 128 || kept[i + 1]! < 128 || kept[i - w]! < 128 || kept[i + w]! < 128)) rim += 1;
+      for (let k = 0, d = r; k < 4; k += 1, d = k === 1 ? r * w : k === 2 ? r * w + r : r * w - r) {
+        const a = kept[i - d]!, b = kept[i + d]!, most = a > b ? a : b;
+        if (v - most <= 40 && (a < b ? a : b) - v <= 40) continue;
+        if (half(v) || half(most)) strands += 1;
+        break;
+      }
     }
-  }
+  });
   return strands > KNOWN.hairy * r * rim;
 }
 
@@ -538,7 +695,7 @@ function solved({ by, data, h, w }: Rim, zone: Uint8Array, prior: Float32Array, 
 
 /** A cut-out's mask, 0 to 255, with its single strands; the same mask where it has none that can be told. `hair`: where the people model saw it. */
 export function keepStrands(mask: Uint8Array, photo: Photo, hair: HairMap | null = null): Uint8Array {
-  const rim = findRim(mask, photo, hair ? 'person' : 'photo', hair);
+  const part = partOf(mask, photo), rim = part && findRim(part, photo, hair ? 'person' : 'photo', hair);
   if (!rim) return mask;
   const { by, h, left, long, much, top, w } = rim, { data, width } = photo, zone = zonesOf(rim), { share: prior, trust } = readShares(rim, zone), { lines, share } = solved(rim, zone, prior, trust), out = mask.slice();
   const joined = joinedTo(zone, share, w, h), off = (1 - 1 / by) / 2, patches = hair ? patchesOf(rim, zone, share) : null;
@@ -646,13 +803,30 @@ function readLine(lines: Float32Array, w: number, h: number, x: number, y: numbe
 /** The strands' own color, in linear light, and how far it is taken: by pixel, where a stretch of strands is. */
 export interface StrandColors { readonly at: Int32Array; readonly rgb: Float32Array; readonly much: Float32Array }
 
+/** One row of both colors, each pixel's evened with those of the four beside it and held to what the photo shows there. */
+function bothOfRow(now: Float32Array, im: Float32Array, al: Float32Array, nw: number, nh: number, y: number): void {
+  for (let x = 0, i = y * nw; x < nw; x += 1, i += 1) {
+    const a = al[i]!, b = 1 - a, q = i * 6;
+    let sum = 0, fr = 0, fg = 0, fb = 0, br = 0, bg = 0, bb = 0;
+    if (x > 0) { const k = SOLVE.smooth + SOLVE.edge * Math.abs(a - al[i - 1]!), p = q - 6; sum += k; fr += k * now[p]!; fg += k * now[p + 1]!; fb += k * now[p + 2]!; br += k * now[p + 3]!; bg += k * now[p + 4]!; bb += k * now[p + 5]!; }
+    if (x < nw - 1) { const k = SOLVE.smooth + SOLVE.edge * Math.abs(a - al[i + 1]!), p = q + 6; sum += k; fr += k * now[p]!; fg += k * now[p + 1]!; fb += k * now[p + 2]!; br += k * now[p + 3]!; bg += k * now[p + 4]!; bb += k * now[p + 5]!; }
+    if (y > 0) { const k = SOLVE.smooth + SOLVE.edge * Math.abs(a - al[i - nw]!), p = q - nw * 6; sum += k; fr += k * now[p]!; fg += k * now[p + 1]!; fb += k * now[p + 2]!; br += k * now[p + 3]!; bg += k * now[p + 4]!; bb += k * now[p + 5]!; }
+    if (y < nh - 1) { const k = SOLVE.smooth + SOLVE.edge * Math.abs(a - al[i + nw]!), p = q + nw * 6; sum += k; fr += k * now[p]!; fg += k * now[p + 1]!; fb += k * now[p + 2]!; br += k * now[p + 3]!; bg += k * now[p + 4]!; bb += k * now[p + 5]!; }
+    if (sum === 0) continue;
+    const a00 = a * a + sum, a01 = a * b, a11 = b * b + sum, o = 1 / (a00 * a11 - a01 * a01);
+    const ur = a * im[i * 3]! + fr, ug = a * im[i * 3 + 1]! + fg, ub = a * im[i * 3 + 2]! + fb, zr = b * im[i * 3]! + br, zg = b * im[i * 3 + 1]! + bg, zb = b * im[i * 3 + 2]! + bb;
+    now[q] = clamp((a11 * ur - a01 * zr) * o); now[q + 1] = clamp((a11 * ug - a01 * zg) * o); now[q + 2] = clamp((a11 * ub - a01 * zb) * o);
+    now[q + 3] = clamp((a00 * zr - a01 * ur) * o); now[q + 4] = clamp((a00 * zg - a01 * ug) * o); now[q + 5] = clamp((a00 * zb - a01 * ub) * o);
+  }
+}
+
 /**
  * What the strands of a cut-out look like without the old ground: both colors of every pixel, the thing's and the ground's,
  * as smooth as the photo lets them be, from coarse to fine (after Germer, Uelwer, Conrad and Harmeling, "Fast Multi-Level
  * Foreground Estimation", 2020). Null where there are no strands that can be told.
  */
 export function strandColors(kept: Uint8Array, photo: Photo): StrandColors | null {
-  const rim = findRim(kept, photo, 'mask') ?? findRim(kept, photo, 'photo');
+  const part = partOf(kept, photo), rim = part && (findRim(part, photo, 'mask') ?? findRim(part, photo, 'photo'));
   if (!rim) return null;
   const { by, data, h, left, much, top, w } = rim, { width } = photo, small = rim.kept, both = new Float32Array(w * h * 6), done = new Uint8Array(w * h);
   const near = summed(much, 1, rim.gw, rim.gh, 1), soft = (i: number) => small[i]! > 0 && small[i]! < 255 && near[Math.floor(Math.floor(i / w) / rim.cell) * rim.gw + Math.floor(i % w / rim.cell)]! > 1e-6;
@@ -666,36 +840,28 @@ export function strandColors(kept: Uint8Array, photo: Photo): StrandColors | nul
         im[i * 3] = LINEAR[data[s * 4]!]!; im[i * 3 + 1] = LINEAR[data[s * 4 + 1]!]!; im[i * 3 + 2] = LINEAR[data[s * 4 + 2]!]!; al[i] = small[s]! / 255;
         for (let c = 0; c < 6; c += 1) now[i * 6 + c] = before[from + c]!;
       }
-      for (let round = Math.max(nw, nh) <= 32 ? 10 : level === levels ? 3 : 2; round > 0; round -= 1) for (let y = 0, i = 0; y < nh; y += 1) for (let x = 0; x < nw; x += 1, i += 1) {
-        const a = al[i]!, b = 1 - a, q = i * 6;
-        let sum = 0, fr = 0, fg = 0, fb = 0, br = 0, bg = 0, bb = 0;
-        for (let e = 0; e < 4; e += 1) {
-          if (e === 0 ? x === 0 : e === 1 ? x === nw - 1 : e === 2 ? y === 0 : y === nh - 1) continue;
-          const j = e === 0 ? i - 1 : e === 1 ? i + 1 : e === 2 ? i - nw : i + nw, k = SOLVE.smooth + SOLVE.edge * Math.abs(a - al[j]!), p = j * 6;
-          sum += k; fr += k * now[p]!; fg += k * now[p + 1]!; fb += k * now[p + 2]!; br += k * now[p + 3]!; bg += k * now[p + 4]!; bb += k * now[p + 5]!;
-        }
-        if (sum === 0) continue;
-        const a00 = a * a + sum, a01 = a * b, a11 = b * b + sum, o = 1 / (a00 * a11 - a01 * a01);
-        for (let c = 0; c < 3; c += 1) { const v = im[i * 3 + c]!, u = a * v + (c === 0 ? fr : c === 1 ? fg : fb), z = b * v + (c === 0 ? br : c === 1 ? bg : bb); now[q + c] = clamp((a11 * u - a01 * z) * o); now[q + 3 + c] = clamp((a00 * z - a01 * u) * o); }
-      }
+      for (let round = Math.max(nw, nh) <= 32 ? 10 : level === levels ? 3 : 2; round > 0; round -= 1) for (let y = 0; y < nh; y += 1) bothOfRow(now, im, al, nw, nh, y);
       before = now; fw = nw; fh = nh;
     }
     for (let y = part.y0; y <= part.y1; y += 1) for (let x = part.x0; x <= part.x1; x += 1) { const i = y * w + x, p = ((y - part.top) * part.w + x - part.left) * 6; done[i] = 1; for (let c = 0; c < 6; c += 1) both[i * 6 + c] = before[p + c]!; }
   }
-  const at: number[] = [], rgb: number[] = [], parts: number[] = [];
+  let most = 0;
+  for (let c = 0; c < near.length; c += 1) if (near[c]! >= 1e-6) most += (rim.cell * by) ** 2;
+  const at = new Int32Array(most), rgb = new Float32Array(most * 3), parts = new Float32Array(most);
+  let count = 0;
   eachHairy(rim, (x, y) => {
     const i = (y + top) * width + x + left, k = (y / by | 0) * w + (x / by | 0), share = kept[i]!;
     if (share === 0 || !done[k]) return;
     const part = smoothly(rim, much, (x + 0.5) / by, (y + 0.5) / by);
     if (part === 0) return;
-    at.push(i); parts.push(part);
-    const p = i * 4, q = k * 6, o = [LINEAR[photo.data[p]!]!, LINEAR[photo.data[p + 1]!]!, LINEAR[photo.data[p + 2]!]!] as const;
-    if (share === 255) { rgb.push(...o); return; }
+    const p = i * 4, q = k * 6, to = count * 3, or = LINEAR[photo.data[p]!]!, og = LINEAR[photo.data[p + 1]!]!, ob = LINEAR[photo.data[p + 2]!]!;
+    at[count] = i; parts[count] = part; count += 1;
+    if (share === 255) { rgb[to] = or; rgb[to + 1] = og; rgb[to + 2] = ob; return; }
     const fr = both[q]!, fg = both[q + 1]!, fb = both[q + 2]!, br = both[q + 3]!, bg = both[q + 4]!, bb = both[q + 5]!, dr = fr - br, dg = fg - bg, db = fb - bb, length = dr * dr + dg * dg + db * db;
     // A pixel that is more the thing's than its share says was cleaned before, for an earlier background: it stays.
-    const seen = length > 0.0025 ? clamp(((o[0] - br) * dr + (o[1] - bg) * dg + (o[2] - bb) * db) / length) : share / 255, a = Math.max(share / 255, seen), e = SOLVE.own;
+    const seen = length > 0.0025 ? clamp(((or - br) * dr + (og - bg) * dg + (ob - bb) * db) / length) : share / 255, a = Math.max(share / 255, seen), e = SOLVE.own;
     const own = (v: number, f: number, b: number) => clamp((a * (v - (1 - a) * b) + e * f) / (a * a + e));
-    rgb.push(own(o[0], fr, br), own(o[1], fg, bg), own(o[2], fb, bb));
+    rgb[to] = own(or, fr, br); rgb[to + 1] = own(og, fg, bg); rgb[to + 2] = own(ob, fb, bb);
   });
-  return at.length ? { at: Int32Array.from(at), rgb: Float32Array.from(rgb), much: Float32Array.from(parts) } : null;
+  return count ? { at: at.slice(0, count), rgb: rgb.slice(0, count * 3), much: parts.slice(0, count) } : null;
 }

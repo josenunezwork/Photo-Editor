@@ -21,13 +21,15 @@ export function changedIn(before: Pixels, after: Pixels): Uint8Array {
   for (const one of by) count[one]! += 1;
   let middle = 0;
   for (let seen = count[0]!; seen < by.length / 2; seen += count[middle]!) middle += 1;
-  const least = Math.min(24, Math.max(6, middle * 3)), { height, width } = after, out = new Uint8Array(by.length);
-  for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) {
-    const p = y * width + x;
-    if (by[p]! <= least) continue;
-    let near = 0;
-    for (let v = p - width; v <= p + width; v += width) for (let q = v - 1; q <= v + 1; q += 1) if (by[q]! > least) near += 1;
-    if (near >= 5) out[p] = 1;
+  const least = Math.min(24, Math.max(6, middle * 3)), { height, width } = after, out = new Uint8Array(by.length), is = new Uint8Array(by.length);
+  for (let p = 0; p < by.length; p += 1) if (by[p]! > least) is[p] = 1;
+  for (let y = 1; y < height - 1; y += 1) {
+    const last = y * width + width - 1;
+    // How many of the three by three round it did, column after column.
+    for (let p = y * width + 1, left = 0, here = is[p - 1 - width]! + is[p - 1]! + is[p - 1 + width]!, right = is[p - width]! + is[p]! + is[p + width]!; p < last; p += 1) {
+      left = here; here = right; right = is[p + 1 - width]! + is[p + 1]! + is[p + 1 + width]!;
+      if (is[p] && left + here + right >= 5) out[p] = 1;
+    }
   }
   return out;
 }

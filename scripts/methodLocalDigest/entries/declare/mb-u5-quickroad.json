@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-quickroad",
+  "files": [
+    "src/lib/marketplace/outlineAtFullSize.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The outline is drawn only where a rim can be, and no longer over the whole photo; every number in it is the same. No saved Look can come out differently: 160 random outlines and 116 cuts of real photos from 1.5 to 24 megapixels are the same byte for byte by the old and the new code."
+}

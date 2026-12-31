@@ -185,6 +185,20 @@ it('hands a cut out before it was looked at when that is wanted, and says afterw
   expect(sure?.ok && fine.ok && sure.made.pixels === fine.made.pixels).toBe(true);
 });
 
+it('hands a cut out before its question about holes is answered, asks that once, and opens the hole afterwards', async () => {
+  let say = (): void => {}; const gate = new Promise<void>((done) => { say = done; }), photo = blank(300, 200), pixels = blank(80, 120), end = new AbortController().signal, places: unknown[] = [];
+  photo.data.fill(255); pixels.data.fill(255);
+  const open = { ...pixels, data: pixels.data.slice() };
+  for (let y = 40; y < 80; y += 1) for (let x = 20; x < 60; x += 1) open.data[(y * 80 + x) * 4 + 3] = 0;
+  const cut = vi.fn(async ({ eye, isClose }: { eye: ((ask: unknown, stop: AbortSignal) => Promise<string | null>) | null; isClose?: boolean }) => (isClose ? { ok: false, say: 'nothing' } : { ok: true, use: 'look', say: [], thing: 'ring', left: 100, top: 40, pixels: await eye!({ page: 'places', words: 'here?', pictures: [] }, end) === 'open' ? open : pixels, report: { doubt: 0, rim: { bitten: 0 }, cutOff: [], unsureInside: 0, foot: null, box: { left: 100, top: 40, right: 180, bottom: 160 } } }));
+  const ports = { cutout: vi.fn(), cut, isSharp: () => Promise.resolve(true), ask: async ({ page }: { page: string }) => { if (page === FIT_PAGE) return { usd: 0, text: looked() }; places.push(page); await gate; return { usd: 0.001, text: 'open' }; } } as unknown as ToolPorts;
+  const got = await cutOut({ photo, words: 'the ring', box: { left: 90, top: 30, right: 200, bottom: 170 }, isEarly: true }, ports, end), hole = (60 * 80 + 40) * 4 + 3;
+  expect([got.ok && got.made.pixels.data[hole], got.usd, places.length]).toEqual([255, 0, 1]);
+  say();
+  const sure = got.ok ? await got.sure : null;
+  expect([sure?.ok && sure.made.pixels.data[hole], sure?.usd, places.length, cut.mock.calls.length]).toEqual([0, 0.001, 1, 3]);
+});
+
 it('cuts another way only where the look has something against what is seen, keeps that where the other is no better, and takes the other where it is', async () => {
   const cutOf = (way: 'far' | 'close') => ({ left: way === 'far' ? 92 : 100, width: way === 'far' ? 88 : 80 });
   const comesTo = async (says: (width: number) => string): Promise<readonly unknown[]> => { const one = block(cutOf, says), got = await one.cutIt({ isEarly: true }), sure = got.ok ? await got.sure : null; if (!got.ok || !sure?.ok) throw new Error('refused'); return [sure.made.pixels === got.made.pixels, sure.made.box.left, one.cut.mock.calls.length, one.ask.mock.calls.length]; };
