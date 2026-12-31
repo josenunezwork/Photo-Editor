@@ -80,6 +80,11 @@ it('a new ground and a new format go on, too, and the thing is found again in th
   expect([width, height, apart(desk, fresh)]).toEqual([200, 200, { many: 0, most: 0 }]);
   expect([isGreen(at(desk, 200, 200, 'b')), at(desk, 5, 5, 'b')]).toEqual([true, [255, 255, 255]]);
 });
+it('a turned photo goes on, and the thing is still known in it', async () => {
+  const desk = await after('return photo.turn(90);', "return kept('result').light(-0.2);", "keep('t', photo.turn(90).find(found[1])); return kept('t').color('#2f8b46');"), { height, width } = desk.pictures.get('result')!.pixels;
+  // Clockwise: what stood at x, y stands at height - y, x.
+  expect([width, height, isGreen(at(desk, H - 120, 100)), at(desk, H - 120, 220)]).toEqual([H, W, true, [170, 50, 40]]);
+});
 it('a program that only keeps something on the side leaves the result as it is; without a result it is the first one', async () => {
   const desk = await after("return found[1].color('#2f8b46');", "keep('a', found[2].color('#2f8b46'));", "const p = await found[2].away(); keep('b', p);");
   expect([isGreen(at(desk, 100, 120)), at(desk, 220, 120), isGreen(at(desk, 220, 120, 'a')), at(desk, 220, 120, 'b')[0]! > 190]).toEqual([true, [170, 50, 40], true, true]);
