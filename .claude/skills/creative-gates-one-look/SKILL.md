@@ -29,17 +29,17 @@ Copy the photos that can join into a folder of their own, `work/usable`. The per
 ## 2. Write one line for all of them
 
 ```js
-(photo, knobs) => photo.find('the thing', own.box).ground(knobs.color, {size: [1200, 1500], fills: knobs.share, at: [0.5, 0.88]})
+(photo, knobs) => photo.find('the thing', own.box).ground(knobs.color, {size: [1200, 1500], fills: knobs.share, at: [0.5, 0.86]})
 ```
 
-`own.box` is the place of each photo's own thing. Leave it and `the thing` as they are: they fit every photo, and a place that you type fits one. `size` is in pixels, so that all come out alike; a shape such as `'4:5'` gives each photo another size. `at` is where the foot stands, as shares of the picture. `fills` is how much of the picture the thing takes, along the side that it fills most. The person's own color and size go in; if they named none, take a quiet light ground and say which.
+`own.box` is the place of each photo's own thing. Leave it and `the thing` as they are: they fit every photo, and a place that you type fits one. `size` is in pixels, so that all come out alike; a shape such as `'4:5'` gives each photo another size. `at` is where the foot stands, as shares of the picture. The tallest thing should have about as much free above it as below, as with 0.86 and a share of 0.7. `fills` is how much of the picture the thing takes, along the side that it fills most. The person's own color and size go in; if they named none, take a quiet light ground and say which.
 
 ## 3. Try it on three unlike photos
 
 Copy the three most unlike of `work/usable` into a folder of their own, and run the line there:
 
 ```sh
-npm run ask -- line "THE LINE" --set color=#efe9df --set share=0.6 --in work/three --out work/three-out
+npm run ask -- line "THE LINE" --set color=#efe9df --set share=0.7 --in work/three --out work/three-out
 ```
 
 Open all three results. Is the whole thing there, handle, strap and foot? Is the rim clean? Does it stand on its shadow? Is it large enough? Change a knob or the line until all three are right, each time into a new folder.
