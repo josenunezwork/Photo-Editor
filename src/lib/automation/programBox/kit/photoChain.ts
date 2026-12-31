@@ -20,7 +20,7 @@ import { keyAfter, keyOf, picturePrint, stateKey, type LineMemory } from './line
 import { laidAt, laidOnTop, type OnTop } from './lineAdd';
 import { factsOf } from './lineFacts';
 import { checkGiven, isHow, pixelsOf } from './lineGiven';
-import { asRead, filledPart, flatOutline, hasClear, innerBox, isPlace, laidOver, mirrored, newName, pastedIn, sentence, sharedOut, shortly, type Many, type Outline, type Place, type Share, type Thing } from './linePieces';
+import { asRead, filledPart, flatOutline, hasClear, innerBox, isPlace, laidOver, mirrored, newName, pastedIn, seenForLines, sentence, sharedOut, shortly, type Many, type Outline, type Place, type Share, type Thing } from './linePieces';
 import { Mask, maskOf } from './maskOf';
 import { levelAngle } from './levelTurn';
 import { follow } from './ownWay';
@@ -564,8 +564,10 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
       const { photo } = state, where = isReady(place) ? await this.ready(state, place) : this.inPhoto(state, place, 'laidFlat'), told: string[] = [], wrong: string[] = [];
       const made = await call(this.shop.kit.laidFlat, photo, where, async (front: Picture, to: (place: unknown) => unknown) => {
         const at = (one: Place): unknown => to(this.inPhoto(state, one, 'a step in laidFlat')), { kit } = this.shop, shop: Shop = { ...this.shop, all: [], kit: { ...kit, seen: ((_: Picture, one: Place) => at(one)) as Call<Place> } }, own = new Work(shop, { name: () => LIES_FLAT, open: () => Promise.resolve({ ...front }), isMade: true });
+        // On a line of this piece a place is one of the photo again: what `at` made of it for code is known there as the place that was read.
+        const known = seenForLines((_, one) => at(one as Place)), asked = this.shop.front === 4 ? (one: Place): unknown => known(null, one) : at;
         // A line is a promise as well: waited for, it would be a mere picture and what it says would be lost.
-        const given = work(await own.opened() as Given<Work>, at), waited = given instanceof Work ? given : await given, ends = shop.all.filter((one) => one.before && !one.hasMore && !one.isTaken), did = waited ?? (ends.length === 1 ? ends[0] : undefined), end = did instanceof Work ? await did.now() : null;
+        const given = work(await own.opened() as Given<Work>, asked), waited = given instanceof Work ? given : await given, ends = shop.all.filter((one) => one.before && !one.hasMore && !one.isTaken), did = waited ?? (ends.length === 1 ? ends[0] : undefined), end = did instanceof Work ? await did.now() : null;
         told.push(...(end?.said ?? ['It is changed there.']));
         wrong.push(...(end ?? did as { readonly wrong?: readonly string[] } | undefined)?.wrong ?? []);
         return end?.photo ?? did;

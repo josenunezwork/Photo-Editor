@@ -15,18 +15,18 @@ const share = async (line: string, wide: number, door: keyof typeof DOORS): Prom
 
 it('the same line changes the same share of a photo of any size, at the road and at the desk', async () => {
   for (const line of ['photo.only([100, 50, 300, 250])', 'photo.only([[100, 50], [300, 50], [300, 250], [100, 250]])', 'photo.only({cx: 200, cy: 200, r: 100})', 'photo.only([100, 50, 300, 250]).grow(40)', 'photo.only([100, 50, 300, 250]).shrink(20)', 'photo.find([300, 200])', 'photo.find([300, 200], {apart: 20})']) {
-    const all = [await share(line, 1000, 'road'), await share(line, 3000, 'road'), await share(line, 1000, 'desk'), await share(line, 3000, 'desk')];
+    const all = [await share(line, 1000, 'road'), await share(line, 2000, 'road'), await share(line, 1000, 'desk'), await share(line, 2000, 'desk')];
     for (const one of all) for (const [n, side] of one.entries()) expect(Math.abs(side - all[0]![n]!), `${line} ${JSON.stringify(all)}`).toBeLessThan(0.004);
   }
   // As on the picture that is 1000 across, and a smaller photo counts its own pixels.
-  expect(await share('photo.only([100, 50, 300, 250])', 3000, 'desk')).toEqual([0.1, 0.05, 0.3, 0.25]);
+  expect(await share('photo.only([100, 50, 300, 250])', 2000, 'desk')).toEqual([0.1, 0.05, 0.3, 0.25]);
   expect(await share('photo.only([40, 20, 120, 100])', 400, 'road')).toEqual([0.1, 0.05, 0.3, 0.25]);
 });
 
 it('at the desk a box is enough for a thing, in the same pixels, and what is told of it counts them too', async () => {
-  const [left, top, right, bottom] = await share('photo.find([150, 60, 450, 340])', 3000, 'desk') as [number, number, number, number];
+  const [left, top, right, bottom] = await share('photo.find([150, 60, 450, 340])', 2000, 'desk') as [number, number, number, number];
   for (const [side, is] of [[left, 0.2], [top, 0.1], [right, 0.4], [bottom, 0.3]] as const) expect(Math.abs(side - is)).toBeLessThan(0.004);
-  await expect(made('photo.find([10, 10, 60, 60]).light(0.2)', [], at4('desk', square(3000)))).rejects.toThrow('[0, 0, 1000, 500]');
+  await expect(made('photo.find([10, 10, 60, 60]).light(0.2)', [], at4('desk', square(2000)))).rejects.toThrow('[0, 0, 1000, 500]');
 });
 
 it('a place up to an eighth past an edge goes on there, and one farther out is refused with the size of the photo as it is seen', async () => {
@@ -42,7 +42,7 @@ it('a place up to an eighth past an edge goes on there, and one farther out is r
 
 it('what code has measured is a place as it is, wherever a place goes, and is not reckoned a second time', async () => {
   const its = [0.2, 0.1, 0.4, 0.3], near = (sides: readonly number[]): boolean => sides.every((side, n) => Math.abs(side - its[n]!) < 0.004);
-  for (const door of ['road', 'desk'] as const) for (const place of ["(await photo.part('#2846aa').mask).box", "await photo.part('#2846aa').mask", "(await photo.part('#2846aa').facts).box", 'px.mask(await photo, {left: 600, top: 300, right: 1200, bottom: 900})', "px.colorMask(await photo, '#2846aa').box"]) expect([place, near(await share(`photo.only(${place})`, 3000, door))]).toEqual([place, true]);
+  for (const door of ['road', 'desk'] as const) for (const place of ["(await photo.part('#2846aa').mask).box", "await photo.part('#2846aa').mask", "(await photo.part('#2846aa').facts).box", 'px.mask(await photo, {left: 400, top: 200, right: 800, bottom: 600})', "px.colorMask(await photo, '#2846aa').box"]) expect([place, near(await share(`photo.only(${place})`, 2000, door))]).toEqual([place, true]);
   // In a photo that lies elsewhere since, it goes along.
   const [turned] = await made(`const {box} = await photo.part('#2846aa').mask; photo.rotate(90).only(box)${RED}`, [], at4('road', square(2000))), [same] = await made(`const mask = await photo.part('#2846aa').mask; photo.rotate(90).only(mask)${RED}`, [], at4('road', square(2000)));
   expect(sidesOf(turned!)).toEqual(sidesOf(same!));
