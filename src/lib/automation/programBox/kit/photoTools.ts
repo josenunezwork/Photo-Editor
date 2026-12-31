@@ -94,7 +94,8 @@ export function seen(photo: Picture, at: readonly number[] | readonly (readonly 
 /** Where every picture is shown with a ruler in its own pixels there is nothing to reckon. */
 export const seenAsIs = (_photo: Picture, at: unknown): unknown => (numbers(at, 4) ? Object.assign([...at], { left: at[0], top: at[1], right: at[2], bottom: at[3] }) : at);
 function seenAt(photo: Picture, at: readonly number[]): number[] {
-  const { height, width } = checkedPicture(photo), by = Math.max(1, Math.max(width, height) / SEEN_EDGE);
+  // Of a layered file only its size is known where a layer is taken out of it (photoChain.ts, `lineOf`).
+  const { height, width } = photo?.data?.length === 0 ? photo : checkedPicture(photo), by = Math.max(1, Math.max(width, height) / SEEN_EDGE);
   // What lies far outside of the small picture can only be real pixels already. A little past its edge is where a thing goes on that the photo cut off.
   const isReal = at.some((one, n) => one > (n % 2 ? height : width) / by * PAST);
   return at.map((one, n) => Math.round(Math.min(n % 2 ? height : width, Math.max(0, one * (isReal ? 1 : by)))));

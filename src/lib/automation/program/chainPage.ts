@@ -58,6 +58,7 @@ export const LAYER_EXAMPLES: readonly Example[] = [
   ['Title Rice, the badge green, for Instagram as well', "layers('menu.psd').set({Title: 'Rice', Badge: '#2f6b46'}).sizes('4:5')"],
   ['Without the badge, call it summer', "layers('menu.psd').set({Badge: null}).save('summer.psd', 'summer.jpg')"],
   ['Der Titel soll Reis heißen', "layers('menu.psd').set({Title: 'Reis'}).say('Der Titel heißt jetzt Reis.')"],
+  ['The photo in it a touch brighter', "layers('menu.psd').set({Photo: (was) => was.light(0.3)})"],
   ['Is all of it large enough to read?', "layers('menu.psd').check({smallest: 14})"],
 ];
 
@@ -113,7 +114,7 @@ const PHOTO = /\.(?:png|jpe?g|webp|tiff?|heic|avif|bmp|gif): photo\b/giu;
 /** What the kind of the files adds to the guide; it stands behind it, in front of the wish. */
 export function partsFor(page: string, { about }: Pick<ProgramTask, 'about'>): string {
   const isLayered = /\.ps[db]\b/iu.test(about), isSeveral = !isLayered && (about.match(PHOTO)?.length ?? 0) > 1;
-  return isLayered ? `**A layered file**: the line begins with \`layers\`. ${OF_LAYERS.exec(page)?.[0] ?? ''} \`.say('…')\` as for a photo.\n${listed(LAYER_EXAMPLES)}`
+  return isLayered ? `**A layered file**: the line begins with \`layers\`. ${OF_LAYERS.exec(page)?.[0] ?? ''} \`.say('…')\` as for a photo. Where the name of a photo goes, a line or a picture of your own goes, too: \`open('b.jpg')\` is a photo beside the file, a line like \`photo\`. A function gets the old words, or of a photo layer its old picture as a line, and what it gives back lies where that lay; places in it are those of the whole file as you see it, and a layer without ground is that thing already.\n${listed(LAYER_EXAMPLES)}`
     : isSeveral ? `**Several photos**: \`photos\` are all of them, \`open('b.jpg')\` is one by its name, each a line of its own like \`photo\`, saved beside its photo by itself. Nothing is numbered: things are found by \`find\`. The same ground, size and place in all of a set.\n${listed(SEVERAL_EXAMPLES)}` : '';
 }
 /** For a program that stopped: what its own commands need, explained. */

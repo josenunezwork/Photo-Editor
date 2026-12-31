@@ -214,10 +214,10 @@ const VERSION_1 = {
   options: { only: ['soft'], color: ['keep', 'all'], light: ['white'], ground: ['size', 'on', 'shadow', 'fills', 'at'], away: ['keep'], write: ['keep', 'as', 'at', 'was', 'color', 'shape', 'size'], print: ['on', 'size', 'at', 'keep'], turn: ['level'], fit: ['keep', 'at', 'margin', 'weight'] },
   names: ['photo', 'photos', 'found', 'find', 'open', 'mix', 'layers', 'readPicture'], given: ['mask', 'sure', 'parts'],
 } as const;
-/** Of version 2. */
+/** Of version 2. Version 3 adds no name: a layer takes a picture, a line, or a function of its old picture (composed.test.ts). */
 const ADDED = { steps: { blur: 2 }, options: { light: ['warmer'], blur: ['keep', 'depth'] } } as const;
 it('what is frozen is not renamed, taken away and does not take less', async () => {
-  expect(FRONT).toEqual({ version: 2, isFrozen: true });
+  expect(FRONT).toEqual({ version: 3, isFrozen: true });
   for (const [step, most] of Object.entries({ ...VERSION_1.steps, ...ADDED.steps })) { expect(STEPS).toContain(step); expect(TAKES[step as keyof typeof TAKES].most, step).toBeGreaterThanOrEqual(most); }
   for (const [step, options] of [...Object.entries(VERSION_1.options), ...Object.entries(ADDED.options)]) expect(TAKES[step as keyof typeof TAKES].how, step).toEqual(expect.arrayContaining([...options]));
   await made(`const there = {${VERSION_1.names.join(', ')}}; for (const [name, one] of Object.entries(there)) if (!one) throw new Error(name);

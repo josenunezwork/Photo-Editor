@@ -55,7 +55,7 @@ export interface ProgramTask {
   readonly inLines?: boolean;
 }
 /** Whether a wish about photos is written as a line of steps in the new Ask. False: with the page of commands, to compare the two. */
-export const IN_LINES: boolean = false;
+export const IN_LINES: boolean = true;
 
 /** Said with what the program made: before it counts, its writer looks at it with the eyes of the person. */
 const CHECK = [

@@ -2,8 +2,8 @@
 import { shapeOf } from './fit';
 import type { Size, Takes } from './lineFront';
 
-const NONE = 'no options', HOLDS = ['data', 'mask', 'then', 'cx'] as const;
-/** `{size: …}`, and no picture, mask, find, line or circle. */
+const NONE = 'no options', HOLDS = ['data', 'mask', 'then', 'cx', 'names'] as const;
+/** `{size: …}`, and no picture, mask, find, line, circle or saved layered file. */
 const isHow = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value) && !HOLDS.some((name) => name in value);
 
 export function checkGiven(called: string, { how = [], like, most, trial = [] }: Takes, given: readonly unknown[]): void {

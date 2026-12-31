@@ -1,5 +1,6 @@
 /** Pictures as the kit hands them round: straight RGBA bytes that know where on the canvas they lie. */
 import { dimensionText } from '@/lib/shell/copyFormat';
+import { asPicture } from './grids';
 import { resample, type Rgba } from './resample';
 import { nearestBackgroundColourLabel } from '@/lib/selection/subjectBackgroundColours';
 
@@ -24,13 +25,17 @@ function whatItIs(value: unknown): string {
   if (typeof value !== 'object' || value === null) return typeof value === 'string' ? `the text “${value.slice(0, 60)}”: read a file with await readPicture(name)` : String(value);
   const { data, height, picture, width, ...rest } = value as Record<string, unknown>;
   if ((value as { toEdge?: unknown }).toEdge instanceof Function) return 'a mask: mask.cut(\'the jar\') makes a thing of it';
-  if ((value as { ground?: unknown }).ground instanceof Function) return "a line, which runs at the end: `photo` is only for lines like photo.light(0.4). A program reads by itself: const picture = await readPicture('photo.jpg')";
+  if ((value as { ground?: unknown }).ground instanceof Function) return 'a line, which is a picture once it is waited for: put `await` before it, like (await photo.light(0.4))';
   if (picture instanceof Function) return 'a layer: use layer.picture() or layer.draw()';
   if (picture) return 'a thing: its picture is thing.picture';
+  if (Array.isArray((value as { names?: unknown }).names)) return 'what layers(…) saved: open(it) is a line that begins with its finished picture, and await readPicture(it.names[1]) reads it';
   if (data !== undefined) return `made by hand, and does not fit: data must be a Uint8ClampedArray of width × height × 4 (${dimensionText(String(width), String(height), '')} × 4). fill(width, height, color) gives one to write into`;
   return 'left' in rest && 'right' in rest ? 'a box: cut(picture, box) gives the picture in it' : 'something else';
 }
 export function checkedPicture(picture: Picture): Picture {
+  if (picture?.data instanceof Uint8ClampedArray && picture.data.length === picture.width * picture.height * 4 && Number.isFinite(picture.left) && Number.isFinite(picture.top)) return picture;
+  const own = asPicture(picture);
+  if (own) return own;
   if (!(picture?.data instanceof Uint8ClampedArray) || picture.data.length !== picture.width * picture.height * 4) throw new Error(`This is no picture, but ${whatItIs(picture)}. Pictures come from await readPicture, fill, words, cut, resize, turn, change, layer.picture() and draw().`);
   return picture;
 }
@@ -128,7 +133,8 @@ function averaged({ data, height, width }: { readonly data: Uint8Array; readonly
 
 /** A new size. One side alone keeps the shape; with both, `fit` is 'inside' (all of it), 'cover' (cut at the edges) or 'stretch'. */
 export function resize(picture: Picture, to: { readonly width?: number; readonly height?: number; readonly fit?: 'inside' | 'cover' | 'stretch' }): Picture {
-  if (!checkedPicture(picture).width || !picture.height) throw new Error('This picture is empty: there is nothing to resize.');
+  picture = checkedPicture(picture);
+  if (!picture.width || !picture.height) throw new Error('This picture is empty: there is nothing to resize.');
   for (const side of ['width', 'height'] as const) if (to?.[side] !== undefined) inRange(to[side], 1, 30_000, side, 'It is in pixels, no share.');
   const { fit = 'inside' } = to ?? {}, across = (to?.width ?? Infinity) / picture.width, down = (to?.height ?? Infinity) / picture.height;
   if (!['inside', 'cover', 'stretch'].includes(fit)) throw new Error(`fit is 'inside', 'cover' or 'stretch', not '${String(fit)}'.`);

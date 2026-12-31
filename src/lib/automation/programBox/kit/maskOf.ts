@@ -1,5 +1,6 @@
 /** A mask as a thing of its own: what of a photo belongs to something, 0 to 255 for each pixel, with small exact tools. Each gives a new mask; the photo is never written. */
 import { ofSeen, onPlain } from './clearGround';
+import { asCover } from './grids';
 import { flooded, ofColor, toEdge, withoutGround } from './maskColors';
 import { evened } from './maskEven';
 import { biggest, grown, HALF, hangingTogether, holesFilled, shrunk, softened, stroke, withoutThin } from './maskPixels';
@@ -151,7 +152,8 @@ export function maskOf(photo: Picture, what?: unknown): Mask {
   }
   if (typeof what === 'object') {
     const { bottom, data, left, right, top, ...of } = what as Record<string, unknown>;
-    if (data instanceof Uint8Array && data.length === all && of.width === width) return new Mask(photo, data);
+    const own = of.width === width && of.height === height ? asCover(what) : null;
+    if (own) return new Mask(photo, own.data);
     if (data instanceof Uint8ClampedArray && data.length === Number(of.width) * Number(of.height) * 4) return new Mask(photo, laidIn(photo, (p) => data[p * 4 + 3]!, { left: Number(left) - (photo.left || 0), top: Number(top) - (photo.top || 0), width: Number(of.width), height: Number(of.height) }));
     if ([left, top, right, bottom].every((one) => Number.isFinite(one))) return maskOf(photo, [left, top, right, bottom]);
   }

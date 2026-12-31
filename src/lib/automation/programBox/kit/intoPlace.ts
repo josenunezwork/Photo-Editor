@@ -107,8 +107,12 @@ export interface Free { readonly left: number; readonly right: number }
 const MOST_WIDER = 1.6;
 /** So much larger than it is, a photo looks soft. */
 const MOST_ENLARGED = 2;
+/** What a layer held, changed by a program and as large as before: it goes back where it lay, to the pixel. */
+const laidBack = new WeakSet<Picture>();
+export const layBack = (photo: Picture): Picture => { const own = { ...photo }; laidBack.add(own); return own; };
+export const isLaidBack = (photo: Picture, width: number, height: number): boolean => laidBack.has(photo) && photo.width === width && photo.height === height;
 /** The new photo as it goes into the place of the old one. */
-export const photoFor = (layer: Layer, photo: Picture, tell: (caution: Caution) => void, free?: Free): Picture => laidInPlace(seenOf(layer), photo, tell, free);
+export const photoFor = (layer: Layer, photo: Picture, tell: (caution: Caution) => void, free?: Free): Picture => (isLaidBack(photo, layer.width, layer.height) ? { ...photo, left: layer.left, top: layer.top } : laidInPlace(seenOf(layer), photo, tell, free));
 /** `isHeld`: a mask or the layer it is clipped to gives the old picture its shape. */
 export function laidInPlace({ isHeld, picture: old }: { readonly picture: Picture; readonly isHeld: boolean }, photo: Picture, tell: (caution: Caution) => void, free?: Free): Picture {
   const { height, left, top, width } = old;
