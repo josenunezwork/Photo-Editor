@@ -18,6 +18,7 @@ import { create } from 'zustand';
 
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { describeError, isQuotaExceededError, recordDiagnostic } from '@/lib/platform/errorLog';
+import { renewWhenIdle } from '@/lib/platform/storageRoom';
 import { createId } from '@/model/Layer';
 import {
   appendProjectDocument,
@@ -738,6 +739,15 @@ function mergeHydratedRecentAssets(
   return merged;
 }
 
+/** The start's own read, while it lasts. */
+let startReading: Promise<void> | null = null;
+
+/** Resolves when the page has shown itself and has nothing else to do; at once where the browser cannot tell. */
+const afterTheStart = () => new Promise<void>(resolve => {
+  if (typeof requestIdleCallback !== 'function') setTimeout(resolve);
+  else setTimeout(() => requestIdleCallback(() => resolve(), { timeout: 8_000 }), 2_000);
+});
+
 function mergeHydratedProjects(stored: LibraryProject[], before: LibraryProject[], current: LibraryProject[]): LibraryProject[] {
   if (before === current) return sortByUpdatedDesc(stored);
   const byId = new Map(stored.map(project => [project.id, project]));
@@ -860,8 +870,20 @@ function applyProjectMutation(
 // Prevent a read begun before a committed deletion from resurrecting its cache row.
 let projectDeletionRevision = 0;
 
+let heardSinceStart: (() => void) | null = null;
+/** The page's first read. It hears other windows from before that read on, so whoever subscribes next need not read again. */
+export function startLibrary(): Promise<unknown> {
+  heardSinceStart ??= subscribeLibraryProjectRefresh();
+  return useLibraryStore.getState().hydrateLibrary();
+}
+
 /** Refresh only the project cache. Editor tabs and Hub interaction state have their own owners. */
 export function subscribeLibraryProjectRefresh(): () => void {
+  if (heardSinceStart) {
+    const stop = heardSinceStart;
+    heardSinceStart = null;
+    return stop;
+  }
   const pending = new Set<string>();
   let refreshAll = false;
   let active = true;
@@ -977,6 +999,13 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   hydrateLibrary: async (isCurrent) => {
     if (isCurrent && !isCurrent()) return false;
+    // The start is reading the Library already: a second read of every project would only hold it up.
+    if (startReading) {
+      await startReading;
+      return isCurrent ? isCurrent() && get().hydrated : undefined;
+    }
+    let startRead = () => {};
+    if (!isCurrent) startReading = new Promise<void>(resolve => { startRead = resolve; });
     const cacheOwner = isCurrent ? (() => {
       const state = get();
       return { projects: new WeakRef(state.projects), recentAssets: new WeakRef(state.recentAssets) };
@@ -1025,9 +1054,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       void removeDeletedLooksWithoutProject().catch(() => undefined);
       // Tile DB unavailability must not turn successful metadata hydration into
       // a false Library error. Maintenance is deliberately nonblocking.
-      void loadProjectDocuments().then(({ reconcileProjectDocumentTileIntegrity }) => (
+      // It reads every project and every stored picture's name, so it waits until the projects are on screen.
+      void afterTheStart().then(loadProjectDocuments).then(({ reconcileProjectDocumentTileIntegrity }) => (
         reconcileProjectDocumentTileIntegrity()
-      )).catch((error: unknown) => {
+      )).finally(renewWhenIdle).catch((error: unknown) => {
         recordDiagnostic({
           kind: 'notification',
           message: 'Project snapshot integrity maintenance was deferred: ' + describeError(error),
@@ -1046,6 +1076,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         hydrationStatus: 'error',
         hydrationFailure: classifyLibraryHydrationFailure(error),
       });
+    } finally {
+      if (!isCurrent) { startReading = null; startRead(); }
     }
   },
 

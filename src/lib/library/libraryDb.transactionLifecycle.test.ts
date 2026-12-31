@@ -79,7 +79,14 @@ function transactionHarness(
   const projects = {
     get: vi.fn(() => requestResult(project(), options.requestError)),
     getAll: vi.fn(() => requestResult(path === 'project rows' ? [] : [project()], options.requestError)),
+    getAllKeys: vi.fn(() => requestResult<IDBValidKey[]>([])),
     put,
+  } as unknown as IDBObjectStore;
+  const projectPictures = {
+    get: vi.fn(() => requestResult(undefined)),
+    getAllKeys: vi.fn(() => requestResult<IDBValidKey[]>([])),
+    index: vi.fn(() => ({ getAllKeys: vi.fn(() => requestResult<IDBValidKey[]>([])) })),
+    put: vi.fn(() => requestResult<IDBValidKey>('project')),
   } as unknown as IDBObjectStore;
   const examples = {
     getAll: vi.fn(() => requestResult<unknown[]>([])),
@@ -90,6 +97,7 @@ function transactionHarness(
   } as unknown as IDBObjectStore;
   const stores: Record<string, IDBObjectStore> = {
     projects,
+    projectPictures,
     creativeExamples: examples,
     creativeContinuity: continuity,
     imageMethods: { getAll: vi.fn(() => requestResult<unknown[]>([])) } as unknown as IDBObjectStore,

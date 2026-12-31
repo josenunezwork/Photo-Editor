@@ -43,6 +43,7 @@ import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow,
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
 import { projectMethodRunEndedAt } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { useDeliveredMarksNotice } from '@/ui/projects/deliveredMarksNotice';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
@@ -738,6 +739,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
 
   const actions = useCanvasActions();
+  useDeliveredMarksNotice(actions?.showToast);
   const unreadableRefusal = unreadablePhotosRefusal(project);
   const activeDocument = useEditorStore((state) => state.document);
   // A run or a Keep may open a set photo behind this page for a moment: it is not the person's open photo, so Add waits.
@@ -992,7 +994,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     forgetBusy.current = true;
     void (async () => {
       const [runtime, touches] = await Promise.all([import('@/ui/projects/remember/forgetRuntime'), remembered.touchesOfFix(fixId)]);
-      const opening = runtime.openForget(project, fixId, touches);
+      const opening = await runtime.openForget(project, fixId, touches);
       if (opening.plan.drafts.length === 0 && opening.plan.kept.length === 0) await settleForget(opening, false);
       else setForgetting({ choice, opening, progress: null });
     })().catch(() => actions.showToast(REMEMBER_FORGET_FAILED, 'error')).finally(() => { forgetBusy.current = false; });

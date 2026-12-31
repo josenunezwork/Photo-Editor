@@ -1,0 +1,8 @@
+{
+  "lane": "mb-u5-yearone",
+  "files": [
+    "src/lib/library/projectDocuments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only when and how the Library is asked changes in this file: which pictures a project uses is asked by key and not by reading every project, how much room the browser has left is asked between saves, deleted pictures go in groups, and the photos Undo took out are found by their own rows. What is decoded, drawn, measured, encoded and stored for a photo is untouched, so no saved Look can come out differently. The tests of the file (projectDocuments, gridDerivative, addedPhotosUndo) pass unchanged in what they expect of the pictures."
+}

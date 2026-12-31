@@ -11,17 +11,13 @@ import {
   captureDeliveryHeads,
   diffProjectDeliveryState,
   isAsDelivered,
+  loadProjectDeliveryHeads,
   readProjectDeliveryHeads,
   recordProjectDeliveryHeads,
   subscribeProjectDeliveryLedger,
 } from '@/lib/library/projectDeliveryLedger';
-import {
-  projectExportReceiptStatus,
-  readProjectExportActivity,
-  subscribeProjectExportActivity,
-  type ProjectExportReceipt,
-  type ProjectExportReceiptStatus,
-} from '@/lib/library/projectExportActivity';
+import { readLastProjectExport, subscribeLastProjectExports } from '@/lib/library/lastProjectExports';
+import { projectExportReceiptStatus, readProjectExportActivity, type ProjectExportReceipt, type ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
 import { withoutSameContent, type ExportWrittenNames, type LastExport } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useExportRecord } from '@/ui/projects/export-record/useExportRecord';
@@ -52,7 +48,7 @@ import { useHeldAfterSwap, useStartHeldAfterStop } from '@/ui/primitives/startHe
 import { useExportHeldUnderPointer } from './exportHeldUnderPointer';
 
 const subscribeDelivery = (listener: () => void) => {
-  const offActivity = subscribeProjectExportActivity(listener);
+  const offActivity = subscribeLastProjectExports(listener);
   const offLedger = subscribeProjectDeliveryLedger(listener);
   return () => { offActivity(); offLedger(); };
 };
@@ -82,19 +78,21 @@ export interface CatalogueDelivery {
 
 /**
  * Copies unmodified photos already recorded in the project record for an interrupted export into the local
- * delivery ledger if `localStorage` lagged behind IndexedDB when the browser closed.
+ * delivery ledger if the ledger lagged behind the record when the browser closed.
  */
-export function syncInterruptedDeliveryHeads(
+export async function syncInterruptedDeliveryHeads(
   project: Pick<LibraryProject, 'id' | 'createdAt'>,
   delivery: Pick<CatalogueDelivery, 'receipt' | 'interruptedWritten'> | null,
-): void {
+): Promise<void> {
   if (!delivery?.interruptedWritten?.length || delivery.receipt.outcome !== 'interrupted') return;
-  const existing = readProjectDeliveryHeads(project.id, project.createdAt);
+  const existing = await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt });
+  // Marks that cannot be read may be newer than this export's.
+  if (existing === undefined) return;
   const missing = delivery.interruptedWritten.filter(ref => existing?.heads[ref.id] === undefined
     && ref.addedAt <= delivery.receipt.at
     && !(ref.versions ?? []).some(version => version.savedAt > delivery.receipt.at));
   if (missing.length === 0) return;
-  recordProjectDeliveryHeads({
+  await recordProjectDeliveryHeads({
     projectId: project.id,
     projectCreatedAt: project.createdAt,
     receiptId: delivery.receipt.id,
@@ -106,7 +104,7 @@ export function syncInterruptedDeliveryHeads(
 
 /**
  * Builds the Export Photos review request for finishing an interrupted export (syncing any
- * unmodified streamed photos that `localStorage` missed into the delivery ledger first), or null.
+ * unmodified streamed photos that the delivery ledger missed), or null.
  */
 export function interruptedExportRequest(
   project: Pick<LibraryProject, 'id' | 'createdAt'>,
@@ -114,7 +112,7 @@ export function interruptedExportRequest(
   lookStates: ReadonlyMap<string, ProjectPhotoLookState>,
 ) {
   if (delivery?.status !== 'interrupted' || !delivery.interruptedRemaining?.length) return null;
-  syncInterruptedDeliveryHeads(project, delivery);
+  void syncInterruptedDeliveryHeads(project, delivery);
   return {
     documents: delivery.interruptedRemaining,
     lookStates,
@@ -149,10 +147,11 @@ export function useCatalogueDelivery(
   documents: readonly LibraryDocumentRef[],
   decisions: PhotoDecisions,
 ): CatalogueDelivery | null {
+  const readLast = () => readLastProjectExport({ projectId: project.id, projectCreatedAt: project.createdAt });
+  const rawReceipt = useSyncExternalStore(subscribeDelivery, readLast, readLast);
   const receipts = useSyncExternalStore(subscribeDelivery, readProjectExportActivity, readProjectExportActivity);
   const heads = useSyncExternalStore(subscribeDelivery,
     () => readProjectDeliveryHeads(project.id, project.createdAt), () => readProjectDeliveryHeads(project.id, project.createdAt));
-  const rawReceipt = receipts.find(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt);
   const exportRecord = useExportRecord(project, documents);
   const interrupted = useMemo(() => {
     if (!rawReceipt || rawReceipt.outcome !== 'interrupted') return null;
@@ -184,7 +183,7 @@ export function useCatalogueDelivery(
   const record = receipt?.outcome === 'interrupted' ? null : exportRecord.last;
   const { sameContent, writtenNames, writtenByReceipt } = exportRecord;
   const folderExports = receipts.filter(entry => entry.projectId === project.id && entry.projectCreatedAt === project.createdAt
-    && entry.delivery === 'folder' && entry !== rawReceipt).length;
+    && entry.delivery === 'folder' && entry.id !== rawReceipt?.id).length;
   const behind = useFolderBehind(project, documents, folderExports > 0 && changed?.length === 0 && record !== null, exportRecord);
   const foldersNote = behind === 'unknown' ? COPY.foldersUnknown : behind ? COPY.folderBehind(behind.name, behind.count) : undefined;
   return useMemo(() => receipt ? {

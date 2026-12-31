@@ -16,7 +16,8 @@ import type { RecordEventType } from '@/lib/automation/project/record/recordEven
 import { exportContentKeysFromRecord } from '@/lib/library/exportRecord/exportRecordWriter';
 import { NO_PHOTO_DECISIONS } from '@/lib/library/deliverables/photoStanding';
 import { captureDeliveryHeads, recordProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
-import { recordProjectExportReceipt } from '@/lib/library/projectExportActivity';
+import { forgetProjectRowsForTests } from '@/lib/library/projectRows';
+import { recordProjectExportReceipt } from '@/lib/library/lastProjectExports';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -33,6 +34,8 @@ let databases = 0;
 
 beforeEach(async () => {
   localStorage.clear();
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  forgetProjectRowsForTests();
   // jsdom's File has no arrayBuffer(); browsers do, and the tee's hash reads the handed-off file through it.
   if (typeof Blob.prototype.arrayBuffer !== 'function') {
     Blob.prototype.arrayBuffer = function (this: Blob) {
@@ -48,7 +51,7 @@ beforeEach(async () => {
   await database.list();
   record.db = createProjectRecordDb(database, { now: () => 1_000, keyRange: IDBKeyRange });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const rowsOf = async (project: LibraryProject, type: string) =>
   (await (record.db as ProjectRecordDb).readEventsOfType({ projectId: project.id, projectCreatedAt: project.createdAt }, type as RecordEventType)).rows;
@@ -79,7 +82,7 @@ it('the band reads "Export 5 Changed" when 20 were written as they are but the l
     total: 20, requested: 20, failed: 0, unrequested: 0, outcome: 'completed' });
   // The ledger holds older heads (an unconfirmed export does not move it), so on its own it calls all 20 changed.
   const older = refs(20, 'older');
-  recordProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt, receiptId, at: 5,
+  await recordProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt, receiptId, at: 5,
     heads: captureDeliveryHeads(older), delivered: older.map(ref => ref.id) });
   const keys = { projectId: project.id, projectCreatedAt: project.createdAt };
   const db = record.db as ProjectRecordDb;

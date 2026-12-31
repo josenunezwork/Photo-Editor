@@ -11,7 +11,7 @@ import {
   forgetRememberedFix, planForget, type ForgetOutcome, type ForgetPlan, type ForgetPorts, type ForgetTouch, type PutBackRefusal,
 } from '@/lib/automation/project/record/forgetRememberedFix';
 import { projectRecord } from '@/lib/automation/project/record/projectRecordHandle';
-import { isAsDelivered, readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { isAsDelivered, loadProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { withBulkProjectMethodKeepPorts } from '@/ui/projects/project-methods-lazy/projectMethodKeepHost';
@@ -39,8 +39,8 @@ export function putBackRefusalOf(outcome: ProjectMethodUndoOutcome): PutBackRefu
  * Kept photos whose exported file is the version kept now: the export list's witness for the photo equals its head
  * now. The list keeps one time per project, not per photo, so no date is read. No list on this device: none.
  */
-export function exportedRefIds(project: Pick<LibraryProject, 'id' | 'createdAt'>, refs: readonly LibraryDocumentRef[]): ReadonlySet<string> {
-  const ledger = readProjectDeliveryHeads(project.id, project.createdAt);
+export async function exportedRefIds(project: Pick<LibraryProject, 'id' | 'createdAt'>, refs: readonly LibraryDocumentRef[]): Promise<ReadonlySet<string>> {
+  const ledger = await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt });
   if (!ledger) return new Set();
   return new Set(refs.filter(ref => isAsDelivered(ref, ledger.heads[ref.id])).map(ref => ref.id));
 }
@@ -87,10 +87,10 @@ export interface ForgetOpening {
 }
 
 /** The plan for the dialog. An empty plan (nothing kept, nothing drafted) is the caller's cue to forget at once. */
-export function openForget(project: LibraryProject, fixId: string, touches: readonly (ForgetTouch & { readonly fixId: string })[]): ForgetOpening {
+export async function openForget(project: LibraryProject, fixId: string, touches: readonly (ForgetTouch & { readonly fixId: string })[]): Promise<ForgetOpening> {
   const refs = new Map(project.documents.map(ref => [ref.id, ref]));
   const keptRefs = touches.filter(touch => touch.fixId === fixId && touch.now === 'kept').flatMap(touch => refs.get(touch.refId) ?? []);
-  const plan = planForget(fixId, touches, exportedRefIds(project, keptRefs));
+  const plan = planForget(fixId, touches, await exportedRefIds(project, keptRefs));
   return { plan, exportedNames: plan.exportedRefIds.flatMap(id => refs.get(id)?.title ?? []) };
 }
 

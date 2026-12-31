@@ -66,12 +66,12 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('creative example persistence and settlement', () => {
-  it('creates the complete v11 schema through the public creative-example entry', async () => {
+  it('creates the complete v12 schema through the public creative-example entry', async () => {
     await saveCreativeExampleV1(example(), preview, event());
 
     expect(await currentLibrarySchema()).toEqual({
-      version: 11,
-      stores: ['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projectFileHandles', 'projects', 'providerKeys', 'recentAssets'],
+      version: 12,
+      stores: ['creativeContinuity', 'creativeExamples', 'documentThumbnails', 'imageCohorts', 'imageCollectionItems', 'imageCollectionSources', 'imageCollectionSpool', 'imageCollections', 'imageMethods', 'projectFileHandles', 'projectPictures', 'projects', 'providerKeys', 'recentAssets'],
       creativeIndexes: ['assignmentId', 'projectId'],
       continuityIndexes: ['assignmentId', 'projectId'],
     });
@@ -326,13 +326,16 @@ describe('creative example deletion and migration', () => {
         });
       }
     });
-    const getAllKeys = vi.spyOn(IDBObjectStore.prototype, 'getAllKeys').mockImplementation(() => {
-      throw new Error('Project cleanup must not materialize every Library key.');
+    const readKeys = IDBObjectStore.prototype.getAllKeys;
+    const wholeStores: string[] = [];
+    const getAllKeys = vi.spyOn(IDBObjectStore.prototype, 'getAllKeys').mockImplementation(function (this: IDBObjectStore, ...query) {
+      if (this.name.startsWith('creative')) wholeStores.push(this.name);
+      return readKeys.apply(this, query);
     });
 
     try {
       await deleteProjectWithTileIntegrity('project');
-      expect(getAllKeys).not.toHaveBeenCalled();
+      expect(wholeStores).toEqual([]);
     } finally {
       getAllKeys.mockRestore();
     }

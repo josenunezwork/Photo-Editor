@@ -3310,6 +3310,8 @@ describe('Ask entered from a project', () => {
 
 
 it('restores a project photo transcript after remount with a fresh document id, without restoring a draft', async () => {
+  const { IDBFactory } = await import('fake-indexeddb');
+  vi.stubGlobal('indexedDB', new IDBFactory());
   const checked = await creativeAssignmentCheckedViewFixtureV1();
   const { dispatch } = sessionFixture(null, checked);
   const project = { id: 'photo-remount', name: 'Portraits', createdAt: 1, updatedAt: 1,
@@ -3334,6 +3336,7 @@ it('restores a project photo transcript after remount with a fresh document id, 
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
   expect(await screen.findByText('make it warmer')).toBeTruthy();
   expect(dispatch).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
 });
 
 it('says nothing about saving in the thread: a non-project photo is called unsaved only beside a Keep, even with a Hub project selected', async () => {
@@ -3379,7 +3382,7 @@ it('keeps the project thread out of a photo opened after Ask was used in the pro
     documents: [{ id: 'photo', title: 'Portrait', width: 12, height: 12, layerCount: 1, thumbnail: null, addedAt: 1,
       source: { kind: 'snapshot' as const, tileDocumentId: 'portrait-tiles' } }] };
   writeAskProjectConversation(askProjectConversationKey(project.id, 1), [{ id: 'project-r', role: 'user', text: 'Project-wide request' }]);
-  writeAskPhotoConversation(askPhotoConversationKey(project.id, 1, 'photo'), [{ id: 'photo-r', role: 'user', text: 'Photo-specific request' }]);
+  void writeAskPhotoConversation(askPhotoConversationKey(project.id, 1, 'photo'), [{ id: 'photo-r', role: 'user', text: 'Photo-specific request' }]);
   useLibraryStore.setState({ projects: [project], hubProjectId: project.id });
   render(<CreativePartnerWorkspaceHost active presentation="column" />);
   expect(await screen.findByText('Project-wide request')).toBeTruthy();

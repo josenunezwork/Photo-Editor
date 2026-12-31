@@ -38,7 +38,6 @@ const WRITES_ITSELF: Readonly<Record<string, string>> = {
   'src/lib/platform/storedList.ts': 'the one writer',
   'src/lib/automation/generalImage/roleProgramMemory.ts': 'a whole snapshot from memory; two windows need a merge of their own first',
   'src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.tsx': 'the port of that snapshot, closed when its project is deleted',
-  'src/lib/library/askPhotoConversations.ts': 'moves to a row for each photo in a database, on a branch of its own',
   'src/lib/library/askPhotoEditMemory.ts': 'drops its oldest photos until the browser takes the rest, so it needs the kind of refusal',
   'src/lib/library/brandKitStore.ts': 'lays single changes on the stored kit, on a branch of its own',
   'src/lib/library/projectLeftovers.ts': 'takes a deleted project out of every store, whatever its form',
