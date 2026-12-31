@@ -13,7 +13,7 @@ import { openPyDesk, type CellResult, type PyDesk } from './pyDesk';
 export type Said = string | { readonly jpeg: string };
 export interface Question { readonly to: 'writer' | 'eye'; readonly about: 'program' | 'goOn' | 'crash' | 'redo' | 'look' | 'compare'; readonly page: string; readonly said: readonly Said[] }
 /** Throws where no answer comes. */
-export type AskModel = (question: Question, signal: AbortSignal) => Promise<{ readonly text: string; readonly usd: number }>;
+export type AskModel = (question: Question, signal: AbortSignal) => Promise<{ readonly text: string; readonly usd: number; /** Which model it was, where that is known. */ readonly by?: 'small' | 'large' | 'lead' }>;
 
 export interface Finding {
   readonly id: string; readonly by: 'code' | 'eye'; readonly why: string; /** For the writer alone: how it is mended. */ readonly mend?: string;
@@ -22,10 +22,12 @@ export interface Finding {
   /** Of the results, from 0. */
   readonly picture: number;
   readonly at: Place | null;
+  /** It says only that something changed which nobody asked for. A repair and what follows from the wish look like that, too, so it is told and moves nothing. */
+  readonly isUnasked?: true;
   /** Of the program, from 0: the one to do again. Null where nothing tells. */
   readonly stage: number | null;
 }
-export interface Judged { readonly findings: readonly Finding[]; /** Why nobody looked, or null. */ readonly unseen: string | null; /** Checks that failed themselves. */ readonly broken: readonly string[]; readonly facts: readonly string[] }
+export interface Judged { readonly findings: readonly Finding[]; /** Why nobody looked, or null. */ readonly unseen: string | null; /** Results that the look did not see, by name. */ readonly notSeen: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[]; readonly facts: readonly string[] }
 /** What code found, and what a look at it shows. */
 export interface Measured extends Omit<Judged, 'unseen'> { readonly shown: readonly Said[]; readonly sizes: readonly (readonly [number, number] | null)[] }
 export interface SeenStage { readonly title: string; readonly picture: { readonly path: string; readonly width: number; readonly height: number } | null }
@@ -40,25 +42,29 @@ export interface ResultEye {
   readonly compare: (wish: string, older: MadeResult, newer: MadeResult, finding: Finding, signal: AbortSignal) => Promise<'better' | 'worse' | null>;
   /** The place of a finding, enlarged; nothing where it has none. */
   readonly closeUp: (made: MadeResult, finding: Finding) => Promise<readonly Said[]>;
-  /** Each result that was looked at, whole. */
-  readonly wholeOf: (made: MadeResult) => readonly Said[];
+  /** The first results, whole, and besides them these. */
+  readonly wholeOf: (made: MadeResult, pictures: readonly number[]) => readonly Said[];
   readonly close: () => Promise<void>;
 }
 
-const LAYERED = /\.ps[db]$/iu, SETS_WORDS = /\.(?:text|multiline_text)\(|\bputText\(/u, MOST_LOOKED_AT = 4, QUESTIONS = {
+const LAYERED = /\.ps[db]$/iu, TURNS = /\bcg\.(?:recolor|match|relight)\(/u, SETS_WORDS = /\.(?:text|multiline_text)\(|\bputText\(/u, MOST_LOOKED_AT = 4, QUESTIONS = {
   wish: 'Take the wish word by word: every thing, number, color, place, size, shape and manner that it names. Is each one there as it was asked?',
   edge: 'Go once round everything that was cut out or laid on. Does its outline break, fray or lose a part, does it carry a rim or rests of the old ground, or is an opening still filled?',
   light: 'Look at color and light. Did a color spill, stay behind in spots, or lose its folds and texture? Is something too dark, too pale or tinted against what is beside it?',
   stands: 'Does each thing stand where a real one would, level, with a soft shadow that begins at its foot? Or does it float, or look pasted on or drawn?',
   words: 'Copy out every word and number that was added. Is it what was meant, whole, spelled right, easy to read, and clear of everything else?',
-  same: 'Did something change that nobody asked for: a thing cut off, stretched, moved, lost, or a ground with patches, seams or repeats?',
+  whole: 'Is a thing cut off, stretched or lost, or has a ground patches, seams or repeats?',
+  same: 'Did something change that neither was asked for nor follows from what was asked?',
   first: 'Somebody sees it for the first time. What strikes them first as broken, dirty, pasted on or drawn?',
 } as const;
 const EYE_PAGE = `You check a finished picture for the owner of a small shop, who is strict and wants to use it today. A program made it from given photos and a wish. You did not make it. Do not ask yourself whether it is nice: answer narrow questions, each by looking at the place it is about, also in the enlarged views.
 Every view has a ruler in the pixels of its own picture along two sides. Ruler and squares behind see-through parts are not in the picture. Facts that code counted are certain.
 Grades. "back": the owner would see it at a normal look and send the picture back, or what was asked is not done. "small": one sees it only when searching. "fine": nothing is wrong. What the given photo already shows is no fault, nor is taste, nor what you cannot tell.
+All that follows from the wish is asked for. Where a color cast, dust, stains, a slant or poor light is taken away, the ground and all else may look different from the given photo, and that is right.
 Answer with one JSON object and nothing else, "see" always before "grade":
-{"answers": [{"q": "the name of the question", "see": "what is there, one or two short plain sentences", "grade": "fine"|"small"|"back", "picture": 1, "at": [x0, y0, x1, y1] of the fault read off the ruler of the finished picture, or null for all of it, "stage": the number of the stage whose work is at fault, or null}]}`;
+{"answers": [{"q": "the name of the question", "see": "what is there, one or two short plain sentences", "grade": "fine"|"small"|"back", "picture": 1, "at": [x0, y0, x1, y1] of the fault read off the ruler of the finished picture, or null for all of it, "stage": the number of the stage whose work is at fault, or null, "unasked": true if the only fault is that something changed which nobody asked for, else false}]}`;
+/** In case it does not say so by itself. */
+const UNASKED = /nobody (?:has )?asked|(?:not|n[’']t|never) (?:been )?ask(?:ed)?\b|unasked|(?:unlike|different from|differs from) the (?:original|given)/iu;
 const TWO_PAGE = `Two pictures were made for the same wish. One was made to mend a fault of the other; you are not told which. You see both whole and then the place of the fault in both. Rulers are not in the pictures.
 Answer with one JSON object and nothing else: {"see": "how they differ, two short sentences", "place": 1|2|0, "whole": 1|2|0}. "place": in which one the fault is gone or clearly less. "whole": which one the strict owner of a shop would rather use, all in all. 0: no difference that counts.`;
 
@@ -75,10 +81,10 @@ function answersIn(text: string, results: number, stages: number): readonly Find
   if (!isRecord(said) || !Array.isArray(said.answers) || !said.answers.length) return null;
   return said.answers.flatMap((one: unknown): Finding[] => {
     if (!isRecord(one) || typeof one.q !== 'string' || typeof one.see !== 'string') return [];
-    const { at, grade, picture, q, see, stage } = one, isBack = grade === 'back';
+    const { at, grade, picture, q, see, stage, unasked } = one, isBack = grade === 'back';
     // What a small model sees at the first glance and calls small is mostly a true fault; any other small thing is not worth a new stage.
     if (!isBack && !(grade === 'small' && q === 'first')) return [];
-    return [{ id: q, by: 'eye', why: see.slice(0, 600), weight: isBack ? 2 : 1, picture: Number.isInteger(picture) && Number(picture) >= 1 && Number(picture) <= results ? Number(picture) - 1 : 0, at: isPlace(at) ? at : null, stage: Number.isInteger(stage) && Number(stage) >= 1 && Number(stage) <= stages ? Number(stage) - 1 : null }];
+    return [{ id: q, by: 'eye', why: see.slice(0, 600), weight: isBack ? 2 : 1, ...(q === 'same' || unasked === true || UNASKED.test(see) ? { isUnasked: true as const } : {}), picture: Number.isInteger(picture) && Number(picture) >= 1 && Number(picture) <= results ? Number(picture) - 1 : 0, at: isPlace(at) ? at : null, stage: Number.isInteger(stage) && Number(stage) >= 1 && Number(stage) <= stages ? Number(stage) - 1 : null }];
   });
 }
 /** One finding a question: the heavier one, and of two alike the one that names more. */
@@ -101,7 +107,7 @@ export async function openResultEye({ env, folder, photos: files, store, tools }
   const nameOf = (made: MadeResult, picture: number): string => `${made.name}-${picture + 1}-${made.files[picture]!.split('/').at(-1)!}`;
   const texts = (value: unknown): readonly string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : []);
 
-  const photos: GivenPhoto[] = [], wholes = new Map<string, string[]>();
+  const photos: GivenPhoto[] = [], wholes = new Map<string, (string | null)[]>();
   try {
     for (const name of photoNames) { const { said, views } = await glance(`given(${JSON.stringify(name)})`); photos.push({ name, says: isRecord(said) ? String(said.says) : '', view: views[0]! }); }
   } catch (error) { await desk.close(); throw error; }
@@ -132,33 +138,36 @@ export async function openResultEye({ env, folder, photos: files, store, tools }
     photos,
     measure: async (wish, made) => {
       const looked: Said[] = [], facts: string[] = [], broken: string[] = [], byCode: Finding[] = [], sizes: (readonly [number, number] | null)[] = [];
-      for (const [n, file] of made.files.slice(0, MOST_LOOKED_AT).entries()) {
-        const name = await lay(file, nameOf(made, n)), { said, views } = await glance(`result(${JSON.stringify(name)}, ${JSON.stringify(photoNames)}, ${JSON.stringify(made.goals)}, ${made.files.length})`);
+      const seen: (string | null)[] = [];
+      wholes.set(made.name, seen);
+      for (const [n, file] of made.files.entries()) {
+        const name = await lay(file, nameOf(made, n)), { said, views } = await glance(`result(${JSON.stringify(name)}, ${JSON.stringify(photoNames)}, ${JSON.stringify(made.goals)}, ${made.files.length}, ${JSON.stringify(wish)}, ${TURNS.test(made.code) ? 'True' : 'False'})`);
+        seen.push(isRecord(said) && said.isPicture === true ? views[0]! : null);
         if (!isRecord(said) || said.isPicture !== true) { facts.push(`result ${n + 1}, ${file.split('/').at(-1)!}, is a file that is not looked at`); sizes.push(null); continue; }
         const own = texts(said.facts), size = /^(\d+) wide, (\d+) high/u.exec(own[0] ?? '');
         sizes.push(size ? [Number(size[1]), Number(size[2])] : null);
         facts.push(...own.map((fact) => `result ${n + 1}: ${fact}`)); broken.push(...texts(said.broken));
-        wholes.set(made.name, [...wholes.get(made.name) ?? [], views[0]!]);
-        looked.push(...texts(said.views).flatMap((title, k): Said[] => [`Finished picture ${n + 1}, ${title}:`, { jpeg: views[k]! }]));
+        if (n < MOST_LOOKED_AT) looked.push(...texts(said.views).flatMap((title, k): Said[] => [`Finished picture ${n + 1}, ${title}:`, { jpeg: views[k]! }]));
         for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) byCode.push({ id: String(one.id), by: 'code', why: String(one.why), weight: 2, picture: n, at: isPlace(one.at) ? one.at : null, stage: null });
       }
       for (const [n, file] of made.files.entries()) if (LAYERED.test(file)) byCode.push(...await wordsLost(wish, made, n));
-      if (made.files.length > MOST_LOOKED_AT) facts.push(`only the first ${MOST_LOOKED_AT} of ${made.files.length} results are looked at`);
-      return { findings: await withStages(made, byCode, sizes), broken, facts, shown: looked, sizes };
+      const notSeen = made.files.flatMap((file, n) => (n < MOST_LOOKED_AT && seen[n] ? [] : [file.split('/').at(-1)!]));
+      if (made.files.length > MOST_LOOKED_AT) facts.push(`you see the first ${MOST_LOOKED_AT} of ${made.files.length} results`);
+      return { findings: await withStages(made, byCode, sizes), broken, facts, notSeen, shown: looked, sizes };
     },
-    look: async (wish, made, { broken, facts, findings: byCode, shown: looked, sizes }, signal) => {
+    look: async (wish, made, { broken, facts, findings: byCode, notSeen, shown: looked, sizes }, signal) => {
       const goals = made.goals.map((goal, n) => `g${n + 1}: Is this true: ${goal}`), questions = [...goals, ...Object.entries(QUESTIONS).map(([id, text]) => `${id}: ${text}`)].join('\n');
       const words = `The wish: ${JSON.stringify(wish)}\n\nFacts:\n${[`${made.files.length} result${made.files.length === 1 ? '' : 's'}, ${photoNames.length} photo${photoNames.length === 1 ? '' : 's'} given`, ...facts].map((fact) => `- ${fact}`).join('\n')}\n\nThe stages of the program:\n${made.stages.map(({ title }, n) => `${n + 1}. ${title}`).join('\n')}\n\nThe questions, by name:\n${questions}`;
-      if (!looked.length) return { findings: byCode, unseen: 'The result is no picture that can be looked at.', broken, facts };
-      const look = async (): Promise<readonly Finding[] | null> => answersIn((await ask({ to: 'eye', about: 'look', page: EYE_PAGE, said: [...given(), ...looked, words] }, signal)).text, made.files.length, made.stages.length);
+      if (!looked.length) return { findings: byCode, unseen: 'The result is no picture that can be looked at.', notSeen: [], broken, facts };
+      const look = async (): Promise<readonly Finding[] | null> => answersIn((await ask({ to: 'eye', about: 'look', page: EYE_PAGE, said: [...given(), ...looked, words] }, signal)).text, Math.min(made.files.length, MOST_LOOKED_AT), made.stages.length);
       const [first, second] = await Promise.allSettled([look(), look()]);
       signal.throwIfAborted();
       const heard = [first, second].flatMap((one) => (one.status === 'fulfilled' && one.value ? [one.value] : [])), doubts = await withStages(made, joined(heard.flat()), sizes);
-      return { findings: [...byCode, ...doubts], unseen: heard.length ? null : 'Nobody could look at the result.', broken, facts };
+      return { findings: [...byCode, ...doubts], unseen: heard.length ? null : 'Nobody could look at the result.', notSeen: heard.length ? notSeen : [], broken, facts };
     },
     compare: async (wish, older, newer, { at, picture, why }, signal) => {
       const before = nameOf(older, picture), after = newer.files[picture] ? nameOf(newer, picture) : null;
-      const isSeen = (wholes.get(older.name)?.length ?? 0) > picture && (wholes.get(newer.name)?.length ?? 0) > picture;
+      const isSeen = wholes.get(older.name)?.[picture] && wholes.get(newer.name)?.[picture];
       if (!after || !isSeen || newer.files.length < older.files.length) return null;
       const asked = async (isNewFirst: boolean): Promise<'better' | 'worse' | null> => {
         const names = isNewFirst ? [after, before] : [before, after], { said, views } = pairs[isNewFirst ? 1 : 0]!;
@@ -174,7 +183,7 @@ export async function openResultEye({ env, folder, photos: files, store, tools }
       const [first, second] = said.map((one) => (one.status === 'fulfilled' ? one.value : null));
       return first === second ? first ?? null : null;
     },
-    wholeOf: ({ name }) => (wholes.get(name) ?? []).map((jpeg) => ({ jpeg })),
+    wholeOf: ({ name }, pictures) => (wholes.get(name) ?? []).flatMap((jpeg, n): Said[] => (jpeg && (n < MOST_LOOKED_AT || pictures.includes(n)) ? [`Result ${n + 1}, all of it:`, { jpeg }] : [])),
     closeUp: async (made, { at, picture }) => {
       if (!at) return [];
       const { views } = await glance(`place(${JSON.stringify(nameOf(made, picture))}, ${JSON.stringify(at)})`);

@@ -18,7 +18,8 @@ from .told import WrongCall
 from .variants import variants
 from .view import show
 
-__all__ = ['open', 'save', 'show', 'find', 'cutout', 'lay', 'goals', 'ask', 'look', 'finish',
+# What the guide tells and `from cg import *` gives. cg.ask works and is not in it: nobody can answer in the middle of a run yet.
+__all__ = ['open', 'save', 'show', 'find', 'cutout', 'lay', 'goals', 'look', 'finish',
            'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc',
            'photos', 'usual', 'same', 'sheet', 'grid', 'fit', 'layered', 'variants', 'check', 'NothingFound', 'WrongCall']
 
