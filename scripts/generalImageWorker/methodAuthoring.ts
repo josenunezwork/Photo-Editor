@@ -8,7 +8,7 @@ import { GENERAL_IMAGE_METHOD_RECIPE_LIMITS } from '@/lib/automation/generalImag
 import type { GeneralImageMethodRecipeTone, GeneralImageMethodRecipeArtifact, GeneralImageMethodRecipeCheck, GeneralImageMethodRecipeHelper } from '@/lib/automation/generalImage/methodRecipeTypes';
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 import { METHOD_AUTHORING_RECIPE_ARTIFACT_SCHEMA, METHOD_SUBJECT_PROMPT_SCHEMA } from '@/lib/automation/generalImage/methodRecipeSchema';
-import { readGeminiJpegGeometry } from './geminiJpegDecode';
+import { readGeminiJpegGeometry } from './geminiJpegGeometry';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringProtocol';
 import { localMethodCatalog, LOCAL_METHOD_HELPER_DESCRIPTIONS } from '@/lib/automation/generalImage/methodLocalCatalog';
 import { codexImageName } from './codexCliProcess';

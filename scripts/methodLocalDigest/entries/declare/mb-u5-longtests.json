@@ -1,0 +1,15 @@
+{
+  "lane": "mb-u5-longtests",
+  "files": [
+    "src/lib/bytes.ts",
+    "src/lib/export/metadata.ts",
+    "src/lib/export/pngWriter.ts",
+    "src/lib/image/decodeImageSurface.ts",
+    "src/lib/image/encodedDimensions.ts",
+    "src/lib/image/fastHeaderProbe.ts",
+    "src/lib/image/open.ts",
+    "src/lib/image/pngDecoder.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "The PNG reader and the writing of density and color profile only moved into files without a clock and without a Blob (src/lib/image/pngPixels.ts, src/lib/export/fileTags.ts). No saved Look can come out differently: 78 PNGs, 36 JPEGs and 5 made pictures of the repository read, written and tagged by the old and the new code are the same byte for byte."
+}

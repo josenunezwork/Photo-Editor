@@ -6,7 +6,7 @@
 import { inOrder } from '@/lib/automation/askChain/inOrder';
 import { isKeyModel, mostTokensIn, PICTURE_TOKENS, pictureTokens, pricesFor, usdFor, type KeyModel, type KeyTokens, type KeyTrouble } from '@/lib/automation/askWay/askWay';
 
-import { readGeminiJpegGeometry } from '../generalImageWorker/geminiJpegDecode';
+import { readGeminiJpegGeometry } from '../generalImageWorker/geminiJpegGeometry';
 
 export type KeyContent = { readonly type: 'text'; readonly text: string } | { readonly type: 'image'; readonly source: { readonly type: 'base64'; readonly media_type: string; readonly data: string } };
 export interface KeyQuestion {

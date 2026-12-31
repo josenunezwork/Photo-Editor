@@ -1,5 +1,5 @@
 /** Runs a program over a folder of files, or the open picture, in a program box and gives back its checked results. It changes nothing. */
-import type { ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
+import type { ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 import type { ToolQuestion } from './kit/photoTools';
 import { checkAnswer, packBoxFrame, plainBoxWords, PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, readBoxFrame, type ProgramBoxFacts, type ProgramBoxFolder, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxResult } from './programBox';

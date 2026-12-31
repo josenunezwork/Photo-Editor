@@ -32,7 +32,7 @@ import { boundedErrorBodyAllowNonOk, GEMINI_GENERATION_BLOCK_CODES, MAX_CATALOG_
 import type { AgyImageService } from './agyImageService';
 import type { GeminiInteractions } from './geminiImageService';
 import { IMAGE_PROVIDER_COOLDOWN_MS } from './imageProviderFallback';
-import { readGeminiJpegGeometry } from './geminiJpegDecode';
+import { readGeminiJpegGeometry } from './geminiJpegGeometry';
 import { IMAGE_ESCALATION_RECIPIENTS } from './imageEscalationReceipt';
 import { geminiDirectPictureCostBound, geminiImageActualCost, geminiImagePublishedPrice, geminiNoImageActualCost, geminiTotalsOnlyCost } from './imagePrices';
 import type { ImageReservationLedger } from './imageReservationLedger';

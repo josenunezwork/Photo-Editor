@@ -9,7 +9,8 @@ import { blank, cut, sized } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 
-import { decodeGeminiJpeg, readGeminiJpegGeometry } from '../../../scripts/generalImageWorker/geminiJpegDecode';
+import { decodeGeminiJpeg } from '../../../scripts/generalImageWorker/geminiJpegDecode';
+import { readGeminiJpegGeometry } from '../../../scripts/generalImageWorker/geminiJpegGeometry';
 import { grown, placeOf, playedPainter, playedPlan, savedFirst, seeded, type MadeTruth, type PlayedReply } from './playedPainter';
 import { isNearTruth, scoreAgainstTruth } from './truthScore';
 
