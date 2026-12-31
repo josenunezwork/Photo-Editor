@@ -101,6 +101,13 @@ function oldConversation(entry: unknown): { readonly key: [string, number, strin
   const key = isRecord(entry) && typeof entry.key === 'string' ? rowKey(entry.key) : null;
   return key && isRecord(entry) && areMessages(entry.messages) ? { key, messages: words(entry.messages) } : null;
 }
+function stillInOldList(key: string): readonly StoredAskPhotoMessage[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY) ?? '[]');
+    const entry = Array.isArray(list) ? list.map(oldConversation).find(old => old && JSON.stringify(old.key) === key) : undefined;
+    return entry?.messages ?? NOTHING_SAID;
+  } catch { return NOTHING_SAID; }
+}
 /** Takes the entries `gone` names out of the old list and leaves the others exactly as they were stored. */
 function keepInOldList(encoded: string, gone: (entry: unknown) => boolean): void {
   const left = listJsonKeepingUnreadable([], encoded, entry => gone(entry) ? true : null);
@@ -160,7 +167,8 @@ export async function loadAskPhotoConversation(key: string): Promise<boolean> {
   try {
     await oldListMoved().catch(() => undefined);
     await writes;
-    messages = messagesOf(await database.transact(STORE, 'readonly', tx => ask<unknown>(tx.objectStore(STORE).get(row))));
+    // A move that found no room leaves the words in the old list: they are shown from there.
+    messages = joined(messagesOf(await database.transact(STORE, 'readonly', tx => ask<unknown>(tx.objectStore(STORE).get(row)))), stillInOldList(key));
   } catch { return false; }
   if (!loaded.has(key)) { loaded.set(key, messages); inRow.set(key, messages); }
   return true;
@@ -187,14 +195,16 @@ export function writeAskPhotoConversation<M extends StoredAskPhotoMessage>(key: 
     await database.transact(STORE, 'readwrite', async tx => {
       const store = tx.objectStore(STORE);
       const elsewhere = linesBeyond(messagesOf(await ask<unknown>(store.get(row))), inRow.get(key) ?? NOTHING_SAID, kept);
-      const all = [...saidElsewhere.get(key) ?? NOTHING_SAID, ...elsewhere, ...kept];
+      // Lines this window has not been handed stay, however often it writes. One it says itself is its own from then on.
+      const unread = [...linesBeyond(saidElsewhere.get(key) ?? NOTHING_SAID, kept), ...elsewhere];
+      const all = [...unread, ...kept];
       if (all.length) await ask(store.put({ v: 1, projectId, projectCreatedAt, photoId, messages: all } satisfies ConversationRow));
       else await ask(store.delete(row));
-      return { elsewhere, all };
-    }).then(({ elsewhere, all }) => {
-      // Said before the row was read here: the whole conversation is the row's.
+      return { unread, all };
+    }).then(({ unread, all }) => {
+      // Said before the row was read here: a screen that opens later is handed the whole conversation.
       if (!inRow.has(key) && loaded.get(key) === kept) loaded.set(key, all);
-      else if (elsewhere.length) saidElsewhere.set(key, [...saidElsewhere.get(key) ?? NOTHING_SAID, ...elsewhere]);
+      saidElsewhere.set(key, unread);
       inRow.set(key, all);
     });
   }).then(() => { failed.delete(key); return true; }, () => { failed.add(key); return false; });

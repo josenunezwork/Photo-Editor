@@ -52,7 +52,10 @@ it('moves the old shared list over once, and an older window beside it loses not
 it('leaves the old list alone until its rows are stored', async () => {
   putOldList(['a', [message('1')]]);
   const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError'); });
-  await (await openWindow()).loadAskPhotoConversation(key('a'));
+  const full = await openWindow();
+  await full.loadAskPhotoConversation(key('a'));
+  // Not moved is not the same as never said.
+  expect(full.readAskPhotoConversation(key('a'))).toEqual([message('1')]);
   expect(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY)).not.toBeNull();
   put.mockRestore();
   expect(await said('a')).toEqual([message('1')]);
@@ -122,4 +125,18 @@ it('neither shows nor writes over a row a newer version wrote', async () => {
   expect(await store.loadAskPhotoConversation(key('photo'))).toBe(false);
   expect(await store.writeAskPhotoConversation(key('photo'), [message('mine')])).toBe(false);
   expect(await rows('readonly', at => at.get(['project', 1, 'photo']))).toEqual(row);
+});
+
+it('keeps the earlier talk when the line said before it was read is written again', async () => {
+  const earlier = [message('1', 'Warmer'), message('2', 'Crop it')];
+  await (await openWindow()).writeAskPhotoConversation(key('a'), earlier);
+  const store = await openWindow();
+  // Left the photo before its row was read: the closing write, then the return with that line alone on the screen.
+  await store.writeAskPhotoConversation(key('a'), [message('3', 'Lighter')]);
+  await store.writeAskPhotoConversation(key('a'), [message('3', 'Lighter'), message('4', 'Sharper')]);
+  const all = [...earlier, message('3', 'Lighter'), message('4', 'Sharper')];
+  expect(await said('a')).toEqual(all);
+  // A screen that has been handed the whole talk says none of it twice.
+  await store.writeAskPhotoConversation(key('a'), all);
+  expect(await said('a')).toEqual(all);
 });
