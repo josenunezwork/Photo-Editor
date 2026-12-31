@@ -7,6 +7,7 @@ import { chainPage } from '@/lib/automation/program/chainPage';
 import { STEPS, TAKES as STEPS_TAKE } from '@/lib/automation/programBox/kit/lineFront';
 import { FIRST_4 } from '@/lib/automation/programBox/kit/lineNames';
 
+import { layCard } from './askCards.harness';
 import { carryOut } from './askCarry';
 import { GUIDE_HEAD, GUIDE_HEAD_4, guideText, stepsText } from './askGuide';
 import { standIn, type StandIn } from './askHands.harness';
@@ -63,6 +64,7 @@ it('every example on those pages runs, in its order, in one folder: with no mode
   for (const [name, text] of Object.entries(PAGES)) {
     const one = standIn(), examples = commandsIn(text).filter(({ isPattern, word }) => !isPattern && word !== 'way');
     made.push(one);
+    layCard(one.here);
     for (const { argv } of examples) {
       const asked = askedIn(argv);
       if (asked.is === 'way' || asked.is === 'help') continue;

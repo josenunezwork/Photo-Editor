@@ -14,6 +14,7 @@ An agent that writes its own lines runs `npm --silent run ask -- guide` first. I
 | `npm run ask -- recipes --project FOLDER` | Lists the recipes kept in `FOLDER/recipes`: name, knobs, how many photos each was made on and how often it came out right. Without `--project` it takes the folder `creative-gates` beside the photos (`--in`) or where you stand. | none |
 | `npm run ask -- show NAME --project FOLDER` | Prints the text of one recipe and its knobs. | none |
 | `npm run ask -- run NAME --in FOLDER --out NEW_FOLDER [--project FOLDER] [--set KNOB=VALUE] [--front 3\|4] [--dry-run]` | Runs a kept recipe on every photo of a folder, each by itself. A photo that is like none of those it was made on is left, and its row says so. The others are good, to look at, or left. It runs in the front that it was written in, and `--front` with another one is refused. `--dry-run` says what would happen and writes nothing. | none, ever |
+| `npm run ask -- cards CARD.psd --list ROWS.csv --photos FOLDER --out NEW_FOLDER [--sizes 4:5,story,wide]` | A card for each row of a list: your layered file with the words of that row and the photo that a finished run made for it, in every size (see below). Only photos that are good, or that a person accepted, go into one. | none |
 | `npm run ask -- failed --out FOLDER` | Reads the record of a run and names each photo that is to look at or was left, with why. | none |
 | `npm run ask -- mend --out FOLDER [--only NAMES] [--most DOLLARS] [--yes]` | Sends what failed to your Claude, one photo at a time, with what it was made by and why it failed. | says the price first |
 | `npm run ask -- --in PHOTO --out NEW_FOLDER --say "WISH" [--with plan\|key] [--most DOLLARS] [--yes] [--keep-as NAME] [--project FOLDER] [--front 3]` | A wish in words: your Claude writes the line, the box runs it, and Claude looks at what came out. More than 8 photos, up to 300, go as a set (see below). Claude writes in front 3; `--front 4` is refused before anything is sent. | says the price first |
@@ -27,7 +28,7 @@ An agent that writes its own lines runs `npm --silent run ask -- guide` first. I
 `--out` is a new or empty folder, or the folder of the same run; never the folder of the photos, nor one inside the folder that `--in` names. A folder that holds other files is refused, and nothing in it is touched. No name is ever written over: a second picture of the same name gets a number.
 
 - The pictures, named after their photos.
-- `run.json`: what was asked (the wish, the line, or the recipe with its knobs, and the front of the lines) and a row a photo: `name`, `print` (of the photo's bytes), `state`, `why`, `by` (wish, line, recipe or mend), `cents`, `files`. Then the sum, with how many photos of the folder are still missing.
+- `run.json`: what was asked (the wish, the line, or the recipe with its knobs, and the front of the lines) and a row a photo: `name`, `print` (of the photo's bytes), `state`, `why`, `by` (wish, line, recipe, mend or cards), `cents`, `files`. Then the sum, with how many photos of the folder are still missing.
 - `recipes/`: lines that this run proposes as recipes. None is kept before `keep`.
 - `.ask/`: what the same command goes on from. The rows as they were made, the masks of the photos, what lines kept, the answers of Claude, and the lock of the run that writes there now. It and `run.json` hold your words: leave both out when you hand the pictures on.
 
@@ -53,6 +54,18 @@ A front is the set of words that a line is written in. Front 3 is the usual one,
 
 **The deep library.** `px` has functions over the pixels of a picture, for what no step does, under both fronts: `photo.own((picture) => px.vignette(picture, 0.3))`. `guide --front 4` lists them. A name that is not there is answered with the nearest.
 
+## Cards from a list
+
+`cards` takes three things: a layered file (`.psd` or `.psb`), a list (CSV, its first line names the columns), and the folder that a run wrote to. It makes a card for each row in the closed box of the app, by code alone.
+
+- **Which column goes where.** Call each column like the layer it fills: `Title`, `Price`, `Photo`, `Badge`. The words that stand in the file, and usual pairs like name and title, are found too. What no layer takes is said. One column names the photos, as they were called before the run: `mug.jpg`, or `mug`. An empty cell hides its words, with the plate under them.
+- **The sizes.** The file's own size is always made. `--sizes` adds others, each laid out anew: `4:5`, `1:1`, `square`, `story`, `wide`, `1080x1080`. A size in which the file cannot be laid out is refused before anything is made.
+- **What comes out.** Of each card and size two files: `NAME-1080x1080.psd`, whose words are still text that you can change, and the same as `.jpg`. `NAME` is the cell of the first column that is called like a number or a name and has another one in each row. With one size it is `NAME.psd`.
+- **What is left out.** A row whose photo is to look at, refused, left, or not in that run has no card, and its row says why. Look through the run with `review`, then type the same command again: the cards of the accepted photos are made.
+- **Long words.** They get a second line, then smaller letters. Under 80 % of their size in the file the card is **check**. Under 60 % no card is made in that size, and the row names the layer and its words.
+
+The record, `failed`, going on and the way it ends are those of `run`, with a row a card. Its `name` is that of the card, and `of` is the picture in it. A changed row makes its own card anew, under a name that is free; the row in `run.json` says which files count. `mend` does not take cards.
+
 ## Recipes and sets
 
 A recipe is one function, `(photo, knobs) => …`. What each photo brings itself is in scope as `own`: `own.box` around its thing, `own.width`, `own.height`, `own.ground`, `own.light`. So `photo.find('the thing', own.box)` cuts out the thing of every photo. Give the knobs their usual values with `--set`, three at most. Where the line came out right it lies in `OUT/recipes/proposed.recipe.json`; `keep` makes it a recipe of the project, under a name that was free.
@@ -63,7 +76,7 @@ A wish over more than 8 photos goes as a set. Code measures every photo, one loo
 
 ## Money and sending
 
-`look`, `line`, `guide`, `recipes`, `show`, `run`, `failed` and `keep` ask no model, send nothing and cost nothing.
+`look`, `line`, `guide`, `recipes`, `show`, `run`, `cards`, `failed` and `keep` ask no model, send nothing and cost nothing.
 
 A wish and `mend` send your words and small pictures of the photos to your Claude. They say first what goes and what it costs at most, and ask once: `Go on? (y/n)`. Nothing is sent before the yes.
 
@@ -95,5 +108,6 @@ npm run ask -- show white-4x5 --project shop/creative-gates
 npm run ask -- run white-4x5 --in photos --out out/white --project shop/creative-gates --set color=#f5f1ea --dry-run
 npm run ask -- run white-4x5 --in photos --out out/white --project shop/creative-gates --set color=#f5f1ea
 npm run ask -- failed --out out/white --json
+npm run ask -- cards card.psd --list rows.csv --photos out/white --out out/cards --sizes 1:1
 npm run ask -- --in photos/mug.jpg --out out/brighter --say "a touch brighter" --yes --most 0.50
 ```

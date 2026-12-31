@@ -65,10 +65,18 @@ A set is not right because code calls it good. Open each picture, and compare th
 
 What came out right from a function is proposed as `out/lighter/recipes/proposed.recipe.json`. Tell the owner: only their word keeps it.
 
+## Cards from a list
+
+```sh
+npm run ask -- cards card.psd --list rows.csv --photos out/white --out out/cards --sizes 1:1
+```
+
+It makes a card for each row of a list: the layered file with that row's words, and the photo that a finished run made for it. Call each column like the layer it fills. The words stay text in the `.psd`, and a `.jpg` lies beside it. Only photos that are good or that a person accepted go in; a row without one is named with why. Never change a list or a record to get a card for a photo that is to look at.
+
 ## Promises
 
 - Originals never change. `--out` is a new folder, and no name in it is written over.
-- `look`, `line`, `guide`, `recipes`, `show`, `run` and `failed` send nothing and cost nothing.
+- `look`, `line`, `guide`, `recipes`, `show`, `run`, `cards` and `failed` send nothing and cost nothing.
 
 ## Only when the owner asked in this session
 

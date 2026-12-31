@@ -10,7 +10,7 @@ export interface Inside { readonly names: readonly string[]; readonly read: (nam
 const makeFunction = (async () => undefined).constructor as new (...text: string[]) => (...values: unknown[]) => Promise<unknown>;
 
 /** A bar for each word, for a computer without a window. */
-const letters: KitFolder['letters'] = (text, { color, size }) => {
+export const letters: KitFolder['letters'] = (text, { color, size }) => {
   const width = Math.ceil(text.length * size * 0.6 + size * 2), height = Math.ceil(size * 2.5), data = new Uint8ClampedArray(width * height * 4), rgb = [1, 3, 5].map((from) => Number.parseInt(color.slice(from, from + 2), 16));
   for (let y = Math.round(size * 0.55); y < size * 1.25; y += 1) for (let x = Math.ceil(size); x < width - size; x += 1) data.set([...rgb, 255], (y * width + x) * 4);
   return { width, height, left: 0, top: 0, data };

@@ -78,7 +78,7 @@ it('stops at a refused key, and nothing it says or throws holds the key', async 
 
 it('refuses a key in the command without repeating it, after every first word', () => {
   const typed: string[][] = [['--key', KEY], [`--key=${KEY}`], ['--key', 'another-secret'], ['another-secret'], ['--with', KEY], ['--with', 'another-secret'], ['--most', 'another-secret'], ['--set', 'another-secret']].map((more) => [...TYPED, ...more]);
-  for (const word of ['look', 'line', 'guide', 'recipes', 'show', 'run', 'failed', 'mend', 'keep', 'another-secret']) typed.push([word, 'another-secret', 'another-secret', '--in', 'a', '--out', 'b', '--another-secret'], [word, KEY], [word, '--set', `color=${KEY}`]);
+  for (const word of ['look', 'line', 'guide', 'recipes', 'show', 'run', 'cards', 'failed', 'mend', 'keep', 'another-secret']) typed.push([word, 'another-secret', 'another-secret', '--in', 'a', '--out', 'b', '--another-secret'], [word, KEY], [word, '--set', `color=${KEY}`]);
   for (const one of typed) {
     let said = '';
     try { askedIn(one); } catch (error) { said = String(error); }

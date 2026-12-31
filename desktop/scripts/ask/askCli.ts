@@ -2,7 +2,7 @@
  * Ask from the command line. The first word says what to do (docs/agents/ask-cli.md); a wish has none:
  *
  *   npm run ask -- --in <photo or folder> --out <new folder> --say "make the background white" [--with plan|key] [--most DOLLARS] [--yes]
- *   npm run ask -- look | line | guide | recipes | show | run | failed | mend | keep …
+ *   npm run ask -- look | line | guide | recipes | show | run | cards | failed | mend | keep …
  *   npm run ask:way [-- plan|key]
  *
  * It ends with 0 when all is good, with 2 when some photos are to look at or were left, with 1 when it could not run. The way to Claude is the one

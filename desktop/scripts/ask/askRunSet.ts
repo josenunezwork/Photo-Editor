@@ -149,7 +149,7 @@ export async function runSet({ asker, box, given: { folder }, mendOne, mostUsd, 
     const last = todo.filter((name) => !mended.has(name)), usd = share(last.length);
     usdKept = asker.usd();
     for (const name of last) await keepOne(name, usd);
-    proposeLines(end, (name) => record.rows().find((row) => row.name === name)?.state ?? 'left', record.out, today, wish, told);
+    proposeLines(end, (name) => { const state = record.rows().find((row) => row.name === name)?.state ?? 'left'; return state === 'accepted' ? 'check' : state; }, record.out, today, wish, told);
   } catch (error) {
     // What was looked at and is right has its row, whatever ended the run.
     const right = todo.filter((name) => !mended.has(name) && stands.has(name) && verdicts.get(name) === ''), usd = share(right.length);

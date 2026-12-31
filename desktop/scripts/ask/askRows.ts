@@ -36,13 +36,15 @@ export async function keepRows(record: AskRecord, given: Given, todo: readonly s
   return saved.filter(({ of }) => sourceOf(of) === null).map(({ name }) => name);
 }
 
+/** What a row says of what was left: a card was not made, and of a photo that a person said no to a picture lies there. */
+export const leftAs = ({ files, is }: Pick<PhotoRow, 'files' | 'is'>): string => (is === 'card' ? 'not made' : files.length ? `left, and ${files.join(', ')} is not to be used` : 'left as it was');
 /** The rows and their sum, told; what it comes to decides how the command ends. */
 export function tellRows(rows: readonly PhotoRow[], { row, say }: Told, word: string, out: string, more: { readonly looked?: 'code' | 'model' } & Readonly<Record<string, unknown>> = {}): Counts {
   const isAllAside = rows.length > 0 && rows.every(isAside), counts = isAllAside ? { good: 0, check: 0, left: 0 } : countsOf(rows), cents = rows.reduce((sum, one) => sum + one.cents, 0);
   for (const one of rows) {
     row(one);
     if (one.state === 'check') say(`Look at ${one.files.join(', ')}: ${one.why}`);
-    if (one.state === 'left' && !isAllAside) say(`Left as it was: ${one.name}. ${one.why}`);
+    if (one.state === 'left' && !isAllAside) say(one.is === 'card' || one.files.length ? `${one.name}: ${leftAs(one)}. ${one.why}` : `Left as it was: ${one.name}. ${one.why}`);
   }
   say(isAllAside ? `${rows[0]!.why} The photos are as they were, as they were to be.` : `${countsText(counts)}.${more.looked === 'code' && counts.good ? ' Good is what code found nothing against: nobody has looked at it.' : ''}${counts.check + counts.left ? ` What these are, and why: npm run ask -- failed --out ${out}` : ''}`);
   row({ is: 'sum', word, ...counts, cents, out, ...more });
