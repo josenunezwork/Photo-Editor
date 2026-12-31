@@ -139,7 +139,8 @@ import { openProjectHub, type OpenProjectHubOptions } from '@/lib/shell/projectH
 import { hasMeasuredCanvas, viewportToSave } from '@/state/slices/viewportSlice';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { runTransientDocumentIsolation } from '@/state/documentTabIsolationCoordinator';
-import { documentsSharePublishedLineage, editorDocumentSessionsEqual, useEditorStore } from '@/state/editorStore';
+import { documentsSharePublishedLineage, editorDocumentSessionsEqual, hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { releasedStrokeFinished } from '@/state/releasedStroke';
 import { insertionIndexAboveActive, parentForNewLayer } from '@/state/layerStateHelpers';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import type {
@@ -1433,6 +1434,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const run = async (): Promise<boolean> => {
     if (options.preserveFailedPublication && !options.transitionToken) return false;
     while (options.openingTurnOwned && tabsAreBusy()) await untilTabsAreIdle();
+    if (hasPendingRasterCommit()) await releasedStrokeFinished();
     if (tabOperationBusyRef.current) {
       showToast('Another photo is still opening.', 'info');
       if (options.failureFeedback) options.failureFeedback.reported = true;
@@ -2367,13 +2369,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
   }, [acquireTabBusy, activeDocumentTabIdRef, armDeferredPaging, cancelDeferredPaging, captureFileLossState, captureLiveDocumentTab, commitDocumentTabState, compositorRef, dirtyRef, displayAwayRef, reasonToStayOnPhoto, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, syncLiveDocumentTab, tabOperationBusyRef]);
 
+  const wantedTabRef = useRef('');
   const switchDocumentTab = useCallback(async (targetTabId: string, observer?: DocumentTabTransitionObserver) => {
-    let next = await changePhoto(targetTabId, observer);
+    // The photo clicked last is the one that opens.
+    wantedTabRef.current = targetTabId;
+    if (hasPendingRasterCommit()) await releasedStrokeFinished(() => showToast('Finishing your last stroke. The other photo opens right after.', 'info'));
+    let next = await changePhoto(wantedTabRef.current, observer);
     while (next !== null) {
       useDocumentTabsStore.getState().askForTab(next);
       next = await changePhoto(next);
     }
-  }, [changePhoto]);
+  }, [changePhoto, showToast]);
 
   // The other photo comes to the front first, as with any drop into another window; its History gets the one step.
   const copyLayersToPhoto = useCallback(async ({ sourceTabId, targetTabId, ...copy }: LayerCopyRequest): Promise<void> => {
@@ -3134,6 +3140,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     onRefusal?: (reason: string) => void,
     onOutcome?: ProjectSaveOutcomeObserver,
   ): Promise<boolean> => {
+    if (hasPendingRasterCommit()) await releasedStrokeFinished();
     const compositor = compositorRef.current;
     const savingTabId = activeDocumentTabIdRef.current;
     const initialDocument = useEditorStore.getState().document;
@@ -3636,6 +3643,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       if (useEditorStore.getState().document !== upgrading) throw new LayeredExportPreflightRefusal(LAYERED_EXPORT_COPY.changed, 'error');
     }
+    if (hasPendingRasterCommit()) await releasedStrokeFinished();
     const compositor = compositorRef.current;
     const initial = useEditorStore.getState();
     const sourceDocument = initial.document;

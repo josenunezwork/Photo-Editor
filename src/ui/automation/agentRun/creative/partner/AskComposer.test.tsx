@@ -13,7 +13,7 @@ import { getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { createBlankDocument } from '@/model/Document';
-import { useEditorStore } from '@/state/editorStore';
+import { registerPendingRasterCommit, useEditorStore } from '@/state/editorStore';
 import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 
@@ -78,6 +78,23 @@ describe('AskComposer input and composition', () => {
     fireEvent.submit(field.closest('form')!);
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.submit }));
     expect(input.onSubmit).toHaveBeenCalledTimes(3);
+  });
+
+  it('holds words for the photo until a released stroke is finished, and undo words not at all', async () => {
+    const input = props({ text: 'warmer', canSubmit: true });
+    const mounted = render(<AskComposer {...input} />);
+    const press = () => fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+    const flush = vi.fn(), finish = registerPendingRasterCommit(flush);
+    onTestFinished(finish);
+    press();
+    expect(input.onSubmit).not.toHaveBeenCalled();
+    const undoWords = ['undo', 'change it back', 'undo that and try cooler'];
+    for (const text of undoWords) { mounted.rerender(<AskComposer {...input} text={text} />); press(); }
+    expect(input.onSubmit).toHaveBeenCalledTimes(undoWords.length);
+    mounted.rerender(<AskComposer {...input} />);
+    finish();
+    await waitFor(() => expect(input.onSubmit).toHaveBeenCalledTimes(undoWords.length + 1));
+    expect(flush).not.toHaveBeenCalled();
   });
 
   it.each(['', '   \n '])('refuses empty words even when the caller enables submission: %j', text => {

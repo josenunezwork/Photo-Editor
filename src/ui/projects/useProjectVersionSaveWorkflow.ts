@@ -12,7 +12,8 @@ import { formatProjectBytes } from '@/lib/library/projectStats';
 import { STORED_PICTURE_EDGE } from '@/lib/library/thumbnailBudget';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
-import { useEditorStore } from '@/state/editorStore';
+import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { releasedStrokeFinished } from '@/state/releasedStroke';
 import { useLibraryStore } from '@/state/libraryStore';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import type { ProjectVersionEvictionSummary } from './ProjectVersionEvictionDialog';
@@ -283,6 +284,7 @@ export function useProjectVersionSaveWorkflow(actions: CanvasActions | null, wor
     }
   };
   const begin = (project: LibraryProject, ref: LibraryDocumentRef, opener: HTMLButtonElement) => {
+    if (hasPendingRasterCommit()) { void releasedStrokeFinished().then(() => { begin(project, ref, opener); }); return; }
     const state = useEditorStore.getState();
     const document = state.document;
     const sourceActions = ports.current.actions;
