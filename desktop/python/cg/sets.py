@@ -146,27 +146,24 @@ def listed(some):
 
 
 class Account:
-    """What one call made and what it left out. It lies among the steps of the desk (selfcheck.py), so that it is forgotten together with its cell."""
+    """What one call made, what it left out, and what is to be looked at in the rest. It lies among the steps of the desk (selfcheck.py), so that it is
+    forgotten together with its cell. A program that is written in one go sees no line that is printed here."""
 
-    def __init__(self, tool, made):
-        self.tool, self.line, self.made, self.left, self.is_told = tool, selfcheck._line(), [one.name for one in made], list(made.left), False
+    def __init__(self, tool, made, looks):
+        self.tool, self.line, self.made, self.left, self.looks = tool, selfcheck._line(), [one.name for one in made], list(made.left), looks
 
     def went(self, results):
-        return 'gone' if self.is_told or not self.left else 'unknown', 0
+        # What was left out is in the note of cg.finish.
+        return 'unknown' if self.looks else 'gone', 0
 
     def told(self):
         # Without a sentence the desk takes it for no fault.
-        return {'tool': self.tool, 'line': self.line, 'check': 'left', 'why': f'{listed([f"{one.name}: {one.why}" for one in self.left])}.', 'at': None, 'numbers': {}, 'certain': False} if self.left else {}
+        return {'tool': self.tool, 'line': self.line, 'check': 'look', 'why': f'{listed(self.looks)}.', 'at': None, 'numbers': {}, 'certain': False} if self.looks else {}
 
 
 def keep_account(tool, made, looks):
-    """For the end: a program that is written in one go sees no line that is printed here. `looks`: what is to be looked at in what was made."""
-    if link.desk is None:
-        return
-    link.desk.steps.append((link.desk.cell, Account(tool, made)))
-    if looks:
-        nothing = np.zeros((1, 1, 4), np.uint8)
-        selfcheck.tell(tool, [selfcheck.Doubt('look', f'{listed(looks)}.', None, {}, False)], nothing, nothing)
+    if link.desk is not None:
+        link.desk.steps.append((link.desk.cell, Account(tool, made, looks)))
 
 
 def left_out(names):
@@ -177,7 +174,6 @@ def left_out(names):
             for name in step.made:
                 left.pop(name, None)
             left.update({one.name: one.why for one in step.left})
-            step.is_told = True
     return {name: why for name, why in left.items() if name not in names}
 
 

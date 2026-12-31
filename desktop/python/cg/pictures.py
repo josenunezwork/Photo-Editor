@@ -51,7 +51,9 @@ def of_pil(image):
 
 
 def picture(value, name='img'):
-    """RGBA, 8 bit, in one piece of memory, from any usual form: RGB, gray, float from 0 to 1 or 0 to 255, or a PIL picture. A right one comes back as it is."""
+    """RGBA, 8 bit, in one piece of memory, from any usual form: RGB, gray, float from 0 to 1 or 0 to 255, or a PIL picture. A right one comes back as it is.
+    What has its picture as .img, such as a photo of a set, is taken by that."""
+    value = getattr(value, 'img', value)
     if isinstance(value, Image.Image) and value.width and value.height:
         return of_pil(value)
     if isinstance(value, np.ndarray) and value.ndim == 3 and value.shape[2] == 4 and value.dtype == np.uint8 and value.size:
