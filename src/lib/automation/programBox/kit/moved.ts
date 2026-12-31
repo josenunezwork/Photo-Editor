@@ -32,7 +32,7 @@ const SHOWS = 0.05, FIELDS = 200, ROUGH = 3;
 
 interface Shade { readonly left: number; readonly top: number; readonly cell: number; readonly width: number; readonly height: number; /** 0 to 1: the light that is missing, of red, green and blue each, or a warm shadow turned gray. */ readonly less: readonly Float32Array[]; /** Cells from the thing to the end of that room: left, top, right, bottom. */ readonly beside: readonly [number, number, number, number] }
 /** What a photo made here was made of: a second step begins at the first photo again, so nothing is filled or enlarged twice. */
-interface Lift { readonly ground: Picture; readonly was: CutThing; readonly shade: Shade; readonly scale: number; readonly right: number; readonly down: number; readonly now: CutThing }
+interface Lift { readonly ground: BareGround; readonly was: CutThing; readonly shade: Shade; readonly scale: number; readonly right: number; readonly down: number; readonly now: CutThing }
 const lifts = new WeakMap<Uint8ClampedArray, Lift>();
 export const isLifted = (photo: Picture, thing: unknown): boolean => lifts.get(photo.data)?.now === thing;
 
@@ -111,7 +111,7 @@ export async function moved<T extends Picture>(photo: T, thing: CutThing, how: M
   // Where the photo ends it, there is no more of it to show.
   const shows = [...(sides(was, 'left', 'right') && whole < 1 ? ['left', 'right'] : []), ...(sides(was, 'top', 'bottom') && whole < 1 ? ['top', 'bottom'] : []), ...cutOff.filter((side) => (side === 'left' && x > 0) || (side === 'right' && x < 0) || (side === 'top' && y > 0) || (side === 'bottom' && y < 0))];
   if (shows.length) throw new Error(`“${was.name ?? 'It'}” is cut off by the photo at the ${[...new Set(shows)].join(' and the ')}, and that cut would come into the picture. ${whole < 1 && !x && !y ? 'It cannot get smaller here' : 'It can only go the other way, or along that edge'}; or put it on a ground of its own: .ground('#f2f2f0').`);
-  if (wanted > MOST_ENLARGED + 1e-9) misfits.push(`It is ${MOST_ENLARGED.toString()} times as large, not ${(Math.round(wanted * 100) / 100).toString()}: more it cannot be and stay sharp`);
+  if (wanted > MOST_ENLARGED + 1e-9) misfits.push(`It cannot be ${(Math.round(wanted * 100) / 100).toString()} times as large and stay sharp: ${MOST_ENLARGED.toString()} times is the most, .scale(${MOST_ENLARGED.toString()})`);
   const [ax, ay] = anchorOf(was, photo), size = { width: Math.max(1, Math.round(was.width * whole)), height: Math.max(1, Math.round(was.height * whole)) }, drawn = whole === 1 ? was : whole > PLAIN_ENLARGED ? enlargeWithDetail(was, size) : resize(was, { ...size, fit: 'stretch' });
   const ox = photo.left || 0, oy = photo.top || 0, left = Math.round(ax + (was.left - ox - ax) * whole + x), top = Math.round(ay + (was.top - oy - ay) * whole + y), foot = Math.round(ay + ((was.foot ?? was.top + was.height) - oy - ay) * whole + y);
   const data = new Uint8ClampedArray(bare.data), { width, height } = photo, light = LINEAR, shown = shownOf;

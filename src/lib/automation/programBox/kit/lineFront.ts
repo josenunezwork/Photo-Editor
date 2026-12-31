@@ -140,6 +140,14 @@ export interface Trial<L> {
   like(other: string | Picture | L, how?: { readonly light?: boolean | number; readonly color?: boolean | number; readonly ground?: boolean; readonly shadow?: boolean | number }): L;
   /** A slanted face, 4 corners, or a round one, 6 points, laid flat in even light, worked on, and put back; places in it are still those of the photo. (libmatch) */
   laidFlat(place: Where<L>, work: (front: Given<L>, at: (place: Place) => unknown) => unknown, how?: { readonly keep?: Keep<L>; readonly light?: boolean }): L;
+  /** Warmer, below 0 cooler, -1 to 1: 0.3 is a touch, 0.6 clearly. Pure white, skin and strong colors are kept from it. A thing alone or all but it, as with any light. (libmatch) */
+  light(by: { readonly warmer: number }): L;
+  /** Out of focus, 0 to 1: 0.2 a touch, 0.4 an open lens. `keep` stays sharp, and the ground is sharp at its foot and softer farther off; the same everywhere with `depth: false`. One place alone: photo.only(place).blur(0.6). (libmatch) */
+  blur(much: number, how?: { readonly keep?: Keep<L>; readonly depth?: boolean | number }): L;
+  /** The thing the line is for, so many times as large, on the spot where it stands; its shadow goes along and the ground behind it is filled. Larger than 1.6 it is not sharp, and `wrong` says so. (libmatch) */
+  scale(times: number): L;
+  /** The thing elsewhere in its photo, in pixels as seen: to the right and down, below 0 to the left and up. (libmatch) */
+  move(right: number, down?: number): L;
   /** With another surface. (libmatch) */
   color(color: string | ColorRule, how?: { readonly keep?: Keep<L>; readonly finish?: FinishOf }): L;
 }
@@ -147,7 +155,7 @@ export interface TrialNames<L> {
   /** Several things as one picture, a line like others. `gap`: a share of the shorter side. (libfit) */
   readonly together: (things: readonly (Named<L> | Picture)[], how?: { readonly size?: Size; readonly ground?: string; readonly gap?: number; readonly tall?: readonly (number | string | null)[] | 'alike'; readonly labels?: readonly (string | number)[]; readonly on?: 'floor' | 'wall' }) => L;
 }
-export const TRIAL = ['stand', 'together', 'like', 'laidFlat', 'finish'] as const;
+export const TRIAL = ['stand', 'together', 'like', 'laidFlat', 'finish', 'warmer', 'blur', 'scale', 'move'] as const;
 
 type Step = keyof Omit<Line<unknown> & Trial<unknown>, 'then' | 'mask' | 'sure' | 'parts'>;
 /** Of each call: how many values it takes, its options, and how it is written. All others are refused (lineGiven.ts). */
@@ -159,7 +167,7 @@ export const TAKES: Readonly<Record<Step, Takes>> = {
   only: { most: 2, how: ['soft'], like: 'photo.only([130, 90, 480, 420], {soft: 20})' }, join: { most: 1, like: 'found[2].join([130, 90, 480, 420])' }, without: { most: 1, like: 'photo.without(found[2])' },
   grow: { most: 1, like: 'found[2].grow(1)' }, shrink: { most: 1, like: 'found[2].shrink(1)' }, rim: { most: 1, like: 'found[2].rim()' },
   color: { most: 2, how: options<Keeps & { all: unknown }>()('keep', 'all'), trial: ['finish'], like: "found[2].color('#2f6b46', {keep: found[1]})" },
-  light: { most: 1, how: ['white'], like: 'photo.light(0.4), or photo.light({white: place}); what stays as it is: photo.without(found[2]).light(0.4)' },
+  light: { most: 1, how: ['white'], trial: ['warmer'], like: 'photo.light(0.4), or photo.light({white: place}); what stays as it is: photo.without(found[2]).light(0.4)' },
   ground: { most: 2, how: options<GroundHow>()('size', 'on', 'shadow', 'fills', 'at'), like: "found[2].ground('#ffffff', {size: [1200, 1200]})" },
   away: { most: 2, how: options<Keeps>()('keep'), like: 'photo.away([[120, 402], [240, 380], [246, 392]], {keep: found[1]})' },
   write: { most: 2, how: options<WriteHow<unknown>>()('keep', 'as', 'at', 'was', 'color', 'shape', 'size'), like: "photo.write(['Spring Sale', 'Until Sunday'], {keep: found[1], at: 'top right'})" },
@@ -169,6 +177,7 @@ export const TAKES: Readonly<Record<Step, Takes>> = {
   change: { most: 1, like: 'photo.change((r, g, b, a, x, y) => [r, g, b, a])' }, own: { most: 1, like: 'photo.own((picture, mask) => picture)' },
   save: { most: Infinity, like: "photo.light(0.4).save('mug.jpg')" }, say: { most: 1, like: "photo.light(0.4).say('Das Foto ist jetzt heller.')" },
   stand: { most: 1, how: ['size', 'ground', 'margin', 'on', 'line'], like: "found[2].stand({size: [1600, 1600], ground: '#ffffff'})" }, like: { most: 2, how: ['light', 'color', 'ground', 'shadow'], like: "found[2].like('other.jpg', {shadow: 0.5})" },
+  blur: { most: 2, how: ['keep', 'depth'], like: 'photo.blur(0.4, {keep: found[1]})' }, scale: { most: 1, like: 'found[1].scale(1.2)' }, move: { most: 2, like: 'found[1].move(-40, 0)' },
   laidFlat: { most: 3, how: ['keep', 'light'], like: 'photo.laidFlat(corners, (front) => front.away(place))' },
 };
 export type { Circle, ColorRule, Outline, Place, Share };
