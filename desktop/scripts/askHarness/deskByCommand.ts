@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path';
 
 import { atDesk, deskTools, saidOf, type DeskEnd, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
 import type { Said } from '@/lib/automation/askDesk/talk';
+import { openClock } from '@/lib/automation/askDesk/waits';
 
 import { saveHandImage } from '../../../scripts/hand/io';
 
@@ -28,7 +29,12 @@ async function take({ id, method, params }) {
 `;
 
 export interface CommandLead { readonly model: string; readonly effort: string; /** Where the views and the relay lie. */ readonly desk: string }
-export async function takeDeskByCommand(task: Omit<DeskTask, 'model' | 'talk'>, { desk: folder, effort, model }: CommandLead): Promise<DeskEnd> {
+/** At the end of its time the command is stopped, and what is saved goes out. */
+export async function takeDeskByCommand(given: Omit<DeskTask, 'model' | 'talk'>, lead: CommandLead): Promise<DeskEnd> {
+  const clock = openClock(given.limits.ms, given.waited);
+  try { return await leadByCommand({ ...given, signal: AbortSignal.any([given.signal, clock.signal]) }, lead); } finally { clock.end(); }
+}
+async function leadByCommand(task: Omit<DeskTask, 'model' | 'talk'>, { desk: folder, effort, model }: CommandLead): Promise<DeskEnd> {
   const tools = deskTools(task.front), desk = await atDesk(task), { onTurn, page, signal } = task;
   let count = 0, end: DeskEnd | null = null;
   mkdirSync(folder, { recursive: true });

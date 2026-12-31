@@ -15,3 +15,10 @@ export function fewerThanAsked(wish: string, files: readonly string[], sizeOf: (
   for (const { height, name, width } of pictures) { const source = from(name), size = source === null ? null : sizeOf(source); if (source === null || size?.width !== width || size.height !== height) return []; made.add(source); }
   return photos.filter((name) => !made.has(name) && !answer.say.includes(stem(name)));
 }
+/** For work that broke off: the photos that have no picture of their own yet. Empty where a picture is not one photo by itself, for then nobody can tell. */
+export function notMadeYet(wish: string, files: readonly string[], { results }: Pick<ProgramBoxOutcome, 'results'>): string[] {
+  const photos = files.filter(isPicture), pictures = results.flatMap((one) => (one.kind === 'picture' ? [one] : []));
+  if (photos.length < 2 || !pictures.length || pictures.length >= photos.length || TOGETHER.test(wish)) return [];
+  const from = sourcesOf(pictures, photos), made = pictures.map(({ name }) => from(name));
+  return made.includes(null) ? [] : photos.filter((name) => !made.includes(name));
+}
