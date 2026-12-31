@@ -60,3 +60,12 @@ it('says that a list is too long for one program before it makes the first file'
   await expect(names.layers('card.psd').each(rows, () => ({ Title: 'Leek' })).sizes('4:5', '16:9').save('{sku}.jpg')).rejects.toThrow('334 rows in 3 sizes would be 1002 files, and one program gives back 1000 at most. Make 333 rows at a time.');
   expect(folder.results).toEqual([]);
 });
+
+it('casts a shadow on the floor for another thing, and none for one that its photo cuts off at the bottom', async () => {
+  const cone = (width: number, height: number): Picture => change(fill(width, height, '#c04030'), (r, g, b, _a, x, y) => [r, g, b, Math.abs(x - width / 2) < width / 8 + y / 4 ? 255 : 0]), { folder, names } = box(), doc = names.newFile({ width: 300, height: 300 }), thing = { ...cone(80, 80), left: 100, top: 220 };
+  doc.add(fill(300, 300, '#f2eee6'), { name: 'Ground' }); doc.add(names.shadow(thing), { name: 'Shadow' }); doc.add(thing, { name: 'Photo' }); doc.saveCopy('card.psd');
+  const made = box({ 'card.psd': new Uint8Array(folder.results[0]!.bytes) }), whole = cone(60, 90), box8 = { ...fill(40, 80, '#3060a0'), cutOff: ['bottom'] };
+  for (const [name, photo] of [['whole', whole], ['cut', { ...whole, cutOff: ['bottom'] }], ['box', box8]] as const) await made.names.layers('card.psd').set({ Photo: photo }).save(`${name}.psd`);
+  const cast = await Promise.all(made.folder.results.map(async ({ bytes }) => (await again(new Uint8Array(bytes))).one('Shadow').picture().data.some((value, at) => at % 4 === 3 && value > 0)));
+  expect(cast).toEqual([true, false, false]);
+});
