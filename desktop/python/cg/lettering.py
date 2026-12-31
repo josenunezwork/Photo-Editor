@@ -5,7 +5,7 @@ import numpy as np
 
 from .asked import asked, color_of, number, picture_of, text_of
 from .check._pixels import LINEAR, rounded
-from .edges import _mixed
+from .laying import _mixed
 from .layers import Words, _print, text
 from .pictures import picture
 from .told import WrongCall, told

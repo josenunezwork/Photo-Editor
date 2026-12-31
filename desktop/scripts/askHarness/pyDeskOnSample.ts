@@ -41,9 +41,9 @@ print(times)`);
 await way.close();
 
 const sample = await openPyDesk({ folder: join(at, 'sample'), photos: [SAMPLE], tools: deskTools(join(at, 'sample/store/cuts')), ...python });
-const cut = await sample.run('img = cg.open("sample-product-mug.jpg")\nmask = cg.cutout(img)\ncg.show(img, over=mask)\nprint([mask.shape == img.shape[:2], mask.dtype.name, float(mask.min()), float(mask.max()), round(float(mask.mean()), 3), mask.box, mask.sure, mask.why])');
-const again = await sample.run('other = cg.cutout(img)\nprint(bool((other == mask).all()))\nprint([(one.box, one.color, one.part_of, one.sure) for one in cg.find(img)])');
+const cut = await sample.run('img = cg.open("sample-product-mug.jpg")\ncut = cg.cutout(img)\nmask = cut.mask\ncg.show(img, over=cut)\nprint([cut.shape == img.shape and mask.shape == img.shape[:2], mask.dtype.name, float(mask.min()), float(mask.max()), round(float(mask.mean()), 3), cut.box, cut.sure, cut.why])');
+const again = await sample.run('other = cg.cutout(img)\nprint(bool((other == cut).all()))\nprint([(one.box, one.color, one.part_of, one.sure) for one in cg.find(img)])');
 await sample.close();
 if (!keep) rmSync(at, { recursive: true, force: true });
 
-console.log(JSON.stringify({ firstStartMs, startMs: middle(startMs), emptyCellMs: middle(empty), twelveMegapixelsMs: large.why ?? (JSON.parse(large.printed) as number[]), cut, again }));
+console.log(JSON.stringify({ firstStartMs, startMs: middle(startMs), emptyCellMs: middle(empty), twelveMegapixelsMs: large.why ?? (JSON.parse(large.printed.trim().split('\n').at(-1)!) as number[]), cut, again }));

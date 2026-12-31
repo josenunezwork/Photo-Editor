@@ -3,7 +3,8 @@ import cv2
 import numpy as np
 
 from .asked import asked, color_of, packed
-from .edges import _mixed, around
+from .edges import around
+from .laying import _mixed
 from .masks import flat
 from .pictures import mask as held_mask
 from .pictures import picture, said_shape

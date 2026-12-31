@@ -2,6 +2,8 @@
 import cv2
 import numpy as np
 
+from ..pictures import cover_in
+
 HALF = 128
 _S = np.arange(256) / 255
 LINEAR = np.where(_S <= 0.04045, _S / 12.92, ((_S + 0.055) / 1.055) ** 2.4)
@@ -21,12 +23,10 @@ def same_size(one, other):
 
 def cover_of(mask, img, name="the mask"):
     """A mask, 0 to 1, as whole numbers from 0 to 255."""
-    mask = np.asarray(mask)
-    if mask.shape != img.shape[:2] or not (mask.dtype == bool or np.issubdtype(mask.dtype, np.floating)):
+    mask = cover_in(mask, name)
+    if mask.shape != img.shape[:2]:
         raise ValueError(f"{name} must be height by width like the picture, float 0 to 1.")
-    if mask.dtype == bool:
-        return mask.astype(np.uint8) * 255
-    return cv2.convertScaleAbs(np.clip(mask, 0, 1), alpha=255)
+    return cv2.convertScaleAbs(mask, alpha=255)
 
 
 def js_round(value):
