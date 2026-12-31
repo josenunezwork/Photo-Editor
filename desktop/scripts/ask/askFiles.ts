@@ -6,8 +6,6 @@ import { freeName } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
 import { inside } from '../../../scripts/catalogue/storage';
-import { saveHandImage } from '../../../scripts/hand/io';
-import { isFolder } from '../askHarness/wishFolder';
 import { Sentence } from './askWords';
 
 /** Photos that one program takes at once, and that a writer is shown beside one question. */
@@ -18,7 +16,7 @@ export interface Given { readonly folder: string; readonly names: readonly strin
 /** `tooMany`: what to do with a folder of more than `most` photos, for the word that asks. */
 export function photosIn(full: string, most = MOST_PHOTOS, tooMany = 'Put fewer into a folder, then do the others after them.'): Given {
   if (!existsSync(full)) throw new Sentence(`There is nothing at ${full}. Look at the path after --in.`);
-  if (!isFolder(full)) {
+  if (!statSync(full).isDirectory()) {
     if (!PHOTO.test(full)) throw new Sentence('This file cannot be read here. Give a JPEG, PNG, WebP or TIFF photo.');
     return { folder: dirname(full), names: [basename(full)], left: [] };
   }
@@ -40,7 +38,8 @@ export function openOut(out: string, { folder, isWhole }: Pick<Given, 'folder' |
 
 /** What was written, in the order of the results, each by the name it has in `out`: none that was there is ever written over. `desk`: a folder of this run alone. */
 export async function saveResults(results: readonly ProgramBoxResult[], given: string, out: string, desk: string): Promise<{ readonly of: ProgramBoxResult; readonly name: string }[]> {
-  const saved: { of: ProgramBoxResult; name: string }[] = [];
+  // Loaded here: a word that saves no picture by it does not wait for it.
+  const { saveHandImage } = await import('../../../scripts/hand/io'), saved: { of: ProgramBoxResult; name: string }[] = [];
   for (const [n, one] of results.entries()) {
     if (one.kind === 'layer') continue;
     let from = join(desk, n.toString(), basename(one.name));
