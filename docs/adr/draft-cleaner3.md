@@ -21,7 +21,7 @@ rim inward, and that began in the contact shadow. The check after a clearing mea
 
 ## Consequences
 
-- On 23 known grounds a thing with a handle is off by 7.5 of 255 on average; it was 12.8. Things without a hole come out as before, to the byte.
+- On 23 known grounds a thing with a handle is off by 7.5 of 255 on average; it was 12.8. Things without a hole come out as before.
 - Clearing a thing with a handle on uneven ground takes as long as clearing any other thing there: 3 to 6 s where the soft way took under 1.
 - What no way fills is told, not made: the dog still needs `imagine`.
 
