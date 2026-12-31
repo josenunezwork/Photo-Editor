@@ -61,7 +61,7 @@ function slopeOf(light: Float32Array, list: readonly number[], w: number, mx: nu
 
 /** The cells of the shadow beside `hole` in a small picture of the photo around it, or null when there is none to be told. Nothing is told of `closed` cells. `foot`: from which share of the mark's height on it may begin; 0 where a wall behind the thing may have it, too. `missing`: gets the light each of its cells lacks, three colors as steps of a logarithm. */
 export function shadowBeside(rgba: ArrayLike<number>, w: number, h: number, hole: Uint8Array, closed?: Uint8Array, foot = FOOT, missing?: Float32Array): Uint8Array | null {
-  const n = w * h, nears: number[][] = [], near = (q: number): readonly number[] => { const has = nears[q]; if (has) return has; const x = q % w, out: number[] = []; nears[q] = out; if (x > 0) out.push(q - 1); if (x < w - 1) out.push(q + 1); if (q >= w) out.push(q - w); if (q + w < n) out.push(q + w); return out; };
+  const n = w * h, nears = new Array<readonly number[] | undefined>(n).fill(undefined), near = (q: number): readonly number[] => { const has = nears[q]; if (has) return has; const x = q % w, out: number[] = []; nears[q] = out; if (x > 0) out.push(q - 1); if (x < w - 1) out.push(q + 1); if (q >= w) out.push(q - w); if (q + w < n) out.push(q + w); return out; };
   // The light of every cell, evened out over its neighbors outside the hole.
   const light = [0, 1, 2].map((c) => {
     let from = Float32Array.from({ length: n }, (_, q) => LOG[Math.round(rgba[q * 4 + c]!)]!);

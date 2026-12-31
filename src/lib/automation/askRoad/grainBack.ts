@@ -17,6 +17,8 @@ const USUAL = [0.6, 1.7] as const, OPEN = 0.92, LIGHT = 60, SAME = 0.35;
 const BESIDE = 3;
 /** So small a smooth spot is left. */
 const LEAST = 3;
+/** Ground to lend from is looked for so many squares from the place first, and farther off only where there is none that near. */
+const FIRST = 8;
 const ROOM = 8;
 
 /** The logarithm of the light of a pixel, by the sum of its three colors. */
@@ -42,42 +44,54 @@ export function grainBack(image: Pixels, filled: Uint8Array | Uint8ClampedArray,
   const far = stepsToValue(inside, 1, wide, high, BESIDE + 1), beside: number[] = [], much = new Float32Array(size), fineBy = within(FINE);
   for (let q = 0; q < size; q += 1) if (open[q] && far[q]! <= BESIDE) beside.push(q);
   if (beside.length < 12) return;
-  /** How much of what is fine each cell shows, of the cells in a part. */
-  const muchIn = (part: Part, i0: number, j0: number, i1: number, j1: number): void => {
-    const light = lightIn(part), across = part[2] - part[0], fine = blurred(light, across, part[3] - part[1], fineBy);
-    for (let j = j0; j < j1; j += 1) for (let i = i0; i < i1; i += 1) { let sum = 0; for (let v = 0; v < by; v += 1) for (let p = (j * by + v - part[1]) * across + i * by - part[0], end = p + by; p < end; p += 1) sum = Math.fround(sum + Math.abs(light[p]! - fine[p]!) / by / by); much[j * wide + i] = sum; }
-  };
   const middleOf = (of: Float32Array): number => Float32Array.from(beside, (q) => of[q]!).sort()[beside.length >> 1] ?? 0;
+  /** The cells no more than so many from the place, and their pixels with so many more all around. */
+  const near = (cells: number, room: number): { readonly i0: number; readonly j0: number; readonly i1: number; readonly j1: number; readonly part: Part } => { const i0 = Math.max(0, Math.floor((left - l) / by) - cells), j0 = Math.max(0, Math.floor((top - t) / by) - cells), i1 = Math.min(wide, Math.ceil((right - l) / by) + cells), j1 = Math.min(high, Math.ceil((bottom - t) / by) + cells); return { i0, j0, i1, j1, part: [Math.max(0, i0 * by - room), Math.max(0, j0 * by - room), Math.min(w, i1 * by + room), Math.min(h, j1 * by + room)] }; };
+  /** How much of what is fine each of these cells shows. */
+  const muchIn = (light: Float32Array, { i0, i1, j0, j1, part }: ReturnType<typeof near>): void => {
+    const long = part[2] - part[0], fine = blurred(light, long, part[3] - part[1], fineBy);
+    for (let j = j0; j < j1; j += 1) for (let i = i0; i < i1; i += 1) { let sum = 0; for (let v = 0; v < by; v += 1) for (let p = (j * by + v - part[1]) * long + i * by - part[0], end = p + by; p < end; p += 1) sum = Math.fround(sum + Math.abs(light[p]! - fine[p]!) / by / by); much[j * wide + i] = sum; }
+  };
   // Most fillings have grain enough: that shows right around the place, and nothing else has to be read for it.
-  const near = boxOfValue(far.reduce((out, steps, q) => { if (steps <= BESIDE) out[q] = 1; return out; }, new Uint8Array(size)), 1, wide)!;
-  muchIn([Math.max(0, near[0] * by - fineBy), Math.max(0, near[1] * by - fineBy), Math.min(w, near[2] * by + fineBy), Math.min(h, near[3] * by + fineBy)], near[0], near[1], near[2], near[3]);
+  const first = near(BESIDE + 1, fineBy);
+  muchIn(lightIn(first.part), first);
   const usual = middleOf(much), smooth = Uint8Array.from(inside, (is, q) => Number(is && much[q]! < SMOOTH * usual));
   if (usual < GRAIN) return;
   const { components, labels } = labelComponents(smooth, wide, high), spots: number[][] = components.map(() => []);
   for (let q = 0; q < size; q += 1) if (labels[q]) spots[labels[q]! - 1]!.push(q);
   if (!spots.some((cells) => cells.length >= LEAST)) return;
-  muchIn([0, 0, w, h], 0, 0, wide, high);
-  const light = lightIn([0, 0, w, h]), calm = blurred(light, w, h, by), broad = new Float32Array(size), mean = new Float32Array(size);
-  for (let j = 0, q = 0; j < high; j += 1) for (let i = 0; i < wide; i += 1, q += 1) {
-    let most = 0, sum = 0;
-    for (let v = 0; v < by; v += 1) for (let p = (j * by + v) * w + i * by, end = p + by; p < end; p += 1) { const off = Math.abs(light[p]! - calm[p]!); if (off > most) most = off; sum = Math.fround(sum + calm[p]! / by / by); }
-    broad[q] = most; mean[q] = sum;
-  }
-  const usualBroad = middleOf(broad), more = new Float32Array(size), lends = Uint8Array.from(open, (is, q) => Number(is && much[q]! > USUAL[0] * usual && much[q]! < USUAL[1] * usual && broad[q]! < USUAL[1] * usualBroad)), across = new Int32Array(size), down = new Int32Array(size);
+  const broad = new Float32Array(size), mean = new Float32Array(size), more = new Float32Array(size), across = new Int32Array(size), down = new Int32Array(size);
+  /** The ground so many cells from the place, and which of it may lend its grain. */
+  const look = (cells: number): { readonly far: number; readonly light: Float32Array; readonly calm: Float32Array; readonly part: Part; readonly lends: Uint8Array } => {
+    const seen = near(cells + 1, by), { i0, i1, j0, j1, part } = seen, long = part[2] - part[0], light = lightIn(part), calm = blurred(light, long, part[3] - part[1], by), lends = new Uint8Array(size);
+    muchIn(light, seen);
+    for (let j = j0; j < j1; j += 1) for (let i = i0; i < i1; i += 1) {
+      let most = 0, sum = 0;
+      for (let v = 0; v < by; v += 1) for (let p = (j * by + v - part[1]) * long + i * by - part[0], end = p + by; p < end; p += 1) { const off = Math.abs(light[p]! - calm[p]!); if (off > most) most = off; sum = Math.fround(sum + calm[p]! / by / by); }
+      broad[j * wide + i] = most; mean[j * wide + i] = sum;
+    }
+    const usualBroad = middleOf(broad);
+    for (let j = j0; j < j1; j += 1) for (let i = i0, q = j * wide + i0; i < i1; i += 1, q += 1) if (open[q] && much[q]! > USUAL[0] * usual && much[q]! < USUAL[1] * usual && broad[q]! < USUAL[1] * usualBroad) lends[q] = 1;
+    return { far: i0 || j0 || i1 < wide || j1 < high ? cells : Infinity, light, calm, part, lends };
+  };
+  let seen = look(FIRST);
   for (const cells of spots) {
     if (cells.length < LEAST) continue;
     const xs = cells.map((q) => q % wide), ys = cells.map((q) => Math.floor(q / wide)), lightest = cells.map((q) => mean[q]!), minX = xs.reduce((a, b) => Math.min(a, b)), maxX = xs.reduce((a, b) => Math.max(a, b)), minY = ys.reduce((a, b) => Math.min(a, b)), maxY = ys.reduce((a, b) => Math.max(a, b)), misses = cells.length - OPEN * cells.length;
     let best = { cost: Infinity, dx: 0, dy: 0 };
-    for (let dy = 1 - high; dy < high; dy += 1) for (let dx = 1 - wide; dx < wide; dx += 1) {
-      // A way that costs more by its length alone, or that leads out of what is looked at with too many of them, is not walked.
+    const search = ({ far, lends }: typeof seen): void => { for (let dy = 1 - high; dy < high; dy += 1) for (let dx = 1 - wide; dx < wide; dx += 1) {
+      // A way that costs more by its length alone is not walked, nor one on which too many of them find no ground.
       const way = Math.sqrt(dx * dx + dy * dy);
-      if (way >= best.cost) continue;
+      if (way >= best.cost || way > far) continue;
       let good = 0, off = 0, bad = 0;
       for (let n = 0; n < xs.length && bad <= misses + 1e-6; n += 1) { const x = xs[n]! + dx, y = ys[n]! + dy, at = y * wide + x, apart = x >= 0 && y >= 0 && x < wide && y < high && lends[at] ? Math.abs(mean[at]! - lightest[n]!) : SAME; if (apart < SAME) { good += 1; off += apart; } else bad += 1; }
       if (good < OPEN * cells.length) continue;
       const cost = way + (off / Math.max(1, good)) * LIGHT + (1 - good / cells.length) * 200;
       if (cost < best.cost) best = { cost, dx, dy };
-    }
+    } };
+    search(seen);
+    // What lies farther off than the best one costs could only be worse: until then more of the ground is read.
+    while (best.cost > seen.far) { seen = look(seen.far * 3); best = { cost: Infinity, dx: 0, dy: 0 }; search(seen); }
     if (best.cost === Infinity) {
       // No piece of ground is that large: its halves are looked for by themselves.
       const isAcross = maxX - minX > maxY - minY, of = isAcross ? xs : ys, middle = isAcross ? (maxX + minX) / 2 : (maxY + minY) / 2;
@@ -86,18 +100,19 @@ export function grainBack(image: Pixels, filled: Uint8Array | Uint8ClampedArray,
     }
     for (const q of cells) { more[q] = 1 - much[q]! / usual; across[q] = best.dx * by; down[q] = best.dy * by; }
   }
+  const { calm, light, part: [l0, t0, r0] } = seen;
   /** What the square at `i`, `j` lends the pixel at `x`, `y`. */
   const lent = (i: number, j: number, x: number, y: number, share: number, own: number): number => {
     const q = Math.min(high - 1, Math.max(0, j)) * wide + Math.min(wide - 1, Math.max(0, i));
     if (!more[q]) return 0;
-    const u = x + across[q]!, v = y + down[q]!, from = v * w + u;
+    const u = x + across[q]!, v = y + down[q]!, from = (v - t0) * (r0 - l0) + u - l0;
     return u < 0 || v < 0 || u >= w || v >= h || roles[(v + t) * width + u + l] !== FILL_KNOWN ? 0 : share * more[q]! * (light[from]! - calm[from]! - own);
   };
   for (let y = top - t; y < Math.min(high * by, bottom - t); y += 1) for (let x = left - l; x < Math.min(wide * by, right - l); x += 1) {
     const to = (y + t) * width + x + l;
     if (roles[to] !== FILL_HOLE) continue;
     // Each pixel mixes the pieces of the squares around it, so that no two of them meet in a step.
-    const p = y * w + x, own = light[p]! - calm[p]!, u = (x + 0.5) / by - 0.5, v = (y + 0.5) / by - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+    const p = (y - t0) * (r0 - l0) + x - l0, own = light[p]! - calm[p]!, u = (x + 0.5) / by - 0.5, v = (y + 0.5) / by - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
     const change = lent(i, j, x, y, (1 - a) * (1 - b), own) + lent(i + 1, j, x, y, a * (1 - b), own) + lent(i, j + 1, x, y, (1 - a) * b, own) + lent(i + 1, j + 1, x, y, a * b, own);
     if (change) { const times = Math.exp(change); for (let c = 0; c < 3; c += 1) filled[to * 4 + c] = (filled[to * 4 + c]! + ROOM) * times - ROOM; }
   }
