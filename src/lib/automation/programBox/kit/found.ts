@@ -172,7 +172,7 @@ function seamsOf(photo: Picture, parts: Mask, whole: Mask): Mask {
 type Rgb = readonly [number, number, number];
 const rgbOf = (one: unknown): Rgb | null => { const hex = /^#?([0-9a-f]{6})$/iu.exec(String(one).trim())?.[1]; return hex ? [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)) as unknown as Rgb : null; };
 /** Two boxes that share this much of what they cover together are around one thing; its color as a person reads it off is this near to its middle one. */
-const SAME_PLACE = 0.75, /** So much of it lies in the box: one that is typed runs a little inside of a leg or a handle. */ IN_PLACE = 0.95, ITS_HUE = 0.035, ITS_LIGHT = 0.16;
+const SAME_PLACE = 0.6, /** So much of it lies in the box, which whoever reads it off a smaller picture lays this share of its size off. */ IN_PLACE = 0.95, OFF = 0.08, ITS_HUE = 0.035, ITS_LIGHT = 0.16;
 function sharedBox({ bottom, left, right, top }: Box, [x0 = 0, y0 = 0, x1 = 0, y1 = 0]: readonly number[]): number { const both = Math.max(0, Math.min(right, x1) - Math.max(left, x0)) * Math.max(0, Math.min(bottom, y1) - Math.max(top, y0)); return both / Math.max(1, (right - left) * (bottom - top) + (x1 - x0) * (y1 - y0) - both); }
 /** What was found lies in the photo it was found in; in one that was changed since it is looked for. */
 function isOneSight(one: Picture, other: Picture): boolean { if (one === other || one.data === other.data) return true; if (one.width !== other.width || one.height !== other.height) return false; for (let p = 0; p < one.data.length; p += 997) if (one.data[p] !== other.data[p]) return false; return true; }
@@ -191,10 +191,11 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
   const numberedIn = async (photo: Picture, place: readonly number[], color: string | null): Promise<Mask | null> => {
     const want = rgbOf(color), its: number[] = [];
     if (place.length !== 4 || !want) return null;
+    const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = place, wide = (x1 - x0) * OFF, high = (y1 - y0) * OFF, around = [x0 - wide, y0 - high, x1 + wide, y1 + high];
     let all: Mask | null = null;
     const numbered = await Promise.all(Array.from({ length: many }, (_, at) => kit.kept(`found${(at + 1).toString()}`) as Promise<Mask>));
     for (const [at, mask] of numbered.entries()) {
-      if (mask.only(place).size < IN_PLACE * mask.size || !isOneSight(photo, (mask as unknown as { photo: Picture }).photo) || !isItsColor(photo, mask, want)) continue;
+      if (mask.only(around).size < IN_PLACE * mask.size || !isOneSight(photo, (mask as unknown as { photo: Picture }).photo) || !isItsColor(photo, mask, want)) continue;
       all = all ? all.join(mask) : mask;
       its.push(at + 1);
     }

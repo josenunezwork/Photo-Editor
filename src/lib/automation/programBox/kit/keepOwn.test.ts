@@ -42,3 +42,12 @@ describe('what stays on a thing in a new color', () => {
     expect([keepHues(printed, mask(inThing), box, [[255, 255, 255]], true), keepHues(printed, mask(inThing), box, [[185, 125, 76]], true) === null]).toEqual([null, false]);
   });
 });
+
+it('keeps what has a border of its own, and no glow that fades out on the thing itself', () => {
+  const W = 240, H = 200, data = new Uint8ClampedArray(W * H * 4).fill(255), thing = new Uint8Array(W * H).fill(255), isCloth = (x: number, y: number): boolean => x >= 150 && x < 210 && y >= 40 && y < 150;
+  // Brown light lies on the green on the left and fades out to all sides; on the right lies brown cloth.
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { const by = isCloth(x, y) ? 1 : 0.85 * Math.max(0, 1 - Math.hypot(x - 65, y - 100) / 60); data.set([90, 120, 80].map((one, c) => Math.round(one + ([150, 105, 65][c]! - one) * by)), (y * W + x) * 4); }
+  const kept = keepHues({ width: W, height: H, data, left: 0, top: 0 }, thing, { left: 0, top: 0, right: W, bottom: H }, [[150, 105, 65]])!;
+  expect(kept[95 * W + 180]).toBe(255);
+  expect(kept[100 * W + 65]).toBe(0);
+});

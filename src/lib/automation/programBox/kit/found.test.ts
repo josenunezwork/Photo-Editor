@@ -66,7 +66,7 @@ describe('things that are found already', () => {
 
   it('knows a thing that has a number when a box around it names its own color, and looks anew for any other color or place', async () => {
     const { find, said } = kit();
-    expect((await find([85, 66, 214, 185], '#e0dccf').mask).size).toBe(120 * 110);
+    expect((await find([98, 60, 216, 172], '#e0dccf').mask).size).toBe(120 * 110);
     expect(said).toEqual(['find: that is found[1] and found[2].']);
     for (const [place, color] of [[[85, 66, 214, 185], '#1f4fae'], [[85, 66, 150, 185], '#e0dccf']] as const) await find(place, color).mask.catch(() => null);
     expect(said.filter((line) => line.startsWith('find: that is'))).toHaveLength(1);
