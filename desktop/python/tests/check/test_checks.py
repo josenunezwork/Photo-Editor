@@ -1,13 +1,12 @@
-"""Each check gives the app's own answer on every case, catches what it is for, and passes what is good.
-
-    PYTHONPATH=desktop/python python -m pytest desktop/python/tests/check"""
+"""Each check gives the app's own answer on every case, catches what it is for, and passes what is good. desktop/python/test.sh runs them."""
 import json
+import os
 import re
 import sys
+import unittest
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1])]
@@ -20,6 +19,9 @@ CASES = {(one[0], one[1]): one for one in cases.all_cases()}
 CHECKS = list(dict.fromkeys(one["check"] for one in ANSWERS))
 # The same sums added up in another order, some of them held in 32 bits, part by less than this.
 CLOSE = 1e-5
+# test.sh runs the cases in parts side by side, "2/6" for the third of six; every case is in just one of them.
+PART, PARTS = (int(n) for n in os.environ.get("CHECK_PART", "0/1").split("/"))
+assert 0 <= PART < PARTS
 
 
 def run(name, given, args):
@@ -131,34 +133,34 @@ def copy_of(size, long=1400):
     return [int(np.floor(v * by + 0.5)) for v in size]
 
 
-@pytest.mark.parametrize("name", CHECKS)
-def test_gives_the_answer_of_the_app(name):
-    wrong = []
-    for answer in (one for one in ANSWERS if one["check"] == name):
-        _, _, _, given, args = CASES[name, answer["name"]]
-        assert cases.print_of(given) == answer["print"], "These are not the pictures that the app answered: another decoder read the samples. Write the answers anew, as cases.py says."
-        got = run(name, given, args)
-        size = given.get("after", given["before"]).shape[1::-1]
-        expected = answer if name not in OWN else {**answer, "ok": not own_faults(name, answer)}
-        wrong += [f"{answer['name']}: {one}" for one in apart(name, expected, got, size)]
-    assert not wrong, "\n".join(wrong)
+class ChecksOfAPicture(unittest.TestCase):
+    def test_gives_the_answer_of_the_app(self):
+        self.assertGreater(len(ANSWERS), 500)
+        for answer in ANSWERS[PART::PARTS]:
+            name = answer["check"]
+            with self.subTest(check=name, case=answer["name"]):
+                _, _, _, given, args = CASES[name, answer["name"]]
+                self.assertEqual(cases.print_of(given), answer["print"], "These are not the pictures that the app answered: another decoder read the samples. Write the answers anew, as cases.py says.")
+                got = run(name, given, args)
+                size = given.get("after", given["before"]).shape[1::-1]
+                expected = answer if name not in OWN else {**answer, "ok": not own_faults(name, answer)}
+                self.assertEqual(apart(name, expected, got, size), [])
 
+    def test_catches_what_is_spoiled_and_passes_what_is_good(self):
+        for name in CHECKS:
+            known = [one for one in CASES.values() if one[0] == name and one[2] is not None]
+            self.assertEqual({one[2] for one in known}, {True, False}, name)
+            for _, case, good, given, args in known[PART::PARTS]:
+                with self.subTest(check=name, case=case):
+                    got = run(name, given, args)
+                    self.assertIs(got.ok, good, got.why)
+                    self.assertTrue(got.why.endswith(".") and (good or got.faults), got.why)
 
-@pytest.mark.parametrize("name", CHECKS)
-def test_catches_what_is_spoiled_and_passes_what_is_good(name):
-    known = [one for one in CASES.values() if one[0] == name and one[2] is not None]
-    assert {one[2] for one in known} == {True, False}
-    for _, case, good, given, args in known:
-        got = run(name, given, args)
-        assert got.ok is good, f"{case}: {got.why}"
-        assert got.why.endswith(".") and (good or got.faults), case
-
-
-def test_refuses_what_is_no_mask_and_no_picture():
-    photo = cases.Drawn().photo
-    with pytest.raises(ValueError, match="float 0 to 1"):
-        check.rim(photo, np.zeros(photo.shape[:2], np.uint8))
-    with pytest.raises(ValueError, match="RGBA"):
-        check.rim(photo[..., :3], np.zeros(photo.shape[:2]))
-    with pytest.raises(ValueError, match="one size"):
-        check.rest(photo, photo[:-1], np.zeros(photo.shape[:2]))
+    def test_refuses_what_is_no_mask_and_no_picture(self):
+        photo = cases.Drawn().photo
+        with self.assertRaisesRegex(ValueError, "float 0 to 1"):
+            check.rim(photo, np.zeros(photo.shape[:2], np.uint8))
+        with self.assertRaisesRegex(ValueError, "RGBA"):
+            check.rim(photo[..., :3], np.zeros(photo.shape[:2]))
+        with self.assertRaisesRegex(ValueError, "one size"):
+            check.rest(photo, photo[:-1], np.zeros(photo.shape[:2]))

@@ -1,9 +1,10 @@
 /** The desk against the real Python in its lock, with tools that only count. It needs macOS and desktop/python/setup.sh; elsewhere it is skipped and says so, or fails with PYDESK_REQUIRED=1. */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DeskTools } from './deskToolsPort';
@@ -35,11 +36,12 @@ it('is skipped without its Python, and fails where it is asked for', () => {
 });
 
 describe.runIf(canTestDesk())('the Python desk', () => {
-  it('has one place for its Python, and the tests of cg pass in it', () => {
+  it('has one place for its Python, and the tests of cg and of its checks pass in it', async () => {
     expect(execFileSync(join(PYTHON, 'setup.sh'), ['--where'], { encoding: 'utf8' }).trim()).toBe(deskEnv());
-    const { status, stderr } = spawnSync(join(PYTHON, 'test.sh'), { encoding: 'utf8' });
-    expect([status, stderr]).toEqual([0, expect.stringMatching(/Ran [1-9]\d* tests/u)]);
-  });
+    const { stderr } = await promisify(execFile)(join(PYTHON, 'test.sh'), { encoding: 'utf8' });
+    // cg itself, and six parts of the checks.
+    expect(stderr.match(/Ran [1-9]\d* tests/gu)).toHaveLength(7);
+  }, 120_000);
 
   beforeEach(() => { at = realpathSync(mkdtempSync(join(tmpdir(), 'py-desk-'))); made = []; open = []; });
   afterEach(async () => { await Promise.all(open.map((one) => one.close())); rmSync(at, { recursive: true, force: true }); });
