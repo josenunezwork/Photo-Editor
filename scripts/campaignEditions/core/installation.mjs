@@ -8,7 +8,7 @@ import os from 'node:os';
 export const SOURCE_DIRECTORIES = ['scripts/campaignEditions/core', 'scripts/campaignEditions/layouts', 'scripts/campaignEditions/sheets',
   'scripts/catalogCards', 'scripts/graphicsIntake', 'scripts/graphicsPack', 'scripts/dataMerge'];
 export const SOURCE_FILES = ['scripts/campaignEditions/run.mjs', 'scripts/campaignEditions/cli.ts', 'scripts/campaignEditions/types.ts',
-  'src/lib/shell/copyFormat.ts', 'src/lib/guards.ts', 'src/lib/dimensions.ts', 'src/lib/image/pngDecoder.ts',
+  'src/lib/shell/copyFormat.ts', 'src/lib/guards.ts', 'src/lib/dimensions.ts', 'src/lib/image/pngDecoder.ts', 'src/lib/image/pngPixels.ts',
   'src/lib/marketplace/resample.ts', 'src/lib/marketplace/color.ts', 'src/lib/marketplace/types.ts',
   'src/lib/color/color.ts', 'src/lib/mathUtils.ts'];
 export const PACKAGES = ['@esbuild/darwin-arm64', '@rollup/rollup-darwin-arm64', '@types/estree', 'cac', 'debug',

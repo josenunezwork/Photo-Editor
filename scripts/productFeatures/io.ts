@@ -49,6 +49,7 @@ export const IMPLEMENTATION_SOURCES = [
   'src/lib/dimensions.ts',
   'src/lib/guards.ts',
   'src/lib/image/pngDecoder.ts',
+  'src/lib/image/pngPixels.ts',
   'src/lib/marketplace/color.ts',
   'src/lib/marketplace/resample.ts',
   'src/lib/marketplace/types.ts',
