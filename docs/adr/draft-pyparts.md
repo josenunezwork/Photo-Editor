@@ -1,7 +1,7 @@
 # ADR draft — A check at the Python desk speaks up when a part of a thing was left out of its cut-out
 
 Decided by the owner, 31 December 2026 ("a check that speaks up when part of a thing is cut off"); how it measures was decided by the lane that built it.
-Off: as with the desk itself, no part of the app starts it. `cg.cutout` does not call it yet.
+Off: as with the desk itself, no part of the app starts it. `cg.cutout` calls it for every cut that the app made, and never for a mask that the program brings.
 
 **Why.** The cut-out of the sample shoe lost about an eighth of the shoe, the front of its white sole and all of the gray one, and no check said so. `rim` asks whether the mask lies on an edge of the photo. The line between the red
 upper and the white sole is one, too.
@@ -33,4 +33,4 @@ the rim, and the check does not say so. Without the finder the sole is still los
 **Known and left open.**
 - On a lively ground a patch in the thing's own color beside it is taken for a part of it; so is another object that touches the thing on any ground.
 - It does not see pieces under 1 percent of the thing, thin strips along the rim, a part in the ground's own color, and, on a lively ground, about half of the parts that have a color of their own.
-- Whether `cg.cutout` calls it, and whether it keeps silent on lively grounds, is not decided. A change of that kind needs new pictures held apart.
+- One warning in fifteen is false, and nearly one in ten on a lively ground. So it is told as something to look at, to the program and to whoever looks at the result, and never as a fault that is certain. It costs a look and changes nothing by itself; that is why the bar of one in twenty did not keep it out. Whether it keeps silent on lively grounds is for new pictures held apart to say.
