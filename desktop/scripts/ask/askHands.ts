@@ -49,8 +49,6 @@ export interface Made { readonly state: State; readonly why: string; readonly re
 export interface Joined {
   /** One failed photo to a model, with what it was made by and why it failed; never more than `mostUsd`. Null until it is joined. */
   readonly mendOne: ((job: { readonly row: PhotoRow; readonly asked: AskRecord['asked']; readonly asker: Asker; readonly mostUsd: number; readonly box: AskBox; readonly files: BoxJob; readonly tools: MacTools }) => Promise<Made>) | null;
-  /** A wish over more photos than one question shows, carried out photo by photo into the record; `mend`: what code doubts may go to a model within the price. Null until sets are joined. */
-  readonly runSet: ((job: { readonly wish: string; readonly files: Given; readonly asker: Asker; readonly mostUsd: number; readonly mend: boolean; readonly record: AskRecord; readonly box: AskBox; readonly tools: MacTools; readonly signal: AbortSignal; readonly told: Told }) => Promise<void>) | null;
 }
 
 export interface Hands {

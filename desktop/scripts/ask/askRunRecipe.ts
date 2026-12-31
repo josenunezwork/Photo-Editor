@@ -8,11 +8,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { kindOf, type LineRecipe } from '@/lib/automation/lineRecipe/lineRecipe';
+import { kindOf, type LineRecipe, type PhotoKind } from '@/lib/automation/lineRecipe/lineRecipe';
 import { countOnShelf } from '@/lib/automation/lineRecipe/recipeShelf';
 import { amongRun, measurePhoto, RECIPE_RUN_SAYS, runLineRecipe, whyNotAlone, type RecipeHands, type RecipeRow } from '@/lib/automation/lineRecipe/runLineRecipe';
 import { knobsFromText, type Knobs } from '@/lib/automation/programBox/lineRecipeRules';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { nearestOf } from '@/lib/automation/projectGist/groups';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { shellQuote } from '../../../scripts/catalogue/storage';
@@ -26,11 +27,17 @@ import { Sentence, type Asked } from './askWords';
 
 const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, NOTHING: Pixels = { width: 1, height: 1, data: new Uint8ClampedArray(4) };
 /** What a recipe made of a photo, as a file named after the photo: a picture with clear places is a PNG, whatever the photo was. */
-function pictureOf(name: string, { data, height, width }: Pixels): ProgramBoxResult {
+export function pictureOf(name: string, { data, height, width }: Pixels): ProgramBoxResult {
   let isClear = false;
   for (let at = 3; at < data.length && !isClear; at += 4) isClear = data[at]! < 255;
   return { kind: 'picture', name: isClear ? name.replace(PICTURE, '.png') : name, width, height, quality: null, bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
 }
+
+/**
+ * Those of the photos it was made on that this one is like: one is enough. Held against all of them together it would have to be like most, and
+ * a recipe that came out right on a mug, a lamp and a bag would refuse all three. Where it is like none, all of them, for the sentence that says why.
+ */
+function likeIn({ on }: LineRecipe, kind: PhotoKind): readonly PhotoKind[] { const like = on.filter((one) => nearestOf({ ...kind, name: '' }, [[{ ...one, name: '' }]]) !== null); return like.length ? like : on; }
 
 export interface Over { readonly recipe: LineRecipe; /** In place of its defaults. */ readonly knobs: Knobs; /** It is tried for the first time: each photo counts as one it was made on. */ readonly isProof?: boolean; readonly by: 'recipe' | 'line' }
 /**
@@ -49,7 +56,7 @@ export async function runOverPhotos({ by, isProof = false, knobs, recipe }: Over
         ports: { cutout: tools.cutout, ...(tools.cut ? { cut: tools.cut } : {}), ...(tools.fill ? { fill: tools.fill } : {}), sam: null }, ...(tools.clear ? { clear: tools.clear } : {}), signal,
         run: (program, _name, still, start) => box.run(program, { given: one, photos, signal }, still, undefined, start.front === 4 ? 4 : 3),
       };
-      const made = async (): Promise<RecipeRow> => { const measured = await measurePhoto({ name, pixels }, hands); return runLineRecipe(isProof ? { ...recipe, on: [kindOf(measured.gist)] } : recipe, { name, pixels, measured }, hands, knobs); };
+      const made = async (): Promise<RecipeRow> => { const measured = await measurePhoto({ name, pixels }, hands), kind = kindOf(measured.gist); return runLineRecipe({ ...recipe, on: isProof ? [kind] : likeIn(recipe, kind) }, { name, pixels, measured }, hands, knobs); };
       // What came after the stop is not kept: the same command makes it again.
       const row = await made().catch((error: unknown) => { if (signal.aborted) return null; throw error; });
       if (!row || signal.aborted) break;

@@ -122,6 +122,18 @@ it('a line that stops leaves its photos, with what the kit said; and what code d
   expect(await said(() => tellFailed({ is: 'failed', out: 'photos', json: false }, hands))).toMatch(/no record/u);
 });
 
+it('a recipe runs on a photo that is like one of those it was made on, whatever the others were', async () => {
+  const { asked, hands, here } = fresh({ photos: 1 }), one = recipeOn(), [own] = one.on;
+  // Made on three others besides, each on a ground of its own.
+  keepIn(here, { ...one, name: 'many', on: [...([[240, 90, 80], [60, 160, 90], [20, 20, 24]] as const).map((color) => ({ ...own!, ground: own!.ground && { ...own!.ground, color }, facts: own!.facts && { ...own!.facts, ground: color } })), own!] });
+  expect(await askRunRecipe({ ...RUN, name: 'many', out: 'out/many' }, hands)).toEqual({ good: 1, check: 0, left: 0 });
+  // And none of them is like it: it is left with the reason, and nothing ran.
+  keepIn(here, { ...one, name: 'others', on: [{ ...own!, ground: own!.ground && { ...own!.ground, kind: 'busy' }, facts: null, thing: null }] });
+  const before = asked.programs;
+  expect(await askRunRecipe({ ...RUN, name: 'others', out: 'out/others' }, hands)).toEqual({ good: 0, check: 0, left: 1 });
+  expect([asked.programs - before, runOf(here, 'out/others').photos[0]!.why]).toMatchObject([0, expect.stringMatching(/not like the photos/u)]);
+});
+
 it('a wish builds nobody and sends nothing before the one yes, never asks twice, and is held to what was typed', async () => {
   const mostOf: number[] = [], one = fresh(), { asked, hands, here } = one, counted = { ...hands, askerFor: (...given: Parameters<typeof hands.askerFor>) => { mostOf.push(given[1]); return hands.askerFor(...given); } };
   // Nobody at a terminal: only --yes together with --most lets it go.
@@ -150,22 +162,15 @@ it('a wish builds nobody and sends nothing before the one yes, never asks twice,
   expect(mostOf).toEqual([0.2, priceOf(1).mostUsd, priceOf(1).mostUsd]);
 });
 
-it('what is not joined yet says so before anything is sent, and a wish over more than 8 photos is refused with the next step', async () => {
+it('what cannot be done says so with the next step, before anything is sent, run or written', async () => {
   const { asked, hands, here } = fresh({ photos: 9, joined: { mendOne: null }, terminal: { ask: () => Promise.resolve('y') } });
-  expect(await said(askWish({ ...WISH, given: 'photos' }, hands))).toMatch(/9 photos.*8 at most.*npm run ask -- run/u);
   expect(await said(askLine({ ...LINE, given: 'photos' }, hands))).toMatch(/8 at most.*\(photo, knobs\)/u);
   expect(await said(askWish({ ...WISH, keepAs: 'white' }, hands))).toMatch(/not joined/u);
   expect(await askRunRecipe({ ...RUN, dryRun: true }, hands)).toEqual({ good: 0, check: 0, left: 0 });
   expect([asked.askers, asked.boxes, existsSync(join(here, 'out'))]).toEqual([0, 0, false]);
-  // The set itself: its price is the app's, and it is asked for like any run that sends.
+  // A set costs what the app says of it.
   expect(priceOf(9)).toEqual({ aboutUsd: setPrice(9).about / 100, mostUsd: setPrice(9).most / 100 });
   expect(mostCentsFor(9, 'once')).toBe(setPrice(9).most);
-  const sets: unknown[] = [], mostOf: number[] = [], withSet = { ...hands, terminal: null, askerFor: (...given: Parameters<typeof hands.askerFor>) => { mostOf.push(given[1]); return hands.askerFor(...given); }, joined: { ...hands.joined, runSet: ({ mend, mostUsd }: { readonly mend: boolean; readonly mostUsd: number }) => { sets.push({ mend, mostUsd }); return Promise.resolve(); } } };
-  expect(await said(askWish({ ...WISH, given: 'photos', out: 'out/set' }, withSet))).toMatch(/9 photos.*--yes together with --most/u);
-  await askWish({ ...WISH, given: 'photos', out: 'out/set', yes: true, mostUsd: 1, mend: true }, withSet);
-  await askWish({ ...WISH, given: 'photos', out: 'out/set', yes: true, mostUsd: 9 }, withSet);
-  expect([sets, mostOf]).toEqual([[{ mend: true, mostUsd: 1 }, { mend: false, mostUsd: setPrice(9).most / 100 }], [1, setPrice(9).most / 100]]);
-  rmSync(join(here, 'out'), { recursive: true });
   // A recipe that would pay, a knob it has not, and a value of another kind.
   const { hands: joined } = fresh();
   keepIn(joined.here, recipeOn({ name: 'drawn', needs: ['imagine'] }));
