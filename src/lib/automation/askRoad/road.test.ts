@@ -328,3 +328,17 @@ it('looks at the mend of the second look as closely as at any other when it cut 
   // The first result is looked at as before; of the one that was cut nothing is asked a second way.
   expect(cut.pages.filter((page) => page === WALK_PAGE).length).toBe(1);
 });
+
+it('sends a program back that drew a picture and never saved it, and never tells the person that it is done', async () => {
+  const lost = js("const photo = await readPicture('a.jpg'); const doc = newFile({width: 80, height: 60}); doc.add(photo, {left: 4, top: 0}); const picture = doc.draw(); answer({say: 'It is at the left now.', did: 'done'});");
+  const mended = job({ writes: [lost, js(HAND)] }), end = await takeRoad(mended.mine);
+  expect([promptOf(mended.mine, 1).includes('never saved it'), end.outcome.results.length, end.outcome.answer?.say]).toEqual([true, 1, 'The hand is gone.']);
+  const none = await takeRoad(job({ writes: [lost, lost, lost] }).mine);
+  expect([none.outcome.results.length, none.outcome.answer?.did]).toEqual([0, 'refuse']);
+});
+
+it('tells its writer when the picture has not the format that was asked for, and the person when it stays so', async () => {
+  const { mine } = job({ writes: [js(HAND), other('all of it'), other('and the ring')] }), end = await takeRoad({ ...mine, wish: 'Take the hand away, 1:1' });
+  expect(promptOf(mine, 1)).toContain('not 1 to 1');
+  expect([end.outcome.results.length, end.looks.flatMap(({ doubts }) => doubts ?? []).some(({ why }) => why.includes('not 1 to 1'))]).toEqual([1, true]);
+});

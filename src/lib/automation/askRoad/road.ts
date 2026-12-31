@@ -35,7 +35,9 @@ import { lookHere, type LookPort } from './overLook';
 import { isEmptied } from './emptied';
 import { foundFirst, type KeptFiles, type Lent } from './foundFirst';
 import { endInWords, isUntouched, withoutHeld } from './neverOut';
+import { neverSaved } from './neverSaved';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
+import { plainlyNot, plainlySaid } from './plainlyNot';
 import { namesAPlace, thingsOf } from './unasked';
 import { besideNo, goneIn, isIn, looksOf, losesGood, olderOf, stepsIn, withOthers, withPlaces, type Judgement, type SeenOne } from './whatStands';
 import { isMany, isRefusedIn, unmadeIn, unmadeSaid, withoutThem, type Without } from './withoutOne';
@@ -258,6 +260,8 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
     try { const outcome = await runInPasses(text, { ...passes, photo: photoOf, madeThing: (name, on) => shelf.madeThing(name, on) }); over(); return outcome; }
     catch (error) { if (error instanceof ProgramBoxError && error.code !== 'cancelled' && !signal.aborted) over(error); throw error; }
   };
+  /** One that is called done and left nothing goes back to its writer like any other mistake. */
+  const cameOf = async (text: string, passes: PassJob): Promise<ProgramBoxOutcome> => { const outcome = await inPasses(text, passes), lost = neverSaved(text, outcome); if (lost) throw new ProgramBoxError('program', lost); return outcome; };
   /** What a refused cut had lies on the shelf as `refused`, with where it is wrong, unless the program kept one under that name itself. */
   const layRefused = async (error: ProgramBoxError): Promise<void> => {
     const { nearly, of } = refusedBy(error, memory).at(-1) ?? {}, from = shelf && nearly && of !== undefined && !keptLast.includes('refused') ? await photoOf(of) : null;
@@ -341,7 +345,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
       run: async (text) => {
         const stands = standsBy, isLast = judged.length ? mends >= PROGRAMS_AFTER_A_LOOK : (runs += 1) >= PROGRAMS_FOR_A_WISH;
         const passes = passesOf(text, { standsBy: stands, isLast, onEarly: showEarly });
-        try { return await inPasses(text, passes); }
+        try { return await cameOf(text, passes); }
         catch (error) {
           if (error instanceof NotDrawnYet) early = text;
           if (error instanceof ProgramBoxError && pictures.length) error.pictures = await refusedCuts(error, memory, photoOf, jpeg);
@@ -363,9 +367,10 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
         const glanced = isClose ? null : await glance(outcome, number), told = signsOf(glanced?.words ?? ''), isTold = ({ name }: { readonly name: string }): boolean => told.some((sign) => sign.includes(name));
         if (glanced && !isMade) { isPlain = outcome.answer !== null && gear === 'never' && !told.length; return glanced; }
         const finished = told.length ? await finishedIn({ ...shown, results: [...shown.results.filter(isTold), ...shown.results.filter((one) => !isTold(one))] }, files, photo, lists, compare) : await finishedOf(outcome, signal);
-        const given = (await Promise.all(files.map(photo))).filter((one) => one !== null), namesOf = (is: (now: Pixels) => boolean): ReadonlySet<string> => new Set(finished.filter(({ now }) => is(now)).map(({ name }) => name)), emptied = namesOf((now) => isEmptied(wish, now, given)), untouched = namesOf((now) => isUntouched(now, given));
+        const photoBy = new Map(await Promise.all(files.map(async (name) => [name, await photo(name)] as const))), given = [...photoBy.values()].filter((one) => one !== null), namesOf = (is: (now: Pixels) => boolean): ReadonlySet<string> => new Set(finished.filter(({ now }) => is(now)).map(({ name }) => name)), emptied = namesOf((now) => isEmptied(wish, now, given)), untouched = namesOf((now) => isUntouched(now, given));
         const { standsOut } = job, cuts = new Map(standsOut && given.length === 1 ? (await Promise.all(finished.map(async ({ before, name, now, part }) => [name, before && !part ? null : await cropCuts(wish, now, given[0]!, (one) => standsOut(one, signal)).catch((error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return null; })] as const))).flatMap(([name, cut]) => (cut ? [[name, cut] as const] : [])) : []);
-        if (glanced && !told.length && !emptied.size && !cuts.size && !judged.length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
+        const plainly = (made: ProgramBoxOutcome): Looked[] => plainlyNot({ wish, files, sizeOf: (name) => photoBy.get(name) ?? null, program, outcome: made });
+        if (glanced && !told.length && !emptied.size && !cuts.size && !judged.length && !plainly(outcome).length && !finished.some(({ before, now }) => measuredIn(before, now).length)) { isPlain = gear === 'never'; return glanced; }
         const begun = ahead?.outcome === outcome ? await ahead.over : null, seen = await Promise.all(finished.map(async (one) => {
           // A layer lies on the photo, and only the picture of both was looked at: there is nothing to put back.
           const own = outcome.results.find((result) => result.kind === 'picture' && !result.packed && !result.laid?.length && result.name === one.name), { looked, now } = await Promise.resolve(begun ?? overOne(one, finished.length, told.filter((sign) => sign.includes(one.name)), own !== undefined, given, signal)).then((over) => ({ ...over, looked: withPlaces(over.looked, one, given[0]) })), small = tooSmall(one.now, given, wish), cut = cuts.get(one.name), away = cropForRemoval(wish, one.lost), signs: Doubt[] = [...(away ? [away] : []), ...(emptied.has(one.name) ? [{ place: null, why: 'Nothing but an empty ground is left in this picture.', isMissed: true as const }] : []), ...(cut ? [{ place: null, ...cut }] : []), ...[...(small ? [small] : []), ...standingIn(outcome.printed, one.name)].map((why) => ({ place: null, why }))];
@@ -377,7 +382,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
         const whole = withOthers({ program, outcome: result, ran: outcome, number, filled, used, emptied, untouched, looks: seen.map(({ looked }) => looked), programOf: new Map() }, seen, standing, files);
         // That one was left out is no reason not to make it.
         const all: readonly SeenOne[] = whole.seen,
-          unmade = unmadeIn(wish, files, { ...whole.one.outcome, answer: outcome.answer }, number > 1), mine: Judgement = { ...whole.one, looks: [...all.map(({ looked }) => looked), ...unmade] };
+          made = { ...whole.one.outcome, answer: outcome.answer }, unmade = unmadeIn(wish, files, made, number > 1), plain = plainly(made).filter(({ name }) => !unmade.some((one) => one.name === name)), mine: Judgement = { ...whole.one, looks: [...all.map(({ looked }) => looked), ...unmade, ...plain] };
         judged.push(mine);
         // The same filling is not handed out again: its place needs another outline, or a drawing.
         for (const step of filled) { const why = faultIn(step, mine.looks, files, mine.outcome.results); if (why && REST.test(why)) step.said = STILL_THERE(why); else if (why) { step.state = 'refused'; step.said = `clear: it was filled, and somebody who looked at it says: ${why} So it was not used. \`imagine\` is the way here.`; } }
@@ -388,7 +393,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
         last = mine;
         const sent = forWriter(mine.looks, mine.filled, heldIn(mine), files, mine.outcome.results);
         if (faultsOf(sent)) { const best = standing?.one ?? mine; layResult(best.outcome, best.used, best.program); }
-        return sentBack(all.map((one, n) => ({ ...one, looked: sent[n]! })), memory, jpeg, standing?.one !== mine, [unmadeSaid(unmade), ...(isMany(files) && all.length > 1 ? [ALL_AGAIN] : [])].filter(Boolean).join('\n'));
+        return sentBack(all.map((one, n) => ({ ...one, looked: sent[n]! })), memory, jpeg, standing?.one !== mine, [unmadeSaid(unmade), plainlySaid(plain), ...(isMany(files) && all.length > 1 ? [ALL_AGAIN] : [])].filter(Boolean).join('\n'));
       },
       ask: async (prompt, seen, stop) => {
         // Nobody is asked what is known: nothing was found, no program is left, or no look is due.
@@ -419,7 +424,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
     ask: look, decide, files, first: end, wordsIn: job.wordsIn ?? (() => Promise.resolve('')), glance, jpeg, lists, onStage, page, photo, pictures, signal, task, wish, onSentBack: ({ outcome, program: text }) => { layResult(outcome, askedBy.get(text) ?? [], text); },
     finished: (outcome) => finishedIn(together(outcome), files, photo, lists, compare), // Its first result had no photo tool, but the program that mends it may cut or clear, and that is looked at as closely as any other.
     over: ({ program: text }, one, count) => (usesTools && text === program ? Promise.all(files.map(photo)).then(async (all) => { const given = all.filter((is) => is !== null); return withPlaces((await overOne(one, count, [], false, given, signal)).looked, one, given[0]); }) : null),
-    run: (text) => inPasses(text, passesOf(text)),
+    run: (text) => cameOf(text, passesOf(text)),
     write: (prompt, shown, given) => byLarge((who) => write(prompt, shown, who, signal), given, signal),
   });
   return { ...seen, memory, ...madeBy(seen.program, seen.outcome) };
