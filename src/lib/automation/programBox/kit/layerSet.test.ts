@@ -6,8 +6,10 @@ import { LAYER_EXAMPLES } from '@/lib/automation/program/chainPage';
 import { makeCommands } from './commands';
 import { joinPsd, splitPsd } from './container';
 import { lostIn } from './fileCheck';
+import type { ListRow } from './filledPattern';
 import type { KitFolder } from './folder';
-import type { LayerSet } from './layerSet';
+import { Doc } from './kit';
+import { LayerSet, type LayerSetTools } from './layerSet';
 import { fill } from './pictures';
 
 const block = (name: string, id: number, left: number, top: number, width: number, height: number, color: string, more: Partial<PsdLayer> = {}): PsdLayer => ({ name, id, left, top, imageData: { width, height, data: fill(width, height, color).data }, ...more });
@@ -31,8 +33,10 @@ function menu(more: readonly PsdLayer[] = []): Uint8Array {
 function box(more: readonly PsdLayer[] = [], as = (whole: Uint8Array): Uint8Array => whole) {
   const printed: string[] = [], given = as(menu(more)), folder: KitFolder = { names: ['menu.psd', 'soup.jpg'], open: null, results: [], print: (line) => { printed.push(line); }, letters, read: (name) => Promise.resolve(name === 'menu.psd' ? new Uint8Array(given) : fill(240, 160, '#aa5500')), readLayer: () => Promise.reject(new Error('none')) };
   const { names, said, unfinished } = makeCommands(folder);
-  return { given, folder, said, unfinished, layers: names.layers as (name: string) => LayerSet };
+  return { given, folder, names, said, unfinished, layers: names.layers as (name: string) => LayerSet };
 }
+/** Each layer of a saved file in a word or two, top first. */
+const told = (saved: Uint8Array): string[] => new Doc(splitPsd(new Uint8Array(saved)), 'saved.psd', {} as KitFolder).all().map(({ hidden, name, text }) => `${name}${hidden ? ' hidden' : ''}${text === null ? '' : ` ${text}`}`);
 
 it('changes what is named, keeps every other part to the byte, and says it when the program does not', async () => {
   const { folder, given, layers, said } = box(), made = await layers('menu.psd').set({ Title: 'Tomato', Photo: 'soup.jpg', 'Price *': (was) => `${was}0`, Badge: true });
@@ -111,4 +115,37 @@ it('a group is meant by its name, though a layer in it has the name, too', async
   // The group and nothing in it: one layer has another flag than before.
   const { records } = splitPsd(folder.results[0]!.bytes as Uint8Array), before = splitPsd(given).records;
   expect(records.filter(({ flags }, n) => (flags & 2) !== (before[n]!.flags & 2))).toHaveLength(1);
+});
+
+it('makes a file for each row of a list, a set for each, and leaves out and names the row that cannot be made', async () => {
+  const { folder, given, layers } = box(), rows = [{ sku: 'A1', name: 'Tomato', price: '$4' }, { sku: 'A2', name: 'Tomato '.repeat(30), price: '$5' }, { sku: 'A3', name: 'Rice', price: '' }];
+  const made = await layers('menu.psd').each(rows, (row) => ({ Title: row.name, 'Price 1': row.price, Badge: row.sku === 'A3' ? true : null })).save('{sku}.psd', '{sku}.jpg');
+  expect([made.ok, made.names, made.wrong.map((one) => one.slice(0, 12))]).toEqual([false, ['A1.psd', 'A1.jpg', 'A3.psd', 'A3.jpg'], ['A2 (“Title”:']]);
+  expect(told(folder.results[0]!.bytes)).toEqual(['Badge hidden', 'Price 2 $4', 'Price 1 $4', 'Title Tomato', 'Photo', 'Paper']);
+  // An empty cell hides the words, and a hidden layer that one row shows stays hidden in the others.
+  expect(told(folder.results[2]!.bytes)).toEqual(['Badge', 'Price 2 $4', 'Price 1 hidden $9', 'Title Rice', 'Photo', 'Paper']);
+  expect(lostIn(splitPsd(given), folder.results[0]!.bytes, new Set([2, 3]))).toEqual([]);
+});
+
+it('without a function each column finds its layer as in variants: pictures alone, and the line says what went where and which column found no layer', async () => {
+  const { folder, layers } = box(), made = await layers('menu.psd').each([{ title: 'Rice', photo: 'soup.jpg', sku: 'B1', extra: 'soup.jpg' }, { title: 'Bread', photo: 'soup.jpg', sku: 'B2', extra: 'soup.jpg' }]).save('out/{sku}.jpg');
+  expect([made.ok, made.names, folder.results.map(({ kind }) => kind)]).toEqual([true, ['out/B1.jpg', 'out/B2.jpg'], ['picture', 'picture']]);
+  expect(['“Title”', '“title”', '“extra”'].filter((word) => !made.said.includes(word))).toEqual([]);
+});
+
+it('names the files of a row by a column in braces or by a function of the row, and numbers them in a folder of their own without a name', async () => {
+  const rows = [{ sku: 'A1', name: 'Rice' }, { sku: 'A2', name: 'Bread' }], values = (row: ListRow) => ({ Title: row['name']! }), each = () => box().layers('menu.psd').each(rows, values);
+  expect([(await each()).names, (await each().save((row, number) => `cards/${number.toString()}-${row['sku']!}.png`)).names]).toEqual([['menu/01.jpg', 'menu/02.jpg'], ['cards/1-A1.png', 'cards/2-A2.png']]);
+  await expect(each().save('card.jpg')).rejects.toThrow('a column in braces');
+  await expect(each().save('{sku}.psd', 'web/{sku}.jpg')).rejects.toThrow('share their folder');
+  await expect(each().save('{code}.jpg')).rejects.toThrow('no column “code”');
+});
+
+it('reads its list by name where the kit hands it the reading', async () => {
+  const { folder, names } = box(), own = names as unknown as Pick<LayerSetTools, 'openFile' | 'readPicture' | 'savePicture'>;
+  const tools: LayerSetTools = {
+    names: folder.names, openFile: own.openFile, readPicture: own.readPicture, savePicture: own.savePicture, readText: () => Promise.resolve('sku,Title\nC1,Rice\nC2,Bread\n'), print: () => undefined, say: () => undefined, begin: (work) => work, savedAs: () => null,
+    lines: { take: () => undefined, pictureOf: () => null, savedAs: () => null, lineOf: () => { throw new Error('no line here'); } }, saved: { last: () => folder.results.at(-1)!, drop: () => { folder.results.pop(); } },
+  };
+  expect((await new LayerSet(tools, 'menu.psd').each('rows.csv', (row) => ({ Title: row['Title']! })).save('{sku}.jpg')).names).toEqual(['C1.jpg', 'C2.jpg']);
 });
