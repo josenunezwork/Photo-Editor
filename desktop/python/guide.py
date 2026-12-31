@@ -16,7 +16,7 @@ What holds
 - at is a corner in the pixels of what it is laid on: in cg.lay that of the thing's own box, in doc.add that of the whole picture, clear parts too.
 - cg.text takes a font by its family name, such as "Avenir Next", and says so where this Mac has none of that name. Font files: /System/Library/Fonts and its folder Supplemental.
 - Files are saved by a plain name. All that the program saves goes to the person with the result; a name that begins with _ stays behind.
-- cg.NothingFound is raised where a tool finds nothing, cg.WrongCall where a call is wrong.
+- cg.NothingFound is raised where a tool finds nothing, cg.NoFinder where this Mac has nothing that finds by words, cg.WrongCall where a call is wrong.
 - What the help of a function calls a cell is a stage of the program, or all of it where it has no stages.
 """
 FOOT = """
@@ -62,7 +62,8 @@ def told(package):
             out += [f'{full}: {" ".join((inspect.getdoc(value) or "").split())}\n', *told(value)]
         elif isinstance(value, type):
             if value.__dict__.get('__doc__'):
-                out.append(_help(re.sub(r'<factory>', '...', _call(full, value)), value))
+                # Nobody calls an error: it is told by its name, and Python knows no signature of one.
+                out.append(_help(f'{full}, an error' if issubclass(value, BaseException) else re.sub(r'<factory>', '...', _call(full, value)), value))
         else:
             out.append(_help(_call(full, value), value))
             out += [_help(_call(call, one), one) for call, one in methods if call.split('.')[0] == name]
