@@ -24,9 +24,13 @@ Off: no part of the app starts it, and no command offers it.
 **What was measured** (one Mac with 30 cores, under load): the process starts in 0.12 to 0.19 s, and in 2.4 s the first time after the packages were laid down; an empty cell takes 1.2 ms; a picture of
 12 megapixels goes to the app and comes back as a mask in 0.09 to 0.3 s, and in 0.04 s out of the store. The cut-out of a sample photo took 7 s, and 1 ms the second time.
 
+**How the gate would hold it.** The gate's desktop step runs `pyDesk.test.ts` already, and that runs the tests of `cg`. Where the Python is missing they are skipped and say so, which is no proof. So the
+gate would run `desktop/python/setup.sh` once on its Mac (one environment for all working copies, in the person's cache folder, named after a print of `requirements.txt`) and set `PYDESK_REQUIRED=1` for
+its `desktop:test` step and for the heavy tests: then a missing Python, or a missing cut-out model in the heavy one, is red. This change does not touch the gate.
+
 **Known and left open.**
 - `sandbox-exec`, which lays the lock, is called deprecated by Apple. Another way has to be found before people get this.
-- How Python comes to a person's Mac is not decided. For development `desktop/python/setup.sh` makes it, from pinned versions.
+- How Python comes to a person's Mac is not decided. For development `desktop/python/setup.sh` makes it, from pinned versions, in the person's cache folder.
 - Memory is looked at four times a second, so a cell can be over its limit for a moment. There is no limit on the disk it fills in `work`.
 - Cells that read the clock do not give the same result again.
 - That there is no way out of the lock is not proven. Twelve attempts are tests.

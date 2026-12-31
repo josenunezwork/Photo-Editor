@@ -1,18 +1,31 @@
 /** How the desk's Python is started: inside the lock of desktop/python/lock.sb, by real paths, and with nothing of the app's own environment. */
-import { existsSync, realpathSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 const DESK = resolve(import.meta.dirname, '../../python');
-/** Where desktop/python/setup.sh makes it. */
-export const DESK_ENV = resolve(import.meta.dirname, '../../../.tmp/pydesk/env');
+/** Where desktop/python/setup.sh makes it: one for all working copies, under a print of the list of packages. */
+export const deskEnv = (): string => join(homedir(), '.cache/gimpshop/pydesk', createHash('sha256').update(readFileSync(join(DESK, 'requirements.txt'))).digest('hex').slice(0, 16));
+/** Why the desk cannot open here, or null. */
+export function lacksDesk(): string | null {
+  if (process.platform !== 'darwin') return 'The desk has a lock only on macOS, and without the lock it does not open.';
+  return existsSync(join(deskEnv(), 'desk-is-ready')) ? null : 'The desk has no Python on this Mac. Run desktop/python/setup.sh.';
+}
+/** For tests: false where they may be skipped, which is said aloud. With PYDESK_REQUIRED=1 a skip would pass for a proof, so it throws. */
+export function canTestDesk(lacks = lacksDesk()): boolean {
+  if (lacks === null) return true;
+  if (process.env.PYDESK_REQUIRED === '1') throw new Error(`${lacks} PYDESK_REQUIRED=1 asks for these tests.`);
+  console.warn(`SKIPPED: ${lacks}`);
+  return false;
+}
 
 export interface LockedPython { readonly command: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly cwd: string }
 
 /** `folder`: the request's, with `work/.tmp` in it. Without the lock nothing starts. */
-export function lockedPython(folder: string, env = DESK_ENV): LockedPython {
-  if (process.platform !== 'darwin') throw new Error('The desk has a lock only on macOS, and without the lock it does not open.');
-  const python = join(env, 'bin/python');
-  if (!existsSync(python)) throw new Error('The desk has no Python yet. Run desktop/python/setup.sh.');
+export function lockedPython(folder: string, given?: string): LockedPython {
+  const env = given ?? deskEnv(), python = join(env, 'bin/python'), lacks = given && process.platform === 'darwin' ? null : lacksDesk();
+  if (lacks) throw new Error(lacks);
   const home = realpathSync(folder), work = join(home, 'work'), desk = realpathSync(DESK), packages = realpathSync(env), own = dirname(dirname(realpathSync(python)));
   const places = { ENV: packages, PYTHON: own, DESK: desk, FOLDER: home, WORK: work };
   return {

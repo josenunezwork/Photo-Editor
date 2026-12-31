@@ -132,11 +132,13 @@ does not carry the bundle yet.
 `scripts/askHarness/pyDeskTools.ts` gives it the cut-out tools. Nothing in the app starts it. macOS only.
 
 ```sh
-desktop/python/setup.sh                                   # needs uv and Python 3.12; pinned packages from PyPI into .tmp/pydesk/env
+desktop/python/setup.sh   # once a Mac, for all working copies: needs uv and Python 3.12; pinned packages from PyPI into ~/.cache/gimpshop/pydesk
 npx vitest run --root desktop scripts/pydesk/pyDesk.test.ts
-.tmp/pydesk/env/bin/python -B -m unittest discover -s desktop/python
+desktop/python/test.sh    # the tests of cg alone; the line above runs them too
 npx vite-node desktop/scripts/askHarness/pyDeskOnSample.ts # the real cut-out on a sample photo, and the times
 ```
+
+Without that Python the tests are skipped and say so; with `PYDESK_REQUIRED=1` they fail.
 
 ## Native segmentation models
 

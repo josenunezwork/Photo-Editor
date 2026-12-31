@@ -1,4 +1,4 @@
-"""What cg does without the app. Run: .tmp/pydesk/env/bin/python -B -m unittest discover -s desktop/python"""
+"""What cg does without the app. Run: desktop/python/test.sh"""
 import os
 import tempfile
 import unittest

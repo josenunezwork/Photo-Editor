@@ -1,15 +1,16 @@
-/** The desk against the real Python in its lock, with tools that only count. It needs macOS and desktop/python/setup.sh; elsewhere it is reported as skipped. */
+/** The desk against the real Python in its lock, with tools that only count. It needs macOS and desktop/python/setup.sh; elsewhere it is skipped and says so, or fails with PYDESK_REQUIRED=1. */
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { join, resolve } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DeskTools } from './deskToolsPort';
-import { DESK_ENV } from './lockedPython';
+import { canTestDesk, deskEnv } from './lockedPython';
 import { openPyDesk, type PyDesk, type PyDeskAsk } from './pyDesk';
 
-const hasPython = process.platform === 'darwin' && existsSync(join(DESK_ENV, 'bin/python'));
+const PYTHON = resolve(import.meta.dirname, '../../python');
 
 let at = '', made: string[] = [], open: PyDesk[] = [];
 /** The left half of each picture is the thing. */
@@ -22,7 +23,24 @@ const counting: DeskTools = {
 const desk = async (more: Partial<PyDeskAsk> = {}): Promise<PyDesk> => { const one = await openPyDesk({ folder: join(at, 'request'), tools: counting, ...more }); open.push(one); return one; };
 const PICTURE = 'img = np.zeros((40, 60, 4), np.uint8); img[..., 3] = 255';
 
-describe.runIf(hasPython)('the Python desk', () => {
+it('is skipped without its Python, and fails where it is asked for', () => {
+  const said = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  try {
+    vi.stubEnv('PYDESK_REQUIRED', '');
+    expect(canTestDesk('It is not here.')).toBe(false);
+    expect(said).toHaveBeenCalledWith('SKIPPED: It is not here.');
+    vi.stubEnv('PYDESK_REQUIRED', '1');
+    expect(() => canTestDesk('It is not here.')).toThrow('It is not here.');
+  } finally { vi.unstubAllEnvs(); said.mockRestore(); }
+});
+
+describe.runIf(canTestDesk())('the Python desk', () => {
+  it('has one place for its Python, and the tests of cg pass in it', () => {
+    expect(execFileSync(join(PYTHON, 'setup.sh'), ['--where'], { encoding: 'utf8' }).trim()).toBe(deskEnv());
+    const { status, stderr } = spawnSync(join(PYTHON, 'test.sh'), { encoding: 'utf8' });
+    expect([status, stderr]).toEqual([0, expect.stringMatching(/Ran [1-9]\d* tests/u)]);
+  });
+
   beforeEach(() => { at = realpathSync(mkdtempSync(join(tmpdir(), 'py-desk-'))); made = []; open = []; });
   afterEach(async () => { await Promise.all(open.map((one) => one.close())); rmSync(at, { recursive: true, force: true }); });
 
