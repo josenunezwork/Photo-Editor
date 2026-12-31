@@ -35,7 +35,7 @@ print(0)`);
       const stages: OwnStage[] = [], end = await runOwnProgram({ folder: join(folder, 'desk'), given, tools: by, program, name: 'program.py', signal: never, limits, onStage: (one) => { stages.push(one); } });
       return { end, stages, ran: stages.filter(({ isKept }) => !isKept).map(({ stage }) => stage) };
     };
-    const look = async (what: string, more: Partial<OwnLook> = {}): Promise<OwnSeen> => { let seen: OwnSeen | null = null; await lookAtOwn({ folder: join(folder, 'desk'), given, tools }, [{ what, over: null, beside: null, at: null, zoom: null, ...more }], fileInRequest, (one) => { seen = one; }); return seen!; };
+    const look = async (...looks: readonly (Partial<OwnLook> & Pick<OwnLook, 'what'>)[]): Promise<readonly OwnSeen[]> => { const seen: OwnSeen[] = []; await lookAtOwn({ folder: join(folder, 'desk'), given, tools }, looks.map((one) => ({ over: null, beside: null, at: null, zoom: null, ...one })), fileInRequest, (one) => { seen.push(one); }); return seen; };
     return { folder, given, look, made, run, tools };
   };
   const ONE = "# stage: open it\nprint('ran one')\ncg.goals(['the left half is red'])\nimg = cg.open('cup.png')\ncut = cg.cutout(img, box=(5, 5, 65, 75))\ndef shade(by):\n    return np.full_like(img, by)";
@@ -129,14 +129,17 @@ print(0)`);
 
   it('shows a photo with what code measured, and what lies in memory after the last run, and changes nothing of it', async () => {
     const { look, made, run } = request();
-    expect((await look('red')).trouble).toContain('no program has left anything in memory');
-    expect((await look('cup.png')).said).toMatch(/^120 wide, 80 high; cg\.cutout\(img\) finds one thing in \(10, 10, 60, 70\)/u);
+    expect(await look({ what: 'red' }, { what: 'cup.png' })).toMatchObject([{ trouble: expect.stringContaining('no program has left anything in memory') as string }, { said: expect.stringMatching(/^120 wide, 80 high; cg\.cutout\(img\) finds one thing in \(10, 10, 60, 70\)/u) as string }]);
     await run(whole(ONE, TWO));
-    const { trouble, views: [view] } = await look('red[:, ::-1]', { over: 'cut.mask > 0.5', beside: 'cup.png', at: [50, 10, 70, 30], zoom: 8 });
-    expect([trouble, view!.at, view!.scale, readFileSync(view!.path).subarray(0, 2).toString('hex')]).toEqual([null, [50, 10, 70, 30], 8, 'ffd8']);
-    expect([await look('cut.box'), await look('img.mean()')]).toMatchObject([{ said: '(10, 10, 60, 70)', views: [] }, { said: expect.stringMatching(/^2\d\d\.\d+$/u) as string }]);
-    expect((await look('rad')).trouble).toMatch(/name 'rad' is not defined\nIn memory: img, cut, shade, red$/u);
-    expect((await look('red', { at: [500, 0, 600, 9] })).trouble).toMatch(/^cg\.show: at \(500, 0, 600, 9\) holds nothing of a picture 120 wide/u);
+    // The second time what the first looks were is gone, and the stages are as they were.
+    for (let turn = 0; turn < 2; turn += 1) {
+      const [place, box, light, wrong, outside] = await look({ what: 'red[:, ::-1]', over: 'cut.mask > 0.5', beside: 'cup.png', at: [50, 10, 70, 30], zoom: 8 }, { what: 'cut.box' }, { what: 'img.mean()' }, { what: 'rad' }, { what: 'red', at: [500, 0, 600, 9] });
+      const [view] = place!.views;
+      expect([place!.trouble, view!.at, view!.scale, readFileSync(view!.path).subarray(0, 2).toString('hex')]).toEqual([null, [50, 10, 70, 30], 8, 'ffd8']);
+      expect([box, light]).toMatchObject([{ said: '(10, 10, 60, 70)', views: [] }, { said: expect.stringMatching(/^2\d\d\.\d+$/u) as string }]);
+      expect(wrong!.trouble).toMatch(/name 'rad' is not defined\nIn memory: img, cut, shade, red$/u);
+      expect(outside!.trouble).toMatch(/^cg\.show: at \(500, 0, 600, 9\) holds nothing of a picture 120 wide/u);
+    }
     // One cut-out for the facts of the photo, and one in the place that the program names.
     expect([(await run(whole(ONE, TWO, THREE))).ran, made]).toEqual([[3], ['cutout', 'cutout']]);
   });

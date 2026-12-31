@@ -270,10 +270,11 @@ const EITHER = "(lambda one: cg.show(one) if hasattr(one, 'mode') or getattr(one
 /** Shows files, or what the last run left in memory. `fileOf`: where a file of that name lies, or null where it is none. */
 export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileOf: (name: string, home: string) => Promise<string | null>, onSeen: (seen: OwnSeen, nth: number) => void): Promise<void> {
   const { env, store, tools } = ask, { home, isSame, record, save } = await openFolder(ask), eye = await openEye({ ...ask, home }, []);
-  let desk: PyDesk | null = null;
+  // What a program left of other photos is no longer true.
+  const stages = isSame ? record.stages : 0;
+  let desk: PyDesk | null = null, from: number | undefined;
   try {
-    // What a program left of other photos is no longer true.
-    if (!isSame) await save({ stages: 0 });
+    if (!isSame) await save({ stages });
     for (const [nth, { at, beside, over, what, zoom }] of looks.entries()) {
       const paths = await Promise.all([what, over, beside].map((name) => (name === null ? null : fileOf(name, home)))), isAll = [what, over, beside].every((name, n) => name === null || paths[n]);
       // Two of them may have one name.
@@ -283,10 +284,15 @@ export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileO
       const said = (name: string, n: number): string => (laid[n] ? `cg.open(${JSON.stringify(isAll ? laid[n] : `../eye/given/${laid[n]}`)})` : name);
       const code = isWhole ? `import glance\nglance.given(${JSON.stringify(laid[0])})` : `cg.show(${[said(what, 0), ...(at ? [`at=(${at.join(', ')})`] : []), ...(zoom ? [`zoom=${zoom}`] : []), ...(over ? [`over=${said(over, 1)}`] : []), ...(beside ? [`beside=${said(beside, 2)}`] : [])].join(', ')})`;
       if (isAll) { const { said: facts, views, why } = await eye.run(code); onSeen({ views, said: isRecord(facts) && typeof facts.says === 'string' ? facts.says : null, trouble: why && lastOf(why) }, nth); continue; }
-      desk ??= await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isLate: true, ...(store ? { store } : {}), ...(env ? { env } : {}) });
-      const live = desk.live(), stages = isSame ? Math.min(record.stages, live.length) : 0;
-      if (!stages) { onSeen({ views: [], said: null, trouble: `There is no file ${[what, over, beside].filter((name, n) => name !== null && !paths[n]).join(' or ')}, and no program has left anything in memory yet.` }, nth); continue; }
-      const isPlain = !at && !zoom && !over && !beside, { printed, views, why } = await desk.run(isPlain ? `${EITHER}(${what})` : code, undefined, live[stages]?.cell), names = live.slice(0, stages).findLast(({ result }) => result.left)?.result.left?.names ?? [];
+      if (!desk) {
+        desk = await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isLate: true, ...(store ? { store } : {}), ...(env ? { env } : {}) });
+        // Looks from before go. Those of this time stand one after the other, on the same memory.
+        from = desk.live()[stages]?.cell;
+      }
+      const live = desk.live().slice(0, stages);
+      if (!live.length) { onSeen({ views: [], said: null, trouble: `There is no file ${[what, over, beside].filter((name, n) => name !== null && !paths[n]).join(' or ')}, and no program has left anything in memory yet.` }, nth); continue; }
+      const isPlain = !at && !zoom && !over && !beside, { printed, views, why } = await desk.run(isPlain ? `${EITHER}(${what})` : code, undefined, from), names = live.findLast(({ result }) => result.left)?.result.left?.names ?? [];
+      from = undefined;
       onSeen({ views: views.map(({ at: place, file, scale }) => ({ path: join(home, 'views', file), at: place, scale })), said: views.length ? null : printed.trimEnd() || null, trouble: why && `${lastOf(why)}${/^NameError/mu.test(why) && names.length ? `\nIn memory: ${names.map(([one]) => one).join(', ')}` : ''}` }, nth);
     }
   } finally { await desk?.close(); await eye.close(); }
