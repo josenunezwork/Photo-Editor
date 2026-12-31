@@ -1,21 +1,19 @@
 /**
- * Mends a flaw where the cure is certain: old color along an edge, a color that ran over it, a small scrap, a filled place without grain,
- * a place far off that nobody named. The tools are the ones that mend a place that somebody named. A mend is kept only when the same
- * check no longer finds the flaw there and finds nothing new; else the picture stays as it was, and the place is only told.
+ * Mends a flaw where the cure is certain: old color along an edge and a color that ran over it, by drawing the rim once more from the photo;
+ * and a place that nobody named, by putting the photo back. A mend is kept only when the same check no longer finds the flaw there and
+ * finds nothing new; else the picture stays as it was, and the place is only told. A scrap, a patch, a lost grain and a bumpy outline are
+ * only told: no cure for them held on real pictures.
  */
 import { cut, within, wider } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
-import { grainBack } from '@/lib/automation/askRoad/grainBack';
-import { FILL_HOLE, FILL_KNOWN } from '@/lib/fill/fillRoles';
 
-import { flaws, STOPS, type Flaw, type FlawKind, type Wanted } from './flaws';
-import type { FaultKind } from './look';
-import { mendsOf } from './mendPlace';
+import { changeOf, flaws, STOPS, type Flaw, type FlawKind, type Wanted } from './flaws';
+import { rimRedrawn } from './rimRedrawn';
 
-/** Which tools of a named place mend it, the likeliest first. */
-const BY: Readonly<Partial<Record<FlawKind, FaultKind>>> = { halo: 'rim', spill: 'color', scrap: 'rest' };
 /** So much around a flaw goes along, at least and in shares of its own length: the tools read both sides of the edge there. */
 const ROOM = 72, SHARE = 0.5;
+/** So deep into the new color the rim is drawn once more: a color that ran over is new color, too. */
+const LINE = 3, RAN = 8;
 /** A larger part than this is no small place any more. */
 const LARGEST = 4_000_000;
 
@@ -29,14 +27,6 @@ function laidBack(whole: Pixels, part: Pixels, { left, top }: Box): Pixels {
 function photoBack(was: Pixels, now: Pixels, { bottom, left, right, top }: Box): Pixels {
   const out = { width: now.width, height: now.height, data: now.data.slice() };
   for (let y = top; y < bottom; y += 1) out.data.set(was.data.subarray((y * was.width + left) * 4, (y * was.width + right) * 4), (y * now.width + left) * 4);
-  return out;
-}
-
-/** Ground nearby lends its grain to all that was filled in the part. */
-function withGrain(was: Pixels, now: Pixels): Pixels {
-  const out = { width: now.width, height: now.height, data: now.data.slice() }, roles = new Uint8Array(now.width * now.height).fill(FILL_KNOWN);
-  for (let p = 0; p < roles.length; p += 1) for (let c = 0; c < 3; c += 1) if (was.data[p * 4 + c] !== now.data[p * 4 + c]) { roles[p] = FILL_HOLE; break; }
-  grainBack(now, out.data, roles);
   return out;
 }
 
@@ -60,16 +50,16 @@ export function mendFlaw(before: Pixels, after: Pixels, flaw: Flaw): Pixels | nu
   const { box } = flaw, room = Math.max(ROOM, Math.round(Math.max(box.right - box.left, box.bottom - box.top) * SHARE)), area = within(wider(box, room), after);
   if ((area.right - area.left) * (area.bottom - area.top) > LARGEST) return null;
   const was = cut(before, area), now = cut(after, area), own: Box = { left: box.left - area.left, top: box.top - area.top, right: box.right - area.left, bottom: box.bottom - area.top }, here = { ...flaw, box: own }, old = flaws(was, now);
-  const kind = BY[flaw.kind], tries = flaw.kind === 'grain' ? [withGrain(was, now)] : kind ? [kind, ...(flaw.kind === 'scrap' ? ['rim' as const] : [])].flatMap((one) => mendsOf({ now, before: was, given: [was], box: within(wider(own, 12), now), kind: one })).map(({ pixels }) => pixels) : [];
-  for (const made of tries) if (isBetter(here, old, flaws(was, made))) return laidBack(after, made, area);
+  const made = rimRedrawn(was, now, changeOf(was, now).cover, own, flaw.kind === 'spill' ? RAN : LINE);
+  if (made && isBetter(here, old, flaws(was, made))) return laidBack(after, made, area);
   return null;
 }
 
 export interface MendedPicture { readonly pixels: Pixels; readonly mended: readonly Flaw[]; /** What is still to be told, or looked at. */ readonly left: readonly Flaw[] }
-/** One after the other, the surest first; and once more over the whole at the end. */
+/** One after the other, the surest first, and once more over the whole at the end. What is only a hint is never touched: it may be as it should. */
 export function mendFlaws(before: Pixels, after: Pixels, found: readonly Flaw[], wanted: Wanted = {}): MendedPicture {
   let pixels = after;
   const mended: Flaw[] = [];
-  for (const flaw of found) { const made = mendFlaw(before, pixels, flaw); if (made) { pixels = made; mended.push(flaw); } }
+  for (const flaw of found) if (flaw.sure >= STOPS) { const made = mendFlaw(before, pixels, flaw); if (made) { pixels = made; mended.push(flaw); } }
   return { pixels, mended, left: mended.length ? flaws(before, pixels, wanted) : found };
 }

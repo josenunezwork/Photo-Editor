@@ -5,7 +5,7 @@
  * and a fold is the thing in shade: neither counts. Where the two cannot be told apart, nothing is said.
  */
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
-import { ringsOf } from '@/lib/pixelOps/maskRings';
+import { ringsOf, type KnownSquares } from '@/lib/pixelOps/maskRings';
 
 /** Read so far to each side of the rim; the color of a side is read in these pixels off it. */
 const REACH = 14, SIDE = [5, 7] as const;
@@ -24,6 +24,7 @@ const SHADE = [0.25, 1.12] as const;
 /** From one point of a ring to the next, in pixels. */
 export const POINT = 2;
 
+type Rgb = [number, number, number];
 export interface RimPoint {
   readonly x: number; readonly y: number;
   /** Pixels of old color that were left, and how far that color stands out; null where nothing changed enough to tell. */
@@ -36,6 +37,8 @@ export interface RimPoint {
   readonly isBorn: boolean;
   /** The step of light over the rim in the result where one ground should lie on both sides, less what the light does there anyway; `usual`: such a step a little farther out, where nothing changed. */
   readonly seam: number | null; readonly usual: number | null;
+  /** The colors here: of what was changed, before and now, and of what stays beside it; null where they cannot be told apart. */
+  readonly tint: { readonly old: Readonly<Rgb>; readonly fresh: Readonly<Rgb>; readonly stays: Readonly<Rgb> } | null;
 }
 
 const WIDE = REACH * 2 + 1;
@@ -53,17 +56,16 @@ function evened(of: Float32Array, isIn: Uint8Array, by: number): Float32Array {
 }
 
 const ramp = (value: number, from: number, to: number): number => Math.min(1, Math.max(0, (value - from) / (to - from)));
-type Rgb = [number, number, number];
 /** How far a color is from another one in any shade. */
-function offShade(r: number, g: number, b: number, of: Rgb): number {
+export function offShade(r: number, g: number, b: number, of: Readonly<Rgb>): number {
   const by = Math.min(SHADE[1], Math.max(SHADE[0], (r * of[0] + g * of[1] + b * of[2]) / Math.max(1, of[0] * of[0] + of[1] * of[1] + of[2] * of[2])));
   return Math.hypot(r - by * of[0], g - by * of[1], b - by * of[2]);
 }
 
 /** One list for each outline of `cover`, 255 where the picture changed; `off`: where its first pixel lies in the pictures. */
-export function rimDrift(before: Pixels, after: Pixels, cover: Uint8Array, size: { readonly width: number; readonly height: number }, off: Pick<Box, 'left' | 'top'>): RimPoint[][] {
+export function rimDrift(before: Pixels, after: Pixels, cover: Uint8Array, size: { readonly width: number; readonly height: number }, off: Pick<Box, 'left' | 'top'>, squares: KnownSquares | null = null): RimPoint[][] {
   const { height, width } = before, a = before.data, b = after.data;
-  return ringsOf(cover, size).map((ring) => {
+  return ringsOf(cover, size, squares).map((ring) => {
     const n = ring.length, was = new Float32Array(n * WIDE * 3), now = new Float32Array(n * WIDE * 3), isIn = new Uint8Array(n);
     for (let i = 0; i < n; i += 1) {
       const from = ring[(i + n - 5) % n]!, to = ring[(i + 5) % n]!, long = Math.hypot(to[0] - from[0], to[1] - from[1]);
@@ -93,7 +95,7 @@ export function rimDrift(before: Pixels, after: Pixels, cover: Uint8Array, size:
     /** One material lies from right beside the rim to a little farther out: else what is read farther out says nothing of what lies at the rim. */
     const isOne = (i: number, from: number, to: number): boolean => { for (let c = 0; c < 3; c += 1) { const a0 = i * WIDE * 3 + c; close[c] = (wasWide[a0 + from * 3]! + wasWide[a0 + (from + 1) * 3]!) / 2; wide[c] = (wasWide[a0 + to * 3]! + wasWide[a0 + (to + 1) * 3]!) / 2; } return Math.min(offShade(...close, wide), offShade(...wide, close)) < APART; };
     return ring.map(([x, y], i): RimPoint => {
-      const at = { x: x + off.left, y: y + off.top }, none: RimPoint = { ...at, left: null, seen: 0, over: null, drift: null, isGround: false, isBorn: false, seam: null, usual: null };
+      const at = { x: x + off.left, y: y + off.top }, none: RimPoint = { ...at, left: null, seen: 0, over: null, drift: null, isGround: false, isBorn: false, seam: null, usual: null, tint: null };
       if (!isIn[i]) return none;
       let step = 0, shift = 0, still = 0;
       for (let c = 0; c < 3; c += 1) {
@@ -120,7 +122,7 @@ export function rimDrift(before: Pixels, after: Pixels, cover: Uint8Array, size:
       for (let o = 5; o <= REACH; o += 1) { shares(wasWide, nowWide, (i * WIDE + REACH + o) * 3, share); same += share[0]; shares(wasWide, nowWide, (i * WIDE + REACH - o) * 3, share); alike += share[1]; }
       left = Math.max(0, left - same); over = isOne(i, REACH + 3, REACH + 8) ? Math.max(0, over - alike) : null;
       const stepIn = (of: Float32Array): number => { let sum = 0; for (let c = 0; c < 3; c += 1) { const a0 = (i * WIDE + REACH) * 3 + c; sum += (of[a0 - 9]! + of[a0 - 6]! - of[a0 + 6]! - of[a0 + 9]!) ** 2 / 4; } return Math.sqrt(sum); }, born = stepIn(nowWide);
-      return { ...at, left, seen: sum > 0 ? seen / sum : 0, over, drift, isGround, isBorn: born > SEEN && stepIn(wasWide) < 0.5 * born, seam, usual };
+      return { ...at, left, seen: sum > 0 ? seen / sum : 0, over, drift, isGround, isBorn: born > SEEN && stepIn(wasWide) < 0.5 * born, seam, usual, tint: { old: [...old], fresh: [...fresh], stays: [...stays] } };
     });
   });
 }

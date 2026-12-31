@@ -5,12 +5,15 @@ export const SHORTEST = 60;
 
 type Point = readonly [number, number];
 
+/** What is known of a large mask already, in squares of so many pixels a side: 0 nothing in it is covered, 1 a part, 2 all. An outline begins in a part, or on the first row of a whole one. */
+export interface KnownSquares { readonly side: number; readonly known: Uint8Array }
+
 /** Each outline of the cover, the inside on the right hand, evened by a few points. */
-export function ringsOf(cover: Uint8Array, { height, width }: { readonly height: number; readonly width: number }): Point[][] {
+export function ringsOf(cover: Uint8Array, { height, width }: { readonly height: number; readonly width: number }, squares: KnownSquares | null = null): Point[][] {
   const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && cover[y * width + x]! >= 128, seen = new Uint8Array(cover.length), out: Point[][] = [];
-  for (let p = 0; p < cover.length; p += 1) {
-    const sx = p % width, sy = (p - sx) / width;
-    if (cover[p]! < 128 || seen[p] || inside(sx, sy - 1)) continue;
+  const from = (sx: number, sy: number): void => {
+    const p = sy * width + sx;
+    if (cover[p]! < 128 || (sy > 0 && cover[p - width]! >= 128) || seen[p]) return;
     const xs: number[] = [], ys: number[] = [];
     let x = sx, y = sy, d = 0;
     do {
@@ -22,6 +25,12 @@ export function ringsOf(cover: Uint8Array, { height, width }: { readonly height:
     } while (x !== sx || y !== sy || d !== 0);
     const n = xs.length, mean = (of: readonly number[], i: number): number => { let sum = 0; for (let k = -2; k <= 2; k += 1) sum += of[(i + k + n) % n]!; return sum / 5; };
     if (n >= SHORTEST * APART) out.push(Array.from({ length: Math.floor(n / APART) }, (_, i) => [mean(xs, i * APART), mean(ys, i * APART)] as const));
+  };
+  const side = squares?.side ?? width, wide = Math.ceil(width / side);
+  for (let y = 0; y < height; y += 1) for (let cell = 0, row = squares ? Math.floor(y / side) * wide : 0; cell < wide; cell += 1) {
+    const known = squares ? squares.known[row + cell]! : 1;
+    if (!known || (known === 2 && y % side)) continue;
+    for (let x = cell * side; x < Math.min(width, (cell + 1) * side); x += 1) from(x, y);
   }
   return out;
 }
