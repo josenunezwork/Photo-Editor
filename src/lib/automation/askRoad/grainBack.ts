@@ -120,19 +120,23 @@ export function grainBack(image: Pixels, filled: Uint8Array | Uint8ClampedArray,
 
 /** The mean of a square around each pixel. */
 function blurred(from: Float32Array, wide: number, high: number, by: number): Float32Array {
-  const then = new Float32Array(from.length), out = new Float32Array(from.length), sums = new Float64Array(wide);
-  for (let y = 0; y < high; y += 1) {
-    const row = y * wide;
-    let sum = 0, known = 0;
-    for (let x = 0; x < Math.min(by, wide); x += 1) { sum += from[row + x]!; known += 1; }
-    for (let x = 0; x < wide; x += 1) { if (x + by < wide) { sum += from[row + x + by]!; known += 1; } if (x - by - 1 >= 0) { sum -= from[row + x - by - 1]!; known -= 1; } then[row + x] = sum / known; }
-  }
+  // Of the rows with their means across only those within reach are held.
+  const held = Math.min(high, 2 * by + 2), then = new Float32Array(held * wide), out = new Float32Array(from.length), sums = new Float64Array(wide);
+  const across = (y: number): number => {
+    const row = y * wide, to = (y % held) * wide, first = Math.min(wide, by + 1), last = Math.max(first, wide - by);
+    let sum = 0, known = 0, x = 0;
+    for (; x < Math.min(by, wide); x += 1) { sum += from[row + x]!; known += 1; }
+    for (x = 0; x < first; x += 1) { if (x + by < wide) { sum += from[row + x + by]!; known += 1; } then[to + x] = sum / known; }
+    for (; x < last; x += 1) { sum += from[row + x + by]! - from[row + x - by - 1]!; then[to + x] = sum / known; }
+    for (; x < wide; x += 1) { sum -= from[row + x - by - 1]!; known -= 1; then[to + x] = sum / known; }
+    return to;
+  };
   // Row by row, with a sum for each column: memory is read in order.
   let known = Math.min(by, high);
-  for (let y = 0; y < known; y += 1) for (let x = 0, p = y * wide; x < wide; x += 1, p += 1) sums[x]! += then[p]!;
+  for (let y = 0; y < known; y += 1) for (let x = 0, p = across(y); x < wide; x += 1, p += 1) sums[x]! += then[p]!;
   for (let y = 0; y < high; y += 1) {
-    if (y + by < high) { known += 1; for (let x = 0, p = (y + by) * wide; x < wide; x += 1, p += 1) sums[x]! += then[p]!; }
-    if (y - by - 1 >= 0) { known -= 1; for (let x = 0, p = (y - by - 1) * wide; x < wide; x += 1, p += 1) sums[x]! -= then[p]!; }
+    if (y + by < high) { known += 1; for (let x = 0, p = across(y + by); x < wide; x += 1, p += 1) sums[x]! += then[p]!; }
+    if (y - by - 1 >= 0) { known -= 1; for (let x = 0, p = ((y - by - 1) % held) * wide; x < wide; x += 1, p += 1) sums[x]! -= then[p]!; }
     for (let x = 0, p = y * wide; x < wide; x += 1, p += 1) out[p] = sums[x]! / known;
   }
   return out;

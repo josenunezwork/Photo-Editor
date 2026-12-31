@@ -8,7 +8,7 @@ import { lightShadow, takeShadow } from '@/lib/fill/widerHole';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { scaled } from '@/lib/automation/askChain/picture';
-import { stepsTo } from '@/lib/automation/askChain/stepsTo';
+import { stepsToValue } from '@/lib/pixelOps/stepsTo';
 import { lightRound } from '@/lib/automation/programBox/kit/lightBack';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
@@ -77,9 +77,10 @@ function markThing(mark: Mark, { height, width }: Pixels, { box: { left, top }, 
 }
 /** The pieces of a mark that lie apart from each other: what is nearly joined is one, for it has no ground of its own in between. */
 function holesIn(mark: Mark, width: number, height: number): { readonly components: { readonly id: number; readonly pixels: number; readonly box: Area }[]; readonly labels: Int32Array } {
-  const by = Math.max(4, Math.round(Math.max(width, height) / 160)), wide = Math.ceil(width / by), high = Math.ceil(height / by), cells = new Uint8Array(wide * high), cellOf = (p: number): number => Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by);
-  mark.forEach((is, p) => { if (is) cells[cellOf(p)] = 1; });
-  const found = labelComponents(cells, wide, high), count = new Uint32Array(found.components.length + 1), labels = Int32Array.from(mark, (is, p) => { const label = is ? found.labels[cellOf(p)]! : 0; count[label]! += 1; return label; });
+  const by = Math.max(4, Math.round(Math.max(width, height) / 160)), wide = Math.ceil(width / by), high = Math.ceil(height / by), cells = new Uint8Array(wide * high), labels = new Int32Array(mark.length);
+  for (let y = 0, p = 0; y < height; y += 1) for (let at = Math.floor(y / by) * wide, end = (y + 1) * width; p < end; at += 1) for (const last = Math.min(end, p + by); p < last; p += 1) if (mark[p]) cells[at] = 1;
+  const found = labelComponents(cells, wide, high), count = new Uint32Array(found.components.length + 1);
+  for (let y = 0, p = 0; y < height; y += 1) for (let at = Math.floor(y / by) * wide, end = (y + 1) * width; p < end; at += 1) { const label = found.labels[at]!, last = Math.min(end, p + by); if (!label) { p = last; continue; } for (; p < last; p += 1) if (mark[p]) { labels[p] = label; count[label]! += 1; } }
   return { labels, components: found.components.map(({ box, id }) => ({ id, pixels: count[id]!, box: { x: box.x * by, y: box.y * by, width: Math.min(width - box.x * by, box.width * by), height: Math.min(height - box.y * by, box.height * by) } })) };
 }
 
@@ -89,11 +90,14 @@ interface Part { readonly left: number; readonly top: number; readonly image: Pi
 function partOf({ data, height, width }: Pixels, labels: Int32Array, stays: Mark, id: number, area: Area, by: number, across: number): Part {
   const x = Math.floor(area.x / by), y = Math.floor(area.y / by), long = Math.ceil(area.width / by), tall = Math.ceil(area.height / by), down = labels.length / across;
   const more = Math.min(MOST_AROUND, Math.max(LEAST_AROUND, Math.round(AROUND * Math.max(long, tall)))), left = Math.max(0, x - more), top = Math.max(0, y - more), wide = Math.min(width, x + long + more) - left, high = Math.min(height, y + tall + more) - top;
-  const part = new Uint8ClampedArray(wide * high * 4), roles = new Uint8Array(wide * high);
-  for (let row = 0; row < high; row += 1) {
-    const from = ((row + top) * width + left) * 4, line = Math.min(down - 1, Math.floor((row + top + 0.5) * by)) * across;
-    part.set(data.subarray(from, from + wide * 4), row * wide * 4);
-    for (let n = 0; n < wide; n += 1) { const at = line + Math.min(across - 1, Math.floor((n + left + 0.5) * by)), label = labels[at]!; roles[row * wide + n] = label === id ? FILL_HOLE : label !== 0 || stays[at] || data[from + n * 4 + 3]! < CLEAR ? FILL_IGNORED : FILL_KNOWN; }
+  const part = new Uint8ClampedArray(wide * high * 4), roles = new Uint8Array(wide * high), columns = Int32Array.from({ length: wide }, (_, n) => Math.min(across - 1, Math.floor((n + left + 0.5) * by))), line = new Uint8Array(wide);
+  for (let row = 0, last = -1; row < high; row += 1) {
+    const from = ((row + top) * width + left) * 4, first = Math.min(down - 1, Math.floor((row + top + 0.5) * by)) * across, to = row * wide;
+    part.set(data.subarray(from, from + wide * 4), to * 4);
+    // Many rows of a large photo lie on one row of the marks.
+    if (first !== last) { for (let n = 0; n < wide; n += 1) { const at = first + columns[n]!, label = labels[at]!; line[n] = label === id ? FILL_HOLE : label !== 0 || stays[at] ? FILL_IGNORED : FILL_KNOWN; } last = first; }
+    roles.set(line, to);
+    for (let q = to, alpha = from + 3; q < to + wide; q += 1, alpha += 4) if (data[alpha]! < CLEAR && roles[q] === FILL_KNOWN) roles[q] = FILL_IGNORED;
   }
   return { left, top, image: { width: wide, height: high, data: part }, roles };
 }
@@ -129,14 +133,23 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
     if (!filled) return null;
     if (!light) { carryLight(image, filled, roles); grainBack(image, filled, roles); }
     const seamless = softSeam(image, filled, roles, Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height))));
-    for (let p = roles.indexOf(FILL_HOLE); p >= 0; p = roles.indexOf(FILL_HOLE, p + 1)) { const x = (p % image.width) + left, y = Math.floor(p / image.width) + top, to = (y * photo.width + x) * 4; laid[Math.min(small.height - 1, Math.floor((y + 0.5) * by)) * small.width + Math.min(small.width - 1, Math.floor((x + 0.5) * by))] = 1; for (let c = 0; c < 3; c += 1) now.data[to + c] = seamless[p * 4 + c]!; }
-    if (way === 'lit' || isGiven) for (let row = 0; row < image.height; row += 1) for (let n = 0; n < image.width; n += 1) if (roles[row * image.width + n] === FILL_KNOWN) { const from = (row * image.width + n) * 4; now.data.set(image.data.subarray(from, from + 3), ((row + top) * photo.width + n + left) * 4); }
-    labels.forEach((label, at) => { if (label === id) labels[at] = 0; });
+    const isLighter = way === 'lit' || isGiven, columns = Int32Array.from({ length: image.width }, (_, n) => Math.min(small.width - 1, Math.floor((n + left + 0.5) * by)));
+    for (let row = 0, p = 0; row < image.height; row += 1) {
+      const line = Math.min(small.height - 1, Math.floor((row + top + 0.5) * by)) * small.width;
+      for (let n = 0, to = ((row + top) * photo.width + left) * 4; n < image.width; n += 1, p += 1, to += 4) {
+        const role = roles[p], isHole = role === FILL_HOLE;
+        if (!isHole && !(isLighter && role === FILL_KNOWN)) continue;
+        const from = isHole ? seamless : image.data;
+        if (isHole) laid[line + columns[n]!] = 1;
+        now.data[to] = from[p * 4]!; now.data[to + 1] = from[p * 4 + 1]!; now.data[to + 2] = from[p * 4 + 2]!;
+      }
+    }
+    for (let at = 0; at < labels.length; at += 1) if (labels[at] === id) labels[at] = 0;
   }
   return { picture: now, filled: laid };
 }
 /** The hole, wider by so many pixels all around. */
-function widen(roles: Uint8Array, { height, width }: Pixels, by: number): void { const far = stepsTo((p) => roles[p] === FILL_HOLE, width, height, by + 1); for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_KNOWN && far[p]! <= by) roles[p] = FILL_HOLE; }
+function widen(roles: Uint8Array, { height, width }: Pixels, by: number): void { const far = stepsToValue(roles, FILL_HOLE, width, height, by + 1); for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_KNOWN && far[p]! <= by) roles[p] = FILL_HOLE; }
 /** Whether a shadow lies beside the upper part of the thing, too. */
 function hasMoreShade(small: Pixels, mark: Mark, stays: Mark): boolean {
   const { components, labels } = holesIn(mark, small.width, small.height);
@@ -144,7 +157,11 @@ function hasMoreShade(small: Pixels, mark: Mark, stays: Mark): boolean {
 }
 const isAlike = (one: ArrayLike<number>, other: ArrayLike<number>): boolean => { if (one.length !== other.length) return false; for (let at = 0; at < one.length; at += 1) if (one[at] !== other[at]) return false; return true; };
 /** What is marked, and what else any of them changed: a shadow. */
-const changedBy = ({ data }: Pixels, made: readonly Pixels[], marked: Mark): Mark => marked.map((is, p) => Number(is || made.some((one) => [0, 1, 2].some((c) => Math.abs(one.data[p * 4 + c]! - data[p * 4 + c]!) > 1))));
+const changedBy = ({ data }: Pixels, made: readonly Pixels[], marked: Mark): Mark => {
+  const out = Uint8Array.from(marked);
+  for (const { data: now } of made) for (let p = 0, at = 0; p < out.length; p += 1, at += 4) if (!out[p] && (Math.abs(now[at]! - data[at]!) > 1 || Math.abs(now[at + 1]! - data[at + 1]!) > 1 || Math.abs(now[at + 2]! - data[at + 2]!) > 1)) out[p] = 1;
+  return out;
+};
 const join = (size: number, ...marks: readonly Mark[]): Mark => { const out = new Uint8Array(size); for (const mark of marks) for (let p = 0; p < size; p += 1) if (mark[p]) out[p] = 1; return out; };
 
 /** Of a piece that the finder sees in a box round what stays, so much lies in what goes: then it goes, too. */

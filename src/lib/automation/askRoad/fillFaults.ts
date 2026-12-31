@@ -36,10 +36,10 @@ function summed(from: Plane, width: number, height: number, by: number): Plane {
   }
   // Row by row, with a sum for each column: memory is read in order.
   for (let p = 0; p < Math.min(by, height) * width; p += 1) now[p % width]! += then[p]!;
-  for (let y = 0; y < height; y += 1) {
-    if (y + by < height) for (let x = 0, p = (y + by) * width; x < width; x += 1, p += 1) now[x]! += then[p]!;
-    if (y - by - 1 >= 0) for (let x = 0, p = (y - by - 1) * width; x < width; x += 1, p += 1) now[x]! -= then[p]!;
-    out.set(now, y * width);
+  for (let y = 0, p = 0, under = by * width, over = -(by + 1) * width; y < height; y += 1, under += width, over += width) {
+    const isUnder = y + by < height, isOver = over >= 0;
+    if (isUnder && isOver) for (let x = 0; x < width; x += 1, p += 1) { const sum = now[x]! + then[under + x]! - then[over + x]!; now[x] = sum; out[p] = sum; }
+    else for (let x = 0; x < width; x += 1, p += 1) { if (isUnder) now[x]! += then[under + x]!; if (isOver) now[x]! -= then[over + x]!; out[p] = now[x]!; }
   }
   return out;
 }
