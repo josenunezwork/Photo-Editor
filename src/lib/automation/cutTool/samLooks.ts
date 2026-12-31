@@ -6,13 +6,13 @@
 import { cut, scaled, sized } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
-import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { openToGround } from '@/lib/selection/openingsByGround';
 import { evenOut } from '@/lib/selection/subjectEdge';
 import { findNamedThing, readThingName, type WordFinds, type WordOutline } from '@/lib/segmentation/findNamedThing';
 
 import { FINDER_GRID, meant, openIn, roomy, sameAs, type Found } from './found';
 import { grown } from './grown';
+import { atLeast, below, labelComponents } from './labelled';
 
 /** What this computer's SAM answers, null where it is not there or gave none. Its outlines are 0 or 255 and as large as the part. */
 export interface SamFinder {
@@ -87,7 +87,7 @@ const nearest = (cover: Uint8Array, from: Size, to: Size): Uint8Array => Uint8Ar
  * it") and it lies on the thing and does not stand in front of it. Else it stays out, and somebody should look.
  */
 function completed(best: Reading, readings: readonly Reading[], free: Uint8Array, photo: Pixels, takesWith: boolean): { readonly cover: Uint8Array; readonly isLeftOut: boolean } {
-  const { height, width } = photo, wavering = grown(best.torn, width, height, SHELL * 2), cover = withoutBites(best.cover, free, width, height), solid = (one: Uint8Array): Uint8Array => one.map((value) => Number(value >= 128)), area = solid(cover).reduce((n, value) => n + value, 0);
+  const { height, width } = photo, wavering = grown(best.torn, width, height, SHELL * 2), cover = withoutBites(best.cover, free, width, height), solid = (one: Uint8Array): Uint8Array => atLeast(one, 128), area = solid(cover).reduce((n, value) => n + value, 0);
   const near = grown(solid(cover), width, height, SHELL), left = labelComponents(free.map((value, p) => Number(value >= 128 && !near[p])), width, height);
   const stayedOut = new Set<number>();
   for (const { id, pixels } of left.components) {
@@ -108,7 +108,7 @@ function completed(best: Reading, readings: readonly Reading[], free: Uint8Array
 
 /** A narrow bite in its rim that the free finder does not see is SAM's own: print that runs up to the edge, a glare on a bottle. Where the free finder goes on beyond it, something stands in front there. */
 function withoutBites(cover: Uint8Array, free: Uint8Array, width: number, height: number): Uint8Array {
-  const shut = grown(Uint8Array.from(grown(cover.map((value) => Number(value >= 128)), width, height, BITE), (value) => 1 - value), width, height, BITE), sees = (p: number): boolean => free[p]! >= 128 && cover[p]! < 128;
+  const shut = grown(Uint8Array.from(grown(atLeast(cover, 128), width, height, BITE), (value) => 1 - value), width, height, BITE), sees = (p: number): boolean => free[p]! >= 128 && cover[p]! < 128;
   const { components, labels } = labelComponents(cover.map((_, p) => Number(!shut[p] && sees(p))), width, height), rim = new Uint32Array(components.length + 1), goesOn = new Uint32Array(components.length + 1);
   labels.forEach((id, p) => { if (id) for (const by of [1, -1, width, -width]) if (labels[p + by] !== id && !(cover[p + by]! >= 128)) { rim[id]! += 1; goesOn[id]! += Number(sees(p + by)); } });
   return cover.map((value, p) => { const id = labels[p]!; return id && goesOn[id]! <= rim[id]! * GOES_ON ? 255 : value; });
@@ -126,7 +126,7 @@ function groundColors({ data }: Pixels, isOutside: (p: number) => boolean): (p: 
 
 /** One reading, whole again where it is torn, and what it is worth: SAM's own score, less for a torn one and for one that does not fill the box. */
 function readingOf({ alpha, score }: WordOutline, photo: Pixels, box: Box, isNamed: boolean): Reading | null {
-  const { height, width } = photo, { mended, torn } = whereTorn(alpha, width, height), on = mended.map((value) => Number(value >= 128)), parts = labelComponents(on, width, height), largest = parts.components.reduce((most, { pixels }) => Math.max(most, pixels), 0);
+  const { height, width } = photo, { mended, torn } = whereTorn(alpha, width, height), on = atLeast(mended, 128), parts = labelComponents(on, width, height), largest = parts.components.reduce((most, { pixels }) => Math.max(most, pixels), 0);
   if (largest < 24) return null;
   const crumbs = new Set(parts.components.filter(({ pixels }) => pixels < largest * SPECK).map(({ id }) => id)), holes = labelComponents(on.map((value) => 1 - value), width, height, 4), pin = new Set(holes.components.filter(({ pixels, touchesFrame }) => !touchesFrame && pixels < largest * SPECK).map(({ id }) => id));
   const cover = mended.map((_, p) => ((on[p] ? !crumbs.has(parts.labels[p]!) : pin.has(holes.labels[p]!)) ? 255 : 0));
@@ -169,7 +169,7 @@ function sameCover(one: Uint8Array, other: Uint8Array, width: number): number {
 /** SAM's thing with the openings in which the free finder sees the ground, and the free finder's rim where that is the same rim. */
 function drawn({ area, cover: line }: Found, free: Found | null, part: Pixels, small: Pixels, asked: Box): Uint8Array {
   if (!free) return line;
-  const { height, width } = part, cover = line.slice(), near = grown(cover.map((value) => Number(value < 128)), width, height, Math.ceil(THIN * Math.max(width, height))), open = openIn(free, part, area, asked).map((value, p) => value & near[p]!), beside = grown(open, width, height, 2);
+  const { height, width } = part, cover = line.slice(), near = grown(below(cover, 128), width, height, Math.ceil(THIN * Math.max(width, height))), open = openIn(free, part, area, asked).map((value, p) => value & near[p]!), beside = grown(open, width, height, 2);
   for (let p = 0; p < cover.length; p += 1) if (beside[p]) cover[p] = Math.min(cover[p]!, free.cover[p]!);
   const best = withFreeRim(line, cover, free.cover, width, height, Math.ceil(BAND * width / small.width));
   // A strand that hangs on nothing is a bit of the old ground.
@@ -188,7 +188,7 @@ function drawn({ area, cover: line }: Found, free: Found | null, part: Pixels, s
  * has nothing yet inside of it, as in white on white, it tells of another edge, and SAM's own stays.
  */
 function withFreeRim(line: Uint8Array, own: Uint8Array, free: Uint8Array, width: number, height: number, band: number): Uint8Array {
-  const on = line.map((value) => Number(value >= 128)), off = on.map((value) => 1 - value), out = grown(on, width, height, band), into = grown(off, width, height, band), farOut = grown(on, width, height, band + 2), farInto = grown(off, width, height, band + 2);
+  const on = atLeast(line, 128), off = on.map((value) => 1 - value), out = grown(on, width, height, band), into = grown(off, width, height, band), farOut = grown(on, width, height, band + 2), farInto = grown(off, width, height, band + 2);
   const other = on.map((_, p) => Number((farOut[p] && !out[p] && free[p]! >= 128) || (farInto[p] && !into[p] && free[p]! < 128))), doubt = evenOut(Float32Array.from(grown(other, width, height, band * 2)), width, height, band);
   return own.map((value, p) => (out[p] && into[p] ? Math.round(value * doubt[p]! + free[p]! * (1 - doubt[p]!)) : value));
 }

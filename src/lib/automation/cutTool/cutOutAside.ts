@@ -10,7 +10,7 @@ export const cutOutAside = (open: () => CutWorker | null = start): typeof cutOut
   signal.throwIfAborted();
   const worker = open();
   if (!worker) return cutOut(ask, signal);
-  const { box, exact, exactFor, eye, find, photo, sam, thing } = ask, hands: Partial<Record<AskedBack, (...given: never[]) => Promise<unknown>>> = { find, ...(sam ? { byName: sam.byName, inBox: sam.inBox } : {}), ...(eye ? { eye } : {}), ...(exact ? { exact } : {}) };
+  const { box, exact, exactFor, eye, find, photo, sam, thing } = ask, hands: Partial<Record<AskedBack, (...given: never[]) => Promise<unknown>>> = { find, ...(find.small ? { findSmall: find.small } : {}), ...(sam ? { byName: sam.byName, inBox: sam.inBox } : {}), ...(eye ? { eye } : {}), ...(exact ? { exact } : {}) };
   const errors = new Map<number, unknown>(), send = (said: ToWorker): void => { worker.postMessage(said); };
   let stop = (): void => undefined;
   try {
