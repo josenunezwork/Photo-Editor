@@ -34,7 +34,8 @@ const WORDS_4 = Object.keys(FIRST_4).join('|');
 const SPOKEN = new RegExp(String.raw`(?<=(?:\bphoto|\bfront|[\])\s(,:]|^)\.)(?:${WORDS_4})(?!\w)|^(?:${WORDS_4})(?=[ :])`, 'gu');
 /** How the kit's own commands name themselves in what they refuse, and the same in a line of front 4. */
 const COMMANDS: readonly (readonly [says: RegExp, now: string])[] = [
-  [/what cutOut(?: or (?:traced|imagine))? gave(?: of (?:it|that photo|this photo))?/gu, 'a line'], [/put `await` before cutOut/gu, 'put `await` before it'], [/const (\w+) = await cutOut\(photo, .*?\)(?=[;.`]|$)/gu, "const $1 = await found[1].cutout"], [/await cutOut\(photo, [^()]*\)/gu, 'found[1]'],
+  [/what cutOut(?: or (?:traced|imagine))? gave(?: of (?:it|that photo|this photo))?/gu, 'a line'], [/put `await` before cutOut/gu, 'put `await` before it'], [/const (\w+) = await cutOut\(photo, .*?\)(?=[;.`]|$)/gu, 'const $1 = await found[1].cutout'], [/await cutOut\(photo, [^()]*\)/gu, 'found[1]'],
+  [/seen with its longer side 640/gu, 'seen with its longer side 1000'], [/kit's cut, resize, turn and change/gu, 'kit\'s cut, resize and change'], [/await readPicture, fill, words, cut, resize, turn, change, layer\.picture\(\) and draw\(\)/gu, 'await open(\'b.jpg\'), fill, words, cut, resize, change, px and draw()'],
   [/\bseen\(photo, (\[[^()]*?\])\)/gu, '$1'], [/\bseen\(photo, …\)/gu, 'the places as you see them'],
   [/\bstand\(thing, \{[^{}]*\}\)/gu, 'background(color, {size, at, fills})'], [/\bshadow\(thing, \{ on \}\)/gu, 'background(color, {on})'], [/\bshadow\(thing, /gu, 'shadow('],
   [/\bprintOn\(photo, /gu, 'photo.print('], [/\bwrite\(photo, /gu, 'photo.text('], [/\bpoint\(photo, \[\{to: /gu, 'photo.label([{at: '], [/\breword\(photo, place, /gu, 'photo.only(place).replaceText('],

@@ -250,7 +250,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     })) };
   }
   /** As it is now: a color it was given since goes along. */
-  private cutThing({ called, isOld, on, photo, worn }: State, step: string): Thing { if (isCut(on) && worn && step !== 'part') return wornThing(worn, photo, maskOf(photo, on).cut(called ?? 'the thing')); if (isCut(on)) return isThing(on) && !isOld ? taken(on) : maskOf(photo, on).cut(called ?? 'the thing'); throw new Error(`${step} needs a thing: photo.find('the jar with its lid', [left, top, right, bottom]).${step}(…).`); }
+  private cutThing({ called, isOld, on, photo, worn }: State, step: string): Thing { if (isCut(on) && worn && step !== 'part') return wornThing(worn, photo, maskOf(photo, on).cut(called ?? 'the thing')); if (isCut(on)) return isThing(on) && !isOld ? taken(on) : maskOf(photo, on).cut(called ?? 'the thing'); if (step === 'together' && this.#shop.front === 4) throw new Error("together takes things, and one of these is a whole photo: together([found[1], open('b.jpg').find('the jar with its lid', [left, top, right, bottom])])."); throw new Error(`${step} needs a thing: photo.find('the jar with its lid', [left, top, right, bottom]).${step}(…).`); }
   private cover(state: State): Uint8Array { const { on, photo, soft } = state, mask = maskOf(photo, on ?? [0, 0, photo.width, photo.height]); return (soft ? mask.soften(Math.min(HOW_SOFT, this.inPixels(state, soft))) : mask).data; }
   /** What the line is for, made larger, smaller or finer. */
   private shaped(change: (mask: Mask, state: State) => Promise<Mask> | Mask, more: Pick<State, 'isShare'> = {}): Work { return this.next(async (state) => { if (!state.on) throw new Error('This step needs something to work on: found[2], or .find(…) before it.'); return { ...state, isOld: true, doubt: null, ...more, on: await change(maskOf(state.photo, state.on), state) }; }, { isWhere: true }); }
@@ -483,7 +483,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   /** Under front 4: also by a thing, bold, and known by itself for the step behind it. */
   private writes(lines: string | readonly string[], how: Parameters<Work['write']>[1] & object, words: string): Work {
     const { at, bold, keep, size, ...rest } = how, by = besideOf<Work>(at, 'text');
-    if (Array.isArray(at)) throw new Error("text: at is no spot. It is a corner word, 'top right', 'bottom', 'middle', or a side of a place: {at: {under: found[1]}}, and {at: {on: [left, top, right, bottom]}} for a box of your own.");
+    if (Array.isArray(at)) throw new Error("text: at is 'top', 'top right', 'middle' and so on, or a side of a place, and no spot: {at: {under: found[1]}}, and {at: {on: [left, top, right, bottom]}} for a box of your own.");
     if (by && by.where !== true) used(by.where);
     if (size !== undefined && how.as !== 'strip') throw new Error("size belongs to {as: 'strip'}: there it is the size of the whole picture with its strip. For another size of the photo: .fit([1200, 1200]) before the words.");
     if (by && how.as === 'strip') throw new Error("A strip lies under the whole photo, so it takes no place by a thing. Words by a thing: photo.text('Sale', {at: {under: found[1]}}).");
@@ -1113,7 +1113,8 @@ export function photoChains(given: ChainCommands, say: (sentence: string, isOwn:
         return new Work(shop, { name: typeof one === 'string' ? () => one : () => (photos.length === 1 ? photos[0]! : 'picture.jpg'), open: async () => (await state()).photo, isMade: true, isOpened: true, state });
       },
       // Its parts may be lines, finds, masks or cut things; what comes back is a line, too.
-      together: (things, how: TogetherOptions = {}) => {
+      together: (given, how: TogetherOptions = {}) => {
+        const things = front === 4 && found?.length && Array.isArray(given) ? given.map((one) => (typeof one === 'number' ? offered(one) : one)) : given;
         if (!Array.isArray(things) || !things.length) throw new Error("together takes a list of things: together([open('a.jpg').find('the mug', [left, top, right, bottom]), open('b.jpg').find('the jar', [left, top, right, bottom])]).");
         used(...things as unknown[]);
         let made: Promise<Group & { readonly doubts: readonly string[] }> | null = null;

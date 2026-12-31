@@ -29,7 +29,7 @@ it('what was written beside a thing is not lost in silence under a new ground', 
 
 it('a number where another thing goes is refused with what to write', async () => {
   for (const [line, says] of [
-    ['photo.only([140, 60, 60, 180]).light(0.5)', 'the third number is larger than the first'], ["photo.text('Sale', {keep: [], at: [100, 100]})", 'at is no spot'], ["photo.light('0.4')", 'a number from -1 to 1'],
+    ['photo.only([140, 60, 60, 180]).light(0.5)', 'the third number is larger than the first'], ["photo.text('Sale', {keep: [], at: [100, 100]})", 'and no spot'], ["photo.light('0.4')", 'a number from -1 to 1'],
     ["found[1].background('#ffffff', {at: [100, 180]})", 'two shares of the new picture'], ["found[1].background('#ffffff', {fills: 80})", 'from 0.01 to 1'], ["found[1].background('#ffffff', {shadow: 3})", 'from 0 to 1'],
     ["found[1].background('#ffffff', {size: [300, 300], fills: 0.4, at: [0.02, 0.9]})", 'beyond the left edge'], ["photo.place('green.png', {at: [0.02, 0.5], fills: 0.4})", 'beyond the left edge'],
   ] as const) await refused(line, says);
@@ -71,4 +71,7 @@ it('the inside of a line and the names that the box keeps are closed', async () 
   for (const front of [3, 4] as const) for (const line of ["photo.save('~plan/set.png')", "photo.light(0.1).save('~kept/x~1.png')", "newFile({width: 9, height: 9}).saveCopy('~kept/x.psd')"]) await expect(made(line, [], front), line).rejects.toThrow('keeps for itself');
   await expect(made("saveFile('{}', '~plan/set.json')")).rejects.toThrow('keeps for itself');
   await refused("open('b.jpg').light(0.1)", 'There are: “a.jpg”, “a.psd”, “green.png”.');
+  // `together` takes what was found by its number, too, and says so of a whole photo.
+  expect(await run('together([1, 2])')).toEqual(await run('together([found[1], found[2]])'));
+  await refused("together([found[1], open('green.png')])", 'one of these is a whole photo');
 });
