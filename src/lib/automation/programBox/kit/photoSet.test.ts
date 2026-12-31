@@ -199,22 +199,41 @@ it('hands out one target for all, from what is usual among them, and names what 
   expect(same[0]).toEqual({ name: 'a.jpg', did: ['same'] });
   expect((await photos.usual).even).toMatchObject({ fills: 1, ground: 1 });
   expect(stages.map(({ names: some, stage }) => [stage.verb, some.length])).toEqual([['same', 7]]);
-  // The thing of small.jpg is 180 pixels tall, and 0.62 of 1000 are 620: 3.4 times; of 1500 they are 930: 5.2 times.
-  expect(await planOf(stages[0]!)).toEqual({ target: { ground: '#fafafa', size: [1000, 1000], fills: 0.62, foot: 0.9, center: null, light: 200 / 255, shadow: 0.05 }, names: ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg'], alone: [{ name: 'small.jpg', why: expect.stringMatching(/3\.4 times.+\b3\b/u) as string }, { name: 'none.jpg', why: expect.stringContaining('found') as string }] });
+  // The thing of small.jpg is 180 pixels tall, and 0.62 of 1000 are 620: 3.4 times; its own 0.6 of 1500 are 900: 5 times.
+  expect(await planOf(stages[0]!)).toEqual({ target: { ground: '#fafafa', size: [1000, 1000], fills: 0.62, foot: 0.9, center: null, light: null, shadow: 0.05 }, names: ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg'], alone: [{ name: 'small.jpg', why: expect.stringMatching(/3\.4 times.+\b3\b/u) as string }, { name: 'none.jpg', why: expect.stringContaining('found') as string }] });
   photos.same({ ground: '#E8E8E8', size: [1500, 1500] });
-  expect(await planOf(stages[1]!)).toMatchObject({ target: { ground: '#e8e8e8', size: [1500, 1500], fills: 0.62, foot: 0.9 }, alone: [{ name: 'small.jpg', why: expect.stringContaining('5.2 times') as string }, { name: 'none.jpg' }] });
+  expect(await planOf(stages[1]!)).toMatchObject({ target: { ground: '#e8e8e8', size: [1500, 1500], fills: null, foot: null }, alone: [{ name: 'small.jpg', why: expect.stringContaining('5.0 times') as string }, { name: 'none.jpg' }] });
   photos.same({ size: '4:5', fills: 0.8, center: 0.5 });
   expect((await planOf(stages[2]!)).target).toMatchObject({ size: [1000, 1250], fills: 0.8, foot: null, center: 0.5 });
-  // Null is not "left out": each keeps its own.
+  // Only null is named: framed alike, but for what is to stay.
   photos.same({ fills: null, shadow: null, foot: null });
-  expect((await planOf(stages[3]!)).target).toEqual({ ground: '#fafafa', size: [1000, 1000], fills: null, foot: null, center: null, light: 200 / 255, shadow: null });
+  expect((await planOf(stages[3]!)).target).toEqual({ ground: '#fafafa', size: [1000, 1000], fills: null, foot: null, center: null, light: null, shadow: null });
+});
+it('makes the same only what is named, takes the usual for `true`, and never touches the light unasked', async () => {
+  const { asked, photos, stages } = setOf(five()), own = { ground: null, size: null, fills: null, foot: null, center: null, light: null, shadow: null };
+  const targets: readonly (readonly [how: Parameters<typeof photos.same>[0], target: object])[] = [
+    [{ ground: '#ffffff' }, { ground: '#ffffff', shadow: undefined }], [{ ground: true }, { ground: '#fafafa', shadow: undefined }], [{ size: true }, { size: [1000, 1000] }], [{ fills: true }, { fills: 0.62 }], [{ foot: true }, { foot: 0.9 }], [{ foot: true, center: null }, { foot: 0.9 }], [{ center: 0.5 }, { center: 0.5 }],
+    [{ light: true }, { light: 200 / 255 }], [{ light: 0.5, ground: null }, { light: 0.5 }], [{ ground: true, shadow: true }, { ground: '#fafafa', shadow: 0.05 }],
+    [{ light: null }, { ground: '#fafafa', size: [1000, 1000], fills: 0.62, foot: 0.9, shadow: 0.05 }], [{ ground: null }, { size: [1000, 1000], fills: 0.62, foot: 0.9 }], [{ ...await photos.usual, light: true }, { ground: '#fafafa', size: [1000, 1000], fills: 0.62, foot: 0.9, shadow: 0.05, light: 200 / 255 }],
+    // As a plan hands it on, with every word said: nothing is left to be framed.
+    [{ ground: null, size: null, fills: null, foot: null, light: null, shadow: null }, {}],
+  ];
+  for (const [n, [how, target]] of targets.entries()) { photos.same(how); expect((await planOf(stages[n]!)).target, JSON.stringify(how)).toEqual({ ...own, ...target }); }
+  const before = asked.steps;
+  photos.same({ ground: '#ffffff', size: [1200, 1200], fills: 0.7, foot: 0.85 });
+  await planOf(stages.at(-1)!);
+  expect(asked.steps).toBe(before);
+  expect(() => photos.same({ shadow: 0.1 })).toThrow('name that, too');
+  const loose = setOf([0.2, 0.35, 0.5, 0.65, 0.8, 0.95].map((fills, n) => shot(`${n.toString()}.jpg`, { box: standing(fills, 0.97) })));
+  loose.photos.same({ fills: true });
+  await expect(planOf(loose.stages[0]!)).rejects.toThrow('Say a share');
 });
 it('takes the usual of another set whole, and then asks nothing about its own', async () => {
   const { asked, photos, stages } = setOf([...five(), shot('new.jpg', { box: hanging(0.3), ground: [200, 200, 200], light: 90 }), shot('newer.jpg', { box: hanging(0.4), ground: [200, 200, 200], light: 90 })]);
   const usual = await photos.slice(0, -2).usual;
   expect(asked.steps).toBe(1);
   expect(names(photos.slice(-2).same(usual))).toEqual(['new.jpg', 'newer.jpg']);
-  expect(await planOf(stages[0]!)).toEqual({ target: { ground: '#fafafa', size: [1000, 1000], fills: 0.62, foot: 0.9, center: null, light: 200 / 255, shadow: 0.05 }, names: ['new.jpg', 'newer.jpg'], alone: [] });
+  expect(await planOf(stages[0]!)).toEqual({ target: { ground: '#fafafa', size: [1000, 1000], fills: 0.62, foot: 0.9, center: null, light: null, shadow: 0.05 }, names: ['new.jpg', 'newer.jpg'], alone: [] });
   expect(asked.steps).toBe(1);
   photos.slice(-2).same({ ...usual, size: 'square', light: 0.5 });
   expect((await planOf(stages[1]!)).target).toMatchObject({ size: [1000, 1000], light: 0.5, fills: 0.62 });

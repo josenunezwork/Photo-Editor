@@ -172,5 +172,5 @@ function dropShadow(given: Picture, how?: { readonly color?: Paint; readonly rig
 
 export const EFFECTS = { halftone, gradientMap, pixelate, posterize, vignette, outline, glow, dropShadow } as const;
 export const EFFECTS_ALSO = {
-  dots: 'halftone', newsprint: 'halftone', duotone: 'gradientMap', tritone: 'gradientMap', colorize: 'gradientMap', mosaic: 'pixelate', quantize: 'posterize', stroke: 'outline', rim: 'outline', halo: 'glow', neon: 'glow', shadow: 'dropShadow',
+  dots: 'halftone', newsprint: 'halftone', duotone: 'gradientMap', tritone: 'gradientMap', colorize: 'gradientMap', mosaic: 'pixelate', stroke: 'outline', rim: 'outline', halo: 'glow', neon: 'glow', shadow: 'dropShadow',
 } as const satisfies Readonly<Record<string, keyof typeof EFFECTS>>;

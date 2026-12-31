@@ -7,7 +7,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { isRecord } from '@/lib/guards';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
-import { isKeptName, KEPT, KEPT_LIST, lineFile, lineKeyIn, nameOfOut, outName, type KeptFacts, type KeptSaid } from './keptNames';
+import { heldName, isKeptName, KEPT, KEPT_LIST, lineFile, lineKeyIn, nameOfOut, outName, weighs, type KeptFacts, type KeptSaid } from './keptNames';
 import type { ProgramBoxGiven, ProgramBoxPlace, ProgramBoxResult } from './programBox';
 
 export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean; /** What it holds in memory, where that is not all its pixels. */ readonly held?: () => number }
@@ -56,8 +56,9 @@ export class KeptShelf {
    */
   files(hears: (result: ProgramBoxResult) => void, takesAll = false): ShelfFiles {
     const said = new Map<string, KeptSaid>([...[...this.values].map(([name, value]) => [name, { is: 'value', value }] as const), ...[...this.pictures].map(([name, { facts }]) => [name, { is: 'picture', facts }] as const)]);
+    const held = new Map([...[...this.values].map(([name, value]) => [name, weighs.value(JSON.stringify(value) ?? '')] as const), ...[...this.pictures].map(([name, { facts, pixels }]) => [name, facts.isMask ? weighs.mask(pixels) : weighs.picture(pixels)] as const)]);
     return {
-      names: [KEPT_LIST, ...[...said.keys()].map((name) => `${KEPT}${name}.json`), ...[...this.pictures.keys()].map((name) => `${KEPT}${name}.png`), ...this.lines.names],
+      names: [KEPT_LIST, ...(held.size ? [heldName(held)] : []), ...[...said.keys()].map((name) => `${KEPT}${name}.json`), ...[...this.pictures.keys()].map((name) => `${KEPT}${name}.png`), ...this.lines.names],
       onResult: (one) => { const isTaken = takesAll || isKeptName(one.name); if (isTaken && !this.lines.take(one)) hears(one); return isTaken; },
       read: (name) => {
         // A given file whose name ends like a kept one is that file.
@@ -121,9 +122,9 @@ export class KeptShelf {
   /** The oldest go when too much is held; their names. */
   makeRoom(fresh: readonly string[]): string[] {
     // Results stay whatever they weigh, and so does what the last program made: only what may go is counted.
-    const old = [...this.pictures].filter(([name]) => !isResult(name) && !fresh.includes(name)), weighs = (one: KeptPicture): number => one.held?.() ?? one.pixels.data.byteLength, gone: string[] = [];
-    let held = old.reduce((sum, [, one]) => sum + weighs(one), 0);
-    for (const [name, one] of old) { if (held <= this.most) break; held -= weighs(one); this.pictures.delete(name); gone.push(name); }
+    const old = [...this.pictures].filter(([name]) => !isResult(name) && !fresh.includes(name)), weightOf = (one: KeptPicture): number => one.held?.() ?? one.pixels.data.byteLength, gone: string[] = [];
+    let held = old.reduce((sum, [, one]) => sum + weightOf(one), 0);
+    for (const [name, one] of old) { if (held <= this.most) break; held -= weightOf(one); this.pictures.delete(name); gone.push(name); }
     return gone;
   }
   /** After a program: what it kept is taken in, and the oldest go when too much is held. `isSpoilt`: it did not come to its end and had a stand-in in hand, so only what it kept before that counts. */

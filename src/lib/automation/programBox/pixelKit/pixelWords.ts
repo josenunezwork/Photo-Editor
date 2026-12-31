@@ -362,5 +362,5 @@ export function wordsKit(given: Drawer | DrawerSet) {
 
 export const WORDS_ALSO = {
   drawText: 'text', label: 'text', renderText: 'text', write: 'text', textBox: 'fitText', textInBox: 'fitText', textSize: 'measureText',
-  curvedText: 'textOnArc', arcText: 'textOnArc', textOnPath: 'textOnArc', sticker: 'badge', pill: 'badge',
+  curvedText: 'textOnArc', arcText: 'textOnArc', sticker: 'badge',
 } as const satisfies Readonly<Record<string, keyof ReturnType<typeof wordsKit>>>;

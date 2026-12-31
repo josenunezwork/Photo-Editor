@@ -1,6 +1,8 @@
 /** Pictures as the kit hands them round: straight RGBA bytes that know where on the canvas they lie. */
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { asPicture } from './grids';
+import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
+
+import { asPicture, isSide } from './grids';
 import { resample, type Rgba } from './resample';
 import { nearestBackgroundColourLabel } from '@/lib/selection/subjectBackgroundColours';
 
@@ -33,16 +35,22 @@ function whatItIs(value: unknown): string {
   return 'left' in rest && 'right' in rest ? 'a box: cut(picture, box) gives the picture in it' : 'something else';
 }
 export function checkedPicture(picture: Picture): Picture {
-  if (picture?.data instanceof Uint8ClampedArray && picture.data.length === picture.width * picture.height * 4 && Number.isFinite(picture.left) && Number.isFinite(picture.top)) return picture;
+  const isWhole = isSide(picture?.width) && isSide(picture?.height);
+  if (isWhole && picture.data instanceof Uint8ClampedArray && picture.data.length === picture.width * picture.height * 4 && Number.isFinite(picture.left) && Number.isFinite(picture.top)) return picture;
   const own = asPicture(picture);
   if (own) return own;
-  if (!(picture?.data instanceof Uint8ClampedArray) || picture.data.length !== picture.width * picture.height * 4) throw new Error(`This is no picture, but ${whatItIs(picture)}. Pictures come from await readPicture, fill, words, cut, resize, turn, change, layer.picture() and draw().`);
+  if (!isWhole || !(picture.data instanceof Uint8ClampedArray) || picture.data.length !== picture.width * picture.height * 4) throw new Error(`This is no picture, but ${whatItIs(picture)}. Pictures come from await readPicture, fill, words, cut, resize, turn, change, layer.picture() and draw().`);
   return picture;
 }
 
+/** A program makes no larger picture than it may hand out. */
+export function withinMost(width: number, height: number): void {
+  if (width * height > PROGRAM_BOX_LIMITS.pixels) throw new Error(`A picture of ${width.toString()} by ${height.toString()} would have ${Math.ceil(width * height / 1e6).toString()} million pixels, and a program makes ${(PROGRAM_BOX_LIMITS.pixels / 1e6).toString()} million at most. Make it smaller.`);
+}
 export function blankPicture(width: number, height: number, left = 0, top = 0): Picture {
   const w = wholeNumber(width, 'width'), h = wholeNumber(height, 'height');
   if (w < 1 || h < 1 || w > 30_000 || h > 30_000) throw new Error(`A picture of ${w.toString()} by ${h.toString()} pixels is not possible: use 1 to 30000.`);
+  withinMost(w, h);
   return { width: w, height: h, left: wholeNumber(left, 'left'), top: wholeNumber(top, 'top'), data: new Uint8ClampedArray(w * h * 4) };
 }
 
@@ -141,6 +149,7 @@ export function resize(picture: Picture, to: { readonly width?: number; readonly
   if (!Number.isFinite(Math.min(across, down)) || Math.min(across, down) <= 0) throw new Error('resize needs a width, a height or both, in pixels.');
   const both = Number.isFinite(across) && Number.isFinite(down), scale = both && fit === 'cover' ? Math.max(across, down) : Math.min(across, down);
   const width = Math.max(1, Math.round(picture.width * (both && fit === 'stretch' ? across : scale))), height = Math.max(1, Math.round(picture.height * (both && fit === 'stretch' ? down : scale)));
+  withinMost(width, height);
   let now: Rgba = { width: picture.width, height: picture.height, data: new Uint8Array(picture.data.buffer, picture.data.byteOffset, picture.data.byteLength) };
   // The resampler looks at four pixels: enough for a small step, not for a large one down.
   if (now.width > width * 2 || now.height > height * 2) now = averaged(now, Math.min(width, now.width), Math.min(height, now.height));

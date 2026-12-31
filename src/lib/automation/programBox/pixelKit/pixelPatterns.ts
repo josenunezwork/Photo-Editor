@@ -239,5 +239,5 @@ function repeat(picture: Picture, width: number | Hung, height?: number, how?: O
 
 export const PATTERNS = { stripes, dots, checker, paper, noiseField, seamless, repeat } as const;
 export const PATTERNS_ALSO = {
-  polkaDots: 'dots', checkerboard: 'checker', grid: 'checker', paperTexture: 'paper', clouds: 'noiseField', perlin: 'noiseField', makeTileable: 'seamless', wallpaper: 'repeat', patternFill: 'repeat',
+  polkaDots: 'dots', checkerboard: 'checker', paperTexture: 'paper', clouds: 'noiseField', perlin: 'noiseField', makeTileable: 'seamless', wallpaper: 'repeat', patternFill: 'repeat',
 } as const satisfies Readonly<Record<string, keyof typeof PATTERNS>>;

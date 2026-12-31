@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { KEPT, KEPT_LIST, lineKeyIn, nameOfOut } from '@/lib/automation/programBox/keptNames';
+import { heldName, KEPT, KEPT_LIST, lineKeyIn, MOST_KEPT, nameOfOut } from '@/lib/automation/programBox/keptNames';
 
 import { makeCommands } from './commands';
 import type { KitFolder, KitResult } from './folder';
@@ -117,4 +117,20 @@ it('a picture that is saved carries the name of its file to whoever hands it ove
   for (const file of ['shop/mug.jpg', 'mug.png', 'Mug.PNG', 'found2.jpg', 'result']) keep(file.split('/').at(-1)!, one, undefined, file);
   const said = results.flatMap((made) => (made.kind === 'file' ? [[nameOfOut(made.name), (JSON.parse(new TextDecoder().decode(made.bytes as Uint8Array)) as { facts: { savedAs?: string } }).facts.savedAs]] : []));
   expect(said).toEqual([['mug', 'shop/mug.jpg'], ['mug 2', 'mug.png'], ['Mug', 'Mug.PNG'], ['file found2', 'found2.jpg'], ['result', undefined]]);
+});
+
+it('refuses the keep that goes over half of what a box can hold, and names the largest things kept', async () => {
+  const held = new Map([['lamp', 48e6], ['a sheet', 2e9], ['wall', MOST_KEPT - 2e9 - 48e6 - 200], ['spots', 80]]), folder = { ...after([]), names: ['a.jpg', KEPT_LIST, heldName(held)] }, { keep, kept } = keepFor(folder);
+  keep('one', photo);
+  expect(() => { keep('two', { ...photo }); }).toThrow("keep('two', …) would make 3.2 GB of kept things, and it may be 3.2 GB: half of the 6.4 GB that a box can hold. The largest kept now: “a sheet” 2.0 GB, “wall” 1.2 GB, “lamp” 48 MB; keep(name, null) lets one go. A smaller copy weighs less: resize(picture, {width: 2000}).");
+  // Nothing of it left the box, and what lay there stays.
+  expect(folder.results.map(({ name }) => nameOfOut(name))).toEqual(['one', 'one']);
+  await expect(kept('two')).rejects.toThrow('Nothing is kept as “two”');
+  expect(() => { keep('many', Array.from({ length: 40 }, (_, n) => n)); }).toThrow("keep('many', …) would make");
+  // Kept again it weighs once; what is saved for the owner goes out all the same; and what is let go makes room.
+  keep('one', photo);
+  keep('saved', photo, undefined, 'shop/saved.jpg');
+  keep('lamp', null);
+  keep('two', { ...photo });
+  expect(await kept('two')).toMatchObject({ width: 6 });
 });

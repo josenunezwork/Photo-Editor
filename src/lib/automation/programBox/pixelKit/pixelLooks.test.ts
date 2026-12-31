@@ -30,6 +30,21 @@ describe('a mirror image, shadows and cuts', () => {
     expect(soft[6]).toBeGreaterThan(0);
     expect(soft[7]).toBeLessThan(255);
   });
+  /** A thing of which each column goes from the top down to `under(x)`. */
+  const standing = (width: number, height: number, under: (x: number) => number): Picture => pic(width, height, Array.from({ length: width * height }, (_, p) => (Math.floor(p / width) < under(p % width) ? RED : CLEAR)));
+  /** The columns where the mirror image goes on right below the thing. */
+  const touching = (of: Picture, under: (x: number) => number): number[] => { const made = LOOKS.reflection(of, { strength: 1 }), all = covers(made); return Array.from({ length: of.width }, (_, x) => x).filter((x) => all[under(x) * made.width + x]! > 200); };
+  it('begins along the whole round of a foot, under every leg, and only under the middle of a ball', () => {
+    const mug = (x: number): number => 60 + Math.round(16 * Math.sqrt(Math.max(0, 1 - ((x - 49.5) / 50) ** 2)));
+    expect(touching(standing(100, 80, mug), mug).length).toBeGreaterThan(90);
+    // The hind legs of a chair end higher in the photo, and stand on the same floor.
+    const chair = (x: number): number => (x < 8 || x >= 92 ? 100 : x >= 30 && x < 38 ? 88 : 40), under = touching(standing(100, 104, chair), chair);
+    expect([3, 34, 96].every((x) => under.includes(x))).toBe(true);
+    expect(under).not.toContain(60);
+    const ball = (x: number): number => 50 + Math.round(50 * Math.sqrt(Math.max(0, 1 - ((x - 49.5) / 50) ** 2))), low = touching(standing(100, 104, ball), ball);
+    expect(low).toContain(50);
+    expect(low.length).toBeLessThan(50);
+  });
   it('refuses a strength that is none, an option that it does not have, and a picture with nothing in it', () => {
     expect(() => LOOKS.reflection(pic(1, 1, [RED]), { strength: 2 })).toThrow('reflection(picture, {strength}) goes from 0 to 1, not 2. 0.35 is a polished table, 1 a mirror.');
     expect(() => LOOKS.reflection(pic(1, 1, [RED]), { opacity: 0.5 } as never)).toThrow('reflection(picture, {strength, length, gap, blur}) knows no opacity: take one of these or leave it out.');

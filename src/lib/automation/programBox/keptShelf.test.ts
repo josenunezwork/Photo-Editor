@@ -5,7 +5,7 @@ import { LinesLeft } from '@/lib/automation/askDesk/linesLeft';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { openPng } from '@/lib/image/pngPixels';
 
-import { KEPT_LIST, lineFile, outName } from './keptNames';
+import { heldIn, KEPT_LIST, lineFile, outName } from './keptNames';
 import { isStandInAnswer, KeptShelf, KeptShelfInFolder, withoutKeptNames, type KeptFolder } from './keptShelf';
 import type { KitFolder } from './kit/folder';
 import { keepFor } from './kit/keep';
@@ -115,4 +115,14 @@ it('reads back no step of a photo tool, whose memory does not lie in the folder,
   expect([back.pictures.get('jar')!.facts, headOf(read), [...read.subarray(-3)]]).toEqual([{ left: 2, top: 3, line: 'ab' }, { said: ['darker'], on: { is: 'thing', facts: { left: 1 }, step: null }, photo: { width: 1, height: 1, step: null } }, [1, 2, 3]]);
   const later = new KeptShelfInFolder(folder, new LinesLeft(), 'kit 2');
   expect([[...later.pictures.keys()], later.lines.names]).toEqual([['jar'], []]);
+});
+
+it('tells the next program how heavy each thing on it is, and only that program', () => {
+  const shelf = new KeptShelf(new LinesLeft());
+  expect(heldIn(shelf.files(() => undefined).names).size).toBe(0);
+  shelf.takeIn(keptBy((keep) => { keep('jar', dot(9, 100)); keep('n', [1, 2]); }));
+  shelf.layMask('found1', new Uint8Array(1000), { width: 100, height: 10 }, 'a.jpg');
+  const { names, read } = shelf.files(() => undefined), told = names.filter((name) => heldIn([name]).size > 0);
+  expect([...heldIn(names)]).toEqual([['n', 40], ['jar', shelf.pictures.get('jar')!.pixels.data.byteLength], ['found1', 1000]]);
+  expect([told.length, read(told[0]!)]).toEqual([1, null]);
 });

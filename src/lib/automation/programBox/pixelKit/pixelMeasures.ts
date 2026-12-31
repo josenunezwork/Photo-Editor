@@ -12,6 +12,7 @@ import { readPhotoSharpness } from '@/lib/photoBlurReading';
 import { chooseParts, SMALL_EDGE } from '@/lib/pixelOps/photoSoftnessSquares';
 
 import { everydayName } from './pixelColors';
+import { checkPoints } from './pixelFilters';
 import { SEEING } from './pixelSeeing';
 
 /** What code of a program's own makes: four numbers for each pixel of a picture, or one for each of a mask (grids.ts). */
@@ -101,6 +102,7 @@ export function maskInPhoto(photo: Picture, given: unknown, called: string): Mas
   if (isThenable(given)) throw new Error(`${called}: the mask is a promise: put \`await\` before it.`);
   if (other) throw new Error(`${called}: the mask is ${other.width.toString()} by ${other.height.toString()} pixels and the picture ${width.toString()} by ${height.toString()}. A mask goes with a picture of its own size: make it of this one, as mask(picture, …) does.`);
   if (!isPlaceGiven(given)) throw new Error(`${called}: a mask is what mask(picture, …), threshold or colorMask gave, a grid {width, height, data}, a box [left, top, right, bottom], an outline [[x, y], [x, y], [x, y], …] or a thing that was cut out of the picture; this is ${shownGiven(given)}.`);
+  if (isOutline(given)) checkPoints(given, called);
   return maskOf(photo, isPictureLike(given) ? checkedPicture(given) : given);
 }
 /** A mask from what a program hands over as one: a mask, a grid with one number for each pixel, or a picture, of which what is painted counts. */
@@ -414,7 +416,7 @@ function same(one: PictureGiven, other: PictureGiven, apart?: unknown): boolean 
 
 export const MEASURES = { averageColor, medianColor, dominantColors, brightness, sharpness, tilt, borderColor, percentile, stats, colorDistance, hex, toHex, toLab, difference, same } as const;
 export const MEASURES_ALSO = {
-  mean: 'averageColor', meanColor: 'averageColor', average: 'averageColor', palette: 'dominantColors', dominantColor: 'dominantColors', mainColors: 'dominantColors', lightness: 'brightness', focus: 'sharpness',
+  mean: 'averageColor', meanColor: 'averageColor', average: 'averageColor', palette: 'dominantColors', mainColors: 'dominantColors', lightness: 'brightness', focus: 'sharpness',
   horizonAngle: 'tilt', skew: 'tilt', dominantLineAngle: 'tilt', edgeColor: 'borderColor', backgroundColor: 'borderColor', quantile: 'percentile', deltaE: 'colorDistance', colorDiff: 'colorDistance',
-  rgb: 'hex', fromHex: 'hex', parseColor: 'hex', rgbToHex: 'toHex', rgbToLab: 'toLab', lab: 'toLab', diff: 'difference', compare: 'difference', equal: 'same',
+  rgb: 'hex', fromHex: 'hex', parseColor: 'hex', rgbToHex: 'toHex', rgbToLab: 'toLab', diff: 'difference', compare: 'difference', equal: 'same',
 } as const satisfies Readonly<Record<string, keyof typeof MEASURES>>;

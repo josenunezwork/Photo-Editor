@@ -187,17 +187,21 @@ export function planAmong<Result extends { readonly kind: string; readonly bytes
 }
 export const photosIn = ({ stages }: SetPlan): string[] => [...new Set(stages.flatMap(({ photos }) => photos.map(([name]) => name)))];
 
-/** The plan as the program of one photo, for a box that holds this photo alone: there `photos` is a set of one, and its number is the one it had among all. */
+/** The rules that this photo is to be held against once it is made. */
+export const rulesFor = ({ stages }: SetPlan, name: string): unknown[] => stages.flatMap((stage) => (stage.verb === 'check' && stage.photos.some(([own]) => own === name) ? [stage.rules] : []));
+/** The plan as the program of one photo; '' where it is only checked, which is the host's to do (askSet/runPlan.ts). The program is written for a box that holds this photo alone: there `photos` is a set of one, and its number is the one it had among all. */
 export function programFor({ stages }: SetPlan, name: string): string {
-  const numberIn = (stage: number): string | null => stages[stage]!.photos.find(([own]) => own === name)?.[1].toString() ?? null, mine = stages.flatMap((_, n) => (numberIn(n) === null ? [] : [n]));
+  const numberIn = (stage: number): string | null => stages[stage]!.photos.find(([own]) => own === name)?.[1].toString() ?? null, mine = stages.flatMap(({ verb }, n) => (verb === 'check' || numberIn(n) === null ? [] : [n]));
+  /** What a stage goes on from: a check makes nothing. */
+  const before = (n: number): number | null => { let at = stages[n]!.after; while (at !== null && stages[at]!.verb === 'check') at = stages[at]!.after; return at; };
   const call = (n: number): string => {
     const stage = stages[n]!, at = numberIn(n)!;
     if (stage.verb === 'same') return `.same(${JSON.stringify(stage.target)})`;
-    if (stage.verb === 'check') return `.check(${JSON.stringify(stage.rules)})`;
     if (stage.verb === 'each') return `.each((one, n, row) => (${stage.work})(one, ${at}, row))`;
+    if (stage.verb === 'check') return '';
     return `.save(${stage.name === undefined ? JSON.stringify(stage.how) : `{...${JSON.stringify(stage.how)}, name: (row, n) => (${stage.name})(row, ${at})}`})`;
   };
-  const chain = (end: number): string => { const calls: string[] = []; for (let n: number | null = end; n !== null; n = stages[n]!.after) calls.push(call(n)); return `photos${calls.reverse().join('')}`; }, goOn = new Set(mine.map((n) => stages[n]!.after));
+  const chain = (end: number): string => { const calls: string[] = []; for (let n: number | null = end; n !== null; n = before(n)) calls.push(call(n)); return `photos${calls.reverse().join('')}`; }, goOn = new Set(mine.map(before));
   // What no later stage goes on from is what the photo comes to.
   return mine.filter((n) => !goOn.has(n)).map((n) => `${chain(n)};`).join('\n');
 }

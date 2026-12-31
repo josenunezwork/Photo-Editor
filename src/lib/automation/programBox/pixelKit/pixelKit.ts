@@ -11,6 +11,7 @@ import { MASKS, MASKS_ALSO } from './pixelMasks';
 import { MEASURES, MEASURES_ALSO } from './pixelMeasures';
 import { OVER, OVER_ALSO } from './pixelOver';
 import { PATTERNS, PATTERNS_ALSO } from './pixelPatterns';
+import { SECOND_WORDS } from './pixelSecondWords';
 import { SEEING, SEEING_ALSO } from './pixelSeeing';
 import { SHADING, SHADING_ALSO } from './pixelShading';
 import { SHAPES, SHAPES_ALSO } from './pixelShapes';
@@ -39,7 +40,7 @@ const BY_WHAT_IS_GIVEN = {
   distort: (picture: unknown, how: unknown, size?: unknown): unknown => (typeof how === 'function' ? LOOKS.displace(picture as Parameters<typeof LOOKS.displace>[0], how as Parameters<typeof LOOKS.displace>[1]) : WARP.warp(picture as Parameters<typeof WARP.warp>[0], how as Parameters<typeof WARP.warp>[1], size as Parameters<typeof WARP.warp>[2])),
 } as const;
 
-/** Another word, and the first one. A later family wins where two claim a word: `scale` is a size, not a row of colors. */
+/** Another word, and the first one. A later family wins where two claim a word. A word that does not do just what the first one does stands in `SECOND_WORDS`. */
 const ALSO: Readonly<Record<string, string>> = { ...COLORS_ALSO, ...WORDS_ALSO, ...OVER_ALSO, ...SHAPES_ALSO, ...WARP_ALSO, ...MASKS_ALSO, ...MEASURES_ALSO, ...SEEING_ALSO, ...SHADING_ALSO, ...FILTERS_ALSO, ...DRAWN_ALSO, ...EFFECTS_ALSO, ...LOOKS_ALSO, ...PATTERNS_ALSO };
 
 /** Letters put in, left out or changed, to find the word that was meant. */
@@ -61,16 +62,18 @@ function nearestOf(name: string, all: readonly string[]): string | undefined {
 export type PixelKit = Readonly<Record<string, (...given: never[]) => unknown>>;
 /** `px` for one box: `letters` is the box's own drawer of words; `more` are functions that only the box can give (what a model draws anew). */
 export function pixelKit(letters: Drawer | DrawerSet, more: Readonly<Record<string, (...given: never[]) => unknown>> = {}): PixelKit {
-  const first: Record<string, unknown> = { ...Object.assign({}, ...Object.values(PIXEL_FAMILIES)), ...wordsKit(letters), ...more }, names = Object.keys(first);
+  const first: Record<string, unknown> = { ...Object.assign({}, ...Object.values(PIXEL_FAMILIES)), ...wordsKit(letters), ...more }, badge = first['badge'] as (words: unknown, how?: object) => unknown, names = Object.keys(first);
   for (const [name, both] of Object.entries(BY_WHAT_IS_GIVEN)) if (name in first) first[name] = both;
   const all = { ...first };
   for (const [name, both] of Object.entries(BY_WHAT_IS_GIVEN)) if (!(name in all)) Object.defineProperty(all, name, { value: both, enumerable: false });
+  const beside: Readonly<Record<string, unknown>> = { ...SECOND_WORDS, pill: (words: unknown, how?: object) => badge(words, { ...how, shape: 'pill' }) };
+  for (const [name, made] of Object.entries(beside)) Object.defineProperty(all, name, { value: made, enumerable: false });
   for (const [second, to] of Object.entries(ALSO)) if (!(second in all) && to in first) Object.defineProperty(all, second, { value: first[to], enumerable: false });
-  const known = [...names, ...Object.keys(ALSO)];
+  const known = [...names, ...Object.keys(beside), ...Object.keys(ALSO)];
   return new Proxy(Object.freeze(all), {
     get(kit, name, whom) {
       if (typeof name !== 'string' || name in kit || name === 'then' || name === 'toJSON') return Reflect.get(kit, name, whom) as unknown;
-      const near = nearestOf(name, known), meant = near === undefined ? undefined : near in first ? near : ALSO[near];
+      const near = nearestOf(name, known), meant = near === undefined ? undefined : near in first || near in beside ? near : ALSO[near];
       throw new Error(`px has no “${name}”.${meant ? ` Nearest: px.${meant}.` : ''} It has: ${names.join(', ')}.`);
     },
   }) as PixelKit;

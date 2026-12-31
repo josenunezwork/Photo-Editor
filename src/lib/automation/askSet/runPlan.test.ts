@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { cut } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { MOST_AT_ONCE, planAmong, planDoor, planIn, planResult, programFor, type SetPlan } from '@/lib/automation/programBox/kit/setPlan';
@@ -95,6 +96,54 @@ describe('a plan of a set', () => {
     // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call -- a formatter would put the space back that this is about
     plan({ verb: 'each', work: new Function('return async(one)=>one')() as never }, [{ name: '0.jpg' }]);
     expect((await noted())!.stages[0]).toMatchObject({ work: 'async(one)=>one' });
+  });
+
+  it('tells what is doubtful about a cut that a result was made with, as a line over a few photos does', async () => {
+    const { hands } = mac(), own = hands(), plan = (await planned())!, doubt = 'Nobody looked at how “the thing” was cut out', box = { left: 20, top: 20, right: 40, bottom: 40 };
+    const run: PlanHands['run'] = async (program, some, tools, desk) => { await tools.answer({ tool: 'cutOut', of: { file: some[0]! }, words: 'the thing', box, see: [], keep: [], own: null } as never); return own.run(program, some, tools, desk); };
+    const { rows } = await runPlan(plan, { ...own, run, wish: 'the thing', work: { ...own.work, cutOut: ({ photo }) => Promise.resolve({ ok: true, usd: 0, said: 'cut', doubt, made: { box, pixels: cut(photo, box), foot: 40, cutOff: [], exact: false } }) } });
+    expect(rows[0]).toMatchObject({ state: 'check', why: doubt });
+  });
+
+  describe('its check', () => {
+    /** One ground for all, and rules about what comes of it. */
+    const held = async (rules: object, isMade = true): Promise<SetPlan> => {
+      const { noted, plan } = planDoor<{ readonly name: string }>({ count: names.length, nameOf: ({ name }) => name, here: (_, all) => all }), lines = names.map((name) => ({ name }));
+      plan({ verb: 'check', rules }, isMade ? plan({ verb: 'same', target: { ground: '#dedede' } }, lines) : lines);
+      return (await noted())!;
+    };
+    /** What is red in a picture of `block`. */
+    const find = ({ data, height, width }: Pixels): Promise<Uint8Array> => Promise.resolve(Uint8Array.from({ length: width * height }, (_, p) => (data[p * 4]! > data[p * 4 + 1]! + 60 ? 255 : 0)));
+    const told = async (rules: object, more: Partial<PlanHands> = {}, isMade = true): Promise<PlanRow> => { const { hands, ran } = mac(), { rows } = await runPlan(await held(rules, isMade), { ...hands(), result: { keptAs: () => block(222), find }, ...more }); expect(ran.length).toBe(isMade ? names.length : 0); return rows[4]!; };
+
+    it('holds each result against the rules, by what is measured of the result and not of its photo', async () => {
+      // The photo's ground is 246, and that of the result 222: the rule is about the result.
+      expect(await told({ ground: '#dedede', size: [60, 60], fills: [0.3, 0.4], margin: 0.3 })).toMatchObject({ state: 'good', why: '' });
+      const wrong = await told({ ground: '#f6f6f6', size: 100, fills: 0.8, margin: 0.4 });
+      expect(wrong).toMatchObject({ state: 'check', kept: expect.any(String) as string });
+      for (const part of ['#dedede, and #f6f6f6 was asked for', '60 by 60 pixels, and 100 by 100 are the least', '0.8 is the least', '0.4 is the least']) expect(wrong.why.toLowerCase()).toContain(part);
+    });
+
+    it('never passes a rule in silence that nobody could look at', async () => {
+      const { hands } = mac(), blind = { keptAs: () => block(222), find: null };
+      expect((await told({ fills: 0.1, margin: 0.1 }, { result: blind })).why).toMatch(/share it fills was not checked.+margin was not checked/u);
+      expect(await told({ weight: 300 })).toMatchObject({ state: 'check', why: 'The weight of its file is not known' });
+      expect(await told({ size: 60, logo: 'logo.png', fonts: ['Inter'] })).toMatchObject({ state: 'check', why: expect.stringMatching(/^Not checked: fonts and logo/u) as string });
+      expect((await told({ size: 60 }, { result: { keptAs: () => { throw new Error('gone'); }, find } })).why).toContain('could not be measured');
+      expect((await runPlan(await held({ size: 60 }), hands())).rows.every(({ state, why }) => state === 'check' && why.startsWith('Not held against the rules'))).toBe(true);
+      await expect(runPlan(await held({ blur: 1 }), hands())).rejects.toThrow('blur');
+    });
+
+    it('reads a clear ground as clear, and its thing without a finder', async () => {
+      const { data, ...size } = block(222), bare = { ...size, data: data.map((value, at) => (at % 4 === 3 && data[at - 3] === data[at - 2] ? 0 : value)) }, result = { keptAs: () => bare, find: null };
+      expect(await told({ fills: [0.3, 0.4], margin: 0.3 }, { result })).toMatchObject({ state: 'good' });
+      expect((await told({ ground: '#ffffff' }, { result })).why).toContain('ground is clear');
+    });
+
+    it('runs no program over what is only checked, and says of each photo what is wrong with it as it came', async () => {
+      expect(await told({ ground: '#f6f6f6' }, {}, false)).toMatchObject({ state: 'alone', kept: null, why: 'Only checked, and nothing was made of it' });
+      expect((await told({ ground: '#000000' }, {}, false)).why).toContain('#000000 was asked for');
+    });
   });
 
   it('shows a sample before it asks, also where the plan names none of the samples of the set', async () => {

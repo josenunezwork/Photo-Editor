@@ -5,6 +5,7 @@
 import { scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { hashOf } from '@/lib/automation/askRoad/passes';
+import type { CheckedRow } from '@/lib/automation/programBox/kit/photoSet';
 import type { SetGroups, SetSteps, SetTable, ToldRow } from '@/lib/automation/programBox/kit/setPlan';
 import type { Front } from '@/lib/automation/programBox/programBox';
 import { toSeen } from '@/lib/automation/programBox/seenUnit';
@@ -178,6 +179,28 @@ export function toldOf(row: FirstRow | TableRow, front: Front = 3): ToldRow {
     brightness: light / 255, sharpness: sharp, colors: cut?.thing?.colors ?? [],
     kind: isWritten ? 'writing' : !cut ? null : !cut.thing ? 'nothing' : cut.ground?.kind === 'even' ? 'plain' : cut.ground?.kind === 'soft' ? 'soft' : 'scene',
   };
+}
+
+/** The colors as they are seen on white: under clear pixels lies whatever the program left there. */
+function onWhite({ data, height, width }: Pixels): Pixels {
+  const out = new Uint8ClampedArray(data.length).fill(255);
+  for (let at = 0; at < data.length; at += 4) { const share = data[at + 3]! / 255; for (let c = 0; c < 3; c += 1) out[at + c] = 255 + (data[at + c]! - 255) * share; }
+  return { width, height, data: out };
+}
+/** So much of the edge of a picture is clear where it has no ground. */
+const CLEAR = 0.5;
+function isBare({ data, height, width }: Pixels): boolean {
+  let clear = 0, all = 0;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += y === 0 || y === height - 1 ? 1 : Math.max(1, width - 1)) { all += 1; if (data[(y * width + x) * 4 + 3]! < 128) clear += 1; }
+  return clear > all * CLEAR;
+}
+/** A finished picture as `check` reads one (photoSet.ts), measured anew: nothing of the photo it was made from holds for it. Without `find` its thing is not looked for, and `box` and `fills` are left out; one without a ground shows by itself what its thing is. */
+export async function factsOfResult(name: string, picture: Pixels, find: TableHands['find'] | null): Promise<CheckedRow> {
+  const isClear = isBare(picture), photo = isClear ? onWhite(picture) : picture, { height, width } = picture;
+  const alpha = isClear ? Uint8Array.from({ length: width * height }, (_, p) => picture.data[p * 4 + 3]!) : await find?.(photo, name) ?? null, first = firstOf(name, '', photo);
+  if (alpha?.length !== width * height) { const { brightness, ground, sharpness } = toldOf(first); return { name, width, height, brightness, ground, sharpness }; }
+  const { facts, ground, thing } = gistOf(name, photo, (small) => coverAt({ width, height, alpha }, small)), row = toldOf({ ...first, facts, ground, thing, isCut: true });
+  return { ...row, ...(isClear ? { ground: null, isClear: true as const } : {}) };
 }
 
 /** The set's own maths for the photos that a verb was said of, in their order: the set in the box may not reckon it itself. */

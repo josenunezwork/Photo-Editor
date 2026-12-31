@@ -8,7 +8,7 @@ import { blankPicture, colorText, fill, inRange, type Box, type Picture } from '
 import { inside } from '@/lib/automation/programBox/kit/traced';
 import { isRecord } from '@/lib/guards';
 
-import { readHow, readPaint, takePicture, type Paint, type PaintBytes } from './pixelFilters';
+import { checkPoints, readHow, readPaint, takePicture, type Paint, type PaintBytes } from './pixelFilters';
 
 type Bytes = Uint8ClampedArray<ArrayBuffer>;
 type Point = readonly [x: number, y: number];
@@ -174,6 +174,7 @@ function depthIn(points: readonly Point[], { bottom, left, right, top }: Box, re
 }
 function readPoints(points: unknown, call: string): Point[] {
   if (!Array.isArray(points) || points.length < 3) throw new Error(`${call} needs three points or more, one after the other round the shape: [[x, y], [x, y], [x, y]].`);
+  checkPoints(points, call);
   return points.map((one, n) => readPoint(one, `point ${(n + 1).toString()}`, call));
 }
 const aroundOf = (points: readonly Point[], room: number, { height, width }: Picture): Box => ({ left: Math.max(0, Math.floor(Math.min(...points.map(([x]) => x)) - room)), top: Math.max(0, Math.floor(Math.min(...points.map(([, y]) => y)) - room)), right: Math.min(width, Math.ceil(Math.max(...points.map(([x]) => x)) + room)), bottom: Math.min(height, Math.ceil(Math.max(...points.map(([, y]) => y)) + room)) });

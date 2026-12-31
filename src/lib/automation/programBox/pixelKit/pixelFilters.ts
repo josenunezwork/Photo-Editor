@@ -35,6 +35,12 @@ export function readPaint(color: unknown, name: string, canBeClear = false): Pai
   throw new Error(`${name} is no color here: ${typeof color === 'string' ? `"${color.slice(0, 40)}"` : String(color).slice(0, 40)}. Write it as ${COLOR_FORMS}${canBeClear ? ", or 'transparent'" : ''}.`);
 }
 
+/** A thing traced pixel by pixel through a large photo has fewer. */
+const MOST_POINTS = 20_000;
+/** An outline with more points than an outline has is a mistake, and would take the program's time. */
+export function checkPoints(points: readonly unknown[], call: string): void {
+  if (points.length > MOST_POINTS) throw new Error(`${call}: this outline has ${points.length.toString()} points, and it takes ${MOST_POINTS.toString()} at most. Take some of them: points.filter((_, n) => n % ${Math.ceil(points.length / MOST_POINTS).toString()} === 0).`);
+}
 /** The options of a call, also of one that has none. What nobody knows is refused with what there is, never left out. `told`: the names that the refusal tells, where others are taken too. */
 export function readHow(how: unknown, names: readonly string[], call: string, told = names): Readonly<Record<string, unknown>> {
   if (how === undefined || how === null) return {};
@@ -95,11 +101,14 @@ export function meansFor(sigma: number, passes = 3): readonly Mean[] {
 /** A plain mean over a square of `reach` pixels to each side. */
 const squareOf = (reach: number): readonly Mean[] => [{ reach, end: 0, each: 1 / (2 * reach + 1) }];
 
+/** Which pixel of a row of `many` stands at a place past its end, where the row goes on mirrored. */
+const mirrored = (at: number, many: number): number => { const place = ((at % (many * 2)) + many * 2) % (many * 2); return place < many ? place : many * 2 - 1 - place; };
+
 /** Writes row `y` of what is to be softened into `line`, from `from` on. */
 export type RowToSoften = (y: number, line: Float32Array, from: number) => void;
 /**
- * Softens planes of one size: along the rows first, each in a line of its own, then down all columns side by side. Past an edge the edge itself
- * counts, so nothing gets darker or clearer there. `into` may be the plane that `load` reads, for it is read to its end before it is written.
+ * Softens planes of one size: along the rows first, each in a line of its own, then down all columns side by side. Past an edge the picture goes on
+ * mirrored, for each pass anew: what is softened evenly stays its own mirror image there, so that is as good as a mirrored margin that is cut off again. `into` may be the plane that `load` reads, for it is read to its end before it is written.
  */
 export function softener(width: number, height: number): (load: RowToSoften, means: readonly Mean[], into: Float32Array) => Float32Array {
   const work = new Float32Array(width * height), sums = new Float64Array(width);
@@ -110,7 +119,7 @@ export function softener(width: number, height: number): (load: RowToSoften, mea
       load(y, one, room);
       for (let n = 0; n <= last; n += 1) {
         const { each, end, reach } = means[n]!, out = n === last ? from : two, shift = n === last ? y * width - room : 0;
-        one.fill(one[room]!, room - reach - 1, room); one.fill(one[room + width - 1]!, room + width, room + width + reach + 1);
+        for (let k = 0; k <= reach; k += 1) { one[room - 1 - k] = one[room + mirrored(k, width)]!; one[room + width + k] = one[room + mirrored(width + k, width)]!; }
         let sum = 0;
         for (let x = room - reach; x <= room + reach; x += 1) sum += one[x]!;
         if (end) for (let x = room; x < room + width; x += 1) { const head = one[x + reach + 1]!; out[x + shift] = (sum + end * (head + one[x - reach - 1]!)) * each; sum += head - one[x - reach]!; }
@@ -120,9 +129,9 @@ export function softener(width: number, height: number): (load: RowToSoften, mea
     }
     for (const { each, end, reach } of means) {
       sums.fill(0);
-      for (let k = -reach; k <= reach; k += 1) for (let x = 0, row = Math.min(height - 1, Math.max(0, k)) * width; x < width; x += 1) sums[x] = sums[x]! + from[row + x]!;
+      for (let k = -reach; k <= reach; k += 1) for (let x = 0, row = mirrored(k, height) * width; x < width; x += 1) sums[x] = sums[x]! + from[row + x]!;
       for (let y = 0; y < height; y += 1) {
-        const head = Math.min(height - 1, y + reach + 1) * width, tail = Math.max(0, y - reach - 1) * width, gone = Math.max(0, y - reach) * width, row = y * width;
+        const head = mirrored(y + reach + 1, height) * width, tail = mirrored(y - reach - 1, height) * width, gone = mirrored(y - reach, height) * width, row = y * width;
         if (end) for (let x = 0; x < width; x += 1) { const next = from[head + x]!; to[row + x] = (sums[x]! + end * (next + from[tail + x]!)) * each; sums[x] = sums[x]! + next - from[gone + x]!; }
         else for (let x = 0; x < width; x += 1) { to[row + x] = sums[x]! * each; sums[x] = sums[x]! + from[head + x]! - from[gone + x]!; }
       }
@@ -144,15 +153,19 @@ export function softerOf(width: number, height: number, sigma: number): (load: R
   const own = new Float32Array(width * height);
   if (by === 1) { const soften = softener(width, height), means = meansFor(sigma); return (load, into = own) => soften(load, means, into); }
   // A pixel of the copy is the mean of a square, and laying out runs evenly from one to the next: both soften too, and the copy is softened by what is left.
-  const across = Math.ceil(width / by), down = Math.ceil(height / by), soften = softener(across, down), means = meansFor(Math.sqrt(sigma * sigma - (by * by - 1) / 12 - by * by / 6) / by);
+  const rest = Math.sqrt(sigma * sigma - (by * by - 1) / 12 - by * by / 6) / by, means = meansFor(rest), beyond = Math.ceil(rest * 3);
+  // Where the copy's pixels do not come out even with an edge, the plane goes on past it, mirrored, as far as the bell reaches.
+  const cells = (side: number): number => Math.ceil(side / by) + (side % by ? beyond : 0), across = cells(width), down = cells(height), soften = softener(across, down);
   const line = new Float32Array(width), small = new Float32Array(across * down), mixed = new Float32Array(across + 1), left = new Int32Array(width), share = new Float32Array(width);
   for (let x = 0; x < width; x += 1) { const u = Math.min(across - 1, Math.max(0, (x + 0.5) / by - 0.5)); left[x] = Math.floor(u); share[x] = u - Math.floor(u); }
   return (load, into = own) => {
     soften((v, to, from) => {
-      const first = v * by, rows = Math.min(height, first + by) - first;
       to.fill(0, from, from + across);
-      for (let y = first; y < first + rows; y += 1) { load(y, line, 0); for (let i = 0, x = 0; i < across; i += 1) { let sum = 0; for (const stop = Math.min(width, x + by); x < stop; x += 1) sum += line[x]!; to[from + i] = to[from + i]! + sum; } }
-      for (let i = 0; i < across; i += 1) to[from + i] = to[from + i]! / (rows * Math.min(by, width - i * by));
+      for (let y = v * by; y < (v + 1) * by; y += 1) {
+        load(mirrored(y, height), line, 0);
+        for (let i = 0, x = 0; i < across; i += 1) { let sum = 0; for (const stop = x + by; x < stop; x += 1) sum += line[x < width ? x : mirrored(x, width)]!; to[from + i] = to[from + i]! + sum; }
+      }
+      for (let i = 0; i < across; i += 1) to[from + i] = to[from + i]! / (by * by);
     }, means, small);
     for (let y = 0; y < height; y += 1) {
       const v = Math.min(down - 1, Math.max(0, (y + 0.5) / by - 0.5)), upper = Math.floor(v) * across, lower = Math.min(down - 1, Math.floor(v) + 1) * across, part = v - Math.floor(v);

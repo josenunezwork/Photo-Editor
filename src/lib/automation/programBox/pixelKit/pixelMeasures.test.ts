@@ -20,9 +20,9 @@ describe('the names of what is measured', () => {
     expect(Object.keys(MEASURES)).toEqual(['averageColor', 'medianColor', 'dominantColors', 'brightness', 'sharpness', 'tilt', 'borderColor', 'percentile', 'stats', 'colorDistance', 'hex', 'toHex', 'toLab', 'difference', 'same']);
     for (const [second, first] of Object.entries(MEASURES_ALSO)) expect([second, typeof MEASURES[first], second in MEASURES]).toEqual([second, 'function', false]);
     expect(MEASURES_ALSO).toEqual({
-      mean: 'averageColor', meanColor: 'averageColor', average: 'averageColor', palette: 'dominantColors', dominantColor: 'dominantColors', mainColors: 'dominantColors', lightness: 'brightness', focus: 'sharpness',
+      mean: 'averageColor', meanColor: 'averageColor', average: 'averageColor', palette: 'dominantColors', mainColors: 'dominantColors', lightness: 'brightness', focus: 'sharpness',
       horizonAngle: 'tilt', skew: 'tilt', dominantLineAngle: 'tilt', edgeColor: 'borderColor', backgroundColor: 'borderColor', quantile: 'percentile', deltaE: 'colorDistance', colorDiff: 'colorDistance',
-      rgb: 'hex', fromHex: 'hex', parseColor: 'hex', rgbToHex: 'toHex', rgbToLab: 'toLab', lab: 'toLab', diff: 'difference', compare: 'difference', equal: 'same',
+      rgb: 'hex', fromHex: 'hex', parseColor: 'hex', rgbToHex: 'toHex', rgbToLab: 'toLab', diff: 'difference', compare: 'difference', equal: 'same',
     });
   });
   it('change nothing of what they are given', () => {
