@@ -157,10 +157,10 @@ export function difference(before: Picture, after: Picture): Difference {
   const { height, width } = after, size = sizeOf(after);
   if (before.width !== width || before.height !== height) return { isSame: false, words: `${size}, before ${sizeOf(before)}`, part: null };
   let left = width, top = height, right = 0, bottom = 0, count = 0, most = 0;
-  for (let at = 0; at < after.data.length; at += 4) {
-    let by = 0;
-    for (let channel = 0; channel < 4; channel += 1) by = Math.max(by, Math.abs(before.data[at + channel]! - after.data[at + channel]!));
-    most = Math.max(most, by);
+  const { data: old } = before, { data: now } = after;
+  for (let at = 0; at < now.length; at += 4) {
+    const by = Math.max(Math.abs(old[at]! - now[at]!), Math.abs(old[at + 1]! - now[at + 1]!), Math.abs(old[at + 2]! - now[at + 2]!), Math.abs(old[at + 3]! - now[at + 3]!));
+    if (by > most) most = by;
     if (by <= UNSEEN) continue;
     const x = at / 4 % width, y = Math.floor(at / 4 / width);
     count += 1; left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1);

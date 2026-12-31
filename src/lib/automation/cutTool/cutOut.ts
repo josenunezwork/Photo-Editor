@@ -21,8 +21,9 @@ import { FINDER_GRID as GRID, meant, openIn, roomy, sameAs, type Found } from '.
 import { grown } from './grown';
 import { placesNamed, samLooks, type SamFinder } from './samLooks';
 import { settled } from './settleCut';
+import type { HasSmallFind } from './smallFind';
 
-export type FindThing = (part: Pixels, signal: AbortSignal) => Promise<Uint8Array>;
+export type FindThing = ((part: Pixels, signal: AbortSignal) => Promise<Uint8Array>) & HasSmallFind;
 export interface CutAsk {
   readonly photo: Pixels;
   /** In the words of the wish: for what is said about it, and for the exact cut. */

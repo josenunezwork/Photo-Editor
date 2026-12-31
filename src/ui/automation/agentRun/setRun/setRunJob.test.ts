@@ -10,7 +10,7 @@ vi.mock('@/lib/automation/askSet/onceForAll', () => ({ onceForAll: held.once }))
 vi.mock('./onceHands', () => ({ onceHands: (hands: unknown) => Promise.resolve(hands) }));
 vi.mock('@/lib/automation/askSet/runSet', async (original) => ({ ...await original<object>(), runSet: held.runSet }));
 
-import { SET_RUN_COPY } from './setRunCopy';
+import { mostCentsFor, SET_RUN_COPY } from './setRunCopy';
 import { createSetRun, type SetTools, type SetWork } from './setRunJob';
 import { findSet, forgetOldSets, saveSet, SET_RUN_DB_NAME, setRunStore } from './setRunStore';
 import { hardKind } from '@/lib/automation/askDesk/whoGoes';
@@ -31,7 +31,7 @@ const ref = (id: string): LibraryDocumentRef => ({ id, title: id, source: { kind
 const question = (words: string): SetAsk => ({ for: 'look', page: 'page', words, pictures: [] });
 let count = 0;
 function job(ask: SetTools['ask'], projectId = `project-${(count += 1).toString()}`, words = 'one look', second = 'b', work: SetWork = 'look') {
-  return createSetRun({ work, projectId, leftOut: 0, words, photos: [{ name: '001.jpg', ref: ref('a') }, { name: '002.jpg', ref: ref(second) }] }, () => Promise.resolve({ asks: 4, box: {} as SetTools['box'], page: '', ask }));
+  return createSetRun({ work, projectId, leftOut: 0, words, photos: [{ name: '001.jpg', ref: ref('a') }, { name: '002.jpg', ref: ref(second) }] }, () => Promise.resolve({ asks: 4, boxes: [] as SetTools['boxes'], page: '', ask }));
 }
 const end = { program: '', three: [], rows: [], say: 'Done.' };
 
@@ -69,6 +69,23 @@ describe('one look for a set', () => {
     await one.send();
     await new Promise((done) => { setTimeout(done, 60); });
     expect(one.useView.getState()).toMatchObject({ show: 'stopped', trouble: SET_RUN_COPY.tooMuch }); expect(ask).toHaveBeenCalledTimes(4);
+  });
+
+  it('asks four desks at once, and near the most a set may cost no more than two', async () => {
+    let going = 0, most = 0, usd = 0;
+    const open: number[] = [], ask = vi.fn(async () => { going += 1; most = Math.max(most, going); await new Promise((done) => { setTimeout(done, 5); }); going -= 1; return { text: 'fine', usd }; }), one = job(ask, undefined, 'red handles', 'b', 'once');
+    held.once.mockImplementation(async (_job, hands: Pick<SetTools, 'ask'>, signal: AbortSignal) => {
+      const four = async (round: string): Promise<void> => { most = 0; await Promise.all(Array.from({ length: 4 }, (_, n) => hands.ask({ ...question(`${round} ${n.toString()}`), for: 'desk', model: 'large' }, signal))); open.push(most); };
+      await four('far from it');
+      usd = mostCentsFor(2, 'once') / 100 - 0.6;
+      await hands.ask({ ...question('one that costs much'), for: 'desk', model: 'large' }, signal);
+      usd = 0.01;
+      await four('near it');
+      return end;
+    });
+    await one.send();
+    expect(open).toEqual([4, 2]);
+    expect(one.useView.getState()).toMatchObject({ show: 'ended' });
   });
 
   it('waits for the person when Claude answers nothing more, and goes on after one question without an answer', async () => {

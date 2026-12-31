@@ -24,13 +24,13 @@ import { setRunStore } from './setRunStore';
 interface Desk { readonly job: SetRunJob | null; readonly canAsk: boolean; readonly isComing: boolean; /** How this set is asked, as its card says it. Null until it is known. What is chosen later counts for the next set. */ readonly way: AskWay | null }
 export const useSetRunDesk = create<Desk>(() => ({ job: null, canAsk: false, isComing: false, way: null }));
 
-const boxHere = async () => (await import('@/lib/automation/program/programBoxPort')).programBoxPort();
+const boxesHere = async () => (await import('@/lib/automation/program/programBoxPort')).programBoxPorts();
 /** Claude is connected, and only the engine is off: the card says so, and its Send turns it on. */
 const canTurnOn = async (): Promise<boolean> => await isEngineOff() && (await (await import('@/lib/automation/program/writeProgram')).programWriters(getPlatformHost().ai)).some(({ id }) => id === 'claude');
 const hasKeySaved = async (shell: PlatformAskWaySection): Promise<boolean> => { const state = await shell.state({}).catch(() => null); return state?.ok === true && state.value.hasKey; };
 /** Only where the Mac app has its box, and the engine a Claude to ask. */
 export async function lookWhatIsHere(): Promise<void> {
-  const byKey = await setByKey(), can = await boxHere() !== null && (byKey ? await hasKeySaved(byKey) : (await chainCan()).ask || await canTurnOn());
+  const byKey = await setByKey(), can = (await boxesHere()).length > 0 && (byKey ? await hasKeySaved(byKey) : (await chainCan()).ask || await canTurnOn());
   if (useSetRunDesk.getState().canAsk !== can) useSetRunDesk.setState({ canAsk: can });
 }
 
@@ -41,11 +41,11 @@ async function setByKey(): Promise<PlatformAskWaySection | null> {
 }
 async function tools(way: AskWay | null, mostUsd: number): Promise<SetTools> {
   const byKey = way === 'key' ? getPlatformHost().askWay : null;
-  const [box, { default: page }] = await Promise.all([boxHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]), { asks = FEWEST_ASKS } = await chainCan();
-  if (!box) throw new Error('This app has no box for programs.');
+  const [boxes, { default: page }] = await Promise.all([boxesHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]), { asks = FEWEST_ASKS } = await chainCan();
+  if (!boxes.length) throw new Error('This app has no box for programs.');
   if (byKey) {
     const ask = looksByKey(byKey, { wish: Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''), mostUsd, once: false, onSpent: () => undefined });
-    return { box, page, asks: KEY_ASKS, ask: async (one, signal) => {
+    return { boxes, page, asks: KEY_ASKS, ask: async (one, signal) => {
       try { return await ask(one, signal); } catch (error) {
         signal.throwIfAborted();
         // Without credit, connection or room under the limit no other question is answered either. The strongest model is never asked with a key: whoever wanted it goes on without.
@@ -54,7 +54,7 @@ async function tools(way: AskWay | null, mostUsd: number): Promise<SetTools> {
       }
     } };
   }
-  return { box, page, asks, ask: async (one, signal) => {
+  return { boxes, page, asks, ask: async (one, signal) => {
     try { return await engineAsk(one, signal); } catch (error) {
       signal.throwIfAborted();
       // An engine that is gone, a used-up plan or a missing sign-in answers no other question either: the engine tells that itself.

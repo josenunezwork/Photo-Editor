@@ -17,7 +17,7 @@ const DIGITS = ['69996', '26227', '69127', '61216', '99711', '78617', '68696', '
 const TIMES = 3, ADVANCE = 5 * TIMES, BAND = 5 * TIMES + 6, SIDE = 4 * ADVANCE + 10;
 
 /** Numbers of four by five dots; a font would need a canvas, and this works wherever the desk does. */
-function writeNumber(to: Pixels, value: number, left: number, top: number): void {
+export function writeNumber(to: Pixels, value: number, left: number, top: number): void {
   for (const [n, sign] of [...value.toString()].entries()) for (const [row, bits] of [...DIGITS[Number(sign)]!].entries()) for (let bit = 0; bit < 4; bit += 1) if (parseInt(bits, 16) >> (3 - bit) & 1) {
     for (let y = 0; y < TIMES; y += 1) for (let x = 0; x < TIMES; x += 1) { const px = left + n * ADVANCE + bit * TIMES + x, py = top + row * TIMES + y; if (px >= 0 && py >= 0 && px < to.width && py < to.height) to.data.set([255, 255, 255, 255], (py * to.width + px) * 4); }
   }

@@ -199,7 +199,14 @@ export function isPhotoBackdropRequest(spoken: string): boolean {
  * Whole sentences that mean one command and nothing else. They stand above the names of layers and above what the
  * learned reader makes of them.
  */
+/** The whole photo, named or not: a thing in it that is to turn is no work for a menu. */
+const WHOLE = '(?: (?:it|this|that|(?:the|this|my) (?:whole )?(?:photo|picture|image)))?', QUARTER = '(?:(?:by )?90 ?(?:°|degrees?)? )?';
 const SURE_ASK_PATTERNS: ReadonlyArray<readonly [RegExp, string]> = [
+  [new RegExp(`^(?:turn|rotate)${WHOLE} ${QUARTER}(?:(?:to the )?right|clockwise)$`, 'u'), 'editor.image.rotate-90-cw'],
+  [new RegExp(`^(?:turn|rotate)${WHOLE} ${QUARTER}(?:(?:to the )?left|counter-?clockwise|anti-?clockwise)$`, 'u'), 'editor.image.rotate-90-ccw'],
+  [new RegExp(`^(?:turn|rotate)${WHOLE} (?:upside down|(?:by )?180 ?(?:°|degrees?)?)$`, 'u'), 'editor.image.rotate-180'],
+  [new RegExp(`^(?:mirror${WHOLE}|(?:flip|mirror)${WHOLE} horizontally)$`, 'u'), 'editor.image.flip-horizontal'],
+  [new RegExp(`^(?:flip|mirror)${WHOLE} vertically$`, 'u'), 'editor.image.flip-vertical'],
   [/^crop(?: (?:it|this|that|(?:the|this|my) (?:photo|picture|image)))?$/u, 'tool:crop'],
   [/^(?:merge|flatten|combine) (?:all )?(?:(?:the|my|these|all) )*layers(?: together)?$/u, 'editor.image.flatten-image'],
   [/^make (?:(?:it|this|(?:the|this|my) (?:photo|picture|image)) )?(?:clear|clearer)$/u, 'editor.image.clarity'],

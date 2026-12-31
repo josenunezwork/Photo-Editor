@@ -12,4 +12,6 @@ export const PROGRAM_BOX_FAILURES = [
   'input',
   'cancelled', 'busy', 'unavailable',
 ] as const;
+/** Boxes side by side at most, each a process of its own for one program; how many a Mac has: `boxesAtOnce` (programBox.ts). */
+export const MOST_PROGRAM_BOXES = 4;
 export type ProgramBoxFailureCode = (typeof PROGRAM_BOX_FAILURES)[number];

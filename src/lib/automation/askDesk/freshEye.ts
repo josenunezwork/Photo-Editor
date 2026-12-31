@@ -32,10 +32,15 @@ export function piecesOf(finished: Pick<Finished, 'before' | 'now'>): Box[] {
 }
 const large = (part: Pixels, edge: number): Pixels => { const by = Math.min(MOST_TIMES, edge / Math.max(part.width, part.height)); return by <= 1 ? scaled(part, edge) : sized(part, { width: Math.max(1, Math.round(part.width * by)), height: Math.max(1, Math.round(part.height * by)) }); };
 
+/** From this share on it is said how much is as it was. */
+const TOLD_FROM = 0.3;
+function sameShare({ data }: Pixels, { data: now }: Pixels): number { let same = 0; for (let at = 0; at < data.length; at += 4) if (data[at] === now[at] && data[at + 1] === now[at + 1] && data[at + 2] === now[at + 2] && data[at + 3] === now[at + 3]) same += 1; return same / Math.max(1, data.length / 4); }
 export function eyeAsk(wish: string, finished: Finished): { readonly said: readonly Said[]; readonly read: (answer: string) => Doubt[] | null } {
   const { before, given, now } = finished, pieces = piecesOf(finished), words = (text: string): Said => ({ is: 'words', text }), shown = (pixels: Pixels): Said => ({ is: 'picture', pixels }), seen = onGreen(now), was = before ?? given, beside = before && before.width === now.width && before.height === now.height ? onGreen(before) : null;
+  // Beside a new color a ground looks darker or bluer than it is, and nobody has to believe their eyes there: it is counted.
+  const same = beside && before ? sameShare(before, now) : 0, counted = same >= TOLD_FROM ? [words(`Counted by a program: ${Math.floor(same * 100).toString()} % of all pixels are the given photo's own, to the last digit. What did not change cannot have become darker, bluer or softer, however it looks beside a new color.`)] : [];
   return {
-    said: [words(`The owner asked: ${JSON.stringify(wish)}`), ...(was ? [words(before ? 'The photo as given:' : 'All given photos, small, on one sheet:'), shown(scaled(onGreen(was), PHOTO))] : []), words('What came back, whole:'), shown(scaled(seen, WHOLE)), ...pieces.flatMap((box, n) => [...(beside ? [words(`Piece ${(n + 1).toString()}, the photo as it was given, to compare:`), shown(large(cut(beside, box), PIECE_BESIDE))] : []), words(`Piece ${(n + 1).toString()}, what came back:`), shown(large(cut(seen, box), beside ? PIECE_BESIDE : PIECE))])],
+    said: [words(`The owner asked: ${JSON.stringify(wish)}`), ...(was ? [words(before ? 'The photo as given:' : 'All given photos, small, on one sheet:'), shown(scaled(onGreen(was), PHOTO))] : []), words('What came back, whole:'), shown(scaled(seen, WHOLE)), ...counted, ...pieces.flatMap((box, n) => [...(beside ? [words(`Piece ${(n + 1).toString()}, the photo as it was given, to compare:`), shown(large(cut(beside, box), PIECE_BESIDE))] : []), words(`Piece ${(n + 1).toString()}, what came back:`), shown(large(cut(seen, box), beside ? PIECE_BESIDE : PIECE))])],
     read: (answer) => {
       try {
         const raw: unknown = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1));

@@ -9,12 +9,15 @@ import type { Thing } from '@/lib/automation/askRoad/contract';
 import { NotDrawnYet, runInPasses, type PassJob } from '@/lib/automation/askRoad/passes';
 import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptFacts, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import { findName } from '@/lib/automation/programBox/kit/folder';
+import { colorName } from '@/lib/automation/programBox/kit/pictures';
+import { isPicture } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxPlace, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { isRecord } from '@/lib/guards';
 
 import { ALL_FACTS, isFrom, outsideFacts, placeFacts, rimFacts, signFacts, Told, Ways, type Facts } from './facts';
+import { findThings, sheetOf } from './found';
 import { piecesOf } from './freshEye';
 import { BESIDE_EDGE, difference, LINE_TIMES, placeOf, RESULT_TIMES, ruled, timesOf, VIEW_EDGE } from './ruled';
 import { saidAtDesk } from './page';
@@ -30,6 +33,8 @@ export interface DeskJob extends Omit<PassJob, 'isLast' | 'run' | 'standsBy' | '
   readonly run: (program: string, tools: ProgramBoxTools, desk: DeskFiles) => Promise<ProgramBoxOutcome>;
   /** So many pictures go with one answer of the desk: what is over it would be gone before anybody saw it. */
   readonly mostShown?: number;
+  /** The finder, where it is on this Mac already; null when it is not, and nothing is fetched for it. */
+  readonly standsOut?: (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
   /** Which free facts are told; all, when it says nothing. */
   readonly facts?: Partial<Facts>;
 }
@@ -134,6 +139,21 @@ export class Desk {
   /** All that is kept, in one line. */
   list(): string { return [...this.pictures.keys(), ...this.values.keys(), ...this.others.keys()].map((name) => this.saysOf(name)).join(' · ') || 'nothing'; }
 
+  /** What stands in the one given photo, found before anybody is asked: numbered on one picture, and kept as `found1`, `found2`, … for `found[1]` (kit/found.ts). */
+  async find(): Promise<{ readonly shown: Shown; readonly words: string } | null> {
+    const [name, ...others] = this.job.files.filter(isPicture), photo = name !== undefined && !others.length ? await this.job.photo(name) : null;
+    if (!photo) return null;
+    const things = await findThings(photo, this.job.standsOut, this.job.signal).catch((error: unknown) => { if (this.job.signal.aborted) throw error; return []; });
+    if (!things.length) return null;
+    for (const [n, { cover }] of things.entries()) { const data = new Uint8ClampedArray(cover.length * 4); for (let p = 0; p < cover.length; p += 1) { data.fill(cover[p]!, p * 4, p * 4 + 3); data[p * 4 + 3] = 255; } this.pictures.set(`found${(n + 1).toString()}`, { pixels: { width: photo.width, height: photo.height, data }, facts: { left: 0, top: 0, isMask: true, of: name! }, isSeen: true }); }
+    return {
+      shown: { pixels: sheetOf(photo, things), shows: `What is found in ${name!} already, each with its number, all else veiled` },
+      words: things.map(({ box, color, isThin, partOf }, n) => `found[${(n + 1).toString()}]: ${partOf === null ? 'a thing by itself' : `${isThin ? 'a thin part that stands out' : 'a part'} of ${partOf.toString()}`}, ${colorName([1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)))} ${color}, inside ${boxText(box)}`).join('\n'),
+    };
+  }
+  /** What the last program made to be handed over. */
+  madeResults(): string[] { return this.lastMade.filter((name) => { const one = this.pictures.get(name); return one !== undefined && isResult(name, one); }); }
+
   async run(program: string): Promise<DeskReply> {
     const caught: ProgramBoxResult[] = [], from = Date.now(), since = (): string => `${((Date.now() - from) / 1000).toFixed(1)} s`;
     let isStandIn = false, isKilled = false, trouble = '', printed = '';
@@ -142,7 +162,8 @@ export class Desk {
     for (const name of this.job.memory.prints.keys()) if (isKeptName(name)) this.job.memory.prints.delete(name);
     const photo = (name: string): Promise<Pixels | null> => (isKeptName(name) ? Promise.resolve(this.pictures.get(plain(name.slice(KEPT.length)))?.pixels ?? null) : this.job.photo(name));
     try {
-      const outcome = await runInPasses(program, { ...this.job, ports: { ...this.job.ports, inOwnPixels: true }, photo, madeThing: (name, on) => this.thing(name, on), run: (text, tools) => {
+      // What it hands back, or what its last step made, is its `result`. On the same line, so that a mistake keeps its number.
+      const outcome = await runInPasses(`await handedBack(await (async () => {${program}\n})());`, { ...this.job, ports: { ...this.job.ports, inOwnPixels: true }, photo, madeThing: (name, on) => this.thing(name, on), run: (text, tools) => {
         caught.length = 0; isStandIn = false;
         return this.job.run(text, { ...tools, answer: async (question, signal) => { const given = await tools.answer(question, signal); if (typeof given.header.refused !== 'string' && typeof given.header.step !== 'string') isStandIn = true; return given; } }, this.files((one) => { caught.push(one); }));
       } });

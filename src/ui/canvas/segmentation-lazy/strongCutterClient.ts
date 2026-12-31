@@ -1,17 +1,21 @@
 /** The page's end of the stronger cut-out model: whether this device can run it and has it, its download on the person's press, and its one worker. */
 import { primeDeviceMemoryFromHost, readDeviceMemoryGb } from '@/lib/platform/deviceMemoryBudget';
 import { ObjectSegmentationPort, type ObjectSegmentationConnection, type ObjectSegmentationControl } from '@/lib/segmentation/objectSegmentationPort';
+import type { SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
 import { STRONG_MODEL_FILE, STRONG_RUNTIME_FILE } from '@/lib/segmentation/strongCutterModel';
 
 import { retireIdleWorker } from './objectSegmentationClient';
 import { LOCAL_MODEL_CACHE } from './objectSegmentationRuntime';
 
-export type ToStrongWorker = { readonly kind: 'fetch'; /** The finder of before comes along. */ readonly withSpare?: boolean } | { readonly kind: 'stop' };
+export type ToStrongWorker = { readonly kind: 'fetch'; /** The finder of before comes along. */ readonly withSpare?: boolean } | { readonly kind: 'stop' } | /** Started ahead of the first photo. */ { readonly kind: 'warm' };
 export type StrongFetched = 'here' | 'failed' | /** It came, and could not be kept. */ 'no-room';
 export type FromStrongWorker = { readonly progress: { readonly loaded: number; readonly total: number } } | { readonly fetched: StrongFetched } | { readonly busy: 1 | -1 } | { readonly broke: true };
 
 /** Its memory goes back this long after the last photo; a set asks again sooner. */
 const RESTS_MS = 15_000;
+/** While Ask is at work the next look comes after an answer or after the person's next words: it stays, where there is memory enough. At rest it holds a fraction of what a run takes. */
+const RESTS_IN_ASK_MS = 180_000, WARM_LEAST_GB = 16;
+let isAskOpen = false;
 
 let canRun: Promise<boolean> | null = null;
 /** Its runtime needs the graphics card and a WebAssembly that can wait (Chromium 137 and the Mac app). Elsewhere the finder of before stays. */
@@ -45,7 +49,7 @@ function end(one: Running): void {
 }
 function restSoon(one: Running): void {
   clearTimeout(one.rest);
-  if (one.jobs === 0 && one.failures.size === 0) one.rest = setTimeout(() => { end(one); }, RESTS_MS);
+  if (one.jobs === 0 && one.failures.size === 0) one.rest = setTimeout(() => { end(one); }, isAskOpen ? RESTS_IN_ASK_MS : RESTS_MS);
 }
 function start(): Running {
   if (running) return running;
@@ -65,12 +69,32 @@ export function connectStrong(onFailure: () => void): ObjectSegmentationConnecti
   return { port: port2, disconnect: () => { port2.close(); if (!one.failures.delete(id) || running !== one) return; one.worker.postMessage({ kind: 'detach', id } satisfies ObjectSegmentationControl); restSoon(one); } };
 }
 
+/** A wish over a photo was sent: the model starts now, while the first answer is written, and not at the first look. Nothing is fetched, and nothing waits for it. */
+export async function warmStrong(): Promise<void> {
+  if (!await isStrongHere()) return;
+  await primeDeviceMemoryFromHost();
+  if ((readDeviceMemoryGb() ?? 0) < WARM_LEAST_GB || isBroken) return;
+  isAskOpen = true;
+  retireIdleWorker();
+  const one = start();
+  clearTimeout(one.rest);
+  one.worker.postMessage({ kind: 'warm' } satisfies ToStrongWorker);
+}
+/** Ask was closed: its memory goes back as soon as after any other work. */
+export function restStrong(): void {
+  isAskOpen = false;
+  if (running) restSoon(running);
+}
+
 /** One photo. It throws where the model cannot do it, and the finder of before is asked. */
-export async function strongSegment(source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal: AbortSignal): ReturnType<ReturnType<ObjectSegmentationPort['model']>['segmentObject']> {
+export const strongSegment = (source: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, signal: AbortSignal): Promise<SalientObjectProbability> => throughPort((port) => port.model(signal).segmentObject(source), signal);
+/** The same for a photo already made small (`preprocessForSalientObject`). */
+export const strongPrepared = (input: Float32Array, signal: AbortSignal): Promise<SalientObjectProbability> => throughPort((port) => port.segmentPrepared(input, signal), signal);
+async function throughPort(ask: (port: ObjectSegmentationPort) => Promise<SalientObjectProbability>, signal: AbortSignal): Promise<SalientObjectProbability> {
   let port: ObjectSegmentationPort | null = null;
   const line = connectStrong(() => { port?.close(); });
   port = new ObjectSegmentationPort(line.port);
-  try { return await port.model(signal).segmentObject(source); } catch (error) { if (!signal.aborted) isBroken = true; throw error; } finally { line.disconnect(); }
+  try { return await ask(port); } catch (error) { if (!signal.aborted) isBroken = true; throw error; } finally { line.disconnect(); }
 }
 
 /** Call only in the person's press. What came whole stays, so a second press fetches only the rest. */

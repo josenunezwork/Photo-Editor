@@ -4,14 +4,14 @@
 // `parseRequest` on every renderer payload before acting; the renderer runs `parseResponse` on every
 // reply before using it. Both reject anything that is not exactly the documented shape: extra keys,
 // wrong types, unsafe paths, non-hex ids, NaN, negative or fractional counts, and over-cap sizes.
-// Errors cross the boundary as `{ ok: false, code }` and never carry a stack, path or payload text.
+// Errors cross the boundary as `{ ok: false, code }` (a used-up plan with a time) and never carry a stack, path or payload text.
 // No automation, agent or MCP tool may call `folders` or `engine.start/stop` (docs/adr/0255-draft-adr-one-platform-seam-for-a-desktop-shell.md).
 // `image` takes bytes only, never a path: the shell decodes them in its own private temp folder.
 // Wave 3 sections (keys, notify, models, files, memory, ai, photos, login) and which of their
 // channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
 
 import { isAskWay, isKeyModel, KEY_TROUBLES, type AskWay, type KeyModel, type KeyTrouble } from '@/lib/automation/askWay/askWay';
-import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from './programBoxFailures';
+import { MOST_PROGRAM_BOXES, PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from './programBoxFailures';
 
 export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
 export const DESKTOP_BRIDGE_GLOBAL = 'gimpshopDesktop' as const;
@@ -72,7 +72,7 @@ export const DESKTOP_ERROR_CODES = Object.freeze([
   'timeout',
 ] as const);
 export type DesktopErrorCode = (typeof DESKTOP_ERROR_CODES)[number];
-export interface DesktopError { readonly ok: false; readonly code: DesktopErrorCode }
+export interface DesktopError { readonly ok: false; readonly code: DesktopErrorCode; /** Only with `plan-used-up`: when the plan starts again, where Claude said so. */ readonly until?: number }
 export type DesktopReply<T> = { readonly ok: true; readonly value: T } | DesktopError;
 
 export const DESKTOP_ENGINE_STATES = Object.freeze([
@@ -832,9 +832,12 @@ const newAskState: Parse<{ readonly on: boolean; readonly isForced: boolean; rea
 const loginState: Parse<{ readonly openAtLogin: boolean }> = input => (
   hasExactKeys(input, ['openAtLogin']) && typeof input.openAtLogin === 'boolean' ? { openAtLogin: input.openAtLogin } : undefined
 );
-const boxFrame: Parse<{ readonly frame: Uint8Array }> = input => (
-  hasExactKeys(input, ['frame']) && isNonEmptyBytes(input.frame) ? { frame: input.frame } : undefined
+/** Which of the boxes; the first where nothing is said. */
+const isBoxNumber = (value: unknown): value is number | undefined => value === undefined || (Number.isInteger(value) && (value as number) >= 0 && (value as number) < MOST_PROGRAM_BOXES);
+const boxFrame: Parse<{ readonly frame: Uint8Array; readonly box?: number }> = input => (
+  hasExactKeys(input, ['frame'], ['box']) && isNonEmptyBytes(input.frame) && isBoxNumber(input.box) ? { frame: input.frame, ...(input.box === undefined ? {} : { box: input.box }) } : undefined
 );
+const boxEnd: Parse<{ readonly box?: number }> = input => (hasExactKeys(input, [], ['box']) && isBoxNumber(input.box) ? (input.box === undefined ? {} : { box: input.box }) : undefined);
 const boxAnswer: Parse<{ readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode }> = (input) => {
   if (!hasExactKeys(input, ['frame', 'failed'])) return undefined;
   if (input.failed === null) return isNonEmptyBytes(input.frame) ? { frame: input.frame, failed: null } : undefined;
@@ -1331,7 +1334,7 @@ export const DESKTOP_CHANNELS = Object.freeze({
   'programBox.known': { section: 'programBox', request: empty, response: newAskState },
   'programBox.start': { section: 'programBox', request: boxFrame, response: boxAnswer },
   'programBox.step': { section: 'programBox', request: boxFrame, response: boxAnswer },
-  'programBox.end': { section: 'programBox', request: empty, response: nothing },
+  'programBox.end': { section: 'programBox', request: boxEnd, response: nothing },
 } as const);
 
 export type DesktopChannelTable = typeof DESKTOP_CHANNELS;
@@ -1358,6 +1361,7 @@ export function parseRequest<C extends DesktopChannel>(channel: C, input: unknow
 export function parseResponse<C extends DesktopChannel>(channel: C, input: unknown): DesktopReply<DesktopResponse<C>> {
   if (!isDesktopChannel(channel)) return { ok: false, code: 'bad-reply' };
   try {
+    if (hasExactKeys(input, ['ok', 'code', 'until']) && input.ok === false && input.code === 'plan-used-up' && Number.isSafeInteger(input.until)) return { ok: false, code: input.code, until: input.until as number };
     if (hasExactKeys(input, ['ok', 'code']) && input.ok === false) {
       return isOneOf(DESKTOP_ERROR_CODES, input.code) ? { ok: false, code: input.code } : { ok: false, code: 'bad-reply' };
     }

@@ -70,7 +70,8 @@ it('refuses another format for a design with several pictures side by side, wher
 it('names a file that was cut short, and one whose colors cannot be changed here', async () => {
   const short = box([], (whole) => whole.subarray(0, whole.length - 40)), inks = box([], (whole) => { new DataView(whole.buffer, whole.byteOffset).setUint16(24, 4); return whole; });
   await short.layers('menu.psd').set({ Badge: true });
-  expect(short.folder.results[0]!.notes?.join(' ')).toContain('“menu.psd” was cut short');
+  const [made] = short.folder.results;
+  expect(made && 'notes' in made ? made.notes?.join(' ') : null).toContain('“menu.psd” was cut short');
   await expect(inks.layers('menu.psd').set({ Photo: 'soup.jpg' })).rejects.toThrow('“menu.psd” keeps its colors as CMYK, 8 bits each');
   await inks.layers('menu.psd').set({ Photo: null, Title: null });
   expect(inks.folder.results.map(({ name }) => name)).toEqual(['menu-new.psd']);

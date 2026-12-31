@@ -40,7 +40,8 @@ export function pulledLine({ data, height, width }: Photo, points: readonly At[]
   for (let n = 0; n < many; n += 1) for (let k = 0; k < wide; k += 1) {
     const x = Math.min(width - 1, Math.max(0, line[n]![0] - 0.5 + out[n]![0] * (k - half))), y = Math.min(height - 1, Math.max(0, line[n]![1] - 0.5 + out[n]![1] * (k - half))), x0 = Math.floor(x), y0 = Math.floor(y), x1 = Math.min(width - 1, x0 + 1), y1 = Math.min(height - 1, y0 + 1), fx = x - x0, fy = y - y0;
     const of = (c: number): number => (data[(y0 * width + x0) * 4 + c]! * (1 - fx) + data[(y0 * width + x1) * 4 + c]! * fx) * (1 - fy) + (data[(y1 * width + x0) * 4 + c]! * (1 - fx) + data[(y1 * width + x1) * 4 + c]! * fx) * fy, r = of(0), g = of(1), b = of(2);
-    tones.set([r * 0.3 + g * 0.59 + b * 0.11, (r - g) * 0.8, (b - g) * 0.8], n * row + k * 3);
+    const to = n * row + k * 3;
+    tones[to] = r * 0.3 + g * 0.59 + b * 0.11; tones[to + 1] = (r - g) * 0.8; tones[to + 2] = (b - g) * 0.8;
   }
   // Means of three along the line, so that one speck does not lead.
   const mean = Float32Array.from(tones, (tone, i) => (tone + tones[(i + row) % tones.length]! + tones[(i - row + tones.length) % tones.length]!) / 3), ways = 2 * off + 1, cost = new Float32Array(many * ways), steps = new Float32Array(ways);

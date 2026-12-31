@@ -28,10 +28,12 @@ function task(script: readonly Block[][], run: (text: string, desk: DeskFiles) =
     photo: () => Promise.resolve(flat(200, 90)), cutOut: vi.fn(), imagine: vi.fn(), agree: () => Promise.resolve(false),
     ports: { cutout: vi.fn(), ask: () => Promise.resolve({ text: good, usd: 0, ms: 1 }) },
     eyes: { compare: () => Promise.resolve([{ before: 0, given: null, known: '' }]), over: ({ one }) => Promise.resolve({ looked: { name: one.name, doubts: [], close: { places: [], isPair: false, ground: null } }, now: null }), gain: () => Promise.resolve(0) },
-    run: (text, _tools, desk) => { run(text, desk); return Promise.resolve({ results: [], answer: null, printed: '' }); },
+    run: (text, _tools, desk) => { run(bare(text), desk); return Promise.resolve({ results: [], answer: null, printed: '' }); },
     talk: ({ turns }) => { heard.push([...turns]); return Promise.resolve({ blocks: left.shift() ?? [], usd: price, ms: 1, isCut: false }); },
   } };
 }
+/** What the desk puts around a program, so that what it hands back is kept, taken off again. */
+const bare = (text: string): string => /^await handedBack\(await \(async \(\) => \{([^]*)\n\}\)\(\)\);$/u.exec(text)?.[1] ?? text;
 const wordsOf = (turn: Turn | undefined): string => (turn?.by === 'desk' ? [...turn.replies.flatMap(({ said }) => said), ...turn.said].map((one) => (one.is === 'words' ? one.text : '[picture]')).join('\n') : '');
 const done = { pictures: [{ kept: 'result', as: 'a.jpg' }], say: 'It is darker.' };
 
@@ -56,12 +58,36 @@ describe('the desk', () => {
     expect(wordsOf(heard[4]!.at(-1))).toContain('nothing a person sees was changed');
     expect(end.outcome.answer).toMatchObject({ did: 'ask', say: 'How dark?' });
   });
-  it('asks the large model only about what the small one lets pass, and sends back what that one finds', async () => {
-    const asked: string[] = [], wick = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"The wick is red"}]}', says = ['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}', '{"faults":[]}', wick, '{"faults":[]}', '{"faults":[]}'];
+  it('checks and hands over a result in the same step that made it, and sends it back with what was found', async () => {
+    const says = ['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}'], freshEye: DeskTask['freshEye'] = () => Promise.resolve({ text: says.shift() ?? '{"faults":[]}', usd: 0 });
+    let level = 150;
+    const { heard, task: one } = task([call('run', { program: 'x', done: 'It is darker.' }), call('run', { program: 'y', done: 'It is darker now.' })], (_text, desk) => { for (const result of picture('result', 1, flat(level -= 20, 40))) desk.onResult(result); });
+    const end = await takeDesk({ ...one, isCompared: false, freshEye });
+    expect(heard).toHaveLength(2);
+    expect(wordsOf(heard[1]!.at(-1))).toMatch(/Kept: result[^]*A rim/u);
+    expect(end.outcome.answer?.say).toBe('It is darker now.');
+    expect(end.outcome.results).toHaveLength(1);
+  });
+
+  it('does not hand over in one step what nobody could look at', async () => {
+    const { heard, task: one } = task([call('run', { program: 'x', done: 'Done.' }), call('finish', done)], (_text, desk) => { for (const result of picture('result', 1, flat(120, 40))) desk.onResult(result); });
+    await takeDesk({ ...one, freshEye: () => Promise.reject(new NoAnswer('nobody')) });
+    expect(wordsOf(heard[1]!.at(-1))).toContain('Look at it yourself');
+  });
+
+  it('puts changed lines into the program before, and says how long that is when they do not fit', async () => {
+    const ran: string[] = [], { heard, task: one } = task([call('run', { program: 'one\ntwo\nthree' }), call('run', { program: 'TWO', lines: [2, 2] }), call('run', { program: 'x', lines: [7, 9] }), call('finish', { pictures: [], say: 'No.' })], (text) => { ran.push(text); });
+    await takeDesk(one);
+    expect(ran).toEqual(['one\ntwo\nthree', 'one\nTWO\nthree']);
+    expect(wordsOf(heard[3]!.at(-1))).toContain('has 3 lines');
+  });
+
+  it('asks both models at once, and sends back what either finds', async () => {
+    const asked: string[] = [], wick = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"The wick is red"}]}', says = ['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}', '{"faults":[]}', '{"faults":[]}', wick, '{"faults":[]}', '{"faults":[]}'];
     let level = 150;
     const again = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], { heard, task: one } = task([...again, ...again, ...again], (_text, desk) => { for (const result of picture('result', 1, flat(level -= 20, 40))) desk.onResult(result); });
     const end = await takeDesk({ ...one, isCompared: false, freshEye: (_page, _said, size) => { asked.push(size); return Promise.resolve({ text: says.shift()!, usd: 0 }); } });
-    expect(asked).toEqual(['small', 'small', 'large', 'small', 'large']);
+    expect(asked).toEqual(['small', 'large', 'small', 'large', 'small', 'large']);
     expect(wordsOf(heard[2]!.at(-1))).toContain('A rim');
     expect(wordsOf(heard[4]!.at(-1))).toContain('The wick is red');
     // Looked at and clean is another thing than not looked at.
@@ -151,7 +177,7 @@ describe('the desk', () => {
     expect(end.looks).toMatchObject([{ doubts: [] }]);
   });
   const show = call('run', { program: 'x', look: [{ of: 'result' }] }), clean = '{"faults":[]}', rim = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}';
-  const eye = (...says: string[]): DeskTask['freshEye'] => () => Promise.resolve({ text: says.shift() ?? clean, usd: 0 });
+  const eye = (...says: string[]): DeskTask['freshEye'] => (_page, _said, size) => Promise.resolve({ text: (size === 'small' ? says.shift() : undefined) ?? clean, usd: 0 });
   it('asks once more after an answer that did not come, and gives the best state when none comes again', async () => {
     const { heard, task: one } = task([show, call('finish', done)], kept('result', 120)), { talk } = one, fails = [2], broken = (): Error => Object.assign(new NoAnswer('The line broke.'), { isPassing: true });
     let count = 0;

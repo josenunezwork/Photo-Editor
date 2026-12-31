@@ -70,8 +70,8 @@ export function forAllTool(names: readonly string[], run: (program: string, name
         const { program } = next;
         given = program;
         if (typeof note === 'string' && note.trim()) noted = note.trim();
-        const made: OneMade[] = [];
-        for (const one of names) made.push(await run(program, one));
+        // Each waits for looks and cuts of its own while the box takes the other.
+        const made = await Promise.all(names.map((one) => run(program, one)));
         for (const [n, one] of made.entries()) if (one.picture) desk.lay(resultOf(names[n]!), one.picture);
         const words = made.map((one, n) => wordsOf(names[n]!, one)).join('\n\n'), isWhole = made.every(({ picture }) => picture !== null);
         if (isWhole) { last = { program, note: noted }; onRuns(last); }

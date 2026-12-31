@@ -14,6 +14,7 @@ import {
 } from '@/lib/automation/provider/desktopCliProviderTurn';
 import { isByKey, KEY_WRITER, KEY_WRITER_ONCE, keyInsteadOfCommand, type KeyPurse } from '@/lib/automation/askWay/askByKey';
 import { KEY_TROUBLE_COPY, wayOf, wishPrice, type KeyTrouble } from '@/lib/automation/askWay/askWay';
+import { KEY_GOES_ON, usedUpWords } from '@/lib/automation/askWay/usedUp';
 import { getPlatformHost, type PlatformAiSection, type PlatformAskWaySection } from '@/lib/platform/host/platformHost';
 
 import { isLookWorth } from './lookWorth';
@@ -35,7 +36,7 @@ export const priceOfPress = (writer: DesktopCliSourceV1, look: WriterGear['look'
 
 export type WriterTrouble = 'consent' | 'too-long' | 'timeout' | 'offline' | 'cancelled' | 'no-program' | 'not-kept' | 'changed' | 'plan-used-up' | 'failed';
 export class WriterError extends Error {
-  constructor(readonly code: WriterTrouble, /** For the person, where the code alone does not say it. */ readonly says?: string) { super(`program-writer:${code}`); this.name = 'WriterError'; }
+  constructor(readonly code: WriterTrouble, /** For the person, where the code alone does not say it. */ readonly says?: string, /** With `plan-used-up`: when it starts again. */ readonly until?: number) { super(`program-writer:${code}`); this.name = 'WriterError'; }
 }
 
 const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -87,7 +88,7 @@ export const askConnected = (own: PlatformAiSection | null, consent: WriterConse
     if (isAway && !reply.ok) throw new WriterError('offline');
     if (!reply.ok) {
       const trouble = why as KeyTrouble | null, code = trouble ?? reply.code;
-      throw new WriterError(code === 'timeout' || code === 'cancelled' || code === 'offline' || code === 'plan-used-up' ? code : 'failed', trouble ? KEY_TROUBLE_COPY[trouble] : undefined);
+      throw new WriterError(code === 'timeout' || code === 'cancelled' || code === 'offline' || code === 'plan-used-up' ? code : 'failed', trouble ? KEY_TROUBLE_COPY[trouble] : reply.until ? `${usedUpWords(reply.until)} ${KEY_GOES_ON}` : undefined, reply.until);
     }
     return reply.value.text;
   } finally { clearTimeout(away); signal.removeEventListener('abort', cancel); deafen?.(); }

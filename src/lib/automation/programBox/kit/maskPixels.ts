@@ -72,7 +72,9 @@ export const shrunk = (cover: Cover, size: Size, by: number): Cover => inverse(g
 
 /** Only the pixels whose nearest solid one `isKept`; soft ones go with it. */
 function keeping(cover: Cover, size: Size, isKept: (p: number) => boolean): Cover {
-  const near = nearestSet(bodyOf(cover), size), out = new Uint8Array(cover.length);
+  const out = new Uint8Array(cover.length);
+  if (!cover.some((one) => one > 0 && one < HALF)) { for (let p = 0; p < out.length; p += 1) if (cover[p] && isKept(p)) out[p] = cover[p]!; return out; }
+  const near = nearestSet(bodyOf(cover), size);
   for (let p = 0; p < out.length; p += 1) if (cover[p] && near.dx[p] !== NONE && isKept(p + near.dy[p]! * size.width + near.dx[p]!)) out[p] = cover[p]!;
   return out;
 }
@@ -90,9 +92,10 @@ export function hangingTogether(cover: Cover, { height, width }: Size, [x, y]: r
 }
 /** What is thinner than `px` goes; a corner is not thin, though no round fits into it. */
 export function withoutThin(cover: Cover, size: Size, px: number): Cover {
-  const { height, width } = size, body = bodyOf(cover), half = px / 2, clear = nearestSet(body.map((is) => 1 - is), size, half + 2), core = new Uint8Array(body.length);
+  const { height, width } = size, body = bodyOf(cover), half = px / 2, bare = body.map((is) => 1 - is), clear = nearestSet(bare, size, half + 2, apartFrom(bare, size, Math.ceil(half) + 5)), core = new Uint8Array(body.length);
   for (let p = 0; p < core.length; p += 1) if (body[p]) core[p] = clear.far(p) > (half + 0.5) ** 2 ? 1 : 0;
-  const near = nearestSet(core, size), off = new Uint8Array(body.length), least = (half + 1) ** 2;
+  // What lies farther from the core than `px` is far enough, however far.
+  const near = nearestSet(core, size, px + 1, apartFrom(core, size, Math.ceil(px) + 4)), off = new Uint8Array(body.length), least = (half + 1) ** 2;
   for (let p = 0; p < off.length; p += 1) if (body[p] && near.far(p) > least) off[p] = 1;
   const { components, labels } = labelComponents(off, width, height, 8), out = new Uint8Array(components.length + 1);
   for (let p = 0; p < off.length; p += 1) if (off[p] && near.far(p) > px * px) out[labels[p]!] = 1;
@@ -111,18 +114,41 @@ export function holesFilled(cover: Cover, size: Size, most: number): Cover {
 }
 const RIM = 3;
 
-/** 1 where nothing that is set lies within `by` pixels across or down. */
+const ONES = 0x01010101;
+/** 1 where nothing that is set lies within `by` pixels across or down. `is` holds 0 and 1. */
 export function apartFrom(is: Uint8Array, { height, width }: Size, by: number): Uint8Array {
-  const near = new Uint8Array(is.length), out = new Uint8Array(is.length).fill(1);
-  // The last one that was set, read `by` pixels late: so both ways count at once. The same for the rows in each column.
-  for (let y = 0; y < height; y += 1) for (let row = y * width, x = 0, was = -by * 2 - 2; x < width + by; x += 1) { if (x < width && is[row + x]) was = x; if (x >= by && was >= x - by * 2) near[row + x - by] = 1; }
-  const last = new Int32Array(width).fill(-by * 2 - 2);
-  for (let v = 0; v < height + by; v += 1) {
-    if (v < height) for (let x = 0, q = v * width; x < width; x += 1, q += 1) if (near[q]) last[x] = v;
-    const y = v - by;
-    if (y >= 0) for (let x = 0, p = y * width; x < width; x += 1, p += 1) if (last[x]! >= y - by) out[p] = 0;
+  // Rows begin at every fourth byte, so that four pixels are looked at in one.
+  const fours = Math.ceil(width / 4), row = fours * 4, near = new Uint8Array(row * height), from = is.byteOffset % 4 ? is.slice() : is, some = new Uint32Array(from.buffer, from.byteOffset, from.length >> 2);
+  for (let y = 0; y < height; y += 1) {
+    const start = y * width, end = start + width, to = y * row - start;
+    for (let p = start, done = start; p < end;) {
+      if (!from[p]) { p += p % 4 === 0 && some[p >> 2] === 0 ? 4 : 1; continue; }
+      const first = p;
+      while (p < end && from[p]) p += p % 4 === 0 && some[p >> 2] === ONES ? 4 : 1;
+      p = Math.min(p, end);
+      const last = Math.min(end, p + by);
+      near.fill(1, Math.max(done, first - by) + to, last + to);
+      done = last;
+    }
   }
-  return out;
+  // For each stretch of rows as long as the window: what lies from each of them to its end, and then from its end on. Both together are the window.
+  const all = new Uint32Array(near.buffer), many = by * 2 + 1, toEnd = new Uint32Array(many * fours), onward = new Uint32Array(fours), padded = new Uint8Array(row * height), out = new Uint32Array(padded.buffer);
+  for (let start = 0; start < height; start += many) {
+    for (let n = many - 1; n >= 0; n -= 1) {
+      const y = start + n - by, to = n * fours, isThere = y >= 0 && y < height;
+      for (let x = 0; x < fours; x += 1) toEnd[to + x] = (n < many - 1 ? toEnd[to + fours + x]! : 0) | (isThere ? all[y * fours + x]! : 0);
+    }
+    onward.fill(0);
+    for (let y = start; y < Math.min(height, start + many); y += 1) {
+      const next = y + by;
+      if (y > start && next < height) for (let x = 0; x < fours; x += 1) onward[x] = onward[x]! | all[next * fours + x]!;
+      for (let x = 0, to = y * fours, end = (y - start) * fours; x < fours; x += 1) out[to + x] = (toEnd[end + x]! | onward[x]!) ^ ONES;
+    }
+  }
+  if (row === width) return padded;
+  const made = new Uint8Array(is.length);
+  for (let y = 0; y < height; y += 1) made.set(padded.subarray(y * row, y * row + width), y * width);
+  return made;
 }
 
 /** Two passes of a mean, so that no corner of its square shows. */

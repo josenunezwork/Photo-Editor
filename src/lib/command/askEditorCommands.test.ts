@@ -27,6 +27,12 @@ for (const preset of CROP_PRESETS.filter(preset => preset.value !== 'free')) {
 const id = (title: string) => commands.find(command => command.title === title)!.id;
 
 describe('Ask editor command offers', () => {
+  it('turns and mirrors the whole photo without asking a model, and leaves every other sentence alone', () => {
+    const sure = (words: string): readonly string[] => sureCommands(commands, words).map(command => command.id);
+    expect(['Turn left.', 'please rotate the photo to the right', 'rotate 90 degrees clockwise', 'turn it upside down', 'mirror my photo', 'flip it vertically'].map(sure)).toEqual([['editor.image.rotate-90-ccw'], ['editor.image.rotate-90-cw'], ['editor.image.rotate-90-cw'], ['editor.image.rotate-180'], ['editor.image.flip-horizontal'], ['editor.image.flip-vertical']]);
+    for (const words of ['turn the mug to the left', 'turn left and make it brighter', 'rotate 45 degrees', 'rotate 90 degrees', 'flip it', 'mirror the logo', 'turn it right side up and crop']) expect(sure(words), words).toEqual([]);
+  });
+
   it('never offers a switch that would do the opposite', () => {
     const rulers = commands.find(command => command.id === 'editor.view.toggle-rulers')!;
     const reads = (title: string, words: string) => askEditorCommands([{ ...rulers, title, enabled: true }], words, true).map(command => [command.title, command.enabled]);

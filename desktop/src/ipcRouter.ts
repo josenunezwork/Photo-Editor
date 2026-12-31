@@ -74,7 +74,7 @@ export interface DesktopSectionModule {
 /** A handler throws this (or any object with a contract `desktopCode`) to answer a coded error. */
 export class DesktopSectionError extends Error {
   readonly desktopCode: DesktopErrorCode;
-  constructor(code: DesktopErrorCode) {
+  constructor(code: DesktopErrorCode, readonly until?: number) {
     super(code);
     this.desktopCode = code;
   }
@@ -217,7 +217,7 @@ export interface RouterOptions {
 
 export type Route = (channel: unknown, event: InvokeEventLike, payload: unknown) => Promise<unknown>;
 
-const fail = (code: DesktopErrorCode): DesktopError => ({ ok: false, code });
+const fail = (code: DesktopErrorCode, until?: unknown): DesktopError => ({ ok: false, code, ...(code === 'plan-used-up' && Number.isSafeInteger(until) ? { until: until as number } : {}) });
 
 export function createRoute(options: RouterOptions): Route {
   return async (channel, event, payload) => {
@@ -238,7 +238,7 @@ export function createRoute(options: RouterOptions): Route {
     try {
       value = await handler(request.value as never);
     } catch (error) {
-      return fail(codeOf(error));
+      return fail(codeOf(error), (error as { until?: unknown } | null)?.until);
     }
     // Main checks its own reply too, so a section bug never ships an off-contract shape.
     const reply = { ok: true, value };

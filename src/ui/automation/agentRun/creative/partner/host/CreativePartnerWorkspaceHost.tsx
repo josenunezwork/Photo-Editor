@@ -2462,7 +2462,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       // A selection changes nothing of the photo, and Clean Up a Page shows its result first, so both happen on Send.
       const inPlace = currentDocumentId && !projectScopeId && !generalImageOpen ? readInPlaceWish(input.text) : null;
       if (inPlace && !(view?.currentDraft && view.publication !== 'committed') && !(inPlace.kind === 'select' && namesALayer(inPlace.noun))) {
-        const answer = recordSetSubmission(input.text); void carryOutInPlace(inPlace, actions, line => answer(line, false));
+        const answer = recordSetSubmission(input.text); void carryOutInPlace(inPlace, actions, (line, isChanged = false) => answer(line, isChanged, undefined, undefined, isChanged));
         return { code: 'accepted' as const };
       }
     }

@@ -32,6 +32,9 @@ const STALLED_MS = 1_000;
 /** The time that many files have saved up is no time to stand still in: since its last new file a program has this many times `seconds` at most. */
 const MOST_AT_ONE_FILE = 4;
 
+/** How long the page for the next program waits for it: the model thinks about that long between two programs. */
+export const NEXT_PAGE_MS = 120_000;
+
 export class ProgramBox {
   private page: BoxPage | null = null;
   private waiting: ((answer: BoxAnswer | 'mounted') => void) | null = null;
@@ -48,6 +51,8 @@ export class ProgramBox {
   private lookedAt = 0;
   private busy = false;
   private run = 0;
+  /** A page with our tools in it that no program has seen. */
+  private next: { readonly take: () => BoxPage | null; readonly drop: () => void } | null = null;
   /** The most the process held during the last program, for measuring. */
   peakBytes = 0;
 
@@ -67,12 +72,14 @@ export class ProgramBox {
       if (this.page) this.stop('cancelled');
       const open = async (): Promise<BoxPage> => { const mine = await this.deps.openPage(message => { if (this.run === run || this.page === mine) this.hear(message); }, () => { if (this.page === mine) this.stop('crashed'); }); return mine; };
       // On a very busy Mac a page may not open in its ten seconds. Nothing has run yet, so one more is opened, new from the ground up and with all its walls.
-      const page = await open().catch((error: unknown) => { if (this.run !== run) throw error; return open(); });
+      const ready = this.next?.take() ?? null, page = ready ?? await open().catch((error: unknown) => { if (this.run !== run) throw error; return open(); });
       if (this.run !== run) { page.kill(); return { frame: null, failed: 'cancelled' }; }
       this.page = page;
       this.startWatch(page);
-      const mounted = await this.wait({ mount: this.deps.workerSource() });
-      if (mounted !== 'mounted') return mounted;
+      if (!ready) {
+        const mounted = await this.wait({ mount: this.deps.workerSource() });
+        if (mounted !== 'mounted') return mounted;
+      }
       return await this.exchange(frame);
     } catch {
       // The page that is there now belongs to a later run.
@@ -94,8 +101,28 @@ export class ProgramBox {
     try { return await this.exchange(frame); } finally { if (this.run === run) this.busy = false; }
   }
 
+  /** Opens the page for the next program, so that it need not wait for one. Each page is still for one program only; one that nobody comes for is closed. */
+  getReady(): void {
+    if (this.busy || this.page || this.next) return;
+    let page: BoxPage | null = null, isMounted = false, isDropped = false;
+    const forget = (): void => { clearTimeout(timer); if (this.next === next) this.next = null; };
+    const drop = (): void => { forget(); isDropped = true; page?.kill(); };
+    const next = { drop, take: () => { if (!isMounted) { drop(); return null; } forget(); return page; } };
+    const timer = setTimeout(drop, NEXT_PAGE_MS);
+    this.next = next;
+    this.deps.openPage((message) => {
+      if (page && this.page === page) this.hear(message);
+      else if (message.mounted) isMounted = true;
+      else if (message.broken) drop();
+    }, () => { if (page && this.page === page) this.stop('crashed'); else drop(); }).then((opened) => {
+      page = opened;
+      if (isDropped) opened.kill(); else opened.post({ mount: this.deps.workerSource() });
+    }).catch(drop);
+  }
+
   /** The person cancelled, the program is done, or the app page is gone. */
   end(): void {
+    this.next?.drop();
     this.run += 1;
     this.busy = false;
     this.stop('cancelled');

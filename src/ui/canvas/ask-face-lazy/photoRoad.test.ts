@@ -51,7 +51,9 @@ const HAND = "const photo = await readPicture('a.jpg'); const done = await imagi
 const fine = { see: 'x', ok: true }, eyes = (bad: boolean) => vi.fn((one: ModelAsk) => Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify(one.page === WALK_PAGE ? { asked: [fine], stands: [], whole: [fine], first: fine } : { close: Array.from({ length: Number(/(\d+) close-up/u.exec(one.words)?.[1] ?? 0) }, () => (bad ? { see: 'a finger is left', ok: false } : fine)) }) }));
 const paint = vi.fn(() => Promise.resolve({ usd: 0.06 })), file = (name: string): File => new File(['x'], name);
 const events: AskFaceEvent[] = [], send = (event: AskFaceEvent): void => { events.push(event); };
-const of = <K extends AskFaceEvent['kind']>(kind: K): Extract<AskFaceEvent, { kind: K }>[] => events.filter((one): one is Extract<AskFaceEvent, { kind: K }> => one.kind === kind);
+const of = <K extends AskFaceEvent['kind']>(kind: K): Extract<AskFaceEvent, { kind: K }>[] => events.filter((one): one is Extract<AskFaceEvent, { kind: K }> => one.kind === kind && !(one.kind === 'did' && (one.isEarly || one.lines.length === 0)));
+/** What lay there while somebody still looked at it; null where it was taken away again. */
+const early = (): (readonly string[] | null)[] => events.flatMap((one) => (one.kind !== 'did' ? [] : one.isEarly ? [one.lines] : one.lines.length === 0 ? [null] : []));
 const until = (kind: AskFaceEvent['kind'], count = 1): Promise<void> => vi.waitFor(() => { expect(of(kind).length).toBeGreaterThanOrEqual(count); }, { timeout: 4000 });
 let work: AskRoadRun | null = null;
 /** From the words to the plan, over files or, without any, over the open photo. */
@@ -208,7 +210,37 @@ it('Stop while somebody looks gives the drawing that is paid, and says that nobo
   expect(work!.holds()).toBe(true);
   work!.stop();
   await until('done');
-  expect([of('did')[0]!.keeps, of('did')[0]!.lines[0], of('did')[0]!.doubts!.map(({ why }) => why).join(' ')]).toEqual([['a.jpg'], 'It ended early. This is what it had made so far.', expect.stringContaining('Nobody could look')]);
+  expect([of('did')[0]!.keeps, of('did')[0]!.lines[0], of('did')[0]!.doubts!.map(({ why }) => why).join(' ')]).toEqual([['a.jpg'], 'You stopped the check. Please look yourself.', expect.stringContaining('Nobody could look')]);
+});
+
+/** Somebody looks until `goOn`. */
+const slowLook = (hasFault = false): { goOn: () => void } => {
+  const held = { goOn: (): void => undefined }, waits = new Promise<void>((done) => { held.goOn = done; }), looks = eyes(hasFault);
+  fake.eyes = async (one: ModelAsk) => { await waits; return looks(one); };
+  return held;
+};
+it('a result lies there before anybody has looked, and the look that finds nothing leaves the very same one', async () => {
+  const look = slowLook();
+  await begun(null);
+  await until('plans');
+  work!.agree(0.5);
+  await vi.waitFor(() => { expect(early()[0]?.[0]).toBe('The hand is gone.'); });
+  expect([of('done').length, fake.drafts.length]).toEqual([0, 1]);
+  look.goOn();
+  await until('done');
+  expect([of('done')[0]!.how, fake.drafts.length, early().length, await work!.keep([], () => undefined)]).toEqual(['finished', 1, 1, null]);
+});
+
+it('Keep while somebody still looks keeps what is seen, once, and nobody is asked any more', async () => {
+  const look = slowLook(true);
+  await begun(null);
+  await until('plans');
+  work!.agree(0.5);
+  await vi.waitFor(() => { expect(early().length).toBe(1); });
+  expect([await work!.keep([], () => undefined), of('done').map(({ how }) => how)]).toEqual([null, ['finished']]);
+  look.goOn();
+  await new Promise((done) => { setTimeout(done, 50); });
+  expect([of('done').length, fake.drafts.length, early().length]).toEqual([1, 1, 1]);
 });
 
 it('Back at the price of a second sentence shows the first result again', async () => {
@@ -386,6 +418,17 @@ it('of many files, too, what is said of photos is looked at again: the card says
   } finally { for (const name of nine) delete photos[name]; }
 });
 
+it('looks at many files side by side, as many at once as whoever looks takes', async () => {
+  const many = Array.from({ length: 20 }, (_, at) => `${at.toString()}.jpg`), at = async (asks: number): Promise<number> => {
+    let now = 0, most = 0;
+    Object.assign(fake, { can: { ask: true, paint: true, say: '', asks }, says: ["answer({say: 'A flame burns in 1.jpg.', value: ['1.jpg']});"], eyes: async ({ words }: ModelAsk) => { now += 1; most = Math.max(most, now); await new Promise((go) => { setTimeout(go, 20); }); now -= 1; return { usd: 0, ms: 1, text: JSON.stringify({ photos: Array.from({ length: (words.match(/^\d+\. /gmu) ?? []).length }, () => ({ see: 'No flame.', right: 'not named', ok: true })) }) }; } });
+    events.length = 0; await begun(many.map(file)); await until('done');
+    return most;
+  };
+  for (const name of many) photos[name] = photos['a.jpg']!;
+  try { expect([await at(2), await at(3)]).toEqual([2, 3]); } finally { for (const name of many) delete photos[name]; }
+});
+
 it('of very many files says before and after Do All that only the first three were looked at', async () => {
   const many = Array.from({ length: 403 }, (_, at) => `${at.toString()}.jpg`);
   for (const name of many) photos[name] = photos['b.jpg']!;
@@ -463,6 +506,7 @@ it('shows nothing of a filling in which somebody who looked found a fault: the p
   Object.assign(fake, { says: [fill, fill, fill], eyes: eyes(true) });
   await begun([file('a.jpg')]);
   await until('done');
+  expect(early().at(-1)).toBe(null);
   expect([of('did').length, of('done')[0]!.words]).toEqual([0, expect.stringContaining('It could not be taken away cleanly, so your photo is as it was. a finger is left.')]);
 });
 
