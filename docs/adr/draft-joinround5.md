@@ -38,5 +38,5 @@ The lead decided that the new Ask, which itself stays off by default, writes a w
 - **What goes out more than before:** where one photo is given, this Mac looks for what stands in it after the press on Ask. The small picture then goes to the same writer a second time, with a number on each thing, and a line for each: number, place, color. The card and the first text that is shown before say so. The masks stay on this Mac: the box reads them as files that only it knows (`askRoad/foundFirst.ts`).
 - **No new offer:** where the cut-out model is not on the Mac, nothing is numbered, for the photo's own edges are not sure enough. A cut-out offers the model as before. At the desk it is offered before the work, as before.
 - **Not in lines:** wishes about lists or layered files alone, and those about more than eight photos. They never went over the photo road.
-- **Off in the app until one word is said.** With lines on, the cut-out model on this Mac runs before the writer is asked. A consent test counts that as the first thing asked, and such a test is
-  not changed without the lead.
+- **On since 30 December, 19:45, by the lead's word;** the new Ask itself stays off by default. With lines on, the cut-out model on this Mac runs before the writer is asked. The consent test
+  (`newAskSent.test.tsx`) allows this one name, for the model runs on this Mac, only after the press on Ask, and nothing leaves by it. The same test now also holds that it never runs before that press.
