@@ -485,14 +485,14 @@ function emboss(picture: Picture, how?: Pressed): Picture {
 const BURNT = [0.32, 0.2, 0.12] as const, SCORCHED = 0.5, SPREADS = 0.04;
 interface Burnt { readonly mask?: unknown; readonly depth?: number; readonly edge?: number }
 /** The picture with a mask burnt or engraved into its surface: darker and browner inside by `depth` from 0 to 1, scorched around it as far as `edge` from 0 to 1 says, and with the grain of the surface kept. */
-function burn(picture: Picture, given: unknown, how?: Omit<Burnt, 'mask'>): Picture {
-  const isAllInOne = how === undefined && typeof given === 'object' && given !== null && !(given instanceof Mask) && 'mask' in given;
-  const { depth = 0.6, edge = 0.3, mask }: Burnt = isAllInOne ? optionsIn(given as Burnt, 'burn(picture, {mask, depth, edge})') : { ...optionsIn(how, 'burn(picture, mask, {depth, edge})'), mask: given }, of = checkedPicture(picture), { data, height, left, top, width } = of;
-  if (mask === undefined || mask === null) throw new Error('burn(picture, mask) needs the mask of what is burnt in: a mask of this picture, a box, an outline, or a grid of numbers as large as the picture.');
-  if (mask instanceof Mask && (mask.width !== width || mask.height !== height)) throw new Error(`This mask is ${mask.width.toString()} by ${mask.height.toString()} and the picture ${width.toString()} by ${height.toString()}: a mask belongs to the picture it was made of.`);
+function burn(picture: Picture, mask: unknown, how?: Omit<Burnt, 'mask'>): Picture {
+  const isAllInOne = how === undefined && typeof mask === 'object' && mask !== null && !(mask instanceof Mask) && 'mask' in mask;
+  const { depth = 0.6, edge = 0.3, mask: mark }: Burnt = isAllInOne ? optionsIn(mask as Burnt, 'burn(picture, {mask, depth, edge})') : { ...optionsIn(how, 'burn(picture, mask, {depth, edge})'), mask }, of = checkedPicture(picture), { data, height, left, top, width } = of;
+  if (mark === undefined || mark === null) throw new Error('burn(picture, mask) needs the mask of what is burnt in: a mask of this picture, a box, an outline, or a grid of numbers as large as the picture.');
+  if (mark instanceof Mask && (mark.width !== width || mark.height !== height)) throw new Error(`This mask is ${mark.width.toString()} by ${mark.height.toString()} and the picture ${width.toString()} by ${height.toString()}: a mask belongs to the picture it was made of.`);
   inRange(depth, 0, 1, 'burn(picture, mask, {depth})', '0.6 is a clear brand, 1 is charred.');
   inRange(edge, 0, 1, 'burn(picture, mask, {edge})', '0 is a clean cut, 1 scorches far around it.');
-  const found = maskOf(of, mask), cover = found.data, box = found.box, out = data.slice();
+  const found = maskOf(of, mark), cover = found.data, box = found.box, out = data.slice();
   if (!box.right) throw new Error('This mask is empty, so there is nothing to burn in.');
   const soft = edge * SPREADS * Math.max(box.right - box.left, box.bottom - box.top), reach = Math.round(reachFor(soft, 3)), room = reach * 3 + 1;
   const x0 = Math.max(0, box.left - room), y0 = Math.max(0, box.top - room), wide = Math.min(width, box.right + room) - x0, high = Math.min(height, box.bottom + room) - y0;
