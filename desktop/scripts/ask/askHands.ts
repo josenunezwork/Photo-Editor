@@ -8,7 +8,7 @@ import type { KeptFiles } from '@/lib/automation/askRoad/foundFirst';
 import type { PassJob } from '@/lib/automation/askRoad/passes';
 import type { AskWay } from '@/lib/automation/askWay/askWay';
 import type { Look } from '@/lib/automation/program/programLook';
-import type { Front, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import type { BoxStart, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
 import type { Asker } from './askAskers';
@@ -31,11 +31,16 @@ export interface Terminal { ask(question: string): Promise<string> }
 export interface BoxJob { readonly given: Given; readonly photos: ReadonlyMap<string, Pixels>; readonly signal: AbortSignal }
 /** Files that only the box reads, besides the given ones; `onResult` hears each result as it leaves the box, which is how a kept shelf takes in what a program keeps. */
 export type KeptIn = KeptFiles & { readonly onResult?: (result: ProgramBoxResult) => void };
+/** All of these as one; where two have a file of one name, the later one's is read. */
+export function besides(...all: readonly (KeptIn | null | undefined)[]): KeptIn {
+  const some = all.flatMap((one) => one ?? []).reverse();
+  return { names: [...new Set(some.flatMap(({ names }) => names))], read: (name) => { for (const one of some) { const held = one.read(name); if (held) return held; } return null; }, onResult: (result) => { for (const one of some) one.onResult?.(result); } };
+}
 export type Jpeg = (picture: Pixels) => Promise<Uint8Array<ArrayBuffer>>;
 /** The closed box of this command: the one place where it starts a program. */
 export interface AskBox {
-  /** `front`: the one of the guide that the program was written from; without a word the box takes it for 3. */
-  run(program: string, job: BoxJob, tools?: ProgramBoxTools, kept?: KeptIn, front?: Front): Promise<ProgramBoxOutcome>;
+  /** `start`: the front that the program is written in, `desk: false` where a shelf lies among its files, and whether a kept recipe runs. Without a word the box takes it for front 3. */
+  run(program: string, job: BoxJob, tools?: ProgramBoxTools, kept?: KeptIn, start?: BoxStart): Promise<ProgramBoxOutcome>;
   /** The photos as their writer sees them, each a picture of its own. */
   see(job: BoxJob, jpeg: Jpeg): Promise<Look>;
   glance(job: BoxJob, jpeg: Jpeg, outcome: ProgramBoxOutcome): Promise<Look>;
@@ -47,10 +52,6 @@ export interface MacTools extends Pick<PassJob, 'cutOut' | 'imagine' | 'clear'>,
 export interface Made { readonly state: State; readonly why: string; readonly results: readonly ProgramBoxResult[] }
 /** The parts that are not joined to this command yet: a word says so in one sentence where its part is missing. */
 export interface Joined {
-  /** `keep` and `kept` stand in the scope of a line beside `photo`. Until then the list of what is kept turns the box into the desk (kit/commands.ts), where a line saves nothing by itself, so no shelf goes along. */
-  readonly linesKeep: boolean;
-  /** `photos` is a set in the scope of a line, whose verbs hand out a plan (kit/setPlan.ts). Until then a line takes no more photos than one box holds. */
-  readonly photosAreSet: boolean;
   /** One failed photo to a model, with what it was made by and why it failed; never more than `mostUsd`. Null until it is joined. */
   readonly mendOne: ((job: { readonly row: PhotoRow; readonly asked: AskRecord['asked']; readonly asker: Asker; readonly mostUsd: number; readonly box: AskBox; readonly files: BoxJob; readonly tools: MacTools }) => Promise<Made>) | null;
 }

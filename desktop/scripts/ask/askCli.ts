@@ -49,7 +49,7 @@ const hands: Hands = {
   wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasCommand() ? troubleText('no-command', price) : null),
   askerFor: (way, mostUsd, desk) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk) : planAsker(desk)),
   today: () => new Date().toISOString().slice(0, 10),
-  joined: { mendOne: null, linesKeep: false, photosAreSet: false },
+  joined: { mendOne: null },
 };
 
 try {

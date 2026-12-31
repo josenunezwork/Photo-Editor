@@ -24,7 +24,7 @@ const made: StandIn[] = [];
 const fresh = (...given: Parameters<typeof standIn>): StandIn => { const one = standIn(...given); made.push(one); return one; };
 afterEach(() => { for (const { here } of made.splice(0)) rmSync(here, { recursive: true, force: true }); });
 
-const LINE = { is: 'line', line: 'photo.light(0.3)', given: 'photos/mug.jpg', out: 'out/mug', sets: [], json: false } as const satisfies Asked;
+const LINE = { is: 'line', front: 3, line: 'photo.light(0.3)', given: 'photos/mug.jpg', out: 'out/mug', sets: [], json: false } as const satisfies Asked;
 const RUN = { is: 'run', name: 'white-4x5', given: 'photos', out: 'out/white', project: 'shop/creative-gates', sets: [], dryRun: false, json: false } as const satisfies Asked;
 const WISH = { is: 'wish', given: 'photos/mug.jpg', out: 'out/wish', wish: 'a touch brighter', mend: false, keepAs: null, project: null, json: false, way: 'key', mostUsd: null, yes: false } as const satisfies Asked;
 const MEND = { is: 'mend', out: 'out/white', only: null, json: false, way: 'key', mostUsd: null, yes: false } as const satisfies Asked;
@@ -127,6 +127,10 @@ it('a recipe runs on a photo that is like one of those it was made on, whatever 
   // Made on three others besides, each on a ground of its own.
   keepIn(here, { ...one, name: 'many', on: [...([[240, 90, 80], [60, 160, 90], [20, 20, 24]] as const).map((color) => ({ ...own!, ground: own!.ground && { ...own!.ground, color }, facts: own!.facts && { ...own!.facts, ground: color } })), own!] });
   expect(await askRunRecipe({ ...RUN, name: 'many', out: 'out/many' }, hands)).toEqual({ good: 1, check: 0, left: 0 });
+  // Each in the front that it was written for, and as a recipe.
+  keepIn(here, recipeOn({ name: 'four', front: 4 }));
+  await askRunRecipe({ ...RUN, name: 'four', out: 'out/four' }, hands);
+  expect([asked.starts, runOf(here, 'out/many').asked.front, runOf(here, 'out/four').asked.front]).toEqual([[{ front: 3, isRecipe: true }, { front: 4, isRecipe: true }], 3, 4]);
   // And none of them is like it: it is left with the reason, and nothing ran.
   keepIn(here, { ...one, name: 'others', on: [{ ...own!, ground: own!.ground && { ...own!.ground, kind: 'busy' }, facts: null, thing: null }] });
   const before = asked.programs;

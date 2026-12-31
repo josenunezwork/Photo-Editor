@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 
 import { ASK_WAYS, isAskWay, type AskWay } from '@/lib/automation/askWay/askWay';
+import type { Front } from '@/lib/automation/programBox/programBox';
 
 import { holdsKey, KEY_PLACE } from './askKey';
 
@@ -15,7 +16,7 @@ export type Asked =
   | { readonly is: 'help' }
   | ({ readonly is: 'wish'; readonly given: string; readonly out: string; readonly wish: string; readonly mend: boolean; readonly keepAs: string | null; readonly project: string | null; readonly json: boolean } & Paying)
   | { readonly is: 'look'; readonly given: string; readonly outDir: string; readonly json: boolean }
-  | { readonly is: 'line'; readonly line: string; readonly given: string; readonly out: string; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly json: boolean }
+  | { readonly is: 'line'; /** The front of the lines that it is written in. */ readonly front: Front; readonly line: string; readonly given: string; readonly out: string; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly json: boolean }
   | { readonly is: 'guide'; readonly types: boolean; readonly json: boolean }
   | { readonly is: 'recipes'; readonly project: string | null; readonly given: string | null; readonly json: boolean }
   | { readonly is: 'show'; readonly name: string; readonly project: string | null; readonly given: string | null; readonly json: boolean }
@@ -71,7 +72,7 @@ export function askedIn(typed: readonly string[]): Asked {
   switch (word) {
     case 'wish': return { is: 'wish', given: need('in'), out: need('out'), wish: need('say').trim(), mend: values.mend === true, keepAs: text('keep-as'), project: text('project'), json, ...paying };
     case 'look': return { is: 'look', given: need('in'), outDir: need('out-dir'), json };
-    case 'line': return { is: 'line', line: bare[0]!.trim() || missing(like), given: need('in'), out: need('out'), sets: sets(), json };
+    case 'line': return { is: 'line', front: 3, line: bare[0]!.trim() || missing(like), given: need('in'), out: need('out'), sets: sets(), json };
     case 'guide': return { is: 'guide', types: values.types === true, json };
     case 'recipes': return { is: 'recipes', project: text('project'), given: text('in'), json };
     case 'show': return { is: 'show', name: bare[0]!, project: text('project'), given: text('in'), json };

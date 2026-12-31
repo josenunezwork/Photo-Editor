@@ -10,10 +10,12 @@ import type { CutOut, ToolPorts } from '@/lib/automation/askRoad/contract';
 import type { EachHands } from '@/lib/automation/askSet/eachPhoto';
 import { factsTable, type FactsTable } from '@/lib/automation/askSet/factsTable';
 import { PhotoGone, type RunOne, type SetRecord } from '@/lib/automation/askSet/types';
+import { withoutKeptNames } from '@/lib/automation/programBox/keptShelf';
+import type { BoxStart } from '@/lib/automation/programBox/programBox';
 
 import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 import type { Given } from './askFiles';
-import type { AskBox, MacTools } from './askHands';
+import type { AskBox, KeptIn, MacTools } from './askHands';
 import { readPhotos } from './askRun';
 import { Sentence } from './askWords';
 
@@ -39,6 +41,9 @@ export interface SetPhotos {
   readonly wish: string;
   readonly ports: ToolPorts;
   readonly cutOut: CutOut;
+  /** How the program of each photo is started, and what only the box reads beside the photo; front 3 and nothing without a word. */
+  readonly start?: BoxStart;
+  readonly beside?: () => KeptIn;
 }
 export interface SetPhotosHere {
   readonly one: (name: string) => Given;
@@ -55,7 +60,7 @@ export interface SetPhotosHere {
   readonly judged: SetRecord;
   readonly hands: EachHands;
 }
-export function photosOfSet({ box, cutOut, folder, hidden, ports, prints, signal, tools, wish }: SetPhotos): SetPhotosHere {
+export function photosOfSet({ beside, box, cutOut, folder, hidden, ports, prints, signal, start = { front: 3 }, tools, wish }: SetPhotos): SetPhotosHere {
   const made = join(hidden, 'made'), table = join(hidden, 'table'), known = join(hidden, 'known'), gone = new Map<string, string>(), one = (name: string): Given => ({ folder, names: [name], left: [] });
   for (const each of [made, table, known]) mkdirSync(each, { recursive: true });
   const load = (name: string): Promise<Pixels> => { try { return Promise.resolve(readPhotos(one(name)).get(name)!); } catch (error) { gone.set(name, error instanceof Sentence ? error.message : 'It cannot be read.'); return Promise.reject(new PhotoGone(name, { cause: error })); } }, loadOrNone = (name: string): Promise<Pixels | null> => load(name).catch(() => null);
@@ -69,7 +74,7 @@ export function photosOfSet({ box, cutOut, folder, hidden, ports, prints, signal
       wish, lists: '', load, print, record: judged, signal, atOnce: AT_ONCE,
       keep: async (name, hash, { data, height, width }) => { const file = `${name.replace(/\.[^.]*$/u, '')}.${hash}.png`; await saveHandImage(join(made, file), width, height, data); return file; },
       work: { cutOut, imagine: tools.imagine, ...(tools.clear ? { clear: tools.clear } : {}), agree: () => Promise.resolve(false), ports },
-      run: async (program, [name], still) => { const photo = await load(name!); return box.run(program, { given: one(name!), photos: new Map([[name!, photo]]), signal }, still); },
+      run: async (program, [name], still) => { const photo = await load(name!), outcome = await box.run(program, { given: one(name!), photos: new Map([[name!, photo]]), signal }, still, beside?.(), start); return { ...outcome, results: withoutKeptNames(outcome.results) }; },
     },
   };
 }
