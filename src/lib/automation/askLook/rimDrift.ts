@@ -19,6 +19,8 @@ const OWN = [10, 20] as const;
 const APART = 24;
 /** Two colors that are both darker than this are one material as soon as one is the other in shade: the strands of a black cord on black leather. */
 const DARK = 70;
+/** The light of one ground does not differ by more than this within a few pixels. */
+const SEAM = 24;
 /** A material is met again so much darker and lighter. */
 const SHADE = [0.25, 1.12] as const;
 /** From one point of a ring to the next, in pixels. */
@@ -107,7 +109,9 @@ export function rimDrift(before: Pixels, after: Pixels, cover: Uint8Array, size:
       let seam: number | null = null, usual: number | null = null;
       if (step < 24 * 24) {
         const deep = light(i, 1, 4), near = light(i, REACH - 6, REACH - 3), by = light(i, REACH + 2, REACH + 5), far = light(i, WIDE - 5, WIDE - 2);
-        seam = near - by - (deep - near) * 0.4 - (by - far) * 0.4; usual = by - far;
+        usual = by - far;
+        // With the edge of a thing right beside it, a step says nothing of the ground.
+        if (Math.max(Math.abs(deep - near), Math.abs(by - far)) < SEAM) seam = near - by - (deep - near) * 0.4 - (by - far) * 0.4;
       }
       if (Math.sqrt(shift) < SHIFT || (Math.max(...old, ...stays) < DARK ? Math.min : Math.max)(offShade(...stays, old), offShade(...old, stays)) < APART) return { ...none, isGround, seam, usual };
       let left = 0, seen = 0, over: number | null = 0, drift = 0;

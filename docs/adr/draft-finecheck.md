@@ -24,8 +24,9 @@ Mends of scraps, spill and grain with the tools of a named place did not hold on
 
 **Measured.** Four sets, 338 made faults and 36 clean pictures: no false stop with the rules as they are now. The first set shaped the
 rules; at first reading the second had false stops in 35 of 68 pictures and the third in 15 of 145, and both shaped them further. The
-fourth, 92 pictures of 6 scenes, was read once, after the last change: none. There it stopped 25 of 84 faults, hinted at 41 and missed
-18. On 45 real results 15 were stopped, all rightly by eye.
+fourth, 92 pictures of 6 scenes, had none at first reading. There it stopped 25 of 84 faults, hinted at 41 and missed 18. One rule was
+narrowed after that, for a cut-out of another lane that was stopped wrongly; it can only take stops away, and the counts stayed. Of the 9
+cut-outs on white of that lane none is stopped now. On 45 real results 15 were stopped, all rightly by eye.
 
 **Time.** At 24 megapixels on a busy Mac: 0.1 s for a small change, 0.2 s for a thing of 1600 pixels, 0.24 to 0.33 s when 38 percent of the
 picture changed. Where something was taken away it is 0.33 to 0.53 s, over the 0.3 s that were asked for: the ground around is measured, too.
