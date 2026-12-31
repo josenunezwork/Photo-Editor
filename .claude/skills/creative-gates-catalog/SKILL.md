@@ -1,0 +1,79 @@
+---
+name: creative-gates-catalog
+description: Make priced product cards in several sizes with Creative Gates, from finished photos and a list of names and prices, with no model and no cost. Use it for a catalog, price cards, feed and story pictures from a CSV, with a layered card file that is given or made from nothing.
+---
+
+# A catalog from a list
+
+Run everything from the root of this repository. You need three things: photos that a run has finished, a list, and a card file. Nothing here asks a model, sends anything or costs anything.
+
+## 1. The photos
+
+`--photos` takes the output folder of a run (`line` or `run`), the one with `run.json` in it. A plain folder of photos does not do: run a line over it first. Only photos that are **good** there, or that a person accepted, get a card. See which are not:
+
+```sh
+npm run ask -- failed --out out/set
+```
+
+## 2. The list
+
+A CSV. Its first line names the columns, and each column is called like the layer that it fills:
+
+```csv
+SKU,Photo,Title,Price
+101,mug,Speckled mug,$24
+```
+
+- `Photo` is the name of the photo before the run, `mug` or `mug.jpg`.
+- `SKU`, or a name, is another one in each row: the files are called by it.
+- An empty cell hides its words. A card without a price still comes out as good, so look for empty cells yourself and tell the person.
+- Never make up a name or a price, and never shorten a title without asking. If the list has other column names, write a copy with the right ones, and leave the person's file as it is.
+
+## 3. The card file
+
+The person's own `.psd` is best. Its layers must be called like the columns, and its words must be text layers.
+
+If there is none, make one. This line runs over one finished photo. Change the colors, fonts and places to suit:
+
+```sh
+npm run ask -- line "$(cat work/card.js)" --in out/set/mug.jpg --out work/card
+```
+
+```js
+const W = 1080, H = 1350, INK = '#2b2622', doc = newFile({width: W, height: H});
+doc.add(fill(W, H, '#efe9df'), {name: 'Ground'});
+const thing = resize(await photo, {width: 760, height: 760, fit: 'inside'});
+doc.add(thing, {name: 'Photo', left: Math.round((W - thing.width) / 2), top: 940 - thing.height});
+doc.add(words('Speckled mug', {size: 80, font: 'Georgia', color: INK}), {name: 'Title', left: 90, top: 1030});
+doc.add(words('$24', {size: 60, font: 'Helvetica Neue', bold: true, color: INK}), {name: 'Price', left: 90, top: 1160});
+await doc.saveCopy('card.psd');
+answer({say: 'The card is made.', did: 'done'});
+```
+
+The photos bring their own ground into the card. So give `Ground` the very color that the run gave the photos, or a box shows around the thing. Make the title as long as a usual one of the list.
+
+## 4. Make the cards
+
+First three rows in one size, into a folder of their own, and open them. Then all:
+
+```sh
+npm run ask -- cards work/card/card.psd --list rows.csv --photos out/set --out out/cards --sizes 1:1,story
+```
+
+The file's own size is always made too. `--sizes` takes `4:5`, `1:1`, `story`, `wide` or `1080x1080`. For each card and size you get a `.psd` whose words can still be changed, and a `.jpg`.
+
+## 5. Read what was left out
+
+Each row that got no card is named with why.
+
+- **"nobody has accepted it"**: the photo is to look at. Only a person can let it in: start `npm run ask -- review --out out/set` in the background, give them the address, and type the `cards` command again when they are done. Never answer for them, and never change a record or a list to get round it.
+- **"is not in this run"**: the name in the list fits no photo. Tell the person.
+- **"too long for its place"**: at 60 to 80 % of the size a card is made and is to look at; below that none is made in that size. Give the title more room in the card file, or ask the person for a shorter one.
+
+## 6. Look, and hand over
+
+Open the `.jpg` of every card, in every size: up to 40, else 40 spread over the list. Is it the right thing for the name? Is the price the one in the list? Is a word cut off or very small beside the others? Does a box show around the thing?
+
+Tell the person: how many rows, how many cards in which sizes, which rows have none and what each needs, which have no price, and that nobody but you has looked. They look through with `npm run ask -- review --out out/cards`.
+
+All words and flags: `docs/agents/ask-cli.md`.
