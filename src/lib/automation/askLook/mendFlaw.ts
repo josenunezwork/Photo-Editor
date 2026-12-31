@@ -8,7 +8,7 @@ import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { grainBack } from '@/lib/automation/askRoad/grainBack';
 import { FILL_HOLE, FILL_KNOWN } from '@/lib/fill/fillRoles';
 
-import { flaws, STOPS, type Flaw, type FlawKind } from './flaws';
+import { flaws, STOPS, type Flaw, type FlawKind, type Wanted } from './flaws';
 import type { FaultKind } from './look';
 import { mendsOf } from './mendPlace';
 
@@ -67,9 +67,9 @@ export function mendFlaw(before: Pixels, after: Pixels, flaw: Flaw): Pixels | nu
 
 export interface MendedPicture { readonly pixels: Pixels; readonly mended: readonly Flaw[]; /** What is still to be told, or looked at. */ readonly left: readonly Flaw[] }
 /** One after the other, the surest first; and once more over the whole at the end. */
-export function mendFlaws(before: Pixels, after: Pixels, found: readonly Flaw[] = flaws(before, after)): MendedPicture {
+export function mendFlaws(before: Pixels, after: Pixels, found: readonly Flaw[], wanted: Wanted = {}): MendedPicture {
   let pixels = after;
   const mended: Flaw[] = [];
   for (const flaw of found) { const made = mendFlaw(before, pixels, flaw); if (made) { pixels = made; mended.push(flaw); } }
-  return { pixels, mended, left: mended.length ? flaws(before, pixels) : found };
+  return { pixels, mended, left: mended.length ? flaws(before, pixels, wanted) : found };
 }

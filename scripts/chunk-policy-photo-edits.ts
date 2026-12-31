@@ -760,6 +760,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askLook/flaws.ts',
     'src/lib/automation/askLook/lightOnly.ts',
     'src/lib/automation/askLook/look.ts',
+    'src/lib/automation/askLook/maySave.ts',
     'src/lib/automation/askLook/mendFlaw.ts',
     'src/lib/automation/askLook/mendPlace.ts',
     'src/lib/automation/askLook/mended.ts',
