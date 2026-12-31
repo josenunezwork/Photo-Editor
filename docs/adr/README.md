@@ -611,3 +611,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2293 | [Three of Ask’s workers may be larger, and one new worker has a limit of its own](2293-three-of-ask-s-workers-may-be-larger-and-one-new-worker-has.md) |
 | 2294 | [Front 4 is attacked in the real box, and each attack must be refused for its own reason](2294-front-4-is-attacked-in-the-real-box-and-each-attack-must-be.md) |
 | 2295 | [A press costs what the thing pressed costs, and no limit drops a person’s work](2295-a-press-costs-what-the-thing-pressed-costs-and-no-limit-drops.md) |
+| 2296 | [On the command line a model mends one photo at a time, and what a wish worked out is proposed as a recipe](2296-on-the-command-line-a-model-mends-one-photo-at-a-time-and.md) |

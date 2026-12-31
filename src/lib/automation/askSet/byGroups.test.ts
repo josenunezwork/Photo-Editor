@@ -24,27 +24,27 @@ interface How { readonly eye?: string; /** What is wrong with the result of this
 function shop({ eye = '{"project": "blocks", "same": "ground #e6dccb", "stay": "the blocks", "matters": ["ground"], "groups": [{"name": "white", "photos": [1, 2, 3, 4], "work": "a new ground"}, {"name": "gray", "photos": [5, 6, 7, 8], "work": "a new ground"}]}', unclear, wrong = () => '' }: How = {}) {
   const photos = new Map(names.map((name, n) => [name, block(n < 4 ? [250 - n, 250, 250] : [150 - n, 150, 150])])), kept = new Map<string, Pixels>(), records = new Map<string, RunOne>(), programs = new Map<string, unknown>(), madeBy = new Map<string, { readonly name: string; readonly program: string }>(), asked: string[] = [], shown: string[][] = [];
   const ran: { readonly name: string; readonly program: string }[] = [];
-  let last = '';
+  /** By photo, for the groups run side by side: the program that ran on it last, and what was kept of it last. */
+  const last = new Map<string, string>(), stands = new Map<string, string>();
   const run = vi.fn((program: string, [name]: readonly string[]): Promise<ProgramBoxOutcome> => {
     const { data, height, width } = block([230, 220, 203]);
-    ran.push({ name: name!, program }); last = program;
+    ran.push({ name: name!, program }); last.set(name!, program);
     return Promise.resolve({ results: [{ kind: 'picture', name: 'out.png', width, height, quality: null, bytes: new Uint8Array(data.buffer) }], printed: '', answer: { did: 'done', say: 'done', value: null } });
   });
   const talk = vi.fn<Talk>(() => Promise.resolve({ blocks: [{ type: 'tool_use', id: 'c', name: 'finish', input: { pictures: [], say: 'It cannot be done.', open: '' } }], usd: 0.1, ms: 1, isCut: false }));
-  /** Who looks sees the pictures: here the one who made them says which they are. */
-  let pairs: string[] = [];
-  const known = new Set<string>();
-  const ask = vi.fn(({ model, page, words }: { readonly model: string; readonly page: string; readonly words: string }) => {
+  /** Who looks sees the pictures: each photo is known on the sheet of pairs by its ground, just above the gray under it. */
+  const photoOnRow = ({ data, width }: Pixels, row: number): string => { const cell = (width - 4) / 2, at = (y: number): number => (y * width + (cell >> 1)) * 4; let y = row * (cell + 4) + cell - 1; while (data[at(y)] === 128) y -= 1; return names.find((name) => photos.get(name)!.data[0] === data[at(y)])!; };
+  const ask = vi.fn(({ model, page, pictures, words }: { readonly model: string; readonly page: string; readonly pictures: readonly Pixels[]; readonly words: string }) => {
     const what = page === EYE_PAGE ? 'eye' : page.endsWith(LINE_PAGE) ? 'line' : page === GLANCE_PAGE ? 'look' : 'other';
     asked.push(`${what} ${model}`);
     if (what === 'look' && words.includes('1 pair, large')) { const why = wrong(unclear!, LINE); return Promise.resolve({ text: JSON.stringify({ pairs: [{ n: 1, is: why ? 'wrong' : 'right', why }] }), usd: 0, ms: 1 }); }
-    if (what === 'look') { const count = Number(/(\d+) pairs/u.exec(words)![1]), some = pairs.splice(0, count); shown.push(some); return Promise.resolve({ text: JSON.stringify({ pairs: some.map((id, n) => { const { name, program } = madeBy.get(id)!, why = wrong(name, program); return name === unclear ? { n: n + 1, is: 'look', why: 'its left edge' } : why ? { n: n + 1, is: 'wrong', why } : { n: n + 1, is: 'right' }; }) }), usd: 0, ms: 1 }); }
+    if (what === 'look') { const count = Number(/(\d+) pairs/u.exec(words)![1]), some = Array.from({ length: count }, (_, row) => stands.get(photoOnRow(pictures[0]!, row))!); shown.push(some); return Promise.resolve({ text: JSON.stringify({ pairs: some.map((id, n) => { const { name, program } = madeBy.get(id)!, why = wrong(name, program); return name === unclear ? { n: n + 1, is: 'look', why: 'its left edge' } : why ? { n: n + 1, is: 'wrong', why } : { n: n + 1, is: 'right' }; }) }), usd: 0, ms: 1 }); }
     return Promise.resolve({ text: what === 'eye' ? eye : `\`\`\`js\n${words.includes('Wrong with it') ? BETTER : LINE}\n\`\`\``, usd: 0, ms: 1 });
   });
   const hands: OnceHands = {
     lines: 'the guide', print: (name) => Promise.resolve(`print ${name}`), load: (name) => Promise.resolve(photos.get(name)!), kept: (name) => Promise.resolve(kept.get(name)!),
-    small: (one, edge) => { if ('kept' in one && !known.has(one.kept)) { known.add(one.kept); pairs = [...pairs, one.kept]; } return Promise.resolve(scaled('name' in one ? photos.get(one.name)! : kept.get('kept' in one ? one.kept : one.aloneIn)!, edge)); },
-    keep: (name, hash, picture) => { const id = `${name} ${hash}`; kept.set(id, picture); madeBy.set(id, { name, program: last }); return Promise.resolve(id); },
+    small: (one, edge) => Promise.resolve(scaled('name' in one ? photos.get(one.name)! : kept.get('kept' in one ? one.kept : one.aloneIn)!, edge)),
+    keep: (name, hash, picture) => { const id = `${name} ${hash}`; kept.set(id, picture); madeBy.set(id, { name, program: last.get(name)! }); stands.set(name, id); return Promise.resolve(id); },
     record: { get: (key) => Promise.resolve(records.get(key) ?? null), put: (key, one) => { records.set(key, one); return Promise.resolve(); } },
     program: { get: (key) => Promise.resolve((programs.get(key) ?? null) as never), put: (key, one) => { programs.set(key, one); return Promise.resolve(); } },
     work: { page: 'page', model: 'large', talk, agree: () => Promise.resolve(false), cutOut: vi.fn(), imagine: vi.fn(), ports: { ask, cutout: ({ height, width }: Pixels) => Promise.resolve(Uint8Array.from({ length: width * height }, (_, p) => (width === SIDE && isIn(p) ? 255 : 0))) } as never }, run, atOnce: { photos: 1, desks: 1 },

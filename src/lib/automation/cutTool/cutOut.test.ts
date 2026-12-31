@@ -92,3 +92,11 @@ it('looks from close by with one look of the finder, once more where that came o
   expect(again.pixels.data[(65 * again.pixels.width + 20) * 4 + 3]).toBe(255);
   expect(await cutOut({ photo: photoOf(inside({ ...THING, right: 300 })), thing: 'box', box: ROUND, isClose: true, find: seesRed }, signal)).toMatchObject({ ok: false });
 });
+
+it('calls room that nobody typed no missing part of the thing: with its measured place given, only what is empty in that counts', async () => {
+  const photo = photoOf(inside({ left: 150, top: 20, right: 180, bottom: 220 })), box = { left: 138, top: 8, right: 192, bottom: 232 }, say = async (measured?: Box): Promise<readonly string[]> => { const one = await cutOut({ photo, thing: 'vase', box, find: seesRed, ...(measured ? { measured } : {}) }, signal); return one.ok ? one.say : [one.say]; };
+  expect((await say()).join(' ')).toContain('stays empty');
+  expect(await say({ left: 150, top: 20, right: 180, bottom: 220 })).toEqual([]);
+  // A part that was measured and not found is still missed.
+  expect((await say({ left: 80, top: 20, right: 180, bottom: 220 })).join(' ')).toContain('stays empty at the left');
+});
