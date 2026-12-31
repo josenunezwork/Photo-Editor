@@ -52,18 +52,22 @@ const SIDE_PER_STRAY = 10;
 const EDGE_STRAY = 16;
 
 /**
- * Whether the picture is solid up to the photo's edge and clear right past it, as when a photo is merged with something
- * that hangs over: a blur of the larger layer would then make the photo's edge see-through.
+ * Whether the picture gets suddenly weaker right past the photo's edge, as when a photo is merged with something that
+ * hangs over: a blur of the larger layer would then make the photo's edge see-through. A fade that crosses the edge goes
+ * on as steeply as it came.
  */
-function endsAtPhotoEdge({ data, height, width }: ReadbackPixels, room: ReadbackPixels, { x, y }: Pick<MergeRoom, 'x' | 'y'>): boolean {
+function endsAtPhotoEdge(inside: ReadbackPixels, room: ReadbackPixels, { x, y }: Pick<MergeRoom, 'x' | 'y'>): boolean {
+  const { height, width } = inside;
+  const alpha = (from: ReadbackPixels, column: number, row: number) => from.data[(row * from.width + column) * 4 + 3]!;
   let found = 0;
-  const look = (column: number, row: number, outColumn: number, outRow: number) => {
-    const c = outColumn - x, r = outRow - y;
+  const look = (column: number, row: number, dx: number, dy: number) => {
+    const c = column + dx - x, r = row + dy - y;
     if (c < 0 || r < 0 || c >= room.width || r >= room.height) return;
-    if (data[(row * width + column) * 4 + 3]! >= 255 - SAME && room.data[(r * room.width + c) * 4 + 3]! <= SAME) found += 1;
+    const edge = alpha(inside, column, row), slope = Math.abs(edge - alpha(inside, column - dx, row - dy));
+    if (edge - alpha(room, c, r) > SAME + 2 * slope) found += 1;
   };
-  for (let row = 0; row < height; row += 1) { look(0, row, -1, row); look(width - 1, row, width, row); }
-  for (let column = 0; column < width; column += 1) { look(column, 0, column, -1); look(column, height - 1, column, height); }
+  for (let row = 0; row < height; row += 1) { look(0, row, -1, 0); look(width - 1, row, 1, 0); }
+  for (let column = 0; column < width; column += 1) { look(column, 0, 0, -1); look(column, height - 1, 0, 1); }
   return found > EDGE_STRAY;
 }
 
