@@ -9,7 +9,7 @@ export const WAITING: readonly Waiting[] = [
   { at: 'recolor', says: ', or a picture: a fabric, a pattern', needs: `${whole}.recolor('green.png')`, stops: /is not a color here/u },
   { at: 'erase', says: "`.imagine('a wooden table', {keep})` paints what the words say; it costs money.", needs: `${whole}.imagine('a wooden table')`, stops: /no “imagine”/u },
   { at: 'text', says: '`bold`', needs: "photo.text('Sale', {bold: true, keep: []})", stops: /not bold/u },
-  { at: 'text', says: ' or shares `[x, y]`', needs: "photo.text('Sale', {at: [0.5, 0.2], keep: []})", stops: /at is 'top'/u },
+  { at: 'text', says: ' or shares `[x, y]`', needs: "const one = await photo.text('Sale', {at: [0.5, 0.85], keep: []}); if (px.difference(await photo, one).box.top < 120) throw new Error('The words do not lie where at says.'); say('They do.')", stops: /at is 'top'|do not lie where/u },
   { at: 'place', says: '`shadow`', needs: "photo.place('green.png', {shadow: 0.5})", stops: /not shadow/u },
   { at: 'print', says: '`fills` in place of `size`', needs: `photo.print('green.png', ${CORNERS}, {on: 'flat', fills: 0.5})`, stops: /not fills/u },
   { at: 'move', says: '`.flip()` mirrored; shadows go along', needs: `${whole}.flip()`, stops: /mirrors the whole photo/u },
