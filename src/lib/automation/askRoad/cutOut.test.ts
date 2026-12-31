@@ -166,11 +166,6 @@ it('asks one question where both ways are alike, and hands a small fault on to t
   expect([ask.mock.calls.length, got.ok && got.doubt]).toEqual([1, 'Please look close: A thin strip of the shelf is left at its foot.']);
 });
 
-it('does not count a close look that runs out of its frame: the box was too small there', async () => {
-  const { ask, cutIt } = block((way) => (way === 'far' ? { left: 100, width: 80 } : { left: 85, width: 80 }), () => looked()), got = await cutIt();
-  expect([ask.mock.calls.length, got.ok && got.made.box.left]).toEqual([1, 100]);
-});
-
 it('does not count a close look that is only loose pieces: the print of a pale label', async () => {
   const { cut, ask, cutIt } = block(() => ({ left: 100, width: 80 }), () => looked()), far = await cut({}), torn = structuredClone(far.pixels);
   for (let y = 0; y < 120; y += 1) for (let x = 0; x < 80; x += 1) if (x % 20 < 8) torn.data[(y * 80 + x) * 4 + 3] = 0;
@@ -182,11 +177,18 @@ it('does not count a close look that is only loose pieces: the print of a pale l
 it('hands a cut out before it was looked at when that is wanted, and says afterwards what it comes to', async () => {
   let say = (_: string): void => {}; const gate = new Promise<string>((done) => { say = done; }), { cut, cutIt } = block(() => ({ left: 100, width: 80 }), () => looked()), ask = vi.fn(() => gate.then((text) => ({ usd: 0.001, text }))), slow = block(() => ({ left: 100, width: 80 }), () => '', { ask });
   const got = await slow.cutIt({ isEarly: true });
-  expect([got.ok, got.usd, got.ok && got.sure instanceof Promise, cut.mock.calls.length]).toEqual([true, 0, true, 0]);
+  // One close look of the finder, and nobody was asked yet.
+  expect([got.ok, got.usd, got.ok && got.sure instanceof Promise, slow.cut.mock.calls.map(([one]) => one.isClose)[0], cut.mock.calls.length]).toEqual([true, 0, true, true, 0]);
   say(looked({ use: 'bad', is: 'part', missing: 'its lid' }));
   expect(got.ok && await got.sure).toMatchObject({ ok: false, isRefused: true, say: expect.stringContaining('its lid') });
   const fine = await cutIt({ isEarly: true }), sure = fine.ok ? await fine.sure : null;
   expect(sure?.ok && fine.ok && sure.made.pixels === fine.made.pixels).toBe(true);
+});
+
+it('keeps what is seen already where the other way is no better, and takes the other way where it is', async () => {
+  const cutOf = (way: 'far' | 'close') => ({ left: way === 'far' ? 92 : 100, width: way === 'far' ? 88 : 80 });
+  const comesTo = async (says: (width: number) => string): Promise<readonly [boolean, number]> => { const got = await block(cutOf, says).cutIt({ isEarly: true }), sure = got.ok ? await got.sure : null; if (!got.ok || !sure?.ok) throw new Error('refused'); return [sure.made.pixels === got.made.pixels, sure.made.box.left]; };
+  expect([await comesTo(() => looked()), await comesTo((wide) => looked(wide > 84 ? {} : { use: 'bad', is: 'part', missing: 'its left side' }))]).toEqual([[true, 100], [false, 92]]);
 });
 
 it('fills a hole where the look saw one, and asks about that once more', async () => {
