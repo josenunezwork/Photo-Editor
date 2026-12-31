@@ -31,3 +31,9 @@ it('names nothing on the page of front 4 that a program of front 4 has not, and 
   expect(steps.filter((name) => !told.has(name) || (name in FIRST_4 && !(name in SECOND)))).toEqual([]);
   expect(commands.filter((name) => !(SCOPE_4 as readonly string[]).includes(name))).toEqual([]);
 });
+
+it('shows the desk of front 4 no part that is kept by a bare color, and a place under a thing for words', () => {
+  const page = deskPage(at('askDesk/DESK-4.md'), KIT, true, undefined, 4), code = [...page.matchAll(/`([^`\n]+)`/gu)].map(([, one]) => one!);
+  expect(code.filter((one) => /keep: *\[?[^}]*'#[0-9a-f]{3}/iu.test(one) || /^'#[0-9a-f]{6}'$/iu.test(one))).toEqual([]);
+  expect(code.some((one) => /\.text\(.*\{at: \{under: found\[/u.test(one))).toBe(true);
+});
