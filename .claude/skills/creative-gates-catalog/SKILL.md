@@ -50,17 +50,21 @@ await doc.saveCopy('card.psd');
 answer({say: 'The card is made.', did: 'done'});
 ```
 
-The photos bring their own ground into the card. So give `Ground` the very color that the run gave the photos, or a box shows around the thing. `out/set/run.json` has that color. If the person wants another ground, run the photos anew on it first: the card cannot change it. Make the title as long as a usual one of the list.
+The photos bring their own ground into the card. So give `Ground` the very color that the run gave the photos, or a box shows around the thing. `out/set/run.json` has that color. If the person wants another ground, run the photos anew on it first: the card cannot change it. Make the title as long as a usual one of the list, and leave free ground to its right: a longer one runs on there and then gets a second line.
+
+**Make one card file for each shape**, and run `cards` once with each, into a folder each. Square is `H = 1080`, the photo 880 at `top: 0`, title at 870, price at 964. Wide is `W = 1920, H = 1080`, the photo 960 at `left: 0, top: 60`, title and price at `left: 880`, `top` 440 and 580.
 
 ## 4. Make the cards
 
 First three rows in one size, into a folder of their own, and open them. Then all:
 
 ```sh
-npm run ask -- cards work/card/card.psd --list rows.csv --photos out/set --out out/cards --sizes 1:1,story
+npm run ask -- cards work/card/card.psd --list rows.csv --photos out/set --out out/cards
 ```
 
-The file's own size is always made too, and it is the only one that is laid out just as you drew it. In the others the thing can be cut close, so that its shadow ends in a straight line. If you see that, make a second card file in that size and run it by itself. `--sizes` takes `4:5`, `1:1`, `story`, `wide` or `1080x1080`. For each card and size you get a `.psd` whose words can still be changed, and a `.jpg`.
+With `--sizes 1:1,story` the command lays out other sizes from one file by itself: `4:5`, `1:1`, `story`, `wide` or `1080x1080`, always beside the file's own. Use it for the person's own `.psd`. There the thing can be cut so close that its shadow ends in a straight line, and wide cards stay half empty: look at both. "No layer takes SKU" is no fault: that column only names the files.
+
+For each card and size you get a `.psd` whose words can still be changed, and a `.jpg`.
 
 ## 5. Read what was left out
 
