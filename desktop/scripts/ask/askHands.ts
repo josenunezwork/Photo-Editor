@@ -8,7 +8,7 @@ import type { KeptFiles } from '@/lib/automation/askRoad/foundFirst';
 import type { PassJob } from '@/lib/automation/askRoad/passes';
 import type { AskWay } from '@/lib/automation/askWay/askWay';
 import type { Look } from '@/lib/automation/program/programLook';
-import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import type { Front, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
 import type { Asker } from './askAskers';
@@ -34,7 +34,8 @@ export type KeptIn = KeptFiles & { readonly onResult?: (result: ProgramBoxResult
 export type Jpeg = (picture: Pixels) => Promise<Uint8Array<ArrayBuffer>>;
 /** The closed box of this command: the one place where it starts a program. */
 export interface AskBox {
-  run(program: string, job: BoxJob, tools?: ProgramBoxTools, kept?: KeptIn): Promise<ProgramBoxOutcome>;
+  /** `front`: the one of the guide that the program was written from; without a word the box takes it for 3. */
+  run(program: string, job: BoxJob, tools?: ProgramBoxTools, kept?: KeptIn, front?: Front): Promise<ProgramBoxOutcome>;
   /** The photos as their writer sees them, each a picture of its own. */
   see(job: BoxJob, jpeg: Jpeg): Promise<Look>;
   glance(job: BoxJob, jpeg: Jpeg, outcome: ProgramBoxOutcome): Promise<Look>;
@@ -43,20 +44,15 @@ export interface AskBox {
 /** The photo tools of this Mac. `cutout` gives no answer where the model that cuts things out is not here, and `lacksCutter` says so afterwards. */
 export interface MacTools extends Pick<PassJob, 'cutOut' | 'imagine' | 'clear'>, Pick<ToolPorts, 'cut' | 'fill'> { readonly cutout: ChainPorts['cutout']; lacksCutter(): boolean; close(): void }
 
-/** A kept recipe as this command tells and runs it; the record itself, and the reader that refuses a broken one whole, are lineRecipe's. */
-export interface RecipeRow { readonly name: string; readonly front: number; readonly program: string; readonly knobs: Readonly<Record<string, unknown>>; readonly needs: readonly string[]; /** Photos it was written on, and how its runs came out. */ readonly on: number; readonly ran: number; readonly good: number }
-/** A recipe as it lies in its project: `text` is the whole file, for whoever runs it and reads more of it than this command tells. */
-export type KeptRecipe = RecipeRow & { readonly text: string };
 export interface Made { readonly state: State; readonly why: string; readonly results: readonly ProgramBoxResult[] }
+/** The parts that are not joined to this command yet: a word says so in one sentence where its part is missing. */
 export interface Joined {
-  /** The strict reader of a `.recipe.json`: null for what is none. */
-  readonly readRecipe: (text: string) => RecipeRow | null;
-  /** One photo through a recipe with no model: box, this Mac's tools, code's checks. Null until the recipe runner is joined. */
-  readonly runRecipe: ((job: { readonly recipe: KeptRecipe; readonly knobs: Readonly<Record<string, unknown>>; readonly name: string; readonly box: AskBox; readonly files: BoxJob; readonly tools: MacTools }) => Promise<Made>) | null;
+  /** `keep` and `kept` stand in the scope of a line beside `photo`. Until then the list of what is kept turns the box into the desk (kit/commands.ts), where a line saves nothing by itself, so no shelf goes along. */
+  readonly linesKeep: boolean;
+  /** `photos` is a set in the scope of a line, whose verbs hand out a plan (kit/setPlan.ts). Until then a line takes no more photos than one box holds. */
+  readonly photosAreSet: boolean;
   /** One failed photo to a model, with what it was made by and why it failed; never more than `mostUsd`. Null until it is joined. */
   readonly mendOne: ((job: { readonly row: PhotoRow; readonly asked: AskRecord['asked']; readonly asker: Asker; readonly mostUsd: number; readonly box: AskBox; readonly files: BoxJob; readonly tools: MacTools }) => Promise<Made>) | null;
-  /** A wish over more photos than one question shows, carried out photo by photo into the record; `mend`: what code doubts may go to a model within the price. Null until sets are joined. */
-  readonly runSet: ((job: { readonly wish: string; readonly files: Given; readonly asker: Asker; readonly mostUsd: number; readonly mend: boolean; readonly record: AskRecord; readonly box: AskBox; readonly tools: MacTools; readonly signal: AbortSignal; readonly told: Told }) => Promise<void>) | null;
 }
 
 export interface Hands {
@@ -76,5 +72,7 @@ export interface Hands {
   readonly wayTrouble: (way: AskWay) => string | null;
   /** Who answers the questions of a run that sends. Built only after the person's yes. `desk`: a folder of this run alone. */
   readonly askerFor: (way: AskWay, mostUsd: number, desk: string) => Asker;
+  /** The day, as a kept recipe names it: 2026-12-31. */
+  readonly today: () => string;
   readonly joined: Joined;
 }

@@ -1,72 +1,105 @@
 /**
- * `run NAME`: a kept recipe on every photo of a folder, each by itself. Nobody is asked and nothing is paid, ever: a recipe that needs a paid tool
- * is refused before anything runs. Each photo is read when its turn comes and gets its row at once, so a run that was stopped goes on where it was.
+ * `run NAME`: a kept recipe on every photo of a folder, each by itself (lineRecipe/runLineRecipe.ts). Nobody is asked and nothing is paid, ever: a
+ * recipe that needs a paid tool is refused before anything runs. Each photo is read when its turn comes and gets its row at once, so a run that was
+ * stopped goes on where it was. The cutter's own measure decides what is cut out well, and nobody but code looks at what comes out.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import type { Pixels } from '@/lib/automation/askChain/types';
+import { kindOf, type LineRecipe, type PhotoKind } from '@/lib/automation/lineRecipe/lineRecipe';
+import { countOnShelf } from '@/lib/automation/lineRecipe/recipeShelf';
+import { amongRun, measurePhoto, RECIPE_RUN_SAYS, runLineRecipe, whyNotAlone, type RecipeHands, type RecipeRow } from '@/lib/automation/lineRecipe/runLineRecipe';
+import { knobsFromText, type Knobs } from '@/lib/automation/programBox/lineRecipeRules';
+import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { nearestOf } from '@/lib/automation/projectGist/groups';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { shellQuote } from '../../../scripts/catalogue/storage';
 import { openOut, photosIn, type Given } from './askFiles';
-import type { Counts, Hands, RecipeRow } from './askHands';
-import { NO_MODEL } from './askLine';
-import { HIDDEN, openRecord, printOf } from './askRecord';
-import { projectOf, recipeNamed } from './askRecipes';
+import type { AskBox, Counts, Hands, MacTools } from './askHands';
+import { HIDDEN, openRecord, printOf, type AskRecord } from './askRecord';
+import { knobsText, orSentence, projectOf, recipeNamed, shelfIn } from './askRecipes';
 import { keepRows, tellRows } from './askRows';
 import { readPhotos } from './askRun';
 import { Sentence, type Asked } from './askWords';
 
-/** A stand-in until the knob check of lineRecipe is joined: the kind of a knob is read off what it is when nothing is set. */
-function knobsOf({ knobs }: RecipeRow, sets: Extract<Asked, { is: 'run' }>['sets']): Readonly<Record<string, unknown>> {
-  const now: Record<string, unknown> = { ...knobs }, names = Object.keys(knobs);
-  for (const [knob, value] of sets) {
-    if (!Object.hasOwn(knobs, knob)) throw new Sentence(names.length ? `This recipe has no such knob. It has: ${names.join(', ')}.` : 'This recipe has no knobs, so it takes no --set.');
-    const usual = knobs[knob], like = `like --set ${knob}=${typeof usual === 'string' ? usual : JSON.stringify(usual)}`;
-    if (typeof usual === 'number') { if (value.trim() === '' || !Number.isFinite(Number(value))) throw new Sentence(`The knob ${knob} takes a number, ${like}.`); now[knob] = Number(value); }
-    else if (typeof usual === 'boolean') { if (!/^(?:yes|no|true|false)$/iu.test(value)) throw new Sentence(`The knob ${knob} takes yes or no, like --set ${knob}=${usual ? 'yes' : 'no'}.`); now[knob] = /^(?:yes|true)$/iu.test(value); }
-    else if (typeof usual === 'string' && /^#[\da-f]{6}$/iu.test(usual)) { if (!/^#[\da-f]{6}$/iu.test(value)) throw new Sentence(`The knob ${knob} takes a color, ${like}.`); now[knob] = value.toLowerCase(); }
-    else if (typeof usual === 'string') { if (!value.trim()) throw new Sentence(`The knob ${knob} takes words, ${like}.`); now[knob] = value; }
-    else throw new Sentence(`The knob ${knob} cannot be set from the command line.`);
-  }
-  return now;
+const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, NOTHING: Pixels = { width: 1, height: 1, data: new Uint8ClampedArray(4) };
+/** What a recipe made of a photo, as a file named after the photo: a picture with clear places is a PNG, whatever the photo was. */
+export function pictureOf(name: string, { data, height, width }: Pixels): ProgramBoxResult {
+  let isClear = false;
+  for (let at = 3; at < data.length && !isClear; at += 4) isClear = data[at]! < 255;
+  return { kind: 'picture', name: isClear ? name.replace(PICTURE, '.png') : name, width, height, quality: null, bytes: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) };
 }
 
+/**
+ * Those of the photos it was made on that this one is like: one is enough. Held against all of them together it would have to be like most, and
+ * a recipe that came out right on a mug, a lamp and a bag would refuse all three. Where it is like none, all of them, for the sentence that says why.
+ */
+function likeIn({ on }: LineRecipe, kind: PhotoKind): readonly PhotoKind[] { const like = on.filter((one) => nearestOf({ ...kind, name: '' }, [[{ ...one, name: '' }]]) !== null); return like.length ? like : on; }
+
+export interface Over { readonly recipe: LineRecipe; /** In place of its defaults. */ readonly knobs: Knobs; /** It is tried for the first time: each photo counts as one it was made on. */ readonly isProof?: boolean; readonly by: 'recipe' | 'line' }
+/**
+ * A recipe over these photos, each alone in the box with the photo tools of this Mac, into the record. `todo`: the photos without a row. It gives what
+ * each of them came to, without its pixels; a run that was stopped gives what it had.
+ */
+export async function runOverPhotos({ by, isProof = false, knobs, recipe }: Over, { folder }: Given, todo: readonly string[], prints: ReadonlyMap<string, string>, record: AskRecord, box: AskBox, tools: MacTools, signal: AbortSignal): Promise<RecipeRow[]> {
+  const desk = mkdtempSync(join(tmpdir(), 'ask-run-')), ran: RecipeRow[] = [];
+  try {
+    for (const name of todo) {
+      if (signal.aborted) break;
+      const one: Given = { folder, names: [name], left: [] };
+      let photos: ReturnType<typeof readPhotos>;
+      try { photos = readPhotos(one); } catch (error) { await record.add({ is: 'photo', name, print: prints.get(name)!, state: 'left', why: error instanceof Sentence ? error.message : 'It cannot be read.', by, cents: 0, files: [] }); continue; }
+      const pixels = photos.get(name)!, hands: RecipeHands = {
+        ports: { cutout: tools.cutout, ...(tools.cut ? { cut: tools.cut } : {}), ...(tools.fill ? { fill: tools.fill } : {}), sam: null }, ...(tools.clear ? { clear: tools.clear } : {}), signal,
+        run: (program, _name, still, start) => box.run(program, { given: one, photos, signal }, still, undefined, start.front === 4 ? 4 : 3),
+      };
+      const made = async (): Promise<RecipeRow> => { const measured = await measurePhoto({ name, pixels }, hands), kind = kindOf(measured.gist); return runLineRecipe({ ...recipe, on: isProof ? [kind] : likeIn(recipe, kind) }, { name, pixels, measured }, hands, knobs); };
+      // What came after the stop is not kept: the same command makes it again.
+      const row = await made().catch((error: unknown) => { if (signal.aborted) return null; throw error; });
+      if (!row || signal.aborted) break;
+      await keepRows(record, one, [name], prints, { by, results: row.picture ? [pictureOf(name, row.picture)] : [], doubt: () => (row.state === 'check' ? row.why || 'Something stands out in it.' : ''), none: () => row.why || 'Nothing was made of it.', lasts: () => !row.isMac }, desk);
+      ran.push({ ...row, picture: row.picture && NOTHING });
+    }
+    // What only all results together show: a ground that is not the one of the others, no shadow where they have one.
+    for (const late of amongRun(ran)) {
+      const before = ran.find((row) => row.name === late.name)!, kept = record.rows().find((row) => row.name === late.name);
+      if (late.state !== before.state && kept) { await record.add({ ...kept, state: 'check', why: late.why }); ran[ran.indexOf(before)] = late; }
+    }
+    return ran;
+  } finally { rmSync(desk, { recursive: true, force: true }); }
+}
+/** How many of them were like what the recipe was made on: the others did not run. */
+export const likeText = (ran: readonly RecipeRow[]): string => { const unlike = ran.filter((row) => !row.ran).length; return unlike ? `${countNoun(ran.length, 'photo')}: ${(ran.length - unlike).toString()} ${ran.length - unlike === 1 ? 'is' : 'are'} like what it was made on; ${unlike.toString()} ${unlike === 1 ? 'is' : 'are'} not, and ${unlike === 1 ? 'is' : 'are'} left.` : ''; };
+
 export async function askRunRecipe(asked: Extract<Asked, { is: 'run' }>, hands: Hands): Promise<Counts> {
-  const { here, joined, signal, told } = hands, recipe = recipeNamed(projectOf(here, asked.project, asked.given), asked.name, hands), knobs = knobsOf(recipe, asked.sets);
-  if (recipe.needs.includes('imagine')) throw new Sentence('This recipe needs a picture drawn by an image model, which is paid for, and a recipe run pays for nothing. So it does not run here.');
-  const given = photosIn(resolve(here, asked.given), Infinity), { folder, names } = given, { runRecipe } = joined;
-  if (!runRecipe && !asked.dryRun) throw new Sentence('Running a kept recipe is not joined to this command yet, so nothing was written. Until then a line runs on up to 8 photos: npm run ask -- line "<its line>" --in <folder> --out <new folder>');
-  told.say(NO_MODEL);
+  const { here, signal, told } = hands, project = projectOf(here, asked.project, asked.given), recipe = await recipeNamed(project, asked.name), knobs = orSentence(() => knobsFromText(recipe.knobs, Object.fromEntries(asked.sets))), paid = whyNotAlone(recipe);
+  if (paid) throw new Sentence(paid);
+  const given = photosIn(resolve(here, asked.given), Infinity), { folder, names } = given;
+  told.say(RECIPE_RUN_SAYS);
   if (asked.dryRun) {
-    told.say(`${countNoun(names.length, 'photo')} would go through ${recipe.name}${Object.keys(knobs).length ? ` with ${JSON.stringify(knobs)}` : ''}, each by itself. Nothing was written.`);
+    told.say(`${countNoun(names.length, 'photo')} would go through ${recipe.name}${Object.keys(knobs).length ? ` with ${knobsText(knobs)}` : ''}, each by itself. Nothing was written.`);
     told.row({ is: 'sum', word: 'run', recipe: recipe.name, knobs, photos: names.length, isDryRun: true });
     return { good: 0, check: 0, left: 0 };
   }
-  if (!runRecipe) return { good: 0, check: 0, left: 0 };
   const out = openOut(resolve(here, asked.out), given), record = await openRecord(out, folder, names, { word: 'run', what: recipe.name, program: recipe.program, knobs, front: recipe.front }, 'code');
   try {
     const prints = new Map(names.map((name) => [name, printOf(join(folder, name))])), todo: string[] = [];
     for (const name of names) if (!await record.made(name, prints.get(name)!)) todo.push(name);
     if (!todo.length) told.say('This very recipe ran on these photos before, and what it made is still there: nothing is made twice.');
     else {
-      const desk = mkdtempSync(join(tmpdir(), 'ask-run-')), tools = hands.macTools(join(out, HIDDEN, 'cuts'));
+      const tools = hands.macTools(join(out, HIDDEN, 'cuts'));
       try {
         const box = await hands.openBox();
         try {
-          for (const name of todo) {
-            if (signal.aborted) break;
-            const one: Given = { folder, names: [name], left: [] }, print = prints.get(name)!;
-            let photos: ReturnType<typeof readPhotos>;
-            try { photos = readPhotos(one); } catch (error) { await record.add({ is: 'photo', name, print, state: 'left', why: error instanceof Sentence ? error.message : 'It cannot be read.', by: 'recipe', cents: 0, files: [] }); continue; }
-            const { results, state, why } = await runRecipe({ recipe, knobs, name, box, files: { given: one, photos, signal }, tools });
-            // What came after the stop is not kept: the same command makes it again.
-            if (signal.aborted) break;
-            await keepRows(record, one, [name], prints, { by: 'recipe', results: state === 'left' ? [] : results, doubt: () => (state === 'check' ? why || 'Something stands out in it.' : ''), none: () => why || 'Nothing was made of it.' }, desk);
-          }
+          const ran = await runOverPhotos({ recipe, knobs, by: 'recipe' }, given, todo, prints, record, box, tools, signal);
+          // Counted on the kept recipe: the one way in which it changes.
+          if (ran.length) await countOnShelf(shelfIn(project), recipe.name, ran);
+          if (likeText(ran)) told.say(likeText(ran));
         } finally { box.close(); }
-      } finally { tools.close(); rmSync(desk, { recursive: true, force: true }); }
+      } finally { tools.close(); }
     }
     const rows = record.rows();
     if (signal.aborted) throw new Sentence(`Stopped. ${rows.length.toString()} of ${names.length.toString()} are made. The same command goes on, and nothing is made twice.`);

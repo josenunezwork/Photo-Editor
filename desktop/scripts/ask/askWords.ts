@@ -15,7 +15,7 @@ export type Asked =
   | { readonly is: 'help' }
   | ({ readonly is: 'wish'; readonly given: string; readonly out: string; readonly wish: string; readonly mend: boolean; readonly keepAs: string | null; readonly project: string | null; readonly json: boolean } & Paying)
   | { readonly is: 'look'; readonly given: string; readonly outDir: string; readonly json: boolean }
-  | { readonly is: 'line'; readonly line: string; readonly given: string; readonly out: string; readonly json: boolean }
+  | { readonly is: 'line'; readonly line: string; readonly given: string; readonly out: string; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly json: boolean }
   | { readonly is: 'guide'; readonly types: boolean; readonly json: boolean }
   | { readonly is: 'recipes'; readonly project: string | null; readonly given: string | null; readonly json: boolean }
   | { readonly is: 'show'; readonly name: string; readonly project: string | null; readonly given: string | null; readonly json: boolean }
@@ -34,7 +34,7 @@ type Flag = keyof typeof FLAGS;
 export const TAKES: Readonly<Record<Word, { readonly flags: readonly Flag[]; readonly words: number; readonly like: string }>> = {
   wish: { flags: ['in', 'out', 'say', 'with', 'most', 'yes', 'mend', 'keep-as', 'project', 'json'], words: 0, like: 'npm run ask -- --in <photo or folder> --out <new folder> --say "make the background white"' },
   look: { flags: ['in', 'out-dir', 'json'], words: 0, like: 'npm run ask -- look --in <photo or folder> --out-dir <folder>' },
-  line: { flags: ['in', 'out', 'json'], words: 1, like: 'npm run ask -- line "photo.light(0.3)" --in <photo or folder> --out <new folder>' },
+  line: { flags: ['in', 'out', 'set', 'json'], words: 1, like: 'npm run ask -- line "photo.light(0.3)" --in <photo or folder> --out <new folder>' },
   guide: { flags: ['types', 'json'], words: 0, like: 'npm --silent run ask -- guide' },
   recipes: { flags: ['project', 'in', 'json'], words: 0, like: 'npm run ask -- recipes --project <folder>' },
   show: { flags: ['project', 'in', 'json'], words: 1, like: 'npm run ask -- show <name> --project <folder>' },
@@ -67,17 +67,17 @@ export function askedIn(typed: readonly string[]): Asked {
   if (values.with !== undefined && !isAskWay(values.with)) throw new Sentence(`After --with comes ${WAYS}.`);
   const most = values.most === undefined ? null : typeof values.most === 'string' && /^\d+(?:\.\d+)?$/u.test(values.most) && Number(values.most) > 0 ? Number(values.most) : notMoney();
   const paying: Paying = { way: isAskWay(values.with) ? values.with : null, mostUsd: most, yes: values.yes === true };
+  const sets = (): (readonly [string, string])[] => (Array.isArray(values.set) ? values.set : []).map((one) => { const at = one.indexOf('='); return at > 0 ? [one.slice(0, at).trim(), one.slice(at + 1)] as const : notKnob(); });
   switch (word) {
     case 'wish': return { is: 'wish', given: need('in'), out: need('out'), wish: need('say').trim(), mend: values.mend === true, keepAs: text('keep-as'), project: text('project'), json, ...paying };
     case 'look': return { is: 'look', given: need('in'), outDir: need('out-dir'), json };
-    case 'line': return { is: 'line', line: bare[0]!.trim() || missing(like), given: need('in'), out: need('out'), json };
+    case 'line': return { is: 'line', line: bare[0]!.trim() || missing(like), given: need('in'), out: need('out'), sets: sets(), json };
     case 'guide': return { is: 'guide', types: values.types === true, json };
     case 'recipes': return { is: 'recipes', project: text('project'), given: text('in'), json };
     case 'show': return { is: 'show', name: bare[0]!, project: text('project'), given: text('in'), json };
     case 'run': {
       if (PAID.some((flag) => values[flag] !== undefined)) throw new Sentence('A recipe run asks nobody and spends nothing, so it takes no --mend, --yes, --most or --with. What fails is named; then mend it with: npm run ask -- mend --out <folder>');
-      const sets = (Array.isArray(values.set) ? values.set : []).map((one) => { const at = one.indexOf('='); return at > 0 ? [one.slice(0, at).trim(), one.slice(at + 1)] as const : notKnob(); });
-      return { is: 'run', name: bare[0]!, given: need('in'), out: need('out'), project: text('project'), sets, dryRun: values['dry-run'] === true, json };
+      return { is: 'run', name: bare[0]!, given: need('in'), out: need('out'), project: text('project'), sets: sets(), dryRun: values['dry-run'] === true, json };
     }
     case 'failed': return { is: 'failed', out: need('out'), json };
     case 'mend': return { is: 'mend', out: need('out'), only: text('only')?.split(',').map((name) => name.trim()).filter(Boolean) ?? null, json, ...paying };

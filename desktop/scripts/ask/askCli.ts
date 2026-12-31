@@ -21,7 +21,6 @@ import { macTools, openAskBox } from './askBox';
 import { carryOut } from './askCarry';
 import type { Hands } from './askHands';
 import { KEY_PLACE, takeKey, withoutKeys } from './askKey';
-import { recipeIn } from './askRecipes';
 import { priceOf } from './askWish';
 import { askedIn, helpText, Sentence } from './askWords';
 
@@ -49,8 +48,8 @@ const hands: Hands = {
   savedWay: () => wayOf(readAskWay(appFolder())),
   wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasCommand() ? troubleText('no-command', price) : null),
   askerFor: (way, mostUsd, desk) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk) : planAsker(desk)),
-  // What other folders bring: the reader and the runner of recipes, the mend of one photo, the set.
-  joined: { readRecipe: recipeIn, runRecipe: null, mendOne: null, runSet: null },
+  today: () => new Date().toISOString().slice(0, 10),
+  joined: { mendOne: null, linesKeep: false, photosAreSet: false },
 };
 
 try {

@@ -4,11 +4,14 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
 import { setPrice } from '@/lib/automation/askSet/setPrice';
+import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
+import { lineRecipeText } from '@/lib/automation/lineRecipe/lineRecipe';
 import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { mostCentsFor } from '@/ui/automation/agentRun/setRun/setRunCopy';
 
 import { askMend, tellFailed } from './askFailed';
-import { standIn, stateOf, type StandIn } from './askHands.harness';
+import type { AskBox } from './askHands';
+import { recipeOn, standIn, stateOf, type StandIn } from './askHands.harness';
 import { askLine } from './askLine';
 import { askLook } from './askLook';
 import { keepRecipe, tellRecipe, tellRecipes } from './askRecipes';
@@ -21,23 +24,32 @@ const made: StandIn[] = [];
 const fresh = (...given: Parameters<typeof standIn>): StandIn => { const one = standIn(...given); made.push(one); return one; };
 afterEach(() => { for (const { here } of made.splice(0)) rmSync(here, { recursive: true, force: true }); });
 
-const LINE = { is: 'line', line: 'photo.light(0.3)', given: 'photos/mug.jpg', out: 'out/mug', json: false } as const satisfies Asked;
+const LINE = { is: 'line', line: 'photo.light(0.3)', given: 'photos/mug.jpg', out: 'out/mug', sets: [], json: false } as const satisfies Asked;
 const RUN = { is: 'run', name: 'white-4x5', given: 'photos', out: 'out/white', project: 'shop/creative-gates', sets: [], dryRun: false, json: false } as const satisfies Asked;
 const WISH = { is: 'wish', given: 'photos/mug.jpg', out: 'out/wish', wish: 'a touch brighter', mend: false, keepAs: null, project: null, json: false, way: 'key', mostUsd: null, yes: false } as const satisfies Asked;
 const MEND = { is: 'mend', out: 'out/white', only: null, json: false, way: 'key', mostUsd: null, yes: false } as const satisfies Asked;
 const runOf = (here: string, out: string): RunFile => JSON.parse(readFileSync(join(here, out, 'run.json'), 'utf8')) as RunFile;
 const pictures = (here: string, out: string): string[] => readdirSync(join(here, out)).filter((name) => /\.(?:png|jpg)$/u.test(name)).sort();
+/** Keeps `recipe` in the project of a stand-in. */
+const keepIn = (here: string, recipe: ReturnType<typeof recipeOn>): void => { writeFileSync(join(here, `shop/creative-gates/recipes/${recipe.name}.recipe.json`), lineRecipeText(recipe)); };
+const countsIn = (here: string): unknown => (JSON.parse(readFileSync(join(here, 'shop/creative-gates/recipes/white-4x5.recipe.json'), 'utf8')) as { did: unknown }).did;
+/** The box of these hands with another way to run a program. */
+const boxWith = (hands: StandIn['hands'], run: (box: AskBox) => AskBox['run']): StandIn['hands'] => ({ ...hands, openBox: async () => { const box = await hands.openBox(); return { ...box, run: run(box) }; } });
 const said = async (work: Promise<unknown> | (() => unknown)): Promise<string> => { try { await (typeof work === 'function' ? work() : work); return ''; } catch (error) { if (!(error instanceof Sentence)) throw error; return error.message; } };
 
-it('the words that ask nobody never build an asker, and nothing of the photos or the project changes', async () => {
-  const { hands, here } = fresh({ askerFor: () => { throw new Error('An asker was built.'); }, terminal: { ask: () => { throw new Error('A question was asked.'); } } }), photos = stateOf(join(here, 'photos')), project = stateOf(join(here, 'shop'));
+it('the words that ask nobody never build an asker, and nothing of the photos or the project changes but the counts of the recipe that ran', async () => {
+  const { hands, here } = fresh({ askerFor: () => { throw new Error('An asker was built.'); }, terminal: { ask: () => { throw new Error('A question was asked.'); } } }), photos = stateOf(join(here, 'photos')), project = stateOf(join(here, 'shop')), text = readFileSync(join(here, 'shop/creative-gates/recipes/white-4x5.recipe.json'), 'utf8');
   expect(await askLook({ is: 'look', given: 'photos', outDir: 'views', json: false }, hands)).toMatchObject({ check: 0, left: 0 });
   expect(await askLine(LINE, hands)).toEqual({ good: 1, check: 0, left: 0 });
+  expect(stateOf(join(here, 'shop'))).toEqual(project);
   expect(await askRunRecipe({ ...RUN, sets: [['by', '0.5']] }, hands)).toEqual({ good: 2, check: 0, left: 0 });
-  tellRecipes({ is: 'recipes', project: 'shop/creative-gates', given: null, json: false }, hands);
-  tellRecipe({ is: 'show', name: 'white-4x5', project: null, given: 'shop', json: false }, hands);
+  await tellRecipes({ is: 'recipes', project: 'shop/creative-gates', given: null, json: false }, hands);
+  await tellRecipe({ is: 'show', name: 'white-4x5', project: null, given: 'shop', json: false }, hands);
   expect(tellFailed({ is: 'failed', out: 'out/white', json: false }, hands)).toEqual({ good: 2, check: 0, left: 0 });
-  expect([stateOf(join(here, 'photos')), stateOf(join(here, 'shop'))]).toEqual([photos, project]);
+  // The recipe is the same but for its counts, and no other file came or went.
+  expect(stateOf(join(here, 'photos'))).toEqual(photos);
+  expect([readdirSync(join(here, 'shop/creative-gates/recipes')), countsIn(here)]).toEqual([['white-4x5.recipe.json'], { ran: 3, good: 3, check: 0, left: 0, failedOn: [] }]);
+  expect({ ...JSON.parse(readFileSync(join(here, 'shop/creative-gates/recipes/white-4x5.recipe.json'), 'utf8')) as object, did: null }).toEqual({ ...JSON.parse(text) as object, did: null });
   expect(runOf(here, 'out/white')).toMatchObject({ looked: 'code', asked: { word: 'run', what: 'white-4x5', knobs: { color: '#ffffff', by: 0.5 } }, sum: { good: 2, missing: 0 } });
 });
 
@@ -61,19 +73,20 @@ it('writes over no name: a second picture gets a name of its own, and a folder o
   await askLook(look, hands);
   expect(stateOf(join(here, 'views'))).toEqual(views);
   const kept = stateOf(join(here, 'shop')), keep = { is: 'keep', file: 'shop/creative-gates/recipes/white-4x5.recipe.json', as: 'white-4x5', project: 'shop/creative-gates', json: false } as const;
-  expect(await said(() => keepRecipe(keep, hands))).toMatch(/already/u);
+  expect(await said(keepRecipe(keep, hands))).toMatch(/already/u);
+  expect(await said(keepRecipe({ ...keep, as: 'White-4x5' }, hands))).toMatch(/already/u);
   expect(stateOf(join(here, 'shop'))).toEqual(kept);
-  keepRecipe({ ...keep, as: 'cream' }, hands);
+  await keepRecipe({ ...keep, as: 'cream' }, hands);
   expect(JSON.parse(readFileSync(join(here, 'shop/creative-gates/recipes/cream.recipe.json'), 'utf8'))).toMatchObject({ name: 'cream', program: '(photo, knobs) => photo.light(knobs.by)' });
-  for (const as of ['../cream', '.hidden', 'a/b', '']) expect(await said(() => keepRecipe({ ...keep, as }, hands))).not.toBe('');
+  for (const as of ['../cream', '.hidden', 'a/b', '']) expect(await said(keepRecipe({ ...keep, as }, hands))).not.toBe('');
 });
 
 it('a run that was stopped goes on where it was, and makes nothing twice', async () => {
-  const one = fresh({ photos: 4 }), { asked, halt, hands, here } = one, calls = asked.recipes, runRecipe = hands.joined.runRecipe!;
+  const one = fresh({ photos: 4 }), { asked, halt, hands, here } = one, calls = asked.recipes;
   // Stopped while the second photo is made: that one is not kept.
-  const stopping = { ...hands, joined: { ...hands.joined, runRecipe: (job: Parameters<typeof runRecipe>[0]) => { if (calls.length === 1) halt.abort(); return runRecipe(job); } } };
+  const stopping = boxWith(hands, (box) => (...given) => { if (calls.length === 1) halt.abort(); return box.run(...given); });
   expect(await said(askRunRecipe(RUN, stopping))).toMatch(/Stopped\. 1 of 4/u);
-  const first = stateOf(join(here, 'out/white')).filter((line) => /^[^.].*\.png /u.test(line));
+  const first = stateOf(join(here, 'out/white')).filter((line) => /^[^.].*\.jpg /u.test(line));
   expect([first.length, runOf(here, 'out/white').sum]).toEqual([1, { good: 1, check: 0, left: 0, cents: 0, missing: 3 }]);
   const going = { ...hands, signal: new AbortController().signal };
   expect(await askRunRecipe(RUN, going)).toEqual({ good: 4, check: 0, left: 0 });
@@ -98,14 +111,27 @@ it('a line that stops leaves its photos, with what the kit said; and what code d
   expect(runOf(here, 'out/bad').photos[0]!.why).toMatch(/sparkle/u);
   expect(told.join('\n')).toMatch(/Nobody but code looks/u);
   // A cut that its tool is not sure of: the picture is made, and the photo is to look at, with that doubt as the reason.
-  const tools = hands.macTools(''), unsure = { ...hands, macTools: () => ({ ...tools, cutOut: async (...given: Parameters<typeof tools.cutOut>) => ({ ...await tools.cutOut(...given), doubt: 'Nobody could say whether its outline is right.' }) }) };
-  expect(await askLine({ ...LINE, line: "photo.find('the mug', [8, 8, 60, 50]).light(0.4)", out: 'out/unsure' }, unsure)).toEqual({ good: 0, check: 1, left: 0 });
-  expect([pictures(here, 'out/unsure').length, runOf(here, 'out/unsure').photos[0]]).toMatchObject([1, { state: 'check', why: 'Nobody could say whether its outline is right.' }]);
+  const tools = hands.macTools(''), unsure = { ...hands, macTools: () => ({ ...tools, cut: async (...given: Parameters<typeof cutFree>) => { const one = await cutFree(...given); return one.ok ? { ...one, use: 'look' as const, say: ['Its foot is hard to tell from the ground.'] } : one; } }) };
+  expect(await askLine({ ...LINE, line: "photo.find('the mug', [70, 35, 170, 150]).light(0.4)", out: 'out/unsure' }, unsure)).toEqual({ good: 0, check: 1, left: 0 });
+  expect([pictures(here, 'out/unsure').length, runOf(here, 'out/unsure').photos[0]]).toMatchObject([1, { state: 'check', by: 'line' }]);
+  expect(runOf(here, 'out/unsure').photos[0]!.why).toMatch(/Nobody looked at how “the mug” was cut out.*Its foot is hard to tell/u);
   // The photo as it was is no result.
   expect(await askLine({ ...LINE, line: 'photo.light(0)', out: 'out/same' }, hands)).toEqual({ good: 0, check: 0, left: 1 });
   expect(pictures(here, 'out/same')).toEqual([]);
   expect(tellFailed({ is: 'failed', out: 'out/same', json: false }, hands)).toEqual({ good: 0, check: 0, left: 1 });
   expect(await said(() => tellFailed({ is: 'failed', out: 'photos', json: false }, hands))).toMatch(/no record/u);
+});
+
+it('a recipe runs on a photo that is like one of those it was made on, whatever the others were', async () => {
+  const { asked, hands, here } = fresh({ photos: 1 }), one = recipeOn(), [own] = one.on;
+  // Made on three others besides, each on a ground of its own.
+  keepIn(here, { ...one, name: 'many', on: [...([[240, 90, 80], [60, 160, 90], [20, 20, 24]] as const).map((color) => ({ ...own!, ground: own!.ground && { ...own!.ground, color }, facts: own!.facts && { ...own!.facts, ground: color } })), own!] });
+  expect(await askRunRecipe({ ...RUN, name: 'many', out: 'out/many' }, hands)).toEqual({ good: 1, check: 0, left: 0 });
+  // And none of them is like it: it is left with the reason, and nothing ran.
+  keepIn(here, { ...one, name: 'others', on: [{ ...own!, ground: own!.ground && { ...own!.ground, kind: 'busy' }, facts: null, thing: null }] });
+  const before = asked.programs;
+  expect(await askRunRecipe({ ...RUN, name: 'others', out: 'out/others' }, hands)).toEqual({ good: 0, check: 0, left: 1 });
+  expect([asked.programs - before, runOf(here, 'out/others').photos[0]!.why]).toMatchObject([0, expect.stringMatching(/not like the photos/u)]);
 });
 
 it('a wish builds nobody and sends nothing before the one yes, never asks twice, and is held to what was typed', async () => {
@@ -136,38 +162,30 @@ it('a wish builds nobody and sends nothing before the one yes, never asks twice,
   expect(mostOf).toEqual([0.2, priceOf(1).mostUsd, priceOf(1).mostUsd]);
 });
 
-it('what is not joined yet says so before anything is sent, and a wish over more than 8 photos is refused with the next step', async () => {
-  const { asked, hands, here } = fresh({ photos: 9, joined: { runRecipe: null, mendOne: null }, terminal: { ask: () => Promise.resolve('y') } });
-  expect(await said(askWish({ ...WISH, given: 'photos' }, hands))).toMatch(/9 photos.*8 at most.*npm run ask -- run/u);
-  expect(await said(askLine({ ...LINE, given: 'photos' }, hands))).toMatch(/8 at most.*recipe/u);
-  expect(await said(askRunRecipe(RUN, hands))).toMatch(/not joined/u);
+it('what cannot be done says so with the next step, before anything is sent, run or written', async () => {
+  const { asked, hands, here } = fresh({ photos: 9, joined: { mendOne: null }, terminal: { ask: () => Promise.resolve('y') } });
+  expect(await said(askLine({ ...LINE, given: 'photos' }, hands))).toMatch(/8 at most.*\(photo, knobs\)/u);
   expect(await said(askWish({ ...WISH, keepAs: 'white' }, hands))).toMatch(/not joined/u);
   expect(await askRunRecipe({ ...RUN, dryRun: true }, hands)).toEqual({ good: 0, check: 0, left: 0 });
   expect([asked.askers, asked.boxes, existsSync(join(here, 'out'))]).toEqual([0, 0, false]);
-  // The set itself: its price is the app's, and it is asked for like any run that sends.
+  // A set costs what the app says of it.
   expect(priceOf(9)).toEqual({ aboutUsd: setPrice(9).about / 100, mostUsd: setPrice(9).most / 100 });
   expect(mostCentsFor(9, 'once')).toBe(setPrice(9).most);
-  const sets: unknown[] = [], mostOf: number[] = [], withSet = { ...hands, terminal: null, askerFor: (...given: Parameters<typeof hands.askerFor>) => { mostOf.push(given[1]); return hands.askerFor(...given); }, joined: { ...hands.joined, runSet: ({ mend, mostUsd }: { readonly mend: boolean; readonly mostUsd: number }) => { sets.push({ mend, mostUsd }); return Promise.resolve(); } } };
-  expect(await said(askWish({ ...WISH, given: 'photos', out: 'out/set' }, withSet))).toMatch(/9 photos.*--yes together with --most/u);
-  await askWish({ ...WISH, given: 'photos', out: 'out/set', yes: true, mostUsd: 1, mend: true }, withSet);
-  await askWish({ ...WISH, given: 'photos', out: 'out/set', yes: true, mostUsd: 9 }, withSet);
-  expect([sets, mostOf]).toEqual([[{ mend: true, mostUsd: 1 }, { mend: false, mostUsd: setPrice(9).most / 100 }], [1, setPrice(9).most / 100]]);
-  rmSync(join(here, 'out'), { recursive: true });
   // A recipe that would pay, a knob it has not, and a value of another kind.
-  writeFileSync(join(here, 'shop/creative-gates/recipes/drawn.recipe.json'), JSON.stringify({ is: 'creative-gates-recipe', version: 1, name: 'drawn', front: 3, program: '(photo) => photo', knobs: {}, needs: ['imagine'] }));
-  writeFileSync(join(here, 'shop/creative-gates/recipes/later.recipe.json'), JSON.stringify({ is: 'creative-gates-recipe', version: 2, name: 'later', front: 3, program: '(photo) => photo', knobs: {} }));
   const { hands: joined } = fresh();
-  writeFileSync(join(joined.here, 'shop/creative-gates/recipes/drawn.recipe.json'), JSON.stringify({ is: 'creative-gates-recipe', version: 1, name: 'drawn', front: 3, program: '(photo) => photo', knobs: {}, needs: ['imagine'] }));
+  keepIn(joined.here, recipeOn({ name: 'drawn', needs: ['imagine'] }));
+  writeFileSync(join(joined.here, 'shop/creative-gates/recipes/later.recipe.json'), lineRecipeText(recipeOn({ name: 'later' })).replace('"version": 1', '"version": 2'));
   expect(await said(askRunRecipe({ ...RUN, name: 'drawn' }, joined))).toMatch(/paid/u);
-  expect(await said(askRunRecipe({ ...RUN, name: 'later' }, hands))).toMatch(/no recipe of that name/u);
+  expect(await said(askRunRecipe({ ...RUN, name: 'later' }, joined))).toMatch(/newer version/u);
+  expect(await said(askRunRecipe({ ...RUN, name: 'gone' }, joined))).toMatch(/no recipe of that name.*white-4x5/u);
   for (const set of [['size', '4:5'], ['by', 'much'], ['color', 'white']] as const) expect(await said(askRunRecipe({ ...RUN, sets: [set] }, joined))).not.toBe('');
   expect(existsSync(join(joined.here, 'out'))).toBe(false);
 });
 
 it('a mend says the most it may cost, is held to what was typed, keeps what was there, and sends no photo twice by itself', async () => {
-  const mostOf: number[] = [], { asked, hands, here } = fresh({ photos: 3 }), runRecipe = hands.joined.runRecipe!, mendOne = hands.joined.mendOne!;
+  const mostOf: number[] = [], { asked, hands, here } = fresh({ photos: 3 }), mendOne = hands.joined.mendOne!;
   // Two of three come out of the recipe with a doubt.
-  const doubting = { ...hands, askerFor: (...given: Parameters<typeof hands.askerFor>) => { mostOf.push(given[1]); return hands.askerFor(...given); }, joined: { ...hands.joined, runRecipe: async (job: Parameters<typeof runRecipe>[0]) => ({ ...await runRecipe(job), ...(job.name === 'mug.jpg' ? {} : { state: 'check' as const, why: 'A rest of the old ground at its rim.' }) }) } };
+  const doubting = { ...boxWith(hands, (box) => async (program, job, ...more) => { const made = await box.run(program, job, ...more); return job.given.names[0] === 'mug.jpg' ? made : { ...made, printed: 'Careful: a rest of the old ground is at its rim.' }; }), askerFor: (...given: Parameters<typeof hands.askerFor>) => { mostOf.push(given[1]); return hands.askerFor(...given); } };
   expect(await askRunRecipe(RUN, doubting)).toEqual({ good: 1, check: 2, left: 0 });
   expect(await said(askMend(MEND, doubting))).toMatch(/--yes together with --most/u);
   expect(await said(askMend({ ...MEND, only: ['mug.jpg'] }, doubting))).toMatch(/--only/u);
