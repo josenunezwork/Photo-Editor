@@ -17,7 +17,7 @@ type Spot = readonly [number, number, number, number];
 export type OwnAsked =
   | { readonly is: 'program'; readonly does: 'guide'; readonly json: boolean }
   | { readonly is: 'program'; readonly does: 'run'; readonly file: string; readonly given: string | null; readonly out: string; readonly json: boolean }
-  | { readonly is: 'program'; readonly does: 'show'; readonly what: string | null; readonly over: string | null; readonly beside: string | null; readonly at: Spot | null; readonly zoom: number | null; readonly given: string | null; readonly out: string; readonly json: boolean };
+  | { readonly is: 'program'; readonly does: 'show'; readonly what: string | null; readonly over: string | null; readonly beside: string | null; /** A view of each. */ readonly at: readonly Spot[]; readonly zoom: number | null; readonly given: string | null; readonly out: string; readonly json: boolean };
 export type Asked =
   | { readonly is: 'way'; readonly save: AskWay | null }
   | { readonly is: 'help' }
@@ -42,7 +42,7 @@ const FLAGS = {
   in: { type: 'string' }, out: { type: 'string' }, 'out-dir': { type: 'string' }, say: { type: 'string' }, with: { type: 'string' }, most: { type: 'string' }, yes: { type: 'boolean' }, mend: { type: 'boolean' },
   'keep-as': { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' }, types: { type: 'boolean' }, set: { type: 'string', multiple: true }, 'dry-run': { type: 'boolean' }, only: { type: 'string' }, as: { type: 'string' }, front: { type: 'string' },
   relay: { type: 'string' }, redo: { type: 'string' }, list: { type: 'string' }, photos: { type: 'string' }, sizes: { type: 'string' },
-  run: { type: 'string' }, show: { type: 'string' }, over: { type: 'string' }, beside: { type: 'string' }, at: { type: 'string' }, zoom: { type: 'string' }, guide: { type: 'boolean' },
+  run: { type: 'string' }, show: { type: 'string' }, over: { type: 'string' }, beside: { type: 'string' }, at: { type: 'string', multiple: true }, zoom: { type: 'string' }, guide: { type: 'boolean' },
 } as const;
 type Flag = keyof typeof FLAGS;
 /** Of each word: its flags, how many bare words follow it, and how it is written. */
@@ -122,10 +122,10 @@ function ownIn(values: { readonly [name in Flag]?: unknown }, text: (flag: Flag)
   if (does === 'guide') return { is: 'program', does, json };
   const like = does ? OWN_LIKE[does as 'run' | 'show'] : OWN_LIKE.run, need = (flag: Flag): string => text(flag) ?? missing(like), all = { given: text('in'), out: need('out'), json };
   if (does === 'run') return { is: 'program', does, file: need('run'), ...all };
-  const at = text('at')?.split(',').map(Number) ?? null, zoom = has('zoom') ? Number(text('zoom')) : null;
-  if (at && !(at.length === 4 && at.every((one) => Number.isFinite(one)) && at[0]! < at[2]! && at[1]! < at[3]!)) throw new Sentence('After --at comes a place in the picture’s own pixels, left, top, right and bottom: --at 240,100,400,300.');
+  const at = (Array.isArray(values.at) ? values.at as string[] : []).map((one) => one.split(',').map(Number)), zoom = has('zoom') ? Number(text('zoom')) : null;
+  if (!at.every((one): one is number[] & Spot => one.length === 4 && one.every((side) => Number.isFinite(side)) && one[0]! < one[2]! && one[1]! < one[3]!)) throw new Sentence('After --at comes a place in the picture’s own pixels, left, top, right and bottom: --at 240,100,400,300. Say it again for another place.');
   if (zoom !== null && !(zoom > 0 && zoom <= 64)) throw new Sentence('After --zoom comes how many times larger, up to 64: --zoom 4.');
-  return { is: 'program', does: 'show', what: does ? need('show').trim() : null, over: text('over'), beside: text('beside'), at: at as Spot | null, zoom, ...all, ...(does ? {} : { given: need('in') }) };
+  return { is: 'program', does: 'show', what: does ? need('show').trim() : null, over: text('over'), beside: text('beside'), at, zoom, ...all, ...(does ? {} : { given: need('in') }) };
 }
 const unknownWord = (): never => { throw new Sentence(`The first word after “ask” says what to do: ${WORDS.join(', ')} or way. A wish has no such word and begins with --in: ${TAKES.wish.like}`); };
 /** How each word is written, a line each. */

@@ -13,6 +13,7 @@ What holds
 - A picture is a numpy array (height, width, 4), RGBA, uint8, not BGR. A mask is (height, width), float 0 to 1. A place is (x0, y0, x1, y1) in the picture's own pixels, as the rulers of the views show them; arrays are indexed [y, x].
 - np, cv2 and cg are imported. PIL, skimage, scipy and psd_tools are there as you know them. What cg has no function for, do with them: a bend, for one, is cv2.remap.
 - Photos open by name with cg.open, and so does the flat picture of a layered file saved here. Other given files lie in ../given.
+- at is a corner in the pixels of what it is laid on: in cg.lay that of the thing's own box, in doc.add that of the whole picture, clear parts too.
 - cg.text takes a font by its family name, such as "Avenir Next", and says so where this Mac has none of that name. Font files: /System/Library/Fonts and its folder Supplemental.
 - Files are saved by a plain name. All that the program saves goes to the person with the result; a name that begins with _ stays behind.
 - cg.NothingFound is raised where a tool finds nothing, cg.WrongCall where a call is wrong.

@@ -12,11 +12,11 @@ Run everything from the root of this repository. You write plain Python: numpy, 
 ## 1. Look, and read the guide
 
 ```sh
-npm run ask -- python --in photos/mug.jpg --out out/mug
+npm --silent run ask -- python --in photos/mug.jpg --out out/mug
 npm --silent run ask -- python --guide
 ```
 
-The first writes the photo with a ruler in its own pixels, and says what code measured. Open that picture with your own eyes and read places off its ruler. From then on `out/mug` knows its photo. The guide has every function of `cg` with the whole of its help. Read it once, write by it, and never from memory. If the command says that a Python has to be set up first, tell the person what it fetches and ask before you run that.
+The first writes the photo with a ruler in its own pixels, and says what code measured. Open that picture with your own eyes and read places off its ruler: those on this page are of another photo. From then on `out/mug` knows its photo. The guide has every function of `cg` with the whole of its help. Read it once, write by it, and never from memory. If the command says that a Python has to be set up first, tell the person what it fetches and ask before you run that.
 
 ## 2. Write it in stages, and run it
 
@@ -51,32 +51,32 @@ cg.finish(["card.png", "card.psd"], "The mug on a warm ground with a soft shadow
 ```
 
 ```sh
-npm run ask -- python --run program.py --out out/mug
+npm --silent run ask -- python --run program.py --out out/mug
 ```
 
 `cut` is a picture, the thing on clear ground and as large as its photo; `cut.mask` is its flat mask. Laid on a clear page it is a layer as large as the page. Not every wish needs a cut-out.
 
-What is settled goes into early stages, what you will try in several ways into late ones. You need not write all of it at once: run the first stage or two, look, and write on. The same command does only what comes from the first changed stage on. An error names the line, the reason and the help of the function.
+What is settled goes into early stages, what you will try in several ways into late ones. You need not write all of it at once: run the first stage or two, look, and write on. The same command does only what comes from the first changed stage on. An error names the line, the reason and the help of the function. A png keeps every pixel; save a jpg where the person wants a small file.
 
 ## 3. The place before the action
 
 The right action in the wrong place is a common fault, and nothing later mends it. So before you recolor, clear or lay anything, look at the mask over the photo, enlarged at its rim. You need no stage for that:
 
 ```sh
-npm run ask -- python --show img --over cut --at 80,40,130,70 --zoom 4 --out out/mug
+npm --silent run ask -- python --show img --over cut --at 80,40,130,70 --at 110,120,160,145 --zoom 4 --out out/mug
 ```
 
-Is all of the thing in it, and nothing else? Are its openings open, as under a handle? Where the tool is wrong, change its mask or draw one, and give that back with `cg.cutout(img, mask=mask)`.
+Is all of the thing in it, and nothing else? Are its openings open, as under a handle or between straps? A small gap that still holds the old ground is easily missed. Where the tool is wrong, change its mask or draw one, and give that back with `cg.cutout(img, mask=mask)`.
 
 ## 4. Look at the result, enlarged
 
-After `cg.finish` the command names views of the places that count. Open them, not only the whole. "Code found nothing against it" does not mean "right": it checks little and misses what eyes see. Hold each of your goals against the picture yourself. Go once round every rim, look at the foot and its shadow, and read every word that you set letter by letter:
+After `cg.finish` the command names views of the places that count. Open them, and then closer ones of your own, for a rim is judged at `--zoom 4`. "Code found nothing against it" does not mean "right": it checks little and misses what eyes see. Hold each of your goals against the picture yourself. Go once round every rim, look at the foot and its shadow, and read every word that you set letter by letter:
 
 ```sh
-npm run ask -- python --show card.png --at 440,1100,640,1260 --zoom 4 --out out/mug
+npm --silent run ask -- python --show card.png --at 440,1100,640,1260 --at 80,100,400,280 --zoom 4 --out out/mug
 ```
 
-`--beside mug.jpg` shows the same place of the photo beside it, for a thing that stayed where it was.
+`--beside mug.jpg` shows the same place of the photo beside it, for a thing that stayed where it was. What code can prove only with your own mask, let your last stage prove: that nothing else changed is `cg.check.untouched(img, result, mask)`.
 
 ## What goes wrong most
 

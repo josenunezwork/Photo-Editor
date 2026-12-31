@@ -58,7 +58,8 @@ function tellMade(out: string, { beside, check, files, folder, goals, note }: Ow
   if (check?.facts.length) say(`What code measured:\n${check.facts.map((one) => `- ${one}`).join('\n')}`);
   if (check?.views.length) say(`To look at, each with a ruler in the picture’s own pixels:\n${check.views.map(({ path, title }) => `- ${title}: ${path}`).join('\n')}`);
   if (check?.broken.length) say(`Checks that did not work: ${check.broken.join('; ')}`);
-  if (goals.length) say(`Your goals, to hold against what you see:\n${goals.map((one) => `- ${one}`).join('\n')}`);
+  const measured = [...(check?.checked.includes('ground') ? ['the ground'] : []), ...(check?.checked.includes('thing') ? ['whether the thing stayed as it was'] : [])].join(' and ');
+  if (goals.length) say(`Your goals. Code could measure ${measured ? `only ${measured}` : 'none of them'}, so hold each against what you see:\n${goals.map((one) => `- ${one}`).join('\n')}`);
   if (check?.doubts.length) say(`A tool doubts its own work, and code cannot tell whether that is seen:\n${found(check.doubts)}`);
   if (check?.findings.length) say(`Code found against it:\n${found(check.findings)}`);
   say(`${check?.findings.length ? '' : `Code found nothing against it${check?.checked.length ? `. It checked only ${check.checked.join(', ')}` : ''}. `}Nobody has looked: open the views before you call it right.${beside.length ? ` ${countNoun(beside.length, 'file')} saved with it ${beside.length === 1 ? 'was' : 'were'} not measured.` : ''} All that was handed over so far: ${dirname(folder)}`);
@@ -93,19 +94,20 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
   const photos = photosIn(from, MOST_GIVEN), given = [...photos.names, ...photos.left.filter((name) => !name.endsWith('.py'))].map((name) => join(photos.folder, name));
   openOut(out, photos);
   // A wish that Claude did by a program (askPython.ts) may be gone on with by hand.
-  if (!was && !existsSync(join(folder, 'go.json')) && readdirSync(out).some((name) => name !== '.DS_Store')) throw new Sentence(`There are files in ${out} already that this command did not make, and none of them was changed. Name a new folder after --out.`);
+  if (!was && !existsSync(join(folder, 'go.json')) && readdirSync(out).some((name) => name !== '.DS_Store' && join(out, name) !== file)) throw new Sentence(`There are files in ${out} already that this command did not make, and none of them was changed. Name a new folder after --out.`);
   mkdirSync(folder, { recursive: true });
   if ((await whoHolds(hidden)).length) throw new Sentence(`Another run is writing to ${out} right now. Wait for it, or name another folder after --out.`);
   const release = await batchLock(hidden), bind = (laid: Bound['laid']): void => { writeFileSync(path, `${JSON.stringify({ is: 'creative-gates-program', version: 1, from, laid } satisfies Bound, null, 1)}\n`); }, tools = deskTools(join(hidden, 'cuts'));
   try {
     if (!was) bind([]);
     if (asked.does === 'show') {
-      const { at, beside, over, what, zoom } = asked, all = what === null ? photos.names.slice(0, MOST_PHOTOS) : [what], looks = all.map((name): OwnLook => ({ what: name, over, beside, at, zoom }));
+      const { at, beside, over, what, zoom } = asked, all = what === null ? photos.names.slice(0, MOST_PHOTOS) : at.map(() => what);
+      const looks = (all.length ? all : [what!]).map((name, n): OwnLook => ({ what: name, over, beside, at: at[n] ?? null, zoom }));
       const fileOf = async (name: string, home: string): Promise<string | null> => await fileInRequest(name, home) ?? [join(out, name), resolve(here, name)].find((one) => isPicture(one) && existsSync(one)) ?? null;
       await lookAtOwn({ folder, given, tools }, looks, fileOf, ({ said, trouble: wrong, views }, n) => {
         if (wrong) throw new Sentence(wrong);
-        for (const view of views) told.say(`${all[n]!}: ${inWords(view)}. Its ruler counts the picture’s own pixels.${said ? `\n  ${said}` : ''}`);
-        told.row({ is: 'view', of: all[n]!, views, ...(said ? { measured: said } : {}) });
+        for (const view of views) told.say(`${looks[n]!.what}: ${inWords(view)}. Its ruler counts the picture’s own pixels.${said ? `\n  ${said}` : ''}`);
+        told.row({ is: 'view', of: looks[n]!.what, views, ...(said ? { measured: said } : {}) });
       });
       if (what === null) {
         if (photos.names.length > all.length) told.say(`The first ${all.length} of ${photos.names.length} photos. See another with --show NAME.`);
@@ -133,5 +135,8 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
     bind(laid);
     row({ files: laid.map(({ name }) => name), unmeasured: laid.slice(files.length).map(({ name }) => name), note, check });
     return tellMade(out, { ...end.made, beside }, laid, told);
+  } catch (error) {
+    // Whoever wrote the program can do something with the reason.
+    throw signal.aborted || error instanceof Sentence ? error : new Sentence(`This could not be run. ${error instanceof Error ? error.message : String(error)}`);
   } finally { tools.close(); await release(); }
 }

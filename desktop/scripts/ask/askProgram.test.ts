@@ -10,6 +10,7 @@ import { carryOut } from './askCarry';
 import type { Asker } from './askAskers';
 import type { Counts } from './askHands';
 import { standIn, type StandIn } from './askHands.harness';
+import { PROGRAM_HEAD } from './askProgramGuide';
 import { askPython } from './askPython';
 import { askedIn, Sentence } from './askWords';
 
@@ -82,8 +83,8 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', () => {
     await typed(one, 'python --run program.py --out out/both');
     expect(said.join('\n')).toContain('  | mug,12');
     said.length = 0;
-    await typed(one, 'python --show white.png --beside mug.jpg --at 70,40,110,60 --zoom 4 --out out/both');
-    expect(said[0]).toMatch(/^white\.png: \/\S+\.jpg, the place \(70, 40, 110, 60\) at 4\.00 times\./u);
+    await typed(one, 'python --show white.png --beside mug.jpg --at 70,40,110,60 --at 100,90,130,110 --zoom 4 --out out/both');
+    expect(said).toEqual([expect.stringMatching(/^white\.png: \/\S+\.jpg, the place \(70, 40, 110, 60\) at 4\.00 times\./u), expect.stringMatching(/the place \(100, 90, 130, 110\) at 4\.00 times\./u)]);
     expect(await refused(typed(one, 'python --show nothing --out out/both'))).toMatch(/name 'nothing' is not defined\nIn memory: /u);
   });
 
@@ -98,14 +99,16 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', () => {
     expect(await refused(typed(one, RUN))).toMatch(/files .* that this command did not make/u);
     expect(readdirSync(out)).toEqual(['mine.txt']);
     rmSync(join(out, 'mine.txt'));
-    await typed(one, RUN);
+    // The program itself may lie there.
+    writeFileSync(join(out, 'program.py'), OPEN);
+    await typed(one, 'python --run out/mug/program.py --in photos/mug.jpg --out out/mug');
     expect(await refused(typed(one, RUN.replace('mug.jpg', 'jar.jpg')))).toMatch(/is for .*mug\.jpg\. Leave --in out/u);
   });
 
   it('prints the guide that our own writer is given, with how the command is used before it', async () => {
     const one = fresh(), { said } = one, whole = await deskGuide(), cg = whole.slice(whole.indexOf('What holds\n'), whole.indexOf('\nHow to write\n'));
     await typed(one, 'python --guide');
-    expect([cg.length > 5000, said[0]!.includes(cg), said[0]!.includes('npm run ask -- python --run program.py')]).toEqual([true, true, true]);
+    expect([cg.length > 5000, said[0]!.includes(cg), said[0]!.startsWith(PROGRAM_HEAD)]).toEqual([true, true, true]);
   });
 
   /** A writer that gives this program, and eyes that find nothing. */
@@ -126,12 +129,12 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', () => {
 it('takes a program of one’s own only with what goes with it', () => {
   const asked = (words: string): unknown => { try { return askedIn(words.split(' ')); } catch (error) { return error instanceof Sentence ? error.message : error; } };
   expect(asked('python --run a.py --in p --out o')).toEqual({ is: 'program', does: 'run', file: 'a.py', given: 'p', out: 'o', json: false });
-  expect(asked('python --show cut.mask --at 1,2,30,40 --zoom 4 --over m --out o --json')).toEqual({ is: 'program', does: 'show', what: 'cut.mask', over: 'm', beside: null, at: [1, 2, 30, 40], zoom: 4, given: null, out: 'o', json: true });
+  expect(asked('python --show cut.mask --at 1,2,30,40 --zoom 4 --over m --out o --json')).toEqual({ is: 'program', does: 'show', what: 'cut.mask', over: 'm', beside: null, at: [[1, 2, 30, 40]], zoom: 4, given: null, out: 'o', json: true });
   expect(asked('python --in p --out o')).toMatchObject({ is: 'program', does: 'show', what: null });
   expect(asked('python --in p --out o --say x')).toMatchObject({ is: 'python', wish: 'x' });
   // Nothing that sends or spends goes with it, and nobody who meant to send is given a run without it.
   for (const paid of ['--yes', '--most 1', '--with plan', '--relay http://127.0.0.1:1', '--redo look']) for (const own of ['--run a.py', '--show img', '--guide']) expect([paid, own, asked(`python ${own} --out o ${paid}`)]).toEqual([paid, own, expect.stringMatching(/asks nobody and spends nothing/u)]);
   expect(asked('python --in p --out o --with plan')).toMatch(/Something is missing.*--say/u);
   expect(asked('python --in p --out o --say x --run a.py')).toMatch(/Choose one of --say and --run/u);
-  for (const [words, wrong] of [['--run a.py --out o --zoom 4', /with --show/u], ['--show a --out o --at 1,2,3', /After --at/u], ['--show a --out o --at 9,2,3,4', /After --at/u], ['--show a --out o --zoom much', /After --zoom/u], ['--run a.py', /Something is missing.*--run/u], ['--show a', /Something is missing.*--show/u]] as const) expect([words, asked(`python ${words}`)]).toEqual([words, expect.stringMatching(wrong)]);
+  for (const [words, wrong] of [['--run a.py --out o --zoom 4', /with --show/u], ['--show a --out o --at 1,2,3', /After --at/u], ['--show a --out o --at 9,2,3,4', /After --at/u], ['--show a --out o --at 1,2,3,4 --at 1,2', /After --at/u], ['--show a --out o --zoom much', /After --zoom/u], ['--run a.py', /Something is missing.*--run/u], ['--show a', /Something is missing.*--show/u]] as const) expect([words, asked(`python ${words}`)]).toEqual([words, expect.stringMatching(wrong)]);
 });

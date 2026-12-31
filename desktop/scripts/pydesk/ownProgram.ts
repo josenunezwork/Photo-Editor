@@ -132,7 +132,10 @@ async function openEye({ env, home, store, tools }: { readonly home: string } & 
       from = undefined;
       let said: unknown = null;
       try { said = JSON.parse(printed.trim().split('\n').at(-1)!); } catch { /* It said nothing for us. */ }
-      return { said, why, views: views.map(({ at, file, scale }) => ({ path: join(folder, 'views', file), at, scale })) };
+      // Beside the views of the program, so that one folder holds all there is to look at.
+      const seen: OwnView[] = [];
+      for (const { at, file, scale } of views) { const path = join(home, 'views', `look-${file}`); await copyTo(join(folder, 'views', file), path); seen.push({ path, at, scale }); }
+      return { said, why, views: seen };
     },
     lay: (path, name) => copyTo(path, join(folder, 'given', name)),
     close: () => eye.close(),
@@ -159,7 +162,7 @@ async function measured(ask: OwnFolder, home: string, name: string, { files, fol
       broken.push(...texts(said.broken));
       for (const one of texts(said.checked)) checked.add(one);
       // The places of a layered file are those of the flat picture beside it.
-      views.push(...texts(said.views).slice(0, LAYERED.test(file) && files.length > 1 ? 1 : undefined).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title}`, path: shown[k].path }] : [])));
+      views.push(...texts(said.views).slice(0, LAYERED.test(file) && files.length > 1 ? 1 : undefined).flatMap((title, k) => (shown[k] ? [{ title: `${file}, ${title.replace(/^enlarged, /u, '').replace(/(?=: |$)/u, ` at ${shown[k].scale.toFixed(2)} times`)}`, path: shown[k].path }] : [])));
       for (const one of Array.isArray(said.findings) ? said.findings : []) if (isRecord(one)) findings.push({ id: String(one.id), file, why: String(one.why), at: Array.isArray(one.at) ? one.at as unknown as Place : null });
     }
     if (files.length > MOST_MEASURED) facts.push(`only the first ${MOST_MEASURED} of ${files.length} results were measured`);
