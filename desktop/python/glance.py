@@ -18,6 +18,18 @@ PLAIN = re.compile(r'\b(plain|even|solid|uniform|pure|single|one)\b[^.]*\b(back)
 KEPT = re.compile(r'\b(unchanged|untouched|as (it|they) (was|were|is|are)|as in the photo|keeps?|kept)\b', re.I)
 LAID = re.compile(r'\b(text|words?|letters?|names?|prices?|logos?|labels?|bars?|tags?|badges?|banners?|stickers?|prints?|frames?|arrows?)\b', re.I)
 
+COLOR = r'(?:white|black|gr[ae]y|red|blue|navy|green|yellow|orange|purple|violet|pink|coral|brown|beige|cream|gold(?:en)?|silver|teal|turquoise|mint|olive|terracotta|#[0-9a-f]{3,8}|wei(?:ß|ss)|schwarz|rot|blau|gr[üu]n|gelb|blanc[oa]|negr[oa]|roj[oa]|azul|verde|amarill[oa])'
+SOME = rf'(?:(?:a|an|the|one|new|old|plain|even|solid|pure|warm|cool|dusty|soft|light|dark|pale|deep|bright|studio|{COLOR})\s+)*'
+# A ground with the words that say its color: these say nothing of the thing.
+GROUND = re.compile(rf'{SOME}(?:back)?(?:ground|drop)\b(?:\s+(?:is|becomes|turns|in|to))?(?:\s+{SOME}{COLOR}\b)?', re.I)
+TURNED = re.compile(rf'\b(?:re-?colou?r\w*|dye[ds]?|tint\w*|another colou?r|new colou?r|(?:bright|dark|light|warm|cool)er|relight|light up|sharp\w*|clean\w*|repair\w*|restor\w*|retouch\w*|cast|dust\w*|stains?|scratch\w*|remove|erase|{COLOR})(?:\b|(?<=\w))', re.I)
+
+
+def turns_thing(said):
+    """Whether one of these sentences has the thing itself changed. What it says of the ground, or of what stays, does not count."""
+    parts = [part for one in said for part in re.split(r'[,.;:]|\b(?:and|but|und|y)\b', one)]
+    return any(not KEPT.search(part) and not re.search(r'\b(?:remove|erase|clean)\w*[^.]*ground', part, re.I) and TURNED.search(GROUND.sub(' ', part)) for part in parts)
+
 
 @dataclass
 class Seen:
@@ -28,6 +40,9 @@ class Seen:
     is_new: np.ndarray
     goals: list
     results: int
+    # What the person said, and whether a step of the program gave something another color or light.
+    wish: str = ''
+    is_turned: bool = False
 
     @cached_property
     def thing(self):
@@ -54,7 +69,7 @@ CHECKS = {
     'changed': lambda seen: check.changed(seen.photos[seen.source], seen.img) if seen.source and seen.results == 1 else None,
     'not_empty': lambda seen: check.not_empty(seen.img, *seen.photos.values()) if seen.photos else None,
     'ground': lambda seen: check.ground(seen.photos[seen.source], seen.img, seen.thing) if seen.says(PLAIN) and not seen.says(LAID) and seen.thing is not None else None,
-    'thing': lambda seen: check.thing(seen.photos[seen.source], seen.img, seen.thing) if seen.says(KEPT) and not seen.says(LAID) and seen.thing is not None else None,
+    'thing': lambda seen: check.thing(seen.photos[seen.source], seen.img, seen.thing) if seen.says(KEPT) and not seen.says(LAID) and not LAID.search(seen.wish) and not seen.is_turned and not turns_thing([seen.wish, *seen.goals]) and seen.thing is not None else None,
 }
 # These say where to look and are no verdict: the eye hears them as places, and they are never held against a result by themselves.
 SIGNS = {'pasted': lambda seen: check.pasted(seen.photos[seen.source], seen.img) if seen.source else None}
@@ -156,7 +171,7 @@ def _checked(table, seen):
     return findings, broken
 
 
-def result(name, given_names, goals=(), results=1):
+def result(name, given_names, goals=(), results=1, wish='', is_turned=False):
     """One result of so many: what the checks say, facts, the whole of it, and the changed places enlarged, beside the photo where it lies in there as it was."""
     try:
         img = cg.open(name)
@@ -171,7 +186,7 @@ def result(name, given_names, goals=(), results=1):
     if (img[..., 3] < 250).any():
         facts.append(f'{float((img[..., 3] < 250).mean()):.0%} of it is see-through')
     facts.append(f'{float(is_new.mean()):.1%} of its pixels differ from {source}, which is as large' if source else f'its edge is {_hex(color[:3])} along {share:.0%}')
-    seen = Seen(img, photos, source, is_new, list(goals), results)
+    seen = Seen(img, photos, source, is_new, list(goals), results, wish, is_turned)
     findings, broken = _checked(CHECKS, seen)
     signs, lost = _checked(SIGNS, seen)
     facts += [f'a place to look at, which may be right: {one["why"]}' for one in signs[:MOST_PLACES]]

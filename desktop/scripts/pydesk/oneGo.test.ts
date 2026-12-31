@@ -1,6 +1,6 @@
 /** A program run in stages by the real Python in its lock, with a stand-in for the model. Skipped, or failing, as pyDesk.test.ts is. */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -43,12 +43,12 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const THREE = "# stage: hand it over\nprint('ran three')\nred[:4] = 0\ncg.finish(red, 'It is red.')";
   const fine = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', found = (stage: number): string => `{"answers": [{"q": "light", "see": "The red is pale.", "grade": "back", "at": [10, 20, 40, 60], "stage": ${stage}}]}`;
   type Answers = Partial<Record<Question['about'], (nth: number, question: Question) => string>>;
-  const go = async (answers: Answers, redoFor: 'code' | 'look' = 'code') => {
+  const go = async (answers: Answers, { by, redoFor, texts = [] }: { readonly by?: 'large' | 'lead'; readonly redoFor?: 'code' | 'look'; readonly texts?: readonly string[] } = {}) => {
     const asked: Question[] = [], folder = mkdtempSync(join(home, 'request-'));
     let cuts = 0;
     const { end, record } = await goInOneGo({
-      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, redoFor, tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
-      ask: (question) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); return Promise.resolve({ text: answer(nth, question), usd: 0.01 }); },
+      wish: 'Make the left half red', photos: [join(home, 'cup.png')], folder, texts, ...(redoFor ? { redoFor } : {}), tools: countingTools(() => { cuts += 1; }), signal: new AbortController().signal,
+      ask: (question) => { const nth = asked.push(question) && asked.filter(({ about }) => about === question.about).length, answer = answers[question.about]; if (!answer) throw new Error(`Nobody answers ${question.about}.`); return Promise.resolve({ text: answer(nth, question), usd: 0.01, ...(by && question.to === 'writer' ? { by } : {}) }); },
     });
     /** Cells before which the process had to come back and run earlier stages again. */
     const replays = readdirSync(join(folder, 'cells')).filter((name) => name.endsWith('.json') && 'again' in (JSON.parse(readFileSync(join(folder, 'cells', name), 'utf8')) as object));
@@ -84,7 +84,7 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   const better = (nth: number): string => JSON.stringify({ place: nth % 2 ? 2 : 1, whole: 0 });
 
   it('redoes the stage of a finding and all after it, and not the one before', async () => {
-    const { cuts, end, printed, record, replays, words } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: () => block(TWO.replace('= 90', '= 20').replace('ran two', 'ran two anew')), compare: better }, 'look');
+    const { cuts, end, printed, record, replays, words } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: () => block(TWO.replace('= 90', '= 20').replace('ran two', 'ran two anew')), compare: better }, { redoFor: 'look' });
     expect([end.end, printed]).toEqual(['done', ['ran one', 'ran two', 'ran three', 'ran two anew', 'ran three']]);
     expect([cuts, replays, record.redos.map(({ isKept, stage }) => [stage, isKept])]).toEqual([2, [], [[1, true]]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 20, 20, 255]);
@@ -94,14 +94,14 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
 
   it('keeps the older result where the new one is no better, and says what is not true', async () => {
     const worse = { program: () => block([ONE, TWO, THREE].join('\n')), look: () => found(2), redo: (nth: number) => block(TWO.replace('= 90', `= ${nth}`)) };
-    const { end, record } = await go(worse, 'look');
+    const { end, record } = await go(worse, { redoFor: 'look' });
     expect([end.end, end.doubts, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', ['The red is pale.'], [false, false]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
     expect(record.program[1]!.code).toContain('= 90');
   });
 
   it('keeps the older result where fewer faults are named and yet the place is not better', async () => {
-    const { end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, 'look');
+    const { end, record } = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: (nth) => (nth <= 2 ? found(2) : fine), redo: (nth) => block(TWO.replace('= 90', `= ${nth}`)), compare: () => '{"place": 1, "whole": 1}' }, { redoFor: 'look' });
     expect([end.end, record.redos.map(({ isKept }) => isKept)]).toEqual(['in doubt', [false, false]]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
   });
@@ -127,6 +127,35 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   it('lets a program look six times and no more', async () => {
     const { asked, end } = await go({ program: () => block("cg.look('more')"), goOn: () => block("cg.look('more')"), crash: () => block("cg.finish(cg.open('cup.png')[:40])"), look: () => fine });
     expect([asked.filter(({ about }) => about === 'goOn').length, asked.filter(({ about }) => about === 'crash').length, end.files.length]).toEqual([6, 1, 1]);
+  });
+
+  it('writes again for a doubt where the model that leads writes, and as was said by hand', async () => {
+    const answers = { program: () => block([ONE, TWO, THREE].join('\n')), look: (nth: number) => (nth <= 2 ? found(2) : fine), redo: () => block(TWO.replace('= 90', '= 20')), compare: better };
+    const kept = async (more: Parameters<typeof go>[1]): Promise<unknown> => (await go(answers, more)).record.redos.map(({ isKept }) => isKept);
+    expect(await Promise.all([kept({ by: 'lead' }), kept({ by: 'large' }), kept({ by: 'lead', redoFor: 'code' }), kept({ by: 'large', redoFor: 'look' })])).toEqual([[true], [], [], [true]]);
+  });
+
+  it('writes nothing again because something changed that nobody asked for, and does not tell the writer', async () => {
+    const unasked = { q: 'same', see: 'The ground is another one.', grade: 'back', stage: 2 }, other = { q: 'wish', see: 'The ground was changed to blue, which the wish did not ask for.', grade: 'back', stage: 2 }, marked = { q: 'light', see: 'The ground is blue.', grade: 'back', stage: 2, unasked: true };
+    const alone = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => JSON.stringify({ answers: [unasked, other, marked] }) }, { by: 'lead' });
+    expect([alone.end.end, alone.end.doubts.length, alone.record.redos]).toEqual(['in doubt', 3, []]);
+    const beside = await go({ program: () => block([ONE, TWO, THREE].join('\n')), look: () => JSON.stringify({ answers: [unasked, { q: 'edge', see: 'The rim is torn.', grade: 'back', stage: 2 }] }), redo: () => block(TWO.replace('= 90', '= 20')) }, { by: 'lead' });
+    expect(beside.words('redo')[0]).toContain('The rim is torn.');
+    expect(beside.words('redo')[0]).not.toContain('The ground is another one.');
+  });
+
+  it('checks every result by code, and is not done where the look did not see one', async () => {
+    const { end, record } = await go({ program: () => block("cg.finish([cg.open('cup.png')[:30 + n] for n in range(6)])"), look: () => fine });
+    expect([end.end, end.doubts]).toEqual(['in doubt', ['Nobody looked at result-5.png, result-6.png.']]);
+    expect(record.facts.filter((fact) => /^result \d: 120 wide/u.test(fact))).toHaveLength(6);
+  });
+
+  it('says to the writer that a file of words is cut, and where all of it lies', async () => {
+    const long = join(home, 'long.csv'), short = join(home, 'short.csv');
+    writeFileSync(long, 'mug,12\n'.repeat(1000)); writeFileSync(short, 'mug,12');
+    const { words } = await go({ program: () => block("cg.finish(cg.open('cup.png')[:40])"), look: () => fine }, { texts: [long, short] });
+    expect(words('program')[0]).toMatch(/long\.csv, in \.\.\/given, cut here after 6000 of its 7000 letters; the program finds the whole of it there:/u);
+    expect(words('program')[0]).toContain('short.csv, in ../given:\nmug,12');
   });
 
   it('tells a doubt of the look and writes nothing again for it', async () => {
@@ -180,9 +209,13 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   });
 
   it('refuses with the question of the program, and after too many crashes', async () => {
-    expect((await go({ program: () => block("# stage: ask\ncg.ask('Which cup?')") })).end).toEqual({ end: 'refused', files: [], note: 'Which cup?', doubts: [] });
+    expect((await go({ program: () => block("# stage: ask\ncg.ask('Which cup?')") })).end).toEqual({ end: 'refused', files: [], note: 'Which cup?', doubts: [], question: 'Which cup?' });
     const { asked, end } = await go({ program: () => block('missing'), crash: () => block('missing') });
-    expect([end.end, asked.length]).toEqual(['refused', 4]);
+    expect([end.end, asked.length, end.question]).toEqual(['refused', 4, null]);
+    // The line that names the error, and not the end of the help that follows it.
+    const wrong = await go({ program: () => block('cg.cutout(5)'), crash: () => block('cg.cutout(5)') });
+    expect(wrong.end.note).toMatch(/^The program did not run to its end\. cg\.cutout: img must be a picture/u);
+    expect(wrong.end.note).not.toContain('\n');
   });
 
   it('goes back by running the earlier stages again where memory cannot be copied, and after it is opened anew', async () => {
@@ -201,6 +234,8 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const guide = await deskGuide(), names = execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-B', '-c', `import sys; sys.path.insert(0, '${resolve(import.meta.dirname, '../../python')}')\nimport cg\nprint(*[one for one in cg.__all__ if type(getattr(cg, one)) is type(cg.open)], '|', *[one for one in cg.check.__all__ if type(getattr(cg.check, one)) is type(cg.open)])`], { encoding: 'utf8' }).trim().split(' ');
     const own = names.slice(0, names.indexOf('|')), checks = names.slice(own.length + 1), told = guide.split('\n').find((line) => line.startsWith('- cg.check:'))!.match(/\w+/gu)!;
     expect([own.length > 5, checks.length > 5, checks.filter((name) => !told.includes(name))]).toEqual([true, true, []]);
+    // Nobody can answer in the middle of a run.
+    expect(guide).not.toContain('cg.ask(');
     expect(own.filter((name) => !guide.includes(`cg.${name}(`))).toEqual([]);
     expect(guide.length).toBeLessThan(3000);
   });
