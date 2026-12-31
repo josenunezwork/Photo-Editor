@@ -121,6 +121,8 @@ it.each([
   'const page = newFile({width: 200, height: 160}); page.add(await photo, {left: 0, top: 0}); open(page.draw())', "photo.find([100, 100]).recolor((x, y) => (x > 0.5 ? '#aa2222' : '#22aa22'))", 'photo.without(found[2]).light(0.3)', "photo.text('Sale', {bold: true, keep: []})", "photo.place('green.png', {shadow: 0.5})", 'found[1].shadow({strength: 0.5, soft: 0.5})', "found[1].outline('#ffffff', 8)", "found[1].glow('#ffd27a', 30)",
   'photo.contrast(0.3).saturation(-1).warmth(0.2).sharpen(0.5).shadows(0.4).highlights(-0.3).grain(0.3).vignette(0.4)', "found[1].background('#ffffff', {reflection: 0.35})",
   'found[1].grow(4).shrink(4).feather(6).rim().fillHoles().biggest().light(0.3)', "photo.find('the jar', (await photo.facts).box).light(0.3)",
+  "photo.fit([320, 240], {weight: 480})", "photo.text('Sale')", "together([found[1], found[2]], {size: [600, 400], tall: ['12 cm', '30 cm']})", 'photo.own((picture) => px.pixelate(picture, picture.width / 64))', 'photo.own((picture) => px.motion(picture))',
+  'photo.own((picture) => px.warp(picture, [[10, 10], [300, 20], [310, 230], [5, 220]], [320, 240]))', "open(px.composite(photo, '#00ff00', (await px.difference(photo.light(0.2), photo)).mask))",
 ])('does what a sentence tells: %s', async (line) => { expect((await made(line, [], start({ ask: block }))).filter(({ kind }) => kind === 'picture').length).toBeGreaterThan(0); });
 it('hands back what it tells, holds it for the next program, and says, asks and refuses', async () => {
   const facts = "const facts = await photo.facts; say(['box', 'color', 'colors', 'brightness', 'sharpness', 'tilt', 'filled', 'foot'].filter((one) => !(one in facts)).join() || 'all there')";
