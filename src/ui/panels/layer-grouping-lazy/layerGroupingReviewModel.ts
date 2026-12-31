@@ -140,10 +140,11 @@ export function groupingSuccessorMatches(before: Document, after: Document, sele
     || after.layers.length !== before.layers.length + 1 || after.revision !== before.revision + 1) return false;
   const expectedGroup = createGroupLayer({ id: group.id, name: name.trim() || layerName(before, 'Group'),
     width: before.width, height: before.height, parentId: plan.parentId });
-  if (!sameFields(expectedGroup, group, ['offset', 'size', 'sourceSize', 'effects', 'styles'])
+  if (!sameFields(expectedGroup, group, ['offset', 'size', 'sourceSize', 'effects', 'styles', 'clipToBelow'])
     || !sameFields(expectedGroup.offset, group.offset) || !sameFields(expectedGroup.size, group.size)
     || !sameFields(expectedGroup.sourceSize, group.sourceSize) || group.effects.length !== 0 || group.styles.length !== 0) return false;
-  const expected = projectLayerGrouping(before, plan, group);
+  // The projection itself decides whether the group takes its layers' clip.
+  const expected = projectLayerGrouping(before, plan, { ...group, clipToBelow: false });
   return sameFields(expected, after, ['layers']) && expected.layers.every((layer, index) => {
     const actual = after.layers[index];
     return actual !== undefined && sameFields(layer, actual);
