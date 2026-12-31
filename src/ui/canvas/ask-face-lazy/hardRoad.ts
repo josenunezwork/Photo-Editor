@@ -7,10 +7,12 @@ import { deskPage } from '@/lib/automation/askDesk/page';
 import { takeDesk, type DeskEnd, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
 import { FIRST_WORDS, firstQuestion, talkInWords } from '@/lib/automation/askDesk/talkInWords';
 import type { ProgramTask } from '@/lib/automation/program/programTask';
+import type { Front } from '@/lib/automation/programBox/programBox';
 
 import { DESK_MINUTES, DESK_STEPS } from './hardLimits';
 
-const [DESK = ''] = Object.values(import.meta.glob<string>('/src/lib/automation/askDesk/DESK.md', { eager: true, query: '?raw', import: 'default' }));
+const [DESK = ''] = Object.values(import.meta.glob<string>('/src/lib/automation/askDesk/DESK.md', { eager: true, query: '?raw', import: 'default' })), [DESK_4 = ''] = Object.values(import.meta.glob<string>('/src/lib/automation/askDesk/DESK-4.md', { eager: true, query: '?raw', import: 'default' }));
+const pageHere = (page: string, canPaint: boolean, about: ProgramTask, front: Front = 3): string => deskPage(front === 4 ? DESK_4 : DESK, page, canPaint, about, front);
 /** A question with the answer to it. The program of an earlier try is left out: of it nothing is kept at the desk. */
 const talkedIn = ({ answers = [] }: ProgramTask): string => answers.map(({ asked, said }) => `You asked: “${asked.replace(/\s*Your program was:\n[^]*$/u, '').slice(0, 600)}” They said: “${said}”`).join('\n');
 /** What the command itself reckons, in dollars; on a plan nobody pays them. Only against a talk that runs away: time and steps end it long before. */
@@ -19,7 +21,7 @@ const RUNAWAY = 6;
 export const isStep = ({ for: what, words }: Pick<ModelAsk, 'for' | 'words'>): boolean => what === 'desk' && words.startsWith(FIRST_WORDS);
 
 /** What the desk is asked first, to be read before. */
-export const hardText = (page: string, canPaint: boolean, about: ProgramTask, /** What was asked and made before, where that still stands (askDesk/stays.ts). */ stood = ''): string => firstQuestion(deskPage(DESK, page, canPaint, about), [stood, about.words].filter(Boolean).join('\n\n'));
+export const hardText = (page: string, canPaint: boolean, about: ProgramTask, /** What was asked and made before, where that still stands (askDesk/stays.ts). */ stood = ''): string => firstQuestion(pageHere(page, canPaint, about, about.front), [stood, about.words].filter(Boolean).join('\n\n'), about.front);
 
 export const takeHardRoad = ({ about, ask, canPaint, leftUsd, page, ...task }: Omit<DeskTask, 'freshEye' | 'limits' | 'model' | 'talk'> & { readonly ask: ChainPorts['ask']; readonly canPaint: boolean; readonly about: ProgramTask; /** With the person's key: what is left of the most that the card named. */ readonly leftUsd?: number }): Promise<DeskEnd> =>
-  takeDesk({ ...task, talked: talkedIn(about), page: deskPage(DESK, page, canPaint, about), model: 'large', /** With a key only models are asked whose price is known (askWay.ts). */ ...(leftUsd === undefined ? { stronger: 'lead' as const, isBriefed: true } : {}), talk: talkInWords(ask), limits: { usd: leftUsd === undefined ? RUNAWAY : Math.max(leftUsd, 0.001), ms: DESK_MINUTES * 60_000, steps: DESK_STEPS } });
+  takeDesk({ ...task, talked: talkedIn(about), page: pageHere(page, canPaint, about, task.front), model: 'large', /** With a key only models are asked whose price is known (askWay.ts). */ ...(leftUsd === undefined ? { stronger: 'lead' as const, isBriefed: true } : {}), talk: talkInWords(ask, task.front), limits: { usd: leftUsd === undefined ? RUNAWAY : Math.max(leftUsd, 0.001), ms: DESK_MINUTES * 60_000, steps: DESK_STEPS } });

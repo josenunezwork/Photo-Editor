@@ -33,11 +33,11 @@ import { stepsIn } from '@/lib/automation/askRoad/whatStands';
 import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { isPicture, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
-import { seenEdge } from '@/lib/automation/programBox/seenUnit';
 import { wholeList } from '@/lib/automation/programBox/seenWords';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { photoGuide } from '@/lib/automation/program/photoGuide';
+import { ASK_FRONT } from '@/lib/automation/program/askFront';
 import { IN_LINES, isPatternSet, type ProgramTask } from '@/lib/automation/program/programTask';
 import { WriterError, type AskWriter, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import type { WriterGear } from '@/lib/automation/program/writerGears';
@@ -100,12 +100,12 @@ const flatName = (name: string): string => { const line = oneLine(name).replaceA
 export async function photoWay(files: readonly File[] | null, document: Document | null, canPaint: boolean, port: ProgramBoxPort, signal: AbortSignal, by?: PhotoToolsCan['by'], asks?: number, added: File | null = null): Promise<PhotoWay | null> {
   const paints = { canPaint, ...(canPaint && by ? { by } : {}), ...(asks === undefined ? {} : { asks }) };
   if (files && isPatternSet(files.map(({ name }) => name))) return null;
-  if (files) { const count = files.filter(({ name }) => isPicture(name)).length; return count > 0 && count <= MOST_PHOTOS ? { ...paints, flat: null, look: await glanceAtFiles(files, port, signal, true) } : null; }
+  if (files) { const count = files.filter(({ name }) => isPicture(name)).length; return count > 0 && count <= MOST_PHOTOS ? { ...paints, flat: null, look: await glanceAtFiles(files, port, signal, true, ASK_FRONT) } : null; }
   if (!document) return null;
-  const flat = flatName(document.name), look = await glanceAtOpen(document, { name: flat, edge: seenEdge(3) });
+  const flat = flatName(document.name), look = await glanceAtOpen(document, { name: flat, front: ASK_FRONT });
   if (!added) return look.open ? { ...paints, flat, look } : null;
   // Two of one name would be one file for the program.
-  const line = oneLine(added.name).replaceAll('/', '-'), beside = new File([added], line === flat ? `added-${line}` : line, { type: added.type }), both = look.open ? await glanceWithAdded(look, beside, port, signal) : null;
+  const line = oneLine(added.name).replaceAll('/', '-'), beside = new File([added], line === flat ? `added-${line}` : line, { type: added.type }), both = look.open ? await glanceWithAdded(look, beside, port, signal, ASK_FRONT) : null;
   return both && { ...paints, flat, look: both, beside };
 }
 const isList = ({ name }: File): boolean => /\.(?:csv|txt)$/iu.test(name);
@@ -362,7 +362,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
     standsOut: async (part, stop) => { const { hasSpare, model } = await lacksModel(); return model && !hasSpare ? null : ports.cutout(part, stop); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
-      ...ports, cutout: asFinder(async (part: Pixels, stop: AbortSignal) => { await cutterReady(); return ports.cutout(part, stop); }, ports.cutout, cutterReady),
+      ...ports, ...(guideFront === 4 ? { counted: guideFront } : {}), cutout: asFinder(async (part: Pixels, stop: AbortSignal) => { await cutterReady(); return ports.cutout(part, stop); }, ports.cutout, cutterReady),
       ask: async (one, stop) => { if (!await ready('look')) throw Object.assign(new NoAnswer('The image engine is off.'), { usd: 0 }); leaves(); if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return ports.ask(one, stop); },
       ...(ports.paint ? { paint: (one: PaintAsk, stop: AbortSignal) => { leaves(); return ports.paint!(one, stop); } } : {}),
     },
@@ -417,7 +417,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
   // Beside a mark nothing may change, and at the desk nobody is told where it lies. And an engine that is off is first offered for what the short way needs it for.
   /** Whatever ends it there, the wish still has its usual way, from the photo as it is. */
   const goingOnThere = goesOn && own && flat !== null && !beside && hasDesk({ asks, look: { isMarked } }) && !goesTheShortWay(goesOn.words) && (!goesOn.isKept || isAsLeft(goesOn.stay, own)) ? await atDesk('', null, goesOn).catch((error: unknown) => { if (signal.aborted || isOver(error) || (error instanceof WriterError && error.code === 'changed')) throw error; return null; }) : null;
-  const end = await (goingOnThere ? Promise.resolve(goingOnThere) : !hasDesk({ asks, look: { isMarked } }) ? short() : roadOrDesk({ wish: withoutLettering(wish), files: names, signal, road: short, desk: atDesk })).catch((error: unknown) => {
+  const end = await (goingOnThere ? Promise.resolve(goingOnThere) : !hasDesk({ asks, look: { isMarked } }) ? short() : roadOrDesk({ wish: withoutLettering(wish), files: names, signal, road: short, desk: atDesk, ...(guideFront ? { front: guideFront } : {}) })).catch((error: unknown) => {
     // The photo is gone before the program could go on with what was drawn: what is paid goes to the person as it came.
     const file = flat !== null && error instanceof WriterError && error.code === 'changed' ? drawnFile(fresh, flat, isPlan) : null;
     if (!file) throw error;

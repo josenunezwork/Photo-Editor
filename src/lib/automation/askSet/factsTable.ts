@@ -6,6 +6,7 @@ import { scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { hashOf } from '@/lib/automation/askRoad/passes';
 import type { SetGroups, SetSteps, SetTable, ToldRow } from '@/lib/automation/programBox/kit/setPlan';
+import type { Front } from '@/lib/automation/programBox/programBox';
 import { gistOf, type PhotoGist } from '@/lib/automation/projectGist/facts';
 import { groupsOf } from '@/lib/automation/projectGist/groups';
 import { ownOf } from '@/lib/automation/projectGist/line';
@@ -168,10 +169,10 @@ export function factsTable(hands: TableHands): FactsTable {
 
 const hex = (color: readonly number[]): string => `#${color.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
 /** A row as a program is told of it. */
-export function toldOf(row: FirstRow | TableRow): ToldRow {
+export function toldOf(row: FirstRow | TableRow, front: Front = 3): ToldRow {
   const { height, isWritten, light, name, rim, sharp, width } = row, cut = 'isCut' in row && row.isCut ? row : null, facts = cut?.facts ?? null;
   return {
-    name, width, height, box: cut && facts ? ownOf(cut).box : null, fills: facts?.size ?? null, foot: facts?.foot ?? null, ground: facts ? hex(facts.ground) : rim && hex(rim),
+    name, width, height, box: cut && facts ? ownOf(cut, front).box : null, fills: facts?.size ?? null, foot: facts?.foot ?? null, ground: facts ? hex(facts.ground) : rim && hex(rim),
     brightness: light / 255, sharpness: sharp, colors: cut?.thing?.colors ?? [],
     kind: isWritten ? 'writing' : !cut ? null : !cut.thing ? 'nothing' : cut.ground?.kind === 'even' ? 'plain' : cut.ground?.kind === 'soft' ? 'soft' : 'scene',
   };
@@ -191,6 +192,6 @@ export function setAnswers({ whole }: Pick<FactsTable, 'whole'>): SetAnswers {
   return { mostLarger: MOST_LARGER, stepsOf: async (names) => stepsOf(await rowsOf(names)), groupsOf: async (names) => groupsOf((await rowsOf(names)).flatMap((row) => row ?? [])) };
 }
 /** What the host hands into the box with the photos (`TABLE_FILE`). */
-export const tableOf = (rows: readonly TableRow[]): SetTable => ({ rows: rows.map(toldOf), steps: stepsOf(rows), groups: groupsOf(rows), mostLarger: MOST_LARGER });
+export const tableOf = (rows: readonly TableRow[], front: Front = 3): SetTable => ({ ...(front === 3 ? {} : { counted: front }), rows: rows.map((row) => toldOf(row, front)), steps: stepsOf(rows), groups: groupsOf(rows), mostLarger: MOST_LARGER });
 /** The photos that are made and shown before the rest: of each group the one most like the others and the one a line will stumble over, the largest group first. */
 export const samplesOf = (rows: readonly PhotoGist[], most = 6): string[] => [...new Set(groupsOf(rows).groups.flatMap(({ hardest, middle }) => [middle, hardest]))].slice(0, most);

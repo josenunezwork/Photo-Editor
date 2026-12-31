@@ -108,7 +108,7 @@ export async function runLineRecipe(recipe: LineRecipe, photo: RecipePhoto, hand
   if (paid) throw new Error(paid);
   const knobs = withKnobs(recipe.knobs, given), { name, pixels } = photo, { cover, gist } = photo.measured ?? await measurePhoto(photo, hands), kind = kindOf(gist);
   if (nearestOf(gist, recipe.on.map((one) => [{ ...one, name: '' }])) === null) return { name, state: 'left', why: unlikeWhy(gist, recipe.on), ran: false, picture: null, held: null, own: null, kind, needs: [], refusal: null };
-  const own = ownOf(gist), { memory, outcome, stopped } = await runWithNoModel(recipeForPhoto(recipe, own, knobs), photo, hands, { front: recipe.front, isRecipe: true });
+  const own = ownOf(gist, recipe.front === 4 ? 'recipe 4' : 3), { memory, outcome, stopped } = await runWithNoModel(recipeForPhoto(recipe, own, knobs), photo, hands, { front: recipe.front, isRecipe: true });
   const needs = [...new Set([...memory.steps.values()].map(({ tool }) => TOOL_NEEDS[tool]))];
   const row = (state: RecipeState, why: string, more: Partial<RecipeRow> = {}): RecipeRow => ({ name, state, why, ran: true, picture: null, held: null, own, kind, needs, refusal: null, ...more });
   if (stopped) {

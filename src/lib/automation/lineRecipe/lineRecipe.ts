@@ -43,9 +43,9 @@ export const MOST_ON = 6;
 const MOST_WISH = 2000, DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
 /** The text of a recipe as it is kept, or the sentence why it cannot be one. */
-export function recipeProgram(text: unknown): string {
+export function recipeProgram(text: unknown, front: number = FRONT.version): string {
   const program = recipeFunction(text);
-  if (lineIn(`\`\`\`js\n${program}\n\`\`\``) !== program) throw new Error('A recipe runs on photos that nobody has seen yet, so it names no file and nothing by its number: what is a photo’s own it brings itself, in `own`.');
+  if (lineIn(`\`\`\`js\n${program}\n\`\`\``, front === 4 ? 4 : 3) !== program) throw new Error('A recipe runs on photos that nobody has seen yet, so it names no file and nothing by its number: what is a photo’s own it brings itself, in `own`.');
   return program;
 }
 /** A line as a group of photos has it (projectGist/line.ts), as the text of a recipe without knobs: it gives the same pictures. */
@@ -68,7 +68,7 @@ export function countedRun(recipe: LineRecipe, rows: readonly RecipeRan[]): Line
 export function lineRecipeOf({ front = FRONT.version, knobs, name, program, rows, wrote }: Pick<LineRecipe, 'name' | 'program' | 'wrote'> & { readonly front?: number; readonly knobs?: unknown; readonly rows: readonly RecipeRan[] }): LineRecipe {
   const good = rows.filter(({ ran, state }) => ran && state === 'good');
   if (!good.length) throw new Error('A recipe is kept of a line that came out right on a photo, and this one did on none.');
-  const empty: LineRecipe = { is: 'creative-gates-recipe', version: 1, name: lineRecipeName(name), front, takes: 'photo', program: recipeProgram(program), knobs: knobsOf(knobs), needs: NEEDS.filter((need) => rows.some(({ needs }) => needs.includes(need))), wrote: { ...wrote, wish: wrote.wish.slice(0, MOST_WISH) }, on: spread(good.map(({ kind }) => kind), MOST_ON), did: { ran: 0, good: 0, check: 0, left: 0, failedOn: [] } };
+  const empty: LineRecipe = { is: 'creative-gates-recipe', version: 1, name: lineRecipeName(name), front, takes: 'photo', program: recipeProgram(program, front), knobs: knobsOf(knobs), needs: NEEDS.filter((need) => rows.some(({ needs }) => needs.includes(need))), wrote: { ...wrote, wish: wrote.wish.slice(0, MOST_WISH) }, on: spread(good.map(({ kind }) => kind), MOST_ON), did: { ran: 0, good: 0, check: 0, left: 0, failedOn: [] } };
   return readLineRecipe(lineRecipeText(countedRun(empty, rows)));
 }
 /** After three clean photos it is more than a line that fitted one photo. */
@@ -117,5 +117,5 @@ export function readLineRecipe(text: string): LineRecipe {
   if (!hasOnly(wrote, 'by', 'door', 'on', 'wish') || !isText(wrote.by, 80) || !isText(wrote.door, 20) || !isText(wrote.on, 10) || !DAY.test(wrote.on) || !isText(wrote.wish, MOST_WISH)) broken('wrote');
   if (!Array.isArray(on) || !on.length || on.length > MOST_ON || !on.every((one) => isPhotoKind(one))) broken('on');
   if (!hasOnly(did, 'ran', 'good', 'check', 'left', 'failedOn') || !counts.every((count) => Number.isInteger(count) && count >= 0) || counts[0] !== counts[1]! + counts[2]! + counts[3]! || !Array.isArray(did.failedOn) || did.failedOn.length > MOST_ON || !did.failedOn.every((one) => isPhotoKind(one))) broken('did');
-  return { is: 'creative-gates-recipe', version: 1, name: lineRecipeName(name), front: front as number, takes: 'photo', program: recipeProgram(program) === program ? program as string : broken('program'), knobs: knobsOf(knobs), needs: needs as RecipeNeed[], wrote: wrote as LineRecipe['wrote'], on: on as PhotoKind[], did: did as LineRecipe['did'] };
+  return { is: 'creative-gates-recipe', version: 1, name: lineRecipeName(name), front: front as number, takes: 'photo', program: recipeProgram(program, front as number) === program ? program as string : broken('program'), knobs: knobsOf(knobs), needs: needs as RecipeNeed[], wrote: wrote as LineRecipe['wrote'], on: on as PhotoKind[], did: did as LineRecipe['did'] };
 }
