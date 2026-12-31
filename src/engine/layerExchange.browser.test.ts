@@ -26,7 +26,10 @@ async function inPage(body: string): Promise<unknown> {
     const holds = (id: string, other: string) => r.verifyLayerMatchesBackupBitExact(id, other);
     const shows = (bytes: Uint8Array) => { const { data } = r.readLayerPixelsSrgb(photo); return bytes.every((value, i) => data[i] === value); };
     const left = () => ['before', 'after'].filter(id => r.resources.getTexture(id));
-    const settled = () => new Promise(done => { setTimeout(done, 60); });
+    // Every copy that an Undo leaves to be made again once the card is idle, checked and mended.
+    const copies: Promise<void>[] = [], exchange = r.layerExchange, makeCopyAgain = exchange.makeCopyAgain;
+    exchange.makeCopyAgain = (...given: unknown[]) => { const made = makeCopyAgain.apply(exchange, given); copies.push(made); return made; };
+    const settled = () => Promise.all(copies);
     const run = new Function('r', 'gl', 'result', 'prepare', 'holds', 'shows', 'left', 'settled', 'picture', `return (async () => { ${source} })()`);
     return await run(r, gl, result, prepare, holds, shows, left, settled, picture) as unknown;
   }, body).finally(() => page.close());

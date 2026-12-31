@@ -682,6 +682,7 @@ export const SHORTCUT_SHEET_SOURCE_PATHS = Object.freeze([
  * module workers import this chunk.
  */
 export const IMAGE_FILE_HEADER_SOURCE_PATHS = Object.freeze([
+  'src/lib/export/fileTags.ts',
   'src/lib/export/metadata.ts',
   'src/lib/image/encodedDimensions.ts',
   'src/lib/image/plainPng.ts',

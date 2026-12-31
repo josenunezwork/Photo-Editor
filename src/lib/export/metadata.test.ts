@@ -6,7 +6,8 @@ import { createRasterLayer, type Layer } from '@/model/Layer';
 
 import { readBlobAiMark } from './blobAiMark';
 import { readFileAiMark } from './fileAiMark';
-import { embedJpegExportMetadata, embedJpegPixelDensity, embedPngExportMetadata, embedPngPixelDensity, exportMetadataXmp, fileMetadata, formatCarriesExportMetadata, normalizeExportMetadata } from './metadata';
+import { embedJpegExportMetadata, embedPngExportMetadata, exportMetadataXmp, fileMetadata, formatCarriesExportMetadata, normalizeExportMetadata } from './metadata';
+import { embedJpegPixelDensity, embedPngPixelDensity } from './fileTags';
 import { encodePixelsToBlob, type EncodeOptions, type ExportFormat } from './exportFormats';
 
 const encoder = new TextEncoder();
