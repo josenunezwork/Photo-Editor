@@ -96,6 +96,8 @@ describe('several wishes', () => {
   it('leaves a sentence with nothing shared as it was typed', () => expect(sayEachWishInFull('make it warmer and crop it')).toBeNull());
   it('splits wishes that name a part to leave alone, and loses neither the wish nor the part', () => {
     expect(sayEachWishInFull('sharpen it & brighten it, leaving the shirt alone')).toBe('sharpen it and brighten it and leaving the shirt alone');
+    // Without the comma it belongs to the wish before it, which would be lost.
+    expect(sayEachWishInFull('put it on a white background & add a shadow leaving the shirt alone')).toBeNull();
     expect(sayEachWishInFull('crop it to a square and make everything warmer except the background')).toBe('crop it to a square and make the subject warmer');
     // Split, "keeping" would take the warmth with it, and the wish for space would lose its button beside the draft.
     expect(sayEachWishInFull('sharpen it and also warm it up, keeping the colors natural')).toBeNull();
