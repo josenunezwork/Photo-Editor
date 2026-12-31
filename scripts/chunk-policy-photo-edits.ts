@@ -772,6 +772,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askLook/pairs.ts',
     'src/lib/automation/askLook/partOf.ts',
     'src/lib/automation/askLook/rimDrift.ts',
+    'src/lib/automation/askLook/rimRedrawn.ts',
     'src/lib/automation/askLook/signs.ts',
     'src/lib/automation/askLook/steps.ts',
     'src/lib/automation/askLook/told.ts',
