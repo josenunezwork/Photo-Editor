@@ -204,6 +204,9 @@ describe('marks, light and few colors', () => {
     const corner = pic(2, 2, [gray(0), gray(0), gray(0), gray(0)]);
     expect(lights(LOOKS.lightLeak(corner, { at: 'bottomLeft', size: 1, strength: 1, color: '#fff' }))).toEqual([11, 0, 107, 11]);
     expect(LOOKS.lightLeak(corner, { at: 'left-bottom', size: 1, strength: 1, color: '#fff' }).data).toEqual(LOOKS.lightLeak(corner, { at: 'bottomLeft', size: 1, strength: 1, color: '#fff' }).data);
+    // Red light on a white wall is red light, not white.
+    const [red, green] = LOOKS.lightLeak(pic(2, 1, [gray(220), gray(220)]), { at: 'left', size: 1, strength: 1, color: '#ff2010' }).data;
+    expect([red, green! < 200]).toEqual([255, true]);
     expect(() => LOOKS.lightLeak(pic(1, 1, [RED]), { at: 'middle' })).toThrow("lightLeak(picture, {at}) is a side or a corner in words, like 'top', 'left' or 'bottom right', not 'middle'.");
   });
   it('shifts whole rows and pulls red and blue apart by one pixel each way, the same for the same seed', () => {
