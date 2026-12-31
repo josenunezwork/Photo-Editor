@@ -33,11 +33,12 @@ export async function trueFaults({ doubts, eye, one, wish }: Asked): Promise<{ r
 function measured(before: Pixels, now: Pixels): ReturnType<typeof flaws> { try { return flaws(before, now); } catch { return []; } }
 
 /** So far round a named place a mend may reach, in shares of the place and in pixels. */
-const REACH = 0.6, LEAST = 48;
+const REACH = 0.6, LEAST = 48, /** Together they are at most this share of the picture: what is larger is looked at whole. */ MOST_THERE = 0.12;
 /** Whether the later picture is the other one but for these places: then only they have to be looked at again. */
 export function isOnlyThere(was: Pixels, is: Pixels, places: readonly Box[]): boolean {
   if (was.width !== is.width || was.height !== is.height || !places.length) return false;
   const free = places.map(({ bottom, left, right, top }) => { const by = Math.max(LEAST, REACH * Math.max(right - left, bottom - top)); return { left: left - by, top: top - by, right: right + by, bottom: bottom + by }; }), one = new Uint32Array(was.data.buffer, was.data.byteOffset, was.data.length >> 2), other = new Uint32Array(is.data.buffer, is.data.byteOffset, is.data.length >> 2);
+  if (free.reduce((sum, { bottom, left, right, top }) => sum + (Math.min(was.width, right) - Math.max(0, left)) * (Math.min(was.height, bottom) - Math.max(0, top)), 0) > MOST_THERE * one.length) return false;
   for (let p = 0; p < one.length; p += 1) if (one[p] !== other[p]) { const x = p % was.width, y = (p - x) / was.width; if (!free.some(({ bottom, left, right, top }) => x >= left && x < right && y >= top && y < bottom)) return false; }
   return true;
 }
