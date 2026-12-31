@@ -17,6 +17,9 @@ const EACH = 7, LEAST = 20, TURNS = 3;
 /** Nearer than this to the color of the thing nobody can tell its pixels from the thing. */
 const TOLD_APART = 26;
 
+/** The gleams of a knit and the light on a lace go toward white and never reach it: to keep a white sole is not to keep them. What is nowhere so much of the print is one of them. */
+const GLEAMS = [0.75, 0.88] as const;
+
 /** Pink on red is halfway from the thing to white, as each gleam on it is: on the rim of the thing it counts for a gleam. A print that is nearly white itself is none, and on black or gray cloth a gray print stands out from the few gleams. */
 const PALE = [0.15, 0.75] as const, STRONG = 60;
 function isGleam(print: Tone, main: Tone): boolean {
@@ -36,12 +39,15 @@ function withoutPrint(thing: Named, color: string): Named {
   let main = first;
   for (let turn = 0; turn < TURNS; turn += 1) { const bare = some.filter((one) => shareOf(one, own, main).share === 0); if (bare.length < LEAST) break; main = middle(bare); }
   const nearerOf = (one: Tone): number => { const to = toShaded(one, main), from = apart(one, own); return Math.min(1, Math.max(0, (to / Math.max(1e-6, to + from) - FROM) / OVER)); };
-  const { height, width } = thing, isSure = new Uint8Array(width * height);
-  for (let at = 0; at < isSure.length; at += 1) isSure[at] = data[at * 4 + 3]! > 128 && nearerOf([data[at * 4]!, data[at * 4 + 1]!, data[at * 4 + 2]!]) === 1 ? 1 : 0;
+  const toneAt = (p: number): Tone => [data[p * 4]!, data[p * 4 + 1]!, data[p * 4 + 2]!], { height, width } = thing, isSure = new Uint8Array(width * height);
+  for (let at = 0; at < isSure.length; at += 1) isSure[at] = data[at * 4 + 3]! > 128 && nearerOf(toneAt(at)) === 1 ? 1 : 0;
+  const { labels } = labelComponents(isSure, width, height, 8), prints = new Set<number>();
+  for (let p = 0; p < isSure.length; p += 1) if (isSure[p] && !prints.has(labels[p]!) && shareOf(toneAt(p), own, main).share > GLEAMS[1]) prints.add(labels[p]!);
+  for (let p = 0; p < isSure.length; p += 1) if (isSure[p] && !prints.has(labels[p]!)) isSure[p] = 0;
   const beside = besideOf(isSure, width, height), rim = isGleam(said, first) ? besideOf(Uint8Array.from(isSure, (_, at) => { const x = at % width; return x === 0 || x === width - 1 || at < width || at >= isSure.length - width || data[at * 4 + 3]! < 128 ? 1 : 0; }), width, height, RIM) : null;
   return { ...thing, ...change(thing, (r, g, b, a, x, y) => {
-    const one: Tone = [r, g, b], { light, off, share } = shareOf(one, own, main), nearer = nearerOf(one);
-    const sure = light < SHADE[0] ? 0 : Math.min(1, Math.max(0, (MIXED[1] - off) / (MIXED[1] - MIXED[0]))) * beside[(y - thing.top) * width + x - thing.left]!, print = (nearer + (share - nearer) * sure) * (1 - (rim?.[(y - thing.top) * width + x - thing.left] ?? 0)), rest = (value: number, c: number): number => (print < 1 ? value + (Math.min(255, Math.max(0, (value - print * light * own[c]!) / (1 - print))) - value) * sure : value);
+    const one: Tone = [r, g, b], { light, off, share } = shareOf(one, own, main), close = beside[(y - thing.top) * width + x - thing.left]!, nearer = nearerOf(one) * Math.max(close, Math.min(1, Math.max(0, (share - GLEAMS[0]) / (GLEAMS[1] - GLEAMS[0]))));
+    const sure = light < SHADE[0] ? 0 : Math.min(1, Math.max(0, (MIXED[1] - off) / (MIXED[1] - MIXED[0]))) * close, print = (nearer + (share - nearer) * sure) * (1 - (rim?.[(y - thing.top) * width + x - thing.left] ?? 0)), rest = (value: number, c: number): number => (print < 1 ? value + (Math.min(255, Math.max(0, (value - print * light * own[c]!) / (1 - print))) - value) * sure : value);
     return [rest(r, 0), rest(g, 1), rest(b, 2), a * (1 - print)];
   }), left: thing.left, top: thing.top };
 }

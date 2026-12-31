@@ -86,3 +86,15 @@ it('leaves the rim and the outside of a clay bowl clay when only its inside beco
   expect(at(made, 100, 75)[2]!).toBeGreaterThan(200);
   for (let y = 96; y < 140; y += 3) for (let x = 42; x < 158; x += 4) expect(at(made, x, y)).toEqual([...clay]);
 });
+
+it('keeps the white sole and the small white letters of a red shoe, and not the gleams of its knit and laces', () => {
+  const RED: Color = [225, 74, 70], SOLE: Color = [244, 243, 242], isLetter = (x: number, y: number): boolean => y >= 30 && y < 42 && x >= 60 && x < 90 && x % 6 < 3;
+  // Each gleam goes more than half of the way to white, some of them on several pixels side by side.
+  const gleam = (x: number, y: number): Color => { const way = [0.3, 0.45, 0.6][(x + y) % 3]!; return RED.map((value) => Math.round(value + (250 - value) * way)) as unknown as Color; }, isKnit = (x: number, y: number): boolean => y >= 60 && y < 120 && x % 5 < 2 && y % 4 < 2;
+  const shoe = pictureOf(200, 160, (x, y) => [...(y >= 130 ? SOLE : isLetter(x, y) ? SOLE : isKnit(x, y) ? gleam(x, y) : RED), 255]), made = recolor(shoe, shoe, '#1f2a44', { keep: ['#ffffff'] });
+  for (const [x, y] of [[100, 145], [20, 158], [61, 35], [85, 36]] as const) for (let c = 0; c < 3; c += 1) expect(Math.abs(at(made, x, y)[c]! - SOLE[c]!)).toBeLessThan(6);
+  // Kept, a gleam would be a gray speck of 170 on the navy.
+  let most = 0;
+  for (let y = 62; y < 118; y += 1) for (let x = 5; x < 195; x += 1) most = Math.max(most, at(made, x, y)[0]!);
+  expect(most).toBeLessThan(90);
+});
