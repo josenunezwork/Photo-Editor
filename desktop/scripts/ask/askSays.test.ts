@@ -40,7 +40,7 @@ it('a kept recipe is held against the wish that it was made for, and with anothe
 
 it('a picture that is drawn and never saved is no result, though the line says that it is done; nor is a doubt of the kit an answer', async () => {
   const { hands, here } = fresh(), many = fresh(9);
-  await expect(askLine(lineOf("newFile({width: 60, height: 60}).draw(); say('Here it is.')"), many.hands)).rejects.toThrow('It drew a picture and did not save it');
+  await expect(askLine(lineOf("newFile({width: photos.length, height: 60}).draw(); say('Here it is.')"), many.hands)).rejects.toThrow('It drew a picture and did not save it');
   expect(await askLine(lineOf("const page = newFile({width: 60, height: 60}); page.draw(); say('Here it is.')"), hands)).toEqual({ ...none, left: 1 });
   expect(whyIn(here)[0]).toMatch(/^It drew a picture and did not save it/u);
   expect(await askLine(lineOf('await photo'), hands)).toEqual({ ...none, left: 1 });
