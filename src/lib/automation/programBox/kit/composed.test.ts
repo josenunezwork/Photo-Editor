@@ -80,6 +80,12 @@ it('what a line saves is saved, whether the program waits for it or takes up its
   expect(names(await made("const it = await photo.light(0.2).save('a.png').light(0.2); savePicture(it, 'b.png')")).sort()).toEqual(['a.png', 'b.png']);
 });
 
+it('a picture of its own that a program only opens is what it made, unless it made something else', async () => {
+  expect(names(await made("const doc = newFile({width: 40, height: 30}); doc.add(fill(40, 30, '#28a046')); open(doc.draw());"))).toEqual(['a-new.jpg']);
+  expect(names(await made('const tries = await Promise.all([0.2, 0.4].map((by) => photo.light(by))); open(tries[1]);'))).toEqual(['a-new.jpg']);
+  expect(names(await made("const own = open(fill(40, 30, '#28a046')); savePicture(await photo.light(0.3), 'b.png')"))).toEqual(['b.png']);
+});
+
 it('after a line that failed and was caught the second way counts', async () => {
   const second = "photo.change(() => [40, 160, 70, 255]).save('b.png')";
   for (const first of ["await photo.find('the jar', [60, 60, 140, 180]).color('#28a046')", "await photo.find('the jar', [60, 60, 140, 180]).color('#28a046').save('b.png')", "const it = await photo.find('the jar', [60, 60, 140, 180]).ground('#ffffff'); savePicture(it, 'a.png')", "await found[1].ground('#ffffff', {size: [3000, 3000], fills: 0.9}).save('b.png')", "await layers('a.psd').set({Foto: 'a.jpg'})", "await layers('a.psd').set({Photo: photo.away()})"]) {
