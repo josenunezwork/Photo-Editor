@@ -232,16 +232,31 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
     return { ok: false, usd, isRefused: true, ...(rough ? { nearly: { ...rough, wrong, ...(isNear ? { sure: sureOf(photo, rough) } : {}) } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
   };
   // It is used at once, and looked at meanwhile: what the look changes is made again. From close by one look of the finder is enough for that, and nobody is asked where the ground shows through.
+  // Where only the look from further off gives something, it is not held back for a question about its holes: that goes out, and the same cut is made once more with the answer.
+  let mayWait: CutEye = eye, again: Promise<Cut> | null = null, answer: Promise<string | null> | null = null;
+  const afterwards: CutEye = (question) => {
+    if (question.page === 'places' && !question.isAgain && !again) {
+      answer = eye(question, signal);
+      answer.catch(() => undefined);
+      again = by({ ...askOf(ports.cutout), eye: (one, stop) => (one.page === 'places' && !one.isAgain ? answer! : eye(one, stop)) }, signal);
+      again.catch(() => undefined);
+    }
+    return Promise.resolve(null);
+  };
   // While that one look is worked out the finder has nothing to do: the look from further off begins then. It asks nobody before the near one is found wanting, and ends when that is good.
-  const far = isEarly && hasClose ? besideIt(ports.cutout, signal, (find, stop, isWanted) => by({ ...askOf(ports.cutout), find, eye: async (question, end) => (await isWanted ? eye(question, end) : null) }, stop)) : null;
-  const near = far ? await by({ ...askOf(far.find), eye: null, isClose: true }, signal).then(closeOf).catch((error: unknown) => { far.drop(); throw error; }) : null, first = near ? null : await waysOf(ports.cutout, hasClose && !isEarly, false, null, far?.wanted() ?? null), used = near ?? (isEarly ? first?.[0] : undefined);
+  const far = isEarly && hasClose ? besideIt(ports.cutout, signal, (find, stop, isWanted) => by({ ...askOf(ports.cutout), find, eye: async (question, end) => (await isWanted ? mayWait(question, end) : null) }, stop)) : null;
+  const near = far ? await by({ ...askOf(far.find), eye: null, isClose: true }, signal).then(closeOf).catch((error: unknown) => { far.drop(); throw error; }) : null;
+  if (!near && far) mayWait = afterwards;
+  const first = near ? null : await waysOf(ports.cutout, hasClose && !isEarly, false, null, far?.wanted() ?? null), used = near ?? (isEarly ? first?.[0] : undefined);
+  /** The first look, or the same with what was asked about its holes. */
+  const firstAsked = async (): Promise<readonly Way[]> => { if (!again) return first ?? []; why.length = 0; drawn.length = 0; nearly = null; return waysOf(ports.cutout, false, false, null, again); };
   const surely = async (ways: readonly Way[]): Promise<Tooled<Thing>> => await freely(ways) ?? byPaint();
-  if (!used) return surely(first ?? []);
+  if (!used) return surely(await firstAsked());
   const made = thingOf(used, used.pixels), sure = (async () => {
     // Good is good: only where the look has something against it, or where places in it may be openings, the thing is cut another way, too.
     const seen = near && !near.one.report.unsureInside ? await look(near, near.pixels).catch((error: unknown) => { far?.drop(); throw error; }) : null;
     if (seen?.fit?.use === 'good') far?.drop();
-    const got = seen?.fit?.use === 'good' ? handed(asSolid(seen)) : await surely(first ?? await waysOf(ports.cutout, true, true, seen, far?.wanted() ?? null));
+    const got = seen?.fit?.use === 'good' ? handed(asSolid(seen)) : await surely(first ? await firstAsked() : await waysOf(ports.cutout, true, true, seen, far?.wanted() ?? null));
     return got.ok && isSame(got.made, made) ? { ...got, made: { ...got.made, pixels: made.pixels } } : got;
   })();
   sure.catch(() => undefined);

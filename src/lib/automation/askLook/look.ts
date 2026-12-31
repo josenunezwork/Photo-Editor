@@ -144,12 +144,16 @@ export const SOONER = 3;
 
 /** `ask` answers null when there was no answer: that question may have been paid, and is not asked again. An answer that cannot be read is. */
 export async function lookAt(wish: string, finished: Finished, ask: (question: Question) => Promise<string | null>, atOnce = AT_ONCE): Promise<Looked> {
-  const close = closePlaces(finished.before, finished.now, finished.laid), parts = Array.from({ length: Math.ceil(close.places.length / atOnce) }, (_, n) => close.places.slice(n * atOnce, (n + 1) * atOnce));
-  const all = await Promise.all([walkOver(wish, finished), ...parts.map((places) => pairsOf(wish, places, close))].map(async ({ question, read }) => {
+  const asked = async ({ question, read }: ReturnType<typeof walkOver>): Promise<Doubt[] | null> => {
     const first = await ask(question), said = first === null ? null : read(first);
     if (first === null || said) return said;
     const second = await ask({ ...question, words: `${question.words}\n\nAnswer with the one JSON object and nothing else.` });
     return second === null ? null : read(second);
-  })), found = all.flatMap((one) => one ?? []);
+  };
+  // The picture as a whole takes longest to answer, and nothing has to be measured for it: it is asked about first.
+  const whole = asked(walkOver(wish, finished));
+  whole.catch(() => undefined);
+  const close = closePlaces(finished.before, finished.now, finished.laid), parts = Array.from({ length: Math.ceil(close.places.length / atOnce) }, (_, n) => close.places.slice(n * atOnce, (n + 1) * atOnce));
+  const all = await Promise.all([whole, ...parts.map((places) => asked(pairsOf(wish, places, close)))]), found = all.flatMap((one) => one ?? []);
   return { name: finished.name, doubts: found.length || !all.includes(null) ? found : null, close };
 }

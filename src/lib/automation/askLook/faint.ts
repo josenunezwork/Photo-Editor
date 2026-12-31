@@ -44,8 +44,8 @@ export function strengthened(of: Pixels, ground: readonly number[]): Pixels {
 /** The color of a ground that fills a quarter of the picture evenly; null where there is none. */
 export function evenGround(of: Pixels): number[] | null {
   if (isPartlyClear(of)) return null;
-  const ground = groundOf(of);
+  const ground = groundOf(of), [red, green, blue] = ground as [number, number, number], { data } = of;
   let even = 0;
-  for (let at = 0; at < of.data.length; at += 4) if (Math.max(...ground.map((one, c) => Math.abs(of.data[at + c]! - one))) <= 1) even += 1;
+  for (let at = 0; at < data.length; at += 4) if (Math.abs(data[at]! - red) <= 1 && Math.abs(data[at + 1]! - green) <= 1 && Math.abs(data[at + 2]! - blue) <= 1) even += 1;
   return even > of.data.length / 16 ? ground : null;
 }
