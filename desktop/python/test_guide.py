@@ -37,6 +37,10 @@ class Guide(unittest.TestCase):
         self.assertEqual([written.count('The end.'), all(f'\ncg.tool{n}(img, mask=None)\n' in written for n in range(200))], [200, True])
         self.assertIn('\ntool0.add(one)\n  tool0.add(one) puts one more in.\n', written)
 
+    def test_an_error_with_a_help_of_its_own_is_told_by_its_name(self):
+        for written in (guide(cg), guide(cg, True)):
+            self.assertIn(f'\ncg.NoFinder, an error\n  {inspect.getdoc(cg.NoFinder)}\n', written)
+
     def test_both_readers_are_told_the_same_of_pictures_and_of_cg(self):
         def middle(written, end):
             return written[written.index('What holds\n'):written.index(end)]
