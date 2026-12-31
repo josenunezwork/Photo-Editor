@@ -133,9 +133,9 @@ it('without a function each column finds its layer as in variants: pictures alon
   expect(['“Title”', '“title”', '“extra”'].filter((word) => !made.said.includes(word))).toEqual([]);
 });
 
-it('names the files of a row by a column in braces or by a function of the row, and numbers them in a folder of their own without a name', async () => {
+it('names the files of a row by a column in braces or by a function of the row, and without a name by the column that tells the rows apart, in a folder of their own', async () => {
   const rows = [{ sku: 'A1', name: 'Rice' }, { sku: 'A2', name: 'Bread' }], values = (row: ListRow) => ({ Title: row['name']! }), each = () => box().layers('menu.psd').each(rows, values);
-  expect([(await each()).names, (await each().save((row, number) => `cards/${number.toString()}-${row['sku']!}.png`)).names]).toEqual([['menu/01.jpg', 'menu/02.jpg'], ['cards/1-A1.png', 'cards/2-A2.png']]);
+  expect([(await each()).names, (await each().save((row, number) => `cards/${number.toString()}-${row['sku']!}.png`)).names]).toEqual([['menu/A1.jpg', 'menu/A2.jpg'], ['cards/1-A1.png', 'cards/2-A2.png']]);
   await expect(each().save('card.jpg')).rejects.toThrow('a column in braces');
   await expect(each().save('{sku}.psd', 'web/{sku}.jpg')).rejects.toThrow('share their folder');
   await expect(each().save('{code}.jpg')).rejects.toThrow('no column “code”');

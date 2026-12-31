@@ -25,10 +25,10 @@ function parted(name: string): { readonly folder: string; readonly stem: string;
   return { folder: name.slice(0, Math.max(0, slash)), stem: name.slice(slash + 1, dot), ending };
 }
 
-/** `file`: the layered file; without a name its rows are numbered in a folder that is called as it is, as pictures. */
-export function rowNames(names: readonly RowName[], file: string, columns: readonly string[], rows: readonly ListRow[]): RowNames {
+/** `file`: the layered file; without a name its rows are pictures in a folder that is called as it is. `unique`: the column that names them then (`nameColumn`); without one they are numbered. */
+export function rowNames(names: readonly RowName[], file: string, columns: readonly string[], rows: readonly ListRow[], unique: string | null = null): RowNames {
   const digits = Math.max(2, rows.length.toString().length), numbered = (number: number): string => number.toString().padStart(digits, '0');
-  if (!names.length) return { folder: file.replace(/^.*\//u, '').replace(/\.[^.]+$/u, ''), endings: ['jpg'], stem: (_, number) => numbered(number) };
+  if (!names.length) return { folder: file.replace(/^.*\//u, '').replace(/\.[^.]+$/u, ''), endings: ['jpg'], stem: (row, number) => inName(unique === null ? '' : row[unique] ?? '') || numbered(number) };
   const made = names.filter((name) => typeof name === 'function'), first = rows[0] ?? {};
   if (made.length && made.length < names.length) throw new Error(`The names of each are all written out or all made by a function of the row: ${LIKE}, or .save((row) => row.sku + '.jpg').`);
   const parts = names.map((name) => parted(typeof name === 'function' ? String(name(first, 1)) : name)), [{ folder, stem }] = parts as [typeof parts[number]];
