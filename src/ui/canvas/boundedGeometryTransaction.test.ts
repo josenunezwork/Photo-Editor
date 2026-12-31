@@ -11,7 +11,10 @@ import type { CommandSpillController } from '@/state/history';
 import { geometryEditFailedMessage, geometryEditRecoveryRequiredMessage, geometryEditCancelledMessage } from './geometryEditResultCopy';
 
 const command = vi.hoisted(() => ({ label: 'Geometry', do: vi.fn(), undo: vi.fn() }));
-vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: vi.fn() }, commandPublishedForWitness: () => command,
+/** A stroke let go and not yet written. */
+const stroke = vi.hoisted(() => ({ pending: null as null | (() => void) }));
+const writeStroke = vi.hoisted(() => () => { const write = stroke.pending; stroke.pending = null; write?.(); });
+vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: vi.fn() }, flushPendingRasterCommit: writeStroke, commandPublishedForWitness: () => command,
   commandPublishedForDocument: () => null }));
 /** This device's storage. */
 const stored = vi.hoisted(() => new Map<string, Uint8Array>());
@@ -247,6 +250,19 @@ describe('bounded geometry transaction publication and recovery', () => {
       clock.mockRestore();
     }
   });
+
+  it('a stroke let go just before the photo is locked stops the turn and leaves the photo free', async () => {
+    const { host, adapter, state, before } = harness({ kind: 'rotate-90-cw' });
+    // Taking the lock writes a waiting stroke, as the store does.
+    state.acquireDocumentIsolation.mockImplementation(() => { writeStroke(); return {}; });
+    stroke.pending = () => { state.document = { ...before, revision: before.revision + 1 }; };
+    await executeBoundedGeometry(host);
+    expect(state.quarantineDocumentIsolation).not.toHaveBeenCalled();
+    expect(state.acquireDocumentIsolation).not.toHaveBeenCalled();
+    expect(adapter.transform).not.toHaveBeenCalled();
+    expect(host.toast).toHaveBeenCalledTimes(1);
+  });
+
 });
 
 it('refuses a driver allocation limit before isolation, disk capture, mutation, or History', async () => {
