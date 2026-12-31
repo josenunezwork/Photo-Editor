@@ -90,8 +90,9 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
       }
       if (isMask(value)) {
         const { height, width } = value, data = bytesOf(name, value.data), photo = value instanceof Mask ? photoOf(value) : null, of = photo && (fileOf(photo) ?? keptAs.get(photo.data)), wrong = value instanceof Mask ? value.wrong : [];
-        now.set(name, value instanceof Mask ? value : { width, height, data }); say(name, { is: 'picture', facts: { left: 0, top: 0, isMask: true, ...(of && photo ? { of, was: { width, height, print: printOf(photo) } } : {}), ...(wrong.length ? { wrong } : {}), ...mark() } });
-        if (value instanceof Mask && !of) alone.set(name, value); else alone.delete(name);
+        const own = value instanceof Mask ? copyOf(value) as Mask : { width, height, data: data.slice() };
+        now.set(name, own); say(name, { is: 'picture', facts: { left: 0, top: 0, isMask: true, ...(of && photo ? { of, was: { width, height, print: printOf(photo) } } : {}), ...(wrong.length ? { wrong } : {}), ...mark() } });
+        if (own instanceof Mask && !of) alone.set(name, own); else alone.delete(name);
         folder.results.push({ kind: 'picture', name: outName(name, count, 'png'), width, height, quality: null, bytes: grayOf(data) });
         return;
       }
