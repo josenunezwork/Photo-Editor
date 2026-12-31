@@ -2,7 +2,7 @@ import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { documentSelectionToSource, type RasterLayerGeometry } from '@/lib/layer/layerTransform';
 import type { Selection } from '@/model/Selection';
 
-import { strandColors } from './softStrands';
+import { calmSquares, CALM_SIDE, strandColors, wholeSquares } from './softStrands';
 
 // A cut-out's edge is photographed against its old background: the outermost pixels and semi-transparent hair, fur and
 // leaf strands are a mix of both, and on a new background they show as a line of the old wall or a pale rim on black.
@@ -33,9 +33,16 @@ const DIRECTIONS: readonly (readonly [number, number, number])[] = [
 ];
 
 /** Adaptive step offsets along the 8 compass directions: 1-px precision nearby, reaching 48 px in 13 lookups. */
-const SOFT_STEPS = [1, 2, 3, 4, 5, 6, 8, 11, 15, 20, 27, 36, 48] as const;
+const SOFT_STEPS = Int32Array.of(1, 2, 3, 4, 5, 6, 8, 11, 15, 20, 27, 36, 48), SOFT_RAYS = 8;
+/** Across, down and the length of a step, for each of these directions. */
+const SOFT_X = Int32Array.from({ length: SOFT_RAYS }, (_, d) => DIRECTIONS[d]![0]), SOFT_Y = Int32Array.from({ length: SOFT_RAYS }, (_, d) => DIRECTIONS[d]![1]), SOFT_LONG = Float64Array.from({ length: SOFT_RAYS }, (_, d) => DIRECTIONS[d]![2]);
 
 const LINEAR = Float32Array.from({ length: 256 }, (_, code) => srgbToLinearChannel(code / 255));
+/** The same numbers in the form that sums are made in. */
+const LIGHT = Float64Array.from(LINEAR);
+
+/** A photo's pixels as whole numbers: red in the lowest byte, how opaque in the highest. */
+const pixelsOf = (rgba: Uint8Array | Uint8ClampedArray): Int32Array => { const bytes = rgba.byteOffset % 4 ? rgba.slice() : rgba; return new Int32Array(bytes.buffer, bytes.byteOffset, bytes.length >> 2); };
 
 /** Straight sRGB RGBA, row by row from the top, and how much of each pixel the cut-out keeps, 0 to 255. */
 export interface CutoutEdgePhoto {
@@ -50,6 +57,9 @@ interface CutoutEdgeColors {
   readonly at: Int32Array;
   readonly rgb: Float32Array;
 }
+
+/** Per direction and step how far that is, and what a color weighs there. */
+const SOFT_DIST = Float64Array.from({ length: SOFT_RAYS * SOFT_STEPS.length }, (_, k) => SOFT_STEPS[k % SOFT_STEPS.length]! * SOFT_LONG[Math.floor(k / SOFT_STEPS.length)]!), SOFT_WEIGHT = SOFT_DIST.map((dist) => 1 / (dist * dist));
 
 /** Adds a color and its distance to the first `count` in `buf`, unless one like it is there; returns how many there are now. */
 function pushUnique(buf: Float32Array, count: number, r: number, g: number, b: number, dist: number, max: number): number {
@@ -73,7 +83,7 @@ function pushUnique(buf: Float32Array, count: number, r: number, g: number, b: n
  * Returns whether its own color is now in `outRgb`.
  */
 function unmixSoft(
-  rgba: Uint8Array | Uint8ClampedArray,
+  pixels: Int32Array,
   kept: Uint8Array,
   depth: Uint8Array,
   width: number,
@@ -84,7 +94,7 @@ function unmixSoft(
   outRgb: Float32Array,
 ): boolean {
   const x = at % width, y = (at - x) / width;
-  const ir = LINEAR[rgba[at * 4]!]!, ig = LINEAR[rgba[at * 4 + 1]!]!, ib = LINEAR[rgba[at * 4 + 2]!]!;
+  const own = pixels[at]!, ir = LIGHT[own & 255]!, ig = LIGHT[own >> 8 & 255]!, ib = LIGHT[own >> 16 & 255]!;
   const alpha = kept[at]! / 255;
 
   let fgCount = 0, bgCount = 0;
@@ -92,11 +102,12 @@ function unmixSoft(
   let fgMeanR = 0, fgMeanG = 0, fgMeanB = 0, fgMeanW = 0;
   let bgMeanR = 0, bgMeanG = 0, bgMeanB = 0, bgMeanW = 0;
 
-  for (let d = 0; d < 8; d += 1) {
-    const [dx, dy, long] = DIRECTIONS[d]!;
+  for (let d = 0; d < SOFT_RAYS; d += 1) {
+    const dx = SOFT_X[d]!, dy = SOFT_Y[d]!;
     let inside = 0, outside = 0;
-    let shallowBg = -1, shallowDist = 0;
-    let solidFg = -1, solidDist = 0;
+    // A color that was met, 0 for none: how opaque it is stands in it, so none that counts is 0.
+    let shallowBg = 0, shallowDist = 0;
+    let solidFg = 0, solidDist = 0;
     for (let s = 0; s < SOFT_STEPS.length && (inside === 0 || outside === 0); s += 1) {
       const step = SOFT_STEPS[s]!;
       // Colors nearby say more than one far away, which is only looked for where there is none.
@@ -106,40 +117,40 @@ function unmixSoft(
       const next = ny * width + nx;
       const deep = depth[next]!;
       // Half-covered pixels tell neither color.
-      if (deep !== 0 && deep !== 255 && (inside === 1 || solidFg >= 0)) continue;
-      if (rgba[next * 4 + 3] === 0) continue;
-      const dist = step * long;
-      const w = 1 / (dist * dist);
+      if (deep === 0 ? outside === 1 : inside === 1 || (deep !== 255 && solidFg !== 0)) continue;
+      const p = pixels[next]!;
+      if (p >>> 24 === 0) continue;
+      const dist = SOFT_DIST[d * SOFT_STEPS.length + s]!, w = SOFT_WEIGHT[d * SOFT_STEPS.length + s]!;
       if (inside === 0) {
         if (deep === 255) {
-          const r = LINEAR[rgba[next * 4]!]!, g = LINEAR[rgba[next * 4 + 1]!]!, b = LINEAR[rgba[next * 4 + 2]!]!;
+          const r = LIGHT[p & 255]!, g = LIGHT[p >> 8 & 255]!, b = LIGHT[p >> 16 & 255]!;
           fgMeanR += r * w; fgMeanG += g * w; fgMeanB += b * w; fgMeanW += w;
           fgCount = pushUnique(fgCands, fgCount, r, g, b, dist, 3);
           inside = 1;
-        } else if (solidFg < 0 && kept[next]! >= SOLID) {
-          solidFg = next; solidDist = dist;
+        } else if (solidFg === 0 && kept[next]! >= SOLID) {
+          solidFg = p; solidDist = dist;
         }
       }
       if (outside === 0 && deep === 0) {
-        if (shallowBg < 0) {
-          shallowBg = next; shallowDist = dist;
+        if (shallowBg === 0) {
+          shallowBg = p; shallowDist = dist;
         } else {
-          const r = LINEAR[rgba[next * 4]!]!, g = LINEAR[rgba[next * 4 + 1]!]!, b = LINEAR[rgba[next * 4 + 2]!]!;
+          const r = LIGHT[p & 255]!, g = LIGHT[p >> 8 & 255]!, b = LIGHT[p >> 16 & 255]!;
           bgMeanR += r * w; bgMeanG += g * w; bgMeanB += b * w; bgMeanW += w;
           bgCount = pushUnique(bgCands, bgCount, r, g, b, dist, 3);
           outside = 1;
         }
       }
     }
-    if (inside === 0 && solidFg >= 0) {
-      const r = LINEAR[rgba[solidFg * 4]!]!, g = LINEAR[rgba[solidFg * 4 + 1]!]!, b = LINEAR[rgba[solidFg * 4 + 2]!]!;
+    if (inside === 0 && solidFg !== 0) {
+      const r = LIGHT[solidFg & 255]!, g = LIGHT[solidFg >> 8 & 255]!, b = LIGHT[solidFg >> 16 & 255]!;
       const w = 0.5 / (solidDist * solidDist);
       fgMeanR += r * w; fgMeanG += g * w; fgMeanB += b * w; fgMeanW += w;
       fgCount = pushUnique(fgCands, fgCount, r, g, b, solidDist + 2, 3);
     }
-    if (outside === 0 && shallowBg >= 0) {
+    if (outside === 0 && shallowBg !== 0) {
       // A 1-pixel gap between curls or comb teeth has only one CLEAR pixel along the ray.
-      const r = LINEAR[rgba[shallowBg * 4]!]!, g = LINEAR[rgba[shallowBg * 4 + 1]!]!, b = LINEAR[rgba[shallowBg * 4 + 2]!]!;
+      const r = LIGHT[shallowBg & 255]!, g = LIGHT[shallowBg >> 8 & 255]!, b = LIGHT[shallowBg >> 16 & 255]!;
       const w = 0.5 / (shallowDist * shallowDist);
       bgMeanR += r * w; bgMeanG += g * w; bgMeanB += b * w; bgMeanW += w;
       bgCount = pushUnique(bgCands, bgCount, r, g, b, shallowDist + 2, 3);
@@ -156,15 +167,18 @@ function unmixSoft(
   for (let f = 0; f < fgCount; f += 1) {
     const fo = f * 4;
     const fr = fgCands[fo]!, fg = fgCands[fo + 1]!, fb = fgCands[fo + 2]!, fd = fgCands[fo + 3]!;
+    const mr = alpha * fr, mg = alpha * fg, mb = alpha * fb;
     for (let k = 0; k < bgCount; k += 1) {
       const bo = k * 4;
       const br = bgCands[bo]!, bg = bgCands[bo + 1]!, bb = bgCands[bo + 2]!, bd = bgCands[bo + 3]!;
       const dr = fr - br, dg = fg - bg, db = fb - bb;
       const sep = dr * dr + dg * dg + db * db;
-      const er = ir - (alpha * fr + (1 - alpha) * br);
-      const eg = ig - (alpha * fg + (1 - alpha) * bg);
-      const eb = ib - (alpha * fb + (1 - alpha) * bb);
+      const er = ir - (mr + (1 - alpha) * br);
+      const eg = ig - (mg + (1 - alpha) * bg);
+      const eb = ib - (mb + (1 - alpha) * bb);
       const alphaErr = er * er + eg * eg + eb * eb;
+      // What else is added only makes it worse.
+      if (alphaErr >= bestScore) continue;
       let lineErr = alphaErr, proj = alpha;
       if (sep >= SAME_COLOR) {
         const raw = ((ir - br) * dr + (ig - bg) * dg + (ib - bb) * db) / sep;
@@ -212,21 +226,21 @@ function unmixSoft(
 function cutoutEdgeColors(photo: CutoutEdgePhoto): CutoutEdgeColors | null {
   const hair = strandColors(photo.kept, { width: photo.width, height: photo.height, data: photo.rgba });
   if (!hair) return rimColors(photo);
-  const told = new Uint8Array(photo.kept.length);
-  hair.at.forEach((at, k) => { if (hair.much[k]! >= 1) told[at] = 1; });
-  const rim = rimColors(photo, told);
-  // Where strands are, their own colors; one way passes into the other as in the mask.
-  const before = new Map<number, number>();
-  rim?.at.forEach((at, n) => { before.set(at, n); });
-  const added = hair.at.filter((at) => !before.has(at)), at = new Int32Array((rim?.at.length ?? 0) + added.length), rgb = new Float32Array(at.length * 3);
+  const told = new Uint8Array(photo.kept.length), many = hair.at.length;
+  for (let k = 0; k < many; k += 1) if (hair.much[k]! >= 1) told[hair.at[k]!] = 1;
+  const rim = rimColors(photo, told), known = rim?.at.length ?? 0;
+  // Where strands are, their own colors; one way passes into the other as in the mask. `before`: where a pixel stands, counted from 1.
+  const before = new Int32Array(photo.kept.length), at = new Int32Array(known + many), rgb = new Float32Array(at.length * 3);
   if (rim) { at.set(rim.at); rgb.set(rim.rgb); }
-  let next = rim?.at.length ?? 0;
-  hair.at.forEach((pixel, k) => {
-    let n = before.get(pixel);
-    if (n === undefined) { n = next; next += 1; at[n] = pixel; for (let c = 0; c < 3; c += 1) rgb[n * 3 + c] = LINEAR[photo.rgba[pixel * 4 + c]!]!; }
-    for (let c = 0; c < 3; c += 1) rgb[n * 3 + c]! += (hair.rgb[k * 3 + c]! - rgb[n * 3 + c]!) * hair.much[k]!;
-  });
-  return { at, rgb };
+  for (let n = 0; n < known; n += 1) before[at[n]!] = n + 1;
+  let next = known;
+  for (let k = 0; k < many; k += 1) {
+    const pixel = hair.at[k]!, much = hair.much[k]!;
+    let n = before[pixel]! - 1;
+    if (n < 0) { n = next; next += 1; at[n] = pixel; for (let c = 0; c < 3; c += 1) rgb[n * 3 + c] = LINEAR[photo.rgba[pixel * 4 + c]!]!; }
+    for (let c = 0; c < 3; c += 1) rgb[n * 3 + c]! += (hair.rgb[k * 3 + c]! - rgb[n * 3 + c]!) * much;
+  }
+  return { at: at.subarray(0, next), rgb: rgb.subarray(0, next * 3) };
 }
 
 /** The same without a look at strands: along a hard rim, and in a soft one pixel by pixel. `leave` marks what is told already. */
@@ -242,47 +256,51 @@ function rimColors({ width, height, rgba, kept }: CutoutEdgePhoto, leave?: Uint8
   const share = new Float32Array(count).fill(-1), change = new Float32Array(count * 3);
   const softRgb = hasSoft ? new Float32Array(count * 3) : null;
   const softOk = hasSoft ? new Uint8Array(count) : null;
-  const slot = new Map<number, number>();
+  // Where a pixel of the innermost ring stands in the rim, counted from 1, from the rim's first pixel to its last.
+  let first = kept.length, last = 0;
+  for (let n = 0; n < count; n += 1) { const at = rim[n]!; if (at < first) first = at; if (at > last) last = at; }
+  const slot = new Int32Array(last - first + 1);
   // Which of the hard-rim pixels could be told (1) and which could not (-1).
   const told = new Int8Array(kept.length);
   const fgCands = new Float32Array(8 * 4), bgCands = new Float32Array(8 * 4), tmpRgb = new Float32Array(3);
-  const reach = depths * 2 + 3;
+  const rays = raysTo(depths, depths * 2 + 3), mix = new Float64Array(4), pixels = pixelsOf(rgba);
 
   for (let n = 0; n < count; n += 1) {
     const at = rim[n]!;
-    if (rgba[at * 4 + 3]! === 0 || leave?.[at]) continue;
+    if (pixels[at]! >>> 24 === 0 || leave?.[at]) continue;
     if (kept[at]! < SOLID && softRgb && softOk) {
-      const read = unmixSoft(rgba, kept, depth, width, height, at, fgCands, bgCands, tmpRgb);
+      const read = unmixSoft(pixels, kept, depth, width, height, at, fgCands, bgCands, tmpRgb);
       told[at] = read ? 1 : -1;
-      if (read) { softOk[n] = 1; softRgb.set(tmpRgb, n * 3); }
+      if (read) { softOk[n] = 1; softRgb[n * 3] = tmpRgb[0]!; softRgb[n * 3 + 1] = tmpRgb[1]!; softRgb[n * 3 + 2] = tmpRgb[2]!; }
       continue;
     }
-    const mix = unmixHard(rgba, kept, depth, width, height, at, reach);
-    told[at] = mix ? 1 : -1;
-    if (!mix) continue;
-    share[n] = mix.share;
-    change.set(mix.change, n * 3);
-    if (depth[at] === depths) slot.set(at, n);
+    const isRead = unmixHard(pixels, depth, width, height, at, rays, mix);
+    told[at] = isRead ? 1 : -1;
+    if (!isRead) continue;
+    share[n] = mix[3]!;
+    change[n * 3] = mix[0]!; change[n * 3 + 1] = mix[1]!; change[n * 3 + 2] = mix[2]!;
+    if (depth[at] === depths) slot[at - first] = n + 1;
   }
 
-  const found: number[] = [], colors: number[] = [];
+  const found = new Int32Array(count), colors = new Float32Array(count * 3);
+  let many = 0;
   for (let n = 0; n < count; n += 1) {
     const at = rim[n]!;
-    if (softOk?.[n]) {
-      if (isOwnRim(slot, share, depth, depths, at, width)) continue;
-      found.push(at);
-      colors.push(softRgb![n * 3]!, softRgb![n * 3 + 1]!, softRgb![n * 3 + 2]!);
+    if (softOk && softRgb && softOk[n]) {
+      if (isOwnRim(slot, first, share, depth, depths, at, width)) continue;
+      found[many] = at;
+      for (let channel = 0; channel < 3; channel += 1) colors[many * 3 + channel] = softRgb[n * 3 + channel]!;
+      many += 1;
       continue;
     }
     const mine = share[n]!;
-    if (mine < 0 || mine >= 0.98 || standsAlone(told, at, width) || isOwnRim(slot, share, depth, depths, at, width)) continue;
+    if (mine < 0 || mine >= 0.98 || standsAlone(told, at, width) || isOwnRim(slot, first, share, depth, depths, at, width)) continue;
     const much = Math.min(1, (depths + 1 - depth[at]!) / (depths - 1));
-    found.push(at);
-    for (let channel = 0; channel < 3; channel += 1) {
-      colors.push(Math.min(1, Math.max(0, LINEAR[rgba[at * 4 + channel]!]! + much * change[n * 3 + channel]!)));
-    }
+    found[many] = at;
+    for (let channel = 0; channel < 3; channel += 1) colors[many * 3 + channel] = Math.min(1, Math.max(0, LINEAR[rgba[at * 4 + channel]!]! + much * change[n * 3 + channel]!));
+    many += 1;
   }
-  return found.length > 0 ? { at: Int32Array.from(found), rgb: Float32Array.from(colors) } : null;
+  return many > 0 ? { at: found.subarray(0, many), rgb: colors.subarray(0, many * 3) } : null;
 }
 
 /** A square of a layer with its new pixels, straight sRGB RGBA from the top, as `applyImageRegion` takes them in replace mode. */
@@ -358,114 +376,140 @@ export function cutoutEdge(job: CutoutEdgeJob): CutoutEdgeTile[] {
 
 /** The kept pixels within `depths` of the outside, and how deep each one lies: 0 outside, 255 beyond the rim. */
 function findRim(kept: Uint8Array, width: number, height: number, depths: number): { rim: Int32Array; depth: Uint8Array } {
-  const n = kept.length;
-  const depth = new Uint8Array(n).fill(255);
-  for (let at = 0; at < n; at += 1) if (kept[at]! <= CLEAR) depth[at] = 0;
-  const rim: number[] = [];
-  let from: number[] = [];
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0, at = y * width; x < width; x += 1, at += 1) {
-      if (depth[at] === 0) continue;
-      const beside = (x > 0 && depth[at - 1] === 0) || (x < width - 1 && depth[at + 1] === 0)
-        || (y > 0 && depth[at - width] === 0) || (y < height - 1 && depth[at + width] === 0);
-      if (beside || kept[at]! < GAP) { depth[at] = 1; from.push(at); }
+  const n = kept.length, depth = new Uint8Array(n), side = CALM_SIDE, across = Math.ceil(width / side), whole = wholeSquares(kept, width, height), calm = calmSquares(whole, width, height);
+  for (let y = 0; y < height; y += 1) for (let cell = 0, row = Math.floor(y / side) * across; cell < across; cell += 1) {
+    const is = whole[row + cell]!, from = y * width + cell * side, to = y * width + Math.min(width, (cell + 1) * side);
+    if (is === 2) depth.fill(255, from, to); else if (is === 0) for (let at = from; at < to; at += 1) if (kept[at]! > CLEAR) depth[at] = 255;
+  }
+  // Every pixel comes in once, ring after ring, so the row of those still to be gone round is the rim itself.
+  let rim = new Int32Array(1 << 14), count = 0;
+  const roomFor = (more: number) => { if (count + more > rim.length) { const wider = new Int32Array(rim.length * 2); wider.set(rim); rim = wider; } };
+  for (let y = 0; y < height; y += 1) for (let cell = 0, row = Math.floor(y / side) * across; cell < across; cell += 1) {
+    if (calm[row + cell]) continue;
+    roomFor(side);
+    for (let x = cell * side, at = y * width + x, end = Math.min(width, x + side); x < end; x += 1, at += 1) {
+      const mine = kept[at]!;
+      if (mine <= CLEAR) continue;
+      if (mine < GAP || (x > 0 && kept[at - 1]! <= CLEAR) || (x < width - 1 && kept[at + 1]! <= CLEAR) || (y > 0 && kept[at - width]! <= CLEAR) || (y < height - 1 && kept[at + width]! <= CLEAR)) { depth[at] = 1; rim[count] = at; count += 1; }
     }
   }
-  const spread = (at: number, corners: boolean, take: (beside: number) => void) => {
-    const x = at % width;
-    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
-      const beside = at + dy * width + dx;
-      if ((corners || dx === 0 || dy === 0) && x + dx >= 0 && x + dx < width && beside >= 0 && beside < n && depth[beside] === 255) take(beside);
+  /** Takes the pixels beside one that are not reached yet, row by row; `below`: only those that are kept less than that. */
+  const spread = (at: number, corners: boolean, deep: number, below: number) => {
+    const x = at % width, hasLeft = x > 0, hasRight = x + 1 < width;
+    roomFor(8);
+    const to = rim;
+    let next = at - width;
+    if (next >= 0) {
+      if (corners && hasLeft && depth[next - 1] === 255 && kept[next - 1]! < below) { depth[next - 1] = deep; to[count] = next - 1; count += 1; }
+      if (depth[next] === 255 && kept[next]! < below) { depth[next] = deep; to[count] = next; count += 1; }
+      if (corners && hasRight && depth[next + 1] === 255 && kept[next + 1]! < below) { depth[next + 1] = deep; to[count] = next + 1; count += 1; }
+    }
+    if (hasLeft && depth[at - 1] === 255 && kept[at - 1]! < below) { depth[at - 1] = deep; to[count] = at - 1; count += 1; }
+    if (hasRight && depth[at + 1] === 255 && kept[at + 1]! < below) { depth[at + 1] = deep; to[count] = at + 1; count += 1; }
+    next = at + width;
+    if (next < n) {
+      if (corners && hasLeft && depth[next - 1] === 255 && kept[next - 1]! < below) { depth[next - 1] = deep; to[count] = next - 1; count += 1; }
+      if (depth[next] === 255 && kept[next]! < below) { depth[next] = deep; to[count] = next; count += 1; }
+      if (corners && hasRight && depth[next + 1] === 255 && kept[next + 1]! < below) { depth[next + 1] = deep; to[count] = next + 1; count += 1; }
     }
   };
   // A soft edge is all outside, however wide it is.
-  for (let k = 0; k < from.length; k += 1) {
-    if (kept[from[k]!]! < SOLID) spread(from[k]!, true, (beside) => { if (kept[beside]! < SOLID) { depth[beside] = 1; from.push(beside); } });
+  for (let k = 0; k < count; k += 1) if (kept[rim[k]!]! < SOLID) spread(rim[k]!, true, 1, SOLID);
+  for (let deep = 1, from = 0; deep < depths; deep += 1) {
+    const to = count;
+    // Every other step also goes over the corners, which keeps the rim about round.
+    for (let k = from; k < to; k += 1) spread(rim[k]!, deep % 2 === 0, deep + 1, 256);
+    from = to;
   }
-  for (let deep = 1; deep <= depths; deep += 1) {
-    const next: number[] = [];
-    for (const at of from) {
-      rim.push(at);
-      // Every other step also goes over the corners, which keeps the rim about round.
-      if (deep < depths) spread(at, deep % 2 === 0, (beside) => { depth[beside] = deep + 1; next.push(beside); });
-    }
-    from = next;
-  }
-  return { rim: Int32Array.from(rim), depth };
+  return { rim: rim.subarray(0, count), depth };
 }
 
-const lightness = ([r = 0, g = 0, b = 0]: readonly number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+const lightness = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
-/** How much of a hard-rim pixel is the thing's own color, and what has to be added to leave only that; null where it cannot be told. */
-function unmixHard(rgba: Uint8Array | Uint8ClampedArray, kept: Uint8Array, depth: Uint8Array, width: number, height: number, at: number, reach: number) {
-  const x = at % width, y = (at - x) / width;
-  const thing = [0, 0, 0, 0], behind = [0, 0, 0, 0];
-  const add = (sum: number[], from: number, weight: number) => {
-    for (let channel = 0; channel < 3; channel += 1) sum[channel]! += LINEAR[rgba[from * 4 + channel]!]! * weight;
-    sum[3]! += weight;
-  };
-  for (const [dx, dy, long] of DIRECTIONS) {
+/** Per direction how far it goes within `reach`, and what a pixel so many steps away weighs. `starts`: per depth and direction the first step that can meet the thing or the ground, as the rings lie one pixel apart. */
+interface Rays { readonly dx: Int32Array; readonly dy: Int32Array; readonly steps: Int32Array; readonly starts: Int32Array; readonly weights: Float64Array }
+const MOST_STEPS = 16, RAYS = DIRECTIONS.length;
+function raysTo(depths: number, reach: number): Rays {
+  const weights = new Float64Array(RAYS * MOST_STEPS), steps = new Int32Array(RAYS), starts = new Int32Array((depths + 1) * RAYS);
+  DIRECTIONS.forEach(([dx, dy, long], d) => {
+    for (let step = 1; step * long <= reach; step += 1) { steps[d] = step; weights[d * MOST_STEPS + step] = 1 / (step * long) ** 2; }
+    for (let deep = 1; deep <= depths; deep += 1) starts[deep * RAYS + d] = Math.ceil(Math.min(deep, depths + 1 - deep) / (Math.abs(dx) + Math.abs(dy)));
+  });
+  return { dx: Int32Array.from(DIRECTIONS, ([dx]) => dx), dy: Int32Array.from(DIRECTIONS, ([, dy]) => dy), steps, starts, weights };
+}
+
+/** What has to be added to a hard-rim pixel to leave only the thing's own color, in three channels, and how much of it that is, in `out`; false where it cannot be told. */
+function unmixHard(pixels: Int32Array, depth: Uint8Array, width: number, height: number, at: number, rays: Rays, out: Float64Array): boolean {
+  const x = at % width, y = (at - x) / width, { dx, dy, starts, steps, weights } = rays, deepest = depth[at]! * RAYS;
+  let tr = 0, tg = 0, tb = 0, tw = 0, br = 0, bg = 0, bb = 0, bw = 0;
+  for (let d = 0; d < RAYS; d += 1) {
+    const across = dx[d]!, down = dy[d]!, most = steps[d]!, stride = down * width + across;
     let inside = 0, outside = 0;
-    let shallowBg = -1, shallowW = 0;
-    for (let step = 1; step * long <= reach && (inside === 0 || outside === 0); step += 1) {
-      const nx = x + dx * step, ny = y + dy * step;
+    let shallowBg = 0, shallowW = 0;
+    for (let step = starts[deepest + d]!, nx = x + across * step, ny = y + down * step, next = at + stride * step; step <= most && (inside === 0 || outside === 0); step += 1, nx += across, ny += down, next += stride) {
       if (nx < 0 || ny < 0 || nx >= width || ny >= height) break;
-      const next = ny * width + nx;
-      if (rgba[next * 4 + 3] === 0) continue;
-      const weight = 1 / (step * long) ** 2;
-      if (depth[next] === 255 && inside === 0) { add(thing, next, weight); inside = 1; }
+      const deep = depth[next]!;
+      // Between the thing and the ground a pixel tells neither color.
+      if (deep !== 0 && (deep !== 255 || inside !== 0)) continue;
+      const o = pixels[next]!;
+      if (o >>> 24 === 0) continue;
+      const weight = weights[d * MOST_STEPS + step]!;
+      if (deep === 255) { tr += LIGHT[o & 255]! * weight; tg += LIGHT[o >> 8 & 255]! * weight; tb += LIGHT[o >> 16 & 255]! * weight; tw += weight; inside = 1; }
       // The first pixel outside is often a mix itself; keep it only as fallback for 1-px gaps.
-      else if (kept[next]! <= CLEAR) {
-        if (outside === 0) { outside = -1; shallowBg = next; shallowW = weight * 0.5; }
-        else { add(behind, next, weight); outside = 1; }
-      }
+      else if (outside === 0) { outside = -1; shallowBg = o; shallowW = weight * 0.5; }
+      else { br += LIGHT[o & 255]! * weight; bg += LIGHT[o >> 8 & 255]! * weight; bb += LIGHT[o >> 16 & 255]! * weight; bw += weight; outside = 1; }
     }
-    if (outside === -1 && shallowBg >= 0) add(behind, shallowBg, shallowW);
+    if (outside === -1) { br += LIGHT[shallowBg & 255]! * shallowW; bg += LIGHT[shallowBg >> 8 & 255]! * shallowW; bb += LIGHT[shallowBg >> 16 & 255]! * shallowW; bw += shallowW; }
   }
-  if (thing[3] === 0 || behind[3] === 0) return null;
-  const line = [0, 0, 0], off = [0, 0, 0];
-  let length = 0, along = 0;
-  for (let channel = 0; channel < 3; channel += 1) {
-    const back = behind[channel]! / behind[3]!;
-    line[channel] = thing[channel]! / thing[3]! - back;
-    off[channel] = LINEAR[rgba[at * 4 + channel]!]! - back;
-    length += line[channel]! ** 2;
-    along += line[channel]! * off[channel]!;
-  }
-  if (length < SAME_COLOR) return null;
-  const share = along / length;
-  let aside = 0;
-  for (let channel = 0; channel < 3; channel += 1) aside += (off[channel]! - share * line[channel]!) ** 2;
-  if (aside > OFF_LINE ** 2 * length) return null;
+  if (tw === 0 || bw === 0) return false;
+  const thingR = tr / tw, thingG = tg / tw, thingB = tb / tw, backR = br / bw, backG = bg / bw, backB = bb / bw;
+  const lr = thingR - backR, lg = thingG - backG, lb = thingB - backB, mine = pixels[at]!, or = LIGHT[mine & 255]! - backR, og = LIGHT[mine >> 8 & 255]! - backG, ob = LIGHT[mine >> 16 & 255]! - backB;
+  const length = lr * lr + lg * lg + lb * lb;
+  if (length < SAME_COLOR) return false;
+  const share = (lr * or + lg * og + lb * ob) / length, ar = or - share * lr, ag = og - share * lg, ab = ob - share * lb;
+  if (ar * ar + ag * ag + ab * ab > OFF_LINE ** 2 * length) return false;
   // The mix taken apart leaves the thing's shading and the photo's noise. The more of the pixel was background, the less its
   // hue can be trusted (dark hair turned orange), so there the hue is the thing's, and only the lightness is the pixel's.
   const own = Math.min(1, Math.max(0, share)), trust = Math.min(1, Math.max(0, (own - 0.75) / 0.25));
-  const pure = line.map((value, channel) => thing[channel]! / thing[3]! + own * (off[channel]! - share * value));
-  const light = lightness(pure), thingLight = lightness(thing) / thing[3]!;
-  const scale = Math.min(MOST_SHADING, Math.max(1 / MOST_SHADING, light / Math.max(1e-4, thingLight)));
-  const change = pure.map((value, channel) => {
-    const alike = thing[channel]! / thing[3]! * scale;
-    const near = Math.min(alike * MOST_SHADING + 0.01, Math.max(alike / MOST_SHADING, value));
-    return alike + trust * (near - alike) - behind[channel]! / behind[3]! - off[channel]!;
-  });
-  return { share: own, change };
+  const pureR = thingR + own * ar, pureG = thingG + own * ag, pureB = thingB + own * ab;
+  const scale = Math.min(MOST_SHADING, Math.max(1 / MOST_SHADING, lightness(pureR, pureG, pureB) / Math.max(1e-4, lightness(tr, tg, tb) / tw)));
+  out[0] = shaded(pureR, thingR * scale, trust) - backR - or;
+  out[1] = shaded(pureG, thingG * scale, trust) - backG - og;
+  out[2] = shaded(pureB, thingB * scale, trust) - backB - ob;
+  out[3] = own;
+  return true;
+}
+
+/** The thing's color in the pixel's light, and as far as that can be trusted the pixel's own, no further from it than an edge can be. */
+function shaded(pure: number, alike: number, trust: number): number {
+  const near = Math.min(alike * MOST_SHADING + 0.01, Math.max(alike / MOST_SHADING, pure));
+  return alike + trust * (near - alike);
 }
 
 /** Whether most pixels beside this one could not be told: changed alone, it would be a speck among them. */
 function standsAlone(told: Int8Array, at: number, width: number): boolean {
+  const up = at - width, down = at + width;
+  if (up > 0 && down + 1 < told.length) return told[up - 1]! + told[up]! + told[up + 1]! + told[at - 1]! + told[at + 1]! + told[down - 1]! + told[down]! + told[down + 1]! < 0;
   let sum = 0;
   for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) if (dx !== 0 || dy !== 0) sum += told[at + dy * width + dx] ?? 0;
   return sum < 0;
 }
 
-/** Whether the inner end of the rim round a pixel still has the outside's color: then the thing is that color itself. */
-function isOwnRim(inner: ReadonlyMap<number, number>, share: Float32Array, depth: Uint8Array, depths: number, at: number, width: number): boolean {
-  const reach = depths + 2;
+/** Whether the inner end of the rim round a pixel still has the outside's color: then the thing is that color itself. `slot` begins at the pixel `first`. */
+function isOwnRim(slot: Int32Array, first: number, share: Float32Array, depth: Uint8Array, depths: number, at: number, width: number): boolean {
+  const reach = depths + 2, end = depth.length, x = at % width, isInner = x >= reach && x + reach < width;
   let sum = 0, count = 0;
   // Every other pixel is enough of a line that runs through the whole square.
-  for (let dy = -reach; dy <= reach; dy += 2) for (let dx = -reach; dx <= reach; dx += 1) {
-    const beside = at + dy * width + dx, n = depth[beside] === depths ? inner.get(beside) : undefined;
-    if (n !== undefined) { sum += share[n]!; count += 1; }
+  for (let dy = -reach; dy <= reach; dy += 2) {
+    const middle = at + dy * width;
+    for (let beside = Math.max(0, middle - reach), to = Math.min(end - 1, middle + reach); beside <= to;) {
+      const deep = depth[beside]!;
+      // The rings lie one pixel apart, so the innermost is at least so far off.
+      if (deep !== depths) { beside += isInner && deep < depths ? depths - deep : 1; continue; }
+      const n = slot[beside - first]!;
+      if (n > 0) { sum += share[n - 1]!; count += 1; }
+      beside += 1;
+    }
   }
   return count > 0 && sum / count < OWN_RIM;
 }
