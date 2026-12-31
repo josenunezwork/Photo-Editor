@@ -7,6 +7,7 @@ import { outName } from '@/lib/automation/programBox/keptNames';
 import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 
 import { ADVICE_PAGE, readAdvice, type Advisor } from './advice';
+import { CLOSE_PAGE } from './closeLook';
 import { takeDesk, type DeskTask } from './takeDesk';
 import type { Block, Said, Turn } from './talk';
 import { Trail } from './trail';
@@ -17,10 +18,10 @@ const make = call('run', { program: "return found[1].color('#222222');", look: [
 const RIM = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim of the old color"}]}', WAY = 'TROUBLE: the rim is old ground.\nWAY: `found[1].shrink(1)` from `result`.\nCHECK: the left side.';
 const textOf = (said: readonly Said[]): string => said.map((one) => (one.is === 'words' ? one.text : '[picture]')).join('\n'), heardIn = (turn: Turn | undefined): string => (turn?.by === 'desk' ? textOf([...turn.replies.flatMap(({ said }) => said), ...turn.said]) : '');
 
-/** Each program makes the picture a little darker; the small eye says `eyes` in turn, then finds nothing. */
+/** Each program makes the picture a little darker; the small eye says `eyes` in turn, then finds nothing. From close by each of them is really there, and once they are through nothing is. */
 function atWork(script: readonly Block[][], eyes: readonly string[], more: Partial<DeskTask> = {}) {
   const left = [...script], says = [...eyes], heard: Turn[][] = [], by: string[] = [], tools: string[][] = [];
-  let level = 200;
+  let level = 200, close = eyes.length;
   const task: DeskTask = {
     wish: 'Make it darker', files: ['a.jpg'], lists: '', page: 'THE LIBRARY', model: 'small', memory: newMemory(), signal: new AbortController().signal, limits: { usd: 1, ms: 60_000 },
     photo: () => Promise.resolve(flat(220)), cutOut: vi.fn(), imagine: vi.fn(), agree: () => Promise.resolve(false), isCompared: false,
@@ -33,7 +34,7 @@ function atWork(script: readonly Block[][], eyes: readonly string[], more: Parti
       return Promise.resolve({ results: [], answer: null, printed: '' });
     },
     talk: (ask) => { heard.push([...ask.turns]); by.push(ask.model); tools.push(ask.tools.map(({ name }) => name)); return Promise.resolve({ blocks: left.shift() ?? [], usd: 0.01, ms: 1, isCut: false }); },
-    freshEye: (_page, _said, size) => Promise.resolve({ text: (size === 'small' ? says.shift() : undefined) ?? '{"faults":[]}', usd: 0 }),
+    freshEye: (page, _said, size) => Promise.resolve({ text: page === CLOSE_PAGE ? `{"places":[{"place":1,"shows":"a rim","there":${(close-- > 0).toString()},"plain":true}]}` : (size === 'small' ? says.shift() : undefined) ?? '{"faults":[]}', usd: 0 }),
     ...more,
   };
   return { task, heard, by, tools };

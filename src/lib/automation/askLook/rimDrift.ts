@@ -14,7 +14,11 @@ const SHIFT = 18, STAYS = 8;
 /** An old color that is nearer than this to the new one, in any shade, is no line that anybody sees. */
 const SEEN = 16;
 /** So near to a side a pixel is of it; farther from both it is a third thing, a strap or a print, of which nothing is said. */
-const OWN = [14, 26] as const;
+const OWN = [10, 20] as const;
+/** Two materials that are nearer to each other than this, in any shade, cannot be told apart: a black cord on black leather. */
+const APART = 24;
+/** Two colors that are both darker than this are one material as soon as one is the other in shade: the strands of a black cord on black leather. */
+const DARK = 70;
 /** A material is met again so much darker and lighter. */
 const SHADE = [0.25, 1.12] as const;
 /** From one point of a ring to the next, in pixels. */
@@ -26,6 +30,8 @@ export interface RimPoint {
   readonly left: number | null; readonly seen: number;
   /** Pixels by which the change goes over the photo's edge. `drift`: both together for this point nearly alone, below 0 where old color was left. */
   readonly over: number | null; readonly drift: number | null;
+  /** The new color is that of what stays beside it, in some shade: ground goes on there. */
+  readonly isGround: boolean;
   /** Right where the change ends there is a step now, and the photo has none there. */
   readonly isBorn: boolean;
   /** The step of light over the rim in the result where one ground should lie on both sides, less what the light does there anyway; `usual`: such a step a little farther out, where nothing changed. */
@@ -83,9 +89,11 @@ export function rimDrift(before: Pixels, after: Pixels, cover: Uint8Array, size:
       out[0] = out[2] > SEEN ? ramp(isOld, 0.1, 0.6) * ramp(1 - done, 0.5, 0.8) * (1 - ramp(offOld, ...OWN)) : 0;
       out[1] = moved > SHIFT ? ramp(-isOld, 0.1, 0.6) * ramp(done, 0.5, 0.8) * (1 - ramp(offStays, ...OWN)) : 0;
     };
-    const share: Rgb = [0, 0, 0];
+    const share: Rgb = [0, 0, 0], close: Rgb = [0, 0, 0], wide: Rgb = [0, 0, 0];
+    /** One material lies from right beside the rim to a little farther out: else what is read farther out says nothing of what lies at the rim. */
+    const isOne = (i: number, from: number, to: number): boolean => { for (let c = 0; c < 3; c += 1) { const a0 = i * WIDE * 3 + c; close[c] = (wasWide[a0 + from * 3]! + wasWide[a0 + (from + 1) * 3]!) / 2; wide[c] = (wasWide[a0 + to * 3]! + wasWide[a0 + (to + 1) * 3]!) / 2; } return Math.min(offShade(...close, wide), offShade(...wide, close)) < APART; };
     return ring.map(([x, y], i): RimPoint => {
-      const at = { x: x + off.left, y: y + off.top }, none: RimPoint = { ...at, left: null, seen: 0, over: null, drift: null, isBorn: false, seam: null, usual: null };
+      const at = { x: x + off.left, y: y + off.top }, none: RimPoint = { ...at, left: null, seen: 0, over: null, drift: null, isGround: false, isBorn: false, seam: null, usual: null };
       if (!isIn[i]) return none;
       let step = 0, shift = 0, still = 0;
       for (let c = 0; c < 3; c += 1) {
@@ -93,20 +101,26 @@ export function rimDrift(before: Pixels, after: Pixels, cover: Uint8Array, size:
         step += (staysNow[c]! - fresh[c]!) ** 2; shift += (fresh[c]! - old[c]!) ** 2; still = Math.max(still, Math.abs(staysNow[c]! - stays[c]!));
       }
       if (still > STAYS) return none;
+      const isGround = offShade(...fresh, staysNow) < 16 && offShade(...staysNow, fresh) < 16;
       let seam: number | null = null, usual: number | null = null;
       if (step < 24 * 24) {
         const deep = light(i, 1, 4), near = light(i, REACH - 6, REACH - 3), by = light(i, REACH + 2, REACH + 5), far = light(i, WIDE - 5, WIDE - 2);
         seam = near - by - (deep - near) * 0.4 - (by - far) * 0.4; usual = by - far;
       }
-      if (Math.sqrt(shift) < SHIFT) return { ...none, seam, usual };
-      let left = 0, seen = 0, over = 0, drift = 0;
+      if (Math.sqrt(shift) < SHIFT || (Math.max(...old, ...stays) < DARK ? Math.min : Math.max)(offShade(...stays, old), offShade(...old, stays)) < APART) return { ...none, isGround, seam, usual };
+      let left = 0, seen = 0, over: number | null = 0, drift = 0;
       for (let o = REACH - 4; o <= REACH + 4; o += 1) {
         const p = (i * WIDE + o) * 3;
         shares(wasWide, nowWide, p, share); left += share[0]; seen += share[0] * share[2]; over += share[1];
         shares(wasNear, nowNear, p, share); drift += share[1] - share[0];
       }
+      const sum = left;
+      // Stones as light as the cup they lie behind are no rest of its color: what is met farther off the rim as well says nothing.
+      let same = 0, alike = 0;
+      for (let o = 5; o <= REACH; o += 1) { shares(wasWide, nowWide, (i * WIDE + REACH + o) * 3, share); same += share[0]; shares(wasWide, nowWide, (i * WIDE + REACH - o) * 3, share); alike += share[1]; }
+      left = Math.max(0, left - same); over = isOne(i, REACH + 3, REACH + 8) ? Math.max(0, over - alike) : null;
       const stepIn = (of: Float32Array): number => { let sum = 0; for (let c = 0; c < 3; c += 1) { const a0 = (i * WIDE + REACH) * 3 + c; sum += (of[a0 - 9]! + of[a0 - 6]! - of[a0 + 6]! - of[a0 + 9]!) ** 2 / 4; } return Math.sqrt(sum); }, born = stepIn(nowWide);
-      return { ...at, left, seen: left > 0 ? seen / left : 0, over, drift, isBorn: born > SEEN && stepIn(wasWide) < 0.5 * born, seam, usual };
+      return { ...at, left, seen: sum > 0 ? seen / sum : 0, over, drift, isGround, isBorn: born > SEEN && stepIn(wasWide) < 0.5 * born, seam, usual };
     });
   });
 }

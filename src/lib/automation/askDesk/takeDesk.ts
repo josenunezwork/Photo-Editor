@@ -19,6 +19,7 @@ import { isOver } from './isOver';
 import { isLaterBetter, type LaterBetter } from './better';
 import { placeOf, ruled, VIEW_EDGE } from './ruled';
 import { takenOver, type Standing } from './standing';
+import { isOnlyThere, trueFaults } from './trueFaults';
 import { bestOf, hasOnlySmall, isClose, weightOf, type Tried, type Weighed } from './tries';
 import { WayBack } from './wayBack';
 import { callsIn, roomFor, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
@@ -170,12 +171,27 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const text = await eye(EYE_PAGE, said, size).then((got) => { usd += got.usd; return got.text; }, (error: unknown) => { if (signal.aborted || isOver(error)) throw error; if (!(error instanceof NoAnswer)) onTurn?.(`  nobody looked: ${error instanceof Error ? error.message : String(error)}`); return ''; });
     return { looked: { name: one.name, doubts: read(text), close: NO_CLOSE } };
   };
+  const pixelsOf = (name: string | undefined, { outcome }: Tried): Pixels | null => { const got = outcome.results.find((one) => one.kind === 'picture' && one.name === name); return got?.kind === 'picture' ? { width: got.width, height: got.height, data: new Uint8ClampedArray(got.bytes.buffer as ArrayBuffer, got.bytes.byteOffset, got.bytes.byteLength) } : null; };
+  /** Small places that an eye named count when they are measured there, or seen there from close by (trueFaults.ts). */
+  const onlyTrue = async (one: Finished, doubts: readonly Doubt[], eye: NonNullable<DeskTask['freshEye']>): Promise<readonly Doubt[]> => {
+    const got = await trueFaults({ wish, one, doubts, eye }).catch((error: unknown) => { if (signal.aborted || isOver(error)) throw error; return { doubts, dropped: [], usd: 0 }; });
+    usd += got.usd;
+    if (got.dropped.length) onTurn?.(`  not there from close by, and dropped: ${got.dropped.map(({ why }) => why).join(' | ').slice(0, 600)}`);
+    return got.doubts;
+  };
+  /** What is left at the places that were sent back, when nothing else changed since; null when it has to be looked at whole. */
+  const onlyMended = async (one: Finished): Promise<readonly Doubt[] | null> => {
+    const back = sentTried, doubts = back && hasOnlySmall(back) ? back.looks.find(({ name }) => name === one.name)?.doubts ?? [] : [], was = back && pixelsOf(one.name, back);
+    if (!freshEye || !onStands || !doubts.length || !was || !isOnlyThere(was, one.now, doubts.map(({ place }) => place!.box))) return null;
+    mendedOnly.add(one.name);
+    return onlyTrue(one, doubts, freshEye);
+  };
+  const mendedOnly = new Set<string>();
   /** What speaks against it beside the one that stands: a mend can spoil what was good, and nobody names a fault. */
   const worseThan = async (later: Tried, finished: readonly Finished[]): Promise<string | null> => {
     const standing = bestOf(tried);
     if (standing && losesGood(later, standing, files)) return 'Good pictures that you handed in before are missing now, and no name says whose place these take. What was handed in before stands for now. Hand in all pictures together, each named after its photo.';
     if (!freshEye || task.isCompared === false || !standing || !isClose(later, standing)) return null;
-    const pixelsOf = (name: string | undefined, { outcome }: Tried): Pixels | null => { const got = outcome.results.find((one) => one.kind === 'picture' && one.name === name); return got?.kind === 'picture' ? { width: got.width, height: got.height, data: new Uint8ClampedArray(got.bytes.buffer as ArrayBuffer, got.bytes.byteOffset, got.bytes.byteLength) } : null; };
     // Those that are new: one that was handed in again as it was needs nobody's eye. A name may have another ending now.
     const older = standing.outcome.results.filter(({ kind }) => kind === 'picture'), pairs = finished.flatMap((whole) => {
       const is = pixelsOf(whole.name, later), was = pixelsOf(olderOf(whole.name, finished, older, files, { now: later.outcome.results, old: standing.outcome.results })?.name, standing);
@@ -237,8 +253,12 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     if (isStrict && !never) strict += finished.length;
     const looked = never ? [] : await Promise.all(finished.slice(0, MOST_LOOKED_AT).map(async (one) => {
       if (!freshEye) return eyes.over({ wish, one, known: one.known, pictures: finished.length, given, canMend: false }, small, large, signal);
+      // The person sees it already. After a mend at the named places alone only those are looked at again, from close by.
+      const mended = await onlyMended(one);
+      if (mended) return { looked: { name: one.name, doubts: mended, close: NO_CLOSE } };
       const [first, second] = await Promise.all([lookFresh(one, freshEye, 'small'), ...(isStrict ? [lookFresh(one, freshEye, 'large')] : [])]), mine = first!.looked.doubts, more = second?.looked.doubts ?? null;
-      return { looked: { ...first!.looked, doubts: more ? [...more, ...(mine ?? []).filter((doubt) => !more.some((other) => isSamePlace(other, doubt)))] : mine } };
+      const named = more ? [...more, ...(mine ?? []).filter((doubt) => !more.some((other) => isSamePlace(other, doubt)))] : mine;
+      return { looked: { ...first!.looked, doubts: named && await onlyTrue(one, named, freshEye) } };
     }));
     // Whoever made it has not seen it either, and nobody answered: then it is shown before it goes out.
     if (isBlind && canGoBack && looked.some(({ looked: { doubts } }) => doubts === null)) { atLook = null; return { words: 'Nobody else could look at it just now. Look at it yourself, and call finish when it is right.', pictures: [], isError: true }; }
@@ -246,7 +266,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const looks = [...(checked ? [] : results.map(({ name }): Looked => ({ name, doubts: null, close: NO_CLOSE }))), ...looksBefore, ...looked.map(({ looked: one }): Looked => ({ ...one, doubts: ((more: Doubt[]) => (one.doubts === null && !more.length ? null : [...more, ...(one.doubts ?? [])]))(faults.filter(({ name }) => name === one.name).map(({ why }) => ({ place: null, why }))) }))], ofNone = faults.filter(({ name }) => !looks.some((one) => one.name === name)).map(({ why }) => why);
     const seen = looked.flatMap(({ looked: { doubts, name } }) => (doubts ?? []).map((one) => ({ name, one }))), told: Doubt[] = [...faults.map(({ why }) => ({ place: null, why })), ...seen.map(({ one }) => one), ...(left ? [{ place: null, why: left }] : [])];
     onTurn?.(`  handed in: ${told.map(({ place, why }) => `${place ? `${boxText(place.box)} ` : ''}${why}`).join(' | ').slice(0, 900) || 'nothing found'}`);
-    const one: Tried = { outcome, looks, told: ofNone, open: left }, worse = never ? null : await worseThan(one, finished);
+    const one: Tried = { outcome, looks, told: ofNone, open: left }, worse = never || (finished.length > 0 && finished.every(({ name }) => mendedOnly.has(name))) ? null : await worseThan(one, finished);
     if (worse) { told.push({ place: null, why: worse }); seen.push({ name: finished[0]?.name ?? '', one: { place: null, why: worse } }); }
     const isOwnWord = !faults.length && !seen.length;
     const mine: Tried = worse ? { ...one, isWorse: true } : one;
@@ -254,8 +274,8 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     atLook = null;
     // It has a remark, and whoever looked at it whole and close found nothing: it goes out with the remark. Another round made none of these better.
     const isPassed = isOwnWord && looked.length > 0 && looked.every(({ looked: { doubts } }) => doubts !== null);
-    // The person has it on the screen already. After a mend that left as much against it, and only at small places, it goes out with those named: they say what is still to be mended.
-    const isNoGain = !isWaitedFor && onStands !== undefined && seenBacks > 0 && !never && stood !== undefined && !isOwnWord && hasOnlySmall(mine) && hasOnlySmall(stood) && weightOf(mine) >= weightOf(stood);
+    // The person has it on the screen already. A small fault is mended once; what is left of it then goes out named, for they can say what is still to be mended.
+    const isNoGain = !isWaitedFor && onStands !== undefined && seenBacks > 0 && !never && stood !== undefined && !isOwnWord && hasOnlySmall(mine) && hasOnlySmall(stood);
     if (told.length && canGoBack && !isPassed && !isNoGain && !(isOwnWord && wasOwnWord)) {
       backs += 1; sent = now; sentTried = never ? null : mine; sentWords = `${words}\n${left}`; wasOwnWord ||= isOwnWord; isOwnBack = isOwnWord;
       if (!isOwnWord) { seenBacks += 1; trail.back([...seen.map(({ one: doubt }) => doubt), ...faults.map(({ why }) => ({ place: null, why }))], worse !== null); }
