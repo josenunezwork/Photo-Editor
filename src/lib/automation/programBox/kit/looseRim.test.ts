@@ -12,7 +12,7 @@ const beach = (): Picture => {
     const isWave = (x < 330 || x > 650) && y > SHORE && y < SHORE + 160 && (y + (x >> 4)) % 8 < 4;
     data.set(isThing(x, y) ? [40, 60, 150, 255] : y >= SHORE && y < SHORE + 8 ? [70, 90, 90, 255] : isWave ? [150, 140, 130, 255] : [214, 196, 176, 255], (y * W + x) * 4);
   }
-  return { data, height: H, width: W };
+  return { data, height: H, left: 0, top: 0, width: W };
 };
 
 it('blurs a shore in the gap of a thing as softly as beside it: a line of the ground is no hair that hangs there', () => {
