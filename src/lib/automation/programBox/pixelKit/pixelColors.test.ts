@@ -107,7 +107,8 @@ describe('a color moved by a share', () => {
   });
   it('refuses a share that is none', () => {
     expect(() => lighten('#ffffff', 20)).toThrow(/lighten: by goes from 0 to 1, not 20\. It is the share of the way to white/u);
-    expect(() => darken('#ffffff', undefined as never)).toThrow(/darken: by goes from 0 to 1, not undefined/u);
+    expect(() => darken('#ffffff', undefined as never)).toThrow(/darken: by is a number from 0 to 1, not undefined\. It is the share of the way to black/u);
+    expect(() => lighten('#000000', '0.5' as never)).toThrow(/lighten: by is a number from 0 to 1, not “0\.5”/u);
     expect(() => saturate('#ffffff', { much: 1 } as never)).toThrow(/saturate takes \{by\}, not much/u);
     expect(() => desaturate('#ffffff', -0.1)).toThrow(/desaturate: by goes from 0 to 1, not -0\.1/u);
   });
@@ -139,7 +140,7 @@ describe('several colors as one, and one as several', () => {
     expect(() => ramp('#000', '#fff', 1)).toThrow(/ramp: steps goes from 2 to 256, not 1\. It counts both ends/u);
     expect(() => ramp('#000', '#fff', 2.5)).toThrow(/ramp: steps is a whole number from 2 to 256, not 2\.5/u);
     expect(() => ramp(['#000'], 3)).toThrow(/ramp steps between two colors or more, not from one alone/u);
-    expect(() => ramp(['#000', '#fff'], undefined as never)).toThrow(/ramp: steps goes from 2 to 256, not undefined/u);
+    expect(() => ramp(['#000', '#fff'], undefined as never)).toThrow(/ramp: steps is a number from 2 to 256, not undefined\. It counts both ends/u);
   });
   it('turns the color wheel for the colors that go with one', () => {
     expect(harmonies('#ff0000', 'complement')).toEqual(['#00ffff']);

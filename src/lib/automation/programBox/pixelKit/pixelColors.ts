@@ -71,8 +71,13 @@ function readOptions<Key extends string>(given: unknown, known: readonly Key[], 
 /** A value by itself, or in the object form: lighten(color, 0.2) and lighten(color, {by: 0.2}). */
 const readPlain = <Key extends string>(value: unknown, key: Key, called: string): unknown => (typeof value === 'object' && value !== null && !isList(value) ? readOptions(value, [key], called)[key] : value);
 
+/** A number in its range, in the words of the kit; what is no number at all is shown as it was written, so that '0.5' is not taken for 0.5. */
+function readNumber(value: unknown, least: number, most: number, name: string, hint: string): number {
+  if (typeof value !== 'number') throw new Error(`${name} is a number from ${least.toString()} to ${most.toString()}, not ${shown(value)}. ${hint}`);
+  return inRange(value, least, most, name, hint);
+}
 function readWhole(value: unknown, least: number, most: number, name: string, hint: string): number {
-  const own = inRange(value, least, most, name, hint);
+  const own = readNumber(value, least, most, name, hint);
   if (!Number.isInteger(own)) throw new Error(`${name} is a whole number from ${least.toString()} to ${most.toString()}, not ${own.toString()}. ${hint}`);
   return own;
 }
@@ -111,7 +116,7 @@ const hexOfOklab = (l: number, a: number, b: number): string => hexOfLinear(okla
 const hexOf = ([r, g, b]: Bytes): string => colorText([r, g, b]);
 /** Floored, never rounded: a contrast must not read as a threshold it has not reached. */
 const ratioOf = (one: Bytes, other: Bytes): number => Math.floor(between(lightOf(one), lightOf(other)) * 100 + 1e-9) / 100;
-const readShare = (by: unknown, called: string, way: string): number => inRange(readPlain(by, 'by', called), 0, 1, `${called}: by`, `It is the share of the way to ${way}: 0.2 is a fifth, not 20.`);
+const readShare = (by: unknown, called: string, way: string): number => readNumber(readPlain(by, 'by', called), 0, 1, `${called}: by`, `It is the share of the way to ${way}: 0.2 is a fifth, not 20.`);
 
 /** A color as [hue, saturation, lightness]: the hue from 0 to 360, the two others from 0 to 1. */
 function toHsl(color: ColorIn | number, green?: number, blue?: number): [number, number, number] {
@@ -179,9 +184,9 @@ function desaturate(color: ColorIn, by: number | { readonly by: number }): strin
 /** The mix of a list of colors, each with its part where parts are given: mixColors(['#ff0000', '#ffffff'], [1, 3]) is three parts white; two colors and the share of the second, from 0 to 1, mix as `mix` does. */
 function mixColors(colors: ColorIn | readonly ColorIn[], shares?: readonly number[] | number | ColorIn | { readonly shares?: readonly number[] }, share?: number): string {
   const isPair = isOneColor(colors), all = isPair ? [readColorBytes(colors, 'mixColors'), readColorBytes(shares, 'mixColors')] : readColors(colors, 'mixColors'), given = isPair ? share ?? 0.5 : readPlain(shares, 'shares', 'mixColors') ?? all.map(() => 1);
-  if (isPair || (typeof given === 'number' && all.length === 2)) return colorText(mix(all[0]!.slice(0, 3), all[1]!.slice(0, 3), inRange(given, 0, 1, 'mixColors: the share of the second color', SHARE)));
+  if (isPair || (typeof given === 'number' && all.length === 2)) return colorText(mix(all[0]!.slice(0, 3), all[1]!.slice(0, 3), readNumber(given, 0, 1, 'mixColors: the share of the second color', SHARE)));
   if (!isList(given) || given.length !== all.length) throw new Error(`mixColors: ${all.length.toString()} colors need as many shares, not ${isList(given) ? given.length.toString() : shown(given)}.`);
-  const parts = Array.from(given, (one) => inRange(one, 0, 1e9, 'mixColors: a share', 'Shares are parts, like [1, 3], or shares from 0 to 1.'));
+  const parts = Array.from(given, (one) => readNumber(one, 0, 1e9, 'mixColors: a share', 'Shares are parts, like [1, 3], or shares from 0 to 1.'));
   let now: readonly number[] = all[0]!.slice(0, 3), sum = parts[0]!;
   for (let at = 1; at < all.length; at += 1) { sum += parts[at]!; if (sum) now = mix(now, all[at]!.slice(0, 3), parts[at]! / sum); }
   if (!sum) throw new Error('mixColors: the shares are all 0, so nothing is mixed. Give one of them more than 0.');
@@ -217,7 +222,7 @@ function contrastRatio(one: ColorIn, other: ColorIn): number {
 /** Black or white, or the one color of `from`, that reads best on a ground, with its contrast: {color, ratio}; when none reaches `least` (4.5), it says so instead. */
 function readableOn(ground: ColorIn, how?: { readonly least?: number; readonly from?: readonly ColorIn[] | ColorIn } | readonly ColorIn[]): { readonly color: string; readonly ratio: number } {
   const under = readColorBytes(ground, 'readableOn'), { from, least = 4.5 } = isList(how) ? { from: how, least: undefined } : readOptions(how, ['least', 'from'], 'readableOn');
-  const need = inRange(least, 1, 21, 'readableOn: least', 'It is a contrast as contrastRatio gives it: 4.5 for small words, 3 for large ones, 7 for the strictest rule.');
+  const need = readNumber(least, 1, 21, 'readableOn: least', 'It is a contrast as contrastRatio gives it: 4.5 for small words, 3 for large ones, 7 for the strictest rule.');
   const all = from === undefined ? [BLACK, WHITE] : readColors(from, 'readableOn'), ratios = all.map((one) => ratioOf(one, under)), ratio = Math.max(...ratios), best = all[ratios.indexOf(ratio)]!;
   if (ratio < need) throw new Error(`readableOn: ${from === undefined ? 'neither black nor white' : 'none of these colors'} reaches a contrast of ${need.toString()} on ${hexOf(under)}; ${hexOf(best)} comes nearest with ${ratio.toString()}. ${from === undefined ? 'Take a lower least, or a lighter or darker ground.' : 'Give more colors in from, leave from out for black or white, or take a lower least.'}`);
   return { color: hexOf(best), ratio };
@@ -241,7 +246,7 @@ function nameOf(color: ColorIn): string {
 /** Whether a color is a gray, white or black: its red, green and blue lie no further apart than `apart` bytes, 8 without it. */
 function isGray(color: ColorIn, apart: number | { readonly apart: number } = 8): boolean {
   const [r, g, b] = readColorBytes(color, 'isGray');
-  return Math.max(r, g, b) - Math.min(r, g, b) <= inRange(readPlain(apart, 'apart', 'isGray'), 0, 255, 'isGray: apart', 'It is how far red, green and blue may lie apart, in bytes.');
+  return Math.max(r, g, b) - Math.min(r, g, b) <= readNumber(readPlain(apart, 'apart', 'isGray'), 0, 255, 'isGray: apart', 'It is how far red, green and blue may lie apart, in bytes.');
 }
 
 /** Whether a color is a light one: black reads on it at least as well as white. */

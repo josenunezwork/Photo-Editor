@@ -63,6 +63,7 @@ describe('words as a picture', () => {
   it('refuses what it cannot set, with what is allowed', () => {
     expect(() => text('a', { size: 4 } as never)).toThrow(/text takes \{height, color, font, bold, italic, align, width, lineGap\}, not size\. The height of the letters is `height`/u);
     expect(() => text('a', { height: 2 })).toThrow(/text: height goes from 4 to 4000, not 2\. It is the height of the letters in pixels/u);
+    expect(() => text('a', { height: '48px' } as never)).toThrow(/text: height is a number from 4 to 4000, not “48px”/u);
     expect(() => text('  ')).toThrow(/text needs at least one letter, as words in quotes or as a list of lines, not “ {2}”/u);
     expect(() => text([{}] as never)).toThrow(/text needs at least one letter, as words in quotes or as a list of lines, not \[…\]/u);
     expect(() => text('a', { align: 'justify' } as never)).toThrow(/text: align is 'left', 'center' or 'right', not “justify”/u);

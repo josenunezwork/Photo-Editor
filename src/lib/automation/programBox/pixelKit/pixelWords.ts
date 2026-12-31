@@ -74,6 +74,12 @@ function readOptions<Key extends string>(given: unknown, known: readonly Key[], 
   return given as { readonly [Name in Key]?: unknown };
 }
 
+/** A number in its range, in the words of the kit; what is no number at all is shown as it was written, so that '0.5' is not taken for 0.5. */
+function readNumber(value: unknown, least: number, most: number, name: string, hint: string): number {
+  if (typeof value !== 'number') throw new Error(`${name} is a number from ${least.toString()} to ${most.toString()}, not ${shown(value)}. ${hint}`);
+  return inRange(value, least, most, name, hint);
+}
+
 /** A clear picture, as long as the box holds it: the drawer refuses larger words, and so does what is built from them. */
 function startPicture(width: number, height: number, called: string, left = 0, top = 0): Picture {
   if (width * height > PROGRAM_BOX_LIMITS.pixels) throw new Error(`${called}: a picture of ${width.toString()} by ${height.toString()} pixels is more than the box holds. Take lower letters, a smaller radius or less room.`);
@@ -200,7 +206,7 @@ export function wordsKit(given: Drawer | DrawerSet) {
     return { size: how.size, draw, measure };
   }
   function readLook(options: { readonly [Name in 'height' | (typeof FACE)[number]]?: unknown }, called: string, { heavy = false, named = 'color' } = {}): { readonly how: Lettering; readonly alpha: number } {
-    const { bold = heavy, color = '#000000', font = 'Helvetica', height = HEIGHT, italic = false } = options, size = inRange(height, SIZES[0], SIZES[1], `${called}: height`, 'It is the height of the letters in pixels.');
+    const { bold = heavy, color = '#000000', font = 'Helvetica', height = HEIGHT, italic = false } = options, size = readNumber(height, SIZES[0], SIZES[1], `${called}: height`, 'It is the height of the letters in pixels.');
     if (typeof font !== 'string' || !font.trim()) throw new Error(`${called}: font is the name of a font, like 'Helvetica', not ${shown(font)}.`);
     if (typeof bold !== 'boolean' || typeof italic !== 'boolean') throw new Error(`${called}: ${typeof bold === 'boolean' ? 'italic' : 'bold'} is true or false, not ${shown(typeof bold === 'boolean' ? italic : bold)}.`);
     const [r, g, b, alpha] = readColorBytes(color, `${called}({${named}})`);
@@ -255,9 +261,9 @@ export function wordsKit(given: Drawer | DrawerSet) {
   }
   function setWords(words: unknown, options: unknown, called: string): { readonly picture: Picture; readonly lines: number } {
     const { align: asked, lineGap = 0, width, ...face } = readOptions(options, TEXT, called), { alpha, how } = readLook(face, called), size = how.size;
-    const gap = inRange(lineGap, -size / 2, size * 4, `${called}: lineGap`, 'It is pixels more, or fewer, between two lines; 0 leaves them as the drawer sets them.');
+    const gap = readNumber(lineGap, -size / 2, size * 4, `${called}: lineGap`, 'It is pixels more, or fewer, between two lines; 0 leaves them as the drawer sets them.');
     const said = readWords(words, how.font, called), align = readAlign(asked, said, called, 'left'), desk = deskOf(how, called);
-    const lines = width === undefined ? said.split('\n') : breakLines(desk, said.split('\n'), inRange(width, 1, 30_000, `${called}: width`, 'It is in pixels: lines break there.'), align, called);
+    const lines = width === undefined ? said.split('\n') : breakLines(desk, said.split('\n'), readNumber(width, 1, 30_000, `${called}: width`, 'It is in pixels: lines break there.'), align, called);
     if (width !== undefined || align !== 'left' || gap) return { picture: fadeTo(stackLines(desk, lines, align, size * PITCH + gap, called), alpha), lines: lines.length };
     const whole = desk.draw(said), ink = inkBox(whole);
     if (!ink) throw new Error(`${called}: these words leave nothing to see.`);
@@ -280,7 +286,7 @@ export function wordsKit(given: Drawer | DrawerSet) {
     const called = 'fitText', { height, left, more, top, width } = readRoom(room, called), out = startPicture(width, height, called, left, top);
     if (more && how !== undefined && how !== null) throw new Error(`fitText: the room is {width, height} or a box {left, top, right, bottom}, and ${Object.keys(more)[0]!} is none of these. Options stand behind it: fitText(words, room, {${FIT.join(', ')}}).`);
     const { align: asked, least: lowest = LEAST, ...face } = readOptions(how ?? more ?? undefined, FIT, called);
-    const least = inRange(lowest, SIZES[0], SIZES[1], 'fitText: least', 'It is the lowest the letters may get, in pixels.'), look = readLook({ ...face, height: RULER }, called), said = readWords(words, look.how.font, called), align = readAlign(asked, said, called, 'center');
+    const least = readNumber(lowest, SIZES[0], SIZES[1], 'fitText: least', 'It is the lowest the letters may get, in pixels.'), look = readLook({ ...face, height: RULER }, called), said = readWords(words, look.how.font, called), align = readAlign(asked, said, called, 'center');
     const ruler = deskOf(look.how, called), parts = measurePieces(ruler, said.split('\n'), RULER);
     const flat = inkBox(ruler.draw(said.replaceAll('\n', ' '))), tall = flat ? (flat.bottom - flat.top) / RULER : 1;
     const fits = (size: number): boolean => { const cap = width / size; return !parts.some((pieces) => pieces.some(({ bare }) => bare > cap)) && ((parts.flatMap((pieces) => filled(pieces, cap)).length - 1) * PITCH + tall) * size <= height; };
@@ -310,7 +316,7 @@ export function wordsKit(given: Drawer | DrawerSet) {
     if (joined) throw new Error(`${called} sets its letters one by one, and those of “${joined[0].slice(0, 40)}” hang together or run from the right. text(words) sets them whole.`);
     const fine = height <= FINE_UNTIL ? 2 : 1, big = height * fine, desk = deskOf({ ...look.how, size: big }, called);
     const marks = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(said), ({ segment }) => segment), ends = marks.map((_, at) => desk.measure(marks.slice(0, at + 1).join('')) / fine), long = ends.at(-1) ?? 0;
-    const radius = asked === undefined ? Math.max(height, long * 3 / (2 * Math.PI)) : inRange(asked, height, MOST_RADIUS, `${called}: radius`, 'It is in pixels, from the middle of the circle to the middle of the letters, and no less than their height.');
+    const radius = asked === undefined ? Math.max(height, long * 3 / (2 * Math.PI)) : readNumber(asked, height, MOST_RADIUS, `${called}: radius`, 'It is in pixels, from the middle of the circle to the middle of the letters, and no less than their height.');
     if (long > radius * 2 * Math.PI * 0.97) throw new Error(`${called}: these words are ${Math.round(long).toString()} pixels long in letters of ${height.toString()}, and a circle of radius ${Math.round(radius).toString()} is ${Math.round(radius * 2 * Math.PI).toString()} round. Take a larger radius, lower letters or fewer words.`);
     const capital = inkBox(desk.draw('H')), cap = capital ? (PITCH * big - capital.top) / fine : height * 0.72, base = upward ? radius - cap / 2 : radius + cap / 2;
     const side = 2 * Math.ceil(radius + height), middle = side / 2, out = startPicture(side, side, called), [r, g, b] = readColor(look.how.color);
