@@ -2,7 +2,7 @@
  * Draws an edge through the hole: a narrow strip that takes its grain from the photo's own edge on either side of the
  * hole, mirrored along it, while its colours pass from those of the one end to those of the other.
  */
-import { FILL_HOLE, FILL_KNOWN } from './textureFill';
+import { FILL_HOLE, FILL_KNOWN } from './fillRoles';
 import type { Point } from './edgeRays';
 
 /** One end of an edge: where it comes to the hole, the way it goes in, and how far out it is seen, in pixels. */

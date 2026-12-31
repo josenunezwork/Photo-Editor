@@ -3,6 +3,7 @@
  * it goes on there (lib/fill). It draws nothing new, so a place that only a picture of something new could fill is refused.
  */
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
+import { drawLines, groundsOf } from '@/lib/fill/linesThrough';
 import { fillSmooth } from '@/lib/fill/smoothFill';
 import { lightShadow, takeShadow } from '@/lib/fill/widerHole';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
@@ -113,38 +114,47 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
   for (const { box, id } of [...components].sort((a, b) => a.pixels - b.pixels)) {
     signal.throwIfAborted();
     const part = partOf(now, labels, stays, id, box, by, small.width), { image, left, top } = part, had = components.length === 1 ? tried?.lit.get(mark) : undefined;
-    let { roles } = part, isGiven = had?.isMissing ?? false;
+    const { roles } = part, before = groundsOf(image, roles)?.own ?? null;
+    let isGiven = had?.isMissing ?? false;
     if (had) { image.data.set(had.data); roles.set(had.roles); } else {
-      // The soft shadow round it gets its light back; what is left of a hard one goes with the thing.
-      const told = isLit ? lightRound(image, roles) : null;
-      isGiven = Boolean(told?.missing);
       // Ground that was named as staying is ground to go on from, and no rim goes along there.
       const isHeld = (p: number): boolean => held[Math.min(small.height - 1, Math.floor((Math.floor(p / image.width) + top + 0.5) * by)) * small.width + Math.min(small.width - 1, Math.floor((p % image.width + left + 0.5) * by))] === 1;
-      // Where veins, folds or a rough ground hide it, its darkest part goes with the thing.
-      if (told && !isGiven && told.varies > HIDES) widen(roles, image, Math.round(told.thick * FOOT), isHeld);
-      // Right beside the thing its shadow is so dark, and mixed with its rim, that this ground is no use.
-      if (isGiven) widen(roles, image, Math.max(2, Math.round(RIM * Math.max(photo.width, photo.height))), isHeld);
+      each(roles, before, (roles) => {
+        // The soft shadow round it gets its light back; what is left of a hard one goes with the thing.
+        const told = isLit ? lightRound(image, roles) : null;
+        // Where veins, folds or a rough ground hide it, its darkest part goes with the thing.
+        if (told && !told.missing && told.varies > HIDES) widen(roles, image, Math.round(told.thick * FOOT), isHeld);
+        // Right beside the thing its shadow is so dark, and mixed with its rim, that this ground is no use.
+        if (told?.missing) { isGiven = true; widen(roles, image, Math.max(2, Math.round(RIM * Math.max(photo.width, photo.height))), isHeld); }
+      });
       if (components.length === 1) tried?.lit.set(mark, { data: new Uint8ClampedArray(image.data), roles: roles.slice(), isMissing: isGiven });
     }
-    if (way === 'lit') lightShadow(image, roles, ANYWHERE);
-    takeShadow(image, roles);
+    each(roles, before, (roles) => { if (way === 'lit') lightShadow(image, roles, ANYWHERE); takeShadow(image, roles); });
     if (tried && components.length === 1) {
       if (tried.made.some((one) => isAlike(one.roles, roles) && isAlike(one.data, image.data))) return 'same';
       tried.made.push({ data: image.data.slice(), roles: roles.slice() });
     }
-    const even = evenHole(image, roles), light = even && fillSmooth(image, even), filled = light ?? await fill(image, roles.slice(), signal);
-    if (even && light) roles = even;
-    signal.throwIfAborted();
-    if (!filled) return null;
-    if (!light) { carryLight(image, filled, roles); grainBack(image, filled, roles); }
-    const seamless = softSeam(image, filled, roles, Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height))));
+    // Now that the light is right the lines are drawn, and then each ground goes on from its own side.
+    const apart = before && groundsOf(image, roles), work: Pixels = apart ? { ...image, data: image.data.slice() } : image, state = roles.slice(), wide = Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height)));
+    if (apart) drawLines(work, state, apart.lines);
+    for (const ground of apart ? [...groundsIn(state, apart.own), 0] : [0]) {
+      const own = ground && apart ? state.map((role, p) => (apart.own[p] === ground ? role : FILL_IGNORED)) : state;
+      if (!own.includes(FILL_HOLE)) continue;
+      const even = evenHole(work, own), light = even && fillSmooth(work, even), filled = light ?? await fill(work, own.slice(), signal), hole = even && light ? even : own;
+      signal.throwIfAborted();
+      // What one ground alone cannot fill has all the others around it at the end.
+      if (!filled) { if (ground) continue; return null; }
+      if (!light) { carryLight(work, filled, hole); grainBack(work, filled, hole); }
+      const seamless = softSeam(work, filled, hole, wide);
+      for (let p = 0; p < hole.length; p += 1) if (hole[p] === FILL_HOLE) { roles[p] = FILL_HOLE; state[p] = FILL_KNOWN; work.data.set(seamless.subarray(p * 4, p * 4 + 3), p * 4); }
+    }
     const isLighter = way === 'lit' || isGiven, columns = Int32Array.from({ length: image.width }, (_, n) => Math.min(small.width - 1, Math.floor((n + left + 0.5) * by)));
     for (let row = 0, p = 0; row < image.height; row += 1) {
       const line = Math.min(small.height - 1, Math.floor((row + top + 0.5) * by)) * small.width;
       for (let n = 0, to = ((row + top) * photo.width + left) * 4; n < image.width; n += 1, p += 1, to += 4) {
         const role = roles[p], isHole = role === FILL_HOLE;
         if (!isHole && !(isLighter && role === FILL_KNOWN)) continue;
-        const from = isHole ? seamless : image.data;
+        const from = isHole ? work.data : image.data;
         if (isHole) laid[line + columns[n]!] = 1;
         now.data[to] = from[p * 4]!; now.data[to + 1] = from[p * 4 + 1]!; now.data[to + 2] = from[p * 4 + 2]!;
       }
@@ -152,6 +162,13 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
     for (let at = 0; at < labels.length; at += 1) if (labels[at] === id) labels[at] = 0;
   }
   return { picture: now, filled: laid };
+}
+/** The numbers of the grounds that have a part in the hole. */
+const groundsIn = (roles: Uint8Array, own: Uint8Array): number[] => { const seen = new Set<number>(); for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_HOLE && own[p]) seen.add(own[p]!); return [...seen]; };
+/** Does the same for each ground by itself, as if the others were not there, and `roles` takes over what it changed. */
+function each(roles: Uint8Array<ArrayBuffer>, own: Uint8Array | null, work: (roles: Uint8Array<ArrayBuffer>) => void): void {
+  if (!own) { work(roles); return; }
+  for (const ground of groundsIn(roles, own)) { const part = roles.map((role, p) => (own[p] === ground ? role : FILL_IGNORED)); work(part); for (let p = 0; p < roles.length; p += 1) if (own[p] === ground) roles[p] = part[p]!; }
 }
 /** The hole, wider by so many pixels all around. */
 function widen(roles: Uint8Array, { height, width }: Pixels, by: number, isHeld: (p: number) => boolean): void {

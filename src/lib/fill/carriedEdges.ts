@@ -9,7 +9,7 @@
  * Where the photo ends at the hole there is no second end to see. An edge goes on out of the photo there when the grounds
  * on its two sides are the ones seen next along the photo's end.
  */
-import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from './textureFill';
+import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from './fillRoles';
 import { NOWHERE, arcPose, turn, type Color, type Point, type Ray, type Reader, type SmallCopy } from './edgeRays';
 
 const apart = (a: Color, b: Color): number => Math.sqrt(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2) / 3);
