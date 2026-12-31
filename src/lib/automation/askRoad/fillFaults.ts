@@ -85,6 +85,14 @@ class Looked {
 interface Arrivals { readonly all: Arrival[]; readonly least: number; readonly long: number }
 interface Arrival { readonly x: number; readonly y: number; readonly along: readonly [number, number]; readonly over: readonly [number, number]; readonly by: readonly number[]; readonly step: number }
 
+/** Across an edge at a pixel, where it is the hardest of those beside it; else null. */
+function acrossAt({ across, down, steps, wide }: Looked, x: number, y: number): readonly [number, number] | null {
+  const p = y * wide + x;
+  let xx = 0, yy = 0, xy = 0;
+  for (let c = 0; c < 3; c += 1) { const a = across[c]![p]!, b = down[c]![p]!; xx += a * a; yy += b * b; xy += a * b; }
+  const turn = Math.atan2(2 * xy, xx - yy) / 2, u = Math.cos(turn), v = Math.sin(turn);
+  return [-2, -1, 1, 2].some((k) => steps[Math.round(y + v * k) * wide + Math.round(x + u * k)]! > steps[p]!) ? null : [u, v];
+}
 function arrivalsOf(seen: Looked): Arrivals {
   const { across, down, high, hole, steps, wide } = seen, inner = seen.wider(4), outer = seen.wider(5), around = seen.wider(30), beside: number[] = [];
   for (let p = 0; p < steps.length; p += 1) if (around[p] && !outer[p]) beside.push(steps[p]!);
@@ -92,10 +100,10 @@ function arrivalsOf(seen: Looked): Arrivals {
   for (let y = 8; y < high - 8; y += 1) for (let x = 8; x < wide - 8; x += 1) {
     const p = y * wide + x;
     if (!outer[p] || inner[p] || steps[p]! <= least) continue;
-    let xx = 0, yy = 0, xy = 0;
-    for (let c = 0; c < 3; c += 1) { const a = across[c]![p]!, b = down[c]![p]!; xx += a * a; yy += b * b; xy += a * b; }
-    const turn = Math.atan2(2 * xy, xx - yy) / 2, over = [Math.cos(turn), Math.sin(turn)] as const, u = near[p + 1]! - near[p - 1]!, v = near[p + wide]! - near[p - wide]!, long = Math.sqrt(u * u + v * v) || 1, way = (-over[1] * u + over[0] * v) / long;
-    if (Math.abs(way) < ARRIVES || [-2, -1, 1, 2].some((k) => steps[Math.round(y + over[1] * k) * wide + Math.round(x + over[0] * k)]! > steps[p]!)) continue;
+    const over = acrossAt(seen, x, y);
+    if (!over) continue;
+    const u = near[p + 1]! - near[p - 1]!, v = near[p + wide]! - near[p - wide]!, long = Math.sqrt(u * u + v * v) || 1, way = (-over[1] * u + over[0] * v) / long;
+    if (Math.abs(way) < ARRIVES) continue;
     const to = Math.sign(way);
     all.push({ x, y, along: [-over[1] * to, over[0] * to], over, by: [0, 1, 2].map((c) => across[c]![p]! * over[0] + down[c]![p]! * over[1]), step: steps[p]! });
   }
@@ -118,18 +126,22 @@ function throughEdges(seen: Looked): Through[] {
   });
   return out;
 }
+/** With how much of its step an edge is met at a place, or so many pixels to the sides of it. */
+function metAt({ across, down, high, wide }: Looked, x: number, y: number, over: readonly [number, number], by: readonly number[], aside: number): number {
+  let met = -1;
+  for (let off = -aside; off <= aside; off += 1) { const u = Math.round(x + over[0] * off), v = Math.round(y + over[1] * off); if (u >= 0 && v >= 0 && u < wide && v < high) { const p = v * wide + u; met = Math.max(met, by.reduce((sum, want, c) => sum + (across[c]![p]! * over[0] + down[c]![p]! * over[1]) * want, 0) / dot(by, by)); } }
+  return met;
+}
 /** The longest stretch in which the filling does not show one of these edges. */
-function brokenEdge({ across, down, high, hole, left, top, wide }: Looked, edges: readonly Through[]): FillFault['at'] | null {
+function brokenEdge(seen: Looked, edges: readonly Through[]): FillFault['at'] | null {
+  const { high, hole, left, top, wide } = seen;
   let worst = 0, at: FillFault['at'] | null = null;
   for (const { by, far, over, way, x: fromX, y: fromY } of edges) {
-    const size = dot(by, by);
     let run = 0, asked = 0, longest = 0, end = 0;
     for (let k = 6; k < far - 5; k += 2) {
       const x = fromX - left + way[0] * k, y = fromY - top + way[1] * k;
       if (x < 0 || y < 0 || x >= wide || y >= high || !hole[Math.floor(y) * wide + Math.floor(x)]) continue;
-      let met = -1;
-      for (let off = -3; off <= 3; off += 1) { const u = Math.round(x + over[0] * off), v = Math.round(y + over[1] * off); if (u >= 0 && v >= 0 && u < wide && v < high) { const p = v * wide + u; met = Math.max(met, by.reduce((sum, want, c) => sum + (across[c]![p]! * over[0] + down[c]![p]! * over[1]) * want, 0) / size); } }
-      asked += 1; run = met < MET ? run + 2 : 0;
+      asked += 1; run = metAt(seen, x, y, over, by, 3) < MET ? run + 2 : 0;
       if (run > longest) { longest = run; end = k; }
     }
     if (asked < 8 || longest < Math.max(GAP, GAP_SHARE * far) || longest <= worst) continue;
@@ -140,16 +152,14 @@ function brokenEdge({ across, down, high, hole, left, top, wide }: Looked, edges
 }
 /** How many hard edges the filling has that go on from none outside of it, for its size, and around what they lie. An edge beside a thing that stays is that thing's. */
 function newEdges(seen: Looked, stays: Uint8Array, width: number, long: number): { readonly mass: number; readonly at: FillFault['at'] | null } {
-  const { across, down, high, hole, left, steps, top, wide } = seen, { least } = seen.arrivals, beside = seen.sums(seen.part((p) => stays[p]!, width), 4), bare = seen.sums(hole.map((is) => 1 - is), 2), near = seen.wider(9), outer = seen.wider(5), inside: Hard[] = [], outside: Hard[] = [];
+  const { high, hole, left, steps, top, wide } = seen, { least } = seen.arrivals, beside = seen.sums(seen.part((p) => stays[p]!, width), 4), bare = seen.sums(hole.map((is) => 1 - is), 2), near = seen.wider(9), outer = seen.wider(5), inside: Hard[] = [], outside: Hard[] = [];
   for (let y = 6; y < high - 6; y += 1) for (let x = 6; x < wide - 6; x += 1) {
     const p = y * wide + x, step = steps[p]!;
     if (step <= LONG * least) continue;
     const isIn = bare[p]! < 0.5 && beside[p]! < 0.5;
     if (!isIn && (!near[p] || outer[p])) continue;
-    let xx = 0, yy = 0, xy = 0;
-    for (let c = 0; c < 3; c += 1) { const a = across[c]![p]!, b = down[c]![p]!; xx += a * a; yy += b * b; xy += a * b; }
-    const turn = Math.atan2(2 * xy, xx - yy) / 2, u = Math.cos(turn), v = Math.sin(turn);
-    if ([-2, -1, 1, 2].every((k) => steps[Math.round(y + v * k) * wide + Math.round(x + u * k)]! <= step)) (isIn ? inside : outside).push({ x, y, u, v, step });
+    const over = acrossAt(seen, x, y);
+    if (over) (isIn ? inside : outside).push({ x, y, u: over[0], v: over[1], step });
   }
   const born = inside.filter((one) => !outside.some(({ u, v, x, y }) => { const a = one.x - x, b = one.y - y; return Math.abs(a * u + b * v) < 4 + 0.2 * Math.abs(a * v - b * u) && Math.abs(one.u * u + one.v * v) > 0.85; })), xs = born.map(({ x }) => x), ys = born.map(({ y }) => y), mid = (list: number[], share: number): number => list.sort((a, b) => a - b)[Math.floor((list.length - 1) * share)]!;
   return { mass: born.reduce((sum, { step }) => sum + step, 0) / long / least, at: born.length ? [mid(xs, 0.1) + left, mid(ys, 0.1) + top, mid(xs, 0.9) + left, mid(ys, 0.9) + top] : null };
@@ -202,27 +212,19 @@ const WAYS = 16;
 export function isGuess(view: Pixels, place: Uint8Array, stays: Uint8Array): boolean {
   const box = boxOf(place, view);
   if (box[2] <= box[0]) return false;
-  const seen = new Looked(view, place, box), { across, down, high, hole, wide } = seen, near = seen.sums(seen.part((p) => stays[p]!, view.width), 6), length = Math.sqrt(hole.reduce((sum, is) => sum + is, 0));
+  const seen = new Looked(view, place, box), { hole, left, top, wide } = seen, near = seen.sums(seen.part((p) => stays[p]!, view.width), 6);
   let ends = 0;
   for (const { along, by, over, step, x, y } of seen.arrivals.all) {
     // The rim of a thing that stays is no ground that should go on.
     if (near[y * wide + x]! > 0) continue;
-    const size = dot(by, by);
     let asked = 0, met = 0;
-    for (let k = FROM; k <= TO; k += 2) {
-      const aside = 2 + Math.round(k * 0.2);
-      let best = -1, isIn = false;
-      for (let off = -aside; off <= aside; off += 1) { const u = Math.round(x + along[0] * k + over[0] * off), v = Math.round(y + along[1] * k + over[1] * off); if (u < 0 || v < 0 || u >= wide || v >= high) continue; const p = v * wide + u; isIn ||= hole[p]! > 0; best = Math.max(best, by.reduce((sum, want, c) => sum + (across[c]![p]! * over[0] + down[c]![p]! * over[1]) * want, 0) / size); }
-      if (isIn) { asked += 1; if (best >= MET) met += 1; }
-    }
+    for (let k = FROM; k <= TO; k += 2) { const u = x + along[0] * k, v = y + along[1] * k; if (hole[Math.round(v) * wide + Math.round(u)]) { asked += 1; if (metAt(seen, u, v, over, by, 2 + Math.round(k * 0.2)) >= MET) met += 1; } }
     if (asked >= 4 && met < asked * GOES_ON) ends += step;
   }
-  return ends >= ENDS * length && unlikeAround(view, seen, [(box[0] + box[2]) / 2 - seen.left, (box[1] + box[3]) / 2 - seen.top]) >= UNLIKE;
-}
-/** How far apart the two most unlike colors are that lie around a place, each the mean of one direction. */
-function unlikeAround({ data, width }: Pixels, seen: Looked, [midX, midY]: readonly [number, number]): number {
-  const { high, left, top, wide } = seen, inner = seen.wider(3), outer = seen.wider(14), sums = Array.from({ length: WAYS }, () => [0, 0, 0, 0] as [number, number, number, number]);
-  for (let y = 0, q = 0; y < high; y += 1) for (let x = 0; x < wide; x += 1, q += 1) if (outer[q] && !inner[q]) { const one = sums[Math.floor((Math.atan2(y - midY, x - midX) / Math.PI + 1) * WAYS / 2) % WAYS]!, p = ((y + top) * width + x + left) * 4; one[0] += data[p]!; one[1] += data[p + 1]!; one[2] += data[p + 2]!; one[3] += 1; }
-  const colors = sums.filter((one) => one[3] > 20).map(([r, g, b, many]) => [r / many, g / many, b / many] as const);
-  return colors.reduce((most, one) => colors.reduce((far, other) => Math.max(far, Math.hypot(one[0] - other[0], one[1] - other[1], one[2] - other[2])), most), 0);
+  if (ends < ENDS * Math.sqrt(hole.reduce((sum, is) => sum + is, 0))) return false;
+  // The mean color in each direction around it.
+  const inner = seen.wider(3), outer = seen.wider(14), midX = (box[0] + box[2]) / 2 - left, midY = (box[1] + box[3]) / 2 - top, sums = Array.from({ length: WAYS }, () => [0, 0, 0, 0]);
+  for (let q = 0; q < hole.length; q += 1) if (outer[q] && !inner[q]) { const x = q % wide, y = Math.floor(q / wide), one = sums[Math.floor((Math.atan2(y - midY, x - midX) / Math.PI + 1) * WAYS / 2) % WAYS]!, p = ((y + top) * view.width + x + left) * 4; for (let c = 0; c < 3; c += 1) one[c]! += view.data[p + c]!; one[3]! += 1; }
+  const means = sums.filter((one) => one[3]! > 20);
+  return means.some((one) => means.some((other) => Math.hypot(...[0, 1, 2].map((c) => one[c]! / one[3]! - other[c]! / other[3]!)) >= UNLIKE));
 }

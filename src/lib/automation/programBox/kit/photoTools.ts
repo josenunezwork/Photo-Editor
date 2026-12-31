@@ -6,6 +6,7 @@ import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
 import { clearBeside } from './clearBeside';
 import { hasClear, offClear } from './clearGround';
+import { stayingIn, staysLaid } from './clearStays';
 import { clearCover } from './clearMask';
 import { patchesTold } from './clearTold';
 import { laidIn, Mask, maskOf, type WrongPlace } from './maskOf';
@@ -164,19 +165,21 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     const held = [...stays.boxes.map(([l, t, r, b]) => [l!, t!, r!, t!, r!, b!, l!, b!]), ...stays.outlines, ...stays.things as Picture[]];
     const lifted = offClear(of, goes.things as Picture[], held);
     let now = lifted.picture;
-    for (const box of goes.boxes) { try { now = clearEven(now, box, [], held); } catch (error) { if (!(error as Error).message.includes(NO_WAY)) throw error; left.push(box); } }
+    for (const box of goes.boxes) { try { now = clearEven(now, box, [], held, clearBeside); } catch (error) { if (!(error as Error).message.includes(NO_WAY)) throw error; left.push(box); } }
     let outlines = goes.outlines;
     // Drawn, on an even ground: all of it in one go, for a shadow is often drawn by itself. Where the ground's own light does not do, the app tries.
-    if (outlines.length) { try { now = clearDrawn(now, outlines, held); outlines = []; } catch { /* The app says why, if it cannot either. */ } }
+    if (outlines.length) { try { now = clearDrawn(now, outlines, held, clearBeside); outlines = []; } catch { /* The app says why, if it cannot either. */ } }
     const places = [...left, ...outlines];
     if (!places.length && !lifted.left.length) return now;
     // The app takes twelve at a time: many small ones go in turns, each on what the turn before it left.
+    const keptBoxes = Promise.all(stays.boxes.map((box) => stayingIn(of, box)));
     const fill = async (from: number): Promise<Picture> => {
-      const ref = refOf(now), { header, payload } = await ask({ tool: 'clear', words: 'clear', of: ref ?? { own: { width: now.width, height: now.height } }, box: null, see: listOf(stays.things, 'keep', MOST_KEEP), keep: from ? [] : listOf(lifted.left, 'keep', MOST_KEEP), places: places.slice(from, from + MOST_KEEP), keepPlaces: [...stays.boxes, ...stays.outlines] }, ref ? null : now.data);
+      const ref = refOf(now), { header, payload } = await ask({ tool: 'clear', words: 'clear', of: ref ?? { own: { width: now.width, height: now.height } }, box: null, see: listOf(stays.things, 'keep', MOST_KEEP), keep: from ? [] : listOf(lifted.left, 'keep', MOST_KEEP), places: places.slice(from, from + MOST_KEEP), keepPlaces: [...(await keptBoxes).map(({ place }) => place), ...stays.outlines] }, ref ? null : now.data);
       failed(header);
-      if (typeof header.doubt === 'string') { isDoubted = true; tell(`${header.doubt}.`); }
+      if (typeof header.doubt === 'string') { isDoubted = true; tell(`${header.doubt} Next: \`imagine\` with \`at\` around that place, about 6 cents, or say in the answer that it is not clean.`); }
       now = known({ width: of.width, height: of.height, left: of.left || 0, top: of.top || 0, data: header.same === true ? now.data.slice() : payload }, typeof header.step === 'string' ? { step: header.step } : { standIn: true });
-      return from + MOST_KEEP < places.length ? fill(from + MOST_KEEP) : now;
+      // Where that changes something it is no longer the step the app knows, and goes by its own pixels from here on.
+      return from + MOST_KEEP < places.length ? fill(from + MOST_KEEP) : staysLaid(of, now, await keptBoxes);
     };
     return awaited(fill(0), 'clear');
   };

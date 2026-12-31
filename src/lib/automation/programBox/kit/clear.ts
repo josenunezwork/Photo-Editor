@@ -1,5 +1,4 @@
 /** Takes a thing off an even ground: the light and the grain of the ground beside it go on where it was. It draws nothing, so where the ground is not even, or the thing hangs together with something outside of the box, it refuses. */
-import { clearBeside } from './clearBeside';
 import { clearPart, hasClear, offClear } from './clearGround';
 import { cellsOf, edgesIn, hardPatches, type Stay } from './clearKept';
 import { cellIn, EDGE, grainFrom, lightOf, NO_WAY, OFF, runThrough, smaller, UNEVEN, wider, type Small } from './clearCells';
@@ -21,9 +20,12 @@ const NEAR = 0.05;
 /** The rim around a box that has to be without any edge: so wide, in shares of the box; from a cell to one so many farther on the light may change by no more of 255, but for so few that are grain. */
 const RIM = 0.015, STEP = 3, SOFT = 9, STRAY = 0.004, LOOSE = 80;
 
+/** How a thing goes whose shadow runs into a neighbor's (clearBeside.ts), handed in by who has room for it: a worker that only mends a place does without. */
+export type Beside = (photo: Picture, marks: readonly Stay[], stays: readonly Stay[]) => Picture | null;
 /** The photo with the thing in the outlines gone, and its shadow, where they stand on an even ground; what else stands there has to stay whole, so it refuses where that hangs together with them. */
-export function clearDrawn(photo: Picture, outlines: readonly (readonly number[])[], stays: readonly Stay[] = []): Picture {
-  if (outlines.length && !hasClear(photo)) { const beside = clearBeside(checkedPicture(photo), outlines, stays); if (beside) return beside; }
+export function clearDrawn(photo: Picture, outlines: readonly (readonly number[])[], stays: readonly Stay[] = [], beside?: Beside): Picture {
+  const made = beside && outlines.length && !hasClear(photo) ? beside(checkedPicture(photo), outlines, stays) : null;
+  if (made) return made;
   try { return drawnOff(photo, outlines, stays); } catch (fault) { const along = clearAlong(photo, outlines, stays); if (along) return along; throw fault; }
 }
 function drawnOff(photo: Picture, outlines: readonly (readonly number[])[], stays: readonly Stay[]): Picture {
@@ -34,18 +36,18 @@ function drawnOff(photo: Picture, outlines: readonly (readonly number[])[], stay
 /** So much of the ground around a box is looked at, in shares of the usual; the second only where the first shows more than one ground. */
 const AROUND = [1, 0.25];
 /** The photo with the thing in the box gone, its shadow too; of what was drawn, only what stands in the outlines. Nothing in `stays` changes. */
-export function clear(photo: Picture, box: readonly number[], drawn: readonly (readonly number[])[] = [], stays: readonly Stay[] = []): Picture {
-  if (!Array.isArray(box) || box.length !== 4 || !hasClear(photo)) return clearSolid(photo, box, drawn, stays);
+export function clear(photo: Picture, box: readonly number[], drawn: readonly (readonly number[])[] = [], stays: readonly Stay[] = [], beside?: Beside): Picture {
+  if (!Array.isArray(box) || box.length !== 4 || !hasClear(photo)) return clearSolid(photo, box, drawn, stays, beside);
   // What stands by itself on clear ground leaves clear ground; on a thing, only the thing is ground.
   const { left, picture } = offClear(photo, drawn.length ? drawn : [box], stays);
-  return left.length ? clearSolid(picture, box, drawn.length ? left as (readonly number[])[] : [], [...stays, clearPart(picture)]) : picture;
+  return left.length ? clearSolid(picture, box, drawn.length ? left as (readonly number[])[] : [], [...stays, clearPart(picture)], beside) : picture;
 }
-function clearSolid(photo: Picture, box: readonly number[], drawn: readonly (readonly number[])[], stays: readonly Stay[]): Picture {
+function clearSolid(photo: Picture, box: readonly number[], drawn: readonly (readonly number[])[], stays: readonly Stay[], beside?: Beside): Picture {
   try { return clearSeen(photo, box, AROUND[0]!, drawn, stays); } catch (fault) {
     // Words on a mug: farther out the mug ends, but right around them lies one even ground.
     if (drawn.length || !(fault instanceof Error) || !fault.message.includes(NO_WAY)) throw fault;
-    const [l, t, r, b] = box as readonly [number, number, number, number], beside = clearBeside(photo, [[l, t, r, t, r, b, l, b]], stays);
-    if (beside) return beside;
+    const [l, t, r, b] = box as readonly [number, number, number, number], made = beside?.(photo, [[l, t, r, t, r, b, l, b]], stays);
+    if (made) return made;
     // At the photo's own edge there is no ground on that side to go by.
     const rim = rimOf(photo, box);
     if (box[0]! < rim || box[1]! < rim || box[2]! > photo.width - rim || box[3]! > photo.height - rim) throw fault;

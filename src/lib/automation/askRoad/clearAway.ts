@@ -10,7 +10,6 @@ import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { scaled } from '@/lib/automation/askChain/picture';
 import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsToValue';
-import { coverInBox, edgeShare } from '@/lib/automation/programBox/kit/inBox';
 import { lightRound } from '@/lib/automation/programBox/kit/lightBack';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
@@ -44,13 +43,13 @@ type Way = 'foot' | 'lit';
 interface How { readonly isLit: boolean; readonly isApart: boolean; readonly isPlain?: true }
 /** The edge of a shade on one ground may look like the border of two: where nothing sound comes of each by itself, they are one. */
 const HOWS: readonly How[] = [{ isLit: true, isApart: true }, { isLit: true, isApart: false }, { isLit: false, isApart: true }], PLAIN: readonly How[] = [{ isLit: false, isApart: false, isPlain: true }];
-const NO_WAY = '`imagine` is the way here.';
+const NO_WAY = '`imagine` is the way here, about 6 cents.';
 /** So much of the thing seen in a box is of one piece with what runs out over the rim of the box, and nothing says where the one ends. */
-const TIED = 0.2, ONE_PIECE = 'the thing in this box hangs together with another one that runs out of the box, and nothing here tells the two apart, so nothing was changed. Cut it out by its name with `cutOut` and give that to `clear`; what it hides of the other one only `imagine` can draw, about 6 cents.';
-/** Where what lay behind it could only be guessed: for the program, and for the person. */
-const GUESSED = 'but it is NOT DONE: several unlike things meet behind what went, and how they go on in there could not be seen. Do not call it done. Next step: `imagine` with `at` around that place, about 6 cents; without it, say in the answer that the place is not clean', DOUBT = 'Nothing in the photo shows what was behind the thing that went. What is there now is a guess, so please look at that place.';
+const TIED = 0.2, ONE_PIECE = `it is of one piece with a thing that runs out of the box: clear what \`cutOut\` gives of it. For what it hides ${NO_WAY}`;
+/** Where what lay behind it could only be guessed: for the program and for the person. */
+const DOUBT = 'What was behind it is only guessed.';
 /** Thin things go on any ground, and nothing is drawn for it. */
-const THIN = 'Letters, a line, a scratch or a small mark go here too, to the pixel: `clear(photo, maskOf(photo, thatPlace).letters())`; for anything larger';
+const THIN = 'Small marks go here: `clear(photo, maskOf(photo, thatPlace).letters())`; for anything larger';
 
 /** A step of light at the edge of a filling runs out over so much of the photo's long side. */
 const SEAM = 0.006;
@@ -188,21 +187,6 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
 }
 /** The numbers of the grounds that have a part in the hole. */
 const groundsIn = (roles: Uint8Array, own: Uint8Array): number[] => { const seen = new Set<number>(); for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_HOLE && own[p]) seen.add(own[p]!); return [...seen]; };
-/** The thing in a box round something that stays, where its rim lies on edges of the photo for the most part: a box holds ground, too, and that may lie in the shadow of what goes. */
-const STANDS = 0.7, /** Such a cover cuts corners: a pixel right beside it, twice over, is of the thing where its colors are no farther from it than that, of 255 each. */ LIKE = 24;
-async function standsIn(small: Pixels, [left = 0, top = 0, right = 0, bottom = 0]: readonly number[]): Promise<Mark | null> {
-  const box = { left: Math.max(0, Math.round(left)), top: Math.max(0, Math.round(top)), right: Math.min(small.width, Math.round(right)), bottom: Math.min(small.height, Math.round(bottom)) };
-  if (box.right - box.left < 8 || box.bottom - box.top < 8) return null;
-  const cover = await coverInBox({ ...small, left: 0, top: 0 }, box);
-  if (!cover || edgeShare(small, cover, box) < STANDS) return null;
-  const out = cover.map((one) => Number(one > 127)), { data, width } = small;
-  for (let round = 0; round < 2; round += 1) {
-    const more: number[] = [];
-    for (let y = box.top; y < box.bottom; y += 1) for (let x = box.left, p = y * width + x; x < box.right; x += 1, p += 1) if (!out[p] && [x > box.left ? p - 1 : p, x < box.right - 1 ? p + 1 : p, y > box.top ? p - width : p, y < box.bottom - 1 ? p + width : p].some((to) => out[to] && [0, 1, 2].every((c) => Math.abs(data[p * 4 + c]! - data[to * 4 + c]!) <= LIKE))) more.push(p);
-    for (const p of more) out[p] = 1;
-  }
-  return out;
-}
 /** Does the same for each ground by itself, as if the others were not there, and `roles` takes over what it changed. */
 function each(roles: Uint8Array<ArrayBuffer>, own: Uint8Array | null, work: (roles: Uint8Array<ArrayBuffer>, ground: number) => void): void {
   if (!own) { work(roles, 0); return; }
@@ -242,7 +226,7 @@ async function inBox(small: Pixels, box: Mark, asked: Mark, look: (box: Mark) =>
   return stay.size ? seen.thing.map((is, p) => Number(is && stay.has(labels[p]!))) : null;
 }
 
-const SAYS: Readonly<Record<FillFault['what'], string>> = { edge: 'filled from around it, a straight edge breaks', patch: 'filled from around it, a patch shows that fits nothing beside it', thing: 'filled from around it, it takes something along of what stays' };
+const SAYS: Readonly<Record<FillFault['what'], string>> = { edge: 'a straight edge breaks', patch: 'a patch shows that fits nothing beside it', thing: 'it takes something along of what stays' };
 /** Where a fault lies, as a person would point at it. */
 const whereIn = ({ height, width }: Pixels, { at: [left, top, right, bottom] }: FillFault): string => { const third = (one: number, names: readonly string[]): string => names[Math.min(2, Math.floor(one * 3))]!, down = third((top + bottom) / 2 / height, ['at the top', '', 'at the bottom']), across = third((left + right) / 2 / width, ['on the left', '', 'on the right']); return [down, across].filter(Boolean).join(' ') || 'in the middle'; };
 
@@ -252,7 +236,7 @@ function boxed(place: readonly number[]): readonly number[] {
   return place.length === 8 && new Set(xs).size === 2 && new Set(ys).size === 2 && xs.every((x, n) => (x === xs[(n + 1) % 4]) !== (ys[n] === ys[(n + 1) % 4])) ? box : place;
 }
 
-export function isOnePiece(thing: Mark, neighbors: Mark): boolean { let all = 0, both = 0; thing.forEach((is, p) => { if (is) { all += 1; both += Number(neighbors[p] === 1); } }); return both > all * TIED; }
+export const isOnePiece = (thing: Mark, neighbors: Mark): boolean => thing.reduce((sum, is, p) => sum + (is ? Number(neighbors[p] === 1) - TIED : 0), 0) > 0;
 
 export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, things }, { cutout, fill }, signal) => {
   const places = drawn.map(boxed), keep = named.map((one) => ('pixels' in one ? one : boxed(one)));
@@ -277,7 +261,7 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
 
   /** What goes and what stays; `isBox`: a box as it was drawn, whatever was seen in it. */
   const roadOf = async (isBox: boolean): Promise<Road> => {
-    const exact = empty(), named = empty(), boxedIn = empty(), aside = empty(), kept = cutKept.slice(), beside = empty(), lines = [...drawnBy, ...(isBox ? [] : inBoxes.flatMap(({ seen }) => (seen ? [{ mark: seen.thing, seen }] : [])))];
+    const exact = empty(), named = empty(), aside = empty(), kept = cutKept.slice(), beside = empty(), lines = [...drawnBy, ...(isBox ? [] : inBoxes.flatMap(({ seen }) => (seen ? [{ mark: seen.thing, seen }] : [])))];
     // A box round a thing has its own room; an outline and a cut-out may miss some of it.
     for (const { mark, over, seen } of inBoxes) {
       const isAsDrawn = isBox || !seen, neighbors = over && !isAsDrawn ? thingsIn(small, mark, over.neighbors) : over?.neighbors;
@@ -287,11 +271,11 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
     for (const one of keep) {
       if ('pixels' in one) { markThing(kept, small, one, by); continue; }
       const seen = one.length === 4 ? await inBox(small, draw(empty(), one), asked, (box) => seenIn(one, box)) : null;
-      if (seen) seen.forEach((is, p) => { if (is) kept[p] = 1; }); else { const its = one.length === 4 ? await standsIn(small, one.map((side) => side * by)) : null; if (its) its.forEach((is, p) => { if (is) kept[p] = 1; }); else { draw(named, one); if (one.length === 4) draw(boxedIn, one); } }
+      if (seen) seen.forEach((is, p) => { if (is) kept[p] = 1; }); else draw(named, one);
     }
     for (const { seen } of lines) seen?.beside.forEach((is, p) => { if (is && !asked[p]) beside[p] = 1; });
     // Drawn by eye or only seen, a neighbor's own colors say where it ends; what was cut out ends where it was cut.
-    const { bare, stays: held } = keptThings(small, join(size, named, beside), asked, boxedIn), stays = join(size, kept, held, aside), barred = stays.map((is, p) => Number(is && (!bare[p] || kept[p] || aside[p])));
+    const { bare, stays: held } = keptThings(small, join(size, named, beside), asked), stays = join(size, kept, held, aside), barred = stays.map((is, p) => Number(is && (!bare[p] || kept[p] || aside[p])));
     signal.throwIfAborted();
     const whole = (mark: Mark, isDrawn: boolean): Mark => (mark.includes(1) ? wholeMark(small, mark, stays, isDrawn) : mark), cuts = whole(lifted, false), seen = lines.flatMap((one) => (one.seen ? [one.seen.thing] : []));
     // As it was drawn, and as the free finder sees it: which of the two gives the better ground shows only when it is there.
@@ -325,7 +309,7 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
       if (!last || wrong) { fault ??= wrong ?? null; continue; }
       const isGuessed = isGuess(last.view, last.place, stays);
       const [left, top, right, bottom] = boxOf(last.changed, small).map((side) => side / by) as [number, number, number, number], apart = holesIn(last.changed, small.width, small.height).components.map(({ box: { height, width, x, y } }) => ({ left: x / by, top: y / by, right: (x + width) / by, bottom: (y + height) / by }));
-      return { ok: true, at: { left, top, right, bottom }, places: apart, made: last.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around${isGuessed ? `, ${GUESSED}` : ''}`, usd: 0, ...(isGuessed ? { doubt: DOUBT } : {}) };
+      return { ok: true, at: { left, top, right, bottom }, places: apart, made: last.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around${isGuessed ? `. NOT DONE: ${DOUBT}` : ''}`, usd: 0, ...(isGuessed ? { doubt: DOUBT } : {}) };
     }
     return null;
   };
@@ -335,10 +319,10 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
   for (const isBox of !isSure || !inBoxes.length ? [true] : [false, true]) {
     const road = await roadOf(isBox), area = road.marks[0]!.reduce((sum, is) => sum + is, 0);
     if (!area) return no('this place is empty or lies outside of the photo.');
-    if (area > MOST * size) { if (isBox) return no(`it covers so much of the photo that too little is left to go on from. ${NO_WAY}`); continue; }
+    if (area > MOST * size) { if (isBox) break; continue; }
     isParted = false;
     for (const how of isSure ? HOWS : PLAIN) { if (how.isLit && !how.isApart && !isParted) continue; const done = await tryRoad(road, how); if (done) return done; }
   }
-  if (!fault) return no(`there is too little ground around it to go on from. ${NO_WAY}`);
-  return no(`${SAYS[(fault as FillFault).what]} ${whereIn(small, fault)}, so it was not used. ${NO_WAY}`);
+  if (!fault) return no(`there is too little ground around it. ${NO_WAY}`);
+  return no(`filled from around it, ${SAYS[(fault as FillFault).what]} ${whereIn(small, fault)}, so it was not used. ${NO_WAY}`);
 };
