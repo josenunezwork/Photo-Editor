@@ -6,7 +6,7 @@
  * A step changes nothing by itself: it gives a new line that is one step longer. So `photo` stays the photo, lines may stand in loops, and
  * `await line` gives its picture to the program's own code, which may go on with it as it does with `photo`.
  */
-import { Found } from './found';
+import { besideOne, Found } from './found';
 import { edgeShare } from './inBox';
 import { STEPS as TOLD, type Given, type GroundHow, type Line, type Names, type Parts, type PrintHow, type WriteHow } from './lineFront';
 import { filledPart, flatOutline, hasClear, isPlace, laidOver, newName, pastedIn, sentence, sharedOut, shortly, type Many, type Outline, type Place, type Share, type Thing } from './linePieces';
@@ -55,7 +55,7 @@ const isCut = (value: State['on']): value is Thing | Mask => value !== null && '
 /** Pictures and masks that lines gave to the program's own code, and how the given photo lies in them. */
 const froms = new WeakMap<Picture | Mask, From>();
 const begun = (photo: Picture, wrong: readonly string[] = []): State => ({ photo, given: photo, way: HERE, ...froms.get(photo), called: null, on: null, soft: 0, said: [], parts: {}, wrong });
-const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, SOFT_RIM = 2, RIM = 3, ROOM = 60;
+const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, RIM = 3, ROOM = 60;
 const call = <T>(command: Call<T>, ...given: unknown[]): T => (command as unknown as (...all: unknown[]) => T)(...given);
 
 /** A plain color, a rule for each place, or a picture that is cut to the size. */
@@ -230,8 +230,12 @@ export class Work implements Line<Work> {
       const { on, photo } = state, { clear } = this.shop.kit;
       const goes: On | readonly On[] | null = places ? await Promise.all(places.map((one) => (isReady(one) ? this.ready(state, one) : this.inPhoto(state, one, 'away(place)')))) : on;
       if (!goes) throw new Error('away needs to know what goes: photo.away([[x, y], [x, y], …]), an outline close around it and its shadow, or a list of places.');
-      // What was found by its number is known to the pixel; it takes its soft rim along.
-      if (goes instanceof Mask || (places && (goes as readonly On[]).some((one) => one instanceof Mask))) { const all = (some: readonly unknown[]): Mask => some.map((one) => maskOf(photo, one)).reduce((sum, one) => sum.join(one)), { keep: stays } = await this.stays(state, keep), mask = all(places ? goes as readonly On[] : [goes]).grow(SOFT_RIM); return { photo: await call(clear, photo, mask, stays?.length ? { keep: all(stays) } : {}), parts: { mask } }; }
+      // What was found by its number is known to the pixel. What was found beside it stays, asked for or not.
+      if (goes instanceof Mask || (places && (goes as readonly On[]).some((one) => one instanceof Mask))) {
+        const all = (some: readonly unknown[]): Mask => some.map((one) => maskOf(photo, one)).reduce((sum, one) => sum.join(one)), mask = all(places ? goes as readonly On[] : [goes]), { found = [] } = this.shop.kit;
+        const beside = found.length && isHere(state.way) && !this.source.isMade ? besideOne(mask, (await Promise.all(Array.from({ length: found.length }, (_, n) => found[n + 1]!.mask))).filter(({ height, width }) => width === photo.width && height === photo.height)) : [], stays = [...(await this.stays(state, keep)).keep ?? [], ...beside];
+        return { photo: await call(clear, photo, mask, stays.length ? { keep: all(stays) } : {}), parts: { mask } };
+      }
       return { photo: await call(clear, photo, goes, await this.stays(state, keep)), parts: { mask: maskOf(photo, goes) } };
     });
   }

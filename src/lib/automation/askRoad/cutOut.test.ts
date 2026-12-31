@@ -152,7 +152,7 @@ function block(cutOf: (way: 'far' | 'close') => { left: number; width: number },
   const cut = vi.fn(({ isClose }: { isClose?: boolean }) => { const { left, width } = cutOf(isClose ? 'close' : 'far'), pixels = blank(width, 120); pixels.data.fill(255); return Promise.resolve({ ok: true, use: 'look', say: ['x'], thing: 'block', left, top: 40, pixels, report: { doubt: 0.2, cutOff: [], foot: null, box: { left, top: 40, right: left + width, bottom: 160 } } }); });
   /** The outline is drawn on the second picture; how wide the thing is tells the third: what is not magenta. */
   const ask = vi.fn(({ pictures }: { pictures: readonly { width: number; height: number; data: Uint8ClampedArray }[] }) => { const { data, height, width } = pictures[2]!, row = Math.floor(height / 2) * width; let wide = 0; for (let x = 0; x < width; x += 1) if (data[(row + x) * 4 + 1]! > 20) wide += 1; return Promise.resolve({ usd: 0.001, text: says(wide) }); });
-  return { cut, ask, cutIt: (also: Record<string, unknown> = {}) => cutOut({ photo, words: 'the block', box: { left: 90, top: 30, right: 200, bottom: 170 }, wish: 'The block on white.', ...also }, { cutout, cut, ask, isSharp: true, ...more } as unknown as ToolPorts, new AbortController().signal) };
+  return { cut, ask, cutIt: (also: Record<string, unknown> = {}) => cutOut({ photo, words: 'the block', box: { left: 90, top: 30, right: 200, bottom: 170 }, wish: 'The block on white.', ...also }, { cutout, cut, ask, isSharp: () => Promise.resolve(true), ...more } as unknown as ToolPorts, new AbortController().signal) };
 }
 
 it('looks from close by, too, where the finder can, asks once about each way that differs, and takes the one without the strip of its neighbor', async () => {
@@ -185,10 +185,12 @@ it('hands a cut out before it was looked at when that is wanted, and says afterw
   expect(sure?.ok && fine.ok && sure.made.pixels === fine.made.pixels).toBe(true);
 });
 
-it('keeps what is seen already where the other way is no better, and takes the other way where it is', async () => {
+it('cuts another way only where the look has something against what is seen, keeps that where the other is no better, and takes the other where it is', async () => {
   const cutOf = (way: 'far' | 'close') => ({ left: way === 'far' ? 92 : 100, width: way === 'far' ? 88 : 80 });
-  const comesTo = async (says: (width: number) => string): Promise<readonly [boolean, number]> => { const got = await block(cutOf, says).cutIt({ isEarly: true }), sure = got.ok ? await got.sure : null; if (!got.ok || !sure?.ok) throw new Error('refused'); return [sure.made.pixels === got.made.pixels, sure.made.box.left]; };
-  expect([await comesTo(() => looked()), await comesTo((wide) => looked(wide > 84 ? {} : { use: 'bad', is: 'part', missing: 'its left side' }))]).toEqual([[true, 100], [false, 92]]);
+  const comesTo = async (says: (width: number) => string): Promise<readonly unknown[]> => { const one = block(cutOf, says), got = await one.cutIt({ isEarly: true }), sure = got.ok ? await got.sure : null; if (!got.ok || !sure?.ok) throw new Error('refused'); return [sure.made.pixels === got.made.pixels, sure.made.box.left, one.cut.mock.calls.length, one.ask.mock.calls.length]; };
+  expect(await comesTo(() => looked())).toEqual([true, 100, 1, 1]);
+  expect(await comesTo(() => looked({ use: 'small', tell: 'A nick.' }))).toEqual([true, 100, 2, 2]);
+  expect(await comesTo((wide) => looked(wide > 84 ? {} : { use: 'bad', is: 'part', missing: 'its left side' }))).toEqual([false, 92, 2, 2]);
 });
 
 it('fills a hole where the look saw one, and asks about that once more', async () => {

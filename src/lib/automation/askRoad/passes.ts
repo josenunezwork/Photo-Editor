@@ -240,13 +240,16 @@ function gaveNothing(step: Step, error: NotPaid | NoAnswer, isPlan: boolean): vo
   step.said = error instanceof NotPaid ? error.message : 'isRefusal' in error ? `${step.tool} “${step.words}”: no picture can be had for this wish, in any words. ${error.message} The app tells the person that by itself, so do not repeat it. Do it with the kit where that truly gives what they asked for, or refuse with \`answer\`.` : `${step.tool} “${step.words}”: no picture came. ${error.message} ${step.tool === 'cutOut' ? `Nobody looked at the photo, so other words or another box do not help. Take it ${BY_ITS_COLORS}. An outline of the whole by eye is worse: \`traced\` only where no color tells the thing from what is beside it.` : 'Say it in other words, do it with the kit, or let `answer` say what is missing.'}`;
 }
 /** What was used before it was looked at. True when the looks changed anything: then the program runs again. */
-async function areChanged(steps: readonly Step[], onStep: PassJob['onStep']): Promise<boolean> {
+async function areChanged(steps: readonly Step[], canPaint: boolean, onStep: PassJob['onStep']): Promise<boolean> {
   const each = await Promise.all(steps.map(async (step) => {
-    const { made, sure } = step;
+    const { made, sure } = step, on = made && 'thing' in made ? made.on : null;
     try {
       const { usd, ...did } = await sure!;
       step.usd += usd;
-      if (did.ok) { step.said = did.said; if (did.doubt) step.doubt = did.doubt; if (made && 'thing' in made && made.thing.pixels === did.made.pixels) return false; step.made = { thing: did.made, on: made && 'thing' in made ? made.on : { width: did.made.pixels.width, height: did.made.pixels.height } }; return true; }
+      if (did.ok) { step.said = did.said; if (did.doubt) step.doubt = did.doubt; if (made && 'thing' in made && made.thing.pixels === did.made.pixels) return false;
+        step.made = { thing: did.made, on: on ?? did.made.pixels }; return true; }
+      // Where an outline may be bought it is asked for once more, with that way; else it comes back unsure, as one that nobody used before its look.
+      if (did.nearly?.sure !== undefined && !canPaint && on) { asRough(step, did.nearly, on); return true; }
       step.said = did.say; if (did.nearly) step.nearly = did.nearly;
     } catch (error) { if (!(error instanceof NoAnswer)) throw error; gaveNothing(step, error, true); }
     step.state = 'refused'; step.made = null;
@@ -354,7 +357,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     const unsure = [...asked].filter(({ sure }) => sure);
     if (unsure.length) {
       if (outcome && !failure && gave === 'nothing' && !noted.size) job.onEarly?.(outcome);
-      const isAgain = await areChanged(unsure, onStep);
+      const isAgain = await areChanged(unsure, job.ports.paint !== undefined, onStep);
       signal.throwIfAborted();
       if (job.ports.paint) for (const { key, state } of unsure) if (state === 'refused') { isLooked.add(key); steps.delete(key); }
       if (isAgain) { pass -= 1; continue; }

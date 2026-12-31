@@ -28,6 +28,15 @@ describe('what is found before anybody is asked', () => {
     expect(thin.box.bottom).toBeGreaterThan(178);
   });
 
+  it('gives two things that stand close each its own pixels, up to the seam', async () => {
+    const isLeft = (x: number, y: number): boolean => x >= 90 && x < 238 && y >= 140 && y < 330, isRight = (x: number, y: number): boolean => x >= 241 && x < 390 && y >= 140 && y < 330, one = photo();
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) one.data.set(isLeft(x, y) ? [200, 60, 60] : isRight(x, y) ? [60, 60, 200] : [128, 128, 126], (y * W + x) * 4);
+    const two = (await findThings(one, () => Promise.resolve(Uint8Array.from({ length: W * H }, (_, p) => (isLeft(p % W, Math.floor(p / W)) || isRight(p % W, Math.floor(p / W)) ? 255 : 0))), signal)).filter(({ partOf }) => partOf === null);
+    expect(two).toHaveLength(2);
+    expect(two[0]!.cover.some((value, p) => value > 0 && two[1]!.cover[p]! > 0)).toBe(false);
+    for (const is of [isLeft, isRight]) expect(Math.max(...two.map(({ cover }) => share(cover, is)))).toBeGreaterThan(0.99);
+  });
+
   it('finds the thin thing that stands on another one without a finder too, down to its foot in front of it, and takes no gap between boards for one', async () => {
     const one = photo();
     // The gap between two boards runs up to the mug from the side.

@@ -79,7 +79,7 @@ it('a place stays good behind a new size, a turn and a color, and the parts of a
 });
 
 it('a line that failed its check is not saved, says what is wrong, and hands the picture over all the same', async () => {
-  const saved: string[] = [], given: unknown[] = [], { found } = { found: Object.assign([], { length: 3, 1: { mask: Promise.resolve(null) } }) };
+  const saved: string[] = [], given: unknown[] = [], { found } = { found: Object.assign([], { length: 1, 1: { mask: Promise.resolve(null) } }) };
   const stub = { files: { photos: ['a.jpg'] }, readPicture: () => Promise.resolve(photo()), savePicture: (_: Picture, name: string) => { saved.push(name); }, seen: (_: Picture, place: unknown) => place, traced: () => { const all = photo(), data = new Uint8ClampedArray(80 * 120 * 4); for (let y = 0; y < 120; y += 1) data.set(all.data.subarray(((y + 60) * W + 60) * 4, ((y + 60) * W + 140) * 4), y * 80 * 4); return { width: 80, height: 120, left: 60, top: 60, data, cutOff: [] }; }, recolor: (of: Picture) => of, found } as unknown as ChainCommands;
   const begin = (): ReturnType<typeof photoChains> => photoChains(stub, () => undefined), line = (names: ReturnType<typeof photoChains>['names']) => names.photo.find('the blue thing', [[60, 60], [140, 60], [140, 180], [60, 180]]).color('#2f8b46');
   const one = begin();

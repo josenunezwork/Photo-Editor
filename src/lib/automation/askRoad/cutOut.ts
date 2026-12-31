@@ -180,7 +180,7 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
   /** Refused, but not thrown away: whoever drew an outline by eye in its place may have made a worse one. The one that came nearest to the thing counts, and of two alike the first. */
   const refuse = (way: Way, is: Nearly['is'], reason: string): void => { why.push(reason); drawn.push({ ...thingOf(way, way.pixels), foot: way.one.report.box.bottom, is }); if (!nearly || nearTo(is) > nearTo(nearly.is)) nearly = { is, why: reason, thing: thingOf(way, way.pixels) }; };
   const wayOf = (one: Way['one']): Way => { const full = solid(photo, one); return { one, full, pixels: CLEAR.test(words) ? one.pixels : full, fit: null }; };
-  const by = ports.cut ?? cutFree, askOf = (find: ToolPorts['cutout']) => ({ photo, thing: words, box: asked, eye, find, sam: ports.sam ?? null }), hasClose = ports.isSharp === true && !ports.sam;
+  const by = ports.cut ?? cutFree, askOf = (find: ToolPorts['cutout']) => ({ photo, thing: words, box: asked, eye, find, sam: ports.sam ?? null }), hasClose = !ports.sam && await ports.isSharp?.() === true;
   const closeOf = (one: Cut): Way | null => (one.ok && one.use !== 'no' && !inPieces(one) ? wayOf(one) : null);
   /** What a finder drew, each way that is another one. Where two ways are alike, what is said of one is true of both. `isNearFirst`: the close look is seen already and goes first, so that nothing changes before the person's eyes without a reason; `had`: that look itself. */
   const waysOf = async (find: ToolPorts['cutout'], isCloseToo: boolean, isNearFirst = false, had: Way | null = null): Promise<Way[]> => {
@@ -194,10 +194,11 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
     return ways.length === 2 && isAlike(ways[0]!.one, ways[1]!.one) ? ways.slice(0, 1) : ways;
   };
   const look = async (way: Way, pixels: Pixels): Promise<Way> => { const { read, usd: cost } = await fitOf(photo, asked, { left: way.one.left, top: way.one.top, pixels }, words, wish, ports, signal); usd += cost; return { ...way, pixels, fit: read }; };
+  const asSolid = (way: Way): Way => (way.fit?.isClear || way.pixels === way.full ? way : { ...way, pixels: way.full });
   /** Each is asked about once, side by side, and the better one is taken: null when none will do. */
   const chosen = async (ways: readonly Way[]): Promise<Way | null> => {
-    const seen = (await Promise.all(ways.map((way) => look(way, way.pixels)))).sort((a, b) => RANK[a.fit?.use ?? 'bad'] - RANK[b.fit?.use ?? 'bad']), [best] = seen;
-    if (best?.fit && best.fit.use !== 'bad') return best.fit.isClear || best.pixels === best.full ? best : { ...best, pixels: best.full };
+    const seen = (await Promise.all(ways.map((way) => (way.fit ? way : look(way, way.pixels))))).sort((a, b) => RANK[a.fit?.use ?? 'bad'] - RANK[b.fit?.use ?? 'bad']), [best] = seen;
+    if (best?.fit && best.fit.use !== 'bad') return asSolid(best);
     // A place that is as pale as the ground was taken out of it: whether it belongs there, the filled one tells.
     for (const way of seen) if (way.fit?.is === 'it' && HOLES.test(way.fit.why)) {
       const filled = withoutHoles(photo, { box: boxOf(way.one), pixels: way.pixels }), again = filled && await look(way, filled);
@@ -255,8 +256,8 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
   const surely = async (ways: readonly Way[]): Promise<Tooled<Thing>> => await freely(ways) ?? byPaint();
   if (!used) return surely(first ?? []);
   const made = thingOf(used, used.pixels), sure = (async () => {
-    // Places in it that may be openings are asked about now; that needs the close look once more.
-    const got = await surely(first ?? await waysOf(ports.cutout, true, true, used.one.report.unsureInside ? null : used));
+    // Good is good: only where the look has something against it, or where places in it may be openings, the thing is cut another way, too.
+    const seen = near && !near.one.report.unsureInside ? await look(near, near.pixels) : null, got = seen?.fit?.use === 'good' ? handed(asSolid(seen)) : await surely(first ?? await waysOf(ports.cutout, true, true, seen));
     return got.ok && isSame(got.made, made) ? { ...got, made: { ...got.made, pixels: made.pixels } } : got;
   })();
   sure.catch(() => undefined);

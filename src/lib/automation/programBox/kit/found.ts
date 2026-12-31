@@ -5,9 +5,12 @@
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { clearCover } from './clearMask';
+import { withFoot } from './footShade';
 import { boxAt, coverInBox, edgeShare } from './inBox';
 import { alongEdge } from './rimPath';
 import { Mask, maskOf } from './maskOf';
+import { outlinesOf } from './maskLines';
+import { HALF } from './maskPixels';
 import { recolor } from './recolor';
 import type { RecolorOptions } from './keptParts';
 import type { CutThing } from './photoTools';
@@ -22,17 +25,51 @@ interface FoundKit {
   readonly keptNames: readonly string[];
   readonly print: (line: string) => void;
   readonly newGround: (photo: Picture, thing: CutThing, color: string, how?: object) => Picture;
+  /** The app's own filling, by outlines; null where no app stands behind the box. */
+  readonly clear: ((photo: Picture, what: readonly number[][][], how: { readonly keep: readonly number[][][] }) => Picture | Promise<Picture>) | null;
 }
 /** Below this share of its rim on an edge of the photo a find is a guess. */
-const SURE = 0.55, RIM = 3, /** What goes takes its soft rim along. */ AROUND = 2;
+const SURE = 0.55, RIM = 3, /** What goes takes its soft rim along. */ AROUND = 2, /** Two that share less than this of the smaller one are neighbors, and no part and its whole. */ APART = 0.2;
 const listed = <T>(value: T | readonly T[] | undefined): readonly T[] => (value === undefined ? [] : Array.isArray(value) ? (value as readonly T[]) : [value as T]);
+
+const sameOf = ({ data }: Mask, other: Mask): number => data.reduce((sum, one, p) => sum + Number(one >= HALF && other.data[p]! >= HALF), 0);
+
+/** Of all that was found, what only stands beside a thing and stays when that one goes; a part of it and its whole do not. */
+export const besideOne = (mask: Mask, all: readonly Mask[]): Mask[] => all.filter((one) => sameOf(one, mask) < APART * Math.min(one.size, mask.size));
+
+/** An outline runs a pixel or two past a seam: what still stands of the thing after the filling, as slivers, goes as well. */
+function withoutRest(photo: Picture, made: Picture, { data: cover, box, width }: Mask, kept: Mask | null): Picture {
+  const stands = (p: number): boolean => cover[p]! >= HALF && [0, 1, 2].every((c) => Math.abs(made.data[p * 4 + c]! - photo.data[p * 4 + c]!) < 2), rest = new Uint8Array(cover.length);
+  let many = 0;
+  for (let y = Math.max(1, box.top); y < Math.min(photo.height - 1, box.bottom); y += 1) for (let x = Math.max(1, box.left); x < Math.min(width - 1, box.right); x += 1) {
+    const p = y * width + x;
+    if (!stands(p)) continue;
+    let near = 0;
+    for (const q of [p - width - 1, p - width, p - width + 1, p - 1, p + 1, p + width - 1, p + width, p + width + 1]) if (stands(q)) near += 1;
+    if (near > 2) { rest[p] = 255; many += 1; }
+  }
+  return many ? clearCover(made, rest, new Mask(photo, rest).box, kept?.data ?? null, false) : made;
+}
+/** A photo without one thing and without the dark at its foot; what stays is its own pixels up to the rim. A thing with a body goes by its outline, as the app fills it from the ground's own boards and threads; a cable or a frame has none, and there the light of the ground runs through. */
+export async function withoutThing(clear: FoundKit['clear'], photo: Picture, mask: Mask, stays: readonly Mask[]): Promise<Picture> {
+  const kept = stays.reduce<Mask | null>((all, one) => (all ? all.join(one) : one), null), going = mask.grow(AROUND), cover = withFoot(photo, going.data, going.box, kept?.data ?? null);
+  if (kept) for (let p = 0; p < cover.length; p += 1) if (kept.data[p]! >= HALF) cover[p] = 0;
+  const goes = new Mask(photo, cover), lines = outlinesOf(goes), held = kept ? outlinesOf(kept.fillHoles(Infinity)) : [];
+  let made: Picture | null = null;
+  if (clear && lines && held) try { made = withoutRest(photo, await clear(photo, lines, { keep: held }), goes, kept); } catch { /* No outline does it there: the light of the ground runs through. */ }
+  made ??= clearCover(photo, cover, goes.box, kept?.data ?? null, false);
+  if (!kept) return made;
+  const data = made.data.slice();
+  kept.data.forEach((by, p) => { if (by) for (let c = p * 4; c < p * 4 + 3; c += 1) data[c] = Math.round(photo.data[c]! * by / 255 + made.data[c]! * (1 - by / 255)); });
+  return { ...made, data };
+}
 
 /** One thing. Its steps wait for each other, so a chain needs one `await` or a `return`. */
 export class Found {
-  constructor(private readonly kit: FoundKit, private readonly all: (n: number) => Found, private readonly end: (made: Promise<Picture>) => Promise<Picture>, private readonly load: () => Promise<{ readonly photo: Picture; readonly mask: Mask }>) {}
+  constructor(private readonly kit: FoundKit, private readonly all: (n: number) => Found, private readonly end: (made: Promise<Picture>) => Promise<Picture>, private readonly load: () => Promise<{ readonly photo: Picture; readonly mask: Mask }>, private readonly others: () => Promise<readonly Mask[]> = () => Promise.resolve([])) {}
   private got: Promise<{ readonly photo: Picture; readonly mask: Mask }> | null = null;
   private read(): Promise<{ readonly photo: Picture; readonly mask: Mask }> { this.got ??= this.load(); return this.got; }
-  private changed(change: (now: { readonly photo: Picture; readonly mask: Mask }) => Promise<Mask> | Mask): Found { return new Found(this.kit, this.all, this.end, async () => { const now = await this.read(); return { photo: now.photo, mask: await change(now) }; }); }
+  private changed(change: (now: { readonly photo: Picture; readonly mask: Mask }) => Promise<Mask> | Mask): Found { return new Found(this.kit, this.all, this.end, async () => { const now = await this.read(); return { photo: now.photo, mask: await change(now) }; }, this.others); }
   private async stays(keep: ChangeHow['keep']): Promise<{ readonly masks: readonly Mask[]; readonly rest: readonly unknown[] }> {
     const { photo } = await this.read(), masks: Mask[] = [], rest: unknown[] = [];
     for (const one of listed(keep as Stays | readonly Stays[] | undefined)) { const it = await (typeof one === 'number' ? this.all(one) : one); if (it instanceof Found) masks.push((await it.read()).mask); else if (typeof it === 'string') rest.push(it); else masks.push(maskOf(photo, it)); }
@@ -54,9 +91,9 @@ export class Found {
     return this.end((async () => { const { photo, mask } = await this.read(), { masks, rest } = await this.stays(keep), how: RecolorOptions = { keep: [...masks.map((one) => one.cut('what stays')), ...rest as string[]] }; return recolor(photo, mask.cut('the thing'), color, masks.length || rest.length ? how : {}); })());
   }
   recolor(color: string, how?: ChangeHow): Promise<Picture> { return this.color(color, how); }
-  /** The photo without it: the ground goes on in its place. */
+  /** The photo without it: the ground goes on in its place. What was found beside it stays as it is, asked for or not. */
   away({ keep }: ChangeHow = {}): Promise<Picture> {
-    return this.end((async () => { const { photo, mask } = await this.read(), { masks } = await this.stays(keep), kept = masks.reduce<Mask | null>((all, one) => (all ? all.join(one) : one), null); const going = mask.grow(AROUND); return clearCover(photo, going.data, going.box, kept?.data ?? null); })());
+    return this.end((async () => { const { photo, mask } = await this.read(), { masks } = await this.stays(keep), beside = besideOne(mask, await this.others()); return withoutThing(this.kit.clear, photo, mask, [...masks, ...beside]); })());
   }
   /** It alone: on nothing, or on a plain new ground. */
   async cut(name = 'the thing'): Promise<CutThing> { return (await this.read()).mask.cut(name); }
@@ -72,7 +109,7 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
   const many = kit.keptNames.filter((name) => /^found\d+$/u.test(name)).length;
   const number = (n: number): Found => {
     if (!Number.isInteger(n) || n < 1 || n > many) throw new Error(many ? `found[${String(n)}] is not there: they go from 1 to ${many.toString()}. Something else is found by a box around it, or a spot on it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').` : "Nothing was found before you began. A box around the thing, or a spot on it, finds it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').");
-    return new Found(kit, number, end, async () => { const mask = await kit.kept(`found${n.toString()}`) as Mask; return { photo: (mask as unknown as { photo: Picture }).photo, mask }; });
+    return new Found(kit, number, end, async () => { const mask = await kit.kept(`found${n.toString()}`) as Mask; return { photo: (mask as unknown as { photo: Picture }).photo, mask }; }, async () => (await Promise.all(Array.from({ length: many }, (_, at) => (at + 1 === n ? null : kit.kept(`found${(at + 1).toString()}`) as Promise<Mask>)))).filter((one) => one !== null));
   };
   const find = (...given: unknown[]): Found => {
     const [name, place, color] = typeof given[0] === 'string' ? given : typeof given[0] === 'object' && given[0] !== null && 'data' in given[0] ? given : [kit.given[0], ...given];
