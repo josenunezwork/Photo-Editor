@@ -5,7 +5,7 @@
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
-import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsTo';
+import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsToValue';
 import { CLEAR } from './clearGround';
 import { nearestSet } from './maskPixels';
 import type { Box, Picture } from './pictures';

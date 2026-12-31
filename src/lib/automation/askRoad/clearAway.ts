@@ -8,7 +8,7 @@ import { lightShadow, takeShadow } from '@/lib/fill/widerHole';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { scaled } from '@/lib/automation/askChain/picture';
-import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsTo';
+import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsToValue';
 import { lightRound } from '@/lib/automation/programBox/kit/lightBack';
 import type { Pixels } from '@/lib/automation/askChain/types';
 

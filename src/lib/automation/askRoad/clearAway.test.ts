@@ -94,3 +94,9 @@ it('takes the end of a thing along that runs out of its outline', async () => {
   if (!done.ok) throw new Error(done.say);
   expect([at(done.made, 120, 80), at(done.made, 120, 28), at(done.made, 150, 80)]).toEqual([GROUND, GROUND, [190, 30, 30]]);
 });
+
+it('lets a thing stand that only touches the one in the box, though the finder sees both as one', async () => {
+  const done = await clear({ places: [[90, 52, 142, 108]] }, { cutout: sees((r, b) => b > r || r > 185) });
+  if (!done.ok) throw new Error(done.say);
+  expect([exact(done.made, 120, 80).every((one, c) => Math.abs(one - GROUND[c]!) < 6), at(done.made, 146, 80), at(done.made, 170, 80)]).toEqual([true, [190, 30, 30], [190, 30, 30]]);
+});

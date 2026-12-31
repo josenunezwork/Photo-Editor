@@ -5,7 +5,7 @@
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { FILL_HOLE, FILL_KNOWN } from '@/lib/fill/fillRoles';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
-import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsTo';
+import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsToValue';
 
 /** Whether a place is smooth shows in what is finer than so many pixels to each side, at least and at most, and by the place's length; what is lent is all that is finer than the second: threads and boards, too. */
 const FINE = [3, 10, 45] as const, COARSE = [4, 32, 24] as const;

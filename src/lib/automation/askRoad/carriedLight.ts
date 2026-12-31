@@ -5,7 +5,7 @@
 import { surfaceOf } from '@/lib/automation/programBox/kit/lightBack';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { FILL_HOLE, FILL_KNOWN } from '@/lib/fill/fillRoles';
-import { boxOfValue } from '@/lib/pixelOps/stepsTo';
+import { boxOfValue } from '@/lib/pixelOps/stepsToValue';
 
 /** The place is read in so many cells at its narrow side; the light of a cell is that of so many cells around it, and the ground is read so far from the place. */
 const CELLS = 7, AROUND = 2, RING = 4;

@@ -7,7 +7,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { crossingOf } from '@/lib/automation/programBox/kit/crossed';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
-import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsTo';
+import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsToValue';
 
 /** The light is reckoned on so many cells at the long side of the place; the ring around it is as wide as this share of its short side. */
 const CELLS = 72, RING = 0.16, LEAST_RING = 8;

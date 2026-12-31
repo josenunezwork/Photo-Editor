@@ -79,20 +79,22 @@ export function restIn(photo: Pixels, box: Uint8Array, thing: Uint8Array): Uint8
   return pixelsOf(box, (at) => { const id = labels[at]!; return hangs.has(id) && !out.has(id); }, width, by, wide);
 }
 /** Less light on one of these cells of the ground, and no other color. */
-/** So much of a piece is the ground with less light on it: then it is a shadow. */
-const SHADED = 0.6;
+/** So much of a piece is the ground with less light on it: then it is a shadow. And it is that of so much of the ground around: a thing goes on outside of the box, too, and is dimmed there against itself. */
+const SHADED = 0.6, OF_GROUND = 0.25, DIMMED = 0.97;
 /** Of the pieces `beside` what goes from a box those that are things; the finder takes a thing and its shadow for one, and a shadow is no neighbor that stays. */
 export function thingsIn(photo: Pixels, box: Uint8Array, beside: Uint8Array): Uint8Array {
   if (!beside.includes(1)) return beside;
   const { cells: { by, colors, high, wide }, far } = toldApart(photo, box, true), { width } = photo, pieces = cellsWith(beside, width, by, wide, high), outside = [...far.keys()].filter((at) => far[at]! > 1 && far[at] !== 255 && !pieces[at]), grounds = outside.filter((_, n) => n % Math.max(1, Math.ceil(outside.length / ASKED)) === 0);
   const { components, labels } = labelComponents(pieces, wide, high), shaded = new Uint32Array(components.length + 1);
-  labels.forEach((id, at) => { if (id && isShadeOf(colors, at, grounds)) shaded[id]! += 1; });
+  labels.forEach((id, at) => { if (id && grounds.filter((to) => isDimmed(colors, at, to, DIMMED)).length >= OF_GROUND * grounds.length) shaded[id]! += 1; });
   const shadows = new Set(components.filter(({ id, pixels }) => shaded[id]! >= SHADED * pixels).map(({ id }) => id));
   return shadows.size ? pixelsOf(beside, (at) => !shadows.has(labels[at]!), width, by, wide) : beside;
 }
-function isShadeOf(colors: Float32Array, at: number, grounds: readonly number[]): boolean {
-  const c = [0, 1, 2].map((k) => colors[at * 3 + k]!);
-  return grounds.some((to) => { const g = [0, 1, 2].map((k) => colors[to * 3 + k]!), share = c.reduce((sum, one, k) => sum + one * g[k]!, 0) / Math.max(1, g.reduce((sum, one) => sum + one * one, 0)); return share > DARKEST && share < 1.02 && Math.hypot(...c.map((one, k) => one - share * g[k]!)) < LEAST_OFF * 1.5; });
+function isShadeOf(colors: Float32Array, at: number, grounds: readonly number[]): boolean { return grounds.some((to) => isDimmed(colors, at, to, 1.02)); }
+/** Whether a cell has the color of another one with less light on it: no more than `most` of it. */
+function isDimmed(colors: Float32Array, at: number, to: number, most: number): boolean {
+  const c = [0, 1, 2].map((k) => colors[at * 3 + k]!), g = [0, 1, 2].map((k) => colors[to * 3 + k]!), share = c.reduce((sum, one, k) => sum + one * g[k]!, 0) / Math.max(1, g.reduce((sum, one) => sum + one * one, 0));
+  return share > DARKEST && share < most && Math.hypot(...c.map((one, k) => one - share * g[k]!)) < LEAST_OFF * 1.5;
 }
 /** So many cells' colors of a thing are asked, and a cell so far off counts as so much less alike. */
 const ASKED = 160, BESIDE = 0.1;

@@ -4,7 +4,7 @@
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { FILL_HOLE, FILL_KNOWN } from '@/lib/fill/fillRoles';
-import { boxOfValue } from '@/lib/pixelOps/stepsTo';
+import { boxOfValue } from '@/lib/pixelOps/stepsToValue';
 
 /** A larger step than that, of 255, is the edge of a thing, and stays. */
 const STEP = 42;

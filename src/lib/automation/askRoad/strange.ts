@@ -4,7 +4,7 @@
  * itself is different in every photo, so whether one can be taken at all is told beside bare places of the same photo.
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { boxOfValue } from '@/lib/pixelOps/stepsTo';
+import { boxOfValue } from '@/lib/pixelOps/stepsToValue';
 
 /** The place's longer side in cells, a patch in cells, and the ground around it in shares of that side. */
 const CELLS = 40, PATCH = 5, AROUND = 0.8;

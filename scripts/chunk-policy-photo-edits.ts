@@ -882,6 +882,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askChain/picture.ts',
     'src/lib/automation/askChain/stepsTo.ts',
     'src/lib/pixelOps/stepsTo.ts',
+    'src/lib/pixelOps/stepsToValue.ts',
     'src/lib/automation/askChain/types.ts',
     'src/lib/automation/askChain/wholeness.ts',
     'src/lib/automation/askSet/coverAside.ts',
