@@ -8,7 +8,7 @@ import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { cleaned } from '@/lib/automation/cutTool/cleanEdge';
 import { clear } from '@/lib/automation/programBox/kit/clear';
-import { shadow } from '@/lib/automation/programBox/kit/setting';
+import { shadow } from '@/lib/automation/programBox/kit/castShadow';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import { evenGround } from './faint';
