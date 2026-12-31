@@ -39,7 +39,7 @@ const said = async (work: Promise<unknown> | (() => unknown)): Promise<string> =
 
 it('the words that ask nobody never build an asker, and nothing of the photos or the project changes but the counts of the recipe that ran', async () => {
   const { hands, here } = fresh({ askerFor: () => { throw new Error('An asker was built.'); }, terminal: { ask: () => { throw new Error('A question was asked.'); } } }), photos = stateOf(join(here, 'photos')), project = stateOf(join(here, 'shop')), text = readFileSync(join(here, 'shop/creative-gates/recipes/white-4x5.recipe.json'), 'utf8');
-  expect(await askLook({ is: 'look', given: 'photos', outDir: 'views', json: false }, hands)).toMatchObject({ check: 0, left: 0 });
+  expect(await askLook({ is: 'look', front: 3, given: 'photos', outDir: 'views', json: false }, hands)).toMatchObject({ check: 0, left: 0 });
   expect(await askLine(LINE, hands)).toEqual({ good: 1, check: 0, left: 0 });
   expect(stateOf(join(here, 'shop'))).toEqual(project);
   expect(await askRunRecipe({ ...RUN, sets: [['by', '0.5']] }, hands)).toEqual({ good: 2, check: 0, left: 0 });
@@ -67,7 +67,7 @@ it('writes over no name: a second picture gets a name of its own, and a folder o
   expect(await said(askRunRecipe({ ...RUN, out: 'out/mug' }, hands))).toMatch(/another run/u);
   expect(stateOf(join(here, 'out/mug'))).toEqual(before);
   // A look that is there, and a recipe that is kept.
-  const look = { is: 'look', given: 'photos/mug.jpg', outDir: 'views', json: false } as const;
+  const look = { is: 'look', front: 3, given: 'photos/mug.jpg', outDir: 'views', json: false } as const;
   await askLook(look, hands);
   const views = stateOf(join(here, 'views'));
   await askLook(look, hands);

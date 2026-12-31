@@ -35,7 +35,7 @@ export async function openAskBox(): Promise<AskBox> {
       // A full Mac ends the box or does not open it, and that says nothing of the program.
       return once().catch((error: unknown) => { if (!(error instanceof ProgramBoxError) || !['crashed', 'unavailable'].includes(error.code) || signal.aborted) throw error; return once(); });
     }),
-    see: (job, jpeg) => inTurn(() => lookAtFiles(looking(job, jpeg), job.given.names, true)),
+    see: (job, jpeg, front) => inTurn(() => lookAtFiles(looking(job, jpeg), job.given.names, true, front)),
     glance: (job, jpeg, outcome) => inTurn(() => lookAtOutcome(looking(job, jpeg), job.given.names, outcome)),
     close: () => { box.close(); },
   };

@@ -8,7 +8,7 @@ import type { KeptFiles } from '@/lib/automation/askRoad/foundFirst';
 import type { PassJob } from '@/lib/automation/askRoad/passes';
 import type { AskWay } from '@/lib/automation/askWay/askWay';
 import type { Look } from '@/lib/automation/program/programLook';
-import type { BoxStart, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import type { BoxStart, Front, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
 import type { Asker } from './askAskers';
@@ -45,8 +45,8 @@ export type Jpeg = (picture: Pixels) => Promise<Uint8Array<ArrayBuffer>>;
 export interface AskBox {
   /** `start`: the front that the program is written in, `desk: false` where a shelf lies among its files, and whether a kept recipe runs. Without a word the box takes it for front 3. */
   run(program: string, job: BoxJob, tools?: ProgramBoxTools, kept?: KeptIn, start?: BoxStart): Promise<ProgramBoxOutcome>;
-  /** The photos as their writer sees them, each a picture of its own. */
-  see(job: BoxJob, jpeg: Jpeg): Promise<Look>;
+  /** The photos as a writer of this front sees them, each a picture of its own. */
+  see(job: BoxJob, jpeg: Jpeg, front: Front): Promise<Look>;
   glance(job: BoxJob, jpeg: Jpeg, outcome: ProgramBoxOutcome): Promise<Look>;
   close(): void;
 }

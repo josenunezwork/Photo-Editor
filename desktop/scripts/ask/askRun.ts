@@ -32,7 +32,7 @@ export async function runWish({ ask, asks, box, files, onStage, tools, wish }: {
   const { given: { names }, photos, signal } = files;
   // Whoever is asked makes the JPEG; until then a token stands for the pixels.
   const behind = new WeakMap<Uint8Array, Pixels>(), jpeg = (picture: Pixels): Promise<Uint8Array<ArrayBuffer>> => { const token = new Uint8Array(1); behind.set(token, picture); return Promise.resolve(token); };
-  const memory = newMemory(), about = await box.see(files, jpeg);
+  const memory = newMemory(), about = await box.see(files, jpeg, 3);
   const end = await takeRoad({
     wish, files: names, lists: '', page: kitPage(),
     photo: (name) => Promise.resolve(photos.get(name) ?? null), memory, cutOut: tools.cutOut, ...(tools.clear ? { clear: tools.clear } : {}), imagine: tools.imagine, signal, look: gearOf('claude').look, jpeg, standsOut: tools.cutout,
