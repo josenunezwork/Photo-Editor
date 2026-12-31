@@ -71,5 +71,6 @@ The 12 megapixels are a sample photo made larger. The first word of a desk takes
 - A label with its own ground is printed like ink: ribs and speckles of the thing show through it a little. A paper label that covers them is not made.
 - `cg.lay` sets a thing by its box, which begins at half covered pixels, and `doc.add` by the corner of the picture. The same words at the same place lie a pixel apart in the two.
 - Of the kit's pieces these are not reached: lines from a name to a part, sizes with arrows, contact sheets, and words behind a thing.
-- The desk's guide is full. It names each new function, most of them only by their call.
+- The desk's guide is at its limit of letters. Without these ten functions it tells each of the other 16 in a sentence; with them it tells 7 of 26 so, and the rest by their call alone. The limit has to be raised before a model
+  writes by it.
 - The check of a layered file for words that are only pixels looks for `cg.text` in the program. It does not know the new functions for words yet.
