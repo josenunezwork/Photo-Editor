@@ -29,11 +29,13 @@ const RAGGED = [0.009, 0.018] as const;
 /** So far apart thing and ground have to be, in steps of 256, for a pixel between them to tell how much of each is in it. */
 const CONTRAST = [45, 80] as const;
 /** Less of the whole rim than this is a buckle, a lace or a stand, and no thing of fibers; a copy shows only so much of that. */
-const OF_ALL = [0.1, 0.13] as const, OF_COPY = 0.4;
+const OF_ALL = [0.085, 0.1] as const, OF_COPY = 0.4;
 /** So many times what the open ground has of them, fine changes and ragged ones, is taken from what the rim has. */
 const WEAVE = 0.3, AWAY = 1.2;
 /** Where so much of the ground just outside of the line is not as it is known, in light or shadow, the line is the better rim. */
 const HAZE = [0.05, 0.25] as const;
+/** Beside the photo's edge so many cells of open ground have to be seen farther out, or nobody knows what the ground is there. */
+const SEEN = [2, 6] as const;
 /** What is covered less than this is no fiber. */
 const FAINT = 0.05;
 
@@ -96,7 +98,7 @@ export function fiberRim(photo: Picture, own: Uint8Array, isCopy = false): Fiber
     for (let far = 0; far <= AROUND && all.length < SAMPLES * 3; far += 1) for (let j = -far; j <= far; j += 1) for (let i = -far; i <= far; i += Math.abs(j) === far ? 1 : Math.max(1, far * 2)) { const one = u + i >= 0 && u + i < across ? palette.get((v + j) * across + u + i) : undefined; if (one) all.push(...one); }
     const made = Float32Array.from(all); near.set(c, made); return made;
   };
-  const alpha = new Float32Array(count).fill(-1), color = new Float32Array(count * 3), shade = new Float32Array(count), like = new Float32Array(count), clear = new Float32Array(count), bare = [0, 0, 0], open: number[] = [];
+  const alpha = new Float32Array(count).fill(-1), color = new Float32Array(count * 3), shade = new Float32Array(count), plain = new Float32Array(count), like = new Float32Array(count), contrast = new Float32Array(count), clear = new Float32Array(count), bare = [0, 0, 0], open: number[] = [];
   for (let p = 0; p < count; p += 1) {
     const inside = toGround[p]! / 3, outside = toThing[p]! / 3, a = at(p), is = own[a]!;
     if (outside > out || (inside > deep && is >= 250) || inside > deep * 6) continue;
@@ -124,15 +126,15 @@ export function fiberRim(photo: Picture, own: Uint8Array, isCopy = false): Fiber
     share = Math.max(Math.min(1, share), ramp(inside, deep * 0.5, deep));
     // A shadow is the ground itself, darker: that color says nothing of a fiber.
     const own2 = bare[0]! ** 2 + bare[1]! ** 2 + bare[2]! ** 2, k = 1 + (dr * bare[0]! + dg * bare[1]! + db * bare[2]!) / Math.max(1, own2);
-    shade[p] = k < 1 ? 1 - ramp(Math.sqrt((dr - (k - 1) * bare[0]!) ** 2 + (dg - (k - 1) * bare[1]!) ** 2 + (db - (k - 1) * bare[2]!) ** 2) / Math.max(8, off), 0.15, 0.4) : 0;
-    clear[p] = ramp(differs / weight, CONTRAST[0], CONTRAST[1]); alpha[p] = share; open.push(p);
+    plain[p] = 1 - ramp(Math.sqrt((dr - (k - 1) * bare[0]!) ** 2 + (dg - (k - 1) * bare[1]!) ** 2 + (db - (k - 1) * bare[2]!) ** 2) / Math.max(8, off), 0.15, 0.4); shade[p] = k < 1 ? plain[p]! : 0;
+    contrast[p] = differs / weight; clear[p] = ramp(contrast[p]!, CONTRAST[0], CONTRAST[1]); alpha[p] = share; open.push(p);
     const trust = ramp(share, 0.15, 0.6), one = Math.max(0.1, share);
     dr = bare[0]! + dr / one; dg = bare[1]! + dg / one; db = bare[2]! + db / one;
     color[p * 3] = dr * trust + r / weight * (1 - trust); color[p * 3 + 1] = dg * trust + g / weight * (1 - trust); color[p * 3 + 2] = db * trust + b / weight * (1 - trust);
   }
   if (!open.length) return null;
   // What is wider than a fiber: the thing itself, its shadow, and light that the ground was not known to have.
-  const start = 1.5 + long / 1500, body = opened(Float32Array.from(alpha, (one, p) => (one >= 0 ? one : isIn(p) ? 1 : 0)), w, h, deep), much = fibersIn({ body, deep, shade, clear, data, at, toGround, alpha, open, toThing, w, h, cell, from: start, to: start + deep * 0.6 + 1, least: isCopy ? OF_COPY : 1 }), cover = own.slice(), colors = new Uint8ClampedArray(own.length * 4);
+  const start = 1.5 + long / 1500, body = opened(Float32Array.from(alpha, (one, p) => (one >= 0 ? one : isIn(p) ? 1 : 0)), w, h, deep), much = fibersIn({ body, like, plain, contrast, deep, shade, clear, data, at, toGround, alpha, open, toThing, w, h, cell, from: start, to: start + deep * 0.6 + 1, least: isCopy ? OF_COPY : 1 }), cover = own.slice(), colors = new Uint8ClampedArray(own.length * 4);
   if (!much) return null;
   for (const p of open) { const d = toThing[p]! / 3, is = body[p]!, as = shade[p]!; if (d > 0) alpha[p] = like[p]! * Math.min(1, Math.max(0, alpha[p]! - is) * (1 - as * (1 - ramp(alpha[p]!, 0.08, 0.35))) + is * (as * ramp(is, 0.25, 0.6) * (1 - ramp(d, 1, deep)) + (1 - as) * ramp(is, 0.12, 0.4) * (1 - ramp(d, deep, deep * 2.5)))); }
   let changed = 0;
@@ -179,26 +181,30 @@ function between(of: Float32Array, across: number, down: number, u: number, v: n
   return (of[j * across + i]! * (1 - s) + of[j * across + r]! * s) * (1 - t) + (of[b * across + i]! * (1 - s) + of[b * across + r]! * s) * t;
 }
 /** For each cell, 0 to 1: how far its rim is one of fibers. */
-function fibersIn({ alpha, at, body, deep, shade, cell, clear, data, from, h, least, open, to, toGround, toThing, w }: { readonly body: Float32Array; readonly deep: number; readonly shade: Float32Array; readonly clear: Float32Array; readonly data: Uint8ClampedArray; readonly at: (p: number) => number; readonly toGround: Uint16Array; readonly alpha: Float32Array; readonly open: readonly number[]; readonly toThing: Uint16Array; readonly w: number; readonly h: number; readonly cell: number; readonly from: number; readonly to: number; readonly least: number }): Float32Array | null {
+function fibersIn({ alpha, at, body, like, plain, contrast, deep, shade, cell, clear, data, from, h, least, open, to, toGround, toThing, w }: { readonly body: Float32Array; readonly like: Float32Array; readonly plain: Float32Array; readonly contrast: Float32Array; readonly deep: number; readonly shade: Float32Array; readonly clear: Float32Array; readonly data: Uint8ClampedArray; readonly at: (p: number) => number; readonly toGround: Uint16Array; readonly alpha: Float32Array; readonly open: readonly number[]; readonly toThing: Uint16Array; readonly w: number; readonly h: number; readonly cell: number; readonly from: number; readonly to: number; readonly least: number }): Float32Array | null {
   const across = Math.ceil(w / cell), down = Math.ceil(h / cell), sums = new Float32Array(across * down), all = new Float32Array(across * down), outer = new Float32Array(across * down), outers = new Float32Array(across * down), haze = new Float32Array(across * down), hazes = new Float32Array(across * down);
-  for (const p of open) { const d = toThing[p]! / 3; if (d >= deep && d <= deep * 2.5) { const c = Math.floor(Math.floor(p / w) / cell) * across + Math.floor(p % w / cell); hazes[c]! += 1; if (body[p]! > 0.08) haze[c]! += 1; } const isFar = d > to + cell && d < to + cell * 4; if (!isFar && (d < from || d > to)) continue; const c = Math.floor(Math.floor(p / w) / cell) * across + Math.floor(p % w / cell); const x = p % w; if (!x || x === w - 1 || p < w || p + w >= alpha.length) continue;
+  const wide = h > 1 ? at(w) - at(0) : 0;
+  for (const p of open) { const d = toThing[p]! / 3; if (d >= deep && d <= deep * 2.5) { const c = Math.floor(Math.floor(p / w) / cell) * across + Math.floor(p % w / cell); hazes[c]! += 1; if (body[p]! > 0.08) haze[c]! += Math.max(plain[p]!, 1 - like[p]!); } const isFar = d > to + cell && d < to + cell * 4; if (!isFar && (d < from || d > to)) continue; const c = Math.floor(Math.floor(p / w) / cell) * across + Math.floor(p % w / cell); const x = p % w; if (!x || x === w - 1 || p < w || p + w >= alpha.length) continue;
     // Along the rim, not away from it.
-    const get = (q: number): number => Math.max(0, alpha[q]! - body[q]! * shade[q]!), gx = get(p + 1) - get(p - 1), gy = get(p + w) - get(p - w), dx = toThing[p + 1]! - toThing[p - 1]!, dy = toThing[p + w]! - toThing[p - w]!, size = Math.sqrt(dx * dx + dy * dy) || 1; const much = Math.abs(gx * dy - gy * dx) / size / 2 * clear[p]!; if (isFar) { outers[c]! += 1; outer[c]! += much; } else { all[c]! += 1; sums[c]! += much; } }
+    const get = (q: number): number => Math.max(0, alpha[q]! - body[q]! * shade[q]!), gx = get(p + 1) - get(p - 1), gy = get(p + w) - get(p - w), dx = toThing[p + 1]! - toThing[p - 1]!, dy = toThing[p + w]! - toThing[p - w]!, size = Math.sqrt(dx * dx + dy * dy) || 1; const a = at(p); let seen = 0;
+    for (let k = 0; k < 3; k += 1) seen += Math.abs((data[a * 4 + 4 + k]! - data[a * 4 - 4 + k]!) * dy - (data[(a + wide) * 4 + k]! - data[(a - wide) * 4 + k]!) * dx);
+    const much = Math.min(Math.abs(gx * dy - gy * dx), seen / Math.max(40, contrast[p]!)) / size / 2 * clear[p]!; if (isFar) { outers[c]! += 1; outer[c]! += much; } else { all[c]! += 1; sums[c]! += much; } }
   // What it is made of, right behind its rim: fibers there, too, as fine changes of light. What the ground has of them does not count.
-  const inner = new Float32Array(sums.length), inners = new Float32Array(sums.length), grain = new Float32Array(sums.length), grains = new Float32Array(sums.length), wide = w > 1 && h > 1 ? at(w) - at(0) : 0, light = (a: number): number => data[a * 4]! * 0.3 + data[a * 4 + 1]! * 0.59 + data[a * 4 + 2]! * 0.11;
+  const inner = new Float32Array(sums.length), inners = new Float32Array(sums.length), grain = new Float32Array(sums.length), grains = new Float32Array(sums.length), light = (a: number): number => data[a * 4]! * 0.3 + data[a * 4 + 1]! * 0.59 + data[a * 4 + 2]! * 0.11;
   for (let p = w; p < toGround.length - w; p += 1) {
     const d = toGround[p]! / 3, away = toThing[p]! / 3, isGround = away > to + cell && away < to + cell * 4;
     if ((!isGround && (d < to || d > to + cell * 2)) || !(p % w) || p % w === w - 1) continue;
-    const a = at(p), c = Math.floor(Math.floor(p / w) / cell) * across + Math.floor(p % w / cell), fine = Math.min(30, Math.abs(4 * light(a) - light(a - 1) - light(a + 1) - light(a - wide) - light(a + wide)) / 4);
+    const a = at(p), c = Math.floor(Math.floor(p / w) / cell) * across + Math.floor(p % w / cell), fine = Math.min(10, Math.abs(4 * light(a) - light(a - 1) - light(a + 1) - light(a - wide) - light(a + wide)) / 4);
     if (isGround) { grains[c]! += 1; grain[c]! += fine; } else { inners[c]! += 1; inner[c]! += fine; }
   }
-  const made = new Float32Array(sums.length), sure = new Float32Array(sums.length), reach = 3;
+  const made = new Float32Array(sums.length), sure = new Float32Array(sums.length), seenAt = new Float32Array(sums.length).fill(1), reach = 3, isAtEdge = (u: number, v: number): boolean => at(0) % wide + (u - reach) * cell < 0 || at(0) % wide + (u + reach + 1) * cell > wide || at(0) + (v - reach) * cell * wide < 0 || at(0) + (v + reach + 1) * cell * wide > data.length / 4;
   for (let c = 0; c < made.length; c += 1) {
     const u = c % across, v = (c - u) / across;
     let sum = 0, many = 0, fine = 0, fines = 0, off = 0, offs = 0, weave = 0, weaves = 0, dim = 0, dims = 0;
     for (let j = Math.max(0, v - reach); j <= Math.min(down - 1, v + reach); j += 1) for (let i = Math.max(0, u - reach); i <= Math.min(across - 1, u + reach); i += 1) { const q = j * across + i; sum += sums[q]!; many += all[q]!; fine += inner[q]!; fines += inners[q]!; off += outer[q]!; offs += outers[q]!; dim += haze[q]!; dims += hazes[q]!; weave += grain[q]!; weaves += grains[q]!; }
     if (many <= cell || !fines) continue;
     const ragged = Math.max(0, sum / many - (offs ? off / offs * AWAY : 0)), own = fine / fines, less = weaves ? weave / weaves * WEAVE : 0;
+    if (isAtEdge(u, v)) seenAt[c] = ramp(offs / cell / cell, SEEN[0], SEEN[1]);
     made[c] = ramp(ragged * Math.min(1, own / 5), RAGGED[0], RAGGED[1]) * (1 - ramp(dims ? dim / dims : 0, HAZE[0], HAZE[1])); sure[c] = ramp(ragged * Math.min(1, Math.max(0, own - less) / 5), RAGGED[0], RAGGED[1]);
   }
   // A rim of fibers goes on; one spot is a buckle, a seam or a corner.
@@ -212,7 +218,7 @@ function fibersIn({ alpha, at, body, deep, shade, cell, clear, data, from, h, le
   let sum = 0, many = 0;
   for (let c = 0; c < told.length; c += 1) if (all[c]) { many += 1; sum += told[c]!; }
   const share = ramp(sum / Math.max(1, many), OF_ALL[0] * least, OF_ALL[1] * least);
-  return share ? running(made).map((one) => one * share) : null;
+  return share ? running(made).map((one, c) => one * share * seenAt[c]!) : null;
 }
 /** What hangs together with the thing. */
 function hanging(alpha: Float32Array, isIn: (p: number) => boolean, w: number, h: number): Uint8Array {
@@ -223,9 +229,34 @@ function hanging(alpha: Float32Array, isIn: (p: number) => boolean, w: number, h
   return is;
 }
 
+/** What was made soft of a photo, by that photo's pixels: made soft a second time, a rim would creep outward. */
+const madeSoft = new WeakMap<Uint8ClampedArray, readonly Picture[]>();
+const REMEMBERED = 4, SAME = 0.9;
+/** The thing already made soft that has for the most part the soft pixels of this cover. */
+function softAlready(photo: Picture, own: Uint8Array): Picture | undefined {
+  return madeSoft.get(photo.data)?.find(({ data, height, left, top, width }) => {
+    let many = 0, same = 0;
+    for (let p = 0; p < own.length; p += 1) {
+      const is = own[p]!;
+      if (is < 12 || is > 243) continue;
+      const x = p % photo.width - left, y = Math.floor(p / photo.width) - top;
+      many += 1; if (x >= 0 && y >= 0 && x < width && y < height && Math.abs(data[(y * width + x) * 4 + 3]! - is) < 3) same += 1;
+    }
+    return many > 0 && same > many * SAME;
+  });
+}
+
 /** The thing with its fibers, in a frame that holds them; the same thing where its rim is an even one. `own`: its cover, as large as the photo. */
 export function withFibers<Thing extends Named>(photo: Picture, thing: Thing, own: Uint8Array): Thing {
-  const found = hasClear(photo) ? null : fiberRim(photo, own);
+  if (hasClear(photo)) return thing;
+  const had = softAlready(photo, own);
+  if (had) {
+    // Its colors were found with its hairs, and cannot be told as well from the cover alone.
+    const data = thing.data.slice(), dx = thing.left - (photo.left || 0) - had.left, dy = thing.top - (photo.top || 0) - had.top;
+    for (let y = Math.max(0, -dy); y < Math.min(thing.height, had.height - dy); y += 1) for (let x = Math.max(0, -dx); x < Math.min(thing.width, had.width - dx); x += 1) { const to = (y * thing.width + x) * 4, from = ((y + dy) * had.width + x + dx) * 4; if (data[to + 3] && Math.abs(data[to + 3]! - had.data[from + 3]!) < 3) for (let c = 0; c < 3; c += 1) data[to + c] = had.data[from + c]!; }
+    return { ...thing, data };
+  }
+  const found = fiberRim(photo, own);
   if (!found) return thing;
   const { colors, cover } = found, { height: high, width: wide } = photo, x0 = Math.round(thing.left - (photo.left || 0)), y0 = Math.round(thing.top - (photo.top || 0));
   let left = Math.max(0, x0), top = Math.max(0, y0), right = Math.min(wide, x0 + thing.width), bottom = Math.min(high, y0 + thing.height);
@@ -236,5 +267,6 @@ export function withFibers<Thing extends Named>(photo: Picture, thing: Thing, ow
     for (let c = 0; c < 3; c += 1) data[to + c] = colors[p * 4 + c]! * much + (much < 1 ? thing.data[from + c]! * (1 - much) : 0);
     data[to + 3] = cover[p]!;
   }
+  madeSoft.set(photo.data, [{ data, width, height, left, top }, ...madeSoft.get(photo.data) ?? []].slice(0, REMEMBERED));
   return { ...thing, width, height, left: left + (photo.left || 0), top: top + (photo.top || 0), data };
 }

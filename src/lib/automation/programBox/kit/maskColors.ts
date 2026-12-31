@@ -184,6 +184,8 @@ const LEAST_COVER = 0.3;
 const DEEP = 2, FAR = 24;
 /** So far round the nearest one the thing's own color is looked for, and so much worse each step farther off has to be better by, in steps of 256. */
 const NEAR = 3, EACH_STEP = 4;
+/** Pixels around it that far from it in all three colors together are of another part. */
+const ALIKE = 60;
 /** From this cover on a pixel is all thing. */
 const SOLID = 250 / 255;
 /** The thing by itself, as large as the mask's window: where its rim still holds some of the ground behind it, that is taken out. */
@@ -192,7 +194,7 @@ export function withoutGround(photo: Picture, cover: Cover, size: Size, from: Bo
   const soft = new Uint8Array(cover.length), some = new Uint8Array(cover.length);
   for (let p = 0; p < cover.length; p += 1) { soft[p] = cover[p]! < 250 ? 1 : 0; some[p] = cover[p]! > 5 ? 1 : 0; }
   const inside = apartFrom(soft, size, DEEP), outside = apartFrom(some, size, DEEP), toInside = nearestSet(inside, size, FAR, outside), toOutside = nearestSet(outside, size, FAR, inside);
-  const mean = (of: Uint8Array, q: number): number[] => { const x = q % width, y = (q - x) / width, sum = [0, 0, 0, 0]; for (let v = Math.max(0, y - 1); v <= Math.min(height - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(width - 1, x + 1); u += 1) { const r = v * width + u; const a = at(r); if (!of[r] || data[a + 3]! < CLEAR) continue; sum[0]! += data[a]!; sum[1]! += data[a + 1]!; sum[2]! += data[a + 2]!; sum[3]! += 1; } return sum; };
+  const mean = (of: Uint8Array, q: number, alike = Infinity): number[] => { const o = at(q), x = q % width, y = (q - x) / width, sum = [0, 0, 0, 0]; for (let v = Math.max(0, y - 1); v <= Math.min(height - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(width - 1, x + 1); u += 1) { const r = v * width + u; const a = at(r); if (!of[r] || data[a + 3]! < CLEAR || Math.abs(data[a]! - data[o]!) + Math.abs(data[a + 1]! - data[o + 1]!) + Math.abs(data[a + 2]! - data[o + 2]!) > alike) continue; sum[0]! += data[a]!; sum[1]! += data[a + 1]!; sum[2]! += data[a + 2]!; sum[3]! += 1; } return sum; };
   const step = ({ dx, dy }: Nearest, p: number): number => p + dy[p]! * width + dx[p]!;
   // Two pixels inside of a rim there may be a dark hole or another part: of the thing's own near pixels it is the one that, over the ground, gives this one.
   const ownNear = (p: number, a: number, ground: readonly number[]): number => {
@@ -215,7 +217,7 @@ export function withoutGround(photo: Picture, cover: Cover, size: Size, from: Bo
     const ground = mean(outside, step(toOutside, p));
     // On clear ground there is no old color in the rim.
     if (!ground[3]) continue;
-    const isNear = toInside.far(p) <= FAR * FAR, thing = isNear ? mean(inside, ownNear(p, a, ground)) : null, along = thing ? shareAlong(data, a, [thing, ground]) : cover[p]! / 255, share = within(along);
+    const isNear = toInside.far(p) <= FAR * FAR, thing = isNear ? mean(inside, ownNear(p, a, ground), ALIKE) : null, along = thing ? shareAlong(data, a, [thing, ground]) : cover[p]! / 255, share = within(along);
     if (thing && along !== null && (along < BEYOND || Math.hypot(...[0, 1, 2].map((c) => { const b = ground[c]! / ground[3]!; return data[a + c]! - b - along * (thing[c]! / thing[3]! - b); })) > ASIDE)) {
       // It stays as it is; only where it is covered in part, that part of the ground goes.
       const own = Math.max(LEAST_COVER, cover[p]! / 255);

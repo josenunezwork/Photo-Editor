@@ -23,7 +23,7 @@ export function newGround(newFile: (size: { width: number; height: number }) => 
   // A thing that the photo ends at the bottom has its foot outside: no shadow of it can be seen.
   const standing = all.filter((one) => on === 'wall' || !one.cutOff?.includes('bottom'));
   if (on !== false && standing.length) {
-    const own = on !== undefined ? null : standing.length < all.length || !standing.every((one) => liesInPhoto(here, one)) ? { why: 'it does not stand as it stood in the photo' } : ownShadow(here, all);
+    const own = on !== undefined ? null : standing.length < all.length || !standing.every((one) => liesInPhoto(here, one, 2)) ? { why: 'it does not stand as it stood in the photo' } : ownShadow(here, all);
     if (own && 'shadow' in own) { doc.add(own.shadow, { name: own.shadow.name }); tell('newGround: the shadow is the photo’s own. {on: \'floor\'} casts a new one in its place, {on: false} leaves it out.'); }
     else { for (const one of standing) { const under = shadow(one, { on: on ?? 'floor' }); doc.add(under, { name: under.name }); } if (own) tell(`newGround: the shadow is a new one, not the photo’s: ${own.why}.`); }
   }

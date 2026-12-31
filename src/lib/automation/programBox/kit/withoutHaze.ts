@@ -3,11 +3,12 @@ import { maskOf } from './maskOf';
 import type { Picture } from './pictures';
 import type { Named } from './setting';
 
-/** Whether it lies where it did in that photo, with that photo's own pixels. */
-export function liesInPhoto(photo: Picture, { data, height, left: x0, top: y0, width }: Picture): boolean {
+/** Whether it lies where it did in that photo, with that photo's own pixels. `deep`: read only so far inside of its rim, where no old ground was taken out of a color. */
+export function liesInPhoto(photo: Picture, { data, height, left: x0, top: y0, width }: Picture, deep = 0): boolean {
   const left = x0 - (photo.left || 0), top = y0 - (photo.top || 0);
+  const isFull = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && data[(y * width + x) * 4 + 3] === 255;
   let many = 0, own = 0;
-  for (let y = 0; y < height; y += 5) for (let x = y % 7; x < width; x += 7) { const p = (y * width + x) * 4, q = ((y + top) * photo.width + x + left) * 4; if (data[p + 3] !== 255 || x + left < 0 || y + top < 0 || x + left >= photo.width || y + top >= photo.height) continue; many += 1; own += Number(Math.abs(data[p]! - photo.data[q]!) + Math.abs(data[p + 1]! - photo.data[q + 1]!) + Math.abs(data[p + 2]! - photo.data[q + 2]!) < 6); }
+  for (let y = 0; y < height; y += 5) for (let x = y % 7; x < width; x += 7) { const p = (y * width + x) * 4, q = ((y + top) * photo.width + x + left) * 4; if (!isFull(x, y) || (deep && !(isFull(x - deep, y) && isFull(x + deep, y) && isFull(x, y - deep) && isFull(x, y + deep))) || x + left < 0 || y + top < 0 || x + left >= photo.width || y + top >= photo.height) continue; many += 1; own += Number(Math.abs(data[p]! - photo.data[q]!) + Math.abs(data[p + 1]! - photo.data[q + 1]!) + Math.abs(data[p + 2]! - photo.data[q + 2]!) < 6); }
   return many >= 20 && own >= many * 0.98;
 }
 

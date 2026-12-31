@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 
 import { shadow } from './castShadow';
+import type { Doc } from './kit';
+import { newGround, type GroundOptions } from './newGround';
 import { ownShadow } from './ownShadow';
 import type { Picture } from './pictures';
 import type { Named } from './setting';
@@ -39,4 +41,22 @@ it('says why where there is none, and where the ground is not plain', () => {
   const thing = jar(), why = (photo: Picture): string => { const made = ownShadow(photo, [thing]); return 'why' in made ? made.why : 'a shadow'; };
   expect(why(photoOf(thing, null, () => 220))).toMatch(/no shadow/u);
   expect(why(photoOf(thing, shadow(thing), (x, y) => ((Math.floor(x / 30) + Math.floor(y / 30)) % 2 ? 220 : 90)))).toMatch(/not plain/u);
+});
+
+it('sets the photo’s own shadow on a new ground, a new one when asked or when there is none, and says which', () => {
+  const thing = jar(), cast = shadow(thing), photo = photoOf(thing, cast, () => 225), bare = photoOf(thing, null, () => 220);
+  const made = (of: Picture, how: GroundOptions, one = thing): { readonly names: readonly string[]; readonly said: string } => {
+    const names: string[] = [], said: string[] = [], doc = { add: (_: Picture, { name }: { name: string }) => { names.push(name); }, draw: () => of } as unknown as Doc;
+    newGround(() => doc, of, one, '#336699', how, (words) => { said.push(words); });
+    return { names, said: said.join(' ') };
+  };
+  const own = made(photo, {}), none = made(bare, {});
+  expect(own.names).toHaveLength(3);
+  expect(own.said).toMatch(/photo’s own/u);
+  expect(none.names).toHaveLength(3);
+  expect(none.said).toMatch(/new one, not the photo’s: .*no shadow/u);
+  expect(made(photo, { on: 'floor' })).toEqual({ names: [own.names[0], cast.name, 'jar'], said: '' });
+  expect(made(photo, { on: false }).names).toEqual(['Ground', 'jar']);
+  // Moved, it is no longer where its shadow was.
+  expect(made(photo, {}, { ...thing, left: 20 }).said).toMatch(/new one/u);
 });

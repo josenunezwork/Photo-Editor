@@ -126,3 +126,10 @@ it('keeps a thin border of the thing its own color when the old ground goes out 
     expect(cut.data[(30 * cut.width + 0) * 4]).toBe(border);
   }
 });
+
+it('gives a rim beside a dark hole the light wood it is of, not the hole behind it', () => {
+  // Before a light ground, holes of 4 pixels in a row two pixels inside of the upper rim; the rim itself is half ground.
+  const wood = 150, hole = 30, ground = 240, at = (x: number, y: number): number => (x < 20 || x > 80 || y < 20 || y > 80 ? ground : x === 20 || x === 80 || y === 20 || y === 80 ? (wood + ground) / 2 : y >= 22 && y < 28 && x % 10 < 4 ? hole : wood);
+  const cut = drawn(100, 100, at, (x, y) => (at(x, y) === ground ? 0 : at(x, y) === (wood + ground) / 2 ? 128 : 255)).mask.cut('the board');
+  for (let x = 5; x < cut.width - 5; x += 1) expect(Math.abs(cut.data[x * 4]! - wood)).toBeLessThan(25);
+});
