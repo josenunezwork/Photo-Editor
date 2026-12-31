@@ -5,6 +5,7 @@ from .clearing import clear
 from .coloring import match, recolor, relight
 from .edges import lay
 from .layers import doc, text
+from .lettering import paragraph, plate, text_on_arc, text_size
 from .pictures import open, save
 from .printing import print_on
 from .rooms import free_room
@@ -15,10 +16,11 @@ from .stickers import sticker
 from .talk import ask, finish, goals, look
 from .told import WrongCall
 from .view import show
+from .writing import write_on
 
 __all__ = ['open', 'save', 'show', 'find', 'cutout', 'lay', 'goals', 'ask', 'look', 'finish',
            'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc',
-           'print_on', 'free_room', 'sticker', 'shading_of', 'apply_shading', 'check', 'NothingFound', 'WrongCall']
+           'print_on', 'free_room', 'paragraph', 'text_size', 'text_on_arc', 'plate', 'write_on', 'sticker', 'shading_of', 'apply_shading', 'check', 'NothingFound', 'WrongCall']
 
 
 def __getattr__(name):

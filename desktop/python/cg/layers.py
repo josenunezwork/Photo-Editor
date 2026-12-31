@@ -19,6 +19,8 @@ class Words(np.ndarray):
     print = None
     parts = ()
     """Of words on a plate each layer by itself, the lowest first: its name, its picture, and where that lies on this one."""
+    why = 'a plate and its words cannot share an opacity or a blend'
+    """Why it goes into a file as a picture although nobody painted on it."""
 
 
 def _print(img):
@@ -83,7 +85,7 @@ class Doc:
                 return self.group([self.add(part, own, at=(x + dx, y + dy)) for own, part, (dx, dy) in given.parts], name)
             said = given.said if is_as_set else None
             if said is None:
-                print(f'doc.add: "{name}" ' + ('goes in as one picture and no text: a plate and its words cannot share an opacity or a blend.' if is_as_set else 'was changed after cg gave it, so it is a picture and no text.'))
+                print(f'doc.add: "{name}" ' + (f'goes in as one picture and no text: {given.why}.' if is_as_set else 'was changed after cg gave it, so it is a picture and no text.'))
         if said is None:
             rows, columns = np.flatnonzero(img[..., 3].any(1)), np.flatnonzero(img[..., 3].any(0))
             if not len(rows):

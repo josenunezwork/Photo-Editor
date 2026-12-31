@@ -1,0 +1,103 @@
+"""Ready-made lettering: words that find their size, place, color and contrast on a photo by themselves."""
+import re
+
+import numpy as np
+
+from .asked import Made, asked, color_of, number, packed, picture_of, text_of
+from .edges import box_of
+from .layers import Words, _print
+from .masks import each_of, flat, is_mask
+from .pictures import picture, place
+from .told import WrongCall, told
+
+KINDS = ('title', 'caption', 'badge', 'price', 'tag', 'strip')
+SIDES = ('on', 'under', 'above', 'beside')
+WHERE = re.compile(r'(top|bottom|middle)( (left|right))?|left|right')
+ONLY = {'shape': ('badge',), 'was': ('price', 'tag'), 'big': ('title', 'price'), 'size': ('strip',)}
+"""What goes with some kinds alone."""
+MOST_KEPT = 12
+
+
+class Written(Made):
+    """The picture with its words. It also knows them alone and where they lie, and what was kept free, for whatever is written on it next."""
+    box = None
+    kept = None
+    _over = None
+
+    @property
+    def layer(self):
+        """The words, and the plate or tag under them, alone: as large as the picture, clear around them. None for a strip."""
+        if self._over is None:
+            return None
+        ink, (x, y) = self._over
+        whole = np.zeros(self.shape, np.uint8).view(Words)
+        whole[y:y + ink.shape[0], x:x + ink.shape[1]] = ink
+        whole.print, whole.why = _print(whole), 'this lettering is set closer than a text layer here can say'
+        return whole
+
+
+def _near(at, size):
+    """A place for the words by its word, or by a box or a thing that they stand on, under, above or beside."""
+    if at is None or isinstance(at, str) and WHERE.fullmatch(at):
+        return at, None
+    side, by = next(iter(at.items())) if isinstance(at, dict) and len(at) == 1 else ('on', at)
+    by = flat(by)
+    if isinstance(at, str) or side not in SIDES:
+        raise WrongCall(f'at is a word such as "top right", "bottom" or "middle", a place (x0, y0, x1, y1), or {{"under": thing}}, also "above" and "beside"; not {at!r}.')
+    box = box_of(by) if is_mask(by) and by.shape == size else place(by, size, 'at')
+    if box is None:
+        raise WrongCall('at names a thing whose mask is empty.')
+    return {'side': side, 'box': [int(one) for one in box]}, box if side != 'on' else None
+
+
+@told
+def write_on(img, words, keep=None, kind='title', at=None, color=None, was=None, shape=None, look='modern', big=False, size=None):
+    """cg.write_on(img, ["Fresh today", "from seven on"], keep=mug) -> img with words that look set by hand: size, place, color and contrast come from the photo. A list of pairs ["Coffee", "$4"] is a price list.
+    keep: what they may not lie on, a mask, a place or a list of them; [] where img is only ground. What is written next on the result keeps off all that, too.
+    kind: "title", "caption" (one small line), "badge" (shape="round" or "label"), "price" (was="$30" is struck through), "tag" (on a paper tag), "strip" (below the photo; size=(width, height) of all of it).
+    at: "top right" and the like, a place to set them in, or {"under": thing}, also "above" and "beside"; else the calmest free place. look="classic" has serifs; big=True is for a poster.
+    The result has .ok, .why, .box, where the words lie, and .layer, the words alone. In a layered file they are a picture: words that stay text come from cg.text, cg.paragraph and cg.plate.
+    Words on a thing, along its curve and in its light, are printed: cg.print_on."""
+    before, img = getattr(img, 'kept', None), picture(img)
+    height, width = img.shape[:2]
+    lines = [words] if isinstance(words, str) else words
+    if not isinstance(lines, (list, tuple)) or not 0 < len(lines) <= 40:
+        raise WrongCall('words are a text, a list of lines, or a list of pairs such as ["Coffee", "$4"].')
+    lines = [[text_of(part, 'each part of a pair') for part in one] if isinstance(one, (list, tuple)) and len(one) == 2 else text_of(one, 'each line', 2000) for one in lines]
+    if kind not in KINDS or shape not in (None, 'round', 'label') or look not in ('modern', 'classic'):
+        raise WrongCall(f'kind is one of {", ".join(KINDS)}, shape "round" or "label", look "modern" or "classic".')
+    for name, given in (('shape', shape), ('was', was), ('big', big or None), ('size', size)):
+        if given is not None and kind not in ONLY[name]:
+            raise WrongCall(f'{name} goes with {" or ".join(ONLY[name])}, not with {kind}.')
+    at, thing = _near(at, (height, width))
+    if keep is None and before is None and not isinstance(at, dict):
+        raise WrongCall('keep is needed: the mask of what the words may not lie on, as cg.cutout gives it, or [] where img is only ground.')
+    kept = [*(before or []), *([] if keep is None else each_of(keep)), *([thing] if thing else [])]
+    masks = [one for one in kept if is_mask(one)]
+    if len(masks) > MOST_KEPT:
+        raise WrongCall(f'keep has {len(masks)} masks, and {MOST_KEPT} is the most. Join some of them with np.maximum.')
+    if size is not None:
+        try:
+            size = [int(number(one, 200, 12_000, 'each side of size')) for one in size]
+        except TypeError:
+            size = []
+        if len(size) != 2:
+            raise WrongCall('size is (width, height) in pixels.')
+    args = {'at': at, 'big': bool(big), 'boxes': [place(one, (height, width), 'keep') for one in kept if not is_mask(one)], 'color': None if color is None else color_of(color),
+            'kind': kind, 'lines': lines, 'look': look, 'shape': shape, 'size': size, 'was': None if was is None else text_of(was, 'was')}
+    value, blocks = asked('write_on', args, [img, *(packed(one, (height, width), 'keep') for one in masks)])
+    if value['why']:
+        raise WrongCall(value['why'])
+    if value['made'] is None:
+        out = picture_of(blocks[0], value['width'], value['height']).view(Written)
+    else:
+        out = img.copy().view(Written)
+        x, y, wide, high = value['made']
+        out[y:y + high, x:x + wide] = np.frombuffer(blocks[0], np.uint8).reshape(high, wide, 4)
+        x, y, wide, high = value['over']
+        out._over, out.box = (picture_of(blocks[1], wide, high), (x, y)), (x, y, x + wide, y + high)
+        out.kept = [*kept, out.box]
+    out.ok, out.why = not value['misfits'], ' '.join(f'{one}.' for one in value['misfits']).replace("{as: 'strip'}", 'kind="strip"')
+    if out.why:
+        print(f'cg.write_on: {out.why}')
+    return out
