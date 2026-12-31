@@ -5,7 +5,7 @@
  *   npx vite-node desktop/scripts/askHarness/runRoad.ts -- --jobs <folder> --out <folder> [--only J01,J02] [--programs <folder of ID.js>] [--cases <cases.json>] [--asker <file.mjs>] [--painter <file.mjs>] [--cap 1] [--picture-cap 0] [--minutes 8] [--writer app] [--shell <folder of a desktop.json>] [--no-sam]
  *
  * `--as-app` (with `--desk`): only what is hard by kind, or did not end well down the road (whoGoes.ts), goes to the desk.
- * `--advise small|large|lead` (with `--desk`): that model is asked for the way when the first one is stuck (askDesk/advice.ts); `--advise-tool`: the first one may ask by itself, too. `--take-over large|lead`: that model goes on in its place at the same sign. `lead` only over the signed-in command.
+ * `--advise small|large|lead` (with `--desk`): that model is asked for the way when the first one is stuck (askDesk/advice.ts); `--advise-tool`: the first one may ask by itself, too. `--take-over large|lead`: that model goes on in its place at the same sign, `lead` from a page of what stands (`isBriefed`), `large` in the conversation. `lead` only over the signed-in command.
  * `--once` (with `--desk words:large --asker command`): the job holds a whole set, and one program is worked out for all of it (askSet/onceForAll.ts).
  * `--desk <talker.mjs>[:large]`: the free way instead (askDesk/takeDesk.ts), the model leading one conversation with tools; `--desk-usd` is the most of it, `--effort` how long it thinks. `--desk command:<model>`: the signed-in `claude` leads, for no API money.
  * Every program is written by the model of the app, and looked at when the app looks (writerGears.ts). `--writer turns` lets the small model
@@ -196,7 +196,7 @@ await Promise.all(list.map(async (id) => {
       const byHand = eyeByCommand(join(desk, 'views'), signal, 'lead', args.effort), leads = talkInWords(askClaude({ asker: null, env, desk: join(out, 'asked'), effort: args.effort, purse }));
       const whole: Talk = Object.assign(async (one: Parameters<Talk>[0], stop: AbortSignal) => { const start = Date.now(), got = await (one.model === 'lead' ? leads : own)(one, stop); if (one.model === 'lead') note(`the lead model: ${((Date.now() - start) / 1000).toFixed(1)} s, $${got.usd.toFixed(4)} by the command`); return got; }, own.mostShown === undefined ? {} : { mostShown: own.mostShown });
       return {
-        talk: whole, ...(args['take-over'] ? { stronger: args['take-over'] as 'large' | 'lead', isEarly: true } : {}),
+        talk: whole, ...(args['take-over'] ? { stronger: args['take-over'] as 'large' | 'lead', isEarly: true, isBriefed: args['take-over'] !== 'large' } : {}),
         ...(args.advise ? { advisor: { isAsked: args['advise-tool'], ask: async (advicePage, said) => {
           if (args.advise === 'lead') return byHand(advicePage, said);
           const { blocks, usd } = await own({ page: advicePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: args.advise as 'large' | 'small' }, signal);

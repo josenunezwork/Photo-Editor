@@ -51,8 +51,10 @@ export interface DeskTask extends DeskJob {
   readonly waited?: () => number;
   /** Who goes on at the same desk once the first one is stuck: the same faults came back twice, or it gave up. */
   readonly stronger?: DeskModel;
-  /** `stronger` goes on at the first sign (trail.ts) and not only later, and from what stands and what was tried (standing.ts) in place of the whole conversation. */
+  /** `stronger` goes on at the first sign (trail.ts), when an advisor would be asked, and not only later. */
   readonly isEarly?: boolean;
+  /** `stronger` begins from what stands and what was tried (standing.ts), not from the whole conversation. Good for Opus over the signed-in command; Sonnet looked longer and cost more that way. */
+  readonly isBriefed?: boolean;
   /** Somebody larger who only says the way when whoever leads is stuck (advice.ts). While it may still be asked, `stronger` waits. */
   readonly advisor?: Advisor;
 }
@@ -361,7 +363,7 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
   for (let count = 0; count < (task.limits.steps ?? MOST_TURNS); count += 1) {
     signal.throwIfAborted();
     const isHelped = stronger !== undefined && (desk.isStuck() || (task.isEarly === true && desk.trail.sign() !== null)) && !mayAdvise(), who = isHelped ? stronger! : model;
-    if (isHelped && who !== asked && task.isEarly) { whole = turns; turns = [{ by: 'desk', replies: [], said: takenOver({ ...desk.standing(), sign: desk.trail.sign() ?? 'late' }) }]; }
+    if (isHelped && who !== asked && task.isBriefed) { whole = turns; turns = [{ by: 'desk', replies: [], said: takenOver({ ...desk.standing(), sign: desk.trail.sign() ?? 'late' }) }]; }
     turns = withoutOld(turns, who !== asked);
     asked = who;
     let answer;

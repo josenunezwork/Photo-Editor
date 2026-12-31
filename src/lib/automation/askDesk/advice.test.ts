@@ -83,7 +83,7 @@ describe('advice at the desk', () => {
 describe('taking over early', () => {
   const stop = call('run', { program: 'nothing here' });
   it('goes on from what stands and what was tried, not from the whole conversation, and stays', async () => {
-    const { by, heard, task } = atWork([make, hand, make, hand, make, hand], [RIM, RIM], { stronger: 'large', isEarly: true }), end = await takeDesk(task);
+    const { by, heard, task } = atWork([make, hand, make, hand, make, hand], [RIM, RIM], { stronger: 'large', isEarly: true, isBriefed: true }), end = await takeDesk(task);
     expect(by).toEqual(['small', 'small', 'small', 'small', 'large', 'large']);
     expect(heard[4]).toHaveLength(1);
     const said = heardIn(heard[4]![0]);
@@ -91,13 +91,18 @@ describe('taking over early', () => {
     expect([heard[5]!.length, heardIn(heard[5]![0]) === said, end.outcome.answer?.did]).toEqual([3, true, 'done']);
   });
   it('leaves the first one its own conversation when nobody larger can be had', async () => {
-    const one = atWork([make, hand, make, hand, make, hand], [RIM, RIM], { stronger: 'large', isEarly: true });
+    const one = atWork([make, hand, make, hand, make, hand], [RIM, RIM], { stronger: 'large', isEarly: true, isBriefed: true });
     const end = await takeDesk({ ...one.task, talk: (ask, signal) => (ask.model === 'large' ? Promise.reject(new NoAnswer('Nobody there.')) : one.task.talk(ask, signal)) });
     expect(one.by).toEqual(Array.from({ length: 6 }, () => 'small'));
     expect([one.heard[4]!.length, end.outcome.answer?.did]).toEqual([9, 'done']);
   });
+  it('goes on in the same conversation unless it is briefed', async () => {
+    const { by, heard, task } = atWork([make, hand, make, hand, make, hand], [RIM, RIM], { stronger: 'large', isEarly: true });
+    await takeDesk(task);
+    expect([by[4], heard[4]!.length]).toEqual(['large', 9]);
+  });
   it('comes at one way that stops twice, before anything was handed in', async () => {
-    const run: DeskTask['run'] = () => Promise.reject(new ProgramBoxError('program', 'Error: no edge there', 1)), { by, heard, task } = atWork([stop, stop, stop], [], { stronger: 'large', isEarly: true, run, limits: { usd: 1, ms: 60_000, steps: 3 } });
+    const run: DeskTask['run'] = () => Promise.reject(new ProgramBoxError('program', 'Error: no edge there', 1)), { by, heard, task } = atWork([stop, stop, stop], [], { stronger: 'large', isEarly: true, isBriefed: true, run, limits: { usd: 1, ms: 60_000, steps: 3 } });
     await takeDesk(task);
     expect(by).toEqual(['small', 'small', 'large']);
     expect(heardIn(heard[2]![0])).toMatch(/Nothing stands yet[^]*1\. `nothing here` → stopped: [^]*2\. [^]*The same way failed twice/u);
@@ -114,6 +119,7 @@ describe('the signs', () => {
     expect(signOf((one) => { one.back([at(0)], true); })).toBe('worse');
     expect(signOf((one) => { one.ran('a', 'It stopped in line 3: Error: no edge at [1, 2, 3, 4]', true); one.ran('b', 'It stopped in line 9: Error: no edge at [5, 6, 7, 8]', true); })).toBe('same way');
     expect(signOf((one) => { one.ran('a', 'It stopped in line 3: Error: no edge', true); one.ran('b', 'It stopped in line 3: Error: x is not defined', true); })).toBeNull();
+    for (const slip of ['TypeError: found[2].join(...).fillHoles is not a function', "Error: This is no picture, but a mask: mask.cut('the jar') makes a thing of it."]) expect(signOf((one) => { for (let n = 0; n < 3; n += 1) one.ran('a', `It stopped in line 3: ${slip}`, true); })).toBeNull();
     expect(signOf((one) => { one.gaveUp('No.'); one.helped(); })).toBeNull();
   });
 });

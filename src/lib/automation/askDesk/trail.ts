@@ -4,7 +4,7 @@
  */
 import type { Doubt } from '@/lib/automation/askLook/look';
 
-/** `again`: two looks found a fault at the same place, or the same wish undone. `same way`: one command stopped twice for one reason. `worse`: a mend was held against the state before, and that one stays. `gave up`: it wanted to end with nothing. */
+/** `again`: two looks found a fault at the same place, or the same wish undone. `same way`: this photo refused one command twice for one reason. `worse`: a mend was held against the state before, and that one stays. `gave up`: it wanted to end with nothing. */
 export type Sign = 'again' | 'gave up' | 'same way' | 'worse';
 export interface Tried { readonly way: string; readonly why: string }
 
@@ -12,6 +12,8 @@ const MOST_WAY = 420, MOST_WHY = 420, MOST_LINES = 8;
 const short = (text: string, most: number): string => { const plain = text.replace(/\s+/gu, ' ').trim(); return plain.length <= most ? plain : `${plain.slice(0, most)} …`; };
 /** A program without its remarks, and the reason of a stop without its places and numbers: the same one, whatever it was tried on. */
 const wayOf = (program: string): string => short(program.replace(/^\s*\/\/.*$/gmu, ''), MOST_WAY), reasonOf = (words: string): string => (words.split('\n')[0] ?? '').replace(/^It stopped(?: in line \d+)?: /u, '').replace(/“[^”]*”|\[[^\]]*\]|[\d.,]+/gu, '#').slice(0, 90);
+/** A slip of the pen, not a trouble with the photo: the next program nearly always has it right (counted over 27 saved runs). */
+const SLIP = /^(?:It stopped(?: in line \d+)?: )?(?:(?:Reference|Syntax|Type)Error: |Error: (?:This is no |`keep` and `clear` take ))/u;
 const isSame = (one: Doubt, other: Doubt): boolean => (one.isMissed === true && other.isMissed === true) || (one.place !== null && other.place !== null && one.place.box.left < other.place.box.right && other.place.box.left < one.place.box.right && one.place.box.top < other.place.box.bottom && other.place.box.top < one.place.box.bottom);
 
 export class Trail {
@@ -28,7 +30,7 @@ export class Trail {
     const reason = reasonOf(words), count = (this.stops.get(reason) ?? 0) + 1;
     this.stops.set(reason, count);
     this.all.push({ way: this.last, why: `stopped: ${short(words.split('\n')[0] ?? '', MOST_WHY)}` });
-    if (count > 1) this.seen ??= 'same way';
+    if (count > 1 && !SLIP.test(words)) this.seen ??= 'same way';
   }
   /** Handed in and sent back, for what was seen in it. */
   back(doubts: readonly Doubt[], isWorse: boolean): void {
