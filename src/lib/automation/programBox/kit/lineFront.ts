@@ -44,13 +44,14 @@ export interface PrintHow<L> { readonly on: 'flat' | 'cloth' | 'round'; readonly
  */
 export interface Line<L> extends PromiseLike<Given<L>> {
   // Where
-  find(what: string, place: Place): L;
+  /** A box: cut out by the model, whole. An outline: taken as it is, its rim laid on the edge near by. A list: one thing in several pieces. */
+  find(what: string, place: Place | readonly Place[]): L;
   find(what: Named<L>): L;
   part(color: string, place?: Place): L;
-  only(place: Where<L> | Share, how?: { /** Pixels over which it fades out. */ readonly soft?: number }): L;
-  join(other: Where<L>): L;
+  only(place: Where<L> | readonly Where<L>[] | Share, how?: { /** Pixels over which it fades out. */ readonly soft?: number }): L;
+  join(other: Where<L> | readonly Where<L>[]): L;
   /** On its own: all but that. */
-  without(other: Where<L>): L;
+  without(other: Where<L> | readonly Where<L>[]): L;
   grow(px: number): L;
   shrink(px: number): L;
   rim(px?: number): L;

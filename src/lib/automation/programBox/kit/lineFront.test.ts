@@ -47,6 +47,13 @@ it.each([['a box', '[60, 60, 140, 180]'], ['an outline', '[[60, 60], [140, 60], 
   expect(at(dark!, 100, 120)).toEqual([40, 70, 170]);
 });
 
+it('a list of places is one place, and a ring is an outline without its inner one', async () => {
+  const isDark = (one: Made[number], x: number, y: number): boolean => at(one, x, y)[0]! < 170, [two] = await made('photo.only([[10, 10, 30, 30], {cx: 290, cy: 20, r: 12}]).light(-0.9)');
+  expect([isDark(two!, 20, 20), isDark(two!, 290, 20), isDark(two!, 150, 20)]).toEqual([true, true, false]);
+  const [ring] = await made("photo.find('the ring', [[60, 60], [140, 60], [140, 180], [60, 180]]).without([85, 85, 115, 155]).color('#2f8b46')"), [both] = await made("photo.find('both things', [[[60, 60], [140, 60], [140, 180], [60, 180]], [[180, 60], [260, 60], [260, 180], [180, 180]]]).ground('#ffffff', {shadow: false})");
+  expect([isGreen(at(ring!, 72, 120)), isBlue(at(ring!, 100, 120)), at(both!, 220, 120), at(both!, 160, 120)]).toEqual([true, true, [170, 50, 40], [255, 255, 255]]);
+});
+
 it('a find is taken by a number everywhere, and what is named to stay stays', async () => {
   const [one] = await made('photo.only([0, 0, 320, 240]).away(1, {keep: 2})');
   expect([isBlue(at(one!, 100, 120)), at(one!, 220, 120)]).toEqual([false, [170, 50, 40]]);
