@@ -12,6 +12,7 @@ import { readPhotoSharpness } from '@/lib/photoBlurReading';
 import { chooseParts, SMALL_EDGE } from '@/lib/pixelOps/photoSoftnessSquares';
 
 import { everydayName } from './pixelColors';
+import { SEEING } from './pixelSeeing';
 
 /** What code of a program's own makes: four numbers for each pixel of a picture, or one for each of a mask (grids.ts). */
 export interface GridGiven { readonly width: number; readonly height: number; readonly data: ArrayLike<number> }
@@ -291,9 +292,15 @@ function sharpness(picture: PictureGiven, mask?: unknown): number {
   return readPhotoSharpness(parts) ?? readPhotoSharpness(Array.from({ length: Math.max(FEW_TIMES, Math.min(ASKED, Math.floor(MOST_READ / pixels))) }, () => parts).flat()) ?? 0;
 }
 
+/** So near, in degrees, a line agrees with the angle of all edges together. */
+const AGREES = 1;
 /** The degrees clockwise by which the long straight lines of a picture lean from level or upright, and 0 where it has none: turned by the opposite, it stands straight; a whole photo is read up to a lean of about 10 degrees, a thing that was cut out square up to 45. */
 function tilt(picture: PictureGiven): number {
-  return -levelAngle(checkedPicture(picture as Picture), 0) || 0;
+  const photo = checkedPicture(picture as Picture), { data, height, width } = photo, angle = -levelAngle(photo, 0) || 0;
+  // The kit always names the angle at which edges come together best, and those of a shoe do so somewhere too: in a whole photo one long line, or the middle of two that lean apart, has to say the same.
+  if (!angle || [0, width - 1, (height - 1) * width, height * width - 1].some((p) => data[p * 4 + 3] !== 255)) return angle;
+  const leans = SEEING.lines(photo).map((line) => line.angle - Math.round(line.angle / 90) * 90);
+  return leans.some((one, n) => leans.some((other, m) => m >= n && Math.abs((one + other) / 2 - angle) <= AGREES)) ? angle : 0;
 }
 
 /** Of the shorter side: so wide is the frame along the edges when no width is given. */

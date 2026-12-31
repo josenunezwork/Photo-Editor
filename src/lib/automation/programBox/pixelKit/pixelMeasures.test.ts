@@ -172,6 +172,9 @@ describe('how crisp and how level a picture is', () => {
   });
 
   /** Three dark lines with soft edges on a light ground, leaning by so many degrees clockwise. */
+  it('tilt is 0 for a round thing, whose edges lean every way', () => {
+    expect(tilt(drawn(200, 160, (x, y) => (Math.hypot((x - 90) / 1.3, y - 84) < 50 ? [180, 90, 60] : [200, 205, 210])))).toBe(0);
+  });
   const leaning = (degrees: number): Picture => {
     const cos = Math.cos(degrees * Math.PI / 180), sin = Math.sin(degrees * Math.PI / 180), ink = (off: number, half: number): number => Math.min(1, Math.max(0, half + 0.5 - Math.abs(off)));
     return drawn(320, 240, (x, y) => { const off = (y - 120) * cos - (x - 160) * sin; return gray(235 - 205 * Math.max(ink(off, 4), ink(off - 60, 3), ink(off + 70, 3))); });
