@@ -13,6 +13,7 @@ import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskTools, type Place } from '../pydesk/deskToolsPort';
 import { lettersInBox } from './pyDeskLetters';
 import { moreTools } from './pyDeskToolsMore';
+import { deskToolsName } from './pyDeskToolsName';
 
 /** What SAM sees at most, and half of a mask. */
 const SEES = 1008, HALF = 128;
@@ -31,7 +32,7 @@ export function deskTools(masks: string, sam: SamFinder | null = null): DeskTool
   };
   const inPhoto = ({ bottom, left, right, top }: Box, { height, width }: Pixels): Box => ({ left: Math.floor(left * width), top: Math.floor(top * height), right: Math.ceil(right * width), bottom: Math.ceil(bottom * height) });
   return {
-    name: sam ? 'cut-out tools 1, SAM 3.1' : 'cut-out tools 1',
+    name: [deskToolsName(), ...(sam ? ['SAM 3.1'] : [])].join(', '),
     more: moreTools(letters),
     close: () => { mac.close(); letters.close(); },
     find: async (photo, { words }, signal) => {

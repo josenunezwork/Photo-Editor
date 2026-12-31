@@ -16,16 +16,11 @@ import { chainPainter, type SendPicture } from '../../../scripts/generalImageWor
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
 import type { Purse } from './purse';
 
+export { takeSecrets } from './takeSecrets';
+
 /** What one question may cost at most; its price stands in askWay.ts. */
 const MODELS = { small: { name: 'claude-haiku-5-5', most: 0.01 }, large: { name: 'claude-sonnet-5-6', most: 0.15 }, /** Only over the signed-in command, never for API money. */ lead: { name: 'claude-opus-5-6', most: 0 } } as const;
 interface Usage { readonly input_tokens: number; readonly output_tokens: number; readonly cache_read_input_tokens?: number; readonly cache_creation_input_tokens?: number }
-
-/** Everything secret leaves the environment at once and goes only to the one command that asks; what is started later (the program box, Python) cannot see it. */
-export function takeSecrets(): NodeJS.ProcessEnv {
-  const all = { ...process.env };
-  for (const name of Object.keys(process.env)) if (/KEY|TOKEN|SECRET/u.test(name)) Reflect.deleteProperty(process.env, name);
-  return all;
-}
 
 async function jpeg({ data, height, width }: Pixels, path: string): Promise<string> {
   await saveHandImage(path, width, height, data, { quality: 90 });
