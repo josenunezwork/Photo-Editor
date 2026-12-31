@@ -1,4 +1,4 @@
-// This strict companion config checks scripts, tests, and their root runner configs; `/src/*` mirrors Vite root-URL imports executed in the browser, `allowImportingTsExtensions` accepts those browser import URLs, ES2022 supplies `Object.hasOwn`, and the ambient includes provide File System Access and Vite types when scripts import browser modules.
+// This strict companion config checks scripts, tests, and their root runner configs; `/src/*` mirrors Vite root-URL imports executed in the browser, `allowImportingTsExtensions` accepts those browser import URLs, ES2023 is what the desktop scripts use (`findLast`, `with`), the two excluded files load Electron, which a plain install lacks, so `desktop/tsconfig.json` checks them, and the ambient includes provide File System Access and Vite types when scripts import browser modules.
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
@@ -6,7 +6,7 @@
     "incremental": true,
     "tsBuildInfoFile": "node_modules/.cache/tsc-scripts/tsconfig.scripts.tsbuildinfo",
     "allowImportingTsExtensions": true,
-    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "lib": ["DOM", "DOM.Iterable", "ES2023"],
     "types": ["vite/client", "node"],
     "paths": { "@/*": ["./src/*"], "/src/*": ["./src/*"] }
   },
@@ -14,6 +14,7 @@
     "scripts",
     "tests",
     "experiments",
+    "desktop/scripts",
     "vite.config.ts",
     "vitest.config.ts",
     "vitest.*.config.ts",
@@ -22,7 +23,7 @@
     "src/types",
     "src/vite-env.d.ts"
   ],
-  "exclude": ["node_modules", "dist", "dist-agentic", "tests/fixtures/photos"],
+  "exclude": ["node_modules", "dist", "dist-agentic", "tests/fixtures/photos", "desktop/scripts/askHarness/boxInElectron.ts", "desktop/scripts/codeBoxAttacks/main.ts"],
   "references": [
     { "path": "./tsconfig.app.json" }
   ]

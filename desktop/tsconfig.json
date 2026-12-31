@@ -1,7 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2023", "DOM"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,
@@ -13,5 +13,5 @@
     "types": ["node"],
     "paths": { "@/*": ["../src/*"] }
   },
-  "include": ["src/**/*.ts", "../src/lib/platform/host/desktopBridgeContract.ts", "../src/vite-env.d.ts", "../src/types/*.d.ts"]
+  "include": ["src/**/*.ts", "scripts/askHarness/boxInElectron.ts", "scripts/codeBoxAttacks/main.ts", "../src/lib/platform/host/desktopBridgeContract.ts", "../src/vite-env.d.ts", "../src/types/*.d.ts"]
 }
