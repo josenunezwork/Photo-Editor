@@ -106,3 +106,14 @@ it('takes a box that was given by its four corners for a box, of what goes and o
   if (!one.ok || !other.ok) throw new Error('not cleared');
   expect(Buffer.from(other.made.data).equals(Buffer.from(one.made.data))).toBe(true);
 });
+
+it('fills the wall from the wall and the floor from the floor, where a thing stands before both', async () => {
+  // The filling is the mean of all it is given: with both grounds at once it would be a color of neither.
+  const W = 420, H = 340, WALL = [205, 200, 190], FLOOR = [120, 80, 50], data = new Uint8ClampedArray(W * H * 4);
+  for (let p = 0; p < W * H; p += 1) { const x = p % W, y = Math.floor(p / W), grain = (x * 7 + y * 13) % 5; data.set([...(x >= 150 && x < 270 && y >= 100 && y < 240 ? THING : (y < 170 ? WALL : FLOOR).map((one) => one + grain)), 255], p * 4); }
+  const mean: typeof fill = (part, roles) => { const sums = [0, 0, 0], out = part.data.slice(); let n = 0; roles.forEach((role, p) => { if (role === FILL_KNOWN) { n += 1; for (let c = 0; c < 3; c += 1) sums[c]! += part.data[p * 4 + c]!; } }); roles.forEach((role, p) => { if (role === FILL_HOLE) out.set([...sums.map((sum) => sum / n), 255], p * 4); }); return Promise.resolve(out); };
+  const done = await clear({ photo: { width: W, height: H, data }, places: [[146, 96, 274, 244]] }, { fill: mean, cutout: sees((r, b) => b > r) });
+  if (!done.ok) throw new Error(done.say);
+  const off = (x: number, y: number, ground: readonly number[]): number => Math.max(...ground.map((one, c) => Math.abs(done.made.data[(y * W + x) * 4 + c]! - one - 2)));
+  expect(Math.max(off(210, 120, WALL), off(170, 155, WALL), off(210, 190, FLOOR), off(250, 225, FLOOR))).toBeLessThan(10);
+});
