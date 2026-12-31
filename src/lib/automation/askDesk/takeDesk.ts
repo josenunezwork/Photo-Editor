@@ -11,13 +11,14 @@ import type { ProgramBoxAnswer, ProgramBoxOutcome, ProgramBoxResult } from '@/li
 import { resultName } from '@/lib/automation/programBox/fileNames';
 import { isRecord } from '@/lib/guards';
 
-import { adviceAsk, adviceSaid, ADVICE_PAGE, ADVISE_TOOL, MOST_ADVICE, readAdvice, type Advisor, type Standing } from './advice';
+import { adviceAsk, adviceSaid, ADVICE_PAGE, ADVISE_TOOL, MOST_ADVICE, readAdvice, type Advisor } from './advice';
 import { Desk, type DeskJob, type DeskReply, type Shown } from './desk';
 import { EYE_PAGE, eyeAsk } from './freshEye';
 import { faultsIn } from './handOver';
 import { isOver } from './isOver';
 import { isLaterBetter, type LaterBetter } from './better';
 import { placeOf, ruled, VIEW_EDGE } from './ruled';
+import { takenOver, type Standing } from './standing';
 import { bestOf, isClose, weightOf, type Tried, type Weighed } from './tries';
 import { WayBack } from './wayBack';
 import { callsIn, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
@@ -50,7 +51,7 @@ export interface DeskTask extends DeskJob {
   readonly waited?: () => number;
   /** Who goes on at the same desk once the first one is stuck: the same faults came back twice, or it gave up. */
   readonly stronger?: DeskModel;
-  /** `stronger` goes on at the first sign (trail.ts), when an advisor would be asked, and not only later. */
+  /** `stronger` goes on at the first sign (trail.ts) and not only later, and from what stands and what was tried (standing.ts) in place of the whole conversation. */
   readonly isEarly?: boolean;
   /** Somebody larger who only says the way when whoever leads is stuck (advice.ts). While it may still be asked, `stronger` waits. */
   readonly advisor?: Advisor;
@@ -313,7 +314,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       const doubts = best ? [...best.looks.flatMap((one) => one.doubts ?? []), ...best.told.map((why) => ({ place: null, why }))] : [], isIt = (one: Pixels): boolean => one.width === pixels!.width && one.data.length === pixels!.data.length && one.data.every((value, at) => value === pixels!.data[at]);
       const name = pixels ? [...desk.pictures].find(([, one]) => isIt(one.pixels))?.[0] ?? GOOD : GOOD;
       if (pixels && !desk.pictures.has(name)) desk.lay(name, pixels);
-      return { first: begins, kept: desk.list(), tried: trail.lines(), state: pixels ? { name, shown: { pixels: ruled(pixels, placeOf(null, pixels), VIEW_EDGE), shows: 'the whole' }, doubts } : null };
+      return { first: begins, kept: desk.list(), tried: trail.lines(), state: pixels ? { name, shown: { pixels: ruled(pixels, placeOf(null, pixels), VIEW_EDGE), shows: 'the whole' }, doubts, ...(best ? {} : { isTried: true as const }) } : null };
     },
     call: async (call) => { const reply = await doCall(call); if (!('outcome' in reply)) onTurn?.(`  ${call.name}: ${reply.words.replace(/\s+/gu, ' ').slice(0, 500)}`); return reply; },
     note: () => {
@@ -347,7 +348,7 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
   const { advisor, model, onTurn, page, signal, talk } = task;
   const freshEye: DeskTask['freshEye'] = async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: textIn(blocks), usd }; };
   const desk = await atDesk({ freshEye, ...task, mostShown: task.mostShown ?? talk.mostShown });
-  let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0, failed = 0, wasHeard = false, asked = model, advices = 0, { stronger } = task;
+  let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0, failed = 0, wasHeard = false, asked = model, advices = 0, { stronger } = task, /** What the first one had before somebody else took over from it. */ whole: readonly Turn[] | null = null;
   const tools = [...DESK_TOOLS, ...(advisor?.isAsked ? [ADVISE_TOOL] : []), ...(task.beside?.tools ?? [])], mayAdvise = (): boolean => advisor !== undefined && advices < MOST_ADVICE && !desk.isLast();
   /** What the larger one says, for whoever goes on; nothing when it cannot be had, for the work goes on without it. */
   const advice = async (sign: Standing['sign'], question = ''): Promise<string> => {
@@ -360,6 +361,7 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
   for (let count = 0; count < (task.limits.steps ?? MOST_TURNS); count += 1) {
     signal.throwIfAborted();
     const isHelped = stronger !== undefined && (desk.isStuck() || (task.isEarly === true && desk.trail.sign() !== null)) && !mayAdvise(), who = isHelped ? stronger! : model;
+    if (isHelped && who !== asked && task.isEarly) { whole = turns; turns = [{ by: 'desk', replies: [], said: takenOver({ ...desk.standing(), sign: desk.trail.sign() ?? 'late' }) }]; }
     turns = withoutOld(turns, who !== asked);
     asked = who;
     let answer;
@@ -370,12 +372,13 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
       onTurn?.(`no answer ($${usd.toFixed(4)}): ${error instanceof Error ? error.message : String(error)}`);
       if (isPassing(error) && failed < 1 && !desk.isLast()) { failed += 1; await pause(error instanceof NotSent ? error.afterMs : BEAT, signal); continue; }
       // The stronger one cannot be had: the first one goes on.
-      if (isHelped) { stronger = undefined; failed = 0; continue; }
+      if (isHelped) { stronger = undefined; failed = 0; if (whole) { turns = whole; whole = null; } continue; }
       const best = desk.best();
       if (!best) throw error;
       return best;
     }
     failed = 0;
+    whole = null;
     const { turn, usd } = desk.pay(answer.usd), calls = callsIn(answer.blocks);
     onTurn?.(`turn ${turn.toString()}${isHelped ? ` by ${stronger!}` : ''} ($${usd.toFixed(4)}): ${lineOf(answer.blocks)}`);
     if (!calls.length) {

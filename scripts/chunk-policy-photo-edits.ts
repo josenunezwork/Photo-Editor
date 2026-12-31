@@ -749,6 +749,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askDesk/takeDesk.ts',
     'src/lib/automation/askDesk/talk.ts',
     'src/lib/automation/askDesk/talkInWords.ts',
+    'src/lib/automation/askDesk/standing.ts',
     'src/lib/automation/askDesk/trail.ts',
     'src/lib/automation/askDesk/tries.ts',
     'src/lib/automation/askDesk/wayBack.ts',

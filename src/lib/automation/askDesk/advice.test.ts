@@ -4,6 +4,7 @@ import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import type { Doubt } from '@/lib/automation/askLook/look';
 import { newMemory } from '@/lib/automation/askRoad/passes';
 import { outName } from '@/lib/automation/programBox/keptNames';
+import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 
 import { ADVICE_PAGE, readAdvice, type Advisor } from './advice';
 import { takeDesk, type DeskTask } from './takeDesk';
@@ -76,6 +77,30 @@ describe('advice at the desk', () => {
     expect(tools[0]).toContain('advise');
     expect(textOf(asked[0]!.said)).toContain('Their question: Which rim is it?');
     expect(heardIn(heard[2]!.at(-1))).toContain('CHECK: the left side.');
+  });
+});
+
+describe('taking over early', () => {
+  const stop = call('run', { program: 'nothing here' });
+  it('goes on from what stands and what was tried, not from the whole conversation, and stays', async () => {
+    const { by, heard, task } = atWork([make, hand, make, hand, make, hand], [RIM, RIM], { stronger: 'large', isEarly: true }), end = await takeDesk(task);
+    expect(by).toEqual(['small', 'small', 'small', 'small', 'large', 'large']);
+    expect(heard[4]).toHaveLength(1);
+    const said = heardIn(heard[4]![0]);
+    expect(said).toMatch(/The owner's words: Make it darker[^]*The state that stands, kept as `result`[^]*A doubtful place[^]*What was tried, in turn:\n1\. [^]*→ sent back: A rim[^]*Kept on the desk: result[^]*Two looks found a fault at the same place\. You go on in their place/u);
+    expect([heard[5]!.length, heardIn(heard[5]![0]) === said, end.outcome.answer?.did]).toEqual([3, true, 'done']);
+  });
+  it('leaves the first one its own conversation when nobody larger can be had', async () => {
+    const one = atWork([make, hand, make, hand, make, hand], [RIM, RIM], { stronger: 'large', isEarly: true });
+    const end = await takeDesk({ ...one.task, talk: (ask, signal) => (ask.model === 'large' ? Promise.reject(new NoAnswer('Nobody there.')) : one.task.talk(ask, signal)) });
+    expect(one.by).toEqual(Array.from({ length: 6 }, () => 'small'));
+    expect([one.heard[4]!.length, end.outcome.answer?.did]).toEqual([9, 'done']);
+  });
+  it('comes at one way that stops twice, before anything was handed in', async () => {
+    const run: DeskTask['run'] = () => Promise.reject(new ProgramBoxError('program', 'Error: no edge there', 1)), { by, heard, task } = atWork([stop, stop, stop], [], { stronger: 'large', isEarly: true, run, limits: { usd: 1, ms: 60_000, steps: 3 } });
+    await takeDesk(task);
+    expect(by).toEqual(['small', 'small', 'large']);
+    expect(heardIn(heard[2]![0])).toMatch(/Nothing stands yet[^]*1\. `nothing here` → stopped: [^]*2\. [^]*The same way failed twice/u);
   });
 });
 
