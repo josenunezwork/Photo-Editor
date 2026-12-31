@@ -1,0 +1,158 @@
+/**
+ * The shelf of one request: what its programs keep for each other (kit/keep.ts, kit/lineKept.ts), and what whoever runs them lays beside it.
+ * Pictures, values and the states of lines lie here under names. The box reads them as files that no given file is called like, and what a
+ * program keeps is taken in as it leaves the box, so it is no result a person gets.
+ */
+import type { Pixels } from '@/lib/automation/askChain/types';
+import { isRecord } from '@/lib/guards';
+import { dimensionText } from '@/lib/shell/copyFormat';
+
+import { isKeptName, KEPT, KEPT_LIST, lineKeyIn, nameOfOut, type KeptFacts, type KeptSaid } from './keptNames';
+import type { ProgramBoxGiven, ProgramBoxPlace, ProgramBoxResult } from './programBox';
+
+export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean; /** What it holds in memory, where that is not all its pixels. */ readonly held?: () => number }
+/** What the lines of one program left for the next, as whoever holds them lends them to a shelf (askDesk/linesLeft.ts). */
+export interface LineStates { readonly names: readonly string[]; take(result: ProgramBoxResult): boolean; read(name: string): Uint8Array | null; clear(): void }
+/** What the box may read of a shelf besides the given files, and who hears of each result as it leaves the box. `onResult` says true of what is called like a kept thing: that is no result a person gets. */
+export interface ShelfFiles { readonly names: readonly string[]; readonly read: (name: string) => ProgramBoxGiven | null; readonly onResult: (result: ProgramBoxResult) => boolean }
+/** A kept cut-out as the photo tools take a thing (askRoad/contract.ts). */
+export interface KeptThing { readonly box: ProgramBoxPlace; readonly pixels: Pixels; readonly foot: number; readonly cutOff: readonly ('left' | 'top' | 'right' | 'bottom')[]; readonly exact: false }
+type Outside = Exclude<ProgramBoxResult, { kind: 'layer' | 'move' | 'picture' }>;
+interface Size { readonly width: number; readonly height: number }
+
+const MOST_HELD = 1_500_000_000;
+const plain = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?|json)$/iu, '');
+const isFound = (name: string): boolean => /^found\d+$/u.test(name), isResult = (name: string): boolean => /^result/iu.test(name);
+const isPlace = (facts: unknown): facts is KeptFacts => isRecord(facts) && typeof facts.left === 'number' && typeof facts.top === 'number';
+/** What stands beside a kept thing, as its program wrote it. A program may write anything there: null for what is none. */
+function saidIn(bytes: Uint8Array): KeptSaid | null {
+  let said: unknown;
+  try { said = JSON.parse(new TextDecoder().decode(bytes)); } catch { return null; }
+  return isRecord(said) && (said.is === 'gone' || said.is === 'value' || (said.is === 'picture' && isPlace(said.facts))) ? said as KeptSaid : null;
+}
+
+/** An answer of a photo tool that is neither made nor refused: it stands in for what is not there yet (askRoad/passes.ts), and what a program keeps from then on may hold it. */
+export const isStandInAnswer = ({ header }: { readonly header: Readonly<Record<string, unknown>> }): boolean => typeof header.refused !== 'string' && typeof header.step !== 'string';
+/** What a person gets of what a program made: nothing that it kept, and nothing else that is called like it. */
+export const withoutKeptNames = <T extends { readonly name: string }>(results: readonly T[]): T[] => results.filter(({ name }) => !isKeptName(name));
+/** Before each program: a kept name may hold another picture by now, so whoever remembers pictures by the names of their files (askRoad/passes.ts) forgets these. */
+export const forgetKeptNames = (byName: Map<string, unknown>): void => { for (const name of [...byName.keys()]) if (isKeptName(name)) byName.delete(name); };
+
+export class KeptShelf {
+  /** By name, the last one kept under it; the oldest first. */
+  readonly pictures = new Map<string, KeptPicture>();
+  readonly values = new Map<string, unknown>();
+  /** Photoshop files, lists and the like, as a program saved them: only where its results are handed to `take`, and not to a person. */
+  readonly others = new Map<string, Outside>();
+  /** `most`: so many bytes of pictures may be held before the oldest go. */
+  constructor(readonly lines: LineStates, before?: { readonly pictures: ReadonlyMap<string, KeptPicture>; readonly values: ReadonlyMap<string, unknown> }, private readonly most = MOST_HELD) {
+    for (const [name, one] of before?.pictures ?? []) this.pictures.set(name, one);
+    for (const [name, value] of before?.values ?? []) this.values.set(name, value);
+  }
+
+  /** For one run of a program. `hears`: of each result as it leaves the box, but for the states of lines, which are taken in at once. */
+  files(hears: (result: ProgramBoxResult) => void): ShelfFiles {
+    const said = new Map<string, KeptSaid>([...[...this.values].map(([name, value]) => [name, { is: 'value', value }] as const), ...[...this.pictures].map(([name, { facts }]) => [name, { is: 'picture', facts }] as const)]);
+    return {
+      names: [KEPT_LIST, ...[...said.keys()].map((name) => `${KEPT}${name}.json`), ...[...this.pictures.keys()].map((name) => `${KEPT}${name}.png`), ...this.lines.names],
+      onResult: (one) => { if (!this.lines.take(one)) hears(one); return isKeptName(one.name); },
+      read: (name) => {
+        // A given file whose name ends like a kept one is that file.
+        if (!isKeptName(name)) return null;
+        if (name === KEPT_LIST) return { bytes: new TextEncoder().encode(JSON.stringify(Object.fromEntries([...this.pictures].flatMap(([own, { facts: { line } }]) => (line === undefined ? [] : [[line, own]]))))) };
+        const line = this.lines.read(name);
+        if (line) return { bytes: line };
+        const own = plain(name.slice(KEPT.length)), picture = name.endsWith('.png') ? this.pictures.get(own)?.pixels : undefined;
+        if (picture) { const { data } = picture; return { width: picture.width, height: picture.height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }; }
+        const one = name.endsWith('.json') ? said.get(own) : undefined;
+        return one ? { bytes: new TextEncoder().encode(JSON.stringify(one)) } : null;
+      },
+    };
+  }
+
+  /** The picture that the box knows by this name, `~kept/NAME.png`. */
+  under(file: string): KeptPicture | undefined { return isKeptName(file) ? this.pictures.get(plain(file.slice(KEPT.length))) : undefined; }
+  /** A thing that a program made and kept, at its place in a photo of that size; null for a mask, for what has nothing clear around it, and for what does not lie in such a photo. */
+  madeThing(file: string, on: Size): KeptThing | null {
+    const one = this.under(file);
+    if (!one || one.facts.isMask) return null;
+    const { facts: { cutOff = [], foot, left, top }, pixels } = one, { data } = pixels, box = { left, top, right: left + pixels.width, bottom: top + pixels.height };
+    if (left < 0 || top < 0 || box.right > on.width || box.bottom > on.height) return null;
+    let isClear = false;
+    for (let at = 3; at < data.length && !isClear; at += 4) isClear = data[at]! < 128;
+    return isClear ? { box, pixels, foot: foot ?? box.bottom, cutOff: cutOff as KeptThing['cutOff'], exact: false } : null;
+  }
+
+  /** Without what was kept once a stand-in was in hand: that is worth nothing when the run does not come to its end. */
+  static sure(results: readonly ProgramBoxResult[]): ProgramBoxResult[] {
+    const keptAs = ({ name }: ProgramBoxResult): string | null => nameOfOut(name), stem = ({ name }: ProgramBoxResult): string => name.replace(/\.(?:json|png)$/u, '');
+    const doubtful = new Set(results.flatMap((one) => {
+      const name = keptAs(one), said = one.kind === 'file' && name !== null && lineKeyIn(name) === null ? saidIn(one.bytes) : null;
+      return said && (said.is === 'picture' ? said.facts.mayStandIn : said.is === 'value' && said.mayStandIn) ? [stem(one)] : [];
+    }));
+    return results.filter((one) => keptAs(one) !== null && !doubtful.has(stem(one)));
+  }
+  /** What came out of the box, taken in; and the names of it. */
+  take(results: readonly ProgramBoxResult[]): string[] {
+    const facts = new Map<string, KeptFacts>(), names: string[] = [], put = (name: string): void => { if (!names.includes(name)) names.push(name); };
+    // The states of lines first, as when each was heard on its way out: a number that is kept anew forgets them all.
+    for (const one of results.filter((each) => !this.lines.take(each))) {
+      if (one.kind === 'layer' || one.kind === 'move') continue;
+      const name = nameOfOut(one.name);
+      if (name === null) { if (one.kind !== 'picture') { this.others.set(one.name, one); put(one.name); } continue; }
+      if (isFound(name)) this.lines.clear();
+      if (one.kind === 'picture') {
+        this.values.delete(name); this.pictures.delete(name);
+        this.pictures.set(name, { pixels: { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer, one.bytes.byteOffset, one.bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> }, facts: facts.get(one.name.slice(0, -4)) ?? { left: 0, top: 0 }, ...(one.laid ? { laid: one.laid } : {}), isSeen: false });
+        put(name);
+        continue;
+      }
+      const said = saidIn(one.bytes);
+      if (!said) continue;
+      if (said.is === 'picture') { facts.set(one.name.slice(0, -5), said.facts); continue; }
+      this.pictures.delete(name); this.values.delete(name);
+      if (said.is === 'value') { this.values.set(name, said.value); put(name); } else names.splice(0, names.length, ...names.filter((other) => other !== name));
+    }
+    return names;
+  }
+  /** The oldest go when too much is held; their names. */
+  makeRoom(fresh: readonly string[]): string[] {
+    // Results stay whatever they weigh, and so does what the last program made: only what may go is counted.
+    const old = [...this.pictures].filter(([name]) => !isResult(name) && !fresh.includes(name)), weighs = (one: KeptPicture): number => one.held?.() ?? one.pixels.data.byteLength, gone: string[] = [];
+    let held = old.reduce((sum, [, one]) => sum + weighs(one), 0);
+    for (const [name, one] of old) { if (held <= this.most) break; held -= weighs(one); this.pictures.delete(name); gone.push(name); }
+    return gone;
+  }
+  /** After a program: what it kept is taken in, and the oldest go when too much is held. `isSpoilt`: it did not come to its end and had a stand-in in hand, so only what it kept before that counts. */
+  takeIn(results: readonly ProgramBoxResult[], isSpoilt = false): { readonly names: string[]; readonly gone: string[] } {
+    const names = this.take(isSpoilt ? KeptShelf.sure(results) : results);
+    return { names, gone: this.makeRoom(names) };
+  }
+
+  private put(name: string, one: KeptPicture): KeptPicture { this.values.delete(name); this.pictures.delete(name); this.pictures.set(name, one); return one; }
+  /** A picture that no program here made: it lies on the shelf as if it had been kept. */
+  lay(name: string, pixels: Pixels, known: Omit<KeptPicture, 'pixels'> = { facts: { left: 0, top: 0 }, isSeen: false }): KeptPicture { return this.put(name, { ...known, pixels }); }
+  /** A mask that no program here made, one number for each pixel. As a picture a mask of a large photo is a hundred megabytes, and of several that are found one or two are used: it becomes one when its numbers are asked for. */
+  layMask(name: string, cover: Uint8Array, { height, width }: Size, of: string, wrong: NonNullable<KeptFacts['wrong']> = []): KeptPicture {
+    let made: Uint8ClampedArray<ArrayBuffer> | null = null;
+    const gray = (): Uint8ClampedArray<ArrayBuffer> => { const data = new Uint8ClampedArray(cover.length * 4), all = new Uint32Array(data.buffer); for (let p = 0; p < cover.length; p += 1) all[p] = cover[p]! * 0x10101 + 0xff000000; return data; };
+    return this.put(name, { pixels: { width, height, get data() { made ??= gray(); return made; } }, held: () => made?.byteLength ?? 0, facts: { left: 0, top: 0, isMask: true, of, ...(wrong.length ? { wrong } : {}) }, isSeen: true });
+  }
+
+  saysOf(name: string): string {
+    const one = this.pictures.get(name);
+    if (!one) return this.values.has(name) ? `${name} (a value)` : name;
+    const { facts: { foot, isMask, left, top }, pixels: { height, width } } = one;
+    return `${name} ${isMask ? 'a mask ' : ''}${dimensionText(width, height)}${left || top ? ` at ${left.toString()}, ${top.toString()}` : ''}${foot === undefined ? '' : `, foot ${foot.toString()}`}`;
+  }
+  /** All that is kept, in one line. */
+  list(): string { return [...this.pictures.keys(), ...this.values.keys(), ...this.others.keys()].map((name) => this.saysOf(name)).join(' · ') || 'nothing'; }
+  /**
+   * A line for each picture and value, the oldest first, as a mend is told of them (program/keptPart.ts). No place stands in it: a writer counts
+   * places as it sees the photo, and these lie in the picture's own pixels. What was found before anybody asked has its numbers, and is not told again.
+   */
+  told(): string[] {
+    const kind = ({ facts: { foot, isMask, left, top, wrong = [] }, pixels: { height, width } }: KeptPicture): string => `${isMask ? `a mask${wrong.length ? `, not right yet in ${wrong.length.toString()} ${wrong.length === 1 ? 'place' : 'places'}` : ''}` : left || top || foot !== undefined ? 'a thing cut out' : 'a picture'}, ${dimensionText(width, height)}`;
+    return [...[...this.pictures].flatMap(([name, one]) => (isFound(name) ? [] : [`${name}: ${kind(one)}`])), ...[...this.values.keys()].map((name) => `${name}: a value`)];
+  }
+}
