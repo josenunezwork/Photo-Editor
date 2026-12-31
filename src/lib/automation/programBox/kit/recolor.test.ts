@@ -68,3 +68,14 @@ it('covers a cream thing on white to its edge, for so faint a color does not tel
   const made = recolor(photo, pictureOf(SIZE, SIZE, (x) => [240, 230, 212, x > 19 && x < 37 ? 255 : x > 36 && x < 40 ? 250 : 0]), '#1f3a5f');
   for (const x of [37, 38, 39]) expect(at(made, x, 30)[0]).toBeLessThan(80);
 });
+
+it('draws no line of the new color around the foot of a lamp that is kept, though its cut ends a little further in and both are soft at the ground', () => {
+  const size = 120, ground: Color = [240, 170, 150], shade: Color = [220, 205, 180], foot: Color = [190, 160, 120];
+  const cover = (x: number, by: number): number => Math.min(1, Math.max(0, (40 - by - Math.abs(x + 0.5 - 60)) / 2 + 0.5)), isFoot = (y: number): boolean => y >= 60;
+  const colorAt = (y: number): Color => (isFoot(y) ? foot : shade), isIn = (y: number): boolean => y >= 20 && y < 100;
+  const photo = pictureOf(size, size, (x, y) => { const much = isIn(y) ? cover(x, 0) : 0; return [...ground.map((value, c) => value + (colorAt(y)[c]! - value) * much) as unknown as Color, 255]; });
+  const lamp = pictureOf(size, size, (x, y) => [...colorAt(y), isIn(y) ? cover(x, 0) * 255 : 0]), kept = pictureOf(size, size, (x, y) => [...foot, isIn(y) && isFoot(y) ? cover(x, 2) * 255 : 0]);
+  const made = recolor(photo, lamp, '#2f5d9b', { keep: kept });
+  expect(at(made, 60, 40)[2]! - at(made, 60, 40)[0]!).toBeGreaterThan(60);
+  for (let y = 64; y < 98; y += 3) for (let x = 14; x < 106; x += 1) for (const [c, value] of at(made, x, y).entries()) expect(Math.abs(value - at(photo, x, y)[c]!)).toBeLessThanOrEqual(3);
+});

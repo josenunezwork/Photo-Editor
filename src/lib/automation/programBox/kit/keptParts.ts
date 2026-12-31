@@ -1,5 +1,7 @@
 /** What lies on a thing and is to stay as it is while the thing gets a new color: a patch, a label, a cord; or a print, by its color. */
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { FinishOf } from './finish';
+import { HALF, nearestSet, withoutThin } from './maskPixels';
 import { change, checkedPicture, readColor, type Picture } from './pictures';
 import type { Named } from './setting';
 import { besideOf, RIM } from './beside';
@@ -63,7 +65,7 @@ function isAllOf(part: Named, thing: Named): boolean {
 }
 
 /** An outline by hand is too wide here and there, and a cut-out can carry a strip of the ground. What has the color of the ground and runs on from it, so far into the kept thing as this part of the longer side, is ground; a yellow flower in the middle of a towel is not. */
-const RUNS_IN = 0.015, BY_HAND = 0.1, HALF = 128, /** So many pixels more for the soft end of such a strip. */ ENDS = 3;
+const RUNS_IN = 0.015, BY_HAND = 0.1, /** So many pixels more for the soft end of such a strip. */ ENDS = 3;
 function withoutRunning(kept: Named, ground: Named): Named {
   const own = checkedPicture(kept), { data, height, left, top, width } = ground, cover = new Uint8Array(width * height), isIn = new Uint8Array(width * height), out = own.data.slice(), share = (p: number): number => data[p * 4 + 3]!;
   eachKept(ground, [own], (at, much) => { cover[at / 4] = Math.ceil(much * 255); });
@@ -87,11 +89,37 @@ function eachKept(of: Picture, parts: readonly Named[], at: (index: number, cove
     if (cover > 0 && u >= 0 && v >= 0 && u < of.width && v < of.height) at((v * of.width + u) * 4, cover);
   }
 }
-/** The thing without them: their color does not count for its own. A part that partOf gave has left its share of an edge to them already. */
+/** Two cuts of one photo end a little apart, up to this share of its longer side and 3 pixels at least. */
+const APART = 0.003, SOFT = 3;
+/** The thing without them: their color does not count for its own. Where both end at the ground, a half-covered pixel is theirs and not the thing's other half; where a part lies against the thing, each has its own share. A strip along a kept part that is too thin to be a piece of the thing is theirs, too: colored, it would be a line around what stays. */
 function withoutParts(thing: Named, parts: readonly Named[]): Named {
-  const data = thing.data.slice();
-  eachKept(thing, parts, (at, cover) => { data[at + 3] = Math.min(data[at + 3]!, 255 * (1 - cover)); });
+  const { height, width } = thing, data = thing.data.slice(), kept = new Uint8Array(width * height), own = new Uint8Array(width * height);
+  eachKept(thing, parts, (at, cover) => { kept[at >> 2] = Math.max(kept[at >> 2]!, Math.round(cover * 255)); });
+  let left = width, top = height, right = 0, bottom = 0;
+  for (let p = 0; p < own.length; p += 1) { own[p] = data[p * 4 + 3]!; if (kept[p]) { const x = p % width, y = (p - x) / width; left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = y + 1; } }
+  if (!right) return { ...thing, data };
+  const slope = (of: Uint8Array, p: number, x: number): readonly [number, number] => [(x < width - 1 ? of[p + 1]! : of[p]!) - (x ? of[p - 1]! : of[p]!), (of[p + width] ?? of[p]!) - (of[p - width] ?? of[p]!)];
+  for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) {
+    const p = y * width + x, a = own[p]!, k = kept[p]!;
+    if (!a || !k) continue;
+    const [u, v] = slope(own, p, x), [s, t] = slope(kept, p, x);
+    data[p * 4 + 3] = a < 255 && k < 255 && u * s + v * t < 0 ? Math.min(a, 255 - k) : Math.max(0, a - k);
+  }
+  const px = Math.max(SOFT, Math.round(Math.max(width, height) * APART)), room = px * 3, box = { left: Math.max(0, left - room), top: Math.max(0, top - room), right: Math.min(width, right + room), bottom: Math.min(height, bottom + room) };
+  for (const p of stripsAlong(data, kept, width, box, px)) data[p * 4 + 3] = 0;
   return { ...thing, data };
+}
+/** The pixels of what is left that lie in thin strips along a kept part; a cord that runs on from it is none. */
+function stripsAlong(data: Uint8ClampedArray, kept: Uint8Array, wide: number, { bottom, left, right, top }: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }, px: number): number[] {
+  const size = { width: right - left, height: bottom - top }, rest = new Uint8Array(size.width * size.height), stays = new Uint8Array(rest.length), at = (p: number): number => (Math.floor(p / size.width) + top) * wide + p % size.width + left;
+  for (let p = 0; p < rest.length; p += 1) { const q = at(p); rest[p] = data[q * 4 + 3]!; stays[p] = kept[q]! > 0 ? 1 : 0; }
+  const thick = withoutThin(rest, size, px + 1), solid = thick.map((much) => (much >= HALF ? 1 : 0)), toSolid = nearestSet(solid, size, SOFT + 1), toKept = nearestSet(stays, size, px + 1), isThin = new Uint8Array(rest.length), isBeside = new Uint8Array(rest.length);
+  for (let p = 0; p < rest.length; p += 1) if (rest[p] && toSolid.far(p) > SOFT * SOFT) { isThin[p] = 1; isBeside[p] = toKept.far(p) <= px * px ? 1 : 0; }
+  const all = labelComponents(isThin, size.width, size.height, 8), near = labelComponents(isBeside, size.width, size.height, 8), many = new Map<number, number>();
+  for (let p = 0; p < rest.length; p += 1) if (isBeside[p]) many.set(all.labels[p]!, (many.get(all.labels[p]!) ?? 0) + 1);
+  const mostly = new Set(all.components.filter(({ id, pixels }) => (many.get(id) ?? 0) > pixels / 2).map(({ id }) => id)), long = new Set(near.components.filter(({ pixels }) => pixels > px * px * 2).map(({ id }) => id)), found: number[] = [];
+  for (let p = 0; p < rest.length; p += 1) if (isBeside[p] && (mostly.has(all.labels[p]!) || long.has(near.labels[p]!))) found.push(at(p));
+  return found;
 }
 /** They lie there again as they were in `before`. A pixel that such a part only shares got its share of the new color already, and none of the old one comes back. */
 const WHOLLY = 0.95;
