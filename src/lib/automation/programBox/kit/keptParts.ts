@@ -1,4 +1,5 @@
 /** What lies on a thing and is to stay as it is while the thing gets a new color: a patch, a label, a cord; or a print, by its color. */
+import type { Finish } from './finish';
 import { change, checkedPicture, readColor, type Picture } from './pictures';
 import type { Named } from './setting';
 import { besideOf, RIM } from './beside';
@@ -6,7 +7,7 @@ import { isByHand } from './traced';
 import { apart, MIXED, SHADE, shareOf, toShaded, type Tone } from './tones';
 
 type Kept = Named | string;
-export interface RecolorOptions { readonly keep?: Kept | readonly (Kept | readonly Kept[])[]; /** Only with a place: where the ground shows through a thing. */ readonly gaps?: unknown }
+export interface RecolorOptions { readonly keep?: Kept | readonly (Kept | readonly Kept[])[]; /** Only with a place: where the ground shows through a thing. */ readonly gaps?: unknown; /** Its surface: the shine weaker and wider, or stronger and narrower. */ readonly finish?: Finish }
 
 /** A print is told by its color where that is so much nearer than the color of the thing, in all its light and shade. */
 const FROM = 0.42, OVER = 0.2;

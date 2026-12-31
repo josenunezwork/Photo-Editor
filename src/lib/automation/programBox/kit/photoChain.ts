@@ -4,6 +4,7 @@
  * step says becomes the sentence to the person. Every step is a command of the kit as a program calls it; nothing here works on pixels by itself.
  */
 import { Found } from './found';
+import type { Finish } from './finish';
 import type { FlatHow } from './flat';
 import type { LikeOptions, Likeness } from './like';
 import { type Mask, maskOf } from './maskOf';
@@ -124,12 +125,12 @@ export class Work {
   /** The next steps change nothing outside of this place. */
   only(place: Place | Numbered, { soft = 0 }: { readonly soft?: number } = {}): this { return this.next(async (state) => ({ ...state, soft, called: null, isOld: true, on: isNumbered(place) ? await this.numbered(state.photo, place) : this.inPhoto(state.photo, place, 'only') })); }
 
-  color(color: string, how: { readonly keep?: Many<Stays> } = {}): this {
-    const { keep } = how;
-    return this.makes((called) => `${called} is ${color} now`, async (state) => {
+  color(color: string, how: { readonly keep?: Many<Stays>; readonly finish?: Finish } = {}): this {
+    const { finish, keep } = how;
+    return this.makes((called) => `${called} is ${color} now${finish ? `, ${finish === 'gloss' ? 'glossy' : finish}` : ''}`, async (state) => {
       const { on, photo, soft } = state;
       if (!on) throw new Error("color needs to know of what: photo.find('the jar', [left, top, right, bottom]).color('#2f6b46'), or part or only.");
-      const stays = await this.stays(photo, keep, 'color');
+      const stays = { ...await this.stays(photo, keep, 'color'), ...(finish ? { finish } : {}) };
       let made: Picture;
       try { made = call(this.kit.recolor, photo, on, color, stays); } catch (error) {
         if (isThing(on)) throw error;
