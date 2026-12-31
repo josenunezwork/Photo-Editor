@@ -14,7 +14,7 @@ import { told, type Told } from './told';
 export interface FitHow { /** What stays whole: a box or an outline in the photo, a thing that was cut out, a mask, or a list of them. */ readonly keep?: unknown; /** Free ground around it, as a share of the shorter side. */ readonly margin?: number; /** The file is to be no heavier than so many kB. */ readonly weight?: number }
 export type Shape = string | readonly number[];
 const NAMED: Readonly<Record<string, readonly [number, number]>> = { square: [1, 1], portrait: [4, 5], landscape: [3, 2], story: [9, 16], wide: [16, 9], banner: [3, 1] };
-const PLAIN_ENLARGED = 1.3, MOST_ENLARGED = 1.6;
+const PLAIN_ENLARGED = 1.3, MOST_ENLARGED = 1.6, DOUBT = 0.4;
 
 /** `size` is null for a shape without a size: then no pixel of the photo is made anew. */
 export function shapeOf(shape: unknown, second?: unknown): { readonly ratio: number; readonly size: { readonly width: number; readonly height: number } | null; readonly name: string } {
@@ -37,7 +37,7 @@ export function carriedOver(mask: Mask, { came: { by, left, top }, height, width
 }
 
 /** Where the photo went: what lay at x, y in it lies at (x - left) * by, (y - top) * by now. */
-export interface Fitted extends Picture, Told { readonly came: { readonly left: number; readonly top: number; readonly by: number } }
+export interface Fitted extends Picture, Told { /** What it has to be told, where it cannot know what counts. */ readonly asks: string | null; readonly came: { readonly left: number; readonly top: number; readonly by: number } }
 
 export function fit(given: Picture, shape: Shape, { keep, margin, weight, ...more }: FitHow = {}): Fitted {
   const photo = { ...checkedPicture(given), left: 0, top: 0 }, { name, ratio, size } = shapeOf(shape), wrongName = Object.keys(more)[0];
@@ -47,8 +47,9 @@ export function fit(given: Picture, shape: Shape, { keep, margin, weight, ...mor
   if (photo.width < 32 || photo.height < 32) throw new Error('This picture is too small for another format: it needs 32 pixels each way.');
   const seen = seenIn(photo), named = keep === undefined ? null : boxOf(keep, given);
   const frame = frameIn(seen, ratio, { named, ...(margin === undefined ? {} : { margin }), ...(size ? { size } : {}) }), made = built(photo, frame, size);
-  if (frame.asks) throw new Error(`fit: this is a scene, and ${name.replace('x', ':')} cuts much of it away, so say what has to stay whole, as you see it: fit(photo, ${size ? `[${size.width.toString()}, ${size.height.toString()}]` : `'${name.replace('x', ':')}'`}, {keep: [left, top, right, bottom]}), in a line .fit(…, {keep: [left, top, right, bottom]}). A list of places keeps several.`);
   const wrong: string[] = [], { cutsOff, cutsWords, isLaid, loses, more: grown, stays } = frame, share = (value: number): string => `${Math.round(value * 100).toString()} %`;
+  const again = size ? `[${size.width.toString()}, ${size.height.toString()}]` : `'${name.replace('x', ':')}'`, asks = frame.asks ? `This is a scene, and ${name.replace('x', ':')} cuts much of it away: say what has to stay whole, as you see it, .fit(${again}, {keep: [left, top, right, bottom]}), or a list of places. Of a photo in your own hands: fit(photo, ${again}, {keep: seen(photo, [left, top, right, bottom])}).` : null;
+  if (asks) wrong.push(asks);
   if (isLaid) wrong.push('Words or things reach the edges, so the format could not be had by cropping: all of the photo stays, with a plain band beside it.');
   if (cutsOff.length) wrong.push(`What matters did not fit whole: it is cut at the ${cutsOff.join(' and the ')}.`);
   if (cutsWords) wrong.push('A side of it runs through words.');
@@ -65,7 +66,7 @@ export function fit(given: Picture, shape: Shape, { keep, margin, weight, ...mor
     out = resize(made, { width: Math.round(out.width * 0.8), height: Math.round(out.height * 0.8), fit: 'stretch' });
   }
   if (out !== made) wrong.push(`It is ${out.width.toString()} by ${out.height.toString()} pixels, or a file of ${(weight ?? 0).toString()} kB would look bad.`);
-  const result = { ...told(out, { said: `The picture is ${size ? `${out.width.toString()} by ${out.height.toString()}` : name.replace('x', ':')} now${did ? `, ${did}` : ''}.`, sure: frame.sure, wrong }), came: { left: frame.left + (given.left || 0), top: frame.top + (given.top || 0), by: out.width / (frame.right - frame.left) } };
+  const result = Object.assign(told(out, { said: `The picture is ${size ? `${out.width.toString()} by ${out.height.toString()}` : name.replace('x', ':')} now${did ? `, ${did}` : ''}.`, sure: asks ? Math.min(DOUBT, frame.sure) : frame.sure, wrong }), { asks, came: { left: frame.left + (given.left || 0), top: frame.top + (given.top || 0), by: out.width / (frame.right - frame.left) } });
   return quality === null ? result : rememberQuality(result, quality);
 }
 
