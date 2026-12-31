@@ -9,7 +9,6 @@ import type { Thing } from '@/lib/automation/askRoad/contract';
 import { NotDrawnYet, runInPasses, type PassJob } from '@/lib/automation/askRoad/passes';
 import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptFacts, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import { findName } from '@/lib/automation/programBox/kit/folder';
-import { colorName } from '@/lib/automation/programBox/kit/pictures';
 import { isPicture } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxPlace, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
@@ -17,7 +16,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { isRecord } from '@/lib/guards';
 
 import { ALL_FACTS, isFrom, outsideFacts, placeFacts, rimFacts, signFacts, Told, Ways, type Facts } from './facts';
-import { findThings, sheetOf, type FoundThing } from './found';
+import { findThings, sheetOf, toldThings, type FoundThing } from './found';
 import { piecesOf } from './freshEye';
 import { BESIDE_EDGE, difference, LINE_TIMES, placeOf, RESULT_TIMES, ruled, timesOf, VIEW_EDGE } from './ruled';
 import { saidAtDesk } from './page';
@@ -159,7 +158,7 @@ export class Desk {
     for (const [n, { cover }] of things.entries()) this.pictures.set(`found${(n + 1).toString()}`, foundMask(cover, photo, name!));
     return {
       shown: { pixels: sheetOf(photo, things), shows: `What is found in ${name!} already, each with its number, all else veiled` },
-      words: things.map(({ box, color, isThin, partOf }, n) => `found[${(n + 1).toString()}]: ${partOf === null ? 'a thing by itself' : `${isThin ? 'a thin part that stands out' : 'a part'} of ${partOf.toString()}`}, ${colorName([1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)))} ${color}, inside ${boxText(box)}`).join('\n'),
+      words: toldThings(things),
     };
   }
   /** What the last program made to be handed over. */
