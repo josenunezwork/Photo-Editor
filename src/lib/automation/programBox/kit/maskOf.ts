@@ -1,6 +1,7 @@
 /** A mask as a thing of its own: what of a photo belongs to something, 0 to 255 for each pixel, with small exact tools. Each gives a new mask; the photo is never written. */
 import { ofSeen, onPlain } from './clearGround';
 import { asCover } from './grids';
+import { withFibers } from './fiberRim';
 import { flooded, ofColor, toEdge, withoutGround } from './maskColors';
 import { evened } from './maskEven';
 import { biggest, grown, HALF, hangingTogether, holesFilled, shrunk, softened, stroke, withoutThin } from './maskPixels';
@@ -113,8 +114,8 @@ export class Mask {
     return made;
   }
 
-  /** The thing by itself, as `cutOut` gives one. */
-  cut(name = 'the thing'): CutThing {
+  /** The thing by itself, as `cutOut` gives one. `isLine`: its rim stays the line of the mask, also through hair and fur. */
+  cut(name = 'the thing', isLine = false): CutThing {
     // Where the photo itself is clear, nothing is cut out of it.
     const { photo } = this, own = ofSeen(this.data, photo), { bottom, left, right, top } = new Mask(photo, own).box, ends = new Set<string>();
     if (!right) throw new Error('This mask is empty, so there is nothing to cut out.');
@@ -127,7 +128,8 @@ export class Mask {
     for (let y = top; y < bottom; y += 1) { if (isAt(0, y)) ends.add('left'); if (isAt(this.width - 1, y)) ends.add('right'); }
     for (let x = left; x < right; x += 1) { if (isAt(x, 0)) ends.add('top'); if (isAt(x, this.height - 1)) ends.add('bottom'); }
     for (let y = bottom - 1; y >= top && foot === top; y -= 1) for (let x = left; x < right; x += 1) if (isAt(x, y)) { foot = y + 1; break; }
-    return { width, height, left: left + (photo.left || 0), top: top + (photo.top || 0), data, name: name.trim().slice(0, 60), foot: foot + (photo.top || 0), cutOff: ['left', 'top', 'right', 'bottom'].filter((one) => ends.has(one)) };
+    const made: CutThing = { width, height, left: left + (photo.left || 0), top: top + (photo.top || 0), data, name: name.trim().slice(0, 60), foot: foot + (photo.top || 0), cutOff: ['left', 'top', 'right', 'bottom'].filter((one) => ends.has(one)) };
+    return isLine ? made : withFibers(photo, made, own);
   }
 }
 /** Around a cut, so that the ground beside it can be read. */

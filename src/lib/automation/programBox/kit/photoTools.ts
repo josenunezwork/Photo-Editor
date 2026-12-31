@@ -8,6 +8,7 @@ import { offClear } from './clearGround';
 import { clearCover } from './clearMask';
 import { patchesTold } from './clearTold';
 import { laidIn, Mask, maskOf, type WrongPlace } from './maskOf';
+import { withFibers } from './fiberRim';
 import { partsBack } from './keptParts';
 import { outlinesOf } from './maskLines';
 import { MOST_OUTLINE } from './outline';
@@ -115,7 +116,8 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     if (rough) return new Mask(of, laidIn(of, (p) => payload[p * 4 + 3]!, { left, top, width, height }), (header.wrong as WrongPlace[] | undefined) ?? []);
     const unsure: Unsure = typeof header.sure === 'number' ? { sure: header.sure, wrong: (header.wrong as WrongPlace[] | undefined) ?? [] } : {};
     if (unsure.sure !== undefined) tell(warned(said, unsure));
-    return known(withoutHaze(of, { width, height, left: left + (of.left || 0), top: top + (of.top || 0), data: payload, name: said.slice(0, 60), foot: foot + (of.top || 0), cutOff, ...unsure }), step === undefined ? { standIn: true } : { step });
+    const thing = withoutHaze(of, { width, height, left: left + (of.left || 0), top: top + (of.top || 0), data: payload, name: said.slice(0, 60), foot: foot + (of.top || 0), cutOff, ...unsure });
+    return known(withFibers(of, thing, maskOf(of, thing).data), step === undefined ? { standIn: true } : { step });
   }
   const listOf = (value: unknown, called: string, most: number): PictureRef[] => {
     const all = value === undefined ? [] : Array.isArray(value) ? value as Picture[] : [value as Picture];
