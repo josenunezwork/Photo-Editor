@@ -9,6 +9,8 @@ import { eachWithLight } from '@/lib/automation/programBox/kit/surface';
 import { thingTone } from '@/lib/automation/programBox/kit/thingTone';
 import { linearRgbToOklab, linearToSrgb, SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 
+import { readHow } from './pixelFilters';
+
 /** Half of what a mask holds: the folds and the shade of a surface lie below it, its lit side and a gleam above. */
 const FULL = 128;
 /** A color under a shading, and the color that gives a pixel under it: for each shading and each value of red, green or blue. */
@@ -163,13 +165,15 @@ function lightAlone(of: Picture, mask: unknown, call: string): Uint8Array {
 }
 
 /** The light alone on a surface, as a mask: 128 where the picture, or what a `mask` covers of it, lies in its usual light, less in its folds and shade, and more, up to 255 for twice the light, on its lit side and where it gleams; the color of the surface, a large print on it and its fine grain are not in it, small specks and coarse threads leave a trace, and what the mask leaves out is 128. */
-function shadingOf(picture: Picture, mask?: unknown): Mask {
+function shadingOf(picture: Picture, mask?: unknown, how?: undefined): Mask {
+  readHow(how, [], 'shadingOf(picture, mask)');
   const of = pictureIn(picture, 'shadingOf(picture, mask)');
   return new Mask(of, lightAlone(of, mask, 'shadingOf(picture, mask)'));
 }
 
 /** The picture with its light taken out, where a `mask` covers it or all of it: the surface in its own even color, with its print and its fine grain, as it looks in its usual light, a little grayer where it gleamed and stronger where it lay in deep shade; `relit` with the `shadingOf` the same picture and mask makes the picture of it again. */
-function flatColor(picture: Picture, mask?: unknown): Picture {
+function flatColor(picture: Picture, mask?: unknown, how?: undefined): Picture {
+  readHow(how, [], 'flatColor(picture, mask)');
   const of = pictureIn(picture, 'flatColor(picture, mask)'), { data } = of, shade = lightAlone(of, mask, 'flatColor(picture, mask)'), out = data.slice();
   for (let p = 0, at = 0; p < shade.length; p += 1, at += 4) {
     const row = shade[p]! << 8;
@@ -199,8 +203,9 @@ function drawnTogether(of: Picture, shade: ArrayLike<number>): Uint8Array | null
 }
 
 /** A picture of color with a light laid on it, as `shadingOf` gives one, a mask of the same size: each pixel as many times darker or lighter as the shading says there, 128 leaving it as it is, 64 half as light and 255 twice; so a new cloth takes the folds of the old one, a light cloth too, whose lit side is held under white, and `relit(flatColor(picture), shadingOf(picture))` is the picture again to one step of 255. */
-function relit(colorPicture: Picture, shading: unknown): Picture {
+function relit(colorPicture: Picture, shading: unknown, how?: undefined): Picture {
   const call = 'relit(colorPicture, shading)';
+  readHow(how, [], call);
   if (colorPicture instanceof Mask) throw new Error(`${call}: the picture of color comes first and the shading second; here a mask comes first.`);
   const of = pictureIn(colorPicture, call), { data } = of, own = shading instanceof Mask ? shading : asCover(shading);
   if (!own) throw new Error(`${call}: the shading is a mask as shadingOf gives it, or a grid {width, height, data} with one number for each pixel, 128 where the color stays as it is; this is ${said(shading)}.`);
@@ -260,7 +265,8 @@ function meanOfSquares(from: Uint8Array | Uint8ClampedArray, width: number, heig
 
 const SPLIT = 'splitDetail(picture, by)';
 /** The large shapes and the fine grain of a picture apart, as {coarse, fine}: `coarse` is the picture softened by a radius of `by` pixels (2 for pores and threads, 8 for creases), `fine` what that took away, gray where nothing went; `joinDetail` puts them together again, to the byte. */
-function splitDetail(picture: Picture, by: number): { coarse: Picture; fine: Picture } {
+function splitDetail(picture: Picture, by: number, how?: undefined): { coarse: Picture; fine: Picture } {
+  readHow(how, [], SPLIT);
   const of = pictureIn(picture, SPLIT), { data, height, width } = of, coarse = new Uint8ClampedArray(data.length), fine = new Uint8ClampedArray(data.length);
   inRange(by, 0.5, 500, `${SPLIT}: by`, 'It is the radius in pixels below which a thing counts as fine grain.');
   let isSolid = true, given: Uint8Array | Uint8ClampedArray = data;
@@ -289,7 +295,8 @@ function splitDetail(picture: Picture, by: number): { coarse: Picture; fine: Pic
 }
 
 /** The picture that a `coarse` and a `fine` one of `splitDetail` make together, also after one of them was changed, given as two pictures or as the {coarse, fine} that `splitDetail` gave: the coarse one with twice what the fine one lies above or below its gray. */
-function joinDetail(coarse: Picture | { readonly coarse: Picture; readonly fine: Picture }, fine?: Picture): Picture {
+function joinDetail(coarse: Picture | { readonly coarse: Picture; readonly fine: Picture }, fine?: Picture, how?: undefined): Picture {
+  readHow(how, [], 'joinDetail(coarse, fine)');
   const call = 'joinDetail(coarse, fine)', both = fine === undefined && typeof coarse === 'object' && coarse !== null && 'coarse' in coarse ? coarse : null, of = pictureIn(both ? both.coarse : coarse, call), grain = pictureIn(both ? both.fine : fine, call), out = of.data.slice();
   if (of.width !== grain.width || of.height !== grain.height) throw new Error(`${call}: the coarse picture is ${sizeText(of)} and the fine one ${sizeText(grain)}. They must be of one size, as splitDetail gave them: bring both to it first.`);
   for (let at = 0; at < out.length; at += 4) for (let c = 0; c < 3; c += 1) out[at + c] = of.data[at + c]! + 2 * (grain.data[at + c]! - 128);

@@ -78,4 +78,28 @@ describe('a plan of a set', () => {
     await runPlan(plan, hands());
     expect([ran.length, asked.length]).toEqual([names.length, 1]);
   });
+
+  it('names no photo that was not given, none outside of its folder, and no program longer than a box takes', async () => {
+    const plan = (await planned())!, stage = plan.stages[1]!, read = (stages: readonly unknown[], given?: readonly string[]): SetPlan | null => planIn(JSON.stringify({ ...plan, stages }), given);
+    for (const name of ['../../x.jpg', '/x.jpg', 'a/../../x.jpg']) expect(read([{ ...stage, after: null, photos: [[name, 0]] }])).toBeNull();
+    expect([read(plan.stages, names.slice(1)), read(plan.stages, names)]).toEqual([null, plan]);
+    const line = (count: number, after: (n: number) => number | null): unknown[] => Array.from({ length: count }, (_, n) => ({ verb: 'each', work: '(one) => one', after: after(n), photos: [['0.jpg', 0]] }));
+    expect(programFor(read(line(2000, (n) => (n ? n - 1 : null)))!, '0.jpg').length).toBeGreaterThan(50_000);
+    expect(read(line(20_000, (n) => (n ? n - 1 : null)))).toBeNull();
+    // A long stem with many ends is written out once for each of them.
+    expect(read(line(2000, (n) => (n ? Math.min(n - 1, 1000) : null)))).toBeNull();
+  });
+
+  it('takes a function however its author sets the spaces', async () => {
+    const { noted, plan } = planDoor<{ readonly name: string }>({ count: 9, nameOf: ({ name }) => name, here: (_, all) => all });
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call -- a formatter would put the space back that this is about
+    plan({ verb: 'each', work: new Function('return async(one)=>one')() as never }, [{ name: '0.jpg' }]);
+    expect((await noted())!.stages[0]).toMatchObject({ work: 'async(one)=>one' });
+  });
+
+  it('shows a sample before it asks, also where the plan names none of the samples of the set', async () => {
+    const { asked, hands } = mac(() => Promise.resolve(false)), plan = (await planned())!;
+    await runPlan(plan, { ...hands(), samples: ['other.jpg'] });
+    expect(asked[0]!.length).toBeGreaterThan(0);
+  });
 });

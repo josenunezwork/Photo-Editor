@@ -53,7 +53,7 @@ const sentence = (words: string): string => `${words.slice(0, 1).toUpperCase()}$
 
 export async function runPlan(plan: SetPlan, hands: PlanHands): Promise<PlanEnd> {
   const names = photosIn(plan), programs = new Map(names.map((name) => [name, programFor(plan, name)])), none = new Map<string, string>(), doubts = new Map<string, string>();
-  const { left, make, stands } = eachPhoto(hands), inTurn = places(hands.atOnce), samples = [...new Set(hands.samples)].filter((name) => programs.has(name)), rest = names.filter((name) => !samples.includes(name));
+  const { left, make, stands } = eachPhoto(hands), inTurn = places(hands.atOnce), ofPlan = [...new Set(hands.samples)].filter((name) => programs.has(name)), /** Nobody is asked about nothing. */ samples = ofPlan.length ? ofPlan : names.slice(0, 1), rest = names.filter((name) => !samples.includes(name));
   let done = 0, isWhole = true;
   const rowOf = (name: string): PlanRow => {
     const now = stands.get(name), why = now ? [now.doubt, doubts.get(name)].filter(Boolean).join('; ') : left.get(name) ?? none.get(name) ?? (isWhole ? NOTHING : NOT_ASKED);

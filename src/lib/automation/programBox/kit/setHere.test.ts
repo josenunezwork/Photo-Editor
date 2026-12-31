@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 
 import { isKeptName } from '@/lib/automation/programBox/keptNames';
 
-import { at, made, names, ran, type One, type Start } from './lines.harness';
+import { at, made, named, names, ran, type One, type Start } from './lines.harness';
 import { fill, type Picture } from './pictures';
 import { PLAN_FILE, planAmong, programFor, TABLE_FILE, type SetTable } from './setPlan';
 
@@ -79,4 +79,28 @@ it('the facts are those of the table in the unit of the lines, and without a tab
   expect(await made('photos.each((one) => one.light(0.2))', [], bare)).toHaveLength(3);
   const sheet = await made("photos.sheet({labels: [1, 2, 3], columns: 3}).save('all.jpg')", [], bare);
   expect([names(sheet), sheet[0]!.kind]).toEqual([['all.jpg'], 'picture']);
+});
+it('tells nothing of a photo that was changed from what is known of it as it was, and shows it on a sheet as it is now', async () => {
+  for (const what of ['facts', 'usual', "groups('ground')", 'odd()', 'alike()', "check({ground: '#ffffff'})"]) await expect(made(`await photos.same(${TARGET}).${what}`, [], start(SHOTS))).rejects.toThrow('as they were');
+  // What a set does next goes on, also from what was changed.
+  expect(new Set((await made(`photos.save({format: 'png'}).same(${TARGET})`, [], start(SHOTS))).map(sizeOf))).toContain('500x500');
+  const light = (all: readonly One[]): number => { const { bytes: own } = named(all, 'all.jpg'); return own.reduce((sum, value) => sum + value, 0) / own.length; };
+  const plain = await made("photos.sheet({columns: 3}).save('all.jpg')", [], start(SHOTS)), dark = await made("photos.each((one) => one.light(-0.8)).sheet({columns: 3}).save('all.jpg')", [], start(SHOTS));
+  expect(light(plain) - light(dark)).toBeGreaterThan(20);
+});
+
+it('saves two photos of one name and another ending under two names', async () => {
+  const twins = { 'a.jpg': SHOTS['a.jpg']!, 'a.png': SHOTS['b.jpg']! };
+  expect(new Set(names(await made("photos.save({format: 'webp'})", [], start(twins)))).size).toBe(2);
+});
+
+it('has no usual where no thing was found in any photo, and takes no ground of many colors for white', async () => {
+  const none = tableOf(SHOTS), table = { ...none, rows: none.rows.map((row) => ({ ...row, box: null, fills: null, foot: null, ground: null, kind: 'nothing' })), steps: { usual: { size: 0, foot: 0, center: 0, middle: 0, ground: [0, 0, 0], shadow: 0, side: 0, tint: { warm: 0, green: 0 }, width: 600, height: 400 }, each: [null, null, null] } };
+  const { said } = await ran("const its = await photos.usual, {pass} = await photos.check({ground: '#ffffff'}); say(JSON.stringify([its.ground, its.foot, its.shadow, pass]))", [], start(SHOTS, { [TABLE_FILE]: table }));
+  expect(said()!.say).toBe('[null,null,null,false]');
+});
+
+it('a later stage of a plan is planned on what an earlier one will make', async () => {
+  const many = Object.fromEntries(Array.from({ length: 9 }, (_, n) => [n ? `p${n.toString()}.jpg` : 'a.jpg', SHOTS['a.jpg']!]));
+  expect(planAmong(await made(`photos.each((one) => one.light(0.1)).same(${TARGET})`, [], start(many))).plan!.stages.map(({ after, verb }) => [verb, after])).toEqual([['each', null], ['same', 0]]);
 });

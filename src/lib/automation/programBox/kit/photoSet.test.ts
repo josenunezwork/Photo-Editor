@@ -294,3 +294,27 @@ it('stays a set through slice, filter and concat, and is a plain list after map'
   expect(names(new PhotoSet([...photos].reverse(), kit).slice(0, 2))).toEqual(['e.jpg', 'd.jpg']);
   expect(() => new PhotoSet([{ name: 'a.jpg' }], undefined as unknown as PhotoSetKit<Line>)).toThrow('new PhotoSet(lines, kit)');
 });
+it('names a photo that would be enlarged too much also where each keeps the share it fills and the picture gets another shape', async () => {
+  const { photos, stages } = setOf([shot('wide.jpg', { width: 400, height: 600, box: [0.05, 0.3, 0.95, 0.5] }), shot('tall.jpg', { width: 400, height: 600, box: [0.4, 0.1, 0.6, 0.9] })]);
+  photos.same({ ground: '#ffffff', size: [4000, 1200], fills: null, foot: 0.85, light: null, shadow: null });
+  const { alone, names: made } = await planOf(stages[0]!);
+  expect([alone.map(({ name }) => name), made]).toEqual([['wide.jpg'], ['tall.jpg']]);
+});
+it('tells no strength of a shadow that nobody measured', async () => {
+  const shots = [0.05, 0.05, 0.05, 0.05, 0.4].map((shadow, n) => shot(`${n.toString()}.jpg`, { shadow })), rows = shots.map(({ row }) => ({ ...row, shadow: null })), [odd] = oddOf(rows, stepsOf(shots.map(({ set }) => set)), 'shadow');
+  expect([odd?.name, /\d is usual/u.test(odd!.why)]).toEqual(['4.jpg', false]);
+});
+it('brings the others to one look where a photo of the set was not measured, and names that one', async () => {
+  const { handed, kit, stages } = setOf([shot('a.jpg'), shot('gone.jpg'), shot('c.jpg')]), factsOf = (one: Line): Promise<PhotoFacts> => (one.name === 'gone.jpg' ? Promise.reject(new Error('Nobody measured it.')) : kit.factsOf(one));
+  const photos = new PhotoSet<Line>(['a.jpg', 'gone.jpg', 'c.jpg'].map((name) => ({ name })), { ...kit, factsOf });
+  photos.same();
+  expect(await planOf(stages[0]!)).toMatchObject({ names: ['a.jpg', 'c.jpg'], alone: [{ name: 'gone.jpg', why: 'Nobody measured it.' }] });
+  expect(names(handed[0]!)).toEqual(['a.jpg', 'gone.jpg', 'c.jpg']);
+  photos.slice(1, 2).same();
+  await expect(planOf(stages[1]!)).rejects.toThrow('Nobody measured it.');
+});
+it('takes a ground of more than one color for none, and never for white', async () => {
+  const rows = [shot('a.jpg').row, { ...shot('b.jpg', { box: null }).row, ground: null }];
+  expect(checkOf(rows, { ground: '#fafafa' }).fail.map(({ name }) => name)).toEqual(['b.jpg']);
+  expect(groupsOf(rows, 'ground').map(({ photos }) => photos)).toEqual([[0], [1]]);
+});

@@ -7,6 +7,7 @@ import { FRONT } from '@/lib/automation/programBox/kit/lineFront';
 import { forPhoto, ownOf } from '@/lib/automation/projectGist/line';
 
 import { drawn, gistOfDrawn, type Drawn } from './drawn.harness';
+import { heldByCode } from './heldByCode';
 import { kindOf, lineRecipeOf, recipeOfLine, type LineRecipe } from './lineRecipe';
 import { measurePhoto, runLineRecipe, runWithNoModel, type RecipeHands, type RecipePhoto } from './runLineRecipe';
 
@@ -71,4 +72,10 @@ it('gives the same pixels as the line it was kept from', async () => {
   // Another knob is another picture: the ground it names, and the thing as it was.
   expect([corner(white.picture!), apart(white.picture!.data, made!.bytes) > 1000]).toEqual([[255, 255, 255], true]);
   await expect(runLineRecipe(recipe(KNOBBED, { ground: '#e6dccb' }), photo, hands, { ground: 'sand' })).rejects.toThrow(/“ground” takes a color/u);
+});
+
+it('holds no place against a picture whose size a recipe hands on by its bare name', () => {
+  const { cover, photo } = drawn(), wide = { width: 400, height: 240, data: new Uint8ClampedArray(400 * 240 * 4).fill(255) };
+  for (let y = 60; y < 190; y += 1) for (let x = 160; x < 240; x += 1) wide.data.set(photo.data.subarray((y * 240 + x - 80) * 4, (y * 240 + x - 80) * 4 + 4), (y * 400 + x) * 4);
+  for (const size of ['{size}', '{size, shadow: false}', '{size: size}']) expect(heldByCode('a.jpg', photo, wide, cover, `(photo, knobs) => { const size = knobs.size; return photo.find('the block', own.box).ground('#ffffff', ${size}); }`).faults).toEqual([]);
 });

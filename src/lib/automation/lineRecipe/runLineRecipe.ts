@@ -53,8 +53,6 @@ export interface RecipeRow extends RecipeRan {
   readonly own: Own | null;
   /** All of what stopped it, for whoever mends it (handedOn.ts). */
   readonly refusal: string | null;
-  /** This Mac did not get it done, and may the next time. */
-  readonly isMac?: true;
 }
 
 const nobody: ToolPorts['ask'] = () => Promise.reject(new NoAnswer('Nobody is asked in a run with no model.'));

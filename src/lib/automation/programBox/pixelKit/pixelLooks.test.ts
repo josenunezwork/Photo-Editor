@@ -100,6 +100,8 @@ describe('a mirror image, shadows and cuts', () => {
     expect(LOOKS.circleCrop(pic(4, 2, all(8, RED), 10, 20))).toMatchObject({ width: 2, height: 2, left: 11, top: 20 });
     expect(LOOKS.circleCrop(pic(6, 6, all(36, RED)), { center: [2, 2], radius: 1 })).toMatchObject({ width: 2, height: 2, left: 1, top: 1 });
     expect(LOOKS.circleCrop(pic(6, 6, all(36, RED)), { center: { x: 4, y: 3 } })).toMatchObject({ width: 4, height: 4, left: 2, top: 1 });
+    expect(() => LOOKS.circleCrop(pic(4, 2, all(8, RED)), { center: null as never })).toThrow('circleCrop(picture, {center}) is a place [x, y] in pixels of the picture, not null.');
+    expect(() => LOOKS.circleCrop(pic(4, 2, all(8, RED)), { radius: 15_000 })).toThrow('circleCrop(picture, {center, radius}) would give a picture of 30000 by 30000 pixels, more than is painted at once: take a smaller radius.');
     expect(() => LOOKS.circleCrop(pic(4, 2, all(8, RED)), { center: [9, 0] })).toThrow('circleCrop(picture, {center}) x goes from 0 to 4, not 9. It counts the pixels of the picture, like [120, 80].');
   });
   it('lays a border around a picture, wider below when asked, and leaves the picture where it was', () => {
@@ -107,6 +109,8 @@ describe('a mirror image, shadows and cuts', () => {
     expect(made).toMatchObject({ width: 3, height: 4, left: 3, top: 3 });
     expect(pixelsOf(made)).toEqual([white, white, white, white, [255, 0, 0, 255], white, white, white, white, white, white, white]);
     expect(pixelsOf(LOOKS.frame(pic(1, 1, [RED]), 1)).filter((pixel) => pixel[1] === 255)).toHaveLength(8);
+    expect(LOOKS.frame(pic(1, 1, [RED]), 1, { color: '#0000ff', bottom: 2 })).toEqual(LOOKS.frame(pic(1, 1, [RED]), { width: 1, color: '#0000ff', bottom: 2 }));
+    expect(() => LOOKS.frame(pic(1, 1, [RED]), { width: 1 }, { color: '#0000ff' })).toThrow('frame(picture, {width, color, radius, bottom}) takes its options once');
     expect(covers(LOOKS.frame(pic(1, 1, [RED]), { width: 1, color: 'transparent' }))).toEqual([0, 0, 0, 0, 255, 0, 0, 0, 0]);
     expect(() => LOOKS.frame(pic(1, 1, [RED]), { color: 'red' })).toThrow("'red' is not a color here: write color as '#rrggbb', '#rgb', [r, g, b] or [r, g, b, a] in bytes, or 'transparent'.");
   });
@@ -228,6 +232,7 @@ describe('marks, light and few colors', () => {
     const inks = ['#ff0000', '#000000', '#ffffff'], given = pic(4, 1, [[250, 10, 10, 255], [20, 20, 30, 128], [230, 240, 235, 255], [9, 9, 9, 0]]);
     expect(pixelsOf(LOOKS.threeColors(given, inks))).toEqual([[255, 0, 0, 255], [0, 0, 0, 128], [255, 255, 255, 255], [9, 9, 9, 0]]);
     expect(pixelsOf(LOOKS.threeColors(pic(1, 1, [[10, 20, 200, 255]]), { colors: ['#f00', [0, 0, 255]] }))).toEqual([[0, 0, 255, 255]]);
+    expect(pixelsOf(LOOKS.threeColors(pic(2, 1, [[241, 250, 238, 255], [240, 248, 236, 255]]), ['#f1faee', '#f0f8ec']))).toEqual([[241, 250, 238, 255], [240, 248, 236, 255]]);
     expect(() => LOOKS.threeColors(given, ['#ff0000'])).toThrow("threeColors(picture, colors) needs a list of 2 to 256 colors, like ['#1d3557', '#e63946', '#f1faee'], not ['#ff0000'].");
   });
   it('strews dots where a picture is dark and none where it is white', () => {
@@ -255,6 +260,10 @@ describe('every look', () => {
     const grid = { width: 2, height: 1, data: [1, 0, 0, 1, 0, 0, 1, 1] };
     expect(pixelsOf(LOOKS.displace(grid as never, (x, y) => [1 - x, y]))).toEqual([[0, 0, 255, 255], [255, 0, 0, 255]]);
     expect(() => LOOKS.roundCorners('photo.jpg' as never, 2)).toThrow('This is no picture, but the text “photo.jpg”');
+  });
+  it('refuses options where it has none, and leaves nothing out in silence', () => {
+    const given = pic(2, 2, all(4, RED)), more = { soft: 1 } as never;
+    for (const call of [() => LOOKS.roundCorners(given, 1, more), () => LOOKS.displace(given, (x, y) => [x, y], more), () => LOOKS.threeColors(given, ['#000', '#fff'], more)]) expect(call).toThrow('knows no soft: it takes no options.');
   });
   it('has no second name that is a first name too', () => {
     expect(Object.keys(LOOKS_ALSO).filter((name) => name in LOOKS)).toEqual([]);

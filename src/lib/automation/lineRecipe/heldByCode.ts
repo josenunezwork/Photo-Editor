@@ -17,7 +17,7 @@ const TURNS: Readonly<Record<string, readonly Turns[]>> = {
   color: ['thing'], recolor: ['thing'], light: ['thing', 'rest'], blur: ['rest'], ground: ['ground'], background: ['ground'],
 };
 /** A new ground with a size or a place of its own sets the thing elsewhere. */
-const SET_ANEW = /\b(?:size|fills|at)\b\s*:/u;
+const SET_ANEW = /\b(?:size|fills|at)\b\s*[:,}]/u;
 
 export interface CodeHeld extends Held { /** With this nothing was made that anybody could use: the photo counts as left. */ readonly never: string | null }
 /** `coverOf`: the mask of the thing that the picture was made with, in the size it is asked for; null where there is none. */

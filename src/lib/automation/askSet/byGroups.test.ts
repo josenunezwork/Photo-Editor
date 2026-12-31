@@ -195,4 +195,17 @@ describe('the groups of a set, with its table and with fewer looks', () => {
     expect(end.say).toContain('nobody has looked at them');
     expect(asked.filter((who) => who.startsWith('look')).length).toBeLessThan(names.length / 2);
   });
+
+  it('hands a photo that stands out late to its mend with the line it was made by', async () => {
+    const { kit } = alone({ unsure: ['0.jpg', '1.jpg', '2.jpg'] }), made = new Map<string, string>(), mends: string[][] = [];
+    const end = (await byGroups({
+      ...kit, ask: (model, one) => (one.page.endsWith(LINE_PAGE) && one.words.includes('Wrong with it') ? Promise.resolve(['```js', BETTER, '```'].join('\n')) : kit.ask(model, one)),
+      make: (setOf, some, _, onDone) => { for (const name of some) { made.set(name, setOf(name).program); onDone(name); } return Promise.resolve(); },
+      result: (name) => { const isBetter = made.get(name)!.includes(BETTER); return Promise.resolve({ small: block(name === '1.jpg' && isBetter ? [120, 160, 220] : [230, 220, 203]), doubt: ['0.jpg', '1.jpg', '2.jpg'].includes(name) && !isBetter ? 'unsure of it' : '' }); },
+      judged: { get: () => Promise.resolve(null), put: () => Promise.resolve() },
+      mend: (name, why, set) => { mends.push([name, why, set.program]); return Promise.resolve(); },
+    }))!;
+    expect(mends.map(([name, why, program]) => [name, why, program!.includes(BETTER)])).toEqual([['1.jpg', 'its ground is not the one of the others', true]]);
+    expect([end.lines[0]!.line, end.program.includes(BETTER)]).toEqual([BETTER, true]);
+  });
 });

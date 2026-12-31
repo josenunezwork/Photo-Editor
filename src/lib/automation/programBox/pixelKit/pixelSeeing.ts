@@ -2,6 +2,7 @@
  * Seeing by code: what a program measures of a picture before it decides. Places count the picture's own pixels from its upper left corner, and a
  * pixel reaches from its place to the next whole number, so its middle lies at a half.
  */
+import { onPlain } from '@/lib/automation/programBox/kit/clearGround';
 import { smallCopyOf } from '@/lib/automation/programBox/kit/doubles';
 import { fieldThrough, lightOf as lightIn, type Cells } from '@/lib/automation/programBox/kit/evenField';
 import { tintOf } from '@/lib/automation/programBox/kit/evenLight';
@@ -15,6 +16,8 @@ import { outlineAngle } from '@/lib/automation/programBox/kit/outlineAngle';
 import { noiseOf } from '@/lib/automation/programBox/kit/surface';
 import { SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 import { boxBlurExtrapolated } from '@/lib/pixelOps/scalarFieldFilter';
+
+import { readHow } from './pixelFilters';
 
 interface Cover { readonly width: number; readonly height: number; readonly data: Uint8Array }
 type Spot = [number, number];
@@ -94,8 +97,9 @@ const goingOn = (calm: Calm, box: Box): number => { const { over, rough, uneven 
 /** A box larger than this share of the longer side holds several things, and light that differs between them is nothing going on in any: so it is looked at in parts no larger than that. */
 const PART = 0.125;
 /** How much is going on in a picture, or in a box {left, top, right, bottom} of it, from 0 for an even ground to 1 for a busy one, in the mean of its parts, so that a plain ground around a thing counts as the calm it is: how restless it is, how far its light goes apart, and what stands out of the rest of the picture there; a bare wall is near 0.1, a carpet near 0.35, leaves or print over 0.5. */
-function detail(picture: Picture, box?: Box | readonly number[]): number {
-  const call = 'detail(picture, box)', of = pictureIn(picture, call), calm = new Calm(of), whole = box === undefined ? { left: 0, top: 0, right: of.width, bottom: of.height } : boxWithin(of, box, call), side = Math.max(calm.cell, Math.max(of.width, of.height) * PART);
+function detail(picture: Picture, box?: Box | readonly number[], how?: undefined): number {
+  readHow(how, [], 'detail(picture, box)');
+  const call = 'detail(picture, box)', of = pictureIn(picture, call), calm = new Calm(onPlain(of).picture), whole = box === undefined ? { left: 0, top: 0, right: of.width, bottom: of.height } : boxWithin(of, box, call), side = Math.max(calm.cell, Math.max(of.width, of.height) * PART);
   const wide = whole.right - whole.left, high = whole.bottom - whole.top, across = Math.max(1, Math.round(wide / side)), down = Math.max(1, Math.round(high / side));
   let sum = 0;
   for (let y = 0; y < down; y += 1) for (let x = 0; x < across; x += 1) { const going = goingOn(calm, { left: whole.left + wide * x / across, top: whole.top + high * y / down, right: whole.left + wide * (x + 1) / across, bottom: whole.top + high * (y + 1) / down }); sum += going / (going + BUSY); }
@@ -145,7 +149,7 @@ function calmest(picture: Picture, size: number | { readonly width: number; read
   if (typeof corners !== 'boolean') throw new Error(`${CALMEST}: corners is true for the four corners alone, or false for any place, not ${said(corners)}.`);
   const fits = `a box of ${wide.toString()} by ${high.toString()} pixels with ${room.toString()} pixels of room around it`;
   if (wide + 2 * room > width || high + 2 * room > height) throw new Error(`${CALMEST}: ${fits} does not fit into this picture of ${width.toString()} by ${height.toString()}. Take a smaller size or a smaller margin.`);
-  const isFree = freeOf(of, keep), calm = new Calm(of), right = width - room - wide, bottom = height - room - high;
+  const isFree = freeOf(of, keep), calm = new Calm(onPlain(of).picture), right = width - room - wide, bottom = height - room - high;
   let best: Box | null = null, least = Infinity;
   for (const top of corners ? [room, bottom] : stepsBetween(room, bottom, calm.cell)) for (const left of corners ? [room, right] : stepsBetween(room, right, calm.cell)) {
     if (!isFree(left - room, top - room, left + wide + room, top + high + room)) continue;
@@ -335,7 +339,8 @@ function histogram(picture: Picture, how?: HistogramHow): number[] {
 }
 
 /** The shares of a picture, or of what a mask covers of it, that are burnt out: `dark` sunk in black and `bright` burnt out to white, each from 0 to 1. */
-function clipped(picture: Picture, mask?: unknown): { dark: number; bright: number } {
+function clipped(picture: Picture, mask?: unknown, how?: undefined): { dark: number; bright: number } {
+  readHow(how, [], 'clipped(picture, mask)');
   const call = 'clipped(picture, mask)', of = pictureIn(picture, call), cover = coverOn(of, mask, call), { data } = of;
   let all = 0, dark = 0, bright = 0;
   for (let p = 0, at = 0; at < data.length; p += 1, at += 4) {
@@ -351,7 +356,8 @@ function clipped(picture: Picture, mask?: unknown): { dark: number; bright: numb
 const DIM = 0.15 * 255, GRAYISH = 0.16 * 255;
 
 /** The tint that lies over the grays and whites of a picture, or of what a mask covers of it: `color` is what a white thing looks like in it ('#ffffff' for none), `strength` how far that is from white, 0 to 1 (below 0.03 nobody sees it, above 0.17 the thing itself may be of that color), and `grays` the share of it that is gray or white and tells it: below a half they may be a cream or bluish thing by itself, and where all the rest is tinted the other way none is told. */
-function colorCast(picture: Picture, mask?: unknown): { color: string; strength: number; grays: number } {
+function colorCast(picture: Picture, mask?: unknown, how?: undefined): { color: string; strength: number; grays: number } {
+  readHow(how, [], 'colorCast(picture, mask)');
   const call = 'colorCast(picture, mask)', of = pictureIn(picture, call), cover = coverOn(of, mask, call), { data } = of;
   let all = 0, gray = 0, red = 0, green = 0, blue = 0;
   const rest = [0, 0, 0] as [number, number, number];
@@ -396,7 +402,8 @@ function grainFromNear({ data, height, width }: { readonly data: Uint8ClampedArr
 }
 
 /** How grainy a picture is, or what a mask covers of it, from 0 for a clean one to 1: read in its most even places of 8 by 8 pixels from one pixel to the next, so that the weave of a cloth is not taken for grain; a photo in good light is near 0.1, one from a dim room near 0.5. */
-function noiseLevel(picture: Picture, mask?: unknown): number {
+function noiseLevel(picture: Picture, mask?: unknown, how?: undefined): number {
+  readHow(how, [], 'noiseLevel(picture, mask)');
   const call = 'noiseLevel(picture, mask)', of = pictureIn(picture, call), cover = coverOn(of, mask, call);
   let view: { readonly data: Uint8ClampedArray; readonly width: number; readonly height: number } = of, places = 0;
   if (cover) { const data = of.data.slice(); for (let p = 0; p < cover.length; p += 1) data[p * 4 + 3] = Math.min(data[p * 4 + 3]!, cover[p]!); view = { ...of, data }; }
@@ -438,7 +445,8 @@ function groundIn(cells: Cells, shares: Float32Array): Ground {
 }
 
 /** How even the light is across a picture, or across what a mask covers of it: `even` is the light in its darkest part as a share of that in its lightest, 1 for the same light everywhere and 0.5 where one part gets half the light, read from the light that changes slowly over its ground and not from the things on it; `darkest` and `lightest` are those parts as boxes {left, top, right, bottom}; `ground` is the share of it that is this one ground, and below a half, as on a beach, there is none to speak of and `even` says little. */
-function evenness(picture: Picture, mask?: unknown): { even: number; darkest: Box; lightest: Box; ground: number } {
+function evenness(picture: Picture, mask?: unknown, how?: undefined): { even: number; darkest: Box; lightest: Box; ground: number } {
+  readHow(how, [], 'evenness(picture, mask)');
   const call = 'evenness(picture, mask)', of = pictureIn(picture, call), cover = coverOn(of, mask, call), { data, height, width } = of;
   const by = Math.min(1, CELLS / Math.max(width, height)), w = Math.max(1, Math.round(width * by)), h = Math.max(1, Math.round(height * by)), logs = new Float32Array(w * h * 3), shares = new Float32Array(w * h);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
@@ -469,7 +477,8 @@ function evenness(picture: Picture, mask?: unknown): { even: number; darkest: Bo
 const SAME_LIGHT = (0.01 * 255) ** 2, SAME_SPREAD = (0.03 * 255) ** 2, WINDOW = 8, STEP = 4;
 
 /** How alike two pictures look, from 0 to 1: 1 for the same picture, over 0.97 for the same photo in another size or saved again, about a half for two things on the same ground, 0.1 to 0.25 for two that share nothing, and a mirrored, turned or closely cropped copy is another picture to it; both are laid on white, brought to one small size and held against each other part by part, in light and in color. */
-function alike(one: Picture, other: Picture): number {
+function alike(one: Picture, other: Picture, how?: undefined): number {
+  readHow(how, [], 'alike(one, other)');
   const call = 'alike(one, other)', a = smallCopyOf('', pictureIn(one, call)).data, b = smallCopyOf('', pictureIn(other, call)).data, side = Math.round(Math.sqrt(a.length / 4)), count = WINDOW * WINDOW;
   let sum = 0, many = 0;
   for (let c = 0; c < 3; c += 1) for (let top = 0; top + WINDOW <= side; top += STEP) for (let left = 0; left + WINDOW <= side; left += STEP) {

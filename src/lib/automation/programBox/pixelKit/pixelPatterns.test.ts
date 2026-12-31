@@ -94,6 +94,8 @@ describe('a picture as a tile', () => {
     expect(pixelsOf(PATTERNS.repeat({ width: 1, height: 2, data: [1, 0, 0, 1, 0, 0, 1, 1] } as never, 1, 3))).toEqual([RED, BLUE, RED]);
     expect(() => PATTERNS.repeat(pic(2, 1, [RED, BLUE]), 4, 4, { scale: 20_000 } as never)).toThrow('repeat(picture, width, height, {scale}) goes from 0.01 to 100, not 20000. 1 is the tile as it is, 0.5 half as large.');
     expect(() => PATTERNS.repeat(pic(1, 1, [RED]), 2, 2, { drop: 2 })).toThrow('repeat(picture, width, height, {drop}) goes from 0 to 1, not 2. 0.5 hangs every second column half a tile lower.');
+    const nothing = { width: 0, height: 0, left: 0, top: 0, data: new Uint8ClampedArray(0) };
+    for (const make of [() => PATTERNS.repeat(nothing, 4, 4), () => PATTERNS.seamless(nothing)]) expect(make).toThrow('this picture is empty, 0 pixels');
   });
 });
 
