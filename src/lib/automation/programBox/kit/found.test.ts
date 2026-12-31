@@ -33,13 +33,13 @@ describe('things that are found already', () => {
 
   it('is taken as it is by a line for the whole photo, by its number too, one step after the other', async () => {
     const { found } = kit(), saved: [string, Picture][] = [], one = photo();
-    const { end, names } = photoChains({ files: { photos: ['mug.jpg'] }, readPicture: () => Promise.resolve(one), savePicture: (made: Picture, name: string) => { saved.push([name, made]); }, recolor, found, clear: (of: Picture, what: Mask, { keep }: { keep?: Mask } = {}) => { const data = of.data.slice(); for (let p = 0; p < what.data.length; p += 1) if (what.data[p]! > 127 && !(keep && keep.data[p]! > 127)) data.set([1, 2, 3], p * 4); return { ...of, data }; } } as unknown as ChainCommands, () => undefined, 'result');
+    const { end, names } = photoChains({ files: { photos: ['mug.jpg'] }, readPicture: () => Promise.resolve(one), savePicture: (made: Picture, name: string) => { saved.push([name, made]); }, recolor, found, clear: (of: Picture, what: Mask, { keep }: { keep?: Mask } = {}) => { const data = of.data.slice(); for (let p = 0; p < what.data.length; p += 1) if (what.data[p]! > 127 && !(keep && keep.data[p]! > 127)) data.set(of.data.subarray((150 * W + 150) * 4, (150 * W + 150) * 4 + 3), p * 4); return { ...of, data }; } } as unknown as ChainCommands, () => undefined, 'result');
     names.photo.find(found[1]!).color('#7C1F2B', { keep: 2 }).away(found[2]!);
     await end(() => false);
     const [[name, made]] = saved as [[string, Picture]];
     expect(name).toBe('result');
     expect(at(made, 150, 150)[0]!).toBeGreaterThan(at(made, 150, 150)[1]! + 50);
-    expect([at(made, 150, 85), at(made, 20, 20)]).toEqual([[1, 2, 3], [70, 84, 96]]);
+    expect([at(made, 150, 85), at(made, 20, 20)]).toEqual([at(made, 150, 150), [70, 84, 96]]);
   });
 
   it('says which numbers there are, and what to do for what is not among them', () => {

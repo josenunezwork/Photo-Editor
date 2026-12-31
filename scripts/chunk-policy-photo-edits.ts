@@ -794,6 +794,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/fillFaults.ts',
     'src/lib/automation/askRoad/finishedIn.ts',
     'src/lib/automation/askRoad/fitsWish.ts',
+    'src/lib/automation/askRoad/foundFirst.ts',
     'src/lib/automation/askRoad/freeFirst.ts',
     'src/lib/automation/askRoad/imagine.ts',
     'src/lib/automation/askRoad/lettering.ts',
