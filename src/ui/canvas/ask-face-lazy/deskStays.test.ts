@@ -6,7 +6,8 @@ import { finds, H, photo, runHere, W } from '@/lib/automation/askDesk/linesHere.
 import type { AskFaceEvent, AskRoadRun, AskSends } from '@/lib/automation/askFace/askFace';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxJob } from '@/lib/automation/programBox/programBoxRun';
-import { createBlankDocument, type Document } from '@/model/Document';
+import { createBlankDocument, createDocument, type Document } from '@/model/Document';
+import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 
 const fake = vi.hoisted(() => ({ open: null as unknown, steps: [] as ModelAsk[], says: [] as string[], plain: 0 }));
@@ -37,19 +38,17 @@ import { forgetStays, keepStay, stayUnder } from './deskStays';
 import { programRoad } from './programRoad';
 
 const over = (under: Pixels, { bytes }: LayerResult): Pixels => ({ ...under, data: under.data.map((one, n) => (bytes[n - n % 4 + 3] ? bytes[n]! : one)) });
-const pixelsOf = (document: Document): Pixels => shown.get(document)!;
-const shown = new WeakMap<Document, Pixels>();
-/** Another state of the same document, with a step in History for it. */
+/** What each state of the photo looks like, by the name of its layer. */
+const shown = new Map<string, Pixels>();
+const lies = (): void => { fake.open = shown.get(useEditorStore.getState().document!.layers[0]!.name); };
+/** One real step in History, after which the photo looks like this. */
 function change(to: Pixels): void {
-  const { document, history } = useEditorStore.getState(), after = { ...document!, revision: (document as unknown as { revision?: number }).revision ?? 0 } as Document;
-  shown.set(after, to); fake.open = to;
-  useEditorStore.setState({ document: after, history: { ...history, undoStack: [...history.undoStack, { before: document, after }] } as never });
+  const { commitDocumentChange, document } = useEditorStore.getState(), name = `state ${String(shown.size)}`;
+  shown.set(name, to);
+  commitDocumentChange('Ask', document!, { ...document!, layers: document!.layers.map((one) => ({ ...one, name })) });
+  lies();
 }
-function undo(): void {
-  const { history } = useEditorStore.getState(), step = history.undoStack.at(-1) as unknown as { before: Document };
-  fake.open = pixelsOf(step.before);
-  useEditorStore.setState({ document: step.before, history: { ...history, undoStack: history.undoStack.slice(0, -1) } });
-}
+const undo = (): void => { useEditorStore.getState().undo(); lies(); }, redo = (): void => { useEditorStore.getState().redo(); lies(); };
 const events: AskFaceEvent[] = [], runs: AskRoadRun[] = [];
 const last = (): string => events.flatMap((one) => (one.kind === 'done' ? [`${one.how}${'words' in one && one.words ? `: ${one.words}` : ''}`] : [])).at(-1) ?? '';
 const ended = (): number => events.filter(({ kind }) => kind === 'done').length;
@@ -71,8 +70,9 @@ const RED = [170, 50, 40], BEFORE = 'Before this the owner asked for', GREEN = "
 beforeEach(() => {
   Object.assign(fake, { open: photo(), steps: [], says: [], plain: 0 });
   events.length = 0;
-  useEditorStore.getState().setDocument({ ...createBlankDocument(W, H), name: 'a.jpg' });
-  shown.set(useEditorStore.getState().document!, fake.open as Pixels);
+  const layer = createRasterLayer({ name: 'state 0', width: W, height: H });
+  shown.clear(); shown.set(layer.name, fake.open as Pixels);
+  useEditorStore.getState().setDocument(createDocument({ name: 'a.jpg', width: W, height: H, layers: [layer], activeLayerId: layer.id }));
   useEditorStore.setState({ resourceBridge: { captureCompositeSample: () => ({ width: W, height: H, data: (fake.open as Pixels).data }) } as never });
 });
 afterEach(() => { for (const run of runs.splice(0)) run.drop(); forgetStays(); useEditorStore.getState().setDocument(null); });
@@ -101,6 +101,9 @@ it('Undo goes back to the line that stood then, and before the first wish to non
   expect([again.text.includes(FIRST), again.text.includes('and the other one too')]).toEqual([true, false]);
   await again.run.keep([], () => undefined);
   expect([at(100)[1]! < green[1]!, at(220)]).toEqual([true, RED]);
+  // Redo brings the later one back in the same way.
+  undo(); redo();
+  expect((await wish('brighter again', does("return kept('result').light(0.2);"))).text).toContain('and then: “a bit darker”');
   undo(); undo();
   expect((await wish('Make the left one #2f8b46 again', does(GREEN))).text).not.toContain(BEFORE);
 });
