@@ -183,7 +183,7 @@ async function looks(photo: Pixels, asked: Box, find: FindThing, signal: AbortSi
 /** By color and edges against the ground around the box: finds what the model takes for a ground with a print on it, a book or a shirt. */
 async function byGround(photo: Pixels, asked: Box, byModel: readonly Found[], signal: AbortSignal): Promise<Found | null> {
   const area = roomy(asked, 0.25, photo), part = cut(photo, area), copy = (edge: number): Small => { const { data, height, width } = scaled(part, edge); return { width, height, data: new Uint8Array(data.buffer) }; }, small = copy(BOX_EDGE), larger = copy(OUTLINE_EDGE), by = small.width / part.width;
-  const x = Math.round((asked.left - area.left) * by), y = Math.round((asked.top - area.top) * by), thing = await cutOutInBox(small, { x, y, width: Math.round((asked.right - area.left) * by) - x, height: Math.round((asked.bottom - area.top) * by) - y });
+  const x = Math.round((asked.left - area.left) * by), y = Math.round((asked.top - area.top) * by), thing = await cutOutInBox(small, { x, y, width: Math.round((asked.right - area.left) * by) - x, height: Math.round((asked.bottom - area.top) * by) - y }, () => new Promise((resolve) => { setTimeout(resolve, 0); }));
   signal.throwIfAborted();
   if (!thing) return null;
   const gray: Pixels = { width: larger.width, height: larger.height, data: new Uint8ClampedArray(larger.width * larger.height * 4) };

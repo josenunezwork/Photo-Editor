@@ -252,9 +252,12 @@ function fillInto(image: TextureFillImage, state: Uint8Array, own: Uint8Array, n
 /** The hole's pixels by the part they belong to: how many there are, and the box around them. */
 export function holesOf(state: Uint8Array, own: Uint8Array | null, width: number): Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }> {
   const holes = new Map<number, { x0: number; y0: number; x1: number; y1: number; pixels: number }>();
+  const end = state.lastIndexOf(FILL_HOLE) + 1;
   let last = -1, hole = { x0: 0, y0: 0, x1: 0, y1: 0, pixels: 0 };
-  for (let q = state.indexOf(FILL_HOLE); q >= 0; q = state.indexOf(FILL_HOLE, q + 1)) {
-    const n = own ? own[q]! : 0, y = Math.floor(q / width), x = q - y * width;
+  for (let q = Math.max(0, state.indexOf(FILL_HOLE)), y = Math.floor(q / width), x = q - y * width; q < end; q += 1, x += 1) {
+    if (x === width) { x = 0; y += 1; }
+    if (state[q] !== FILL_HOLE) continue;
+    const n = own ? own[q]! : 0;
     if (n !== last) {
       last = n;
       const known = holes.get(n);
@@ -262,7 +265,9 @@ export function holesOf(state: Uint8Array, own: Uint8Array | null, width: number
       if (!known) holes.set(n, hole);
     }
     hole.pixels += 1;
-    hole.x0 = Math.min(hole.x0, x); hole.x1 = Math.max(hole.x1, x + 1); hole.y1 = y + 1;
+    if (x < hole.x0) hole.x0 = x;
+    if (x >= hole.x1) hole.x1 = x + 1;
+    hole.y1 = y + 1;
   }
   return holes;
 }

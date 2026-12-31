@@ -4,10 +4,16 @@
  */
 export const KEPT = '~kept/';
 export const KEPT_LIST = `${KEPT}~list.json`;
+/** Which picture lies under which name, by the key of the line that made it: what `KEPT_LIST` holds. */
+export type KeptLines = Readonly<Record<string, string>>;
+/** What a line knows besides its picture (kit/lineKept.ts), by its key. No name a program can give begins so. */
+const LINE = '~line ';
+export const lineFile = (key: string): string => `${LINE}${key}`;
+export const lineKeyIn = (name: string): string | null => (name.startsWith(LINE) ? name.slice(LINE.length) : null);
 export const isKeptName = (name: string): boolean => name.startsWith(KEPT);
 /** Kept twice in one program, the later one counts: each gets a number of its own on the way out. */
 export const outName = (name: string, n: number, ending: 'png' | 'json'): string => `${KEPT}${name}~${n.toString()}.${ending}`;
 export const nameOfOut = (path: string): string | null => /^~kept\/(.+)~\d+\.(?:png|json)$/u.exec(path)?.[1] ?? null;
 /** Beside a picture: where it lay, on what it stands, and which step of a photo tool it still is. */
-export interface KeptFacts { /** Of a rough cut: where it is not right yet. */ readonly wrong?: readonly { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly what: string; readonly say: string }[]; /** Kept after a stand-in was handed out, so it may hold one. */ readonly mayStandIn?: true; readonly left: number; readonly top: number; readonly foot?: number; readonly cutOff?: readonly string[]; readonly name?: string; readonly step?: string; /** One number for each pixel, kept as a gray picture. */ readonly isMask?: true; /** Of a mask: how large its picture was, and a print of it, for that may be another one by now. */ readonly was?: { readonly width: number; readonly height: number; readonly print: number }; /** The file a mask is of. */ readonly of?: string }
+export interface KeptFacts { /** The line that made it, by its key. */ readonly line?: string; /** Of a rough cut: where it is not right yet. */ readonly wrong?: readonly { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly what: string; readonly say: string }[]; /** Kept after a stand-in was handed out, so it may hold one. */ readonly mayStandIn?: true; readonly left: number; readonly top: number; readonly foot?: number; readonly cutOff?: readonly string[]; readonly name?: string; readonly step?: string; /** One number for each pixel, kept as a gray picture. */ readonly isMask?: true; /** Of a mask: how large its picture was, and a print of it, for that may be another one by now. */ readonly was?: { readonly width: number; readonly height: number; readonly print: number }; /** The file a mask is of. */ readonly of?: string }
 export type KeptSaid = { readonly is: 'picture'; readonly facts: KeptFacts } | { readonly is: 'value'; readonly value: unknown; readonly mayStandIn?: true } | { readonly is: 'gone' };

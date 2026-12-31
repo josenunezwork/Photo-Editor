@@ -1,4 +1,4 @@
-import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { PNG_SIGNATURE } from '@/lib/bytes';
 import {
   dpiFromPixelsPerCentimeter,
   dpiFromPixelsPerMeter,

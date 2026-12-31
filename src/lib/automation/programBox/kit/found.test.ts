@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { foundThings } from './found';
 import { edgeShare } from './inBox';
 import { Mask } from './maskOf';
+import { photoChains, type ChainCommands } from './photoChain';
+import { recolor } from './recolor';
 import type { Picture } from './pictures';
 
 const W = 300, H = 240, inBox = (x: number, y: number): boolean => x >= 90 && x < 210 && y >= 70 && y < 180;
@@ -37,6 +39,17 @@ describe('things that are found already', () => {
     for (const [x, y] of [[150, 120], [92, 72], [207, 177]] as const) expect(Math.max(...at(made, x, y).map((value, c) => Math.abs(value - [70, 84, 96][c]!)))).toBeLessThan(4);
   });
 
+  it('is taken as it is by a line for the whole photo, by its number too, one step after the other', async () => {
+    const { found } = kit(), saved: [string, Picture][] = [], one = photo();
+    const { end, names } = photoChains({ files: { photos: ['mug.jpg'] }, readPicture: () => Promise.resolve(one), savePicture: (made: Picture, name: string) => { saved.push([name, made]); }, recolor, found, clear: (of: Picture, what: Mask, { keep }: { keep?: Mask } = {}) => { const data = of.data.slice(); for (let p = 0; p < what.data.length; p += 1) if (what.data[p]! > 127 && !(keep && keep.data[p]! > 127)) data.set(of.data.subarray((150 * W + 150) * 4, (150 * W + 150) * 4 + 3), p * 4); return { ...of, data }; } } as unknown as ChainCommands, () => undefined, 'result');
+    names.photo.find(found[1]!).color('#7C1F2B', { keep: 2 }).away(found[2]!);
+    await end(() => false);
+    const [[name, made]] = saved as [[string, Picture]];
+    expect(name).toBe('result');
+    expect(at(made, 150, 150)[0]!).toBeGreaterThan(at(made, 150, 150)[1]! + 50);
+    expect([at(made, 150, 85), at(made, 20, 20)]).toEqual([at(made, 150, 150), [70, 84, 96]]);
+  });
+
   it('says which numbers there are, and what to do for what is not among them', () => {
     const { found } = kit();
     expect(() => found[7]).toThrow(/go from 1 to 2[^]*find\(\[left/u);
@@ -49,6 +62,14 @@ describe('things that are found already', () => {
     expect(said).toHaveLength(2);
     expect(said[0]).toMatch(/find: a thing of [a-z ]+ at \d/u);
     await expect(find([[1, 2], [3, 4], [5, 6]]).mask).rejects.toThrow('a box around the thing');
+  });
+
+  it('knows a thing that has a number when a box around it names its own color, and looks anew for any other color or place', async () => {
+    const { find, said } = kit();
+    expect((await find([85, 66, 214, 185], '#e0dccf').mask).size).toBe(120 * 110);
+    expect(said).toEqual(['find: that is found[1].']);
+    for (const [place, color] of [[[85, 66, 214, 185], '#1f4fae'], [[85, 66, 150, 185], '#e0dccf']] as const) await find(place, color).mask.catch(() => null);
+    expect(said.filter((line) => line.startsWith('find: that is'))).toHaveLength(1);
   });
 
   it('takes the dark at its foot along, and leaves what was found beside it as it was, though nobody named it', async () => {

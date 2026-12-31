@@ -1,6 +1,8 @@
 import { writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 import { expect, it } from 'vitest';
 
+import { LAYER_EXAMPLES } from '@/lib/automation/program/chainPage';
+
 import { makeCommands } from './commands';
 import { joinPsd, splitPsd } from './container';
 import { lostIn } from './fileCheck';
@@ -55,8 +57,8 @@ it('saves nothing when one of the values cannot be done, and says which', async 
 });
 
 it('looks at a file without saving it, and lays a square out anew', async () => {
-  const { folder, layers } = box(), { faults } = await layers('menu.psd').check({ colors: ['#ffffff'], smallest: 14 });
-  expect(faults.filter(({ layer }) => layer === 'Title').map(({ what }) => what)).toEqual(['too small', 'color']);
+  const { folder, layers } = box(), { ok, wrong } = await layers('menu.psd').check({ colors: ['#ffffff'], smallest: 14 });
+  expect([ok, wrong.filter((one) => one.includes('“Title”')).length]).toEqual([false, 2]);
   expect(folder.results).toEqual([]);
   expect((await layers('menu.psd').set({ Photo: 'soup.jpg' }).sizes('400x400', '1:1').save('large.psd')).names).toEqual(['large.psd', 'large-400x400.psd']);
 });
@@ -82,4 +84,13 @@ it('takes a star for whole groups, and leaves alone what is in them', async () =
   expect((await layers('menu.psd').set({ 'Item *': null, '*/Dish': 'Rolls' })).said).toContain('“Item 1” is hidden, “Item 2” is hidden, “Dish” says “Rolls”');
   const hidden = splitPsd(folder.results[0]!.bytes).records.filter(({ flags }, at) => (flags & 2) !== (splitPsd(given).records[at]!.flags & 2));
   expect(hidden).toHaveLength(2);
+});
+
+it('every line for a layered file in the guide of one-line programs is a whole program', async () => {
+  for (const [wish, line] of LAYER_EXAMPLES) {
+    const { folder, layers, said } = box(), one = new Function('layers', `return ${line}`) as (all: typeof layers) => PromiseLike<unknown>;
+    await one(layers);
+    if (line.includes('.say(')) expect(said()?.say).toBe('Der Titel heißt jetzt Reis.');
+    expect([wish, line.includes('.check(') || folder.results.length > 1, (said()?.say.length ?? 0) > 0]).toEqual([wish, true, true]);
+  }
 });

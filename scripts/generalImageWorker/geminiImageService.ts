@@ -35,7 +35,8 @@ import { createAnsweredModelGuard, isAnsweredAsModel, type AnsweredModelGuard } 
 import { Buffer } from 'node:buffer';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { isRecord } from '@/lib/guards';
-import { decodeGeminiJpeg, readGeminiJpegGeometry, GeminiJpegDecodeFailure } from './geminiJpegDecode';
+import { decodeGeminiJpeg, GeminiJpegDecodeFailure } from './geminiJpegDecode';
+import { readGeminiJpegGeometry } from './geminiJpegGeometry';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
 import { composeGeminiGraphicPrint, geminiGraphicMaskPlane, geminiGraphicPrintInput, geminiGraphicReferencePng, geminiGraphicReferenceTokens, isGeminiGraphicPrintRequest, placeGeminiGraphicWindow } from './geminiGraphicPrint';
 import { geminiHardMaskImageSize, geminiHardMaskPlane, geminiHardMaskRequestBody, readGeminiPngGeometry, type GeminiRegionalMaskMode } from './geminiHardMask';

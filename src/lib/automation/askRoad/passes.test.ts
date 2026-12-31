@@ -252,6 +252,12 @@ it('pays one outline for one thing, also when a program asks for it twice at onc
   expect(paint).toHaveBeenCalledTimes(1);
 });
 
+it('a line that says `away` may clear a place, though the word `clear` stands nowhere in it', async () => {
+  const clear = vi.fn<ClearAway>(({ photo }) => Promise.resolve({ ok: true, made: photo, said: 'clear: 1 place', usd: 0 }));
+  await runInPasses("open('a.jpg').away([[5, 5], [40, 6], [22, 40]])", job({ clear }));
+  expect(clear).toHaveBeenCalledTimes(1);
+});
+
 it('clears a place for nothing before a picture is drawn, on the pixels it is handed, and remembers it', async () => {
   const memory = newMemory(), order: string[] = [], clear = vi.fn<ClearAway>(({ photo }) => { order.push('clear'); const data = photo.data.slice(); data[0] = 9; return Promise.resolve({ ok: true, made: { ...photo, data }, said: 'clear: 1 place', usd: 0 }); });
   const PROGRAM = `const photo = await readPicture('a.jpg'); const bare = await clear(photo, [[5, 5], [40, 6], [22, 40]]); const done = await imagine(bare, 'Take the hand away'); ${END}`;

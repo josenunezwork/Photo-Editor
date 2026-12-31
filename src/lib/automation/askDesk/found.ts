@@ -3,7 +3,7 @@
  * photo's own edges and colors. Whoever leads gets them numbered on one picture and names a number. All of it runs here; nothing is sent.
  */
 import { biggest, grown, HALF, shrunk, type Size } from '@/lib/automation/programBox/kit/maskPixels';
-import { cut } from '@/lib/automation/programBox/kit/pictures';
+import { colorName, cut } from '@/lib/automation/programBox/kit/pictures';
 import { evened } from '@/lib/automation/programBox/kit/maskEven';
 import { coverInBox, edgeShare, meanCopy } from '@/lib/automation/programBox/kit/inBox';
 import { blank, sized } from '@/lib/automation/askChain/picture';
@@ -194,6 +194,12 @@ function mostly({ data }: Pixels, cover: Uint8Array): string {
 
 /** Each thing in its colors, all else veiled, with its number: one picture for all of them. */
 const TILE = 330, DIM = 0.22, GAP = 6, DARK = 90;
+/** One line for each; `by`: how many of the photo's pixels are one of the picture that places are read off. */
+const named = (color: string): string => `${colorName([1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)))} ${color}`;
+export const toldThings = (things: readonly FoundThing[], by = 1): string => things.map(({ box: { bottom, left, right, top }, color, isThin, others = [], partOf }, n) => {
+  const it = `found[${(n + 1).toString()}]`, is = partOf === null ? 'a thing by itself' : `${isThin ? 'a thin part that stands out' : 'a part'} of ${partOf.toString()}`;
+  return `${it}: ${is}, ${named(color)}, inside [${[left, top, right, bottom].map((one) => Math.round(one / by)).join(', ')}]${others.length ? `. In it lies other stuff, ${others.map(named).join(' and ')}: ${it}.color('#…', {keep: [${others.map((one) => `'${one}'`).join(', ')}]}) leaves that as it is` : ''}`;
+}).join('\n');
 export function sheetOf(photo: Pixels, things: readonly FoundThing[]): Pixels {
   const copy = meanCopy(photo, TILE), across = Math.min(3, things.length), down = Math.ceil(things.length / across), out = blank(across * (copy.width + GAP) - GAP, down * (copy.height + GAP) - GAP);
   for (let at = 0; at < out.data.length; at += 4) out.data.set([255, 255, 255, 255], at);

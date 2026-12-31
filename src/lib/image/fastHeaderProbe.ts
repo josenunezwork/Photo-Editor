@@ -1,4 +1,4 @@
-import { PNG_SIGNATURE } from './encodedDimensions';
+import { PNG_SIGNATURE } from '@/lib/bytes';
 import { readExifOrientation } from './jpegXmpOrientation';
 
 const MAX_FAST_PROBE_BYTES = 512 * 1024;

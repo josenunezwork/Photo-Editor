@@ -50,8 +50,9 @@ export const looksByKey = (shell: PlatformAskWaySection, purse: KeyPurse): Chain
   signal.throwIfAborted();
   // Nobody could say what it costs (askWay.ts).
   if (model === 'lead') throw Object.assign(new NoAnswer('This model is not asked with an API key.'), { usd: 0 });
-  const { encodePixelsToBlob } = await import('@/lib/export/exportFormats'), from = Date.now(), runId = newId(), images: Uint8Array[] = [];
-  for (const one of pictures) images.push(new Uint8Array(await (await encodePixelsToBlob({ width: one.width, height: one.height, data: viewOf(one) }, { format: 'jpeg', quality: 0.9 }, false, signal)).arrayBuffer()));
+  const { encodePixelsToBlob } = await import('@/lib/export/exportFormats'), from = Date.now(), runId = newId();
+  // Side by side: one after the other, six close-ups kept a look waiting for five seconds on a busy Mac.
+  const images = await Promise.all(pictures.map(async (one) => new Uint8Array(await (await encodePixelsToBlob({ width: one.width, height: one.height, data: viewOf(one) }, { format: 'jpeg', quality: 0.9 }, false, signal)).arrayBuffer())));
   signal.throwIfAborted();
   const cancel = (): void => { void shell.cancel({ runId }).catch(() => undefined); };
   signal.addEventListener('abort', cancel, { once: true });

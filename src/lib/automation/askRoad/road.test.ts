@@ -35,7 +35,7 @@ function job({ finds = [], writes, ...over }: Pick<RoadJob, 'agreed'> & Partial<
   });
   const mine = {
     wish: 'Take the hand away', files, lists: '', page: 'THE PAGE', task: { words: 'Take the hand away', about: 'a.jpg: photo', pictures: 1 }, pictures: [{ jpeg: new Uint8Array(1), width: 80, height: 60 }],
-    run, photo: (name: string) => Promise.resolve(photos[name] ?? null), ports: { ask, cutout: vi.fn(), paint: vi.fn() } as never, cutOut: vi.fn<CutOut>(thing), imagine: vi.fn<Imagine>(spot), signal: new AbortController().signal,
+    run: (program, tools) => run(program, tools), photo: (name: string) => Promise.resolve(photos[name] ?? null), ports: { ask, cutout: vi.fn(), paint: vi.fn() } as never, cutOut: vi.fn<CutOut>(thing), imagine: vi.fn<Imagine>(spot), signal: new AbortController().signal,
     write, glance: vi.fn<RoadJob['glance']>(() => Promise.resolve({ words: 'It answered.', pictures: [] })), look: 'always' as RoadJob['look'], jpeg: () => Promise.resolve(new Uint8Array(2)), onStage: () => undefined, agree: ({ pictures }) => Promise.resolve(pictures.every(({ isAgain }) => !isAgain)), ...over,
   } satisfies RoadJob;
   return { mine, asked };
@@ -304,12 +304,12 @@ it('throws the early look away when the cut changes, and looks at what is made w
 });
 
 it('hands a picture with a fault that one can live with to the person, who reads of it, and mends one that nobody can use', async () => {
-  const went = async (again: boolean): Promise<readonly unknown[]> => {
+  const went = async (again: 'no' | 'part'): Promise<readonly unknown[]> => {
     const { mine } = job({ finds: [[true], [false]], writes: [js(LAID), js(LAID.replace('the jar', 'the whole jar'))] }), ports = mine.ports as unknown as { ask: (question: ModelAsk) => Promise<{ text: string }> }, first = ports.ask;
     ports.ask = (question) => (question.model === 'large' ? Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify({ steps: [{ see: 'A thin strip of the shelf is left.', done: false, again }] }) }) : first(question));
     const end = await takeRoad({ ...mine, wish: 'The jar on plain white', files: ['a.jpg'], cutOut: early(true, (made) => Promise.resolve({ ok: true, usd: 0, made, said: 'seen' })) });
     return [mine.write.mock.calls.length, end.looks[0]?.doubts?.map(({ isSlight, why }) => [why, isSlight])];
   };
-  expect(await went(false)).toEqual([1, [['A thin strip of the shelf is left.', true]]]);
-  expect(await went(true)).toEqual([2, []]);
+  expect(await went('no')).toEqual([1, [['A thin strip of the shelf is left.', true]]]);
+  expect(await went('part')).toEqual([2, []]);
 });

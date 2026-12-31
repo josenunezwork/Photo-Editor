@@ -18,7 +18,7 @@ const make = call('run', { program: "return found[1].color('#222222');", look: [
 const RIM = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim of the old color"}]}', WAY = 'TROUBLE: the rim is old ground.\nWAY: `found[1].shrink(1)` from `result`.\nCHECK: the left side.';
 const textOf = (said: readonly Said[]): string => said.map((one) => (one.is === 'words' ? one.text : '[picture]')).join('\n'), heardIn = (turn: Turn | undefined): string => (turn?.by === 'desk' ? textOf([...turn.replies.flatMap(({ said }) => said), ...turn.said]) : '');
 
-/** Each program makes the picture a little darker; the small eye says `eyes` in turn, then finds nothing. */
+/** Each program makes the picture a little darker; the small eye says `eyes` in turn, then finds nothing. From close by each of them is really there, and once they are through nothing is. */
 function atWork(script: readonly Block[][], eyes: readonly string[], more: Partial<DeskTask> = {}) {
   const left = [...script], says = [...eyes], named = eyes.length, heard: Turn[][] = [], by: string[] = [], tools: string[][] = [];
   let level = 200, closes = 0;

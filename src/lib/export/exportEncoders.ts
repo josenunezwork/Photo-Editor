@@ -114,11 +114,11 @@ async function finalizeRasterExport(
     throw new Error('The selected export format cannot embed copyright metadata.');
   }
 
-  const metadataModule = await import('./metadata');
+  const [metadataModule, tags] = await Promise.all([import('./metadata'), import('./fileTags')]);
   const tag = async (source: Uint8Array): Promise<Uint8Array> => {
     const withDensity = !carriesDensity ? source : format === 'png'
-      ? metadataModule.embedPngPixelDensity(source, resolution)
-      : metadataModule.embedJpegPixelDensity(source, resolution);
+      ? tags.embedPngPixelDensity(source, resolution)
+      : tags.embedJpegPixelDensity(source, resolution);
     const bytes = !metadata
       ? withDensity
       : format === 'png'

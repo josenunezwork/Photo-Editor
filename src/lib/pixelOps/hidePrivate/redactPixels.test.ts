@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { embedJpegExportMetadata, embedJpegPixelDensity } from '@/lib/export/metadata';
+import { embedJpegExportMetadata } from '@/lib/export/metadata';
+import { embedJpegPixelDensity } from '@/lib/export/fileTags';
 import { createOpenRasterThumbnailPixels } from '@/lib/project/openRaster';
 
 import { detectTextAndPlatesWithSeeds } from './findPrivateDetails';

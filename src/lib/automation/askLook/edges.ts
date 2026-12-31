@@ -9,7 +9,7 @@ import type { Box, ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import { quoted } from '@/lib/automation/programBox/seenWords';
 import { isRecord } from '@/lib/guards';
 
-import { AGAIN } from './cutsOnly';
+import { AGAIN, isBig } from './cutsOnly';
 import { evenGround, oldAlong, strengthened } from './faint';
 import type { Doubt, FaultKind, Finished, Looked } from './look';
 import { madeIn, piecesAlong, piecesOver } from './outline';
@@ -144,7 +144,7 @@ async function decided(wish: string, finished: Finished, suspects: readonly Susp
     pictures: [...around(finished, BESIDE), ...suspects.map(({ box, kind }, n) => { if (kind !== 'shadow' || !ground) return numbered(pieceOf(finished, box, twice ? HALF : SMALL), n); const is = view(now, '', box, HALF).pixels; return numbered(beside(is, view(strengthened(cut(now, box), ground), '', undefined, HALF).pixels), n); })],
   }), 'pieces');
   if (said?.length !== suspects.length) return null;
-  const flaws = suspects.flatMap((one, n) => { const { again, flaw, see } = said[n]!; return flaw === 'plain' || flaw === 'slight' ? [{ one, isPlain: flaw === 'plain', isSlight: isCuts && again === false, see: textOf(see) || one.where }] : []; });
+  const flaws = suspects.flatMap((one, n) => { const { again, flaw, see } = said[n]!; return flaw === 'plain' || flaw === 'slight' ? [{ one, isPlain: flaw === 'plain', isSlight: isCuts && !(flaw === 'plain' && isBig(again)), see: textOf(see) || one.where }] : []; });
   // One or two that are hard to see are in right pictures, too, and nobody is bothered for them.
   if (flaws.length < MANY && !flaws.some(({ isPlain, one }) => isPlain || one.sure > 100)) return [];
   return flaws.map(({ isSlight, one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(before, now, one.box), why: see, ...(one.kind === 'said' ? {} : { kind: one.kind }), ...(isSlight ? { isSlight: true as const } : {}) }));
@@ -161,7 +161,8 @@ export async function lastLook(wish: string, finished: Finished, first: Promise<
   const missed = (looked.doubts ?? []).filter(({ isMissed }) => isMissed), said = (looked.doubts ?? []).filter(({ isMissed }) => !isMissed).map((doubt): Suspect => ({ box: doubt.place?.box ?? { left: 0, top: 0, right: now.width, bottom: now.height }, kind: 'said', where: doubt.why, sure: SAID, doubt }));
   const certain = (edges ?? []).filter(({ sure }) => sure >= 100), ahead = [...certain, ...surest(faint, 1)].slice(0, most), asked = [...ahead, ...surest([...(edges ?? []).filter(({ sure }) => sure < 100), ...said], most - ahead.length)];
   const [doubts, left] = await Promise.all([decided(wish, finished, asked, large, isCuts), missedSteps(wish, finished, missed, large, isCuts)]);
-  if (doubts === null) return { ...looked, doubts: looked.doubts && [...left, ...looked.doubts.filter(({ isMissed }) => !isMissed)] };
+  // Of a cut-out nobody then has said that it cannot stay as it is.
+  if (doubts === null) return { ...looked, doubts: looked.doubts && [...left, ...looked.doubts.filter(({ isMissed }) => !isMissed).map((doubt) => (isCuts ? { ...doubt, isSlight: true as const } : doubt))] };
   const line = certain.find(({ sure }) => sure > 100);
   const all = [...(line && !doubts.length ? [{ place: placeAt(before, now, line.box), kind: 'rim' as const, why: 'A thin line in the old color is left along the edge of what was recolored.' }] : []), ...left, ...doubts];
   return { ...looked, doubts: all.length === 0 && looked.doubts === null && edges === null ? null : all };
