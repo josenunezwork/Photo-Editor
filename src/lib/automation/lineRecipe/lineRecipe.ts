@@ -56,12 +56,12 @@ export const lineRecipePrint = ({ front, program }: Pick<LineRecipe, 'front' | '
 
 export const kindOf = ({ copy: _, name: __, ...kind }: PhotoGist): PhotoKind => kind;
 /** One photo that a recipe was run on, or was not, for its counts. */
-export interface RecipeRan { readonly state: RecipeState; /** False where it was not like the photos of the recipe: then it did not run. */ readonly ran: boolean; readonly kind: PhotoKind; readonly needs: readonly RecipeNeed[] }
+export interface RecipeRan { readonly state: RecipeState; /** False where it was not like the photos of the recipe: then it did not run. */ readonly ran: boolean; readonly kind: PhotoKind; readonly needs: readonly RecipeNeed[]; /** This Mac did not get it done, and may the next time: it says nothing of the recipe. */ readonly isMac?: true }
 const NEEDS: readonly RecipeNeed[] = ['find', 'away', 'imagine'];
 const spread = <T>(all: readonly T[], most: number): T[] => { const step = Math.max(1, all.length / most); return Array.from({ length: Math.min(most, all.length) }, (_, n) => all[Math.floor(n * step)]!); };
 /** The same recipe with these photos counted. */
 export function countedRun(recipe: LineRecipe, rows: readonly RecipeRan[]): LineRecipe {
-  const ran = rows.filter((one) => one.ran), count = (state: RecipeState): number => ran.filter((one) => one.state === state).length, { did } = recipe;
+  const ran = rows.filter((one) => one.ran && !one.isMac), count = (state: RecipeState): number => ran.filter((one) => one.state === state).length, { did } = recipe;
   return { ...recipe, did: { ran: did.ran + ran.length, good: did.good + count('good'), check: did.check + count('check'), left: did.left + count('left'), failedOn: [...did.failedOn, ...ran.filter(({ state }) => state !== 'good').map(({ kind }) => kind)].slice(-MOST_ON) } };
 }
 /** A line that was proved on these photos, as a recipe that a person may keep. It throws the sentence why not. */
