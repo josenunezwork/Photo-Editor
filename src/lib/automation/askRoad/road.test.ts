@@ -304,12 +304,12 @@ it('throws the early look away when the cut changes, and looks at what is made w
 });
 
 it('hands a picture with a fault that one can live with to the person, who reads of it, and mends one that nobody can use', async () => {
-  const went = async (again: boolean): Promise<readonly unknown[]> => {
+  const went = async (again: 'no' | 'part'): Promise<readonly unknown[]> => {
     const { mine } = job({ finds: [[true], [false]], writes: [js(LAID), js(LAID.replace('the jar', 'the whole jar'))] }), ports = mine.ports as unknown as { ask: (question: ModelAsk) => Promise<{ text: string }> }, first = ports.ask;
     ports.ask = (question) => (question.model === 'large' ? Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify({ steps: [{ see: 'A thin strip of the shelf is left.', done: false, again }] }) }) : first(question));
     const end = await takeRoad({ ...mine, wish: 'The jar on plain white', files: ['a.jpg'], cutOut: early(true, (made) => Promise.resolve({ ok: true, usd: 0, made, said: 'seen' })) });
     return [mine.write.mock.calls.length, end.looks[0]?.doubts?.map(({ isSlight, why }) => [why, isSlight])];
   };
-  expect(await went(false)).toEqual([1, [['A thin strip of the shelf is left.', true]]]);
-  expect(await went(true)).toEqual([2, []]);
+  expect(await went('no')).toEqual([1, [['A thin strip of the shelf is left.', true]]]);
+  expect(await went('part')).toEqual([2, []]);
 });

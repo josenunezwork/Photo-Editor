@@ -28,6 +28,10 @@ it('always shows the given photo and the newest views as they come from the desk
   expect(words).toContain('view 19\n[picture 21]');
   const { blocks } = await talkInWords((one) => { expect(one.for).toBe('desk'); expect(one.page).toContain('How you call a tool here'); return Promise.resolve({ text: '{"tool":"look","views":[{"of":"result"}]}', usd: 0, ms: 1 }); })({ page: 'page', tools: [{ name: 'look', description: '', input_schema: {} }], turns, model: 'small' }, new AbortController().signal);
   expect(blocks).toMatchObject([{ type: 'tool_use', name: 'look' }]);
+  // Whoever only looks at what was made has no tools, and is not asked to think as long as whoever leads.
+  const kinds: (boolean | undefined)[] = [], heard = talkInWords((one) => { kinds.push(one.isLook); return Promise.resolve({ text: '{}', usd: 0, ms: 1 }); });
+  for (const tools of [[], [{ name: 'look', description: '', input_schema: {} }]]) await heard({ page: 'page', tools, turns, model: 'small' }, new AbortController().signal);
+  expect(kinds).toEqual([true, undefined]);
 });
 it('tells the desk that an answer was too long, and lets every other failure through', async () => {
   const ask = { page: '', tools: [{ name: 'look', description: '', input_schema: {} }], turns: [{ by: 'desk' as const, said: [{ is: 'words' as const, text: 'x' }], replies: [] }], model: 'large' as const }, { signal } = new AbortController();

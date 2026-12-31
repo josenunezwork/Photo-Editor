@@ -70,3 +70,12 @@ In the built app with real Claude, seconds from the press until the result is se
 At the desk, outside of the app: the cable away and 4:5 in 18.9 s for $0.03 (seen after 12.6); one cap of three away seen after 8.7 to 26.8 s, but checked only after 169 s for $0.16, because the eye kept finding small things where the two caps touched. A sage and a pink ground took one step each, 30 and 46 s with other work on the machine.
 
 **Weak:** what has to stay (coffee, zips, a blanket) costs the steps, not the color. White and plain grounds still go down the road: whether the desk is quicker for them was not measured side by side. The limit 0.7 was not tried on more photos.
+
+## Checked sooner, and no mark on a good picture (30 December 2026, night)
+
+- **What an eye names has to be there.** Each small place is measured (`askLook/flaws.ts`, from 0.4 on, wherever it was named) and looked at once from close by: that place in the photo and in the result, up to four times enlarged, all places in one question of about two seconds. What neither finds is dropped, never told and never marked. On 36 pictures with a fault put in on purpose the two kept 35, all but one faint patch; of 36 claims about the same places in clean pictures they dropped 31. The measure alone kept too few to stand in for the eye, so both eyes still look first.
+- **A true small fault is mended once.** What is left of it then goes out named. When a mend changed nothing but the named places, and these are small, only they are looked at again.
+- **What stays keeps its own border.** The part that is named is settled by the colors on both sides, so a rough outline is enough: the strip of old navy under a zip pull and the pale band round the coffee came from there, not from the eye. Between a thing that goes and one that stays, the seam strip goes along.
+- **What stays can be named by its color alone,** also one near the thing's own: a beige blanket on a green sofa, the wood in front of it. Red to green tells more than yellow to blue, for sun and sky move only the second. No question and no cut before that.
+
+**Not taken:** the opened question ("what do you see there?") found 18 of 20 faults, but believed 8 of 20 that were not there. Haiku in place of Sonnet saw 9 of 20.

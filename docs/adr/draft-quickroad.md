@@ -24,9 +24,42 @@ Status: accepted, 30 December 2026 (lane quickroad; the owner asked for light an
 
 The question about a cut now holds the words of the wish. They go to the same Claude that wrote the program from them, on the same yes, and there are fewer questions in all: about 50 instead of 121 for the 40, and at most 7 for one cut instead of 10.
 
-Of the 40 refused cuts, asked again with the stronger finder, 16 go through now (two could not be asked again, their photos were gone). By eye 13 of them are good or good enough; three are not: a saucer with a bite at its left goes out without a word, an earring took its blue piece along, a lid lacks its end. The writer no longer puts an outline by eye behind each `cutOut` in reserve: that was a third of what it wrote, and it hid a refusal behind a worse edge.
+Of the 40 refused cuts, asked again with the stronger finder, 16 go through now (two could not be asked again, their photos were gone). By eye 13 of them were good or good enough; three were not: a saucer with a bite at its left went out without a word, an earring took its blue piece along, a lid lacked its end. The saucer and the lid are stopped now (see “A bitten cut never passes”); the earring still goes out. The writer no longer puts an outline by eye behind each `cutOut` in reserve: that was a third of what it wrote, and it hid a refusal behind a worse edge.
 
-The aim for white grounds, seen within 10 seconds and checked within 20, is not reached. The two bags are seen after 14 to 19 seconds on a busy Mac, the right one clean at 100 percent, the left one with a thin sliver of the bag behind it above its fold, where the wish went to the desk for 100 seconds before with nothing to see. The check does not end within 70 seconds: the last look begins only when the looks at the cuts are in, and it sends that sliver to be mended.
+## The check of a cut-out on a plain ground
+The two bags were seen after 14 to 19 seconds, and their check had not ended after 130: the last look began only when the looks at the cuts were in, and it sent a sliver of a bag behind to be mended.
+
+- **The last look begins early, when every cut is clean.** The owner decided this on 30 December. The look goes to the same Claude. It begins with the first result only when every cut so far is measured as clean: hardly any doubt from the finder, not found by its colors alone, nothing for `sureCut` to object to. When a look at a cut then changes that cut, the last look is broken off and thrown away.
+- **It is short.** A program that only cuts things out and puts them on a new ground (`askLook/cutsOnly.ts`) has edges that the look at each cut has already followed. The last look does not follow them all again; it sees the whole picture and close-ups of what is measured as doubtful. Close-ups go three to a question, and the pictures of a question are packed side by side: packing six one after the other took 5 seconds.
+- **A small fault is told, and begins nothing anew.** The one who decides must name a reason for another round: a part is missing, a whole other object stands there, a patch of the old ground is left, or it is not what was asked. Without one of these the check ends with one line to the person, “Fine” and “Fix This”; no repair is bought and the desk does not start. Asked for a plain yes or no, the same thin strip was a yes in one run and a no in the next.
+- **Why the sliver is not taken off by number.** `found[1].without(found[3])` needs the bag behind among the things that were found. In this photo the finder names only the round label of the left bag; the dark bags are not told apart. The two slivers belong to two further bags, which nobody has found. Both front bags are cut at once, by their boxes.
+- **Why our own code does not mend it.** `flaws` and `maySave` were made for recolors. On a white ground they stop 8 of 11 cuts that are clean by eye, because the ground round a thing is meant to change there. They stay with recolors.
+
+### A bitten cut never passes
+The saucer was found by its colors alone, no second finder agreed, and one side of its box was 9 percent empty. The look saw the bites and excused them: the wish was to take the saucer away, so a missing piece counted as “gone already”. For a thing that is to go, a piece missing from the cut is a piece that stays in the photo. Two things catch it now:
+
+- The question says so. Asked three times, the saucer was refused three times, with both bites named in the right place. Four good cuts stayed good and one bad cut stayed bad, three times each.
+- A cut whose rim is bitten by 5 percent or more is refused by measure, whatever the look says. The lid that lacks its end has 12 percent; good cuts had at most 4.
+
+A measure of my own for bites in the outline was tried and dropped: it gave false alarms on headphones and drums and missed the saucer.
+
+### Measured
+One run is one press in the Mac app with a key, the finder on the device, on a quiet Mac (load 15 to 40, 30 cores). Seconds from the press.
+
+| photo | seen | checked |
+|---|---|---|
+| two bags, 3 megapixels, 3 runs | 10.4, 10.6, 11.7 | 32.9 and 26.7; the first of the three went on past 45, before a reason had to be named |
+| headphones, dark on dark, 1.5 megapixels | 6.8 | not ended at 45: the cut has a bite out of the left ear cup and was rightly refused, and so was the second way of cutting |
+| red bird ornament, 7 megapixels | 24.7 | 36.1 |
+| two drums, 12 megapixels, 2 runs | 12.7, 16.2 | 43.2, before a reason had to be named; the second not ended at 45 |
+
+The aim, seen within 10 seconds and checked within 25, is not reached: the bags miss it by a little, the large photos by much. The other photos were not run three times each, because the money for this was used up. Two things are left in the way:
+
+- **Large photos.** The finder needs 0.7 to 1.7 seconds for a cut; our own work on its outline needs 3 to 10 on 7 to 12 megapixels, and it is done once for each way of cutting. A profile shows it spread over a dozen steps, none of them the one to cure.
+- **The last look itself.** It takes 8 to 12 seconds, and the larger model decides after it for 5 to 8 more whenever something was seen.
+
+## Which kept runs were read
+The counts of first programs (171, 56 and 34 above) leave out closed runs. A first count had not: a script that walked the lane folders also read the `box.jsonl` of five closed runs, `closed-runs/app/` P18, P04, open-K03, P13 and P07. The script printed the path and the first 170 characters of a first program that left out `answer`, so words of a wish may have been shown on the way. No picture of them was opened. Those five are no longer unseen for this lane. All tools of this lane now pass a guard first, which neither opens, lists nor walks a path with closed, sealed, held-out or smb in its name, also not through a link.
 
 ## What does not change
 Nothing is sent before the press, nothing more is sent than the card names (a pure light change sends fewer pictures), no price and no limit changed. The first three of many files are shown as before, after the look. A state that the desk has kept in the middle of its work is not shown early: it may be half done.

@@ -5,7 +5,7 @@
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { clearCover } from './clearMask';
-import { keepOwn } from './keepOwn';
+import { keepHues, keepOwn } from './keepOwn';
 import { withFoot } from './footShade';
 import { boxAt, coverInBox, edgeShare } from './inBox';
 import { STEPS } from './lineFront';
@@ -137,7 +137,15 @@ export class Found {
   /** The photo with it in a new color; light, folds and shine stay. */
   color(color: string, how: ChangeHow = {}): PromiseLike<Picture> {
     const { finish, keep } = how;
-    return this.end(this, ['color', color, how], `it is ${color} now`, async () => { const { photo, mask } = await this.read(), { masks: named, rest } = await this.stays(keep), masks = named.map((one) => (one.size ? new Mask(photo, keepOwn(photo, mask.data, one.data, one.box, ROUGH.has(one))) : one)), stay: RecolorOptions = { keep: [...masks.map((one) => one.cut('what stays')), ...rest as string[]] }; return recolor(photo, mask.cut('the thing'), color, { ...(masks.length || rest.length ? stay : {}), ...(finish ? { finish } : {}) }); });
+    return this.end(this, ['color', color, how], `it is ${color} now`, async () => { const { photo, mask } = await this.read(), { masks: named, rest } = await this.stays(keep), masks = named.map((one) => (one.size ? new Mask(photo, keepOwn(photo, mask.data, one.data, one.box, ROUGH.has(one))) : one)), made = (stay: readonly Mask[], colors: readonly unknown[]): Picture => { const all = [...stay.map((one) => one.cut('what stays')), ...colors as string[]]; return recolor(photo, mask.cut('the thing'), color, { ...(all.length ? { keep: all } : {}), ...(finish ? { finish } : {}) } satisfies RecolorOptions); };
+      try { return made(masks, rest); } catch (refused) {
+        // A color too near the thing's own to be told in one pixel is told by its hue, over whole pieces: beige cloth on a green sofa.
+        const colors = rest.map((one) => /^#[0-9a-f]{6}$/i.test(String(one)) ? [1, 3, 5].map((at) => parseInt(String(one).slice(at, at + 2), 16)) as unknown as readonly [number, number, number] : null);
+        const stay = colors.length && colors.every((one) => one !== null) ? keepHues(photo, mask.data, mask.box, colors) : null;
+        if (!stay?.some((one) => one >= HALF)) throw refused;
+        return made([...masks, new Mask(photo, stay).toEdge(5)], []);
+      }
+    });
   }
   recolor(color: string, how?: ChangeHow): PromiseLike<Picture> { return this.color(color, how); }
   /** The photo without it: the ground goes on in its place. What was found beside it stays as it is, asked for or not. */
