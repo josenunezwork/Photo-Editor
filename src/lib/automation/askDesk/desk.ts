@@ -58,6 +58,8 @@ const DIED: Readonly<Partial<Record<ProgramBoxError['code'], string>>> = {
 const NOT_SHARP = ', and in light blue where it goes on faintly outside of that';
 const percent = (box: ProgramBoxPlace, edge: number): string => `, at ${Math.round(timesOf(box, edge, RESULT_TIMES) * 100).toString()} %`;
 const boxText = ({ bottom, left, right, top }: ProgramBoxPlace): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
+/** A color as it is written beside a number: its name, then itself. */
+const named = (color: string): string => `${colorName([1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)))} ${color}`;
 const isResult = (name: string, { facts }: KeptPicture): boolean => /^result/iu.test(name) && !facts.isMask;
 const plain = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?|json)$/iu, '');
 
@@ -159,7 +161,7 @@ export class Desk {
     for (const [n, { cover }] of things.entries()) this.pictures.set(`found${(n + 1).toString()}`, foundMask(cover, photo, name!));
     return {
       shown: { pixels: sheetOf(photo, things), shows: `What is found in ${name!} already, each with its number, all else veiled` },
-      words: things.map(({ box, color, isThin, partOf }, n) => `found[${(n + 1).toString()}]: ${partOf === null ? 'a thing by itself' : `${isThin ? 'a thin part that stands out' : 'a part'} of ${partOf.toString()}`}, ${colorName([1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)))} ${color}, inside ${boxText(box)}`).join('\n'),
+      words: things.map(({ box, color, isThin, others = [], partOf }, n) => `found[${(n + 1).toString()}]: ${partOf === null ? 'a thing by itself' : `${isThin ? 'a thin part that stands out' : 'a part'} of ${partOf.toString()}`}, ${named(color)}, inside ${boxText(box)}${others.length ? `, and in it another stuff, ${others.map(named).join(', ')}` : ''}`).join('\n'),
     };
   }
   /** What the last program made to be handed over. */
