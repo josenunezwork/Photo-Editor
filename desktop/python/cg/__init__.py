@@ -4,16 +4,21 @@ from . import check
 from .clearing import clear
 from .coloring import match, recolor, relight
 from .edges import lay
+from .layered import layered
 from .layers import doc, text
+from .layout import fit, grid
 from .pictures import open, save
 from .seeing import NothingFound, cutout, find
+from .sets import photos, same, sheet, usual
 from .shadows import shadow
 from .talk import ask, finish, goals, look
 from .told import WrongCall
+from .variants import variants
 from .view import show
 
 __all__ = ['open', 'save', 'show', 'find', 'cutout', 'lay', 'goals', 'ask', 'look', 'finish',
-           'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc', 'check', 'NothingFound', 'WrongCall']
+           'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc',
+           'photos', 'usual', 'same', 'sheet', 'grid', 'fit', 'layered', 'variants', 'check', 'NothingFound', 'WrongCall']
 
 
 def __getattr__(name):

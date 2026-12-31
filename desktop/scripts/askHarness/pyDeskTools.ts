@@ -11,7 +11,10 @@ import { findNamedThing } from '@/lib/segmentation/findNamedThing';
 import { macTools } from '../ask/askBox';
 import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskTools, type Place } from '../pydesk/deskToolsPort';
+import { deskBoxes } from './pyDeskBoxes';
+import { layeredTools } from './pyDeskLayered';
 import { lettersInBox } from './pyDeskLetters';
+import { setHands, setTools } from './pyDeskSets';
 import { moreTools } from './pyDeskToolsMore';
 
 /** What SAM sees at most, and half of a mask. */
@@ -21,7 +24,7 @@ const NO_WORDS = 'This Mac has no finder that goes by words: this is what stands
 
 /** `masks`: where the finder's own masks stay, by print. `sam`: the finder by words, where the Mac has it. */
 export function deskTools(masks: string, sam: SamFinder | null = null): DeskTools {
-  const mac = macTools(masks), letters = lettersInBox(), cover = async (photo: Pixels, signal: AbortSignal): Promise<Uint8Array> => {
+  const mac = macTools(masks), letters = lettersInBox(), boxes = deskBoxes(), sets = setHands(masks, sam), cover = async (photo: Pixels, signal: AbortSignal): Promise<Uint8Array> => {
     try { return await mac.cutout(photo, signal); } catch (error) { throw error instanceof NoAnswer ? new ToldFailure(error.message) : error; }
   };
   const named = async (photo: Pixels, words: string, signal: AbortSignal): ReturnType<typeof findNamedThing> => {
@@ -32,8 +35,8 @@ export function deskTools(masks: string, sam: SamFinder | null = null): DeskTool
   const inPhoto = ({ bottom, left, right, top }: Box, { height, width }: Pixels): Box => ({ left: Math.floor(left * width), top: Math.floor(top * height), right: Math.ceil(right * width), bottom: Math.ceil(bottom * height) });
   return {
     name: sam ? 'cut-out tools 1, SAM 3.1' : 'cut-out tools 1',
-    more: moreTools(letters),
-    close: () => { mac.close(); letters.close(); },
+    more: { ...moreTools(letters), ...setTools(sets), ...layeredTools(boxes) },
+    close: () => { mac.close(); letters.close(); boxes.close(); sets.close(); },
     find: async (photo, { words }, signal) => {
       const byName = words === null ? null : await named(photo, words, signal);
       if (byName) {
