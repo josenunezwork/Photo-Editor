@@ -6,7 +6,7 @@ import type { ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import { gainOf } from '@/lib/automation/askLook/better';
 import { lastLook } from '@/lib/automation/askLook/edges';
 import { lookAtLight } from '@/lib/automation/askLook/lightOnly';
-import { lookAt, type Finished, type Looked } from '@/lib/automation/askLook/look';
+import { lookAt, SOONER, type Finished, type Looked } from '@/lib/automation/askLook/look';
 import { mendedAt } from '@/lib/automation/askLook/mended';
 import { placeAt } from '@/lib/automation/askLook/pairs';
 
@@ -25,7 +25,7 @@ export async function lookOver({ canMend, found, given, isCuts = false, isLight 
   if (isLight && before && !one.part && before.width === now.width && before.height === now.height) return { looked: await lookAtLight(wish, { ...one, before }, small, large), now: null };
   const [photo] = given, unasked = found && photo ? unaskedIn(wish, photo, one.now, { ...found, laid: one.laid }).map(({ box, why }) => ({ place: box && placeAt(photo, one.now, box), why })) : [];
   const withUnasked = (looked: Looked): Looked => (unasked.length ? { ...looked, doubts: [...unasked, ...looked.doubts ?? []] } : looked);
-  const looked = await lastLook(wish, one, lookAt(wish, { ...one, known }, small), pictures, small, large, isCuts);
+  const looked = await lastLook(wish, one, lookAt(wish, { ...one, known }, small, isCuts ? SOONER : undefined), pictures, small, large, isCuts);
   // A mend is looked at twice more, and what is left here is small or for a new cut.
   if (!canMend || isCuts) return { looked: withUnasked(looked), now: null };
   const after = await mendedAt(wish, one, looked, given, large);

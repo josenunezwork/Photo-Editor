@@ -136,12 +136,13 @@ function pairsOf(wish: string, places: readonly Place[], { ground, isPair }: Clo
   };
 }
 
-/** Close pictures in one question: among more nobody finds the bad one. */
+/** Close pictures in one question: among more nobody finds the bad one. Fewer answer sooner, side by side: six took ten seconds. */
 const AT_ONCE = 6;
+export const SOONER = 3;
 
 /** `ask` answers null when there was no answer: that question may have been paid, and is not asked again. An answer that cannot be read is. */
-export async function lookAt(wish: string, finished: Finished, ask: (question: Question) => Promise<string | null>): Promise<Looked> {
-  const close = closePlaces(finished.before, finished.now, finished.laid), parts = Array.from({ length: Math.ceil(close.places.length / AT_ONCE) }, (_, n) => close.places.slice(n * AT_ONCE, (n + 1) * AT_ONCE));
+export async function lookAt(wish: string, finished: Finished, ask: (question: Question) => Promise<string | null>, atOnce = AT_ONCE): Promise<Looked> {
+  const close = closePlaces(finished.before, finished.now, finished.laid), parts = Array.from({ length: Math.ceil(close.places.length / atOnce) }, (_, n) => close.places.slice(n * atOnce, (n + 1) * atOnce));
   const all = await Promise.all([walkOver(wish, finished), ...parts.map((places) => pairsOf(wish, places, close))].map(async ({ question, read }) => {
     const first = await ask(question), said = first === null ? null : read(first);
     if (first === null || said) return said;
