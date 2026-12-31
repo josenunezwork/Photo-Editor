@@ -15,7 +15,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { acrossEdge, type Across } from './acrossEdge';
 import { brokenOff } from './brokenOff';
 import { carryLight } from './carriedLight';
-import { keptThings, ownIn, restIn, wholeMark } from './clearMark';
+import { keptThings, ownIn, restIn, thingsIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, Tooled, ToolPorts } from './contract';
 import { evenHole } from './evenGround';
 import { boxOf, judged, type FillFault } from './fillFaults';
@@ -202,7 +202,7 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   for (const one of things) markThing(lifted, small, one, by);
   // A box holds ground, too, and the corner of a neighbor: what it was drawn around goes, as exact as the finder sees it.
   const inBoxes: { readonly mark: Mark; readonly over: Across | null; readonly seen: Traced | null }[] = [], drawnBy: { readonly mark: Mark; readonly seen: Traced | null }[] = [];
-  for (const group of joined) { const marks = group.map((box) => draw(empty(), box)), seen = boxes.length <= MOST_SEEN ? await inTurn(marks, async (one) => { const seen = await thingIn(small, one, { cutout }, signal); return seen && { ...seen, thing: join(size, seen.thing, restIn(small, one, seen.thing)) }; }) : [null]; const all = join(size, ...marks); inBoxes.push({ mark: all, over: acrossEdge(small, all), seen: seen.every((one) => one !== null) ? { thing: join(size, ...seen.map(({ thing }) => thing)), beside: join(size, ...seen.map(({ beside }) => beside)) } : null }); }
+  for (const group of joined) { const marks = group.map((box) => draw(empty(), box)), seen = boxes.length <= MOST_SEEN ? await inTurn(marks, async (one) => { const seen = await thingIn(small, one, { cutout }, signal); return seen && { beside: thingsIn(small, one, seen.beside), thing: join(size, seen.thing, restIn(small, one, seen.thing)) }; }) : [null]; const all = join(size, ...marks); inBoxes.push({ mark: all, over: acrossEdge(small, all), seen: seen.every((one) => one !== null) ? { thing: join(size, ...seen.map(({ thing }) => thing)), beside: join(size, ...seen.map(({ beside }) => beside)) } : null }); }
   for (const place of places) if (place.length !== 4) { const mark = draw(empty(), place), seen = await goingIn(small, mark, { cutout }, signal); drawnBy.push({ mark, seen: seen && { thing: join(size, seen.thing, ownIn(small, mark)), beside: seen.beside } }); }
   const keepSeen = new Map<unknown, Promise<Traced | null>>(), seenIn = (of: unknown, box: Mark): Promise<Traced | null> => { const had = keepSeen.get(of) ?? tracedMark(small, box, { cutout }, signal); keepSeen.set(of, had); return had; };
 
@@ -210,7 +210,10 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   const roadOf = async (isBox: boolean): Promise<Road> => {
     const exact = empty(), named = empty(), aside = empty(), kept = cutKept.slice(), beside = empty(), lines = [...drawnBy, ...(isBox ? [] : inBoxes.flatMap(({ seen }) => (seen ? [{ mark: seen.thing, seen }] : [])))];
     // A box round a thing has its own room; an outline and a cut-out may miss some of it.
-    for (const { mark, over, seen } of inBoxes) for (let p = 0; p < size; p += 1) { if ((isBox || !seen) && (mark[p] || over?.ends[p])) exact[p] = 1; if (over?.neighbors[p] && (isBox || !seen?.thing[p] || seen.isCut)) aside[p] = 1; }
+    for (const { mark, over, seen } of inBoxes) {
+      const isAsDrawn = isBox || !seen, neighbors = over && !isAsDrawn ? thingsIn(small, mark, over.neighbors) : over?.neighbors;
+      for (let p = 0; p < size; p += 1) { if (isAsDrawn && (mark[p] || over?.ends[p])) exact[p] = 1; if (neighbors?.[p] && (isAsDrawn || !seen.thing[p])) aside[p] = 1; }
+    }
     const asked = join(size, exact, lifted, ...lines.map(({ mark }) => mark));
     for (const one of keep) {
       if ('pixels' in one) { markThing(kept, small, one, by); continue; }

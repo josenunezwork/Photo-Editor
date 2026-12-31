@@ -29,7 +29,7 @@ const GOES_ON = 0.12;
 const MEANT = 0.5, FILLS = 0.06, REACHES = 0.5;
 
 /** `beside`: other things near by that stand out like it. Nobody named them, and they stay. */
-export interface Traced { readonly thing: Uint8Array; readonly beside: Uint8Array; /** Another thing touches this one, and it was cut off where the box ends. */ readonly isCut?: boolean }
+export interface Traced { readonly thing: Uint8Array; readonly beside: Uint8Array }
 interface Look { readonly area: Box; readonly part: Pixels; readonly small: Pixels; readonly by: number; readonly cover: Uint8Array; /** The mark, on `small`. */ readonly drawn: Uint8Array }
 /** The free finder's look at a mark and the room around it; null where it has no answer or the mark is empty. */
 async function lookAt(photo: Pixels, mark: Uint8Array, cutout: ToolPorts['cutout'], signal: AbortSignal): Promise<Look | null> {
@@ -62,13 +62,12 @@ export async function goingIn(photo: Pixels, mark: Uint8Array, { cutout }: Pick<
   const look = await lookAt(photo, mark, cutout, signal);
   return look && (alongIn(photo, look) ?? meantIn(photo, look));
 }
-/** Adds to what was `found` the short ends of it that go on; whether a larger piece hangs on it, too, that is none. */
-function withEnds(found: Uint8Array, isSeen: (p: number) => boolean, width: number, height: number): boolean {
+/** Adds to what was `found` the short ends of it that go on. */
+function withEnds(found: Uint8Array, isSeen: (p: number) => boolean, width: number, height: number): void {
   const past = labelComponents(found.map((is, p) => Number(!is && isSeen(p))), width, height), hangs = new Set<number>(), most = GOES_ON * count(found);
   for (let p = 0; p < found.length; p += 1) if (found[p]) for (const to of [p % width ? p - 1 : p, p % width < width - 1 ? p + 1 : p, p - width, p + width]) if (past.labels[to]) hangs.add(past.labels[to]!);
-  const hung = past.components.filter(({ id }) => hangs.has(id)), ends = new Set(hung.filter(({ pixels }) => pixels <= most).map(({ id }) => id));
+  const ends = new Set(past.components.filter(({ id, pixels }) => hangs.has(id) && pixels <= most).map(({ id }) => id));
   past.labels.forEach((id, p) => { if (ends.has(id)) found[p] = 1; });
-  return ends.size < hung.length;
 }
 function alongIn(photo: Pixels, look: Look): Traced | null {
   const { by, cover, drawn, small: { height, width } } = look, off = Math.max(3, Math.round(OFF * Math.max(photo.width, photo.height) * by)), near = grown(drawn, width, height, off), found = Uint8Array.from<number>(cover, (value, p) => (value >= SOLID && near[p] ? 1 : 0)), beside = grown(found, width, height, off);
@@ -91,6 +90,7 @@ function meantIn(photo: Pixels, look: Look): Traced | null {
   const [wide, high] = sides(() => true), [long, tall] = sides((p) => mine.has(labels[p]!));
   if (long < REACHES * wide || tall < REACHES * high) return null;
   // Two things that touch are one for the finder: of what goes on past the box only a short end belongs to the thing in it.
-  const found = drawn.map((is, p) => Number(is && mine.has(labels[p]!))), isCut = withEnds(found, (p) => mine.has(labels[p]!), width, height);
-  return { ...laidBack(photo, look, (p) => found[p] === 1, () => false), isCut };
+  const found = drawn.map((is, p) => Number(is && mine.has(labels[p]!)));
+  withEnds(found, (p) => mine.has(labels[p]!), width, height);
+  return laidBack(photo, look, (p) => found[p] === 1, () => false);
 }
