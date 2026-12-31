@@ -47,7 +47,7 @@ export const liesFlat = (part: Ends, thing: Ends): boolean => part.top >= (thing
  * along its thing, as from above or on a wall close behind, is deeper toward the thing or deep altogether. So it is the wall's where more than this share of
  * all lies higher than `HIGH` of the thing's height and apart from it, is there `ALIKE` as deep as close by, and nowhere near a real shadow (`WEAK`).
  */
-const WALL = 0.1, HIGH = 0.3, ALIKE = 0.7, WEAK = 0.15;
+const WALL = 0.1, HIGH = 0.3, ALIKE = 0.78, WEAK = 0.15;
 /** So much of what is dark close to the thing may be something else. */
 const OTHER = 0.12;
 /** So near to the thing, as a share of the reach, another thing counts. */

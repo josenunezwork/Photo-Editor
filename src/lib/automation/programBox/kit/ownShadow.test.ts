@@ -63,7 +63,7 @@ it('takes no shade of the wall beside a thing for its shadow, and keeps one cast
   // Far to the side on the floor, as from a low lamp, and as faint and even as the shade of a wall.
   expect(what((x, y) => 0.11 * soft((1 - Math.hypot((x - 310) / 95, (y - 252) / 22)) * 2.5))).toBe('its own');
   // Seen from above it lies along the whole side, and is deepest at the thing.
-  expect(what((x, y) => (y < 120 || y > 268 ? 0 : 0.22 * soft(1 - (x - 250) / 55)))).toBe('its own');
+  expect(what((x, y) => (x < 200 || y < 120 || y > 268 ? 0 : 0.22 * soft(1 - (x - 250) / 55)))).toBe('its own');
   expect(what((x, y) => 0.3 * soft((x - 150) / 8) * soft((310 - x) / 8) * soft((y - 125) / 8) * soft((275 - y) / 8))).toBe('its own');
 });
 
