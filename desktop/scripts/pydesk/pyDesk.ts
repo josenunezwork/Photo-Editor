@@ -56,11 +56,17 @@ export interface PyDeskAsk {
   readonly limits?: Partial<CellLimits>;
   /** The Python environment, where it is not the one that desktop/python/setup.sh makes. */
   readonly env?: string;
-  /** Each cell is a stage that can be gone back to. It costs memory: what a stage could change is copied before it. */
-  readonly isStaged?: boolean;
+  /** Each cell is a stage that can be gone back to. It costs memory: what a stage could change is copied before it. `once`: nobody goes back in this process, so nothing is copied. */
+  readonly isStaged?: boolean | 'once';
+  /** The Python starts with the first cell that is run, and brings back only what that one goes on from. */
+  readonly isLate?: boolean;
 }
+/** One of the cells that what lies in memory is made of. */
+export interface LiveCell { readonly cell: number; readonly code: string; readonly ok: boolean; readonly limits: CellLimits; readonly result: CellResult }
 export interface PyDesk {
   readonly record: Readonly<DeskRecord>;
+  /** In order. A stopped cell left nothing and is none of them. */
+  readonly live: () => readonly LiveCell[];
   readonly run: (code: string, limits?: Partial<CellLimits>, backTo?: number) => Promise<CellResult>;
   readonly addFinding: (cell: number, text: string) => Promise<void>;
   readonly addSpent: (usd: number) => Promise<void>;
@@ -91,8 +97,10 @@ function askedOf({ args, pictures: [picture, ...more], tool }: KernelCall): { re
 }
 
 /** Any other tool: only one that whoever opened the desk brought, by its own key, with values it takes. */
-function namedOf({ more }: DeskTools, { args, pictures, tool }: KernelCall): NamedCall | null {
-  return tool !== 'find' && tool !== 'cutout' && more && Object.hasOwn(more, tool) && isRecord(args) ? more[tool]!(args, pictures) : null;
+async function namedOf({ more: held }: DeskTools, { args, pictures, tool }: KernelCall): Promise<NamedCall | null> {
+  if (tool === 'find' || tool === 'cutout' || !isRecord(args)) return null;
+  const more = typeof held === 'function' ? await held() : held;
+  return more && Object.hasOwn(more, tool) ? more[tool]!(args, pictures) : null;
 }
 
 async function inTime<T>(work: (signal: AbortSignal) => Promise<T>, stop: AbortSignal): Promise<T> {
@@ -112,7 +120,7 @@ async function takeOut(from: string, to: string): Promise<boolean> {
 async function layWhole(path: string, value: object): Promise<void> { await writeFile(`${path}.part`, `${JSON.stringify(value, null, 1)}\n`); await rename(`${path}.part`, path); }
 
 /** A new request, or one that lies in the folder already: that one goes on where it ended. */
-export async function openPyDesk({ env, folder, isStaged = false, limits: own, photos = [], store: storeFolder, tools }: PyDeskAsk): Promise<PyDesk> {
+export async function openPyDesk({ env, folder, isLate = false, isStaged = false, limits: own, photos = [], store: storeFolder, tools }: PyDeskAsk): Promise<PyDesk> {
   for (const one of FOLDERS) await mkdir(join(folder, one), { recursive: true });
   const home = await realpath(folder), at = (...parts: readonly string[]): string => join(home, ...parts), store = deskStore(storeFolder ?? at('store')), limits = { ...LIMITS, ...own };
   for (const photo of photos) await copyFile(photo, at('given', basename(photo)), constants.COPYFILE_FICLONE);
@@ -121,26 +129,26 @@ export async function openPyDesk({ env, folder, isStaged = false, limits: own, p
   /** One after the other: two at once would take each other's half-written file away. */
   const save = (): Promise<void> => { const mine = saving.then(() => layWhole(at('record.json'), record)); saving = mine.catch(() => undefined); return mine; };
 
-  /** The cells that ran to their end, in order: what the state in memory is made of. A stopped one left nothing. */
-  const ran: { readonly cell: number; readonly code: string; readonly ok: boolean; readonly limits: CellLimits }[] = [];
+  const ran: LiveCell[] = [];
   const undo = (from: number): void => { const at = ran.findIndex(({ cell }) => cell >= from); if (at >= 0) ran.splice(at); };
   const there = (await readdir(at('cells'))).sort();
   for (const name of there.filter((one) => one.endsWith('.json'))) {
-    const { backTo, cell, limits: most, ok, stopped } = JSON.parse(await readFile(at('cells', name), 'utf8')) as CellResult;
+    const result = JSON.parse(await readFile(at('cells', name), 'utf8')) as CellResult, { backTo, cell, limits: most, ok, stopped } = result;
     if (backTo !== undefined) undo(backTo);
-    if (!stopped) ran.push({ cell, ok, limits: most, code: await readFile(at('cells', `${numbered(cell)}.py`), 'utf8') });
+    if (!stopped) ran.push({ cell, ok, limits: most, result, code: await readFile(at('cells', `${numbered(cell)}.py`), 'utf8') });
   }
   let last = Math.max(0, ...there.map((name) => parseInt(name, 10) || 0)), isBusy = false, isClosed = false;
 
   const serveInto = (calls: CellResult['calls'][number][]) => async (call: KernelCall, stop: AbortSignal): Promise<KernelAnswer> => {
     const from = performance.now(), tell = (isKept: boolean, wrong?: string): void => { const ms = Math.round(performance.now() - from); record.spent.toolMs += ms; calls.push({ tool: call.tool, isKept, ms, ...(wrong ? { wrong } : {}) }); };
-    const cut = askedOf(call), named = cut ? null : namedOf(tools, call), asked = cut ?? named;
-    if (!asked) { tell(false, 'No such call.'); return { ok: false, why: 'The app has no such tool, or not with these values.' }; }
-    const { pictures, tool } = call, key = callDigest({ tools: tools.name, tool, args: asked.args, pictures: pictures.map(({ print }) => print) });
+    const { args, pictures, tool } = call, key = callDigest({ tools: tools.name, tool, args: isRecord(args) ? args : [args], pictures: pictures.map(({ print }) => print) });
     const answered = ({ masks, value }: DeskAnswer): KernelAnswer => ({ ok: true, value, blocks: masks });
+    // Only what a tool answered is kept, so a call that is there was good and needs no tool to say so.
     const kept = await store.read(key);
     if (kept) { tell(true); return answered(kept); }
     try {
+      const cut = askedOf(call), named = cut ? null : await namedOf(tools, call);
+      if (!cut && !named) { tell(false, 'No such call.'); return { ok: false, why: 'The app has no such tool, or not with these values.' }; }
       const pixels = await call.pixels();
       const photos = pictures.map(({ height, print, width }, n): DeskPicture => {
         const bytes = pixels[n];
@@ -177,7 +185,7 @@ export async function openPyDesk({ env, folder, isStaged = false, limits: own, p
     return { kernel, ...(ran.length ? { again: { cells: ran.map(({ cell }) => cell), otherwise } } : {}) };
   };
   await save();
-  await bringBack();
+  if (!isLate) await bringBack();
 
   const runCell = async (code: string, most: CellLimits, backTo?: number): Promise<CellResult> => {
     if (backTo !== undefined) { undo(backTo); if (kernel && !kernel.isOver() && !await kernel.goBack(backTo)) await kernel.close(); }
@@ -195,12 +203,12 @@ export async function openPyDesk({ env, folder, isStaged = false, limits: own, p
     if (result.finished) record.finished = { cell, ...result.finished };
     await layWhole(at('cells', `${numbered(cell)}.json`), result);
     await save();
-    if (!stopped) ran.push({ cell, code, ok: result.ok, limits: most });
+    if (!stopped) ran.push({ cell, code, ok: result.ok, limits: most, result });
     return result;
   };
 
   return {
-    record,
+    record, live: () => [...ran],
     run: async (code, given, backTo) => {
       if (isClosed) throw new Error('The desk is closed.');
       if (isBusy) throw new Error('The desk runs one cell at a time.');

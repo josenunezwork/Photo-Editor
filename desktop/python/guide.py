@@ -1,75 +1,79 @@
-"""The guide of whoever writes a program for the desk. What cg can do is read from the package itself, so a function that comes, goes or changes
-does the same here. As much of each function's own help is told as there is room for."""
+"""The guide of whoever writes a program for the desk: the model that a wish is sent to, or with the word `own` somebody who runs the program
+themselves. What cg can do is read from the package itself, each function with the whole of its own help, so one that comes, goes or changes does the same here."""
 import inspect
 import os
 import re
 import sys
 import types
 
-MOST = 2950
-# Told at length only if room is left: a program that is written in one go sees no view and waits for no answer.
-LAST = ('cg.show', 'cg.ask')
-
 HEAD = """You fulfil a wish about photos by writing ONE Python 3.12 program. It runs on the person's Mac with no network. The result must look like a real photograph, or like good print made with real photographs.
-
+"""
+HOLDS = """
 What holds
 - A picture is a numpy array (height, width, 4), RGBA, uint8, not BGR. A mask is (height, width), float 0 to 1. A place is (x0, y0, x1, y1) in the picture's own pixels, as the rulers of the views show them; arrays are indexed [y, x].
-- np, cv2 and cg are imported. PIL, skimage, scipy and psd_tools are there as you know them.
-- Photos open by name with cg.open. Other given files lie in ../given. Fonts: /System/Library/Fonts and its folder Supplemental.
+- np, cv2 and cg are imported. PIL, skimage, scipy and psd_tools are there as you know them. What is not listed here, cg does not do: do it with them, such as a warp with cv2.remap.
+- Photos open by name with cg.open, and so does the flat picture of a layered file saved here. Other given files lie in ../given.
+- at is a corner in the pixels of what it is laid on: in cg.lay that of the thing's own box, in doc.add that of the whole picture, clear parts too.
+- cg.text takes a font by its family name, such as "Avenir Next", and says so where this Mac has none of that name. Font files: /System/Library/Fonts and its folder Supplemental.
+- Files are saved by a plain name. All that the program saves goes to the person with the result; a name that begins with _ stays behind.
+- cg.NothingFound is raised where a tool finds nothing, cg.WrongCall where a call is wrong.
+- What the help of a function calls a cell is a stage of the program, or all of it where it has no stages.
 """
 FOOT = """
 How to write
 - One program in one go: cg.goals([...]) says first what must be true at the end, cg.finish(result, note) hands over. It has 180 seconds.
 - You may stop and look where the rest hangs on a place, a cut-out or a color: cg.show(...), at most six views, then cg.look("what I want to see"). You see it, every name stays, and you write how it goes on. Six times at most; most wishes need none.
 - Answer with one ```python block and nothing after it."""
+OWN_FOOT = """
+Stages
+- A line `# stage: what it is for` at the left margin begins a stage. You need none, but without them each change runs all of the program again. With them only the first stage that changed runs, and those after it; the earlier ones come back with every name and file that they left.
+- So what is settled goes into early stages, such as opening and cutting out, and what you will try in several ways into late ones. Give each result a name of its own, and do not change in place what an earlier stage made.
+- What cg asks of the app, such as a cut-out, a shadow or words, is kept by what went in: the same call costs nothing the second time, in any stage and in any run into this folder.
+- One stage has 180 seconds of its own work. The app's work for it does not count.
+- cg.goals([...]) in the first stage says in plain sentences what must be true at the end, cg.finish(result, note) in the last one hands over. Code can measure only a goal on a plain ground or on a thing that stays as it was, and only where that thing kept its place; it says what it checked. The others are for your own eyes.
+- cg.look is for a writer who is answered while the program waits. Yours ends its stage there and goes on with the next: open the views after the run. What only the person knows, ask them yourself."""
 
 
-def _functions(package, name):
-    for one in package.__all__:
-        value = getattr(package, one)
-        if callable(value) and not isinstance(value, type):
-            yield f'{name}.{one}', value
+def _help(call, function):
+    lines = (inspect.getdoc(function) or '').splitlines()
+    return '\n'.join([call, *(f'  {line}' for line in lines)]) + '\n'
 
 
-def _parts(package):
-    """A part of the package with functions of its own takes one line: what it is, and their names. A call without what it needs is told so by Python."""
-    for one in package.__all__:
-        part = getattr(package, one)
-        if isinstance(part, types.ModuleType):
-            yield f'- {package.__name__}.{one}: {" ".join((inspect.getdoc(part) or "").split())} {", ".join(name.lstrip(".") for name, _ in _functions(part, ""))}.\n'
+def _call(name, function):
+    values = inspect.signature(function).parameters.values()
+    return f'{name}({", ".join(str(one.replace(annotation=one.empty)) for one in values if one.name != "self")})'
 
 
-def _ways(name, function):
-    """The function told at more and more length: how it is called, then its help with one more sentence each time."""
-    call = f'{name}{re.sub(r" -> .*$", "", str(inspect.signature(function)))}'
-    help = ' '.join((inspect.getdoc(function) or '').split())
-    sentences = re.split(r'(?<=\.)\s', help) if help else []
-    # A first sentence may go on after a colon; what is said before it is whole.
-    sentences[:1] = re.split(r'(?<=:)\s', sentences[0], maxsplit=1) if sentences else []
-    begin = '' if help.startswith(f'{name}(') else f'{call}: '
-    return [call, *(begin + ' '.join(sentences[:many + 1]).rstrip(':') for many in range(len(sentences)))]
+def _methods(package):
+    """Functions of what a call gives back, such as doc.add of cg.doc: each says by its own name how it is called."""
+    for name, module in sorted(sys.modules.items()):
+        if name.startswith(f'{package.__name__}.'):
+            for made in vars(module).values():
+                if isinstance(made, type) and made.__module__ == name:
+                    yield from ((one.__name__, one) for one in vars(made).values() if isinstance(one, types.FunctionType) and '.' in one.__name__)
 
 
-def guide(package, most=MOST):
-    every = list(_functions(package, package.__name__))
-    ways, parts = [_ways(name, function) for name, function in every], ''.join(_parts(package))
-    order = sorted(range(len(every)), key=lambda at: every[at][0] in LAST)
-    long = [0] * len(ways)
+def told(package):
+    """Every name that the package gives out, whole: functions, what they give back can do, its parts with their own functions, and classes that have a help of their own."""
+    methods, out = list(_methods(package)), []
+    for name in package.__all__:
+        value, full = getattr(package, name), f'{package.__name__}.{name}'
+        if isinstance(value, types.ModuleType):
+            out += [f'{full}: {" ".join((inspect.getdoc(value) or "").split())}\n', *told(value)]
+        elif isinstance(value, type):
+            if value.__dict__.get('__doc__'):
+                out.append(_help(re.sub(r'<factory>', '...', _call(full, value)), value))
+        else:
+            out.append(_help(_call(full, value), value))
+            out += [_help(_call(call, one), one) for call, one in methods if call.split('.')[0] == name]
+    return out
 
-    def written():
-        return f'{HEAD}\ncg: what those libraries lack\n' + ''.join(f'- {way[size]}\n' for way, size in zip(ways, long)) + parts + FOOT + '\n'
-    if len(written()) > most:
-        raise ValueError(f'The guide has no room for {len(ways)} functions of cg: {len(written())} letters, and {most} at most.')
-    for size in range(1, max(map(len, ways), default=0)):
-        for at in order:
-            if size < len(ways[at]) and long[at] == size - 1:
-                long[at] = size
-                if len(written()) > most:
-                    long[at] = size - 1
-    return written()
+
+def guide(package, is_own=False):
+    return f'{"" if is_own else HEAD}{HOLDS}\ncg: what those libraries lack\n\n' .lstrip('\n') + '\n'.join(told(package)) + (OWN_FOOT if is_own else FOOT) + '\n'
 
 
 if __name__ == '__main__':
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import cg
-    sys.stdout.write(guide(cg))
+    sys.stdout.write(guide(cg, sys.argv[1:] == ['own']))

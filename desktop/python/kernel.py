@@ -183,7 +183,7 @@ def main():
             pipe.tell({'is': 'back', 'ok': marks.go_back(message['cell'])})
             continue
         is_stage = message.get('stage') is True
-        if is_stage:
+        if is_stage and message.get('once') is not True:
             marks.take(message['cell'])
         code, name = message['code'], f'<cell {message["cell"]}>'
         linecache.cache[name] = (len(code), None, code.splitlines(True), name)

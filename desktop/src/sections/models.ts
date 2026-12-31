@@ -560,7 +560,7 @@ export class ModelSupervisor {
 
 // --- The section -----------------------------------------------------------------------------
 
-function nodeDeps(context: SectionContext): ModelsDeps {
+export function nodeDeps(context: Pick<SectionContext, 'userDataPath'>): ModelsDeps {
   const stat = (path: string) => { try { return nodeFs.statSync(path); } catch { return null; } };
   return {
     platform: process.platform,
