@@ -19,7 +19,7 @@ export interface ArrangeOptions {
 }
 
 /** Past the first a thing gets soft the plain way, and past the second also the way that keeps its edges. */
-const PLAIN_ENLARGED = 1.3, MOST_ENLARGED = 1.6;
+export const PLAIN_ENLARGED = 1.3, MOST_ENLARGED = 1.6;
 /** Just under what the plain way allows: things in a row are all enlarged by one way. */
 const ARRANGE_MOST_ENLARGED = 1.29;
 

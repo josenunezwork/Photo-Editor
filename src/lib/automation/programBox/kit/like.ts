@@ -2,7 +2,6 @@
  * One photo like another: the light, the tint of the lamp and the ground of the other one, while the thing keeps its own colors. What a paper is
  * and what the lamp did to it cannot be told from one photo; so the ground takes all of the difference, the thing only what a lamp can do.
  */
-import { linearToSrgbChannel } from '@/lib/color/color';
 import { SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 
 import { changedColors } from './byColor';
@@ -11,6 +10,7 @@ import { maskOf } from './maskOf';
 import type { CutThing } from './photoTools';
 import { checkedPicture, type Picture } from './pictures';
 import { shadow } from './setting';
+import { grainAt, shownOf } from './shownLight';
 
 /** false or 0 for none of it, 1 as it is by itself, or how much of it: 0.5 is half, 1.5 more. */
 type Much = boolean | number;
@@ -22,9 +22,6 @@ const MOST_OF_IT = 4;
 export interface Likeness { /** Made when they are asked for. `ground`: that of the other photo without its thing, as large as this one. `thing`: in the light of the other one. */ readonly parts: Readonly<Record<string, Picture>>; /** 0 to 1: how near it came to the look of the other one. Not `sure`: on a picture that is how well it was cut out, and too little of it stops whoever saves it. */ readonly near: number; /** What does not fit, in words; empty when all does. */ readonly misfits: readonly string[]; /** What followed. */ readonly took: readonly ('light' | 'color' | 'ground' | 'shadow')[] }
 
 const EDGE = 200;
-/** Linear light as it is shown, 0 to 255 with its fractions; dark values have a finer table. */
-const FINE = 4096, DIM = 1 / 32, SHOWN = Float32Array.from({ length: FINE + 2 }, (_, n) => linearToSrgbChannel(Math.min(1, n / FINE)) * 255), DIMLY = Float32Array.from({ length: FINE + 2 }, (_, n) => linearToSrgbChannel(n / FINE * DIM) * 255);
-const shownOf = (light: number): number => (light >= 1 ? 255 : light >= DIM ? SHOWN[(light * FINE + 0.5) | 0]! : light > 0 ? DIMLY[(light / DIM * FINE + 0.5) | 0]! : 0);
 
 /** A cell belongs to the ground when its light is this near to it, as a logarithm, and its tint so near; in a shadow only the tint counts, and it may be a little bluer or warmer. */
 const NEAR = 0.1, TINT = 0.05, SHADED_TINT = 0.12, FAINT = 0.03;
@@ -185,8 +182,6 @@ function onGround(photo: Picture, thing: Picture, gain: readonly [number, number
   return out;
 }
 
-/** A photo has grain, and without it an even slope shows its steps: two throws of a die, the same for the same place. */
-const grainAt = (n: number): number => { const one = Math.imul(n ^ (n >>> 13), 0x9e3779b1) ^ (n * 0x85ebca6b); return ((one >>> 24) - (one >>> 8 & 255)) / 255; };
 function bareGround(photo: Picture, there: Field): Picture {
   const { height, width } = photo, data = new Uint8ClampedArray(width * height * 4).fill(255), { row } = gridOf(there.at, 24), by = new Float32Array(width * 3);
   for (let y = 0, at = 0; y < height; y += 1) { row((y + 0.5) / height, width, by); for (let x = 0; x < width; x += 1, at += 4) for (let c = 0; c < 3; c += 1) data[at + c] = shownOf(by[x * 3 + c]!) + grainAt(at + c); }
