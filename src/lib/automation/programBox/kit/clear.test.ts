@@ -69,9 +69,11 @@ it('takes no small thing along that stands beside the outline', () => {
 it('leaves it to the app where another thing hangs together with what was drawn', () => {
   expect(() => clearDrawn(ground((x, y) => (isIn(x, y, [150, 90, 190, 130]) ? [180, 90, 60] : bottle(x, y))), [OUTLINE])).toThrow(/imagine/u);
 });
-it('leaves it to the app where a line of the ground runs behind what was drawn', () => {
+it('carries a line of the ground on behind what was drawn', () => {
   const table = (x: number, y: number): readonly number[] | null => (isIn(x, y, [30, 30, 270, 205]) ? [40, 60, 80] : y >= 110 && y < 116 ? [140, 134, 128] : null);
-  expect(() => clearDrawn(ground(table), [[28, 28, 272, 28, 272, 207, 28, 207]])).toThrow(/imagine/u);
+  const { data } = clearDrawn(ground(table), [[28, 28, 272, 28, 272, 207, 28, 207]]), at = (x: number, y: number): number => data[(y * WIDE + x) * 4]!;
+  // The line, and the falling light on both sides of it.
+  expect([[60, 113, 140], [150, 113, 140], [240, 113, 140], [150, 60, 192], [150, 170, 192]].every(([x, y, is]) => Math.abs(at(x!, y!) - is!) < 12)).toBe(true);
 });
 it('lays no block of a shade beside the place into it: letters on a round glaze leave only its light', () => {
   // The light lies flat in the middle and falls off fast at the sides, as on a mug.

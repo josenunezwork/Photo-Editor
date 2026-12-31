@@ -8,13 +8,17 @@ import { lightShadow, takeShadow } from '@/lib/fill/widerHole';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { scaled } from '@/lib/automation/askChain/picture';
+import { stepsTo } from '@/lib/automation/askChain/stepsTo';
+import { lightRound } from '@/lib/automation/programBox/kit/lightBack';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { acrossEdge } from './acrossEdge';
+import { carryLight } from './carriedLight';
 import { keptThings, ownIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, ToolPorts } from './contract';
 import { evenHole } from './evenGround';
 import { boxOf, judged, type FillFault } from './fillFaults';
+import { grainBack } from './grainBack';
 import { softSeam } from './softSeam';
 import { strangenessOf } from './strange';
 import { tracedMark } from './tracedMark';
@@ -37,6 +41,9 @@ const THIN = 'Letters, a line, a scratch or a small mark go here too, to the pix
 
 /** A step of light at the edge of a filling runs out over so much of the photo's long side. */
 const SEAM = 0.006;
+
+/** So much of the ground beside a thing goes with it where it had to get its light back. */
+const RIM = 0.003;
 
 /** Two fillings with hard edges that near in number are told apart by how strange they look. */
 const ROUGHER = 0.05;
@@ -81,25 +88,32 @@ function partOf({ data, height, width }: Pixels, labels: Int32Array, stays: Mark
 }
 
 /** The photo with the marked places filled, the smallest first: the ground beside the largest is whole by then. */
-async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, way: Way, fill: NonNullable<ToolPorts['fill']>, signal: AbortSignal): Promise<Pixels | null> {
-  const { components, labels } = holesIn(mark, small.width, small.height), now: Pixels = { ...photo, data: photo.data.slice() }, by = small.width / photo.width;
+async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, { isLit, way }: { readonly way: Way; /** Whether soft shadows get their light back. */ readonly isLit: boolean }, fill: NonNullable<ToolPorts['fill']>, signal: AbortSignal): Promise<{ readonly picture: Pixels; /** What was filled, on the small copy: ground that only got its light back is the photo's own. */ readonly filled: Mark } | null> {
+  const laid = mark.slice(), { components, labels } = holesIn(mark, small.width, small.height), now: Pixels = { ...photo, data: photo.data.slice() }, by = small.width / photo.width;
   for (const { box, id } of [...components].sort((a, b) => a.pixels - b.pixels)) {
     signal.throwIfAborted();
     const { image, left, roles: asked, top } = partOf(now, labels, stays, id, box, by, small.width);
     let roles = asked;
+    // The soft shadow round it gets its light back; what is left of a hard one goes with the thing.
+    const lit = isLit ? lightRound(image, roles) : null;
+    // Right beside the thing its shadow is so dark, and mixed with its rim, that this ground is no use.
+    if (lit?.missing) widen(roles, image, Math.max(2, Math.round(RIM * Math.max(photo.width, photo.height))));
     if (way === 'lit') lightShadow(image, roles, ANYWHERE);
     takeShadow(image, roles);
     const even = evenHole(image, roles), light = even && fillSmooth(image, even), filled = light ?? await fill(image, roles.slice(), signal);
     if (even && light) roles = even;
     signal.throwIfAborted();
     if (!filled) return null;
+    if (!light) { carryLight(image, filled, roles); grainBack(image, filled, roles); }
     const seamless = softSeam(image, filled, roles, Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height))));
-    for (let p = roles.indexOf(FILL_HOLE); p >= 0; p = roles.indexOf(FILL_HOLE, p + 1)) { const to = ((Math.floor(p / image.width) + top) * photo.width + (p % image.width) + left) * 4; for (let c = 0; c < 3; c += 1) now.data[to + c] = seamless[p * 4 + c]!; }
-    if (way === 'lit') for (let row = 0; row < image.height; row += 1) for (let n = 0; n < image.width; n += 1) if (roles[row * image.width + n] === FILL_KNOWN) { const from = (row * image.width + n) * 4; now.data.set(image.data.subarray(from, from + 3), ((row + top) * photo.width + n + left) * 4); }
+    for (let p = roles.indexOf(FILL_HOLE); p >= 0; p = roles.indexOf(FILL_HOLE, p + 1)) { const x = (p % image.width) + left, y = Math.floor(p / image.width) + top, to = (y * photo.width + x) * 4; laid[Math.min(small.height - 1, Math.floor((y + 0.5) * by)) * small.width + Math.min(small.width - 1, Math.floor((x + 0.5) * by))] = 1; for (let c = 0; c < 3; c += 1) now.data[to + c] = seamless[p * 4 + c]!; }
+    if (way === 'lit' || lit?.missing) for (let row = 0; row < image.height; row += 1) for (let n = 0; n < image.width; n += 1) if (roles[row * image.width + n] === FILL_KNOWN) { const from = (row * image.width + n) * 4; now.data.set(image.data.subarray(from, from + 3), ((row + top) * photo.width + n + left) * 4); }
     labels.forEach((label, at) => { if (label === id) labels[at] = 0; });
   }
-  return now;
+  return { picture: now, filled: laid };
 }
+/** The hole, wider by so many pixels all around. */
+function widen(roles: Uint8Array, { height, width }: Pixels, by: number): void { const far = stepsTo((p) => roles[p] === FILL_HOLE, width, height, by + 1); for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_KNOWN && far[p]! <= by) roles[p] = FILL_HOLE; }
 /** Whether a shadow lies beside the upper part of the thing, too. */
 function hasMoreShade(small: Pixels, mark: Mark, stays: Mark): boolean {
   const { components, labels } = holesIn(mark, small.width, small.height);
@@ -135,7 +149,11 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   // Clear ground is no ground to go on from, and nothing is painted there.
   for (let p = 0; p < size; p += 1) if (small.data[p * 4 + 3]! < 128) cutKept[p] = 1;
   // A box round a thing has its own room; an outline and a cut-out may miss some of it.
-  for (const place of places) if (place.length === 4) { const one = draw(empty(), place), over = acrossEdge(small, one); for (let p = 0; p < size; p += 1) { if (one[p] || over?.ends[p]) exact[p] = 1; if (over?.neighbors[p]) aside[p] = 1; } } else outlines.push(draw(empty(), place));
+  // Boxes that lie over each other are one place: what of the one reaches into the other goes, too, and is no neighbor.
+  const boxes = places.filter((place) => place.length === 4), joined: (readonly number[])[][] = [];
+  for (const box of boxes) { const touching = joined.filter((group) => group.some((other) => box[0]! < other[2]! && other[0]! < box[2]! && box[1]! < other[3]! && other[1]! < box[3]!)); for (const group of touching) joined.splice(joined.indexOf(group), 1); joined.push([box, ...touching.flat()]); }
+  for (const group of joined) { const one = group.reduce((mark, box) => draw(mark, box), empty()), over = acrossEdge(small, one); for (let p = 0; p < size; p += 1) { if (one[p] || over?.ends[p]) exact[p] = 1; if (over?.neighbors[p]) aside[p] = 1; } }
+  for (const place of places) if (place.length !== 4) outlines.push(draw(empty(), place));
   for (const one of things) markThing(lifted, small, one, by);
   const asked = join(size, exact, lifted, ...outlines);
   for (const one of keep) {
@@ -154,14 +172,17 @@ export const clearAway: ClearAway = async ({ keep, photo, places, things }, { cu
   const area = marks[0]!.reduce((sum, is) => sum + is, 0), last = marks.at(-1)!;
   if (!area) return no('this place is empty or lies outside of the photo.');
   if (area > MOST * size) return no(`it covers so much of the photo that too little is left to go on from. ${NO_WAY}`);
-  const drawn: { readonly picture: Pixels; readonly view: Pixels; readonly place: Mark }[] = [], ways: (readonly [Mark, Way])[] = marks.map((mark) => [mark, 'foot']);
+  const drawn: { readonly picture: Pixels; readonly view: Pixels; readonly place: Mark; readonly changed: Mark }[] = [], ways: (readonly [Mark, Way])[] = marks.map((mark) => [mark, 'foot']);
   if (hasMoreShade(small, last, barred)) ways.push(...marks.map((mark) => [mark, 'lit'] as const));
-  for (const [mark, way] of ways) { const picture = await filledIn(photo, small, mark, barred, way, fill, signal), view = picture && scaled(picture, PLAN); if (picture && view && !drawn.some((other) => isSame(other.view, view))) drawn.push({ picture, view, place: changedBy(small, [view], mark) }); }
+  const makeAll = async (isLit: boolean): Promise<void> => { for (const [mark, way] of ways) { const one = await filledIn(photo, small, mark, barred, { way, isLit }, fill, signal), view = one && scaled(one.picture, PLAN); if (one && view && !drawn.some((other) => isSame(other.view, view))) drawn.push({ picture: one.picture, view, place: one.filled, changed: changedBy(small, [view], mark) }); } };
+  const judge = () => { const all = join(size, ...drawn.map(({ place }) => place)), says = judged(small, drawn, stays), made = drawn.map((one, n) => ({ ...one, says: says[n]! })); return { all, made, sound: made.filter(({ says }) => !says.faults.length) }; };
+  await makeAll(true);
+  let { all, made, sound } = judge();
+  // On folds and strong veins the light around it may be better left as it is.
+  if (!sound.length) { await makeAll(false); ({ all, made, sound } = judge()); }
   if (!drawn.length) return no(`there is too little ground around it to go on from. ${NO_WAY}`);
-  const all = join(size, ...drawn.map(({ place }) => place)), says = judged(small, drawn, stays), made = drawn.map((one, n) => ({ ...one, says: says[n]! }));
-  const sound = made.filter(({ says }) => !says.faults.length);
   if (!sound.length) return no(`${SAYS[made[0]!.says.faults[0]!.what]} ${whereIn(small, made[0]!.says.faults[0]!)}, so it was not used. ${NO_WAY}`);
   const views = sound.map(({ view }) => view), strange = sound.length > 1 ? strangenessOf(views, all) : [0], best = sound.reduce((least, { says }, n) => { const by = says.rough - sound[least]!.says.rough; return by < -ROUGHER || (by <= ROUGHER && (strange[n] ?? Infinity) < (strange[least] ?? Infinity)) ? n : least; }, 0);
-  const { place } = sound[best]!, [left, top, right, bottom] = boxOf(place, small).map((one) => one / by) as [number, number, number, number], apart = holesIn(place, small.width, small.height).components.map(({ box: { height, width, x, y } }) => ({ left: x / by, top: y / by, right: (x + width) / by, bottom: (y + height) / by }));
+  const { changed: place } = sound[best]!, [left, top, right, bottom] = boxOf(place, small).map((one) => one / by) as [number, number, number, number], apart = holesIn(place, small.width, small.height).components.map(({ box: { height, width, x, y } }) => ({ left: x / by, top: y / by, right: (x + width) / by, bottom: (y + height) / by }));
   return { ok: true, at: { left, top, right, bottom }, places: apart, made: sound[best]!.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around`, usd: 0 };
 };
