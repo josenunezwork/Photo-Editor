@@ -69,12 +69,13 @@ export function connectStrong(onFailure: () => void): ObjectSegmentationConnecti
   return { port: port2, disconnect: () => { port2.close(); if (!one.failures.delete(id) || running !== one) return; one.worker.postMessage({ kind: 'detach', id } satisfies ObjectSegmentationControl); restSoon(one); } };
 }
 
+/** Whether there is memory for work that nobody waits for yet. */
+export async function hasRoomAhead(): Promise<boolean> { await primeDeviceMemoryFromHost(); return (readDeviceMemoryGb() ?? 0) >= WARM_LEAST_GB; }
 /** A wish over a photo was sent: the model starts now, while the first answer is written, and not at the first look. Nothing is fetched, and nothing waits for it. */
 export async function warmStrong(signal: AbortSignal): Promise<void> {
   if (!await isStrongHere()) return;
-  await primeDeviceMemoryFromHost();
   // Ask may be closed again by now: then nobody would give its memory back early.
-  if (signal.aborted || (readDeviceMemoryGb() ?? 0) < WARM_LEAST_GB || isBroken) return;
+  if (!await hasRoomAhead() || signal.aborted || isBroken) return;
   isAskOpen = true;
   retireIdleWorker();
   const one = start();

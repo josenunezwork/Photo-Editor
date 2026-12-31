@@ -24,6 +24,13 @@ describe('roadOrDesk', () => {
     expect((await go('A bit brighter', () => Promise.resolve(end('road')), desk)).outcome.answer?.say).toBe('road');
     expect(desk).not.toHaveBeenCalled();
   });
+  it('begins nothing at the desk for a fault that the person can live with, and does for one that they cannot', async () => {
+    const desk = vi.fn(() => Promise.resolve(end('desk'))), seen = (isSlight: boolean): RoadEnd => ({ ...end('road'), looks: [{ name: 'road.png', doubts: [{ place: null, why: 'A thin strip at the top.', ...(isSlight ? { isSlight: true as const } : {}) }], close: { places: [], isPair: true, ground: null } }] });
+    const left = await go('The bags on white', () => Promise.resolve(seen(true)), desk);
+    expect([left.outcome.answer?.say, left.looks[0]?.doubts?.length, desk.mock.calls.length]).toEqual(['road', 1, 0]);
+    await go('The bags on white', () => Promise.resolve(seen(false)), desk);
+    expect(desk).toHaveBeenCalledTimes(1);
+  });
   it('sends what is hard by kind there at once, and back to the road when nobody leads', async () => {
     const road = vi.fn(() => Promise.resolve(end('road')));
     expect((await go('Remove the tag', road, () => Promise.resolve(end('desk')))).outcome.answer?.say).toBe('desk');
@@ -63,7 +70,7 @@ describe('roadOrDesk', () => {
 describe('a picture that has to be paid', () => {
   /** The road itself, whose writer answers with these programs, and whoever looks finds no kitchen. */
   const roadWith = (programs: string[], memory = newMemory(), cutter: PassJob['cutOut'] = thing) => (agree: PassJob['agree'], watched: (one: PassJob['cutOut']) => PassJob['cutOut'] = (one) => one): Promise<RoadEnd> => takeRoad({
-    wish: 'The mug in a kitchen', files, lists: '', page: 'THE PAGE', task: { words: 'The mug in a kitchen', about: 'a.jpg: photo', pictures: 1 }, pictures: [], memory, run, agree,
+    wish: 'The mug in a kitchen', files, lists: '', page: 'THE PAGE', task: { words: 'The mug in a kitchen', about: 'a.jpg: photo', pictures: 1 }, pictures: [], memory, run: (program, tools) => run(program, tools), agree,
     photo: (name) => Promise.resolve(photos[name] ?? null), cutOut: watched(cutter), ports: { ask: ({ page }) => Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify(page === WALK_PAGE ? { asked: [{ what: 'the kitchen', see: 'it is only darker', ok: false }], stands: [], whole: [{ see: 'x', ok: true }], first: { see: 'x', ok: true } } : { close: [] }) }), cutout: vi.fn(), paint: () => Promise.reject(new Error('This was paid.')) },
     imagine: async (_, ports, signal) => { await ports.paint!({} as never, signal); return { ok: false, usd: 0, say: '' }; },
     signal: new AbortController().signal, glance: () => Promise.resolve({ words: 'It answered.', pictures: [] }), look: 'always', jpeg: () => Promise.resolve(new Uint8Array(2)), onStage: () => undefined,

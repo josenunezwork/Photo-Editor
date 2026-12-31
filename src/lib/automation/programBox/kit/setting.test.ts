@@ -14,6 +14,7 @@ interface Names {
   newGround(photo: Picture, things: Picture | readonly Picture[], color: string, how?: { on?: 'wall' | false }): Picture;
   traced(photo: Picture, name: string, points: readonly (readonly [number, number])[]): Picture;
   tallest(thing: Picture): number;
+  maskOf(photo: Picture, place: readonly number[]): Picture & { cut(): Picture };
   shadow(thing: Picture, how?: { on?: 'wall' }): Picture;
   arrange(things: readonly Picture[], how: Record<string, unknown>): Picture[];
   straight(photo: Picture, corners: readonly (readonly [number, number])[], size: { width: number; height: number }): Picture;
@@ -264,4 +265,13 @@ it('gives a pixel that print and cloth share only the share of the cloth in the 
   expect([near(at(1, 20), print, 2), near(teal, [47, 127, 131], 14)]).toEqual([true, true]);
   expect(near(at(3, 20), [0, 1, 2].map((c) => (print[c]! + teal[c]!) / 2), 14)).toBe(true);
   expect(at(60, 80)[0]! < at(60, 80)[2]! + 10).toBe(true);
+});
+
+it('takes a mask wherever a thing goes, also in a program that is not at the desk', () => {
+  const photo = painted(80, 80, (x, y) => (x > 19 && x < 60 && y > 19 && y < 60 ? [200, 40, 40, 1] : [235, 235, 235, 1])), names = kit(), mask = names.maskOf(photo, [20, 20, 60, 60]), thing = mask.cut();
+  expect(names.recolor(photo, mask, '#1f3a5f').data).toEqual(names.recolor(photo, thing, '#1f3a5f').data);
+  expect(names.newGround(photo, mask, '#e5d6c0').data).toEqual(names.newGround(photo, thing, '#e5d6c0').data);
+  expect(names.newGround(photo, [mask], '#e5d6c0').data).toEqual(names.newGround(photo, thing, '#e5d6c0').data);
+  expect(names.stand(mask, { centerX: 40, foot: 70, height: 30 })).toMatchObject({ height: 30 });
+  expect(names.shadow(mask).data).toEqual(names.shadow(thing).data);
 });

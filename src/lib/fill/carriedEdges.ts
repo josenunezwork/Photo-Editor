@@ -9,7 +9,7 @@
  * Where the photo ends at the hole there is no second end to see. An edge goes on out of the photo there when the grounds
  * on its two sides are the ones seen next along the photo's end.
  */
-import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from './textureFill';
+import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from './fillRoles';
 import { NOWHERE, arcPose, turn, type Color, type Point, type Ray, type Reader, type SmallCopy } from './edgeRays';
 
 const apart = (a: Color, b: Color): number => Math.sqrt(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2) / 3);
@@ -17,6 +17,13 @@ const apart = (a: Color, b: Color): number => Math.sqrt(((a[0] - b[0]) ** 2 + (a
 const half = (value: number, width: number): number => (0.7979 / width) * Math.exp(-0.5 * (value / width) ** 2);
 /** For the ground beside two edges: how much likelier this distance is within one wall or floor than between any two. */
 const sameGround = (distance: number): number => Math.max(-1.5, 0.83 - 0.0007 * distance ** 2);
+
+/** Edges seen over so many cells are long; and what it says against two of them that their colors change in another way. */
+const LONG = 24, OTHER_LIGHT = -2.5;
+/** So much of an edge's step has to be there where one looks for it. */
+const SHOWN = 0.3;
+/** What it adds to the evidence when it is there all along so many cells or more. */
+const SEEN = 1.5, SEEN_LONG = 6;
 
 const step = (a: Color, b: Color): Color => [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
 const none: Color = [0, 0, 0];
@@ -83,16 +90,39 @@ function curveInHole(small: SmallCopy, k: Ray, j: Ray, length: number): boolean 
   return off <= 2 + steps * 0.05;
 }
 
+/** Where the way between two places leaves the hole the photo shows the edge itself, or there is none: how many cells of that, where it is seen on most of them; else 0. */
+function seenBeside(reader: Reader, k: Ray, j: Ray): number {
+  const { small } = reader, x = j.p.x - k.p.x, y = j.p.y - k.p.y, steps = Math.ceil(Math.hypot(x, y)), nx = -y / steps, ny = x / steps, one = step(k.after, k.before), other = step(j.before, j.after);
+  let open = 0, seen = 0;
+  for (let n = 4; n < steps - 3; n += 1) {
+    const u = k.p.x + (x * n) / steps, v = k.p.y + (y * n) / steps;
+    if (small.role[Math.round(v) * small.w + Math.round(u)] !== FILL_KNOWN) continue;
+    open += 1;
+    let best = 0;
+    for (let off = -2; off <= 2 && best < SHOWN; off += 1) {
+      if (!reader.read(u + (off + 2) * nx, v + (off + 2) * ny)) continue;
+      const { r, g, b } = reader;
+      if (!reader.read(u + (off - 2) * nx, v + (off - 2) * ny)) continue;
+      // The edge as either of its ends shows it, the same side up.
+      for (const like of [one, other]) best = Math.max(best, (like[0] * (r - reader.r) + like[1] * (g - reader.g) + like[2] * (b - reader.b)) / (like[0] ** 2 + like[1] ** 2 + like[2] ** 2));
+    }
+    if (best >= SHOWN) seen += 1;
+  }
+  return open > 0 && seen >= 0.7 * open ? open : 0;
+}
+
 /** What the colours beside two edges say for their being one: a step alike, and the same ground on both sides. */
 function colorsAgree(k: Ray, j: Ray): number {
   const stepK = step(k.before, k.after), stepJ = step(j.after, j.before);
   const unlike = apart(stepK, stepJ) / (Math.max(apart(stepK, none), apart(stepJ, none)) + 2);
-  if (unlike > 1.1) return -Infinity;
+  // Two long clear ends may lie in another light each, one of them in the shadow of what stood here: where they line up, that says more.
+  if (unlike > 1.1) return k.curve === 0 && j.curve === 0 && Math.min(k.reach, j.reach) >= LONG && Math.min(k.share, j.share) >= 0.5 ? OTHER_LIGHT + Math.max(sameGround(apart(k.before, j.after)), sameGround(apart(k.after, j.before))) : -Infinity;
   return Math.log(1.6 * (0.75 * half(unlike, 0.3) + 0.2)) + sameGround(apart(k.before, j.after)) + sameGround(apart(k.after, j.before));
 }
 
 /** The evidence that two edges are the two ends of one, as a logarithm; far below zero when they cannot be. */
-function asOneEdge(small: SmallCopy, k: Ray, j: Ray, widthK: number, widthJ: number): number {
+function asOneEdge(reader: Reader, k: Ray, j: Ray, widthK: number, widthJ: number): number {
+  const { small } = reader;
   if (widthK && widthJ && Math.max(widthK, widthJ) > 1.6 * Math.min(widthK, widthJ) + 1) return -Infinity;
   const v = { x: j.p.x - k.p.x, y: j.p.y - k.p.y };
   const length = Math.hypot(v.x, v.y);
@@ -108,10 +138,11 @@ function asOneEdge(small: SmallCopy, k: Ray, j: Ray, widthK: number, widthJ: num
   // An edge may bend in the hole a little, but hardly to one side and back. One that bends does so beside the hole as well.
   const bow = (ray: Ray): boolean => (0.3 * ((bend * Math.PI) / 90 / length) * ray.reach ** 2) / 8 > ray.rough + 0.1;
   if (!curved) {
-    if (!inHole(small, k.p, j.p)) return -Infinity;
+    const seen = inHole(small, k.p, j.p) ? -1 : seenBeside(reader, k, j);
+    if (!seen) return -Infinity;
     if (bend > 2 * sure && (bow(k) || bow(j))) return -Infinity;
     return Math.log(75 * (0.8 * half(bend, sure) + 0.2 * half(bend, 12))) + Math.log(75 * (0.98 * half(skew, sure) + 0.02 * half(skew, 4)))
-      - 4 * Math.max(0, Math.max(k.rough, j.rough) - 0.3) - 5 * (1 - (k.share + j.share) / 2) + colorsAgree(k, j);
+      - 4 * Math.max(0, Math.max(k.rough, j.rough) - 0.3) - 5 * (1 - (k.share + j.share) / 2) + colorsAgree(k, j) + (seen >= SEEN_LONG ? SEEN : 0);
   }
   if (!both) {
     const straight = cK === 0 ? k : j;
@@ -275,7 +306,7 @@ export function carriedThrough(reader: Reader, walk: readonly Point[], rays: rea
   }
   places.sort((a, b) => a.s - b.s || b.ray.s - a.ray.s);
   for (;;) {
-    const lines = belongingTogether(reader.small, walk.length, rays, places);
+    const lines = belongingTogether(reader, walk.length, rays, places);
     const leaving = places.filter(({ out }) => out && lines.includes(out));
     const wrong = leaving.find((place) => place.out!.leaves && !betweenItsGrounds(reader, walk, place, leaving));
     if (!wrong) return lines;
@@ -284,8 +315,8 @@ export function carriedThrough(reader: Reader, walk: readonly Point[], rays: rea
 }
 
 /** Which of these places belong together, so that no two lines cross. */
-function belongingTogether(small: SmallCopy, length: number, rays: readonly Ray[], places: readonly Place[]): Carried[] {
-  const n = places.length;
+function belongingTogether(reader: Reader, length: number, rays: readonly Ray[], places: readonly Place[]): Carried[] {
+  const n = places.length, { small } = reader;
   const at = (i: number, j: number): number => i * (n + 1) + j;
   const kinds = new Map<number, { readonly line: Carried | null; readonly evidence: number }>();
   // With more edges about, two line up by chance more easily.
@@ -311,7 +342,7 @@ function belongingTogether(small: SmallCopy, length: number, rays: readonly Ray[
     }
   });
   each((i, j, from, to) => {
-    const edge = asOneEdge(small, from, to, widths[i]!, widths[j]!), thing = asOneThing(length, from, to);
+    const edge = asOneEdge(reader, from, to, widths[i]!, widths[j]!), thing = asOneThing(length, from, to);
     const point = from.curve === 0 && to.curve === 0 ? corners.get(at(i, j)) : undefined;
     let corner = -Infinity;
     if (point) {

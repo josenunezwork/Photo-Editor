@@ -2,6 +2,7 @@
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { DeskFiles } from '@/lib/automation/askDesk/desk';
+import type { KeptFiles } from '@/lib/automation/askRoad/foundFirst';
 import { helpersIn } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort, type ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
@@ -41,7 +42,7 @@ export interface ProgramOver {
   /** A model writes the program: a mistake goes back to it, and is not blamed on a file. */
   readonly isWish: boolean;
   /** With the photo tools: `photo` gives the photos they work on, `flat` is the open one as a file. */
-  readonly photos?: { readonly tools: ProgramBoxTools; readonly flat: string | null; /** An image that lies beside the open one, by name. */ readonly beside?: string; readonly photo: (name: string) => Promise<Pixels | null>; /** What was kept by programs before this one, and who hears what it keeps. */ readonly desk?: DeskFiles } | null;
+  readonly photos?: { readonly tools: ProgramBoxTools; readonly flat: string | null; /** An image that lies beside the open one, by name. */ readonly beside?: string; readonly photo: (name: string) => Promise<Pixels | null>; /** What was found or kept before this program, and at the desk who hears what it keeps. */ readonly desk?: KeptFiles & Partial<Pick<DeskFiles, 'onResult' | 'photo'>> } | null;
   /** Before a layer of the open photo is read: waits until that photo is in front. Without it another photo in front ends the run. */
   readonly inFront?: () => Promise<void>;
   readonly signal: AbortSignal;
@@ -56,13 +57,13 @@ export function runProgramOver({ document, finished, inFront, isWish, live, over
   looked.clear(); unread.clear(); stoppedAt.clear(); layers.clear();
   const once = (names: readonly string[]): Promise<ProgramBoxOutcome> => runProgramInBox(port, {
     folder: { files: desk ? [...names, ...desk.names] : names, open }, program, ...(photos ? { tools: photos.tools } : {}),
-    pack: async (made) => { if (desk) { desk.onResult(made); return made; } const { inHand } = finished, read = finished.takeRead(), held = { ...await pictures.pack(mark ? insideMark(made, mark, photos?.flat ? await photos.photo(photos.flat) : null) : made), read }; finished.add(held, inHand); return held; },
+    pack: async (made) => { if (desk?.onResult) { desk.onResult(made); return made; } const { inHand } = finished, read = finished.takeRead(), held = { ...await pictures.pack(mark ? insideMark(made, mark, photos?.flat ? await photos.photo(photos.flat) : null) : made), read }; finished.add(held, inHand); return held; },
     readFile: async (name) => {
       const kept = desk?.read(name);
       if (kept) return kept;
       const file = chosen.get(name);
       comesTo(name);
-      const held = photos && (!file || isPhotoFile(file)) ? await photos.photo(name) : null;
+      const held = photos && (!file || isPhotoFile(file)) ? await (desk?.photo ?? photos.photo)(name) : null;
       if (!over && document) checkStillThere(document);
       const given = held ? { width: held.width, height: held.height, data: new Uint8Array(held.data.buffer, held.data.byteOffset, held.data.byteLength) } : file ? await readForProgram(file) : null;
       if (given) await pictures.given(name, given); else cannotRead(name);

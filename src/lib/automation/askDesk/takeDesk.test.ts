@@ -7,6 +7,7 @@ import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/program
 
 import { notAsNamed } from './asNamed';
 import { LATER_PAGE } from './better';
+import { CLOSE_PAGE } from './closeLook';
 import type { DeskFiles } from './desk';
 import { namedIn } from './handOver';
 import { takeDesk, type DeskTask } from './takeDesk';
@@ -21,14 +22,14 @@ const picture = (name: string, n: number, one: Pixels): ProgramBoxResult[] => [
 const call = (name: string, input: unknown): Block[] => [{ type: 'tool_use', id: `call-${name}`, name, input }];
 const good = '{"asked":[{"ok":true,"see":"it"}],"stands":[],"whole":[],"first":[],"close":[]}';
 
-function task(script: readonly Block[][], run: (text: string, desk: DeskFiles) => void, limits = { usd: 1, ms: 60_000 }, price = 0.01): { readonly task: DeskTask; readonly heard: Turn[][] } {
+function task(script: readonly Block[][], run: (text: string, desk: DeskFiles) => void, limits = { usd: 1, ms: 60_000 }, price = 0.01, onMend?: (desk: DeskFiles) => void): { readonly task: DeskTask; readonly heard: Turn[][] } {
   const heard: Turn[][] = [], left = [...script];
   return { heard, task: {
     wish: 'Make it darker', files: ['a.jpg'], lists: '', page: 'page', model: 'small', memory: newMemory(), signal: new AbortController().signal, limits,
     photo: () => Promise.resolve(flat(200, 90)), cutOut: vi.fn(), imagine: vi.fn(), agree: () => Promise.resolve(false),
     ports: { cutout: vi.fn(), ask: () => Promise.resolve({ text: good, usd: 0, ms: 1 }) },
     eyes: { compare: () => Promise.resolve([{ before: 0, given: null, known: '' }]), over: ({ one }) => Promise.resolve({ looked: { name: one.name, doubts: [], close: { places: [], isPair: false, ground: null } }, now: null }), gain: () => Promise.resolve(0) },
-    run: (text, _tools, desk) => { run(bare(text), desk); return Promise.resolve({ results: [], answer: null, printed: '' }); },
+    run: (text, _tools, desk) => { if (text.includes('mendedThere(')) onMend?.(desk); else run(bare(text), desk); return Promise.resolve({ results: [], answer: null, printed: '' }); },
     talk: ({ turns }) => { heard.push([...turns]); return Promise.resolve({ blocks: left.shift() ?? [], usd: price, ms: 1, isCut: false }); },
   } };
 }
@@ -50,6 +51,12 @@ describe('the desk', () => {
     expect(given[1]).toContain('~kept/half.png');
     expect(end.outcome.answer?.did).toBe('done');
     expect(end.outcome.results.map(({ name }) => name)).toEqual(['a-new.jpg']);
+  });
+  it('calls the fourth try of one photo as its photo, whether the desk names it so or not at all', async () => {
+    for (const pictures of [[{ kept: 'result4', as: 'result4.jpg' }], ['result4']]) {
+      const { task: one } = task([call('run', { program: 'x', look: [{ of: 'result4' }] }), call('finish', { ...done, pictures })], (_text, desk) => { for (const result of picture('result4', 1, flat(120, 60))) desk.onResult(result); });
+      expect((await takeDesk(one)).outcome.results.map(({ name }) => name)).toEqual(['a-new.jpg']);
+    }
   });
   it('hands nothing over that nobody has looked at, and nothing that is the photo as it was', async () => {
     const { heard, task: one } = task([call('run', { program: 'x' }), call('finish', { ...done, pictures: [{ kept: 'state', as: 'a.jpg' }] }), call('look', { views: [{ of: 'state' }] }), call('finish', { ...done, pictures: [{ kept: 'state', as: 'a.jpg' }] }), call('ask', { question: 'How dark?' })], (_text, desk) => { for (const result of picture('state', 1, flat(200, 90))) desk.onResult(result); });
@@ -82,12 +89,40 @@ describe('the desk', () => {
     expect(wordsOf(heard[3]!.at(-1))).toContain('has 3 lines');
   });
 
+  const isThere = '{"places":[{"place":1,"shows":"a rim","there":true,"plain":true}]}', notThere = '{"places":[{"place":1,"shows":"foam, as in the photo","there":false,"plain":false}]}';
+  it('drops what an eye named and nobody finds there from close by: no round, and no mark for the person', async () => {
+    const { heard, task: one } = task([call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], (_text, desk) => { for (const result of picture('result', 1, flat(130, 40))) desk.onResult(result); });
+    const end = await takeDesk({ ...one, isCompared: false, freshEye: (page) => Promise.resolve({ text: page === CLOSE_PAGE ? notThere : '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}', usd: 0 }) });
+    expect([heard.length, end.looks[0]!.doubts]).toEqual([2, []]);
+  });
+  it('mends a small fault once, looks only there again when nothing else changed, and then names what is left', async () => {
+    const again = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], pages: string[] = [];
+    // Large enough that the place is a small part of it.
+    const wide = (tone: number): Pixels => ({ width: 600, height: 600, data: new Uint8ClampedArray(600 * 600 * 4).map((_, n) => (n % 4 === 3 ? 255 : (n >> 2) % 600 < 150 ? 40 : tone)) });
+    let turn = 0;
+    const { heard, task: one } = task([...again, ...again, ...again], (_text, desk) => { const made = wide(130); made.data[0] = 100 + (turn += 1); for (const result of picture('result', 1, made)) desk.onResult(result); });
+    const end = await takeDesk({ ...one, onStands: () => {}, freshEye: (page) => { pages.push(page === CLOSE_PAGE ? 'close' : page === LATER_PAGE ? 'later' : 'eye'); return Promise.resolve({ text: page === CLOSE_PAGE ? isThere : '{"faults":[{"piece":1,"at":[0,0,30,30],"why":"A rim"}]}', usd: 0 }); } });
+    expect(pages).toEqual(['eye', 'eye', 'close', 'close']);
+    expect([heard.length, end.looks[0]!.doubts!.map(({ why }) => why)]).toEqual([4, ['A rim']]);
+  });
+  it('has code mend a small fault first, on a copy: that goes out when it is clean from close by, and else the one who made it mends it', async () => {
+    const wide = (tone: number, spot: number): Pixels => { const data = new Uint8ClampedArray(600 * 600 * 4).map((_, n) => (n % 4 === 3 ? 255 : (n >> 2) % 600 < 150 ? 40 : tone)); data[0] = spot; return { width: 600, height: 600, data }; };
+    const tryIt = async (closes: string[]): Promise<{ readonly turns: number; readonly spot: number | undefined; readonly whys: readonly string[]; readonly told: string }> => {
+      const steps = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], { heard, task: one } = task([...steps, ...steps], (_text, desk) => { for (const result of picture('result', 1, wide(130, 101))) desk.onResult(result); }, undefined, undefined, (desk) => { for (const result of picture('mended-here', 1, wide(130, 77))) desk.onResult(result); });
+      const end = await takeDesk({ ...one, photo: () => Promise.resolve(wide(200, 200)), isCompared: false, onStands: () => {}, freshEye: (page) => Promise.resolve({ text: page === CLOSE_PAGE ? closes.shift() ?? notThere : '{"faults":[{"piece":1,"at":[0,0,30,30],"why":"A rim"}]}', usd: 0 }), eyes: { ...one.eyes!, compare: () => Promise.resolve([{ before: 0, given: null, known: '' }]) } });
+      return { turns: heard.length, spot: (end.outcome.results[0] as { readonly bytes: Uint8Array }).bytes[0], whys: end.looks[0]!.doubts!.map(({ why }) => why), told: wordsOf(heard[2]?.at(-1)) };
+    };
+    expect(await tryIt([isThere, notThere])).toMatchObject({ turns: 2, spot: 77, whys: [] });
+    const back = await tryIt([isThere, isThere]);
+    expect(back).toMatchObject({ turns: 4, spot: 101 });
+    expect(back.told).toContain('A rim');
+  });
   it('asks both models at once, and sends back what either finds', async () => {
     const asked: string[] = [], wick = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"The wick is red"}]}', says = ['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}', '{"faults":[]}', '{"faults":[]}', wick, '{"faults":[]}', '{"faults":[]}'];
     let level = 150;
     const again = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], { heard, task: one } = task([...again, ...again, ...again], (_text, desk) => { for (const result of picture('result', 1, flat(level -= 20, 40))) desk.onResult(result); });
-    const end = await takeDesk({ ...one, isCompared: false, freshEye: (_page, _said, size) => { asked.push(size); return Promise.resolve({ text: says.shift()!, usd: 0 }); } });
-    expect(asked).toEqual(['small', 'large', 'small', 'large', 'small', 'large']);
+    const end = await takeDesk({ ...one, isCompared: false, freshEye: (page, _said, size) => { asked.push(page === CLOSE_PAGE ? 'close' : size); return Promise.resolve({ text: page === CLOSE_PAGE ? isThere : says.shift()!, usd: 0 }); } });
+    expect(asked).toEqual(['small', 'large', 'close', 'small', 'large', 'close', 'small', 'large']);
     expect(wordsOf(heard[2]!.at(-1))).toContain('A rim');
     expect(wordsOf(heard[4]!.at(-1))).toContain('The wick is red');
     // Looked at and clean is another thing than not looked at.
@@ -115,6 +150,25 @@ describe('the desk', () => {
     level = 150;
     const missed = await spoil(['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"Not done","missed":true}]}']).end;
     expect((missed.outcome.results[0] as { readonly bytes: Uint8Array }).bytes[60]).toBe(110);
+  });
+  it('lays the better state back under a name of its own, and ends with it, looked at by nobody again, when it is handed in', async () => {
+    let level = 150, looks = 0, looksBefore = -1;
+    const again = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], read: number[] = [];
+    const { heard, task: one } = task([...again, ...again, call('run', { program: 'back' }), call('finish', { pictures: [{ kept: 'handed1' }], say: 'The first one is the best.' })], (text, desk) => {
+      if (text === 'back') { looksBefore = looks; for (const name of ['handed1', 'result']) read.push((desk.read(`~kept/${name}.png`) as { readonly data: Uint8Array }).data[60]!); return; }
+      for (const result of picture('result', 1, flat(level -= 20, 40))) desk.onResult(result);
+    });
+    const end = await takeDesk({ ...one, freshEye: (page) => { looks += 1; return Promise.resolve({ text: page === LATER_PAGE ? '{"A":"dull","B":"dull","better":"A"}' : looks < 3 ? '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}' : '{"faults":[]}', usd: 0 }); } }), told = wordsOf(heard[4]!.at(-1));
+    expect(told).toMatch(/It lies here again as `handed1`[^]*A rim[^]*await kept\('handed1'\)/u);
+    expect(told).not.toContain('starting from this state');
+    expect(told).not.toContain('that ends the work');
+    // The later one still has the name of the first.
+    expect(read).toEqual([130, 110]);
+    expect((end.outcome.results[0] as { readonly bytes: Uint8Array }).bytes[60]).toBe(130);
+    expect(end.outcome.results.map(({ name }) => name)).toEqual(['a-new.jpg']);
+    expect(end.outcome.answer?.say).toBe('The first one is the best.');
+    expect(looksBefore).toBeGreaterThan(2);
+    expect(looks).toBe(looksBefore);
   });
   const shot = (name: string, level: number, desk: DeskFiles, isMask = false): void => { for (const result of picture(name, 1, flat(level, 40))) desk.onResult(result.kind === 'file' && isMask ? { ...result, bytes: new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, isMask: true } })) } : result); };
   const namesOf = (end: { readonly outcome: { readonly results: readonly { readonly name: string }[] } }): string[] => end.outcome.results.map(({ name }) => name);
@@ -172,7 +226,7 @@ describe('the desk', () => {
     const by: (string | undefined)[] = [], says = ['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A black rest"}]}', '{"faults":[]}', '{"faults":[]}'];
     let level = 150;
     const { task: one } = task([...Array.from({ length: 5 }, () => call('run', { program: 'x', look: [{ of: 'result' }] })), call('finish', done), call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], (_text, desk) => { for (const result of picture('result', 1, flat(level -= 10, 40))) desk.onResult(result); }, { usd: 0.1, ms: 60_000 });
-    const end = await takeDesk({ ...one, stronger: 'lead', talk: (...all) => { by.push(all[0].model); return one.talk(...all); }, freshEye: () => Promise.resolve({ text: says.shift()!, usd: 0 }) });
+    const end = await takeDesk({ ...one, stronger: 'lead', talk: (...all) => { by.push(all[0].model); return one.talk(...all); }, freshEye: (page) => Promise.resolve({ text: page === CLOSE_PAGE ? isThere : says.shift()!, usd: 0 }) });
     expect(by).toEqual([...Array.from({ length: 6 }, () => 'small'), 'lead', 'lead']);
     expect(end.looks).toMatchObject([{ doubts: [] }]);
   });

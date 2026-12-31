@@ -2,7 +2,9 @@
 import { blankPicture, checkedPicture, cut, inRange, readColor, resize, type Box, type Picture } from './pictures';
 
 /** One picture of several, side by side or one below the other; clear between them unless a color is given. */
-export function row(pictures: readonly Picture[], { align = 'center', color, down = false, gap = 0 }: { down?: boolean; gap?: number; align?: 'start' | 'center' | 'end'; color?: string } = {}): Picture {
+export function row(pictures: readonly Picture[], { align: at = 'center', color, down = false, gap = 0 }: { down?: boolean; gap?: number; align?: 'start' | 'center' | 'end' | 'top' | 'middle' | 'bottom' | 'left' | 'right'; color?: string } = {}): Picture {
+  // By their own names as well: those across a row, and those beside a column.
+  const called: Readonly<Record<string, string>> = down ? { left: 'start', middle: 'center', right: 'end' } : { top: 'start', middle: 'center', bottom: 'end' }, align = (called[at] ?? at) as 'start' | 'center' | 'end';
   if (!Array.isArray(pictures) || !pictures.length) throw new Error('row takes a list of pictures: row([one, two], { gap: 20 }). For layers: layer.draw().');
   if (!['start', 'center', 'end'].includes(align)) throw new Error(`align is 'start', 'center' or 'end', not '${String(align)}'.`);
   inRange(gap, 0, 10_000, 'gap', 'It is in pixels.');

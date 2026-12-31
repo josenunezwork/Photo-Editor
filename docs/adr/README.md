@@ -579,3 +579,13 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2261 | [The closed box has the page for the next program ready](2261-the-closed-box-has-the-page-for-the-next-program-ready.md) |
 | 2262 | [Many finished files come from one layered file by code, and each one is checked](2262-many-finished-files-come-from-one-layered-file-by-code-and.md) |
 | 2263 | [The new Ask gives what is good, names what is not, and hands out no empty picture, no torn outline and no silent end](2263-the-new-ask-gives-what-is-good-names-what-is-not-and-hands.md) |
+| 2264 | [Draft: a larger model takes over at the desk; it does not only advise](2264-draft-a-larger-model-takes-over-at-the-desk-it-does-not-only.md) |
+| 2265 | [Taking a thing away gives the ground its own light back, and says what still shows](2265-taking-a-thing-away-gives-the-ground-its-own-light-back-and.md) |
+| 2266 | [Draft: every picture and every place goes in at every door, and the guide teaches how to build](2266-draft-every-picture-and-every-place-goes-in-at-every-door.md) |
+| 2267 | [ADR — Draft: fifteen runs in the app, and what came twice in them](2267-adr-draft-fifteen-runs-in-the-app-and-what-came-twice-in.md) |
+| 2268 | [A finished picture is measured at full size before it may be saved by itself](2268-a-finished-picture-is-measured-at-full-size-before-it-may-be.md) |
+| 2269 | [Draft: version C5 of the new Ask: what is decided anew](2269-draft-version-c5-of-the-new-ask-what-is-decided-anew.md) |
+| 2270 | [ADR — Draft: One photo like another, hard places laid flat, and a color with its surface](2270-adr-draft-one-photo-like-another-hard-places-laid-flat-and-a.md) |
+| 2271 | [A set is worked out group by group, each group with one line](2271-a-set-is-worked-out-group-by-group-each-group-with-one-line.md) |
+| 2272 | [ADR — Draft: A wish in one line, with a guide that is the same for every wish](2272-adr-draft-a-wish-in-one-line-with-a-guide-that-is-the-same.md) |
+| 2273 | [ADR — Draft: A second wish goes on where the first one ended](2273-adr-draft-a-second-wish-goes-on-where-the-first-one-ended.md) |

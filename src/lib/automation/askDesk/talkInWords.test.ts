@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
 
 import { MOST_DESK_PICTURES, MOST_DESK_WORDS } from '@/lib/automation/askChain/types';
+import { KEY_PRICES, mostTokensIn, pictureTokens } from '@/lib/automation/askWay/askWay';
 import { MOST_ASK_WAY_IMAGES } from '@/lib/platform/host/desktopBridgeContract';
 
-import type { Turn } from './talk';
-import { LEFT_PICTURES, MOST_PICTURES, withoutOld } from './talk';
+import { LEFT_PICTURES, MOST_PICTURES, roomFor, withoutOld, type DeskModel, type Turn } from './talk';
 import { blocksIn, inWords, talkInWords } from './talkInWords';
 
 const view = (level: number) => ({ width: 1, height: 1, data: new Uint8ClampedArray([level, 0, 0, 255]) });
@@ -14,6 +14,10 @@ it('reads a call with its program out of an answer, and leaves what is none as w
   expect(blocksIn('I trace it.\n```json\n{"tool": "run"}\n```\n```js\nkeep("x", a);\n```', 'n')).toEqual([{ type: 'text', text: 'I trace it.' }, { type: 'tool_use', id: 'n', name: 'run', input: { program: 'keep("x", a);' } }]);
   expect(blocksIn('{"tool": "run"}\n```\nkeep("x", a);\n```', 'n')).toEqual([{ type: 'tool_use', id: 'n', name: 'run', input: { program: 'keep("x", a);' } }]);
   expect(blocksIn('Done.', 'n')).toEqual([{ type: 'text', text: 'Done.' }]);
+  // Written before its call, or with none, a program is not lost.
+  const ran = [{ type: 'text', text: 'I trace it.' }, { type: 'tool_use', id: 'n', name: 'run', input: { program: 'const a = [1];\nkeep("x", a);' } }], block = 'I trace it.\n```js\nconst a = [1];\nkeep("x", a);\n```';
+  expect([`${block}\n{"tool": "run"}`, `${block}\n\n\`\`\`json\n{"tool": "run"}\n\`\`\``, block].map((one) => blocksIn(one, 'n'))).toEqual([ran, ran, ran]);
+  expect(blocksIn(`${block}\n{"tool": "look", "views": []}`, 'n').at(-1)).toEqual({ type: 'tool_use', id: 'n', name: 'look', input: { views: [] } });
 });
 it('always shows the given photo and the newest views as they come from the desk, never more than the door takes', async () => {
   const turns: Turn[] = [{ by: 'desk', replies: [], said: [{ is: 'words', text: 'Make it red' }, { is: 'picture', pixels: view(0) }] }, ...Array.from({ length: 20 }, (_, n): Turn[] => [{ by: 'model', blocks: [{ type: 'tool_use', id: 'a', name: 'run', input: { program: `// ${n.toString()}\n${'x'.repeat(900)}` } }] }, { by: 'desk', said: [], replies: [{ id: 'a', isError: false, said: [{ is: 'words', text: `view ${n.toString()}` }, { is: 'picture', pixels: view(n + 1) }] }] }]).flat()];
@@ -28,6 +32,10 @@ it('always shows the given photo and the newest views as they come from the desk
   expect(words).toContain('view 19\n[picture 21]');
   const { blocks } = await talkInWords((one) => { expect(one.for).toBe('desk'); expect(one.page).toContain('How you call a tool here'); return Promise.resolve({ text: '{"tool":"look","views":[{"of":"result"}]}', usd: 0, ms: 1 }); })({ page: 'page', tools: [{ name: 'look', description: '', input_schema: {} }], turns, model: 'small' }, new AbortController().signal);
   expect(blocks).toMatchObject([{ type: 'tool_use', name: 'look' }]);
+  // Whoever only looks at what was made has no tools, and is not asked to think as long as whoever leads.
+  const kinds: (boolean | undefined)[] = [], heard = talkInWords((one) => { kinds.push(one.isLook); return Promise.resolve({ text: '{}', usd: 0, ms: 1 }); });
+  for (const tools of [[], [{ name: 'look', description: '', input_schema: {} }]]) await heard({ page: 'page', tools, turns, model: 'small' }, new AbortController().signal);
+  expect(kinds).toEqual([true, undefined]);
 });
 it('tells the desk that an answer was too long, and lets every other failure through', async () => {
   const ask = { page: '', tools: [{ name: 'look', description: '', input_schema: {} }], turns: [{ by: 'desk' as const, said: [{ is: 'words' as const, text: 'x' }], replies: [] }], model: 'large' as const }, { signal } = new AbortController();
@@ -79,4 +87,14 @@ it('begins each question with the whole one before it, so that all of it is read
   expect(last.pictures.length).toBeLessThanOrEqual(LEFT_PICTURES + 1);
   expect(last.words).toContain(`keep('m', 39);\n${'// a line\n'.repeat(59)}// a line`);
   expect(last.words.length).toBeLessThan(before.length);
+});
+
+it('never lets a question to the small model grow past where all of it costs five times as much', () => {
+  const large = (id: number) => ({ is: 'picture' as const, pixels: { ...view(id), width: 1480, height: 1480 } }), words = (text: string) => ({ is: 'words' as const, text }), page = 'x'.repeat(45_000), { past } = KEY_PRICES['claude-haiku-5-5'].long;
+  const step = (n: number, model: DeskModel): Turn[] => [{ by: 'model', blocks: [{ type: 'tool_use', id: n.toString(), name: 'look', input: { program: `keep('m', ${n.toString()});` } }] }, { by: 'desk', said: [], replies: [{ id: n.toString(), isError: false, said: [words(model), ...Array.from({ length: 8 }, (_, k) => large(n * 10 + k))] }] }];
+  const tokens = (turns: readonly Turn[]): number => { const told = inWords(turns); return mostTokensIn(page + told.words, told.pictures.map(pictureTokens)); };
+  const talk = (model: DeskModel): number[] => { let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: [...Array.from({ length: 4 }, (_, k) => large(k)), words("The owner's words: Make it red")] }]; return Array.from({ length: 12 }, (_, n) => { turns = withoutOld([...turns, ...step(n, model)], false, roomFor(model, page, [])); return tokens(turns); }); };
+  expect(Math.max(...talk('small'))).toBeLessThanOrEqual(past);
+  // The one that costs the same however long it is keeps its pictures, and so what was read before.
+  expect(Math.max(...talk('large'))).toBeGreaterThan(past * 0.8);
 });

@@ -11,6 +11,7 @@ import type { PassJob, Paying } from '@/lib/automation/askRoad/passes';
 import type { RoadEnd } from '@/lib/automation/askRoad/road';
 import { losesGood } from '@/lib/automation/askRoad/whatStands';
 import { WriterError } from '@/lib/automation/program/writeProgram';
+import { isBuiltOn } from '@/lib/automation/programBox/kit/unsure';
 
 import { isOver } from './isOver';
 import { againstOf, type Weighed } from './tries';
@@ -33,6 +34,8 @@ const ONLY = /^\s*(?:please )?(?:just|only|keep only|nothing but)\b/iu;
 /** Whether that may go at all is decided on the short way, whose page says so first. */
 const MARKS = /watermark|©|copyright|(?:stock|maker|supplier|manufacturer|competitor|other shop|another shop)(?:['’]s)?\b[^.;]{0,40}\b(?:name|logo|brand|mark|sign)/iu;
 
+/** Whether that may go at all is said on the short way, so such a wish does not begin where the one before it ended. */
+export const goesTheShortWay = (wish: string): boolean => MARKS.test(wish);
 /** Null says nothing about the wish but that no pattern fits it. */
 export function hardKind(wish: string): HardKind | null {
   if (MARKS.test(wish)) return null;
@@ -41,10 +44,10 @@ export function hardKind(wish: string): HardKind | null {
   return wish.split(/(?<=[.;!?])\s+|,\s+(?:and |then )?/u).some((part) => RECOLOR.test(part) && !NO_THING.test(part)) ? 'part' : null;
 }
 
-/** What is still against it: a fault that was seen, or that nothing came of it. A question to the owner is a good end. */
+/** What is still against it: a fault that was seen, or that nothing came of it. A question to the owner is a good end, and so is a picture with a fault that they can live with and read of. */
 export function doubtsIn({ doubts, looks, outcome }: Pick<RoadEnd, 'doubts' | 'looks' | 'outcome'>): readonly string[] {
   if (outcome.answer?.did === 'ask') return [];
-  const seen = [...doubts, ...looks.flatMap(({ doubts: found, name }) => (found ?? []).map(({ place, why }) => `${name}${place ? `, inside [${[place.box.left, place.box.top, place.box.right, place.box.bottom].map(Math.round).join(', ')}]` : ''}: ${why}`))];
+  const seen = [...doubts, ...looks.flatMap(({ doubts: found, name }) => (found ?? []).filter(({ isSlight }) => !isSlight).map(({ place, why }) => `${name}${place ? `, inside [${[place.box.left, place.box.top, place.box.right, place.box.bottom].map(Math.round).join(', ')}]` : ''}: ${why}`))];
   return outcome.answer?.did === 'refuse' && !outcome.results.length ? [outcome.answer.say || 'It was given up.', ...seen] : seen;
 }
 const MOST_HANDED = 6000;
@@ -58,7 +61,7 @@ export const isForbidden = ({ memory, outcome }: Pick<RoadEnd, 'memory' | 'outco
 
 /** Thrown where the short way would show a price. A `WriterError`, so that what it had made before is still handed on. */
 class WantsPicture extends WriterError { constructor() { super('failed'); this.name = 'WantsPicture'; } }
-/** Thrown where a cut-out is refused: a small writer that mends its mask seldom gets the edge right, and pays for each try. */
+/** Thrown where a cut-out is refused and what was found is too unsure to build on: a small writer that mends its mask seldom gets the edge right, and pays for each try. */
 class CutRefused extends WriterError { constructor() { super('failed'); this.name = 'CutRefused'; } }
 
 export interface Ways {
@@ -72,7 +75,7 @@ export interface Ways {
 }
 export async function roadOrDesk({ desk, files = [], road, signal, wish }: Ways): Promise<RoadEnd> {
   const mustEnd = (error: unknown): boolean => signal.aborted || isOver(error), wanted: Paying[] = [], refused: string[] = [];
-  const watched = (cutOut: CutOut): CutOut => async (...given) => { const made = await cutOut(...given); if (made.ok || !made.isRefused) return made; refused.push(made.say); throw new CutRefused(); };
+  const watched = (cutOut: CutOut): CutOut => async (...given) => { const made = await cutOut(...given); if (made.ok || !made.isRefused || isBuiltOn(made.nearly)) return made; refused.push(made.say); throw new CutRefused(); };
   /** Null: it came to a picture that has to be paid or to a cut-out that was refused, and had made nothing before. `isAlone`: nobody leads at the desk, so the writer mends what it can. */
   const short = (isAlone: boolean): Promise<RoadEnd | null> => road(({ pictures }) => { wanted.push(...pictures); return Promise.reject(new WantsPicture()); }, isAlone ? (cutOut) => cutOut : watched)
     .catch((error: unknown) => { if ((error instanceof WantsPicture || error instanceof CutRefused) && !signal.aborted) return null; throw error; });

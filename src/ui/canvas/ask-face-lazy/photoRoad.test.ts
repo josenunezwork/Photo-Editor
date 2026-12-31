@@ -9,6 +9,7 @@ import { NoAnswer, type ModelAsk, type PaintAsk } from '@/lib/automation/askChai
 import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { photos, run as runInKit } from '@/lib/automation/askRoad/kitRun.harness';
 import { writerPage } from '@/lib/automation/program/writerPage';
+import { KEPT } from '@/lib/automation/programBox/keptNames';
 import type { ProgramBoxJob } from '@/lib/automation/programBox/programBoxRun';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { createBlankDocument, type Document } from '@/model/Document';
@@ -17,10 +18,11 @@ import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 
-const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], folders: [] as (readonly string[])[], eyes: null as unknown, desk: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
+const fake = vi.hoisted(() => ({ can: { ask: true, paint: true, say: '' }, says: [] as string[], sent: [] as string[], folders: [] as (readonly string[])[], eyes: null as unknown, desk: null as unknown, paint: null as unknown, open: null as unknown, drafts: [] as unknown[][], /** Wishes are written as lines. */ inLines: false, turns: [] as unknown[], /** The program lays its picture as a layer, in this way. */ mixes: null as string | null, /** The cut-out model is on this Mac. */ isHere: true, /** The app's engine, and what the person chose to draw with. */ engine: 'ready', chosen: 'none', fetched: 0, cut: null as unknown }));
 vi.mock('@/ui/canvas/cutout-finder/subjectObjectFinder', () => ({ isSubjectObjectModelOnDevice: () => Promise.resolve(fake.isHere) }));
+vi.mock('@/lib/automation/program/programTask', async original => ({ ...await original<object>(), get IN_LINES() { return fake.inLines; } }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
-vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { folder, pack, program, tools }: ProgramBoxJob) => { if (tools) fake.folders.push(folder.files); const ran = await runInKit(program, tools!, folder.files); if (program.startsWith('await showGiven') && folder.files.every((name) => name.endsWith('.csv'))) return { ...ran, results: [] }; return { ...ran, results: await Promise.all(ran.results.map((one) => (fake.mixes && one.kind === 'picture' ? { kind: 'layer', name: 'Clean', left: 0, top: 0, width: one.width, height: one.height, opacity: 1, blendMode: fake.mixes, bytes: one.bytes } as unknown as typeof one : one)).map((one) => pack?.(one) ?? one)) }; } }));
+vi.mock('@/lib/automation/programBox/programBoxRun', () => ({ runProgramInBox: async (_port: unknown, { folder, pack, program, readFile, tools }: ProgramBoxJob) => { if (tools) fake.folders.push(folder.files); const ran = await runInKit(program, tools!, folder.files, (name) => (name.startsWith(KEPT) ? readFile(name) : Promise.resolve(null))); if (program.startsWith('await showGiven') && folder.files.every((name) => name.endsWith('.csv'))) return { ...ran, results: [] }; return { ...ran, results: await Promise.all(ran.results.map((one) => (fake.mixes && one.kind === 'picture' ? { kind: 'layer', name: 'Clean', left: 0, top: 0, width: one.width, height: one.height, opacity: 1, blendMode: fake.mixes, bytes: one.bytes } as unknown as typeof one : one)).map((one) => pack?.(one) ?? one)) }; } }));
 vi.mock('@/lib/platform/host/platformHost', async (original) => { const own = await original<{ getPlatformHost: () => object }>(); return { ...own, getPlatformHost: () => ({ ...own.getPlatformHost(), ai: {}, engine: { status: () => Promise.resolve({ ok: true, value: { state: fake.engine } }), setup: () => Promise.resolve({ ok: true, value: { pictures: { chosen: fake.chosen } } }) }, models: { status: () => Promise.resolve({ ok: true, value: { available: [] } }) } }) }; });
 vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Promise.resolve(fake.can), engineAsk: (one: ModelAsk) => ((one.for === 'desk' ? fake.desk : fake.eyes) as (one: unknown) => unknown)(one), enginePaint: (one: unknown) => (fake.paint as (one: unknown) => unknown)(one) }));
 vi.mock('@/lib/automation/program/writeProgram', async original => ({
@@ -65,7 +67,7 @@ async function begun(files: readonly File[] | null, pictures = true, words = 'Ta
 }
 
 beforeEach(() => {
-  Object.assign(fake, { can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], folders: [], eyes: eyes(false), /** An engine that knows no desk. */ desk: () => Promise.reject(new NoAnswer('This is no question.')), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
+  Object.assign(fake, { inLines: false, can: { ask: true, paint: true, say: '' }, says: [HAND, HAND, HAND], sent: [], folders: [], eyes: eyes(false), /** An engine that knows no desk. */ desk: () => Promise.reject(new NoAnswer('This is no question.')), paint, open: photos['a.jpg'], drafts: [], turns: [], mixes: null, isHere: true, engine: 'ready', chosen: 'none', fetched: 0, cut: vi.fn(() => Promise.resolve(new Uint8Array(80 * 60))) });
   resetCutoutFinderPromptForTests();
   setLacksHands(() => Promise.resolve({ offer: () => ({ words: 'offer', aboutUsd: 0, mostUsd: 0, gets: '', offer: { yes: 'Yes', no: 'No' } }), bring: () => { fake.fetched += 1; fake.isHere = true; return Promise.resolve(null); } }));
   events.length = 0;
@@ -587,4 +589,32 @@ it('does what is hard step by step over the same door: the card names the most o
 it('leaves a layered file and the list that fills it to one program: at the desk its many files would be lost', async () => {
   const port = {} as Parameters<typeof photoWay>[3], files = ['card.psd', 'prices.csv', 'mug.jpg'].map((name) => new File(['x'], name));
   await expect(photoWay(files, null, false, port, new AbortController().signal)).resolves.toBeNull();
+});
+
+/** The finder sees one thing of 30 by 30 pixels. */
+const oneThing = vi.fn(() => Promise.resolve(new Uint8Array(80 * 60).map((_, p) => (p % 80 >= 20 && p % 80 < 50 && p / 80 >= 15 && p / 80 < 45 ? 255 : 0))));
+it('writes a wish as a line: the card names the second picture with the numbers, and the box is handed what they stand for', async () => {
+  Object.assign(fake, { inLines: true, cut: oneThing, says: ["found[1].color('#1f4d3a')"] });
+  const told = await begun([file('a.jpg')], true, 'Our mug in dark green');
+  expect(told).toMatch(/looked for on this Mac first.*the small picture a second time, with a number on each thing[\s\S]*# Lines, and your own code where no line does it[\s\S]*What is found in the photo already: picture 2[\s\S]*once you have sent it/u);
+  // Nothing is looked for, and nothing goes out, before the press: what stands there says so.
+  expect(told).not.toContain('found[1]: ');
+  await until('done');
+  expect([of('done')[0]!.how, of('did')[0]!.keeps, fake.sent.length, fake.fetched, paint.mock.calls.length]).toEqual(['finished', ['a.jpg'], 1, 0, 0]);
+  expect(fake.sent[0]).toMatch(/picture 2 shows each by its number[\s\S]*found\[1\]: a thing by itself/u);
+  expect(fake.folders[0]).toEqual(['a.jpg', `${KEPT}found1.json`, `${KEPT}found1.png`]);
+});
+it('numbers nothing where the cut-out model is not on this Mac, and offers none for it', async () => {
+  Object.assign(fake, { inLines: true, isHere: false, cut: oneThing, says: ['photo.light(0.4)'] });
+  await begun([file('a.jpg')], true, 'A little brighter');
+  await until('done');
+  expect([of('done')[0]!.how, of('plans').length, fake.fetched, oneThing.mock.calls.length, fake.folders[0]]).toEqual(['finished', 0, 0, 0, ['a.jpg']]);
+  expect(fake.sent[0]).toContain('# Lines, and your own code where no line does it');
+  expect(fake.sent[0]).not.toContain('What is found in the photo already');
+});
+it('says nothing of numbers without the small pictures, beside a list, and with the page of commands', async () => {
+  fake.inLines = true;
+  for (const [files, pictures] of [[[file('a.jpg')], false], [[file('a.jpg'), file('prices.csv')], true]] as const) expect(await begun(files, pictures)).not.toMatch(/a number on each thing|once you have sent it/u);
+  fake.inLines = false;
+  expect(await begun([file('a.jpg')])).not.toMatch(/a number on each thing|once you have sent it|# Lines, and your own code where no line does it/u);
 });

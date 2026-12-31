@@ -41,9 +41,14 @@ import { AskFaceWindow } from './AskFaceWindow';
 import { chooseNewAsk, whatIsNotKept } from './newAskSetting';
 import { programRoad } from './programRoad';
 
-/** These only look at what is on this Mac. */
-const LOOKS = ['ai.list', 'models.status', 'engine.can'], sent = (): string[] => fake.calls.filter(name => !LOOKS.includes(name));
-const press = async (name: string): Promise<void> => { const button = await screen.findByRole('button', { name }); await waitFor(() => { expect(button.hasAttribute('disabled')).toBe(false); }); await act(async () => { fireEvent.click(button); await Promise.resolve(); }); };
+/**
+ * These only look at what is on this Mac. `models.segment` is the cut-out model: it runs on this Mac, only after the press on Ask, and nothing leaves by it
+ * (allowed for this one name on 30 December, when wishes about photos came to be written as lines). `beforeAsk` holds that it never runs earlier.
+ */
+const LOOKS = ['ai.list', 'models.status', 'engine.can', 'models.segment'], sent = (): string[] => fake.calls.filter(name => !LOOKS.includes(name));
+/** Nothing has gone out, and the cut-out model has not run either. */
+const beforeAsk = (): void => { expect(sent()).toEqual([]); expect(fake.calls).not.toContain('models.segment'); };
+const press = async (name: string): Promise<void> => { if (name === 'Ask') beforeAsk(); const button = await screen.findByRole('button', { name }); await waitFor(() => { expect(button.hasAttribute('disabled')).toBe(false); }); await act(async () => { fireEvent.click(button); await Promise.resolve(); }); };
 
 beforeEach(() => {
   Object.assign(fake, { calls: [], choice: { on: true, isForced: false, isKnown: false }, isStored: true, fails: false, asks: false });
@@ -65,7 +70,7 @@ it('sends nothing until the person has read the first card and then pressed Ask'
   await press('Go On');
   expect(fake.choice.isKnown).toBe(true);
   await screen.findByRole('button', { name: 'See What Is Sent' });
-  expect(sent()).toEqual([]);
+  beforeAsk();
   await press('Ask');
   await waitFor(() => { expect(sent()).toEqual(['writer']); });
 });
@@ -78,7 +83,7 @@ it('says before Ask that Claude looks at the result with the photos once more, a
   expect((await lookAhead({} as never, null, new AbortController().signal))?.says).toMatch(/^Claude plan\. Claude gets your words and a small picture, then close views of your photo and of the result\.$/u);
   await press('See What Is Sent');
   await screen.findByText(/Before you see the result, Claude looks at it close up.*the photos you gave once more, small/su);
-  expect(sent()).toEqual([]);
+  beforeAsk();
   await press('Ask');
   // The look waits for a result: until there is one, only the writer has been asked.
   await waitFor(() => { expect(sent()).toEqual(['writer']); });
@@ -126,14 +131,14 @@ it('gives unsent words back to the panel, whether it is closed or turned off, an
   await screen.findByRole('button', { name: 'Ask' });
   await act(async () => { await chooseNewAsk(false); });
   await waitFor(() => { expect(useProgramBoxWindow.getState().unsaid).toBe('Paint the wall'); });
-  expect(sent()).toEqual([]);
+  beforeAsk();
 });
 
 it('goes on with what a press in the box has begun: it is sent once, and never again by a bar put up anew', async () => {
   useProgramBoxWindow.setState({ isNew: false, open: false });
   const ahead = await lookAhead({} as never, null, new AbortController().signal);
   expect(ahead?.says).toMatch(/^Claude plan\. Claude gets your words/u);
-  expect(sent()).toEqual([]);
+  beforeAsk();
   act(() => { openProgramForWish('Paint the wall', null, ahead!.begin('Paint the wall')); });
   expect(useProgramBoxWindow.getState().isAlive).toBe(true);
   render(<StrictMode><AskFaceWindow /></StrictMode>);

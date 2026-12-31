@@ -82,6 +82,7 @@ export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by'], as
     return coverOr(await strongFound({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, signal) ?? await spareFound(photo, signal), { width, height });
   }, await isStrongHere() ? { small: strongFoundSmall } : {}),
   // The two do not fail at the same things: where the stronger one is refused, the one of before often has it whole.
+  isSharp: isStrongHere,
   ...(await isStrongHere() && await isSpareHere() ? { cutoutElse: async ({ data, height, width }, signal) => coverOr(await spareFound({ data, height, width }, signal), { width, height }) } satisfies Pick<ToolPorts, 'cutoutElse'> : {}),
 });
 

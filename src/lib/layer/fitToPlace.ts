@@ -16,26 +16,29 @@ const between = (value: number, low: number, high: number) => Math.min(high, Mat
 /** Samples of a pixel on each axis. */
 const MOST_SAMPLES = 8;
 
-/** A part of a picture, `scale` (at most 1) times as large, averaged as a lens would. `coverage`, 0 to 1, becomes its alpha. */
-export function partOf({ data, height: rows, width: columns }: Picture, part: Rect, scale: number, coverage?: Float32Array): Picture {
+/** What a byte of cover counts, in the numbers that a coverage of 0 to 1 is kept in. */
+const SHARES = Float64Array.from({ length: 256 }, (_, value) => Math.fround(value / 255) * 255);
+
+/** A part of a picture, `scale` (at most 1) times as large, averaged as a lens would. `coverage`, 0 to 1 or in bytes, becomes its alpha. */
+export function partOf({ data, height: rows, width: columns }: Picture, part: Rect, scale: number, coverage?: Float32Array | Uint8Array): Picture {
   const x = between(Math.round(part.x), 0, columns - 1), y = between(Math.round(part.y), 0, rows - 1);
   const w = between(Math.round(part.x + part.w), x + 1, columns) - x, h = between(Math.round(part.y + part.h), y + 1, rows) - y;
   const width = Math.max(1, Math.round(w * scale)), height = Math.max(1, Math.round(h * scale)), out = new Uint8Array(width * height * 4);
   const across = Math.min(MOST_SAMPLES, Math.ceil(w / width)), down = Math.min(MOST_SAMPLES, Math.ceil(h / height)), samples = across * down;
-  const from = Int32Array.from({ length: width * across }, (_, at) => x + Math.floor(((at + 0.5) * w) / (width * across)));
+  const from = Int32Array.from({ length: width * across }, (_, at) => x + Math.floor(((at + 0.5) * w) / (width * across))), lines = Float64Array.from({ length: height * down }, (_, at) => (y + Math.floor(((at + 0.5) * h) / (height * down))) * columns), isBytes = coverage instanceof Uint8Array;
   for (let row = 0; row < height; row += 1) for (let column = 0; column < width; column += 1) {
-    const sum = [0, 0, 0, 0];
+    let r = 0, g = 0, b = 0, a = 0;
     for (let j = 0; j < down; j += 1) {
-      const line = (y + Math.floor(((row * down + j + 0.5) * h) / (height * down))) * columns;
-      for (let i = 0; i < across; i += 1) {
-        const at = line + from[column * across + i]!;
-        for (let channel = 0; channel < 3; channel += 1) sum[channel]! += LINEAR[data[at * 4 + channel]!]!;
-        sum[3]! += coverage ? coverage[at]! * 255 : data[at * 4 + 3]!;
+      const line = lines[row * down + j]!;
+      for (let i = column * across; i < (column + 1) * across; i += 1) {
+        const at = line + from[i]!;
+        r += LINEAR[data[at * 4]!]!; g += LINEAR[data[at * 4 + 1]!]!; b += LINEAR[data[at * 4 + 2]!]!;
+        a += isBytes ? SHARES[coverage[at]!]! : coverage ? coverage[at]! * 255 : data[at * 4 + 3]!;
       }
     }
     const to = (row * width + column) * 4;
-    for (let channel = 0; channel < 3; channel += 1) out[to + channel] = ENCODED[Math.round((sum[channel]! / samples) * 4095)]!;
-    out[to + 3] = Math.round(sum[3]! / samples);
+    out[to] = ENCODED[Math.round((r / samples) * 4095)]!; out[to + 1] = ENCODED[Math.round((g / samples) * 4095)]!; out[to + 2] = ENCODED[Math.round((b / samples) * 4095)]!;
+    out[to + 3] = Math.round(a / samples);
   }
   return { width, height, data: out };
 }

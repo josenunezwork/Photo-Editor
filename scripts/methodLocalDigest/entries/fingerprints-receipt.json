@@ -1,54 +1,14 @@
 {
-  "base": "3d0f5d611d6ef79d21ce725a36ca0398fc30fd5c51e5e2c4a4d22736b0324dd0",
-  "result": "d1eadf302822a1b0638777c7d83f0053b5242e9900c15360c1c3272a7a0a72ad",
+  "base": "d1eadf302822a1b0638777c7d83f0053b5242e9900c15360c1c3272a7a0a72ad",
+  "result": "0bb15d596c27631aba567b5ab47a61554dd913ed05f1b5c63bec23a05369ef82",
   "declarations": [
     {
-      "lane": "birefcut",
-      "files": [
-        "src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "The loader of the cut-out model takes the pinned file as an argument whose default is the file of before. The checks, the request, the cache and the bytes given for that file are the same; the stronger model is read only by its own worker, which no saved Look reaches."
-    },
-    {
-      "lane": "mb-u5-fastfinder",
-      "files": [
-        "src/lib/segmentation/objectSegmentationPort.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "segmentObject makes the same small input from the photo and sends the same request; both steps only moved into segmentPrepared, so that a caller who made the input itself can send it. No saved Look can come out differently: 13 photos cut out by the old and the new code are the same byte for byte."
-    },
-    {
-      "lane": "mb-u5-longtests-2",
-      "files": [
-        "src/lib/export/fileTags.ts",
-        "src/lib/image/pngPixels.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "Both files are new and hold code that stood in src/lib/image/pngDecoder.ts and src/lib/export/metadata.ts, which this list already named. No saved Look can come out differently: 78 PNGs, 36 JPEGs and 5 made pictures read, written and tagged by the old and the new code are the same byte for byte."
-    },
-    {
-      "lane": "mb-u5-longtests",
-      "files": [
-        "src/lib/bytes.ts",
-        "src/lib/export/metadata.ts",
-        "src/lib/export/pngWriter.ts",
-        "src/lib/image/decodeImageSurface.ts",
-        "src/lib/image/encodedDimensions.ts",
-        "src/lib/image/fastHeaderProbe.ts",
-        "src/lib/image/open.ts",
-        "src/lib/image/pngDecoder.ts"
-      ],
-      "kind": "equivalent",
-      "reason": "The PNG reader and the writing of density and color profile only moved into files without a clock and without a Blob (src/lib/image/pngPixels.ts, src/lib/export/fileTags.ts). No saved Look can come out differently: 78 PNGs, 36 JPEGs and 5 made pictures of the repository read, written and tagged by the old and the new code are the same byte for byte."
-    },
-    {
-      "lane": "mb-u5-maskkit",
+      "lane": "mb-u5-quickroad",
       "files": [
         "src/lib/marketplace/outlineAtFullSize.ts"
       ],
-      "kind": "identity-change",
-      "reason": "An outline that already stands on a hard edge of the photo keeps a thin border that differs from both the thing and the ground (2 to 4 pixels were cut off before, src/lib/marketplace/outlineAtFullSize.test.ts). A saved Look that cuts out such a thing on a ground that is not white can come out with that border now, and other edges move by parts of a pixel."
+      "kind": "equivalent",
+      "reason": "The outline is drawn only where a rim can be, and no longer over the whole photo; every number in it is the same. No saved Look can come out differently: 160 random outlines and 116 cuts of real photos from 1.5 to 24 megapixels are the same byte for byte by the old and the new code."
     }
   ]
 }

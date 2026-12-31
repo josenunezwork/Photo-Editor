@@ -6,7 +6,7 @@ import { readInPlaceWish } from '@/lib/automation/agent/creativePartner/inPlaceW
 import { isOneSimpleChange } from '@/lib/automation/agent/creativePartner/oneSimpleChange';
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import type { AskBegun } from '@/lib/automation/askFace/askFace';
-import { isAboutTheEditBefore, wishKeptIn } from '@/lib/automation/askFace/editBefore';
+import { goesOnAtTheDesk, isAboutTheEditBefore, wishKeptIn } from '@/lib/automation/askFace/editBefore';
 import { whichAsk, type WhichAsk } from '@/lib/automation/askFace/whichAsk';
 import { isForThePanel, isWorkFromAList, isWorkOnTheFiles } from '@/lib/automation/generalImage/workOnTheFiles';
 import { localResizeDimensions, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
@@ -103,13 +103,13 @@ export function useNewAskDoor(panel: PanelNow) {
     if (!isOn) return 'earlier';
     const open = photo === null ? null : useEditorStore.getState().document, resize = open && readLocalResizeRequest(text), decision = view?.decision?.kind;
     // "A bit less" right after a Keep goes to the one that made that edit: only it knows how strong it was.
-    const before = open !== null && isAboutTheEditBefore(text) ? useEditorStore.getState().history.undoStack.at(-1) ?? null : null, isOwnEdit = isAskKeepCommand(before), isTheirEdit = before !== null && wishKeptIn(before) !== null;
+    const newest = open === null ? null : useEditorStore.getState().history.undoStack.at(-1) ?? null, before = isAboutTheEditBefore(text) ? newest : null, isOwnEdit = isAskKeepCommand(before), isTheirEdit = before !== null && wishKeptIn(before) !== null || goesOnAtTheDesk(text, newest);
     return whichAsk({
       isOn, isBarBusy, wantsEarlier, isPicked,
       hasPhoto: open !== null || photo === null && photosOfProject().length > 0,
       isFollowUp: panel.hasOwnWork() || isAssignmentStageActiveV1(view?.execution ?? 'idle') || decision !== undefined && decision !== 'keep-review' && decision !== 'partial' || getAskAreaRawState().pendingRequest !== null,
       hasMark: open !== null && isAskMarkedArea(resolveActiveAskArea(open)),
-      isServedHere: open !== null && isOneSimpleChange(text) && (panel.servesHere(text) || askFrameGoesToCard(text) || Boolean(resize && localResizeDimensions(resize, open))),
+      isServedHere: open !== null && !isTheirEdit && isOneSimpleChange(text) && (panel.servesHere(text) || askFrameGoesToCard(text) || Boolean(resize && localResizeDimensions(resize, open))),
       namesItsOwnWay: isOwnEdit || !isTheirEdit && (isExplicitImageEngineRequest(text) || (open === null ? isForThePanel(text) : asksForNoChange(text)) || isUndressingWish(text)
         // On a project's page a tool of the editor (Canvas Size for "a frame around each photo") has no photo to work on.
         || sureCommands(panel.commands(), text).some(({ enabled }) => open !== null || enabled)

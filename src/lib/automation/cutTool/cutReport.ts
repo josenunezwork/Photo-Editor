@@ -1,13 +1,15 @@
 /** What code can say about a cut before anybody uses it: is it whole, did something else come along, does its rim fade out, where did it stand. */
 import { outlineOn } from '@/lib/automation/askChain/maskReport';
-import { boxOf, scaled, whole } from '@/lib/automation/askChain/picture';
+import { boxOf, whole } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import type { Side } from '@/lib/automation/askChain/wholeness';
 import { measureOutline } from '@/lib/marketplace/outlineFault';
 
 import { grown } from './grown';
-import { below, labelComponents } from './labelled';
+import { below } from './labelled';
 import { checkRim, RIM_DOUBT, type RimCheck } from './rimCheck';
+import { partsOf, runsOf } from './runs';
+import { shrunk, type PartView } from './small';
 
 export interface CutReport {
   /** Who told it from its ground: SAM, the free finder, the colors alone, or the exact cut that was asked for. */
@@ -63,22 +65,33 @@ const FOOT = 0.05;
 
 export interface CutToRead {
   readonly by: CutReport['by'];
-  readonly photo: Pixels; readonly cover: Uint8Array;
-  /** Where `photo` lies in the whole one. */
+  /** The part of the photo, and what is covered of it at full size. */
+  readonly view: PartView; readonly cover: Uint8Array;
+  /** Where that part lies in the whole photo. */
   readonly area: Box; readonly asked: Box; readonly thing: string; readonly agrees: number | null; readonly filled: number; readonly isLeftOut: boolean; readonly loose: number; readonly ends: readonly Side[]; readonly touches: readonly Side[]; readonly unclear?: number | undefined;
 }
-export function readCut({ agrees, area, asked, by: way, cover: full, ends, filled, isLeftOut, loose, photo: given, thing, touches, unclear = 0 }: CutToRead): { readonly report: CutReport; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
-  const photo = scaled(given, READ_EDGE), by = given.width / photo.width, gray: Pixels = { width: given.width, height: given.height, data: new Uint8ClampedArray(full.length * 4) };
-  full.forEach((value, p) => { gray.data[p * 4 + 3] = value; });
-  const small = scaled(gray, READ_EDGE), cover = new Uint8Array(photo.width * photo.height).map((_, p) => small.data[p * 4 + 3]!), first = outlineOn(photo, cover, whole(photo));
-  const box: Box = first ? { left: Math.round(area.left + first.box.left * by), top: Math.round(area.top + first.box.top * by), right: Math.round(area.left + first.box.right * by), bottom: Math.round(area.top + first.box.bottom * by) } : area;
-  const holes = labelComponents(below(cover, 128), photo.width, photo.height, 4).components.filter(({ touchesFrame }) => !touchesFrame).length;
-  const stands = footOf(cover, photo.width), report: Omit<CutReport, 'doubt'> = {
-    by: way, box, cutOff: ends, touches, pieces: first?.pieces ?? 0, loose, holes, unsureInside: insideOf(cover, photo.width, photo.height), filled, soft: softOf(cover, photo.width, photo.height), ragged: measureOutline({ width: photo.width, height: photo.height, rgba: photo.data }, cover).find(({ reason }) => reason === 'outline-ragged')?.amount ?? 0, rim: checkRim(photo, cover), isRimShared: false, isLeftOut, beside: strangers(aroundOf(photo, cover)), empty: mostOf(asked, box, 1), past: pastOf(asked, box), agrees, unclear,
+export function readCut({ agrees, area, asked, by: way, cover: full, ends, filled, isLeftOut, loose, thing, touches, unclear = 0, view }: CutToRead): { readonly report: CutReport; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
+  const { box: found, by, stands, ...measured } = measuredOf(view, full, area), box: Box = found ? { left: Math.round(area.left + found.left * by), top: Math.round(area.top + found.top * by), right: Math.round(area.left + found.right * by), bottom: Math.round(area.top + found.bottom * by) } : area;
+  const report: Omit<CutReport, 'doubt'> = {
+    by: way, box, cutOff: ends, touches, pieces: measured.pieces, loose, holes: measured.holes, unsureInside: measured.unsureInside, filled, soft: measured.soft, ragged: measured.ragged, rim: measured.rim, isRimShared: false, isLeftOut, beside: measured.beside, empty: mostOf(asked, box, 1), past: pastOf(asked, box), agrees, unclear,
     foot: stands && { y: Math.round(area.top + stands.y * by), left: Math.round(area.left + stands.left * by), right: Math.round(area.left + stands.right * by), tilt: stands.tilt },
   };
   const { doubt, say, use } = judged(report, thing);
   return { report: { ...report, doubt }, use, say };
+}
+
+/** What is measured on the copy says the same of the same cover, however it is judged. */
+type Measured = Pick<CutReport, 'pieces' | 'holes' | 'unsureInside' | 'soft' | 'ragged' | 'rim' | 'beside'> & { readonly by: number; readonly box: Box | null; readonly stands: ReturnType<typeof footOf> };
+const MEASURED = new WeakMap<Uint8Array, Measured>();
+function measuredOf(view: PartView, full: Uint8Array, area: Box): Measured {
+  const had = MEASURED.get(full);
+  if (had) return had;
+  const width = area.right - area.left, photo = view.small(READ_EDGE), cover = shrunk(full, { width, height: area.bottom - area.top }, READ_EDGE), first = outlineOn(photo, cover, whole(photo)), under = runsOf(cover, photo.width, photo.height, 128, true), made: Measured = {
+    by: width / photo.width, box: first?.box ?? null, pieces: first?.pieces ?? 0, holes: partsOf(under, 0).parts.filter(({ touchesFrame }) => !touchesFrame).length, unsureInside: insideOf(cover, photo.width, photo.height), soft: softOf(cover, photo.width, photo.height),
+    ragged: measureOutline({ width: photo.width, height: photo.height, rgba: photo.data }, cover).find(({ reason }) => reason === 'outline-ragged')?.amount ?? 0, rim: checkRim(photo, cover), beside: strangers(aroundOf(photo, cover)), stands: footOf(cover, photo.width),
+  };
+  MEASURED.set(full, made);
+  return made;
 }
 
 /** The side at which most of the box is empty (1), or past which it reaches farthest (-1). */
@@ -101,14 +114,14 @@ function insideOf(cover: Uint8Array, width: number, height: number): number {
   return all ? unsure / all : 1;
 }
 
-const isRim = (cover: Uint8Array, width: number, p: number): boolean => cover[p]! >= 128 && [p - 1, p + 1, p - width, p + width].some((q) => (cover[q] ?? 0) < 128);
+const isRim = (cover: Uint8Array, width: number, p: number): boolean => cover[p]! >= 128 && !(cover[p - 1]! >= 128 && cover[p + 1]! >= 128 && cover[p - width]! >= 128 && cover[p + width]! >= 128);
 
 /** Square by square, how many half see-through pixels there are to one of the rim; the tenth of the rim with the most counts, for one bad side is enough. */
 function softOf(cover: Uint8Array, width: number, height: number): number {
   const box = boxOf(cover, width);
   if (!box) return 1;
   const long = Math.max(box.right - box.left, box.bottom - box.top), size = long / SQUARES, half = new Map<number, number>(), rim = new Map<number, number>(), add = (to: Map<number, number>, key: number): void => { to.set(key, (to.get(key) ?? 0) + 1); };
-  for (let p = 0; p < width * height; p += 1) { const square = Math.floor(Math.floor(p / width) / size) * width + Math.floor(p % width / size); if (cover[p]! >= CLEAR && cover[p]! < SOLID) add(half, square); if (isRim(cover, width, p)) add(rim, square); }
+  for (let p = 0; p < width * height; p += 1) { const isHalf = cover[p]! >= CLEAR && cover[p]! < SOLID, isAtRim = isRim(cover, width, p); if (!isHalf && !isAtRim) continue; const square = Math.floor(Math.floor(p / width) / size) * width + Math.floor(p % width / size); if (isHalf) add(half, square); if (isAtRim) add(rim, square); }
   const per = [...rim].filter(([, n]) => n > 4).map(([square, n]) => ({ n, wide: (half.get(square) ?? 0) / n })).sort((a, b) => b.wide - a.wide), all = per.reduce((sum, { n }) => sum + n, 0);
   let sum = 0;
   for (const { n, wide } of per) { sum += n; if (sum >= all / 10) return wide / long; }

@@ -1,6 +1,8 @@
 /** Takes a thing off an even ground: the light and the grain of the ground beside it go on where it was. It draws nothing, so where the ground is not even, or the thing hangs together with something outside of the box, it refuses. */
 import { clearPart, hasClear, offClear } from './clearGround';
 import { cellsOf, edgesIn, hardPatches, type Stay } from './clearKept';
+import { alongLine, crossingOf, type Cells } from './crossed';
+import { withoutShade } from './lightBack';
 import { checkedPicture, type Box, type Picture } from './pictures';
 import { patches, solve, termsAt } from './things';
 
@@ -27,12 +29,18 @@ const RIM = 0.015, STEP = 3, SOFT = 9, STRAY = 0.004, LOOSE = 80;
 /** Ends what is said where the ground is not even. */
 export const NO_WAY = '`imagine` is the way here.';
 
-interface Small { readonly width: number; readonly height: number; readonly by: number; readonly data: Float32Array }
+interface Small extends Cells { readonly by: number }
 
 /** The mean of each square of `by` pixels. */
 function smaller({ data, width }: Picture, { bottom, left, right, top }: Box, by: number): Small {
   const wide = Math.floor((right - left) / by), high = Math.floor((bottom - top) / by), out = new Float32Array(wide * high * 3);
-  for (let y = 0; y < high * by; y += 1) for (let x = 0; x < wide * by; x += 1) { const from = ((y + top) * width + x + left) * 4, to = (Math.floor(y / by) * wide + Math.floor(x / by)) * 3; for (let c = 0; c < 3; c += 1) out[to + c]! += data[from + c]! / (by * by); }
+  // Each value counts for one pixel of the square, and all are added up one by one, as so small numbers are rounded.
+  const share = Float64Array.from({ length: 256 }, (_, value) => value / (by * by));
+  for (let y = 0; y < high * by; y += 1) for (let x = 0, from = ((y + top) * width + left) * 4, to = Math.floor(y / by) * wide * 3; x < wide; x += 1, to += 3) {
+    let r = out[to]!, g = out[to + 1]!, b = out[to + 2]!;
+    for (const end = from + by * 4; from < end; from += 4) { r = Math.fround(r + share[data[from]!]!); g = Math.fround(g + share[data[from + 1]!]!); b = Math.fround(b + share[data[from + 2]!]!); }
+    out[to] = r; out[to + 1] = g; out[to + 2] = b;
+  }
   return { width: wide, height: high, by, data: out };
 }
 
@@ -70,6 +78,9 @@ function lightOf({ data, height, width }: Small, isBeside: (x: number, y: number
 
 /** The photo with the thing in the outlines gone, and its shadow, where they stand on an even ground; what else stands there has to stay whole, so it refuses where that hangs together with them. */
 export function clearDrawn(photo: Picture, outlines: readonly (readonly number[])[], stays: readonly Stay[] = []): Picture {
+  try { return drawnOff(photo, outlines, stays); } catch (fault) { const along = clearAlong(photo, outlines, stays); if (along) return along; throw fault; }
+}
+function drawnOff(photo: Picture, outlines: readonly (readonly number[])[], stays: readonly Stay[]): Picture {
   const { height, width } = checkedPicture(photo), off = Math.max(width, height) * DRAWN, xs = outlines.flatMap((one) => one.filter((_, n) => n % 2 === 0)), ys = outlines.flatMap((one) => one.filter((_, n) => n % 2 === 1));
   return clear(photo, [Math.max(0, Math.min(...xs) - off), Math.max(0, Math.min(...ys) - off), Math.min(width, Math.max(...xs) + off), Math.min(height, Math.max(...ys) + off)], outlines, stays);
 }
@@ -95,6 +106,34 @@ function clearSolid(photo: Picture, box: readonly number[], drawn: readonly (rea
     if (!through) throw fault;
     return through;
   }
+}
+/** On the calm grounds of both sides of a line the light around the place lies so near to what is carried along it: mostly, and nearly everywhere. */
+const CALM_LINE = [2.5, 8] as const;
+/** So many times that far off on the small copy it is so at full size, too. */
+const SURELY = 1.5;
+/** What was drawn stands before a line, like the back edge of a table, and there is even ground on both sides of that: it is carried on behind the thing. Null where it is not so. */
+function clearAlong(photo: Picture, outlines: readonly (readonly number[])[], stays: readonly Stay[]): Picture | null {
+  const { height, width } = photo, most = Math.max(width, height), xs = outlines.flatMap((one) => one.filter((_, n) => n % 2 === 0)), ys = outlines.flatMap((one) => one.filter((_, n) => n % 2 === 1)), [l, t, r, b] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], more = Math.max(r - l, b - t) * 0.3 + most * 0.03;
+  const place: Box = { left: Math.max(0, Math.round(l - more)), top: Math.max(0, Math.round(t - more)), right: Math.min(width, Math.round(r + more)), bottom: Math.min(height, Math.round(b + more)) }, by = Math.max(1, Math.ceil(Math.max(place.right - place.left, place.bottom - place.top) / EDGE)), wide = Math.floor((place.right - place.left) / by), high = Math.floor((place.bottom - place.top) / by);
+  if (wide < 40 || high < 40) return null;
+  const kept = cellsOf(stays, photo, place, by), gone = wider(cellsOf(outlines, photo, place, by), wide, high, Math.ceil(most * DRAWN / 2 / by)).map((is, at) => Number(is && !kept[at])), small = smaller(photo, place, by);
+  /** How far the ground right around the place lies off what is carried along the line in this copy: mostly, and nearly everywhere. Null where no line runs. */
+  const offLine = (lit: Small): readonly [number, number] | null => {
+    const line = crossingOf(lit, gone, kept);
+    if (!line) return null;
+    const curve = alongLine(lit, line), round = wider(gone, wide, high, Math.max(4, Math.round(Math.max(wide, high) * NEAR))), offs = [...round.keys()].filter((at) => round[at] && !gone[at] && !kept[at]).map((at) => Math.max(...[0, 1, 2].map((c) => Math.abs(lit.data[at * 3 + c]! - curve[at * 3 + c]!)))).sort((one, other) => one - other);
+    return offs.length < 40 ? null : [offs[offs.length >> 1]!, offs[Math.floor(offs.length * 0.9)]!];
+  }, isCalm = (off: readonly [number, number] | null, times: number): boolean => off !== null && off[0] <= CALM_LINE[0] * times && off[1] <= CALM_LINE[1] * times;
+  // The small copy shows whether it can be so at all: only then the light round the thing is given back at full size, which takes long.
+  if (by > 1 && !isCalm(offLine(litSmall(small, gone, kept)) ?? offLine(small), SURELY)) return null;
+  const cellOf = cellIn(photo, place, { by, height: high, width: wide }), lit = smaller(withoutShade(photo, place, (p) => gone[cellOf(p)] === 1, (p) => kept[cellOf(p)] === 1), place, by);
+  if (!isCalm(offLine(lit), 1)) return null;
+  return runInto(photo, place, small, (at) => !gone[at] && !kept[at], gone, kept);
+}
+/** The small copy with the light given back there. */
+function litSmall({ by, data, height, width }: Small, gone: Uint8Array, kept: Uint8Array): Small {
+  const own = Uint8ClampedArray.from({ length: width * height * 4 }, (_, n) => (n % 4 === 3 ? 255 : data[(n >> 2) * 3 + n % 4]!)), lit = withoutShade({ width, height, left: 0, top: 0, data: own }, { left: 0, top: 0, right: width, bottom: height }, (at) => gone[at] === 1, (at) => kept[at] === 1).data;
+  return { by, width, height, data: lit === own ? data : Float32Array.from({ length: data.length }, (_, n) => lit[Math.floor(n / 3) * 4 + n % 3]!) };
 }
 const rimOf = ({ height, width }: Picture, [l, t, r, b]: readonly number[]): number => Math.max(r! - l!, b! - t!) * RIM + Math.max(width, height) * RIM / 4;
 /** The light on a wall may change in ways that no smooth curve follows. Where nothing runs over the edge of the box, or of one a little larger, all in it goes, and the light runs through. Null where something does. */
@@ -188,12 +227,18 @@ function clearSeen(photo: Picture, box: readonly number[], around: number, drawn
   return runInto(photo, place, small, (at) => !map[at] && !gone[at], gone, kept);
 }
 
+/** In which cell of the place a pixel of the photo lies; -1 outside. */
+const cellIn = ({ width }: Picture, { left, top }: Box, { by, height: high, width: wide }: { readonly by: number; readonly height: number; readonly width: number }) => (p: number): number => { const x = Math.floor((p % width - left) / by), y = Math.floor((Math.floor(p / width) - top) / by); return x < 0 || y < 0 || x >= wide || y >= high ? -1 : y * wide + x; };
+
 /** The photo with new ground in `gone`: the light of what is bare around it, and its grain, but no grain of what is kept: that may be a thing as pale as the ground. */
-function runInto(photo: Picture, place: Box, small: Small, isBare: (at: number) => boolean, gone: Uint8Array, kept: Uint8Array): Picture {
+function runInto(given: Picture, place: Box, dim: Small, isBare: (at: number) => boolean, gone: Uint8Array, kept: Uint8Array): Picture {
+  // What is left of the shadow around it is too faint to be told from the ground cell by cell; along the whole rim it is not.
+  const cellOf = cellIn(given, place, dim);
+  const photo = withoutShade(given, place, (p) => gone[cellOf(p)] === 1, (p) => kept[cellOf(p)] === 1), small = photo === given ? dim : smaller(photo, place, dim.by);
   const { data, height, left: atX = 0, top: atY = 0, width } = photo, { by, height: high, width: wide } = small;
   // The light right around it has its own curve, on a mug or a ball: that one goes through, and what it leaves over at the edges runs out from edge to edge.
   const round = wider(gone, wide, high, Math.max(4, Math.round(Math.max(wide, high) * NEAR))), near = [...round.keys()].filter((at) => round[at] && isBare(at)), few = near.filter((_, n) => n % Math.max(1, Math.ceil(near.length / 3000)) === 0), rows = few.map((at) => termsAt(at % wide / wide, Math.floor(at / wide) / high)), curves = [0, 1, 2].map((c) => solve(rows, few.map((at) => small.data[at * 3 + c]!)));
-  const curve = Float32Array.from({ length: wide * high * 3 }, (_, n) => { const at = Math.floor(n / 3), terms = termsAt(at % wide / wide, Math.floor(at / wide) / high), by = curves[n % 3]!; return terms.reduce((sum, one, i) => sum + one * by[i]!, 0); }), run = runThrough({ ...small, data: small.data.map((one, n) => one - curve[n]!) }, isBare, (at) => Boolean(gone[at])).map((one, n) => one + curve[n]!);
+  const line = crossingOf(small, gone, kept), carried = line && alongLine(small, line), curve = carried && !carried.some(Number.isNaN) ? carried : Float32Array.from({ length: wide * high * 3 }, (_, n) => { const at = Math.floor(n / 3), terms = termsAt(at % wide / wide, Math.floor(at / wide) / high), by = curves[n % 3]!; return terms.reduce((sum, one, i) => sum + one * by[i]!, 0); }), run = runThrough({ ...small, data: small.data.map((one, n) => one - curve[n]!) }, isBare, (at) => Boolean(gone[at])).map((one, n) => one + curve[n]!);
   const mixed = (of: ArrayLike<number>, long: number, many: number, stride: number, offset: number, u: number, v: number): number => {
     const i = Math.min(long - 1, Math.max(0, Math.floor(u))), j = Math.min(many - 1, Math.max(0, Math.floor(v))), i2 = Math.min(long - 1, i + 1), j2 = Math.min(many - 1, j + 1), a = Math.min(1, Math.max(0, u - i)), b = Math.min(1, Math.max(0, v - j)), get = (x: number, y: number): number => of[(y * long + x) * stride + offset]!;
     return (get(i, j) * (1 - a) + get(i2, j) * a) * (1 - b) + (get(i, j2) * (1 - a) + get(i2, j2) * a) * b;

@@ -11,13 +11,20 @@ import type { ProgramBoxAnswer, ProgramBoxOutcome, ProgramBoxResult } from '@/li
 import { resultName } from '@/lib/automation/programBox/fileNames';
 import { isRecord } from '@/lib/guards';
 
-import { Desk, type DeskJob, type DeskReply, type Shown } from './desk';
+import { adviceAsk, adviceSaid, ADVICE_PAGE, ADVISE_TOOL, MOST_ADVICE, readAdvice, type Advisor } from './advice';
+import { Desk, type DeskJob, type DeskLeft, type DeskReply, type Shown } from './desk';
 import { EYE_PAGE, eyeAsk } from './freshEye';
 import { faultsIn } from './handOver';
 import { isOver } from './isOver';
 import { isLaterBetter, type LaterBetter } from './better';
-import { bestOf, isClose, weightOf, type Tried, type Weighed } from './tries';
-import { callsIn, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
+import { mendHere } from './mendHere';
+import { placeOf, ruled, VIEW_EDGE } from './ruled';
+import { takenOver, type Standing } from './standing';
+import { isOnlyThere, trueFaults } from './trueFaults';
+import { bestOf, hasOnlySmall, isClose, weightOf, type Tried, type Weighed } from './tries';
+import { WayBack } from './wayBack';
+import { callsIn, roomFor, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
+import { Trail } from './trail';
 
 export interface DeskLimits { /** Of the model, in dollars; pictures have a limit of their own (passes.ts). */ readonly usd: number; readonly ms: number; /** Answers of the model, where that is what was named to the person. */ readonly steps?: number }
 export interface DeskTask extends DeskJob {
@@ -34,6 +41,11 @@ export interface DeskTask extends DeskJob {
   readonly isCompared?: boolean;
   /** One more kind of work at the same desk (forAll.ts): its tools, what lies there from the start, and who takes a call first. Another call that comes back is done in place of the one that was made. */
   readonly beside?: { readonly tools?: readonly Tool[]; readonly first?: readonly Shown[]; readonly lies?: readonly { readonly name: string; readonly pixels: Pixels }[]; readonly call?: (call: ToolCall, desk: Desk) => Promise<DeskReply | ToolCall> };
+  /** What stood on the desk when the first words of this wish were done; `onLeft` hands it out at the end. It holds pictures, so nobody keeps it who does not go on. */
+  readonly before?: DeskLeft;
+  /** What was asked and made before, and what stands of it, in words (stays.ts). */
+  readonly stood?: string;
+  readonly onLeft?: (left: DeskLeft) => void;
   /** What the road before found and why it did not end well, in words. */
   readonly handed?: string;
   /** What the owner was asked before and answered, each in a line: “Yes” alone says nothing. No rule reads it for a wish. */
@@ -41,11 +53,17 @@ export interface DeskTask extends DeskJob {
   /** Each turn in a line, for a record. */
   readonly onTurn?: (line: string) => void;
   /** What could be handed out if somebody stopped now. */
-  readonly onStands?: (stands: Omit<Weighed, 'memory'>) => void;
+  readonly onStands?: (stands: Omit<Weighed, 'memory'> & { /** What stands on the desk with it, for the next wish. */ readonly left: () => DeskLeft }) => void;
   /** Milliseconds in which a person was asked something: that is no time of the work. */
   readonly waited?: () => number;
   /** Who goes on at the same desk once the first one is stuck: the same faults came back twice, or it gave up. */
   readonly stronger?: DeskModel;
+  /** `stronger` goes on at the first sign (trail.ts), when an advisor would be asked, and not only later. */
+  readonly isEarly?: boolean;
+  /** `stronger` begins from what stands and what was tried (standing.ts), not from the whole conversation. Good for Opus over the signed-in command; Sonnet looked longer and cost more that way. */
+  readonly isBriefed?: boolean;
+  /** Somebody larger who only says the way when whoever leads is stuck (advice.ts). While it may still be asked, `stronger` waits. */
+  readonly advisor?: Advisor;
 }
 export interface DeskEnd extends Weighed { readonly usd: number; readonly turns: number; /** It did not finish by itself. */ readonly isCutOff: boolean }
 
@@ -61,6 +79,8 @@ export const saidOf = (reply: DeskReply): Said[] => [...(reply.words ? [{ is: 'w
 const MOST_TURNS = 80, EARLY = 0.7, LATE = 0.88, WORDLESS = 2;
 /** What is not right goes back while so little of the money and time is used, and so often at most. */
 const /** Looks by the large model, for one request, and up to which share of the money. */ MOST_STRICT = 2, /** Now that it is asked each time and not only when the small one lets something pass. */ MOST_STRICT_ALL = 4, STRICT_ROOM = 0.75, /** Up to here it may go back once more: what is left is enough for a mend and a look. */ ROOM = 0.75, /** From here on a fault that somebody saw is for the stronger one, for the first one has had its time. */ HALF = 0.5, MOST_BACK = 3, MOST_NO = 2, MOST_LOOKED_AT = 4, MOST_CLOSE = 4;
+/** A state that was handed in, and whose name another picture has now. */
+const GOOD = 'good';
 const NO_CLOSE = { places: [], isPair: false, ground: null };
 const boxText = ({ bottom, left, right, top }: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
 const plainName = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?)$/iu, '');
@@ -68,6 +88,8 @@ const own = (name: string, ending: string): string => `${name.replace(/\.[^.]+$/
 
 /** The desk with its four tools, whoever calls them: our own conversation (`takeDesk`), or a command that leads its own (the signed-in `claude`). */
 export interface AtDesk {
+  /** Hands out what stands here, to whoever goes on with it. */
+  readonly left: (end: DeskEnd) => void;
   /** What stands in front of whoever begins. */
   readonly first: readonly Said[];
   readonly call: (call: ToolCall) => Promise<DeskReply | DeskEnd>;
@@ -80,13 +102,24 @@ export interface AtDesk {
   /** The best there is, for whoever is out of money, time or answers. */
   readonly best: () => DeskEnd | null;
   readonly nothing: () => DeskEnd;
+  /** What was tried, and the signs that it goes round in a circle. */
+  readonly trail: Trail;
+  /** What stands, as an advisor gets it; kept under a name of its own when another picture has its name now. */
+  readonly standing: () => Omit<Standing, 'question' | 'sign'>;
+  /** The larger one has its turn now, or cannot be had. */
+  readonly takenOver: () => void;
+  /** Somebody was asked beside the work: paid from the same money, no step of it. `isEnd`: it may end now with nothing in hand. */
+  readonly advised: (usd: number, isEnd: boolean) => void;
 }
 export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): Promise<AtDesk> {
   const { eyes = lookHere, files, freshEye, handed = '', limits, lists, memory, onStands, onTurn, photo, signal, talked = '', wish } = task;
   // Whoever is asked by a photo tool or looks at the end is paid from the same money.
   const ask = askInLanes(async (one, stop) => { const got = await task.ports.ask(one, stop); usd += got.usd; return got; }, task.ports.asks), small = eyesOf(ask, signal), large = eyesOf(ask, signal, 'large');
-  const desk = new Desk({ ...task, ports: { ...task.ports, ask } }), from = Date.now(), photos = files.filter(isPicture);
+  const desk = new Desk({ ...task, ports: { ...task.ports, ask } }, task.before), from = Date.now(), photos = files.filter(isPicture), wayBack = new WayBack(desk);
   let usd = 0, count = 0, backs = 0, noes = 0, isWarned = false, isLast = false;
+  const trail = new Trail();
+  /** Somebody larger waits for the first sign, so nothing goes out with a fault that was seen before it had its turn. */
+  let isWaitedFor = task.stronger !== undefined && task.isEarly === true;
   /** All that was handed in to be finished, for the best of it. */
   const tried: Tried[] = [];
   /** What was handed in and is being looked at: whoever stops now still gets it. */
@@ -107,7 +140,9 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       taken.push(called);
       const bytes = new Uint8Array(one.pixels.data);
       if (/\.jpe?g$/iu.test(called)) for (let at = 0; at < bytes.length; at += 4) { const a = bytes[at + 3]! / 255; if (a < 1) { for (let c = 0; c < 3; c += 1) bytes[at + c] = 255 - (255 - bytes[at + c]!) * a; bytes[at + 3] = 255; } }
-      return { kind: 'picture', name: called, width: one.pixels.width, height: one.pixels.height, quality: null, ...(one.laid ? { laid: one.laid } : {}), bytes };
+      const result: ProgramBoxResult = { kind: 'picture', name: called, width: one.pixels.width, height: one.pixels.height, quality: null, ...(one.laid ? { laid: one.laid } : {}), bytes };
+      wayBack.remember(result, one.facts);
+      return result;
     });
   };
   const outcomeOf = (results: readonly ProgramBoxResult[], did: ProgramBoxAnswer['did'], say: string): ProgramBoxOutcome => ({ results, printed: '', answer: { did, say, value: null } });
@@ -115,16 +150,18 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     program: desk.programs.join('\n\n// ---\n\n'), outcome, doubts: [...told, ...(open ? [open] : [])], looks, memory, usd, turns: count, isCutOff, against: weightOf({ looks, told }), ...(isUnseen ? { isUnseen: true as const } : {}),
   });
   const wordsOnly = (did: 'ask' | 'refuse', say: string, isCutOff = false): DeskEnd => endOf({ outcome: outcomeOf([], did, say), looks: [], told: [], open: '' }, isCutOff);
-  /** A result without a name of its own is called as its photo, and is a PNG when one sees through it. */
+  /** A result without a name of its own, also the fourth try of it, is called as its photo, and is a PNG when one sees through it. */
   const nameFor = (kept: string): string => {
-    const of = kept.replace(/^result[-_ ]?/iu, '').toLowerCase(), photo = of ? photos.find((one) => own(one, '').toLowerCase() === `${of}.`) : photos[0], data = desk.pictures.get(kept)?.pixels.data;
+    const before = wayBack.fileOf(kept);
+    if (before !== undefined) return before;
+    const of = kept.replace(/^result[-_ ]?/iu, '').toLowerCase(), photo = of ? photos.find((one) => own(one, '').toLowerCase() === `${of}.`) ?? (photos.length === 1 && /^\d+$/u.test(of) ? photos[0] : undefined) : photos[0], data = desk.pictures.get(kept)?.pixels.data;
     if (photo === undefined || !data) return kept;
     for (let at = 3; at < data.length; at += 4) if (data[at]! < 255) return own(photo, 'png');
     return photo;
   };
   /** What the model marked as the best so far. After Stop the card itself says that it ended early. */
   const standing = (isStopped: boolean): DeskEnd | null => {
-    const all = [...desk.pictures].flatMap(([name, { facts }]) => (/^result(?:$|[-_ ]|\d)/iu.test(name) && !facts.isMask ? [name] : [])), isOf = (name: string): boolean => photos.some((one) => own(one, '').toLowerCase() === `${name.replace(/^result[-_ ]?/iu, '').toLowerCase()}.`);
+    const all = [...desk.pictures].flatMap(([name, { facts }]) => (/^result(?:$|[-_ ]|\d)/iu.test(name) && !facts.isMask && desk.pictures.get(name) !== task.before?.pictures.get(name) ? [name] : [])), isOf = (name: string): boolean => photos.some((one) => own(one, '').toLowerCase() === `${name.replace(/^result[-_ ]?/iu, '').toLowerCase()}.`);
     // One for each photo; else `result` itself; else what the last program called so: numbers behind it are tries of one picture.
     const each = all.filter(isOf), alone = all.find((name) => name.toLowerCase() === 'result'), tries = all.filter((name) => /\d$/u.test(name)), names = each.length ? each : alone ? [alone] : [...all.filter((name) => !tries.includes(name)), ...tries.slice(-1)];
     if (!names.length) return null;
@@ -134,20 +171,36 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   };
 
   /** What stands for whoever stops now, only when there is something. */
-  const tell = (): void => { const stands = bestThere(true); if (stands) onStands?.(stands); };
-  const bestThere = (isStopped = false): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? endOf(best, true, best === atLook) : standing(isStopped); };
+  const tell = (): void => { const stands = bestThere(true); if (stands) onStands?.({ ...stands, left: () => leftOf(stands) }); };
+  const leftOf = ({ outcome }: Pick<DeskEnd, 'outcome'>): DeskLeft => { const out = outcome.results.find((one) => one.kind === 'picture'); return desk.left(out?.kind === 'picture' ? { width: out.width, height: out.height, data: new Uint8ClampedArray(out.bytes) } : null); };
+  const bestThere = (isStopped = false): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? { ...endOf(best, true, best === atLook), ...(best === atLook ? { isHandedIn: true as const } : {}) } : standing(isStopped); };
   const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>, size: 'small' | 'large'): Promise<{ readonly looked: Looked }> => {
     const { read, said } = eyeAsk(wish, one);
     // Without an answer nobody has looked: the result is not lost with it.
     const text = await eye(EYE_PAGE, said, size).then((got) => { usd += got.usd; return got.text; }, (error: unknown) => { if (signal.aborted || isOver(error)) throw error; if (!(error instanceof NoAnswer)) onTurn?.(`  nobody looked: ${error instanceof Error ? error.message : String(error)}`); return ''; });
     return { looked: { name: one.name, doubts: read(text), close: NO_CLOSE } };
   };
+  const pixelsOf = (name: string | undefined, { outcome }: Tried): Pixels | null => { const got = outcome.results.find((one) => one.kind === 'picture' && one.name === name); return got?.kind === 'picture' ? { width: got.width, height: got.height, data: new Uint8ClampedArray(got.bytes.buffer as ArrayBuffer, got.bytes.byteOffset, got.bytes.byteLength) } : null; };
+  /** Small places that an eye named count when they are measured there, or seen there from close by (trueFaults.ts). */
+  const onlyTrue = async (one: Finished, doubts: readonly Doubt[], eye: NonNullable<DeskTask['freshEye']>): Promise<readonly Doubt[]> => {
+    const got = await trueFaults({ wish, one, doubts, eye }).catch((error: unknown) => { if (signal.aborted || isOver(error)) throw error; return { doubts, dropped: [], usd: 0 }; });
+    usd += got.usd;
+    if (got.dropped.length) onTurn?.(`  not there from close by, and dropped: ${got.dropped.map(({ why }) => why).join(' | ').slice(0, 600)}`);
+    return got.doubts;
+  };
+  /** What is left at the places that were sent back, when nothing else changed since; null when it has to be looked at whole. */
+  const onlyMended = async (one: Finished): Promise<readonly Doubt[] | null> => {
+    const back = sentTried, doubts = back && hasOnlySmall(back) ? back.looks.find(({ name }) => name === one.name)?.doubts ?? [] : [], was = back && pixelsOf(one.name, back);
+    if (!freshEye || !onStands || !doubts.length || !was || !isOnlyThere(was, one.now, doubts.map(({ place }) => place!.box))) return null;
+    mendedOnly.add(one.name);
+    return onlyTrue(one, doubts, freshEye);
+  };
+  const mendedOnly = new Set<string>();
   /** What speaks against it beside the one that stands: a mend can spoil what was good, and nobody names a fault. */
   const worseThan = async (later: Tried, finished: readonly Finished[]): Promise<string | null> => {
     const standing = bestOf(tried);
     if (standing && losesGood(later, standing, files)) return 'Good pictures that you handed in before are missing now, and no name says whose place these take. What was handed in before stands for now. Hand in all pictures together, each named after its photo.';
     if (!freshEye || task.isCompared === false || !standing || !isClose(later, standing)) return null;
-    const pixelsOf = (name: string | undefined, { outcome }: Tried): Pixels | null => { const got = outcome.results.find((one) => one.kind === 'picture' && one.name === name); return got?.kind === 'picture' ? { width: got.width, height: got.height, data: new Uint8ClampedArray(got.bytes.buffer as ArrayBuffer, got.bytes.byteOffset, got.bytes.byteLength) } : null; };
     // Those that are new: one that was handed in again as it was needs nobody's eye. A name may have another ending now.
     const older = standing.outcome.results.filter(({ kind }) => kind === 'picture'), pairs = finished.flatMap((whole) => {
       const is = pixelsOf(whole.name, later), was = pixelsOf(olderOf(whole.name, finished, older, files, { now: later.outcome.results, old: standing.outcome.results })?.name, standing);
@@ -157,20 +210,20 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       const got = await isLaterBetter({ wish, before: whole.before ?? whole.given ?? null, standing: was, later: is, eye: freshEye, signal }).catch((error: unknown): LaterBetter => { if (signal.aborted || isOver(error)) throw error; return { better: null, usd: 0, why: String(error) }; });
       usd += got.usd;
       onTurn?.(`  held against the one before: ${got.better === null ? 'not compared' : got.better ? 'better' : 'not better'}. ${got.why}`);
-      if (got.better === false) return `Somebody held it against the one you handed in before and would keep that one: ${got.why} That one stands for now. Mend what is worse, or begin from that one again.`;
+      if (got.better === false) return `Somebody held it against the one you handed in before and would keep that one: ${got.why}`;
     }
     return null;
   };
   /** Hands over, or says once what a script found. */
   const finish = async (input: unknown, isBlind = false): Promise<DeskReply | DeskEnd> => {
     const { open = '', pictures = [], say = '' } = isRecord(input) ? input : {}, listed = Array.isArray(pictures) ? pictures as unknown[] : pictures ? [pictures] : [], words = typeof say === 'string' ? say.trim() : '', left = typeof open === 'string' && !/^(?:none|no|n\/a|[-–—]|nothing(?: is)?(?: left)?(?: open)?)?[.!]?$/iu.test(open.trim()) ? open.trim() : '';
-    let wanted = listed.flatMap((one) => { const kept = typeof one === 'string' ? one : isRecord(one) ? [one.kept, one.name, one.of, one.picture].find((name) => typeof name === 'string') : undefined; return typeof kept === 'string' ? [{ kept: desk.keptName(kept) ?? kept, as: isRecord(one) && typeof one.as === 'string' ? one.as : nameFor(desk.keptName(kept) ?? kept) }] : []; });
+    let wanted = listed.flatMap((one) => { const kept = typeof one === 'string' ? one : isRecord(one) ? [one.kept, one.name, one.of, one.picture].find((name) => typeof name === 'string') : undefined; return typeof kept === 'string' ? [{ kept: desk.keptName(kept) ?? kept, as: isRecord(one) && typeof one.as === 'string' && !/^result[-_ ]?\d*(?:\.|$)/iu.test(one.as) ? one.as : nameFor(desk.keptName(kept) ?? kept) }] : []; });
     if (wanted.length < listed.length) return { words: 'Not handed over: `pictures` cannot be read. It is a list with one {"kept": "result", "as": "mug.jpg"} for each picture.', pictures: [], isError: true };
     // In the last answer what is there goes out, also when another name is wrong.
     const isThere = ({ kept }: { readonly kept: string }): boolean => desk.pictures.has(kept) || desk.others.has(kept);
     if (isLast && wanted.some(isThere)) wanted = wanted.filter(isThere);
     if (!wanted.length) {
-      if (!isLast && desk.programs.length > 0 && noes < MOST_NO && share() < ROOM) { noes += 1; return { words: `Only ${Math.round(share() * 100).toString()} % of the money and time is used. If something is missing that only the owner has, use \`ask\`; if what they want written is not true, call finish again. But if only a command refused, it is not over: take the best outline or state there is and mend it, or do that part in a different way than before. For a cut that is refused: \`find([left, top, right, bottom])\` finds a thing by a box around it, \`find([x, y])\` by a spot on it, and \`.rim(3)\` lays its rim along the edge.`, pictures: [], isError: true }; }
+      if (!isLast && desk.programs.length > 0 && noes < MOST_NO && share() < ROOM) { noes += 1; trail.gaveUp([words, left].filter(Boolean).join(' ')); return { words: `Only ${Math.round(share() * 100).toString()} % of the money and time is used. If something is missing that only the owner has, use \`ask\`; if what they want written is not true, call finish again. But if only a command refused, it is not over: take the best outline or state there is and mend it, or do that part in a different way than before. For a cut that is refused: \`find([left, top, right, bottom])\` finds a thing by a box around it, \`find([x, y])\` by a spot on it, and \`.rim(3)\` lays its rim along the edge.`, pictures: [], isError: true }; }
       return wordsOnly('refuse', [words, left].filter(Boolean).join(' ') || 'It could not be done with what was given.');
     }
     let results: ProgramBoxResult[];
@@ -184,6 +237,11 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       tried.push(again);
       return endOf(bestOf(tried)!);
     }
+    const stood = bestOf(tried);
+    if (stood && wayBack.isWhatStands(now.map(({ what }) => what), stood)) {
+      tried.push({ ...stood, outcome: outcomeOf(stood.outcome.results, 'done', words), open: left });
+      return endOf(bestOf(tried)!);
+    }
     if (isSame && !isLast && !isOwnBack && backs < MOST_BACK && share() < ROOM) { backs += 1; return { words: 'This is the very picture that was sent back, with nothing changed. Look at the places that were named, enlarged, and mend at least one of them: the outline there anew by color or along a line, the place filled from beside it, or that part from an earlier state. Only when you have looked and it is not true, call finish again and say so in `open`.', pictures: [], isError: true }; }
     // Looked at already, and nobody pays for that twice.
     const standsAlready = isSame ? bestOf(tried) : undefined;
@@ -194,17 +252,22 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     if (![...others, ...missing].every(isClean) && !wasAsked && !isLast) { wasAsked = true; return { words: `Before, you handed in ${[...others, ...missing].map(({ name }) => name).join(', ')} as well. Hand in all pictures that belong to the end together. If you leave one out on purpose, call finish again as you did.`, pictures: [], isError: true }; }
     atLook = { outcome: outcomeOf([...results, ...carried], 'done', saidOfAll), looks: [...results.map(({ name }) => ({ name, doubts: null, close: NO_CLOSE })), ...looksBefore], told: [], open: left };
     tell();
-    const checked = await faultsIn(outcomeOf(results, 'done', words), { wish, files, photo, lists, memory, made: [...results, ...carried].filter(({ kind }) => kind === 'picture').length, compare: (...all) => eyes.compare(all, signal) }).catch((error: unknown) => { if (signal.aborted || isOver(error)) throw error; onTurn?.(`  nothing was measured: ${error instanceof Error ? error.message : String(error)}`); return null; }), given = checked?.given ?? [];
+    const checked = await faultsIn(outcomeOf(results, 'done', words), { wish, files, photo, lists, memory, things: found?.things ?? [], made: [...results, ...carried].filter(({ kind }) => kind === 'picture').length, compare: (...all) => eyes.compare(all, signal) }).catch((error: unknown) => { if (signal.aborted || isOver(error)) throw error; onTurn?.(`  nothing was measured: ${error instanceof Error ? error.message : String(error)}`); return null; }), given = checked?.given ?? [];
     // What is as it was, or empty, does not go out; the others do.
     const out = new Set((checked?.faults ?? []).flatMap((one) => (one.never ? [one.name] : []))), faults = (checked?.faults ?? []).map((one) => (results.length > 1 && one.name ? { ...one, why: `${one.name}: ${one.why}` } : one)), finished = (checked?.finished ?? []).filter(({ name }) => !out.has(name)), never = out.size && results.every(({ name }) => out.has(name)) ? faults.find((one) => one.never) : undefined;
-    const outcome = outcomeOf([...results.filter(({ name }) => !out.has(name)), ...carried], 'done', saidOfAll), canGoBack = !isLast && backs < MOST_BACK && share() < ROOM;
+    // The same one when all of it goes on: what the person sees already is this very outcome.
+    const outcome = out.size ? outcomeOf([...results.filter(({ name }) => !out.has(name)), ...carried], 'done', saidOfAll) : atLook.outcome, canGoBack = !isLast && backs < MOST_BACK && share() < ROOM;
     // Two look at once, a small one and a large one that finds twice as much: one after the other costs the owner more time than the small one saves. Where both name a place, the large one's words stand.
     const isStrict = freshEye !== undefined && !faults.length && finished.length <= MOST_STRICT && strict < MOST_STRICT_ALL && share() < STRICT_ROOM;
     if (isStrict && !never) strict += finished.length;
     const looked = never ? [] : await Promise.all(finished.slice(0, MOST_LOOKED_AT).map(async (one) => {
       if (!freshEye) return eyes.over({ wish, one, known: one.known, pictures: finished.length, given, canMend: false }, small, large, signal);
+      // The person sees it already. After a mend at the named places alone only those are looked at again, from close by.
+      const mended = await onlyMended(one);
+      if (mended) return { looked: { name: one.name, doubts: mended, close: NO_CLOSE } };
       const [first, second] = await Promise.all([lookFresh(one, freshEye, 'small'), ...(isStrict ? [lookFresh(one, freshEye, 'large')] : [])]), mine = first!.looked.doubts, more = second?.looked.doubts ?? null;
-      return { looked: { ...first!.looked, doubts: more ? [...more, ...(mine ?? []).filter((doubt) => !more.some((other) => isSamePlace(other, doubt)))] : mine } };
+      const named = more ? [...more, ...(mine ?? []).filter((doubt) => !more.some((other) => isSamePlace(other, doubt)))] : mine;
+      return { looked: { ...first!.looked, doubts: named && await onlyTrue(one, named, freshEye) } };
     }));
     // Whoever made it has not seen it either, and nobody answered: then it is shown before it goes out.
     if (isBlind && canGoBack && looked.some(({ looked: { doubts } }) => doubts === null)) { atLook = null; return { words: 'Nobody else could look at it just now. Look at it yourself, and call finish when it is right.', pictures: [], isError: true }; }
@@ -212,22 +275,28 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const looks = [...(checked ? [] : results.map(({ name }): Looked => ({ name, doubts: null, close: NO_CLOSE }))), ...looksBefore, ...looked.map(({ looked: one }): Looked => ({ ...one, doubts: ((more: Doubt[]) => (one.doubts === null && !more.length ? null : [...more, ...(one.doubts ?? [])]))(faults.filter(({ name }) => name === one.name).map(({ why }) => ({ place: null, why }))) }))], ofNone = faults.filter(({ name }) => !looks.some((one) => one.name === name)).map(({ why }) => why);
     const seen = looked.flatMap(({ looked: { doubts, name } }) => (doubts ?? []).map((one) => ({ name, one }))), told: Doubt[] = [...faults.map(({ why }) => ({ place: null, why })), ...seen.map(({ one }) => one), ...(left ? [{ place: null, why: left }] : [])];
     onTurn?.(`  handed in: ${told.map(({ place, why }) => `${place ? `${boxText(place.box)} ` : ''}${why}`).join(' | ').slice(0, 900) || 'nothing found'}`);
-    const one: Tried = { outcome, looks, told: ofNone, open: left }, worse = never ? null : await worseThan(one, finished);
+    const one: Tried = { outcome, looks, told: ofNone, open: left }, worse = never || (finished.length > 0 && finished.every(({ name }) => mendedOnly.has(name))) ? null : await worseThan(one, finished);
     if (worse) { told.push({ place: null, why: worse }); seen.push({ name: finished[0]?.name ?? '', one: { place: null, why: worse } }); }
     const isOwnWord = !faults.length && !seen.length;
     const mine: Tried = worse ? { ...one, isWorse: true } : one;
     if (!never) tried.push(mine);
     atLook = null;
+    // The person waits for the end of it: a spot is mended here, in a moment, before anybody writes a program for it.
+    const photoOf = (name: string): string | undefined => (photos.length === 1 ? photos[0] : photos.find((of) => [own(of, ''), own(of, '').replace(/\.$/u, '-new.')].some((base) => base.toLowerCase() === own(name, '').toLowerCase()))), clean = freshEye && onStands && !never && !left && !worse && seen.length && hasOnlySmall(mine) && share() < STRICT_ROOM ? await mendHere({ desk, tried: mine, finished, resultsOf, say: onTurn, look: (one, doubts) => onlyTrue(one, doubts, freshEye), from: (name) => { const kept = wanted[results.findIndex((was) => was.name === name)]?.kept, photo = photoOf(name); return kept === undefined || photo === undefined ? null : { kept, photo }; } }) : null;
+    if (clean) { tried.push(clean); return endOf(clean); }
     // It has a remark, and whoever looked at it whole and close found nothing: it goes out with the remark. Another round made none of these better.
     const isPassed = isOwnWord && looked.length > 0 && looked.every(({ looked: { doubts } }) => doubts !== null);
-    if (told.length && canGoBack && !isPassed && !(isOwnWord && wasOwnWord)) {
+    // The person has it on the screen already. A small fault is mended once; what is left of it then goes out named, for they can say what is still to be mended.
+    const isNoGain = !isWaitedFor && onStands !== undefined && seenBacks > 0 && !never && stood !== undefined && !isOwnWord && hasOnlySmall(mine) && hasOnlySmall(stood);
+    if (told.length && canGoBack && !isPassed && !isNoGain && !(isOwnWord && wasOwnWord)) {
       backs += 1; sent = now; sentTried = never ? null : mine; sentWords = `${words}\n${left}`; wasOwnWord ||= isOwnWord; isOwnBack = isOwnWord;
-      if (!isOwnWord) seenBacks += 1;
+      if (!isOwnWord) { seenBacks += 1; trail.back([...seen.map(({ one: doubt }) => doubt), ...faults.map(({ why }) => ({ place: null, why }))], worse !== null); }
       tell();
       const close = seen.flatMap(({ name, one: { place, why } }) => (place ? [{ pixels: pairOf(place), shows: `${name}, inside ${boxText(place.box)}: ${why}` }] : [])).slice(0, MOST_CLOSE);
       // A remark is not always a fault: whoever mends what is right makes it worse.
       if (isOwnBack) return { pictures: [], isError: true, words: `Not handed over yet. Nothing was found against it but what you say yourself: ${left}\nIs that a fault in the picture, and is there another way to mend it? Then mend it there and nowhere else, starting from this state. If it lies in the photo itself, or is advice to the owner, change nothing: put it into \`say\`, leave \`open\` empty and call finish again with the same picture.` };
-      return { pictures: close, isError: true, words: `Not handed over yet.${faults.length ? `\nA program checked it:\n${faults.map(({ why }) => `- ${why}`).join('\n')}` : ''}${seen.length ? `\nSomebody who did not make it looked at it, whole and close, and says the owner would send it back:\n${seen.map(({ name, one: { hint, place, why } }) => `- ${name}${place ? `, inside ${boxText(place.box)}` : ''}: ${why}${hint ? ` ${hint}` : ''}`).join('\n')}` : ''}${left ? `\nAnd you say yourself: ${left}` : ''}\nThere is money and time left. Look at these places yourself, at 100 % beside the photo. What one sees there, mend there and nowhere else, all of it in one program, starting from this state; when that failed before, take another way. What one does not see so, or what they asked for, leave, and call finish again.` };
+      const stands = bestOf(tried)!, back = stands === mine || never || losesGood(one, stands, files) ? '' : wayBack.words(tried, stands, one, Boolean(worse));
+      return { pictures: close, isError: true, words: `Not handed over yet.${faults.length ? `\nA program checked it:\n${faults.map(({ at, why }) => `- ${at ? `Inside ${boxText(at)}: ` : ''}${why}`).join('\n')}` : ''}${seen.length ? `\nSomebody who did not make it looked at it, whole and close, and says the owner would send it back:\n${seen.map(({ name, one: { hint, place, why } }) => `- ${name}${place ? `, inside ${boxText(place.box)}` : ''}: ${why}${hint ? ` ${hint}` : ''}`).join('\n')}` : ''}${left ? `\nAnd you say yourself: ${left}` : ''}\nThere is money and time left. ${back || 'Look at these places yourself, at 100 % beside the photo. What one sees there, mend there and nowhere else, all of it in one program, starting from this state; when that failed before, take another way. What one does not see so, or what they asked for, leave, and call finish again.'}` };
     }
     if (!tried.length) return wordsOnly('refuse', `It was not done, and your photo is as it was. ${never!.why}`);
     // A mend can make it worse: the one with the least against it goes out, and of two alike the later one.
@@ -249,7 +318,9 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
         if (!last || !Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to! < from - 1 || from > all.length + 1) return { words: `\`lines\` is [from, to] in the last program, which has ${all.length.toString()} lines.`, pictures: [], isError: true };
         program = [...all.slice(0, from - 1), text, ...all.slice(to)].join('\n');
       }
-      const ran = await desk.run(program), said = typeof given.done === 'string' ? given.done.trim() : '', results = said && !ran.isError ? desk.madeResults() : [];
+      const ran = await desk.run(program);
+      trail.ran(program, ran.words, ran.isError === true);
+      const said = typeof given.done === 'string' ? given.done.trim() : '', results = said && !ran.isError ? desk.madeResults() : [];
       if (results.length) {
         tell();
         onTurn?.(`  run: ${ran.words.replace(/\s+/gu, ' ').slice(0, 300)}`);
@@ -269,13 +340,24 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
 
   for (const { name, pixels } of task.beside?.lies ?? []) desk.lay(name, pixels);
   const [first, found] = await Promise.all([desk.first(), desk.find()]);
-  return {
-    first: [
+  const begins: readonly Said[] = [
       ...(task.beside?.first ?? []).flatMap(({ pixels, shows }): Said[] => [{ is: 'words', text: shows }, { is: 'picture', pixels }]),
       ...first.flatMap(({ pixels, shows }): Said[] => [{ is: 'words', text: shows }, { is: 'picture', pixels }]),
       ...(found ? [{ is: 'words', text: found.shown.shows }, { is: 'picture', pixels: found.shown.pixels }] satisfies Said[] : []),
-      { is: 'words', text: [`Given: ${files.join(', ')}.${photos.length > first.length ? ` Only ${first.length.toString()} are shown here.` : ''}`, found ? `Found in it already, ready to use:\n${found.words}` : '', lists ? `The lists among them:\n${lists}` : '', handed ? `Somebody tried it with one program before you, and it did not end well. What they found:\n${handed}` : '', `You have about ${Math.max(1, Math.round(limits.ms / 60_000)).toString()} minutes.`, `The owner's words: ${wish}`, talked ? `What was said between you and the owner, in turn:\n${talked}` : ''].filter(Boolean).join('\n\n') },
-    ],
+      { is: 'words', text: [`Given: ${files.join(', ')}.${photos.length > first.length ? ` Only ${first.length.toString()} are shown here.` : ''}`, found ? `Found in it already, ready to use:\n${found.words}` : '', lists ? `The lists among them:\n${lists}` : '', task.stood ?? '', handed ? `Somebody tried it with one program before you, and it did not end well. What they found:\n${handed}` : '', `You have about ${Math.max(1, Math.round(limits.ms / 60_000)).toString()} minutes.`, `The owner's words: ${wish}`, talked ? `What was said between you and the owner, in turn:\n${talked}` : ''].filter(Boolean).join('\n\n') },
+  ];
+  return {
+    first: begins,
+    trail,
+    takenOver: () => { isWaitedFor = false; },
+    advised: (more, isEnd) => { usd += more; if (isEnd) noes = MOST_NO; trail.helped(); },
+    standing: () => {
+      const best = bestOf(tried), made = best?.outcome.results.find(({ kind }) => kind === 'picture'), pixels: Pixels | null = made?.kind === 'picture' ? { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) } : desk.pictures.get('result')?.pixels ?? null;
+      const doubts = best ? [...best.looks.flatMap((one) => one.doubts ?? []), ...best.told.map((why) => ({ place: null, why }))] : [], isIt = (one: Pixels): boolean => one.width === pixels!.width && one.data.length === pixels!.data.length && one.data.every((value, at) => value === pixels!.data[at]);
+      const name = pixels ? [...desk.pictures].find(([, one]) => isIt(one.pixels))?.[0] ?? GOOD : GOOD;
+      if (pixels && !desk.pictures.has(name)) desk.lay(name, pixels);
+      return { first: begins, kept: desk.list(), tried: trail.lines(), state: pixels ? { name, shown: { pixels: ruled(pixels, placeOf(null, pixels), VIEW_EDGE), shows: 'the whole' }, doubts, ...(best ? {} : { isTried: true as const }) } : null };
+    },
     call: async (call) => { const reply = await doCall(call); if (!('outcome' in reply)) onTurn?.(`  ${call.name}: ${reply.words.replace(/\s+/gu, ' ').slice(0, 500)}`); return reply; },
     note: () => {
       const used = share();
@@ -288,6 +370,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     isStuck: () => seenBacks > 1 || noes > 0 || (seenBacks > 0 && share() >= HALF),
     pay: (more) => { usd += more; count += 1; desk.newTurn(); return { usd, turn: count }; },
     best: bestThere,
+    left: (end) => { task.onLeft?.(leftOf(end)); },
     nothing: () => wordsOnly('refuse', 'It did not come to a good end in the time and for the money that was agreed to, so your photo is as it was.', true),
   };
 }
@@ -305,29 +388,41 @@ const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((d
 const BEAT = 1500;
 
 export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
-  const { model, onTurn, page, signal, talk } = task;
+  const { advisor, model, onTurn, page, signal, talk } = task;
   const freshEye: DeskTask['freshEye'] = async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: textIn(blocks), usd }; };
   const desk = await atDesk({ freshEye, ...task, mostShown: task.mostShown ?? talk.mostShown });
-  let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0, failed = 0, wasHeard = false, asked = model, { stronger } = task;
+  let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0, failed = 0, wasHeard = false, asked = model, advices = 0, { stronger } = task, /** What the first one had before somebody else took over from it. */ whole: readonly Turn[] | null = null;
+  const tools = [...DESK_TOOLS, ...(advisor?.isAsked ? [ADVISE_TOOL] : []), ...(task.beside?.tools ?? [])], mayAdvise = (): boolean => advisor !== undefined && advices < MOST_ADVICE && !desk.isLast();
+  /** What the larger one says, for whoever goes on; nothing when it cannot be had, for the work goes on without it. */
+  const advice = async (sign: Standing['sign'], question = ''): Promise<string> => {
+    advices += 1;
+    const got = await advisor!.ask(`${ADVICE_PAGE}${page}`, adviceAsk({ ...desk.standing(), sign, question })).catch((error: unknown) => { if (signal.aborted || isOver(error)) throw error; onTurn?.(`  no advice: ${error instanceof Error ? error.message : String(error)}`); return { text: '', usd: paidIn(error) }; }), read = readAdvice(got.text);
+    desk.advised(got.usd, read !== null && read.kind !== 'way');
+    onTurn?.(`  advice (${sign}, $${got.usd.toFixed(4)}): ${read?.text.replaceAll('\n', ' / ') ?? `nothing of use: ${got.text.slice(0, 200)}`}`);
+    return read ? adviceSaid(read) : '';
+  };
   for (let count = 0; count < (task.limits.steps ?? MOST_TURNS); count += 1) {
     signal.throwIfAborted();
-    const isHelped = stronger !== undefined && desk.isStuck(), who = isHelped ? stronger! : model;
-    turns = withoutOld(turns, who !== asked);
+    const isHelped = stronger !== undefined && (desk.isStuck() || (task.isEarly === true && desk.trail.sign() !== null)) && !mayAdvise(), who = isHelped ? stronger! : model;
+    if (isHelped && who !== asked && task.isBriefed) { whole = turns; turns = [{ by: 'desk', replies: [], said: takenOver({ ...desk.standing(), sign: desk.trail.sign() ?? 'late' }) }]; }
+    turns = withoutOld(turns, who !== asked, roomFor(who, page, tools));
+    if (isHelped) desk.takenOver();
     asked = who;
     let answer;
-    try { answer = await talk({ page, tools: [...DESK_TOOLS, ...(task.beside?.tools ?? [])], turns, model: who }, signal); }
+    try { answer = await talk({ page, tools, turns, model: who }, signal); }
     catch (error) {
       if (signal.aborted || isOver(error)) throw error;
       const { usd } = desk.pay(paidIn(error));
       onTurn?.(`no answer ($${usd.toFixed(4)}): ${error instanceof Error ? error.message : String(error)}`);
       if (isPassing(error) && failed < 1 && !desk.isLast()) { failed += 1; await pause(error instanceof NotSent ? error.afterMs : BEAT, signal); continue; }
       // The stronger one cannot be had: the first one goes on.
-      if (isHelped) { stronger = undefined; failed = 0; continue; }
+      if (isHelped) { stronger = undefined; failed = 0; if (whole) { turns = whole; whole = null; } continue; }
       const best = desk.best();
       if (!best) throw error;
       return best;
     }
     failed = 0;
+    whole = null;
     const { turn, usd } = desk.pay(answer.usd), calls = callsIn(answer.blocks);
     onTurn?.(`turn ${turn.toString()}${isHelped ? ` by ${stronger!}` : ''} ($${usd.toFixed(4)}): ${lineOf(answer.blocks)}`);
     if (!calls.length) {
@@ -339,15 +434,17 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
     wordless = 0;
     const wasLast = desk.isLast(), replies: { id: string; isError: boolean; said: readonly Said[] }[] = [];
     for (const call of calls) {
-      const reply = answer.isCut && call === calls.at(-1) && call.name === 'run' ? { words: 'That program was too long and broke off, so it was not run. Do less in one step.', pictures: [], isError: true as const } : await desk.call(call);
-      if ('outcome' in reply) return reply;
+      const reply = answer.isCut && call === calls.at(-1) && call.name === 'run' ? { words: 'That program was too long and broke off, so it was not run. Do less in one step.', pictures: [], isError: true as const } : advisor?.isAsked && call.name === ADVISE_TOOL.name ? { words: (mayAdvise() ? await advice('asked', isRecord(call.input) && typeof call.input.question === 'string' ? call.input.question : '') : '') || 'Nobody can be asked now. Go on by yourself.', pictures: [] } : await desk.call(call);
+      if ('outcome' in reply) { desk.left(reply); return reply; }
       replies.push({ id: call.id, isError: reply.isError === true, said: saidOf(reply) });
     }
     // The last answer may hear once that a name in it was wrong.
     if (wasLast && (wasHeard || !calls.some(({ name }) => name === 'finish') || !replies.some(({ isError }) => isError))) break;
     wasHeard ||= wasLast;
-    const note = desk.note();
-    turns = [...turns, { by: 'model', blocks: answer.blocks }, { by: 'desk', replies, said: note ? [{ is: 'words', text: note }] : [] }];
+    const note = desk.note(), sign = mayAdvise() ? desk.trail.sign() : null, helps = sign ? await advice(sign) : '';
+    turns = [...turns, { by: 'model', blocks: answer.blocks }, { by: 'desk', replies, said: [helps, note].filter(Boolean).map((text) => ({ is: 'words', text })) }];
   }
-  return desk.best() ?? desk.nothing();
+  const end = desk.best() ?? desk.nothing();
+  desk.left(end);
+  return end;
 }

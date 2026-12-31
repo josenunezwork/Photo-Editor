@@ -9,6 +9,7 @@ import type { Box, ModelAsk, Pixels } from '@/lib/automation/askChain/types';
 import { quoted } from '@/lib/automation/programBox/seenWords';
 import { isRecord } from '@/lib/guards';
 
+import { AGAIN, isBig } from './cutsOnly';
 import { evenGround, oldAlong, strengthened } from './faint';
 import type { Doubt, FaultKind, Finished, Looked } from './look';
 import { madeIn, piecesAlong, piecesOver } from './outline';
@@ -134,33 +135,34 @@ function surest(all: readonly Suspect[], most: number): Suspect[] {
 }
 
 const PRINTED = ' (here the left half is the piece as it is now, and the right half the same piece as a test print, where white is the even ground and what is faint is strongly exaggerated: a shadow that breaks off in a line, a corner or ragged steps there does so in the picture, too, more faintly, and is a flaw; a round, fading one is none)';
-async function decided(wish: string, finished: Finished, suspects: readonly Suspect[], large: Asker): Promise<Doubt[] | null> {
+async function decided(wish: string, finished: Finished, suspects: readonly Suspect[], large: Asker, isCuts: boolean): Promise<Doubt[] | null> {
   if (!suspects.length) return [];
   const { before, now } = finished, twice = isPair(finished), ground = suspects.some(({ kind }) => kind === 'shadow') ? evenGround(now) : null, percent = (at: number, of: number): string => Math.round(at / of * 100).toString();
   const lines = suspects.map(({ box, kind, where }, n) => `Piece ${(n + 1).toString()}, at ${percent((box.left + box.right) / 2, now.width)} % from the left and ${percent((box.top + box.bottom) / 2, now.height)} % from the top${kind === 'shadow' && ground ? PRINTED : ''}. The remark: ${where}`).join('\n');
   const said = listIn(await large({
-    for: 'result', page: DECIDE_PAGE, words: `The person said: ${quoted(wish)}\n\nPicture 1: what they gave. Picture 2: the finished picture. Then ${suspects.length.toString()} pieces${twice ? ', each a pair: as given on the left, now on the right' : ' of the finished picture'}.\n${lines}`,
+    for: 'result', page: isCuts ? `${DECIDE_PAGE}\n\n${AGAIN}` : DECIDE_PAGE, words: `The person said: ${quoted(wish)}\n\nPicture 1: what they gave. Picture 2: the finished picture. Then ${suspects.length.toString()} pieces${twice ? ', each a pair: as given on the left, now on the right' : ' of the finished picture'}.\n${lines}`,
     pictures: [...around(finished, BESIDE), ...suspects.map(({ box, kind }, n) => { if (kind !== 'shadow' || !ground) return numbered(pieceOf(finished, box, twice ? HALF : SMALL), n); const is = view(now, '', box, HALF).pixels; return numbered(beside(is, view(strengthened(cut(now, box), ground), '', undefined, HALF).pixels), n); })],
   }), 'pieces');
   if (said?.length !== suspects.length) return null;
-  const flaws = suspects.flatMap((one, n) => { const { flaw, see } = said[n]!; return flaw === 'plain' || flaw === 'slight' ? [{ one, isPlain: flaw === 'plain', see: textOf(see) || one.where }] : []; });
+  const flaws = suspects.flatMap((one, n) => { const { again, flaw, see } = said[n]!; return flaw === 'plain' || flaw === 'slight' ? [{ one, isPlain: flaw === 'plain', isSlight: isCuts && !(flaw === 'plain' && isBig(again)), see: textOf(see) || one.where }] : []; });
   // One or two that are hard to see are in right pictures, too, and nobody is bothered for them.
   if (flaws.length < MANY && !flaws.some(({ isPlain, one }) => isPlain || one.sure > 100)) return [];
-  return flaws.map(({ one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(before, now, one.box), why: see, ...(one.kind === 'said' ? {} : { kind: one.kind }) }));
+  return flaws.map(({ isSlight, one, see }) => ({ place: one.doubt ? one.doubt.place : placeAt(before, now, one.box), why: see, ...(one.kind === 'said' ? {} : { kind: one.kind }), ...(isSlight ? { isSlight: true as const } : {}) }));
 }
 
-/** What the first look found and what lies along the edges, decided by the large model. `pictures`: finished ones of this wish. Without its answer the first look stands. */
-export async function lastLook(wish: string, finished: Finished, first: Promise<Looked>, pictures: number, small: Asker, large: Asker): Promise<Looked> {
+/** What the first look found and what lies along the edges, decided by the large model. `pictures`: finished ones of this wish. `isCuts`: nothing but cut-outs on a plain ground, each looked at all round its edge before (cutsOnly.ts). Without its answer the first look stands. */
+export async function lastLook(wish: string, finished: Finished, first: Promise<Looked>, pictures: number, small: Asker, large: Asker, isCuts = false): Promise<Looked> {
   const { before, now } = finished;
   // Nothing was done to it: there is no edge to look at.
   if (before && isPair(finished) && before.data.every((one, at) => one === now.data[at])) return first;
-  const [looked, edges, faint] = await Promise.all([first, alongEdges(wish, finished, small), onPrint(wish, finished, small)]);
+  const [looked, edges, faint] = await Promise.all([first, isCuts ? [] : alongEdges(wish, finished, small), onPrint(wish, finished, small)]);
   const most = pictures === 1 ? MOST_ASKED : pictures <= 3 ? 2 : 1;
   // Whether a step was done is no matter of edges: it is asked on a page of its own, side by side with them.
   const missed = (looked.doubts ?? []).filter(({ isMissed }) => isMissed), said = (looked.doubts ?? []).filter(({ isMissed }) => !isMissed).map((doubt): Suspect => ({ box: doubt.place?.box ?? { left: 0, top: 0, right: now.width, bottom: now.height }, kind: 'said', where: doubt.why, sure: SAID, doubt }));
   const certain = (edges ?? []).filter(({ sure }) => sure >= 100), ahead = [...certain, ...surest(faint, 1)].slice(0, most), asked = [...ahead, ...surest([...(edges ?? []).filter(({ sure }) => sure < 100), ...said], most - ahead.length)];
-  const [doubts, left] = await Promise.all([decided(wish, finished, asked, large), missedSteps(wish, finished, missed, large)]);
-  if (doubts === null) return { ...looked, doubts: looked.doubts && [...left, ...looked.doubts.filter(({ isMissed }) => !isMissed)] };
+  const [doubts, left] = await Promise.all([decided(wish, finished, asked, large, isCuts), missedSteps(wish, finished, missed, large, isCuts)]);
+  // Of a cut-out nobody then has said that it cannot stay as it is.
+  if (doubts === null) return { ...looked, doubts: looked.doubts && [...left, ...looked.doubts.filter(({ isMissed }) => !isMissed).map((doubt) => (isCuts ? { ...doubt, isSlight: true as const } : doubt))] };
   const line = certain.find(({ sure }) => sure > 100);
   const all = [...(line && !doubts.length ? [{ place: placeAt(before, now, line.box), kind: 'rim' as const, why: 'A thin line in the old color is left along the edge of what was recolored.' }] : []), ...left, ...doubts];
   return { ...looked, doubts: all.length === 0 && looked.doubts === null && edges === null ? null : all };

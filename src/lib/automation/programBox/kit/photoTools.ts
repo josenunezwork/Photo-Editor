@@ -6,12 +6,15 @@ import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
 import { offClear } from './clearGround';
 import { clearCover } from './clearMask';
+import { patchesTold } from './clearTold';
 import { laidIn, Mask, maskOf, type WrongPlace } from './maskOf';
 import { partsBack } from './keptParts';
+import { outlinesOf } from './maskLines';
 import { MOST_OUTLINE } from './outline';
 import { checkedPicture, type Box, type Picture } from './pictures';
 import { boxIn, isOutline, lineOf, numbers } from './places';
 import { rememberKept } from './standing';
+import { warned, type Unsure } from './unsure';
 import { withoutHaze } from './withoutHaze';
 import { isKeptName } from '@/lib/automation/programBox/keptNames';
 
@@ -36,9 +39,10 @@ export interface ToolQuestion {
 export interface ToolGiven { readonly header: Readonly<Record<string, unknown>>; readonly payload: Uint8ClampedArray<ArrayBuffer> }
 export type AskTool = (question: ToolQuestion, own: Uint8ClampedArray<ArrayBuffer> | null) => Promise<ToolGiven>;
 /** A picture of a thing, cut out along its own edge. */
-export interface CutThing extends Picture { readonly name: string; readonly foot: number; readonly cutOff: readonly string[] }
+export interface CutThing extends Picture { readonly name: string; readonly foot: number; readonly cutOff: readonly string[]; /** Only of one that did not come out right (unsure.ts). */ readonly sure?: number; readonly wrong?: readonly WrongPlace[] }
 
-const MOST_WORDS = 1500, MOST_SEE = 4, MOST_KEEP = 12, MOST_BOXES = 60;
+const MOST_WORDS = 1500, MOST_SEE = 4, MOST_BOXES = 60;
+export const MOST_KEEP = 12;
 /** `clear` needs a little room; `areas` also finds specks. */
 const LEAST_ROOM = 10;
 const roomy = ([left, top, right, bottom]: readonly number[]): number[] => { const wide = right! > left! ? Math.max(0, LEAST_ROOM - right! + left!) / 2 : 0, high = bottom! > top! ? Math.max(0, LEAST_ROOM - bottom! + top!) / 2 : 0; return [left! - wide, top! - high, right! + wide, bottom! + high]; };
@@ -60,7 +64,7 @@ function printOf({ data }: Picture): number {
 }
 /** Remembers what a picture is, so that it goes back by its name and not by its pixels. */
 export function known<T extends Picture>(picture: T, ref: PictureRef): T { handed.set(picture, { ref, print: printOf(picture) }); return picture; }
-const refOf = (picture: Picture): PictureRef | null => { const one = handed.get(picture); return one && one.print === printOf(picture) ? one.ref : null; };
+export const refOf = (picture: Picture): PictureRef | null => { const one = handed.get(picture); return one && one.print === printOf(picture) ? one.ref : null; };
 
 /** The file it still is, when nobody wrote into it. */
 export const fileOf = (picture: Picture): string | null => { const ref = refOf(picture); return ref && 'file' in ref ? ref.file : null; };
@@ -91,14 +95,15 @@ export function seen(photo: Picture, at: readonly number[] | readonly (readonly 
 /** Where every picture is shown with a ruler in its own pixels there is nothing to reckon. */
 export const seenAsIs = (_photo: Picture, at: unknown): unknown => (numbers(at, 4) ? Object.assign([...at], { left: at[0], top: at[1], right: at[2], bottom: at[3] }) : at);
 function seenAt(photo: Picture, at: readonly number[]): number[] {
-  const { height, width } = checkedPicture(photo), by = Math.max(1, Math.max(width, height) / SEEN_EDGE);
+  // Of a layered file only its size is known where a layer is taken out of it (photoChain.ts, `lineOf`).
+  const { height, width } = photo?.data?.length === 0 ? photo : checkedPicture(photo), by = Math.max(1, Math.max(width, height) / SEEN_EDGE);
   // What lies far outside of the small picture can only be real pixels already. A little past its edge is where a thing goes on that the photo cut off.
   const isReal = at.some((one, n) => one > (n % 2 ? height : width) / by * PAST);
   return at.map((one, n) => Math.round(Math.min(n % 2 ? height : width, Math.max(0, one * (isReal ? 1 : by)))));
 }
 
-/** `awaited` tells who forgot to wait. */
-export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: string) => Promise<T>): Record<string, unknown> {
+/** `awaited` tells who forgot to wait; `tell` prints a line that the program did not ask for. */
+export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: string) => Promise<T>, tell: (line: string) => void = () => undefined): Record<string, unknown> {
   const failed = ({ refused }: ToolGiven['header']): void => { if (typeof refused === 'string') throw new Error(refused); };
   async function cutOut(photo: Picture, words: string, box: unknown, how: { rough: true }): Promise<Mask>;
   async function cutOut(photo: Picture, words: string, box: unknown, how?: { rough?: boolean }): Promise<CutThing | Mask>;
@@ -108,7 +113,9 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     failed(header);
     const { cutOff = [], foot, height, left, step, top, width } = header as { cutOff?: string[]; foot: number; height: number; left: number; step?: string; top: number; width: number };
     if (rough) return new Mask(of, laidIn(of, (p) => payload[p * 4 + 3]!, { left, top, width, height }), (header.wrong as WrongPlace[] | undefined) ?? []);
-    return known(withoutHaze(of, { width, height, left: left + (of.left || 0), top: top + (of.top || 0), data: payload, name: said.slice(0, 60), foot: foot + (of.top || 0), cutOff }), step === undefined ? { standIn: true } : { step });
+    const unsure: Unsure = typeof header.sure === 'number' ? { sure: header.sure, wrong: (header.wrong as WrongPlace[] | undefined) ?? [] } : {};
+    if (unsure.sure !== undefined) tell(warned(said, unsure));
+    return known(withoutHaze(of, { width, height, left: left + (of.left || 0), top: top + (of.top || 0), data: payload, name: said.slice(0, 60), foot: foot + (of.top || 0), cutOff, ...unsure }), step === undefined ? { standIn: true } : { step });
   }
   const listOf = (value: unknown, called: string, most: number): PictureRef[] => {
     const all = value === undefined ? [] : Array.isArray(value) ? value as Picture[] : [value as Picture];
@@ -135,10 +142,18 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     if (long) throw new Error(`clear(photo, what, {keep}): an outline of ${(long.length / 2).toString()} points. Give at most ${MOST_OUTLINE.toString()}: every second or third one does.`);
     return { boxes, outlines, things };
   };
+  /** A mask says itself to the pixel what goes. Of letters, lines and small marks nothing is left but the light of the ground; a whole thing needs the ground's own boards and threads, so it goes as if it were drawn. */
+  const clearMasked = (photo: Picture, what: Mask, keep: unknown): Picture | Promise<Picture> => {
+    const { box, data } = what;
+    if (!box.right) throw new Error('clear(photo, mask): that mask is empty.');
+    if (what.width !== photo.width || what.height !== photo.height) throw new Error('clear(photo, mask): that mask is of a photo of another size.');
+    const covered = (): Picture => clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data), lines = outlinesOf(what), stays = keep instanceof Mask ? outlinesOf(keep) : keep;
+    if (!lines || stays === null && keep instanceof Mask) return covered();
+    try { const made = clear(photo, lines, { keep: stays }); return made instanceof Promise ? made.catch(covered) : made; } catch { return covered(); }
+  };
   /** On an even ground the ground's own light goes on, in here. Elsewhere the app fills it from what lies around. */
   const clear = (photo: Picture, what: unknown, { keep }: { keep?: unknown } = {}): Picture | Promise<Picture> => {
-    // A mask says itself to the pixel what goes.
-    if (what instanceof Mask) { const { box, data } = what; if (!box.right) throw new Error('clear(photo, mask): that mask is empty.'); if (what.width !== photo.width || what.height !== photo.height) throw new Error('clear(photo, mask): that mask is of a photo of another size.'); return clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data); }
+    if (what instanceof Mask) return clearMasked(photo, what, keep);
     const of = checkedPicture(photo), goes = marksOf(of, what, 'what goes'), stays = marksOf(of, keep ?? [], '`keep`'), left: number[][] = [];
     if (!goes.boxes.length && !goes.outlines.length && !goes.things.length) throw new Error('clear(photo, what): the list of what goes is empty. If that comes from a search, it found nothing: search in another way, or leave this step out.');
     const held = [...stays.boxes.map(([l, t, r, b]) => [l!, t!, r!, t!, r!, b!, l!, b!]), ...stays.outlines, ...stays.things as Picture[]];
@@ -159,5 +174,10 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     };
     return awaited(fill(0), 'clear');
   };
-  return { seen, clear, cutOut: (photo: Picture, words: string, box: unknown, how?: { rough?: boolean }) => awaited(cutOut(photo, words, box, how), 'cutOut'), imagine: (photo: Picture, words: string, how?: { at?: unknown; keep?: unknown; see?: unknown }) => awaited(imagine(photo, words, how), 'imagine') };
+  /** With a word on what an eye still sees of the place: on the small picture nobody notices a faint patch. */
+  const clearTelling = (photo: Picture, what: unknown, how?: { keep?: unknown }): Picture | Promise<Picture> => {
+    const telling = (made: Picture): Picture => { for (const line of patchesTold(photo, made)) tell(`clear: ${line}. Look there at full size; marked once more in the photo as it was, wider and with its whole shadow, it comes out cleaner.`); return made; }, made = clear(photo, what, how);
+    return made instanceof Promise ? awaited(made.then(telling), 'clear') : telling(made);
+  };
+  return { seen, clear: clearTelling, cutOut: (photo: Picture, words: string, box: unknown, how?: { rough?: boolean }) => awaited(cutOut(photo, words, box, how), 'cutOut'), imagine: (photo: Picture, words: string, how?: { at?: unknown; keep?: unknown; see?: unknown }) => awaited(imagine(photo, words, how), 'imagine') };
 }

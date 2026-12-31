@@ -3,9 +3,8 @@
  * as the rim does beside it, and what came along goes only where it looks like the ground beside it: a real notch shows the ground, a real tab does not.
  */
 import type { Pixels, Size } from '@/lib/automation/askChain/types';
+import { ringLinesOf, SHORTEST } from '@/lib/pixelOps/maskRings';
 
-/** Points of an outline lie this many pixels apart; one shorter than so many points is not read. */
-const APART = 2, SHORTEST = 60;
 /** The shares of an outline that are tried as one curve, and how far the next try lies on, as a share of its length. */
 const LONG = [1, 0.5, 0.3, 0.18], ON = 0.2;
 /** So near to the curve, in steps of the finder's grid and pixels at least, the outline runs on it; a nick goes this much farther, and at most so far. */
@@ -19,11 +18,15 @@ const LIKE = 28, MOSTLY = 0.75, STEP = 26;
 const HUE = 2;
 /** What comes back is judged by its outermost pixels alone, too: there the ground would show first, and they are held to it more closely. */
 const OUTER = 2, OUTER_LIKE = 24;
+/** Two ways to the same number differ by less than this share of it. */
+const DIGITS = 1e-12;
 /** A nick has at least so many points; fewer are grain. */
 const SHORT = 10;
 
 type Point = readonly [number, number];
 type Color = readonly [number, number, number];
+/** A stretch of an outline: `many` points from `from` on. The outline stands twice in a row, so that a stretch runs over its end. */
+interface Stretch { readonly xs: Float64Array; readonly ys: Float64Array; readonly from: number; readonly many: number }
 interface Curve { /** Below 0 inside of it, in pixels. */ off(x: number, y: number): number; /** The way out from it. */ way(x: number, y: number): Point }
 /** `line`: how far from the curve the mended rim runs at each point, `offs` how far the cut does. */
 interface Nick { readonly curve: Curve; readonly points: readonly Point[]; readonly offs: readonly number[]; readonly line: readonly number[]; readonly isBite: boolean }
@@ -32,21 +35,28 @@ export function evenRim(photo: Pixels, cover: Uint8Array, grid: number): Uint8Ar
   const { height, width } = photo, cell = Math.max(1, Math.max(width, height) / grid), near = Math.max(NEAR_LEAST, NEAR * cell), far = Math.max(FAR_LEAST, FAR * cell);
   let out = cover;
   // An opening can end in a point, and a thin one is all ends: only rims that look outward are read.
-  for (const ring of ringsOf(cover, photo).filter(isOuter)) {
-    const n = ring.length, done = new Uint8Array(n);
+  for (const ring of ringLinesOf(cover, photo)) {
+    const n = ring.xs.length;
+    if (!isOuter(ring.xs, ring.ys)) continue;
+    const done = new Uint8Array(n), xs = twice(ring.xs), ys = twice(ring.ys), fits = new Fits(n), all = new Float64Array(n);
     for (const share of LONG) {
       const many = Math.floor(n * share), isClosed = share === 1;
       if (many < SHORTEST) break;
       for (let from = 0; from < (isClosed ? 1 : n); from += Math.max(1, Math.round(many * ON))) {
-        const mine = Array.from({ length: many }, (_, i) => ring[(from + i) % n]!);
-        for (const curve of [isClosed ? null : lineOf(mine, near), ellipseOf(mine, near)]) {
+        const stretch: Stretch = { xs, ys, from, many };
+        let points: readonly Point[] | null = null;
+        for (const isLine of [true, false]) {
+          const curve = isLine ? (isClosed ? null : lineOf(stretch, near, fits)) : ellipseOf(stretch, near, fits);
           if (!curve) continue;
-          const offs = mine.map(([x, y]) => curve.off(x, y));
-          if (offs.filter((off) => Math.abs(off) <= near).length < many * ON_CURVE) continue;
-          for (const [start, end] of nicks(offs, near)) {
-            const mean = offs.slice(start, end).reduce((sum, off) => sum + off, 0), most = Math.max(...offs.slice(start, end).map(Math.abs));
+          let on = 0;
+          for (let i = 0; i < many; i += 1) { const off = curve.off(xs[from + i]!, ys[from + i]!); all[i] = off; if (Math.abs(off) <= near) on += 1; }
+          if (on < many * ON_CURVE) continue;
+          for (const [start, end] of nicks(all, many, near)) {
+            let mean = 0, most = 0;
+            for (let i = start; i < end; i += 1) { mean += all[i]!; most = Math.max(most, Math.abs(all[i]!)); }
             if (end - start < SHORT || end - start > many * NICK || most < near * DEEP || most > far || start < RIM_BESIDE || end > many - RIM_BESIDE || done[(from + ((start + end) >> 1)) % n]) continue;
-            const a = offs[start - 1]!, b = offs[end]!, points = mine.slice(start, end), line = points.map((_, i) => a + (b - a) * (i + 1) / (points.length + 1)), nick: Nick = { curve, points, offs: offs.slice(start, end), line, isBite: mean < 0 };
+            const mine = points ??= Array.from({ length: many }, (_, i): Point => [xs[from + i]!, ys[from + i]!]), offs = Array.from(all.subarray(0, many));
+            const a = offs[start - 1]!, b = offs[end]!, bitten = mine.slice(start, end), line = bitten.map((_, i) => a + (b - a) * (i + 1) / (bitten.length + 1)), nick: Nick = { curve, points: bitten, offs: offs.slice(start, end), line, isBite: mean < 0 };
             const beside = (reach: number): readonly (readonly number[])[] => [Array.from({ length: Math.min(reach, start) }, (_, i) => start - 1 - i), Array.from({ length: Math.min(reach, many - end) }, (_, i) => end + i)].map((side) => side.filter((i) => Math.abs(offs[i]!) <= near));
             const looks = looksOf(photo, nick, mine, beside(RIM_BESIDE), beside(GROUND_BESIDE)), isTaken = looks.like >= MOSTLY && looks.step >= STEP;
             if (!isTaken) continue;
@@ -61,15 +71,24 @@ export function evenRim(photo: Pixels, cover: Uint8Array, grid: number): Uint8Ar
   return out;
 }
 
+function twice(row: Float64Array): Float64Array { const out = new Float64Array(row.length * 2); out.set(row); out.set(row, row.length); return out; }
+
 /** Walked with the inside on the right hand, an opening goes round the other way. */
-const isOuter = (ring: readonly Point[]): boolean => ring.reduce((sum, [x, y], i) => { const [a, b] = ring[(i + 1) % ring.length]!; return sum + x * b - a * y; }, 0) > 0;
+function isOuter(xs: Float64Array, ys: Float64Array): boolean {
+  let sum = 0;
+  for (let i = 0, n = xs.length; i < n; i += 1) { const next = i + 1 < n ? i + 1 : 0; sum = sum + xs[i]! * ys[next]! - xs[next]! * ys[i]!; }
+  return sum > 0;
+}
 
 /** Runs of points off the curve on one side, that begin and end on it. */
-function nicks(offs: readonly number[], near: number): Point[] {
-  const out: [number, number][] = [];
-  let from = -1;
-  offs.forEach((off, i) => { if (Math.abs(off) > near) { if (from < 0) from = i; } else { if (from > 0) out.push([from, i]); from = -1; } });
-  return out.filter(([start, end]) => offs.slice(start, end).every((off) => Math.sign(off) === Math.sign(offs[start]!)));
+function nicks(offs: Float64Array, many: number, near: number): Point[] {
+  const out: Point[] = [];
+  let from = -1, isOneSided = true;
+  for (let i = 0; i < many; i += 1) {
+    const off = offs[i]!;
+    if (Math.abs(off) > near) { if (from < 0) { from = i; isOneSided = true; } else if (off > 0 !== offs[from]! > 0) isOneSided = false; } else { if (from > 0 && isOneSided) out.push([from, i]); from = -1; }
+  }
+  return out;
 }
 
 function colorAt(photo: Pixels, x: number, y: number): Color {
@@ -118,49 +137,105 @@ function mend(out: Uint8Array, { height, width }: Size, { curve, isBite, line, o
   });
 }
 
-function lineOf(points: readonly Point[], near: number): Curve | null {
-  let kept = points;
-  for (let round = 0; ; round += 1) {
-    const mx = kept.reduce((sum, [x]) => sum + x, 0) / kept.length, my = kept.reduce((sum, [, y]) => sum + y, 0) / kept.length;
-    let xx = 0, xy = 0, yy = 0;
-    for (const [x, y] of kept) { xx += (x - mx) ** 2; xy += (x - mx) * (y - my); yy += (y - my) ** 2; }
-    const along = Math.atan2(2 * xy, xx - yy) / 2, [x0, y0] = points[0]!, [x1, y1] = points.at(-1)!, turn = Math.sign((x1 - x0) * Math.cos(along) + (y1 - y0) * Math.sin(along)) || 1, nx = Math.sin(along) * turn, ny = -Math.cos(along) * turn;
-    const off = (x: number, y: number): number => (x - mx) * nx + (y - my) * ny;
-    if (round === 6) return { off, way: () => [nx, ny] };
-    kept = nearest(points, off, near);
+/** The points a curve was laid through last, and how far each lies from it: one set of rows for all the fits of an outline. */
+class Fits {
+  /** 1 where the point counts. */
+  readonly kept: Uint8Array;
+  readonly offs: Float64Array;
+  private readonly sorted: Float64Array;
+  constructor(most: number) { this.kept = new Uint8Array(most); this.offs = new Float64Array(most); this.sorted = new Float64Array(most); }
+
+  /**
+   * Keeps the points a first curve lies nearest to, by `offs`; a nick does not pull at it. False when they are the ones from before: the next curve is the same then.
+   * With `exactly`, `offs` may be off in their last digits, and it gives them anew where those digits would say who is kept.
+   */
+  keepNearest(many: number, near: number, exactly?: () => void): boolean {
+    const { kept, offs, sorted } = this;
+    for (let i = 0; i < many; i += 1) sorted[i] = offs[i]!;
+    const last = ranked(sorted, many, Math.floor(many * ON_CURVE)), most = Math.max(near, last), slack = most * DIGITS;
+    if (exactly) {
+      let ties = Math.abs(last - near) <= slack ? 2 : 0;
+      for (let i = 0; i < many; i += 1) if (Math.abs(offs[i]! - most) <= slack) ties += 1;
+      if (ties > (last > near ? 1 : 0)) { exactly(); return this.keepNearest(many, near); }
+    }
+    let isOther = false;
+    for (let i = 0; i < many; i += 1) { const is = offs[i]! <= most ? 1 : 0; if (is !== kept[i]) { kept[i] = is; isOther = true; } }
+    return isOther;
   }
 }
 
-/** The points a first curve lies nearest to; a nick does not pull at it. */
-function nearest(points: readonly Point[], off: (x: number, y: number) => number, near: number): Point[] {
-  const offs = points.map(([x, y]) => Math.abs(off(x, y))), most = Math.max(near, offs.slice().sort((a, b) => a - b)[Math.floor(offs.length * ON_CURVE)]!);
-  return points.filter((_, i) => offs[i]! <= most);
+/** The number that would stand at `rank` if the first `many` were in order; moves them about. */
+function ranked(row: Float64Array, many: number, rank: number): number {
+  let low = 0, high = many - 1;
+  while (low < high) {
+    // The middle one of three: a rim comes in long runs that rise or fall.
+    const a = row[low]!, b = row[(low + high) >> 1]!, c = row[high]!, pivot = Math.max(Math.min(a, b), Math.min(Math.max(a, b), c));
+    let i = low, j = high;
+    while (i <= j) {
+      while (row[i]! < pivot) i += 1;
+      while (row[j]! > pivot) j -= 1;
+      if (i <= j) { const kept = row[i]!; row[i] = row[j]!; row[j] = kept; i += 1; j -= 1; }
+    }
+    if (rank <= j) high = j; else if (rank >= i) low = i; else break;
+  }
+  return row[rank]!;
 }
 
-function ellipseOf(points: readonly Point[], near: number): Curve | null {
-  const mx = points.reduce((sum, [x]) => sum + x, 0) / points.length, my = points.reduce((sum, [, y]) => sum + y, 0) / points.length, size = Math.max(...points.map(([x, y]) => Math.hypot(x - mx, y - my)));
+const squared = (a: number, b: number): number => a * a + b * b;
+
+function lineOf({ from, many, xs, ys }: Stretch, near: number, fits: Fits): Curve | null {
+  const { kept, offs } = fits;
+  kept.fill(1, 0, many);
+  for (let round = 0, isOther = true; ; round += 1) {
+    let mx = 0, my = 0, count = 0, xx = 0, xy = 0, yy = 0;
+    for (let i = 0; i < many; i += 1) if (kept[i]) { mx += xs[from + i]!; my += ys[from + i]!; count += 1; }
+    mx /= count; my /= count;
+    for (let i = 0; i < many; i += 1) if (kept[i]) { const x = xs[from + i]! - mx, y = ys[from + i]! - my; xx += x * x; xy += x * y; yy += y * y; }
+    const along = Math.atan2(2 * xy, xx - yy) / 2, x0 = xs[from]!, y0 = ys[from]!, x1 = xs[from + many - 1]!, y1 = ys[from + many - 1]!, turn = Math.sign((x1 - x0) * Math.cos(along) + (y1 - y0) * Math.sin(along)) || 1, nx = Math.sin(along) * turn, ny = -Math.cos(along) * turn;
+    if (round === 6 || !isOther) return { off: (x, y) => (x - mx) * nx + (y - my) * ny, way: () => [nx, ny] };
+    for (let i = 0; i < many; i += 1) offs[i] = Math.abs((xs[from + i]! - mx) * nx + (ys[from + i]! - my) * ny);
+    isOther = fits.keepNearest(many, near);
+  }
+}
+
+function ellipseOf({ from, many, xs, ys }: Stretch, near: number, fits: Fits): Curve | null {
+  const { kept, offs } = fits;
+  let mx = 0, my = 0, size = -Infinity, farthest = 0, turned = 0;
+  for (let i = 0; i < many; i += 1) { mx += xs[from + i]!; my += ys[from + i]!; }
+  mx /= many; my /= many;
+  // `Math.hypot` is slow, so it is asked only where its last digits count.
+  for (let i = 0; i < many; i += 1) farthest = Math.max(farthest, squared(xs[from + i]! - mx, ys[from + i]! - my));
+  for (let i = 0; i < many; i += 1) if (squared(xs[from + i]! - mx, ys[from + i]! - my) >= farthest * (1 - DIGITS)) size = Math.max(size, Math.hypot(xs[from + i]! - mx, ys[from + i]! - my));
   // Which side is out: rings are walked with the inside on the right hand.
-  let turned = 0;
-  points.forEach(([x, y], i) => { if (i) { const [a, b] = points[i - 1]!; turned += (a - mx) * (y - my) - (x - mx) * (b - my); } });
-  let kept = points;
-  for (let round = 0; ; round += 1) {
-    const fit = conic(kept.map(([x, y]) => [(x - mx) / size, (y - my) / size] as const));
+  for (let i = 1; i < many; i += 1) turned += (xs[from + i - 1]! - mx) * (ys[from + i]! - my) - (xs[from + i]! - mx) * (ys[from + i - 1]! - my);
+  kept.fill(1, 0, many);
+  for (let round = 0, isOther = true; ; round += 1) {
+    const fit = conic(xs, ys, from, many, kept, mx, my, size);
     if (!fit) return null;
     const [a, b, c, d, e] = fit, det = 4 * a * c - b * b, cx = (b * e - 2 * c * d) / det, cy = (b * d - 2 * a * e) / det;
     if (!(det > 1e-4) || Math.hypot(cx, cy) > 8) return null;
     const middle = Math.sign(a * cx * cx + b * cx * cy + c * cy * cy + d * cx + e * cy - 1) || -1;
     const slope = (x: number, y: number): readonly [number, number, number, number] => { const u = (x - mx) / size, v = (y - my) / size, gx = (2 * a * u + b * v + d) * -middle, gy = (b * u + 2 * c * v + e) * -middle; return [(a * u * u + b * u * v + c * v * v + d * u + e * v - 1) * -middle, gx, gy, Math.hypot(gx, gy) || 1e-9]; };
     const inside = turned >= 0 ? 1 : -1, off = (x: number, y: number): number => { const [value, , , long] = slope(x, y); return value / long * size * inside; };
-    if (round === 6) return { off, way: (x, y) => { const [, gx, gy, long] = slope(x, y); return [gx / long * inside, gy / long * inside]; } };
-    kept = nearest(points, off, near);
+    if (round === 6 || !isOther) return { off, way: (x, y) => { const [, gx, gy, long] = slope(x, y); return [gx / long * inside, gy / long * inside]; } };
+    for (let i = 0; i < many; i += 1) {
+      const x = xs[from + i]!, y = ys[from + i]!, u = (x - mx) / size, v = (y - my) / size, long = squared(2 * a * u + b * v + d, b * u + 2 * c * v + e);
+      offs[i] = long > 1e-99 ? Math.abs((a * u * u + b * u * v + c * v * v + d * u + e * v - 1) / Math.sqrt(long) * size) : Math.abs(off(x, y));
+    }
+    isOther = fits.keepNearest(many, near, () => { for (let i = 0; i < many; i += 1) offs[i] = Math.abs(off(xs[from + i]!, ys[from + i]!)); });
   }
 }
 
 /** a x² + b x y + c y² + d x + e y = 1 by least squares. */
-function conic(points: readonly Point[]): readonly [number, number, number, number, number] | null {
-  // Moved aside, so that the curve never runs through the zero point, where no such equation holds.
-  const rows = Array.from({ length: 5 }, () => new Float64Array(6));
-  for (const [x, y] of points) { const row = [x * x, x * y, y * y, x, y, 1]; for (let i = 0; i < 5; i += 1) for (let j = 0; j < 6; j += 1) rows[i]![j]! += row[i]! * row[j]!; }
+function conic(xs: Float64Array, ys: Float64Array, from: number, many: number, kept: Uint8Array, mx: number, my: number, size: number): readonly [number, number, number, number, number] | null {
+  // Moved aside, so that the curve never runs through the zero point, where no such equation holds. Each sum of products once: the rest of the rows are the same ones.
+  let aa = 0, ab = 0, ac = 0, ax = 0, ay = 0, a1 = 0, bb = 0, bc = 0, bx = 0, by = 0, b1 = 0, cc = 0, cx = 0, cy = 0, c1 = 0, x1 = 0, y1 = 0;
+  for (let i = 0; i < many; i += 1) {
+    if (!kept[i]) continue;
+    const x = (xs[from + i]! - mx) / size, y = (ys[from + i]! - my) / size, a = x * x, b = x * y, c = y * y;
+    aa += a * a; ab += a * b; ac += a * c; ax += a * x; ay += a * y; a1 += a; bb += b * b; bc += b * c; bx += b * x; by += b * y; b1 += b; cc += c * c; cx += c * x; cy += c * y; c1 += c; x1 += x; y1 += y;
+  }
+  const rows = [[aa, ab, ac, ax, ay, a1], [ab, bb, bc, bx, by, b1], [ac, bc, cc, cx, cy, c1], [ax, bx, cx, a1, b1, x1], [ay, by, cy, b1, c1, y1]];
   for (let i = 0; i < 5; i += 1) {
     const best = rows.slice(i).reduce((most, row) => (Math.abs(row[i]!) > Math.abs(most[i]!) ? row : most)), at = rows.indexOf(best);
     if (Math.abs(best[i]!) < 1e-9) return null;
@@ -168,25 +243,4 @@ function conic(points: readonly Point[]): readonly [number, number, number, numb
     for (let k = 0; k < 5; k += 1) if (k !== i) { const by = rows[k]![i]! / best[i]!; for (let j = i; j < 6; j += 1) rows[k]![j]! -= by * best[j]!; }
   }
   return rows.map((row, i) => row[5]! / row[i]!) as unknown as readonly [number, number, number, number, number];
-}
-
-/** Each outline of the cover, the inside on the right hand, evened by a few points. */
-function ringsOf(cover: Uint8Array, { height, width }: Size): Point[][] {
-  const inside = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < width && y < height && cover[y * width + x]! >= 128, seen = new Uint8Array(cover.length), out: Point[][] = [];
-  for (let p = 0; p < cover.length; p += 1) {
-    const sx = p % width, sy = (p - sx) / width;
-    if (cover[p]! < 128 || seen[p] || inside(sx, sy - 1)) continue;
-    const xs: number[] = [], ys: number[] = [];
-    let x = sx, y = sy, d = 0;
-    do {
-      if (d === 0) seen[y * width + x] = 1;
-      xs.push(x); ys.push(y);
-      x += d === 0 ? 1 : d === 2 ? -1 : 0; y += d === 1 ? 1 : d === 3 ? -1 : 0;
-      const [left, right] = d === 0 ? [inside(x, y - 1), inside(x, y)] : d === 1 ? [inside(x, y), inside(x - 1, y)] : d === 2 ? [inside(x - 1, y), inside(x - 1, y - 1)] : [inside(x - 1, y - 1), inside(x, y - 1)];
-      if (!right) d = (d + 1) % 4; else if (left) d = (d + 3) % 4;
-    } while (x !== sx || y !== sy || d !== 0);
-    const n = xs.length, mean = (of: readonly number[], i: number): number => { let sum = 0; for (let k = -2; k <= 2; k += 1) sum += of[(i + k + n) % n]!; return sum / 5; };
-    if (n >= SHORTEST * APART) out.push(Array.from({ length: Math.floor(n / APART) }, (_, i) => [mean(xs, i * APART), mean(ys, i * APART)] as const));
-  }
-  return out;
 }

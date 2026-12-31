@@ -57,6 +57,8 @@ export interface Finished {
   readonly given: Pixels | null;
   /** What our program read of the file, which a picture does not show or shows wrongly. */
   readonly known: string;
+  /** What else was made for the same wish, in words (askRoad/finishedIn.ts). */
+  readonly besides?: string;
   /** It is a given photo that was turned or mirrored (turned.ts), in words. */
   readonly turned?: string;
   /** It is cropped from the only photo, and `before` is that part as it was given. */
@@ -68,7 +70,7 @@ export interface Finished {
 }
 /** What is wrong at an edge, by the tool that can mend it. */
 export type FaultKind = 'rim' | 'torn' | 'rest' | 'color' | 'shadow';
-export interface Doubt { readonly place: Place | null; /** Only of a fault at an edge, that a tool may mend there (mended.ts). */ readonly kind?: FaultKind; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true; /** For whoever writes the program, and not for the person: how it is mended. */ readonly hint?: string }
+export interface Doubt { readonly place: Place | null; /** Only of a fault at an edge, that a tool may mend there (mended.ts). */ readonly kind?: FaultKind; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true; /** Of cut-outs on a plain ground: the person can live with it, so it is told, and begins nothing anew (cutsOnly.ts). */ readonly isSlight?: true; /** For whoever writes the program, and not for the person: how it is mended. */ readonly hint?: string }
 export interface Looked { readonly name: string; /** Null when nobody looked: the one asked gave no clear answer. */ readonly doubts: readonly Doubt[] | null; readonly close: Close }
 type Question = Omit<ModelAsk, 'model'>;
 
@@ -136,17 +138,22 @@ function pairsOf(wish: string, places: readonly Place[], { ground, isPair }: Clo
   };
 }
 
-/** Close pictures in one question: among more nobody finds the bad one. */
+/** Close pictures in one question: among more nobody finds the bad one. Fewer answer sooner, side by side: six took ten seconds. */
 const AT_ONCE = 6;
+export const SOONER = 3;
 
 /** `ask` answers null when there was no answer: that question may have been paid, and is not asked again. An answer that cannot be read is. */
-export async function lookAt(wish: string, finished: Finished, ask: (question: Question) => Promise<string | null>): Promise<Looked> {
-  const close = closePlaces(finished.before, finished.now, finished.laid), parts = Array.from({ length: Math.ceil(close.places.length / AT_ONCE) }, (_, n) => close.places.slice(n * AT_ONCE, (n + 1) * AT_ONCE));
-  const all = await Promise.all([walkOver(wish, finished), ...parts.map((places) => pairsOf(wish, places, close))].map(async ({ question, read }) => {
+export async function lookAt(wish: string, finished: Finished, ask: (question: Question) => Promise<string | null>, atOnce = AT_ONCE): Promise<Looked> {
+  const asked = async ({ question, read }: ReturnType<typeof walkOver>): Promise<Doubt[] | null> => {
     const first = await ask(question), said = first === null ? null : read(first);
     if (first === null || said) return said;
     const second = await ask({ ...question, words: `${question.words}\n\nAnswer with the one JSON object and nothing else.` });
     return second === null ? null : read(second);
-  })), found = all.flatMap((one) => one ?? []);
+  };
+  // The picture as a whole takes longest to answer, and nothing has to be measured for it: it is asked about first.
+  const whole = asked(walkOver(wish, finished));
+  whole.catch(() => undefined);
+  const close = closePlaces(finished.before, finished.now, finished.laid), parts = Array.from({ length: Math.ceil(close.places.length / atOnce) }, (_, n) => close.places.slice(n * atOnce, (n + 1) * atOnce));
+  const all = await Promise.all([whole, ...parts.map((places) => asked(pairsOf(wish, places, close)))]), found = all.flatMap((one) => one ?? []);
   return { name: finished.name, doubts: found.length || !all.includes(null) ? found : null, close };
 }

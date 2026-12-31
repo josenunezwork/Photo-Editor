@@ -30,6 +30,26 @@ export function lookAt({ data, width }: Photo, on: Uint8Array, by: number, w: nu
   return { w, h, lab: soft, inside };
 }
 
+/** The same colors as `lookAt` gives cell by cell of one pixel each, but only where somebody asks: `at` makes sure of a place, and its three numbers stand at three times that. */
+export function colorsAt({ data, width }: Photo): { readonly lab: Float32Array; readonly at: (p: number) => void } {
+  const raw = new Float32Array(data.length / 4 * 3), lab = new Float32Array(raw.length), is = new Uint8Array(data.length / 4);
+  const read = (p: number): void => {
+    if (is[p]! & 1) return;
+    is[p]! |= 1;
+    const r = LINEAR[data[p * 4]!]!, g = LINEAR[data[p * 4 + 1]!]!, b = LINEAR[data[p * 4 + 2]!]!, fx = root((0.412453 * r + 0.35758 * g + 0.180423 * b) / 0.950456), fy = root(0.212671 * r + 0.71516 * g + 0.072169 * b), fz = root((0.019334 * r + 0.119193 * g + 0.950227 * b) / 1.088754);
+    raw[p * 3] = 116 * fy - 16; raw[p * 3 + 1] = 500 * (fx - fy); raw[p * 3 + 2] = 200 * (fy - fz);
+  };
+  return { lab, at: (p) => {
+    if (is[p]! & 2) return;
+    is[p]! |= 2;
+    const x = p % width;
+    read(p);
+    if (x === 0 || x === width - 1 || p < width || p >= is.length - width) { for (let o = p * 3; o < p * 3 + 3; o += 1) lab[o] = raw[o]!; return; }
+    read(p - 1); read(p + 1); read(p - width); read(p + width);
+    for (let o = p * 3; o < p * 3 + 3; o += 1) lab[o] = raw[o]! / 2 + (raw[o - 3]! + raw[o + 3]! + raw[o - width * 3]! + raw[o + width * 3]!) / 8;
+  } };
+}
+
 /** Solves for three right sides at once, in place; false when the equations do not hold together. */
 function solve(rows: Float64Array[]): boolean {
   for (let k = 0; k < SIZE; k += 1) {

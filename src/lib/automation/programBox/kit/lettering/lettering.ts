@@ -28,6 +28,19 @@ function slices(outline: Outline): Box[] {
     return xs.length ? [{ left: Math.min(...xs), right: Math.max(...xs), top: from, bottom: to }] : [];
   });
 }
+/** The same for what was cut out: it knows its outline itself. All of it where nothing of it is clear. For a badge, which fits into a corner beside it; whoever points at a thing or measures it asks for all of it. */
+function covered({ data, height, left, top, width }: Picture): Box[] {
+  const tall = Math.max(1, Math.ceil(height / 12)), all = Array.from({ length: Math.ceil(height / tall) }, (_, n) => {
+    const from = n * tall, to = Math.min(height, from + tall);
+    let first = width, last = -1;
+    for (let y = from; y < to; y += 1) {
+      for (let x = 0; x < first; x += 1) if (data[(y * width + x) * 4 + 3]! > 32) first = x;
+      for (let x = width - 1; x > last; x -= 1) if (data[(y * width + x) * 4 + 3]! > 32) last = x;
+    }
+    return last < first ? [] : [{ left: left + first, right: left + last + 1, top: top + from, bottom: top + to }];
+  }).flat();
+  return all.length ? all : [{ left, top, right: left + width, bottom: top + height }];
+}
 function boxesOf(value: unknown): Box[] {
   if (Array.isArray(value)) {
     const list = value as readonly unknown[];
@@ -155,22 +168,28 @@ function patchTones({ out, tones }: Desk, box: Box, color: string | undefined): 
   return [readable(seen, 1, 4) ?? tones.dark, [255, 255, 255]];
 }
 
-export interface Badge extends Free { readonly shape?: 'round' | 'label' }
-export function badge(letters: Letters, photo: Picture, text: string, how: Badge = {}): Picture {
+export interface Badge extends Free { readonly shape?: 'round' | 'label'; /** Small on purpose, and so nearly always the same size: for a whole set. */ readonly small?: boolean }
+/** Of the usual largest size: about a ninth of the photo wide. A larger one had no room on two of eight photos and came out in three sizes. */
+const SMALL_BADGE = 0.5;
+/** One badge for a whole set: its size and its corner as on the others, else smaller there, else as large in another corner. Few photos of a set need more than the first. */
+const SMALL_FIRST = (at?: string): readonly (readonly [least: number, at: string | undefined])[] => [[0.9, at], [0.55, at], [0.9, undefined], [0.55, undefined]];
+const isCut = (one: unknown): one is Picture => typeof one === 'object' && one !== null && 'data' in one;
+export function badge(letters: Letters, photo: Picture, text: string, given: Badge = {}): Picture {
+  const { keep } = given, how: Badge = isCut(keep) ? { ...given, keep: covered(keep) } : Array.isArray(keep) && (keep as readonly unknown[]).some(isCut) ? { ...given, keep: (keep as readonly Kept[]).flatMap((one) => (isCut(one) ? covered(one) : [one])) } : given;
   const called = "write(photo, words, {as: 'badge', keep})", desk = deskOf(letters, photo, how, called), words = wordsOf(text, called), offer = offerRows(words, true), isRound = how.shape ? how.shape === 'round' : offer.length > 0;
   if (how.shape !== undefined && how.shape !== 'round' && how.shape !== 'label') throw new Error(`shape is 'round' or 'label', not ${String(how.shape)}.`);
   const plain = (lines: readonly string[]): Row[] => lines.map((one) => ({ cells: [{ text: one, size: 1, weight: 600 }] }));
   // In a circle the corners of the words count, in a label their sides.
   const blocks = (isRound ? offer.length ? [offer] : breaksOf(words).map(plain) : [plain([words])]).map((rows) => desk.type.block(rows, 'center'));
   if (isRound) {
-    const radius = (block: Block): number => Math.hypot(block.width * 0.92, block.height) / 2 * 1.32, [block] = blocks.sort((one, other) => radius(one) - radius(other)), r = radius(block!), most = desk.size * 0.105;
-    const box: Block = { ...block!, width: 2, height: 2 }, found = find(desk, called, { blocks: [box], most, least: most * 0.55, at: how.at, isCorner: true, calm: 0.4 }), unit = found.unit / r, cx = (found.left + found.right) / 2, cy = (found.top + found.bottom) / 2;
+    const radius = (block: Block): number => Math.hypot(block.width * 0.92, block.height) / 2 * 1.32, [block] = blocks.sort((one, other) => radius(one) - radius(other)), r = radius(block!), most = desk.size * 0.105 * (how.small ? SMALL_BADGE : 1);
+    const box: Block = { ...block!, width: 2, height: 2 }, inCorner = (least: number, at = how.at): Wanted => ({ blocks: [box], most, least: most * least, at, isCorner: true, calm: 0.4 }), found = (how.small ? SMALL_FIRST(how.at) : []).reduce<Found | null>((one, [least, at]) => one ?? findPlace(desk.out, desk.calm, desk.keep, { ...inCorner(least), at }), null) ?? find(desk, called, inCorner(0.55)), unit = found.unit / r, cx = (found.left + found.right) / 2, cy = (found.top + found.bottom) / 2;
     const [ground, ink] = patchTones(desk, found, how.color);
     shape(desk.out, found, ground, disc(cx, cy, found.unit));
     setBlock(desk, { block: block!, unit }, cx - block!.width * unit / 2, cy - block!.height * unit / 2, ink);
     return done(desk, [found]);
   }
-  const pad = [0.95, 0.72] as const, found = find(desk, called, { blocks, most: desk.size * 0.05, least: desk.size * 0.026, at: how.at, isCorner: true, calm: 0.4, pad }), [ground, ink] = patchTones(desk, found, how.color);
+  const pad = [0.95, 0.72] as const, found = find(desk, called, { blocks, most: desk.size * 0.05 * (how.small ? SMALL_BADGE : 1), least: desk.size * 0.026, at: how.at, isCorner: true, calm: 0.4, pad }), [ground, ink] = patchTones(desk, found, how.color);
   shape(desk.out, found, ground, rounded(found, (found.bottom - found.top) / 2));
   setBlock(desk, found, found.left + pad[0] * found.unit, found.top + pad[1] * found.unit, ink);
   return done(desk, [found]);

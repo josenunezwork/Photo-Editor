@@ -65,11 +65,13 @@ function misfit(data: Uint8Array, at: number, { inverse, mean, norm }: Colors): 
 /** Least cut of the grid (Dinic): 1 for the points left on the side of the thing. `pull` is above 0 toward the thing. Both arrays are used up. */
 function cut(width: number, height: number, pull: Float64Array, arcs: Float64Array): Uint8Array {
   const n = width * height, level = new Int32Array(n), next = new Uint8Array(n), queue = new Int32Array(n), path = new Int32Array(n), via = new Uint8Array(n);
-  const step = DX.map((dx, d) => dx + DY[d]! * width);
+  const step = DX.map((dx, d) => dx + DY[d]! * width), pulled: number[] = [];
+  // Every other point only passes on.
+  for (let at = 0; at < n; at += 1) if (pull[at]! > 1e-9) pulled.push(at);
   for (;;) {
     level.fill(-1);
     let head = 0, tail = 0, reaches = false;
-    for (let at = 0; at < n; at += 1) if (pull[at]! > 1e-9) { level[at] = 0; queue[tail++] = at; }
+    for (const at of pulled) if (pull[at]! > 1e-9) { level[at] = 0; queue[tail++] = at; }
     while (head < tail) {
       const at = queue[head++]!;
       if (pull[at]! < -1e-9) { reaches = true; continue; }
@@ -77,7 +79,7 @@ function cut(width: number, height: number, pull: Float64Array, arcs: Float64Arr
     }
     if (!reaches) return Uint8Array.from(level, (value) => (value >= 0 ? 1 : 0));
     next.fill(0);
-    for (let from = 0; from < n; from += 1) {
+    for (const from of pulled) {
       while (level[from] === 0 && pull[from]! > 1e-9) {
         let at = from, depth = 0;
         while (pull[at]! >= -1e-9) {

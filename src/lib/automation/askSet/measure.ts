@@ -1,8 +1,11 @@
 /** Code measures what makes a set: where the product lies and how large, the ground, the shadow, the color of the light. The same for a given photo and for a finished one, so that before and after can be compared. */
+import { luma, tintOf } from '@/lib/automation/programBox/kit/evenLight';
 import { boxOf, scaled } from '@/lib/automation/askChain/picture';
 import { stepsTo } from '@/lib/automation/askChain/stepsTo';
 
 import type { Pixels, Rgb, SetFacts, Size } from './types';
+
+export { luma, tintOf };
 
 /** Measured this large: enough for all of it, and quick. */
 const EDGE = 480;
@@ -12,13 +15,7 @@ const BESIDE = 3;
 const SAME = 9;
 /** A shadow keeps the tint of its ground; what differs more in it is something else. */
 const TINT = 0.06;
-export const luma = ([r, g, b]: Rgb): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 const middleOf = (all: number[]): number => all.sort((a, b) => a - b)[all.length >> 1] ?? 0;
-
-export function tintOf([r, g, b]: Rgb): { readonly warm: number; readonly green: number } {
-  const top = Math.max(r, g, b, 64);
-  return { warm: (r - b) / top, green: (g - (r + b) / 2) / top };
-}
 
 /** The usual color: the fullest of the coarse steps of light among what is given, and the middle of what lies near it. A shadow or a wall beside it does not pull it. */
 function usual(all: readonly Rgb[]): Rgb {

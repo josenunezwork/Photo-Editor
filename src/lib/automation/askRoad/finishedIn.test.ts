@@ -60,5 +60,6 @@ it('measures that a soft shadow lies at the foot of a thing, and says none of on
 it('holds a photo of a set against its own size and not against a larger one beside it, and says that it is one of several', () => {
   const of = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(4) }), large = of(4000, 5000), small = of(1600, 2000);
   expect([tooSmall(small, [large, small], 'A warmer light on all'), tooSmall(small, [large], 'A warmer light') === null]).toEqual([null, false]);
-  expect([oneOfMany(1), oneOfMany(4).includes('one of 4')]).toEqual(['', true]);
+  const made = ['wide.jpg', 'best.jpg'].map((name, n) => ({ name, now: n ? small : large }));
+  expect([oneOfMany(made.slice(1), 'best.jpg', 1), oneOfMany(made, 'best.jpg', 2).includes('one of 2'), oneOfMany(made, 'best.jpg', 1)]).toEqual(['', true, expect.stringMatching(/this is “best\.jpg”.*“wide\.jpg”, 4000 × 5000.*not missing here/u)]);
 });

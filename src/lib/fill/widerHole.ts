@@ -38,12 +38,14 @@ function joined({ width, height }: Size, state: Uint8Array, view: HoleView, cell
 
 /** Makes the known pixels under `cells` (`across` to a row, over `view`) a part of the hole: changes `state`. Between the middles of the cells, so that the outline is no staircase. */
 export function takeCells({ width, height }: Size, state: Uint8Array, view: HoleView, cells: Uint8Array, across: number): void {
-  const down = cells.length / across, wide = joined({ width, height }, state, view, cells, across), cell = (x: number, y: number): number => wide[Math.min(down - 1, Math.max(0, y)) * across + Math.min(across - 1, Math.max(0, x))]!;
+  const down = cells.length / across, wide = joined({ width, height }, state, view, cells, across);
   for (let y = Math.max(0, Math.floor(view.y)); y < Math.min(height, view.y + view.h); y += 1) {
-    const v = ((y + 0.5 - view.y) * down) / view.h - 0.5, j = Math.floor(v), t = v - j;
+    const v = ((y + 0.5 - view.y) * down) / view.h - 0.5, j = Math.floor(v), t = v - j, over = Math.min(down - 1, Math.max(0, j)) * across, under = Math.min(down - 1, Math.max(0, j + 1)) * across;
     for (let x = Math.max(0, Math.floor(view.x)); x < Math.min(width, view.x + view.w); x += 1) {
-      const u = ((x + 0.5 - view.x) * across) / view.w - 0.5, i = Math.floor(u), s = u - i, p = y * width + x;
-      if (state[p] === FILL_KNOWN && (cell(i, j) * (1 - s) + cell(i + 1, j) * s) * (1 - t) + (cell(i, j + 1) * (1 - s) + cell(i + 1, j + 1) * s) * t >= 0.5) state[p] = FILL_HOLE;
+      const u = ((x + 0.5 - view.x) * across) / view.w - 0.5, i = Math.floor(u), i0 = Math.min(across - 1, Math.max(0, i)), i1 = Math.min(across - 1, Math.max(0, i + 1)), a = wide[over + i0]!, b = wide[over + i1]!, c = wide[under + i0]!, d = wide[under + i1]!;
+      if (a + b + c + d === 0) continue;
+      const s = u - i, p = y * width + x;
+      if (state[p] === FILL_KNOWN && (a * (1 - s) + b * s) * (1 - t) + (c * (1 - s) + d * s) * t >= 0.5) state[p] = FILL_HOLE;
     }
   }
 }
@@ -55,16 +57,19 @@ function shadeOf(image: TextureFillImage, state: Uint8Array, foot?: number): Sha
   if (!box || long < LEAST_LONG) return null;
   const f = Math.max(1, long / CELLS), x0 = Math.max(0, box.x0 - AROUND * long), y0 = Math.max(0, box.y0 - AROUND * long);
   const w = Math.floor((Math.min(width, box.x1 + AROUND * long) - x0) / f), h = Math.floor((Math.min(height, box.y1 + AROUND * long) - y0) / f), n = Math.min(4, Math.ceil(f));
-  const rgba = new Float32Array(w * h * 4), hole = new Uint8Array(w * h), closed = new Uint8Array(w * h);
-  for (let y = 0, q = 0; y < h; y += 1) for (let x = 0; x < w; x += 1, q += 1) {
-    let r = 0, g = 0, b = 0, inside = 0, other = 0;
-    for (let v = 0; v < n; v += 1) for (let u = 0, row = Math.floor(y0 + (y + (v + 0.5) / n) * f) * width; u < n; u += 1) {
-      const p = row + Math.floor(x0 + (x + (u + 0.5) / n) * f);
-      r += data[p * 4]!; g += data[p * 4 + 1]!; b += data[p * 4 + 2]!;
-      if (state[p] === FILL_HOLE) inside += 1; else if (state[p] !== FILL_KNOWN) other += 1;
+  const rgba = new Float32Array(w * h * 4), hole = new Uint8Array(w * h), closed = new Uint8Array(w * h), all = n ** 2, columns = Int32Array.from({ length: w * n }, (_, k) => Math.floor(x0 + (Math.floor(k / n) + (k % n + 0.5) / n) * f));
+  for (let y = 0; y < h; y += 1) {
+    const rows = Array.from({ length: n }, (_, v) => Math.floor(y0 + (y + (v + 0.5) / n) * f) * width);
+    for (let x = 0, q = y * w; x < w; x += 1, q += 1) {
+      let r = 0, g = 0, b = 0, inside = 0, other = 0;
+      for (let v = 0; v < n; v += 1) for (let u = 0; u < n; u += 1) {
+        const p = rows[v]! + columns[x * n + u]!, role = state[p];
+        r += data[p * 4]!; g += data[p * 4 + 1]!; b += data[p * 4 + 2]!;
+        if (role === FILL_HOLE) inside += 1; else if (role !== FILL_KNOWN) other += 1;
+      }
+      rgba[q * 4] = r / all; rgba[q * 4 + 1] = g / all; rgba[q * 4 + 2] = b / all;
+      hole[q] = Number(2 * inside >= all); closed[q] = Number(other > 0);
     }
-    rgba[q * 4] = r / n ** 2; rgba[q * 4 + 1] = g / n ** 2; rgba[q * 4 + 2] = b / n ** 2;
-    hole[q] = Number(2 * inside >= n ** 2); closed[q] = Number(other > 0);
   }
   const missing = new Float32Array(w * h * 3), cells = shadowBeside(rgba, w, h, hole, closed, foot, missing);
   return cells && { view: { x: x0, y: y0, w: w * f, h: h * f }, across: w, cells, missing };
@@ -83,12 +88,13 @@ const SCREEN = 2.2;
 export function lightShadow({ data, height, width }: TextureFillImage, state: Uint8Array, foot?: number): boolean {
   const shade = shadeOf({ data, height, width }, state, foot);
   if (!shade) return false;
-  const { across, missing, view } = shade, down = missing.length / 3 / across, at = (i: number, j: number, c: number): number => missing[(Math.min(down - 1, Math.max(0, j)) * across + Math.min(across - 1, Math.max(0, i))) * 3 + c]!;
+  const { across, missing, view } = shade, down = missing.length / 3 / across, isDark = Uint8Array.from({ length: down * across }, (_, q) => Number(missing[q * 3]! > 0 || missing[q * 3 + 1]! > 0 || missing[q * 3 + 2]! > 0));
   for (let y = Math.max(0, Math.floor(view.y)); y < Math.min(height, view.y + view.h); y += 1) {
-    const v = ((y + 0.5 - view.y) * down) / view.h - 0.5, j = Math.floor(v), t = v - j;
+    const v = ((y + 0.5 - view.y) * down) / view.h - 0.5, j = Math.floor(v), t = v - j, over = Math.min(down - 1, Math.max(0, j)) * across, under = Math.min(down - 1, Math.max(0, j + 1)) * across;
     for (let x = Math.max(0, Math.floor(view.x)); x < Math.min(width, view.x + view.w); x += 1) {
-      const u = ((x + 0.5 - view.x) * across) / view.w - 0.5, i = Math.floor(u), s = u - i, p = y * width + x;
-      if (state[p] === FILL_KNOWN) for (let c = 0; c < 3; c += 1) { const by = (at(i, j, c) * (1 - s) + at(i + 1, j, c) * s) * (1 - t) + (at(i, j + 1, c) * (1 - s) + at(i + 1, j + 1, c) * s) * t; if (by > 0) data[p * 4 + c] = Math.min(255, Math.round(data[p * 4 + c]! * Math.exp(by / SCREEN))); }
+      const u = ((x + 0.5 - view.x) * across) / view.w - 0.5, i = Math.floor(u), i0 = Math.min(across - 1, Math.max(0, i)), i1 = Math.min(across - 1, Math.max(0, i + 1)), s = u - i, p = y * width + x;
+      if (!(isDark[over + i0]! | isDark[over + i1]! | isDark[under + i0]! | isDark[under + i1]!) || state[p] !== FILL_KNOWN) continue;
+      for (let c = 0; c < 3; c += 1) { const by = (missing[(over + i0) * 3 + c]! * (1 - s) + missing[(over + i1) * 3 + c]! * s) * (1 - t) + (missing[(under + i0) * 3 + c]! * (1 - s) + missing[(under + i1) * 3 + c]! * s) * t; if (by > 0) data[p * 4 + c] = Math.min(255, Math.round(data[p * 4 + c]! * Math.exp(by / SCREEN))); }
     }
   }
   return true;
