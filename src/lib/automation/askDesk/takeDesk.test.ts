@@ -201,6 +201,12 @@ describe('the desk', () => {
     const mended = two([made('result-a', 'result-b'), call('finish', { pictures: both, say: 'Done.' }), made('result-a'), call('finish', { pictures: both.slice(0, 1), say: 'Mended.' })], 90);
     expect(namesOf(await takeDesk({ ...mended, isCompared: false, freshEye: looksOf(aRim) })).sort()).toEqual(['a-new.jpg', 'b-new.jpg']);
   });
+  it('gives each result of several photos the name of its photo, also of one whose name holds signs that nothing kept has', async () => {
+    const names = ['shop/mug.jpg', 'IMG (1).jpg'], files = (left: Block[][]) => { const { task: one } = task(left, (_text, desk) => { shot('result-mug', 120, desk); shot('result-IMG -1-', 110, desk); }, { usd: 0.05, ms: 60_000 }); return { ...one, files: names, isCompared: false }; };
+    expect(namesOf(await takeDesk(files([made('x'), call('finish', { pictures: [{ kept: 'result-mug' }, { kept: 'result-IMG -1-' }], say: 'Darker.' })])))).toEqual(namesOf(await takeDesk(files([made('x'), call('finish', { pictures: [{ kept: 'result-mug', as: 'shop/mug.jpg' }, { kept: 'result-IMG -1-', as: 'IMG (1).jpg' }], say: 'Darker.' })]))));
+    const broken = (await takeDesk(files(Array.from({ length: 9 }, () => call('run', { program: 'x' }))))).outcome.results.map((one) => (one as { readonly name: string }).name);
+    expect(broken).toEqual(['shop/mug.png', 'IMG (1).png']);
+  });
   it('never calls a mask or an older try the state that stands', async () => {
     const ends = async (...names: readonly (readonly [string, number, boolean?])[]) => { const { task: one } = task(Array.from({ length: 9 }, () => call('run', { program: 'x' })), (_text, desk) => { for (const [name, level, isMask] of names) shot(name, level, desk, isMask); }, { usd: 0.05, ms: 60_000 }); return (await takeDesk(one)).outcome.results; };
     expect(await ends(['result', 150], ['result-mask', 9, true], ['result-2', 100])).toMatchObject([{ name: 'a.png' }]);

@@ -19,8 +19,8 @@ export const plainName = (name: unknown): string => {
   if (!NAME.test(plain)) throw new Error('keep(name, what) and kept(name) take a short name of letters and numbers first, like "jar".');
   return plain;
 };
-/** A line that names no file is saved as its `result`: that is a name at the desk, and none for the owner. */
-const isFile = (file: string | undefined): file is string => file !== undefined && !/^result[-_ ]?\d*$/iu.test(file.trim());
+/** A line that names no file is saved as its `result`, or as `result-mug` for its photo: that is a name at the desk, and none for the owner. */
+const isFile = (file: string | undefined): file is string => file !== undefined && !/^result(?:[-_ ]?\d*|-.*(?<!\.(?:png|jpe?g|webp|tiff?)))$/iu.test(file.trim());
 const isPicture = (value: unknown): value is Picture => typeof value === 'object' && value !== null && 'data' in value && 'width' in value && 'height' in value;
 /** A mask has one number for each pixel. It goes out as a gray picture, so that it can be looked at. */
 const isMask = (value: unknown): value is Mask => value instanceof Mask || (isPicture(value) && value.data.length === value.width * value.height);

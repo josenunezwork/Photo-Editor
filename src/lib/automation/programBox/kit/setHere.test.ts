@@ -17,9 +17,12 @@ const tableOf = (shots: typeof SHOTS): SetTable & { readonly is: string; readonl
 });
 /** Cuts what is blue in the place that is asked for. */
 const asks = (shots: typeof SHOTS): Start['ask'] => (header) => {
-  const { box: { bottom, left, right, top }, of } = header as unknown as { readonly box: Readonly<Record<'bottom' | 'left' | 'right' | 'top', number>>; readonly of: { readonly file: string } }, { data, width } = shot(shots[of.file] ?? SHOTS['a.jpg']!), wide = right - left, payload = new Uint8ClampedArray(wide * (bottom - top) * 4);
-  for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) { const from = (y * width + x) * 4; if (data[from + 2]! > data[from]! + 60) payload.set(data.subarray(from, from + 4), ((y - top) * wide + x - left) * 4); }
-  return Promise.resolve({ header: { left, top, width: wide, height: bottom - top, foot: bottom, step: 'cut' }, payload }) as never;
+  const { box: { bottom, left, right, top }, of } = header as unknown as { readonly box: Readonly<Record<'bottom' | 'left' | 'right' | 'top', number>>; readonly of: { readonly file: string } }, { data, width } = shot(shots[of.file] ?? SHOTS['a.jpg']!), wide = right - left, payload = new Uint8ClampedArray(wide * (bottom - top) * 4), ink = [right, bottom, left, top] as [number, number, number, number];
+  for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) { const from = (y * width + x) * 4; if (data[from + 2]! > data[from]! + 60) { payload.set(data.subarray(from, from + 4), ((y - top) * wide + x - left) * 4); ink[0] = Math.min(ink[0], x); ink[1] = Math.min(ink[1], y); ink[2] = Math.max(ink[2], x + 1); ink[3] = Math.max(ink[3], y + 1); } }
+  // As the app's own cutter: it hands back the thing without the room that it was asked with.
+  const [l, t, r, b] = ink, trimmed = new Uint8ClampedArray(Math.max(0, r - l) * Math.max(0, b - t) * 4);
+  for (let y = t; y < b; y += 1) trimmed.set(payload.subarray(((y - top) * wide + l - left) * 4, ((y - top) * wide + r - left) * 4), (y - t) * (r - l) * 4);
+  return Promise.resolve({ header: { left: l, top: t, width: r - l, height: b - t, foot: b, step: 'cut' }, payload: trimmed }) as never;
 };
 const start = (shots: typeof SHOTS, more: Record<string, unknown> = {}): Start => ({ front: 4, ask: asks(shots), files: { ...Object.fromEntries(Object.entries(shots).map(([name, one]) => [name, shot(one)])), [TABLE_FILE]: tableOf(shots), ...more } });
 /** Around what is blue in it. */
@@ -149,4 +152,17 @@ it('a thing that is made larger than there is room above its own foot is not cut
   // From edge to edge a pixel of rounding is no thing that is cut off.
   const flat = { 'a.jpg': [204, 163, [4, 72, 193, 105], '#d8d8d4'] } as const;
   expect(boxIn((await made("photos.same({ground: '#ffffff', size: [204, 163], fills: 1, shadow: 0})", [], start(flat)))[0]!).filter((_, n) => n % 2 === 0)).toEqual([0, 204]);
+});
+
+it('cuts a thing out with some room around what was measured, by `same` and by a step alone, and tells the box as it was measured', async () => {
+  const boxes: number[][] = [], known = start(SHOTS), cutter = known.ask!, watched: Start = { ...known, ask: (header, ...more) => { const { bottom, left, right, top } = (header as unknown as { readonly box: Readonly<Record<'bottom' | 'left' | 'right' | 'top', number>> }).box; boxes.push([left, top, right, bottom]); return cutter(header, ...more); } };
+  for (const line of [`photos.same(${TARGET})`, 'photos.same({fills: 0.6})', "photos.each((one) => one.background('#ffffff'))"]) {
+    boxes.length = 0;
+    await made(line, [], watched);
+    expect([line, boxes.length]).toEqual([line, 3]);
+    // 140 by 280, and 6 % of each on its sides; the line rounds to whole pixels.
+    const first = boxes.find(([left]) => left! < 100)!;
+    for (const [n, want] of [91.6, 63.2, 248.4, 376.8].entries()) expect(Math.abs(first[n]! - want), line).toBeLessThanOrEqual(1);
+  }
+  expect((await ran('say(JSON.stringify((await photos.facts).map(({box}) => box)[2]))', [], known)).said()!.say).toBe('[120,260,260,540]');
 });

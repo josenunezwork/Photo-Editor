@@ -8,6 +8,7 @@ import { notMadeYet } from '@/lib/automation/askRoad/fewerThanAsked';
 import { leftOutSaid } from '@/lib/automation/askRoad/wishWritten';
 import { besideOthers, losesGood, olderOf } from '@/lib/automation/askRoad/whatStands';
 import { findName } from '@/lib/automation/programBox/kit/folder';
+import { resultOfPhoto } from '@/lib/automation/programBox/keptNames';
 import { isPicture } from '@/lib/automation/programBox/manyNames';
 import type { Front, ProgramBoxAnswer, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { resultName } from '@/lib/automation/programBox/fileNames';
@@ -95,6 +96,8 @@ const GOOD = 'good';
 const NO_CLOSE = { places: [], isPair: false, ground: null };
 const plainName = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?)$/iu, '');
 const own = (name: string, ending: string): string => `${name.replace(/\.[^.]+$/u, '')}.${ending}`;
+/** Whether something was kept for this photo: `result-mug`, `result_mug`, or as the kit calls it where a file name holds signs that no kept name takes. */
+const isKeptFor = (photo: string, kept: string): boolean => { const of = kept.replace(/^result[-_ ]?/iu, '').toLowerCase(); return of !== '' && (own(photo, '').toLowerCase() === `${of}.` || resultOfPhoto(photo).toLowerCase() === kept.toLowerCase()); };
 
 /** The desk with its four tools, whoever calls them: our own conversation (`takeDesk`), or a command that leads its own (the signed-in `claude`). */
 export interface AtDesk {
@@ -166,20 +169,20 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   const nameFor = (kept: string): string => {
     const before = wayBack.fileOf(kept) ?? desk.savedAs(kept);
     if (before !== undefined) return before;
-    const of = kept.replace(/^result[-_ ]?/iu, '').toLowerCase(), photo = of ? photos.find((one) => own(one, '').toLowerCase() === `${of}.`) ?? (photos.length === 1 && /^\d+$/u.test(of) ? photos[0] : undefined) : photos[0], data = desk.pictures.get(kept)?.pixels.data;
+    const of = kept.replace(/^result[-_ ]?/iu, '').toLowerCase(), photo = of ? photos.find((one) => isKeptFor(one, kept)) ?? (photos.length === 1 && /^\d+$/u.test(of) ? photos[0] : undefined) : photos[0], data = desk.pictures.get(kept)?.pixels.data;
     if (photo === undefined || !data) return kept;
     for (let at = 3; at < data.length; at += 4) if (data[at]! < 255) return own(photo, 'png');
     return photo;
   };
   /** What the model marked as the best so far. After Stop the card itself says that it ended early. */
   const standing = (): DeskEnd | null => {
-    const all = [...desk.pictures].flatMap(([name, { facts }]) => (/^result(?:$|[-_ ]|\d)/iu.test(name) && !facts.isMask && desk.pictures.get(name) !== task.before?.pictures.get(name) ? [name] : [])), isOf = (name: string): boolean => photos.some((one) => own(one, '').toLowerCase() === `${name.replace(/^result[-_ ]?/iu, '').toLowerCase()}.`);
+    const all = [...desk.pictures].flatMap(([name, { facts }]) => (/^result(?:$|[-_ ]|\d)/iu.test(name) && !facts.isMask && desk.pictures.get(name) !== task.before?.pictures.get(name) ? [name] : [])), isOf = (name: string): boolean => photos.some((one) => isKeptFor(one, name));
     // One for each photo; else `result` itself; else what the last program called so: numbers behind it are tries of one picture.
     const each = all.filter(isOf), alone = all.find((name) => name.toLowerCase() === 'result'), tries = all.filter((name) => /\d$/u.test(name)), names = each.length ? each : alone ? [alone] : [...all.filter((name) => !tries.includes(name)), ...tries.slice(-1)];
     // What was saved for the owner is theirs also when the work breaks off, beside a result that has no file yet.
     const saved = desk.saved().filter((name) => desk.pictures.get(name) !== task.before?.pictures.get(name));
     if (!names.length && !saved.length) return null;
-    const pictures = [...saved.map((name) => ({ kept: name, as: desk.savedAs(name)! })), ...names.filter((name) => !saved.includes(name)).map((name) => { const of = name.replace(/^result[-_ ]?/iu, ''); return { kept: name, as: own(photos.find((one) => of !== '' && own(one, '').toLowerCase() === `${of.toLowerCase()}.`) ?? (of || (photos[0] ?? 'picture')), 'png') }; })];
+    const pictures = [...saved.map((name) => ({ kept: name, as: desk.savedAs(name)! })), ...names.filter((name) => !saved.includes(name)).map((name) => { const of = name.replace(/^result[-_ ]?/iu, ''); return { kept: name, as: own(photos.find((one) => isKeptFor(one, name)) ?? (of || (photos[0] ?? 'picture')), 'png') }; })];
     const outcome = outcomeOf(resultsOf(pictures), 'done', '');
     return endOf({ outcome, looks: outcome.results.map(({ name }) => ({ name, doubts: null, close: NO_CLOSE })), told: [], open: 'The work was ended before it was finished, so nobody has checked this state to its end.' }, true, true);
   };
