@@ -104,7 +104,7 @@ export function boxOf(thing: unknown, { left = 0, top = 0 }: Picture): Box {
 
 interface Asked { readonly named: Box | null; readonly margin?: number; readonly size?: { readonly width: number; readonly height: number } }
 /** A thing fills at most and at least so much of the frame; so much ground is left around it unless the photo had less. */
-const PAGE = 8, FILLS_MOST = 0.84, FILLS_LEAST = 0.5, MARGIN = 0.07;
+const PAGE = 8, FILLS_MOST = 0.84, FILLS_LEAST = 0.5, LOST = 0.42, MARGIN = 0.07;
 /** So many cells of something that a side runs through weigh as much as all of what matters. */
 const SHORT_WAY = 0.08, THROUGH = 40, ASKS_FROM = 0.3, ASKS_THROUGH = 0.5, STEPS = 30, PLACES = 24, ENLARGED = 1.6;
 
@@ -121,7 +121,7 @@ export function frameIn(seen: Seen, ratio: number, { margin, named, size }: Aske
   const stays = named ? { left: named.left * scale, top: named.top * scale, right: named.right * scale, bottom: named.bottom * scale } : isEven ? aroundAll([...(seen.box ? [seen.box] : []), ...words]) : isPage ? printed : null;
   const wide = stays ? stays.right - stays.left : 0, high = stays ? stays.bottom - stays.top : 0, filled = stays ? Math.max(wide / W, high / H) : 0, target = margin === undefined ? Math.min(FILLS_MOST, Math.max(FILLS_LEAST, filled)) : 1 - 2 * margin;
   // From the smallest frame that holds what stays to the one that holds all of the photo.
-  const whole = Math.max(W, H * ratio), least = stays ? Math.max(wide, high * ratio) : Math.min(W, H * ratio) * 0.8, wants = size ? size.width * scale / ENLARGED : 0;
+  const whole = Math.max(W, H * ratio), least = stays ? Math.max(wide, high * ratio) : Math.min(W, H * ratio) * 0.8, asked = size ? size.width * scale / ENLARGED : 0, /** So wide that it stays sharp at the size asked for, if the thing does not get lost in it. */ wants = asked && (!stays || Math.max(wide / asked, high * ratio / asked) >= LOST) ? asked : 0;
   let best: { readonly box: Box; readonly cost: number; readonly loses: number; readonly more: number; readonly crops: number; readonly through: number; readonly cutsWords: boolean } | null = null;
   const weigh = (left: number, top: number, w: number): void => {
     const h = w / ratio, box = { left, top, right: left + w, bottom: top + h }, inW = Math.min(W, box.right) - Math.max(0, left), inH = Math.min(H, box.bottom) - Math.max(0, top);
@@ -154,7 +154,7 @@ export function frameIn(seen: Seen, ratio: number, { margin, named, size }: Aske
       const fills = Math.max(wide / w, high / h), offX = ((stays.left + stays.right) / 2 - left) / w - 0.5, offY = ((stays.top + stays.bottom) / 2 - top) / h - 0.5;
       cost += Math.abs(Math.log(fills / target)) * 0.9 + (offX * offX * 6 + offY * offY * 4) + (named ? loses * 0.4 + through * 0.5 : through * 1.5) + more * 0.25 + crops * 0.12;
     } else cost += loses * 2.2 + through * 1.1 + crops * 0.35 + more * 0.3;
-    if (wants && w < wants) cost += (wants / w - 1) * (stays ? 0.8 : 2);
+    if (wants && w < wants) cost += (wants / w - 1) * 2;
     if (!best || cost < best.cost) best = { box, cost, loses, more, crops, through, cutsWords };
   };
   const spots = (long: number, w: number, center: number | null): number[] => { const low = Math.min(0, long - w), high = Math.max(0, long - w), out = [0, long - w, (long - w) / 2]; for (let n = 0; n <= PLACES; n += 1) out.push(low + (high - low) * n / PLACES); if (center !== null) for (const share of [0.5, 0.48, 0.52, 0.46, 0.54, 0.56]) out.push(center - w * share); return out; };

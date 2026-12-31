@@ -4,9 +4,10 @@
  * how much ground it would need. After Suh (2003) and Liu (2010): what is unlike the border of the photo counts, and a good edge runs through calm.
  */
 import { boxOf, frameIn, seenIn, type Frame } from './frameSearch';
-import { carryOn, type Side } from './carry';
+import { carryOn, rimAt, type Side } from './carry';
 import { enlargeWithDetail } from './enlarge';
 import { qualityFor, rememberQuality } from './fileWeight';
+import { Mask } from './maskOf';
 import { blankPicture, checkedPicture, cut, fill, inRange, resize, type Box, type Picture } from './pictures';
 import { told, type Told } from './told';
 
@@ -23,6 +24,16 @@ export function shapeOf(shape: unknown, second?: unknown): { readonly ratio: num
   const [across, down] = NAMED[words] ?? /^(\d+(?:\.\d+)?)\s*[:x×/]\s*(\d+(?:\.\d+)?)$/u.exec(words)?.slice(1).map(Number) ?? [0, 0];
   if (!(across > 0 && down > 0) || across / down > 8 || down / across > 8) throw new Error(`fit takes a shape like '4:5', ${Object.keys(NAMED).map((name) => `'${name}'`).join(', ')}, or a size in pixels: fit(photo, [1600, 1600]). Not ${JSON.stringify(shape) ?? 'nothing'}.`);
   return { ratio: across / down, size: null, name: NAMED[words] ? words : `${across.toString()}x${down.toString()}` };
+}
+
+/** What the file of this format ends on. */
+export const nameOfShape = (shape: Shape): string => shapeOf(shape).name;
+
+/** A mask of the photo as it lies in the fitted one. */
+export function carriedOver(mask: Mask, { came: { by, left, top }, height, width }: Fitted, photo: Picture): Mask {
+  const made = blankPicture(width, height), data = new Uint8Array(width * height), dx = left - (photo.left || 0), dy = top - (photo.top || 0);
+  for (let y = 0; y < height; y += 1) { const from = Math.floor((y + 0.5) / by + dy); if (from >= 0 && from < mask.height) for (let x = 0; x < width; x += 1) { const at = Math.floor((x + 0.5) / by + dx); if (at >= 0 && at < mask.width) data[y * width + x] = mask.data[from * mask.width + at]!; } }
+  return new Mask(made, data);
 }
 
 /** Where the photo went: what lay at x, y in it lies at (x - left) * by, (y - top) * by now. */
@@ -61,7 +72,10 @@ export function fit(given: Picture, shape: Shape, { keep, margin, weight, ...mor
 function built(photo: Picture, frame: Frame, size: { readonly width: number; readonly height: number } | null): Picture {
   const wide = frame.right - frame.left, high = frame.bottom - frame.top, by = size ? Math.min(MOST_ENLARGED, size.width / wide) : 1, isFull = size !== null && size.width / wide <= MOST_ENLARGED;
   const width = isFull ? size.width : Math.max(1, Math.round(wide * by)), height = isFull ? size.height : Math.max(1, Math.round(high * by));
-  const inside: Box = { left: Math.max(0, Math.round(frame.left)), top: Math.max(0, Math.round(frame.top)), right: Math.min(photo.width, Math.round(frame.right)), bottom: Math.min(photo.height, Math.round(frame.bottom)) };
+  const rim = (side: Side, isOut: boolean): number => (isOut && !frame.isLaid && !frame.isClear ? rimAt(photo, side) : 0), inside: Box = {
+    left: Math.max(rim('left', frame.left < -0.5), Math.round(frame.left)), top: Math.max(rim('top', frame.top < -0.5), Math.round(frame.top)),
+    right: Math.min(photo.width - rim('right', frame.right > photo.width + 0.5), Math.round(frame.right)), bottom: Math.min(photo.height - rim('bottom', frame.bottom > photo.height + 0.5), Math.round(frame.bottom)),
+  };
   const isWhole = frame.left >= -0.5 && frame.top >= -0.5 && frame.right <= photo.width + 0.5 && frame.bottom <= photo.height + 0.5, part = cut(photo, inside);
   const to = isWhole ? { width, height } : { width: Math.min(width, Math.max(1, Math.round((inside.right - inside.left) * by))), height: Math.min(height, Math.max(1, Math.round((inside.bottom - inside.top) * by))) };
   const sized = to.width === part.width && to.height === part.height ? part : by > PLAIN_ENLARGED ? enlargeWithDetail(part, to) : resize(part, { ...to, fit: 'stretch' });

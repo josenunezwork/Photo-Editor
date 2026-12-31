@@ -18,9 +18,11 @@ const OTHER = 9, ROUGH_TIMES = 1.1;
 /** A soft shadow or a patch of light changes over a wider stretch, and may go on by so much more. */
 const SOFT_TIMES = 3.2, THREAD = 0.012, THREAD_TIMES = 3;
 /** A line or a fold is told from light by a step of this much. */
-const LINE = 10, FAINT = 3, PLAIN = 20, STRAIGHT = 0.05, SHARP = 14;
+const LINE = 10, FAINT = 3, PLAIN = 20, STRAIGHT = 0.05, SHARP = 14, HARD = 40, /** A cord alone does not matter. */ FEW = 0.05;
 /** Light goes on falling by this share at most, and rises by less, so that nothing turns blank. */
-const DARKER = 0.3, BRIGHTER = 0.02;
+const DARKER = 0.12, BRIGHTER = 0.02;
+/** The rim is no deeper than this share, and so much darker or lighter than what lies behind it. */
+const RIM = 0.015, RIM_STEP = 3;
 /** Pieces of grain, as many pixels wide at most, and how many places they are taken from. */
 const PIECE = 96, PLACES = 72;
 
@@ -48,7 +50,7 @@ interface Edge {
 
 /** `bare`: so many pixels inward nothing stands, where that is known. */
 export function readEdge(photo: Pixels, side: Side, bare: number): Edge {
-  const { along, deep, edge, inward, long } = strideOf(photo, side), { data } = photo, thick = Math.max(1, Math.min(Math.floor(deep / 3 / SLICES), bare >= SLICES * 2 ? Math.floor(bare / SLICES) : Infinity, Math.max(THIN, Math.min(THICK, Math.round(Math.max(photo.width, photo.height) * SLICE)))));
+  const { along, deep, edge, inward, long } = strideOf(photo, side), { data } = photo, thick = Math.max(1, Math.min(Math.floor(deep / 3 / SLICES), bare >= 1 ? Math.max(1, Math.floor(bare / SLICES)) : Infinity, Math.max(THIN, Math.min(THICK, Math.round(Math.max(photo.width, photo.height) * SLICE)))));
   let apart = 0;
   const slices = Array.from({ length: SLICES }, (_, k) => [0, 1, 2].map((c) => {
     const line = new Float32Array(long);
@@ -90,6 +92,14 @@ export function endsAt(photo: Pixels, side: Side, bare: number): Uint8Array {
     const off = smoothed(slices[0]![c]!.map((one, i) => read(slices[k]![c]!, i - lean[i]! * k * thick) * (1 + fall[i]! * k * thick) - one), few), soft = smoothed(off, Math.max(3, Math.round(long / 30)));
     for (let i = 0; i < long; i += 1) worst[i] = Math.max(worst[i]!, Math.abs(off[i]! - soft[i]!) / least, Math.abs(soft[i]!) / least / SOFT_TIMES);
   }
+  // From one hard edge to the next one back: a thing that the photo cuts off, however straight its sides are.
+  const tone = smoothed(slices[0]![0]!.map((one, i) => (one + slices[0]![1]![i]! * 2 + slices[0]![2]![i]!) / 4), few), near = Math.max(2, Math.round(long / 90)), step = (i: number): number => read(tone, i + near) - read(tone, i - near);
+  for (let i = near, last = -1, was = 0; i < long - near; i += 1) {
+    const by = step(i);
+    if (Math.abs(by) < HARD || Math.abs(by) < Math.abs(step(i + 1)) || Math.abs(by) < Math.abs(step(i - 1))) continue;
+    if (last >= 0 && by * was < 0 && i - last > long * THREAD) out.fill(1, last, i + 1);
+    last = i; was = by;
+  }
   for (let from = 0; from < long; from += 1) {
     if (worst[from]! <= 1) continue;
     let to = from, most = 0;
@@ -101,11 +111,22 @@ export function endsAt(photo: Pixels, side: Side, bare: number): Uint8Array {
   return out;
 }
 
+/** So many of the outermost pixels are no ground but the rim of a scan or of an old cut: a darker or lighter line along all of the side. They are left out before the ground goes on. */
+export function rimAt(photo: Pixels, side: Side): number {
+  const { along, deep, edge, inward, long } = strideOf(photo, side), { data } = photo, most = Math.floor(deep * RIM), step = Math.max(1, Math.floor(long / 200));
+  const light = (d: number): number => { const line: number[] = []; for (let i = 0; i < long; i += step) line.push(data[(edge + d * inward + i * along) * 4 + 1]!); return line.sort((a, b) => a - b)[line.length >> 1]!; };
+  const usual = light(most * 2), next = light(most * 3);
+  if (most < 1 || Math.abs(usual - next) > RIM_STEP) return 0;
+  let last = 0;
+  for (let d = 0; d < most; d += 1) if (Math.abs(light(d) - usual) > RIM_STEP) last = d + 1;
+  return last ? Math.min(most, last + 2) : 0;
+}
+
 /** Whether the ground there is one even surface: then it goes on as far as one likes. Folds, lines and patches of light go on a short way only, or they turn into shapes that nobody ever saw. */
 export function isPlain(photo: Pixels, side: Side, bare: number): boolean {
   const { lean, slices } = readEdge(photo, side, bare), { long } = strideOf(photo, side), n = long - 1;
   // Soft shades run on softly, and a sharp line may when it goes straight out, like the one between wall and table.
-  const near = Math.max(2, Math.round(long / 90)), isStraight = lean.every((one, i) => Math.abs(one) < STRAIGHT || i < near || i >= long - near || slices[0]!.every((line) => Math.abs(line[i + near]! - line[i - near]!) < SHARP));
+  const near = Math.max(2, Math.round(long / 90)), leans = lean.filter((one, i) => Math.abs(one) >= STRAIGHT && i >= near && i < long - near && slices[0]!.some((line) => Math.abs(line[i + near]! - line[i - near]!) >= SHARP)).length, isStraight = leans < long * FEW;
   return isStraight || [0, 1, 2].every((c) => {
     // Against the best slope from end to end with one bend in it, as light falls.
     const line = smoothed(slices[0]![c]!, Math.max(2, Math.round(long / 60))), start = line[0]!, end = line[n]!, middle = line[n >> 1]!, bend = middle - (start + end) / 2;
