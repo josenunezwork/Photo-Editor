@@ -75,7 +75,15 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Whether a piece of the thing still stands beside a fill. It asks the object finder, so it is stored when that is.
   'menu-rare-fill-rest': ['src/lib/fill/leftStanding.ts', 'src/ui/canvas/pixelOps/restOfThing.ts'],
   // The shadow that a mark left out. It asks no model, and Ask's steps use it too, so it works without a connection.
-  'menu-rare-fill-shadow': ['src/lib/fill/contentAwareFill.ts', 'src/lib/fill/shadowBeside.ts', 'src/lib/fill/widerHole.ts'],
+  'menu-rare-fill-shadow': [
+    'src/lib/fill/carriedEdges.ts',
+    'src/lib/fill/contentAwareFill.ts',
+    'src/lib/fill/edgeRays.ts',
+    'src/lib/fill/edgeStrips.ts',
+    'src/lib/fill/linesThrough.ts',
+    'src/lib/fill/shadowBeside.ts',
+    'src/lib/fill/widerHole.ts',
+  ],
   // The filters of the Filter menu that rewrite a layer's pixels: their window with its live preview, and the run on the
   // layer with the worker's host, which Ask's denoise starts too. `offline-plan.ts` stores the worker with them.
   'photo-action-preview': [
@@ -789,6 +797,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askLook/turned.ts',
     'src/lib/automation/askLook/weighed.ts',
     'src/lib/automation/askRoad/acrossEdge.ts',
+    'src/lib/automation/askRoad/alongGrain.ts',
     'src/lib/automation/askRoad/aside.ts',
     'src/lib/automation/askRoad/bestLeft.ts',
     'src/lib/automation/askRoad/brokenOff.ts',
@@ -820,6 +829,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askRoad/passes.ts',
     'src/lib/automation/askRoad/road.ts',
     'src/lib/automation/askRoad/shadowThere.ts',
+    'src/lib/automation/askRoad/softGround.ts',
     'src/lib/automation/askRoad/softSeam.ts',
     'src/lib/automation/askRoad/strange.ts',
     'src/lib/automation/askRoad/tracedByHand.ts',

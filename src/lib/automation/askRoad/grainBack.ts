@@ -15,6 +15,8 @@ const SMOOTH = 0.7, GRAIN = 0.006;
 const USUAL = [0.6, 1.7] as const, OPEN = 0.92, LIGHT = 60, SAME = 0.35;
 /** So many squares from the place its ground is read. */
 const BESIDE = 3;
+/** What is usual at a place in the hole is told by so many squares of that ground, the nearest ones. */
+const NEAREST = 16;
 /** So small a smooth spot is left. */
 const LEAST = 3;
 /** Ground to lend from is looked for so many squares from the place first, and farther off only where there is none that near. */
@@ -63,8 +65,13 @@ export function grainBack(image: Pixels, filled: Uint8Array | Uint8ClampedArray,
   // Most fillings have grain enough: that shows right around the place, and nothing else has to be read for it.
   const first = near(BESIDE + 1, fineBy), firstLight = lightIn(first.part);
   muchIn(firstLight, first.part, [first.i0, first.j0, first.i1, first.j1]);
-  const usual = middleOf(much), smooth = Uint8Array.from(inside, (is, q) => Number(is && much[q]! < SMOOTH * usual));
-  if (usual < GRAIN) return;
+  // Where a wall and a rough stone meet each cell takes after the ground nearest to it, or the wall would get the grain of the stone.
+  const usual = new Float32Array(size), smooth = new Uint8Array(size);
+  for (let q = 0; q < size; q += 1) if (inside[q]) {
+    const x = q % wide, y = Math.floor(q / wide), near = beside.map((p) => [(p % wide - x) ** 2 + (Math.floor(p / wide) - y) ** 2, much[p]!] as const).sort((a, b) => a[0] - b[0]).slice(0, NEAREST).map(([, is]) => is).sort((a, b) => a - b);
+    usual[q] = near[near.length >> 1]!;
+    if (usual[q]! >= GRAIN && much[q]! < SMOOTH * usual[q]!) smooth[q] = 1;
+  }
   const { components, labels } = labelComponents(smooth, wide, high), spots: number[][] = components.map(() => []);
   for (let q = 0; q < size; q += 1) if (labels[q]) spots[labels[q]! - 1]!.push(q);
   if (!spots.some((cells) => cells.length >= LEAST)) return;
@@ -80,20 +87,20 @@ export function grainBack(image: Pixels, filled: Uint8Array | Uint8ClampedArray,
       broad[j * wide + i] = most; mean[j * wide + i] = sum;
     }
     const usualBroad = middleOf(broad);
-    for (let j = j0; j < j1; j += 1) for (let i = i0, q = j * wide + i0; i < i1; i += 1, q += 1) if (open[q] && much[q]! > USUAL[0] * usual && much[q]! < USUAL[1] * usual && broad[q]! < USUAL[1] * usualBroad) lends[q] = 1;
+    for (let j = j0; j < j1; j += 1) for (let i = i0, q = j * wide + i0; i < i1; i += 1, q += 1) if (open[q] && broad[q]! < USUAL[1] * usualBroad) lends[q] = 1;
     return { ...seen, far: i0 || j0 || i1 < wide || j1 < high ? cells : Infinity, light, calm, lends };
   };
   let seen = look(FIRST, { ...first, light: firstLight });
   for (const cells of spots) {
     if (cells.length < LEAST) continue;
-    const xs = cells.map((q) => q % wide), ys = cells.map((q) => Math.floor(q / wide)), lightest = cells.map((q) => mean[q]!), minX = xs.reduce((a, b) => Math.min(a, b)), maxX = xs.reduce((a, b) => Math.max(a, b)), minY = ys.reduce((a, b) => Math.min(a, b)), maxY = ys.reduce((a, b) => Math.max(a, b)), misses = cells.length - OPEN * cells.length;
+    const xs = cells.map((q) => q % wide), ys = cells.map((q) => Math.floor(q / wide)), least = cells.map((q) => USUAL[0] * usual[q]!), most = cells.map((q) => USUAL[1] * usual[q]!), lightest = cells.map((q) => mean[q]!), minX = xs.reduce((a, b) => Math.min(a, b)), maxX = xs.reduce((a, b) => Math.max(a, b)), minY = ys.reduce((a, b) => Math.min(a, b)), maxY = ys.reduce((a, b) => Math.max(a, b)), misses = cells.length - OPEN * cells.length;
     let best = { cost: Infinity, dx: 0, dy: 0 };
     const search = ({ far, lends }: typeof seen): void => { for (let dy = 1 - high; dy < high; dy += 1) for (let dx = 1 - wide; dx < wide; dx += 1) {
       // A way that costs more by its length alone is not walked, nor one on which too many of them find no ground.
       const way = Math.sqrt(dx * dx + dy * dy);
       if (way >= best.cost || way > far) continue;
       let good = 0, off = 0, bad = 0;
-      for (let n = 0; n < xs.length && bad <= misses + 1e-6; n += 1) { const x = xs[n]! + dx, y = ys[n]! + dy, at = y * wide + x, apart = x >= 0 && y >= 0 && x < wide && y < high && lends[at] ? Math.abs(mean[at]! - lightest[n]!) : SAME; if (apart < SAME) { good += 1; off += apart; } else bad += 1; }
+      for (let n = 0; n < xs.length && bad <= misses + 1e-6; n += 1) { const x = xs[n]! + dx, y = ys[n]! + dy, at = y * wide + x, apart = x >= 0 && y >= 0 && x < wide && y < high && lends[at] && much[at]! > least[n]! && much[at]! < most[n]! ? Math.abs(mean[at]! - lightest[n]!) : SAME; if (apart < SAME) { good += 1; off += apart; } else bad += 1; }
       if (good < OPEN * cells.length) continue;
       const cost = way + (off / Math.max(1, good)) * LIGHT + (1 - good / cells.length) * 200;
       if (cost < best.cost) best = { cost, dx, dy };
@@ -107,7 +114,7 @@ export function grainBack(image: Pixels, filled: Uint8Array | Uint8ClampedArray,
       if (Math.max(maxX - minX, maxY - minY) > 1) spots.push(cells.filter((_, n) => of[n]! <= middle), cells.filter((_, n) => of[n]! > middle));
       continue;
     }
-    for (const q of cells) { more[q] = 1 - much[q]! / usual; across[q] = best.dx * by; down[q] = best.dy * by; }
+    for (const q of cells) { more[q] = 1 - much[q]! / usual[q]!; across[q] = best.dx * by; down[q] = best.dy * by; }
   }
   const { calm, light, part: [l0, t0, r0] } = seen;
   /** What the square at `i`, `j` lends the pixel at `x`, `y`. */
