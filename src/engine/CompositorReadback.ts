@@ -3,7 +3,7 @@ import type { AsyncReadbackPorts } from './asyncTextureReadback';
 import { checkedRgba16BufferByteLength, checkedRgba8BufferByteLength } from '@/lib/dimensions';
 
 import { Framebuffer } from './gl/framebuffer';
-import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
+import { discardStaleGlErrors, glBatchClean, glCallClean, glErrorsSeen } from './gl/glErrorPolicy';
 import { keepGlState } from './gl/keptGlState';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
@@ -249,6 +249,7 @@ export interface PendingPboRead {
   pbo: WebGLBuffer;
   sync: WebGLSync;
   byteLength: number;
+  errorsBefore: number;
 }
 
 /**
@@ -894,7 +895,7 @@ export class CompositorReadback {
         type: gl.FLOAT, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
       });
     } catch {
-      for (let drained = 0; drained < 8 && gl.getError() !== gl.NO_ERROR; drained += 1) { /* clear the refusal */ }
+      discardStaleGlErrors(gl); // The refusal, counted: it may have been a waiting read's.
       return Framebuffer.create(gl, {
         width, height, internalFormat: gl.RGBA16F, format: gl.RGBA,
         type: gl.HALF_FLOAT, filter: gl.NEAREST, wrap: gl.CLAMP_TO_EDGE,
@@ -981,6 +982,7 @@ export class CompositorReadback {
     const prevPack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
     let pbo: WebGLBuffer | null = null;
     let sync: WebGLSync | null = null;
+    const errorsBefore = glErrorsSeen(gl);
     try {
       pbo = gl.createBuffer();
       if (!pbo) return null;
@@ -994,7 +996,7 @@ export class CompositorReadback {
         return null;
       }
       gl.flush();
-      return { pbo, sync, byteLength };
+      return { pbo, sync, byteLength, errorsBefore };
     } catch {
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
       if (sync) try { gl.deleteSync(sync); } catch { /* Ignore cleanup on lost context. */ }
@@ -1019,7 +1021,7 @@ export class CompositorReadback {
       } finally {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPack);
       }
-      if (gl.isContextLost() || !glBatchClean(gl)) {
+      if (gl.isContextLost() || !glBatchClean(gl) || glErrorsSeen(gl) !== pending.errorsBefore) {
         return null;
       }
       return data;

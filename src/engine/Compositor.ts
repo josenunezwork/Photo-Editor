@@ -3489,7 +3489,6 @@ export class Compositor {
 
   async prepareBoundedDocumentGeometry(): Promise<import('./boundedDocumentGeometry').BoundedDocumentGeometry> {
     const { BoundedDocumentGeometry } = await import('./boundedDocumentGeometry');
-    if (!globalThis.document?.hidden) await whenGpuCaughtUp(this.gl); // What the caller asks the card next is answered at once.
     return this.createBoundedDocumentGeometry((gl, formats, resources) => new BoundedDocumentGeometry(gl, formats, resources));
   }
 
@@ -3728,7 +3727,8 @@ export class Compositor {
     }
     this.resources.dispose(layerId, false, forRedo);
     this.releaseStagingOwnedBy(new Set([layerId]));
-    this.sourceRevisions.delete(layerId);
+    // Never back to 0: the texture may return by Undo, and a box noted for an old number would count again.
+    this.sourceRevisions.set(layerId, this.getSourceRevision(layerId) + 1);
     this.residentCheckpoint?.forget(layerId);
     this.recoveryRegionRuns?.delete(layerId);
     this.ops.invalidateLayer(layerId);
@@ -6422,10 +6422,10 @@ export class Compositor {
   /** Puts a mask read back from storage on its layer again. Rows run top down. */
   reinstallMask(layer: Layer, width: number, height: number, data: Float32Array): void {
     if (layer.type !== 'raster') this.resources.ensureLayerSourceTexture(layer);
-    while (this.gl.getError() !== this.gl.NO_ERROR) { if (this.gl.isContextLost()) break; }
+    discardStaleGlErrors(this.gl);
     this.uploadMaskDataTopDown(layer.id, width, height, data);
     // A failed upload leaves a blank texture, which the next save would take for the mask.
-    if (this.gl.getError() !== this.gl.NO_ERROR) {
+    if (!glBatchClean(this.gl)) {
       this.deleteMaskResource(layer.id);
       throw new Error('The mask could not be put back on the graphics card.');
     }

@@ -15,7 +15,6 @@ import { readPixelsThroughBuffer } from './gl/readPixelsThroughBuffer';
 import { incompleteTargetError } from './gl/textureRefusedError';
 import { BoundedGeometryCheckpoint, compactGeometryTile, geometryCheckpointSpill, packFloat32ToHalfWords } from './boundedGeometryCheckpoint';
 import { rememberedParameter } from './gl/rememberedGlState';
-import { gpuBatchCleanLater } from './gl/waitGpuFence';
 
 export const GEOMETRY_TILE_SIZE = 256;
 export const GEOMETRY_SCRATCH_BYTES = GEOMETRY_TILE_SIZE ** 2 * 16 * 8;
@@ -607,7 +606,6 @@ export class BoundedDocumentGeometry {
         const after = work.afterPlan[index]!;
         let source: Texture | null = null;
         let mask: Texture | null = null;
-        const unchanged = this.witness([before]);
         try {
           for (const isMask of [false, true]) {
             if (!(isMask ? before.mask : before.source)) continue;
@@ -617,6 +615,7 @@ export class BoundedDocumentGeometry {
             // Small layers use the double-precision twin, which History compares byte for byte.
             if (work.operation.kind === 'scale-image' && before.width * before.height <= 1_000_000 && after.width * after.height <= 1_000_000) {
               await step();
+              const unchanged = this.witness([{ ...before, source: !isMask, mask: isMask }]);
               const raw = await captureRawTextureSnapshotAsync(gl, input, isMask ? 'resource-mask' : 'resource-color');
               if (!unchanged()) throw new Error('Geometry source changed.');
               this.resampleSmallComponentCpu(before, after, work.operation, input, output, isMask, raw);
@@ -629,11 +628,9 @@ export class BoundedDocumentGeometry {
               withDrawState(gl, () => {
                 this.drawStripIntoOutput(pass, input, output, before, after, isMask && work.movedMaskCrops?.get(before.layerId) || work.operation, y, height, isMask);
               });
-              // Asked after every strip, before anybody else can meet its error; the page goes on until the card has drawn it.
-              if (!await gpuBatchCleanLater(gl) || gl.isContextLost()) throw new Error('Geometry GPU draw failed.');
+              this.assertDrawsClean();
             }
           }
-          if (!unchanged()) throw new Error('Geometry source changed.');
           if (source) carryTextureBox(work.operation, before, this.texture(before, false), source);
           this.resources.replaceDocumentGeometryLayer(after, source, mask);
           source = null;

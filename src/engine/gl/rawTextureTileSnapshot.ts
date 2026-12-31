@@ -22,7 +22,7 @@ import {
   type RawTextureSnapshotStorage,
 } from './rawTextureSnapshot';
 import type { Texture } from './texture';
-import { glBatchClean, glWorkAccepted } from './glErrorPolicy';
+import { glBatchClean, glErrorsSeen, glWorkAccepted } from './glErrorPolicy';
 import { TextureRefusedError } from './textureRefusedError';
 import { waitGpuFenceAsync } from './waitGpuFence';
 
@@ -887,8 +887,9 @@ export function captureRawTextureTilePair(
 // ── 4. Fenced asynchronous capture ──────────────────────────────────────
 
 /** A read the graphics card had no room for leaves zeros, which would pass for an edit that changed nothing. */
-function throwOnFailedRead(gl: WebGL2RenderingContext): void {
-  if (!gl.isContextLost() && !glBatchClean(gl)) throw new TextureRefusedError('The graphics card did not give these pixels back.');
+/** `seenBefore` is for a read sent earlier: an error somebody else asked for since then may have been its own. */
+function throwOnFailedRead(gl: WebGL2RenderingContext, seenBefore = glErrorsSeen(gl)): void {
+  if (!gl.isContextLost() && (!glBatchClean(gl) || glErrorsSeen(gl) !== seenBefore)) throw new TextureRefusedError('The graphics card did not give these pixels back.');
 }
 
 /** Runs one synchronous tile read; throws when the graphics card did not really give the pixels. */
@@ -991,6 +992,7 @@ export function beginAsyncRawTextureTilePairCapture(
   gl.activeTexture(gl.TEXTURE0);
   const prevTex0 = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
 
+  const errorsBefore = glErrorsSeen(gl);
   let pbo: WebGLBuffer | null = null;
   let sync: WebGLSync | null = null;
   try {
@@ -1064,7 +1066,7 @@ export function beginAsyncRawTextureTilePairCapture(
         const pairBuffer = new ArrayBuffer(packedBytes);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, capturedPbo);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, new Uint32Array(pairBuffer));
-        throwOnFailedRead(gl);
+        throwOnFailedRead(gl, errorsBefore);
         return unpackHalfPackedPairBuffer(pairBuffer, role, rects, placements, packedAtlasW, atlasHeight);
       } finally {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, prevPackBuf);
@@ -1109,6 +1111,7 @@ function beginAsyncRgba8TilePairCapture(
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const previousPack = rememberedParameter(gl, gl.PACK_ALIGNMENT) as number;
   const previousPackBuffer = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+  const errorsBefore = glErrorsSeen(gl);
   let framebuffer: WebGLFramebuffer | null = null;
   let pbo: WebGLBuffer | null = null;
   let sync: WebGLSync | null = null;
@@ -1184,7 +1187,7 @@ function beginAsyncRgba8TilePairCapture(
         const data = new Uint8Array(totalBytes);
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, capturedPbo);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
-        throwOnFailedRead(gl);
+        throwOnFailedRead(gl, errorsBefore);
         return { before: tiles(data, 0), after: tiles(data, half) };
       } finally {
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, previous);
@@ -1393,6 +1396,7 @@ export async function captureRawTextureTileAsync(
     if (buffer) gl.deleteBuffer(buffer);
     throw new Error('Unable to prepare a native photo page read.');
   }
+  const errorsBefore = glErrorsSeen(gl);
   try {
     let storage: RawTextureTileStorage;
     let data: RawTextureTileSnapshot['data'];
@@ -1423,7 +1427,7 @@ export async function captureRawTextureTileAsync(
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
       gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
     } finally { gl.bindBuffer(gl.PIXEL_PACK_BUFFER, packBuffer); }
-    if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error('The native photo page could not be read exactly.');
+    if (gl.isContextLost() || !glBatchClean(gl) || glErrorsSeen(gl) !== errorsBefore) throw new Error('The native photo page could not be read exactly.');
     return { ...rect, glY, role, storage, data };
   } finally {
     if (sync) gl.deleteSync(sync);

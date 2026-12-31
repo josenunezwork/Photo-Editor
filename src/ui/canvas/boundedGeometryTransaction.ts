@@ -29,7 +29,7 @@ import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { OPEN_PROJECTS_FOR_STORAGE, STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { resolveDeviceHistoryMemoryBudgetBytes } from '@/state/history';
-import { useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
+import { flushPendingRasterCommit, useEditorStore, type DocumentCommitWitness } from '@/state/editorStore';
 import { pixelFailureReason } from '@/state/graphicsMemoryNotice';
 import { prepareScaledGeometryTextLayers, textRedrawAbilities } from '@/state/sourceLayerPixels';
 import { scaleDocumentGeometryText } from '@/state/textUniformScale';
@@ -48,6 +48,7 @@ import {
   geometryEditAllocationMessage,
   geometryEditRestoringMessage,
 } from './geometryEditResultCopy';
+import { geometryEditDocumentChangedMessage } from './geometryEditCopy';
 
 /** Only Image Size and Canvas Size can take the advice to choose a smaller size; a turn or a crop needs the room itself. */
 function allocationReason({ kind }: DocumentGeometryPlan['operation'], { width, height }: GeometryTextureAllocationError): string {
@@ -159,9 +160,10 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   // A size this device can make is made: without Detail when Detail alone is too much for it.
   const detailLayers = host.precision === 'float16' && predicted + detailWorkingBytes(detailWanted) <= budget ? detailWanted : [];
   const [adapter] = await Promise.all([host.runtime.prepareBoundedDocumentGeometry(), prepareSavedSelectionMove(host.plan, initial.savedSelections[before.id])]);
-  // A second press while the card caught up: the first one has the photo by now.
+  // A stroke just let go is written now; taking the photo would write it, and the turn would then count as broken.
+  flushPendingRasterCommit();
   if (useEditorStore.getState().document !== before || useEditorStore.getState().history !== initial.history || host.isEditing()
-    || host.currentRuntime() !== host.runtime || useEditorStore.getState().automationDocumentIsolationActive) return;
+    || host.currentRuntime() !== host.runtime) { host.toast(geometryEditDocumentChangedMessage, 'refused'); return; }
   try { adapter.validateTargets([...work.afterPlan, { layerId: 'geometry-composite-probe', source: true, mask: false, width: host.plan.outputSize.w, height: host.plan.outputSize.h }]); }
   catch (error) {
     host.toast(error instanceof GeometryTextureAllocationError ? allocationReason(host.plan.operation, error)
