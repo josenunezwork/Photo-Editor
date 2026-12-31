@@ -7,10 +7,10 @@ import { seeThrough } from './seeThrough';
 import { shadow, type Named } from './setting';
 import { liesInPhoto } from './withoutHaze';
 
-/** `on`: a new shadow, and where it falls; false for none; not given, the one of the photo. `light: 'even'`: the colored light of the old room comes off the thing. `clear`: where in the photo it is glass or clear plastic, so that the new ground shows through. */
+/** `tell` hears `isGood` where the words are no warning. `on`: a new shadow, and where it falls; false for none; not given, the one of the photo. `light: 'even'`: the colored light of the old room comes off the thing. `clear`: where in the photo it is glass or clear plastic, so that the new ground shows through. */
 export interface GroundOptions { readonly on?: 'floor' | 'wall' | false; readonly light?: 'even'; readonly clear?: unknown }
 
-export function newGround(newFile: (size: { width: number; height: number }) => Doc, photo: Picture, things: Named | readonly Named[], color: string, { clear, light, on }: GroundOptions = {}, tell: (words: string) => void = () => undefined): Picture {
+export function newGround(newFile: (size: { width: number; height: number }) => Doc, photo: Picture, things: Named | readonly Named[], color: string, { clear, light, on }: GroundOptions = {}, tell: (words: string, isGood?: boolean) => void = () => undefined): Picture {
   const { height, left = 0, top = 0, width } = checkedPicture(photo), here = { ...photo, left: 0, top: 0 }, all = (Array.isArray(things) ? things as readonly Named[] : [things as Named]).map((one): Named => { const { left: x, top: y } = checkedPicture(one); return { ...one, left: x - left, top: y - top }; });
   const place = '`newGround(photo, thing, color)`: ';
   if (!all.length) throw new Error(`${place}it needs what cutOut gave of that photo.`);
@@ -24,7 +24,7 @@ export function newGround(newFile: (size: { width: number; height: number }) => 
   const standing = all.filter((one) => on === 'wall' || !one.cutOff?.includes('bottom'));
   if (on !== false && standing.length) {
     const own = on !== undefined ? null : standing.length < all.length || !standing.every((one) => liesInPhoto(here, one, 2)) ? { why: 'it does not stand as it stood in the photo' } : ownShadow(here, all);
-    if (own && 'shadow' in own) { doc.add(own.shadow, { name: own.shadow.name }); tell('newGround: the shadow is the photo’s own. {on: \'floor\'} casts a new one in its place, {on: false} leaves it out.'); }
+    if (own && 'shadow' in own) { doc.add(own.shadow, { name: own.shadow.name }); tell('newGround: the shadow is the photo’s own. {on: \'floor\'} casts a new one in its place, {on: false} leaves it out.', true); }
     else { for (const one of standing) { const under = shadow(one, { on: on ?? 'floor' }); doc.add(under, { name: under.name }); } if (own) tell(`newGround: the shadow is a new one, not the photo’s: ${own.why}.`); }
   }
   let opened = 0;
