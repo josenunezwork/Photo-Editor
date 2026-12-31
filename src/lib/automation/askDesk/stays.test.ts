@@ -56,7 +56,7 @@ it('holds only for the picture that went out: another size or one changed place 
 });
 it('says in one short block what was asked, how it was made and what stands, and of many wishes only their words', async () => {
   const stay = leftBy(await after("return found[1].color('#2f8b46');")), words = stoodWords(stay);
-  expect(words).toContain("“Make the blue one green”. That is done, and the photo you see has it. It was made with: `return found[1].color('#2f8b46');`");
+  expect(words).toContain("“Make the blue one green” That is done, and the photo you see has it. It was made with: `return found[1].color('#2f8b46');`");
   expect(words).toContain("write ONLY the new step, `return kept('result').light(-0.2);`");
   expect(words.length).toBeLessThan(900);
   const more = stoodWords({ ...stay, done: [{ words: 'First', program: 'secret()' }, ...stay.done] });

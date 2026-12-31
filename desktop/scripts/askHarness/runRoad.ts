@@ -231,7 +231,7 @@ await Promise.all(list.map(async (id) => {
       seen.set(name, Promise.resolve(stands)); memory.prints.clear();
       const stay = left && stayOf({ before, stands, left, done: [{ words: wish, program }] }), stays = args.afresh || !stay ? null : deskFor(stay, stands, name);
       note(`AND THEN: ${then}`); thenFrom = Date.now();
-      return toDesk('', { wish: then, ...(stay && stays ? { before: stays, stood: stoodWords(stay, stays) } : { stood: `Before this the owner asked for: “${wish}”. That is done, and the photo you see has it.` }) });
+      return toDesk('', { wish: then, ...(stay && stays ? { before: stays, stood: stoodWords(stay, stays) } : { stood: `Before this the owner asked for: “${wish}” That is done, and the photo you see has it.` }) });
     };
     const ended = (one: Awaited<ReturnType<typeof takeDesk>>): typeof one => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }, short = (agree = road.agree, watched = (one: typeof road.cutOut): typeof road.cutOut => one): ReturnType<typeof takeRoad> => takeRoad({ ...road, agree, cutOut: watched(road.cutOut), run: (program, still, kept) => road.run(program, still, files, kept) });
     if (args.once) {

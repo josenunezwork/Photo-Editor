@@ -84,7 +84,7 @@ it('after Keep the next wish goes on from the line that stands, and the card and
   const green = at(100), second = await wish('a bit darker', does("return kept('result').light(-0.5);"));
   expect([last(), fake.steps.length, fake.plain]).toEqual(['finished', 2, 0]);
   expect(second.card).toContain('it also gets what you asked for before, the program that made it, and the photo as it was without it');
-  expect(second.text).toContain(`${BEFORE}: “${FIRST}”. That is done, and the photo you see has it. It was made with: \`${GREEN}\``);
+  expect(second.text).toContain(`${BEFORE}: “${FIRST}” That is done, and the photo you see has it. It was made with: \`${GREEN}\``);
   expect(fake.steps[1]!.words).toContain(`${BEFORE}: “${FIRST}”`);
   expect(await second.run.keep([], () => undefined)).toBeNull();
   // Darker is the green one alone.
