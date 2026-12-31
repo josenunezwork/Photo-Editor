@@ -15,7 +15,7 @@ type Place = Sides | readonly number[];
 
 const EDGES = { 3: 640, 4: 1000, 'recipe 3': 640, 'recipe 4': 1000 } as const;
 /** The longer side of a whole photo as a writer of this front is shown it. */
-export const seenEdge = (front: 3 | 4): number => EDGES[front];
+export const seenEdge = (counted: keyof typeof EDGES): number => EDGES[counted];
 
 /** How many pixels of the photo one of the unit is: never under 1, for a photo under the edge is its own unit, unless a recipe runs. Own pixels need no size. */
 export function unitOf(size: Size, counted: CountedAs): number;
