@@ -24,6 +24,14 @@ describe('things that are found already', () => {
     expect(await last()).toBe(made);
   });
 
+  it('keeps what a color names that is too near the thing\'s own for a border in one pixel: beige cloth on green', async () => {
+    const inCloth = (x: number, y: number): boolean => inBox(x, y) && x > 150, one: Picture = { ...photo(), data: new Uint8ClampedArray(W * H * 4).fill(255) };
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) one.data.set(inCloth(x, y) ? [182, 166, 148] : inBox(x, y) ? [118, 124, 104] : [240, 240, 240], (y * W + x) * 4);
+    const { found } = foundThings({ given: ['sofa.jpg'], keptNames: ['found1'], readPicture: () => Promise.resolve(one), kept: () => Promise.resolve(new Mask(one, box())), print: () => {}, neverOut: () => false } as never), made = await found[1]!.color('#A6492F', { keep: ['#c8b79a'] });
+    expect(at(made, 180, 120)).toEqual([182, 166, 148]);
+    expect(at(made, 120, 120)[0]!).toBeGreaterThan(at(made, 120, 120)[1]! + 40);
+  });
+
   it('takes one away, and the ground goes on where it was', async () => {
     const { found } = kit(), made = await found[1]!.away();
     for (const [x, y] of [[150, 120], [92, 72], [207, 177]] as const) expect(Math.max(...at(made, x, y).map((value, c) => Math.abs(value - [70, 84, 96][c]!)))).toBeLessThan(4);

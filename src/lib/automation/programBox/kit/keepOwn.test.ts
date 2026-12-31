@@ -1,0 +1,37 @@
+import { describe, expect, it } from 'vitest';
+
+import { keepHues, keepOwn } from './keepOwn';
+import type { Box, Picture } from './pictures';
+
+const W = 320, H = 240, GREEN = [118, 124, 104], BEIGE = [182, 166, 148], COFFEE = [70, 42, 26], YELLOW = [222, 178, 60];
+type Color = readonly number[];
+/** One color in light that falls off to the right, with some weave in it. */
+const photo = (colorAt: (x: number, y: number) => Color): Picture => {
+  const data = new Uint8ClampedArray(W * H * 4).fill(255);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) data.set(colorAt(x, y).map((one) => one * (1.1 - (x / W) * 0.35) + ((x * 7 + y * 13) % 5) - 2), (y * W + x) * 4);
+  return { width: W, height: H, data, left: 0, top: 0 };
+};
+const mask = (is: (x: number, y: number) => boolean): Uint8Array => Uint8Array.from({ length: W * H }, (_, p) => (is(p % W, Math.floor(p / W)) ? 255 : 0));
+const inThing = (x: number, y: number): boolean => x >= 20 && x < 300 && y >= 20 && y < 220, box: Box = { left: 20, top: 20, right: 300, bottom: 220 };
+const shareOf = (made: Uint8Array, is: (x: number, y: number) => boolean): number => { let all = 0, held = 0; for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (is(x, y)) { all += 1; held += made[y * W + x]! / 255; } return held / all; };
+
+describe('what stays on a thing in a new color', () => {
+  const inCup = (x: number, y: number): boolean => Math.hypot(x - 160, y - 120) < 50;
+  it('ends where its own color ends, though it was drawn some pixels too wide', () => {
+    const made = keepOwn(photo((x, y) => (inCup(x, y) ? COFFEE : YELLOW)), mask(inThing), mask((x, y) => Math.hypot(x - 160, y - 120) < 57), { left: 103, top: 63, right: 218, bottom: 178 });
+    expect(shareOf(made, (x, y) => Math.hypot(x - 160, y - 120) < 47)).toBeGreaterThan(0.99);
+    expect(shareOf(made, (x, y) => { const off = Math.hypot(x - 160, y - 120); return off > 53 && off < 57; })).toBeLessThan(0.05);
+  });
+  it('stays as it was named where the colors do not tell the two apart', () => {
+    const named = mask(inCup);
+    expect(keepOwn(photo(() => YELLOW), mask(inThing), named, { left: 110, top: 70, right: 211, bottom: 171 })).toEqual(named);
+  });
+  it('is told by its hue alone, in light and in shade, though the color was named only roughly', () => {
+    const inCloth = (x: number, y: number): boolean => x + y > 300 && x < 270, made = keepHues(photo((x, y) => (inCloth(x, y) ? BEIGE : GREEN)), mask(inThing), box, [[200, 183, 154]])!;
+    expect(shareOf(made, (x, y) => inThing(x, y) && x + y > 306 && x < 264)).toBeGreaterThan(0.98);
+    expect(shareOf(made, (x, y) => inThing(x, y) && (x + y < 294 || x > 276))).toBeLessThan(0.02);
+  });
+  it('tells nothing by a hue that is the thing\'s own', () => {
+    expect(keepHues(photo(() => GREEN), mask(inThing), box, [[125, 131, 110]])).toBeNull();
+  });
+});
