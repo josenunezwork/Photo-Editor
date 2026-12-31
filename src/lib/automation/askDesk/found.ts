@@ -192,6 +192,22 @@ function mostly({ data }: Pixels, cover: Uint8Array): string {
   return `#${all.map((one) => (one.sort((a, b) => a - b)[one.length >> 1] ?? 0).toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** Rows and columns from one place looked at to the next, and how much of the rim that had an edge must have it still. */
+const ROWS = 3, STILL = 0.8;
+/** Whether the outline of a thing still lies on edges of the photo after something was done to it: it was not taken away, moved or sized. */
+export function stillStands(cover: Uint8Array, before: Pixels, now: Pixels): boolean {
+  const { height, width } = before, isEdge = ({ data }: Pixels, a: number, b: number): boolean => [0, 1, 2].reduce((sum, c) => sum + Math.abs(data[a * 4 + c]! - data[b * 4 + c]!), 0) > 30;
+  let had = 0, has = 0;
+  for (let y = 2; y < height - 2; y += ROWS) for (let x = 2; x < width - 2; x += 1) {
+    const p = y * width + x;
+    if (cover[p]! < HARD) continue;
+    for (const by of [1, -1, width, -width]) if (cover[p + by]! < HARD) { if (isEdge(before, p - 2 * by, p + 2 * by)) { had += 1; has += Number(isEdge(now, p - 2 * by, p + 2 * by)); } break; }
+  }
+  return has >= had * STILL;
+}
+/** The same things, each called by the color it has in the photo now. */
+export const withColors = (things: readonly FoundThing[], photo: Pixels): readonly FoundThing[] => things.map((one) => ({ ...one, color: mostly(photo, one.cover) }));
+
 /** Each thing in its colors, all else veiled, with its number: one picture for all of them. */
 const TILE = 330, DIM = 0.22, GAP = 6, DARK = 90;
 /** One line for each; `by`: how many of the photo's pixels are one of the picture that places are read off. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { foundThings } from './found';
+import { foundIn, foundThings } from './found';
 import { edgeShare } from './inBox';
 import { Mask } from './maskOf';
 import { photoChains, type ChainCommands } from './photoChain';
@@ -56,6 +56,23 @@ describe('things that are found already', () => {
     expect(found).toHaveLength(2);
   });
 
+  it('gives the right numbers for a box that was typed in pixels of the view, and only for such a one', async () => {
+    const wide = 1600, high = 1200, data = new Uint8ClampedArray(wide * high * 4).fill(255), said: string[] = [], print = (line: string): void => { said.push(line); };
+    for (let y = 0; y < high; y += 1) for (let x = 0; x < wide; x += 1) data.set(x >= 800 && x < 1280 && y >= 640 && y < 1040 ? [230, 226, 214] : [70, 84, 96], (y * wide + x) * 4);
+    const large: Picture = { width: wide, height: high, data, left: 0, top: 0 };
+    // The view shows 1000 of the 1600: the thing lies at 500, 400 there.
+    await expect(foundIn(large, [490, 390, 810, 660], null, print)).rejects.toThrow(/nothing in that box differs[^]*1600 × 1200[^]*at 63 %[^]*\[784, 624, 1296, 1056\][^]*all other places/u);
+    await expect(foundIn(large, [100, 100, 300, 300], null, print)).rejects.toThrow(/a spot on it\.$/u);
+    await foundIn(large, [784, 624, 1296, 1056], null, print);
+    expect(said).toEqual([expect.stringMatching(/^find: [^]*on an edge of the photo\.$/u)]);
+  });
+  it('says so when what it found has the color of the ground: the opening of a ring', async () => {
+    const one = photo(), said: string[] = [], print = (line: string): void => { said.push(line); };
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (Math.hypot(x - 150, y - 125) < 30) one.data.set([70, 84, 96], (y * W + x) * 4);
+    await foundIn(one, [150, 125], null, print);
+    await foundIn(one, [80, 60, 222, 192], null, print);
+    expect(said.map((line) => line.includes('the color of the ground'))).toEqual([true, false]);
+  });
   it('finds a thing by a box and by a spot, and says how sure that is', async () => {
     const { find, said } = kit();
     for (const place of [[80, 60, 222, 192], [150, 120]]) { const mask = await find(place).mask; expect(Math.abs(mask.size - 120 * 110)).toBeLessThan(700); }

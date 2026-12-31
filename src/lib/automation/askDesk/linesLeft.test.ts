@@ -1,14 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-import type { Pixels } from '@/lib/automation/askChain/types';
-import { newMemory } from '@/lib/automation/askRoad/passes';
-import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
-import { makeCommands } from '@/lib/automation/programBox/kit/commands';
-import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
+import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import * as clearing from '@/lib/automation/programBox/kit/clearMask';
 import * as recoloring from '@/lib/automation/programBox/kit/recolor';
 
-import { Desk, type DeskJob } from './desk';
+import { after, apart, at, deskWith, H, W } from './linesHere.harness';
 import { LinesLeft } from './linesLeft';
 
 vi.mock('@/lib/automation/programBox/kit/recolor', async (original) => { const real = await original<typeof recoloring>(); return { ...real, recolor: vi.fn(real.recolor) }; });
@@ -16,29 +12,6 @@ vi.mock('@/lib/automation/programBox/kit/clearMask', async (original) => { const
 const recolored = vi.mocked(recoloring.recolor), cleared = vi.mocked(clearing.clearCover);
 afterEach(() => { recolored.mockClear(); cleared.mockClear(); });
 
-const W = 320, H = 240, LEFT = [60, 60, 140, 180], RIGHT = [180, 60, 260, 180];
-const isIn = ([left, top, right, bottom]: readonly number[], p: number): boolean => { const x = p % W, y = Math.floor(p / W); return x >= left! && x < right! && y >= top! && y < bottom!; };
-/** A blue and a red thing on gray, both found. */
-const photo = (): Pixels => { const data = new Uint8ClampedArray(W * H * 4).fill(255); for (let p = 0; p < W * H; p += 1) data.set(isIn(LEFT, p) ? [40, 70, 170] : isIn(RIGHT, p) ? [170, 50, 40] : [200, 200, 196], p * 4); return { width: W, height: H, data }; };
-const makeFunction = (async () => undefined).constructor as new (...text: string[]) => (...values: unknown[]) => Promise<unknown>;
-/** A desk whose programs run here, with the commands of the box and what the desk hands in. */
-async function deskWith(): Promise<Desk> {
-  const run: DeskJob['run'] = async (program, _, desk) => {
-    const results: ProgramBoxResult[] = [], printed: string[] = [];
-    const read = (name: string): Promise<unknown> => { const given = name === 'a.jpg' ? photo() : desk.read(name); if (!given) return Promise.resolve(null); return Promise.resolve('bytes' in given ? new Uint8Array(given.bytes) : { width: given.width, height: given.height, left: 0, top: 0, data: new Uint8ClampedArray(given.data) }); };
-    const { names, namesFor, runLines } = makeCommands({ names: ['a.jpg', ...desk.names], open: null, read, results, print: (line: string) => { printed.push(line); }, advance: null, letters: () => null, ask: () => Promise.reject(new Error('nobody is asked')) } as unknown as KitFolder), all = { ...names, ...await namesFor(program) };
-    try { await new makeFunction(...Object.keys(all), `"use strict";{${program}\n}`)(...Object.values(all)); await runLines(); } catch (error) { throw new ProgramBoxError('program', (error as Error).message, null, printed.join('\n')); } finally { for (const one of results) desk.onResult(one); }
-    return { results, answer: null, printed: printed.join('\n') };
-  };
-  const cover = (place: readonly number[]): Uint8Array => Uint8Array.from({ length: W * H }, (_, p) => (isIn(place, p) ? 255 : 0));
-  const desk = new Desk({ files: ['a.jpg'], run, photo: (name: string) => Promise.resolve(name === 'a.jpg' ? photo() : null), memory: newMemory(), signal: new AbortController().signal, wish: '', ports: {}, facts: { rim: false, outside: false }, things: () => Promise.resolve([LEFT, RIGHT].map((place) => ({ cover: cover(place), box: { left: place[0]!, top: place[1]!, right: place[2]!, bottom: place[3]! }, color: '#000000', partOf: null, isThin: false }))) } as unknown as DeskJob);
-  await desk.find();
-  return desk;
-}
-async function after(...programs: string[]): Promise<Desk> { const desk = await deskWith(); for (const program of programs) { const { isError, words } = await desk.run(program); if (isError) throw new Error(words); } return desk; }
-const at = (desk: Desk, x: number, y: number, name = 'result'): number[] => { const { data, width } = desk.pictures.get(name)!.pixels; return [...data.slice((y * width + x) * 4, (y * width + x) * 4 + 3)]; };
-/** How many numbers differ, and by how much at most; the lists themselves would take a failing test minutes to print. */
-const apart = (one: Desk, other: Desk): { readonly many: number; readonly most: number } => { const [a, b] = [one, other].map((desk) => desk.pictures.get('result')!.pixels), differences = a!.data.length === b!.data.length ? Array.from(a!.data, (value, n) => Math.abs(value - b!.data[n]!)).filter((by) => by > 0) : [Infinity]; return { many: differences.length, most: differences.reduce((most, by) => Math.max(most, by), 0) }; };
 const isGreen = ([r, g, b]: readonly number[]): boolean => g! > r! + 25 && g! > b! + 10, isBlue = ([r, , b]: readonly number[]): boolean => b! > r! + 60;
 
 it('the next program writes only what is new: the line goes on from its result, with its thing', async () => {

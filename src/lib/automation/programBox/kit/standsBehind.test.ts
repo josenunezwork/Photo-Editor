@@ -49,6 +49,12 @@ describe('after color', () => {
     expect(betterCover(photo, cover, faults)![115 * W + 275]).toBeLessThan(128);
   });
 
+  it('says nothing of a shadow beside a black thing, for in the dark nobody can tell the one from the other', () => {
+    // The side of the thing in the shadow is as dark as that; where light falls it is a clear black on teal.
+    const TEAL = [38, 78, 92], isShadow: Rule = (x, y) => x >= 25 && x < 60 && y >= 70 && y < 180, black = (x: number): number[] => { const by = 5 + 25 * Math.min(1, Math.max(0, (x - 70) / 60)); return [by, by, by * 1.1]; };
+    const at = (dye: boolean): Picture => drawn((x, y) => (isThing(x, y) ? (dye ? [237, 230, 216] : black(x)) : isShadow(x, y) ? [4, 5, 6] : TEAL).map((one) => one * lit(x, y)));
+    expect(sure(afterColor(at(false), at(true), { cover: coverOf(isThing), kept: null, color: '#EDE6D8' }))).toEqual([]);
+  });
   it('names another color than the one asked for', () => {
     expect(kinds(afterColor(photo, dyedWhere(isThing), { cover: coverOf(isThing), kept: null, color: '#1e6b3a' }))).toContain('wrong color');
   });
