@@ -149,3 +149,25 @@ it('reads its list by name where the kit hands it the reading', async () => {
   };
   expect((await new LayerSet(tools, 'menu.psd').each('rows.csv', (row) => ({ Title: row['Title']! })).save('{sku}.jpg')).names).toEqual(['C1.jpg', 'C2.jpg']);
 });
+
+it('puts each row into the folder that its own cell or its own name says, and leaves out a row whose name says nothing or another kind of file', async () => {
+  const rows = [{ sku: 'A1', kind: 'Cups/Mugs' }, { sku: 'A1', kind: 'Pans' }, { sku: 'A2', kind: '../..' }], each = (list: readonly ListRow[] = rows) => box().layers('menu.psd').each(list, () => ({ Title: 'Rice' }));
+  expect((await each().save('out/{kind}/{sku}.jpg')).names).toEqual(['out/Cups-Mugs/A1.jpg', 'out/Pans/A1.jpg', 'out/A2.jpg']);
+  const made = await each([{ sku: 'none' }, { sku: 'A1', kind: 'Cups' }, { sku: 'A2', kind: 'Pans' }, { sku: 'A3', kind: 'x.psd' }]).save((row) => (row['sku'] === 'A3' ? row['kind']! : `${row['kind']!}/${row['sku']!}.jpg`));
+  expect([made.names, made.wrong.map((one) => one.slice(0, 7))]).toEqual([['Cups/A1.jpg', 'Pans/A2.jpg'], ['row 1 (', 'row 4 (']]);
+  await expect(each().save('{shop}/{sku}.jpg')).rejects.toThrow('no column “shop”');
+});
+
+it('says which layer a row gives nothing for and which cell is empty, and refuses in words what is no row and no value', async () => {
+  const { layers } = box(), rows = [{ name: 'Rice', price: '$4' }, { price: ' ' }], { said } = await layers('menu.psd').each(rows as readonly ListRow[], (row) => ({ Title: row['name']!, 'Price 1': row['price']!, Photo: row['Photo']! }));
+  expect(['“Title” stays as in the pattern where its row gives nothing for it: 02.', '“Price 1” is left out where its cell is empty: 02.', 'no row gives anything for “Photo”'].filter((one) => !said.includes(one))).toEqual([]);
+  await expect(layers('menu.psd').each([null as unknown as ListRow])).rejects.toThrow('Row 1 of the list is null');
+  for (const [name, takes] of [['Title', 'it takes words'], ['Photo', 'it takes the name of a picture']] as const) await expect(layers('menu.psd').set({ [name]: { file: 'soup.jpg' } as never })).rejects.toThrow(takes);
+});
+
+it('holds a file, or every file of a list, against a brand with a logo, and one that names no fonts finds no fault in them', async () => {
+  const { layers } = box(), brand = { colors: ['#ffffff'], fonts: [], logo: 'logo.png' }, one = await layers('menu.psd').check(brand), many = await layers('menu.psd').each([{ t: 'Rice' }, { t: 'Bread' }], (row) => ({ Title: row['t']! })).check(brand);
+  expect([one.ok, one.wrong.some((say) => say.includes('given fonts')), one.said.includes('logo is in it was not checked')]).toEqual([false, false, true]);
+  expect([many.ok, many.names.length, many.wrong.filter((say) => say.startsWith('In all of them: “Title” has the color #000000')).length]).toEqual([false, 2, 1]);
+  for (const how of [null, { smallest: 'x' }, { fonts: 3 }]) expect(() => layers('menu.psd').check(how as never)).toThrow('Like layers(');
+});

@@ -42,15 +42,18 @@ const PHOTO_HEADS = ['photo', 'picture', 'image', 'file', 'product photo', 'foto
 /** Words that stand for each other in the heads of lists and the names of layers. */
 const ALIKE: readonly (readonly string[])[] = [['name', 'title', 'headline', 'product', 'heading'], ['price', 'amount', 'preis'], ['old price', 'was', 'before', 'regular price', 'list price'], PHOTO_HEADS, ['description', 'text', 'subtitle', 'line', 'tagline', 'body', 'copy'], ['button', 'cta', 'button text'], COLOR_HEADS, ['badge', 'offer', 'label']];
 
-export async function readRows(tools: Pick<VariantTools, 'readText'>, list: string | readonly ListRow[]): Promise<{ columns: string[]; rows: ListRow[] }> {
+/** `to`: the command that a program hands the list to. */
+export async function readRows(tools: Pick<VariantTools, 'readText'>, list: string | readonly ListRow[], to = 'variants'): Promise<{ columns: string[]; rows: ListRow[] }> {
   if (typeof list !== 'string') {
     if (!Array.isArray(list) || !list.length) throw new Error("variants takes a list: 'products.csv', or [{name: 'Mug', price: '$16'}, …].");
+    const none = (list as readonly unknown[]).findIndex((row) => row === null || row === undefined);
+    if (none >= 0) throw new Error(`Row ${(none + 1).toString()} of the list is ${String(list[none])}. A row is {column: value}, like {name: 'Mug', price: '$16'}: leave out the rows that are empty, list.filter(Boolean).`);
     const rows = (list as readonly ListRow[]).map((row) => Object.fromEntries(Object.entries(row).flatMap(([key, value]) => ((value as unknown) === undefined || (value as unknown) === null ? [] : [[key, String(value)]]))));
     return { columns: [...new Set(rows.flatMap((row) => Object.keys(row)))], rows };
   }
   const [heads = [], ...lines] = parseListTable(await tools.readText(list)).rows, columns = heads.map((head, at) => head.trim() || `column ${(at + 1).toString()}`), twice = columns.find((head, at) => columns.indexOf(head) !== at);
   if (!lines.length) throw new Error(`“${list}” has no rows under its first line.`);
-  if (twice) throw new Error(`Two columns of “${list}” are called “${twice}”. Read it with readText, and give variants rows of your own.`);
+  if (twice) throw new Error(`Two columns of “${list}” are called “${twice}”. Read it with readText, and give ${to} rows of your own.`);
   return { columns, rows: lines.map((line) => Object.fromEntries(columns.map((column, at) => [column, line[at] ?? '']))) };
 }
 
