@@ -12,7 +12,6 @@ import { ASK_WAY_COPY, wishPrice, type AskWay } from '@/lib/automation/askWay/as
 import { turnsFor } from '@/lib/automation/program/programTask';
 import { WriterError } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
-import { FRONT } from '@/lib/automation/programBox/kit/lineFront';
 import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { namesOf } from '@/lib/automation/programBox/manyNames';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -48,7 +47,6 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
   const { here, joined, signal: stop, told } = hands, way = asked.way ?? hands.savedWay(), trouble = hands.wayTrouble(way);
   if (trouble) throw new Sentence(trouble);
   if (asked.keepAs !== null) throw new Sentence('Keeping what a wish worked out as a recipe is not joined to this command yet, so nothing was sent. Run it without --keep-as.');
-  if (asked.front !== FRONT.version) throw new Sentence(`A wish is written in front ${FRONT.version.toString()} of the lines: the guide for a writer of front ${asked.front.toString()} is not joined to this command yet, so nothing was sent. Run it without --front, or write the line yourself: npm run ask -- line "…" --front ${asked.front.toString()} --in <photo or folder> --out <new folder>`);
   const given = photosIn(resolve(here, asked.given), MOST_IN_SET, TOO_MANY), out = openOut(resolve(here, asked.out), given);
   const record = await openRecord(out, given.folder, given.names, { word: 'wish', what: asked.wish, knobs: {}, front: asked.front }, 'model');
   try {
@@ -57,7 +55,7 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
     if (!todo.length) told.say('This very wish was answered for these photos before, and what it made is still there: nothing is asked or made twice.');
     else {
       if (given.left.length) told.say(`Left out, because it takes photos only: ${namesOf(given.left, 5)}.`);
-      const isSet = isForSet(out, asked.wish, todo, prints);
+      const isSet = isForSet(out, asked, todo, prints);
       if (isSet && asked.mend && !joined.mendOne) throw new Sentence('Mending by itself is not joined to this command yet, so nothing was sent. Run it without --mend: what is not right is named, with why.');
       const price = priceOf(todo.length), mostUsd = ceilingOf(price.mostUsd, asked);
       await agreed(goes(todo.length, way, { aboutUsd: Math.min(price.aboutUsd, mostUsd), mostUsd }, isSet), asked, hands.terminal, told);
@@ -68,11 +66,11 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
         try {
           const box = await hands.openBox();
           try {
-            if (isSet) await runSet({ wish: asked.wish, given, todo, prints, asker: { ...asker, ask }, mostUsd, mendOne: asked.mend ? joined.mendOne : null, record, box, tools, signal, told, today: hands.today() });
+            if (isSet) await runSet({ wish: asked.wish, front: asked.front, given, todo, prints, asker: { ...asker, ask }, mostUsd, mendOne: asked.mend ? joined.mendOne : null, record, box, tools, signal, told, today: hands.today() });
             else {
               // Of a larger folder only what is not made yet: the others have their rows.
               const some = given.names.length > MOST_PHOTOS ? { ...given, names: todo } : given;
-              const { end: { doubts, looks, notes = [], outcome: { answer, results } }, wantedPicture } = await runWish({ ask, asks: asker.asks, box, files: { given: some, photos: readPhotos(some), signal }, onStage: () => undefined, tools, wish: asked.wish }), isDone = answer?.did === 'done';
+              const { end: { doubts, looks, notes = [], outcome: { answer, results } }, wantedPicture } = await runWish({ ask, asks: asker.asks, box, front: asked.front, files: { given: some, photos: readPhotos(some), signal }, onStage: () => undefined, tools, wish: asked.wish }), isDone = answer?.did === 'done';
               const all = isDone ? [...doubts, ...notes] : [], none = answer?.did === 'ask' ? `It asks: ${answer.say} Put your answer into --say with your wish, then run it again.` : answer?.say || 'Nothing was made of it.';
               await keepRows(record, some, todo, prints, { by: 'wish', usd: asker.usd(), lasts: () => !tools.lacksCutter(), results: isDone ? results : [], none: () => none, doubt: (_, made) => [...looks.flatMap(({ doubts: found, name }) => (!made.includes(name) ? [] : found === null ? [`Nobody could look at ${name} close up.`] : found.map(({ why }) => why))), ...all].join(' ') }, desk);
               if (isDone && answer.say) told.say(answer.say);

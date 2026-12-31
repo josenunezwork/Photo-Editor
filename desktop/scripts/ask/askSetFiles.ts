@@ -30,8 +30,6 @@ export const readJson = <T,>(path: string): T | null => { try { return JSON.pars
 export function write(path: string, what: Uint8Array | string): void { const part = `${path}.${process.pid.toString()}.new`; writeFileSync(part, what); renameSync(part, path); }
 /** How the program of a photo wanted its picture saved: the name says the format, and the quality how heavy the file may be. `doubt`: what a photo tool or the kit was not sure of in it, '' for nothing. */
 export interface SavedAs { readonly name: string; readonly quality: number | null; readonly doubt: string }
-/** The photo tools of this Mac, for whoever adds who is asked. */
-export const macPorts = ({ cut, cutout, fill }: MacTools): Omit<ToolPorts, 'ask'> => ({ cutout, ...(cut ? { cut } : {}), ...(fill ? { fill } : {}), sam: null });
 
 export interface SetPhotos {
   readonly folder: string;
@@ -69,7 +67,7 @@ export function photosOfSet({ beside, box, cutOut, folder, hidden, ports, prints
   const made = join(hidden, 'made'), table = join(hidden, 'table'), known = join(hidden, 'known'), gone = new Map<string, string>(), said = new Map<string, SavedAs>(), one = (name: string): Given => ({ folder, names: [name], left: [] });
   for (const each of [made, table, known]) mkdirSync(each, { recursive: true });
   const load = (name: string): Promise<Pixels> => { try { return Promise.resolve(readPhotos(one(name)).get(name)!); } catch (error) { gone.set(name, error instanceof Sentence ? error.message : 'It cannot be read.'); return Promise.reject(new PhotoGone(name, { cause: error })); } }, loadOrNone = (name: string): Promise<Pixels | null> => load(name).catch(() => null);
-  const find = async (photo: Pixels): Promise<Uint8Array | null> => { try { return await tools.cutout(photo, signal); } catch (error) { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return null; } }, print = (name: string): Promise<string> => Promise.resolve(prints.get(name)!);
+  const find = async (photo: Pixels): Promise<Uint8Array | null> => { try { return await tools.cutout(photo, signal); } catch (error) { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return null; } }, print = (name: string): Promise<string> => Promise.resolve(prints.get(name)!), /** The same words count places otherwise in another front, so what was made in one is not found for the other. */ printIn = async (name: string): Promise<string> => `${await print(name)}${start.front === 4 ? ' front 4' : ''}`;
   /** What a photo tool doubts, by the pixels that it made: they are what the box is handed, so only what a program truly took counts. */
   const doubtOf = new WeakMap<ArrayBufferLike, string>(), heard = <Asked extends readonly unknown[], Made extends Pixels | Thing>(tool: (...asked: Asked) => Promise<Tooled<Made>>) => async (...asked: Asked): Promise<Tooled<Made>> => { const did = await tool(...asked), own: Pixels | Thing | null = did.ok ? did.made : null; if (own && did.ok && did.doubt) doubtOf.set(('pixels' in own ? own.pixels : own).data.buffer, did.doubt); return did; };
   const judged: SetRecord = { get: (key) => { const before = readJson<RunOne>(join(known, `${key}.json`)); return Promise.resolve(before?.made && !existsSync(join(made, before.made.kept)) ? null : before); }, put: (key, what) => { write(join(known, `${key}.json`), JSON.stringify(what)); return Promise.resolve(); } };
@@ -79,7 +77,7 @@ export function photosOfSet({ beside, box, cutOut, folder, hidden, ports, prints
     savedAs: (file) => readJson<SavedAs>(join(made, `${file}.json`)),
     table: factsTable({ print, load: loadOrNone, find, cutter: CUTTER, atOnce: AT_ONCE, kept: { get: (key) => { try { return Promise.resolve(new Uint8Array(readFileSync(join(table, key)))); } catch { return Promise.resolve(null); } }, put: (key, bytes) => { write(join(table, key), bytes); return Promise.resolve(); } } }),
     hands: {
-      wish, lists: '', load, print, record: judged, signal, atOnce: AT_ONCE,
+      wish, lists: '', load, print: printIn, record: judged, signal, atOnce: AT_ONCE,
       keep: async (name, hash, { data, height, width }) => { const file = `${name.replace(/\.[^.]*$/u, '')}.${hash}.png`; write(join(made, `${file}.json`), JSON.stringify(said.get(name) ?? null)); await saveHandImage(join(made, file), width, height, data); return file; },
       work: { cutOut: heard(cutOut), imagine: tools.imagine, ...(tools.clear ? { clear: heard(tools.clear) } : {}), agree: () => Promise.resolve(false), ports },
       run: async (program, [name], still) => {

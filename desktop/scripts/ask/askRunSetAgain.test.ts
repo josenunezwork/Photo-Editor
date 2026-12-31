@@ -5,6 +5,7 @@ import { expect, it } from 'vitest';
 
 import type { Hands } from './askHands';
 import { stateOf } from './askHands.harness';
+import { printOf } from './askRecord';
 import { isForSet } from './askRunSet';
 import { COUNT, pictures, runOf, shop, WISH } from './askSet.harness';
 import { askWish } from './askWish';
@@ -35,5 +36,8 @@ it('what is lost or damaged in the hidden folder is made anew, and stops nothing
   for (const name of readdirSync(join(hidden, 'made'))) rmSync(join(hidden, 'made', name));
   for (const name of readdirSync(join(hidden, 'table'))) writeFileSync(join(hidden, 'table', name), 'broken');
   expect(await askWish(WISH, { ...hands, signal: new AbortController().signal })).toEqual({ good: COUNT, check: 0, left: 0 });
-  for (const broken of ['{}', '{"wish": "a touch brighter", "plan": "", "photos": [null]}', 'no']) { writeFileSync(join(hidden, 'begun.json'), broken); expect(isForSet(join(here, 'out/set'), WISH.wish, ['mug.jpg'], new Map([['mug.jpg', 'a']]))).toBe(false); }
+  // It goes on in the front that it was begun in, and in no other.
+  const prints = new Map(readdirSync(join(here, 'photos')).map((name) => [name, printOf(join(here, 'photos', name))]));
+  expect(([3, 4] as const).map((front) => isForSet(join(here, 'out/set'), { ...WISH, front }, ['mug.jpg'], prints))).toEqual([true, false]);
+  for (const broken of ['{}', '{"wish": "a touch brighter", "plan": "", "photos": [null]}', 'no']) { writeFileSync(join(hidden, 'begun.json'), broken); expect(isForSet(join(here, 'out/set'), WISH, ['mug.jpg'], new Map([['mug.jpg', 'a']]))).toBe(false); }
 });

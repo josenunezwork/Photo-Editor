@@ -26,7 +26,7 @@ import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 
 import { shellQuote } from '../../../scripts/catalogue/storage';
 import { MOST_PHOTOS, openOut, photosIn, type Given } from './askFiles';
-import { besides, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn, type MacTools } from './askHands';
+import { besides, macPorts, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn, type MacTools } from './askHands';
 import { isOfSet, runLinePlan, SAME_FINDS, tableFor } from './askPlan';
 import { orSentence } from './askRecipes';
 import { HIDDEN, openRecord, printOf } from './askRecord';
@@ -58,7 +58,7 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
     outcome = await runInPasses(program, {
       // With nobody to look at a cut, the cutter's own measure decides (lineRecipe/cutByMeasure.ts): the tool of a wish would refuse them all.
       wish: isOfSet(program, front) ? SAME_FINDS : '', photo, ...(shelf ? { madeThing: (name, on) => shelf.madeThing(name, on) } : {}), memory, signal, cutOut: cutByMeasure, imagine: tools.imagine, ...(tools.clear ? { clear: tools.clear } : {}), agree: () => Promise.resolve(false),
-      ports: { cutout: tools.cutout, ...(tools.cut ? { cut: tools.cut } : {}), ...(tools.fill ? { fill: tools.fill } : {}), sam: null, asks: 1, ask: nobody },
+      ports: { ...macPorts(tools, front), asks: 1, ask: nobody },
       run: (text, still) => { const tooled: typeof still = { ...still, answer: async (...asked) => { const given = await still.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }; return box.run(text, heard, lent?.tools(tooled) ?? tooled, besides(first?.kept, beside, lent?.files()), start); },
     });
     kept = lent?.takeIn(true) ?? [];

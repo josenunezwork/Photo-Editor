@@ -52,6 +52,8 @@ export interface AskBox {
 }
 /** The photo tools of this Mac. `cutout` gives no answer where the model that cuts things out is not here, and `lacksCutter` says so afterwards. */
 export interface MacTools extends Pick<PassJob, 'cutOut' | 'imagine' | 'clear'>, Pick<ToolPorts, 'cut' | 'fill'> { readonly cutout: ChainPorts['cutout']; lacksCutter(): boolean; close(): void }
+/** These for whoever adds who is asked. `front`: of the program that uses them, for what they measure is told as its places are counted. */
+export const macPorts = ({ cut, cutout, fill }: MacTools, front: Front = 3): Omit<ToolPorts, 'ask'> => ({ ...(front === 4 ? { counted: front } : {}), cutout, ...(cut ? { cut } : {}), ...(fill ? { fill } : {}), sam: null });
 
 export interface Made { readonly state: State; readonly why: string; readonly results: readonly ProgramBoxResult[] }
 /** The parts that are not joined to this command yet: a word says so in one sentence where its part is missing. */

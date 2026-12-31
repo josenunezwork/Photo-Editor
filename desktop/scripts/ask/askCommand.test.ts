@@ -3,10 +3,13 @@ import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
+import type { ModelAsk } from '@/lib/automation/askChain/types';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
 import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import { lineRecipeText } from '@/lib/automation/lineRecipe/lineRecipe';
+import { chainPage } from '@/lib/automation/program/chainPage';
 import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
+import { seenEdge } from '@/lib/automation/programBox/seenUnit';
 import { mostCentsFor } from '@/ui/automation/agentRun/setRun/setRunCopy';
 
 import { askMend, tellFailed } from './askFailed';
@@ -16,6 +19,7 @@ import { askLine } from './askLine';
 import { askLook } from './askLook';
 import { keepRecipe, tellRecipe, tellRecipes } from './askRecipes';
 import type { RunFile } from './askRecord';
+import { kitPage } from './askRun';
 import { askRunRecipe } from './askRunRecipe';
 import { askWish, priceOf } from './askWish';
 import { Sentence, type Asked } from './askWords';
@@ -139,10 +143,15 @@ it('a recipe runs on a photo that is like one of those it was made on, whatever 
   expect([asked.programs - before, runOf(here, 'out/others').photos[0]!.why]).toMatchObject([0, expect.stringMatching(/not like the photos/u)]);
 });
 
-it('a wish in words is not written in front 4 yet: it says so, and nothing is sent or made', async () => {
-  const { asked, hands, here } = fresh();
-  await expect(askWish({ ...WISH, front: 4, mostUsd: 1, yes: true }, hands)).rejects.toThrow(/nothing was sent.*--front 4/u);
-  expect([asked.boxes, asked.askers, existsSync(join(here, WISH.out))]).toEqual([0, 0, false]);
+it('a wish in front 4: the price first, then the guide, the size and the box of that front, and what front 3 made is not taken for it', async () => {
+  const asks: ModelAsk[] = [], questions: string[] = [], { asked, hands, here } = fresh({ by: 5 }), counted = { ...hands, askerFor: (...given: Parameters<typeof hands.askerFor>) => { const one = hands.askerFor(...given); return { ...one, ask: (...ask: Parameters<typeof one.ask>) => { asks.push(ask[0]); return one.ask(...ask); } }; } };
+  const answering = (answer: string) => ({ ...counted, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve(answer); } } }), four = { ...WISH, front: 4 } as const;
+  await expect(askWish(four, answering('n'))).rejects.toThrow(/Nothing was sent/u);
+  expect([questions.length, /About 4 cents/u.test(questions[0]!), asked.boxes, asked.askers, asks.length]).toEqual([1, true, 0, 0, 0]);
+  for (const front of [3, 4] as const) expect(await askWish({ ...WISH, front }, answering('y'))).toEqual({ good: 1, check: 0, left: 0 });
+  const written = asks.filter((one) => one.for === 'steer');
+  expect(written.map(({ page, pictures }) => [page, pictures[0]!.width])).toEqual(([3, 4] as const).map((front) => [chainPage(kitPage(), front), seenEdge(front)]));
+  expect([asked.starts.slice(0, 1), asked.starts.slice(-1), runOf(here, WISH.out).asked.front]).toEqual([[{ front: 3 }], [{ front: 4, desk: false }], 4]);
 });
 
 it('a wish builds nobody and sends nothing before the one yes, never asks twice, and is held to what was typed', async () => {

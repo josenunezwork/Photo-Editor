@@ -18,7 +18,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { shellQuote } from '../../../scripts/catalogue/storage';
 import { openOut, photosIn, type Given } from './askFiles';
-import type { AskBox, Counts, Hands, MacTools } from './askHands';
+import { macPorts, type AskBox, type Counts, type Hands, type MacTools } from './askHands';
 import { HIDDEN, openRecord, printOf, type AskRecord } from './askRecord';
 import { knobsText, orSentence, projectOf, recipeNamed, shelfIn } from './askRecipes';
 import { keepRows, tellRows } from './askRows';
@@ -55,7 +55,7 @@ export async function runOverPhotos({ by, isProof = false, knobs, recipe }: Over
       let photos: ReturnType<typeof readPhotos>;
       try { photos = readPhotos(one); } catch (error) { await record.add({ is: 'photo', name, print: prints.get(name)!, state: 'left', why: error instanceof Sentence ? error.message : 'It cannot be read.', by, cents: 0, files: [] }); continue; }
       const pixels = photos.get(name)!, hands: RecipeHands = {
-        ports: { cutout: tools.cutout, ...(tools.cut ? { cut: tools.cut } : {}), ...(tools.fill ? { fill: tools.fill } : {}), sam: null }, ...(tools.clear ? { clear: tools.clear } : {}), signal,
+        ports: macPorts(tools, frontOf(recipe)), ...(tools.clear ? { clear: tools.clear } : {}), signal,
         run: (program, _name, still, start) => box.run(program, { given: one, photos, signal }, still, undefined, { front: frontOf(start), isRecipe: start.isRecipe }),
       };
       const made = async (): Promise<RecipeRow> => { const measured = await measurePhoto({ name, pixels }, hands); return asWished(await runLineRecipe(isProof ? { ...recipe, on: [kindOf(measured.gist)] } : recipe, { name, pixels, measured }, hands, knobs)); };

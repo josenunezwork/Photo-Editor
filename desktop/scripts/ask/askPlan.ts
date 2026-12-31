@@ -20,11 +20,11 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 import { batchDigest } from '../../../scripts/catalogue/batchJournal';
 import type { Given } from './askFiles';
-import { besides, type AskBox, type KeptIn, type MacTools, type Terminal, type Told } from './askHands';
+import { besides, macPorts, type AskBox, type KeptIn, type MacTools, type Terminal, type Told } from './askHands';
 import { HIDDEN, type AskRecord } from './askRecord';
 import { ASIDE, inWords, keepRows, NOTHING, UNSAVED } from './askRows';
 import { pictureOf } from './askRunRecipe';
-import { macPorts, photosOfSet, write, type SetPhotosHere } from './askSetFiles';
+import { photosOfSet, write, type SetPhotosHere } from './askSetFiles';
 import { lend } from './askShelf';
 import { Sentence } from './askWords';
 
@@ -34,7 +34,7 @@ export const SAME_FINDS = 'the thing';
 export const isOfSet = (line: string, front: Front): boolean => front === 4 && /\bphotos\s*\./u.test(line);
 
 export interface LineSet { readonly given: Given; readonly prints: ReadonlyMap<string, string>; readonly out: string; readonly box: AskBox; readonly tools: MacTools; readonly signal: AbortSignal; readonly start: BoxStart; readonly beside?: () => KeptIn }
-const setOf = ({ beside, box, given: { folder }, out, prints, signal, start, tools }: LineSet): SetPhotosHere => photosOfSet({ folder, hidden: join(out, HIDDEN, 'set'), prints, box, tools, signal, wish: SAME_FINDS, cutOut: cutByMeasure, start, ...(beside ? { beside } : {}), ports: { ...macPorts(tools), asks: 1, ask: () => Promise.reject(new NoAnswer('No model is asked by this command.')) } });
+const setOf = ({ beside, box, given: { folder }, out, prints, signal, start, tools }: LineSet): SetPhotosHere => photosOfSet({ folder, hidden: join(out, HIDDEN, 'set'), prints, box, tools, signal, wish: SAME_FINDS, cutOut: cutByMeasure, start, ...(beside ? { beside } : {}), ports: { ...macPorts(tools, start.front), asks: 1, ask: () => Promise.reject(new NoAnswer('No model is asked by this command.')) } });
 /** What code measures of these photos, as the box reads it. A photo that cannot be read has no row. */
 async function measured({ table }: SetPhotosHere, names: readonly string[], front?: Front): Promise<{ readonly rows: readonly TableRow[]; readonly file: KeptIn; readonly print: string }> {
   const rows = (await Promise.all(names.map(async (name) => (await table.whole(name))?.row ?? []))).flat(), bytes = tableBytes(tableOf(rows, front));
