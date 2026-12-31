@@ -129,6 +129,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-30: raised from 45 kB, decided by the lead; it finds the thing in a box as the clearing does, and the fine check measures here (47.20 kB measured).
   // 2026-12-30: raised from 48 kB, decided by the lead; a cut works only where its rim is, two to five times faster with the same bytes (49.08 kB measured).
   'worker-lazy/overLook.worker': 50 * KB,
+  // 2026-12-31: new; Ask finds here which photo a finished picture comes from and where that photo lies in it. It was a part of the worker above (11.58 kB measured; the one above went to 43.63 kB).
+  'worker-lazy/compareGiven.worker': 13 * KB,
   // 2026-12-29: new; Ask cuts a thing out of a photo or of every photo of a set here, away from the window (38.85 kB measured).
   'worker-lazy/cover.worker': 2 * KB,
   // 2026-12-30: raised from 42 kB; the outline of a large photo is worked out in half the time, with the same bytes (43.75 kB measured).

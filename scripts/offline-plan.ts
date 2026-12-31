@@ -78,6 +78,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'worker-lazy/cover.worker.js': background('cutting a thing out in Ask'),
   'worker-lazy/clearAway.worker.js': background('taking a thing away in Ask'),
   'worker-lazy/overLook.worker.js': background('looking over a finished picture in Ask'),
+  'worker-lazy/compareGiven.worker.js': background('holding a finished picture against its photo in Ask'),
   'worker-lazy/cutOut.worker.js': background('cutting a thing out in Ask'),
   'worker-lazy/findThings.worker.js': background('finding what stands in a photo for Ask'),
   'worker-lazy/knowCut.worker.js': background('cutting out the photos of a set in Ask'),
