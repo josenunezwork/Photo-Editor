@@ -37,7 +37,7 @@ it('leads the desk by the page, the tools and the talk of one front, and shows t
 });
 
 it('works out a set in one front: its lines, its desk, its unit and what its programs are run as', async () => {
-  const hands = (): ReturnType<typeof onceHands> => onceHands({ words: 'All on white', page: '# The page', asks: 1, boxes: [{} as never], store: {} as never, ask: vi.fn(), ports: {} as never, files: {} as never });
+  const hands = (): ReturnType<typeof onceHands> => onceHands({ words: 'All on white', page: '# The page', asks: 1, boxes: [{} as never], store: {} as never, ask: vi.fn(), ports: {} as never, files: {} as never, signal: new AbortController().signal });
   const four = await hands();
   expect([four.front, (four.work as { front?: number }).front, four.work.ports.counted]).toEqual([4, 4, 4]);
   for (const text of [four.lines!, four.work.page]) expect(frontOf(text)).toEqual(FOUR);
@@ -46,4 +46,11 @@ it('works out a set in one front: its lines, its desk, its unit and what its pro
   app.front = 3;
   const three = await hands();
   expect([three.front, 'front' in three.work, three.work.ports.counted, frontOf(three.lines!)[0], frontOf(three.work.page)[0]]).toEqual([undefined, false, undefined, false, false]);
+});
+
+it('hands a set the table of its photos in front 4 alone', async () => {
+  const hands = (): ReturnType<typeof onceHands> => onceHands({ words: 'All on white', page: '# The page', asks: 1, boxes: [{} as never], store: {} as never, ask: vi.fn(), ports: {} as never, files: { print: () => Promise.reject(new Error('gone')), load: vi.fn() } as never, signal: new AbortController().signal });
+  expect(await (await hands()).table!.whole('a.jpg')).toBeNull();
+  app.front = 3;
+  expect('table' in await hands()).toBe(false);
 });

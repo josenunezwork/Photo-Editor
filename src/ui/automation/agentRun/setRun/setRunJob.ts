@@ -145,7 +145,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     const job = { words, files: photos.map(({ name }) => name), lists: [] }, tellOf = (event: SetEvent): void => { if (!signal.aborted) heard(event); };
     const making = work === 'look' ? runSet(job, tool.page, ports, signal, tellOf) : (async () => {
       const [{ onceForAll }, { onceHands }] = await Promise.all([import('@/lib/automation/askSet/onceForAll'), import('./onceHands')]);
-      return onceForAll(job, await onceHands({ words, page: tool.page, asks: tool.asks, boxes: tool.boxes, store, ports, files: { ...files, load: orGone(files.load), print: orGone(files.print) }, ask: async (one, given) => ({ text: await asked(one, given, tool).catch((error: unknown) => {
+      return onceForAll(job, await onceHands({ words, projectId, signal, page: tool.page, asks: tool.asks, boxes: tool.boxes, store, ports, files: { ...files, load: orGone(files.load), print: orGone(files.print) }, ask: async (one, given) => ({ text: await asked(one, given, tool).catch((error: unknown) => {
         // One question without an answer: whoever asked there knows what to do. No answer to any question, as with a used-up plan: the set waits for the person, and what is done stays.
         if (error instanceof Unanswered) throw error.cause;
         if (!given.aborted && error instanceof Error && !(error instanceof SetError)) { noAnswers = isForAPerson(error) ? error.message : COPY.broke; stop.abort(error); }
