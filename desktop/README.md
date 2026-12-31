@@ -136,6 +136,7 @@ desktop/python/setup.sh   # once a Mac, for all working copies: needs uv and Pyt
 npx vitest run --root desktop scripts/pydesk/pyDesk.test.ts
 desktop/python/test.sh    # the tests of cg alone; the line above runs them too
 npx vite-node desktop/scripts/askHarness/pyDeskOnSample.ts # the real cut-out on a sample photo, and the times
+npx vite-node desktop/scripts/askHarness/pyDeskRims.ts # the edges of three sample photos on new grounds: old ground left before and after, and the times
 ```
 
 Without that Python the tests are skipped and say so; with `PYDESK_REQUIRED=1` they fail.
