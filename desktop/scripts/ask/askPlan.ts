@@ -15,13 +15,14 @@ import { cutByMeasure } from '@/lib/automation/lineRecipe/cutByMeasure';
 import { planAmong, TABLE_FILE, tableBytes } from '@/lib/automation/programBox/kit/setPlan';
 import { withoutKeptNames, type KeptShelfInFolder } from '@/lib/automation/programBox/keptShelf';
 import { ProgramBoxError, type BoxStart, type Front, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { batchDigest } from '../../../scripts/catalogue/batchJournal';
 import type { Given } from './askFiles';
 import { besides, type AskBox, type KeptIn, type MacTools, type Terminal, type Told } from './askHands';
 import { HIDDEN, type AskRecord } from './askRecord';
-import { ASIDE, inWords, keepRows, UNSAVED } from './askRows';
+import { ASIDE, inWords, keepRows, NOTHING, UNSAVED } from './askRows';
 import { pictureOf } from './askRunRecipe';
 import { macPorts, photosOfSet, write, type SetPhotosHere } from './askSetFiles';
 import { lend } from './askShelf';
@@ -44,8 +45,10 @@ export const tableFor = async (set: LineSet): Promise<KeptIn> => (await measured
 
 /** Each photo is read when the box asks for it, and held by nobody afterwards. */
 class ReadInTurn extends Map<string, Pixels> {
+  /** Those that the box asked for. */
+  readonly asked = new Set<string>();
   constructor(private readonly folder: Given, private readonly read: (one: Given) => ReadonlyMap<string, Pixels>) { super(); }
-  override get(name: string): Pixels | undefined { if (!this.folder.names.includes(name)) return undefined; try { return this.read({ ...this.folder, names: [name] }).get(name); } catch (error) { if (error instanceof Sentence) return undefined; throw error; } }
+  override get(name: string): Pixels | undefined { if (!this.folder.names.includes(name)) return undefined; this.asked.add(name); try { return this.read({ ...this.folder, names: [name] }).get(name); } catch (error) { if (error instanceof Sentence) return undefined; throw error; } }
 }
 
 export interface PlanJob extends Omit<LineSet, 'beside' | 'out' | 'start'> {
@@ -65,7 +68,7 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
     const set = setOf({ given, prints, out: record.out, box, tools, signal, start, beside: () => besides(table, shelf?.files(() => undefined)) }), { gone, hands, keptAs, savedAs } = set, { file, print, rows } = await measured(set, given.names, front);
     table = file;
     // The program makes nothing of so many photos: it says what is to be done with each of them.
-    const outcome = await box.run(line, { given, photos: new ReadInTurn(given, readPhotos), signal }, undefined, besides(file, lent?.files()), start).catch((error: unknown) => {
+    const photos = new ReadInTurn(given, readPhotos), outcome = await box.run(line, { given, photos, signal }, undefined, besides(file, lent?.files()), start).catch((error: unknown) => {
       if (signal.aborted || !(error instanceof ProgramBoxError)) throw error;
       lent?.takeIn(false);
       throw new Sentence(`The line stopped before anything was made. ${error.detail || error.code}`);
@@ -94,9 +97,12 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
     const asSaved = (name: string, kept: string): ProgramBoxResult => { const own = pictureOf(name, keptAs(kept)), how = savedAs(kept); return own.kind === 'picture' && how ? { ...own, name: how.name, quality: how.quality } : own; };
     const made = new Map((end?.rows ?? []).map((row) => [row.name, row]));
     for (const name of todo) {
-      const row = made.get(name), kept = row?.kept;
-      await keepRows(record, { ...given, names: [name] }, [name], prints, { by: 'line', results: kept ? [asSaved(name, kept)] : [], doubt: () => row?.why ?? '', none: () => gone.get(name) ?? (row?.why || 'The line says nothing of it.'), lasts: () => end?.isWhole !== false && !gone.has(name) }, desk);
+      const row = made.get(name);
+      if (!row) continue;
+      const { kept } = row;
+      await keepRows(record, { ...given, names: [name] }, [name], prints, { by: 'line', results: kept ? [asSaved(name, kept)] : [], doubt: () => row.why, none: () => gone.get(name) ?? (row.why || NOTHING), lasts: () => end?.isWhole !== false && !gone.has(name) }, desk);
     }
-    return await keepRows(record, { ...given, names: [] }, [], prints, { by: 'line', results: others, doubt: () => '', none: () => '' }, desk);
+    // A picture of all of them, like a sheet, was made at once: it is that of every photo in it which the plan does not name.
+    return await keepRows(record, { ...given, names: [] }, todo.filter((name) => !made.has(name)), prints, { by: 'line', results: others, read: photos.asked, doubt: () => signsOf(outcome.printed).map(signForPerson).join(' '), none: (name) => gone.get(name) ?? NOTHING, lasts: () => !gone.size }, desk);
   } finally { rmSync(desk, { recursive: true, force: true }); }
 }

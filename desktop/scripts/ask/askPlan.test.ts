@@ -67,12 +67,12 @@ it('a few photos become one set in the box itself: one ground, one size and one 
   }
 });
 
-it('a line that makes one picture of all of them did what it says: no photo failed, and a picture that is saved without a word counts', async () => {
-  const { hands, here } = fresh({ photos: 3 }), all = { good: 0, check: 0, left: 0 };
+it.each([3, COUNT])('one picture of %i photos is that of each photo in it, and a picture that is saved without a word counts', async (photos) => {
+  const { hands, here } = fresh({ photos }), none = { good: 0, check: 0, left: 0 }, all = { ...none, good: photos };
   expect(await askLine({ ...LINE, line: "photos.sheet({columns: 3}).save('all.jpg')" }, hands)).toEqual(all);
-  expect([readdirSync(join(here, 'out/set')).includes('all.jpg'), tellFailed({ is: 'failed', out: 'out/set', json: false }, hands)]).toEqual([true, all]);
+  expect([rowsOf(here).every(({ files }) => files.join() === 'all.jpg'), tellFailed({ is: 'failed', out: 'out/set', json: false }, hands)]).toEqual([true, all]);
   // Nothing saved and nothing said is no result.
-  expect(await askLine({ ...LINE, line: 'await photos[0]' }, hands)).toEqual({ ...all, left: 3 });
+  if (photos < COUNT) expect(await askLine({ ...LINE, line: 'await photos[0]' }, hands)).toEqual({ ...none, left: 3 });
 });
 
 it('what the kit warns of is told of the photo it was seen in, also where it names the picture that was made of it', async () => {

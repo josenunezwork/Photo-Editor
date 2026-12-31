@@ -45,6 +45,7 @@ export function pictureFor(cell: string, photos: readonly PhotoRow[], from: stri
   const file = one.files.find((name) => PICTURE.test(name)), why = one.why || 'nothing was made of it';
   if (one.state === 'check') return { why: `${one.name} is to look at, and nobody has accepted it: ${why}` };
   if (one.state === 'left') return { why: one.was ? `A person said no to ${one.name}: ${why}` : `${one.name} was left: ${why}` };
+  if (!one.files.length) return { why: `Nothing was made of ${one.name} itself: ${why}` };
   if (file === undefined || !existsSync(join(from, file))) return { why: `What the run made of ${one.name} is not there any more.` };
   return { file };
 }

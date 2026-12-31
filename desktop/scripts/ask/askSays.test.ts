@@ -3,12 +3,15 @@ import { join } from 'node:path';
 
 import { afterEach, expect, it } from 'vitest';
 
+import { clearAway } from '@/lib/automation/askRoad/clearAway';
 import { lineRecipeText } from '@/lib/automation/lineRecipe/lineRecipe';
+import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { tellFailed } from './askFailed';
 import { recipeOn, standIn, type StandIn } from './askHands.harness';
 import { askLine } from './askLine';
 import type { RunFile } from './askRecord';
+import { NOTHING } from './askRows';
 import { askRunRecipe } from './askRunRecipe';
 import type { Asked } from './askWords';
 
@@ -28,6 +31,23 @@ it.each([[1, 'one box'], [9, 'more photos than one box holds']])('a question ove
     expect(tellFailed({ is: 'failed', out: 'out/words', json: false }, hands)).toEqual(none);
   }
   expect(rows.filter(({ is }) => is === 'answer')).toHaveLength(4);
+});
+
+const THINGS = "photos[0].find('the mug', [70, 35, 170, 150]), photos[1].find('the jar', [70, 35, 170, 150])";
+it('a picture made of two photos is that of both, with what is to be looked at in it; one that lent its ground was used; and one that the line does not name is left', async () => {
+  const { hands, here } = fresh(3), rows = (): unknown[] => (JSON.parse(readFileSync(join(here, 'out/words/run.json'), 'utf8')) as RunFile).photos.map(({ files, state, why }) => [state, files, why]);
+  expect(await askLine(lineOf(`together([${THINGS}], {size: [300, 200], ground: '#ffffff', tall: 'alike'}).save('pair.jpg'); console.log('${CAREFUL}the pair leans.')`), hands)).toEqual({ good: 0, check: 2, left: 1 });
+  expect(rows()).toEqual([['check', ['pair.jpg'], expect.stringContaining('The pair leans.')], ['check', ['pair.jpg'], expect.stringContaining('The pair leans.')], ['left', [], NOTHING]]);
+  expect(await askLine(lineOf('photos[0].place(photos[1], {fills: 0.3})'), hands)).toEqual({ good: 2, check: 0, left: 1 });
+  expect(rows()).toEqual([['good', ['jar-new.jpg'], ''], ['good', [], 'It was used for jar-new.jpg.'], ['left', [], NOTHING]]);
+  // One whose own picture was not good enough did not lend anything.
+  expect(await askLine(lineOf('photos[0].light(0.3); photos[1].light(0)'), hands)).toEqual({ good: 1, check: 0, left: 2 });
+});
+
+it('an empty ground is what a line meant that takes the thing away, and nothing where it did not', async () => {
+  const { hands } = fresh(), tools = hands.macTools(''), able = { ...hands, macTools: () => ({ ...tools, clear: clearAway }) };
+  expect(await askLine(lineOf('photo.only([70, 35, 170, 150]).erase()'), able)).toMatchObject({ left: 0 });
+  expect(await askLine(lineOf('photo.change(() => [208, 208, 204, 255])'), able)).toEqual({ ...none, left: 1 });
 });
 
 it('a kept recipe is held against the wish that it was made for, and with another knob against none', async () => {

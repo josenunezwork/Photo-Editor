@@ -30,7 +30,7 @@ import { besides, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn
 import { isOfSet, runLinePlan, SAME_FINDS, tableFor } from './askPlan';
 import { orSentence } from './askRecipes';
 import { HIDDEN, openRecord, printOf } from './askRecord';
-import { ASIDE, inWords, keepRows, tellRows, UNSAVED, type Came } from './askRows';
+import { ASIDE, inWords, keepRows, NOTHING, tellRows, UNSAVED, type Came } from './askRows';
 import { readPhotos } from './askRun';
 import { likeText, runOverPhotos } from './askRunRecipe';
 import { lend, shelfAfter, shelfIn, usesShelf } from './askShelf';
@@ -42,11 +42,14 @@ const MAC_FULL: readonly string[] = ['crashed', 'unavailable', 'busy', 'reply'];
 
 /** `shelf`: what was kept before, and where this program keeps. `beside`: what else only the box reads. */
 export interface AloneHow { readonly front: Front; readonly shelf?: KeptShelfInFolder | null; readonly beside?: KeptIn | null }
+/** The photos of a run, which hears each one that the box asks for. */
+class Heard extends Map<string, Pixels> { constructor(photos: ReadonlyMap<string, Pixels>, private readonly read: Set<string>) { super(photos); } override get(name: string): Pixels | undefined { this.read.add(name); return super.get(name); } }
 /** The sentences that a program said of this photo by its name. */
 const saidOf = (say: string, name: string): string => (say.includes(`“${name}”`) ? say.split(/(?<=[.!?])\s+(?=“)/u).filter((one) => one.includes(`“${name}”`)).join(' ') : '');
 /** One program over these photos with no model. What it made is judged by code alone: what never goes out, and what a tool or the kit was not sure of. `kept`: what stays for the next line; `words`: what it answers where it makes no picture. */
 export async function madeAlone(program: string, files: BoxJob, box: AskBox, tools: MacTools, { beside, front, shelf = null }: AloneHow): Promise<Omit<Came, 'by'> & { readonly kept: readonly string[]; readonly words?: string }> {
   const { given: { names }, photos, signal } = files, memory = newMemory(), used = new Set<Step>(), lent = shelf && lend(shelf), start: BoxStart = { front, ...(shelf ? { desk: false } : {}) };
+  const read = new Set<string>(), heard: BoxJob = { ...files, photos: new Heard(photos, read) };
   // A step that goes on from what was kept asks for that picture by its name.
   const photo = (name: string): Promise<Pixels | null> => Promise.resolve((isKeptName(name) ? shelf?.under(name)?.pixels : photos.get(name)) ?? null);
   const first = await foundFirst({ files: names, photo, standsOut: tools.cutout, signal });
@@ -56,7 +59,7 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
       // With nobody to look at a cut, the cutter's own measure decides (lineRecipe/cutByMeasure.ts): the tool of a wish would refuse them all.
       wish: isOfSet(program, front) ? SAME_FINDS : '', photo, ...(shelf ? { madeThing: (name, on) => shelf.madeThing(name, on) } : {}), memory, signal, cutOut: cutByMeasure, imagine: tools.imagine, ...(tools.clear ? { clear: tools.clear } : {}), agree: () => Promise.resolve(false),
       ports: { cutout: tools.cutout, ...(tools.cut ? { cut: tools.cut } : {}), ...(tools.fill ? { fill: tools.fill } : {}), sam: null, asks: 1, ask: nobody },
-      run: (text, still) => { const tooled: typeof still = { ...still, answer: async (...asked) => { const given = await still.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }; return box.run(text, files, lent?.tools(tooled) ?? tooled, besides(first?.kept, beside, lent?.files()), start); },
+      run: (text, still) => { const tooled: typeof still = { ...still, answer: async (...asked) => { const given = await still.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }; return box.run(text, heard, lent?.tools(tooled) ?? tooled, besides(first?.kept, beside, lent?.files()), start); },
     });
     kept = lent?.takeIn(true) ?? [];
   } catch (error) {
@@ -66,7 +69,7 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
     const why = happenedIn(error, error.printed);
     return { results: [], doubt: () => '', none: () => why, kept };
   }
-  const { answer, printed } = outcome, results = withoutKeptNames(outcome.results), given = [...photos.values()], from = sourcesOf(results, names, { anyKind: true }), held = new Set<ProgramBoxResult>(), never = new Map<string | null, string>(), isBesides = results.length > 0 && results.every((one) => one.kind !== 'move' && from(one.name) === null);
+  const { answer, printed } = outcome, results = withoutKeptNames(outcome.results), given = [...photos.values()], from = sourcesOf(results, names, { anyKind: true }), held = new Set<ProgramBoxResult>(), never = new Map<string | null, string>();
   const nothing = (why: string): Omit<Came, 'by'> & { readonly kept: readonly string[] } => ({ results: [], doubt: () => '', none: () => why, kept }), words = inWords(program, outcome);
   if (answer === null && kept.length && !results.length) return { ...nothing(ASIDE.kept), words };
   if (neverSaved(program, outcome)) return nothing(UNSAVED);
@@ -74,10 +77,12 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
   if (words) return { ...nothing(ASIDE.words), words, lasts: () => false };
   // A program that came to its end and saved something is done, also when it does not say so.
   if (answer ? answer.did !== 'done' : !results.length) return nothing(answer?.say || 'It came to its end and saved no picture: let the line end with .save(), or call savePicture.');
+  // Where something is taken away, an empty ground can be what was meant.
+  const meant = /\.\s*(?:away|erase)\s*\(/u.test(program) ? 'empty' : '';
   for (const one of results) {
     if (one.kind !== 'picture' || one.packed) continue;
     const now: Pixels = { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength) };
-    const why = isEmptied('', now, given) ? 'Nothing but an empty ground was left in its picture, so that was not saved.' : isUntouched(now, given) ? 'Its picture came out as the photo was: nothing a person sees was changed, so nothing was saved.' : null;
+    const why = isEmptied(meant, now, given) ? 'Nothing but an empty ground was left in its picture, so that was not saved.' : isUntouched(now, given) ? 'Its picture came out as the photo was: nothing a person sees was changed, so nothing was saved.' : null;
     if (why) { held.add(one); never.set(from(one.name), why); }
   }
   const signs = signsOf(printed).map(signForPerson);
@@ -86,7 +91,7 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
   return {
     results: results.filter((one) => !held.has(one)),
     doubt: (name) => [...new Set([...[...used].flatMap((step) => (step.doubt && isStepOf(step, name) ? [step.doubt] : [])), ...signs.filter((sign) => isOf(sign, name))])].join(' '),
-    none: (name) => never.get(name) ?? (saidOf(answer?.say ?? '', name) || (isBesides ? ASIDE.besides : 'Nothing was made of it.')), kept,
+    none: (name) => never.get(name) ?? (saidOf(answer?.say ?? '', name) || NOTHING), read, kept,
     // A photo that was left for want of the cutter is tried again once the cutter is there.
     lasts: () => !tools.lacksCutter(),
   };
