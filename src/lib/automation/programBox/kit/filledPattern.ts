@@ -51,6 +51,7 @@ export interface Pattern { readonly size: string; readonly doc: Doc; /** Null: i
 export const pathed = (doc: Doc): Map<string, Layer> => new Map(doc.all().map((layer, at) => [`${at.toString()} ${layer.path}`, layer]));
 export function keyOf(doc: Doc, layer: Layer): string { return [...pathed(doc)].find(([, one]) => one.record === layer.record)![0]; }
 
+const breaksIn = (text: string | null): number => (text ?? '').split('\n').length - 1;
 /** It, or of a group every layer in it. */
 const insideOf = (layer: Layer): Layer[] => (layer.inside ? layer.inside.flatMap(insideOf) : [layer]);
 /** Only what can be seen in a place is drawn for it, so what lies elsewhere need not be drawable. */
@@ -162,7 +163,7 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
     try {
       if (pair.kind === 'words') {
         if ((layer.text ?? '').trim() === value) continue;
-        const { gives, inside, plate } = pattern.rooms.get(key)!, end = layer.bottom, middle = { x: (layer.left + layer.right) / 2, y: (layer.top + layer.bottom) / 2 }, high = layer.height, isCentered = plate && Math.abs(middle.x - (plate.box.left + plate.box.right) / 2) < (plate.box.right - plate.box.left) * 0.03;
+        const { gives, inside, plate } = pattern.rooms.get(key)!, end = layer.bottom, middle = { x: (layer.left + layer.right) / 2, y: (layer.top + layer.bottom) / 2 }, high = layer.height, breaks = breaksIn(layer.text), isCentered = plate && Math.abs(middle.x - (plate.box.left + plate.box.right) / 2) < (plate.box.right - plate.box.left) * 0.03;
         layer.setText(value, { inside });
         if (layer.whyOld && isOldFine && !layer.hasNoRoom) { isOld = true; touched.add(key); continue; }
         if (layer.whyOld) throw new Error(layer.whyOld);
@@ -170,7 +171,8 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
         // More lines keep the middle of a plate; elsewhere they go down, and up where there is no more room below.
         if (layer.height > high * 1.5 && plate) layer.move({ centerY: Math.max(plate.box.top, middle.y) });
         else {
-          const grown = layer.height > high * 1.5 ? Math.min(gives, layer.bottom - end) : 0;
+          // By its lines, not by its ink: “the winter edition” ends higher than “Speckled mug”, and what follows keeps its distance.
+          const grown = layer.height > high * 1.5 ? Math.min(gives, Math.max(layer.bottom - end, (breaksIn(layer.text) - breaks) * layer.lineStep)) : 0;
           if (layer.bottom > inside.bottom - gives + grown + 1) layer.move({ bottom: Math.max(inside.bottom - gives + grown, inside.top + layer.height) });
           if (grown > 0) pushes.push({ from: end - 2, by: grown, own: layer });
         }

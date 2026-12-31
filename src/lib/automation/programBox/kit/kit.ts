@@ -86,6 +86,8 @@ const paintedIn = (picture: Picture, color: string): Picture => {
 
 const grownSoft = (name: string): string => `“${name}” is larger now. Its edges look a little soft until Photoshop draws the words anew.`;
 
+const leadingOf = ({ autoLeading, fontSize = 12, leading }: TextStyle, by: number, auto = 1.2): number => (autoLeading === false && leading ? leading : fontSize * auto) * by;
+
 export class Layer {
   /** Bottom first, as in the file. */
   readonly inside: Layer[] | null;
@@ -502,6 +504,11 @@ export class Layer {
     const { style, styleRuns = [], text } = records.readFacts(this.doc.file, [record]).text!;
     return styleRuns.length ? styleRuns.map((run) => ({ length: run.length, style: { ...style, ...run.style } })) : [{ length: text.length, style: style ?? {} }];
   }
+  /** Pixels from one line of its words to the next; 0 without words. */
+  get lineStep(): number {
+    const { paragraphStyle, transform } = this.facts.text ?? {};
+    return this.facts.text ? Math.max(...this.runsOf(this.record).map(({ style }) => leadingOf(style, transform?.[3] ?? 1, paragraphStyle?.autoLeading))) : 0;
+  }
   private drawnAnew(record: LayerRecord, now: string, fit?: { inside: Box; lines: number }): ReturnType<typeof wordsDrawnAnew> {
     const shows = old.get(this.record)?.shows ?? this.record, was = this.facts.text ? records.wordsIn(shows) : null, { boxBounds, paragraphStyle, paragraphStyleRuns, shapeType, transform = [1, 0, 0, 1, 0, 0], warp } = this.facts.text!, stored = records.readPixels(this.doc.file, this.record);
     if (was === null || !stored?.data.length) return { why: 'the file holds no picture of its old words' };
@@ -515,7 +522,7 @@ export class Layer {
       for (const { length, style } of this.runsOf(from)) {
         const color = style.fillColor, size = (style.fontSize ?? 12) * by;
         if (!style.font?.name || !color || !('r' in color) || style.fontCaps === 1 || (style.horizontalScale ?? 1) !== 1 || (style.verticalScale ?? 1) !== 1) return null;
-        const one: WordStyle = { font: style.font.name, size, color: colorText([color.r, color.g, color.b]), leading: style.autoLeading === false && style.leading ? style.leading * by : size * (paragraphStyle?.autoLeading ?? 1.2), tracking: style.tracking ?? 0, isCaps: style.fontCaps === 2, isStruck: style.strikethrough === true, isUnderlined: style.underline === true, bold: style.fauxBold === true, italic: style.fauxItalic === true, raised: (style.baselineShift ?? 0) * by };
+        const one: WordStyle = { font: style.font.name, size, color: colorText([color.r, color.g, color.b]), leading: leadingOf(style, by, paragraphStyle?.autoLeading), tracking: style.tracking ?? 0, isCaps: style.fontCaps === 2, isStruck: style.strikethrough === true, isUnderlined: style.underline === true, bold: style.fauxBold === true, italic: style.fauxItalic === true, raised: (style.baselineShift ?? 0) * by };
         for (let n = 0; n < length; n += 1) of.push(styles.length);
         styles.push(one);
       }
