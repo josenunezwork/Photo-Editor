@@ -258,10 +258,7 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string, whole?: Named
 export function recolor(thing: Named, color: string, how?: RecolorOptions): Named;
 export function recolor(photo: Named, thing: Named, color: string, how?: RecolorOptions): Named;
 export function recolor(photo: Named, place: readonly number[] | readonly (readonly number[])[], color: string, how?: RecolorOptions): Named;
-export function recolor(photo: Named, mask: { readonly cut: () => Named }, color: string, how?: RecolorOptions): Named;
-export function recolor(first: Named, given: Named | { readonly cut: () => Named } | string | readonly number[] | readonly (readonly number[])[], third?: string | RecolorOptions, fourth?: RecolorOptions): Named {
-  // A mask says as well as its cut which part of the photo is meant.
-  const second = typeof given === 'object' && 'cut' in given ? given.cut() : given;
+export function recolor(first: Named, second: Named | string | readonly number[] | readonly (readonly number[])[], third?: string | RecolorOptions, fourth?: RecolorOptions): Named {
   if (typeof second === 'string' && typeof third !== 'string') { const thing = checkedPicture(first), { parts, rest } = keptParts(third ?? {}, thing); return rest === thing ? recolorAlone(first, second) : partsBack(recolorOnPhoto(first, rest, second), first, parts); }
   const place = typeof third === 'string' ? pictureIn(first, second) : null;
   if (typeof third === 'string' && place) { const { parts, rest } = keptParts(fourth ?? {}, place); return partsBack(recolorOnPhoto(first, ofMainColor(rest, first, fourth?.gaps, rgbToOklab), third), first, parts); }
