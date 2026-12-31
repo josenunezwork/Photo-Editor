@@ -4,12 +4,11 @@
  * All else costs nothing beside the person's own plan; of many files it does three first.
  */
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
-import type { DeskFiles } from '@/lib/automation/askDesk/desk';
 import type { AskCannot, AskFaceDoubt, AskFaceEvent, AskFaceNew, AskPlan, AskRoad, AskRoadRun, AskSends, AskWish } from '@/lib/automation/askFace/askFace';
 import type { Stay } from '@/lib/automation/askDesk/stays';
 import { rememberKeptWish, withTheEditBefore } from '@/lib/automation/askFace/editBefore';
 import { programBoxPort } from '@/lib/automation/program/programBoxPort';
-import { firstThree, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask } from '@/lib/automation/program/programTask';
+import { firstThree, IN_LINES, PROGRAMS_FOR_A_WISH, promptFor, WRITER_SYSTEM, type ProgramTask } from '@/lib/automation/program/programTask';
 import { isByKey, KEY_WRITER_ONCE, looksByKey } from '@/lib/automation/askWay/askByKey';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
 import { usedUpWords } from '@/lib/automation/askWay/usedUp';
@@ -40,7 +39,7 @@ import { checkStillThere, fixWhatMayLeave, untilInFront } from '@/ui/canvas/prog
 import { declineLacks, isEngineOff, lacksModel, provide } from './cutterHere';
 import { keepStay, stayUnder } from './deskStays';
 import { picturesFor, projectOf, WentWhere } from './keepInProject';
-import type { GoesOn, PhotoDesk, PhotoEnd, PhotoWay } from './photoRoad';
+import type { GoesOn, PhotoDesk, PhotoEnd, PhotoJob, PhotoWay } from './photoRoad';
 
 const COPY = {
   onKey: 'Use your API key this once?', onKeyGets: 'Claude gets the same as before.',
@@ -102,9 +101,9 @@ function goesOnFrom(shown: Result | null, kept: Stay | null, words: string, answ
   return shown.stay && newest ? { stay: shown.stay, words: newest.said, answers: asked, isKept: false } : null;
 }
 const taskFor = (seen: Seen, wish: AskWish, answers: NonNullable<ProgramTask['answers']>): ProgramTask => {
-  const { files } = seen, { pictures, words } = wish, { look } = waysOf(seen, wish) ?? seen;
+  const { files } = seen, { pictures, words } = wish, ways = waysOf(seen, wish), { look } = ways ?? seen;
   const sent = pictures ? look.pictures.length : 0;
-  return { words: files ? words : withTheEditBefore(words, newestStep()), about: look.words, pictures: sent, answers, ...(sent === 0 && look.pictures.length > 0 ? { keepsPictures: true } : {}), ...(files && firstThree(files) ? { allFiles: files.length } : {}) };
+  return { words: files ? words : withTheEditBefore(words, newestStep()), about: look.words, pictures: sent, answers, ...(sent === 0 && look.pictures.length > 0 ? { keepsPictures: true } : {}), ...(files && firstThree(files) ? { allFiles: files.length } : {}), ...(ways && IN_LINES ? { inLines: true } : {}) };
 };
 
 /** The chosen file each result was made from; null for a layer, a list, and a picture made of several. */
@@ -155,7 +154,7 @@ export function programRoad(actions: CanvasActions): AskRoad {
       return {
         short: pictures => COPY.short(plainName(writer), pictures ? shown.length : 0, files?.filter(({ name }) => isList(name)).length ?? 0, hasEyes && (pictures || shown.length === 0) ? road!.LOOKER : null, !files), pictures: shown.map(({ jpeg }) => jpeg), ...paysFor(writer, photos !== null, hasEyes), ...(photos?.beside ? { needsPictures: true } : {}),
         full: pictures => [sentWords(writer, over, pictures ? shown.length : 0, pictures && isWhole, photos && pictures ? 'always' : undefined, photos?.canPaint && pictures ? photos.by ?? true : false, photos?.beside !== undefined).replace('If the program has to look closer, has a mistake, or its result looks wrong to the app', 'If it has to look closer, makes a mistake, or its result looks wrong'), ...(look.isMarked ? [COPY.marked] : []), ...(hasEyes && (pictures || shown.length === 0) ? [road!.photoSends(photos, files, shown.length > 0, look.isMarked !== true, isByKey(writer), mine.stay !== null && look.isMarked !== true), ...(files && firstThree(files) ? [COPY.threeSeen] : [])] : [])].join('\n'),
-        text: wish => (wish.pictures ? atDesk(taskFor(mine, wish, []), wish.words) : null) ?? `${writer.id === 'claude' || isByKey(writer) ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(photos && wish.pictures ? road!.photoPage(page, photos.canPaint) : page, taskFor(mine, wish, []), [], PROGRAMS_FOR_A_WISH)}`,
+        text: wish => (wish.pictures ? atDesk(taskFor(mine, wish, []), wish.words) : null) ?? `${writer.id === 'claude' || isByKey(writer) ? `${WRITER_SYSTEM}\n\n` : ''}${promptFor(photos && wish.pictures ? road!.photoPage(page, photos.canPaint) : page, photos && wish.pictures ? road!.withNumbersTold(taskFor(mine, wish, []), files) : taskFor(mine, wish, []), [], PROGRAMS_FOR_A_WISH)}`,
       };
     },
     begin: (wish, send) => {
@@ -346,7 +345,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
     const paid = (usd: number): void => { byKeyUsd += usd; onKeySpent(usd); };
     const consent = isWish ? consentToWrite(writer, document?.id ?? 'files', photos ? 'always' : undefined, seen.hasEyes) : null, looks = consent && byKey && getPlatformHost().askWay ? looksByKey(getPlatformHost().askWay!, purseOf(consent, paid)) : undefined, says = programLive(send, { who: isWish ? plainName(writer) : null, files: over?.map(({ name }) => name) ?? null, allFiles: isFirstThree ? wish.files!.length : null });
     live = says; takesKey = false;
-    const run = async (text: string, tools?: ProgramBoxTools, kept?: DeskFiles): Promise<ProgramBoxOutcome> => {
+    const run = async (text: string, tools?: ProgramBoxTools, kept?: Parameters<PhotoJob['run']>[2]): Promise<ProgramBoxOutcome> => {
       isStillOpen();
       // Its layers are read while it runs, and only those of the photo in front can be.
       if (!over && (!photos?.flat || document!.layers.length > 1)) await inFront();

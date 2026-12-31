@@ -24,6 +24,10 @@ describe('what an eye named, looked at from close by', () => {
     const shown = (before: Pixels | null): number => closeAsk('red', [{ before, now: plain(), box, why: 'a line' }]).said.filter(({ is }) => is === 'picture').length;
     expect([shown(plain()), shown(plain(120, 200, 100)), shown(null)]).toEqual([2, 1, 1]);
   });
+  it('says how much of a place nobody touched, for beside a new color an old one looks duller', () => {
+    const now = plain(); for (let y = 100; y < 120; y += 1) for (let x = 100; x < 105; x += 1) now.data[(y * 400 + x) * 4] = 9;
+    expect(closeAsk('red', [{ before: plain(), now, box, why: 'gray' }]).said.map((one) => (one.is === 'words' ? one.text : '')).join(' ')).toContain('Of place 1 75 % is the very same');
+  });
   it('knows a mend at the named place from one that changed more', () => {
     const near = plain(), far = plain();
     near.data[(130 * 400 + 130) * 4] = 9; far.data[(290 * 400 + 390) * 4] = 9;

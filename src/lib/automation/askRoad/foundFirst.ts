@@ -30,10 +30,12 @@ function filesOf(name: string, { height, width }: Pixels, things: readonly Found
     },
   };
 }
+/** Pictures beside one photo that leave it the one photo: a logo, a cut-out. */
+export const MOST_NUMBERED = 3;
 /** Null where there is no single photo, or nothing stands out in it: then things are found by their words, as before. */
 export async function foundFirst({ files, photo, signal, standsOut, things }: Looking): Promise<FoundFirst | null> {
   const pictures = files.filter((name) => PICTURE.test(name));
-  if (!pictures.length || pictures.length > 3 || pictures.length < files.length) return null;
+  if (!pictures.length || pictures.length > MOST_NUMBERED || pictures.length < files.length) return null;
   const read = await Promise.all(pictures.map(async (name) => ({ name, pixels: await photo(name) }))), photos = read.flatMap(({ name, pixels }) => (pixels && isPhoto(pixels) ? [{ name, pixels }] : [])), [one] = photos;
   if (!one || photos.length > 1) return null;
   const found = await (things ? things(one.pixels, signal) : findThings(one.pixels, standsOut, signal)).catch((error: unknown) => { if (signal.aborted) throw error; return []; });

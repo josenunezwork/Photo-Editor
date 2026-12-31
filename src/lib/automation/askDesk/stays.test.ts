@@ -23,8 +23,8 @@ it('the numbers are the ones of before, on the photo of now, and the photo witho
   expect([at(desk, 100, 120, 'other'), isGreen(at(desk, 220, 120, 'other'))]).toEqual([[40, 70, 170], true]);
 });
 it('the same step once more is one step more, and not the state it had made of the photo before', async () => {
-  const once = await after('return photo.find(1).move(20);'), stay = leftBy(once), twice = await going(await next(stay), 'return photo.find(1).move(20);');
-  expect(at(once, 155, 120)).toEqual([40, 70, 170]);
+  const once = await after('return photo.find(1).scale(1.1);'), stay = leftBy(once), twice = await going(await next(stay), 'return photo.find(1).scale(1.1);');
+  expect(at(once, 143, 120)).toEqual([40, 70, 170]);
   expect(apart(twice, once).many).toBeGreaterThan(0);
 });
 it('once a thing has gone or moved the old numbers are not handed on: all is found anew', async () => {

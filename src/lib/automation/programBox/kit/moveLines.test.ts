@@ -43,6 +43,8 @@ it('larger it stays on its foot, and a second step begins at the first photo', a
 it('what gets soft, a ground that is only filled softly and a cut that would show are told, and not saved', async () => {
   await expect(run(`${IT}.scale(2)`)).rejects.toThrow(/\.scale\(1\.6\)/u);
   await expect(run(`${IT}.scale(0.5)`, photoOf(true))).rejects.toThrow(/`imagine` fills it anew/u);
+  const two = change(photoOf(true), (r, g, b, a, _x, y) => (y < 190 && !(r > 120 && g < 90) ? [r * 0.25, g * 0.4, b * 0.75, a] : [r, g, b, a]));
+  await expect(run(`${IT}.move(-90, 0)`, two)).rejects.toThrow(/more than one kind of ground.*\.scale\(1\.2\)/u);
   await expect(run("photo.find('the wall', [[0, 100], [90, 100], [90, 200], [0, 200]]).move(60, 0)")).rejects.toThrow(/cut off by the photo at the left/u);
   await expect(run('photo.scale(1.2)')).rejects.toThrow(/scale needs a thing/u);
 });
@@ -66,4 +68,17 @@ it('warmer and cooler, of all or of one thing: white stays white, and the light 
   expect(at(cool, 100, 60)[2]!).toBeGreaterThan(at(cool, 100, 60)[0]! + 8);
   expect(at(cool, 235, 190)).toEqual(at(was, 235, 190));
   await expect(run('photo.light({warm: 0.5})')).rejects.toThrow(/not warm/u);
+});
+
+it('loose hair before a smooth ground stays as the photo has it; before a ground full of detail that is told and not saved', async () => {
+  const hair = (x: number, y: number): boolean => y >= 90 && y < 140 && x >= 200 && x < 270 && (x + (y >> 3)) % 9 === 0, withHair = (photo: Picture): Picture => change(photo, (r, g, b, a, x, y) => (hair(x, y) ? [60, 30, 26, 255] : [r, g, b, a]));
+  const keep = `maskOf(photo, [200, 140, 270, 240]).data.map((one, p) => { const x = p % 480, y = Math.floor(p / 480); return one || (x >= 200 && x < 270 && y >= 90 && y < 140 ? 110 : 0); })`, line = (path: string): string => `const photo = await readPicture('a.png'), held = new (maskOf(photo, [0, 0, 9, 9]).constructor)(photo, ${keep}), made = blur(photo, 0.5, {keep: held}); ${path}`;
+  const was = withHair(photoOf()), { made, said } = await run(line('kept(made)'), was);
+  for (const [x, y] of [[204, 120], [240, 110], [230, 100], [228, 120]] as const) near(at(made, x, y), at(was, x, y), 14);
+  expect(said).not.toMatch(/full of detail/u);
+  // The free finder's mask is hard and cuts the hair off: it is found in the photo itself.
+  const { made: cut } = await run(`kept(await photo.blur(0.5, {keep: ${IT}}))`, was);
+  for (const [x, y] of [[210, 132], [237, 120], [228, 120]] as const) near(at(cut, x, y), at(was, x, y), 14);
+  const grass = change(photoOf(), (r, g, b, a, x, y) => (((x * 7) ^ (y * 13)) % 5 < 2 && !(x >= 200 && x < 270 && y >= 140 && y < 240) ? [r * 0.6, g * 0.6, b * 0.5, a] : [r, g, b, a]));
+  expect((await run(line('kept(made)'), withHair(grass))).said).toMatch(/full of detail.*\.ground/u);
 });

@@ -1,8 +1,0 @@
-{
-  "lane": "mb-u5-fastfinder",
-  "files": [
-    "src/lib/segmentation/objectSegmentationPort.ts"
-  ],
-  "kind": "equivalent",
-  "reason": "segmentObject makes the same small input from the photo and sends the same request; both steps only moved into segmentPrepared, so that a caller who made the input itself can send it. No saved Look can come out differently: 13 photos cut out by the old and the new code are the same byte for byte."
-}

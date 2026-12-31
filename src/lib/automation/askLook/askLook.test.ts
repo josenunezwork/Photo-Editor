@@ -156,4 +156,6 @@ it('takes a mend only when the look likes it better in both orders, changes noth
 it('a program is taken for light and color alone only when it does nothing else to the picture', () => {
   const light = "const p = await readPicture('a (1).jpg');\nconst out = await fixLight(p, {by: 0.3, white: seen(p, [1, 2, 3, 4])});\nawait savePicture(out, 'a.jpg');\nanswer({say: 'Lighter, change(d) nothing else.', did: 'done'});";
   expect([light, light.replace('fixLight(p,', 'recolor(p,'), `${light}\nsavePicture(change(p, (r, g, b, a) => [r, g, b, a]), 'b.jpg');`, light.replace('answer(', 'out.data[0] = 1;\nanswer('), `${light}\ncut(out, [0, 0, 9, 9]);`, light.replace('out, \'a.jpg\'', '`${cut(p)}`')].map(isLightOnly)).toEqual([true, false, false, false, false, false]);
+  // A line says it in its own words; about one thing, or with one more step, it is more than light.
+  expect(['photo.light(0.4)', "photo.light({warmer: 0.3}).light(0.2).say('Das Foto ist jetzt etwas heller.')", 'photos.forEach((one) => one.light(0.3))', "open('a.jpg').light(-0.2).save('b.jpg')", 'found[1].light(0.3)', 'photo.only(found[1]).light(0.3)', 'photo.without(found[1]).light(0.3)', 'photo.light(0.3).turn(-3, {level: true})', "photo.light(0.3).write('Sale')"].map(isLightOnly)).toEqual([true, true, true, true, false, false, false, false, false]);
 });

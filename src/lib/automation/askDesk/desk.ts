@@ -1,5 +1,5 @@
 /**
- * The desk of the free way (docs/adr/draft-freedesk.md): the model leads, and here stands what it has in its hands. `run` starts a
+ * The desk of the free way (docs/adr/2244-draft-hard-requests-are-worked-on-at-a-desk-that-the-model.md): the model leads, and here stands what it has in its hands. `run` starts a
  * program in the box, and what that keeps stays for the next one; `look` shows anything that is there; `finish` hands over, `ask` asks.
  * Our code chooses no step. It says plainly what happened, and checks what is handed over.
  */
@@ -67,6 +67,7 @@ const DIED: Readonly<Partial<Record<ProgramBoxError['code'], string>>> = {
 const NOT_SHARP = ', and in light blue where it goes on faintly outside of that';
 const percent = (box: ProgramBoxPlace, edge: number): string => `, at ${Math.round(timesOf(box, edge, RESULT_TIMES) * 100).toString()} %`;
 const boxText = ({ bottom, left, right, top }: ProgramBoxPlace): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
+/** A color as it is written beside a number: its name, then itself. */
 const isResult = (name: string, { facts }: KeptPicture): boolean => /^result/iu.test(name) && !facts.isMask;
 const plain = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?|json)$/iu, '');
 

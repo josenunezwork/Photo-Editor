@@ -81,6 +81,14 @@ describe('things that are found already', () => {
     await expect(find([[1, 2], [3, 4], [5, 6]]).mask).rejects.toThrow('a box around the thing');
   });
 
+  it('knows a thing that has a number when a box around it names its own color, and looks anew for any other color or place', async () => {
+    const { find, said } = kit();
+    expect((await find([85, 66, 214, 185], '#e0dccf').mask).size).toBe(120 * 110);
+    expect(said).toEqual(['find: that is found[1] and found[2].']);
+    for (const [place, color] of [[[85, 66, 214, 185], '#1f4fae'], [[85, 66, 150, 185], '#e0dccf']] as const) await find(place, color).mask.catch(() => null);
+    expect(said.filter((line) => line.startsWith('find: that is'))).toHaveLength(1);
+  });
+
   it('takes the dark at its foot along, and leaves what was found beside it as it was, though nobody named it', async () => {
     const one = photo(), beside = (x: number, y: number): boolean => x >= 212 && x < 260 && y >= 90 && y < 180, foot = (x: number, y: number): boolean => x >= 95 && x < 205 && y >= 180 && y < 184;
     for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (beside(x, y)) one.data.set([170, 40, 60], (y * W + x) * 4); else if (foot(x, y)) one.data.set([20, 22, 26], (y * W + x) * 4);

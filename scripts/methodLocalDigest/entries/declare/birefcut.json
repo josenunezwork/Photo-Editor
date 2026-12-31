@@ -1,6 +1,0 @@
-{
-  "lane": "birefcut",
-  "files": ["src/ui/canvas/segmentation-lazy/objectSegmentationRuntime.ts"],
-  "kind": "equivalent",
-  "reason": "The loader of the cut-out model takes the pinned file as an argument whose default is the file of before. The checks, the request, the cache and the bytes given for that file are the same; the stronger model is read only by its own worker, which no saved Look reaches."
-}

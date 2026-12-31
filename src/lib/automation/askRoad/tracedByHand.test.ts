@@ -45,6 +45,8 @@ it('says nothing of what was taken away, however it went', () => {
   const outline = '[[1,2],[3,4],[5,6],[7,8]]', hand = memory(step('refused', 'the hand holding the jar')), jar = memory(step('refused', 'the green jar with its lid'));
   expect(told(`const line = seen(photo, ${outline});\nsavePicture(await clear(photo, line));`, [], refused)).toBeNull();
   expect(told('savePicture(await clear(photo, seen(photo, [1, 2, 3, 4])));', [], refused)).toBeNull();
+  // In a line it is `away`; an outline that is colored there is still told.
+  expect([told(`photo.away(${outline})`, [], refused), told(`photo.find('the towel', ${outline}).color('#1f4d3a')`, [], refused)?.includes('by hand')]).toEqual([null, true]);
   expect(told(`seen(photo, ${outline})`, [step('done', 'Take away the hand and its shadow.', 'imagine')], hand, undefined, 'Only the jar, please.')).toBeNull();
   expect([told(outline, [], hand, undefined, 'Remove the hand from the jar.'), told(outline, [], hand, undefined, 'Take the hand away.')]).toEqual([null, null]);
   // The one that stays is still named.

@@ -10,10 +10,11 @@ import { blank, sized } from '@/lib/automation/askChain/picture';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
+import { otherColors } from './foundColors';
 import { AROUND, thinPartsOf, withStanding } from './foundThin';
 import { writeNumber } from './ruled';
 
-export interface FoundThing { readonly cover: Uint8Array; readonly box: Box; /** Its number among the found, when it is a part of another one. */ readonly partOf: number | null; /** A wick, a stem, a strap: it stands out of the other. */ readonly isThin: boolean; readonly color: string }
+export interface FoundThing { readonly cover: Uint8Array; readonly box: Box; /** Its number among the found, when it is a part of another one. */ readonly partOf: number | null; /** A wick, a stem, a strap: it stands out of the other. */ readonly isThin: boolean; readonly color: string; /** The colors of other stuffs in it, a cloth over it or wood in front of it. */ readonly others?: readonly string[] }
 
 /** The copy on which pieces are told apart, and how strongly an edge must hold them apart: fine ones, and large ones over a pattern. */
 const EDGE = 400, HOLDS = [150, 600] as const, LEAST_PIECE = 0.002, LEVELS = 4096;
@@ -160,7 +161,7 @@ export async function findThings(photo: Pixels, standsOut: Finder | undefined, s
     const solids = found.filter((one) => !one.isThin);
     parts.push(...solids.slice(0, whole ? PARTS : PARTS + 1), ...found.filter((one) => one.isThin));
   }
-  return [...wholes, ...parts].slice(0, MOST).map(({ cover, isThin = false, of }): FoundThing => ({ cover, box: boxOf(cover, photo), partOf: of >= 0 ? of + 1 : null, isThin, color: mostly(photo, cover) }));
+  return [...wholes, ...parts].slice(0, MOST).map(({ cover, isThin = false, of }): FoundThing => { const box = boxOf(cover, photo); return { cover, box, partOf: of >= 0 ? of + 1 : null, isThin, color: mostly(photo, cover), others: isThin ? [] : otherColors(photo, cover, box) }; });
 }
 /** What stands out of one of them, on an enlarged copy of its own place. `isFree`: no finder counted it to the thing, so it is looked for on the ground around it first. */
 function thinIn(photo: Pixels, own: Uint8Array, of: number, small: Size, isFree = false): One[] {
@@ -210,7 +211,11 @@ export const withColors = (things: readonly FoundThing[], photo: Pixels): readon
 /** Each thing in its colors, all else veiled, with its number: one picture for all of them. */
 const TILE = 330, DIM = 0.22, GAP = 6, DARK = 90;
 /** One line for each; `by`: how many of the photo's pixels are one of the picture that places are read off. */
-export const toldThings = (things: readonly FoundThing[], by = 1): string => things.map(({ box: { bottom, left, right, top }, color, isThin, partOf }, n) => `found[${(n + 1).toString()}]: ${partOf === null ? 'a thing by itself' : `${isThin ? 'a thin part that stands out' : 'a part'} of ${partOf.toString()}`}, ${colorName([1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)))} ${color}, inside [${[left, top, right, bottom].map((one) => Math.round(one / by)).join(', ')}]`).join('\n');
+const named = (color: string): string => `${colorName([1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)))} ${color}`;
+export const toldThings = (things: readonly FoundThing[], by = 1): string => things.map(({ box: { bottom, left, right, top }, color, isThin, others = [], partOf }, n) => {
+  const it = `found[${(n + 1).toString()}]`, is = partOf === null ? 'a thing by itself' : `${isThin ? 'a thin part that stands out' : 'a part'} of ${partOf.toString()}`;
+  return `${it}: ${is}, ${named(color)}, inside [${[left, top, right, bottom].map((one) => Math.round(one / by)).join(', ')}]${others.length ? `. In it lies other stuff, ${others.map(named).join(' and ')}: ${it}.color('#…', {keep: [${others.map((one) => `'${one}'`).join(', ')}]}) leaves that as it is` : ''}`;
+}).join('\n');
 export function sheetOf(photo: Pixels, things: readonly FoundThing[]): Pixels {
   const copy = meanCopy(photo, TILE), across = Math.min(3, things.length), down = Math.ceil(things.length / across), out = blank(across * (copy.width + GAP) - GAP, down * (copy.height + GAP) - GAP);
   for (let at = 0; at < out.data.length; at += 4) out.data.set([255, 255, 255, 255], at);

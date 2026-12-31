@@ -13,6 +13,8 @@ it('knows a program that only cuts things out and lays them on a plain ground, w
   expect([BAGS, BAGS.replace('newGround(photo, [left, right]', 'newGround(photo, arrange([left, right], {columns: 2})')].map(isCutsOnly)).toEqual([true, true]);
   const more = ["savePicture(recolor(photo, left, '#aa0000'), 'red.png');", 'photo.data[0] = 7;', "const done = await imagine(photo, 'a table');", 'const back = await clear(photo, left);', "const own = traced(photo, 'the bag', [[1, 1], [9, 1], [9, 9]]);", "const rough = await cutOut(photo, 'the bag', [1, 1, 9, 9], {rough: true});"].map((line) => `${BAGS}\n${line}`);
   expect([...more, BAGS.replace('newGround', 'withGround'), "savePicture(fixLight(await readPicture('a.png')), 'b.png');"].map(isCutsOnly)).toEqual(Array.from({ length: 8 }, () => false));
+  // In a line, too, but not of what was found before: at that cut nobody has looked.
+  expect(["photo.find('the jar with its lid', [10, 10, 90, 90]).ground('#ffffff', {size: '1:1'}).save('jar.png')", "found[1].ground('#ffffff')", "photo.find('the jar', [10, 10, 90, 90]).color('#1f4d3a').ground('#ffffff')", "photo.find('the jar', [10, 10, 90, 90]).color('#1f4d3a')", "found[1].join(photo.find('the lid', [1, 1, 9, 9])).ground('#ffffff')"].map(isCutsOnly)).toEqual([true, false, false, false, false]);
 });
 
 const wall = blank(400, 300); wall.data.fill(255);

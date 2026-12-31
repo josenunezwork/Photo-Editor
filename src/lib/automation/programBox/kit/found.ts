@@ -14,6 +14,7 @@ import { Mask, maskOf } from './maskOf';
 import { outlinesOf } from './maskLines';
 import { evened } from './maskEven';
 import { HALF, shrunk } from './maskPixels';
+import { hueOf, LIGHT, offHue, toneOf, type Tone } from './hues';
 import { partOf } from './ownPlaces';
 import { stepsTo } from '@/lib/pixelOps/stepsTo';
 import { recolor } from './recolor';
@@ -137,14 +138,16 @@ export class Found {
   /** The photo with it in a new color; light, folds and shine stay. */
   color(color: string, how: ChangeHow = {}): PromiseLike<Picture> {
     const { finish, keep } = how;
-    return this.end(this, ['color', color, how], `it is ${color} now`, async () => { const { photo, mask } = await this.read(), { masks: named, rest } = await this.stays(keep), masks = named.map((one) => (one.size ? new Mask(photo, keepOwn(photo, mask.data, one.data, one.box, ROUGH.has(one))) : one)), made = (stay: readonly Mask[], colors: readonly unknown[]): Picture => { const all = [...stay.map((one) => one.cut('what stays')), ...colors as string[]]; return recolor(photo, mask.cut('the thing'), color, { ...(all.length ? { keep: all } : {}), ...(finish ? { finish } : {}) } satisfies RecolorOptions); };
-      try { return made(masks, rest); } catch (refused) {
-        // A color too near the thing's own to be told in one pixel is told by its hue, over whole pieces: beige cloth on a green sofa.
-        const colors = rest.map((one) => /^#[0-9a-f]{6}$/i.test(String(one)) ? [1, 3, 5].map((at) => parseInt(String(one).slice(at, at + 2), 16)) as unknown as readonly [number, number, number] : null);
-        const stay = colors.length && colors.every((one) => one !== null) ? keepHues(photo, mask.data, mask.box, colors) : null;
-        if (!stay?.some((one) => one >= HALF)) throw refused;
-        return made([...masks, new Mask(photo, stay).toEdge(5)], []);
-      }
+    return this.end(this, ['color', color, how], `it is ${color} now`, async () => {
+      const { photo, mask } = await this.read(), { masks: named, rest } = await this.stays(keep), masks = named.map((one) => (one.size ? new Mask(photo, keepOwn(photo, mask.data, one.data, one.box, ROUGH.has(one))) : one));
+      // What is not there needs no keeping.
+      const made = (stay: readonly Mask[], colors: readonly unknown[]): Picture => { const all = [...stay.filter((one) => one.size > 0).map((one) => one.cut('what stays')), ...colors as string[]]; return recolor(photo, mask.cut('the thing'), color, { ...(all.length ? { keep: all } : {}), ...(finish ? { finish } : {}) } satisfies RecolorOptions); };
+      const colors = rest.map(rgbOf);
+      const byHue = (isSure: boolean): Picture | null => { const stay = colors.length && colors.every((one) => one !== null) ? keepHues(photo, mask.data, mask.box, colors, isSure) : null; return stay?.some((one) => one >= HALF) ? made([...masks, new Mask(photo, stay).toEdge(5)], []) : null; };
+      // Leather and brass on a navy bag are told by their hue, over whole pieces. So is what is too near for a border in one pixel, beige cloth on a green sofa; a white print is told in each pixel.
+      const sure = byHue(true);
+      if (sure) return sure;
+      try { return made(masks, rest); } catch (refused) { const near = byHue(false); if (near) return near; throw refused; }
     });
   }
   recolor(color: string, how?: ChangeHow): PromiseLike<Picture> { return this.color(color, how); }
@@ -160,6 +163,21 @@ export class Found {
   }
 }
 
+/** Parts that were cut one by one leave slivers between them and along the rim, which only their whole has. */
+function seamsOf(photo: Picture, parts: Mask, whole: Mask): Mask {
+  const { bottom, left, right, top } = parts.box, width = right - left, height = bottom - top, far = Math.min(MOST_STRIP, Math.max(3, Math.round(STRIP * Math.max(width, height)))), at = (p: number): number => (Math.floor(p / width) + top) * photo.width + p % width + left, near = stepsTo((p) => parts.data[at(p)]! >= HALF, width, height, far + 1), cover = parts.data.slice();
+  for (let p = 0; p < near.length; p += 1) if (near[p]! <= far) cover[at(p)] = Math.max(cover[at(p)]!, whole.data[at(p)]!);
+  return new Mask(photo, cover);
+}
+type Rgb = readonly [number, number, number];
+const rgbOf = (one: unknown): Rgb | null => { const hex = /^#?([0-9a-f]{6})$/iu.exec(String(one).trim())?.[1]; return hex ? [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)) as unknown as Rgb : null; };
+/** Two boxes that share this much of what they cover together are around one thing; its color as a person reads it off is this near to its middle one. */
+const SAME_PLACE = 0.75, /** So much of it lies in the box: one that is typed runs a little inside of a leg or a handle. */ IN_PLACE = 0.95, ITS_HUE = 0.035, ITS_LIGHT = 0.16;
+function sharedBox({ bottom, left, right, top }: Box, [x0 = 0, y0 = 0, x1 = 0, y1 = 0]: readonly number[]): number { const both = Math.max(0, Math.min(right, x1) - Math.max(left, x0)) * Math.max(0, Math.min(bottom, y1) - Math.max(top, y0)); return both / Math.max(1, (right - left) * (bottom - top) + (x1 - x0) * (y1 - y0) - both); }
+/** What was found lies in the photo it was found in; in one that was changed since it is looked for. */
+function isOneSight(one: Picture, other: Picture): boolean { if (one === other || one.data === other.data) return true; if (one.width !== other.width || one.height !== other.height) return false; for (let p = 0; p < one.data.length; p += 997) if (one.data[p] !== other.data[p]) return false; return true; }
+function isItsColor(photo: Picture, mask: Mask, color: Rgb): boolean { const [own, named] = [middleOf(photo, mask), color].map(([r, g, b]) => toneOf(Math.round(r), Math.round(g), Math.round(b))) as [Tone, Tone]; return offHue(hueOf(own), hueOf(named)) < ITS_HUE && Math.abs(own[0] - named[0]) / LIGHT < ITS_LIGHT; }
+
 /** `found[1]`, `found[2]`, … and `find(box or spot, color)`; `end`: what the last step made, when the program handed nothing back itself. */
 export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; readonly find: (...given: unknown[]) => Found; readonly last: () => PromiseLike<Picture> | null } {
   let made: PromiseLike<Picture> | null = null;
@@ -169,12 +187,29 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
     if (!Number.isInteger(n) || n < 1 || n > many) throw new Error(many ? `found[${String(n)}] is not there: they go from 1 to ${many.toString()}. Something else is found by a box around it, or a spot on it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').` : "Nothing was found before you began. A box around the thing, or a spot on it, finds it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').");
     return new Found(kit, number, end, async () => { const mask = await kit.kept(`found${n.toString()}`) as Mask; return { photo: (mask as unknown as { photo: Picture }).photo, mask }; }, async () => (await Promise.all(Array.from({ length: many }, (_, at) => (at + 1 === n ? null : kit.kept(`found${(at + 1).toString()}`) as Promise<Mask>)))).filter((one) => one !== null), ['found', n]);
   };
+  /** A box around what has a number, with its own color, is that thing, or those parts of it: they are cut already, and a flood from the color would bring back a piece. */
+  const numberedIn = async (photo: Picture, place: readonly number[], color: string | null): Promise<Mask | null> => {
+    const want = rgbOf(color), its: number[] = [];
+    if (place.length !== 4 || !want) return null;
+    let all: Mask | null = null;
+    const numbered = await Promise.all(Array.from({ length: many }, (_, at) => kit.kept(`found${(at + 1).toString()}`) as Promise<Mask>));
+    for (const [at, mask] of numbered.entries()) {
+      if (mask.only(place).size < IN_PLACE * mask.size || !isOneSight(photo, (mask as unknown as { photo: Picture }).photo) || !isItsColor(photo, mask, want)) continue;
+      all = all ? all.join(mask) : mask;
+      its.push(at + 1);
+    }
+    if (!all || sharedBox(all.box, place) < SAME_PLACE) return null;
+    kit.print(`find: that is ${its.map((n) => `found[${n.toString()}]`).join(' and ')}.`);
+    const parts = all, whole = its.length > 1 ? numbered.find((one, at) => !its.includes(at + 1) && sameOf(one, parts) > IN_PLACE * parts.size) : undefined;
+    return whole ? seamsOf(photo, parts, whole) : parts;
+  };
   const find = (...given: unknown[]): Found => {
     const [name, place, color] = typeof given[0] === 'string' ? given : typeof given[0] === 'object' && given[0] !== null && 'data' in given[0] ? given : [kit.given[0], ...given];
     return new Found(kit, number, end, async () => {
       const photo = typeof name === 'string' ? await kit.readPicture(name) : name as Picture, all = Array.isArray(place) ? place as unknown[] : [];
       if (![2, 4].includes(all.length) || !all.every((one) => typeof one === 'number' && Number.isFinite(one))) throw new Error('find takes a box around the thing, [left, top, right, bottom], or a spot on it, [x, y], and the color it has, if that helps: find([120, 80, 340, 300], \'#e8e0d0\').');
-      return { photo, mask: await foundIn(photo, all as number[], typeof color === 'string' ? color : null, kit.print) };
+      const want = typeof color === 'string' ? color : null;
+      return { photo, mask: await numberedIn(photo, all as number[], want) ?? await foundIn(photo, all as number[], want, kit.print) };
     }, undefined, ['find', name, place, color], Array.isArray(place) ? place as number[] : null);
   };
   // A number that is not there says so, instead of “undefined has no color”.
@@ -217,7 +252,8 @@ export async function foundIn(photo: Picture, place: readonly number[], color: s
 }
 const middle = (all: readonly number[][]): number[] => all.map((one) => one.sort((a, b) => a - b)[one.length >> 1] ?? 0);
 const hopOf = (mask: Mask): number => Math.max(1, Math.floor(mask.data.length / 40_000));
-function mainOf({ data }: Picture, mask: Mask): string { const all: number[][] = [[], [], []], hop = hopOf(mask); for (let p = 0; p < mask.data.length; p += hop) if (mask.data[p]! > 250) for (let c = 0; c < 3; c += 1) all[c]!.push(data[p * 4 + c]!); return colorName(middle(all)); }
+function middleOf({ data }: Picture, mask: Mask): Rgb { const all: number[][] = [[], [], []], hop = hopOf(mask); for (let p = 0; p < mask.data.length; p += hop) if (mask.data[p]! > 250) for (let c = 0; c < 3; c += 1) all[c]!.push(data[p * 4 + c]!); return middle(all) as unknown as Rgb; }
+const mainOf = (photo: Picture, mask: Mask): string => colorName([...middleOf(photo, mask)]);
 function groundShare({ data }: Picture, mask: Mask, ground: readonly number[]): number { let all = 0, own = 0; const hop = hopOf(mask); for (let p = 0; p < mask.data.length; p += hop) if (mask.data[p]! > 250) { all += 1; if (ground.every((value, c) => Math.abs(value - data[p * 4 + c]!) <= ALIKE)) own += 1; } return own / Math.max(1, all); }
 /** The color along the border of a box. */
 function groundOf({ data, width }: Picture, { bottom, left, right, top }: Box): number[] {
