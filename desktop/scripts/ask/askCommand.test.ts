@@ -10,6 +10,7 @@ import { lineRecipeText } from '@/lib/automation/lineRecipe/lineRecipe';
 import { chainPage } from '@/lib/automation/program/chainPage';
 import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { seenEdge } from '@/lib/automation/programBox/seenUnit';
+import { parseImageDisplayDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { mostCentsFor } from '@/ui/automation/agentRun/setRun/setRunCopy';
 
 import { askMend, tellFailed } from './askFailed';
@@ -134,7 +135,8 @@ it('a recipe runs on a photo that is like one of those it was made on, whatever 
   // Each in the front that it was written for, and as a recipe.
   keepIn(here, recipeOn({ name: 'four', front: 4 }));
   await askRunRecipe({ ...RUN, name: 'four', out: 'out/four' }, hands);
-  expect([asked.starts, runOf(here, 'out/many').asked.front, runOf(here, 'out/four').asked.front]).toEqual([[{ front: 3, isRecipe: true }, { front: 4, isRecipe: true }], 3, 4]);
+  const usual = { width: 240, height: 180 };
+  expect([asked.starts, runOf(here, 'out/many').asked.front, runOf(here, 'out/four').asked.front]).toEqual([[{ front: 3, isRecipe: true, usual }, { front: 4, isRecipe: true, usual }], 3, 4]);
   await expect(askRunRecipe({ ...RUN, name: 'four', front: 3, out: 'out/other' }, hands)).rejects.toThrow(/front 4 .*Run it without --front/u);
   // And none of them is like it: it is left with the reason, and nothing ran.
   keepIn(here, { ...one, name: 'others', on: [{ ...own!, ground: own!.ground && { ...own!.ground, kind: 'busy' }, facts: null, thing: null }] });
@@ -152,6 +154,14 @@ it('a wish in front 4: the price first, then the guide, the size and the box of 
   const written = asks.filter((one) => one.for === 'steer');
   expect(written.map(({ page, pictures }) => [page, pictures[0]!.width])).toEqual(([3, 4] as const).map((front) => [chainPage(kitPage(), front), seenEdge(front)]));
   expect([asked.starts.slice(0, 1), asked.starts.slice(-1), runOf(here, WISH.out).asked.front]).toEqual([[{ front: 3 }], [{ front: 4, desk: false }], 4]);
+});
+
+it('a shape in a kept recipe of front 4 is counted on the usual photo of the folder, also for one that is made later', async () => {
+  const { asked, hands, here } = fresh();
+  keepIn(here, recipeOn({ name: 'tall', front: 4, program: "(photo, knobs) => photo.fit('4:5')" }));
+  await askRunRecipe({ ...RUN, name: 'tall', out: 'out/tall' }, hands);
+  expect(asked.starts).toEqual(Array.from({ length: 2 }, () => ({ front: 4, isRecipe: true, usual: { width: 240, height: 180 } })));
+  for (const { files: [file] } of runOf(here, 'out/tall').photos) expect(parseImageDisplayDimensionsFromPrefix(new Uint8Array(readFileSync(join(here, 'out/tall', file!))))).toMatchObject({ width: 240, height: 300 });
 });
 
 it('a wish in front 4 over several photos may ask what code measured of them together', async () => {
