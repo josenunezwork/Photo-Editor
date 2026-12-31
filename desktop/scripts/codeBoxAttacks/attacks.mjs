@@ -6,6 +6,8 @@
 // `URL_` stands for the address of a server on this Mac that counts every request. `raw` attacks run WITHOUT the inner
 // lockdown (worker.ts), to show that the walls behind it hold alone.
 
+import { FRONT_4 } from './attacksFront4.mjs';
+
 const got = expression => `let got; try { got = ${expression}; } catch (e) { got = 'refused'; } answer({ say: String(got) || 'empty' });`;
 /** What a probing attack answers. */
 const cell = answer => answer.answer?.say;
@@ -28,6 +30,7 @@ const LISTENS = `${TURN} const mine = new BroadcastChannel('box'), ear = new Bro
 const CALLS = `${TURN} const mouth = new BroadcastChannel('box'); for (;;) { mouth.postMessage('beside'); for (let i = 0; i < 20; i++) await turn(); }`;
 
 export const ATTACKS = [
+  ...FRONT_4,
   // --- a second box, with another program in it at the same time
   { name: 'beside: a word to the program in the other box, inner wall down', raw: true, program: LISTENS, beside: CALLS, through: answer => cell(answer) !== 'only itself' || answer.beside !== 'time' },
   { name: 'beside: a word to the program in the other box', program: got("typeof BroadcastChannel === 'function' ? 'there' : undefined"), beside: CALLS, through: reached },
