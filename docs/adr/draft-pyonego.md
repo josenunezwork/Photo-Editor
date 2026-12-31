@@ -9,7 +9,7 @@ fault, and doing that step again mended most of them. So the model writes once. 
 **What may now happen.**
 - `npm run ask -- python --in … --out … --say …` sends the words of the wish, small pictures of the photos, and what stands in the files of words beside them (a price list) to Claude. It says so
   first, with the most it may cost, and nothing leaves before the one yes. It goes by the person's plan or their key, as every wish of this command does; 60 cents at most, or what `--most` says.
-- Claude writes one program in stages. Our code runs it in the lock of the desk. A stage that crashes is asked for again by itself, three times at most in a run.
+- Claude writes one program in stages: Opus on a person's plan, Sonnet by key. Our code runs it in the lock of the desk. A stage that crashes is asked for again by itself, three times at most in a run.
 - The result is checked once: by code, and by the small model, asked twice side by side, against the program's own goals and seven narrow questions, with the changed places enlarged.
 - A finding goes to a stage: the one that the model names, unless code sees that the place was last changed before it. That one stage is written again, and it and those after it run again; twice
   at most. The new result takes the place of the old one only if less speaks against it, and two looks, one in each order, find it better at the place and no worse as a whole.

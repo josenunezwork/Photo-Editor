@@ -22,14 +22,14 @@ import { Sentence, type Asked } from './askWords';
 
 const RUN_MS = 20 * 60_000, PRICE = { aboutUsd: 0.06, mostUsd: 0.6 }, WORDS = /\.(?:csv|tsv|txt|json|md)$/iu, MOST_WORDS_FILE = 256 * 1024;
 
-/** The desk's questions, asked as every question of this command is: words and pictures in the order they are said. */
-export function askedOver({ ask }: Pick<Asker, 'ask'>): AskModel {
+/** The desk's questions, asked as every question of this command is: words and pictures in the order they are said. `lead` writes on a plan: it made the fewest wrong pictures of all that were tried. */
+export function askedOver({ ask }: Pick<Asker, 'ask'>, writer: 'large' | 'lead'): AskModel {
   return async ({ page, said, to }, signal) => {
     const files = said.flatMap((one) => (typeof one === 'string' ? [] : [one.jpeg]));
     let n = 0;
     const words = said.map((one) => (typeof one === 'string' ? one : `[picture ${(n += 1).toString()}]`)).join('\n');
     const pictures = files.map((file) => { const { data, height, width } = loadHandImage(file).photo; return { width, height, data: data as Uint8ClampedArray<ArrayBuffer> }; });
-    return ask({ for: 'desk', isLook: true, model: to === 'writer' ? 'large' : 'small', page, words, pictures }, signal);
+    return ask({ for: 'desk', isLook: true, model: to === 'writer' ? writer : 'small', page, words, pictures }, signal);
   };
 }
 
@@ -50,7 +50,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { asker
     const asker = relay ? relayAsker(relay, mostUsd, desk, 'medium') : askerFor(way, mostUsd, desk, 'medium');
     let ran: Awaited<ReturnType<typeof goInOneGo>>;
     try {
-      ran = await goInOneGo({ wish: asked.wish, photos: given.names.map(at), texts: texts.map(at), folder, tools: deskTools(join(out, HIDDEN, 'cuts')), ask: askedOver(asker), signal: AbortSignal.any([stop, late]), onStep: (step) => { told.say(step); } });
+      ran = await goInOneGo({ wish: asked.wish, photos: given.names.map(at), texts: texts.map(at), folder, tools: deskTools(join(out, HIDDEN, 'cuts')), ask: askedOver(asker, !relay && way === 'plan' ? 'lead' : 'large'), signal: AbortSignal.any([stop, late]), onStep: (step) => { told.say(step); } });
     } catch (error) {
       told.say(spent());
       const failed = asker.trouble();

@@ -9,6 +9,7 @@ import { wishPrice } from '@/lib/automation/askWay/askWay';
 
 import { Lanes, type KeyDeps } from '../../../scripts/claudeKey/claudeByKey';
 import { keyAsker, planAsker, troubleText } from './askAskers';
+import { askedOver } from './askPython';
 import { takeKey, withoutKeys } from './askKey';
 import { askedIn } from './askWords';
 
@@ -38,6 +39,16 @@ it('gives the plan’s command no key, and no account that pays for each request
   const seen = readFileSync(join(desk, 'env.txt'), 'utf8');
   expect(seen).toContain('PATH=');
   expect(seen).not.toMatch(/sk-ant|API_KEY|ANTHROPIC|CLAUDE_CODE_USE_/u);
+});
+
+it('has a Python program written by Opus on the plan, by Sonnet with a key, and looked at by Haiku', async () => {
+  fakeClaude({ is_error: false, result: 'fine' });
+  writeFileSync(join(desk, 'claude'), readFileSync(join(desk, 'claude'), 'utf8').replace('cat > /dev/null', `cat > /dev/null\necho "$@" >> "${desk}/asked.txt"`));
+  const send = vi.fn<KeyDeps['fetch']>(() => Promise.resolve(answer({ input_tokens: 1, output_tokens: 1 }))), key = keyAsker(KEY, 1, depsWith(send), desk);
+  for (const ask of [askedOver(planAsker(desk), 'lead'), askedOver(key, 'large')]) for (const to of ['writer', 'eye'] as const) await ask({ about: to === 'eye' ? 'look' : 'program', page: 'a page', said: ['a word'], to }, never);
+  expect(readFileSync(join(desk, 'asked.txt'), 'utf8').match(/claude-[a-z]+-[\d-]+/gu)).toEqual(['claude-opus-5-6', 'claude-haiku-5-5']);
+  expect(send.mock.calls.map(([, init]) => (JSON.parse(init!.body as string) as { model: string }).model)).toEqual(['claude-sonnet-5-6', 'claude-haiku-5-5']);
+  await expect(key.ask(question('lead'), never)).rejects.toThrow(/not asked with an API key/u);
 });
 
 it('stays with a plan that is used up or signed out: it asks once, sends nothing by key, and names the key with its price', async () => {

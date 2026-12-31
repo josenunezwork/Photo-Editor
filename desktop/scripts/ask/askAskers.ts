@@ -30,8 +30,8 @@ export interface Asker {
 }
 
 const ASK_MS = 240_000, MODELS = { small: 'claude-haiku-5-5', large: 'claude-sonnet-5-6' } as const satisfies Record<string, KeyModel>;
-/** Whoever leads a desk is never asked from here: this command has no desk. */
-const modelOf = (model: ModelAsk['model']): KeyModel => { if (model === 'lead') throw new NoAnswer('This command asks no model that leads a desk.'); return MODELS[model]; };
+/** Whoever leads is asked over the plan alone. */
+const LEAD = 'claude-opus-5-6', modelOf = (model: ModelAsk['model']): KeyModel => { if (model === 'lead') throw new NoAnswer('The model that leads is not asked with an API key.'); return MODELS[model]; };
 /** After these nothing more is sent: every other question would end the same way. */
 const LASTING: ReadonlySet<Trouble> = new Set<Trouble>(['plan-used-up', 'not-signed-in', 'no-command', 'no-key', 'key-refused', 'no-credit']);
 
@@ -58,7 +58,7 @@ export function planAsker(desk: string, effort: WriterEffort = 'low'): Asker {
   const by = (how: WriterEffort): ChainPorts['ask'] => askClaude({ asker: null, env: {}, desk: join(desk, how), effort: how, purse: new Purse(join(desk, 'none.jsonl'), { claude: 0, pictures: 0 }) }), sends = { small: by('low'), large: by(effort), lead: by(effort) };
   let hasAnswered = false;
   const { ask, fail, trouble } = kept(async (one, signal) => {
-    const late = AbortSignal.timeout(ASK_MS), model = modelOf(one.model);
+    const late = AbortSignal.timeout(ASK_MS), model = one.model === 'lead' ? LEAD : modelOf(one.model);
     try { const { ms, text } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; return { text, ms, usd: 0 }; } catch (error) {
       if (signal.aborted) throw error;
       fail(late.aborted ? 'timeout' : planTrouble(error, model));
