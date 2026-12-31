@@ -17,6 +17,7 @@ import { faultsIn } from './handOver';
 import { isOver } from './isOver';
 import { isLaterBetter, type LaterBetter } from './better';
 import { bestOf, hasOnlySmall, isClose, weightOf, type Tried, type Weighed } from './tries';
+import { WayBack } from './wayBack';
 import { callsIn, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
 
 export interface DeskLimits { /** Of the model, in dollars; pictures have a limit of their own (passes.ts). */ readonly usd: number; readonly ms: number; /** Answers of the model, where that is what was named to the person. */ readonly steps?: number }
@@ -85,7 +86,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   const { eyes = lookHere, files, freshEye, handed = '', limits, lists, memory, onStands, onTurn, photo, signal, talked = '', wish } = task;
   // Whoever is asked by a photo tool or looks at the end is paid from the same money.
   const ask = askInLanes(async (one, stop) => { const got = await task.ports.ask(one, stop); usd += got.usd; return got; }, task.ports.asks), small = eyesOf(ask, signal), large = eyesOf(ask, signal, 'large');
-  const desk = new Desk({ ...task, ports: { ...task.ports, ask } }), from = Date.now(), photos = files.filter(isPicture);
+  const desk = new Desk({ ...task, ports: { ...task.ports, ask } }), from = Date.now(), photos = files.filter(isPicture), wayBack = new WayBack(desk);
   let usd = 0, count = 0, backs = 0, noes = 0, isWarned = false, isLast = false;
   /** All that was handed in to be finished, for the best of it. */
   const tried: Tried[] = [];
@@ -107,7 +108,9 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       taken.push(called);
       const bytes = new Uint8Array(one.pixels.data);
       if (/\.jpe?g$/iu.test(called)) for (let at = 0; at < bytes.length; at += 4) { const a = bytes[at + 3]! / 255; if (a < 1) { for (let c = 0; c < 3; c += 1) bytes[at + c] = 255 - (255 - bytes[at + c]!) * a; bytes[at + 3] = 255; } }
-      return { kind: 'picture', name: called, width: one.pixels.width, height: one.pixels.height, quality: null, ...(one.laid ? { laid: one.laid } : {}), bytes };
+      const result: ProgramBoxResult = { kind: 'picture', name: called, width: one.pixels.width, height: one.pixels.height, quality: null, ...(one.laid ? { laid: one.laid } : {}), bytes };
+      wayBack.remember(result, one.facts);
+      return result;
     });
   };
   const outcomeOf = (results: readonly ProgramBoxResult[], did: ProgramBoxAnswer['did'], say: string): ProgramBoxOutcome => ({ results, printed: '', answer: { did, say, value: null } });
@@ -117,6 +120,8 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   const wordsOnly = (did: 'ask' | 'refuse', say: string, isCutOff = false): DeskEnd => endOf({ outcome: outcomeOf([], did, say), looks: [], told: [], open: '' }, isCutOff);
   /** A result without a name of its own is called as its photo, and is a PNG when one sees through it. */
   const nameFor = (kept: string): string => {
+    const before = wayBack.fileOf(kept);
+    if (before !== undefined) return before;
     const of = kept.replace(/^result[-_ ]?/iu, '').toLowerCase(), photo = of ? photos.find((one) => own(one, '').toLowerCase() === `${of}.`) : photos[0], data = desk.pictures.get(kept)?.pixels.data;
     if (photo === undefined || !data) return kept;
     for (let at = 3; at < data.length; at += 4) if (data[at]! < 255) return own(photo, 'png');
@@ -157,7 +162,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       const got = await isLaterBetter({ wish, before: whole.before ?? whole.given ?? null, standing: was, later: is, eye: freshEye, signal }).catch((error: unknown): LaterBetter => { if (signal.aborted || isOver(error)) throw error; return { better: null, usd: 0, why: String(error) }; });
       usd += got.usd;
       onTurn?.(`  held against the one before: ${got.better === null ? 'not compared' : got.better ? 'better' : 'not better'}. ${got.why}`);
-      if (got.better === false) return `Somebody held it against the one you handed in before and would keep that one: ${got.why} That one stands for now. Mend what is worse, or begin from that one again.`;
+      if (got.better === false) return `Somebody held it against the one you handed in before and would keep that one: ${got.why}`;
     }
     return null;
   };
@@ -182,6 +187,11 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       // It looked again and says something else of it: that is its answer, and it goes out with it. What the eye saw stays beside it.
       const again: Tried = { ...last, outcome: outcomeOf(last.outcome.results, 'done', words), open: left };
       tried.push(again);
+      return endOf(bestOf(tried)!);
+    }
+    const stood = bestOf(tried);
+    if (stood && wayBack.isWhatStands(now.map(({ what }) => what), stood)) {
+      tried.push({ ...stood, outcome: outcomeOf(stood.outcome.results, 'done', words), open: left });
       return endOf(bestOf(tried)!);
     }
     if (isSame && !isLast && !isOwnBack && backs < MOST_BACK && share() < ROOM) { backs += 1; return { words: 'This is the very picture that was sent back, with nothing changed. Look at the places that were named, enlarged, and mend at least one of them: the outline there anew by color or along a line, the place filled from beside it, or that part from an earlier state. Only when you have looked and it is not true, call finish again and say so in `open`.', pictures: [], isError: true }; }
@@ -230,7 +240,8 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       const close = seen.flatMap(({ name, one: { place, why } }) => (place ? [{ pixels: pairOf(place), shows: `${name}, inside ${boxText(place.box)}: ${why}` }] : [])).slice(0, MOST_CLOSE);
       // A remark is not always a fault: whoever mends what is right makes it worse.
       if (isOwnBack) return { pictures: [], isError: true, words: `Not handed over yet. Nothing was found against it but what you say yourself: ${left}\nIs that a fault in the picture, and is there another way to mend it? Then mend it there and nowhere else, starting from this state. If it lies in the photo itself, or is advice to the owner, change nothing: put it into \`say\`, leave \`open\` empty and call finish again with the same picture.` };
-      return { pictures: close, isError: true, words: `Not handed over yet.${faults.length ? `\nA program checked it:\n${faults.map(({ why }) => `- ${why}`).join('\n')}` : ''}${seen.length ? `\nSomebody who did not make it looked at it, whole and close, and says the owner would send it back:\n${seen.map(({ name, one: { hint, place, why } }) => `- ${name}${place ? `, inside ${boxText(place.box)}` : ''}: ${why}${hint ? ` ${hint}` : ''}`).join('\n')}` : ''}${left ? `\nAnd you say yourself: ${left}` : ''}\nThere is money and time left. Look at these places yourself, at 100 % beside the photo. What one sees there, mend there and nowhere else, all of it in one program, starting from this state; when that failed before, take another way. What one does not see so, or what they asked for, leave, and call finish again.` };
+      const stands = bestOf(tried)!, back = stands === mine || never || losesGood(one, stands, files) ? '' : wayBack.words(tried, stands, one, Boolean(worse));
+      return { pictures: close, isError: true, words: `Not handed over yet.${faults.length ? `\nA program checked it:\n${faults.map(({ why }) => `- ${why}`).join('\n')}` : ''}${seen.length ? `\nSomebody who did not make it looked at it, whole and close, and says the owner would send it back:\n${seen.map(({ name, one: { hint, place, why } }) => `- ${name}${place ? `, inside ${boxText(place.box)}` : ''}: ${why}${hint ? ` ${hint}` : ''}`).join('\n')}` : ''}${left ? `\nAnd you say yourself: ${left}` : ''}\nThere is money and time left. ${back || 'Look at these places yourself, at 100 % beside the photo. What one sees there, mend there and nowhere else, all of it in one program, starting from this state; when that failed before, take another way. What one does not see so, or what they asked for, leave, and call finish again.'}` };
     }
     if (!tried.length) return wordsOnly('refuse', `It was not done, and your photo is as it was. ${never!.why}`);
     // A mend can make it worse: the one with the least against it goes out, and of two alike the later one.
