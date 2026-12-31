@@ -51,7 +51,7 @@ describe('the names of front 4', () => {
   });
   it('what is really refused, at once, later, by a new file and by the end of the lines', async () => {
     for (const [program, says] of [
-      ["await readText('a.jpg')", 'open(name) is a line for it'], ["await readText('a.psd')", "layers('menu.psd')"], ["photo.save('shop-01')", "save writes .png, .jpg, .webp or .tif, like .save('light.jpg'), and layers as .psd."],
+      ["await readText('a.jpg')", 'open(name) is a line for it'], ["await readText('a.psd')", "layers('menu.psd')"], ["photo.save('shop-01')", "save writes .png, .jpg, .webp or .tif, like .save('light.jpg'). A file with layers is put together: const doc = newFile({width, height});"],
       ['const doc = newFile({width: 9, height: 9}); doc.add(undefined);', "Pictures come from await open('b.jpg'), fill, words, cut, resize, change, px and draw()."], ["layers('a.psd').nothing()", 'It has set, each, sizes, check, save and say'],
       ["found[1].background('#ffffff', {on: 'ceiling'})", 'on'], ['photo.laidFlat([[1, 1], [90, 1], [90, 90], [1, 90]])', 'photo.laidFlat(corners, (front) => front.erase(place)).'],
     ] as const) {
@@ -92,6 +92,7 @@ describe('small things that said something else than they did', () => {
     await expect(made(file('{left: NaN}'), [], FOUR)).rejects.toThrow('doc.add: left is NaN and no number');
     await expect(made(file("{top: '5'}"), [], FOUR)).rejects.toThrow('doc.add: top is 5 and no number');
     expect(at(lone(await made(file('{left: 10, top: 10}'), [], FOUR)), 20, 20)).toEqual([40, 70, 170]);
+    expect(names(await made("const doc = newFile({width: 320, height: 240}); doc.add(await photo, {name: 'Photo'}); doc.saveCopy('name.psd');", [], FOUR))).toEqual(['name.psd']);
     expect(names(await made(file('{left: NaN}').replace('.cutout', '').replace('await found[1]', '(await found[1].mask).cut()'), [], { front: 3 }))).toEqual(['a.png']);
   });
   it('`refused` is the name of the kit, and a recipe is no async function', async () => {

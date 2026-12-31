@@ -392,7 +392,7 @@ export class LayerSet implements Layers {
     }
     const sound = ({ photo, wrong = [] }: Made): Picture => { if (wrong.length) throw cannot(wrong.join(' ')); return photo; };
     // A line is taken with all that it knows, before it is waited for.
-    const line = lines.pictureOf(value), plain = line ? null : await value, came = line ?? lines.pictureOf(plain), made = came ? sound(await came) : plain, text = typeof made === 'string' ? made.trim() : '';
+    const line = lines.pictureOf(value), had = line ? null : await value as unknown, /* The color of an edge is its text. */ plain = (had instanceof String ? had.valueOf() : had) as Awaited<typeof value> | null, came = line ?? lines.pictureOf(plain), made = came ? sound(await came) : plain, text = typeof made === 'string' ? made.trim() : '';
     if (typeof made === 'object' && made !== null && (!isPixels(made) || layer.kind === 'text')) throw cannot(`it takes ${layer.kind === 'text' ? "words, like 'Tomato soup'" : isPhoto(layer) ? "the name of a picture, a line, or a color like '#2f6b46'" : layer.kind === 'group' ? 'words, the name of a picture or a color' : "a color like '#2f6b46'"}, and not ${isPixels(made) ? 'a picture' : (JSON.stringify(made) ?? String(made)).slice(0, 80)}. null hides it.`);
     if (typeof made === 'object' && made !== null) return own.put(layer, was && !(hasClear(was) && !hasClear(made as Picture)) ? layBack(made as Picture) : made as Picture, was ? 'is changed' : 'shows its new picture');
     if (PICTURE.test(text) && layer.kind !== 'text' && !photosFor(this.#tools.names, text).length) { const saved = await (this.#tools.savedAs(text) ?? lines.savedAs(text)); if (saved) return own.put(layer, sound(saved), `shows ${text}`); }

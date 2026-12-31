@@ -119,12 +119,20 @@ describe('numbers and words where a thing goes', () => {
     const one = lone(await made("together([px.cut(found[1], [0, 0, 80, 60]), found[2]].slice(1).concat(found[1]), {ground: px.borderColor(photo)}).save('a.png')", [], FOUR));
     near(at(one, 3, 3), [200, 200, 196], 1);
   });
+  it('a thing in a picture that was set together is where it stands there', async () => {
+    const one = lone(await made("const lamp = found[2]; together([found[1], lamp], {ground: '#ffffff', size: [600, 300]}).only(lamp).light(-1).save('a.png')", [], FOUR)), plain = lone(await made("together([found[1], found[2]], {ground: '#ffffff', size: [600, 300]}).save('a.png')", [], FOUR)), [left, top, right, bottom] = around(plain, isRed);
+    const x = (left + right) >> 1, y = (top + bottom) >> 1, sum = (all: readonly number[]): number => all.reduce((a, b) => a + b, 0);
+    expect(sum(at(one, x, y))).toBeLessThan(0.7 * sum(at(plain, x, y)));
+    near(around(one, isBlue), around(plain, isBlue), 1);
+    await expect(made("together([found[1], found[2]], {ground: '#ffffff', size: [900, 500]}).label([{at: found[1], say: 'Mug'}, {at: found[2], say: 'Lamp'}], {keep: found[1]}).save('a.png')", [], FOUR)).resolves.toHaveLength(1);
+  });
   it('the color of an edge is a color everywhere, with `color` and `even` beside it', async () => {
     const all = await made("const paper = px.borderColor(photo), {color, even} = paper; found[1].background(paper, {shadow: false}).save('a.png'); found[1].background((paper.hex ?? px.toHex(paper.rgb ?? paper))).save('b.png'); photo.text('Sale', {keep: found[1], at: 'top', color: paper}).save('c.png'); console.log(color, even, paper.color ?? 'none', `${paper}`, paper === color, px.hex(paper));", [], FOUR);
     expect(names([...all])).toEqual(['a.png', 'b.png', 'c.png']);
     near(at(named(all, 'a.png'), 220, 120), [200, 200, 196], 1);
     expect(await printed('const paper = px.borderColor(photo); console.log(paper.color, paper.even > 0.9, `${paper}`, JSON.stringify({paper}));')).toBe('#c8c8c4 true #c8c8c4 {"paper":"#c8c8c4"}');
-    const [set] = await made('photos.same({ground: px.borderColor(photos[1])})', [], OF_SET);
+    const [set] = await made('photos.same({ground: px.borderColor(photos[1])})', [], OF_SET), [layered] = await made("layers('a.psd').set({Bag: px.borderColor(photo)}).save('a.jpg')", [], FOUR);
+    near(at(layered!, 160, 130), [200, 200, 196], 1);
     near(at(set!, 4, 4), [176, 176, 172], 1);
   });
   const placed = async (how: string): Promise<readonly number[]> => around(lone(await made(`found[1].background('#ffffff', {shadow: false, ${how}}).save('a.png')`, [], FOUR)), isBlue);
@@ -178,9 +186,17 @@ describe('shadows, words behind a thing and one thing that turns', () => {
     expect(word[2] - word[0]).toBeGreaterThan(0.6 * 400);
     expect(word[3]).toBeGreaterThan(thing[1]);
     expect(word[1]).toBeLessThan(thing[1]);
+    // The ground is calm, so it stays as it is, also where the photo has it.
+    expect(at(behind, 3, 3)).toEqual([255, 255, 255]);
+    expect(at(lone(await made("found[1].text('SALE', {at: {behind: true}, color: '#1c2842'}).save('a.png')", [], FOUR)), 3, 20)).toEqual([200, 200, 196]);
+    // Another thing that the words reach stands before them, too; one that a new ground has taken away does not.
+    near(around(lone(await made("found[1].text('SALE', {at: {behind: true}, color: '#1c2842'}).save('a.png')", [], FOUR)), isRed), [180, 60, 260, 180], 1);
+    const [, , wide] = around(lone(await made("found[1].background('#ffffff', {shadow: false}).text('SALE', {at: {behind: true}, color: '#a02020'}).save('a.png')", [], FOUR)), isRed);
+    expect(wide).toBeGreaterThan(260);
     // Not a pixel of the thing is covered.
     near([thing[2] - thing[0], thing[3] - thing[1]], [80, 120], 2);
-    await expect(made("photo.place('green.png', {at: {behind: true}})", [], FOUR)).rejects.toThrow();
+    await expect(made("found[1].text('A very long sentence that never fits behind one thing at all, not even small', {at: {behind: true}})", [], FOUR)).rejects.toThrow('or shorten the words.');
+    await expect(made("photo.place('green.png', {at: {behind: true}})", ['green.png'], FOUR)).rejects.toThrow('place: at takes one side');
   });
   it('rotate behind a thing turns that one on its foot, and the rest stays', async () => {
     const one = lone(await made("found[1].rotate(16).save('a.png')", [], FOUR)), [left, top, right, bottom] = around(one, isBlue);
