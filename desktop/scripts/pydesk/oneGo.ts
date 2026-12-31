@@ -53,7 +53,7 @@ export interface GoRecord {
   /** Checks that failed themselves. */
   broken: readonly string[];
   readonly redos: { readonly stage: number; readonly findings: readonly string[]; readonly isKept: boolean; readonly why: string }[];
-  readonly answers: { readonly to: Question['to']; readonly about: Question['about']; readonly usd: number; readonly ms: number }[];
+  readonly answers: { readonly to: Question['to']; readonly about: Question['about']; readonly usd: number; readonly ms: number; /** Of the answer: the rest of its time was thinking and waiting. */ readonly letters: number }[];
   /** What ended the run early, although there was a result. */
   brokeOff: string | null;
   end: OneGoEnd | null;
@@ -63,13 +63,11 @@ const PROGRAM_MS = 180_000, MOST_LOOKS = 6, MOST_CRASHES = 3, MOST_REDOS = 2, MO
 const onlyThis = (program: readonly ProgramStage[]): string => (program.length === 1 ? 'Write the program anew, whole, as one ```python block.' : 'Write this ONE stage anew, whole, as one ```python block. The others stay as they are.');
 /** Longer code is mended by its changes: to write again what stays takes a model longer than to find what to change. */
 const MOST_ANEW = 2000;
-const onlyChanges = (program: readonly ProgramStage[]): string => `Do not write again what stays as it is: give the changes to this ${program.length === 1 ? 'program' : 'ONE stage'}, as many as it needs, all in one \`\`\`python block, each in this form:
-<<<<<<< OLD
-the old lines, whole and letter by letter, as many as it takes for them to stand only once in the code
-=======
-the new lines
->>>>>>> NEW
-Where most of it becomes another, write all of it anew instead, as one \`\`\`python block without these marks.`;
+const onlyChanges = (program: readonly ProgramStage[]): string => [
+  `Do not write again what stays as it is: give the changes to this ${program.length === 1 ? 'program' : 'ONE stage'}, as many as it needs, all in one \`\`\`python block, each in this form:`,
+  '<<<<<<< OLD', 'the old lines, whole and letter by letter, as many as it takes for them to stand only once in the code', '=======', 'the new lines', '>>>>>>> NEW',
+  'Where most of it becomes another, write all of it anew instead, as one ```python block without these marks.',
+].join('\n');
 
 /** Of what a cell said when it stopped, the line that names the error: before it stand lines of the program, after it may stand the help of a function. */
 const errorLine = (trouble: string): string => { const lines = trouble.split('\n'); return (lines.find((line) => /^[A-Za-z_][\w.]*(?::|$)/u.test(line)) ?? lines[0]!).replace(/^cg\.told\.WrongCall: /u, ''); };
@@ -137,8 +135,8 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
   const [guide, desk] = await Promise.all([reading, opening]).catch(async (error: unknown) => { await opening.then((one) => one.close(), () => undefined); throw error; });
 
   const ask: AskModel = async (question, stop) => {
-    const from = performance.now(), tell = async (usd: number): Promise<void> => { record.answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - from) }); await desk.addSpent(usd); };
-    try { const answer = await send(question, stop); await tell(answer.usd); return answer; } catch (error) { await tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
+    const from = performance.now(), tell = async (usd: number, letters = 0): Promise<void> => { record.answers.push({ to: question.to, about: question.about, usd, ms: Math.round(performance.now() - from), letters }); await desk.addSpent(usd); };
+    try { const answer = await send(question, stop); await tell(answer.usd, answer.text.length); return answer; } catch (error) { await tell((error as { readonly usd?: number }).usd ?? 0); throw error; }
   };
   let writer: 'small' | 'large' | 'lead' = 'large';
   const write = async (about: Question['about'], said: readonly Said[]): Promise<string> => { signal.throwIfAborted(); const answer = await ask({ to: 'writer', about, page: guide, said }, signal); writer = answer.by ?? writer; return answer.text; };
