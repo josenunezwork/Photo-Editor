@@ -1199,7 +1199,7 @@ export function photoChains(given: ChainCommands, say: (sentence: string, isOwn:
     for (const name of shelf ? keptIn(program) : []) try {
       const value = await shelf!.kept(name), key = isPicture(value) ? lineOf.get(value) : undefined, on = key === undefined ? null : (await memory!.get(key, value as Picture))?.on;
       ahead.set(plainName(name), { value, on: on && isPicture(value) ? maskOf(value, on) : null });
-    } catch (error) { nowhere.set(plainName(name), error); /* Said when the program asks for it, for by then it may have kept something there. */ }
+    } catch (error) { try { nowhere.set(plainName(name), error); /* Said when the program asks for it, for by then it may have kept something there. */ } catch { /* No name at all, as in a comment or a text: kept says so where it is called. */ } }
     if (found?.length) for (const n of marksIn(program)) try { if (n <= found.length) marks.set(n, await offered(n).mask); } catch { /* Said there, too. */ }
   };
   const named = new WeakSet<object>(), hasName = (made: unknown): boolean => typeof made === 'object' && made !== null && named.has(made);

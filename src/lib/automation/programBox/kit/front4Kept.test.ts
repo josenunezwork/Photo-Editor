@@ -44,6 +44,16 @@ it('what a refused line had before stays as `refused`, and going on from there i
   await expect(made(`${before}.background('#ffffff', {fills: 7})`, [], 4)).rejects.toThrow(/^(?![^]*refused`)/u);
 });
 
+it('a name that is none, written in a comment or caught by the program, does not end the whole program', async () => {
+  const files = { [KEPT_LIST]: [] };
+  // The kit reads the names of `kept('…')` out of the text before the first line runs: a comment is no call.
+  const [commented] = await made("// not kept('a/b')\nphoto.light(0.2).save('b.jpg')", [], { ...shelf, files });
+  expect(commented).toBeDefined();
+  const [caught] = await made("try { await kept('a/b'); } catch { photo.light(0.2).save('b.jpg'); }", [], { ...shelf, files });
+  expect(caught).toBeDefined();
+  await expect(made("await kept('a/b')", [], { ...shelf, files })).rejects.toThrow('short name');
+});
+
 it('files that are the host\'s own are told to no program', async () => {
   const { said } = await ran("say([files.length, files.filter((name) => name.startsWith('~')).length].join(' '))", [], { front: 4, files: { [`${PLAN}table.json`]: {}, [`${PLAN}part.json`]: {} } });
   expect(said()!.say).toBe('2 0');
