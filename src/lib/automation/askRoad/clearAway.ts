@@ -314,14 +314,15 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
     return null;
   };
   // First the things themselves; where nothing sound comes of it, the boxes as they were drawn. On folds and strong veins the light around may be better left as it is.
-  // The finder is only heard before the box where it is sure of what stands in it; else the box goes as it was drawn, and nothing is made up around it.
+  // The finder is only heard before the box where it is sure of what stands in it; else the box goes as it was drawn. Its shadow lies past the box then, too:
+  // it is left as it is, and nothing is made up around it, only where no light can be given back.
   const isSure = inBoxes.every(({ isSure }) => isSure);
   for (const isBox of !isSure || !inBoxes.length ? [true] : [false, true]) {
     const road = await roadOf(isBox), area = road.marks[0]!.reduce((sum, is) => sum + is, 0);
     if (!area) return no('this place is empty or lies outside of the photo.');
     if (area > MOST * size) { if (isBox) break; continue; }
     isParted = false;
-    for (const how of isSure ? HOWS : PLAIN) { if (how.isLit && !how.isApart && !isParted) continue; const done = await tryRoad(road, how); if (done) return done; }
+    for (const how of isSure ? HOWS : [...HOWS, ...PLAIN]) { if (how.isLit && !how.isApart && !isParted) continue; const done = await tryRoad(road, how); if (done) return done; }
   }
   if (!fault) return no(`there is too little ground around it. ${NO_WAY}`);
   return no(`filled from around it, ${SAYS[(fault as FillFault).what]} ${whereIn(small, fault)}, so it was not used. ${NO_WAY}`);
