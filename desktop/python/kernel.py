@@ -157,9 +157,11 @@ def end_with(parent):
 
 
 def main():
-    pipe = Pipe()
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
+    import ownlock
+    ownlock.close_in(*sys.argv[1:3])
+    pipe = Pipe()
     import cv2
     import numpy
 

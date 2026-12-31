@@ -5,7 +5,7 @@ description: Do image work of several steps on photos with a Python program that
 
 # A wish of several steps, by a Python program
 
-Run everything from the root of this repository. You write plain Python: numpy, OpenCV, Pillow, SciPy and scikit-image as you know them, and `cg` for what they lack. The command runs it locked in on this Mac. The photos are never changed. Nothing here asks a model, sends anything or costs anything.
+Run everything from the root of this repository. You write plain Python: numpy, OpenCV, Pillow, SciPy and psd-tools as you know them, and `cg` for what they lack. The command runs it locked in on this Mac. The photos are never changed. Nothing here asks a model, sends anything or costs anything.
 
 **When.** Several things have to come together in one picture, a place has to be worked on by its pixels, or a layered file is wanted. For one plain change to one photo a line is quicker (`creative-gates-line`), for a folder that is to look alike `creative-gates-one-look`, for cards from a list `creative-gates-catalog`.
 
