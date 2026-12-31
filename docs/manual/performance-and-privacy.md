@@ -83,6 +83,7 @@ These are the exceptions, and each starts only with you:
 | --- | --- | --- |
 | You agree to download one of the large parts above | Only the request for the file. The other side sees your network address, as with every download | Hugging Face, which stores the files; for the better finder also jsDelivr |
 | You turn on the [image engine](general-image-editing.md) and press **Send** | The photo or a part of it, and your words. A card first shows what goes out, and to whom | The service the card names |
+| You type a wish for the [new Ask](ask.md#using-a-model) in the Mac app and press Enter or **Ask** | Your words, the names of layers or files, small pictures of your photo and of the result, and what is in a list you add. The line at the box says who gets what first. A picture by a paid image service is asked for separately, with its price | Claude, by your own plan or key, or the other AI command the line names |
 | You use a model with your own key in Ask, in versions that have it | A reduced picture and your words, after you have seen both. When Ask works by hand, close-ups of that photo too, and the card says so | OpenAI or Google, whichever you chose |
 | You use a version with a [sign-in](hosted-access.md) | Your email address and that you are active; a project only if you turn on its cloud backup | The service that runs that version |
 

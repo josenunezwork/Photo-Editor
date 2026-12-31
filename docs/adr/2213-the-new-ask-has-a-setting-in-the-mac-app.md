@@ -1,6 +1,7 @@
 # ADR 2213 — The new Ask has a setting in the Mac app
 
 Status: draft. Lane askswitch, 29 December 2026. The owner's words of that day: "on by default if good".
+On by default since 31 December 2026: see the amendment at the end.
 
 ## What may now happen
 - **The page can turn it on and off.** Until now only `--program-box` could (draft-codebox.md). Preferences ▸ Ask ▸ New Ask, in the
@@ -25,3 +26,30 @@ closed. Files of a bar that is gone can be reached only with the setting on, and
 ## Turned down
 - **The choice in the page's own storage.** The main process could not check it, and "erase everything" would turn an off into the default.
 - **A restart for each change.** It would lose the drafts that the setting must not touch.
+
+## Amendment, 31 December 2026: on for whoever never chose
+Decided by the owner that day, on these numbers: of 45 wishes that nobody had tuned for, the new Ask did 20 right and today's Ask 5,
+and it wrongly called 11 results done where today's Ask did so with 13. It still makes mistakes, so nothing is kept without a look.
+The wishes were done with Claude. How well another account or a model on the Mac writes programs was not measured in them.
+
+**What may now happen**
+- `NEW_ASK_BY_DEFAULT` is true. A data folder without `new-ask.json`, new or of an older version, has the new Ask on in the Mac app.
+- So the app asks when Ask opens, without a press, which AI commands are on this Mac and whether somebody is signed in. That is asked of the
+  commands themselves, the sign-in with the network denied. Nothing of a photo or of the person's words is in it.
+- With an account there, a typed wish that this Mac does not do by itself leads to the card, and after it to the new Ask.
+- A command that says that nobody is signed in is no account. Before, being installed was enough, and with the new default such a
+  person's wish would have gone to a command that can only fail (`programWriters` in `writeProgram.ts`).
+- Where nobody chose a way in Power and both Claude and Codex are there, Claude writes, as Power says. Before, it was Codex, which
+  was only first in a list.
+- Without any account Ask beside the photo takes every sentence as before. Where it did nothing, one sentence says that a Claude plan or a
+  Claude API key would let it try more; Layer ▸ Ask About Files… is there and says the same.
+
+**What still may not happen**
+- All of "What still may not happen" above holds. The default is no consent: the card comes first, and while it stands no photo is
+  read for it and no model is asked; then who gets what, and each price, is said before the press that sends or pays.
+- Whoever chose off stays off, and whoever chose on stays on. A file that cannot be read counts as off.
+- The web version has none of it.
+
+Older records that call the new Ask off by default describe their own day; this one counts.
+
+**The way back**: Turn Off on the card, the setting in Preferences, and Use Earlier Ask for one wish.

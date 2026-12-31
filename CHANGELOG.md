@@ -35,7 +35,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - `--front 4` is still a choice and not the default. In a second comparison on 84 new wishes 50 results were usable with it and 54 without, which is no difference.
 - Not there yet: `mend`, `--mend` and `--keep-as`. The command says so and sends nothing.
 
-#### New Ask (off unless you turn it on), and wishes from the command line
+#### New Ask (on in the Mac app unless you turn it off), and wishes from the command line
+- The new Ask is now on in the Mac app for everybody who never chose. If you turned it off, it stays off. It runs on your Claude plan or a Claude API key. Before its first use a card says what is new, and nothing is sent before you press. It still makes mistakes: look before you Keep. With no AI account connected, Ask stays as it was. Turn it off in **Preferences**, under Ask.
+- Where both Claude and Codex are on your Mac and you chose nothing under **Power**, Claude does the work. An account that is signed out is passed over.
 - A thing on a new background keeps the shadow it has in the photo where that can be told. Else it gets a new one, and the answer says which.
 - Hair and fur keep their strands on a new background, a bare arm keeps its own color, and the old background is gone from under a bag's handle. Very little loose hair still ends in a hard line.
 - Taking a thing away leaves the shadow of the thing beside it alone, and a mug or a bag goes with its handle. Where the ground could only be guessed, it says so and does not call it done.
