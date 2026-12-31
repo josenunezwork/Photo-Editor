@@ -89,8 +89,12 @@ function colorElsewhere(was: Pixels, now: Pixels, things: readonly FoundThing[])
   return { left: Math.round(at.left * side), top: Math.round(at.top * side), right: Math.min(width, Math.round(at.right * side)), bottom: Math.min(height, Math.round(at.bottom * side)) };
 }
 
-/** `laid`: where things were laid on the finished picture; `isDrawn`: an image model had a hand in it. */
-export function unaskedIn(wish: string, photo: Pixels, now: Pixels, { isDrawn, laid, things }: { readonly laid: readonly Box[] | undefined; readonly things: readonly FoundThing[]; readonly isDrawn: boolean }): Unasked[] {
+/** Most of that place lies in a thing that was found, and is a good part of it: a sofa that got its color by its number, while only the throw on it was cut out. A spot of color that ran over something is far less of it. */
+const WITHIN = 0.8, PART = 0.2;
+const isThingItself = (place: Box, { bottom, left, right, top }: Box): boolean => { const both = Math.max(0, Math.min(place.right, right) - Math.max(place.left, left)) * Math.max(0, Math.min(place.bottom, bottom) - Math.max(place.top, top)); return both >= WITHIN * (place.right - place.left) * (place.bottom - place.top) && both >= PART * (right - left) * (bottom - top); };
+
+/** `laid`: where things were laid on the finished picture; `isDrawn`: an image model had a hand in it; `known`: what was found in the photo before the first question. */
+export function unaskedIn(wish: string, photo: Pixels, now: Pixels, { isDrawn, known = [], laid, things }: { readonly laid: readonly Box[] | undefined; readonly things: readonly FoundThing[]; readonly isDrawn: boolean; readonly known?: readonly Box[] }): Unasked[] {
   const found: Unasked[] = [], isSame = photo.width === now.width && photo.height === now.height, longOf = ({ height, width }: Size): number => Math.max(width, height), shape = (now.width / now.height) / (photo.width / photo.height);
   if (!things.length || namesAPlace(wish)) return found;
   if (Math.abs(shape - 1) > SHAPE) found.push({ why: `The picture has another shape than your photo, though nobody asked for it: ${dimensionText(now.width, now.height)} instead of ${dimensionText(photo.width, photo.height)}.`, box: null });
@@ -109,7 +113,7 @@ export function unaskedIn(wish: string, photo: Pixels, now: Pixels, { isDrawn, l
     if (before.fine > FINE && textureOf(now, thing).share < before.share * TEXTURE) found.push({ why: `${nameOf(words)} is softer than in your photo: its fine texture is gone.`, box: thing.box });
   }
   const elsewhere = isDrawn ? null : colorElsewhere(photo, now, things);
-  if (elsewhere) found.push({ why: 'Something else changed its color too, though nobody asked for it.', box: elsewhere });
+  if (elsewhere && !known.some((one) => isThingItself(elsewhere, one))) found.push({ why: 'Something else changed its color too, though nobody asked for it.', box: elsewhere });
   return found;
 }
 

@@ -37,6 +37,9 @@ it('names a thing that lost its texture, and a color that changed away from the 
   expect(unaskedIn(asked, photo, flat, { ...how, laid: undefined })[0]?.why).toContain('softer');
   const [one] = unaskedIn('The mug in blue.', photo, blue, { ...how, laid: undefined });
   expect([one?.why, one!.box!.left > 140, one!.box!.top]).toEqual([expect.stringContaining('changed its color'), true, 0]);
+  // A thing that was found there and got the color as a whole was meant; a spot of color on something larger was not.
+  const said = (known: Box): number => unaskedIn('The mug in blue.', photo, blue, { ...how, laid: undefined, known: [known] }).length;
+  expect([said({ left: 148, top: 0, right: 200, bottom: 42 }), said({ left: 0, top: 0, right: 200, bottom: 150 })]).toEqual([0, 1]);
 });
 
 it('takes a size or a place from the words of the wish, and none from a color', () => {

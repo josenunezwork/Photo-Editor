@@ -36,7 +36,7 @@ export async function faultsIn(outcome: ProgramBoxOutcome, { compare, files, lis
     if (small) faults.push({ name: one.name, why: small });
     if (given.length === 1 && one.now.width === given[0]!.width && one.now.height === given[0]!.height && !namesAPlace(wish)) {
       const file = files.find(isPicture)!, found = thingsOf(memory, file, given[0]!);
-      if (found.things.length) for (const { box, why } of unaskedIn(wish, given[0]!, one.now, { ...found, laid: one.laid })) faults.push({ name: one.name, why, ...(box ? { at: box } : {}) });
+      if (found.things.length) for (const { box, why } of unaskedIn(wish, given[0]!, one.now, { ...found, laid: one.laid, known: things.map((thing) => thing.box) })) faults.push({ name: one.name, why, ...(box ? { at: box } : {}) });
     }
     // Also where the wish names a place: the candle that was to stand lower was not to grow.
     if (given.length === 1 && !namesASize(wish) && !faults.some(({ why }) => / (?:larger|smaller) than in your photo/u.test(why))) for (const { box, name } of things) { const longer = longerNow(given[0]!, one.now, box); if (longer) faults.push({ name: one.name, why: toldLonger(name, longer) }); }
