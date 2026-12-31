@@ -38,4 +38,4 @@ Nothing is sent anywhere, nothing is stored. Time, with six runs at once on one 
 before on uneven ground, about a second on even ground. A mask of a whole thing took a tenth of a second and takes 1 to 12 now: that is the price of true boards and threads
 in place of a made-up weave. At 25 megapixels 4 and 13 seconds.
 Two workers of Ask, loaded only when a thing is taken away or a picture is looked over, grow past their limits in `scripts/worker-closure-guard.ts`: `clearAway` 25.95 kB of
-21, `overLook` 41.84 kB of 41. The limits are not changed here.
+21, `overLook` 41.84 kB of 41. The limits were raised to 27 and 43 kB.
