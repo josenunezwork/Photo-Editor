@@ -4,7 +4,8 @@
  */
 import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
-import { offClear } from './clearGround';
+import { clearBeside } from './clearBeside';
+import { hasClear, offClear } from './clearGround';
 import { clearCover } from './clearMask';
 import { patchesTold } from './clearTold';
 import { laidIn, Mask, maskOf, type WrongPlace } from './maskOf';
@@ -45,6 +46,8 @@ const MOST_WORDS = 1500, MOST_SEE = 4, MOST_BOXES = 60;
 export const MOST_KEEP = 12;
 /** `clear` needs a little room; `areas` also finds specks. */
 const LEAST_ROOM = 10;
+/** What is still there with so many pixels off its rim is a thing, and no letter. */
+const WHOLE = 6;
 const roomy = ([left, top, right, bottom]: readonly number[]): number[] => { const wide = right! > left! ? Math.max(0, LEAST_ROOM - right! + left!) / 2 : 0, high = bottom! > top! ? Math.max(0, LEAST_ROOM - bottom! + top!) / 2 : 0; return [left! - wide, top! - high, right! + wide, bottom! + high]; };
 
 const handed = new WeakMap<object, { readonly ref: PictureRef; readonly print: number }>();
@@ -147,7 +150,9 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     const { box, data } = what;
     if (!box.right) throw new Error('clear(photo, mask): that mask is empty.');
     if (what.width !== photo.width || what.height !== photo.height) throw new Error('clear(photo, mask): that mask is of a photo of another size.');
-    const covered = (): Picture => clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data), lines = outlinesOf(what), stays = keep instanceof Mask ? outlinesOf(keep) : keep;
+    const covered = (): Picture => clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data), lines = outlinesOf(what), stays = keep instanceof Mask ? outlinesOf(keep) ?? outlinesOf(keep.fillHoles(Infinity)) : keep;
+    // Right beside something that stays, or many at once: on an even ground each shadow is told by whose it is, and mask and neighbor are known to the pixel.
+    if ((lines || what.shrink(WHOLE).size) && !hasClear(photo)) { const beside = clearBeside(checkedPicture(photo), [what.cut('what goes')], keep === undefined || keep === null ? [] : [maskOf(photo, keep).cut('what stays')], !lines); if (beside) return beside; }
     if (!lines || stays === null && keep instanceof Mask) return covered();
     try { const made = clear(photo, lines, { keep: stays }); return made instanceof Promise ? made.catch(covered) : made; } catch { return covered(); }
   };
