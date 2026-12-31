@@ -40,13 +40,14 @@ export function shownOf({ groups, odd }: Grouped, most = MOST_SEEN): string[] {
 }
 
 /** `smallOf`: a small copy of each photo that is shown. Numbers are those of the whole project. */
-export function askEye(wish: string, names: readonly string[], grouped: Grouped, smallOf: ReadonlyMap<string, Pixels>): SetAsk {
+export function askEye(wish: string, names: readonly string[], grouped: Grouped, smallOf: ReadonlyMap<string, Pixels>, /** Groups that this project has a line for already. */ kept: readonly { readonly name: string; readonly work: string }[] = []): SetAsk {
   const shown = shownOf(grouped).filter((name) => smallOf.has(name)), number = new Map(names.map((name, n) => [name, n + 1])), list = (some: readonly string[]): string => some.map((name) => number.get(name)!.toString()).join(', ');
   const words = [
     `The wish: “${wish}”`,
     `${names.length.toString()} photos${shown.length < names.length ? `, of which the sheet shows ${shown.length.toString()}; the others are like their group` : ''}. The sheet goes group by group.`,
     ...grouped.groups.map(({ hard, hardest, letter, names: own, words: what }) => `${letter}: ${list(own)}. ${what}.${hard ? ` Hardest: ${number.get(hardest)!.toString()} (${hard}).` : ''}`),
     ...(grouped.odd.length ? [`Odd by measure: ${grouped.odd.map(({ name, why }) => `${number.get(name)!.toString()} ${why}`).join('; ')}.`] : []),
+    ...(kept.length ? [`This project was worked on before and has a finished line for each of these: ${kept.map(({ name, work }) => `“${name}” (${work})`).join('; ')}. A photo of the same kind of thing that needs the same work goes into a group with exactly that name; any other thing or work gets a group with a new name.`] : []),
   ].join('\n');
   return { for: 'sort', page: EYE_PAGE, words, pictures: [photosSheet(shown.map((name) => smallOf.get(name)!), shown.map((name) => number.get(name)!))] };
 }

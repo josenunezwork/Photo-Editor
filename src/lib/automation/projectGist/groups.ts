@@ -37,7 +37,7 @@ const MUCH = 0.26;
 
 const rgbOf = (hex: string): readonly [number, number, number] => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)) as unknown as readonly [number, number, number];
 /** Each part is about 1 where a person would treat the two in another way. */
-function vectorOf(one: PhotoGist, matters: readonly Matter[]): number[] {
+function vectorOf(one: Omit<PhotoGist, 'copy'>, matters: readonly Matter[]): number[] {
   const by = (part: keyof (typeof WEIGHT)['ground']): number => Math.max(...matters.map((matter) => WEIGHT[matter][part])), { facts, ground, thing } = one, [r, g, b] = ground?.color ?? [128, 128, 128], top = Math.max(r, g, b, 64);
   const [hr, hg, hb] = rgbOf(thing?.colors[0]?.color ?? '#808080');
   return [
@@ -148,7 +148,7 @@ export function groupsOf(all: readonly PhotoGist[], matters: readonly Matter[] =
 }
 
 /** The one of these groups that a new photo belongs to; null when it is like none of them. */
-export function nearestOf(one: PhotoGist, groups: readonly (readonly PhotoGist[])[], matters: readonly Matter[] = ['ground']): number | null {
+export function nearestOf(one: Omit<PhotoGist, 'copy'>, groups: readonly (readonly Omit<PhotoGist, 'copy'>[])[], matters: readonly Matter[] = ['ground']): number | null {
   const at = vectorOf(one, matters), away = groups.map((group) => middleOf(group.map((other) => far(at, vectorOf(other, matters))))), least = Math.min(...away);
   return least <= OTHER ? away.indexOf(least) : null;
 }
