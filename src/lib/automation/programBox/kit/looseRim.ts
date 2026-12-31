@@ -3,6 +3,7 @@
  * can be told what the ground is without them; then each hair stays as the photo has it, and only the ground between them is changed. Where the ground is
  * itself full of detail, hair and ground cannot be told apart by plain code: that is said.
  */
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { stepsTo } from '@/lib/pixelOps/stepsTo';
 
 import type { Picture } from './pictures';
@@ -32,23 +33,44 @@ const CALM = 9;
 const HAIR = 5;
 /** Along a clean rim the photo's own pixels are kept for so many cells: a mask may lie a little inside of its thing. */
 const CLEAN = 3;
+/** So many cells on both sides of a line of the ground belong to it. */
+const BESIDE_LINE = 3;
 
-/** A mask often cuts curls off altogether. Fine detail that hangs on the thing before a ground without any is its hair; what runs on past its reach is a line of the ground, or another thing. */
-function hangingOn({ hang, height, isRead, loose, spread, toFull, width }: { readonly width: number; readonly height: number; readonly hang: number; readonly spread: Float32Array; readonly isRead: Uint8Array; readonly toFull: Uint16Array; readonly loose: Uint8Array }): void {
-  const count = width * height, sums = new Float32Array((width + 1) * (height + 1) * 2), is = new Uint8Array(count);
-  for (let y = 0; y < height; y += 1) for (let x = 0, a = 0, b = 0; x < width; x += 1) { const c = y * width + x, to = ((y + 1) * (width + 1) + x + 1) * 2; if (isRead[c] && toFull[c]! > hang / 2) { a += 1; b += Number(spread[c]! <= CALM * 1.6); } sums[to] = sums[to - (width + 1) * 2]! + a; sums[to + 1] = sums[to - (width + 1) * 2 + 1]! + b; }
+/**
+ * A mask often cuts curls off altogether. Fine detail that hangs on the thing before a ground without any is its hair; what runs on past its reach is a line
+ * of the ground, or another thing. It is followed through all that is not smooth, for a horizon lies before calm sky in the gap between a tail and a head, and
+ * before waves farther out; and behind the thing. Gives 1 for each cell of such a line: no hair is told from it.
+ */
+function hangingOn({ hang, height, isRead, loose, spread, toFull, width }: { readonly width: number; readonly height: number; readonly hang: number; readonly spread: Float32Array; readonly isRead: Uint8Array; readonly toFull: Uint16Array; readonly loose: Uint8Array }): Uint8Array {
+  const count = width * height, sums = new Float32Array((width + 1) * (height + 1) * 2), isBusy = Uint8Array.from(isRead, (one, c) => (one && spread[c]! > CALM * 1.6 ? 1 : 0)), isLine = new Uint8Array(count);
+  for (let y = 0; y < height; y += 1) for (let x = 0, a = 0, b = 0; x < width; x += 1) { const c = y * width + x, to = ((y + 1) * (width + 1) + x + 1) * 2; if (isRead[c] && toFull[c]! > hang / 2) { a += 1; b += 1 - isBusy[c]!; } sums[to] = sums[to - (width + 1) * 2]! + a; sums[to + 1] = sums[to - (width + 1) * 2 + 1]! + b; }
+  const { components, labels } = labelComponents(isBusy, width, height, 8), touches = new Set<number>(), runsOn = new Set<number>(), fine = new Map<number, number[]>(components.map(({ id }) => [id, []]));
   for (let c = 0; c < count; c += 1) {
-    if (!isRead[c] || toFull[c]! > hang || spread[c]! <= CALM * 1.6) continue;
+    if (!isBusy[c]) continue;
+    const id = labels[c]!;
+    if (toFull[c]! <= 1) touches.add(id);
+    if (toFull[c]! >= hang) runsOn.add(id);
+    if (toFull[c]! > hang) continue;
     const x = c % width, y = (c - x) / width, l = Math.max(0, x - hang), r = Math.min(width, x + hang + 1), t = Math.max(0, y - hang) * (width + 1), d = Math.min(height, y + hang + 1) * (width + 1), sum = (n: number): number => sums[(d + r) * 2 + n]! - sums[(d + l) * 2 + n]! - sums[(t + r) * 2 + n]! + sums[(t + l) * 2 + n]!;
-    if (sum(0) > 4 && sum(1) > sum(0) * 0.9) is[c] = 1;
+    if (sum(0) > 4 && sum(1) > sum(0) * 0.9) fine.get(id)!.push(c);
   }
-  for (let from = 0; from < count; from += 1) {
-    if (is[from] !== 1) continue;
-    const all = [from]; let touches = false, runsOn = false;
-    is[from] = 2;
-    for (const c of all) { const x = c % width, y = (c - x) / width; if (toFull[c]! <= 1) touches = true; if (toFull[c]! >= hang) runsOn = true; for (let v = Math.max(0, y - 1); v <= Math.min(height - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(width - 1, x + 1); u += 1) { const q = v * width + u; if (is[q] === 1) { is[q] = 2; all.push(q); } } }
-    if (touches && !runsOn) for (const c of all) if (toFull[c]! > 1) loose[c] = 1;
+  // Seen through a gap, a line comes out again on both sides of the thing.
+  const comesOut = (from: number, way: -1 | 1): boolean => {
+    const row = from - from % width;
+    let c = from + way;
+    while (c >= row && c < row + width && !isRead[c]) c += way;
+    return c >= row && c < row + width && [-2, -1, 0, 1, 2].some((by) => runsOn.has(labels[c + by * width] ?? 0));
+  }, isBehind = (cells: readonly number[]): boolean => comesOut(cells.reduce((a, b) => (b % width < a % width ? b : a)), -1) && comesOut(cells.reduce((a, b) => (b % width > a % width ? b : a)), 1), hair: number[] = [];
+  for (const [id, cells] of fine) {
+    if (!cells.length) continue;
+    if (runsOn.has(id) || (touches.has(id) && isBehind(cells))) for (const c of cells) isLine[c] = 1;
+    else if (touches.has(id)) hair.push(...cells);
   }
+  // Between two lines, as shore and horizon are, lies more of the same ground.
+  const wide = wider(isLine, width, height, BESIDE_LINE);
+  for (let c = 0; c < count; c += 1) if (loose[c]) wide[c] = 0;
+  for (const c of hair) if (!wide[c] && toFull[c]! > 1) loose[c] = 1;
+  return wide;
 }
 
 export function looseRim({ data, height: h, width: w }: Picture, own: Uint8Array): LooseRim | null {
@@ -72,7 +94,7 @@ export function looseRim({ data, height: h, width: w }: Picture, own: Uint8Array
     isRead[c] = 1;
     for (let k = 0; k < 3; k += 1) { const all = values[k]!.sort((a, b) => a - b); ground[c * 3 + k] = all[n >> 1]!; spread[c] = Math.max(spread[c]!, all[Math.floor(n * 0.9)]! - all[Math.floor(n * 0.1)]!); }
   }
-  hangingOn({ width, height, hang, spread, isRead, toFull, loose });
+  const isLine = hangingOn({ width, height, hang, spread, isRead, toFull, loose });
   let rims = 0;
   for (let c = 0; c < count; c += 1) rims += full[c]! - inner[c]!;
   if (!rims) return null;
@@ -112,7 +134,7 @@ export function looseRim({ data, height: h, width: w }: Picture, own: Uint8Array
     let open = 0, calm = 0;
     // In the middle of a wide head of hair the open ground is farther off.
     for (let far = band; far <= band * 4 && open <= 4; far *= 2) { const l = Math.max(0, x - far), r = Math.min(width, x + far + 1), t = Math.max(0, y - far) * (width + 1), d = Math.min(height, y + far + 1) * (width + 1), sum = (n: number): number => sums[(d + r) * 2 + n]! - sums[(d + l) * 2 + n]! - sums[(t + r) * 2 + n]! + sums[(t + l) * 2 + n]!; open = sum(0); calm = open > 4 ? Math.min(1, Math.max(0, (sum(1) / open - 0.55) / 0.3)) : 0; }
-    kept[c] = bare[c * 3]! < 0 ? 0 : calm * Math.min(1, Math.max(1 - toLoose[c]! / band, inner[c] ? 1 : 1 - toRim[c]! / CLEAN) * 2);
+    kept[c] = bare[c * 3]! < 0 || isLine[c] ? 0 : calm * Math.min(1, Math.max(1 - toLoose[c]! / band, inner[c] ? 1 : 1 - toRim[c]! / CLEAN) * 2);
     if (loose[c]) lost += 1 - calm;
   }
   const isHair = new Uint8Array(own.length);
