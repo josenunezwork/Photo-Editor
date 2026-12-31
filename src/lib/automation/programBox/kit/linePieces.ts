@@ -12,6 +12,23 @@ export type Many<T> = T | readonly T[];
 
 const isCircle = (value: unknown): value is Circle => typeof value === 'object' && value !== null && 'cx' in value && 'cy' in value && 'r' in value;
 export const isPlace = (value: unknown): value is Place => numbers(value, 4) || isOutline(value) || isCircle(value);
+/** What `seen` made of a place, and the place that it was made of. */
+const READ = new WeakMap<object, unknown>();
+/** `seen` for lines, too: what it gives is known again there as the place that was read, or the pixels of the photo would be reckoned a second time. */
+export const seenForLines = (seen: (photo: unknown, place: unknown) => unknown) => (photo: unknown, place: unknown): unknown => {
+  const note = (made: unknown): void => { if (typeof made !== 'object' || made === null) return; READ.set(made, place); if (Array.isArray(made) && Array.isArray(place)) made.forEach((one: unknown, n) => { if (typeof one === 'object' && one !== null) READ.set(one, place[n]); }); };
+  const made = seen(photo, place);
+  note(made);
+  if (made instanceof Promise) made.then(note, () => undefined);
+  return made;
+};
+/** A place as it was read off the small picture, whoever has reckoned with it since. */
+export function asRead(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  if (READ.has(value)) return READ.get(value);
+  if (Array.isArray(value)) return value.some((one) => asRead(one) !== one) ? value.map(asRead) : value;
+  return Object.getPrototypeOf(value) === Object.prototype && 'keep' in value && asRead(value.keep) !== value.keep ? { ...value, keep: asRead(value.keep) } : value;
+}
 /** Points of a circle: enough that no corner shows. */
 const ROUND = 48;
 export const flatOutline = (place: Place): readonly number[] | Outline => (isCircle(place) ? Array.from({ length: ROUND }, (_, n) => [place.cx + place.r * Math.cos(n / ROUND * 2 * Math.PI), place.cy + place.r * Math.sin(n / ROUND * 2 * Math.PI)]) : place);

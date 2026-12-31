@@ -18,7 +18,7 @@ import { STEPS as TOLD, TAKES as TAKEN, type FitHow, type Given, type GroundHow,
 import { lineOf, plainName } from './keep';
 import { keyAfter, keyOf, picturePrint, stateKey, type LineMemory } from './lineKept';
 import { checkGiven, pixelsOf } from './lineGiven';
-import { filledPart, flatOutline, hasClear, innerBox, isPlace, laidOver, newName, pastedIn, sentence, sharedOut, shortly, type Many, type Outline, type Place, type Share, type Thing } from './linePieces';
+import { asRead, filledPart, flatOutline, hasClear, innerBox, isPlace, laidOver, newName, pastedIn, sentence, sharedOut, shortly, type Many, type Outline, type Place, type Share, type Thing } from './linePieces';
 import { Mask, maskOf } from './maskOf';
 import { levelAngle } from './levelTurn';
 import { follow } from './ownWay';
@@ -604,7 +604,7 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
 }
 for (const [step, takes] of Object.entries(TAKEN)) {
   const own = Work.prototype as unknown as Record<string, (...given: unknown[]) => Work>, made = own[step]!;
-  own[step] = function checked(this: Work, ...given: unknown[]): Work { checkGiven(step, takes, given); return made.apply(this, given).madeBy([step, ...given], this); };
+  own[step] = function checked(this: Work, ...all: unknown[]): Work { const given = all.map(asRead); checkGiven(step, takes, given); return made.apply(this, given).madeBy([step, ...given], this); };
 }
 answering(Work.prototype, noStep);
 /** Where a line was, looked up again after other lines changed the photo. */
