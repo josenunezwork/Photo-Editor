@@ -51,3 +51,9 @@ The lead decided that the new Ask, which itself stays off by default, writes a w
 - **A place drawn by hand** that holds no numbered thing means something of its own. It may lie well on a numbered thing, a label on a bottle, and that one is not held then.
 - **What stays is laid back pixel by pixel**, and a filling that has colors the ground has nowhere (0.04 of it) is made once more without holding anything, before the light of the ground has to do.
 - Several things in one `clear(photo, [found[1], found[2]])` were refused; they go together now.
+
+## A half-understood wish on the project page goes whole to Ask (30 December, by the lead's word)
+
+- Words the page's own look follows only in part are no longer followed in part with a note beside them. Where Ask can be reached, the whole wish goes there.
+- Where it cannot, the page names the words it did not follow and changes nothing. A second press on the same words does the rest of them.
+- Nothing more is sent than before: Ask is reached here only as it was, by the person's own press and with the person's own set-up.

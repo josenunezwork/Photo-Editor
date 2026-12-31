@@ -15,6 +15,7 @@ import { HAND_BUILT_DEFAULTS, HAND_BUILT_ENLARGEMENT_STEPS, HAND_BUILT_MAX_MARGI
   from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { projectMethodFits, sameProjectMethodSize } from '@/ui/projects/project-methods-lazy/projectMethodSizing';
 import { handBuiltLookSuggestions, reviseHandBuiltLook, type HandBuiltLookRevision } from '@/ui/projects/project-methods-lazy/handBuiltLookWords';
+import { HAND_BUILT_LOOK_WORDS_COPY } from '@/ui/projects/project-methods-lazy/handBuiltLookWordsCopy';
 import { PROJECT_METHODS_COPY as METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { rememberClosedProjectMethodRun } from '@/ui/projects/projectMethodsRequest';
 import { CATALOGUE_LOOK_PROPOSAL_COPY as COPY } from './catalogueLookProposalCopy';
@@ -514,6 +515,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
       if (chips.canUndo) { setKeepSizeRefusal(null); chips.undo(); return result; }
       return { kind: 'refusal', reply: COPY.nothingToUndo, suggestions: handBuiltLookSuggestions(authoring.settings) };
     }
+    // Words that were only half understood change nothing here: they belong to Ask, whole.
+    if (result.kind === 'change' && result.notFollowed !== null) return { kind: 'refusal', reply: HAND_BUILT_LOOK_WORDS_COPY.notUnderstood(result.notFollowed), suggestions: handBuiltLookSuggestions(authoring.settings) };
     if (result.kind === 'change') {
       const nextSize = result.settings.size ?? HAND_BUILT_DEFAULTS.size;
       const capped = checkKeepableChoice(nextSize, result.settings.shadow);

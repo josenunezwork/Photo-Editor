@@ -26,16 +26,33 @@ describe('whose colour the words on the project page name', () => {
     ['make it light grey please', '#f2f2f2'],
     ['the background in white', '#ffffff'],
     ['background: #abc', '#aabbcc'],
-    ['light grey background behind the shiny product', '#f2f2f2'],
+    ['light grey background behind the product', '#f2f2f2'],
     ['put them on a white background', '#ffffff'],
-    ['bags on pure white', '#ffffff'],
+    ['products on pure white', '#ffffff'],
     ['white for all product shots', '#ffffff'],
-    ['the red handles on a white background', '#ffffff'],
     ['change the white background to light grey', '#f2f2f2'],
     ['a bit darker background', '#bfbfbf'],
     ['a bit more room #222222', '#222222'],
   ])('takes "%s" as the background', (words, background) => {
     expect(route(words)).toMatchObject({ kind: 'revise', settings: { background } });
+  });
+
+  // Nothing is dropped without a word: what the look follows only in part is Ask's, all of it.
+  it.each([
+    ['the red handles on a white background', 'red handles', 'white background', { background: '#ffffff' }],
+    ['light grey background behind the shiny product', 'shiny', 'light gray background', { background: '#f2f2f2' }],
+    ['white background, remove the sticker', 'remove the sticker', 'white background', { background: '#ffffff' }],
+    ['a bit more room and make it pop', 'make it pop', 'more room', { margin: 0.34 }],
+  ])('gives "%s" to Ask whole, and says what it did not follow for where there is no Ask', (words, notFollowed, rest, settingsThen) => {
+    const { half, ...given } = route(words) as Extract<ReturnType<typeof route>, { kind: 'hand-to-ask' }>;
+    expect(given).toEqual({ kind: 'hand-to-ask', words });
+    expect(half?.line).toBe(`Did not understand “${notFollowed}”, so nothing has changed. Press Send again for the rest: ${rest}.`);
+    expect(half?.rest).toMatchObject({ kind: 'revise', settings: settingsThen });
+    expect(half?.rest.line).toContain(`Skipped “${notFollowed}”.`);
+  });
+
+  it('says a limit it met, too', () => {
+    expect(route('margin 60% and white background')).toMatchObject({ kind: 'revise', settings: { background: '#ffffff' }, line: expect.stringContaining('45%') as string });
   });
 
   it('takes "more white space" as room, and leaves the background', () => {

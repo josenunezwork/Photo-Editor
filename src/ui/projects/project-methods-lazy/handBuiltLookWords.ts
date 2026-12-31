@@ -26,6 +26,8 @@ export type HandBuiltLookRevision =
     readonly understood: string;
     /** The reply's sentences after the change itself: limits reached and words skipped. */
     readonly notes: readonly string[];
+    /** The words it did not follow, or null when it followed all of them: a caller never makes such a change without saying so first. */
+    readonly notFollowed: string | null;
   }
   | { readonly kind: 'refusal'; readonly reply: string; readonly suggestions: readonly string[] }
   | { readonly kind: 'undo'; readonly reply: string };
@@ -61,7 +63,7 @@ const FILLERS = new Set(('please pls make makes it its the a an to set use chang
  * "a little more room around each product": where and for what a request applies. Filler only beside a request the
  * clause did make; a clause made of them alone ("make it round", "one product per shot") is not understood.
  */
-const CONTEXT = new Set('each every per single around round behind product products item items shot shots listing listings'.split(' '));
+const CONTEXT = new Set('each every per single around round behind product products item items shot shots listing listings under below beneath swap switch'.split(' '));
 
 const NOUN = '(?:logos?|watermarks?|brand ?marks?)';
 const ROOM_NOUN = '(?:breathing room|white space|whitespace|room|margins?|space|spacing|padding|border|gap)';
@@ -91,6 +93,11 @@ const COLOUR_OF_GROUND = [
   `(?<=\\b(?:on|onto|against|over)${GAP}(?:(?:a|an|the|very|${SHADES})${GAP})*)${COLOUR}(?=[^a-z0-9#]*(?:$|(?:please|instead|too|now|for|in|at|as|behind)\\b))`,
 ].map(source => new RegExp(source));
 const ANY_COLOUR = new RegExp(COLOUR, 'g');
+/** Beside the ground's colour these add nothing to it: a clean white background is a white one. */
+const PLAIN = '(?:plain|solid|simple|clean|smooth|seamless|studio)';
+const PLAIN_GROUND = new RegExp(`\\b${PLAIN}(?=(?:${GAP}${PLAIN})*(?:${GAP}(?:${COLOUR}|${GROUND}\\b)))`, 'g');
+/** "Change the white background to light grey": the one it has now. */
+const COLOUR_BEFORE = new RegExp(`${COLOUR}(?=${GAP}${GROUND}\\b)`);
 /** Words that name no other thing beside a colour. */
 const OF_NOTHING_ELSE = new RegExp(`\\b(?:${PLACE}|behind|colour|${GROUND}|${SHADES})\\b`, 'g');
 
@@ -240,7 +247,12 @@ function readClause(clause: string, draft: Draft, photoSize: Size | undefined): 
   const transparent = take(/\b(?:transparent|see through|no background|clear background|alpha|cut ?out)\b/);
   if (transparent) draft.notes.push(COPY.transparent);
   const ofGround = groundColour(text), colour = ofGround?.[0] ?? '';
-  if (ofGround) text = `${text.slice(0, ofGround.index)} ${text.slice(ofGround.index + colour.length)}`;
+  if (ofGround) {
+    text = `${text.slice(0, ofGround.index)} ${text.slice(ofGround.index + colour.length)}`;
+    const before = text.slice(0, ofGround.index).replace(/[^a-z0-9#]+$/, '');
+    // Nothing but plain words stands between it and the ground, or before it.
+    text = `${before.replace(new RegExp(`(?:\\b${PLAIN}(?:${GAP}|$))+$`), ' ')} ${text.slice(ofGround.index)}`.replace(PLAIN_GROUND, ' ').replace(COLOUR_BEFORE, ' ');
+  }
   if (colour.startsWith('#')) draft.background = colour.length === 4 ? `#${[...colour.slice(1)].map(d => d + d).join('')}` : colour;
   else if (/^(?:lighter|darker)/.test(colour)) {
     const grey = colour.endsWith('grey');
@@ -288,7 +300,7 @@ export function reviseHandBuiltLook({ words, settings, photoSize }: HandBuiltLoo
   for (const clause of text.split(SPLIT).map(part => part?.trim()).filter((part): part is string => Boolean(part))) {
     const rest = readClause(clause, draft, photoSize);
     const read = rest.trim() !== clause;
-    const left = rest.split(' ').filter(word => word && !FILLERS.has(word.replace(/'s$/, '')) && !(read && CONTEXT.has(word)));
+    const left = rest.split(' ').filter(word => /[a-z0-9]/.test(word) && !FILLERS.has(word.replace(/'s$/, '')) && !(read && CONTEXT.has(word)));
     // A clause nothing was taken from is quoted whole; otherwise only its words that were not understood are named.
     if (left.length) draft.unknown.push(read ? left.join(' ') : clause);
   }
@@ -333,7 +345,7 @@ export function reviseHandBuiltLook({ words, settings, photoSize }: HandBuiltLoo
   const skipped = draft.unknown.length ? [COPY.skipped(unknownWords)] : [];
   return { kind: 'change', settings: next, changed, followsPhotos: draft.followsPhotos,
     reply: [`${sentence(parts.join(', '))}.`, ...notes, ...skipped].join(' '),
-    understood: understoodLine(settings, next, changed, draft.followsPhotos), notes: [...notes, ...skipped] };
+    understood: understoodLine(settings, next, changed, draft.followsPhotos), notes: [...notes, ...skipped], notFollowed: draft.unknown.length ? unknownWords : null };
 }
 
 /** What a change means in the person's own terms, one part per changed setting: "Light grey background · more room · soft shadow". */

@@ -343,7 +343,7 @@ export function ProjectMethodRequest({ settings, engineBusy, startingTrial = fal
   const [typedHere, setTypedHere] = useState(false);
   const typedWords = typedHere ? typedRequest.trim() : '';
   // The typed words as last read on this device, and the line that repeats them back.
-  const [readBack, setReadBack] = useState<{ readonly words: string; readonly line: string } | null>(null);
+  const [readBack, setReadBack] = useState<{ readonly words: string; readonly line: string; /** Words it did not follow are named first: only the next press makes the rest. */ readonly waits?: true } | null>(null);
   // Settings the typed words replaced: once the new ones arrive, the samples are tried with them.
   const [tryAfter, setTryAfter] = useState<HandBuiltMethodSettings | null>(null);
   useEffect(() => {
@@ -362,13 +362,17 @@ export function ProjectMethodRequest({ settings, engineBusy, startingTrial = fal
     onSettingsChange({ ...next, request: settings.request });
   };
   const tryWithWords = () => {
-    if (localOnly || !typedWords || readBack?.words === typedWords) { onTry(); return; }
+    if (localOnly || !typedWords || (readBack?.words === typedWords && !readBack.waits)) { onTry(); return; }
     // The description holds the whole look: when the look is still what earlier words made of it, the edited words are
     // read against the look before them, so "a bit more room" is one step however often the sentence is edited.
     const applied = typedWordsApplied.get(project.id);
     const from = applied && applied.made === lookKey(settings) ? { ...applied.from, request: settings.request } : settings;
     const revision = reviseHandBuiltLook({ words: typedWords, settings: from, photoSize });
     if (revision.kind === 'change') {
+      if (revision.notFollowed !== null && readBack?.words !== typedWords) {
+        setReadBack({ words: typedWords, waits: true, line: HAND_BUILT_LOOK_WORDS_COPY.halfFollowed(revision.notFollowed, revision.understood.toLowerCase(), COPY.tryOnSamples) });
+        return;
+      }
       setReadBack({ words: typedWords, line: revision.notes.length ? `${revision.understood}. ${revision.notes.join(' ')}` : revision.understood });
       applyWords(revision.settings, from);
       if (revision.followsPhotos) onUsePhotoSize?.();
