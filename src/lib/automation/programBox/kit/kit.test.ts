@@ -368,6 +368,13 @@ it('counts places in a part from its own corner, whatever was done to it, and st
   expect(() => own.change(part, () => [0, 0, 0, 0])).toThrow(/x goes from 0 to 19/u);
 });
 
+it('shows a white logo on a ground where it is seen, and tells it apart from the photo beside it', async () => {
+  const printed: string[] = [], sheets: Picture[] = [], logo = own.change(fill(40, 30, '#ffffff'), (r, g, b, _a, x) => [r, g, b, x < 20 ? 255 : 0]), none = (): Promise<never> => Promise.reject(new Error('none'));
+  await showGiven({ names: ['bag.jpg', 'logo.png'], openFile: none, readText: none, readPicture: (name: string) => Promise.resolve(name === 'logo.png' ? logo : fill(40, 30, '#336699')), print: (line: string) => { printed.push(line); }, savePicture: (picture: Picture) => { sheets.push(picture); } } as unknown as LookTools, { each: true });
+  expect(printed.join('\n')).toMatch(/bag\.jpg: photo, picture 1[\s\S]*logo\.png: a logo or a cut out thing, clear around it, picture 2/u);
+  expect(sheets[1]!.data[0]! - sheets[1]!.data[30 * 4]!).toBeGreaterThan(100);
+});
+
 it('tells signs to the end and never cuts them off, says what is cut off, and fits into what the box prints', async () => {
   const printed: string[] = [], sheets: string[] = [], told: string[] = [], photo = fill(40, 30, '#336699'), list = Array.from({ length: 900 }, (_, line) => `${line.toString()},a row of a list`).join('\n');
   const tools: LookTools = { names: ['a.csv', 'b.csv', 'c.csv'], openFile: () => Promise.reject(new Error('none')), readPicture: () => Promise.resolve(photo), readText: () => Promise.resolve(list), print: (line) => { printed.push(line); }, savePicture: (_picture, name) => { sheets.push(name); }, saveFile: (text) => { told.push(text); } };

@@ -98,7 +98,8 @@ export function chainPage(page: string): string {
     `# When no line does it\nThen write a program with these commands, in which you save and \`answer\` yourself; \`photo\` is the photo there, too, read already. Lines may stand in it; they run at its end.\n${rest}`,
   ].join('\n\n');
 }
-const PHOTO = /\.(?:png|jpe?g|webp|tiff?|heic|avif|bmp|gif)\b/giu;
+/** A photo as the first look names it (kit/looks.ts), which tells a logo beside it apart. */
+const PHOTO = /\.(?:png|jpe?g|webp|tiff?|heic|avif|bmp|gif): photo\b/giu;
 /** What the kind of the files adds to the guide; it stands behind it, in front of the wish. */
 export function partsFor(page: string, { about }: Pick<ProgramTask, 'about'>): string {
   const isLayered = /\.ps[db]\b/iu.test(about), isSeveral = !isLayered && (about.match(PHOTO)?.length ?? 0) > 1;

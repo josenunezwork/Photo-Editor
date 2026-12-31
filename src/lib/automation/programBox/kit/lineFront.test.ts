@@ -62,7 +62,7 @@ it('a find is taken by a number everywhere, and what is named to stay stays', as
 });
 
 it('what has another color stays by itself, and with `all` it goes along', async () => {
-  const stripe = "photo.change((r, g, b, a, x, y) => (x >= 90 && x < 110 && y >= 60 && y < 180 ? [170, 50, 40, a] : [r, g, b, a])).find(found[1])", isRed = ([r, g]: readonly number[]): boolean => r! > g! + 40;
+  const stripe = 'photo.change((r, g, b, a, x, y) => (x >= 90 && x < 110 && y >= 60 && y < 180 ? [170, 50, 40, a] : [r, g, b, a])).find(found[1])', isRed = ([r, g]: readonly number[]): boolean => r! > g! + 40;
   const [some] = await made(`${stripe}.color('#2f8b46')`), [whole] = await made(`${stripe}.color('#2f8b46', {all: true})`);
   const [left] = await made(`${stripe}.color('#2f8b46', {all: true, keep: [[90, 60], [110, 60], [110, 90], [90, 90]]})`);
   expect([isRed(at(left!, 100, 75)), isGreen(at(left!, 100, 120))]).toEqual([true, true]);
