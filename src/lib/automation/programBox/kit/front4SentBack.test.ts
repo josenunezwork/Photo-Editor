@@ -27,3 +27,13 @@ it('a spot on a pattern is refused in the words of a line', async () => {
     expect(why, line).toContain('photo.find(');
   }
 });
+
+it('imagine keeps one place as well as a list, and counts it as every place that is typed', async () => {
+  const wide = { ...fill(2000, 1000, '#c8c8c4'), left: 0, top: 0 }, asked: { box: unknown }[] = [];
+  const ask: Start['ask'] = (header) => { asked.push(header as never); return Promise.resolve({ header: { step: 'drawn' }, payload: fill(2000, 1000, '#28a046').data }) as never; };
+  for (const keep of ['[100, 100, 300, 300]', '[[100, 100, 300, 300]]', '[[100, 100], [300, 100], [300, 300], [100, 300]]', '(await photo.only([100, 100, 300, 300]).mask).box', 'photo.only([100, 100, 300, 300])']) {
+    const one = picture(await made(`open(await imagine(photo, 'a green table', {keep: ${keep}, at: [50, 50, 900, 450]})).save('a.png')`, [], { ...FOUR, ask, files: { 'a.jpg': wide } }));
+    expect([at(one, 210, 210), at(one, 590, 590), at(one, 700, 400)], keep).toEqual([[200, 200, 196], [200, 200, 196], [40, 160, 70]]);
+  }
+  expect(asked[0]!.box).toEqual({ left: 100, top: 100, right: 1800, bottom: 900 });
+});

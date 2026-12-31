@@ -18,6 +18,7 @@ import { linePage, LINE_PAGE } from '@/lib/automation/projectGist/line';
 import { chainPage, chainRest, partsFor } from './chainPage';
 import { CHAIN_EXAMPLES_4, FAMILIES_4, LAYER_PART_4, MIXED_EXAMPLES_4, SET_PART_4 } from './chainPage4';
 import { WAITING } from './chainPage4.waits.harness';
+import { photoGuide } from './photoGuide';
 import { promptFor } from './programTask';
 
 const read = (path: string): string => readFileSync(`src/lib/automation/${path}`, 'utf8').trim(), page = ['PAGE.md', 'PHOTO.md'].map((name) => read(`programBox/kit/${name}`)).join('\n\n');
@@ -147,6 +148,9 @@ it('gives the desk the same guide behind its own page, and tells of no image mod
   const poor = deskPage(read('askDesk/DESK-4.md'), page, false, { words: 'red', ...LAYERED }, 4);
   expect(poor.split('---').at(-1)).not.toMatch(/\bimagine\b/u);
   expect(poor).not.toContain(LAYER_PART_4);
+  // The short road: its page says itself that there is none.
+  const [own, photoTools] = ['PAGE.md', 'PHOTO.md'].map((name) => read(`programBox/kit/${name}`)) as [string, string];
+  expect([true, false].map((canPaint) => /\bimagine\b/u.test(chainPage(photoGuide(own, photoTools, canPaint), 4)))).toEqual([true, false]);
 });
 
 it('tells the desk of a whole set no command that front 4 has not', () => {

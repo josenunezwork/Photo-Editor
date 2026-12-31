@@ -7,6 +7,7 @@
 import type { Front } from '@/lib/automation/programBox/programBox';
 
 import { chainPage4, partsFor4 } from './chainPage4';
+import { NO_MODEL } from './photoGuide';
 import { leftOut, writerPage } from './writerPage';
 import type { ProgramTask } from './programTask';
 
@@ -107,7 +108,7 @@ ${listed(MIXED_EXAMPLES)}`;
 const HOLDS_ALWAYS = /^`answer\(\{say.*$|^`console\.log.*$/gmu, OF_LAYERS = /^`layers\('.*$/mu;
 /** `front`: the one that its reader writes in; whoever hands the guide on says the same to the box. */
 export function chainPage(page: string, front: Front = 3): string {
-  if (front === 4) return chainPage4(page);
+  if (front === 4) return chainPage4(page, !page.includes(NO_MODEL));
   const index = writerPage(page, new Set()), always = index.match(HOLDS_ALWAYS) ?? [], rest = index.replace(HOLDS_ALWAYS, '').replace(/^# .*\n+/u, '').replace(/\n{3,}/gu, '\n\n').trim();
   return [
     GUIDE,

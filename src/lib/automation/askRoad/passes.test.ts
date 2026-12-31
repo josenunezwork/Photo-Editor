@@ -7,6 +7,7 @@ import { THE_THING } from '@/lib/automation/programBox/seenWords';
 
 import type { ClearAway, CutOut, Imagine, Thing, Tooled } from './contract';
 import { darker, photos, run, thing } from './kitRun.harness';
+import { withoutPainter } from './noPainter';
 import { cardOf, goingOn, newMemory, NotDrawnYet, runInPasses, type PassJob, type PassPlan } from './passes';
 
 const job = (over: Partial<PassJob> = {}): PassJob & { cutOut: ReturnType<typeof vi.fn<CutOut>>; imagine: ReturnType<typeof vi.fn<Imagine>> } => ({
@@ -79,6 +80,18 @@ it('has the one thing of a photo cut out by the kit’s own words, however a lin
   const mine = job({ run: four });
   await expect(runInPasses("photos[0].find('the thing of ' + await readText('list.csv'), [5, 5, 40, 40]).recolor('#ffffff')", mine)).rejects.toMatchObject({ detail: expect.stringContaining('Miller') });
   expect(mine.cutOut).not.toHaveBeenCalled();
+});
+
+it('names imagine to a program of front 4 only where there is an image model, and to one of front 3 as ever', async () => {
+  const says = 'It is cut off, and a patch shows. `imagine` is the way here, about 6 cents.', cutOut = (): PassJob['cutOut'] => vi.fn<CutOut>(() => Promise.resolve({ ok: false, usd: 0, say: says })), told = async (ports: object, program = `const photo = await readPicture('a.jpg'), done = ${CUT}; ${END}`): Promise<string> => runInPasses(program, job({ cutOut: cutOut(), ports: ports as never })).then(() => '', (error: unknown) => (error as ProgramBoxError).detail);
+  expect(await told({ counted: 4 })).toMatch(/^It is cut off, and a patch shows\. There is no image model here: (?!.*imagine)/u);
+  expect(await told({ counted: 4, paint: vi.fn() })).toBe(says);
+  expect(await told({})).toBe(says);
+  expect(await told({ counted: 4 }, `const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the hand away'); nothing.here(); ${END}`)).toContain('there is no image model here');
+});
+it.each(["`imagine` is the way here.", 'Larger works on the spot: .scale(1.2). Else `imagine`, or a ground of its own: .background(\'#f2f2f0\').', 'It does not go with the rest. `imagine` fills it anew; or make it larger, so that it covers that place.', 'It is not cleared. `imagine` fills that place anew.', 'Take the words off with imagine first, or make the layers by hand.'])('takes the way of the image model out of: %s', (says) => {
+  expect(withoutPainter(says)).not.toMatch(/imagine/u);
+  expect(withoutPainter(says)).toMatch(/\.$/u);
 });
 
 it('sends no wish to undress a person, whatever the program calls it', async () => {
