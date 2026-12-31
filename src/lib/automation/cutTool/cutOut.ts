@@ -38,6 +38,8 @@ export interface CutAsk {
   readonly exact?: (part: Pixels, thing: string, signal: AbortSignal) => Promise<Uint8Array | null>;
   /** When `exact` is asked: only where each free cut is a `no`, or for each cut that is not a `yes`. */
   readonly exactFor?: 'refused' | 'doubtful';
+  /** One look, close round the box, and nothing else: what stands beside a thing is not in it. The other way looks from farther off too and mixes what it sees, and among things of one kind it takes a strip of the neighbor along. */
+  readonly isClose?: boolean;
 }
 /** The thing alone, cut to its own box; `left` and `top` say where it lay in the photo. */
 export interface CutThing { readonly thing: string; readonly left: number; readonly top: number; readonly pixels: Pixels; readonly report: CutReport; /** Small, with some of the old ground around it: what light it stood in. Alpha is what it covers. */ readonly seen: Picture }
@@ -50,6 +52,8 @@ export type Cut = (CutThing & {
 
 /** Around the box, as a share of its size: the finder needs some ground, and a box is rarely exact. */
 const ROOM = 0.08, MORE_ROOM = 0.3, WIDENED = 2;
+/** The room of a close look: less of what stands beside the thing is in it. */
+export const CLOSE = 0.03;
 /** So many steps of the finder's grid from its outline a thing's inside begins; there what is less than solid is pale, unless it is quite clear, and pale spots are small below this share of it. */
 const RIM = 4, SOLID = 230, QUITE_CLEAR = 20, SPOTS = 0.05;
 /** From this doubt on SAM's cut is only one of several: it took a pale ground for the thing, or hollowed out a jar, while the free finder had it right. */
@@ -63,7 +67,8 @@ const BETTER = 'With SAM 3.1 set up on this Mac a better cut is possible.', SILE
 export const SAM_HINTS: ReadonlySet<string> = new Set([BETTER, SILENT]);
 const SIDES: readonly Side[] = ['left', 'top', 'right', 'bottom'];
 
-export async function cutOut({ box, exact, exactFor = 'refused', eye, find, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
+export async function cutOut({ box, exact, exactFor = 'refused', eye, find, isClose, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
+  if (isClose && box) return cutClose({ box, eye: eye ?? null, find, photo, thing }, signal);
   const places = sam && !box ? await placesNamed(photo, thing, sam, signal) : [];
   if (places.length > 1) return { ok: false, say: `${places.length} things in the photo can be “${thing}”: ${places.map(({ bottom, left, right, top }) => `[${[left, top, right, bottom].join(', ')}]`).join(', ')} (left, top, right, bottom). Give the box of the one that is meant.` };
   const asked = within(box ?? places[0] ?? whole(photo), photo);
@@ -108,6 +113,11 @@ export async function cutOut({ box, exact, exactFor = 'refused', eye, find, phot
   const hint = !sam ? BETTER : bySam ? null : SILENT;
   if (!made) return { ok: false, say: `Nothing that stands out was found in the box for “${thing}”. Give a box around all of it.${hint ? ` ${hint}` : ''}` };
   return chosen(!hint || made.use === 'yes' || made.report.by === 'exact' ? made : { ...made, say: [...made.say, hint] });
+}
+async function cutClose({ box, eye, find, photo, thing }: Required<Pick<CutAsk, 'eye' | 'find' | 'photo' | 'thing'>> & { readonly box: Box }, signal: AbortSignal): Promise<Cut> {
+  const asked = within(box, photo), area = roomy(asked, CLOSE, photo), found = isEmpty(asked) ? null : meant(await find(cut(photo, area), signal), area, asked), how: Finish | null = found && { photo, thing, asked, one: { ...found, area, grid: GRID }, agrees: null, by: 'finder' }, made = how && finished(how);
+  signal.throwIfAborted();
+  return made ? chosen(await settled(made, how, [], eye, finished, signal)) : { ok: false, say: `Nothing that stands out was found close round the box for “${thing}”.` };
 }
 /** One of several cuts; the old ground still shines through its rim. `cleanRim` takes it out: slow, so only the chosen one gets it. */
 export type Kept = Cut & { readonly ok: true; readonly cleanRim: () => Pixels };
