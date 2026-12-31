@@ -133,10 +133,12 @@ function fromHsl(hue: ThreeIn<'h' | 's' | 'l'>, saturation?: number, lightness?:
 /** The color of [L, a, b], Lab against the white of a screen (D65) with L from 0 to 100; one that no screen shows comes back as the nearest of its lightness and hue. */
 function fromLab(light: ThreeIn<'l' | 'a' | 'b'>, a?: number, b?: number): string {
   const [l, toRed, toYellow] = readThree(light, a, b, 'fromLab', { l: 'L', a: 'a', b: 'b' }, 'toLab'), low = COLOR_CHANNEL_MIN.lab, high = COLOR_CHANNEL_MAX.lab;
+  // What `toLab` gives for white lies a hair past 100: a number that close to an end is that end.
+  const atEnd = (value: unknown, least: number, most: number): unknown => (typeof value !== 'number' ? value : value < least && least - value < 1e-3 ? least : value > most && value - most < 1e-3 ? most : value);
   return hexOfLinear(labToLinearRgb({
-    l: inRange(l, low[0], high[0], 'fromLab: L', 'It is the lightness, from black at 0 to white at 100.'),
-    a: inRange(toRed, low[1], high[1], 'fromLab: a', 'It runs from green, below 0, to red.'),
-    b: inRange(toYellow, low[2], high[2], 'fromLab: b', 'It runs from blue, below 0, to yellow.'),
+    l: inRange(atEnd(l, low[0], high[0]), low[0], high[0], 'fromLab: L', 'It is the lightness, from black at 0 to white at 100.'),
+    a: inRange(atEnd(toRed, low[1], high[1]), low[1], high[1], 'fromLab: a', 'It runs from green, below 0, to red.'),
+    b: inRange(atEnd(toYellow, low[2], high[2]), low[2], high[2], 'fromLab: b', 'It runs from blue, below 0, to yellow.'),
   }));
 }
 
