@@ -9,3 +9,21 @@
   root.style.colorScheme = theme;
   document.querySelectorAll('meta[name="theme-color"]').forEach(function (meta) { meta.content = theme === 'light' ? '#ececec' : '#1c1c1e'; });
 })(document.documentElement);
+/* Reads the projects while the app loads, for src/lib/library/projectsAhead.ts; the version is pinned there. */
+window.projectsAhead = new Promise((done) => {
+  const asked = indexedDB.open('gimpshop-library');
+  asked.onupgradeneeded = () => asked.transaction.abort();
+  asked.onerror = done;
+  asked.onsuccess = () => {
+    const db = asked.result, rows = [];
+    if (db.version !== 12) done();
+    else {
+      const asked = db.transaction('projects'), store = asked.objectStore('projects');
+      store.getAllKeys().onsuccess = (read) => read.target.result.forEach((key) => {
+        store.get(key).onsuccess = (read) => rows.push(read.target.result);
+      });
+      asked.oncomplete = asked.onabort = () => done(rows);
+    }
+    db.close();
+  };
+}).catch(() => {});

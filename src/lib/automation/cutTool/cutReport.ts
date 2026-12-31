@@ -66,16 +66,18 @@ const CLEAR = 26, SOLID = 230, SQUARES = 24;
 const FOOT = 0.05;
 
 export interface CutToRead {
+  /** The thing itself as it was measured before, where the box around it is no person's: what is empty in that is room, and no part of the thing that was missed. */
+  readonly measured?: Box | undefined;
   readonly by: CutReport['by'];
   /** The part of the photo, and what is covered of it at full size. */
   readonly view: PartView; readonly cover: Uint8Array;
   /** Where that part lies in the whole photo. */
   readonly area: Box; readonly asked: Box; readonly thing: string; readonly agrees: number | null; readonly filled: number; readonly isLeftOut: boolean; readonly loose: number; readonly ends: readonly Side[]; readonly touches: readonly Side[]; readonly unclear?: number | undefined; readonly unclearAt?: readonly string[] | undefined;
 }
-export function readCut({ agrees, area, asked, by: way, cover: full, ends, filled, isLeftOut, loose, thing, touches, unclear = 0, unclearAt = [], view }: CutToRead): { readonly report: CutReport; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
+export function readCut({ agrees, area, asked, by: way, cover: full, ends, filled, isLeftOut, loose, measured: known, thing, touches, unclear = 0, unclearAt = [], view }: CutToRead): { readonly report: CutReport; readonly use: 'yes' | 'look' | 'no'; readonly say: readonly string[] } {
   const { box: found, by, stands, ...measured } = measuredOf(view, full, area), box: Box = found ? { left: Math.round(area.left + found.left * by), top: Math.round(area.top + found.top * by), right: Math.round(area.left + found.right * by), bottom: Math.round(area.top + found.bottom * by) } : area;
   const report: Omit<CutReport, 'doubt'> = {
-    by: way, box, cutOff: ends, touches, pieces: measured.pieces, loose, holes: measured.holes, unsureInside: measured.unsureInside, filled, soft: measured.soft, ragged: measured.ragged, rim: measured.rim, isRimShared: false, isLeftOut, beside: measured.beside, empty: mostOf(asked, box, 1), past: pastOf(asked, box), agrees, unclear, unclearAt,
+    by: way, box, cutOff: ends, touches, pieces: measured.pieces, loose, holes: measured.holes, unsureInside: measured.unsureInside, filled, soft: measured.soft, ragged: measured.ragged, rim: measured.rim, isRimShared: false, isLeftOut, beside: measured.beside, empty: mostOf(known ?? asked, box, 1), past: pastOf(asked, box), agrees, unclear, unclearAt,
     foot: stands && { y: Math.round(area.top + stands.y * by), left: Math.round(area.left + stands.left * by), right: Math.round(area.left + stands.right * by), tilt: stands.tilt },
   };
   const { doubt, say, use } = judged(report, thing);

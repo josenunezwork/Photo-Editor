@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DESTINATION_STARTERS, MAX_PROJECT_DESTINATIONS, recipeFingerprint, type ProjectDestination } from './destination';
 import {
-  MAX_DELIVERY_ROWS, PENDING_DELIVERY_REMOVALS_KEY, PROJECT_DELIVERIES_DB_NAME, createDeliveryStore, drainPendingDeliveryRemovals,
+  PENDING_DELIVERY_REMOVALS_KEY, PROJECT_DELIVERIES_DB_NAME, createDeliveryStore, drainPendingDeliveryRemovals,
   removeProjectDeliveries, subscribeProjectDeliveries, type DeliveryStore,
 } from './deliveryStore';
 import type { DeliveryRow } from './deliveryState';
@@ -112,13 +112,13 @@ describe('the delivery store', () => {
     expect((await store.read({ projectId: 'q', projectCreatedAt: 1 })).destinations).toHaveLength(1);
   });
 
-  it('holds a bounded number of destinations and of rows, dropping the oldest rows', async () => {
+  it('holds a bounded number of destinations and says so, and drops no row of a photo', async () => {
     for (let index = 0; index < MAX_PROJECT_DESTINATIONS; index += 1) expect(await store.saveDestination(destination(`d${index.toString()}`))).toBe(true);
     expect(await store.saveDestination(destination('one-more'))).toBe(false);
     expect(await store.saveDestination(destination('d0', { name: 'Renamed' }))).toBe(true);
-    await store.record(Array.from({ length: MAX_DELIVERY_ROWS + 2 }, (_, index) => row('d0', `x${index.toString()}`, { at: index + 1 })));
+    await store.record(Array.from({ length: 5_002 }, (_, index) => row('d0', `x${index.toString()}`, { at: index + 1 })));
     const rows = (await store.read(project)).deliveries.get('d0')!;
-    expect([rows.size, rows.has('x0'), rows.has('x1'), rows.has('x2')]).toEqual([MAX_DELIVERY_ROWS, false, false, true]);
+    expect([rows.size, rows.has('x0'), rows.has('x5001')]).toEqual([5_002, true, true]);
   }, 60_000);
 
   it('tells listeners which project changed', async () => {

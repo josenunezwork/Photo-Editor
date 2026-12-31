@@ -16,6 +16,7 @@ import {
   type AskReusablePhotoLook,
 } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY as COPY } from './askDocumentCopy';
+import { useAskPhotoConversationRow, type AskPhotoConversationRow } from './useAskPhotoConversationStore';
 import { AskReferenceDrop } from '@/ui/automation/agentRun/creative/partner/AskReferenceDrop';
 
 export interface AskDocumentPrepareOptions {
@@ -37,6 +38,7 @@ export interface AskDocumentMatchOutcome {
 export interface AskDocumentWorkspaceBinding {
   readonly conversation: AskDocumentConversation;
   readonly storageKey: string | null;
+  readonly conversationRow: AskPhotoConversationRow;
   readonly currentLook: () => AskReusablePhotoLook | null;
   readonly previousLook: () => AskReusablePhotoLook | null;
   readonly onAllPhotos: (requestText?: string, othersOnly?: boolean) => void;
@@ -61,7 +63,8 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
   const projects = useLibraryStore(state => state.projects);
   const storageKey = id ? projectAskPhotoStorageKey(id, projects) : null;
   const batchVisiting = useRef(false);
-  const conversation = conversations.visit(id, storageKey, !batchVisiting.current);
+  const conversationRow = useAskPhotoConversationRow(storageKey);
+  const conversation = conversations.visit(id, conversationRow.key, !batchVisiting.current);
   const port = useRef<{ id: string; value: AskDocumentPort } | null>(null);
   const tickets = useRef(new Map<string, { source: WeakRef<Document>; generation: number }>());
   const running = useRef(false);
@@ -291,6 +294,7 @@ export function AskDocumentWorkspace({ children }: Readonly<{ children: (binding
     previousLook: previousReusableLook,
     onAllPhotos: (text, othersOnly) => { void run(false, text, othersOnly); },
     onNextPhoto: text => { void runNextPhoto(text); },
+    conversationRow,
     onMatchToOthers: text => runMatchToOthers(text),
     register: value => { const held = { id, value }; port.current = held; return () => { if (port.current === held) port.current = null; }; },
     batchControls: controls,

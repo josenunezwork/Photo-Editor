@@ -47,7 +47,7 @@ export function SystemMenuFileRows() {
   // Counted up when the app has answered which files it can find again.
   const [answers, setAnswers] = useState(0);
 
-  useEffect(() => { void hydrateLibrary(); }, [hydrateLibrary]);
+  useEffect(() => { if (!useLibraryStore.getState().hydrated) void hydrateLibrary(); }, [hydrateLibrary]);
   useEffect(() => { void keepFilesToOpenAgain(entries.map(({ name }) => name)).then(() => setAnswers(count => count + 1), () => undefined); }, [entries]);
 
   const { openWork } = useOpenRecentWork({

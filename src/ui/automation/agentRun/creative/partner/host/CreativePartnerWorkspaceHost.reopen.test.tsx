@@ -87,8 +87,8 @@ beforeEach(() => {
   lamp = createBlankDocument(12, 12, 'Lamp');
   rememberProjectDocumentLink(mug.id, { projectId: PROJECT, refId: 'mug' });
   rememberProjectDocumentLink(lamp.id, { projectId: PROJECT, refId: 'lamp' });
-  writeAskPhotoConversation(storedKey('mug'), [{ id: 'ask-message-1', role: 'user', text: 'Make it warmer', reply: 'Warmer' }, { id: 'ask-message-2', role: 'user', text: 'Blur the table', reply: 'Blurred' }]);
-  writeAskPhotoConversation(storedKey('lamp'), [{ id: 'ask-message-1', role: 'user', text: 'Crop it square', reply: 'Cropped' }]);
+  void writeAskPhotoConversation(storedKey('mug'), [{ id: 'ask-message-1', role: 'user', text: 'Make it warmer', reply: 'Warmer' }, { id: 'ask-message-2', role: 'user', text: 'Blur the table', reply: 'Blurred' }]);
+  void writeAskPhotoConversation(storedKey('lamp'), [{ id: 'ask-message-1', role: 'user', text: 'Crop it square', reply: 'Cropped' }]);
   effects.createSession.mockResolvedValue(idleSession().session);
 });
 afterEach(() => {

@@ -21,7 +21,9 @@ import { keyAsker, planAsker, troubleText } from './askAskers';
 import { macTools, openAskBox } from './askBox';
 import { carryOut } from './askCarry';
 import type { Hands } from './askHands';
+import { keepAs } from './askKeepAs';
 import { KEY_PLACE, takeKey, withoutKeys } from './askKey';
+import { mendOne } from './askMendOne';
 import { priceOf } from './askWish';
 import { askedIn, helpText, Sentence } from './askWords';
 
@@ -51,7 +53,7 @@ const hands: Hands = {
   askerFor: (way, mostUsd, desk) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk) : planAsker(desk)),
   today: () => new Date().toISOString().slice(0, 10),
   openPage: (address) => { spawn('open', [address], { stdio: 'ignore', detached: true }).on('error', () => undefined).unref(); },
-  joined: { mendOne: null },
+  joined: { mendOne, keepAs },
 };
 
 try {

@@ -1,5 +1,5 @@
 /** Deferred local maintenance. The Library opener owns and injects every storage capability. */
-import { askPhotoConversationKey, clearAskPhotoConversation } from './askPhotoConversations';
+import { askPhotoConversationKey } from './askPhotoConversations';
 import { clearAskPhotoEditMemory } from './askPhotoEditMemory';
 import { finishProjectRemovals, journalProjectRemoval, rememberRemovedOriginals, removePhotoPrep } from './projectLeftovers';
 import { clearDeletedProjectProgramMemory } from '@/lib/automation/generalImage/programMemoryStorage';
@@ -8,7 +8,7 @@ import type { LibraryDocumentRef, LibraryProject } from './types';
 import type { ProjectBatchRemovalResult, ProjectDocumentRemovalGuard, ProjectMutationResult, TileDeletionClaim, TileIntegrityReconcileReport } from './libraryDb';
 import type { SeriesDraftCleanupV1 as SeriesCleanup } from '@/lib/automation/agent/creativePartner/series/seriesPersistence';
 import type { DeferredSeriesDraftCleanupV1 as DeferredCleanup } from '@/lib/automation/project/jobs/database';
-import { TILE_DELETE_LEASE_MS, TILE_REPAIR_ORPHAN_GRACE_MS, collectDocumentTileIds, collectProjectTileIds, collectProjectsTileIds,
+import { TILE_DELETE_LEASE_MS, TILE_MAINTENANCE_ID_PREFIX, TILE_REPAIR_ORPHAN_GRACE_MS, collectDocumentTileIds, collectProjectTileIds, collectProjectsTileIds,
   createTileMaintenanceRecord, isRemovedByPerson, tileMaintenanceId, tileRetryDelayMs, type TileMaintenanceRecord, type TileMaintenanceReason } from './tileIntegrity';
 
 interface MaintenanceRows {
@@ -18,9 +18,17 @@ interface MaintenanceRows {
   foreignProjectIds?: ReadonlySet<string>;
   maintenance: Map<string, TileMaintenanceRecord>;
   corruptMaintenanceCount: number;
+  projectIds?: readonly string[];
 }
+/** `ProjectPart` in `libraryDb.ts`: the work sees one project and the pictures in question, never the whole Library. */
+interface MaintenancePart { readonly projectId?: string; readonly pictures?: (project: LibraryProject | undefined) => ReadonlySet<string> }
 interface MaintenancePort {
-  transact<T>(action: (rows: MaintenanceRows, store: IDBObjectStore) => T, deleteCreativeProjectId?: string): Promise<T>;
+  transact<T>(action: (rows: MaintenanceRows, store: IDBObjectStore) => T, deleteCreativeProjectId?: string, part?: MaintenancePart): Promise<T>;
+  /** Leases the first due reservation no project uses. Reads the reservations and asks for the due ones by key. */
+  transactReservations<T>(due: (records: readonly TileMaintenanceRecord[]) => readonly TileMaintenanceRecord[],
+    action: (due: readonly TileMaintenanceRecord[], referenced: ReadonlySet<string>, store: IDBObjectStore) => T): Promise<T>;
+  storedRowPictures(row: unknown): ReadonlySet<string>;
+  relistProjectPictures(tx: IDBTransaction, rows: ReadonlyMap<string, ReadonlySet<string>>): void;
   readRows(): Promise<unknown[]>;
   openLibrary(): Promise<IDBDatabase>;
   deleteCleanupMarker(operationId: string): Promise<void>;
@@ -40,6 +48,9 @@ interface MaintenancePort {
   journalDroppedTiles(store: IDBObjectStore, rows: MaintenanceRows, dropped: ReadonlySet<string>, referencedAfter: ReadonlySet<string>, reason: TileMaintenanceReason, now: number, grace?: number): void;
   pendingError(project: LibraryProject, operationId: string, cause: unknown): Error;
 }
+
+/** Pictures deleted in one transaction. One lease (two minutes) covers a group many times over. */
+const DELETIONS_AT_ONCE = 100;
 
 /** Module-private composition: importing maintenance alone confers no database access. */
 export function createLibraryMaintenance(port: MaintenancePort) {
@@ -73,7 +84,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
    */
   function claimDroppedProjectTiles(
     store: IDBObjectStore,
-    rows: MaintenanceRows,
+    rows: Pick<MaintenanceRows, 'maintenance'>,
     dropped: ReadonlySet<string>,
     referencedAfter: ReadonlySet<string>,
     leaseOwner: string,
@@ -233,8 +244,8 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         leaseOwner,
         now,
       );
-      return { project, claims, otherProjectIds: projectsAfter.map(candidate => candidate.id) };
-    }, id);
+      return { project, claims, otherProjectIds: otherProjects(rows, id) };
+    }, id, { projectId: id });
   }
 
   async function commitProjectDeletionWithJournal(
@@ -261,8 +272,8 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         'project-delete',
         now,
       );
-      return { project, otherProjectIds: projectsAfter.map(candidate => candidate.id) };
-    }, id);
+      return { project, otherProjectIds: otherProjects(rows, id) };
+    }, id, { projectId: id });
     if (deletion) clearCommittedProgramMemory(deletion);
     return deletion?.project ?? null;
   }
@@ -298,7 +309,6 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     await finishProjectRemovals(port.openLibrary);
     for (const photo of project.documents) {
       const key = askPhotoConversationKey(project.id, project.createdAt, photo.id);
-      clearAskPhotoConversation(key);
       clearAskPhotoEditMemory(key);
     }
     // The deletion is committed and journaled. Report it as the same typed
@@ -358,6 +368,11 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     }
   }
 
+  const otherProjects = (rows: MaintenanceRows, id: string) => (rows.projectIds ?? rows.projects.map(project => project.id)).filter(other => other !== id);
+  /** One project, and the pictures of the photos about to leave it. */
+  const partWithout = (projectId: string, leaves: (documentId: string) => boolean): MaintenancePart => ({ projectId,
+    pictures: project => project ? collectProjectTileIds({ ...project, documents: project.documents.filter(document => leaves(document.id)) }) : new Set() });
+
   function replaceProjectRow(projects: LibraryProject[], next: LibraryProject): LibraryProject[] {
     return projects.map((candidate) => (candidate.id === next.id ? next : candidate));
   }
@@ -374,7 +389,6 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     if (result.status === 'changed') {
       await removePhotoPrep(result.project, [documentId]);
       const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
-      clearAskPhotoConversation(key);
       clearAskPhotoEditMemory(key);
     }
     return result;
@@ -399,7 +413,6 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       await removePhotoPrep(result.project, result.removedIds);
       for (const documentId of result.removedIds) {
         const key = askPhotoConversationKey(projectId, result.project.createdAt, documentId);
-        clearAskPhotoConversation(key);
         clearAskPhotoEditMemory(key);
       }
     }
@@ -459,7 +472,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           pixelsStay,
         );
         return { status: 'changed', project: next, removedIds } as const;
-      });
+      }, undefined, partWithout(projectId, id => requested.has(id)));
     }
 
     let committedResult: ProjectBatchRemovalResult | undefined;
@@ -494,7 +507,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
             'document-remove',
           );
           return { result: { status: 'changed', project: next, removedIds } as const, claims };
-        });
+        }, undefined, partWithout(projectId, id => requested.has(id)));
         committedResult = outcome.result;
         if (outcome.claims.length > 0) {
           await drainProjectTileDeletions(outcome.claims, deleteSnapshotNow);
@@ -540,7 +553,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           now,
         );
         return { status: 'changed', project: next } as const;
-      });
+      }, undefined, partWithout(projectId, id => id === documentId));
     }
 
     let committedResult: ProjectMutationResult | undefined;
@@ -573,7 +586,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
             'document-remove',
           );
           return { result: { status: 'changed', project: next } as const, claims };
-        });
+        }, undefined, partWithout(projectId, id => id === documentId));
         committedResult = outcome.result;
         if (outcome.claims.length > 0) {
           await drainProjectTileDeletions(outcome.claims, deleteSnapshotNow);
@@ -596,6 +609,13 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     reason: TileMaintenanceReason,
     now = Date.now(),
   ): Promise<ProjectMutationResult> {
+    // The transform is pure, so it can also say which pictures come and go before the row is worked on.
+    const part: MaintenancePart = { projectId, pictures: project => {
+      const next = project && transform(project);
+      if (!next) return new Set();
+      const before = collectProjectTileIds(project), after = collectProjectTileIds(next);
+      return new Set([...[...before].filter(id => !after.has(id)), ...[...after].filter(id => !before.has(id))]);
+    } };
     const queueDeletion = await resolveSnapshotDeletionQueue();
     if (!queueDeletion) {
       return port.transact((rows, store) => {
@@ -612,10 +632,10 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         port.assertCanAddTileReferences(added, rows.maintenance);
         const projectsAfter = replaceProjectRow(rows.projects, next);
         store.put(next);
-        port.cancelMaintenanceForReferences(store, afterIds);
+        port.cancelMaintenanceForReferences(store, added);
         port.journalDroppedTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds), reason, now);
         return { status: 'changed', project: next } as const;
-      });
+      }, undefined, part);
     }
 
     let committedResult: ProjectMutationResult | undefined;
@@ -637,12 +657,12 @@ export function createLibraryMaintenance(port: MaintenancePort) {
           port.assertCanAddTileReferences(added, rows.maintenance);
           const projectsAfter = replaceProjectRow(rows.projects, next);
           store.put(next);
-          port.cancelMaintenanceForReferences(store, afterIds);
+          port.cancelMaintenanceForReferences(store, added);
           const claims = dropped.size > 0
             ? claimDroppedProjectTiles(store, rows, dropped, collectProjectsTileIds(projectsAfter, rows.unreadableLinkedTileIds), leaseOwner, claimNow, reason)
             : [];
           return { result: { status: 'changed', project: next } as const, claims };
-        });
+        }, undefined, part);
         committedResult = outcome.result;
         if (outcome.claims.length > 0) {
           await drainProjectTileDeletions(outcome.claims, deleteSnapshotNow);
@@ -660,28 +680,15 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     now = Date.now(),
   ): Promise<TileDeletionClaim | null> {
     if (!leaseOwner) throw new Error('A tile deletion claim requires a lease owner.');
-    return port.transact((rows, store) => {
-      const referenced = collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds);
-      const eligible: TileMaintenanceRecord[] = [];
-      for (const record of rows.maintenance.values()) {
-        if (referenced.has(record.tileDocumentId)) {
-          store.delete(record.id);
-          continue;
-        }
-        if (record.phase === 'deleting') {
-          if ((record.expiresAt ?? 0) <= now) eligible.push(record);
-        } else if (
-          record.notBefore <= now
-          && (record.phase === 'candidate'
-            || (record.phase === 'provisioning' && record.reason === 'snapshot-provision'))
-        ) {
-          eligible.push(record);
-        }
-      }
-      eligible.sort((a, b) => (a.notBefore - b.notBefore)
+    return port.transactReservations(records => records.filter(record => record.phase === 'deleting' ? (record.expiresAt ?? 0) <= now
+      : record.notBefore <= now && (record.phase === 'candidate' || record.reason === 'snapshot-provision'))
+      .sort((a, b) => (a.notBefore - b.notBefore)
         || (a.firstObservedAt - b.firstObservedAt)
-        || a.tileDocumentId.localeCompare(b.tileDocumentId));
-      const selected = eligible[0];
+        || a.tileDocumentId.localeCompare(b.tileDocumentId)), (due, referenced, store) => {
+      const selected = due.find(record => {
+        if (referenced.has(record.tileDocumentId)) store.delete(record.id);
+        return !referenced.has(record.tileDocumentId);
+      });
       if (!selected) return null;
       const deleting: TileMaintenanceRecord = {
         ...selected,
@@ -707,12 +714,19 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     tileDocumentId: string,
     fence: number,
   ): Promise<boolean> {
+    return completeTileDeletions([{ tileDocumentId, fence }]);
+  }
+
+  /** True when every one of them was still leased at its fence. */
+  function completeTileDeletions(claims: readonly Pick<TileDeletionClaim, 'tileDocumentId' | 'fence'>[]): Promise<boolean> {
     return port.transact((rows, store) => {
-      const record = rows.maintenance.get(tileDocumentId);
-      if (!record || record.phase !== 'deleting' || record.fence !== fence) return false;
-      store.delete(record.id);
-      return true;
-    });
+      const leased = claims.filter(({ tileDocumentId, fence }) => {
+        const record = rows.maintenance.get(tileDocumentId);
+        return record?.phase === 'deleting' && record.fence === fence;
+      });
+      for (const { tileDocumentId } of leased) store.delete(tileMaintenanceId(tileDocumentId));
+      return leased.length === claims.length;
+    }, undefined, { pictures: () => new Set(claims.map(claim => claim.tileDocumentId)) });
   }
 
   /** Returns a matching lease to candidate state with capped exponential backoff. */
@@ -736,7 +750,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       delete candidate.expiresAt;
       store.put(candidate);
       return true;
-    });
+    }, undefined, { pictures: () => new Set([tileDocumentId]) });
   }
 
   async function renewTileDeletionClaims(
@@ -773,7 +787,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
         });
       }
       return renewed;
-    });
+    }, undefined, { pictures: () => new Set(claims.map(claim => claim.tileDocumentId)) });
   }
 
   /**
@@ -784,57 +798,49 @@ export function createLibraryMaintenance(port: MaintenancePort) {
    */
   async function drainProjectTileDeletions(
     claims: readonly TileDeletionClaim[],
-    deleteSnapshotNow: (tileDocumentId: string) => Promise<void>,
+    deleteSnapshotsNow: (tileDocumentIds: readonly string[]) => Promise<void>,
   ): Promise<number> {
     let deleted = 0;
     let pending = [...claims];
-    while (pending.length > 0) {
-      let renewed: TileDeletionClaim[];
-      try {
-        renewed = await renewTileDeletionClaims(pending, Date.now());
-      } catch {
-        return deleted;
-      }
-      const claim = renewed[0];
-      if (!claim) return deleted;
-      pending = renewed.slice(1);
-      try {
-        await deleteSnapshotNow(claim.tileDocumentId);
-        deleted += 1;
-      } catch {
+    try {
+      while (pending.length > 0) {
+        const group = await renewTileDeletionClaims(pending.slice(0, DELETIONS_AT_ONCE), Date.now());
+        pending = pending.slice(DELETIONS_AT_ONCE);
+        if (group.length === 0) continue;
         try {
-          await failTileDeletion(claim.tileDocumentId, claim.fence, Date.now());
+          await deleteSnapshotsNow(group.map(claim => claim.tileDocumentId));
+          await completeTileDeletions(group);
+          deleted += group.length;
         } catch {
-          return deleted;
+          if (group.length === 1) await failTileDeletion(group[0]!.tileDocumentId, group[0]!.fence, Date.now());
+          // One that cannot go must not keep the others.
+          else for (const claim of group) deleted += await drainProjectTileDeletions([claim], deleteSnapshotsNow);
         }
-        continue;
       }
-      try {
-        await completeTileDeletion(claim.tileDocumentId, claim.fence);
-      } catch {
-        return deleted;
-      }
-    }
+    } catch { /* The leases run out and the next start's check goes on from here. */ }
     return deleted;
   }
 
   /** Frees what a person took away before its time: all of it, or only these tiles, `most` at a time. Returns how many are deleted: a caller may ask again until fewer are. */
   async function releaseRemovedTiles(
-    deleteSnapshotNow: (tileDocumentId: string) => Promise<void>,
+    deleteSnapshotsNow: (tileDocumentIds: readonly string[]) => Promise<void>,
     most: number,
     only?: ReadonlySet<string>,
   ): Promise<number> {
     const now = Date.now();
-    const claims = await port.transact((rows, store) => claimDroppedProjectTiles(
-      store,
-      rows,
-      new Set([...rows.maintenance.values()].filter(isRemovedByPerson).map(record => record.tileDocumentId).filter(id => !only || only.has(id)).slice(0, most)),
-      collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds),
-      `taken-out:${crypto.randomUUID()}`,
-      now,
-      'document-remove',
-    ));
-    return drainProjectTileDeletions(claims, deleteSnapshotNow);
+    const claims = await port.transactReservations(
+      records => records.filter(record => isRemovedByPerson(record) && (!only || only.has(record.tileDocumentId))).slice(0, most),
+      (due, referenced, store) => claimDroppedProjectTiles(
+        store,
+        { maintenance: new Map(due.map(record => [record.tileDocumentId, record])) },
+        new Set(due.map(record => record.tileDocumentId)),
+        referenced,
+        `taken-out:${crypto.randomUUID()}`,
+        now,
+        'document-remove',
+      ),
+    );
+    return drainProjectTileDeletions(claims, deleteSnapshotsNow);
   }
 
   /**
@@ -846,11 +852,11 @@ export function createLibraryMaintenance(port: MaintenancePort) {
     refs: readonly LibraryDocumentRef[],
     now: number,
   ): Promise<ProjectMutationResult | null> {
+    const back = collectDocumentTileIds(refs);
     return port.transact((rows, store) => {
       const project = port.projectForWrite(rows, projectId);
       if (!project) return { status: 'missing' } as const;
       if (project.deletedAt !== undefined) return { status: 'no-op', project } as const;
-      const back = collectDocumentTileIds(refs);
       const referenced = collectProjectsTileIds(rows.projects, rows.unreadableLinkedTileIds);
       for (const id of back) {
         const row = rows.maintenance.get(id);
@@ -861,7 +867,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       store.put(next);
       port.cancelMaintenanceForReferences(store, back);
       return { status: 'changed', project: next } as const;
-    });
+    }, undefined, { projectId, pictures: () => back });
   }
 
   async function reconcileTileIntegrity(
@@ -875,7 +881,17 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       const missingReferencedTileIds = [...referenced].filter((id) => !physical.has(id)).sort();
       const orphanTileIds = [...physical].filter((id) => !referenced.has(id)).sort();
 
-      for (const tileId of referenced) store.delete(tileMaintenanceId(tileId));
+      // Only rows that exist: a year's Library uses fourteen thousand pictures and holds a handful of reservations.
+      for (const value of rows.values) {
+        const id = isRecord(value) ? value.id : undefined;
+        if (typeof id === 'string' && id.startsWith(TILE_MAINTENANCE_ID_PREFIX) && referenced.has(id.slice(TILE_MAINTENANCE_ID_PREFIX.length))) store.delete(id);
+      }
+      const lists = new Map<string, ReadonlySet<string>>(rows.projects.map(project => [project.id, collectProjectTileIds(project)]));
+      for (const value of rows.values) {
+        const id = isRecord(value) ? value.id : undefined;
+        if (typeof id === 'string' && !lists.has(id) && !id.startsWith(TILE_MAINTENANCE_ID_PREFIX)) lists.set(id, port.storedRowPictures(value));
+      }
+      port.relistProjectPictures(store.transaction, lists);
       for (const [tileId, record] of rows.maintenance) {
         if (!physical.has(tileId) && !referenced.has(tileId)) store.delete(record.id);
       }

@@ -118,11 +118,6 @@ export const STORE_ROWS: readonly StoreRow[] = [
     has: async mark => (await import('@/lib/history/historyBookmarks')).loadHistoryBookmarks(`photo-${mark}`).length === 1,
   },
   {
-    key: 'gimpshop:ask-photo-conversations:v1', files: ['src/lib/library/askPhotoConversations.ts'],
-    open: async () => { const m = await import('@/lib/library/askPhotoConversations'); return { save: mark => m.writeAskPhotoConversation(m.askPhotoConversationKey(project.id, 1, mark), [{ id: mark, role: 'user', text: mark }]) }; },
-    has: async mark => { const m = await import('@/lib/library/askPhotoConversations'); return m.readAskPhotoConversation(m.askPhotoConversationKey(project.id, 1, mark)).length === 1; },
-  },
-  {
     key: 'gimpshop:ask-project-conversation:v1:', files: ['src/ui/automation/agentRun/creative/partner/host/askProjectConversations.ts'],
     open: async () => {
       const m = await import('@/ui/automation/agentRun/creative/partner/host/askProjectConversations');
@@ -191,6 +186,22 @@ export const DATABASE_ROWS: readonly (StoreRow & { readonly table: string })[] =
       return { save: mark => m.createDeliveryStore().saveDestination({ v: 1, projectId: project.id, projectCreatedAt: 1, id: mark, name: mark, recipe: d.DESTINATION_STARTERS.shop, createdAt: 1, updatedAt: 1 }).catch(refused) };
     },
     has: async mark => (await (await import('@/lib/library/deliverables/deliveryStore')).createDeliveryStore().read({ projectId: project.id, projectCreatedAt: 1 })).destinations.some(entry => entry.id === mark),
+  },
+  {
+    key: 'gimpshop-ask-photo-conversations', table: 'conversations', files: [],
+    open: async () => { const m = await import('@/lib/library/askPhotoConversations'); return { save: mark => m.writeAskPhotoConversation(m.askPhotoConversationKey(project.id, 1, mark), [{ id: mark, role: 'user', text: mark }]) }; },
+    has: async mark => {
+      const m = await import('@/lib/library/askPhotoConversations'), key = m.askPhotoConversationKey(project.id, 1, mark);
+      return await m.loadAskPhotoConversation(key) && m.readAskPhotoConversation(key).length === 1;
+    },
+  },
+  {
+    key: 'gimpshop-project-notes', table: 'notes', files: [],
+    open: async () => {
+      const m = await import('@/lib/library/projectDeliveryLedger');
+      return { save: mark => m.recordProjectDeliveryHeads({ projectId: mark, projectCreatedAt: 1, receiptId: mark, at: 1, heads: new Map([[mark, 'a1']]), delivered: [mark] }) };
+    },
+    has: async mark => (await (await import('@/lib/library/projectDeliveryLedger')).loadProjectDeliveryHeads({ projectId: mark, projectCreatedAt: 1 }))?.heads[mark] === 'a1',
   },
 ];
 
