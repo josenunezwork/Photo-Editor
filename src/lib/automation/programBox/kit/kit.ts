@@ -900,8 +900,19 @@ function croppedResource(resource: Resource, shift: records.Shift): Resource[] {
   for (let at = 16; at + 5 <= next.length; at += 5) view.setInt32(at, view.getInt32(at) + (next[at + 4] === 0 ? shift.x : shift.y) * 32);
   return [{ ...resource, data: next }];
 }
+const smallCopies = new WeakMap<Uint8ClampedArray, Picture>();
+/** A copy that fits into a square of `edge` pixels, kept with the pixels it was made of: whoever asks for one of the same picture again, or for a smaller one, gets it of that work. Nobody writes into it. */
+export function smallOf(picture: Picture, edge: number): Picture {
+  const known = smallCopies.get(picture.data), from = known && Math.max(known.width, known.height) >= edge ? known : picture;
+  if (Math.max(from.width, from.height) <= edge) return from;
+  const small = resize(from, { width: edge, height: edge, fit: 'inside' });
+  if (!known || small.width > known.width) smallCopies.set(picture.data, small);
+  return small;
+}
 function preview(picture: Picture): Uint8Array {
-  const small = resize(picture, { width: 160, height: 160 }), data = new Uint8Array(small.data);
+  const small = Math.max(picture.width, picture.height) > 160 ? smallOf(picture, 160) : resize(picture, { width: 160, height: 160 }), data = new Uint8Array(small.data);
+  // The file is the last to need a small copy of its picture: a program may paint on in it and save again.
+  smallCopies.delete(picture.data);
   for (let at = 0; at < data.length; at += 4) for (let channel = 0; channel < 3; channel += 1) data[at + channel] = 255 - (255 - data[at + channel]!) * data[at + 3]! / 255;
   const packed = jpeg.encode({ width: small.width, height: small.height, data }, 80).data, out = new Uint8Array(28 + packed.length), view = new DataView(out.buffer), row = Math.ceil(small.width * 24 / 32) * 4;
   [1, small.width, small.height, row, row * small.height, packed.length].forEach((value, index) => { view.setUint32(index * 4, value); });
