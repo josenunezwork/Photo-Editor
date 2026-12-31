@@ -5,6 +5,7 @@ import { boxBlurExtrapolated } from '@/lib/pixelOps/scalarFieldFilter';
 import { edgeCarried, onPlain } from './clearGround';
 import { freeLogo, type LogoGround } from './logoGround';
 import { checkedPicture, cut, inkBox, inRange, resize, type Picture } from './pictures';
+import { shownLogo } from './shownLogo';
 import { toldPlace, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { edgeLine, edgePair, type Edges } from './edgeLine';
 import { freeCloth } from './freeCloth';
@@ -207,8 +208,8 @@ export function keptInFront(of: Picture, out: Picture, keep: PrintOptions['keep'
   }
 }
 
-/** `warn` says what its writer has to look at. */
-export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[], given: PrintOptions, warn: (words: string) => void, /** How its writer counts places; `true` is 'own'. */ counted: CountedAs | boolean = 3): Picture {
+/** `warn` says what its writer has to look at; its first sentence is read by the person, too. */
+export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[], given: PrintOptions, warn: (words: string) => void, /** How its writer counts places; `true` is 'own'. */ counted: CountedAs | boolean = 3, /** The logo was given another form already, so that it is seen. */ isShown = false): Picture {
   // Without a word on it a print is of medium size, as its guide says.
   const how: PrintOptions = given && given.size === undefined && given.width === undefined ? { ...given, size: 'medium' } : given;
   const of = checkedPicture(photo), place = `\`${CALL}\`: `, { on } = how ?? {};
@@ -220,7 +221,7 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   if (how.at !== undefined && how.at !== 'spot' && (!Array.isArray(how.at) || how.at.length !== 2)) throw new Error(`${CALL}: at is the middle of the logo in shares of the face, like [0.5, 0.4], or 'spot'.`);
   if (Array.isArray(how.at)) (how.at as readonly number[]).forEach((one) => inRange(one, 0, 1, `${place}at`, 'It is a share of the face, from its top left.'));
   if (how.ground !== undefined && !['gone', 'outside', 'stays'].includes(how.ground)) throw new Error(`${CALL}: ground is 'stays' (a label with its ground), 'outside' (white inside the logo stays) or 'gone'.`);
-  const doubts: string[] = [], doubt = (words: string): void => { doubts.push(words); };
+  const doubts: string[] = [], doubt = (words: string): void => { doubts.push(words); }, told: string[] = [], tell = (words: string): void => { told.push(words); };
   const points = corners.map(([x, y]): Corner => [inRange(x, -30_000, 30_000, `${place}x`) - (of.left || 0), inRange(y, -30_000, 30_000, `${place}y`) - (of.top || 0)]);
 
   const free = freeLogo(checkedPicture(logo), how.ground), box = inkBox(free);
@@ -229,8 +230,8 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   const x0 = Math.max(0, Math.floor(Math.min(...laid.outline.map(([x]) => x))) - 2), y0 = Math.max(0, Math.floor(Math.min(...laid.outline.map(([, y]) => y))) - 2);
   const w = Math.min(of.width, Math.ceil(Math.max(...laid.outline.map(([x]) => x))) + 3) - x0, h = Math.min(of.height, Math.ceil(Math.max(...laid.outline.map(([, y]) => y))) + 3) - y0;
   if (w < 4 || h < 4) throw new Error(`${CALL}: that place lies outside of the photo.`);
-  if (laid.width > own.width * 1.5) warn(`the logo is only ${own.width.toString()} pixels wide and was enlarged to ${Math.round(laid.width).toString()}: it looks soft. Lay it smaller, or say so.`);
-  if (laid.width < 80 && laid.width < own.width * 0.5) warn(`the logo is only ${Math.round(laid.width).toString()} pixels wide in this photo: fine lines and small lettering in it cannot be read. Give it more width if there is room, and tell the person.`);
+  if (laid.width > own.width * 1.5) tell(`the logo is only ${own.width.toString()} pixels wide and was enlarged to ${Math.round(laid.width).toString()}: it looks soft. Lay it smaller, or say so.`);
+  if (laid.width < 80 && laid.width < own.width * 0.5) tell(`the logo is only ${Math.round(laid.width).toString()} pixels wide in this photo: fine lines and small lettering in it cannot be read. Give it more width if there is room, and tell the person.`);
 
   // Light is read with some room around, so that a fold at the edge of the logo is known, and goes on under what is clear.
   const near = edgeCarried(of), room = Math.ceil(laid.span * 0.12), left = Math.max(0, x0 - room), top = Math.max(0, y0 - room), across = Math.min(of.width, x0 + w + room) - left, down = Math.min(of.height, y0 + h + room) - top, light = new Float32Array(across * down);
@@ -289,7 +290,13 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   const full = (p: number, c: number): number => { const base = LINEAR[near.data[at(p) + c]!]!; return encodeLinear(held(base + (LINEAR[out.data[at(p) + c]!]! - base) / Math.min(1, cover[p]!), 0, 1)); }, steps = sample.map((p, n) => deltaE2000Lab(before[n]!, srgb8ToLab(full(p, 0), full(p, 1), full(p, 2))));
   const rim = Array.from({ length: own.width }, (_, x) => [own.data[x * 4 + 3]!, own.data[((own.height - 1) * own.width + x) * 4 + 3]!]).flat(), isLabel = rim.filter((one) => one > 250).length > rim.length * 0.85;
   // Lettering carries a sign that is itself near the color of the thing, and more so a label with its paper.
-  if (steps.filter((one) => one < 14).length > steps.length * 0.5 && steps.filter((one) => one > 25).length < steps.length * (isLabel ? 0.02 : 0.1)) doubt('the logo has nearly the color of what it lies on and can hardly be seen. Never recolor it by yourself: answer with did: \'ask\' for another color of it, or whether a label may go under it');
+  const isFaint = steps.filter((one) => one < 14).length > steps.length * 0.5 && steps.filter((one) => one > 25).length < steps.length * (isLabel ? 0.02 : 0.1);
+  if (isFaint && !how.anyway && !isShown) {
+    const { how: form, logo: shown } = shownLogo(own, median(before.map(({ l }) => l))), made = printOn(photo, shown, corners, { ...how, ground: 'stays' }, warn, counted, true);
+    warn(`the logo has nearly the color of what it lies on, so it was printed ${form}. In its own colors it could hardly be seen there; with anyway: true it is printed so all the same.`);
+    return made;
+  }
+  if (isFaint) doubt('the logo has nearly the color of what it lies on and can hardly be seen, also in a light or dark form. Take a free place of another color on the same thing, or answer with did: \'ask\' whether a label may go under it');
   if (other > 0.03) doubt('something else lies where the logo was laid: lettering, a strap, a handle, another thing. Take a free place on the same thing, or `keep` what lies in front');
   if (bend) {
     // Folds are broad and mild. A narrow, deep line is a zip, a seam or a strap.
@@ -304,7 +311,8 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
     const isWithin = (at: Corner, a: Corner, b: Corner): boolean => Math.abs(far(at, a) + far(at, b) - far(a, b)) < far(a, b) * 0.05, cutsIt = isLevel ? isWithin(one, tl, bl) && isWithin(other, tr, br) : isWithin(one, tl, tr) && isWithin(other, bl, br);
     doubt(`an edge runs across the logo, so it lies on two faces, like a box and its lid. ${!cutsIt ? 'Give the corners of the one that is meant' : `${way === 'own' ? 'In the photo' : 'On the small picture'} they are ${isLevel ? `the upper one ${face([tl, tr, other, one])} and the lower one ${face([one, other, br, bl])}` : `the left one ${face([tl, one, other, bl])} and the right one ${face([one, tr, br, other])}`}. Take the one that is meant`}`);
   }
-  if (!how.size && laid.share < (how.width ?? 0.5) * 0.8) warn(`there is only room for ${laid.share.toFixed(2)} of the width, not ${(how.width ?? 0.5).toFixed(2)}.`);
+  if (!how.size && laid.share < (how.width ?? 0.5) * 0.8) tell(`there is only room for ${laid.share.toFixed(2)} of the width, not ${(how.width ?? 0.5).toFixed(2)}.`);
+  told.forEach((words) => { warn(words); });
   if (doubts.length && !how.anyway) throw new Error(`${CALL}: ${doubts.join('. Also, ')}. If all is right as it is, say anyway: true.`);
   return out;
 }

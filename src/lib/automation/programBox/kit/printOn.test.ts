@@ -55,12 +55,25 @@ describe('printOn', () => {
     expect(at(made, 110, 150)[0]! - at(made, 190, 150)[0]!).toBeGreaterThan(60);
   });
 
-  it('says when a face is not there, when a logo cannot be seen, and when something lies in the place', () => {
+  it('says when a face is not there, and when something lies in the place', () => {
     const plain = fill(300, 300, '#808080'), corners: Corner[] = [[20, 20], [280, 20], [280, 280], [20, 280]];
     expect(() => run(plain, corners, { on: 'flat' })).toThrow('are not where you say');
-    expect(() => run(fill(300, 300, '#c81e28'), corners, { on: 'cloth' })).toThrow('hardly be seen');
     expect(run(fill(300, 300, '#c81e28'), corners, { on: 'cloth', anyway: true }).said).toEqual([]);
     expect(() => run(painted(300, 300, (x) => (x < 140 ? [128, 128, 128, 255] : [40, 80, 200, 255])), corners, { on: 'cloth', width: 0.5 })).toThrow('something else');
+  });
+
+  it('prints a logo of nearly the color of the thing in a form that is seen, says so once, and leaves one that is seen as it is', () => {
+    const corners: Corner[] = [[20, 20], [280, 20], [280, 280], [20, 280]], lightOf = (one: number[]): number => (one[0]! + one[1]! + one[2]!) / 3, navy = fill(300, 300, '#1c2433'), dark = painted(200, 200, (x, y) => (x < 40 || y < 40 || x >= 160 || y >= 160 || (x > 90 && x < 110) ? [255, 255, 255, 255] : [30, 38, 44, 255]));
+    const one = run(navy, corners, { on: 'cloth', width: 0.5 }, dark);
+    expect(one.said).toEqual([expect.stringMatching(/nearly the color.*printed in a light color\./u)]);
+    expect([lightOf(at(one.made, 110, 150)) > 170, at(one.made, 5, 5)]).toEqual([true, [28, 36, 51, 255]]);
+    // On a pale thing a pale one gets dark.
+    expect(lightOf(at(run(fill(300, 300, '#f4f4f2'), corners, { on: 'cloth', width: 0.5 }, painted(200, 200, (x, y) => (x < 40 || y < 40 || x >= 160 || y >= 160 || (x > 90 && x < 110) ? [0, 0, 0, 0] : [236, 236, 232, 255]))).made, 110, 150))).toBeLessThan(90);
+    // Two inks keep their colors and get an edge.
+    const two = run(navy, corners, { on: 'cloth', width: 0.5 }, painted(200, 200, (x, y) => (x < 40 || y < 40 || x >= 160 || y >= 160 ? [255, 255, 255, 255] : x < 100 ? [30, 38, 44, 255] : [20, 30, 90, 255])));
+    expect(two.said).toEqual([expect.stringContaining('with a thin light edge round it')]);
+    expect(lightOf(at(two.made, 110, 150))).toBeLessThan(60);
+    expect(run(fill(300, 300, '#c8c8c0'), corners, { on: 'cloth', width: 0.5 }, dark).said).toEqual([]);
   });
 
   it('counts a word of size, and keeps a print on cloth on one side of a seam', () => {
