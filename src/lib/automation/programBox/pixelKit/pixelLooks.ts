@@ -150,14 +150,16 @@ function alongLines(from: ArrayLike<number>, into: Uint8ClampedArray, many: numb
         const lies = v + slope * i, low = Math.floor(lies), share = lies - low, along = within(i, 0, long - 1) * step;
         let one = low, two = low + 1, some = 1 - share, more = share;
         if (goesOn) { one = within(one, 0, short - 1); two = within(two, 0, short - 1); } else { if (one < 0 || one >= short) { one = 0; some = 0; } if (two < 0 || two >= short) { two = 0; more = 0; } }
-        for (let c = 0, p = along + one * next, q = along + two * next; c < many; c += 1, to += 1) line[to] = from[p + c]! * some + from[q + c]! * more;
+        const p = along + one * next, q = along + two * next;
+        if (many === 4) { line[to] = from[p]! * some + from[q]! * more; line[to + 1] = from[p + 1]! * some + from[q + 1]! * more; line[to + 2] = from[p + 2]! * some + from[q + 2]! * more; line[to + 3] = from[p + 3]! * some + from[q + 3]! * more; to += 4; } else for (let c = 0; c < many; c += 1, to += 1) line[to] = from[p + c]! * some + from[q + c]! * more;
       }
       work(line, stop - start + 1);
       now.set(line.subarray((first - start) * many, (end + 1 - start) * many), first * many);
       for (let i = first; i <= end; i += 1) {
         const lies = v - 1 + slope * i, s = Math.ceil(lies), share = s - lies;
         if (s < 0 || s >= short) continue;
-        for (let c = 0, to = i * step + s * next, at = i * many; c < many; c += 1) into[to + c] = before[at + c]! * (1 - share) + now[at + c]! * share;
+        const to = i * step + s * next, at = i * many, rest = 1 - share;
+        if (many === 4) { into[to] = before[at]! * rest + now[at]! * share; into[to + 1] = before[at + 1]! * rest + now[at + 1]! * share; into[to + 2] = before[at + 2]! * rest + now[at + 2]! * share; into[to + 3] = before[at + 3]! * rest + now[at + 3]! * share; } else for (let c = 0; c < many; c += 1) into[to + c] = before[at + c]! * rest + now[at + c]! * share;
       }
     }
     [before, now] = [now, before];
@@ -417,14 +419,12 @@ function motion(picture: Picture, how?: Moved): Picture {
     const whole = Math.floor(far), part = far - whole, by = 1 / (2 * far + 1), room = whole + 2, mean = new Float32Array((Math.max(width, height) + room * 2) * 4);
     alongLines(from, out, 4, width, height, way, true, room, (line, count) => {
       const last = (count - 1) * 4;
-      for (let c = 0; c < 4; c += 1) {
-        let sum = 0;
-        for (let n = -whole; n <= whole; n += 1) sum += line[within(n * 4, 0, last) + c]!;
-        for (let i = 0, lead = (whole + 1) * 4, tail = -whole * 4; i < count; i += 1, lead += 4, tail += 4) {
-          const next = line[(lead > last ? last : lead) + c]!;
-          mean[i * 4 + c] = (sum + part * (line[(tail < 4 ? 0 : tail - 4) + c]! + next)) * by;
-          sum += next - line[(tail < 0 ? 0 : tail) + c]!;
-        }
+      let r = 0, g = 0, b = 0, a = 0;
+      for (let n = -whole; n <= whole; n += 1) { const at = within(n * 4, 0, last); r += line[at]!; g += line[at + 1]!; b += line[at + 2]!; a += line[at + 3]!; }
+      for (let at = 0, lead = (whole + 1) * 4, tail = -whole * 4; at <= last; at += 4, lead += 4, tail += 4) {
+        const next = lead > last ? last : lead, gone = tail < 0 ? 0 : tail, before = tail < 4 ? 0 : tail - 4;
+        mean[at] = (r + part * (line[before]! + line[next]!)) * by; mean[at + 1] = (g + part * (line[before + 1]! + line[next + 1]!)) * by; mean[at + 2] = (b + part * (line[before + 2]! + line[next + 2]!)) * by; mean[at + 3] = (a + part * (line[before + 3]! + line[next + 3]!)) * by;
+        r += line[next]! - line[gone]!; g += line[next + 1]! - line[gone + 1]!; b += line[next + 2]! - line[gone + 2]!; a += line[next + 3]! - line[gone + 3]!;
       }
       line.set(mean.subarray(0, count * 4));
     });
