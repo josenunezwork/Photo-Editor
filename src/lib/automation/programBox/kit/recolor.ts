@@ -51,8 +51,8 @@ const carried = ({ cutOff, name }: Named): { readonly name?: string; readonly cu
   ...(cutOff === undefined ? {} : { cutOff }),
 });
 
-/** From this chroma on, in OKLab, a thing has a clear color; a pixel is wholly the thing's from this share of it on; and so much lighter than the middle of the thing, its own strength of color counts in full. */
-const COLORED = 0.05, BLENDED = 0.3, LIT = 0.1;
+/** From this chroma on, in OKLab, a thing has a clear color; a pixel begins to be the thing's from the first share of it on, for a JPEG spreads some of it over the wall beside it, and is wholly so from the second on; and so much lighter than the middle of the thing, its own strength of color counts in full. */
+const COLORED = 0.05, BLENDED = [0.12, 0.3] as const, /** A finish changes the white of a gleam, too. */ WITH_GLEAM = [0, 0.3] as const, LIT = 0.1;
 /** A thing of a pale or a dark color, still from this chroma on, has a color, too: only what lies on the other side of gray is no part of it, like the leather on a navy bag or the wax in a pale blue jar. */
 const /** Below this lightness a small difference is noise in the black, and no light that a new color should show as much. */ DIM = 0.35, LESS = 0.6, TINGED = 0.02, OTHER = -0.7, SAME = -0.2;
 /** Next to black one step of the 256 in a file is a large step in this lightness, and a black thing has only the blocks of its JPEG there: below TOE it goes on straight, so they stay as faint in the new color. `much`: 1 for a black thing, 0 for one on which black is another stuff. */
@@ -89,7 +89,7 @@ function recolorAlone(thing: Named, color: string, finish?: RecolorOptions['fini
     const from = colorAt(r, g, b), x = evenly(values[from]!, black), y = values[from + 1]!, z = values[from + 2]!, of = x / Math.max(meanL, 0.01);
     const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, of))) : 1, aside = isColored ? 0 : Math.sqrt((y - meanA * of) ** 2 + (z - meanB * of) ** 2);
     const other = isColored && share > 0 ? Math.min(1, Math.max(0, (Math.abs(y * meanB - z * meanA) / (y * meanA + z * meanB) - TURNED[0]) / (TURNED[1] - TURNED[0]))) * Math.min(1, Math.max(0, (Math.hypot(y, z) - TELLS[0]) / (TELLS[1] - TELLS[0]))) : 0;
-    into[at] = x; into[at + 1] = Math.min(1, Math.max(0, isColored ? Math.min(1, share / BLENDED) * (1 - other) : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0])))); into[at + 2] = y; into[at + 3] = z;
+    into[at] = x; into[at + 1] = Math.min(1, Math.max(0, isColored ? between(share, finish ? WITH_GLEAM : BLENDED) * (1 - other) : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0])))); into[at + 2] = y; into[at + 3] = z;
   };
   // Cloth has no gleam, only a lit side: it is told by its threads.
   const { noise, rough: threads } = noiseOf(source, read, stepAt), pale = Math.min(1, Math.max(0, mean - PALE) / (WHOLLY * (1 - Math.min(1, Math.max(0, (threads - CLOTH[0]) / (CLOTH[1] - CLOTH[0]))) * SOONER))), lit = meanL + (end - meanL) * pale;
