@@ -7,7 +7,7 @@
 import { cut, within, wider } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
-import { changeOf, flaws, STOPS, type Flaw, type FlawKind, type Wanted } from './flaws';
+import { changeOf, flaws, STOPS, type Flaw, type FlawKind } from './flaws';
 import { rimRedrawn } from './rimRedrawn';
 
 /** So much around a flaw goes along, at least and in shares of its own length: the tools read both sides of the edge there. */
@@ -53,13 +53,4 @@ export function mendFlaw(before: Pixels, after: Pixels, flaw: Flaw): Pixels | nu
   const made = rimRedrawn(was, now, changeOf(was, now).cover, own, flaw.kind === 'spill' ? RAN : LINE);
   if (made && isBetter(here, old, flaws(was, made))) return laidBack(after, made, area);
   return null;
-}
-
-export interface MendedPicture { readonly pixels: Pixels; readonly mended: readonly Flaw[]; /** What is still to be told, or looked at. */ readonly left: readonly Flaw[] }
-/** One after the other, the surest first, and once more over the whole at the end. What is only a hint is never touched: it may be as it should. */
-export function mendFlaws(before: Pixels, after: Pixels, found: readonly Flaw[], wanted: Wanted = {}): MendedPicture {
-  let pixels = after;
-  const mended: Flaw[] = [];
-  for (const flaw of found) if (flaw.sure >= STOPS) { const made = mendFlaw(before, pixels, flaw); if (made) { pixels = made; mended.push(flaw); } }
-  return { pixels, mended, left: mended.length ? flaws(before, pixels, wanted) : found };
 }

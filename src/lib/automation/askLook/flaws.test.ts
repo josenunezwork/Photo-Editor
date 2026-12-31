@@ -75,10 +75,16 @@ describe('flaws', () => {
 describe('maySave', () => {
   it('lets a clean result through as the very same picture', () => { expect(maySave(photo, clean)).toEqual({ saves: true, wrong: [], pixels: clean, much: 0 }); expect(maySave(photo, clean).pixels).toBe(clean); });
 
-  it('goes on with the mended picture where the cure is certain', () => {
-    const { pixels, saves } = maySave(photo, thing(NEW, (angle) => (Math.abs(angle) < 0.4 ? -3 : 0), OLD));
+  it('puts the photo back where a place that was not meant changed, and lets the rest through', () => {
+    const mask = Uint8Array.from({ length: WIDE * HIGH }, (_, p) => (Math.hypot(p % WIDE - 210, Math.floor(p / WIDE) - 160) < 102 ? 255 : 0)), { pixels, saves } = maySave(photo, changed(clean, [10, 10, 40, 40], (value) => value - 20), { mask });
     expect(saves).toBe(true);
-    expect(flaws(photo, pixels).filter(({ sure }) => sure >= STOPS)).toEqual([]);
+    expect(pixels.data).toEqual(clean.data);
+  });
+
+  it('stops at a wrong edge although a part of it could be mended', () => {
+    const after = thing(NEW, (angle) => (Math.abs(angle) < 0.4 ? -3 : 0), OLD), { pixels, saves } = maySave(photo, after);
+    expect(saves).toBe(false);
+    expect(pixels).toBe(after);
   });
 
   it('stops at what no cure is known for, says it without a place, and touches nothing', () => {
