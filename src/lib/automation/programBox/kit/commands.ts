@@ -61,7 +61,7 @@ import { overview } from './overview';
 import { showVariants, type VariantRow } from './variantLook';
 import type { ListRow } from './filledPattern';
 import { LayerSet } from './layerSet';
-import { recipeNames, type RecipeCall, type RecipeNames } from './recipeNames';
+import { recipeNames, type RecipeNames } from './recipeNames';
 import { isPlanName, planResult, TABLE_FILE, tableIn } from './setPlan';
 import { partIn, PART_FILE } from './variantChunks';
 import { variants, type VariantsHow } from './variants';
@@ -402,7 +402,7 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
   let kept: RecipeNames | null = null;
   const setTools = {
     table: async () => { const bytes = folder.names.includes(TABLE_FILE) ? await folder.read(TABLE_FILE) : null; return bytes instanceof Uint8Array ? tableIn(bytes) : null; },
-    read: readPicture, sheet: (photos: readonly Picture[], how: { readonly labels?: readonly (string | number)[]; readonly columns?: number }) => sheet(letters, photos, how), recipe: (name: string): RecipeCall => kept!.recipes[name]!,
+    read: readPicture, sheet: (photos: readonly Picture[], how: { readonly labels?: readonly (string | number)[]; readonly columns?: number }) => sheet(letters, photos, how), recipe: (name: string) => { const call = kept!.recipes[name]!; return (one: unknown): unknown => call(one); },
   };
   const lines: Chains = photoChains({ ...names, set: setTools, doubt: (words: string) => { folder.print(`${CAREFUL}${words}`); }, ...(usual ? { usual } : {}), ...(shelf ? { shelf: { ...shelf, memory: lineMemory(folder, () => hadStandIn), leavesRefused: !desk || front === 4 } } : {}), ...(desk ? { desk: { findAt: numbered.findAt } } : {}), ...((desk && front === 4) || (!desk && firstFound !== undefined) ? { found: numbered.found, foundIn: async () => { if (firstFound === undefined) return null; const facts = await folder.read(`${KEPT}${firstFound}.json`), said = facts instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(facts)) as KeptSaid : null; return said?.is === 'picture' ? said.facts.of ?? null : null; } } : {}) } as unknown as ChainCommands, sayFor, onDesk ? 'result' : null, front, counted);
   const all: Record<string, unknown> = { ...lines.names, ...names, together: lines.names['together'], readPicture: lines.names['readPicture'], ...(shelf ? { keep: lines.desk.keep, kept: lines.desk.kept } : {}) };
