@@ -51,11 +51,14 @@ it('takes in what was kept before a stand-in was handed out, and nothing after i
 
 it('lets nothing that a program kept, and nothing else that is called like it, be a result a person gets', () => {
   const shelf = new KeptShelf(new LinesLeft()), heard: ProgramBoxResult[] = [], files = shelf.files((one) => { heard.push(one); });
-  const saved: ProgramBoxResult = { kind: 'picture', name: 'final-result.png', width: 2, height: 1, quality: null, bytes: new Uint8Array(8) };
-  const results: ProgramBoxResult[] = [...keptBy((keep) => { keep('result', dot(9)); }), { kind: 'file', name: outName(lineFile('ab'), 3, 'json'), bytes: new Uint8Array(9) }, saved, { kind: 'move', from: 'a.jpg', name: '~kept/a.jpg', bytes: new Uint8Array(0) }];
-  expect(results.map(files.onResult)).toEqual([true, true, true, false, true]);
-  expect(withoutKeptNames(results)).toEqual([saved]);
+  const saved: ProgramBoxResult = { kind: 'picture', name: 'final-result.png', width: 2, height: 1, quality: null, bytes: new Uint8Array(8) }, list: ProgramBoxResult = { kind: 'file', name: 'list.csv', bytes: new Uint8Array(1) };
+  const results: ProgramBoxResult[] = [...keptBy((keep) => { keep('result', dot(9)); }), { kind: 'file', name: outName(lineFile('ab'), 3, 'json'), bytes: new Uint8Array(9) }, saved, list, { kind: 'move', from: 'a.jpg', name: '~kept/a.jpg', bytes: new Uint8Array(0) }];
+  expect(results.map(files.onResult)).toEqual([true, true, true, false, false, true]);
+  expect(withoutKeptNames(results)).toEqual([saved, list]);
   expect([shelf.takeIn(heard).names, shelf.others.size, shelf.lines.names]).toEqual([['result'], 0, ['~kept/~line ab.json']]);
+  // At a desk no result is a person's: all of them are taken, and a list lies among the others.
+  const desk = new KeptShelf(new LinesLeft()), all: ProgramBoxResult[] = [], taking = desk.files((one) => { all.push(one); }, true);
+  expect([results.map(taking.onResult).includes(false), desk.takeIn(all).names, [...desk.others.keys()]]).toEqual([false, ['result', 'list.csv'], ['list.csv']]);
   const next = shelf.files(() => undefined);
   expect(next.read('~kept/result.png')).toMatchObject({ width: 4, height: 1 });
   // A given file whose name ends like a kept one is still that file.

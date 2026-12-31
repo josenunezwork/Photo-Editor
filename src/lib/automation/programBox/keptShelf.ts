@@ -13,7 +13,7 @@ import type { ProgramBoxGiven, ProgramBoxPlace, ProgramBoxResult } from './progr
 export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean; /** What it holds in memory, where that is not all its pixels. */ readonly held?: () => number }
 /** What the lines of one program left for the next, as whoever holds them lends them to a shelf (askDesk/linesLeft.ts). */
 export interface LineStates { readonly names: readonly string[]; take(result: ProgramBoxResult): boolean; read(name: string): Uint8Array | null; clear(): void }
-/** What the box may read of a shelf besides the given files, and who hears of each result as it leaves the box. `onResult` says true of what is called like a kept thing: that is no result a person gets. */
+/** What the box may read of a shelf besides the given files, and who hears of each result as it leaves the box. `onResult` says true of what the shelf takes: that is no result a person gets. */
 export interface ShelfFiles { readonly names: readonly string[]; readonly read: (name: string) => ProgramBoxGiven | null; readonly onResult: (result: ProgramBoxResult) => boolean }
 /** A kept cut-out as the photo tools take a thing (askRoad/contract.ts). */
 export interface KeptThing { readonly box: ProgramBoxPlace; readonly pixels: Pixels; readonly foot: number; readonly cutOff: readonly ('left' | 'top' | 'right' | 'bottom')[]; readonly exact: false }
@@ -42,7 +42,7 @@ export class KeptShelf {
   /** By name, the last one kept under it; the oldest first. */
   readonly pictures = new Map<string, KeptPicture>();
   readonly values = new Map<string, unknown>();
-  /** Photoshop files, lists and the like, as a program saved them: only where its results are handed to `take`, and not to a person. */
+  /** Photoshop files, lists and the like, as a program saved them: only where all of its results are handed to `take`, and none to a person. */
   readonly others = new Map<string, Outside>();
   /** `most`: so many bytes of pictures may be held before the oldest go. */
   constructor(readonly lines: LineStates, before?: { readonly pictures: ReadonlyMap<string, KeptPicture>; readonly values: ReadonlyMap<string, unknown> }, private readonly most = MOST_HELD) {
@@ -50,12 +50,15 @@ export class KeptShelf {
     for (const [name, value] of before?.values ?? []) this.values.set(name, value);
   }
 
-  /** For one run of a program. `hears`: of each result as it leaves the box, but for the states of lines, which are taken in at once. */
-  files(hears: (result: ProgramBoxResult) => void): ShelfFiles {
+  /**
+   * For one run of a program. `hears`: of each result that is called like a kept thing, as it leaves the box; the states of lines are taken in at
+   * once. `takesAll`: at a desk no result is a person's, so all of them are heard, and what is no picture is kept among `others`.
+   */
+  files(hears: (result: ProgramBoxResult) => void, takesAll = false): ShelfFiles {
     const said = new Map<string, KeptSaid>([...[...this.values].map(([name, value]) => [name, { is: 'value', value }] as const), ...[...this.pictures].map(([name, { facts }]) => [name, { is: 'picture', facts }] as const)]);
     return {
       names: [KEPT_LIST, ...[...said.keys()].map((name) => `${KEPT}${name}.json`), ...[...this.pictures.keys()].map((name) => `${KEPT}${name}.png`), ...this.lines.names],
-      onResult: (one) => { if (!this.lines.take(one)) hears(one); return isKeptName(one.name); },
+      onResult: (one) => { const isTaken = takesAll || isKeptName(one.name); if (isTaken && !this.lines.take(one)) hears(one); return isTaken; },
       read: (name) => {
         // A given file whose name ends like a kept one is that file.
         if (!isKeptName(name)) return null;
