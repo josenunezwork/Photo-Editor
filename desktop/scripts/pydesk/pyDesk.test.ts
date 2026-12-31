@@ -138,6 +138,30 @@ print(sorted(os.environ), 'the key' in str(os.environ))`);
     expect(await kept('img[0, 0, 0] = 1\ncg.cutout(img)')).toEqual([false]);
   });
 
+  it('takes a tool beside the two only by its own name, with its pictures, and an answer as large as it says', async () => {
+    const more: NonNullable<DeskTools['more']> = {
+      join: (args, pictures) => (pictures.length === 2 && typeof args.by === 'number' ? {
+        args: { by: args.by },
+        make: ([one, two]) => { made.push('join'); return Promise.resolve({ value: { bytes: 3 }, blocks: [Uint8Array.of(one!.width, two!.width, ...(args.by === 9 ? [] : [7]))] }); },
+        sizes: ({ bytes }) => [Number(bytes)],
+      } : null),
+    };
+    const one = await desk({ tools: { ...counting, more } });
+    const { calls, ok, printed } = await one.run(`
+from cg import link
+one, two = np.zeros((2, 5, 4), np.uint8), np.zeros((2, 6, 4), np.uint8)
+def tried(tool, args, pictures):
+    said, blocks = link.here().call(tool, args, pictures)
+    print(said.get('why') or list(blocks[0]))
+for _ in range(2): tried('join', {'by': 1}, [one, two])
+for tool, args, pictures in (('unknown', {'by': 1}, [one, two]), ('toString', {'by': 1}, [one, two]), ('join', {'by': 1}, [one]), ('join', {'by': 'x'}, [one, two]), ('join', {'by': 9}, [one, two])):
+    tried(tool, args, pictures)`);
+    const no = 'The app has no such tool, or not with these values.';
+    expect([ok, printed.trim().split('\n')]).toEqual([true, ['[5, 6, 7]', '[5, 6, 7]', no, no, no, no, 'The tool failed.']]);
+    expect(calls.map(({ isKept }) => isKept)).toEqual([false, true, false, false, false, false, false]);
+    expect([made, readdirSync(join(at, 'request/store')).filter((name) => name.endsWith('.json'))]).toEqual([['join', 'join'], [expect.any(String)]]);
+  });
+
   it('keeps no answer that was made without a tool', async () => {
     const one = await desk({ tools: { ...counting, find: () => { made.push('find'); return Promise.resolve({ value: { things: [] }, masks: [], isPassing: true }); } } });
     await one.run(`${PICTURE}\ncg.find(img); cg.find(img)`);

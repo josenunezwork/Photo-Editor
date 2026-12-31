@@ -1,0 +1,194 @@
+/** The tools behind cg.recolor, match, relight, shadow, clear, text and doc, called by cells in the locked Python on the app's sample photos made smaller. Needs the desk's Python, as pyDesk.test.ts does. */
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { cut, type Picture } from '@/lib/automation/programBox/kit/pictures';
+
+import { letters as bars } from '../ask/askKit.harness';
+import type { DeskTools } from '../pydesk/deskToolsPort';
+import { canTestDesk } from '../pydesk/lockedPython';
+import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
+import { moreTools } from './pyDeskToolsMore';
+
+const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
+const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
+/** A bar for each word: the real letters are set in Electron (pyDeskTools.heavy.test.ts). */
+const letters = { set: ({ text, ...how }: { readonly text: string; readonly size: number; readonly color: string; readonly font: string; readonly bold: boolean }): Promise<{ readonly picture: Picture; readonly text: string }> => Promise.resolve({ picture: cut(bars(text, how)!), text }), close: () => undefined };
+const tools: DeskTools = { name: 'the kit', find: no, cutout: no, more: moreTools(letters), close: () => undefined };
+
+/** `thing`: what stands out from the color of the photo's rim. `inner`: well inside of it. */
+const BEGIN = `
+def small(name):
+    img = cg.open(name)
+    return cv2.resize(img, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+def lab(img): return cv2.cvtColor(img[..., :3].astype(np.float32) / 255, cv2.COLOR_RGB2LAB)
+def thing_of(img, far=14):
+    tones = lab(img)[..., 1:]
+    off = np.linalg.norm(tones - np.median(tones[:20].reshape(-1, 2), 0), axis=2) > far
+    many, parts, stats, _ = cv2.connectedComponentsWithStats(off.astype(np.uint8))
+    solid = (parts == 1 + stats[1:, 4].argmax()).astype(np.uint8)
+    lines, _ = cv2.findContours(solid, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    return cv2.GaussianBlur(cv2.drawContours(solid, lines, -1, 1, -1).astype(np.float32), (3, 3), 0)
+def off(one, other): return np.abs(one.astype(int) - other)[..., :3].max(-1)
+def grown(mask, by): return cv2.dilate(mask, np.ones((by * 2 + 1, by * 2 + 1))) > 0
+bowl, lamp = small('sample-product-bowl.jpg'), small('sample-product-lamp.jpg')
+thing = thing_of(bowl)
+inner, outer = cv2.erode(thing, np.ones((9, 9))) == 1, thing == 0
+import json
+def say(**facts): print(json.dumps(facts, default=float))
+`;
+
+describe.runIf(canTestDesk())('the tools behind cg', () => {
+  let at = '', desk: PyDesk;
+  const run = async (code: string): Promise<CellResult> => desk.run(code);
+  const facts = async <T extends Record<string, unknown>>(code: string): Promise<T> => { const { printed, why } = await run(code); expect(why).toBeNull(); return JSON.parse(printed.trim().split('\n').at(-1)!) as T; };
+  beforeAll(async () => {
+    at = realpathSync(mkdtempSync(join(tmpdir(), 'py-tools-')));
+    desk = await openPyDesk({ folder: at, tools, photos: ['bowl', 'lamp'].map((name) => join(SAMPLES, `sample-product-${name}.jpg`)) });
+    const { share } = await facts<{ share: number }>(`${BEGIN}\nsay(share=thing.mean())`);
+    expect(share).toBeGreaterThan(0.1);
+    expect(share).toBeLessThan(0.3);
+  });
+  afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
+
+  it('recolors a part: near the color, with its light, and nothing outside the mask', async () => {
+    const said = await facts<{ was: number; now: number; light: number; outside: number; glow: number }>(`
+made, goal = cg.recolor(bowl, thing, '#2f6fb0'), lab(np.full((1, 1, 3), (0x2f, 0x6f, 0xb0), np.uint8))[0, 0, 1:]
+def apart(img): return np.linalg.norm(np.median(lab(img)[inner][:, 1:], 0) - goal)
+say(was=apart(bowl), now=apart(made), light=np.corrcoef(lab(bowl)[inner][:, 0], lab(made)[inner][:, 0])[0, 1],
+    outside=off(made, bowl)[outer].max(), glow=off(cg.recolor(bowl, thing, '#2f6fb0', around=True), bowl)[outer].max())`);
+    expect(said.was).toBeGreaterThan(50);
+    expect(said.now).toBeLessThan(12);
+    expect(said.light).toBeGreaterThan(0.95);
+    expect(said.outside).toBe(0);
+    expect(said.glow).toBeGreaterThan(0);
+  });
+
+  it('brings a photo to the light and tint of another, and with its thing named to its ground', async () => {
+    const said = await facts<Record<'was' | 'now' | 'ground' | 'groundNow' | 'kept', number>>(`
+other = np.dstack([np.clip(bowl[..., :3] * [0.92, 0.84, 0.74], 0, 255).astype(np.uint8), bowl[..., 3]])
+def apart(one, two): return np.linalg.norm(lab(one)[outer].mean(0) - lab(two)[outer].mean(0))
+free = lamp[:40, :40].reshape(-1, 4)[:, :3].mean(0)
+laid = cg.match(bowl, lamp, thing=thing)
+say(was=apart(bowl, other), now=apart(cg.match(bowl, other), other), ground=np.abs(bowl[:40, :40, :3].mean((0, 1)) - free).max(), groundNow=np.abs(laid[:40, :40, :3].mean((0, 1)) - free).max(),
+    kept=np.linalg.norm(np.median(lab(laid)[inner][:, 1:] - lab(bowl)[inner][:, 1:], 0)))`);
+    expect(said.now).toBeLessThan(said.was / 3);
+    expect(said.groundNow).toBeLessThan(said.ground / 5);
+    expect(said.kept).toBeLessThan(8);
+  });
+
+  it('mends the light: a dark photo gets light, and a place that is white in truth gets white', async () => {
+    const said = await facts<Record<'dark' | 'light' | 'cast' | 'castNow', number>>(`
+def lit(by): return np.dstack([(bowl[..., :3] * by).astype(np.uint8), bowl[..., 3]])
+dark, lamplit = lit(0.4), lit([0.92, 0.84, 0.74])
+def cast(img): return np.ptp(img[:60, :60, :3].mean((0, 1)))
+say(dark=dark[..., :3].mean(), light=cg.relight(dark)[..., :3].mean(), cast=cast(lamplit), castNow=cast(cg.relight(lamplit, by=0, white=(0, 0, 60, 60))))`);
+    expect(said.light).toBeGreaterThan(said.dark * 1.3);
+    expect(said.castNow).toBeLessThan(said.cast / 2);
+  });
+
+  it('casts a shadow under a thing on a new ground: dark below it, soft, to the side that was asked, and the thing as it was', async () => {
+    const said = await facts<Record<'under' | 'peak' | 'thing' | 'left' | 'right' | 'soft' | 'softer' | 'own', number> & { shape: number[]; moved: number }>(`
+ground = np.full((*bowl.shape[:2], 4), 255, np.uint8); ground[..., :3] = (200, 180, 150)
+made, foot = cg.shadow(bowl, thing, 'floor', ground='#c8b496'), int(np.flatnonzero((thing > 0.5).any(1)).max())
+middle = int(np.flatnonzero(thing[foot - 4] > 0.5).mean())
+dark = (150 - made[..., 2].astype(int)) * ~grown(thing, 2)
+def lean(way):
+    alpha = cg.shadow(bowl, thing, 'floor', to_right=way)[..., 3].astype(float)
+    return (alpha.sum(0) * np.arange(alpha.shape[1])).sum() / alpha.sum()
+def widest(by):
+    alpha = cg.shadow(bowl, thing, 'floor', softer=by)[..., 3].astype(int)
+    return np.abs(np.diff(alpha, axis=0)).max()
+far = cg.shadow(bowl, thing, 'floor', ground=ground.repeat(2, 1), at=(100, 0))
+say(under=dark[foot + 3:foot + 9, middle - 20:middle + 20].mean(), peak=cg.shadow(bowl, thing, 'floor')[..., 3].max(), thing=off(made, bowl)[inner].max(), left=lean(-1.5), right=lean(1.5),
+    soft=widest(1), softer=widest(4), own=cg.shadow(bowl, thing)[..., 3].max(), shape=far.shape, moved=off(far[:, 100:100 + bowl.shape[1]], bowl)[inner].max())`);
+    expect(said.under).toBeGreaterThan(15);
+    expect(said.soft).toBeLessThan(said.peak / 3);
+    expect([said.thing, said.moved]).toEqual([0, 0]);
+    expect(said.right - said.left).toBeGreaterThan(10);
+    expect(said.softer).toBeLessThan(said.soft);
+    expect(said.own).toBeGreaterThan(10);
+    expect(said.shape).toEqual([400, 640, 4]);
+  });
+
+  it('says that a photo shows no shadow, so that the program can take another one', async () => {
+    const { printed } = await run("flat = np.full((200, 200, 4), 255, np.uint8); flat[60:140, 60:140, :3] = (200, 30, 30)\nspot = np.zeros((200, 200)); spot[60:140, 60:140] = 1\ntry: cg.shadow(flat, spot)\nexcept cg.NothingFound as error: print('none:', error)");
+    expect(printed).toMatch(/^none: No shadow of it/u);
+  });
+
+  it('clears a thing: its place is ground, with no seam, and all else stays', async () => {
+    const said = await facts<{ ok: boolean; left: number; seam: number; far: number; stays: boolean; near: number }>(`
+made, only = cg.clear(bowl, thing), cg.clear(bowl, thing, shadow=False)
+rim = grown(thing, 3) & ~(cv2.erode(thing, np.ones((7, 7))) > 0)
+steps = np.abs(np.diff(cv2.GaussianBlur(made, (5, 5), 0)[..., :3].astype(int), axis=1)).max(-1)
+rows = lab(made)[..., 1:][inner] - np.median(lab(bowl)[:20].reshape(-1, 3)[:, 1:], 0)
+say(ok=made.ok, left=np.abs(rows).max(), seam=steps[rim[:, 1:]].max(), far=off(made, bowl)[:100].max(), stays=only.ok, near=off(only, bowl)[~grown(thing, 4)].max())`);
+    expect(said).toMatchObject({ ok: true, far: 0, stays: false, near: 0 });
+    expect(said.left).toBeLessThan(6);
+    expect(said.seam).toBeLessThan(6);
+  });
+
+  it('says of an uneven ground that it was only filled softly', async () => {
+    const said = await facts<{ ok: boolean; why: string }>(`
+ys, xs = np.mgrid[0:400, 0:400]
+boards = np.dstack([np.where((xs // 23 + ys // 31) % 2, 205, 90)] * 3 + [np.full((400, 400), 255)]).astype(np.uint8)
+spot = np.zeros((400, 400)); cv2.circle(spot, (200, 200), 70, 1, -1); boards[spot > 0, :3] = (200, 20, 20)
+made = cg.clear(boards, spot)
+say(ok=made.ok, why=made.why)`);
+    expect(said.ok).toBe(false);
+    expect(said.why).toContain('cv2.inpaint');
+  });
+
+  it('saves a layered file in which words are text, with its groups, places and blends', async () => {
+    const said = await facts<{ layers: unknown[]; same: number }>(`
+page = cg.doc(320, 400)
+page.add(lamp, 'Ground')
+cut = bowl.copy(); cut[..., 3] = np.rint(thing * 255)
+under = page.add(cg.shadow(bowl, thing, 'floor'), 'Shadow', blend='multiply', opacity=0.5)
+page.group([under, page.add(cut, 'Bowl')], 'The bowl')
+words = cg.text('Fresh today', 24, 'white', font='Georgia', bold=True)
+page.add(words, 'Title', at=(20, 30))
+painted = cg.text('Fresh today', 24); painted[0, 0] = 9
+page.add(painted, 'Painted')
+name = page.save('page.psd')
+from psd_tools import PSDImage
+file = PSDImage.open(name)
+def told(one): return [one.kind, one.name, getattr(one, 'text', None), one.opacity, one.blend_mode.name, one.parent.name, one.left, one.top]
+flat = np.array(file.topil().convert('RGBA'))
+say(layers=[told(one) for one in file.descendants()][::-1], same=off(flat, cut)[inner].max())`);
+    expect(said.layers).toEqual([
+      ['pixel', 'Painted', null, 255, 'NORMAL', 'Root', 0, 0],
+      ['type', 'Title', 'Fresh today', 255, 'NORMAL', 'Root', 20, 30],
+      ['pixel', 'Bowl', null, 255, 'NORMAL', 'The bowl', expect.any(Number), expect.any(Number)],
+      ['pixel', 'Shadow', null, 128, 'MULTIPLY', 'The bowl', expect.any(Number), expect.any(Number)],
+      ['group', 'The bowl', null, 255, 'PASS_THROUGH', 'Root', expect.any(Number), expect.any(Number)],
+      ['pixel', 'Ground', null, 255, 'NORMAL', 'Root', 0, 0],
+    ]);
+    expect(said.same).toBeLessThan(2);
+    expect((await run("cg.finish('page.psd', 'Done.')")).finished).toEqual({ files: ['page.psd'], note: 'Done.' });
+  });
+
+  it('answers each call out of the store the second time', async () => {
+    const code = "cg.recolor(bowl, thing, 'teal'); cg.match(bowl, lamp); cg.relight(bowl, by=0.2); cg.shadow(bowl, thing, 'wall'); cg.clear(bowl, thing); cg.text('Once', 20)\nagain = cg.doc(9, 9); again.add(bowl, 'One'); again.save('again.psd')";
+    await run(code);
+    expect((await run(code)).calls.map(({ isKept, tool }) => [tool, isKept])).toEqual(['recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc'].map((tool) => [tool, true]));
+  });
+
+  it('answers a wrong call with the few lines of help of that function', async () => {
+    const calls: readonly (readonly [string, string, string])[] = [
+      ["cg.recolor(bowl, thing, 'no color')", 'color must be', 'Outside the mask nothing changes'],
+      ["cg.recolor(bowl, thing[:9], 'red')", 'as large as the picture', 'Outside the mask nothing changes'],
+      ['cg.match(bowl, bowl)', 'the same picture', 'in the light and the tint'],
+      ['cg.relight(bowl, by=3)', 'by must be', 'white in truth'],
+      ["cg.shadow(bowl, thing, 'under')", 'kind must be one of', 'take "floor"'],
+      ['cg.clear(bowl, thing * 0)', 'mask is empty', 'uneven ground'],
+      ["cg.text('', 20)", 'words must be', 'the words stay text'],
+      ['cg.doc(0, 10)', 'whole numbers', 'lies lowest'],
+      ["cg.doc(9, 9).add(bowl, 'x', blend='burn it')", 'blend must be one of', 'becomes a text layer'],
+      ["cg.doc(9, 9).save('../x.psd')", 'a plain name', 'words as text'],
+    ];
+    for (const [code, wrong, help] of calls) { const { why } = await run(code); expect(why).toContain(wrong); expect(why).toContain(help); }
+  });
+});
