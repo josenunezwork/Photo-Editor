@@ -26,6 +26,10 @@ describe('what stays on a thing in a new color', () => {
     const named = mask(inCup);
     expect(keepOwn(photo(() => YELLOW), mask(inThing), named, { left: 110, top: 70, right: 211, bottom: 171 })).toEqual(named);
   });
+  it('stays as it was named where only its light tells it apart: a cream wick on a cream candle', () => {
+    const isWick = (x: number, y: number): boolean => Math.abs(x - 160) < 8 && y > 60 && y < 160, named = mask((x, y) => Math.abs(x - 160) < 10 && y > 58 && y < 162);
+    expect(keepOwn(photo((x, y) => (isWick(x, y) ? [176, 167, 148] : [232, 224, 204])), mask(inThing), named, { left: 151, top: 59, right: 170, bottom: 162 })).toEqual(named);
+  });
   it('is told by its hue alone, in light and in shade, though the color was named only roughly', () => {
     const inCloth = (x: number, y: number): boolean => x + y > 300 && x < 270, made = keepHues(photo((x, y) => (inCloth(x, y) ? BEIGE : GREEN)), mask(inThing), box, [[200, 183, 154]])!;
     expect(shareOf(made, (x, y) => inThing(x, y) && x + y > 306 && x < 264)).toBeGreaterThan(0.98);
@@ -33,5 +37,8 @@ describe('what stays on a thing in a new color', () => {
   });
   it('tells nothing by a hue that is the thing\'s own', () => {
     expect(keepHues(photo(() => GREEN), mask(inThing), box, [[125, 131, 110]])).toBeNull();
+    // White has no hue: a print in it is not told that way when it has to be sure.
+    const printed = photo((x, y) => (y % 40 < 12 && x > 60 && x < 200 ? [250, 250, 248] : [42, 50, 69]));
+    expect([keepHues(printed, mask(inThing), box, [[255, 255, 255]], true), keepHues(printed, mask(inThing), box, [[185, 125, 76]], true) === null]).toEqual([null, false]);
   });
 });
