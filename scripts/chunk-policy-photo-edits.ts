@@ -133,6 +133,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/program/keptPart.ts',
     'src/lib/automation/program/programTask.ts',
     'src/lib/automation/program/writerPage.ts',
+    'src/lib/automation/programBox/boxOwnNames.ts',
     'src/lib/automation/programBox/fileNames.ts',
     'src/lib/automation/programBox/filesInHand.ts',
     'src/lib/automation/programBox/keptNames.ts',
