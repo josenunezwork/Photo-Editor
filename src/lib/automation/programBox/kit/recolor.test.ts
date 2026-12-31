@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 
+import { Mask } from './maskOf';
 import { recolor } from './recolor';
 import type { Named } from './setting';
 
@@ -56,4 +57,9 @@ it('covers a cream thing on white to its edge, for so faint a color does not tel
   const photo = pictureOf(SIZE, SIZE, (x) => [...(x > 19 && x < 40 ? (x > 36 ? [244, 243, 240] : [240, 230, 212]) as unknown as Color : [240, 240, 240] as const), 255]);
   const made = recolor(photo, pictureOf(SIZE, SIZE, (x) => [240, 230, 212, x > 19 && x < 37 ? 255 : x > 36 && x < 40 ? 250 : 0]), '#1f3a5f');
   for (const x of [37, 38, 39]) expect(at(made, x, 30)[0]).toBeLessThan(80);
+});
+
+it('takes a mask for the thing it shows', () => {
+  const photo = pictureOf(SIZE, SIZE, (x) => [...(x > 19 && x < 40 ? PINK : GROUND), 255]), mask = new Mask(photo, Uint8Array.from({ length: SIZE * SIZE }, (_, p) => (p % SIZE > 19 && p % SIZE < 40 ? 255 : 0)));
+  expect(recolor(photo, mask, '#a9cfe8').data).toEqual(recolor(photo, mask.cut(), '#a9cfe8').data);
 });
