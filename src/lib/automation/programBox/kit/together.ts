@@ -24,7 +24,7 @@ const MARGIN = 0.09;
 /** Between two things and between two rows, of the usual side of a thing; and how much wider a gap may get where there is room, or where that makes all rows as wide as the widest. */
 const GAP = 0.26, ROW_GAP = 0.3, WIDER = 1.5, EVENED = 2.2;
 /** Letters, of the root of the area and of the side of the largest thing, whichever is less but never under the third; then from the best down to the smallest that still reads. */
-const LETTER = 0.026, OF_THING = 0.115, LEAST_SHARE = 0.015, SMALLER = [1, 0.88, 0.76, 0.66], LEAST_LETTER = 12;
+const LETTER = 0.034, OF_THING = 0.15, LEAST_SHARE = 0.018, SMALLER = [1, 0.88, 0.76, 0.66], LEAST_LETTER = 12;
 /** In heights of the letters: between two labels, and between a thing and its label. */
 const APART = 1.1, UNDER = 1.3;
 /** The tallest thing takes at least so much of the height, or there is no room; a second row has to make the things so much larger; and a thing that is small in its photo may be so much smaller than looks even before all others go down with it. */

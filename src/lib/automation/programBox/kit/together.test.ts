@@ -87,6 +87,12 @@ it('enlarges what is small in its photo a little past sharp and no further, and 
   expect(large!.wrong).toEqual([]);
 });
 
+it('says of a thing that hangs small on a line of its own that the line is where its middle is, and nothing where it has room', () => {
+  const hung = (line?: number): string => standSet(newFile, [bottle], { size: [300, 300], on: 'wall', ...(line === undefined ? {} : { line }) })[0]!.wrong.join(' ');
+  expect(hung(0.7)).toMatch(/only \d+ % as large.*where its middle hangs/u);
+  expect([hung(), hung(0.52)]).toEqual(['', '']);
+});
+
 it('has to be told how tall unlike things are, and gives the picture and its parts all the same', () => {
   const unlike = together(letters, newFile, [box, bottle], { size: [600, 340] }), alike = together(letters, newFile, [box, bottle], { size: [600, 340], tall: 'alike' });
   expect(unlike.asks).toContain('tall: [');
