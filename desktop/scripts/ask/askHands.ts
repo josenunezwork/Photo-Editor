@@ -11,7 +11,7 @@ import type { Look } from '@/lib/automation/program/programLook';
 import type { BoxStart, Front, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
-import type { Asker } from './askAskers';
+import type { Asker, WriterEffort } from './askAskers';
 import type { Mark } from './askDoubts';
 import type { Given } from './askFiles';
 import type { AskRecord } from './askRecord';
@@ -78,7 +78,9 @@ export interface Hands {
   /** Whether that way can be gone: a sentence when not. */
   readonly wayTrouble: (way: AskWay) => string | null;
   /** Who answers the questions of a run that sends. Built only after the person's yes. `desk`: a folder of this run alone. */
-  readonly askerFor: (way: AskWay, mostUsd: number, desk: string) => Asker;
+  readonly askerFor: (way: AskWay, mostUsd: number, desk: string, effort?: WriterEffort) => Asker;
+  /** For trials: a relay on this computer in the place of Claude. It is never sent a key of the person. */
+  readonly relayAsker: (address: string, mostUsd: number, desk: string, effort: WriterEffort) => Asker;
   /** The day, as a kept recipe names it: 2026-12-31. */
   readonly today: () => string;
   /** Opens the page of `review` in the person's browser. Where that fails the address still stands in the terminal. */
