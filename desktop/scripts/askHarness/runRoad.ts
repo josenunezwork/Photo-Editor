@@ -48,7 +48,7 @@ import { roadOrDesk } from '@/lib/automation/askDesk/whoGoes';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
 import { programIn } from '@/lib/automation/program/programTask';
 import { gearOf } from '@/lib/automation/program/writerGears';
-import { boxesAtOnce, ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { boxesAtOnce, ProgramBoxError, type Front, type ProgramBoxGiven, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import { runProgramInBox, type ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
@@ -160,7 +160,7 @@ await Promise.all(list.map(async (id) => {
   };
   try {
     const about = await inTurn(() => lookAtFiles(looking, files, true)), lists = files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => `${name}:\n${readFileSync(join(home, 'in', name), 'utf8').slice(0, 2000)}`).join('\n');
-    const road: Omit<RoadJob, 'run'> & { readonly run: (program: string, tools: ProgramBoxTools, names: readonly string[], kept?: Parameters<RoadJob['run']>[2]) => Promise<ProgramBoxOutcome> } = {
+    const road: Omit<RoadJob, 'run'> & { readonly run: (program: string, tools: ProgramBoxTools, names: readonly string[], kept?: Parameters<RoadJob['run']>[2], front?: Front) => Promise<ProgramBoxOutcome> } = {
       // The one who started this run said yes to its pictures; a reply that was lost is not paid a second time.
       agree: (plan) => {
         note(`the price: about $${plan.aboutUsd.toFixed(2)} for ${plan.pictures.map(({ of, tool, words }) => `${tool} of ${of}: “${words}”`).join('; ')}`);
@@ -188,8 +188,8 @@ await Promise.all(list.map(async (id) => {
         if (args['first-only']) { writeFileSync(join(desk, 'program-1.js'), programIn(text)); throw new NoAnswer('Only the first program was asked for.'); }
         return text;
       },
-      run: (text, still, names, kept) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); if (args.chain) used.push(lineUseOf(text)); } return inTurn(async () => {
-        const once = (): Promise<ProgramBoxOutcome> => timed(() => runProgramInBox(box.port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program: text, tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name) }, signal));
+      run: (text, still, names, kept, front) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); if (args.chain) used.push(lineUseOf(text)); } return inTurn(async () => {
+        const once = (): Promise<ProgramBoxOutcome> => timed(() => runProgramInBox(box.port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program: text, front, tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name) }, signal));
         // As in the app (programOver.ts): a full Mac ends the box or does not open it, and that says nothing of the program.
         const outcome = await once().catch((error: unknown) => { if (!(error instanceof ProgramBoxError) || !['crashed', 'unavailable'].includes(error.code) || signal.aborted) throw error; note('the box ended or did not open; the program runs once more'); return once(); }).catch((error: unknown) => { if (error instanceof ProgramBoxError) note(`program ${written.toString()} was sent back: ${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}`); throw error; });
         // What each program made, so that who chose between them can be judged, too.
@@ -197,7 +197,7 @@ await Promise.all(list.map(async (id) => {
         return outcome;
       }); },
     };
-    const runDesk: Parameters<typeof takeDesk>[0]['run'] = (program, still, kept) => { passes += 1; written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), program); return inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...files, ...kept.names], open: null }, program, tools: still, readFile: (name) => { const own = kept.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name), pack: (one) => { kept.onResult(one); return Promise.resolve(one); } }, signal))); };
+    const runDesk: Parameters<typeof takeDesk>[0]['run'] = (program, still, kept, front?: Front) => { passes += 1; written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), program); return inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...files, ...kept.names], open: null }, program, front, tools: still, readFile: (name) => { const own = kept.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name), pack: (one) => { kept.onResult(one); return Promise.resolve(one); } }, signal))); };
     /** Opus never goes over the key: it leads, and is asked, by the signed-in command alone. */
     const helpFrom = (own: Talk): Pick<Parameters<typeof takeDesk>[0], 'advisor' | 'isEarly' | 'stronger' | 'talk'> => {
       const byHand = eyeByCommand(join(desk, 'views'), signal, 'lead', args.effort), leads = talkInWords(askClaude({ asker: null, env, desk: join(out, 'asked'), effort: args.effort, purse }));
@@ -235,12 +235,12 @@ await Promise.all(list.map(async (id) => {
       note(`AND THEN: ${then}`); thenFrom = Date.now();
       return toDesk('', { wish: then, ...(stay && stays ? { before: stays, stood: stoodWords(stay, stays) } : { stood: `Before this the owner asked for: “${wish}” That is done, and the photo you see has it.` }) });
     };
-    const ended = (one: Awaited<ReturnType<typeof takeDesk>>): typeof one => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }, short = (agree = road.agree, watched = (one: typeof road.cutOut): typeof road.cutOut => one): ReturnType<typeof takeRoad> => takeRoad({ ...road, agree, cutOut: watched(road.cutOut), run: (program, still, kept) => road.run(program, still, files, kept) });
+    const ended = (one: Awaited<ReturnType<typeof takeDesk>>): typeof one => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }, short = (agree = road.agree, watched = (one: typeof road.cutOut): typeof road.cutOut => one): ReturnType<typeof takeRoad> => takeRoad({ ...road, agree, cutOut: watched(road.cutOut), run: (program, still, kept, front?: Front) => road.run(program, still, files, kept, front) });
     if (args.once) {
       if (!talk || !asker) throw new Error('--once needs --desk with a talker and --asker.');
       // Each photo is read when it is worked on: a set is not held in memory.
       const most = Number(args.boxes ?? desksAtOnce(totalmem())), more = await Promise.all(Array.from({ length: Math.min(most, boxesAtOnce(totalmem())) - 1 }, openBox)), inBox = oneOf([box, ...more].map(({ port }) => port));
-      const { end: set, usd } = await onceHere({ files, from: join(home, 'in'), out: desk, words: wish, signal, note, lines: chainPage(page), most, run: (program, names, still, kept) => inBox((port) => timed(() => runProgramInBox(port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program, tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name).finally(() => { seen.delete(name); }); }, readFacts: (name) => factsOf(join(home, 'in'), name), ...(kept ? { pack: (one) => { kept.onResult(one); return Promise.resolve(one); } } : {}) }, signal))),
+      const { end: set, usd } = await onceHere({ files, from: join(home, 'in'), out: desk, words: wish, signal, note, lines: chainPage(page), most, run: (program, names, still, kept, front?: Front) => inBox((port) => timed(() => runProgramInBox(port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program, front, tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name).finally(() => { seen.delete(name); }); }, readFacts: (name) => factsOf(join(home, 'in'), name), ...(kept ? { pack: (one) => { kept.onResult(one); return Promise.resolve(one); } } : {}) }, signal))),
         work: { ...road, page: deskTask.page, talk, model: talks as 'small' | 'large' | 'lead', ...(talks === 'small' ? { stronger: 'large' as const } : {}), ports: { ...road.ports, asks: 6 } } });
       for (const one of more) one.close();
       answered = set.say;

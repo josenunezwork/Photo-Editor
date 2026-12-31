@@ -10,6 +10,7 @@ import type { OnceHands } from '@/lib/automation/askSet/onceForAll';
 import { oneOf } from '@/lib/automation/askSet/sideBySide';
 import type { SetPorts } from '@/lib/automation/askSet/types';
 import { chainPage } from '@/lib/automation/program/chainPage';
+import type { Front } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { photoPorts } from '@/ui/canvas/ask-face-lazy/photoPorts';
 
@@ -33,8 +34,8 @@ export async function onceHands({ ask, asks, boxes, files, page, ports: { record
       agree: () => Promise.resolve(false),
     },
     lines: chainPage(kit),
-    run: (program, names, given, desk) => inBox((box) => runProgramInBox(box, {
-      folder: { files: [...names, ...desk?.names ?? []], open: null }, program, tools: given,
+    run: (program, names, given, desk, front?: Front) => inBox((box) => runProgramInBox(box, {
+      folder: { files: [...names, ...desk?.names ?? []], open: null }, program, front, tools: given,
       readFile: async (name) => { const own = desk?.read(name); if (own) return own; const { data, height, width } = await files.load(name); return { width, height, data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }; },
       ...(desk ? { pack: (one) => { desk.onResult(one); return Promise.resolve(one); } } : {}),
     })),
