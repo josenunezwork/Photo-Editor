@@ -51,6 +51,17 @@ function plainValue(name: string, value: unknown, deep = 0): unknown {
 }
 /** A box as `seen` gives it: a list of four, and `box.left` as well. */
 const asBox = (value: unknown): unknown => (Array.isArray(value) && value.length === 4 && value.every((one) => typeof one === 'number') ? Object.defineProperties(value, { left: { value: value[0] as number }, top: { value: value[1] as number }, right: { value: value[2] as number }, bottom: { value: value[3] as number } }) : value);
+/** The same once more, with all that is known of it: for whoever may write into it. */
+export function copyOfKept(value: unknown): unknown {
+  if (value instanceof Mask) { const photo = photoOf(value); return photo ? new Mask(photo, value.data.slice(), value.wrong) : value; }
+  if (isPicture(value)) {
+    if (value.data.length === value.width * value.height) return Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(value), data: { value: Uint8Array.from(value.data), enumerable: true, writable: true, configurable: true } });
+    const copy = { ...value, data: value.data.slice() }, file = fileOf(value), step = stepOf(value), line = lineOf.get(value);
+    if (line !== undefined) lineOf.set(copy, line);
+    return step !== null ? known(copy, { step }) : file !== null ? known(copy, { file }) : copy;
+  }
+  return typeof value === 'object' && value !== null ? asBox(JSON.parse(JSON.stringify(value))) : value;
+}
 /** Every so many numbers of it: enough to tell that a picture is another one by now. */
 const PRINT_STEP = 97;
 const printOf = ({ data }: Picture): number => { let print = 2166136261; for (let at = 0; at < data.length; at += PRINT_STEP) print = Math.imul(print ^ data[at]!, 16777619) >>> 0; return print; };

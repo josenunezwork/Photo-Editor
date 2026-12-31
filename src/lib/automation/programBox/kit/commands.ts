@@ -51,7 +51,8 @@ import { bareGroundOf, type BareGround } from './bareGroundOf';
 import { blur, type BlurHow } from './blur';
 import { isOneGround } from './oneGround';
 import { laidOver, seenForLines } from './linePieces';
-import { measuring, measuringAll } from './lineSeen';
+import { measuring } from './lineSeen';
+import { patient, patientPixels } from './lineLater';
 import { mendedThere } from './mendedThere';
 import { moved, type MoveHow } from './moved';
 import { like, LIKE_WAYS, type LikeOptions } from './like';
@@ -409,9 +410,11 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
   const lines: Chains = photoChains({ ...names, set: setTools, doubt: (words: string) => { folder.print(`${CAREFUL}${words}`); }, ...(usual ? { usual } : {}), ...(shelf ? { shelf: { ...shelf, memory: lineMemory(folder, () => hadStandIn), leavesRefused: !desk || front === 4 } } : {}), ...(desk ? { desk: { findAt: numbered.findAt } } : {}), ...((desk && front === 4) || (!desk && firstFound !== undefined) ? { found: numbered.found, foundIn: async () => { if (firstFound === undefined) return null; const facts = await folder.read(`${KEPT}${firstFound}.json`), said = facts instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(facts)) as KeptSaid : null; return said?.is === 'picture' ? said.facts.of ?? null : null; } } : {}) } as unknown as ChainCommands, sayFor, onDesk ? 'result' : null, front, counted);
   const all: Record<string, unknown> = { ...lines.names, ...names, together: lines.names['together'], readPicture: lines.names['readPicture'], ...(shelf ? { keep: lines.desk.keep, kept: lines.desk.kept } : {}) };
   /** Boxes that these give are known on a line as what they are (lineSeen.ts). */
-  const MEASURES: Readonly<Partial<Record<string, (one: unknown) => unknown>>> = { cut: (one) => measuring(one as (...given: unknown[]) => unknown), px: (one) => measuringAll(one as object), measure: (one) => measuring(one as (...given: unknown[]) => unknown), areas: (one) => measuring(one as (...given: unknown[]) => unknown) };
+  const MEASURES: Readonly<Partial<Record<string, (one: unknown) => unknown>>> = { cut: (one) => measuring(one as (...given: unknown[]) => unknown), px: (one) => patientPixels(one as PixelKit, awaited), measure: (one) => measuring(one as (...given: unknown[]) => unknown), areas: (one) => measuring(one as (...given: unknown[]) => unknown) };
+  /** What code of the program's own calls with a picture, a place or a color: it waits for what it is handed. */
+  const WAITS: ReadonlySet<string> = new Set(['cut', 'measure', 'areas', 'change', 'resize', 'fill', 'words', 'mix', 'imagine']);
   /** Under front 4 a program finds the one list of that front, and an older name only says how it is spelled now. What lines call inside stays whole. */
-  const inScope = (): Record<string, unknown> => ({ ...Object.fromEntries(Object.entries(LEFT_SCOPE_4).map(([name, now]) => [name, () => { throw noCommand(name, now); }])), ...Object.fromEntries(SCOPE_4.flatMap((name) => (name in all ? [[name, MEASURES[name]?.(all[name]) ?? all[name]]] : []))) });
+  const inScope = (): Record<string, unknown> => ({ ...Object.fromEntries(Object.entries(LEFT_SCOPE_4).map(([name, now]) => [name, () => { throw noCommand(name, now); }])), ...Object.fromEntries(SCOPE_4.flatMap((name) => { if (!(name in all)) return []; const own = MEASURES[name]?.(all[name]) ?? all[name]; return [[name, WAITS.has(name) ? patient(own as (...given: unknown[]) => unknown, name, awaited) : own]]; })) });
   const namesFor = async (program: string): Promise<Record<string, unknown>> => {
     if (front === 4) kept = await recipeNames(folder, (its) => { if (its !== front) throw new Error(`This recipe was written for front ${its.toString()} of the lines and this program for front ${front.toString()}, so its places would mean others here: it runs by itself, by its name.`); return { ...scope, ...kept }; }, { front, mayStandIn: () => hadStandIn });
     // A project and a brand are there where whoever runs the box handed one in.

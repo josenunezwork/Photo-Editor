@@ -42,6 +42,7 @@ export interface Facts {
   /** The mean of it, and that color in a word. */ readonly color: string; readonly name: string;
   /** Largest first, each clearly unlike the others; `share` of all of it. */ readonly colors: readonly { readonly color: string; readonly name: string; readonly share: number }[];
   /** 0 black to 1 white. A twentieth of it is darker than `dark`, half of it than `middle`, a twentieth lighter than `bright`. */ readonly brightness: number; readonly light: { readonly dark: number; readonly middle: number; readonly bright: number };
+  /** Under front 4. The typical color along the edges of its photo, null where they are clear. */ readonly ground?: string | null;
   /** Under front 4. How crisp its edges are, 0.2 soft and 0.6 crisp, null where it is too thin to tell; the degrees clockwise by which its long lines lean; how much is going on in it, 0 even to 1 busy. */ readonly sharpness?: number | null; readonly tilt?: number; readonly detail?: number;
 }
 export type Side = 'left' | 'top' | 'right' | 'bottom';
