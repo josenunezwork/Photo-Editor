@@ -111,7 +111,7 @@ function trim(picture: Picture, how: { readonly color?: Color; readonly apart?: 
   const isEdgeRow = (y: number): boolean => { for (let at = y * width * 4, end = at + width * 4; at < end; at += 4) if (!isEdge(at)) return false; return true; };
   let top = 0, bottom = height, left = 0, right = width;
   while (top < height && isEdgeRow(top)) top += 1;
-  if (top === height) throw new Error(`${call}: all of this picture is ${even ? `of the one color ${colorText(even.slice(0, 3))}` : 'clear'}, so nothing of it would be left. ${even ? `Give another color, or a smaller apart than ${far.toString()}.` : 'Look at the step that made it.'}`);
+  if (top === height) throw new Error(`${call}: all of this picture is ${even ? `of the one color ${colorText(even.slice(0, 3))}` : 'clear'}, so nothing of it would be left. ${even ? `${named ? 'Give another color' : 'Give the color of its edge, as {color}'}, or a smaller apart than ${far.toString()}.` : 'Look at the step that made it.'}`);
   while (isEdgeRow(bottom - 1)) bottom -= 1;
   const isEdgeColumn = (x: number): boolean => { for (let y = top; y < bottom; y += 1) if (!isEdge((y * width + x) * 4)) return false; return true; };
   while (isEdgeColumn(left)) left += 1;

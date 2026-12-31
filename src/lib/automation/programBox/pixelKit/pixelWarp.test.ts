@@ -59,9 +59,11 @@ describe('warp', () => {
     const stripes = picture(76, 8, Array.from({ length: 76 * 8 }, (_, p) => (p % 76 % 2 ? W : K))), made = warp(stripes, [[0, 0], [40, 0], [40, 8], [0, 8]]);
     // Read at one place each, they would come out as broad bands from nearly black to nearly white.
     for (let x = 1; x < 39; x += 1) expect(Math.abs(at(made, x, 4)[0]! - 128)).toBeLessThan(20);
-    // What is clear in part stays so by the same share.
-    const soft = warp(picture(76, 8, Array.from({ length: 76 * 8 }, () => [10, 20, 30, 100])), [[0, 0], [40, 0], [40, 8], [0, 8]]);
-    for (let x = 0; x < 40; x += 1) expect(at(soft, x, 4)).toEqual([10, 20, 30, 100]);
+    // What is clear in part stays so by the same share: read at two by two places, and at three by three where the far side of a face is a third as long.
+    const soft = (width: number, height: number): Picture => picture(width, height, Array.from({ length: width * height }, () => [10, 20, 30, 100]));
+    const smaller = warp(soft(76, 8), [[0, 0], [40, 0], [40, 8], [0, 8]]), away = warp(soft(60, 60), [[0, 0], [60, 20], [60, 40], [0, 60]]);
+    for (let x = 0; x < 40; x += 1) expect(at(smaller, x, 4)).toEqual([10, 20, 30, 100]);
+    for (const x of [5, 30, 50, 58]) expect(at(away, x, 30)).toEqual([10, 20, 30, 100]);
   });
 
   it('refuses corners that are no face, and a size in another form', () => {

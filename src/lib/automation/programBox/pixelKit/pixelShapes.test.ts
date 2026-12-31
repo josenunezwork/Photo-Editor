@@ -84,7 +84,8 @@ describe('trim', () => {
   });
 
   it('refuses a picture of which nothing would be left, and an option it does not know', () => {
-    expect(() => trim(fill(3, 3, '#ffffff'))).toThrow('all of this picture is of the one color #ffffff, so nothing of it would be left. Give another color, or a smaller apart than 10.');
+    expect(() => trim(fill(3, 3, '#ffffff'))).toThrow('all of this picture is of the one color #ffffff, so nothing of it would be left. Give the color of its edge, as {color}, or a smaller apart than 10.');
+    expect(() => trim(fill(3, 3, '#ffffff'), { color: [250, 250, 250], apart: 5 })).toThrow('all of this picture is of the one color #fafafa, so nothing of it would be left. Give another color, or a smaller apart than 5.');
     expect(() => trim(picture(2, 1, [CLEAR, CLEAR]))).toThrow('all of this picture is clear, so nothing of it would be left.');
     expect(() => trim(rgb(), '#fff' as never)).toThrow("trim takes {color, apart}, not '#fff'. A color goes in as trim(picture, {color: '#ffffff'}).");
     expect(() => trim(rgb(), { threshold: 10 } as never)).toThrow('trim takes {color, apart}, not threshold.');
