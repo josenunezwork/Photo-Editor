@@ -17,7 +17,7 @@ const KINDS = 5, TURNS = 8, ROUNDS = 14;
 /** How much the neighbors weigh, and how fast that falls over an edge. */
 const NEIGHBORS = 1.7, EDGE = 700;
 /** Less apart than this the two sides have the same colors, and nothing is moved. */
-const APART = 0.05, SAME = 0.035;
+const APART = 0.05, /** Nor where both have one hue, as a cream wick on a cream candle: only light tells them apart there, and that falls as it likes. */ APART_IN_HUE = 0.035, SAME = 0.035;
 
 const far = (one: Tone, other: Tone): number => (one[0] - other[0]) ** 2 + (one[1] - other[1]) ** 2 + (one[2] - other[2]) ** 2;
 /** The colors of one side. */
@@ -35,19 +35,13 @@ function kindsOf(tones: readonly Tone[], from: readonly number[]): Tone[] {
   return kinds;
 }
 
-/** Named colors nearer to the thing's own hue than this are the same stuff to the eye. */
-const ONE_HUE = 0.012, NIGHT = 0.4, /** A piece has to be so much nearer to a named hue than to the thing's own. */ SPOT = 0.6, /** Along its border it is settled pixel by pixel, so far to both sides, by the middle of so many around each. */ RIM = 6, AROUND = 2, BROAD = 160, /** So far off may a color be that somebody named by eye. */ MOST_OFF = 0.035;
-/** Whether it is a stuff that lies on the thing, a cloth, coffee, wood, and no print with its thin strokes: on a copy it has some depth in one piece. */
-export function isBroad(photo: Picture, stays: Uint8Array, thing: Uint8Array, { bottom, left, right, top }: Box): boolean {
-  const step = Math.max(1, Math.max(right - left, bottom - top) / BROAD), wide = Math.max(1, Math.floor((right - left) / step)), high = Math.max(1, Math.floor((bottom - top) / step)), at = (p: number): number => (top + Math.floor((Math.floor(p / wide) + 0.5) * step)) * photo.width + left + Math.floor((p % wide + 0.5) * step), is = Uint8Array.from({ length: wide * high }, (_, p) => Number(stays[at(p)]! >= HALF)), deep = stepsTo((p) => !is[p], wide, high, 4);
-  const all = is.reduce((sum, _, p) => sum + Number(thing[at(p)]! >= HALF), 0), { components } = labelComponents(is.map((_, p) => Number(deep[p]! >= 3)), wide, high, 8);
-  return Math.max(0, ...components.map(({ pixels }) => pixels)) > all * 0.01;
-}
+/** Named colors nearer to the thing's own hue than this are the same stuff to the eye; from the second on they are clearly another. */
+const ONE_HUE = 0.012, CLEAR_HUE = 0.04, NIGHT = 0.4, /** A piece has to be so much nearer to a named hue than to the thing's own. */ SPOT = 0.6, /** Along its border it is settled pixel by pixel, so far to both sides, by the middle of so many around each. */ RIM = 6, AROUND = 2, /** So far off may a color be that somebody named by eye. */ MOST_OFF = 0.035;
 /**
  * What stays, named by its colors alone (`[r, g, b]`), where these are too near the thing's for a border in one pixel: a beige cloth on a green
- * sofa, the wood in front of it. Its own is what lies within half the way from its hue to the nearest of these, in light and in shade, and all else stays; then keepOwn settles the border. Null when no hue tells them apart.
+ * sofa, the wood in front of it. Its own is what lies within half the way from its hue to the nearest of these, in light and in shade, and all else stays; then keepOwn settles the border. Null when no hue tells them apart; `isSure`: when it does not do so clearly.
  */
-export function keepHues(photo: Picture, thing: Uint8Array, box: Box, colors: readonly (readonly [number, number, number])[]): Uint8Array | null {
+export function keepHues(photo: Picture, thing: Uint8Array, box: Box, colors: readonly (readonly [number, number, number])[], isSure = false): Uint8Array | null {
   const tones = colors.map(([r, g, b]) => toneOf(r, g, b)), light = tones.filter(([one]) => one > LIGHT * NIGHT), /* A dark color has hardly a hue; what is dark stays by being none of the thing's. */ named = (light.length ? light : tones).map(hueOf), hop = Math.max(1, Math.floor(Math.sqrt(((box.right - box.left) * (box.bottom - box.top)) / 40_000))), hues: Hue[] = [];
   const hueAt = (p: number): Hue => hueOf(toneOf(photo.data[p * 4]!, photo.data[p * 4 + 1]!, photo.data[p * 4 + 2]!));
   for (let y = box.top; y < box.bottom; y += hop) for (let x = box.left; x < box.right; x += hop) { const p = y * photo.width + x; if (thing[p]! >= HALF) hues.push(hueAt(p)); }
@@ -62,7 +56,9 @@ export function keepHues(photo: Picture, thing: Uint8Array, box: Box, colors: re
     kept = named.map((one, n) => { if (groups[n]!.length < 20) return one; const is = middle(groups[n]!), off = offHue(is, one), by = Math.min(1, MOST_OFF / Math.max(1e-6, off)); return [one[0] + (is[0] - one[0]) * by, one[1] + (is[1] - one[1]) * by]; });
   }
   const all = [...named, ...kept], half = nearest(own, all) / 2;
-  if (half * 2 < ONE_HUE) return null;
+  if (half * 2 < ONE_HUE || (isSure && nearest(own, named) < CLEAR_HUE)) return null;
+  // White, gray and black have no hue: a print in them is told in each pixel by its light.
+  if (isSure && tones.some((tone) => Math.hypot(...hueOf(tone)) < CLEAR_HUE)) return null;
   const out = new Uint8Array(thing.length);
   for (let y = box.top; y < box.bottom; y += 1) for (let x = box.left; x < box.right; x += 1) { const p = y * photo.width + x; if (thing[p]!) { const hue = hueAt(p); if (offHue(hue, own) > half) out[p] = 255; } }
   const made = keepOwn(photo, thing, out, box, 'all'), width = box.right - box.left, height = box.bottom - box.top, part = new Uint8Array(width * height), at = (p: number): number => (Math.floor(p / width) + box.top) * photo.width + (p % width) + box.left;
@@ -113,6 +109,7 @@ export function keepOwn(photo: Picture, thing: Uint8Array, stays: Uint8Array, bo
     const inside = kindsOf(tones, all.filter((p) => is[p]! >= 0.5 && core[p]! > Math.min(turn ? 4 : band, most * 0.4))).filter((one) => Math.min(...beside.map((other) => far(one, other))) > SAME ** 2);
     // Without a color of its own there is no border to find.
     if (!inside.length || !beside.length || Math.sqrt(inside.reduce((sum, one) => sum + Math.min(...beside.map((other) => far(one, other))), 0) / inside.length) < APART) { if (turn) break; return stays; }
+    if (!isRough && !turn && Math.max(...inside.flatMap((one) => beside.map((other) => offHue(hueOf(one), hueOf(other))))) < APART_IN_HUE) return stays;
     for (const p of moves) {
       const near = Math.sqrt(Math.min(...inside.map((one) => far(one, tones[p]!)))), other = Math.sqrt(Math.min(...beside.map((one) => far(one, tones[p]!))));
       // As it was named counts as long as the colors say little.

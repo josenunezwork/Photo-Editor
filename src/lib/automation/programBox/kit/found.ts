@@ -5,7 +5,7 @@
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { clearCover } from './clearMask';
-import { isBroad, keepHues, keepOwn } from './keepOwn';
+import { keepHues, keepOwn } from './keepOwn';
 import { withFoot } from './footShade';
 import { boxAt, coverInBox, edgeShare } from './inBox';
 import { alongEdge } from './rimPath';
@@ -122,10 +122,11 @@ export class Found {
   color(color: string, { keep }: ChangeHow = {}): Promise<Picture> {
     return this.end((async () => { const { photo, mask } = await this.read(), { masks: named, rest } = await this.stays(keep), masks = named.map((one) => (one.size ? new Mask(photo, keepOwn(photo, mask.data, one.data, one.box, ROUGH.has(one))) : one)), made = (stay: readonly Mask[], colors: readonly unknown[]): Picture => { const keep = [...stay.map((one) => one.cut('what stays')), ...colors as string[]]; return recolor(photo, mask.cut('the thing'), color, keep.length ? { keep } satisfies RecolorOptions : {}); };
       const colors = rest.map((one) => /^#[0-9a-f]{6}$/i.test(String(one)) ? [1, 3, 5].map((at) => parseInt(String(one).slice(at, at + 2), 16)) as unknown as readonly [number, number, number] : null);
-      // Another stuff on it, beige cloth on a green sofa, is told by its hue over whole pieces; a print by its color in each pixel.
-      const stay = colors.length && colors.every((one) => one !== null) ? keepHues(photo, mask.data, mask.box, colors) : null;
-      if (stay && isBroad(photo, stay, mask.data, mask.box)) return made([...masks, new Mask(photo, stay).toEdge(5)], []);
-      return made(masks, rest);
+      const byHue = (isSure: boolean): Picture | null => { const stay = colors.length && colors.every((one) => one !== null) ? keepHues(photo, mask.data, mask.box, colors, isSure) : null; return stay?.some((one) => one >= HALF) ? made([...masks, new Mask(photo, stay).toEdge(5)], []) : null; };
+      // Leather and brass on a navy bag are told by their hue, over whole pieces. So is what is too near for a border in one pixel, beige cloth on a green sofa; a white print is told in each pixel.
+      const sure = byHue(true);
+      if (sure) return sure;
+      try { return made(masks, rest); } catch (refused) { const near = byHue(false); if (near) return near; throw refused; }
     })());
   }
   recolor(color: string, how?: ChangeHow): Promise<Picture> { return this.color(color, how); }
