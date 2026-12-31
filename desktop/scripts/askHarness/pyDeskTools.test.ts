@@ -182,6 +182,28 @@ say(lines=everywhere(cg.text('Fired twice\\nby hand', 24)), one=everywhere(cg.te
     expect(said).toEqual({ lines: [[0, 0], [0, 0], [0, 0]], one: [[0], [2], [1]] });
   });
 
+  it('takes words on a plate as a group of the two, in which the words are text, and what was painted on since as a picture', async () => {
+    const { printed, why } = await run(`
+import glance
+from cg.layers import Words, _print
+plate, words = np.full((60, 200, 4), (200, 40, 40, 255), np.uint8), cg.text('New', 24, 'white')
+high, wide = words.shape[:2]
+both = plate.copy(); both[20:20 + high, 30:30 + wide] = words
+both = both.view(Words); both.print, both.parts = _print(both), [('Plate', plate, (0, 0)), ('New', words, (30, 20))]
+def kinds(img, **how):
+    page = cg.doc(300, 200); page.add(img, 'Badge', at=(50, 40), **how); page.save('badge.psd')
+    return [[one.kind, one.name, one.parent.name, one.left, one.top] for one in PSDImage.open('badge.psd').descendants()]
+print(json.dumps(kinds(both)))
+glance.file_words('badge.psd', ['a badge with the word New'], True, [])
+kinds(both, opacity=0.5); painted = both.copy(); painted[0, 0] = 9; print(json.dumps(kinds(painted)))`);
+    expect(why).toBeNull();
+    const [group, finding, shared, changed, picture] = printed.trim().split('\n');
+    expect(JSON.parse(group!)).toEqual([['group', 'Badge', 'Root', 50, 40], ['pixel', 'Plate', 'Badge', 50, 40], ['type', 'New', 'Badge', 80, 60]]);
+    expect(finding).toBe('null');
+    expect([shared, changed]).toEqual([expect.stringContaining('cannot share an opacity'), expect.stringContaining('was changed after')]);
+    expect(JSON.parse(picture!)).toEqual([['pixel', 'Badge', 'Root', 50, 40]]);
+  });
+
   it('answers each call out of the store the second time', async () => {
     const code = "cg.recolor(bowl, thing, 'teal'); cg.match(bowl, lamp); cg.relight(bowl, by=0.2); cg.shadow(bowl, thing, 'wall'); cg.clear(bowl, thing); cg.text('Once', 20)\nagain = cg.doc(9, 9); again.add(bowl, 'One'); again.save('again.psd')";
     await run(code);
