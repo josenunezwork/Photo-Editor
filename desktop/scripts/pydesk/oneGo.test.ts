@@ -127,9 +127,9 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   });
 
   it('has a guide under 3,000 letters that names every function of cg', async () => {
-    const guide = await deskGuide(), names = execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-B', '-c', `import sys; sys.path.insert(0, '${resolve(import.meta.dirname, '../../python')}')\nimport cg\nprint(*[one for one in cg.__all__ if not isinstance(getattr(cg, one), type)])`], { encoding: 'utf8' }).trim().split(' ');
+    const guide = await deskGuide(), names = execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-B', '-c', `import sys; sys.path.insert(0, '${resolve(import.meta.dirname, '../../python')}')\nimport cg\nprint(*[one for one in cg.__all__ if type(getattr(cg, one)) is type(cg.open)], *[one for one in cg.check.__all__ if type(getattr(cg.check, one)) is type(cg.open)])`], { encoding: 'utf8' }).trim().split(' ');
     expect(names.length).toBeGreaterThan(5);
-    expect(names.filter((name) => !guide.includes(`cg.${name}(`))).toEqual([]);
+    expect(names.filter((name) => !guide.includes(` ${name}(`) && !guide.includes(`cg.${name}(`))).toEqual([]);
     expect(guide.length).toBeLessThan(3000);
   });
 });

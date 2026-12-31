@@ -1,16 +1,61 @@
 """What the app measures and shows of photos and results, in a process of its own: no program of a model runs in here, so none can change what is seen.
 Each function prints one line of JSON and shows views in the order that the line names them."""
 import json
+import re
+from dataclasses import dataclass
+from functools import cached_property
 
 import cv2
 import numpy as np
 from scipy import ndimage
 
 import cg
+from cg import check
 
 MOST_PLACES, CHANGED, FAR, STAGE_CHANGED = 4, 14, 22, 5
-# Each takes the result and the given photos {name: picture} and gives what cg.check gives: .ok, .why and .faults, each with .why, .box and .sure.
-CHECKS = {}
+PLAIN = re.compile(r'\b(plain|even|solid|uniform|pure|single|one)\b[^.]*\b(back)?(ground|drop)\b|\b(back)?(ground|drop)\b[^.]*\b(plain|even|solid|uniform|pure)\b', re.I)
+KEPT = re.compile(r'\b(unchanged|untouched|as (it|they) (was|were|is|are)|as in the photo|keeps?|kept)\b', re.I)
+LAID = re.compile(r'\b(text|words?|letters?|names?|prices?|logos?|labels?|bars?|tags?|badges?|banners?|stickers?|prints?|frames?|arrows?)\b', re.I)
+
+
+@dataclass
+class Seen:
+    """All that a check may know. `source`: the given photo that is as large and lies in the result in part, or None."""
+    img: np.ndarray
+    photos: dict
+    source: str | None
+    is_new: np.ndarray
+    goals: list
+    results: int
+
+    @cached_property
+    def thing(self):
+        """The mask of the one thing that stands on a new ground, still at its place in the photo; None where that is not so."""
+        if self.source is None:
+            return None
+        try:
+            mask = cg.cutout(self.photos[self.source])
+        except (cg.NothingFound, RuntimeError):
+            return None
+        inside, outside = mask > 0.9, mask < 0.1
+        if not mask.sure or not inside.any() or not outside.any():
+            return None
+        return np.asarray(mask) if self.is_new[inside].mean() < 0.5 and self.is_new[outside].mean() > 0.6 else None
+
+    def says(self, words):
+        return any(words.search(goal) for goal in self.goals)
+
+
+# Each gives what cg.check gives, or None where the program's own goals do not say that it applies: a check that does not fit the wish would send a
+# right result back.
+CHECKS = {
+    'changed': lambda seen: check.changed(seen.photos[seen.source], seen.img) if seen.source and seen.results == 1 else None,
+    'not_empty': lambda seen: check.not_empty(seen.img, *seen.photos.values()) if seen.photos else None,
+    'ground': lambda seen: check.ground(seen.photos[seen.source], seen.img, seen.thing) if seen.says(PLAIN) and not seen.says(LAID) and seen.thing is not None else None,
+    'thing': lambda seen: check.thing(seen.photos[seen.source], seen.img, seen.thing) if seen.says(KEPT) and not seen.says(LAID) and seen.thing is not None else None,
+}
+# These say where to look and are no verdict: the eye hears them as places, and they are never held against a result by themselves.
+SIGNS = {'pasted': lambda seen: check.pasted(seen.photos[seen.source], seen.img) if seen.source else None}
 
 
 def _say(value):
@@ -95,22 +140,22 @@ def _changed(img, photos):
     return None, np.abs(img - color).max(axis=2) > FAR
 
 
-def _checked(img, photos):
+def _checked(table, seen):
     findings, broken = [], []
-    for name, check in CHECKS.items():
+    for name, held in table.items():
         try:
-            said = check(img, photos)
+            said = held(seen)
         except Exception as error:
             broken.append(f'{name}: {type(error).__name__}: {error}'[:300])
             continue
-        if not said.ok:
+        if said is not None and not said.ok:
             faults = [one for one in getattr(said, 'faults', ()) if one.sure >= 0.5]
             findings += [{'id': name, 'why': one.why, 'at': None if one.box is None else [int(v) for v in one.box]} for one in faults] or [{'id': name, 'why': said.why, 'at': None}]
     return findings, broken
 
 
-def result(name, given_names):
-    """One result: what the checks say, facts, the whole of it, and the changed places enlarged, beside the photo where it lies in there as it was."""
+def result(name, given_names, goals=(), results=1):
+    """One result of so many: what the checks say, facts, the whole of it, and the changed places enlarged, beside the photo where it lies in there as it was."""
     try:
         img = cg.open(name)
     except Exception:
@@ -124,14 +169,17 @@ def result(name, given_names):
     if (img[..., 3] < 250).any():
         facts.append(f'{float((img[..., 3] < 250).mean()):.0%} of it is see-through')
     facts.append(f'{float(is_new.mean()):.1%} of its pixels differ from {source}, which is as large' if source else f'its edge is {_hex(color[:3])} along {share:.0%}')
-    findings, broken = _checked(img, photos)
+    seen = Seen(img, photos, source, is_new, list(goals), results)
+    findings, broken = _checked(CHECKS, seen)
+    signs, lost = _checked(SIGNS, seen)
+    facts += [f'a place to look at, which may be right: {one["why"]}' for one in signs[:MOST_PLACES]]
     cg.show(img)
     views = ['all of it']
     for box in _boxes(is_new):
         at = _whole(box, (height, width), 0.12)
         cg.show(img if source is None else photos[source], at=at, **({} if source is None else {'beside': img}))
         views.append(f'enlarged, the place ({", ".join(map(str, at))})' + (f': {source} on the left, the finished one on the right' if source else ''))
-    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken})
+    _say({'isPicture': True, 'facts': facts, 'views': views, 'findings': findings, 'broken': broken + lost})
 
 
 def place(name, at):

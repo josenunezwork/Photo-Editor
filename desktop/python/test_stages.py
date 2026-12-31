@@ -101,11 +101,28 @@ class Glance(unittest.TestCase):
 
     def test_a_check_of_the_table_speaks_with_its_place_and_a_broken_one_is_named(self):
         fault = types.SimpleNamespace(why='The rim is torn.', box=(1, 2, 3, 4), sure=0.9)
-        checks = {'rim': lambda img, photos: types.SimpleNamespace(ok=False, why='', faults=[fault]), 'color': lambda img, photos: 1 / 0}
+        checks = {'rim': lambda seen: types.SimpleNamespace(ok=False, why='', faults=[fault]), 'none': lambda seen: None, 'color': lambda seen: 1 / 0}
         with mock.patch.object(glance, 'CHECKS', checks):
             said, _ = self.said(glance.result, 'photo.png', [])
         self.assertEqual(said['findings'], [{'id': 'rim', 'why': 'The rim is torn.', 'at': [1, 2, 3, 4]}])
         self.assertIn('color: ZeroDivisionError', said['broken'][0])
+
+    def test_a_check_speaks_only_where_a_goal_says_that_it_applies(self):
+        photo, made = np.full((200, 200, 4), 255, np.uint8), np.full((200, 200, 4), 255, np.uint8)
+        photo[..., :3], made[:, :100, :3] = (120, 90, 60), (240, 240, 240)
+        made[:, 100:, :3] = (150, 170, 240)
+        for one in (photo, made):
+            one[60:140, 60:140, :3] = np.random.default_rng(2).integers(20, 90, (80, 80, 3))
+        cg.save(photo, 'thing.png')
+        cg.save(made, 'half.png')
+        mask = np.zeros((200, 200), np.float32).view(cg.seeing.Mask)
+        mask[60:140, 60:140] = 1
+        mask.sure = True
+        with mock.patch.object(cg, 'cutout', lambda img: mask):
+            by = [[one['id'] for one in self.said(glance.result, 'half.png', ['thing.png'], goals)[0]['findings']] for goals in (['the background is plain gray'], ['the background is a sky'], ['the background is plain gray', 'the price is on it'])]
+            same, _ = self.said(glance.result, 'thing.png', ['thing.png'], [])
+        self.assertEqual(by, [['ground'], [], []])
+        self.assertEqual([one['id'] for one in same['findings']], ['changed'])
 
     def test_a_place_belongs_to_the_stages_that_changed_it(self):
         made = self.photo.copy()

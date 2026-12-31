@@ -28,10 +28,17 @@ How to write
 def _functions(package, name):
     for one in package.__all__:
         value = getattr(package, one)
-        if isinstance(value, types.ModuleType):
-            yield from _functions(value, f'{name}.{one}')
-        elif callable(value) and not isinstance(value, type):
+        if callable(value) and not isinstance(value, type):
             yield f'{name}.{one}', value
+
+
+def _parts(package):
+    """A part of the package with functions of its own takes one line: what it is, and how each is called."""
+    for one in package.__all__:
+        part = getattr(package, one)
+        if isinstance(part, types.ModuleType):
+            calls = [f'{name}({", ".join(key for key, how in inspect.signature(function).parameters.items() if how.default is how.empty)})' for name, function in _functions(part, '')]
+            yield f'- {package.__name__}.{one}: {" ".join((inspect.getdoc(part) or "").split())} {", ".join(call.lstrip(".") for call in calls)}'
 
 
 def _ways(name, function):
@@ -49,11 +56,12 @@ def _ways(name, function):
 def guide(package, most=MOST):
     every = list(_functions(package, package.__name__))
     ways = [_ways(name, function) for name, function in every]
+    parts = list(_parts(package))
     order = sorted(range(len(every)), key=lambda at: every[at][0] in LAST)
     long = [0] * len(ways)
 
     def written():
-        return f'{HEAD}\ncg: what those libraries lack\n' + '\n'.join(f'- {way[size]}' for way, size in zip(ways, long)) + f'\n{FOOT}\n'
+        return f'{HEAD}\ncg: what those libraries lack\n' + '\n'.join(f'- {way[size]}' for way, size in zip(ways, long)) + '\n' + ''.join(f'{part}\n' for part in parts) + FOOT + '\n'
     if len(written()) > most:
         raise ValueError(f'The guide has no room for {len(ways)} functions of cg: {len(written())} letters, and {most} at most.')
     for size in (1, 2):
