@@ -245,7 +245,7 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
   const allOf = (): Promise<Mask[]> => Promise.all(Array.from({ length: many }, (_, at) => kit.kept(`found${(at + 1).toString()}`) as Promise<Mask>)), beside: Beside = async (photo, goes) => (many ? besideOne(photo, goes, (await allOf()).filter(({ height, width }) => width === photo.width && height === photo.height)) : []);
   const number = (n: number): Found => {
     if (!Number.isInteger(n) || n < 1 || n > many) throw new Error(many ? `found[${String(n)}] is not there: they go from 1 to ${many.toString()}. Something else is found by a box around it, or a spot on it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').` : "Nothing was found before you began. A box around the thing, or a spot on it, finds it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').");
-    return new Found(kit, number, end, async () => { const mask = await kit.kept(`found${n.toString()}`) as Mask; return { photo: (mask as unknown as { photo: Picture }).photo, mask }; }, beside, ['found', n]);
+    return new Found(kit, number, end, async () => { const mask = await kit.kept(`found${n.toString()}`) as Mask; return { photo: mask.picture, mask }; }, beside, ['found', n]);
   };
   /** A box around what has a number, with its own color, is that thing, or those parts of it: they are cut already, and a flood from the color would bring back a piece. */
   const numberedIn = async (photo: Picture, place: readonly number[], color: string | null): Promise<Mask | null> => {
@@ -255,7 +255,7 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
     let all: Mask | null = null;
     const numbered = await allOf();
     for (const [at, mask] of numbered.entries()) {
-      if (mask.only(around).size < IN_PLACE * mask.size || !isOneSight(photo, (mask as unknown as { photo: Picture }).photo) || !isItsColor(photo, mask, want)) continue;
+      if (mask.only(around).size < IN_PLACE * mask.size || !isOneSight(photo, mask.picture) || !isItsColor(photo, mask, want)) continue;
       all = all ? all.join(mask) : mask;
       its.push(at + 1);
     }

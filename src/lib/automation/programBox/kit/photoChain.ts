@@ -797,7 +797,7 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
     const plain = (): Promise<unknown> => { value ??= desk!.kept(name); return value; };
     const state = async (): Promise<State> => {
       const one = await plain();
-      if (one instanceof Mask) return { ...begun((one as unknown as { photo: Picture }).photo), isOld: true, on: one };
+      if (one instanceof Mask) return { ...begun(one.picture), isOld: true, on: one };
       if (isPicture(one)) { const key = lineOf.get(one); return (key === undefined ? null : await memory!.get(key, one)) ?? begun(one); }
       const given = typeof one === 'object' && one !== null && 'data' in one && 'width' in one ? await read(only()) : null;
       if (!given) throw new Error(`“${name}” is kept as a value and is no picture that a step can go on from: await kept('${name}') gives it.`);
@@ -806,7 +806,7 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
     const key = async (): Promise<string | null> => { const one = await plain(); return isPicture(one) ? lineOf.get(one) ?? picturePrint(one) : null; };
     return toWaitFor(new Work(shop, { name: only, isMade: true, open: async () => (await state()).photo, state, plain, key }), `kept('${name}')`);
   };
-  const lineFrom = (found: Found): Work => { const of = found.made?.[0] === 'find' ? found.made[1] : null; return new Work(shop, { name: typeof of === 'string' ? () => of : only, open: () => found.mask.then((mask) => (mask as unknown as { photo: Picture }).photo), ...(typeof of === 'object' && of !== null ? { isMade: true as const } : {}) }).find(found); };
+  const lineFrom = (found: Found): Work => { const of = found.made?.[0] === 'find' ? found.made[1] : null; return new Work(shop, { name: typeof of === 'string' ? () => of : only, open: () => found.mask.then((mask) => mask.picture), ...(typeof of === 'object' && of !== null ? { isMade: true as const } : {}) }).find(found); };
   /** Whether a find's own step does all that was asked for; else the line does it, and nothing is left out in silence. */
   const isOwn = (name: string, what: unknown, how: unknown): boolean => {
     const { keep: stays, ...rest } = (name === 'away' ? what : how) as { readonly keep?: unknown } | undefined ?? {};

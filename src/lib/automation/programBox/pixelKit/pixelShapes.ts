@@ -132,8 +132,8 @@ function pad(picture: Picture, by: number | Room, color: Color = 'transparent'):
   return { ...out, left: left - l, top: top - t };
 }
 
-/** A mask that is moved goes on belonging to its photo, moved alike. Mask hands its photo to nobody, so it is read past its type. */
-const photoOf = (mask: Mask): Picture => (mask as unknown as { readonly photo: Picture }).photo;
+/** A mask that is moved goes on belonging to its photo, moved alike. */
+const photoOf = (mask: Mask): Picture => mask.picture;
 
 function changed(given: unknown, call: string, change: <T extends Bytes>(data: T, width: number, height: number) => T): Picture | Mask | Cover {
   if (given instanceof Mask) {

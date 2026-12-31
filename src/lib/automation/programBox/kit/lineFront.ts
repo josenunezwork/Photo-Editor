@@ -6,6 +6,8 @@
  * and never renamed, taken away or given another meaning, for saved programs go on running; a new one begins under `TRIAL` and is not told to
  * models. `version` goes up when something is added to what models are told. The names `project`, `brand` and `recipe` are kept for later doors.
  */
+import type { PixelKit } from '@/lib/automation/programBox/pixelKit/pixelKit';
+
 import type { FinishOf } from './finish';
 import type { Doc } from './kit';
 import type { ColorRule } from './lineRules';
@@ -206,6 +208,7 @@ export interface DataNames {
   readonly files: readonly string[] & { readonly photos: readonly string[] }; readonly readText: (name: string) => Promise<string>; readonly console: Readonly<Record<'log' | 'info' | 'warn' | 'error' | 'debug', (...values: readonly unknown[]) => void>>;
   readonly newFile: (size: { readonly width: number; readonly height: number }) => Doc; readonly fill: typeof fill; readonly words: (text: string, how?: { readonly size?: number; readonly color?: string; readonly font?: string; readonly bold?: boolean }) => Picture; readonly resize: typeof resize; readonly cut: typeof cut;
   readonly measure: typeof measure; readonly areas: typeof areas; readonly change: typeof change;
+  /** The deep floor: plain functions on pictures and masks, each counting the pixels of what it is given. */ readonly px: PixelKit;
   /** Paints what the words say, for money; only where the app's tools stand behind the box. */ readonly imagine?: (photo: Picture, words: string, how?: { readonly at?: unknown; readonly keep?: unknown; readonly see?: unknown }) => Promise<Picture>;
 }
 /** All that a program of front 4 finds in scope. An older name is not among it: it only says how it is spelled now (lineNames.ts). */
@@ -213,7 +216,7 @@ export type Scope4<L> = Omit<Names<L>, 'readPicture'> & TrialNames<L> & DataName
 /** A list of every name of `T`: the compiler refuses one that `T` has not, and says in `lacks` which one is missing. */
 const everyName = <T>() => <const N extends readonly (keyof T)[]>(names: N & ([Exclude<keyof T, N[number]>] extends [never] ? unknown : { readonly lacks: Exclude<keyof T, N[number]> })): N => names;
 /** The one list of what is bound under front 4. */
-export const SCOPE_4 = everyName<Scope4<unknown>>()(['photo', 'photos', 'open', 'find', 'found', 'keep', 'kept', 'mix', 'layers', 'together', 'say', 'ask', 'refuse', 'files', 'readText', 'console', 'newFile', 'fill', 'words', 'resize', 'cut', 'measure', 'areas', 'change', 'imagine']);
+export const SCOPE_4 = everyName<Scope4<unknown>>()(['photo', 'photos', 'open', 'find', 'found', 'keep', 'kept', 'mix', 'layers', 'together', 'say', 'ask', 'refuse', 'files', 'readText', 'console', 'newFile', 'fill', 'words', 'resize', 'cut', 'measure', 'areas', 'change', 'px', 'imagine']);
 
 type Step = keyof Omit<Line<unknown> & Trial<unknown>, (typeof HANDED)[number] | 'then'>;
 /** Of each call: how many values it takes, its options, and how it is written. All others are refused (lineGiven.ts). */

@@ -9,7 +9,7 @@ import { makeCommands } from './commands';
 import type { KitFolder } from './folder';
 import { SCOPE_4 } from './lineFront';
 import { LEFT_SCOPE_4 } from './lineNames';
-import { made, names, ran } from './lines.harness';
+import { at, made, names, ran } from './lines.harness';
 
 /** What a program finds at a door: on the road its photo, at the desk the shelf of what was kept, too. */
 const DOORS = { road: ['a.jpg'], desk: ['a.jpg', KEPT_LIST] } as const;
@@ -46,6 +46,19 @@ it('a front is said in the start of a program, and nothing where nobody says one
     await made(program, beside, 3);
     await expect(made(program, beside, 4), program).rejects.toThrow();
   }
+});
+
+it('the deep floor is among the names under both fronts where a box hands it in, its `inpaint` is the clearing of the kit, and where nobody hands it in `px` says so', async () => {
+  for (const front of [3, 4] as const) {
+    const [gray] = await made('photo.own((picture) => px.grayscale(picture))', [], front), [r, g, b] = at(gray!, 100, 120);
+    expect([front, r === g && g === b, r! > 40 && r! < 170]).toEqual([front, true, true]);
+    await expect(made('px.nope(1)', [], front)).rejects.toThrow('px has no “nope”');
+    await expect(made('px.grayscal(await photo)', [], front)).rejects.toThrow('Nearest: px.grayscale');
+    expect(() => (scopeAt('road', front).px as { readonly grayscale: unknown }).grayscale).toThrow('px is not loaded here');
+  }
+  const [gone, cleared] = await made("const given = await photo, thing = await found[1].mask; savePicture(await px.inpaint(given, thing), 'a.png'); savePicture(await clear(given, thing), 'b.png');");
+  // The blue thing is gone and the gray of the ground is there; the red one stands.
+  expect([Buffer.from(gone!.bytes).equals(cleared!.bytes), at(gone!, 100, 120)[0]! > 150, at(gone!, 220, 120)]).toEqual([true, true, [170, 50, 40]]);
 });
 
 it.each([

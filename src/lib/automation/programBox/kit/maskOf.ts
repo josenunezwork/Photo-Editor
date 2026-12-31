@@ -41,6 +41,8 @@ export class Mask {
   readonly height: number;
   constructor(private readonly photo: Picture, readonly data: Uint8Array, readonly wrong: readonly WrongPlace[] = []) { this.width = photo.width; this.height = photo.height; }
 
+  /** The picture it was made with: a new mask of the same picture is made with it. */
+  get picture(): Picture { return this.photo; }
   /** Its pixels, a half-covered one as half. */
   get size(): number { const { data } = this; let sum = 0; for (let p = 0; p < data.length; p += 1) sum += data[p]!; return Math.round(sum / 255); }
   /** Around all of it; without width where it is empty. */

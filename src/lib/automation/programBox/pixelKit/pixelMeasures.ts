@@ -86,7 +86,7 @@ export function aboutColor([r, g, b]: Rgb, apart: number): (red: number, green: 
 }
 
 /** The picture a mask was made of: a new mask of the same picture is made with it. */
-export const photoOfMask = (mask: Mask): Picture => mask['photo'];
+export const photoOfMask = (mask: Mask): Picture => mask.picture;
 export const isMaskGiven = (value: unknown): value is Mask | Sized => value instanceof Mask || isCoverGrid(value);
 const isPictureLike = (value: unknown): value is Picture => isRecord(value) && !isThenable(value) && 'data' in value && !isMaskGiven(value);
 
