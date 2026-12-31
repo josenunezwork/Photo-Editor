@@ -305,5 +305,5 @@ function joinDetail(coarse: Picture | { readonly coarse: Picture; readonly fine:
 
 export const SHADING = { shadingOf, flatColor, relit, splitDetail, joinDetail } as const;
 export const SHADING_ALSO = {
-  shading: 'shadingOf', lightMap: 'shadingOf', illumination: 'shadingOf', albedo: 'flatColor', flattenShading: 'flatColor', evenLighting: 'flatColor', relight: 'relit', applyShading: 'relit', frequencySplit: 'splitDetail', highPass: 'splitDetail',
+  shading: 'shadingOf', lightMap: 'shadingOf', illumination: 'shadingOf', albedo: 'flatColor', flattenShading: 'flatColor', evenLighting: 'flatColor', relight: 'relit', applyShading: 'relit', frequencySplit: 'splitDetail',
 } as const satisfies Readonly<Record<string, keyof typeof SHADING>>;

@@ -272,6 +272,6 @@ function isLight(color: ColorIn): boolean {
 
 export const COLORS = { toHsl, fromHsl, fromLab, toOklch, fromOklch, lighten, darken, saturate, desaturate, mixColors, ramp, harmonies, contrastRatio, readableOn, nearest, nameOf, isGray, isLight } as const;
 export const COLORS_ALSO = {
-  rgbToHsl: 'toHsl', hslToRgb: 'fromHsl', hsl: 'fromHsl', labToRgb: 'fromLab', oklch: 'fromOklch', tint: 'lighten', shade: 'darken', blendColors: 'mixColors', scale: 'ramp', colorScale: 'ramp', steps: 'ramp',
+  rgbToHsl: 'toHsl', hsl: 'fromHsl', lab: 'fromLab', oklch: 'fromOklch', tint: 'lighten', shade: 'darken', blendColors: 'mixColors', colorScale: 'ramp', steps: 'ramp',
   harmony: 'harmonies', scheme: 'harmonies', wcagContrast: 'contrastRatio', textColorFor: 'readableOn', bestTextColor: 'readableOn', closest: 'nearest', snapTo: 'nearest', colorName: 'nameOf',
 } as const satisfies Readonly<Record<string, keyof typeof COLORS>>;

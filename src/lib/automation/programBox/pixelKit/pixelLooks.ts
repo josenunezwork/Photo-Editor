@@ -630,7 +630,7 @@ function stipple(picture: Picture, how?: Stippled): Picture {
 
 export const LOOKS = { reflection, contactShadow, longShadow, roundCorners, circleCrop, frame, displace, ripple, flutedGlass, tiltShift, motion, sketch, emboss, burn, lightLeak, glitch, threeColors, stipple } as const;
 export const LOOKS_ALSO = {
-  mirrorBelow: 'reflection', reflect: 'reflection', groundShadow: 'contactShadow', castShadow: 'contactShadow', rounded: 'roundCorners', roundCrop: 'circleCrop', addBorder: 'frame', polaroid: 'frame',
+  mirrorBelow: 'reflection', reflect: 'reflection', groundShadow: 'contactShadow', castShadow: 'contactShadow', rounded: 'roundCorners', roundCrop: 'circleCrop', addBorder: 'frame', border: 'frame',
   remap: 'displace', distort: 'displace', wave: 'ripple', ribbedGlass: 'flutedGlass', reeded: 'flutedGlass', miniature: 'tiltShift', motionBlur: 'motion', pencilSketch: 'sketch', lineArt: 'sketch', relief: 'emboss',
-  engrave: 'burn', brand: 'burn', rgbShift: 'glitch', palettize: 'threeColors', limitColors: 'threeColors', riso: 'threeColors', dither: 'stipple',
+  engrave: 'burn', brand: 'burn', rgbShift: 'glitch', riso: 'threeColors',
 } as const satisfies Readonly<Record<string, keyof typeof LOOKS>>;

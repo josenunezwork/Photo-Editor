@@ -549,7 +549,7 @@ function longAxis(mask: unknown): { angle: number; length: number; width: number
 
 export const SEEING = { colorAt, detail, calmest, edges, lines, histogram, clipped, colorCast, noiseLevel, evenness, alike, centroid, symmetry, longAxis } as const;
 export const SEEING_ALSO = {
-  sample: 'colorAt', pick: 'colorAt', getPixel: 'colorAt', busyness: 'detail', complexity: 'detail', edgeDensity: 'detail', quietest: 'calmest', freeSpace: 'calmest', emptyArea: 'calmest',
+  sample: 'colorAt', busyness: 'detail', complexity: 'detail', edgeDensity: 'detail', quietest: 'calmest', freeSpace: 'calmest', emptyArea: 'calmest',
   edgeMap: 'edges', sobel: 'edges', findEdges: 'edges', straightLines: 'lines', houghLines: 'lines', blownOut: 'clipped', clipping: 'clipped', tintOf: 'colorCast', whiteBalanceOf: 'colorCast',
-  lightEvenness: 'evenness', similarity: 'alike', perceptualHash: 'alike', ssim: 'alike', centerOf: 'centroid', centerOfMass: 'centroid', orientation: 'longAxis', principalAxis: 'longAxis', minAreaRect: 'longAxis',
+  lightEvenness: 'evenness', similarity: 'alike', centerOf: 'centroid', centerOfMass: 'centroid', orientation: 'longAxis', principalAxis: 'longAxis',
 } as const satisfies Readonly<Record<string, keyof typeof SEEING>>;

@@ -136,4 +136,4 @@ function applyMask(picture: Picture, mask: Mask | Cover): Picture {
 }
 
 export const OVER = { composite, multiply, screen, opacity, fade, applyMask } as const;
-export const OVER_ALSO = { blend: 'composite', overlay: 'composite', paste: 'composite', place: 'composite', merge: 'composite', over: 'composite', alphaComposite: 'composite', alpha: 'opacity', transparency: 'opacity', cutout: 'applyMask', maskOut: 'applyMask', alphaMask: 'applyMask' } as const satisfies Readonly<Record<string, keyof typeof OVER>>;
+export const OVER_ALSO = { blend: 'composite', paste: 'composite', place: 'composite', merge: 'composite', over: 'composite', alphaComposite: 'composite', alpha: 'opacity', cutout: 'applyMask', alphaMask: 'applyMask' } as const satisfies Readonly<Record<string, keyof typeof OVER>>;

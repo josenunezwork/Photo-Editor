@@ -41,7 +41,7 @@ describe('the deep floor put together', () => {
     for (const also of ALL_ALSO) for (const [second, to] of Object.entries(also)) {
       if (second === 'distort') continue;
       if (first.has(second)) { expect(FIRST_WINS, second).toContain(second); continue; }
-      expect(px[second], `${second} for ${to}`).toBe(second === 'scale' ? px['resize'] : px[to]);
+      expect(px[second], `${second} for ${to}`).toBe(px[to]);
     }
     expect(first.has('composite')).toBe(true);
     expect(first.has('blend')).toBe(false);

@@ -23,7 +23,7 @@ describe('the names of masks', () => {
     for (const [second, first] of Object.entries(MASKS_ALSO)) expect([second, typeof MASKS[first], second in MASKS]).toEqual([second, 'function', false]);
     expect(MASKS_ALSO).toEqual({
       polygonMask: 'mask', rectMask: 'mask', maskFrom: 'mask', binarize: 'threshold', selectColor: 'colorMask', maskByColor: 'colorMask', colorRange: 'colorMask', negate: 'invert', not: 'invert',
-      or: 'union', add: 'union', and: 'intersect', minus: 'subtract', exclude: 'subtract', bbox: 'bounds', boundingBox: 'bounds', maskBox: 'bounds', box: 'bounds', area: 'count', pixels: 'count',
+      or: 'union', and: 'intersect', minus: 'subtract', exclude: 'subtract', bbox: 'bounds', boundingBox: 'bounds', maskBox: 'bounds', box: 'bounds', area: 'count',
       share: 'coverage', fraction: 'coverage', blobs: 'components', regions: 'components', pieces: 'components', connected: 'components', dilate: 'grow', erode: 'shrink', feather: 'soften', largest: 'biggest',
     });
   });

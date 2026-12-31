@@ -241,4 +241,4 @@ function tile(picture: Picture, width: number, height: number, how: { readonly g
 }
 
 export const SHAPES = { resize, crop, trim, pad, flip, flipHorizontal, flipVertical, rotate, shift, tile } as const;
-export const SHAPES_ALSO = { scale: 'resize', fit: 'resize', resample: 'resize', cut: 'crop', autoCrop: 'trim', cropToContent: 'trim', border: 'pad', extend: 'pad', frame: 'pad', addMargin: 'pad', mirror: 'flip', turn: 'rotate', offset: 'shift', translate: 'shift', move: 'shift', repeat: 'tile', pattern: 'tile' } as const satisfies Readonly<Record<string, keyof typeof SHAPES>>;
+export const SHAPES_ALSO = { fit: 'resize', resample: 'resize', cut: 'crop', autoCrop: 'trim', cropToContent: 'trim', extend: 'pad', frame: 'pad', addMargin: 'pad', mirror: 'flip', turn: 'rotate', offset: 'shift', translate: 'shift', move: 'shift', repeat: 'tile', pattern: 'tile' } as const satisfies Readonly<Record<string, keyof typeof SHAPES>>;

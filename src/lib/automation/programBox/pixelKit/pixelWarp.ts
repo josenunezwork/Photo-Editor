@@ -165,4 +165,4 @@ function quadSize(corners: readonly Corner[]): { width: number; height: number }
 }
 
 export const WARP = { warp, unwarp, corners, quadSize } as const;
-export const WARP_ALSO = { perspective: 'warp', warpPerspective: 'warp', distort: 'warp', intoQuad: 'warp', rectify: 'unwarp', dewarp: 'unwarp', straighten: 'unwarp', flatten: 'unwarp', findQuad: 'corners', quad: 'corners', findCorners: 'corners' } as const satisfies Readonly<Record<string, keyof typeof WARP>>;
+export const WARP_ALSO = { perspective: 'warp', warpPerspective: 'warp', distort: 'warp', intoQuad: 'warp', rectify: 'unwarp', dewarp: 'unwarp', findQuad: 'corners', quad: 'corners', findCorners: 'corners' } as const satisfies Readonly<Record<string, keyof typeof WARP>>;

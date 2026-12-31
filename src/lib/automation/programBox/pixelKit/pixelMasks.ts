@@ -261,6 +261,6 @@ function biggest(mask: MaskGiven, many?: unknown): Mask {
 export const MASKS = { mask, threshold, colorMask, invert, union, intersect, subtract, bounds, count, coverage, components, grow, shrink, soften, close, fillHoles, biggest } as const;
 export const MASKS_ALSO = {
   polygonMask: 'mask', rectMask: 'mask', maskFrom: 'mask', binarize: 'threshold', selectColor: 'colorMask', maskByColor: 'colorMask', colorRange: 'colorMask', negate: 'invert', not: 'invert',
-  or: 'union', add: 'union', and: 'intersect', minus: 'subtract', exclude: 'subtract', bbox: 'bounds', boundingBox: 'bounds', maskBox: 'bounds', box: 'bounds', area: 'count', pixels: 'count',
+  or: 'union', and: 'intersect', minus: 'subtract', exclude: 'subtract', bbox: 'bounds', boundingBox: 'bounds', maskBox: 'bounds', box: 'bounds', area: 'count',
   share: 'coverage', fraction: 'coverage', blobs: 'components', regions: 'components', pieces: 'components', connected: 'components', dilate: 'grow', erode: 'shrink', feather: 'soften', largest: 'biggest',
 } as const satisfies Readonly<Record<string, keyof typeof MASKS>>;

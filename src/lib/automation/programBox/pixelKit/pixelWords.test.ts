@@ -5,6 +5,7 @@ import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import { disc, letter, rounded, shape } from '@/lib/automation/programBox/kit/lettering/paint';
 import { blankPicture, readColor, type Picture } from '@/lib/automation/programBox/kit/pictures';
 
+import { pixelKit } from './pixelKit';
 import { WORDS_ALSO, wordsKit, type Drawer } from './pixelWords';
 
 /** How often the drawer was asked. */
@@ -155,6 +156,11 @@ describe('a badge with words in it', () => {
     letter(out, words, Math.round((wide - words.width) / 2), Math.round((high - words.height) / 2), readColor(ink));
     return out.data;
   };
+  it('is the pill that px.pill says, whatever else is asked', () => {
+    const px = pixelKit(blocks) as unknown as Readonly<Record<string, (...given: readonly unknown[]) => unknown>>;
+    expect(px['pill']!('ab', { height: 8, color: '#ffd400' })).toEqual(badge('ab', { shape: 'pill', height: 8, color: '#ffd400' }));
+    expect(px['pill']!('ab')).toEqual(badge('ab', { shape: 'pill' }));
+  });
   it('is a pill around its words, painted as the kit paints its shapes', () => {
     const made = badge('ab', { shape: 'pill', height: 8, color: '#ffd400', bold: false });
     expect([made.width, made.height]).toEqual([27, 20]);
