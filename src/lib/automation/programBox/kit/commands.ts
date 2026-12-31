@@ -28,8 +28,9 @@ import { known, MOST_KEEP, photoTools, refOf, seenAsIs, type AskTool, type CutTh
 import { clear } from './clear';
 import { printOn, type PrintOptions } from './printOn';
 import { Mask, maskOf } from './maskOf';
+import type { TrialNames } from './lineFront';
 import { lineMemory } from './lineKept';
-import { photoChains, Work, type ChainCommands, type Chains } from './photoChain';
+import { hasApart, photoChains, Work, type ChainCommands, type Chains } from './photoChain';
 import { recolor } from './recolor';
 import { Found, foundThings, laidBack, withoutThing } from './found';
 import { outlinesOf } from './maskLines';
@@ -243,6 +244,9 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     said = { did, say, value: JSON.parse(plain) as unknown };
   };
 
+  /** Words to the person without a line: each is `to`, the `answer` of this door, with its `did`. */
+  const worded = (to: (input: Partial<Answer>) => void): Pick<TrialNames<never>, 'say' | 'ask' | 'refuse'> => ({ say: (words) => { to({ say: words }); }, ask: (words) => { to({ say: words, did: 'ask' }); }, refuse: (words) => { to({ say: words, did: 'refuse' }); } });
+
   const shown = (value: unknown): string => {
     if (typeof value === 'string') return value;
     if (value instanceof Error) return `${value.name}: ${value.message}`;
@@ -331,7 +335,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   const numbered = stands((desk ?? keepFor(folder)).kept);
   const onDesk = desk && {
     // Things that are found already, and `handedBack` for a program that only hands back what it made (askDesk/desk.ts).
-    ...(({ find, found, last }) => ({ find: (...all: unknown[]) => (typeof all[0] === 'string' && !findName(given, all[0]) ? lines.names.find(all[0], all[1] as never) : find(...all)), found, handedBack: async (back: unknown) => {
+    ...(({ find, found, last }) => ({ find: (...all: unknown[]) => ((typeof all[0] === 'string' && !findName(given, all[0])) || hasApart(all[1]) ? lines.names.find(all[0] as never, all[1] as never) : find(...all)), found, handedBack: async (back: unknown) => {
       // What was only kept on the side leaves an earlier `result` as it is.
       const step = last(), isAside = (one: unknown): boolean => lines.desk.hasName(one) && folder.names.includes(`${KEPT}result.png`), made = back ?? (isAside(step) ? null : await step);
       if (back === undefined && isAside(made)) return;
@@ -357,7 +361,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       layers, openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
       variants: (pattern: string, list: string | readonly ListRow[], how?: VariantsHow) => awaited(manyFrom(pattern, list, how), 'variants'), layered: (photo: Picture, how?: LayeredHow) => awaited(layered(photo, how, { letters: folder.letters, ...(folder.advance ? { advance: folder.advance } : {}), print: folder.print, newFile }), 'layered'),
-      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand: standing, fit: fitted, together: (things: readonly Named[], how?: TogetherOptions) => careful(together(letters, newFile, things, how)), tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how, (words) => { folder.print(`${CAREFUL}${words}`); }), traced, maskOf, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }, desk !== null), reword: (photo: Picture, place: Parameters<typeof reword>[1], old: string, text: string, how: RewordOptions = {}) => reword(photo, place, old, text, how, (line, look) => folder.letters(line, look), (words) => { folder.print(`${CAREFUL}${words}`); }), through: (...given: Parameters<typeof through>) => awaited(through(...given), 'through'), laidFlat: (photo: Picture, place: unknown, work?: FlatWork, how?: FlatHow) => awaited(flat(photo, place, work, how), 'laidFlat'),
+      newFile, savePicture, saveFile, rename, answer, ...worded(onDesk?.answer ?? answer), words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand: standing, fit: fitted, together: (things: readonly Named[], how?: TogetherOptions) => careful(together(letters, newFile, things, how)), tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how, (words) => { folder.print(`${CAREFUL}${words}`); }), traced, maskOf, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }, desk !== null), reword: (photo: Picture, place: Parameters<typeof reword>[1], old: string, text: string, how: RewordOptions = {}) => reword(photo, place, old, text, how, (line, look) => folder.letters(line, look), (words) => { folder.print(`${CAREFUL}${words}`); }), through: (...given: Parameters<typeof through>) => awaited(through(...given), 'through'), laidFlat: (photo: Picture, place: unknown, work?: FlatWork, how?: FlatHow) => awaited(flat(photo, place, work, how), 'laidFlat'),
       like: (photo: Picture, ...given: [Picture, (Picture | LikeOptions)?, LikeOptions?]) => { const made = like(photo, ...given as [Picture]); if (made.misfits.length) folder.print(`${CAREFUL}like: ${made.misfits.join('. ')}. ${LIKE_WAYS}`); return made; }, blur: (photo: Picture, much: number, how?: BlurHow) => { const made = blur(photo, much, how); for (const one of made.misfits) folder.print(`${CAREFUL}blur: ${one}.`); return made; }, moved: (photo: Picture, thing: CutThing, how?: MoveHow & { readonly keep?: unknown }) => awaited(movedHere(photo, thing, how), 'moved'), recolor, inLight, ...lettered, learnLook, withLook, ...made, clear: clearHere, ...own, fixLight: (photo: Picture, how?: Parameters<typeof own.fixLight>[1]) => own.fixLight(photo, how, (words) => { folder.print(`${CAREFUL}${words}`); }),
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
       ...(onDesk ?? {}),

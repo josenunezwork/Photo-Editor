@@ -13,12 +13,15 @@ export function turnedBy(degrees: number, was: Size, now: Size): Way {
   const angle = degrees * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle), x = was.width / 2, y = was.height / 2;
   return [cos, -sin, now.width / 2 - cos * x + sin * y, sin, cos, now.height / 2 - sin * x - cos * y];
 }
+/** Mirrored in a picture of this size: 'across', left and right change places; 'down', top and bottom. */
+export const mirroredBy = (way: 'across' | 'down', { height, width }: Size): Way => (way === 'down' ? [1, 0, 0, 0, -1, height] : [-1, 0, width, 0, 1, 0]);
 export const pointBy = ([a, b, c, d, e, f]: Way, [x, y]: readonly number[]): [number, number] => [a * x! + b * y! + c, d * x! + e * y! + f];
 /** A box stays a box where nothing was turned; else it is an outline. */
 export function placeBy(way: Way, place: readonly number[] | readonly (readonly number[])[]): number[] | number[][] {
   if (typeof place[0] !== 'number') return (place as readonly (readonly number[])[]).map((one) => pointBy(way, one));
   const [left, top, right, bottom] = place as readonly number[];
-  if (way[1] === 0 && way[3] === 0) return [...pointBy(way, [left!, top!]), ...pointBy(way, [right!, bottom!])];
+  // Mirrored, its left is its right: a box with its sides the wrong way round would hold nothing.
+  if (way[1] === 0 && way[3] === 0) { const [x0, y0] = pointBy(way, [left!, top!]), [x1, y1] = pointBy(way, [right!, bottom!]); return [way[0] < 0 ? x1 : x0, way[4] < 0 ? y1 : y0, way[0] < 0 ? x0 : x1, way[4] < 0 ? y0 : y1]; }
   return [[left!, top!], [right!, top!], [right!, bottom!], [left!, bottom!]].map((one) => pointBy(way, one));
 }
 /** A mask of the given photo as a mask of the picture that came out of it. */

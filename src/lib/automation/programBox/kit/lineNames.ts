@@ -14,8 +14,15 @@ const NEAREST: readonly (readonly [names: string, way: string])[] = [
   ['overlay blend composite', 'const doc = newFile({width, height}); doc.add(await photo); doc.add(await other).blendMode = \'screen\'; open(doc.draw())'],
 ];
 const WAYS = new Map(NEAREST.flatMap(([names, way]) => names.split(' ').map((name) => [name.toLowerCase(), way] as const)));
+/**
+ * A second word for a step, and the first one: a line takes both, does the first and writes the first down of itself. Told to nobody.
+ * To tell the other word of a pair, turn the pair round here and rename the step in lineFront.ts: the compiler names every other place.
+ */
+export const SECOND = { text: 'write', erase: 'away', remove: 'away', recolor: 'color', background: 'ground', rotate: 'turn', replaceText: 'reword', match: 'like', export: 'save', place: 'add', paste: 'add', feather: 'soften', cutout: 'alone' } as const;
+/** The other words for the step that this one names. */
+export const sameAs = (step: string): readonly string[] => { const first = (SECOND as Readonly<Record<string, string>>)[step] ?? step; return [first, ...Object.entries(SECOND).flatMap(([second, its]) => (its === first ? [second] : []))].filter((name) => name !== step); };
 /** Every name that a program calls behind a dot and that no step has: on a picture they are answered, too, for a picture itself holds no more than its pixels. */
-export const strangeIn = (program: string): readonly string[] => [...new Set([...program.matchAll(/\.\s*([a-z]\w*)\s*\(/gu)].map(([, name]) => name!))].filter((name) => !(name in TAKES) && !(name in Object.prototype));
+export const strangeIn = (program: string): readonly string[] => [...new Set([...program.matchAll(/\.\s*([a-z]\w*)\s*\(/gu)].map(([, name]) => name!))].filter((name) => !(name in TAKES) && !(name in SECOND) && !(name in Object.prototype));
 
 /** Letters put in, left out or changed; two that changed places are one slip. */
 function slips(one: string, other: string): number {
