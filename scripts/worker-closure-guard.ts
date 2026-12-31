@@ -123,7 +123,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-30: raised from 35 kB; it carries lines and stripes across the place and fills each ground from its own side (48.90 kB measured).
   'worker-lazy/clearAway.worker': 50 * KB,
   // 2026-12-30: new; Ask looks here for what stands in the open photo while the person still types, away from the window (16.34 kB measured).
-  'worker-lazy/findThings.worker': 18 * KB,
+  // 2026-12-31: raised from 18 kB, decided by the lead; a cut-out that code calls good is good: old ground is cleared out of closed gaps and a rim takes the color of its own neighborhood, and the mended steps of a line are in here (18.80 kB measured).
+  'worker-lazy/findThings.worker': 20 * KB,
   // 2026-12-30: new; Ask measures a finished picture for its last look here, away from the window (37.4 kB measured).
   // 2026-12-30: raised from 41 kB; the clearing it mends leftovers with gives soft shadows their light back, and a layered file is read in one line (44.03 kB measured, all lanes together).
   // 2026-12-30: raised from 45 kB, decided by the lead; it finds the thing in a box as the clearing does, and the fine check measures here (47.20 kB measured).
@@ -135,11 +136,13 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/cover.worker': 2 * KB,
   // 2026-12-30: raised from 42 kB; the outline of a large photo is worked out in half the time, with the same bytes (43.75 kB measured).
   // 2026-12-30: raised from 45 kB, decided by the lead; a cut works only where its rim is, two to five times faster with the same bytes (51.85 kB measured).
-  'worker-lazy/cutOut.worker': 53 * KB,
+  // 2026-12-31: raised from 53 kB, decided by the lead; the same mend of the cut-out, which took wrong cut-outs called good from 5 of 9 to 0 on a folder of shop photos (54.54 kB measured).
+  'worker-lazy/cutOut.worker': 56 * KB,
   // 2026-12-29: new; Ask cuts out and measures the photos of a set here, several at once (83.67 kB measured). It loads with the first set, never at the start.
   // 2026-12-30: raised from 87 kB; the same quicker outline is in here, too (88.19 kB measured).
   // 2026-12-30: raised from 90 kB, decided by the lead; a cut works only where its rim is, two to five times faster with the same bytes (96.13 kB measured).
-  'worker-lazy/knowCut.worker': 98 * KB,
+  // 2026-12-31: raised from 98 kB, decided by the lead; the same mend of the cut-out is in here, too (98.80 kB measured).
+  'worker-lazy/knowCut.worker': 101 * KB,
   // 2026-12-30: new; the cut along a plain ground, which few photos of a set need.
   // 2026-12-30: raised from 4 kB, decided by the lead; a cut works only where its rim is, two to five times faster with the same bytes (4.04 kB measured).
   'worker-lazy/plainCut.worker': 4.5 * KB,
