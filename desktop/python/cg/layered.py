@@ -8,10 +8,12 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 
-from .asked import asked, spot
+from .asked import asked, color_of, spot
 from .layers import Doc
 from .layout import in_it
-from .pictures import GIVEN, _in_srgb, names_here, picture, said_shape
+from .pictures import ENDINGS, GIVEN, _in_srgb, names_here, picture, said_shape, save
+from .seeing import NothingFound
+from .sets import look_at, photo_of, standing_free
 from .told import WrongCall, told
 
 ACROSS, MOST_FILE, IS_LAYERED = 1024, 480 * 1024 * 1024, re.compile(r'\.ps[db]$', re.I)
@@ -97,7 +99,7 @@ class Layered:
     """An existing layered file. What is done to it is done at once to a copy in memory; the file itself stays as it is."""
 
     def __init__(self, name, data):
-        self.name, self._data = name, data
+        self.name, self._data, self._saved = name, data, (None, None)
         value, _ = asked_or_refused('layered', {'bytes': len(data)}, [as_strip(data)])
         self._take(value)
 
@@ -107,7 +109,7 @@ class Layered:
     def __deepcopy__(self, memo):
         # Its bytes are never changed, only exchanged.
         memo[id(self)] = made = object.__new__(Layered)
-        made.name, made._data = self.name, self._data
+        made.name, made._data, made._saved = self.name, self._data, self._saved
         made._take({'width': self.width, 'height': self.height, 'layers': self._told})
         return made
 
@@ -139,6 +141,30 @@ class Layered:
             raise WrongCall(f'{"several layers are" if found else "no layer is"} called {name!r}. {"Write which" if found else "There are"}: {names}.')
         return found[0]
 
+    def _standing_free(self, names):
+        """Of these layers with a picture those whose thing stands free on the page, without a ground of its own."""
+        files = [f'picture-{n}.png' for n in range(len(names))]
+        value, _ = asked_or_refused('pairs', {'bytes': len(self._data), 'names': files, 'put': {name: name for name in names}, 'rows': [dict(zip(names, files))]}, [as_strip(self._data)])
+        return {one['layer'] for one in value['pairs'] if one['isLoose']}
+
+    def _photos(self, given):
+        """{layer: its new picture}. Where a thing stands free, the thing of a photo comes without its ground, cut out as for a set."""
+        photos = {name: photo_of(one, name if isinstance(in_it(one), (np.ndarray, Image.Image)) and not hasattr(one, 'name') else None) for name, one in given.items()}
+        whole = [name for name, one in photos.items() if self.find(name).kind == 'picture' and one.img[..., 3].min() == 255]
+        free = self._standing_free(whole) if whole else ()
+        look_at([photos[name] for name in free if photos[name]._cover is None])
+        made = {}
+        for name, one in photos.items():
+            made[name], doubt = one.img, ''
+            if name in free:
+                try:
+                    made[name], doubt = standing_free(one)
+                except NothingFound as error:
+                    raise WrongCall(f'the photo for “{name}” has no thing that can stand there free: {str(error).rstrip(".")}. Give what cg.cutout made of it.') from None
+            if doubt:
+                print(f'{self.name}: look at “{name}”: {_said(doubt)}')
+        return made
+
     def _change(self, value, moves, pictures):
         """All or nothing: a refusal leaves the file in memory as it was."""
         facts, strip = pictures_strip(pictures) if pictures else ([], None)
@@ -152,29 +178,33 @@ class Layered:
     def set(self, values):
         """card.set({"Title": "Clay bowl", "Photo": img, "Badge": None}) puts these into the layers of that name, in the look they have.
         A text layer takes words: they keep font, color and place, get smaller or a second line where they are too long, and are refused where they have
-        no room. A layer with a picture takes another picture: a photo fills its frame, a cut-out thing stands where the old one stood.
+        no room. A layer with a picture takes another one or its name, "mug.jpg": a photo fills its frame, a thing stands free where the old one did.
         "#c0392b" is another color for words, a shape or a plate. None hides a layer, and what held only its words, and True shows it.
         Every other layer stays as it is, to the byte. What to look at is printed."""
         if not isinstance(values, dict) or not values:
             raise WrongCall('values must be {"Layer": what it is to have}.')
-        names, sent, pictures = {}, [], []
+        names, given = {}, {}
         for name, value in values.items():
             layer = self.find(name)
             if layer.name in names:
                 raise WrongCall(f'“{layer.name}” is named twice.')
-            names[layer.name] = value
-            img = in_it(value)
-            if img is not None:
-                pictures.append((f'picture-{len(pictures) + 1}.png', picture(img, f'the picture for “{layer.name}”')))
-                value = {'picture': pictures[-1][0]}
-            elif isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, (bool, np.bool_)):
+            if in_it(value) is not None or isinstance(value, str) and layer.kind != 'text' and os.path.splitext(value)[1].lower() in ENDINGS:
+                given[layer.name] = value
+            elif isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, bool) and layer.kind == 'text':
                 value = str(value)
             elif isinstance(value, np.bool_):
                 value = bool(value)
+            elif isinstance(value, (tuple, list)) or isinstance(value, str) and layer.kind != 'text':
+                try:
+                    value = color_of(value)
+                except WrongCall:
+                    raise WrongCall(f'“{layer.name}” takes a picture, the name of one such as "mug.jpg", or a color such as "#c0392b", not {value!r}.') from None
             elif not (value is None or isinstance(value, (bool, str))):
                 raise WrongCall(f'“{layer.name}” can take words, a picture, a color as "#c0392b", None or True, not a {type(value).__name__}.')
-            sent.append([layer.name, value])
-        was = self._change(sent, [], pictures)
+            names[layer.name] = value
+        pictures = [(f'picture-{n}.png', name, img) for n, (name, img) in enumerate(self._photos(given).items())] if given else []
+        sent = {**names, **{name: {'picture': file} for file, name, _ in pictures}}
+        was = self._change(list(sent.items()), [], [(file, img) for file, _, img in pictures])
         for one in self.layers:
             if one.name not in names and one.kind != 'group' and one.hidden != was.get(one.name, one.hidden):
                 print(f'{self.name}: “{one.name}” is {"hidden" if one.hidden else "shown"}, too.')
@@ -200,7 +230,14 @@ class Layered:
         if not isinstance(name, str) or not re.fullmatch(r'[^/\\\0.][^/\\\0]{0,150}', name) or not name.lower().endswith(ending):
             raise WrongCall(f'a plain name that ends in {ending}, such as "result{ending}", not {name!r}.')
         lay_file(name, self._data)
+        self._saved = name, self._data
         return name
+
+    @property
+    def files(self):
+        """For cg.finish: the file as it is now, saved under its own name where it was not saved since its last change, and its picture beside it."""
+        name = self._saved[0] if self._saved[1] is self._data else self.save(self.name)
+        return [name, save(self.img, f'{os.path.splitext(name)[0]}.png')]
 
 
 def lay_file(name, data):
@@ -214,7 +251,8 @@ def layered(name):
     """cg.layered("card.psd") -> a layered file that is there, to be changed: .layers lists them from the top, each with .name, .kind ("text", "picture",
     "shape", "fill", "smart object", "adjustment", "group"), .text, .place, .hidden, .group and .img, its own pixels.
     card.set({"Title": "Clay bowl", "Photo": img, "Badge": None}) gives a layer other words, another picture, or hides it; True shows it, "#c0392b" colors it.
-    card.move("Title", at=(x, y)). card.img is the finished picture. card.save("bowl.psd"): every layer that was not named is in it to the byte."""
+    card.move("Title", at=(x, y)). card.img is the finished picture. card.save("bowl.psd"): every layer that was not named is in it to the byte.
+    cg.finish(card, note) hands over the file and its picture."""
     if isinstance(name, Doc):
         return Layered('page.psd', bytes_of(name))
     if not isinstance(name, str) or not IS_LAYERED.search(name):

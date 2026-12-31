@@ -9,15 +9,18 @@ from PIL import Image
 
 from .layered import IS_LAYERED, Layered, as_strip, asked_or_refused, bytes_of, finished_picture, lay_file, pictures_strip
 from .layers import Doc
-from .layout import in_it, seen_of, sized
-from .pictures import ENDINGS, GIVEN, names_here, picture
-from .sets import Named, Photo, Several, look_at, path_of, photos_in, set_of
+from .layout import in_it, sized
+from .pictures import ENDINGS, GIVEN, names_here
+from .seeing import NothingFound
+from .sets import Named, Photo, Several, keep_account, look_at, photo_of, photos_in, standing_free
 from .told import WrongCall, told
 
 MOST_ROWS, MOST_IN_A_CALL, MOST_PIXELS, MOST_BYTES, MOST_TOLD = 1000, 60, 120_000_000, 400_000_000, 20
 """Rows of a list; and of one call the rows, the pixels of the photos that go up, and about how much comes back. Sentences that are printed of each kind."""
 KINDS = {'psd': None, 'jpg': {'quality': 92, 'subsampling': 0}, 'png': {'compress_level': 3}, 'webp': {'quality': 92}, 'tif': {'compression': 'tiff_lzw'}}
 LISTS = ('.csv', '.tsv', '.txt')
+IS_NO_DOUBT = 'its cell is empty'
+"""What the kit says of a layer that a row leaves out: that is as the list has it."""
 
 _written = set()
 """Pictures saved from here. A row that is made again must not take one of them for the photo it names."""
@@ -31,8 +34,7 @@ class Variant:
 
     @property
     def doubt(self):
-        # An empty cell is what the list says.
-        return ' '.join(one for one in self.told if 'its cell is empty' not in one)
+        return ' '.join(one for one in self.told if IS_NO_DOUBT not in one)
 
     def __repr__(self):
         return f'<variant {self.name}: {", ".join(self.files)}>'
@@ -94,10 +96,9 @@ def _rows_in(rows):
     for n, row in enumerate(rows, 1):
         cells = dict.fromkeys(columns, '')
         for key, value in row.items():
-            img = value if isinstance(value, Photo) else in_it(value)
-            if img is not None:
+            if in_it(value) is not None:
                 name = f'row-{n}-{re.sub(r"[^A-Za-z0-9]+", "-", str(key))}.png'
-                pictures[name] = img if isinstance(value, Photo) else picture(img, f'the picture of row {n}')
+                pictures[name] = photo_of(value, None if hasattr(value, 'name') else f'the picture in row {n}')
                 value = name
             cells[str(key)] = _cell(value)
         made.append(cells)
@@ -190,27 +191,24 @@ def _photos_of(rows, pairs, pictures, edge):
             name = cell if cell in pictures else here.get(_key(cell)) or here.get(os.path.splitext(_key(cell))[0])
             if cell.strip() and name:
                 row[pair['column']] = name
-                wanted[name] = pictures.get(name)
+                wanted[name] = wanted.get(name) or pictures.get(name) or photo_of(name)
                 if pair['isLoose']:
                     free.add(name)
-    photos = {name: Photo(name, path_of(name)) if one is None else one if isinstance(one, Photo) else set_of({name: one})[0] for name, one in wanted.items()}
-    whole = {name: one for name, one in photos.items() if name in free and one.img[..., 3].min() == 255}
-    look_at([one for one in whole.values() if one._cover is None])
-    made, why, doubts = {}, {}, {}
-    for name, one in photos.items():
-        img = one.img
-        if name in whole:
-            row = one._row or {'why': '', 'doubt': one.doubt}
-            if row['why']:
-                why[name] = row['why']
+    look_at([one for name, one in wanted.items() if name in free and one._cover is None and one.img[..., 3].min() == 255])
+    made, why, looks = {}, {}, {}
+    for name, one in wanted.items():
+        img, doubt = one.img, ''
+        if name in free:
+            try:
+                img, doubt = standing_free(one)
+            except NothingFound as error:
+                why[name] = f'the photo {one.name} cannot be used: {str(error).rstrip(".")}'
                 continue
-            img, _ = one.thing()
-            if row['doubt']:
-                doubts[name] = row['doubt']
-        img = seen_of(img) if name in free else img
+        if doubt:
+            looks[name] = f'Look at the cut-out of {one.name}: {doubt}'
         by = edge / max(img.shape[:2])
         made[name] = sized(img, max(1, round(img.shape[1] * by)), max(1, round(img.shape[0] * by))) if by < 1 else np.array(img)
-    return made, why, doubts
+    return made, why, looks
 
 
 def _calls(rows, columns, photos, size):
@@ -226,12 +224,10 @@ def _calls(rows, columns, photos, size):
     yield start, len(rows), held
 
 
-def _tell(sentences):
+def _listed(sentences):
     """Each sentence once, with all it is said of: {sentence: names}."""
-    for sentence, names in list(sentences.items())[:MOST_TOLD]:
-        print(f'cg.variants: {sentence.rstrip(".")}: {", ".join(names[:MOST_TOLD])}{f" and {len(names) - MOST_TOLD} more" if len(names) > MOST_TOLD else ""}.')
-    if len(sentences) > MOST_TOLD:
-        print(f'cg.variants: and {len(sentences) - MOST_TOLD} more like that.')
+    said = [f'{sentence.rstrip(".")}: {", ".join(names[:MOST_TOLD])}{f" and {len(names) - MOST_TOLD} more" if len(names) > MOST_TOLD else ""}' for sentence, names in sentences.items()]
+    return [*said[:MOST_TOLD], *([f'and {len(said) - MOST_TOLD} more like that'] if len(said) > MOST_TOLD else [])]
 
 
 def _save(name, ending, data, kinds):
@@ -261,7 +257,7 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     A column goes to the layer that is called like it or holds its words; put={"Title": "product"} says it yourself, a function of the row does, too.
     A cell names a photo for a picture layer, "#c0392b" is a color, an empty one hides its words. name="{sku}" names the files; sizes=[(1080, 1080)] lays it out anew.
     Each is checked: words that have no room, a photo that is not there, words that can hardly be told from their ground. Rows that cannot be made
-    are not in what comes back: .left has each with .name and .why. one.doubt says what to look at in one that was made."""
+    are not in what comes back: .left has each with .name and .why. one.doubt says what to look at. cg.finish(made, note) hands over all their files."""
     data, ending = _card_in(card)
     kinds = [str(one).lower().lstrip('.').replace('jpeg', 'jpg') for one in ((files,) if isinstance(files, str) else files)]
     if not kinds or set(kinds) - set(KINDS):
@@ -294,12 +290,12 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
             for one in value['doubts']:
                 said.setdefault((one['row'], one['size']), []).append(one['say'])
             for one in value['made']:
-                said.setdefault((one['row'], one['size']), []).extend(f'The cut-out of {cell}: {looks[cell]}' for cell in (rows[one['row']][column] for column in takes) if cell in looks)
+                said.setdefault((one['row'], one['size']), []).extend(looks[cell] for cell in (rows[one['row']][column] for column in takes) if cell in looks)
             saved = list(side_by_side.map(lambda each: (each[0], called(each[0]), _save(called(each[0]), ending, each[1], kinds)), zip(value['made'], blocks)))
             made += [((one['row'], one['size']), Variant(own, given[one['row']], files, said.get((one['row'], one['size']), []))) for one, own, files in saved]
             for one in value['left']:
                 cells = [rows[one['row']][column] for column in takes]
-                own = next((f'the photo {cell} cannot be used: {why[cell]}' for cell in cells if cell in why), one['why'])
+                own = next((why[cell] for cell in cells if cell in why), one['why'])
                 left.append(((one['row'], one['size']), Named(called(one), own)))
             notes += [one for one in value['notes'] if one not in notes]
     out = Several(one for _, one in sorted(made, key=lambda each: each[0]))
@@ -313,5 +309,7 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     for one in out:
         for sentence in one.told:
             sentences.setdefault(sentence, []).append(one.name)
-    _tell(sentences)
+    for one in _listed(sentences):
+        print(f'cg.variants: {one}.')
+    keep_account('variants', out, _listed({sentence: names for sentence, names in sentences.items() if IS_NO_DOUBT not in sentence}))
     return out

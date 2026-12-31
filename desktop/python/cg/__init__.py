@@ -7,10 +7,12 @@ from .layered import layered
 from .layers import doc, text
 from .laying import lay
 from .layout import fit, grid
+from .one_look import same
 from .pictures import open, save
 from .seeing import NothingFound, cutout, find
-from .sets import photos, same, sheet, usual
+from .sets import photos, usual
 from .shadows import shadow
+from .sheet import sheet
 from .talk import ask, finish, goals, look
 from .told import WrongCall
 from .variants import variants
