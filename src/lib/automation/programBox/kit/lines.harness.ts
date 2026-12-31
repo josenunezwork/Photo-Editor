@@ -2,8 +2,9 @@
 import { writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 
 import { KEPT } from '@/lib/automation/programBox/keptNames';
+import type { Front } from '@/lib/automation/programBox/programBox';
 
-import { makeCommands } from './commands';
+import { makeCommands, type Answer } from './commands';
 import { splitPsd } from './container';
 import type { KitFolder } from './folder';
 import { Doc } from './kit';
@@ -28,19 +29,20 @@ const letters: KitFolder['letters'] = (text, { color, size }) => {
   return { width, height, left: 0, top: 0, data };
 };
 const makeFunction = (async () => undefined).constructor as new (...text: string[]) => (...values: unknown[]) => Promise<unknown>;
-/** Runs a program to its end as the box does (desktop/src/codeBox/worker.ts), with both things of the photo found. */
-export async function made(program: string, more: readonly string[] = []): Promise<KitFolder['results']> {
+/** Runs a program to its end as the box does (desktop/src/codeBox/worker.ts), with both things of the photo found. `front`: the one it is written in; without a word 3, as in the box. `said`: what the person is told. */
+export async function ran(program: string, more: readonly string[] = [], front?: Front): Promise<{ readonly results: KitFolder['results']; readonly said: () => Answer | null }> {
   const files = [LEFT, RIGHT].map((place) => { const data = new Uint8ClampedArray(W * H * 4).fill(255); for (let p = 0; p < W * H; p += 1) data.fill(isIn(place, p) ? 255 : 0, p * 4, p * 4 + 3); return { width: W, height: H, left: 0, top: 0, data }; });
   const read = (name: string): Promise<Picture | Uint8Array> => Promise.resolve(name === 'a.psd' ? new Uint8Array(LAYERED) : name === 'green.png' ? fill(W, H, '#28a046') : !name.startsWith(KEPT) ? photo() : name.endsWith('.json') ? new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, isMask: true, of: 'a.jpg' } })) : files[Number(/\d+/u.exec(name)![0]) - 1]!);
   const folder = { names: ['a.jpg', 'a.psd', ...more, ...[1, 2].flatMap((n) => [`${KEPT}found${n.toString()}.json`, `${KEPT}found${n.toString()}.png`])], open: null, read, results: [], print: () => undefined, advance: null, letters, ask: () => Promise.reject(new Error('nobody is asked')) } as unknown as KitFolder;
-  const { names, namesFor, runLines, unfinished } = makeCommands(folder), all = { ...names, ...await namesFor(program) };
+  const { names, namesFor, runLines, said, unfinished } = makeCommands(folder, { front }), all = { ...names, ...await namesFor(program) };
   await new makeFunction(...Object.keys(all), `"use strict";${program}\n`)(...Object.values(all));
   await runLines();
   while (unfinished.atWork.size) await Promise.allSettled(unfinished.atWork);
   const mistake = unfinished.mistake();
   if (mistake) throw mistake.error;
-  return folder.results;
+  return { results: folder.results, said };
 }
+export const made = async (program: string, more: readonly string[] = [], front?: Front): Promise<KitFolder['results']> => (await ran(program, more, front)).results;
 export type One = KitFolder['results'][number];
 export const named = (all: readonly One[], name: string): One => all.find((one) => 'name' in one && one.name === name)!;
 export const names = (all: readonly One[]): string[] => all.map((one) => ('name' in one ? one.name ?? '' : ''));
