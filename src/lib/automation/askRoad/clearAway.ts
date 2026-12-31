@@ -8,7 +8,7 @@ import { lightShadow, takeShadow } from '@/lib/fill/widerHole';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { scaled } from '@/lib/automation/askChain/picture';
-import { stepsToValue } from '@/lib/pixelOps/stepsTo';
+import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsTo';
 import { lightRound } from '@/lib/automation/programBox/kit/lightBack';
 import type { Pixels } from '@/lib/automation/askChain/types';
 
@@ -149,7 +149,12 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
   return { picture: now, filled: laid };
 }
 /** The hole, wider by so many pixels all around. */
-function widen(roles: Uint8Array, { height, width }: Pixels, by: number): void { const far = stepsToValue(roles, FILL_HOLE, width, height, by + 1); for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_KNOWN && far[p]! <= by) roles[p] = FILL_HOLE; }
+function widen(roles: Uint8Array, { height, width }: Pixels, by: number): void {
+  const box = boxOfValue(roles, FILL_HOLE, width);
+  if (!box) return;
+  const far = stepsToValue(roles, FILL_HOLE, width, height, by + 1);
+  for (let y = Math.max(0, box[1] - by); y < Math.min(height, box[3] + by); y += 1) for (let p = y * width + Math.max(0, box[0] - by), end = y * width + Math.min(width, box[2] + by); p < end; p += 1) if (roles[p] === FILL_KNOWN && far[p]! <= by) roles[p] = FILL_HOLE;
+}
 /** Whether a shadow lies beside the upper part of the thing, too. */
 function hasMoreShade(small: Pixels, mark: Mark, stays: Mark): boolean {
   const { components, labels } = holesIn(mark, small.width, small.height);
