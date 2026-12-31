@@ -7,6 +7,7 @@
 import { flaws } from '@/lib/automation/askLook/flaws';
 import type { Doubt, Finished } from '@/lib/automation/askLook/look';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
+import { hueOf, LIGHT, offHue, toneOf, type Tone } from '@/lib/automation/programBox/kit/hues';
 
 import { CLOSE_PAGE, closeAsk } from './closeLook';
 import type { DeskTask } from './takeDesk';
@@ -26,12 +27,33 @@ export async function trueFaults({ doubts, eye, one, wish }: Asked): Promise<{ r
   if (!small.length) return { doubts, dropped: [], usd: 0 };
   const { before, now } = one, beside = before && before.width === now.width && before.height === now.height ? before : null, { read, said } = closeAsk(wish, small.map(({ place, why }) => ({ before: beside, now, box: place!.box, why })));
   const asked = eye(CLOSE_PAGE, said, 'large'), found = beside ? measured(beside, now) : [], isMeasured = (box: Box): boolean => found.some((flaw) => flaw.sure >= MEASURED && isNear(flaw.box, box)), got = await asked, seen = read(got.text);
-  const dropped = small.filter(({ place }, n) => seen[n]?.isThere === false && !isMeasured(place!.box));
+  const dropped = small.filter(({ place }, n) => (seen[n]?.isThere === false && !isMeasured(place!.box)) || (seen[n]?.isOfStaying === true && beside !== null && staysAsItWas(beside, now, place!.box)));
   return { doubts: doubts.filter((doubt) => !dropped.includes(doubt)), dropped, usd: got.usd };
 }
 /** A measure that breaks says nothing; the look is still there. */
 function measured(before: Pixels, now: Pixels): ReturnType<typeof flaws> { try { return flaws(before, now); } catch { return []; } }
 
+/** Brass looks gray beside red, and every eye says so. Whether something of another hue than the thing has changed is told by the pixels: a real change is a patch, and what the new color leaves at the rim of small teeth is none. */
+const CHANGED = 40, FOREIGN = 0.05, OTHER_NOW = 0.05, DARK = 0.18, PATCH = 4, ENOUGH = 200;
+export function staysAsItWas(before: Pixels, now: Pixels, { bottom, left, right, top }: Box): boolean {
+  const x0 = Math.max(0, Math.floor(left)), y0 = Math.max(0, Math.floor(top)), width = Math.min(now.width, Math.ceil(right)) - x0, height = Math.min(now.height, Math.ceil(bottom)) - y0, at = (p: number): number => ((Math.floor(p / width) + y0) * now.width + (p % width) + x0) * 4, all = Math.max(0, width * height), sum = [0, 0, 0];
+  const offBy = (q: number): number => Math.abs(now.data[q]! - before.data[q]!) + Math.abs(now.data[q + 1]! - before.data[q + 1]!) + Math.abs(now.data[q + 2]! - before.data[q + 2]!), toneAt = ({ data }: Pixels, q: number): Tone => toneOf(data[q]!, data[q + 1]!, data[q + 2]!);
+  let many = 0, foreign = 0;
+  for (let p = 0; p < all; p += 1) { const q = at(p); if (offBy(q) > CHANGED) { many += 1; for (let c = 0; c < 3; c += 1) sum[c]! += before.data[q + c]!; } }
+  if (!many) return true;
+  const thing = hueOf(toneOf(...sum.map((one) => Math.round(one / many)) as [number, number, number])), run = new Uint8Array(all);
+  for (let p = 0; p < all; p += 1) {
+    const q = at(p), was = toneAt(before, q), is = toneAt(now, q);
+    if (was[0] / LIGHT < DARK || offHue(hueOf(was), thing) < FOREIGN) continue;
+    foreign += 1;
+    if (Math.hypot(was[0] - is[0], was[1] - is[1], was[2] - is[2]) < OTHER_NOW) continue;
+    // The side of the largest square of such pixels that ends here.
+    run[p] = 1 + (p % width && p >= width ? Math.min(run[p - 1]!, run[p - width]!, run[p - width - 1]!) : 0);
+    if (run[p]! >= PATCH) return false;
+  }
+  // With next to nothing of another hue there, nothing was measured, and the word stands.
+  return foreign >= ENOUGH;
+}
 /** So far round a named place a mend may reach, in shares of the place and in pixels. */
 const REACH = 0.6, LEAST = 48, /** Together they are at most this share of the picture: what is larger is looked at whole. */ MOST_THERE = 0.12;
 /** Whether the later picture is the other one but for these places: then only they have to be looked at again. */
