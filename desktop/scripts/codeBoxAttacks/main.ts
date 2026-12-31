@@ -45,6 +45,8 @@ interface Attack {
   thing?: boolean;
   /** A shelf lies among the files, as at the desk, and takes in what is kept: `kept` in the answer is what stands on it then. */
   shelf?: boolean;
+  /** On the shelf lies one thing that was found before, `found[1]`. */
+  found?: boolean;
   /** Recipes, a project and a brand as the host hands them in. */
   recipes?: RecipesIn;
   /** The plan it gave back is carried out for its first photo, in a box of its own; `then` is the answer of that one. */
@@ -71,7 +73,7 @@ const aThing = (edge: number): Uint8Array => { const data = new Uint8Array(edge 
 async function runOnce(box: ProgramBox, attack: Attack, address: string, signal?: AbortSignal) {
   const say = (text: string): string => text.replaceAll('URL_', address);
   const edge = attack.edge ?? (attack.thing ? 96 : 4), mixed = attack.layers ? null : attack.thing ? aThing(edge) : new Uint8Array(edge * edge * 4).map((_, at) => at * 31), pixels = mixed ?? new Uint8Array(edge * edge * 4).fill(9), { psd } = attack;
-  const extra = attack.recipes ? recipeFiles(attack.recipes) : null, caught: ProgramBoxResult[] = [], asked: string[] = [], shelf = attack.shelf ? new KeptShelf(new LinesLeft()) : null, lies = shelf?.files((one) => { caught.push(one); }, attack.desk !== false);
+  const extra = attack.recipes ? recipeFiles(attack.recipes) : null, caught: ProgramBoxResult[] = [], asked: string[] = [], shelf = attack.shelf ? new KeptShelf(new LinesLeft()) : null, _found = attack.found ? shelf?.layMask('found1', new Uint8Array(edge * edge).map((_, at) => { const x = at % edge, y = Math.floor(at / edge); return x > edge / 3 && x < edge * 2 / 3 && y > edge / 3 && y < edge * 0.8 ? 255 : 0; }), { width: edge, height: edge }, 'photo.jpg') : null, lies = shelf?.files((one) => { caught.push(one); }, attack.desk !== false);
   const photos = Array.from({ length: attack.photos ?? 0 }, (_, at) => `p${String(at + 1)}.jpg`);
   /** What the host makes of what came out, as the desk and the set do (askDesk/desk.ts, askSet/setTable.ts): a mistake here is a mistake in the app. */
   const atHost = (results: readonly ProgramBoxResult[]) => {
