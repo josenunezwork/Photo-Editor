@@ -1,7 +1,7 @@
 /** What a script checks before a finished picture is handed over: size, shape, ground, count, an empty or untouched picture, and changes nobody asked for. */
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import type { Finished } from '@/lib/automation/askLook/look';
-import { finishedIn, tooSmall, type Compare } from '@/lib/automation/askRoad/finishedIn';
+import { finishedIn, oneOfMany, tooSmall, type Compare } from '@/lib/automation/askRoad/finishedIn';
 import { isEmptied } from '@/lib/automation/askRoad/emptied';
 import { saysItStays } from '@/lib/automation/askRoad/fewerThanAsked';
 import { isUntouched } from '@/lib/automation/askRoad/neverOut';
@@ -30,7 +30,9 @@ export interface Fault { readonly name: string; readonly why: string; /** For wh
 export async function faultsIn(outcome: ProgramBoxOutcome, { carried = [], compare, files, lists, memory, photo, program = '', things = [], wish }: HandOver): Promise<{ readonly faults: Fault[]; readonly finished: readonly Finished[]; readonly given: readonly Pixels[] }> {
   const pictures = outcome.results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), unlike = notAsNamed(namedIn(wish), outcome.results), faults: Fault[] = [], photos = files.filter(isPicture), known = new Map(await Promise.all(photos.slice(0, 12).map(async (name) => [name, await photo(name)] as const))), given = [...known.values()].filter((one) => one !== null);
   if (unlike) faults.push({ name: pictures[0]?.name ?? '', why: `${unlike[0]!.toUpperCase()}${unlike.slice(1)}.` });
-  const finished = await finishedIn(outcome, files, photo, lists, compare);
+  const stands = carried.flatMap((one) => (one.kind === 'picture' ? [{ name: one.name, now: { width: one.width, height: one.height, data: new Uint8ClampedArray(0) } }] : [])), alone = await finishedIn(outcome, files, photo, lists, compare);
+  // Those that stand from before go out with these, so whoever looks must not miss them either.
+  const finished = stands.length ? alone.map((one) => ({ ...one, besides: oneOfMany([...alone, ...stands], one.name, files.length) })) : alone;
   // One of several may be right as it was, where the owner is told so. All of them as they were is nothing done.
   const say = outcome.answer?.say ?? '', stays = new Set(photos.length > 1 ? photos.filter((name) => saysItStays(say, name, photos)) : []), all = [...outcome.results, ...carried].filter(({ kind }) => kind === 'picture'), from = sourcesOf(all, photos), isSame = new Set(finished.filter(({ now }) => isUntouched(now, given)).map(({ name }) => name)), isAnyMade = all.some(({ name }) => !isSame.has(name));
   for (const one of finished) {

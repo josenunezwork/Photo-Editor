@@ -31,3 +31,11 @@ it('takes a photo of several that was right as it was, where the owner is told s
   expect(await faultsOf('Mug and bowl stand on blue now.', mug, bowl)).toHaveLength(1);
   expect(await faultsOf('The mug, the bowl and the vase were left as they were.', as('sample-product-mug-new.jpg', old), as('sample-product-bowl-new.jpg', old), vase)).toHaveLength(3);
 });
+
+it('says of each picture that it is one of several, also where the others were handed in before; of the only one of three photos it says nothing', async () => {
+  const files = ['mug.jpg', 'bowl.jpg', 'vase.jpg'], old = picture(40, 30, () => table), as = (name: string): object => ({ kind: 'picture', name, width: 40, height: 30, bytes: new Uint8Array(picture(40, 30, () => blue).data) });
+  const told = async (results: object[], carried: object[] = []): Promise<boolean[]> => (await faultsIn({ answer: { did: 'done', say: '', value: null }, printed: '', results } as unknown as ProgramBoxOutcome, { wish: 'All on blue', files, photo: () => Promise.resolve(old), lists: '', memory: newMemory(), carried: carried as never })).finished.map(({ besides = '' }) => besides.includes(`one of ${(results.length + carried.length).toString()} finished pictures`));
+  expect(await told([as('mug-new.jpg'), as('bowl-new.jpg')])).toEqual([true, true]);
+  expect(await told([as('mug-new.jpg')], [as('bowl-new.jpg'), as('vase-new.jpg')])).toEqual([true]);
+  expect(await told([as('mug-new.jpg')])).toEqual([false]);
+});
