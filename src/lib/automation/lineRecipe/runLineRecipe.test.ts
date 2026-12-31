@@ -89,3 +89,10 @@ it('hands a recipe of front 4 its place in the unit of that front, also for a ph
   expect(begun.every(({ isRecipe }) => isRecipe === true)).toBe(true);
   expect(four!.box.map((one, n) => Math.abs(one - three!.box[n]! * (1000 / width)) <= 1000 / width)).toEqual([true, true, true, true]);
 });
+
+it('runs a recipe of front 4 on a photo smaller than that front sees one, with its place in the same unit', async () => {
+  const { hands, photo } = handsFor('a.jpg'), started: unknown[] = [], { height, width } = photo.pixels;
+  const inFront: RecipeHands = { ...hands, run: (program, _name, tools, start) => { started.push(start); return run(program, tools, ['a.jpg'], () => Promise.resolve({ width, height, data: new Uint8Array(photo.pixels.data) }), start.front === 4 ? 4 : 3, undefined, undefined, start.isRecipe); } };
+  const three = await runLineRecipe(recipe(KNOBBED, { ground: '#e6dccb' }), photo, hands), four = await runLineRecipe({ ...recipe(KNOBBED.replace('.ground(', '.background('), { ground: '#e6dccb' }), front: 4 }, photo, inFront);
+  expect([started.at(-1), four.why, four.state, corner(four.picture!), apart(four.picture!.data, three.picture!.data)]).toEqual([{ front: 4, isRecipe: true }, '', 'good', [0xe6, 0xdc, 0xcb], 0]);
+});

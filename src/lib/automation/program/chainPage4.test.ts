@@ -7,7 +7,7 @@ import { expect, it } from 'vitest';
 import { FOR_ALL_PAGE_4 } from '@/lib/automation/askDesk/forAll';
 import { deskPage } from '@/lib/automation/askDesk/page';
 import { recipeFiles } from '@/lib/automation/lineRecipe/recipeFiles';
-import { SCOPE_4, TAKES } from '@/lib/automation/programBox/kit/lineFront';
+import { MORE_4, SCOPE_4, TAKES, TAKES_4 } from '@/lib/automation/programBox/kit/lineFront';
 import { LEFT_SCOPE_4, SECOND, stepNamed, stepWord } from '@/lib/automation/programBox/kit/lineNames';
 import { made, names, ran, shelfOf, type Start } from '@/lib/automation/programBox/kit/lines.harness';
 import { fill } from '@/lib/automation/programBox/kit/pictures';
@@ -51,11 +51,11 @@ it('tells no step and no option that the kit has not, each by the first word of 
   expect(told.size).toBeGreaterThan(24);
   for (const [name, options] of told) {
     if (name === 'save' && options.has('format')) continue;
-    const step = stepNamed(name) as keyof typeof TAKES;
-    expect([name, step in TAKES, stepWord(4, step)]).toEqual([name, true, name]);
-    const { how = [], trial = [] } = TAKES[step];
+    const step = stepNamed(name) as keyof typeof TAKES, all: Readonly<Record<string, { readonly how?: readonly string[]; readonly trial?: readonly string[] }>> = { ...TAKES, ...TAKES_4 }, more = (MORE_4 as Readonly<Record<string, readonly string[]>>)[step] ?? [];
+    expect([name, step in all, stepWord(4, step)]).toEqual([name, true, name]);
+    const { how = [], trial = [] } = all[step]!;
     // `cx, cy, r` are a circle, not options.
-    expect([name, [...options].filter((one) => !['cx', 'cy', 'r'].includes(one) && ![...how, ...trial].includes(one))]).toEqual([name, []]);
+    expect([name, [...options].filter((one) => !['cx', 'cy', 'r'].includes(one) && ![...how, ...trial, ...more].includes(one))]).toEqual([name, []]);
   }
 });
 
@@ -115,11 +115,12 @@ it.each([
   "photo.print('green.png', [[70, 70], [130, 70], [130, 120], [70, 120]], {on: 'flat', size: 'small', at: [0.5, 0.5]})", "photo.only([60, 60, 140, 180]).replaceText('old', 'new')", 'found[1].scale(1.2)', 'found[1].move(20, 0)', 'photo.flip()',
   "found[1].match('green.png', {light: 0.5, color: 0.5, shadow: 0.5})", 'photo.light({white: [0, 0, 40, 40]})', 'photo.blur(0.4, {keep: found[1]})', "found[1].background('#ffffff', {on: 'wall'})", "photo.fit('banner')", 'photo.rotate(-3, {level: true})',
   'photo.laidFlat([[60, 60], [140, 60], [140, 180], [60, 180]], (front) => front.only([70, 70, 120, 120]).light(0.3))', "together([found[1], found[2]], {size: [600, 400], ground: '#ffffff', gap: 0.1, tall: 'alike', labels: ['A', 'B']})",
-  'const page = newFile({width: 200, height: 160}); page.add(await photo, {left: 0, top: 0}); open(page.draw())', "photo.find([100, 100]).recolor((x, y) => (x > 0.5 ? '#aa2222' : '#22aa22'))", 'photo.without(found[2]).light(0.3)',
+  'const page = newFile({width: 200, height: 160}); page.add(await photo, {left: 0, top: 0}); open(page.draw())', "photo.find([100, 100]).recolor((x, y) => (x > 0.5 ? '#aa2222' : '#22aa22'))", 'photo.without(found[2]).light(0.3)', "photo.text('Sale', {bold: true, keep: []})", "photo.place('green.png', {shadow: 0.5})", 'found[1].shadow({strength: 0.5, soft: 0.5})', "found[1].outline('#ffffff', 8)", "found[1].glow('#ffd27a', 30)",
+  'photo.contrast(0.3).saturation(-1).warmth(0.2).sharpen(0.5).shadows(0.4).highlights(-0.3).grain(0.3).vignette(0.4)', "found[1].background('#ffffff', {reflection: 0.35})",
   'found[1].grow(4).shrink(4).feather(6).rim().fillHoles().biggest().light(0.3)', "photo.find('the jar', (await photo.facts).box).light(0.3)",
 ])('does what a sentence tells: %s', async (line) => { expect((await made(line, [], start({ ask: block }))).filter(({ kind }) => kind === 'picture').length).toBeGreaterThan(0); });
 it('hands back what it tells, holds it for the next program, and says, asks and refuses', async () => {
-  const facts = "const facts = await photo.facts; say(['box', 'color', 'colors', 'brightness', 'filled', 'foot'].filter((one) => !(one in facts)).join() || 'all there')";
+  const facts = "const facts = await photo.facts; say(['box', 'color', 'colors', 'brightness', 'sharpness', 'tilt', 'filled', 'foot'].filter((one) => !(one in facts)).join() || 'all there')";
   expect((await ran(facts, [], start())).said()!.say).toBe('all there');
   const first = await ran("keep('jar', found[1]); keep('many', 3); keep('place', await found[1].mask); keep('alone', await found[1].cutout); say('kept')", [], start({ desk: false, files: shelfOf([]) }));
   expect((await ran("say(String(await kept('many')))", [], start({ desk: false, files: shelfOf(first.results) }))).said()!.say).toBe('3');

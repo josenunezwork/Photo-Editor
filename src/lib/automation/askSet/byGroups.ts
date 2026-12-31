@@ -100,7 +100,7 @@ export async function byGroups(kit: GroupKit): Promise<GroupsEnd | null> {
     });
   };
   const lineFor = async (group: Seen['groups'][number], { lines: _, owns, seen, trials }: Plan, n: number, before: Parameters<typeof askLine>[8] = null): Promise<string | null> => {
-    const one = askLine(words, seen, group, trials[n]!, smallOf, smallOf, new Map(Object.entries(owns)), page, before);
+    const one = askLine(words, seen, group, trials[n]!, smallOf, smallOf, new Map(Object.entries(owns)), page, before, kit.front);
     for (const more of ['', '\nOnly the program, in one ```js block, with `own` for all that is of one photo.']) { const text = await ask(WHO.writes, { ...one, words: one.words + more }), line = text === null ? null : lineIn(text, kit.front); if (line !== null || text === null) return line; }
     return null;
   };

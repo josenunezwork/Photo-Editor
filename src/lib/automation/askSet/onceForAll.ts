@@ -4,7 +4,7 @@
  * to the desk, one by one. What is known is kept at every photo, so that a run that was stopped goes on where it was.
  */
 import { NoAnswer, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
-import { FOR_ALL_PAGE, forAllTool, type ForAll } from '@/lib/automation/askDesk/forAll';
+import { FOR_ALL_PAGE, FOR_ALL_PAGE_4, forAllTool, type ForAll } from '@/lib/automation/askDesk/forAll';
 import { takeDesk, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
 import type { Lent } from '@/lib/automation/askRoad/foundFirst';
 import { hashOf, newMemory } from '@/lib/automation/askRoad/passes';
@@ -43,7 +43,7 @@ export const ONCE_LIMITS = { write: { usd: 1, ms: 20 * 60_000, steps: 40 }, agai
  */
 const MENDER = { model: 'small', stronger: 'large' } as const satisfies Pick<DeskTask, 'model' | 'stronger'>;
 
-type DeskWork = Pick<DeskTask, 'agree' | 'clear' | 'cutOut' | 'eyes' | 'imagine' | 'model' | 'page' | 'ports' | 'stronger' | 'talk'>;
+type DeskWork = Pick<DeskTask, 'agree' | 'clear' | 'cutOut' | 'eyes' | 'front' | 'imagine' | 'model' | 'page' | 'ports' | 'stronger' | 'talk'>;
 export interface OnceHands extends Pick<SetPorts, 'record'> {
   /** Tells the bytes of this photo apart from those of any other. */
   readonly print: (name: string) => Promise<string>;
@@ -142,13 +142,13 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
   const write = async (key: string, two: readonly string[], limits: DeskTask['limits'], sheet: { readonly pixels: Pixels; readonly shows: string }, from: { readonly set: ForAll; readonly words: string } | null = null): Promise<ForAll> => {
     const begun = await hands.program.get(key), memories = new Map(two.map((name) => [name, newMemory()]));
     if (begun?.isDone) return begun;
-    const given: ForAll | null = begun ?? from?.set ?? null, { beside, last } = forAllTool(two, async (program, name) => (await runAlone(aloneIn(), program, name, memories.get(name)!)).made, sheet, (one) => { hands.program.put(key, { ...one, isDone: false }).catch(() => undefined); }, given);
+    const given: ForAll | null = begun ?? from?.set ?? null, { beside, last } = forAllTool(two, async (program, name) => (await runAlone(aloneIn(work.front), program, name, memories.get(name)!)).made, sheet, (one) => { hands.program.put(key, { ...one, isDone: false }).catch(() => undefined); }, given, work.front);
     // The two are open all the while: every program reads them.
     const open = new Map<string, Promise<Pixels>>(), photo = (name: string): Promise<Pixels | null> => { if (!two.includes(name)) return Promise.resolve(null); const one = open.get(name) ?? hands.load(name); open.set(name, one); return one; };
     const handed = given && `${from?.words ?? ''}${begun ? 'This was begun before and broken off, and this program did both of your photos already.' : ''} Call \`forAll\` with \`mends: []\` first: that runs it as it is. Look, and only mend it.\n\`\`\`js\n${given.program}\n\`\`\`\nIts note: ${given.note}`;
     let one: ForAll | null = null;
     try {
-      const end = await takeDesk({ ...work, wish: words, files: two, lists: listed, photo, memory: newMemory(), signal, limits, page: `${work.page}${FOR_ALL_PAGE}`, run: (program, tools, desk, front?: Front) => hands.run(program, two, tools, desk, front), onTurn: hands.onTurn, beside, ...(handed ? { handed } : {}) });
+      const end = await takeDesk({ ...work, wish: words, files: two, lists: listed, photo, memory: newMemory(), signal, limits, page: `${work.page}${work.front === 4 ? FOR_ALL_PAGE_4 : FOR_ALL_PAGE}`, run: (program, tools, desk, front?: Front) => hands.run(program, two, tools, desk, front), onTurn: hands.onTurn, beside, ...(handed ? { handed } : {}) });
       one = last();
       if (!one) throw new SetError('no-program', end.outcome.answer?.say || 'It did not come to a program that does these photos. Nothing has changed. Say it in other words, then try again.');
     } catch (error) {
@@ -159,7 +159,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     await hands.program.put(key, { ...one, isDone: true });
     return one;
   };
-  const { make } = eachPhoto(aloneIn());
+  const { make } = eachPhoto(aloneIn(work.front));
 
   /** Who has seen a result: what it says against it, '' for nothing. */
   const verdicts = new Map<string, string>(), /** What code found right where a person chose that only the doubted ones are looked at. */ passed = new Set<string>();
@@ -177,7 +177,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
   const mend = async (name: string, why: string, last: ForAll, limits: DeskTask['limits'] = ONCE_LIMITS.mend): Promise<void> => {
     goesOn();
     tell({ kind: 'again', name, why });
-    const own = stands.get(name)?.set ?? last, key = await madeKey(prints.get(name)!, `${own.program}\n${why}`), before = await record.get(key);
+    const own = stands.get(name)?.set ?? last, key = await madeKey(prints.get(name)!, `${own.program}\n${why}${work.front === 4 ? '\nfront 4' : ''}`), before = await record.get(key);
     if (before?.made) { stands.set(name, { one: before, doubt: before.say, set: own }); verdicts.set(name, before.say); return; }
     if (isSpent) return;
     await orGone(async () => {
@@ -257,7 +257,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     await Promise.all([...again].map(([name, why]) => desks(() => mend(name, why, set))));
     return { program: set.program, three: two };
   };
-  const asOne = await hashOf(`once ${MADE_BY.toString()}`, words, listed, ...[...prints.values()].sort()), { program, three } = (hands.lines !== undefined && names.length >= FEWEST_IN_GROUPS && !await hands.program.get(asOne) ? await inGroups(hands.lines) : null) ?? await asOneSet(asOne);
+  const asOne = await hashOf(`once ${MADE_BY.toString()}${work.front === 4 ? ' front 4' : ''}`, words, listed, ...[...prints.values()].sort()), { program, three } = (hands.lines !== undefined && names.length >= FEWEST_IN_GROUPS && !await hands.program.get(asOne) ? await inGroups(hands.lines) : null) ?? await asOneSet(asOne);
   goesOn();
 
   const oddAtEnd = await oddNow(), rows = files.map((name): SetRow => {

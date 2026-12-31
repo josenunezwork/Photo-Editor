@@ -10,7 +10,9 @@ export const CHAIN_EXAMPLES_4: readonly Example[] = [
   ['The mug in dark green, its print stays, and the bowl beside it in rust', "found[1].recolor('#1f4d3a'); found[2].recolor('#a4502f')"],
   ['On pale sage, 4:5, with Handmade above it', "found[1].background('#dfe6d8', {size: '4:5'}).text('Handmade', {at: 'top'})"],
   ['Take the pen and the two stains away', 'photo.only([[[120, 402], [240, 380], [246, 392], [124, 416]], [300, 410, 316, 422], {cx: 410, cy: 395, r: 8}]).erase()'],
+  ['A bit flat and cold, make it pop', 'photo.contrast(0.25).saturation(0.2).warmth(0.15)'],
   ['Our badge on all of them, small, where it covers nothing', "photos.forEach((one) => one.place('badge.png', {fills: 0.12}))"],
+  ['Like a sticker, with a white rim', "found[1].outline('#ffffff', 10).background('transparent')"],
 ];
 /** Lines together with code of the program's own. */
 export const MIXED_EXAMPLES_4: readonly Example[] = [
@@ -61,27 +63,28 @@ const GUIDE = `A line says where, then what. The photo is open, the result is sa
 **What** (each changes what the line is for, and nothing else)
 - \`.recolor('#2f6b46', {keep})\` a new color; light, folds and shine stay, and so does what has another color (print, leather, metal). \`keep\`: what must stay though it has a like color. In place of the color a rule \`(x, y) => color\`.
 - \`.erase({keep})\` it goes, and the ground goes on there. \`await imagine(photo, 'a wooden table', {keep})\` paints what the words say; it costs money.
-- \`.text(lines, {as, at, color, keep})\` words on the picture, where there is room: \`as\` 'title', 'badge', 'price', 'tag', 'caption', 'strip'; \`at\` a corner word ('top right', 'bottom', 'middle'). \`keep\`: what they may not lie on, \`[]\` when there is nothing; not needed behind a thing.
-- \`.place(picture, {at, fills, opacity, keep})\` a picture laid on top, flat: a badge, a sticker, a second photo. \`fills\`: how much of the picture it takes, 0 to 1. Without \`at\` it lies where the least is going on.
+- \`.text(lines, {as, at, color, bold, keep})\` words on the picture, where there is room: \`as\` 'title', 'badge', 'price', 'tag', 'caption', 'strip'; \`at\` a corner word ('top right', 'bottom', 'middle'). \`keep\`: what they may not lie on, \`[]\` when there is nothing; not needed behind a thing.
+- \`.place(picture, {at, fills, opacity, shadow, keep})\` a picture laid on top, flat: a badge, a sticker, a second photo. \`fills\`: how much of the picture it takes, 0 to 1. Without \`at\` it lies where the least is going on.
 - \`.print('logo.png', corners, {on, size, at})\` a logo on a face of a thing, in its light and lean: \`on\` 'flat' with the 4 corners of the face, 'cloth' with 4 corners of free cloth, 'round' with 6 points on the body; \`size\` 'small', 'medium', 'large'.
 - \`.replaceText('old words', 'new words')\` one printed line, behind \`.only(box)\`.
 - \`.scale(1.2)\` larger on its spot, \`.move(40, 0)\` elsewhere; shadows go along. \`photo.flip()\` the whole photo mirrored.
 - \`.match('other.jpg', {light, color, shadow})\` in the light and tint of another photo.
+- \`.shadow({strength, soft})\` its own soft shadow, where it stands. \`.outline('#ffffff', 8)\` a rim around it. \`.glow('#ffd27a', 30)\` light around it.
 
 **Sliders** (one scale: -1 to 1, 0 changes nothing; on \`photo\` or behind a where)
-\`.light(0.4)\`. \`.light({white: place})\` takes a tint out by a place that is white in truth. \`.blur(0.4, {keep: found[1]})\` out of focus, 0 to 1.
+\`.light(0.4)\` \`.contrast(0.3)\` \`.saturation(-1)\` \`.warmth(0.2)\` \`.sharpen(0.5)\` \`.shadows(0.4)\` \`.highlights(-0.3)\`. \`.light({white: place})\` takes a tint out by a place that is white in truth. \`.blur(0.4, {keep: found[1]})\` out of focus, 0 to 1. \`.grain(0.3)\` \`.vignette(0.4)\` likewise from 0 to 1.
 
 **Frame** (each makes a new picture around what the line is for)
-- \`.background('#ffffff', {size, at, fills, on, shadow})\` a new ground; the thing stays where and as large as it was, with its shadow. \`size\` a new picture with the thing large in its middle; \`at\` where its foot stands, \`fills\` how much of the height it takes; \`on\` 'floor' or 'wall'; \`shadow: false\` for none. In place of the color 'transparent', a rule, or a picture.
+- \`.background('#ffffff', {size, at, fills, on, shadow, reflection})\` a new ground; the thing stays where and as large as it was, with its shadow. \`size\` a new picture with the thing large in its middle; \`at\` where its foot stands, \`fills\` how much of the height it takes; \`on\` 'floor' or 'wall'; \`shadow: false\` for none; \`reflection: 0.35\` its mirror image below it. In place of the color 'transparent', a rule, or a picture.
 - \`.fit('4:5', {keep, at, margin})\` the same photo in another format or size, or a list of them, a file for each.
 - \`.rotate(-3, {level: true})\` the whole photo; \`level\` finds the exact angle of its own lines.
 - \`.laidFlat(corners, (front) => front.only(place).erase())\` a slanted face laid flat, worked on there, and put back.
 
 **End.** \`.save('name.jpg')\` only when they name a file or want several. \`.say('…')\` one short sentence, in their language, after code of your own or when something could not be done as asked. Without a line: \`say(words)\`; \`ask(words)\` when only the person knows; \`refuse(words)\` when it is wrong or impossible.
 
-**Handed back to your code.** \`await line\` its picture \`{width, height, data}\`; \`await line.mask\` its place as a mask; \`await line.cutout\` the thing by itself, see-through around it; \`await line.facts\`: \`{box, color, colors, brightness, filled, foot}\`, measured, never guessed. \`keep('name', value)\` holds a line, a picture, a mask or a number for the next program; \`kept('name')\` goes on from it.
+**Handed back to your code.** \`await line\` its picture \`{width, height, data}\`; \`await line.mask\` its place as a mask; \`await line.cutout\` the thing by itself, see-through around it; \`await line.facts\`: \`{box, color, colors, brightness, sharpness, tilt, filled, foot}\`, measured, never guessed. \`keep('name', value)\` holds a line, a picture, a mask or a number for the next program; \`kept('name')\` goes on from it.
 
-**Putting together.** \`together(things, {size, ground, gap, tall: 'alike', labels})\` several things set down as one picture, by mechanics: equal feet, even gaps. Free hand: \`const page = newFile({width: 2000, height: 1600}); page.add(picture, {left, top}); open(page.draw())\`. A layered file: \`layers('menu.psd').set({Title: 'Tomato soup', Photo: 'soup.jpg', Plate: '#2f6b46', Badge: null}).sizes('4:5')\`.
+**Putting together.** \`together(things, {size, ground, gap, tall: 'alike', labels})\` several things set down as one picture, by mechanics: equal feet, even gaps. Free hand: \`const page = newFile({width: 2000, height: 1600}); page.add(picture, {left, top}); open(page.draw())\`. A layered file: \`layers('menu.psd').set({Title: 'Tomato soup', Photo: 'soup.jpg', Plate: '#2f6b46', Badge: null}).sizes('4:5')\`; many from a list: \`.each('list.csv')\`.
 
 **Your own code.** \`.change((r, g, b, a, x, y) => [r, g, b, a])\` a rule for each pixel. \`.own((picture, mask) => picture)\` any step of your own on the data; behind a where it shows only there. For that work \`px\` is a full library; in it a picture counts its own pixels (\`picture.width\`), a color is '#rrggbb', and every call gives a new picture or mask. Never write a loop over pixels where it has the function:
 ${FAMILIES_4.map(([family, ...calls]) => `- ${family}: ${calls.map((one) => `\`px.${one}\``).join(' ')}`).join('\n')}`;

@@ -47,6 +47,18 @@ function shop({ back = (count) => said(count), fails = () => false }: { back?: (
 const job = { words: 'put them on gray', files: names, lists: [] }, go = (hands: OnceHands, signal = new AbortController().signal, tell?: Parameters<typeof onceForAll>[3]) => onceForAll(job, hands, signal, tell);
 
 describe('a wish worked out once for many photos', () => {
+  it('runs every program of a set in the front its desk speaks, and what one front made is not taken for the other', async () => {
+    const { counts, hands, run } = shop(), ranIn = (): Set<unknown> => new Set(run.mock.calls.map((call) => (call as readonly unknown[])[4])), pages: string[] = [];
+    const at = (front?: 4): OnceHands => ({ ...hands, work: { ...hands.work, ...(front ? { front } : {}), talk: (ask, signal) => { pages.push(ask.page); return hands.work.talk(ask, signal); } } });
+    await go(at());
+    expect([ranIn(), pages.some((page) => page.includes('`savePicture(out'))]).toEqual([new Set([undefined]), true]);
+    const { writes } = counts();
+    run.mockClear();
+    pages.length = 0;
+    expect((await go(at(4))).rows.map(({ state }) => state)).toEqual(names.map(() => 'good'));
+    expect([ranIn(), counts().writes > writes, pages.some((page) => page.includes('`savePicture(out'))]).toEqual([new Set([4]), true, false]);
+  });
+
   it('loses no photo, and after a stop makes and writes nothing twice', async () => {
     const { counts, hands, run } = shop(), stop = new AbortController();
     await expect(go(hands, stop.signal, (event) => { if (event.kind === 'made' && event.done === 5) stop.abort(); })).rejects.toThrow();
