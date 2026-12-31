@@ -10,7 +10,7 @@ import { cut, sized, whole, within } from '@/lib/automation/askChain/picture';
 import { EDGE, outlined, roomy, view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types';
 import { keyWords } from '@/lib/automation/askChain/words';
-import { cutByMask, cutOut as cutFree, type Cut, type CutThing } from '@/lib/automation/cutTool/cutOut';
+import { CLEAN, cutByMask, cutOut as cutFree, type Cut, type CutThing } from '@/lib/automation/cutTool/cutOut';
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
 import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
 import { grown } from '@/lib/automation/cutTool/grown';
@@ -141,6 +141,9 @@ const isSame = (one: Thing, other: Thing): boolean => one.box.left === other.box
 /** One way a finder drew the thing, and what the look says of it. */
 interface Way { readonly one: CutThing & { readonly use: 'yes' | 'look' | 'no' }; /** Filled inside, as a thing is that nobody can see through. */ readonly full: Pixels; readonly pixels: Pixels; readonly fit: Fit | null }
 const RANK = { good: 0, small: 1, bad: 2 };
+/** Along so much of its outline, in one stretch, the photo's own edge lies outside of the cut: a piece is left behind there, whatever a look says. Of 40 cuts that an eye judged no good one had more than 0.037, and a lid without its end had 0.12. */
+const BITTEN = 0.05;
+const measured = (fit: Fit | null, { report: { rim } }: CutThing): Fit | null => (fit && fit.use !== 'bad' && rim.bitten >= BITTEN ? { ...fit, use: 'bad', is: 'part', why: `It was measured: along ${Math.round(rim.bitten * 100).toString()} % of its outline the photo shows the edge of the thing farther out, so a piece of it is left behind there.` } : fit);
 /** Close to a pale thing the finder takes its paper for the ground and leaves the print: then what it drew is loose pieces, and none of them is most of it. */
 const inPieces = ({ pixels: { data, height, width } }: Laid): boolean => { const { components } = labelComponents(Uint8Array.from({ length: width * height }, (_, p) => Number(data[p * 4 + 3]! >= 128)), width, height); return Math.max(0, ...components.map(({ pixels }) => pixels)) < components.reduce((sum, { pixels }) => sum + pixels, 0) * WHOLE; };
 const WHOLE = 0.9;
@@ -193,7 +196,7 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
     if (!ways.length) { if (one.ok) refuse(wayOf(one), null, one.say.join(' ')); else why.push(one.say); }
     return ways.length === 2 && isAlike(ways[0]!.one, ways[1]!.one) ? ways.slice(0, 1) : ways;
   };
-  const look = async (way: Way, pixels: Pixels): Promise<Way> => { const { read, usd: cost } = await fitOf(photo, asked, { left: way.one.left, top: way.one.top, pixels }, words, wish, ports, signal); usd += cost; return { ...way, pixels, fit: read }; };
+  const look = async (way: Way, pixels: Pixels): Promise<Way> => { const { read, usd: cost } = await fitOf(photo, asked, { left: way.one.left, top: way.one.top, pixels }, words, wish, ports, signal); usd += cost; return { ...way, pixels, fit: measured(read, way.one) }; };
   const asSolid = (way: Way): Way => (way.fit?.isClear || way.pixels === way.full ? way : { ...way, pixels: way.full });
   /** Each is asked about once, side by side, and the better one is taken: null when none will do. */
   const chosen = async (ways: readonly Way[]): Promise<Way | null> => {
@@ -261,5 +264,6 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
     return got.ok && isSame(got.made, made) ? { ...got, made: { ...got.made, pixels: made.pixels } } : got;
   })();
   sure.catch(() => undefined);
-  return { ok: true, usd: 0, made, said: saidOf(words, made), sure };
+  const isClean = used.one.report.doubt <= CLEAN && used.one.report.by !== 'colors' && !sureCut({ photo, one: used.one });
+  return { ok: true, usd: 0, made, said: saidOf(words, made), sure, ...(isClean ? { isClean: true as const } : {}) };
 };

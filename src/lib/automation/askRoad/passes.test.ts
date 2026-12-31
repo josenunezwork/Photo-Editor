@@ -305,7 +305,7 @@ const LONE = `const photo = await readPicture('a.jpg'), jar = ${CUT}; const done
 
 it('shows what a program made while its cuts are still being looked at, and runs it no second time when they hold', async () => {
   let say = (): void => {}; const order: string[] = [], gate = new Promise<void>((done) => { say = done; }), runs = vi.fn(run);
-  const mine = job({ run: runs, cutOut: vi.fn(early(async (made) => { await gate; order.push('looked'); return { ok: true, usd: 0.001, made, said: 'seen', doubt: 'Please look close: a nick.' }; })), onEarly: () => { order.push('shown'); setTimeout(say, 5); } });
+  const mine = job({ run: runs, cutOut: vi.fn(early(async (made) => { await gate; order.push('looked'); return { ok: true, usd: 0.001, made, said: 'seen', doubt: 'Please look close: a nick.' }; })), onEarly: () => { order.push('shown'); setTimeout(say, 5); return undefined; } });
   await runInPasses(LONE, mine);
   expect([order, runs.mock.calls.length, [...mine.memory.steps.values()].map(({ doubt, sure, usd }) => [doubt, sure, usd])]).toEqual([['shown', 'looked'], 2, [['Please look close: a nick.', undefined, 0.001]]]);
 });
@@ -317,6 +317,15 @@ it('makes the result again where the look took another way, and stops it where t
   const mine = job({ onEarly, cutOut: vi.fn(early(() => Promise.resolve({ ok: false, isRefused: true, usd: 0.001, say: 'cutOut could not get it whole' }))) });
   await expect(runInPasses(LONE, mine)).rejects.toMatchObject({ detail: expect.stringContaining('could not get it whole') as string });
   expect([...mine.memory.steps.values()].map(({ made, state }) => [state, made])).toEqual([['refused', null]]);
+});
+
+it('says of what is shown early whether every cut in it is measured as good, and calls it off only when a look changes one', async () => {
+  const told = async (isClean: boolean, isHeld: boolean): Promise<readonly unknown[]> => {
+    const drop = vi.fn(), onEarly = vi.fn((_outcome: ProgramBoxOutcome, _isClean: boolean) => drop), cut = early((made) => Promise.resolve({ ok: true, usd: 0, said: 'seen', made: isHeld ? made : { ...made, pixels: { ...made.pixels, data: made.pixels.data.slice() } } }));
+    await runInPasses(LONE, job({ onEarly, cutOut: vi.fn<CutOut>(async (...all) => { const did = await cut(...all); return did.ok && isClean ? { ...did, isClean: true } : did; }) }));
+    return [onEarly.mock.calls.map(([, clean]) => clean), drop.mock.calls.length];
+  };
+  expect([await told(true, true), await told(false, true), await told(true, false)]).toEqual([[[true], 0], [[false], 0], [[true], 1]]);
 });
 
 it('pays for nothing that hangs on a cut nobody has looked at, and buys an outline only after the look said no', async () => {

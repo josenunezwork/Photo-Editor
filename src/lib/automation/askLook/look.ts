@@ -57,6 +57,8 @@ export interface Finished {
   readonly given: Pixels | null;
   /** What our program read of the file, which a picture does not show or shows wrongly. */
   readonly known: string;
+  /** What else was made for the same wish, in words (askRoad/finishedIn.ts). */
+  readonly besides?: string;
   /** It is a given photo that was turned or mirrored (turned.ts), in words. */
   readonly turned?: string;
   /** It is cropped from the only photo, and `before` is that part as it was given. */
@@ -68,7 +70,7 @@ export interface Finished {
 }
 /** What is wrong at an edge, by the tool that can mend it. */
 export type FaultKind = 'rim' | 'torn' | 'rest' | 'color' | 'shadow';
-export interface Doubt { readonly place: Place | null; /** Only of a fault at an edge, that a tool may mend there (mended.ts). */ readonly kind?: FaultKind; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true; /** For whoever writes the program, and not for the person: how it is mended. */ readonly hint?: string }
+export interface Doubt { readonly place: Place | null; /** Only of a fault at an edge, that a tool may mend there (mended.ts). */ readonly kind?: FaultKind; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true; /** Of cut-outs on a plain ground: the person can live with it, so it is told, and begins nothing anew (cutsOnly.ts). */ readonly isSlight?: true; /** For whoever writes the program, and not for the person: how it is mended. */ readonly hint?: string }
 export interface Looked { readonly name: string; /** Null when nobody looked: the one asked gave no clear answer. */ readonly doubts: readonly Doubt[] | null; readonly close: Close }
 type Question = Omit<ModelAsk, 'model'>;
 

@@ -60,10 +60,10 @@ export interface PrintHow<L> { readonly on: 'flat' | 'cloth' | 'round'; readonly
  */
 export interface Line<L> extends PromiseLike<Given<L>> {
   // Where
-  /** A box: cut out by the model, whole. An outline: taken as it is, its rim laid on the edge near by. A list: one thing in several pieces. */
-  find(what: string, place: Place | readonly Place[]): L;
+  /** A box: cut out by the model, whole. An outline: taken as it is, its rim laid on the edge near by. A find, a mask or a line: looked for in the box around that. A list: one thing in several pieces. */
+  find(what: string, place: Where<L> | readonly Where<L>[]): L;
   find(what: Named<L>): L;
-  part(color: string, place?: Place): L;
+  part(color: string, place?: Where<L> | readonly Where<L>[]): L;
   /** Narrows what is there: after a thing it stays inside of it. */
   only(place: Where<L> | readonly Where<L>[] | Share, how?: { /** Over so much it fades out. */ readonly soft?: number }): L;
   join(other: Where<L> | readonly Where<L>[]): L;
@@ -75,12 +75,12 @@ export interface Line<L> extends PromiseLike<Given<L>> {
   // What
   /** What has another color, print, leather, metal, stays by itself; with `all` it takes the new one, too: an opal, a melange, a pattern. */
   color(color: string | ColorRule, how?: { readonly keep?: Keep<L>; readonly all?: boolean }): L;
-  light(by: number | { /** What is white in truth. */ readonly white: Place }): L;
+  light(by: number | { /** What is white in truth. */ readonly white: Where<L> }): L;
   ground(what: string | ColorRule | Picture | L, how?: GroundHow): L;
   away(where?: Where<L> | readonly Where<L>[] | { readonly keep?: Keep<L> }, how?: { readonly keep?: Keep<L> }): L;
   write(lines: string | readonly string[], how?: WriteHow<L>): L;
   print(logo: string | Picture | L, corners: Outline, how: PrintHow<L>): L;
-  reword(place: Place, old: string, now: string): L;
+  reword(place: Where<L>, old: string, now: string): L;
   /** The whole photo, clockwise; refused right behind a thing. No empty corner is left, and a quarter turn loses nothing. */
   turn(degrees: number, how?: { readonly level?: boolean }): L;
   /** The same photo in another format or size: even ground goes on, else it is cropped, words are not cut. A list gives a file for each and comes last. */
@@ -89,7 +89,8 @@ export interface Line<L> extends PromiseLike<Given<L>> {
   // Own code
   /** `x` and `y` go from 0 to 1 over what the line is for, as in `color`. */
   change(rule: (r: number, g: number, b: number, a: number, x: number, y: number) => readonly number[]): L;
-  own(work: (picture: Picture, mask: Mask) => Picture | Promise<Picture>): L;
+  /** Behind `only` what comes back is laid over the picture there and nowhere else, so a picture of the same size put in so shows only there. */
+  own(work: (picture: Picture, mask: Mask) => Picture | L | Promise<Picture>): L;
   // The end
   /** The picture as it is at this point, under each of these names; a line may save several times. */
   save(...names: readonly string[]): L;
@@ -108,6 +109,7 @@ export interface Names<L> {
   /** One by its name, or a picture that the program's own code made. */ readonly open: (one: string | Picture) => L;
   readonly find: Line<L>['find'];
   /** What stands in the one photo, by its number from 1 on, and a list for code: `for (const one of found)`, `found.map(…)`. Missing where nothing was found. */ readonly found?: readonly L[];
+  /** What it reads goes on like `photo`, too. */ readonly readPicture: (name: string) => Promise<Given<L>>;
   /** Between two colors, 0 to 1, for a rule. */ readonly mix: (one: string | readonly number[], other: string | readonly number[], share: number) => number[];
   /** One layered file, in lines of its own. */ readonly layers: (file: string) => Layers;
 }

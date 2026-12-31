@@ -11,6 +11,7 @@ import { alongEdge } from './rimPath';
 import { Mask, maskOf } from './maskOf';
 import { outlinesOf } from './maskLines';
 import { HALF } from './maskPixels';
+import { partOf } from './ownPlaces';
 import { recolor } from './recolor';
 import type { RecolorOptions } from './keptParts';
 import type { CutThing } from './photoTools';
@@ -82,6 +83,9 @@ export class Found {
   rim(px = RIM): Found { return this.changed(({ photo, mask }) => new Mask(photo, alongEdge(photo, mask.data, photo, px, { left: 0, top: 0, right: photo.width, bottom: photo.height }, 1))); }
   join(other: unknown): Found { return this.changed(async ({ mask }) => mask.join(await this.masked(other))); }
   without(other: unknown): Found { return this.changed(async ({ mask }) => mask.without(await this.masked(other))); }
+  /** Only what of it lies there, and what of it has that color, as in the lines (lineFront.ts). */
+  only(place: unknown): Found { return this.changed(async ({ mask }) => mask.only(await this.masked(place))); }
+  part(color: string, place?: unknown): Found { return this.changed(async ({ photo, mask }) => maskOf(photo, partOf(photo, (place === undefined ? mask : maskOf(photo, await this.masked(place))).cut('the thing'), color))); }
   grow(px: number): Found { return this.changed(({ mask }) => mask.grow(px)); }
   shrink(px: number): Found { return this.changed(({ mask }) => mask.shrink(px)); }
   private async masked(one: unknown): Promise<unknown> { const it = typeof one === 'number' ? this.all(one) : one; return it instanceof Found ? it.mask : it; }
