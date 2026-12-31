@@ -141,7 +141,7 @@ describe('the desk', () => {
     let level = 150;
     const again = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], spoil = (faults: string[]) => {
       const { heard, task: one } = task([...again, ...again, call('finish', { ...done, say: 'It stays so.' })], (_text, desk) => { for (const result of picture('result', 1, flat(level -= 20, 40))) desk.onResult(result); });
-      return { heard, end: takeDesk({ ...one, freshEye: (page) => Promise.resolve({ text: page === LATER_PAGE ? '{"A":"dull","B":"dull","better":"A"}' : faults.shift() ?? '{"faults":[]}', usd: 0 }) }) };
+      return { heard, end: takeDesk({ ...one, freshEye: (page) => Promise.resolve({ text: page === LATER_PAGE ? '{"A":"dull","B":"dull","better":"same"}' : faults.shift() ?? '{"faults":[]}', usd: 0 }) }) };
     };
     const small = spoil(['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}']), end = await small.end;
     expect(wordsOf(small.heard[4]!.at(-1))).toContain('would keep that one');
@@ -158,7 +158,7 @@ describe('the desk', () => {
       if (text === 'back') { looksBefore = looks; for (const name of ['handed1', 'result']) read.push((desk.read(`~kept/${name}.png`) as { readonly data: Uint8Array }).data[60]!); return; }
       for (const result of picture('result', 1, flat(level -= 20, 40))) desk.onResult(result);
     });
-    const end = await takeDesk({ ...one, freshEye: (page) => { looks += 1; return Promise.resolve({ text: page === LATER_PAGE ? '{"A":"dull","B":"dull","better":"A"}' : looks < 3 ? '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}' : '{"faults":[]}', usd: 0 }); } }), told = wordsOf(heard[4]!.at(-1));
+    const end = await takeDesk({ ...one, freshEye: (page) => { looks += 1; return Promise.resolve({ text: page === LATER_PAGE ? '{"A":"dull","B":"dull","better":"same"}' : looks < 3 ? '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}' : '{"faults":[]}', usd: 0 }); } }), told = wordsOf(heard[4]!.at(-1));
     expect(told).toMatch(/It lies here again as `handed1`[^]*A rim[^]*await kept\('handed1'\)/u);
     expect(told).not.toContain('starting from this state');
     expect(told).not.toContain('that ends the work');
@@ -176,7 +176,7 @@ describe('the desk', () => {
   const looksOf = (...says: string[]): NonNullable<DeskTask['freshEye']> => () => Promise.resolve({ text: says.shift() ?? '{"faults":[]}', usd: 0 }), aRim = '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}';
   it('holds a mend against what stands also for the last of three photos and under another ending, and sends one that is worse back', async () => {
     const names = ['a.jpg', 'b.jpg', 'c.jpg'], all = { pictures: names.map((as) => ({ kept: as.slice(0, 1), as })), say: 'All.' }, later: string[] = [];
-    const watching: DeskTask['freshEye'] = (page, said) => { if (page === LATER_PAGE) { later.push(said.map((one) => (one.is === 'words' ? one.text : '')).join(' ')); return Promise.resolve({ text: '{"A":"dull","B":"dull","better":"A"}', usd: 0 }); } return Promise.resolve({ text: faults.shift() ?? '{"faults":[]}', usd: 0 }); };
+    const watching: DeskTask['freshEye'] = (page, said) => { if (page === LATER_PAGE) { later.push(said.map((one) => (one.is === 'words' ? one.text : '')).join(' ')); return Promise.resolve({ text: '{"A":"dull","B":"dull","better":"same"}', usd: 0 }); } return Promise.resolve({ text: faults.shift() ?? '{"faults":[]}', usd: 0 }); };
     let faults = ['{"faults":[]}', '{"faults":[]}', '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}'];
     const show = ({ pictures }: typeof all): Block[] => call('run', { program: 'x', look: pictures.map(({ kept: of }) => ({ of })) }), { heard, task: one } = task([show(all), call('finish', all), call('run', { program: 'y', look: [{ of: 'c' }] }), call('finish', all), call('finish', { ...all, say: 'It stays so.' })], (text, desk) => { for (const name of text === 'x' ? ['a', 'b', 'c'] : ['c']) for (const result of picture(name, 1, flat(text === 'x' ? 130 : 110, 40))) desk.onResult(result); });
     const eyes = { ...one.eyes!, compare: ([made]: readonly unknown[][]) => Promise.resolve(made!.map(() => ({ before: 0, given: null, known: '' }))) } as unknown as DeskTask['eyes'];
