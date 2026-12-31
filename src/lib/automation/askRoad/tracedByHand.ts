@@ -26,7 +26,7 @@ export function tracedByHand(wish: string, program: string, used: readonly Step[
   // Its own words beside the program are no part of it.
   const code = program.replaceAll(/^\s*\/\/.*$/gmu, ''), done = used.filter(({ state }) => state === 'done'), wasCut = new Set(done.map(({ words }) => words)), said = [wish, ...done.flatMap(({ tool, words }) => (tool === 'imagine' ? [words] : []))];
   // An outline that goes into `clear` is of something that is taken away. `clear` takes nothing that `traced` made, so what that drew stays.
-  const isClearing = /\bclear\s*\(/u.test(code), stays = [...code.matchAll(/\btraced\s*\([^,()]+,\s*(['"`])(.+?)\1/gu)].map(([, , words]) => nounOf(words!));
+  const isClearing = /\b(?:clear|away)\s*\(/u.test(code), stays = [...code.matchAll(/\btraced\s*\([^,()]+,\s*(['"`])(.+?)\1/gu)].map(([, , words]) => nounOf(words!));
   const refused = [...steps.values()].filter(({ state, tool, words }) => tool === 'cutOut' && state === 'refused' && !wasCut.has(words) && !isGone(words, said) && (!isClearing || stays.includes(nounOf(words)))).at(-1);
   if (!refused) return null;
   const no = `No cut-out tool could get ${refused.words}`, look = 'Look at the edge all the way around.';

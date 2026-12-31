@@ -51,7 +51,7 @@ const NOT_GOOD = (why: string): string => `It did not come out well enough, so i
 const MOST_DOUBTS = 2;
 
 /** A new ground, or a new picture that the thing is laid into: there every fault of its outline is seen. A color or a light in the photo itself hides more. */
-const LAID = /\b(?:newGround|newFile|arrange|stand)\s*\(/u;
+const LAID = /\b(?:newGround|ground|newFile|arrange|stand)\s*\(/u;
 /** The photos that a tool was asked about. */
 const photosIn = ({ steps }: Memory): readonly string[] => [...new Set([...steps.values()].flatMap(({ from, of }) => (from.includes(of) && isPicture(of) ? [of] : [])))];
 /** Whether a step worked on this photo, or on a picture that was made of it: that one is told in words (“a picture made of cup.jpg”), which end like a name. */

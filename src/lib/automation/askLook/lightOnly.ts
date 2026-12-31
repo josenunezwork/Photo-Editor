@@ -19,14 +19,15 @@ What the photo had before is no fault. "ok" is false only when the person would 
 Answer with one JSON object and nothing else, each "see" in at most ten words for the person:
 {"asked": {"see": "…", "ok": true or false}, "lost": {"see": "…", "ok": true or false}, "real": {"see": "…", "ok": true or false}}`;
 
-/** Commands of the program box that change every pixel by one rule, and those that change none. */
-const LIGHT: ReadonlySet<string> = new Set(['fixLight', 'withLook']);
-const CHANGES_NOTHING: ReadonlySet<string> = new Set(['readPicture', 'openFile', 'draw', 'seen', 'measure', 'learnLook', 'savePicture', 'answer', 'log', 'if', 'for', 'while', 'return', 'Number', 'String', 'parseInt', 'parseFloat', 'max', 'min', 'abs', 'round', 'toFixed', 'slice', 'map', 'join', 'includes']);
+/** Commands of the program box that change every pixel by one rule, and those that change none; `light`, `open`, `save` and `say` are steps of a line. */
+const LIGHT: ReadonlySet<string> = new Set(['fixLight', 'withLook', 'light']);
+const CHANGES_NOTHING: ReadonlySet<string> = new Set(['open', 'save', 'say', 'forEach', 'readPicture', 'openFile', 'draw', 'seen', 'measure', 'learnLook', 'savePicture', 'answer', 'log', 'if', 'for', 'while', 'return', 'Number', 'String', 'parseInt', 'parseFloat', 'max', 'min', 'abs', 'round', 'toFixed', 'slice', 'map', 'join', 'includes']);
 
 /** Whether all that this program does to a picture is light and color, the same rule for every pixel. In doubt it is not. */
 export function isLightOnly(program: string): boolean {
   const plain = program.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\$]|\\.|\$(?!\{))*`/gu, '\'\'').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/gu, ''), called = [...plain.matchAll(/([A-Za-z_$][\w$]*)\s*\(/gu)].map(([, name]) => name!);
-  return !/\.data\b|=>\s*\[|`/u.test(plain) && called.some((name) => LIGHT.has(name)) && called.every((name) => LIGHT.has(name) || CHANGES_NOTHING.has(name));
+  // A line that begins with a thing, `found[1].light(0.3)`, is about that alone.
+  return !/\.data\b|=>\s*\[|`|\bfound\b/u.test(plain) && called.some((name) => LIGHT.has(name)) && called.every((name) => LIGHT.has(name) || CHANGES_NOTHING.has(name));
 }
 
 const EDGE = 768, SAMPLES = 40_000;
