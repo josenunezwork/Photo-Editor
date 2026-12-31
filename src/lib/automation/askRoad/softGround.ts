@@ -52,6 +52,13 @@ export function isSoft(photo: Pixels, copy: Pixels, mark: Mark, across: number):
   return worst <= WORST;
 }
 
+/** Around all that is not 0: left, top, right, bottom. */
+function boxOfChanged(changed: Uint8Array, wide: number): readonly [number, number, number, number] {
+  let l = wide, t = Infinity, r = 0, b = 0;
+  for (let q = 0; q < changed.length; q += 1) if (changed[q]) { const x = q % wide, y = (q - x) / wide; if (x < l) l = x; if (x >= r) r = x + 1; if (y < t) t = y; b = y + 1; }
+  return [l, t, r, b];
+}
+
 /** `photo` with what `made` changed on `copy`; `filled`: what was filled there, `across` pixels to a row. */
 export function broughtBack(photo: Pixels, copy: Pixels, made: Pixels, filled: Mark, across: number): Pixels {
   const { height, width } = photo, wide = copy.width, high = copy.height, down = filled.length / across, out = photo.data.slice(), changed = new Uint8Array(wide * high), columns = Int32Array.from({ length: wide }, (_, x) => Math.min(across - 1, Math.floor((x + 0.5) * across / wide)));
@@ -62,10 +69,13 @@ export function broughtBack(photo: Pixels, copy: Pixels, made: Pixels, filled: M
   const starts = new Int32Array(wide + 1).fill(width);
   for (let x = width - 1; x >= 0; x -= 1) starts[us.first[x]!] = x;
   for (let i = wide - 1; i >= 0; i -= 1) if (starts[i]! > starts[i + 1]!) starts[i] = starts[i + 1]!;
-  const more = Int16Array.from(is, (value, n) => value - was[n]!);
+  // The rest of a large photo is many times as much: it is not walked through.
+  const [l, t, r, b1] = boxOfChanged(changed, wide), begin = Math.max(0, l - 1), stop = Math.min(wide - 1, r), more = new Int16Array(wide * high * 4);
+  for (let y = t; y < b1; y += 1) for (let n = (y * wide + l) * 4, end = (y * wide + r) * 4; n < end; n += 1) more[n] = is[n]! - was[n]!;
   for (let y = 0; y < height; y += 1) {
+    if (vs.first[y]! < t - 1 || vs.first[y]! >= b1) continue;
     const over = vs.first[y]! * wide, under = over + wide, b = vs.share[y]!, line = y * width;
-    for (let i = 0; i < wide - 1; i += 1) {
+    for (let i = begin; i < stop; i += 1) {
       const q0 = over + i, r0 = under + i, c0 = changed[q0]!, c1 = changed[q0 + 1]!, d0 = changed[r0]!, d1 = changed[r0 + 1]!, any = c0 | c1 | d0 | d1;
       if (!any) continue;
       for (let x = starts[i]!, end = starts[i + 1]!; x < end; x += 1) {

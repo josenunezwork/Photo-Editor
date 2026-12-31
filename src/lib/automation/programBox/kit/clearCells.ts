@@ -43,7 +43,7 @@ export function wider(marked: Uint8Array, width: number, height: number, by: num
 }
 
 /** One smooth light through all that is ground, as far as `isBeside` says where to look; what lies far off it is left out, and it is laid again. */
-export function lightOf({ data, height, width }: Small, isBeside: (x: number, y: number) => boolean): { at: (x: number, y: number, c: number) => number; usual: number } {
+export function lightOf({ data, height, width }: Small, isBeside: (x: number, y: number) => boolean): { at: (x: number, y: number, c: number) => number; /** The same for every cell and color, in one go. */ all: () => Float32Array; usual: number } {
   const places: number[] = [], step = Math.max(1, Math.round(Math.sqrt(width * height / 8000)));
   for (let y = step >> 1; y < height; y += step) for (let x = step >> 1; x < width; x += step) if (isBeside(x, y)) places.push(y * width + x);
   if (places.length < 40) throw new Error(`clear: the box leaves too little of the photo to see the ground by. ${NO_WAY}`);
@@ -60,7 +60,12 @@ export function lightOf({ data, height, width }: Small, isBeside: (x: number, y:
     usual = offs.filter((one) => one <= reach).sort((a, b) => a - b)[kept.length >> 1]!;
     reach = Math.max(OFF, Math.min(reach * 0.7, usual * 4));
   }
-  return { at, usual };
+  const all = (): Float32Array => {
+    const out = new Float32Array(width * height * 3);
+    for (let y = 0, n = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const terms = termsAt(x / width, y / height); for (let c = 0; c < 3; c += 1, n += 1) { const fit = fits[c]!; let sum = 0; for (let i = 0; i < 6; i += 1) sum += terms[i]! * fit[i]!; out[n] = sum; } }
+    return out;
+  };
+  return { all, at, usual };
 }
 
 /** In which cell of the place a pixel of the photo lies; -1 outside. */

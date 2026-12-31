@@ -1,3 +1,4 @@
+import type { GroundAnswer } from '@/lib/fill/groundStep';
 import { fillsLarge, largeMargin } from '@/lib/segmentation/largeFillChoice';
 
 /** `healing` is `texture` for all that a healing ring went over: a cable that crosses it with nothing on it has to go, too. */
@@ -44,6 +45,8 @@ export interface SelectionFillIdea {
 }
 
 export type SelectionFillWorkerResponse =
+  /** Only to a `GroundAsk`. */
+  | GroundAnswer
   | { readonly kind: 'progress'; readonly fraction: number }
   /** The surround alone cannot say what stood behind the hole: `VIEW_SIZE` square, RGBA, clear where the hole is. */
   | { readonly kind: 'view'; readonly view: Uint8Array<ArrayBuffer>; readonly isLarge?: true }
