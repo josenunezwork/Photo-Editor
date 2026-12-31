@@ -12,6 +12,7 @@ import { forgetKeptNames, isStandInAnswer, KeptShelf, type KeptPicture } from '@
 import { isPicture } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type Front, type ProgramBoxAnswer, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxPlace, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+import { fromSeen, toldPlace, toSeen, unitOf, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { isRecord } from '@/lib/guards';
 
@@ -19,7 +20,8 @@ import { ALL_FACTS, isFrom, outsideFacts, placeFacts, rimFacts, signFacts, Told,
 import { findThings, sheetOf, toldThings, type FoundThing } from './found';
 import { piecesOf } from './freshEye';
 import { LinesLeft } from './linesLeft';
-import { BESIDE_EDGE, difference, LINE_TIMES, placeOf, RESULT_TIMES, ruled, timesOf, VIEW_EDGE } from './ruled';
+import { countedAt } from './placeTold';
+import { BESIDE_EDGE, difference, LINE_TIMES, placeOf, RESULT_TIMES, ruled, shownTimes, timesOf, VIEW_EDGE } from './ruled';
 import { saidAtDesk } from './page';
 
 /** All that stood on a desk when a wish was done, for the next words about the same photo. */
@@ -57,8 +59,6 @@ const DIED: Readonly<Partial<Record<ProgramBoxError['code'], string>>> = {
   crashed: 'It ended without a word, most likely for want of memory. Work on a part, or on a smaller copy.',
 };
 const NOT_SHARP = ', and in light blue where it goes on faintly outside of that';
-const percent = (box: ProgramBoxPlace, edge: number): string => `, at ${Math.round(timesOf(box, edge, RESULT_TIMES) * 100).toString()} %`;
-const boxText = ({ bottom, left, right, top }: ProgramBoxPlace): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
 /** Meant for the owner: called a result, or saved as a file. */
 const isResult = (name: string, { facts }: KeptPicture): boolean => !facts.isMask && (/^result/iu.test(name) || facts.savedAs !== undefined);
 /** A picture that was saved and not kept lies here all the same, under the name of its file: nobody drops it. */
@@ -70,6 +70,8 @@ const asKept = (results: readonly ProgramBoxResult[]): ProgramBoxResult[] => res
 const plain = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?|json)$/iu, '');
 
 export class Desk {
+  /** What the ruler counts, and every place that is read or told here. */
+  readonly counted: CountedAs;
   private readonly shelf: KeptShelf;
   /** By name, the last one kept under it. */
   readonly pictures: KeptShelf['pictures'];
@@ -88,11 +90,20 @@ export class Desk {
   private readonly told = new Told();
   private readonly facts: Facts;
   constructor(private readonly job: DeskJob, before?: DeskLeft) {
-    this.facts = { ...ALL_FACTS, ...job.facts }; this.lines = before?.lines ?? new LinesLeft(); this.found = before?.found ?? null;
+    this.counted = countedAt(job.front); this.facts = { ...ALL_FACTS, ...job.facts }; this.lines = before?.lines ?? new LinesLeft(); this.found = before?.found ?? null;
     this.shelf = new KeptShelf(this.lines, before); this.pictures = this.shelf.pictures; this.values = this.shelf.values; this.others = this.shelf.others;
   }
   newTurn(): void { this.shown = 0; for (const one of this.onTheWay) one.isSeen = true; this.onTheWay.clear(); }
 
+  private view(from: Pixels, box: ProgramBoxPlace, edge: number, { isStrong = false, line, most }: { readonly line?: Pixels; readonly isStrong?: boolean; readonly most?: number } = {}): Pixels { return ruled(from, box, edge, line, isStrong, most, this.counted); }
+  private placeText(box: ProgramBoxPlace, of: Pixels): string { return toldPlace(box, of, this.counted); }
+  private percent(of: Pixels, box: ProgramBoxPlace, edge: number): string { return `, at ${Math.round(shownTimes(of, box, edge, RESULT_TIMES, this.counted) * 100).toString()} %`; }
+  /** Under front 4 the size as it is shown stands first, for that is what a place counts, and the size a program finds beside it. */
+  private sizeText(of: Pixels): string {
+    if (this.counted === 'own') return dimensionText(of.width, of.height);
+    const [wide, high] = toSeen([of.width, of.height], of, this.counted).map((one) => Math.round(one)) as [number, number];
+    return `${wide.toString()} by ${high.toString()} as you see it${unitOf(of, this.counted) === 1 ? '' : `, ${dimensionText(of.width, of.height)} in a program's own code`}`;
+  }
   /** A picture that nothing at this desk made: it lies here as if it had been kept. */
   lay(...one: Parameters<KeptShelf['lay']>): KeptPicture { return this.shelf.lay(...one); }
   /** All that is kept, in one line. */
@@ -100,15 +111,17 @@ export class Desk {
 
   /** What stands in the one given photo, found before anybody is asked: numbered on one picture, and kept as `found1`, `found2`, … for `found[1]` (kit/found.ts). */
   async find(): Promise<DeskLeft['found']> {
-    if (this.found) return this.found;
-    const [name, ...others] = this.job.files.filter(isPicture), photo = name !== undefined && !others.length ? await this.job.photo(name) : null;
+    if (this.found && this.counted === 'own') return this.found;
+    const [name, ...others] = this.job.files.filter(isPicture), photo = name !== undefined && !others.length ? await this.job.photo(name) : null, front = this.job.front ?? 3, by = photo ? unitOf(photo, this.counted) : 1;
+    // Found for the words before these: the same things, told in the unit of this desk.
+    if (this.found) return photo ? this.found = { ...this.found, words: toldThings(this.found.raw, by, front) } : this.found;
     if (!photo) return null;
     const things = await (this.job.things ? this.job.things(photo, this.job.signal) : findThings(photo, this.job.standsOut, this.job.signal)).catch((error: unknown) => { if (this.job.signal.aborted) throw error; return []; });
     if (!things.length) return null;
     for (const [n, { cover }] of things.entries()) this.shelf.layMask(`found${(n + 1).toString()}`, cover, photo, name!);
     this.found = {
       shown: { pixels: sheetOf(photo, things), shows: `What is found in ${name!} already, each with its number, all else veiled` },
-      words: toldThings(things), raw: things, things: things.map(({ box }, n) => ({ name: `found[${(n + 1).toString()}]`, box })),
+      words: toldThings(things, by, front), raw: things, things: things.map(({ box }, n) => ({ name: `found[${(n + 1).toString()}]`, box })),
     };
     return this.found;
   }
@@ -176,10 +189,10 @@ export class Desk {
     for (const { name, one } of made) {
       const { facts: { left, top }, pixels } = one;
       const box = { left, top, right: left + pixels.width, bottom: top + pixels.height };
-      if (!isResult(name, one)) { const thing = this.facts.rim ? this.shelf.madeThing(`${KEPT}${name}.png`, { width: box.right, height: box.bottom }) : null, from = thing && photos.find((photo) => isFrom(photo.pixels, { box, pixels })); if (from) lines.push(rimFacts(name, from.pixels, { box, pixels }, this.told)); continue; }
+      if (!isResult(name, one)) { const thing = this.facts.rim ? this.shelf.madeThing(`${KEPT}${name}.png`, { width: box.right, height: box.bottom }) : null, from = thing && photos.find((photo) => isFrom(photo.pixels, { box, pixels })); if (from) lines.push(rimFacts(name, from.pixels, { box, pixels }, this.told, this.counted)); continue; }
       const own = photos.find((photo) => photo.pixels.width === pixels.width && photo.pixels.height === pixels.height && isFrom(photo.pixels, { box, pixels })) ?? (photos.length === 1 ? photos[0]! : null);
-      if (this.facts.outside && own) lines.push(outsideFacts(name, own.name, own.pixels, pixels));
-      if (this.facts.rim) lines.push(signFacts(name, own && own.pixels, pixels, this.told));
+      if (this.facts.outside && own) lines.push(outsideFacts(name, own.name, own.pixels, pixels, this.counted));
+      if (this.facts.rim) lines.push(signFacts(name, own && own.pixels, pixels, this.told, this.counted));
     }
     return lines.filter(Boolean).slice(0, 3);
   }
@@ -220,14 +233,14 @@ export class Desk {
     for (const { name, one } of made) {
       if (seen.includes(name) || this.shown + 1 > most) continue;
       const box = placeOf(null, one.pixels);
-      out.push({ pixels: ruled(one.pixels, box, VIEW_EDGE, undefined, false, RESULT_TIMES), shows: `${name} as it is now, the whole${percent(box, VIEW_EDGE)}` });
+      out.push({ pixels: this.view(one.pixels, box, VIEW_EDGE, { most: RESULT_TIMES }), shows: `${name} as it is now, the whole${this.counted === 'own' ? '' : `, ${this.sizeText(one.pixels)}`}${this.percent(one.pixels, box, VIEW_EDGE)}` });
       this.shown += 1;
       this.onTheWay.add(one);
     }
     if (made.length !== 1) return out;
     const { name, one } = made[0]!, pieces = piecesOf({ before: await this.photoOf(one.pixels), now: one.pixels });
     if (this.shown + pieces.length > most) return out;
-    for (const box of pieces) out.push({ pixels: ruled(one.pixels, box, BESIDE_EDGE, undefined, false, RESULT_TIMES), shows: `${name}, where it changed, ${boxText(box)}${percent(box, BESIDE_EDGE)}` });
+    for (const box of pieces) out.push({ pixels: this.view(one.pixels, box, BESIDE_EDGE, { most: RESULT_TIMES }), shows: `${name}, where it changed, ${this.placeText(box, one.pixels)}${this.percent(one.pixels, box, BESIDE_EDGE)}` });
     this.shown += pieces.length;
     return out;
   }
@@ -240,19 +253,19 @@ export class Desk {
       if (this.shown + needs > most) { left.push(one); continue; }
       const before = pictures.length;
       try {
-        const { against, at, line, of } = isRecord(one) ? one : { of: one, at: undefined, against: undefined, line: undefined }, now = await this.pictureOf(of), place = Array.isArray(at) && at.length === 4 && at.every((value) => typeof value === 'number' && Number.isFinite(value)) ? at as number[] : null, box = placeOf(place, now.pixels), where = `${now.name}, ${place ? `the place ${boxText(box)}` : `the whole, ${dimensionText(now.pixels.width, now.pixels.height)}`}`;
+        const { against, at, line, of } = isRecord(one) ? one : { of: one, at: undefined, against: undefined, line: undefined }, now = await this.pictureOf(of), place = Array.isArray(at) && at.length === 4 && at.every((value) => typeof value === 'number' && Number.isFinite(value)) ? at as number[] : null, box = placeOf(place && this.counted !== 'own' ? fromSeen(place, now.pixels, this.counted) : place, now.pixels), where = `${now.name}, ${place ? `the place ${this.placeText(box, now.pixels)}` : `the whole, ${this.sizeText(now.pixels)}`}`;
         const edge = all.length > 2 ? BESIDE_EDGE : VIEW_EDGE;
-        if (typeof line === 'string' && line) pictures.push({ pixels: ruled(now.pixels, box, edge, await this.lineOf(line, now.pixels), false, LINE_TIMES), shows: `${where}, with the rim of ${line} as a line in magenta${NOT_SHARP}` });
-        else if (against === undefined || against === null || against === '') pictures.push(isRecord(one) && one.strong === true ? { pixels: ruled(now.pixels, box, edge, undefined, true), shows: `${where}, its contrast raised` } : now.kept && isResult(now.name, now.kept) ? { pixels: ruled(now.pixels, box, edge, undefined, false, RESULT_TIMES), shows: `${where}${percent(box, edge)}` } : { pixels: ruled(now.pixels, box, edge), shows: where });
+        if (typeof line === 'string' && line) pictures.push({ pixels: this.view(now.pixels, box, edge, { line: await this.lineOf(line, now.pixels), most: LINE_TIMES }), shows: `${where}, with the rim of ${line} as a line in magenta${NOT_SHARP}` });
+        else if (against === undefined || against === null || against === '') pictures.push(isRecord(one) && one.strong === true ? { pixels: this.view(now.pixels, box, edge, { isStrong: true }), shows: `${where}, its contrast raised` } : now.kept && isResult(now.name, now.kept) ? { pixels: this.view(now.pixels, box, edge, { most: RESULT_TIMES }), shows: `${where}${this.percent(now.pixels, box, edge)}` } : { pixels: this.view(now.pixels, box, edge), shows: where });
         else {
           const was = await this.pictureOf(against);
           if (was.pixels.width !== now.pixels.width || was.pixels.height !== now.pixels.height) {
             words.push(`${was.name} is ${dimensionText(was.pixels.width, was.pixels.height)} and ${now.name} ${dimensionText(now.pixels.width, now.pixels.height)}, so there is no difference to show.`);
-            pictures.push({ pixels: ruled(was.pixels, placeOf(null, was.pixels), BESIDE_EDGE), shows: `${was.name}, the whole` }, { pixels: ruled(now.pixels, box, BESIDE_EDGE), shows: where });
+            pictures.push({ pixels: this.view(was.pixels, placeOf(null, was.pixels), BESIDE_EDGE), shows: `${was.name}, the whole` }, { pixels: this.view(now.pixels, box, BESIDE_EDGE), shows: where });
           } else {
             const { box: changed, picture, share } = difference(was.pixels, now.pixels, box);
-            words.push(changed ? `Between ${was.name} and ${now.name}${place ? ' in this place' : ''} ${(share * 100).toFixed(share < 0.1 ? 2 : 0)} % of the pixels differ, all inside ${boxText(changed)}.` : `Between ${was.name} and ${now.name}${place ? ' in this place' : ''} nothing differs.`);
-            pictures.push({ pixels: ruled(was.pixels, box, BESIDE_EDGE), shows: `${was.name}, the same place` }, { pixels: ruled(now.pixels, box, BESIDE_EDGE), shows: where }, { pixels: ruled(picture, box, BESIDE_EDGE), shows: 'what differs, lightest where it is most' });
+            words.push(changed ? `Between ${was.name} and ${now.name}${place ? ' in this place' : ''} ${(share * 100).toFixed(share < 0.1 ? 2 : 0)} % of the pixels differ, all inside ${this.placeText(changed, now.pixels)}.` : `Between ${was.name} and ${now.name}${place ? ' in this place' : ''} nothing differs.`);
+            pictures.push({ pixels: this.view(was.pixels, box, BESIDE_EDGE), shows: `${was.name}, the same place` }, { pixels: this.view(now.pixels, box, BESIDE_EDGE), shows: where }, { pixels: this.view(picture, box, BESIDE_EDGE), shows: 'what differs, lightest where it is most' });
           }
         }
         if (place) words.push(...[this.facts.place ? `${where}: ${placeFacts(now.pixels, box)}` : '', this.facts.twice && now.kept ? this.ways.again(now.name, box, this.programs) : ''].filter((text) => text && !text.endsWith(': ')));
@@ -266,6 +279,7 @@ export class Desk {
   /** The first sight of the given photos: two large, some smaller, and of very many only their names. */
   async first(): Promise<readonly Shown[]> {
     const photos = (await Promise.all(this.job.files.slice(0, 12).map(async (name) => [name, await this.job.photo(name)] as const))).filter((one): one is readonly [string, Pixels] => one[1] !== null);
+    if (this.counted !== 'own') return photos.map(([name, pixels]) => (photos.length <= 4 ? { pixels: this.view(pixels, placeOf(null, pixels), VIEW_EDGE), shows: `${name}, ${this.sizeText(pixels)}` } : { pixels: scaled(pixels, 360), shows: `${name}, ${this.sizeText(pixels)} when you look at it by itself. Here it is only small, and no place is read off it` }));
     return photos.map(([name, pixels]) => ({ pixels: photos.length <= 4 ? ruled(pixels, placeOf(null, pixels), photos.length <= 2 ? VIEW_EDGE : BESIDE_EDGE) : scaled(pixels, 360), shows: `${name}, ${dimensionText(pixels.width, pixels.height)}${photos.length <= 4 ? viewNote(pixels, photos.length <= 2 ? VIEW_EDGE : BESIDE_EDGE) : ''}` }));
   }
 }

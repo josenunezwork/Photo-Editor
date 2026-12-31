@@ -1,12 +1,16 @@
 import { expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
+import type { Doubt } from '@/lib/automation/askLook/look';
 import { newMemory } from '@/lib/automation/askRoad/passes';
 import { outName, type KeptFacts } from '@/lib/automation/programBox/keptNames';
 import type { Front, ProgramBoxAnswer, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
 import { Desk, type DeskFiles, type DeskJob } from './desk';
+import { outsideFacts } from './facts';
 import { mendHere } from './mendHere';
+import { ruled } from './ruled';
+import { deskFor } from './stays';
 import { takeDesk, type DeskEnd, type DeskTask } from './takeDesk';
 import type { Block, Turn } from './talk';
 
@@ -44,12 +48,12 @@ it('mends a small fault with a program of its own, which is one of front 3 also 
 type Did = { readonly made?: readonly ProgramBoxResult[]; readonly answer?: ProgramBoxAnswer };
 const call = (name: string, input: unknown): Block[] => [{ type: 'tool_use', id: `call-${name}`, name, input }], run = (program: string): Block[] => call('run', { program });
 const raw = (name: string, one: Pixels): ProgramBoxResult => ({ kind: 'picture', name, width: one.width, height: one.height, quality: null, bytes: new Uint8Array(one.data) });
-async function led(script: readonly Block[][], programs: Readonly<Record<string, Did>>): Promise<{ readonly end: DeskEnd; readonly heard: string[]; readonly looks: number }> {
-  const heard: string[] = [], left = [...script], over = vi.fn(({ one }: { readonly one: { readonly name: string } }) => Promise.resolve({ looked: { name: one.name, doubts: [], close: { places: [], isPair: false, ground: null } }, now: null }));
+async function led(script: readonly Block[][], programs: Readonly<Record<string, Did>>, { doubts = [], photo = flat(200) }: { readonly doubts?: readonly Doubt[]; readonly photo?: Pixels } = {}): Promise<{ readonly end: DeskEnd; readonly heard: string[]; readonly looks: number }> {
+  const heard: string[] = [], left = [...script], over = vi.fn(({ one }: { readonly one: { readonly name: string } }) => Promise.resolve({ looked: { name: one.name, doubts, close: { places: [], isPair: false, ground: null } }, now: null }));
   const words = (turn: Turn | undefined): string => (turn?.by === 'desk' ? turn.replies.flatMap(({ said }) => said).flatMap((one) => (one.is === 'words' ? [one.text] : [])).join('\n') : '');
   const end = await takeDesk({
     wish: 'Make it darker', files: ['a.jpg'], lists: '', page: 'page', model: 'small', memory: newMemory(), signal: new AbortController().signal, limits: { usd: 1, ms: 60_000 }, front: 4, things: () => Promise.resolve([]), freshEye: undefined, isCompared: false,
-    photo: () => Promise.resolve(flat(200)), cutOut: vi.fn(), imagine: vi.fn(), agree: () => Promise.resolve(false), ports: { cutout: vi.fn(), ask: () => Promise.reject(new Error('nobody')) },
+    photo: () => Promise.resolve(photo), cutOut: vi.fn(), imagine: vi.fn(), agree: () => Promise.resolve(false), ports: { cutout: vi.fn(), ask: () => Promise.reject(new Error('nobody')) },
     eyes: { compare: () => Promise.resolve([{ before: 0, given: null, known: '' }]), over, gain: () => Promise.resolve(0) },
     run: (program: string, _tools: unknown, desk: DeskFiles) => { const { answer = null, made: all = [] } = programs[program]!; for (const one of all) desk.onResult(one); return Promise.resolve({ results: [], answer, printed: '' }); },
     talk: ({ turns }: { readonly turns: readonly Turn[] }) => { if (turns.length > 1) heard.push(words(turns.at(-1))); return Promise.resolve({ blocks: left.shift() ?? [], usd: 0.01, ms: 1, isCut: false }); },
@@ -92,4 +96,55 @@ it('never drops a saved picture in silence', async () => {
 it('says nothing new to a program of front 3: what it saved and did not keep is no result there, and its words count for nothing', async () => {
   const { desk } = deskOf(flat(200), (_, files) => { files.onResult(raw('tea.jpg', flat(90))); return says('Done.'); }), reply = await desk.run('x');
   expect([reply.answer, desk.saved(), reply.words]).toEqual([undefined, [], expect.stringMatching(/It kept and printed nothing\.$/u)]);
+});
+
+/** A large photo, dark but for one light place in its own pixels. */
+const LARGE = { width: 2000, height: 1500 }, lit = ([left, top, right, bottom]: readonly [number, number, number, number]): Pixels => { const one = flat(20, LARGE.width, LARGE.height); for (let y = top; y < bottom; y += 1) one.data.fill(255, (y * LARGE.width + left) * 4, (y * LARGE.width + right) * 4); return one; };
+const lightAt = ({ data, width }: Pixels, x: number, y: number): number => data[(y * width + x) * 4]!;
+
+it('shows a whole photo as large as a place counts, with a ruler that counts the same', async () => {
+  for (const [wide, high, shown] of [[2000, 1500, 1000], [1100, 616, 1000], [300, 200, 300]] as const) {
+    const { desk } = deskOf(flat(90, wide, high), () => null, 4), [view] = await desk.first(), whole = { left: 0, top: 0, right: shown, bottom: Math.round(high * shown / wide) };
+    expect(view!.shows).toContain(`a.jpg, ${shown.toString()} by ${whole.bottom.toString()} as you see it`);
+    // Pixel for pixel the view of a picture that is no larger, with the ruler of its own pixels.
+    const small = ruled(flat(90, shown, whole.bottom), whole, shown);
+    expect([view!.pixels.width, view!.pixels.height, view!.pixels.data.every((value, at) => Math.abs(value - small.data[at]!) <= 1)]).toEqual([small.width, small.height, true]);
+  }
+});
+
+it('reads a place to look at, and tells it, as the same place that a line of this photo means', async () => {
+  const { desk } = deskOf(lit([1000, 750, 1200, 900]), () => null, 4), { pictures: [view], words } = await desk.look({ of: 'a.jpg', at: [500, 375, 600, 450] });
+  expect(view!.shows).toBe('a.jpg, the place [500, 375, 600, 450]');
+  expect(words).toContain('[500, 375, 600, 450]');
+  // The light place fills the view to its last corner.
+  expect([[1, 1], [view!.pixels.width - 72, 1], [1, view!.pixels.height - 23]].map(([x, y]) => lightAt(view!.pixels, x!, y!))).toEqual([255, 255, 255]);
+  const today = deskOf(lit([1000, 750, 1200, 900]), () => null);
+  expect((await today.desk.look({ of: 'a.jpg', at: [1000, 750, 1200, 900] })).pictures[0]!.shows).toBe('a.jpg, the place [1000, 750, 1200, 900]');
+});
+
+it('tells every place that somebody doubts, and what lies outside of the work, in the unit of a line', async () => {
+  const doubts: Doubt[] = [{ why: 'a dark spot', place: { box: { left: 1000, top: 750, right: 1200, bottom: 900 }, signs: [], before: null, now: flat(20) } }], photo = flat(200, LARGE.width, LARGE.height);
+  const { end, heard } = await led([run('says'), call('finish', { pictures: ['mug.jpg'], say: 'It is right.' })], { says: { made: made('mug', flat(120, LARGE.width, LARGE.height), { savedAs: 'mug.jpg' }), answer: says('Darker.') } }, { doubts, photo });
+  expect(heard[0]).toContain('inside [500, 375, 600, 450]: a dark spot');
+  expect(heard[0]).not.toContain('1000, 750');
+  expect(names(end)).toEqual(['mug.jpg']);
+  const was = flat(20, LARGE.width, LARGE.height), now = lit([100, 100, 900, 900]);
+  for (let y = 1400; y < 1430; y += 1) now.data.fill(255, (y * LARGE.width + 1800) * 4, (y * LARGE.width + 1830) * 4);
+  const placesIn = (words: string): number[] => (/: \[([\d, ]+)\]\. Was/u.exec(words)?.[1] ?? '').split(', ').map(Number), own = placesIn(outsideFacts('result', 'a.jpg', was, now)), seen = placesIn(outsideFacts('result', 'a.jpg', was, now, 4));
+  expect(own[0]).toBeGreaterThan(1700);
+  // Both are rounded, so they may be one apart.
+  expect([seen.length, seen.every((one, n) => Math.abs(one - own[n]! / 2) <= 1)]).toEqual([4, true]);
+});
+
+it('tells what was found in the unit, also what was found for the words before these', async () => {
+  const cover = new Uint8Array(LARGE.width * LARGE.height), things = [{ cover, box: { left: 200, top: 400, right: 600, bottom: 800 }, color: '#2846aa', partOf: null, isThin: false, others: ['#ffffff'] }];
+  for (let y = 400; y < 800; y += 1) cover.fill(255, y * LARGE.width + 200, y * LARGE.width + 600);
+  const photo = lit([200, 400, 600, 800]), job = (front?: Front) => ({ files: ['a.jpg'], photo: () => Promise.resolve(photo), signal: new AbortController().signal, things: () => Promise.resolve(things), ...(front ? { front } : {}) } as unknown as DeskJob);
+  const first = new Desk(job(4)), found = await first.find();
+  expect(found!.words).toContain('inside [100, 200, 300, 400]');
+  expect(found!.words).toContain("found[1].recolor('#…'");
+  const left = deskFor({ before: photo, left: first.left(photo) }, photo, 'a.jpg');
+  expect(left.found!.words).toContain('[200, 400, 600, 800]');
+  expect((await new Desk(job(4), left).find())!.words).toContain('inside [100, 200, 300, 400]');
+  expect((await new Desk(job(), left).find())!.words).toContain("inside [200, 400, 600, 800]. In it lies other stuff, white #ffffff: found[1].color('#…'");
 });

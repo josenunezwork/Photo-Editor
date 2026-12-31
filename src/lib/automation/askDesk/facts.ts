@@ -2,6 +2,7 @@
  * Free facts beside what was asked for: one line each, measured, and only when there is something to say. They force nothing, they say
  * where to look and with what to go on. Each can be switched off by itself.
  */
+import { toldPlace, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { cut, scaled } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { changedIn, signsOf } from '@/lib/automation/askLook/signs';
@@ -11,7 +12,6 @@ import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 export interface Facts { /** With a look at a place: its colors, how soft its edge is, its grain. */ readonly place: boolean; /** After a program: where a rim misses the edge of the photo, and signs of a bad place. */ readonly rim: boolean; /** After a program: small changes far from the place that was worked on. */ readonly outside: boolean; /** The same place, looked at again after the same command: another way. */ readonly twice: boolean }
 export const ALL_FACTS: Facts = { place: true, rim: true, outside: true, twice: true };
 
-const boxText = ({ bottom, left, right, top }: Box): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
 const middle = (all: number[]): number => all.sort((a, b) => a - b)[all.length >> 1] ?? 0;
 const hex = (color: readonly number[]): string => `#${color.map((one) => Math.round(one).toString(16).padStart(2, '0')).join('')}`;
 const apart = (a: readonly number[], b: readonly number[]): number => Math.hypot(...a.map((one, c) => one - b[c]!));
@@ -71,20 +71,20 @@ export class Told {
     return true;
   }
 }
-export function rimFacts(name: string, photo: Pixels, thing: { readonly box: Box; readonly pixels: Pixels }, told = new Told()): string {
+export function rimFacts(name: string, photo: Pixels, thing: { readonly box: Box; readonly pixels: Pixels }, told = new Told(), counted: CountedAs = 'own'): string {
   const wrong = wrongIn(photo, thing, null).filter(({ what }) => what !== 'hole').slice(0, 3).filter((one) => told.isNew(one.what, one));
-  return wrong.length ? `Measured on the rim of ${name}, look there: ${wrong.map((one) => `${one.say} ${boxText(one)}`).join('; ')}.` : '';
+  return wrong.length ? `Measured on the rim of ${name}, look there: ${wrong.map((one) => `${one.say} ${toldPlace(one, photo, counted)}`).join('; ')}.` : '';
 }
 /** Signs of a bad place in a result, two at the most; measured on a smaller copy. A rest of the old color is left out: it was no fault in 7 of 7 finished pictures. */
 const COPY = 1400;
-export function signFacts(name: string, before: Pixels | null, after: Pixels, told = new Told()): string {
+export function signFacts(name: string, before: Pixels | null, after: Pixels, told = new Told(), counted: CountedAs = 'own'): string {
   const small = scaled(after, COPY), by = after.width / small.width, signs = signsOf(before && scaled(before, COPY), small).filter(({ kind }) => kind !== 'rest').slice(0, 2).filter(({ box, kind }) => told.isNew(kind, { left: box.left * by, top: box.top * by, right: box.right * by, bottom: box.bottom * by }));
-  return signs.length ? `Measured in ${name}, look there: ${signs.map(({ box, words }) => `${words.replace(/[.\s]+$/u, '')} ${boxText({ left: box.left * by, top: box.top * by, right: box.right * by, bottom: box.bottom * by })}`).join('; ')}.` : '';
+  return signs.length ? `Measured in ${name}, look there: ${signs.map(({ box, words }) => `${words.replace(/[.\s]+$/u, '')} ${toldPlace({ left: box.left * by, top: box.top * by, right: box.right * by, bottom: box.bottom * by }, after, counted)}`).join('; ')}.` : '';
 }
 
 /** Of what changed: less than this in one far piece is a slip, not the work; so far off, of the longer side; and pieces so near each other are one. */
 const SLIP = 0.05, OFF = 0.08, CELL = 12;
-export function outsideFacts(name: string, of: string, before: Pixels, after: Pixels): string {
+export function outsideFacts(name: string, of: string, before: Pixels, after: Pixels, counted: CountedAs = 'own'): string {
   if (before.width !== after.width || before.height !== after.height) return '';
   const now = scaled(after, COPY), was = scaled(before, COPY), by = after.width / now.width, changed = changedIn(was, now), wide = Math.ceil(now.width / CELL), high = Math.ceil(now.height / CELL), cells = new Uint8Array(wide * high), count = new Uint32Array(wide * high);
   changed.forEach((one, p) => { if (one) count[Math.floor(Math.floor(p / now.width) / CELL) * wide + Math.floor(p % now.width / CELL)]! += 1; });
@@ -94,7 +94,7 @@ export function outsideFacts(name: string, of: string, before: Pixels, after: Pi
   const pieces = components.map(({ box: { height, width, x, y }, id }) => ({ weight: weight.get(id) ?? 0, box: { left: x * CELL * by, top: y * CELL * by, right: (x + width) * CELL * by, bottom: (y + height) * CELL * by } })).sort((a, b) => b.weight - a.weight), all = pieces.reduce((sum, one) => sum + one.weight, 0), main = pieces.filter((one) => one.weight >= all * SLIP);
   const least = Math.max(after.width, after.height) * OFF, gap = (a: Box, b: Box): number => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
   const slips = pieces.filter((one) => one.weight < all * SLIP && main.every(({ box }) => gap(one.box, box) > least));
-  return main.length && slips.length && slips.length < 12 ? `Beside the place that was worked on, ${name} differs from ${of} in ${slips.length === 1 ? 'a small place' : `${slips.length.toString()} small places`} far from it: ${slips.slice(0, 3).map(({ box }) => boxText(box)).join(', ')}. Was that meant?` : '';
+  return main.length && slips.length && slips.length < 12 ? `Beside the place that was worked on, ${name} differs from ${of} in ${slips.length === 1 ? 'a small place' : `${slips.length.toString()} small places`} far from it: ${slips.slice(0, 3).map(({ box }) => toldPlace(box, after, counted)).join(', ')}. Was that meant?` : '';
 }
 
 /** What was looked at, and with which commands it was made. */
