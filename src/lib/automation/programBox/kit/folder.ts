@@ -1,6 +1,7 @@
 /** What the kit needs of the place it runs in. The program box hands files over by name and takes results back; nothing here can reach a disk. */
 import { PROGRAM_BOX_LIMITS, type ProgramBoxFacts, type ProgramBoxOpenPicture, type ProgramBoxResultHead } from '@/lib/automation/programBox/programBox';
 
+import { isBoxOwnName } from '@/lib/automation/programBox/boxOwnNames';
 import { nameKey, oneLine, resultName } from '@/lib/automation/programBox/fileNames';
 
 import type { AskTool } from './photoTools';
@@ -63,14 +64,12 @@ function besideGiven(folder: KitFolder, name: string): string {
 }
 
 /** The one place where a result gets its name: files that were handed in stay as they are, and no two results share a name. */
-/** Files by which the box tells its host what stays and what a set still needs: the kit lays them there itself, and no program writes one. */
-const isBoxOwn = (name: string): boolean => /^~(?:kept|plan)\//u.test(nameKey(name));
 export function giveResult(folder: KitFolder, given: KitResult, endings: RegExp, writes: string): void {
   let result = given;
   if (given.kind !== 'layer') {
     let name = resultName(given.name);
     if (name === null) throw new Error(`“${String(given.name).slice(0, 300)}” is no name for a file here. Write 'name.ending' or 'folder/name.ending', at most two folders deep and 240 letters for each part; none begins with a point.`);
-    if (isBoxOwn(name)) throw new Error(`“${name}” begins with a name that the box keeps for itself. Take another folder.`);
+    if (isBoxOwnName(name)) throw new Error(`“${name}” begins with a name that the box keeps for itself. Take another folder.`);
     if (!endings.test(name)) throw new Error(`“${name}”: ${writes}`);
     const moved = new Set(movesOf(folder).map(({ from }) => from));
     if (given.kind !== 'move' && findName(folder.names.filter((own) => !moved.has(own)), name)) name = besideGiven(folder, name);

@@ -10,6 +10,7 @@
 import { isRecord } from '@/lib/guards';
 import { MOST_PROGRAM_BOXES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
+import { isLineName, isLineState, whyNotBoxOwn } from './boxOwnNames';
 import { nameKey, resultName } from './fileNames';
 
 export type { ProgramBoxFailureCode };
@@ -279,6 +280,8 @@ export class ProgramBoxResults {
       const length = header.length;
       if (!isWhole(length, 0, PROGRAM_BOX_LIMITS.itemBytes)) return refuse('too large');
       const head = checkResultHead(header.result, length);
+      const forged = head.kind === 'layer' ? null : whyNotBoxOwn(head, length);
+      if (forged !== null) refuse(forged);
       if (head.kind === 'layer' && !this.takesLayers) refuse('a layer, but no picture is open');
       if (head.kind === 'move' && (!this.given.includes(head.from) || this.done.some(one => one.kind === 'move' && one.from === head.from))) refuse('a new name for a file that was not handed in');
       this.total += length;
@@ -291,6 +294,7 @@ export class ProgramBoxResults {
     open.at += payload.byteLength;
     if (open.at < open.bytes.byteLength) return null;
     if (open.head.kind === 'photoshop' && !startsAsPhotoshopFile(open.bytes)) refuse('no Photoshop file');
+    if (open.head.kind === 'file' && isLineName(open.head.name) && !isLineState(open.bytes)) refuse('no state of a line');
     const whole = { ...open.head, bytes: open.bytes };
     this.done.push(whole);
     this.last = whole.bytes.byteLength;
