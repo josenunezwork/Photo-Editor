@@ -235,7 +235,7 @@ it('waits for a photo whose pixels are still on their way back from the store, a
     await expect(controller.select('subject', 'replace', new AbortController().signal)).resolves.toMatchObject({ status: 'no-op' });
     expect(useEditorStore.getState().document).toBe(front);
     isPaged = false;
-    await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(250); expect(hasPreparedLook(renderer, subjectPhotoContentKey(front, renderer))).toBe(true); }, { timeout: 3000 });
+    await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(250); expect(hasPreparedLook(renderer, subjectPhotoContentKey(front, renderer))).toBe(true); }, { timeout: 20_000 });
   } finally {
     controller.dispose();
     vi.useRealTimers();

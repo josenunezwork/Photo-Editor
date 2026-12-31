@@ -1,6 +1,7 @@
 import type { DocumentGeometryResourceWork } from './documentGeometryResources';
 import { cropResamples, transformDocumentGeometryResourceBundle } from './documentGeometryResources';
 import type { AgentDocumentGeometryResourcePlanEntry } from './agentDocumentGeometryResources';
+import { carryTextureBox } from './carriedPixelBox';
 import type { ResourceManager } from './ResourceManager';
 import type { GLTextureFormats } from './gl/context';
 import { Texture } from './gl/texture';
@@ -10,6 +11,7 @@ import { SeparableResampler } from './gl/separableResample';
 import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import { captureRawTextureSnapshot, captureRawTextureSnapshotAsync, restoreRawTextureSnapshot, type RawTextureSnapshot } from './gl/rawTextureSnapshot';
 import { captureRawTextureTileAsync, rawTileGlY, rawTextureTilesEqual, restoreRawTextureTiles, type RawTextureTileSnapshot } from './gl/rawTextureTileSnapshot';
+import { readPixelsThroughBuffer } from './gl/readPixelsThroughBuffer';
 import { incompleteTargetError } from './gl/textureRefusedError';
 import { BoundedGeometryCheckpoint, compactGeometryTile, geometryCheckpointSpill, packFloat32ToHalfWords } from './boundedGeometryCheckpoint';
 import { rememberedParameter } from './gl/rememberedGlState';
@@ -338,13 +340,13 @@ export class BoundedDocumentGeometry {
       gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
       if (!isHalfTarget) {
         const data = new Uint8Array(rect.width * rect.height * 4);
-        gl.readPixels(rect.x, glY, rect.width, rect.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        readPixelsThroughBuffer(gl, rect.x, glY, rect.width, rect.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
         if (gl.isContextLost() || !glCallClean(gl)) throw new Error('Geometry GPU readback failed.');
         return { role, storage: 'rgba8', x: rect.x, y: rect.y, width: rect.width, height: rect.height, glY, data };
       }
       const data = new Uint16Array(rect.width * rect.height * 4);
       if (supportsDirectHalfRead) {
-        gl.readPixels(rect.x, glY, rect.width, rect.height, gl.RGBA, gl.HALF_FLOAT, data);
+        readPixelsThroughBuffer(gl, rect.x, glY, rect.width, rect.height, gl.RGBA, gl.HALF_FLOAT, data);
       } else {
         const subRows = captureSubStripHeight(rect.width, rect.height);
         const scratch = floatScratch && floatScratch.length >= rect.width * subRows * 4
@@ -354,7 +356,7 @@ export class BoundedDocumentGeometry {
           const rows = Math.min(subRows, rect.height - localGlRow);
           const count = rect.width * rows * 4;
           const view = scratch.subarray(0, count);
-          gl.readPixels(rect.x, glY + localGlRow, rect.width, rows, gl.RGBA, gl.FLOAT, view);
+          readPixelsThroughBuffer(gl, rect.x, glY + localGlRow, rect.width, rows, gl.RGBA, gl.FLOAT, view);
           packFloat32ToHalfWords(view, data, localGlRow * rect.width * 4);
         }
       }
@@ -438,7 +440,7 @@ export class BoundedDocumentGeometry {
                   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
                   gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
                   gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
-                  gl.readPixels(0, glY + localGlRow, entry.width, rows, gl.RGBA, gl.FLOAT, view);
+                  readPixelsThroughBuffer(gl, 0, glY + localGlRow, entry.width, rows, gl.RGBA, gl.FLOAT, view);
                   // Boundary before the next yield.
                   if (gl.isContextLost() || !glBatchClean(gl)) throw new Error('Geometry GPU readback failed.');
                 } finally {
@@ -570,6 +572,7 @@ export class BoundedDocumentGeometry {
             }
           });
           this.assertDrawsClean();
+          if (next.source) carryTextureBox(work.operation, before, this.texture(before, false), next.source);
           this.resources.replaceDocumentGeometryLayer(after, next.source, next.mask);
           next.source = null;
           next.mask = null;
@@ -628,6 +631,7 @@ export class BoundedDocumentGeometry {
               this.assertDrawsClean();
             }
           }
+          if (source) carryTextureBox(work.operation, before, this.texture(before, false), source);
           this.resources.replaceDocumentGeometryLayer(after, source, mask);
           source = null;
           mask = null;

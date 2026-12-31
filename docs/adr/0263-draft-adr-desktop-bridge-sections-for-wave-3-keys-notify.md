@@ -54,6 +54,9 @@ app), `ai.run` and `ai.cancel` (only a person's Ask turn, under the existing con
 `notify.progress`, `models.status`, `files.takeOpened` (files the person opened with the app), `memory.limits`,
 `ai.list` and `login.get`. Each feature lane pins its own rule with a test where it adds a call.
 
+Two later records let `models.segment` answer a person's wish to Ask as well: [ADR 2200](2200-ask-looks-for-a-named-thing-itself-before-it-asks-for-a-tap.md)
+for a sentence that names a thing, and the amendment in [ADR 2221](2221-one-ask-a-photo-a-set-and-a-project-take-the-same-road.md) for photos and sets.
+
 ## Consequences
 
 - Nothing leaves the device through this change: it adds parsers and null fields only. What `ai.run` sends to a
