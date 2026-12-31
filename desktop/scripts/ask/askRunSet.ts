@@ -68,7 +68,8 @@ const NEEDS: readonly (readonly [RecipeNeed, RegExp])[] = [['find', /\bfind\s*\(
 /** What code measured of a photo, without what only the table keeps beside it: a recipe takes no field that it does not know. */
 const gistIn = ({ isCut: _isCut, print: _print, rim: _rim, ...gist }: TableRow): PhotoGist => gist;
 
-const begunIn = (out: string): Begun | null => readJson<Begun>(join(out, HIDDEN, 'set', 'begun.json'));
+/** Null for none, and for one that is damaged: then the set begins anew. */
+const begunIn = (out: string): Begun | null => { const one = readJson<Begun>(join(out, HIDDEN, 'set', 'begun.json')); return one && Array.isArray(one.photos) && one.photos.every((row: unknown) => Array.isArray(row)) ? one : null; };
 /** The photos of the set that these belong to and that was begun with this wish, while all of them are as they were; null where a set begins anew. */
 function goesOnWith(out: string, wish: string, todo: readonly string[], prints: ReadonlyMap<string, string>): readonly string[] | null {
   const begun = begunIn(out), names = begun?.photos.map(([name]) => name) ?? [];

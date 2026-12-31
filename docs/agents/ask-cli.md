@@ -41,7 +41,7 @@ The command ends with 0 when all are good, with 2 when some are to look at or le
 
 A recipe is one function, `(photo, knobs) => …`. What each photo brings itself is in scope as `own`: `own.box` around its thing, `own.width`, `own.height`, `own.ground`, `own.light`. So `photo.find('the thing', own.box)` cuts out the thing of every photo. Give the knobs their usual values with `--set`, three at most. Where the line came out right it lies in `OUT/recipes/proposed.recipe.json`; `keep` makes it a recipe of the project, under a name that was free.
 
-A recipe runs on a photo that is like at least one of those it was made on: the same kind of ground, light and size. So make it on a few photos that show what the folder holds. A run changes nothing of a recipe but its counts. On a Mac with little else to do one photo takes about 5 seconds, 500 about 45 minutes.
+A recipe runs on a photo that is like at least one of those it was made on: the same kind of ground, light and size. So make it on a few photos that show what the folder holds. A run changes nothing of a recipe but its counts. A photo of 2 megapixels takes 5 to 8 seconds, by what else the Mac does: 500 of them about an hour.
 
 A wish over more than 8 photos goes as a set. Code measures every photo, one look sorts them into groups, each group gets one line, and that line runs on each of its photos. Claude looks at every result. What is not right is named with why; it goes to a model by itself only with `--mend`. A line that came out right on three photos or more is proposed as a recipe, so that the next photos like these need no model.
 

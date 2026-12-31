@@ -16,6 +16,7 @@ import type { Hands } from './askHands';
 import { standIn, stateOf, type StandIn } from './askHands.harness';
 import type { RunFile } from './askRecord';
 import { askLine } from './askLine';
+import { isForSet } from './askRunSet';
 import { askWish } from './askWish';
 import type { Asked } from './askWords';
 
@@ -73,6 +74,15 @@ it('a set that was stopped goes on where it was: nothing is asked twice and noth
   const asks = one.asked.boxes;
   await askWish(WISH, { ...one.hands, signal: new AbortController().signal, askerFor: one.lineAsker });
   expect([asked.boxes - asks, pictures(here).length, runOf(here).sum]).toMatchObject([1, COUNT + 1, { missing: 0 }]);
+});
+
+it('what is lost or damaged in the hidden folder is made anew, and stops nothing', async () => {
+  const { asked, halt, hands, here } = shop(), hidden = join(here, 'out/set/.ask/set');
+  await expect(askWish(WISH, { ...hands, openBox: async () => { const box = await hands.openBox(); return { ...box, run: (...given) => { if (asked.programs === 5) halt.abort(); return box.run(...given); } }; } })).rejects.toThrow(/Stopped/u);
+  for (const name of readdirSync(join(hidden, 'made'))) rmSync(join(hidden, 'made', name));
+  for (const name of readdirSync(join(hidden, 'table'))) writeFileSync(join(hidden, 'table', name), 'broken');
+  expect(await askWish(WISH, { ...hands, signal: new AbortController().signal })).toEqual({ good: COUNT, check: 0, left: 0 });
+  for (const broken of ['{}', '{"wish": "a touch brighter", "plan": "", "photos": [null]}', 'no']) { writeFileSync(join(hidden, 'begun.json'), broken); expect(isForSet(join(here, 'out/set'), WISH.wish, ['mug.jpg'], new Map([['mug.jpg', 'a']]))).toBe(false); }
 });
 
 it('what is sent back is only named; with --mend it alone goes to a model, within the price', async () => {
