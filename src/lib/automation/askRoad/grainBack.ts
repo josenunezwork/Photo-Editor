@@ -5,7 +5,7 @@
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { FILL_HOLE, FILL_KNOWN } from '@/lib/fill/fillRoles';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
-import { stepsTo } from '@/lib/pixelOps/stepsTo';
+import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsTo';
 
 /** Whether a place is smooth shows in what is finer than so many pixels to each side, at least and at most, and by the place's length; what is lent is all that is finer than the second: threads and boards, too. */
 const FINE = [3, 10, 45] as const, COARSE = [4, 32, 24] as const;
@@ -19,69 +19,106 @@ const BESIDE = 3;
 const LEAST = 3;
 const ROOM = 8;
 
+/** The logarithm of the light of a pixel, by the sum of its three colors. */
+const LIGHTS = Float32Array.from({ length: 766 }, (_, sum) => Math.log(sum / 3 + ROOM));
+/** Left, top, right, bottom of a part. */
+type Part = readonly [number, number, number, number];
+
 /** Changes `filled`, pixels as large as `image`, inside of the hole. `image`: the photo it was filled from. */
 export function grainBack(image: Pixels, filled: Uint8Array | Uint8ClampedArray, roles: Uint8Array): void {
-  const { height, width } = image;
-  let left = width, top = height, right = 0, bottom = 0;
-  for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_HOLE) { const x = p % width, y = (p - x) / width; left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1); }
-  if (right <= left) return;
-  const long = Math.max(right - left, bottom - top), within = ([least, most, share]: readonly [number, number, number]): number => Math.min(most, Math.max(least, Math.round(long / share))), by = within(COARSE), l = Math.max(0, left - long), t = Math.max(0, top - long), w = Math.min(width, right + long) - l, h = Math.min(height, bottom + long) - t, wide = Math.floor(w / by), high = Math.floor(h / by), size = wide * high;
+  const { height, width } = image, box = boxOfValue(roles, FILL_HOLE, width);
+  if (!box) return;
+  const [left, top, right, bottom] = box, long = Math.max(right - left, bottom - top), within = ([least, most, share]: readonly [number, number, number]): number => Math.min(most, Math.max(least, Math.round(long / share))), by = within(COARSE), l = Math.max(0, left - long), t = Math.max(0, top - long), w = Math.min(width, right + long) - l, h = Math.min(height, bottom + long) - t, wide = Math.floor(w / by), high = Math.floor(h / by), size = wide * high;
   if (size < 30) return;
-  const own = (p: number): number => Math.floor(p / w + t) * width + (p % w) + l, light = Float32Array.from({ length: w * h }, (_, p) => { const q = own(p), from = roles[q] === FILL_HOLE ? filled : image.data; return Math.log((from[q * 4]! + from[q * 4 + 1]! + from[q * 4 + 2]!) / 3 + ROOM); }), calm = blurred(light, w, h, by), fine = blurred(light, w, h, within(FINE));
-  const much = new Float32Array(size), broad = new Float32Array(size), mean = new Float32Array(size), inside = new Uint8Array(size), open = new Uint8Array(size);
-  for (let q = 0; q < size; q += 1) {
+  const inside = new Uint8Array(size), open = new Uint8Array(size);
+  for (let j = 0, q = 0; j < high; j += 1) for (let i = 0; i < wide; i += 1, q += 1) {
     let known = 0, gone = 0;
-    for (let v = 0; v < by; v += 1) for (let u = 0; u < by; u += 1) { const p = (Math.floor(q / wide) * by + v) * w + (q % wide) * by + u, role = roles[own(p)]; much[q]! += Math.abs(light[p]! - fine[p]!) / by / by; broad[q] = Math.max(broad[q]!, Math.abs(light[p]! - calm[p]!)); mean[q]! += calm[p]! / by / by; if (role === FILL_HOLE) gone += 1; else if (role === FILL_KNOWN) known += 1; }
+    for (let v = 0; v < by; v += 1) for (let p = (t + j * by + v) * width + l + i * by, end = p + by; p < end; p += 1) { const role = roles[p]; if (role === FILL_HOLE) gone += 1; else if (role === FILL_KNOWN) known += 1; }
     if (known === by * by) open[q] = 1; else if (gone > by * by / 2) inside[q] = 1;
   }
+  /** The light of a part of what is looked at. */
+  const lightIn = ([l0, t0, r0, b0]: Part): Float32Array => { const out = new Float32Array((r0 - l0) * (b0 - t0)); for (let y = t0, n = 0; y < b0; y += 1) for (let p = (y + t) * width + l + l0, end = p + r0 - l0; p < end; p += 1, n += 1) { const from = roles[p] === FILL_HOLE ? filled : image.data; out[n] = LIGHTS[from[p * 4]! + from[p * 4 + 1]! + from[p * 4 + 2]!]!; } return out; };
   // What is usual is told by the ground right beside the place: farther off lie other things.
-  const far = stepsTo((q) => inside[q] === 1, wide, high, BESIDE + 1), beside = [...open.keys()].filter((q) => open[q] && far[q]! <= BESIDE), middleOf = (of: Float32Array): number => { const all = beside.map((q) => of[q]!).sort((one, other) => one - other); return all[all.length >> 1] ?? 0; }, around = beside.length, usual = middleOf(much), usualBroad = middleOf(broad);
-  if (around < 12 || usual < GRAIN) return;
-  const more = new Float32Array(size), smooth = Uint8Array.from(inside, (is, q) => Number(is && much[q]! < SMOOTH * usual)), lends = Uint8Array.from(open, (is, q) => Number(is && much[q]! > USUAL[0] * usual && much[q]! < USUAL[1] * usual && broad[q]! < USUAL[1] * usualBroad)), across = new Int32Array(size), down = new Int32Array(size);
-  const { components, labels } = labelComponents(smooth, wide, high);
-  const spots = components.map(({ id }) => [...labels.keys()].filter((q) => labels[q] === id));
+  const far = stepsToValue(inside, 1, wide, high, BESIDE + 1), beside: number[] = [], much = new Float32Array(size), fineBy = within(FINE);
+  for (let q = 0; q < size; q += 1) if (open[q] && far[q]! <= BESIDE) beside.push(q);
+  if (beside.length < 12) return;
+  /** How much of what is fine each cell shows, of the cells in a part. */
+  const muchIn = (part: Part, i0: number, j0: number, i1: number, j1: number): void => {
+    const light = lightIn(part), across = part[2] - part[0], fine = blurred(light, across, part[3] - part[1], fineBy);
+    for (let j = j0; j < j1; j += 1) for (let i = i0; i < i1; i += 1) { let sum = 0; for (let v = 0; v < by; v += 1) for (let p = (j * by + v - part[1]) * across + i * by - part[0], end = p + by; p < end; p += 1) sum = Math.fround(sum + Math.abs(light[p]! - fine[p]!) / by / by); much[j * wide + i] = sum; }
+  };
+  const middleOf = (of: Float32Array): number => Float32Array.from(beside, (q) => of[q]!).sort()[beside.length >> 1] ?? 0;
+  // Most fillings have grain enough: that shows right around the place, and nothing else has to be read for it.
+  const near = boxOfValue(far.reduce((out, steps, q) => { if (steps <= BESIDE) out[q] = 1; return out; }, new Uint8Array(size)), 1, wide)!;
+  muchIn([Math.max(0, near[0] * by - fineBy), Math.max(0, near[1] * by - fineBy), Math.min(w, near[2] * by + fineBy), Math.min(h, near[3] * by + fineBy)], near[0], near[1], near[2], near[3]);
+  const usual = middleOf(much), smooth = Uint8Array.from(inside, (is, q) => Number(is && much[q]! < SMOOTH * usual));
+  if (usual < GRAIN) return;
+  const { components, labels } = labelComponents(smooth, wide, high), spots: number[][] = components.map(() => []);
+  for (let q = 0; q < size; q += 1) if (labels[q]) spots[labels[q]! - 1]!.push(q);
+  if (!spots.some((cells) => cells.length >= LEAST)) return;
+  muchIn([0, 0, w, h], 0, 0, wide, high);
+  const light = lightIn([0, 0, w, h]), calm = blurred(light, w, h, by), broad = new Float32Array(size), mean = new Float32Array(size);
+  for (let j = 0, q = 0; j < high; j += 1) for (let i = 0; i < wide; i += 1, q += 1) {
+    let most = 0, sum = 0;
+    for (let v = 0; v < by; v += 1) for (let p = (j * by + v) * w + i * by, end = p + by; p < end; p += 1) { const off = Math.abs(light[p]! - calm[p]!); if (off > most) most = off; sum = Math.fround(sum + calm[p]! / by / by); }
+    broad[q] = most; mean[q] = sum;
+  }
+  const usualBroad = middleOf(broad), more = new Float32Array(size), lends = Uint8Array.from(open, (is, q) => Number(is && much[q]! > USUAL[0] * usual && much[q]! < USUAL[1] * usual && broad[q]! < USUAL[1] * usualBroad)), across = new Int32Array(size), down = new Int32Array(size);
   for (const cells of spots) {
     if (cells.length < LEAST) continue;
+    const xs = cells.map((q) => q % wide), ys = cells.map((q) => Math.floor(q / wide)), lightest = cells.map((q) => mean[q]!), minX = xs.reduce((a, b) => Math.min(a, b)), maxX = xs.reduce((a, b) => Math.max(a, b)), minY = ys.reduce((a, b) => Math.min(a, b)), maxY = ys.reduce((a, b) => Math.max(a, b)), misses = cells.length - OPEN * cells.length;
     let best = { cost: Infinity, dx: 0, dy: 0 };
     for (let dy = 1 - high; dy < high; dy += 1) for (let dx = 1 - wide; dx < wide; dx += 1) {
-      let good = 0, off = 0;
-      for (const q of cells) { const x = q % wide + dx, y = Math.floor(q / wide) + dy, at = y * wide + x; if (x >= 0 && y >= 0 && x < wide && y < high && lends[at] && Math.abs(mean[at]! - mean[q]!) < SAME) { good += 1; off += Math.abs(mean[at]! - mean[q]!); } }
-      const cost = Math.hypot(dx, dy) + (off / Math.max(1, good)) * LIGHT + (1 - good / cells.length) * 200;
-      if (good >= OPEN * cells.length && cost < best.cost) best = { cost, dx, dy };
+      // A way that costs more by its length alone, or that leads out of what is looked at with too many of them, is not walked.
+      const way = Math.sqrt(dx * dx + dy * dy);
+      if (way >= best.cost) continue;
+      let good = 0, off = 0, bad = 0;
+      for (let n = 0; n < xs.length && bad <= misses + 1e-6; n += 1) { const x = xs[n]! + dx, y = ys[n]! + dy, at = y * wide + x, apart = x >= 0 && y >= 0 && x < wide && y < high && lends[at] ? Math.abs(mean[at]! - lightest[n]!) : SAME; if (apart < SAME) { good += 1; off += apart; } else bad += 1; }
+      if (good < OPEN * cells.length) continue;
+      const cost = way + (off / Math.max(1, good)) * LIGHT + (1 - good / cells.length) * 200;
+      if (cost < best.cost) best = { cost, dx, dy };
     }
     if (best.cost === Infinity) {
       // No piece of ground is that large: its halves are looked for by themselves.
-      const column = (q: number): number => q % wide, row = (q: number): number => Math.floor(q / wide), wayOf = (of: (q: number) => number): number => Math.max(...cells.map(of)) - Math.min(...cells.map(of)), of = wayOf(column) > wayOf(row) ? column : row, middle = (Math.max(...cells.map(of)) + Math.min(...cells.map(of))) / 2;
-      if (wayOf(of) > 1) spots.push(cells.filter((q) => of(q) <= middle), cells.filter((q) => of(q) > middle));
+      const isAcross = maxX - minX > maxY - minY, of = isAcross ? xs : ys, middle = isAcross ? (maxX + minX) / 2 : (maxY + minY) / 2;
+      if (Math.max(maxX - minX, maxY - minY) > 1) spots.push(cells.filter((_, n) => of[n]! <= middle), cells.filter((_, n) => of[n]! > middle));
       continue;
     }
     for (const q of cells) { more[q] = 1 - much[q]! / usual; across[q] = best.dx * by; down[q] = best.dy * by; }
   }
-  for (let y = 0; y < high * by; y += 1) for (let x = 0; x < wide * by; x += 1) {
-    const p = y * w + x, to = own(p);
+  /** What the square at `i`, `j` lends the pixel at `x`, `y`. */
+  const lent = (i: number, j: number, x: number, y: number, share: number, own: number): number => {
+    const q = Math.min(high - 1, Math.max(0, j)) * wide + Math.min(wide - 1, Math.max(0, i));
+    if (!more[q]) return 0;
+    const u = x + across[q]!, v = y + down[q]!, from = v * w + u;
+    return u < 0 || v < 0 || u >= w || v >= h || roles[(v + t) * width + u + l] !== FILL_KNOWN ? 0 : share * more[q]! * (light[from]! - calm[from]! - own);
+  };
+  for (let y = top - t; y < Math.min(high * by, bottom - t); y += 1) for (let x = left - l; x < Math.min(wide * by, right - l); x += 1) {
+    const to = (y + t) * width + x + l;
     if (roles[to] !== FILL_HOLE) continue;
     // Each pixel mixes the pieces of the squares around it, so that no two of them meet in a step.
-    const u = (x + 0.5) / by - 0.5, v = (y + 0.5) / by - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
-    let change = 0;
-    for (const [m, n, share] of [[i, j, (1 - a) * (1 - b)], [i + 1, j, a * (1 - b)], [i, j + 1, (1 - a) * b], [i + 1, j + 1, a * b]] as const) {
-      const q = Math.min(high - 1, Math.max(0, n)) * wide + Math.min(wide - 1, Math.max(0, m)), lx = x + across[q]!, ly = y + down[q]!, lent = ly * w + lx;
-      if (!more[q] || lx < 0 || ly < 0 || lx >= w || ly >= h || roles[own(lent)] !== FILL_KNOWN) continue;
-      change += share * more[q]! * (light[lent]! - calm[lent]! - light[p]! + calm[p]!);
-    }
-    if (change) for (let c = 0; c < 3; c += 1) filled[to * 4 + c] = (filled[to * 4 + c]! + ROOM) * Math.exp(change) - ROOM;
+    const p = y * w + x, own = light[p]! - calm[p]!, u = (x + 0.5) / by - 0.5, v = (y + 0.5) / by - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+    const change = lent(i, j, x, y, (1 - a) * (1 - b), own) + lent(i + 1, j, x, y, a * (1 - b), own) + lent(i, j + 1, x, y, (1 - a) * b, own) + lent(i + 1, j + 1, x, y, a * b, own);
+    if (change) { const times = Math.exp(change); for (let c = 0; c < 3; c += 1) filled[to * 4 + c] = (filled[to * 4 + c]! + ROOM) * times - ROOM; }
   }
 }
 
 /** The mean of a square around each pixel. */
 function blurred(from: Float32Array, wide: number, high: number, by: number): Float32Array {
-  const along = (given: Float32Array, many: number, count: number, step: number, next: number): Float32Array => {
-    const out = new Float32Array(given.length);
-    for (let row = 0; row < count; row += 1) {
-      let sum = 0, known = 0;
-      for (let i = 0; i < Math.min(by, many); i += 1) { sum += given[row * next + i * step]!; known += 1; }
-      for (let i = 0; i < many; i += 1) { if (i + by < many) { sum += given[row * next + (i + by) * step]!; known += 1; } if (i - by - 1 >= 0) { sum -= given[row * next + (i - by - 1) * step]!; known -= 1; } out[row * next + i * step] = sum / known; }
-    }
-    return out;
-  };
-  return along(along(from, wide, high, 1, wide), high, wide, wide, 1);
+  const then = new Float32Array(from.length), out = new Float32Array(from.length), sums = new Float64Array(wide);
+  for (let y = 0; y < high; y += 1) {
+    const row = y * wide;
+    let sum = 0, known = 0;
+    for (let x = 0; x < Math.min(by, wide); x += 1) { sum += from[row + x]!; known += 1; }
+    for (let x = 0; x < wide; x += 1) { if (x + by < wide) { sum += from[row + x + by]!; known += 1; } if (x - by - 1 >= 0) { sum -= from[row + x - by - 1]!; known -= 1; } then[row + x] = sum / known; }
+  }
+  // Row by row, with a sum for each column: memory is read in order.
+  let known = Math.min(by, high);
+  for (let y = 0; y < known; y += 1) for (let x = 0, p = y * wide; x < wide; x += 1, p += 1) sums[x]! += then[p]!;
+  for (let y = 0; y < high; y += 1) {
+    if (y + by < high) { known += 1; for (let x = 0, p = (y + by) * wide; x < wide; x += 1, p += 1) sums[x]! += then[p]!; }
+    if (y - by - 1 >= 0) { known -= 1; for (let x = 0, p = (y - by - 1) * wide; x < wide; x += 1, p += 1) sums[x]! -= then[p]!; }
+    for (let x = 0, p = y * wide; x < wide; x += 1, p += 1) out[p] = sums[x]! / known;
+  }
+  return out;
 }

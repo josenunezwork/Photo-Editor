@@ -4,40 +4,62 @@
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { FILL_HOLE, FILL_KNOWN } from '@/lib/fill/fillRoles';
+import { boxOfValue } from '@/lib/pixelOps/stepsTo';
 
 /** A larger step than that, of 255, is the edge of a thing, and stays. */
 const STEP = 42;
 
-/** The mean of what lies within `by` pixels, across and down, of three colors and their weight. */
+/** The sum of what lies within `by` pixels, across and down, of three colors and their weight. */
 function blurred(sums: Float32Array, width: number, height: number, by: number): Float32Array {
-  const out = new Float32Array(sums.length), then = new Float32Array(sums.length);
-  const along = (from: Float32Array, to: Float32Array, lines: number, length: number, line: number, step: number): void => {
-    for (let l = 0; l < lines; l += 1) for (let c = 0; c < 4; c += 1) {
-      let sum = 0;
-      const at = (n: number): number => (l * line + n * step) * 4 + c;
-      for (let n = 0; n < Math.min(by, length); n += 1) sum += from[at(n)]!;
-      for (let n = 0; n < length; n += 1) { if (n + by < length) sum += from[at(n + by)]!; if (n - by - 1 >= 0) sum -= from[at(n - by - 1)]!; to[at(n)] = sum; }
+  const out = new Float32Array(sums.length), then = new Float32Array(sums.length), line = width * 4, now = new Float64Array(line);
+  for (let y = 0; y < height; y += 1) {
+    const row = y * line;
+    let r = 0, g = 0, b = 0, w = 0;
+    for (let p = row, end = row + Math.min(by, width) * 4; p < end; p += 4) { r += sums[p]!; g += sums[p + 1]!; b += sums[p + 2]!; w += sums[p + 3]!; }
+    for (let x = 0; x < width; x += 1) {
+      const p = row + x * 4;
+      if (x + by < width) { const q = p + by * 4; r += sums[q]!; g += sums[q + 1]!; b += sums[q + 2]!; w += sums[q + 3]!; }
+      if (x - by - 1 >= 0) { const q = p - (by + 1) * 4; r -= sums[q]!; g -= sums[q + 1]!; b -= sums[q + 2]!; w -= sums[q + 3]!; }
+      then[p] = r; then[p + 1] = g; then[p + 2] = b; then[p + 3] = w;
     }
-  };
-  along(sums, then, height, width, width, 1);
-  along(then, out, width, height, 1, width);
+  }
+  // Row by row, with a sum for each column: memory is read in order.
+  for (let p = 0; p < Math.min(by, height) * line; p += 1) now[p % line]! += then[p]!;
+  for (let y = 0; y < height; y += 1) {
+    if (y + by < height) for (let x = 0, q = (y + by) * line; x < line; x += 1, q += 1) now[x]! += then[q]!;
+    if (y - by - 1 >= 0) for (let x = 0, q = (y - by - 1) * line; x < line; x += 1, q += 1) now[x]! -= then[q]!;
+    out.set(now, y * line);
+  }
   return out;
 }
 
 /** `filled` with its light brought to that of the photo at the edge of the hole, over so many pixels `by`. */
 export function softSeam({ data, height, width }: Pixels, filled: Uint8ClampedArray, roles: Uint8Array, by: number): Uint8ClampedArray {
-  const steps = new Float32Array(width * height * 4), far = new Uint16Array(width * height), out = filled.slice();
+  const out = filled.slice(), box = boxOfValue(roles, FILL_HOLE, width);
+  if (!box) return out;
+  // Only the box of the hole is reckoned with: a step runs out inside of it, and a photo may be far larger.
+  const [left, top, right, bottom] = box, wide = right - left, high = bottom - top, steps = new Float32Array(wide * high * 4), far = new Uint16Array(wide * high), beside = new Int32Array(4);
   let front: number[] = [];
-  const near = (p: number): number[] => { const x = p % width, all: number[] = []; if (x) all.push(p - 1); if (x < width - 1) all.push(p + 1); if (p >= width) all.push(p - width); if (p + width < roles.length) all.push(p + width); return all; };
-  for (let p = 0; p < roles.length; p += 1) if (roles[p] === FILL_HOLE) {
-    const beside = near(p).filter((q) => roles[q] === FILL_KNOWN);
-    if (!beside.length) continue;
-    const off = [0, 1, 2].map((c) => beside.reduce((sum, q) => sum + data[q * 4 + c]!, 0) / beside.length - filled[p * 4 + c]!);
-    far[p] = 1; front.push(p);
-    if (off.every((one) => Math.abs(one) <= STEP)) { off.forEach((one, c) => { steps[p * 4 + c] = one; }); steps[p * 4 + 3] = 1; }
+  for (let y = 0, at = 0; y < high; y += 1) for (let x = 0; x < wide; x += 1, at += 1) {
+    const p = (y + top) * width + x + left;
+    if (roles[p] !== FILL_HOLE) continue;
+    let many = 0;
+    if (x + left > 0 && roles[p - 1] === FILL_KNOWN) { beside[many] = p - 1; many += 1; }
+    if (x + left < width - 1 && roles[p + 1] === FILL_KNOWN) { beside[many] = p + 1; many += 1; }
+    if (y + top > 0 && roles[p - width] === FILL_KNOWN) { beside[many] = p - width; many += 1; }
+    if (y + top < height - 1 && roles[p + width] === FILL_KNOWN) { beside[many] = p + width; many += 1; }
+    if (!many) continue;
+    far[at] = 1; front.push(at);
+    let isSoft = true;
+    for (let c = 0; c < 3; c += 1) { let sum = 0; for (let n = 0; n < many; n += 1) sum += data[beside[n]! * 4 + c]!; const off = sum / many - filled[p * 4 + c]!; steps[at * 4 + c] = off; if (Math.abs(off) > STEP) isSoft = false; }
+    if (isSoft) steps[at * 4 + 3] = 1; else steps.fill(0, at * 4, at * 4 + 3);
   }
-  for (let step = 2; step <= by && front.length; step += 1) { const next: number[] = []; for (const p of front) for (const q of near(p)) if (roles[q] === FILL_HOLE && !far[q]) { far[q] = step; next.push(q); } front = next; }
-  const mean = blurred(steps, width, height, by);
-  for (let p = 0; p < far.length; p += 1) if (far[p] && mean[p * 4 + 3]! > 0.5) { const share = ((by + 1 - far[p]!) / by) ** 2 / mean[p * 4 + 3]!; for (let c = 0; c < 3; c += 1) out[p * 4 + c] = filled[p * 4 + c]! + mean[p * 4 + c]! * share; }
+  for (let step = 2; step <= by && front.length; step += 1) {
+    const next: number[] = [], reach = (at: number): void => { if (!far[at] && roles[(Math.floor(at / wide) + top) * width + at % wide + left] === FILL_HOLE) { far[at] = step; next.push(at); } };
+    for (const at of front) { const x = at % wide; if (x) reach(at - 1); if (x < wide - 1) reach(at + 1); if (at >= wide) reach(at - wide); if (at + wide < far.length) reach(at + wide); }
+    front = next;
+  }
+  const mean = blurred(steps, wide, high, by);
+  for (let at = 0; at < far.length; at += 1) if (far[at] && mean[at * 4 + 3]! > 0.5) { const p = (Math.floor(at / wide) + top) * width + at % wide + left, share = ((by + 1 - far[at]!) / by) ** 2 / mean[at * 4 + 3]!; for (let c = 0; c < 3; c += 1) out[p * 4 + c] = filled[p * 4 + c]! + mean[at * 4 + c]! * share; }
   return out;
 }
