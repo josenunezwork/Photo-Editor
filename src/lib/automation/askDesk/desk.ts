@@ -25,7 +25,7 @@ import { saidAtDesk } from './page';
 type Outside = Exclude<ProgramBoxResult, { kind: 'layer' | 'move' | 'picture' }>;
 export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean; /** What it holds in memory, where that is not all its pixels. */ readonly held?: () => number }
 /** All that stood on a desk when a wish was done, for the next words about the same photo. */
-export interface DeskLeft { readonly pictures: ReadonlyMap<string, KeptPicture>; readonly values: ReadonlyMap<string, unknown>; readonly lines: LinesLeft; readonly found: { readonly shown: Shown; readonly words: string } | null }
+export interface DeskLeft { readonly pictures: ReadonlyMap<string, KeptPicture>; readonly values: ReadonlyMap<string, unknown>; readonly lines: LinesLeft; readonly found: { readonly shown: Shown; readonly words: string; /** Where each stands in the photo. */ readonly things: readonly { readonly name: string; readonly box: ProgramBoxPlace }[] } | null }
 /** A mask of a large photo is a hundred megabytes as a picture, and of several that are found one or two are used: each becomes one when it is asked for. */
 function foundMask(cover: Uint8Array, { height, width }: Pixels, of: string): KeptPicture {
   let made: Pixels | null = null;
@@ -162,7 +162,7 @@ export class Desk {
   list(): string { return [...this.pictures.keys(), ...this.values.keys(), ...this.others.keys()].map((name) => this.saysOf(name)).join(' · ') || 'nothing'; }
 
   /** What stands in the one given photo, found before anybody is asked: numbered on one picture, and kept as `found1`, `found2`, … for `found[1]` (kit/found.ts). */
-  async find(): Promise<{ readonly shown: Shown; readonly words: string } | null> {
+  async find(): Promise<DeskLeft['found']> {
     if (this.found) return this.found;
     const [name, ...others] = this.job.files.filter(isPicture), photo = name !== undefined && !others.length ? await this.job.photo(name) : null;
     if (!photo) return null;
@@ -171,7 +171,7 @@ export class Desk {
     for (const [n, { cover }] of things.entries()) this.pictures.set(`found${(n + 1).toString()}`, foundMask(cover, photo, name!));
     this.found = {
       shown: { pixels: sheetOf(photo, things), shows: `What is found in ${name!} already, each with its number, all else veiled` },
-      words: toldThings(things),
+      words: toldThings(things), things: things.map(({ box }, n) => ({ name: `found[${(n + 1).toString()}]`, box })),
     };
     return this.found;
   }

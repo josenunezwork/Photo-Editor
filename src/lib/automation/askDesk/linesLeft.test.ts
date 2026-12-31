@@ -62,7 +62,7 @@ it('steps that did not change are not worked out again, also when the whole line
   expect([recolored.mock.calls.length, isGreen(at(desk, 100, 120))]).toEqual([1, false]);
 });
 it('a rule and a step of the program’s own are worked out each time, for nobody knows what they read', async () => {
-  const desk = await after("const by = -0.9; return photo.change((r, g, b) => [r + r * by, g + g * by, b + b * by]);", "const by = -0.1; return photo.change((r, g, b) => [r + r * by, g + g * by, b + b * by]);");
+  const desk = await after('const by = -0.9; return photo.change((r, g, b) => [r + r * by, g + g * by, b + b * by]);', 'const by = -0.1; return photo.change((r, g, b) => [r + r * by, g + g * by, b + b * by]);');
   expect(at(desk, 20, 20)[0]).toBeGreaterThan(150);
 });
 it('own code in between takes nothing away: what it kept goes on as a line, too', async () => {
