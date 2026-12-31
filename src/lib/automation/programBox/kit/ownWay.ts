@@ -4,7 +4,9 @@
  * another `left` is the same picture. Of another picture of another size nobody knows it, and a place in it is refused.
  */
 import { levelAngle } from './levelTurn';
+import { asPicture, isCoverGrid, isPictureGrid } from './grids';
 import { HERE, shiftedBy, thenBy, turnedBy, type Way } from './lineWays';
+import { Mask, maskOf } from './maskOf';
 import type { Picture } from './pictures';
 
 type Pixels = Picture['data'];
@@ -23,19 +25,33 @@ function wayOf(name: string, was: Picture, made: Picture, [, second, third]: rea
   }
   return made.width === was.width && made.height === was.height ? HERE : null;
 }
-/** The commands as they are, each telling what it took its pixels from. */
-export const followed = (all: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(all).map(([name, command]) => [name, typeof command !== 'function' ? command : (...given: unknown[]): unknown => {
-  const made = (command as (...now: unknown[]) => unknown)(...given), [was] = given;
+/** Numbers in rows that the program's own code made go in as a picture, or as a mask of the photo that stands first. */
+function inForm(given: readonly unknown[]): readonly unknown[] {
+  const formed = (one: unknown, photo: unknown): unknown => {
+    if (one instanceof Mask || typeof one !== 'object' || one === null) return one;
+    // What a line gave is a picture already, and to look into it would count as if the program had read its pixels (photoChain.ts, `isRead`).
+    if (Object.getOwnPropertyDescriptor(one, 'data')?.get) return one;
+    if (isPictureGrid(one)) return asPicture(one);
+    if (isCoverGrid(one)) return isPicture(photo) ? maskOf(photo, one) : one;
+    if (Array.isArray(one)) return one.some((each) => isPictureGrid(each) || isCoverGrid(each)) ? one.map((each) => formed(each, photo)) : one;
+    return Object.getPrototypeOf(one) === Object.prototype && 'keep' in one ? { ...one, keep: formed(one.keep, photo) } : one;
+  };
+  const [first, ...rest] = given, photo = formed(first, null);
+  return given.length ? [photo, ...rest.map((one) => formed(one, photo))] : given;
+}
+/** The commands as they are, taking plain numbers, too, and each telling what it took its pixels from. */
+export const followed = (all: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(all).map(([name, command]) => [name, typeof command !== 'function' ? command : (...all: unknown[]): unknown => {
+  const given = inForm(all), made = (command as (...now: unknown[]) => unknown)(...given), [was] = given;
   if (running && isPicture(was) && isPicture(made) && made.data !== was.data) { const way = wayOf(name, was, made, given); if (way) taken.set(made.data, { from: was.data, way }); }
   return made;
 }]));
 /** `way`: from the picture that the step got to the one it gave back; null when nobody knows it. */
-export async function follow(given: Picture, work: () => unknown): Promise<{ readonly made: unknown; readonly way: Way | null }> {
+export async function follow<T extends { readonly made: Picture }>(given: Picture, work: () => Promise<T>): Promise<T & { readonly way: Way | null }> {
   running += 1;
   try {
-    const made = await work();
-    let way: Way | null = isPicture(made) ? HERE : null;
-    for (let data = isPicture(made) ? made.data : given.data; way && data !== given.data;) { const one = taken.get(data); way = one ? thenBy(one.way, way) : null; if (one) data = one.from; }
-    return { made, way };
+    const came = await work();
+    let way: Way | null = HERE;
+    for (let { data } = came.made; way && data !== given.data;) { const one = taken.get(data); way = one ? thenBy(one.way, way) : null; if (one) data = one.from; }
+    return { ...came, way };
   } finally { running -= 1; if (!running) taken = new Map(); }
 }
