@@ -120,7 +120,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/photoMosaic.worker': 18 * KB,
   // 2026-12-30: new; Ask takes a thing off its ground here, away from the window (17.65 kB measured).
   // 2026-12-30: raised from 21 kB; it finds the thing in a box, gives soft shadows their light back, matches light and grain, and does so in a third of the time (34.03 kB measured).
-  'worker-lazy/clearAway.worker': 35 * KB,
+  // 2026-12-30: raised from 35 kB; it carries lines and stripes across the place and fills each ground from its own side (48.90 kB measured).
+  'worker-lazy/clearAway.worker': 50 * KB,
   // 2026-12-30: new; Ask measures a finished picture for its last look here, away from the window (37.4 kB measured).
   // 2026-12-30: raised from 41 kB; the clearing it mends leftovers with gives soft shadows their light back, too (44.54 kB measured).
   'worker-lazy/overLook.worker': 45 * KB,

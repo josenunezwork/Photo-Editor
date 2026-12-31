@@ -35,6 +35,15 @@ because it went the way of letters and scratches, with a woven grain of its own.
 - **Ways are tried on a small copy**, and only the best is made in the size of the photo and judged again there.
 - **Boxes that lie over each other are one place** (`askRoad/clearAway.ts`): each took the other's thing for a neighbor, and a piece of it stayed.
 - **Where nothing sound comes out, all is tried once more without the light given back**: of all cases tried none that was done before is refused now.
+- **Each ground by itself** (`lib/fill/linesThrough.ts`, `clearAway.ts`): where a line crosses the place, as a wall's foot, the edge of a table or a curb, it is found on both
+  sides and drawn through first. Then each side gets its light back, its light carried on and its filling only from its own ground. Before, a wall got the brown of the
+  floor. The edge of a shade can look like such a border: where nothing sound comes of two grounds, they are tried as one.
+- **Stripes go across from rim to rim** (`askRoad/alongGrain.ts`): boards, straight grain and bands of light water. Only where both sides show the same stripes in one direction
+  and these keep their light along their length. Of all else the filling stays as it was.
+- **What grain is usual is told beside each part of the place** (`grainBack.ts`), not once for all of it. One number for wall and stone together laid stone on the smooth
+  wall; that was the faint grid behind the cap.
+- **Soft ground is worked on smaller** (`askRoad/softGround.ts`): where a third or half of the photo's size shows the ground as well, the place is filled there, and only what
+  changed goes back into the photo. Sharp ground is worked on in full. On blurred boards this also looks better: the fill sees more of the ground at once.
 - **`clear` prints what an eye at full size still sees** (`programBox/kit/clearTold.ts`): so many percent darker or lighter than the ground around it, wiped of its
   grain, or something cut off at the rim, with the place. A small model sees a small picture and does not notice a faint patch. Nothing is printed where all is well.
 
@@ -47,11 +56,15 @@ because it went the way of letters and scratches, with a woven grain of its own.
 - The seven other fills (selection fill and its worker, the rest of a thing, healing along a line, specks, old photos, cables): the light given back changes ground *outside* of
   the mark, and those tools promise to touch only what was marked. One call would not serve them, so they stay as they are.
 - The new parts loaded only when they are needed: a worker is built as one file here, so it saves nothing.
+- Stripes carried across where the two sides do not show the same: wandering grain of oak, veins of marble, folds and sand got streaks. They stay as filled, so oak grain and
+  marble veins still do not all meet at the rim.
+- A thin rim taken along around every thing: carpet, marble and sand got worse. It goes along only where nothing else widened the place.
+- Noise for soft ground laid in as small squares, without the search for grain: half a second faster, and small marks showed on boards.
 - A leftover piece found by its color alone: a false alarm on 12 of 36. What counts now is that the thing ran on over the rim before and breaks off there now.
 
 ## What it costs
 Nothing is sent anywhere, nothing is stored. Time on a busy Mac: even ground about a second; uneven ground 2 to 8 seconds, up to 14 where one way after the other is refused; each look of the finder is about 1.2 of it. The cable at 25 megapixels
-takes 8.5 seconds of a free core (13.2 before the work on speed): 2.4 the fill at full size, 0.8 two fills on the copy, 1.4 the finder. Less than 3 needs a faster fill at full size
-(`lib/fill/textureFill.ts`), not more work here.
+takes 7 to 8 seconds of a free core (13.2 before the work on speed, a quarter more before soft ground was worked on smaller). What is left: the finder 1.8, five fills 1.9,
+the grain 1.3, bringing the place back into the photo 0.6. Under 4 needs a cheaper finder look.
 Two workers of Ask, loaded only when a thing is taken away or a picture is looked over, grow past their limits in `scripts/worker-closure-guard.ts`, and the owner allowed to raise these two:
-`clearAway` from 21 to 35 kB, `overLook` from 41 to 45. The measured sizes stand beside the limits.
+`clearAway` from 21 to 35 and then 50 kB (the search for lines that cross a place is 10 of it), `overLook` from 41 to 45. The measured sizes stand beside the limits.
