@@ -55,35 +55,49 @@ say(mug=told(mug, cg.print_on(mug, blue, six, ground='stays'), six), bag=told(ba
   });
 
   it('prints as wide as it was asked for, with its middle where it was asked for, and says when it had to go elsewhere', async () => {
-    const said = await facts<{ wide: number; x: number; y: number; ok: boolean; moved: boolean; why: string }>(`
+    const { printed, steps } = await run(`
 made = cg.print_on(mug, blue, six, size=120, at=(280, 420), ground='stays')
 ys, xs = np.nonzero(off(made, mug) > 8)
 moved = cg.print_on(bag, sand, cloth, on='cloth', size=110, at=(280, 235), ground='stays')
-say(wide=xs.max() + 1 - xs.min(), x=(xs.max() + xs.min()) / 2, y=(ys.max() + ys.min()) / 2, ok=made.ok, moved=moved.ok, why=moved.why)`);
+say(wide=xs.max() + 1 - xs.min(), x=(xs.max() + xs.min()) / 2, y=(ys.max() + ys.min()) / 2, ok=made.ok, moved=moved.ok, why=moved.why)`), said = JSON.parse(printed.trim().split('\n').at(-1)!) as { wide: number; x: number; y: number; ok: boolean; moved: boolean; why: string };
     expect(Math.abs(said.wide - 120)).toBeLessThan(6);
     expect(Math.hypot(said.x - 280, said.y - 420)).toBeLessThan(8);
     expect([said.ok, said.moved]).toEqual([true, false]);
     expect(said.why).toMatch(/The middle of the print at .* stands \d+ pixels too far right/u);
+    // The desk keeps it, as of every tool that looks at its own work.
+    expect(steps.map(({ certain, check, tool }) => [tool, check, certain])).toEqual([['print_on', 'print_place', true]]);
   });
 
-  it('refuses a print that would not look right, says why, and prints it all the same when told so', async () => {
-    const zip = "cg.print_on(bag, sand, [(250, 280), (400, 285), (410, 420), (255, 415)], on='cloth', size=140, at=(325, 312), ground='stays'";
+  it('says of a print that will not look right why, and that is right when it is meant so', async () => {
+    const { printed, steps, why } = await run(`
+over = dict(face=[(250, 220), (400, 225), (410, 420), (255, 415)], on='cloth', size=110, at=(325, 312), ground='stays')
+dark = dict(mark=patch((44, 54, 84)), face=cloth, on='cloth', ground='stays')
+zip, meant, faint = cg.print_on(bag, sand, **over), cg.print_on(bag, sand, **over, anyway=True), cg.print_on(bag, **dark)
+cg.print_on(bag, **dark, anyway=True)
+say(ok=[zip.ok, meant.ok, faint.ok], why=[zip.why, meant.why, faint.why], same=bool((zip == meant).all()))`);
+    expect(why).toBeNull();
+    expect(JSON.parse(printed.trim().split('\n').at(-1)!)).toEqual({ ok: [false, true, false], why: [expect.stringContaining('Something else lies where it was laid'), '', expect.stringContaining('nearly the color of what it lies on')], same: true });
+    // Each reason is a step that the desk keeps: two for the zip, and for the faint one the kit's and that of the check. Of the faint one that was wanted so the check is not certain.
+    expect(steps.map(({ certain, check, tool }) => [tool, check, certain])).toEqual([['print_on', 'way', true], ['print_on', 'way', true], ['print_on', 'way', true], ['print_on', 'print_place', true], ['print_on', 'print_place', false]]);
+  });
+
+  it('refuses a face that is not there, and answers a wrong call with the few lines of help', async () => {
     const calls: readonly (readonly [string, string])[] = [
-      [`${zip})`, 'Something else lies where it was laid'], ["cg.print_on(bag, patch((44, 54, 84)), cloth, on='cloth', ground='stays')", 'nearly the color of what it lies on'],
       ['cg.print_on(mug, blue, (20, 20, 130, 130))', 'The edges of that face are not where face says'], ['cg.print_on(mug, blue, six, at=(20, 20))', 'lies beside that face'], ['cg.print_on(mug, blue, six, size=500)', 'only about 293 pixels wide'],
       ["cg.print_on(mug, blue, six, on='flat')", 'on is "flat" or "cloth" with four corners'], ['cg.print_on(mug, blue, six[:5])', 'face must be four points'], ['cg.print_on(mug, blue * 0, six)', 'mark is empty'], ["cg.print_on(mug, blue, six, size='huge')", 'size, where it is none of'],
     ];
-    for (const [code, wrong] of calls) { const { why } = await run(code); expect(why).toContain(wrong); expect(why).toContain('anyway=True prints it all the same'); }
-    expect((await run(`print(${zip}, anyway=True).shape)`)).printed).toContain('(512, 768, 4)');
+    for (const [code, wrong] of calls) { const { why } = await run(code); expect(why).toContain(wrong); expect(why).toContain('anyway=True says that it is meant so'); }
   });
 
   it('leaves what lies over the place in front of the print', async () => {
-    const said = await facts<{ over: number; beside: number }>(`
+    const said = await facts<{ over: number; beside: number; why: string[] }>(`
+strap = mug.copy(); strap[430:470, 250:400, :3] = (170, 60, 40)
 hand = np.zeros(mug.shape[:2], np.float32); hand[430:470, 250:400] = 1
-made = cg.print_on(mug, blue, six, in_front=hand, ground='stays')
-say(over=off(made, mug)[hand == 1].max(), beside=off(made, mug)[402:425, 280:340].min())`);
+bare, made = (cg.print_on(strap, blue, six, in_front=one, ground='stays') for one in (None, hand))
+say(over=off(made, strap)[hand == 1].max(), beside=off(made, strap)[402:425, 280:340].min(), why=[bare.why, made.why])`);
     expect(said.over).toBe(0);
     expect(said.beside).toBeGreaterThan(20);
+    expect(said.why).toEqual([expect.stringContaining('Something else lies where it was laid'), '']);
   });
 
   it('finds free room that never touches what is kept, the calmest first, as the kit has it', async () => {
@@ -129,10 +143,36 @@ say(grown=[ys.max() + 1 - ys.min(), xs.max() + 1 - xs.min()], rim=made[middle[0]
     expect(said.kept).toBe(0);
   });
 
-  it('takes a cut-out wherever it takes a mask, and answers out of the store the second time', async () => {
-    const code = "cut = cg.cutout(bowl, mask=thing); cg.print_on(mug, blue, six, in_front=cg.cutout(mug, mask=(off(mug, mug[:1, :1]) > 60).astype(np.float32)), anyway=True); cg.shading_of(bowl, cut); cg.sticker(cut); cg.free_room(bowl, keep=[cut, (0, 0, 60, 60)], size=(80, 40)); cg.apply_shading('teal', cg.shading_of(bowl, cut), bowl, cut)";
-    expect((await run(code)).why).toBeNull();
-    expect((await run(code)).calls.map(({ isKept, tool }) => [tool, isKept])).toEqual(['print_on', 'shading_of', 'sticker', 'shading_of'].map((tool) => [tool, true]));
+  it('says as a doubt where a mask lies beside the thing, and where a cut-out made by hand still has its old ground', async () => {
+    const { printed, steps, why } = await run(`
+moved, wide = np.roll(thing, 14, 1), cv2.dilate(thing.astype(np.uint8), np.ones((9, 9), np.uint8))
+by_hand = bowl.copy(); by_hand[..., 3] = wide * 255
+cloth, made = cg.apply_shading('teal', cg.shading_of(bowl, moved), bowl, moved), cg.sticker(by_hand)
+x, y, w, h = cv2.boundingRect(wide)
+say(ok=[cloth.ok, made.ok], why=[cloth.why, made.why], box=[x, y, x + w, y + h])`);
+    expect(why).toBeNull();
+    const said = JSON.parse(printed.trim().split('\n').at(-1)!) as { box: [number, number, number, number]; ok: boolean[]; why: string[] };
+    expect([said.ok, said.why]).toEqual([[false, false], [expect.stringMatching(/rim at/u), expect.stringMatching(/color of the old ground/u)]]);
+    expect([...new Set(steps.map(({ certain, check, tool }) => `${tool} ${check} ${certain}`))]).toEqual(['apply_shading rim false', 'sticker pasted true']);
+    // In the pixels of the cut-out, not of the smaller sticker, and in whole cells of the check.
+    const places = steps.filter(({ tool }) => tool === 'sticker').map(({ at }) => at!), around = [0, 1, 2, 3].map((side) => (side < 2 ? Math.min : Math.max)(...places.map((one) => one[side]!)));
+    for (const [side, value] of around.entries()) expect(Math.abs(value - said.box[side]!)).toBeLessThan(20);
+  });
+
+  it('takes a cut-out wherever it takes a mask, and gives the same', async () => {
+    const said = await facts<{ same: boolean[]; ok: boolean[] }>(`
+cut = cg.cutout(bowl, mask=thing)
+def same(work): return bool((np.asarray(work(cut)) == np.asarray(work(cut.mask))).all())
+def cloth(m): return cg.apply_shading('teal', cg.shading_of(bowl, m), bowl, m)
+def rooms(m): return [one.box for one in cg.free_room(bowl, keep=[m, (0, 0, 60, 60)], size=(80, 40))]
+say(same=[same(cloth), same(rooms), same(lambda m: cg.print_on(mug, blue, six, in_front=m, anyway=True))], ok=[cloth(cut).ok, cg.sticker(cut).ok])`);
+    expect(said).toEqual({ same: [true, true, true], ok: [true, true] });
+  });
+
+  it('answers out of the store the second time', async () => {
+    const code = 'cg.print_on(mug, blue, six, size=90); cg.shading_of(bowl, thing); cg.sticker(cg.cutout(bowl, mask=thing), rim=5)';
+    await run(code);
+    expect((await run(code)).calls.map(({ isKept, tool }) => [tool, isKept])).toEqual(['print_on', 'shading_of', 'sticker'].map((tool) => [tool, true]));
   });
 
   it('answers a wrong call with the few lines of help of that function', async () => {

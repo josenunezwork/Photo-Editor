@@ -24,8 +24,8 @@ export function maskIn(photo: Picture, { data, width: quarter }: DeskPicture): M
   return new Mask(photo, cover);
 }
 
-/** The kit will not do it, and the program is told why. It is not kept: another font or a mended photo may come. */
-export const refused = (why: string): NamedAnswer => ({ value: { why }, blocks: [], isPassing: true });
+/** The kit will not do it, and the program is told why. `isNone`: the call was right, and there is no such thing. It is not kept: another font may come. */
+export const refused = (why: string, isNone = false): NamedAnswer => ({ value: { why, isNone }, blocks: [], isPassing: true });
 /** What the kit says to its own programs, by a part of it, and what a program at the desk is told instead. Of any other error it hears that the tool failed. */
 export type Refusals = readonly (readonly [part: RegExp, told: (...found: readonly string[]) => string])[];
 export function toldBy(refusals: Refusals, said: string): string | null {

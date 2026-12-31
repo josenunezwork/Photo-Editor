@@ -2,11 +2,11 @@
 import cv2
 import numpy as np
 
-from .asked import asked, color_of, packed
+from . import selfcheck
+from .asked import asked, color_of, made, packed
 from .edges import around
 from .laying import _mixed
-from .masks import flat
-from .pictures import mask as held_mask
+from .pictures import mask as held
 from .pictures import picture, said_shape
 from .told import WrongCall, told
 
@@ -26,7 +26,7 @@ def shading_of(img, mask=None):
     For a new cloth, pattern or color: cg.apply_shading(cloth, cg.shading_of(img, mask), img, mask)."""
     img = picture(img)
     height, width = img.shape[:2]
-    value, blocks = asked('shading_of', {'masked': mask is not None}, [img, *([] if mask is None else [packed(flat(mask), (height, width))])])
+    value, blocks = asked('shading_of', {'masked': mask is not None}, [img, *([] if mask is None else [packed(mask, (height, width))])])
     if value['why']:
         raise WrongCall(value['why'])
     return np.frombuffer(blocks[0], np.uint8).reshape(height, width).astype(np.float32) / USUAL
@@ -73,7 +73,7 @@ def _laid_back(new, img, cover):
 def apply_shading(new, shading, img=None, mask=None):
     """cg.apply_shading(new, shading) -> the picture new in that light: each pixel as many times lighter or darker as cg.shading_of says, so that a new cloth has the old folds.
     new: a picture as large as the shading, or a color for a plain cloth. A light one is held under white on its lit side, where its folds would else be lost.
-    With img and mask, as cg.shading_of got them -> img with the new surface in the place of the old one, without a rim of the old color; outside the mask nothing changes.
+    With img and mask, as cg.shading_of got them -> img with the new surface in the place of the old one, without a rim of the old color; outside the mask nothing changes. That result has .ok and .why.
     A pattern is not bent along the thing: where that would show, warp it first."""
     if not isinstance(shading, np.ndarray) or shading.ndim != 2 or not np.issubdtype(shading.dtype, np.floating) or not np.isfinite(shading).all() or shading.min() < 0:
         raise WrongCall(f'shading must be what cg.shading_of gave, (height, width) float from 0 up; this is {said_shape(shading)}.')
@@ -87,12 +87,17 @@ def apply_shading(new, shading, img=None, mask=None):
         out = np.full((*shading.shape, 4), [*bytes.fromhex(color_of(new, 'new')[1:]), 255], np.uint8)
     light = shading.astype(np.float32)
     is_lit = light != 1
+    if mask is not None:
+        img, cover = picture(img), held(mask, shading.shape)
+        if img.shape != out.shape:
+            raise WrongCall(f'img is {img.shape[1]} wide and {img.shape[0]} high, the shading {out.shape[1]} and {out.shape[0]}.')
     lit = np.minimum(np.floor(out[..., :3] * light[..., None] + 0.5), MOST - 1)
-    held = _held_under_white(lit, is_lit & (out[..., 3] > 0))
-    np.copyto(out[..., :3], np.minimum(lit, 255).astype(np.uint8) if held is None else held[lit.astype(np.intp)], where=is_lit[..., None])
+    drawn = _held_under_white(lit, is_lit & (out[..., 3] > 0))
+    np.copyto(out[..., :3], np.minimum(lit, 255).astype(np.uint8) if drawn is None else drawn[lit.astype(np.intp)], where=is_lit[..., None])
     if img is None:
         return out
-    img = picture(img)
-    if img.shape != out.shape:
-        raise WrongCall(f'img is {img.shape[1]} wide and {img.shape[0]} high, the shading {out.shape[1]} and {out.shape[0]}.')
-    return _laid_back(out, img, held_mask(flat(mask), img.shape[:2]))
+    out = _laid_back(out, img, cover)
+    # The rim of a cut-out was looked at when it was made.
+    doubts = [] if getattr(mask, 'is_soft', None) is not None else selfcheck.rim(img, cover, False)
+    selfcheck.tell('apply_shading', doubts, img, out)
+    return made(out, not doubts, selfcheck.said(doubts), 'apply_shading')

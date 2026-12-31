@@ -7,7 +7,8 @@ import numpy as np
 
 from .asked import number
 from .check._pixels import js_round
-from .masks import each_of, is_mask
+from .edges import box_of
+from .masks import each_of, is_place
 from .pictures import mask as held
 from .pictures import picture, place
 from .seeing import NothingFound
@@ -89,11 +90,11 @@ def _kept(keep, size):
     """How much is to be kept above and to the left of each pixel."""
     all_of_it = np.zeros(size, np.uint8)
     for one in [] if keep is None else each_of(keep):
-        if is_mask(one):
-            np.maximum(all_of_it, held(one, size, 'keep') >= 0.5, out=all_of_it)
-        else:
+        if is_place(one):
             x0, y0, x1, y1 = place(one, size, 'keep')
             all_of_it[y0:y1, x0:x1] = 1
+        else:
+            np.maximum(all_of_it, held(one, size, 'keep') >= 0.5, out=all_of_it)
     return cv2.integral(all_of_it)
 
 
@@ -138,19 +139,27 @@ def _said(box, busy, parts, size):
     return f'At the {where}, ' + ('on an even ground.' if busy < 0.2 else f'nearly calm: {A_LITTLE[most]}.' if busy < 0.4 else f'restless: {MUCH[most]}. Words need a plate there.')
 
 
+def _size(value):
+    """In whole pixels; of a picture how large the thing in it is."""
+    try:
+        if isinstance(value, np.ndarray) and value.ndim == 3:
+            x0, y0, x1, y1 = box_of(picture(value, 'size')[..., 3] / np.float32(255))
+            return x1 - x0, y1 - y0
+        wide, high = (int(round(float(one))) for one in value)
+        return wide, high
+    except (TypeError, ValueError, OverflowError):
+        raise WrongCall(f'size must be (width, height) in pixels, or a picture, not {value!r}.') from None
+
+
 @told
 def free_room(img, keep=None, size=None, many=5, corners=False, margin=None):
     """cg.free_room(img, keep=mug, size=(600, 200)) -> the calmest free places of that size, best first, as a list. Each has .box (x0, y0, x1, y1), .busy and .why.
     .busy: near 0.1 for a bare wall, 0.35 for a carpet, over 0.5 where leaves, print or a thing are to be seen.
-    keep: what no place may touch, a mask, a place, or a list of them. size: (width, height) in pixels, or the picture that is to lie there; cg.text_size tells it of words.
+    keep: what no place may touch, a mask, a place, or a list of them. size: (width, height) in pixels, or the picture that is to be laid there; cg.text_size tells it of words.
     corners=True tries the four corners alone, as for a badge. margin: pixels left free around a place, else 3 % of the shorter side of img.
     Where nothing of that size is free it raises cg.NothingFound and says how large a place there is."""
     img = picture(img)
-    height, width = img.shape[:2]
-    try:
-        wide, high = (int(round(float(one))) for one in (size.shape[1::-1] if isinstance(size, np.ndarray) and size.ndim == 3 else size))
-    except (TypeError, ValueError, OverflowError):
-        raise WrongCall(f'size must be (width, height) in pixels, or a picture, not {size!r}.') from None
+    (height, width), (wide, high) = img.shape[:2], _size(size)
     if not (1 <= wide <= width and 1 <= high <= height):
         raise WrongCall(f'size {wide} by {high} does not fit into a picture {width} wide and {height} high.')
     many = int(number(many, 1, 50, 'many'))

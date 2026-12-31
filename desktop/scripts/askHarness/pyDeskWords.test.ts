@@ -133,6 +133,12 @@ say(on=max(off[body > 0].max(), np.abs(price.astype(int) - badge).max(-1)[(body 
     expect(said.layer).toBeLessThanOrEqual(2);
   });
 
+  it('says as a doubt where words could not stand where they were asked for', async () => {
+    const { printed, steps } = await run("made = cg.write_on(mug, 'HI', keep=body, at='middle'); say(ok=made.ok, why=made.why)");
+    expect(JSON.parse(printed.trim().split('\n').at(-1)!)).toEqual({ ok: false, why: expect.stringContaining('do not stand in the middle') });
+    expect(steps.map(({ certain, tool }) => [tool, certain])).toEqual([['write_on', false]]);
+  });
+
   it('sets words where they were asked for: in a place, and under a thing', async () => {
     const { room, under } = await facts<{ room: number[]; under: number[] }>(`say(room=cg.write_on(mug, 'Morning mug', at=(40, 40, 600, 160)).box, under=cg.write_on(mug, 'Set of two', at={'under': body}, kind='caption').box)`);
     expect([room[0]! >= 40, room[1]! >= 40, room[2]! <= 600, room[3]! <= 160]).toEqual([true, true, true, true]);
@@ -151,9 +157,11 @@ say(on=max(off[body > 0].max(), np.abs(price.astype(int) - badge).max(-1)[(body 
       ["cg.paragraph('incomprehensibilities', 90, 40)", '“incomprehensibilities” alone is', 'as large as they fit'], ["cg.paragraph('Hello', 90)", 'say either size', 'as large as they fit'], ['cg.paragraph(said, 60, height=30)', 'do not fit there even in letters of 10', 'as large as they fit'],
       ["cg.plate('Sale 🎉', 40)", 'a picture in colors of its own', 'which stay text'], ["cg.plate('New', 40, shape='star')", 'shape must be one of', 'which stay text'],
       ["cg.text_on_arc('a much too long line of words for so small a circle', 60, 40)", 'Take a larger radius', 'the middle of the circle'], ["cg.write_on(mug, 'Hello')", 'keep is needed', 'the calmest free place'],
-      ["cg.write_on(mug, 'Hello', keep=(0, 0, 640, 800))", 'no free place for these words', 'the calmest free place'], ["cg.write_on(mug, 'Hello', keep=[], at='somewhere')", 'at is a word such as', 'the calmest free place'], ["cg.write_on(mug, '$5', keep=[], kind='badge', was='$6')", 'was goes with price or tag, not with badge', 'the calmest free place'],
+      ["cg.write_on(mug, 'Hello', keep=[], at='somewhere')", 'at is a word such as', 'the calmest free place'], ["cg.write_on(mug, '$5', keep=[], kind='badge', was='$6')", 'was goes with price or tag, not with badge', 'the calmest free place'],
     ];
     for (const [code, wrong, help] of calls) { const { why } = await run(code); expect(why).toContain(wrong); expect(why).toContain(help); }
+    // The call is right there, and a program may take another way.
+    expect((await run("try: cg.write_on(mug, 'Hello', keep=(0, 0, 640, 800))\nexcept cg.NothingFound as error: print(error)")).printed).toContain('no free place for these words');
   });
 });
 

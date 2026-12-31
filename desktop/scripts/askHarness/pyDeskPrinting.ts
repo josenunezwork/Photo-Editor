@@ -22,10 +22,11 @@ const PRINT_REFUSED: Refusals = [
   [/lies outside of the photo/u, () => 'That face lies outside of the picture.'],
   [/too small to see there/u, () => 'The print would be too small to see there. Give it more size.'],
 ];
-/** What the kit doubts. It says all of them at once. */
+const SOMETHING_ELSE = /something else lies where the logo was laid/u;
+/** What the kit doubts, all of it at once, and does only when it is told that it is right as it is. Here the print is made, and the program hears why it may not look right. */
 const DOUBTS: Refusals = [
   [/nearly the color of what it lies on/u, () => 'The print has nearly the color of what it lies on and can hardly be seen. Lay a label under it, or ask for another color: a logo is not recolored unasked.'],
-  [/something else lies where the logo was laid/u, () => 'Something else lies where it was laid: lettering, a strap, a handle, another thing. Take a free place on the same thing, or name what lies over it: in_front=its mask.'],
+  [SOMETHING_ELSE, () => 'Something else lies where it was laid: lettering, a strap, a handle, another thing. Take a free place on the same thing, or name what lies over it: in_front=its mask.'],
   [/a deep fold runs under the logo/u, () => 'A zip, a seam, a strap or a deep fold runs under it. Give a free piece of the cloth beside it, or a smaller size.'],
   [/an edge runs across the logo[^.]*\. (?:Give the corners|In the photo they are (?<faces>.*?)\. Take the one)/u, (faces) => `An edge runs across it, so it lies on two faces, like a box and its lid.${faces ? ` They are ${faces}.` : ''} Give the corners of the one that is meant.`],
 ];
@@ -54,20 +55,23 @@ const printTool: NamedTool = ({ anyway, at, face, front, ground, on, size }, [ph
   return {
     args: { made: MADE, anyway, at, face, front, ground, on, size },
     make: ([own, logo, over]) => {
-      const of = asPicture(own!), notes: string[] = [], isWidth = typeof size === 'number';
-      const work = (): NamedAnswer => {
+      const of = asPicture(own!), isWidth = typeof size === 'number';
+      const work = (isRight: boolean, doubts: readonly string[] = []): NamedAnswer => {
+        const notes: string[] = [];
         const there = at || isWidth ? shareOn(of, face, on, at) : null, width = isWidth && there ? size / there.wide : 0;
         if (at && !there) return refused(`at=(${at.join(', ')}) lies beside that face.`);
         if (width > 1) return refused(`The face is only about ${Math.round(there!.wide).toString()} pixels wide there.`);
-        const how: PrintOptions = { on, ...(isWidth ? { width: Math.max(0.03, width) } : { size }), ...(at ? { at: there!.at } : {}), ...(ground ? { ground } : {}), ...(over ? { keep: maskIn(of, over).cut('what lies over it', true) } : {}), ...(anyway ? { anyway } : {}) };
+        const how: PrintOptions = { on, ...(isWidth ? { width: Math.max(0.03, width) } : { size }), ...(at ? { at: there!.at } : {}), ...(ground ? { ground } : {}), ...(over ? { keep: maskIn(of, over).cut('what lies over it', true) } : {}), ...(isRight ? { anyway: true } : {}) };
         const made = printOn(of, asPicture(logo!), face, how, (words) => {
           const room = /only room for ([\d.]+) of the width/u.exec(words)?.[1], note = toldBy(NOTES, words) ?? (room && `There was room for only about ${Math.round(Number(room) * there!.wide).toString()} pixels of width.`);
           if (note) notes.push(note);
         }, 'own');
-        return { value: { why: null, notes }, blocks: [bytesOf(made)] };
+        return { value: { why: null, doubts, notes }, blocks: [bytesOf(made)] };
       };
-      try { return Promise.resolve(work()); } catch (error) {
-        const { message } = error as Error, doubts = DOUBTS.flatMap((one) => toldBy([one], message) ?? []), why = doubts.length ? `${doubts.join(' ')} If it is right as it is, say anyway=True.` : toldBy(PRINT_REFUSED, message);
+      try { return Promise.resolve(work(anyway)); } catch (error) {
+        const { message } = error as Error, all = DOUBTS.filter(([part]) => part.test(message)), why = toldBy(PRINT_REFUSED, message);
+        // What lies over the place was named, and the kit counts it as something else all the same.
+        if (all.length) return Promise.resolve(work(true, all.filter(([part]) => !over || part !== SOMETHING_ELSE).map((one) => toldBy([one], message)!)));
         return why ? Promise.resolve(refused(why)) : Promise.reject(error as Error);
       }
     },

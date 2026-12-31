@@ -29,6 +29,14 @@ class Rooms(unittest.TestCase):
         grain = np.random.default_rng(4).uniform(-1, 1, (100, 200)) * 3
         self.assertEqual(cg.free_room(painted(200, 100, lambda x, y: 200 + grain), size=(30, 30))[0].box, (3, 3, 33, 33))
 
+    def test_a_picture_is_as_large_as_what_is_painted_in_it(self):
+        thing = np.zeros((20, 60, 4), np.uint8)
+        thing[3:11, 5:13] = 255
+        self.assertEqual(self.first(thing), (1, 1, 9, 9))
+        for size in (thing * 0, 'large', (8,), None):
+            with self.assertRaisesRegex(cg.WrongCall, 'size must be'):
+                self.first(size)
+
     def test_it_keeps_off_what_is_kept_by_a_box_a_mask_or_a_list(self):
         mask = np.zeros((20, 60), np.float32)
         mask[:, :20] = 1

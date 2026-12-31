@@ -3,11 +3,14 @@ import re
 
 import numpy as np
 
+from . import selfcheck
 from .asked import Made, asked, color_of, number, packed, picture_of, text_of
 from .edges import box_of
 from .layers import Words, _print
-from .masks import each_of, flat, is_mask
+from .masks import each_of, is_place
+from .pictures import mask as held
 from .pictures import picture, place
+from .seeing import NothingFound
 from .told import WrongCall, told
 
 KINDS = ('title', 'caption', 'badge', 'price', 'tag', 'strip')
@@ -41,10 +44,9 @@ def _near(at, size):
     if at is None or isinstance(at, str) and WHERE.fullmatch(at):
         return at, None
     side, by = next(iter(at.items())) if isinstance(at, dict) and len(at) == 1 else ('on', at)
-    by = flat(by)
     if isinstance(at, str) or side not in SIDES:
         raise WrongCall(f'at is a word such as "top right", "bottom" or "middle", a place (x0, y0, x1, y1), or {{"under": thing}}, also "above" and "beside"; not {at!r}.')
-    box = box_of(by) if is_mask(by) and by.shape == size else place(by, size, 'at')
+    box = place(by, size, 'at') if is_place(by) else box_of(held(by, size, 'at'))
     if box is None:
         raise WrongCall('at names a thing whose mask is empty.')
     return {'side': side, 'box': [int(one) for one in box]}, box if side != 'on' else None
@@ -73,7 +75,7 @@ def write_on(img, words, keep=None, kind='title', at=None, color=None, was=None,
     if keep is None and before is None and not isinstance(at, dict):
         raise WrongCall('keep is needed: the mask of what the words may not lie on, as cg.cutout gives it, or [] where img is only ground.')
     kept = [*(before or []), *([] if keep is None else each_of(keep)), *([thing] if thing else [])]
-    masks = [one for one in kept if is_mask(one)]
+    masks = [one for one in kept if not is_place(one)]
     if len(masks) > MOST_KEPT:
         raise WrongCall(f'keep has {len(masks)} masks, and {MOST_KEPT} is the most. Join some of them with np.maximum.')
     if size is not None:
@@ -83,11 +85,11 @@ def write_on(img, words, keep=None, kind='title', at=None, color=None, was=None,
             size = []
         if len(size) != 2:
             raise WrongCall('size is (width, height) in pixels.')
-    args = {'at': at, 'big': bool(big), 'boxes': [place(one, (height, width), 'keep') for one in kept if not is_mask(one)], 'color': None if color is None else color_of(color),
+    args = {'at': at, 'big': bool(big), 'boxes': [place(one, (height, width), 'keep') for one in kept if is_place(one)], 'color': None if color is None else color_of(color),
             'kind': kind, 'lines': lines, 'look': look, 'shape': shape, 'size': size, 'was': None if was is None else text_of(was, 'was')}
     value, blocks = asked('write_on', args, [img, *(packed(one, (height, width), 'keep') for one in masks)])
     if value['why']:
-        raise WrongCall(value['why'])
+        raise (NothingFound if value['isNone'] else WrongCall)(value['why'])
     if value['made'] is None:
         out = picture_of(blocks[0], value['width'], value['height']).view(Written)
     else:
@@ -97,7 +99,10 @@ def write_on(img, words, keep=None, kind='title', at=None, color=None, was=None,
         x, y, wide, high = value['over']
         out._over, out.box = (picture_of(blocks[1], wide, high), (x, y)), (x, y, x + wide, y + high)
         out.kept = [*kept, out.box]
-    out.ok, out.why = not value['misfits'], ' '.join(f'{one}.' for one in value['misfits']).replace("{as: 'strip'}", 'kind="strip"')
+    misfits = [f'{one}.'.replace("{as: 'strip'}", 'kind="strip"') for one in value['misfits']]
+    # Each says what may not be good, and whoever asked for it may have meant it so.
+    selfcheck.tell('write_on', [selfcheck.Doubt('way', one, out.box, {}, False) for one in misfits], img if out.shape == img.shape else out, out)
+    out.ok, out.why = not misfits, ' '.join(misfits)
     if out.why:
         print(f'cg.write_on: {out.why}')
     return out

@@ -2,9 +2,11 @@
 import cv2
 import numpy as np
 
+from . import selfcheck
 from .asked import asked, made, number, packed, picture_of
 from .check import print_place
-from .masks import flat, is_place
+from .check._pixels import rounded
+from .masks import is_place
 from .pictures import picture
 from .told import WrongCall, told
 
@@ -42,7 +44,7 @@ def print_on(img, mark, face, on=None, size='medium', at=None, in_front=None, gr
     top right, bottom right, bottom middle, bottom left of the body without its handle; the middle ones lie on the front edge, where it bows towards you.
     size: "small", "medium", "large", or its width in pixels; at=(x, y): where its middle goes, else the middle of the face; in_front: the mask of what lies over that place.
     The plain white ground of a logo goes by itself; ground="stays" keeps it, as on a label. The result has .ok and .why: whether the print is to be seen and sits in its place.
-    A print over an edge, a zip or lettering, or in the color of the thing, is refused with the reason; anyway=True prints it all the same."""
+    A print over an edge, a zip or lettering, or in the color of the thing, is made, too, but then .ok is False; anyway=True says that it is meant so."""
     img, mark, corners = picture(img), picture(mark, 'mark'), _corners(face)
     on = on or ('round' if len(corners) == 6 else 'flat')
     if on not in ('flat', 'cloth', 'round') or (on == 'round') != (len(corners) == 6):
@@ -59,10 +61,16 @@ def print_on(img, mark, face, on=None, size='medium', at=None, in_front=None, gr
             raise WrongCall(f'at must be (x, y) in pixels of img, not {at!r}.') from None
         number(max(abs(x), abs(y)), 0, FAR, 'at')
     height, width = img.shape[:2]
-    front = [] if in_front is None else [packed(flat(in_front), (height, width), 'in_front')]
+    front = [] if in_front is None else [packed(in_front, (height, width), 'in_front')]
     value, blocks = asked('print_on', {'anyway': anyway, 'at': at, 'face': corners, 'front': bool(front), 'ground': ground, 'on': on, 'size': size}, [img, mark, *front])
     if value['why']:
         raise WrongCall(value['why'])
     out = picture_of(blocks[0], width, height)
-    place = print_place(img, out, corners, None if at is None else _share(corners, at))
-    return made(out, place.ok, ' '.join([*value['notes'], *([] if place.ok else [place.why])]), 'print_on')
+    x, y, wide, high = cv2.boundingRect((out != img).any(2).astype(np.uint8))
+    doubts = [selfcheck.Doubt('way', f'{one} If it is right as it is, say anyway=True.', (x, y, x + wide, y + high) if wide else None, {}) for one in value['doubts']]
+    # A print that was wanted in any case may be hidden or faint on purpose.
+    for one in selfcheck.doubts_of('print_place', print_place(img, out, corners, None if at is None else _share(corners, at)), not anyway):
+        one.box = tuple(rounded(side) for side in one.box)
+        doubts.append(one)
+    selfcheck.tell('print_on', doubts, img, out)
+    return made(out, not doubts, selfcheck.said(doubts, ' '.join(value['notes'])), 'print_on')

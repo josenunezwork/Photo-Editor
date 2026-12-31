@@ -22,14 +22,16 @@ const REFUSED: Refusals = [
   [/those of “(.+?)” hang together or run from the right/u, (some) => `On an arc letters are set one by one, and those of “${some!}” hang together or run from the right. cg.text sets them whole.`],
   [/leave nothing to see/u, () => 'These words leave nothing to see.'],
   [/more than the box holds|too large for one picture/u, () => 'These words are too large for one picture. Take a smaller size.'],
+];
+const NO_ROOM: Refusals = [
   [/no free place for these words|There is no room \w+ it/u, () => 'There is no free place for these words beside what is to be kept. Keep only what must not be covered, shorten the words, or take kind="strip", which puts them on a strip below the picture.'],
   [/no free place here is large enough for big words/u, () => 'No free place here is large enough for big words. Leave out at and big, or take kind="strip", which sets them large on a strip below the picture.'],
 ];
 /** What only the kit's own programs can be told goes no farther than the app. */
 const orRefused = (error: unknown): NamedAnswer => {
-  const why = error instanceof ProgramBoxError && error.code === 'program' ? toldBy(REFUSED, error.detail) : null;
-  if (why === null) throw error;
-  return refused(why);
+  const [why, none] = [REFUSED, NO_ROOM].map((some) => (error instanceof ProgramBoxError && error.code === 'program' ? toldBy(some, error.detail) : null)) as [string | null, string | null];
+  if (why === null && none === null) throw error;
+  return refused(why ?? none!, why === null);
 };
 
 /** One of our own programs with its values. What it calls are the names that every program finds in the box. */
