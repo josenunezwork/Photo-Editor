@@ -9,8 +9,13 @@ const MOST_TIMES = 8, TICKS = 9;
 export const RESULT_TIMES = 2;
 /** A line over the photo: larger than this, one that runs a pixel beside the edge looks wrong, and nobody sees it in the result. */
 export const LINE_TIMES = 3;
-/** How large a place is shown. One that begins where the picture does, and nearly fills the view, is shown as it is: there a pixel of the view is the same pixel of the picture, for whoever types what they see and leaves the ruler aside, too. */
-export const timesOf = (box: Box, edge: number, most = MOST_TIMES): number => { const by = edge / Math.max(box.right - box.left, box.bottom - box.top); return !box.left && !box.top && by > 1 && by < 2 ? 1 : Math.min(most, by); };
+/** What is only a little too large for a view is shown in its own size: made smaller by a tenth, places read off the picture and not off the ruler are wrong by a tenth, and nobody notices. A picture of more pixels than these a model gets smaller all the same. */
+const NEARLY = 0.8, TAKEN_WHOLE = 1_050_000;
+/** How large a place is shown. One that begins where the picture does, and nearly fills the view, is shown as it is, too: there a pixel of the view is the same pixel of the picture, for whoever types what they see and leaves the ruler aside. */
+export const timesOf = ({ bottom, left, right, top }: Box, edge: number, most = MOST_TIMES): number => {
+  const by = edge / Math.max(right - left, bottom - top), isAsItIs = by > 1 ? !left && !top && by < 2 : by >= NEARLY && (right - left) * (bottom - top) <= TAKEN_WHOLE;
+  return isAsItIs ? 1 : Math.min(most, by);
+};
 /** See-through places are shown in this green, which no goods have. */
 const CLEAR = [0, 220, 60];
 const DIGITS = ['69996', '26227', '69127', '61216', '99711', '78617', '68696', '71244', '69696', '69716'];
@@ -70,7 +75,7 @@ export function strong(from: Pixels): Pixels {
 /** One view with its ruler in a dark band below and on the right, so that the picture begins at 0, 0 of the view and no width of a band gets into a place that is read off it; `line`: a mask of the same size whose rim is drawn over it; `isStrong`: with its contrast raised; `most`: enlarged so many times at most. */
 export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels, isStrong = false, most = MOST_TIMES): Pixels {
   const own = cut(from, box), part = onGreen(isStrong ? strong(own) : own), by = timesOf(box, edge, most);
-  const shown = by <= 1 ? scaled(part, edge) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) });
+  const shown = by === 1 ? part : by < 1 ? scaled(part, edge) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) });
   if (line) lineOver(shown, line, box);
   const out = blank(shown.width + SIDE, shown.height + BAND), kx = shown.width / part.width, ky = shown.height / part.height;
   for (let at = 0; at < out.data.length; at += 4) out.data.set([40, 40, 40, 255], at);

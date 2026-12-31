@@ -217,8 +217,8 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
   return { found, find, last: () => made };
 }
 
-/** A whole photo is shown at the desk with its longest side at so many pixels (askDesk/ruled.ts), and as it is from half of that on. */
-export const VIEW = 1000;
+/** How large the desk shows a whole photo (`timesOf` in askDesk/ruled.ts, which a test holds this to): its longest side at 1000 pixels, and as it is from half of that to a little above it. */
+export const viewTimes = ({ height, width }: { readonly height: number; readonly width: number }): number => { const by = 1000 / Math.max(width, height); return (by > 1 ? by < 2 : by >= 0.8 && width * height <= 1_050_000) ? 1 : Math.min(8, by); };
 /** Where a thing fills this share of a box that was typed, the box was meant for it. */
 const CLOSE = 0.7, /** Below this it is a piece of something else. */ PIECE = 0.25, /** So near the ground's color, in each part, and so much of it: that is ground, seen through an opening. */ ALIKE = 16, BARE = 0.9;
 interface Seen { readonly mask: Mask; readonly sure: number }
@@ -237,8 +237,8 @@ async function seenIn(photo: Picture, box: Box, seed: readonly [number, number] 
 }
 /** A box typed in pixels of the view, where the photo has others: said with the right numbers, and only where the box as typed holds nothing sure, or a small piece, and that one closes round something sure. */
 async function asViewed(photo: Picture, place: readonly number[], color: string | null): Promise<string> {
-  const by = Math.max(photo.width, photo.height) / VIEW, box = place.length === 4 && (by > 1 || by <= 0.5) ? boxOf(photo, place.map((one) => Math.round(one * by))) : null, seen = box && await seenIn(photo, box, color ? spotOf(photo, box, color) : null);
-  return box && seen && seen.sure >= SURE && sameBox(seen.mask.box, box) >= CLOSE ? ` These numbers fit as pixels of the view, which shows the photo's ${photo.width.toString()} × ${photo.height.toString()} at ${Math.round(100 / by).toString()} %: in the photo's own pixels, those of the ruler, they are [${listOf(box)}], and there is a thing of ${mainOf(photo, seen.mask)}, ${Math.round(seen.sure * 100).toString()} % of its rim on an edge. If you meant that one, type it so, and all other places of this program, too.` : '';
+  const times = viewTimes(photo), by = 1 / times, box = place.length === 4 && times !== 1 ? boxOf(photo, place.map((one) => Math.round(one * by))) : null, seen = box && await seenIn(photo, box, color ? spotOf(photo, box, color) : null);
+  return box && seen && seen.sure >= SURE && sameBox(seen.mask.box, box) >= CLOSE ? ` These numbers fit as pixels of the view, which shows the photo's ${photo.width.toString()} × ${photo.height.toString()} at ${Math.round(times * 100).toString()} %: in the photo's own pixels, those of the ruler, they are [${listOf(box)}], and there is a thing of ${mainOf(photo, seen.mask)}, ${Math.round(seen.sure * 100).toString()} % of its rim on an edge. If you meant that one, type it so, and all other places of this program, too.` : '';
 }
 /** A box, or a spot, and what lies there, with how sure that is. */
 export async function foundIn(photo: Picture, place: readonly number[], color: string | null, print: (line: string) => void): Promise<Mask> {

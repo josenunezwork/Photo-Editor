@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 
-import { VIEW } from '@/lib/automation/programBox/kit/found';
+import { viewTimes } from '@/lib/automation/programBox/kit/found';
 
-import { ruled, strong, VIEW_EDGE } from './ruled';
+import { ruled, strong, timesOf, VIEW_EDGE } from './ruled';
 
 const plain = (value: readonly [number, number, number, number]) => { const data = new Uint8ClampedArray(40 * 40 * 4); for (let at = 0; at < data.length; at += 4) data.set(value, at); return { width: 40, height: 40, data }; };
 it('draws the rim of a mask over the photo, and nothing inside of it', () => {
@@ -39,7 +39,16 @@ it('begins the picture at 0, 0 of the view, with the ruler below and on the righ
     expect([view.width - wide, view.height - high]).toEqual([70, 21]);
   }
   // `find` reckons with the same view where a box was typed in its pixels.
-  expect(VIEW).toBe(VIEW_EDGE);
+  for (const width of [300, 499, 500, 501, 999, 1000, 1001, 1249, 1250, 1251, 2000, 4032]) for (const height of [200, 840, 841, 1250, 3000]) expect(viewTimes({ width, height })).toBe(timesOf(all(width, height), VIEW_EDGE));
   // A close look at a place inside is still enlarged as far as the view goes.
   expect(ruled(photo(900, 900), { left: 100, top: 100, right: 800, bottom: 800 }, VIEW_EDGE).width).toBe(1070);
+});
+it('shows a photo that is only a little too large in its own size, so that a place read off the picture is the place in the photo', () => {
+  const box = (right: number, bottom: number) => ({ left: 0, top: 0, right, bottom }), wide = { width: 1100, height: 616, data: new Uint8ClampedArray(1100 * 616 * 4).fill(255) }, none = ruled({ ...wide, width: 100, height: 56, data: wide.data.slice(0, 100 * 56 * 4) }, box(100, 56), 100);
+  expect(timesOf(box(1100, 616), VIEW_EDGE)).toBe(1);
+  // The ruler lies beside it.
+  expect(ruled(wide, box(1100, 616), VIEW_EDGE).width).toBe(1100 + none.width - 100);
+  // Clearly larger, or more than a model takes in, it gets smaller as before.
+  expect(timesOf(box(2000, 1500), VIEW_EDGE)).toBe(0.5);
+  expect(timesOf(box(1200, 1200), VIEW_EDGE)).toBeCloseTo(1000 / 1200);
 });
