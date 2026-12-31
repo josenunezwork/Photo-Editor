@@ -6,6 +6,7 @@ import { SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 
 import { changedColors } from './byColor';
 import { cellsIn, fieldThrough, gridOf, lightOf, type Cells, type Field } from './evenField';
+import { evenLightOf, lightestOf } from './evenLight';
 import { maskOf } from './maskOf';
 import type { CutThing } from './photoTools';
 import { checkedPicture, type Picture } from './pictures';
@@ -84,6 +85,35 @@ function lit(r: number, g: number, b: number, gain: readonly [number, number, nu
 }
 
 const relit = (data: Uint8ClampedArray, gain: readonly [number, number, number]): Uint8ClampedArray<ArrayBuffer> => changedColors(data, (r, g, b, into) => { lit(LINEAR[r]!, LINEAR[g]!, LINEAR[b]!, gain, into); for (let c = 0; c < 3; c += 1) into[c] = shownOf(into[c]!); });
+
+/** Where a lamp or a window colors the ground more on one side, it colors the thing there more, too, and often much more: a rim takes the light that runs along a wall. */
+const /** The tint of the ground changes at least so much along the thing, as a logarithm, */ SIDED = 0.04, /** so much of how the thing's own tint changes goes along with it, */ TOGETHER = 0.5, /** and it is taken for at most so many times as strong on the thing. */ STRONGER = 4, THING_CELLS = 60;
+/** The thing without the colored light of the room it was taken in, as far as the ground tells it; null where the ground shows none, or has that color itself. Its own colors stay. */
+export function withoutRoomLight<T extends Picture>(photo: Picture, thing: T): T | null {
+  const { left = 0, top = 0 } = photo, { data, height, width } = thing, { field } = groundOf(photo, thing), l = Math.round(thing.left - left), t = Math.round(thing.top - top), tintAt = (u: number, v: number): readonly [number, number] => tintOf([0, 1, 2].map((c) => field.log(u, v, c)), 0);
+  const cells = cellsIn(thing, THING_CELLS), seen: (readonly [number, number, number, number])[] = [];
+  for (let y = 0; y < cells.h; y += 1) for (let x = 0; x < cells.w; x += 1) { const px = Math.floor((x + 0.5) * width / cells.w), py = Math.floor((y + 0.5) * height / cells.h); if (data[(py * width + px) * 4 + 3]! >= 250) seen.push([...tintAt((px + l) / photo.width, (py + t) / photo.height), ...tintOf(cells.logs, (y * cells.w + x) * 3)]); }
+  if (!seen.length) return null;
+  const mean = (of: (one: typeof seen[number]) => number): number => seen.reduce((sum, one) => sum + of(one), 0) / seen.length, [red, blue, ownRed, ownBlue] = [0, 1, 2, 3].map((n) => mean((one) => one[n]!)) as [number, number, number, number];
+  const u = (l + width / 2) / photo.width, v = (t + height / 2) / photo.height, shown = [0, 1, 2].map((c) => shownOf(field.at(u, v, c))) as [number, number, number], even = evenLightOf(shown, true, lightestOf(thing, Uint8Array.from({ length: width * height }, (_, p) => data[p * 4 + 3]!)));
+  if (Math.max(...even) - Math.min(...even) < 0.012) return null;
+  const both = mean(([r, b, r2, b2]) => (r - red) * (r2 - ownRed) + (b - blue) * (b2 - ownBlue)), ground = mean(([r, b]) => (r - red) ** 2 + (b - blue) ** 2), own = mean(([, , r, b]) => (r - ownRed) ** 2 + (b - ownBlue) ** 2);
+  const by = Math.sqrt(ground) >= SIDED && both > 0 && both * both >= TOGETHER * ground * own ? Math.min(STRONGER, Math.max(1, both / ground)) : 1;
+  // Never past what the light there can have done, nor against it: where the ground shows none, none is taken off.
+  const off = (at: number, usual: number): number => -Math.min(Math.max(at + (at - usual) * (by - 1), Math.min(0, at * by)), Math.max(0, at * by));
+  const { row } = gridOf((x, y, c) => { const [r, b] = tintAt(x, y), logs = [off(r, red), 0, off(b, blue)]; return Math.exp(logs[c]! - lightOf(logs, 0)); }, 24), gains = new Float32Array(photo.width * 3), out = new Uint8ClampedArray(data.length), made = new Float64Array(3), gain: [number, number, number] = [1, 1, 1];
+  for (let y = 0; y < height; y += 1) {
+    row((y + t + 0.5) / photo.height, photo.width, gains);
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 4, i = Math.min(photo.width - 1, Math.max(0, x + l)) * 3;
+      if (!data[at + 3]) continue;
+      gain[0] = gains[i]!; gain[1] = gains[i + 1]!; gain[2] = gains[i + 2]!; lit(LINEAR[data[at]!]!, LINEAR[data[at + 1]!]!, LINEAR[data[at + 2]!]!, gain, made);
+      for (let c = 0; c < 3; c += 1) out[at + c] = shownOf(made[c]!);
+      out[at + 3] = data[at + 3]!;
+    }
+  }
+  return { ...thing, data: out };
+}
 
 /** Pure white and pure black tell nothing of the light. */
 const BURNT = Math.log(0.95), BLACK = Math.log(0.02), /** As a logarithm, so much of a difference is seen. */ SEEN = 0.035;

@@ -122,6 +122,8 @@ export interface PassJob {
   readonly standsBy?: boolean;
   /** No program can follow this one: it is not sent another way any more. */
   readonly isLast?: boolean;
+  /** One of these short programs that stand and fall with their cut: a run ends at a cut that is not there yet, and does not go on with a stand-in, which takes as long as the run that counts. */
+  readonly endsAtCut?: boolean;
   /** The last try over many photos: what is refused gets a stand-in, and its photo is noted here, with '' for one that nobody can name. */
   readonly without?: Map<string, Step | null>;
   /** Told whenever a step changes. */
@@ -350,6 +352,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         ? job.cutOut({ photo: main.pixels, words, box: box!, wish, ...(job.onEarly && !rough && !isLooked.has(key) ? { isEarly: true } : {}) }, rough || (job.onEarly && !isLooked.has(key)) ? withoutPaint(ports) : ports, signal)
         : tool === 'clear' ? (job.clear?.({ photo: main.pixels, places, things: kept.map((one) => one!.lifted!.thing), keep: [...keepPlaces, ...others.flatMap((one) => one!.lifted?.thing ?? [])] }, ports, signal) ?? Promise.resolve({ ok: false, say: 'clear: the ground here is not even. `imagine` is the way here.', usd: 0 }))
         : job.imagine({ photo: main.pixels, words, see: others.map((one) => one!.pixels), keep: kept.map((one) => one!.lifted!.thing), at: box }, ports, signal)) });
+      if (job.endsAtCut && tool === 'cutOut') { gave = 'cut-out'; return { header: { refused: 'It is being cut out.' } }; }
       return standIn();
     };
 

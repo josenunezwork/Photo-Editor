@@ -55,6 +55,8 @@ export type Cut = (CutThing & {
 const ROOM = 0.08, MORE_ROOM = 0.3, WIDENED = 2;
 /** The room of a close look: less of what stands beside the thing is in it. Where the first has more against it than this, the second one counts, too: a few pixels of ground more or less, and a dark bag that came out hollow is whole. */
 const CLOSE = [0.03, 0.06];
+/** The parts of a photo that the finder is asked about first for this box: whoever knows the box before the words can have them found ahead. */
+export const partsAhead = (box: Box, photo: Size, isCloseToo = false): readonly Box[] => { const asked = within(box, photo); return [...(isCloseToo ? [CLOSE[0]!] : []), ROOM, MORE_ROOM].map((room) => roomy(asked, room, photo)); };
 /** With no more doubt than this a cut is measured as good. */
 export const CLEAN = 0.2;
 /** So many steps of the finder's grid from its outline a thing's inside begins; there what is less than solid is pale, unless it is quite clear, and pale spots are small below this share of it. */

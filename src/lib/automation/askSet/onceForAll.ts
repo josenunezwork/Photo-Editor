@@ -13,6 +13,8 @@ import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun'
 import { isRecord } from '@/lib/guards';
 import { countNoun } from '@/lib/shell/copyFormat';
 
+import { byGroups, FEWEST_IN_GROUPS } from './byGroups';
+import { foundAhead } from './foundAhead';
 import { howEven } from './measure';
 import { SetError, type SetEnd } from './runSet';
 import { oldGroundIn } from './oldGround';
@@ -24,11 +26,11 @@ import { NOBODY_LOOKED, whyNot } from './words';
 
 /** Goes up when a program would come out otherwise for the same photo: then nothing that was kept counts. */
 const MADE_BY = 3;
-const SMALL = 640, ON_SHEET = 2, ON_GLANCE = 8, /** On the sheet for the writer; of more a spread of them. */ MOST_SHOWN = 64;
+const SMALL = 640, LARGE = 1000, ON_SHEET = 2, ON_GLANCE = 8, /** On the sheet for the writer; of more a spread of them. */ MOST_SHOWN = 64;
 /** So many that come back are first done by a mended program, and only what is still wrong then goes to the desk one by one. */
 const SEVERAL = 4;
 /** What one piece of the work may take: the writing, the program mended for those that came back, and one photo that is still not right. */
-export const ONCE_LIMITS = { write: { usd: 1, ms: 20 * 60_000, steps: 40 }, again: { usd: 0.5, ms: 10 * 60_000, steps: 20 }, mend: { usd: 0.3, ms: 8 * 60_000, steps: 18 } } as const;
+export const ONCE_LIMITS = { write: { usd: 1, ms: 20 * 60_000, steps: 40 }, again: { usd: 0.5, ms: 10 * 60_000, steps: 20 }, mend: { usd: 0.3, ms: 8 * 60_000, steps: 18 }, /** One of a group, where the others are done: what is not better by then is named, for its later turns were dear and rarely helped. */ inGroup: { usd: 0.12, ms: 4 * 60_000, steps: 12 } } as const;
 /**
  * One photo that came back goes to the small model first, which costs a twentieth: it has what the program made and the fault, in words, and the large
  * one looks at what it hands in and takes over where it is stuck. Before, the large one mended and the strongest took over, who reads the whole talk
@@ -48,6 +50,8 @@ export interface OnceHands extends Pick<SetPorts, 'record'> {
   /** The program of the set, kept as soon as it does both of its photos; `isDone` once it was handed over. */
   readonly program: { readonly get: (key: string) => Promise<(ForAll & { readonly isDone: boolean }) | null>; readonly put: (key: string, one: ForAll & { readonly isDone: boolean }) => Promise<void> };
   readonly work: DeskWork;
+  /** The guide for lines (program/chainPage.ts). With it a set is worked out group by group (byGroups.ts); one that was begun the way of before goes on that way. */
+  readonly lines?: string;
   /** Runs a program over these files alone; `desk` where it runs at the desk. */
   readonly run: (program: string, names: readonly string[], tools: ProgramBoxTools, desk: Parameters<DeskTask['run']>[2] | null) => Promise<ProgramBoxOutcome>;
   /** Photos worked on at once, and desks. */
@@ -97,11 +101,11 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
   const orGone = async <T>(work: () => Promise<T>): Promise<T | null> => { try { return await work(); } catch (error) { if (!(error instanceof PhotoGone)) throw error; left.set(error.photo, whyNot('unread')); stands.delete(error.photo); return null; } };
 
   /** One program, alone with one photo. */
-  const runAlone = async (program: string, name: string, memory: Memory): Promise<{ readonly made: OneMade; readonly faults: readonly string[]; readonly isMac?: true }> => {
+  const runAlone = async (program: string, name: string, memory: Memory, short: Partial<Pick<Parameters<typeof runInPasses>[1], 'endsAtCut' | 'ports'>> = {}): Promise<{ readonly made: OneMade; readonly faults: readonly string[]; readonly isMac?: true }> => {
     goesOn();
     const own = await hands.load(name), photo = (one: string): Promise<Pixels | null> => Promise.resolve(one === name ? own : null);
     try {
-      const outcome = await runInPasses(program, { ...work, wish: words, photo, memory, signal, run: (text, tools) => hands.run(text, [name], tools, null) }), { answer, printed, results } = outcome;
+      const outcome = await runInPasses(program, { ...work, ...short, wish: words, photo, memory, signal, run: (text, tools) => hands.run(text, [name], tools, null) }), { answer, printed, results } = outcome;
       goesOn();
       const pictures = results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), [one] = pictures;
       if (answer?.did === 'refuse' || answer?.did === 'ask') return { made: { picture: null, why: answer.say || 'It refused this photo.', isProgram: true }, faults: [] };
@@ -121,7 +125,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
 
   // Free, from small copies: which photos are alike, and which two its writer sees.
   let looked = 0;
-  const inTurn = places(4), smalls = (await Promise.all(files.map((name) => inTurn(async () => { goesOn(); const small = await orGone(() => hands.small({ name }, SMALL)); tell({ kind: 'cut', done: looked += 1, of: files.length }); return small ? [{ name, small }] : []; })))).flat();
+  const inTurn = places(4), smalls = (await Promise.all(files.map((name) => inTurn(async () => { goesOn(); const small = await orGone(() => hands.small({ name }, SMALL)); if (hands.lines === undefined) tell({ kind: 'cut', done: looked += 1, of: files.length }); return small ? [{ name, small }] : []; })))).flat();
   if (!smalls.length) throw new SetError('none-fit', `None of ${countNoun(files.length, 'photo')} could be read.`);
   const smallOf = new Map(smalls.map(({ name, small }) => [name, small])), prints = new Map((await Promise.all(smalls.map(async ({ name }) => [name, await orGone(() => hands.print(name))] as const))).flatMap(([name, print]) => (print === null ? [] : [[name, print] as const])));
   const there = smalls.filter(({ name }) => prints.has(name)), { groups, two } = unlikeOf(there), number = new Map(there.map(({ name }, n) => [name, n + 1]));
@@ -149,17 +153,17 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     await hands.program.put(key, { ...one, isDone: true });
     return one;
   };
-  /** One program over each of these photos by itself. `none` hears what it could not do. */
-  const make = async (set: ForAll, names: readonly string[], none: (name: string, why: string) => void, onDone: (name: string) => void): Promise<void> => {
-    const inHand = places(atOnce.photos);
+  const inHand = places(atOnce.photos);
+  /** Each photo's program over it by itself. `none` hears what it could not do. */
+  const make = async (setOf: (name: string) => ForAll, names: readonly string[], none: (name: string, why: string) => void, onDone: (name: string) => void, short: Parameters<typeof runAlone>[3] = {}): Promise<void> => {
     let busy = 0;
     await Promise.all(names.map((name) => inHand(async () => {
       goesOn();
-      const key = await madeBy(prints.get(name)!, set.program), before = await record.get(key);
+      const set = setOf(name), key = await madeBy(prints.get(name)!, set.program), before = await record.get(key);
       if (before?.made) stands.set(name, { one: before, doubt: before.say, set });
       else await orGone(async () => {
-        let run = await runAlone(set.program, name, newMemory());
-        if (run.isMac) run = await runAlone(set.program, name, newMemory());
+        let run = await runAlone(set.program, name, newMemory(), short);
+        if (run.isMac) run = await runAlone(set.program, name, newMemory(), short);
         const { faults, made } = run;
         if (run.isMac) { busy += 1; if (!stands.has(name)) left.set(name, whyNot('busy')); if (busy * 2 > names.length) throw new SetError('too-busy', 'This Mac is too busy right now. Start it again later: nothing is asked or made twice.'); return; }
         if (!made.picture) { none(name, made.why); return; }
@@ -171,16 +175,6 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     })));
     goesOn();
   };
-
-  const by = Math.max(1, there.length / MOST_SHOWN), shown = Array.from({ length: Math.min(there.length, MOST_SHOWN) }, (_, n) => Math.floor(n * by)), numbersOf = (all: readonly string[]): string => all.map((name) => number.get(name)!.toString()).join(', ');
-  const set = await write(await hashOf(`once ${MADE_BY.toString()}`, words, listed, ...[...prints.values()].sort()), two, ONCE_LIMITS.write, {
-    pixels: photosSheet(shown.map((n) => there[n]!.small), shown.map((n) => n + 1)),
-    shows: `The sheet shows ${shown.length < there.length ? `${shown.length.toString()} of ` : ''}${countNoun(there.length, 'photo')}, each with its number. Yours are ${two.map((name) => `${number.get(name)!.toString()} (${name})`).join(' and ')}.${groups.length > 1 ? ` By their looks they fall into ${groups.length.toString()} groups: ${groups.map(numbersOf).join(' | ')}.` : ' They are all much alike.'}`,
-  });
-  tell({ kind: 'wrote', three: two });
-  const names = there.map(({ name }) => name);
-  let done = 0;
-  await make(set, names, (name, why) => { again.set(name, why); }, (name) => { tell({ kind: 'made', name, done: done += 1, of: names.length }); });
 
   /** Who has seen a result: what it says against it, '' for nothing. */
   const verdicts = new Map<string, string>();
@@ -194,41 +188,19 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     for (const [n, why] of seen) verdicts.set(pairs[n - 1]!.name, why);
   };
   const oddNow = async (): Promise<Map<string, string>> => oddOnesIn((await Promise.all([...stands].map(async ([name, { one }]) => { const small = await orGone(() => hands.small({ kept: one.made.kept }, SMALL)); return small ? [{ name, own: smallOf.get(name)!, small }] : []; }))).flat());
-  // Photos that are alike stand on one sheet: there one that is not like the others shows.
-  const odd = await oddNow();
-  await Promise.all(inParts(groups.flat().filter((name) => stands.has(name)), ON_GLANCE).map((some) => glance(some, odd)));
-  for (const [name, why] of verdicts) if (why) again.set(name, why);
-
-  // Many that come back have few causes: the program is mended once for them, and it need not do the others any more.
-  if (again.size >= SEVERAL && !isSpent) {
-    const back = there.filter(({ name }) => again.has(name)), names = back.map(({ name }) => name), { two: pair } = unlikeOf(back), said = back.map(({ name }) => `${number.get(name)!.toString()}: ${again.get(name)!}`), before = new Map(stands);
-    for (const name of names) tell({ kind: 'again', name, why: again.get(name)! });
-    const mended = await write(await hashOf('once again', set.program, ...back.flatMap(({ name }) => [prints.get(name)!, again.get(name)!])), pair, ONCE_LIMITS.again, {
-      pixels: photosSheet(back.slice(0, MOST_SHOWN).map(({ small }) => small), names.map((name) => number.get(name)!)),
-      shows: `The sheet shows the photos of the set that came back, each with its number. Yours are ${pair.map((name) => `${number.get(name)!.toString()} (${name})`).join(' and ')}.`,
-    }, { set, words: `This program did all ${there.length.toString()} photos of the set. Whoever looked over the results sent these back:\n${said.join('\n')}\nMend the program for these alone: it runs only over them now, and the others stay as they are. The colors, ground, shadow, margins and size at its top stay as they are.\n` })
-      .catch((error: unknown) => { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer || (error instanceof SetError && error.code === 'no-program')) return null; throw error; });
-    if (mended && mended.program !== set.program) {
-      await make(mended, names, () => undefined, () => undefined);
-      const anew = names.filter((name) => stands.get(name) !== before.get(name)), odd = await oddNow();
-      for (const name of anew) verdicts.delete(name);
-      await Promise.all(inParts(anew, ON_GLANCE).map((some) => glance(some, odd)));
-      for (const name of anew) { const why = verdicts.get(name); if (why) again.set(name, why); else again.delete(name); }
-    }
-  }
-
-  const mend = async (name: string, why: string): Promise<void> => {
+  /** `last`: the program that did this photo, or was to do it. */
+  const mend = async (name: string, why: string, last: ForAll, limits: DeskTask['limits'] = ONCE_LIMITS.mend): Promise<void> => {
     goesOn();
     tell({ kind: 'again', name, why });
-    const own = stands.get(name)?.set ?? set, key = await madeBy(prints.get(name)!, `${own.program}\n${why}`), before = await record.get(key);
+    const own = stands.get(name)?.set ?? last, key = await madeBy(prints.get(name)!, `${own.program}\n${why}`), before = await record.get(key);
     if (before?.made) { stands.set(name, { one: before, doubt: before.say, set: own }); verdicts.set(name, before.say); return; }
     if (isSpent) return;
     await orGone(async () => {
       const given = await hands.load(name), first = stands.get(name), was = first ? await hands.kept(first.one.made.kept) : null;
       const end = await takeDesk({
-        ...work, ...MENDER, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? given : null), memory: newMemory(), signal, limits: ONCE_LIMITS.mend, run: (program, tools, desk) => hands.run(program, [name], tools, desk), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
+        ...work, ...MENDER, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? given : null), memory: newMemory(), signal, limits, run: (program, tools, desk) => hands.run(program, [name], tools, desk), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
         ...(was ? { beside: { lies: [{ name: 'result', pixels: was }] } } : {}),
-        handed: `This photo is one of a set of ${files.length.toString()}, and one program did them all. ${was ? `What it made of this one lies here as \`result\`. Whoever looked over the set sent it back: ${why}. Look there first, enlarged; mend that alone, in few steps, and keep all that is right.` : `It made nothing of this one: ${why}`} It must look like the others of its set: the same colors, ground, shadow, margins and size as the program gives them at its top. You have this one alone on purpose, and somebody else holds it beside the others: \`open\` names only a place in this picture that the owner should look at, in one short plain sentence, and is empty when there is none. A \`run\` here may use its parts, with \`keep\` for \`savePicture\` and without \`answer\`.\nIts note: ${own.note}\n\`\`\`js\n${own.program}\n\`\`\``,
+        handed: `This photo is one of a set of ${files.length.toString()}, and one program did them all. ${was ? `What it made of this one lies here as \`result\`. Whoever looked over the set sent it back: ${why}. Look there first, enlarged; mend that alone, in few steps, and keep all that is right.` : `It made nothing of this one: ${why}`} It must look like the others of its set: the same colors, ground, shadow, margins and size as the program gives them. You have this one alone on purpose, and somebody else holds it beside the others: \`open\` names only a place in this picture that the owner should look at, in one short plain sentence, and is empty when there is none. A \`run\` here may use its parts, with \`keep\` for \`savePicture\` and without \`answer\`.\nIts note: ${own.note}\n\`\`\`js\n${own.program}\n\`\`\``,
       }).catch((error: unknown) => { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer) return null; throw error; }), one = end?.outcome.results.find((made) => made.kind === 'picture');
       if (!end || one?.kind !== 'picture') return;
       const doubts = [...end.looks.flatMap(({ doubts: all }) => (all === null ? [NOBODY_LOOKED] : all.map(({ why: seen }) => seen))), ...end.doubts], say = inShort(doubts), kept: MadeOne = { made: { name, facts: null, kept: await hands.keep(name, key.slice(0, 8), { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer, one.bytes.byteOffset, one.bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> }) }, say };
@@ -237,8 +209,70 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
       await record.put(key, kept);
     });
   };
-  const desks = places(atOnce.desks);
-  await Promise.all([...again].map(([name, why]) => desks(() => mend(name, why))));
+  const desks = places(atOnce.desks), names = there.map(({ name }) => name);
+  let done = 0;
+  const onMade = (name: string): void => { if (counted.has(name)) return; counted.add(name); tell({ kind: 'made', name, done: done += 1, of: names.length }); }, counted = new Set<string>();
+
+  /** Group by group, each with a line of its own (byGroups.ts). Null when nothing came of it. */
+  const inGroups = async (page: string): Promise<{ readonly program: string; readonly three: readonly string[] } | null> => {
+    const key = await hashOf(`groups ${MADE_BY.toString()}`, words, listed, ...[...prints.values()].sort()), ahead = foundAhead(work.ports.cutout, async () => await work.ports.isSharp?.() === true), seenKey = async (name: string): Promise<string> => hashOf('seen', prints.get(name)!, stands.get(name)!.set.program), load = (name: string): Promise<Pixels | null> => orGone(() => hands.load(name));
+    let looked = 0;
+    const end = await byGroups({
+      words, photos: there, page, load,
+      plan: { get: async () => { const one = await hands.program.get(key); return one?.isDone ? one.program : null; }, put: (plan) => hands.program.put(key, { program: plan, note: 'groups', isDone: true }) },
+      find: async (photo) => { goesOn(); try { const cover = await work.ports.cutout(photo, signal) as Uint8Array | undefined; return cover?.length === photo.width * photo.height ? cover : null; } catch (error) { goesOn(); if (error instanceof NoAnswer) return null; throw error; } },
+      ask: async (model, { page: how, pictures, words: said }) => { try { goesOn(); return isSpent ? null : (await work.ports.ask({ for: 'steer', model, page: how, words: said, pictures }, signal)).text; } catch (error) { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer) return null; throw error; } },
+      ahead: (name, box, whole) => { ahead.begin(name, () => load(name), box, whole, signal); },
+      make: (setOf, some, none, onDone) => make(setOf, some, none, (name) => { ahead.end(name); onMade(name); onDone(name); }, { endsAtCut: true, ports: { ...work.ports, cutout: ahead.cutout } }),
+      result: async (name) => { const one = stands.get(name), small = one && await orGone(() => hands.small({ kept: one.one.made.kept }, SMALL)); return small ? { small, doubt: one.doubt } : null; },
+      pair: async (name) => { const one = stands.get(name); return one ? await orGone(async () => [await hands.small({ name }, LARGE), await hands.small({ kept: one.one.made.kept }, LARGE)] as const) : null; },
+      judged: {
+        get: async (name) => { const one = await record.get(await seenKey(name)); if (!one?.made) return null; verdicts.set(name, one.say); return one.say; },
+        put: async (name, why) => { verdicts.set(name, why); await record.put(await seenKey(name), { ...stands.get(name)!.one, say: why }); },
+      },
+      mend: (name, why, set) => { ahead.end(name); again.set(name, why); return desks(() => mend(name, why, set, ONCE_LIMITS.inGroup)); },
+      leave: (name) => { ahead.end(name); left.set(name, whyNot('unasked')); onMade(name); },
+      onLooked: () => { tell({ kind: 'cut', done: looked += 1, of: names.length }); }, onPlanned: (tried) => { tell({ kind: 'wrote', three: tried }); },
+    });
+    return end && { program: end.program, three: end.tried };
+  };
+  /** One program for all of them, written at the desk from the two that are least alike, and mended once for those that come back. */
+  const asOneSet = async (asOne: string): Promise<{ readonly program: string; readonly three: readonly string[] }> => {
+    const by = Math.max(1, there.length / MOST_SHOWN), shown = Array.from({ length: Math.min(there.length, MOST_SHOWN) }, (_, n) => Math.floor(n * by)), numbersOf = (all: readonly string[]): string => all.map((name) => number.get(name)!.toString()).join(', ');
+    const set = await write(asOne, two, ONCE_LIMITS.write, {
+      pixels: photosSheet(shown.map((n) => there[n]!.small), shown.map((n) => n + 1)),
+      shows: `The sheet shows ${shown.length < there.length ? `${shown.length.toString()} of ` : ''}${countNoun(there.length, 'photo')}, each with its number. Yours are ${two.map((name) => `${number.get(name)!.toString()} (${name})`).join(' and ')}.${groups.length > 1 ? ` By their looks they fall into ${groups.length.toString()} groups: ${groups.map(numbersOf).join(' | ')}.` : ' They are all much alike.'}`,
+    });
+    tell({ kind: 'wrote', three: two });
+    await make(() => set, names, (name, why) => { again.set(name, why); }, onMade);
+
+    // Photos that are alike stand on one sheet: there one that is not like the others shows.
+    const odd = await oddNow();
+    await Promise.all(inParts(groups.flat().filter((name) => stands.has(name)), ON_GLANCE).map((some) => glance(some, odd)));
+    for (const [name, why] of verdicts) if (why) again.set(name, why);
+
+    // Many that come back have few causes: the program is mended once for them, and it need not do the others any more.
+    if (again.size >= SEVERAL && !isSpent) {
+      const back = there.filter(({ name }) => again.has(name)), names = back.map(({ name }) => name), { two: pair } = unlikeOf(back), said = back.map(({ name }) => `${number.get(name)!.toString()}: ${again.get(name)!}`), before = new Map(stands);
+      for (const name of names) tell({ kind: 'again', name, why: again.get(name)! });
+      const mended = await write(await hashOf('once again', set.program, ...back.flatMap(({ name }) => [prints.get(name)!, again.get(name)!])), pair, ONCE_LIMITS.again, {
+        pixels: photosSheet(back.slice(0, MOST_SHOWN).map(({ small }) => small), names.map((name) => number.get(name)!)),
+        shows: `The sheet shows the photos of the set that came back, each with its number. Yours are ${pair.map((name) => `${number.get(name)!.toString()} (${name})`).join(' and ')}.`,
+      }, { set, words: `This program did all ${there.length.toString()} photos of the set. Whoever looked over the results sent these back:\n${said.join('\n')}\nMend the program for these alone: it runs only over them now, and the others stay as they are. The colors, ground, shadow, margins and size at its top stay as they are.\n` })
+        .catch((error: unknown) => { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer || (error instanceof SetError && error.code === 'no-program')) return null; throw error; });
+      if (mended && mended.program !== set.program) {
+        await make(() => mended, names, () => undefined, () => undefined);
+        const anew = names.filter((name) => stands.get(name) !== before.get(name)), odd = await oddNow();
+        for (const name of anew) verdicts.delete(name);
+        await Promise.all(inParts(anew, ON_GLANCE).map((some) => glance(some, odd)));
+        for (const name of anew) { const why = verdicts.get(name); if (why) again.set(name, why); else again.delete(name); }
+      }
+    }
+
+    await Promise.all([...again].map(([name, why]) => desks(() => mend(name, why, set))));
+    return { program: set.program, three: two };
+  };
+  const asOne = await hashOf(`once ${MADE_BY.toString()}`, words, listed, ...[...prints.values()].sort()), { program, three } = (hands.lines !== undefined && names.length >= FEWEST_IN_GROUPS && !await hands.program.get(asOne) ? await inGroups(hands.lines) : null) ?? await asOneSet(asOne);
   goesOn();
 
   const oddAtEnd = await oddNow(), rows = files.map((name): SetRow => {
@@ -248,5 +282,5 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     return { ...row, state: why ? 'check' : 'good', why, kept: now.one.made.kept };
   });
   const none = howEven([]), count = (state: SetRow['state']): number => rows.filter((one) => one.state === state).length, good = count('good'), check = count('check'), alone = count('alone');
-  return { program: set.program, three: two, rows, before: none, after: none, say: [`${good.toString()} of ${countNoun(rows.length, 'photo')} ${good === 1 ? 'is' : 'are'} done.`, check ? `Please look at ${countNoun(check, 'photo')}.` : '', alone ? `${countNoun(alone, 'photo')} ${alone === 1 ? 'was' : 'were'} left as ${alone === 1 ? 'it was' : 'they were'}.` : '', isSpent ? 'The most this set may cost was reached, so not all of it was looked at or mended.' : ''].filter(Boolean).join(' ') };
+  return { program, three, rows, before: none, after: none, say: [`${good.toString()} of ${countNoun(rows.length, 'photo')} ${good === 1 ? 'is' : 'are'} done.`, check ? `Please look at ${countNoun(check, 'photo')}.` : '', alone ? `${countNoun(alone, 'photo')} ${alone === 1 ? 'was' : 'were'} left as ${alone === 1 ? 'it was' : 'they were'}.` : '', isSpent ? 'The most this set may cost was reached, so not all of it was looked at or mended.' : ''].filter(Boolean).join(' ') };
 }

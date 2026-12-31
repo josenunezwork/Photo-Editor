@@ -204,12 +204,12 @@ function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fr
   const groundA = middle((n) => ringA[n]! / ringL[n]!), groundB = middle((n) => ringB[n]! / ringL[n]!), rough = middle((n) => Math.hypot(ringA[n]! - groundA * ringL[n]!, ringB[n]! - groundB * ringL[n]!));
   const { isIn, mean: [meanL, meanA, meanB] } = thingTone(own.data, rgbToOklab), toA = meanA - groundA * meanL, toB = meanB - groundB * meanL, [freshL, freshA, freshB] = meanWhere(fresh.data, own.data, isIn), byA = freshA - groundA * freshL - toA, byB = freshB - groundB * freshL - toB, long = Math.hypot(toA, toB);
   if (rough > EVEN || long < FAINT) return;
-  const under = underOf(whole), rimOf = reach * 0.03 + 3, isGround = bareGround({ wide, high, far, reach, room, rim: rimOf, ground: [groundA, groundB], rough, tintAt: (p, into) => { const lab = labAt(p), light = Math.max(labs[lab]!, 0.05); into[0] = labs[lab + 1]! / light; into[1] = labs[lab + 2]! / light; } });
+  const under = underOf(whole), rimOf = reach * 0.03 + 3, { isGround, isThrown } = bareGround({ wide, high, far, reach, room, rim: rimOf, ground: [groundA, groundB], rough, way: [toA / long, toB / long], tintAt: (p, into) => { const lab = labAt(p), light = Math.max(labs[lab]!, 0.05); into[0] = labs[lab + 1]! / light; into[1] = labs[lab + 2]! / light; } });
   for (let y = 0, p = 0; y < high; y += 1) for (let x = 0, i = ((y + y0) * width + x0) * 4; x < wide; x += 1, p += 1, i += 4) {
     if (far[p]! === 0 || far[p]! >= reach) continue;
     const lab = slotOf(data[i]!, data[i + 1]!, data[i + 2]!), l = labs[lab]!, a = labs[lab + 1]!, b = labs[lab + 2]!, byRed = a - groundA * l, byYellow = b - groundB * l, much = (byRed * toA + byYellow * toB) / long, aside = Math.max(0, Math.abs(byRed * toB - byYellow * toA) / long - rough * 2);
     if (much <= 0 || aside >= much * ASIDE * 2) continue;
-    const below = under(x + x0 - left, y + y0 - top), rim = Math.max(0, 1 - far[p]! / rimOf), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (below + (1 - below) * (TAKEN + (1 - TAKEN) * rim)) * Math.min(1, (1 - far[p]! / reach) / 0.6) * (below + (1 - below) * Math.max(isGround(p), rim > 0 ? Math.min(1, (much / long - LEFT_OVER) / 0.15) : 0));
+    const below = under(x + x0 - left, y + y0 - top), rim = Math.max(0, 1 - far[p]! / rimOf), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (below + (1 - below) * (TAKEN + (1 - TAKEN) * rim)) * Math.min(1, (1 - far[p]! / reach) / 0.6) * (below + (1 - below) * isThrown(p) * Math.max(isGround(p), rim > 0 ? Math.min(1, (much / long - LEFT_OVER) / 0.15) : 0));
     if (takes > 0.001) { const [red, green, blue] = oklabToRgb(l, a + byA / long * takes, b + byB / long * takes, byteShown); data[i] = red; data[i + 1] = green; data[i + 2] = blue; }
   }
 }

@@ -42,6 +42,29 @@ it('keeps off what a step before has set', () => {
   expect(touched).toBe(0);
 });
 
+it('keeps a small badge at one size for a set, and goes to another corner where its own is taken', () => {
+  const from = photo(), at = (keep: readonly (readonly [number, number, number, number])[]): { readonly left: number; readonly wide: number } => { const made = writeAs(letters, from, '$35', { as: 'badge', small: true, shape: 'round', at: 'top left', keep }), xs = [...Array(W * H).keys()].filter((p) => [0, 1, 2].some((n) => made.data[p * 4 + n] !== from.data[p * 4 + n])).map((p) => p % W), left = xs.reduce((one, x) => Math.min(one, x), W); return { left, wide: xs.reduce((one, x) => Math.max(one, x), 0) - left }; };
+  const free = at([[...GOODS]]), other = at([[...GOODS], [0, 0, 210, H]]);
+  expect(free.left).toBeLessThan(W / 4);
+  expect(other.left).toBeGreaterThan(GOODS[2]);
+  expect(Math.abs(other.wide - free.wide)).toBeLessThanOrEqual(free.wide * 0.12);
+});
+
+it('finds the empty corner beside a cut-out thing that slants', () => {
+  // It fills the photo from the lower left to the upper right: only its own outline says that the other corners are free.
+  const from = photo(), cut = { ...blankPicture(W, H), left: 0, top: 0 }, isIn = (x: number, y: number): boolean => Math.abs(x / W - (1 - y / H)) < 0.18;
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (isIn(x, y)) cut.data.set([90, 60, 40, 255], (y * W + x) * 4);
+  const made = writeAs(letters, from, '$35', { as: 'badge', small: true, shape: 'round', at: 'top left', keep: cut });
+  expect(changed(from, made, (x, y) => x < W / 3 && y < H / 3)).toBeGreaterThan(100);
+  expect(changed(from, made, isIn)).toBe(0);
+  expect(() => writeAs(letters, from, '$35', { as: 'badge', small: true, shape: 'round', keep: { ...cut, data: cut.data.map(() => 255) } })).toThrow(/no free place/u);
+  // Measured is all of it, as if its box had been given.
+  const part = { ...blankPicture(200, 200), left: 200, top: 120 };
+  for (let y = 0; y < 200; y += 1) for (let x = 0; x < 200; x += 1) if (Math.abs(x - y) < 40) part.data[(y * 200 + x) * 4 + 3] = 255;
+  const sized = pointAt(letters, from, [{ to: part, height: '28 cm' }], { as: 'sizes', keep: [] });
+  expect(changed(from, sized, (_, y) => y > 122 && y < 140)).toBeGreaterThan(0); expect(changed(from, sized, (_, y) => y > 300 && y < 318)).toBeGreaterThan(0);
+});
+
 it('sets every word it was given, with the marks print has, and says why when there is no room', () => {
   set.length = 0;
   pointAt(letters, photo(), [{ to: [300, 200], say: 'Brass arm' }, { to: [360, 350], say: "Potter's mark" }], { keep: [...GOODS] });

@@ -6,7 +6,7 @@ import { post } from './sheet';
 
 const WAYS = ['title', 'caption', 'badge', 'price', 'tag', 'strip'] as const;
 type Text = string | number | readonly (string | readonly string[])[];
-export interface Ways extends Omit<Write, 'small'> { readonly as?: (typeof WAYS)[number]; /** The price before, struck through. */ readonly was?: string; readonly shape?: 'round' | 'label'; /** Of the whole picture with its strip. */ readonly width?: number; readonly height?: number }
+export interface Ways extends Omit<Write, 'small'> { readonly as?: (typeof WAYS)[number]; /** The price before, struck through. */ readonly was?: string; readonly shape?: 'round' | 'label'; /** Of a badge. */ readonly small?: boolean; /** Of the whole picture with its strip. */ readonly width?: number; readonly height?: number }
 export function writeAs(letters: Letters, photo: Picture, text: Text, { was, as = was === undefined ? 'title' : 'price', height, shape, width, ...how }: Ways = {}): Picture {
   if (!WAYS.includes(as)) throw new Error(`as is ${WAYS.map((one) => `'${one}'`).join(', ')}, not '${String(as)}'.`);
   if (as !== 'strip' && (width !== undefined || height !== undefined)) throw new Error("width and height belong to write(photo, lines, {as: 'strip', keep, width, height}). Lettering on a photo leaves it as large as it is; large words take big: true.");
