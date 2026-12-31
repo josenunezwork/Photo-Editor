@@ -24,7 +24,7 @@ export async function lookOver({ canMend, found, given, isCuts = false, isLight 
   const { before, now } = one;
   if (isLight && before && !one.part && before.width === now.width && before.height === now.height) return { looked: await lookAtLight(wish, { ...one, before }, small, large), now: null };
   // Its first question goes out before anything is measured.
-  const seen = lookAt(wish, { ...one, known }, small, isCuts ? SOONER : undefined);
+  const seen = lookAt(wish, { ...one, known }, small, isCuts ? SOONER : undefined, large);
   seen.catch(() => undefined);
   const [photo] = given, unasked = found && photo ? unaskedIn(wish, photo, one.now, { ...found, laid: one.laid }).map(({ box, why }) => ({ place: box && placeAt(photo, one.now, box), why })) : [];
   const withUnasked = (looked: Looked): Looked => (unasked.length ? { ...looked, doubts: [...unasked, ...looked.doubts ?? []] } : looked);

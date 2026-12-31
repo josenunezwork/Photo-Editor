@@ -149,7 +149,7 @@ it('a wish in front 4: the price first, then the guide, the size and the box of 
   const asks: ModelAsk[] = [], questions: string[] = [], { asked, hands, here } = fresh({ by: 5 }), counted = { ...hands, askerFor: (...given: Parameters<typeof hands.askerFor>) => { const one = hands.askerFor(...given); return { ...one, ask: (...ask: Parameters<typeof one.ask>) => { asks.push(ask[0]); return one.ask(...ask); } }; } };
   const answering = (answer: string) => ({ ...counted, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve(answer); } } }), four = { ...WISH, front: 4 } as const;
   await expect(askWish(four, answering('n'))).rejects.toThrow(/Nothing was sent/u);
-  expect([questions.length, /About 4 cents/u.test(questions[0]!), asked.boxes, asked.askers, asks.length]).toEqual([1, true, 0, 0, 0]);
+  expect([questions.length, /About 5 cents/u.test(questions[0]!), asked.boxes, asked.askers, asks.length]).toEqual([1, true, 0, 0, 0]);
   for (const front of [3, 4] as const) expect(await askWish({ ...WISH, front }, answering('y'))).toEqual({ good: 1, check: 0, left: 0 });
   const written = asks.filter((one) => one.for === 'steer');
   expect(written.map(({ page, pictures }) => [page, pictures[0]!.width])).toEqual(([3, 4] as const).map((front) => [chainPage(kitPage(), front), seenEdge(front)]));

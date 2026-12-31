@@ -37,7 +37,7 @@ export interface AgainJob<T extends Made> {
   readonly photo: (name: string) => Promise<Pixels | null>;
   /** Null when no answer came. */
   readonly ask: (question: Omit<ModelAsk, 'model'>) => Promise<string | null>;
-  /** The large model, asked only about faults that the small one found in what code made. */
+  /** The large model, asked about each finished picture as a whole, and about faults that the small one found in what code made. */
   readonly decide: (question: Omit<ModelAsk, 'model'>) => Promise<string | null>;
   /** The look that what a photo tool had a hand in gets on the road, with all of its edges and the large model on what is suspected (askRoad/overLook.ts); null for a result that no such tool made. What it says is weighed already. */
   readonly over?: (one: T, made: Finished, pictures: number) => Promise<Looked> | null;
@@ -87,7 +87,7 @@ export async function lookAgain<T extends Made>({ about, anew, ask, cameOut, dec
   const see = async (one: T, isAnew: boolean): Promise<SeenAgain<T>> => {
     const { answer, results } = one.outcome, names = results.map(({ name }) => name), pictures = await finished(one.outcome), photos = answer && !isByFacts(one.program, files) ? toldOf(files, answer, results, lists) : [], isCode = isForCode(wish, files, one.outcome), words = isAnew || isCode ? await cameOut(one.outcome) : '';
     const [looks, told, checked] = await Promise.all([
-      Promise.all(pictures.map(async (made) => { const whole = over?.(one, made, pictures.length); if (whole) return whole; const seen = await lookAt(wish, made, ask); return seen.doubts ? { ...seen, ...await weighed(wish, made, seen.doubts, { files, others: names.filter((name) => name !== made.name) }, ask) } : seen; })),
+      Promise.all(pictures.map(async (made) => { const whole = over?.(one, made, pictures.length); if (whole) return whole; const seen = await lookAt(wish, made, ask, undefined, decide); return seen.doubts ? { ...seen, ...await weighed(wish, made, seen.doubts, { files, others: names.filter((name) => name !== made.name) }, ask) } : seen; })),
       photos.length && answer ? lookAtTold({ wish, answer, photos, lists, read: photo, ask }) : { doubts: [], unseen: [] },
       isCode ? (given ??= about()).then((of) => checkByCode({ wish, files, lists, about: of, cameOut: words, outcome: one.outcome, ask, decide })) : [],
     ]);
