@@ -8,6 +8,7 @@ import {
   withHalfPackStripPass,
 } from './halfPacker';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from './rawTextureLimits';
+import { readPixelsThroughBuffer } from './readPixelsThroughBuffer';
 import { waitGpuFenceAsync, whenGpuCaughtUp } from './waitGpuFence';
 import { rememberedParameter } from './rememberedGlState';
 
@@ -653,7 +654,7 @@ function readRectInto(
   out: Float32Array | Uint16Array | Uint8Array,
 ): void {
   if (transfer === storage) {
-    gl.readPixels(x, y, width, height, rawStorageReadFormat(gl, storage), rawStoragePixelType(gl, storage), out);
+    readPixelsThroughBuffer(gl, x, y, width, height, rawStorageReadFormat(gl, storage), rawStoragePixelType(gl, storage), out);
     return;
   }
   const target = out as Uint16Array;
@@ -672,7 +673,7 @@ function readRectInto(
         drawStrip(x, y + row, width, rows, packedWidth);
         if (scratchU32) {
           const stripU32 = scratchU32.subarray(0, rows * packedWidth * 4);
-          gl.readPixels(0, 0, packedWidth, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, stripU32);
+          readPixelsThroughBuffer(gl, 0, 0, packedWidth, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, stripU32);
           unpackHalfPackedRows(scratchU16!, target, row, rows, width, packedWidth);
         } else {
           const dstU32 = new Uint32Array(
@@ -680,7 +681,7 @@ function readRectInto(
             target.byteOffset + row * rowValues * 2,
             rows * packedWidth * 4,
           );
-          gl.readPixels(0, 0, packedWidth, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, dstU32);
+          readPixelsThroughBuffer(gl, 0, 0, packedWidth, rows, gl.RGBA_INTEGER, gl.UNSIGNED_INT, dstU32);
         }
       }
     });
@@ -692,7 +693,7 @@ function readRectInto(
   for (let row = 0; row < height; row += stripRows) {
     const rows = Math.min(stripRows, height - row);
     const strip = scratch.subarray(0, rows * rowValues);
-    gl.readPixels(x, y + row, width, rows, gl.RGBA, gl.FLOAT, strip);
+    readPixelsThroughBuffer(gl, x, y + row, width, rows, gl.RGBA, gl.FLOAT, strip);
     writeFloat32AsHalfBits(strip, target, row * rowValues);
   }
 }

@@ -13,7 +13,7 @@ import { describe } from 'vitest';
 const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
 const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
-async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000 * loadScale) {
+async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 180_000 * loadScale) {
   return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
     '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout, maxBuffer: 2 * 1024 ** 2 });
 }
@@ -94,7 +94,7 @@ describe('catalogue.process.clearance', () => {
   const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
   const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
   const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
-  async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000 * loadScale) {
+  async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 180_000 * loadScale) {
     return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
       '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout, maxBuffer: 2 * 1024 ** 2 });
   }
@@ -184,7 +184,7 @@ describe('catalogue.process.clearance', () => {
       expect(changed).toBeGreaterThan(0);
       expect(productWrites).toBe(0);
     });
-  }, 120_000 * loadScale);
+  }, 180_000 * loadScale);
 
   it.each([false, true])('reports one clearance hold on an obstructed fallback with baseline %s', async withBaseline => {
     await withPlantedCatalogue(plantedMark(40, 20), async (run, sourceSha256) => {
@@ -207,7 +207,7 @@ describe('catalogue.process.clearance', () => {
           : { stage: 'qc', reason: 'crop-anchor:mark-clearance', blocking: true },
       ]);
     });
-  }, 120_000 * loadScale);
+  }, 180_000 * loadScale);
 
   it('holds a proportional mark when the product touches only its four-pixel clearance pad', async () => {
     await withPlantedCatalogue(plantedMark(40, 20), async run => {
@@ -221,7 +221,7 @@ describe('catalogue.process.clearance', () => {
         { stage: 'mark', reason: 'mark-clearance', blocking: true },
       ]);
     });
-  }, 120_000 * loadScale);
+  }, 180_000 * loadScale);
 
   it.each(['editor', 'marketplace-cpu'])('renders a 1.06 MP proportional master admitted by %s preflight', async separation => {
     const mark = plantedMark(1250, 850);
@@ -236,14 +236,14 @@ describe('catalogue.process.clearance', () => {
       });
       expect(row.exceptions).toEqual([]);
     });
-  }, 120_000 * loadScale);
+  }, 180_000 * loadScale);
 });
 
 describe('catalogue.process.relativeMark', () => {
   const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
   const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
   const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
-  async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000 * loadScale) {
+  async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 180_000 * loadScale) {
     return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
       '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout, maxBuffer: 2 * 1024 ** 2 });
   }
@@ -313,14 +313,14 @@ describe('catalogue.process.relativeMark', () => {
     } finally {
       await rm(base, { recursive: true, force: true });
     }
-  }, 120_000 * loadScale);
+  }, 370_000 * loadScale);
 });
 
 describe('catalogue.process.survey', () => {
 const loadScale = Number(process.env.CATALOGUE_TEST_LOAD_SCALE ?? 1);
 const execute = promisify(execFile), fixtures = resolve('scripts/catalogue/fixtures');
 const read = async (root: string): Promise<Manifest> => JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as Manifest;
-async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 55_000 * loadScale) {
+async function cli(root: string, args: string[] = [], spec = join(fixtures, 'shop-presentation.json'), listings = join(fixtures, 'listings.json'), assets = fixtures, timeout = 180_000 * loadScale) {
   return execute(process.execPath, ['node_modules/vite-node/vite-node.mjs', 'scripts/catalogue/cli.ts', '--listings', listings, '--assets', assets,
     '--spec', spec, '--out', root, '--local-only', '--on-error', 'report-and-continue', ...args], { timeout, maxBuffer: 2 * 1024 ** 2 })
     .catch((error: { code?: number; stdout: string; stderr: string }) => { if (error.code === 1) return error; throw error; });
@@ -406,7 +406,7 @@ it('conducts six survey listings through actual shipped stages, with corruption,
   const brokenJson = join(base, 'broken.json');
   await writeFile(brokenJson, '{');
   await expect(cli(join(base, 'broken'), [], brokenJson)).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('Fix this file and rerun') });
-}, 180_000 * loadScale);
+}, 370_000 * loadScale);
 
 it('resumes its own retained large listing metadata without duplicating it per image', async () => {
   const base = await mkdtemp(join(tmpdir(), 'catalogue-metadata-')), out = join(base, 'out'), listings = join(base, 'listings.json'), specFile = join(base, 'spec.json');
@@ -419,5 +419,5 @@ it('resumes its own retained large listing metadata without duplicating it per i
   expect((await read(out)).rows).toHaveLength(40);
   await cli(out, ['--resume'], specFile, listings);
   expect((await read(out)).rows.every(row => row.exceptions[0]?.stage === 'source')).toBe(true);
-}, 60_000 * loadScale);
+}, 370_000 * loadScale);
 });

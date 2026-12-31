@@ -540,6 +540,16 @@ describe('BoundedDocumentGeometry GPU pass inverse exactness and strip checkpoin
     await disposeGeometryCheckpoint(checkpoint);
   });
 
+  it('turns in one go without a fence, so that a second press never finds the photo locked and no silent fence holds it', async () => {
+    const { adapter, entry, fence } = fencedHarness(7, 5);
+    const plan = [{ ...entry }], after = [{ ...entry, width: entry.height, height: entry.width }];
+    let pageHadATurn = false;
+    setTimeout(() => { pageHadATurn = true; }, 0);
+    // The fence of this card never signals.
+    await adapter.transform({ operation: { kind: 'rotate-90-cw' }, beforePlan: plan, afterPlan: after }, async () => {});
+    expect([fence.waits, pageHadATurn]).toEqual([0, false]);
+  });
+
   it.each(['upload', 'other-texture', 'replace', 'context-loss'] as const)('stops the capture and keeps nothing when %s happens while it waits', async change => {
     const { adapter, entry, fence, live, gl, formats, half, source, mask, bytes } = fencedHarness(7, 5);
     fence.onWait = () => {

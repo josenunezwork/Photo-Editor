@@ -38,12 +38,12 @@ function normalizeScopeCandidates(raw: string): readonly string[] {
 }
 
 const SCOPE_PATTERNS: readonly Readonly<[RegExp, DraftScopeTargetV1]>[] = [
-  [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?background|(?:the )?background only|(?:keep|leave) (?:the )?(?:subject|person|people|foreground) (?:as (?:it|they) (?:was|were)|alone|unchanged|untouched)|(?:not|except|without) (?:on )?(?:the )?(?:subject|person|people|foreground))(?: instead)?$/u, 'background'],
-  [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?(?:subject|person|people|foreground)|(?:the )?(?:subject|person|foreground) only|(?:keep|leave) (?:the )?background (?:as it was|alone|unchanged|untouched)|(?:not|except|without) (?:on )?(?:the )?background)(?: instead)?$/u, 'subject'],
+  [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?background|(?:the )?background only|without (?:on )?(?:the )?(?:subject|person|people|foreground))(?: instead)?$/u, 'background'],
+  [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?(?:subject|person|people|foreground)|(?:the )?(?:subject|person|foreground) only|without (?:on )?(?:the )?background)(?: instead)?$/u, 'subject'],
   [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:(?:only|just) )?(?:on |to |in )?(?:the )?faces?(?: only)?)(?: instead)?$/u, 'face'],
   [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:(?:only|just) )?(?:on |to |in )?(?:the |his |her |their |my )?hair(?: only)?)(?: instead)?$/u, 'hair'],
   [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?sky|(?:the )?sky only)(?: instead)?$/u, 'sky'],
-  [/^(?:(?:keep|leave) (?:the )?sky (?:as it was|alone|unchanged|untouched)|(?:not|except|without) (?:on )?(?:the )?sky)(?: instead)?$/u, 'non-sky'],
+  [/^without (?:on )?(?:the )?sky(?: instead)?$/u, 'non-sky'],
   [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?left(?: side| half| part)?|(?:the )?left(?: side| half| part)? only)(?: instead)?$/u, 'left'],
   [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?right(?: side| half| part)?|(?:the )?right(?: side| half| part)? only)(?: instead)?$/u, 'right'],
   [/^(?:(?:apply|do|put) (?:it|that|this) (?:on|to|in) )?(?:(?:only|just) (?:on |to |in )?(?:the )?(?:top|upper)(?: side| half| part)?|(?:the )?(?:top|upper)(?: side| half| part)? only)(?: instead)?$/u, 'top'],

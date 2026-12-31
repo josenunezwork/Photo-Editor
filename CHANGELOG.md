@@ -14,6 +14,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### The window keeps answering (2026-12-31)
+
+- Filters, cuts and many other commands on a large photo hold the window still far shorter than before, most of them under a quarter of a second. The pictures are the same, and the work takes about as long.
+- A brush stroke let go just before turning, mirroring or resizing no longer leaves the photo locked until a reload.
+
 ### A year of projects
 - Saving, importing and starting no longer slow down as projects pile up, and what you said to Ask and which photos are Delivered are no longer dropped when there are many. An earlier version of the editor cannot open the Library afterwards.
 
@@ -47,6 +52,12 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - What was seen and not mended is told beside the result.
 - When the time for a hard wish runs out, you get what was saved, with a word that it is not finished.
 - Many versions from one layered file come as pictures. Ask for the layered files too if you want them.
+
+#### Saving, projects and Ask in the app
+- Export, Save, Save Version, Ask and a click on another tab wait until a heal that you just let go is finished. Before, the file could hold a smear instead of the healed place. When it takes a moment, the app says so.
+- **Give This Edit to…** also names what gets partly covered, the photos it could not look at, and linked files whose old price may stay. **Show all** opens the whole list.
+- A step recorded from a filter says its size in pixels, such as "Gaussian blur 24 px", because that size stays the same on every photo.
+- Wishes joined by "&" are all done when the sentence ends with ", leaving the background alone". Before, nothing was drafted.
 
 ### The night to 25 December (2026-12-25)
 

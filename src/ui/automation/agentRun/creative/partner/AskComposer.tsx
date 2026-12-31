@@ -10,11 +10,13 @@ import { ASK_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, askCharacte
 import { AskTip } from './AskTip';
 import { AskSendButton, launchAskSendGlyph, type AskSendHeld } from './AskSendButton';
 import type { AskWordsSendKind } from './askSendKind';
-import { useEditorStore } from '@/state/editorStore';
+import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { releasedStrokeFinished } from '@/state/releasedStroke';
 import { canvasDraftPresent, useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { EnergyEdge, useEnergyLive } from '@/ui/primitives/energyEdge';
 import { ENERGY_REST as ENERGY_REST_VIEW, energyView } from '@/ui/primitives/energy';
 import { askComposerEnergy } from './askEnergy';
+import { isUndoInWords } from './host/askKeepUndoWords';
 import { askEmptyBoxHistory } from './askBoxHistory';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_TOOL_ON_CLASS } from './askConversationStyle';
@@ -399,8 +401,20 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   }, [text]);
   const sendable = canSubmit && text.trim().length > 0;
   const showHint = !sent && !continuation;
+  const waitsForStroke = useRef(false);
   const submit = (fromHeldRead = false, repeat = false) => {
     if (composing.current || compositionActive) return;
+    // Ask answers for the photo it reads now, and a stroke that ends later would make that answer a stale one.
+    if (hasPendingRasterCommit() && !isUndoInWords(text)) {
+      if (waitsForStroke.current) return;
+      waitsForStroke.current = true;
+      void releasedStrokeFinished().then(() => {
+        waitsForStroke.current = false;
+        // Words changed or a panel closed meanwhile is not what was sent.
+        if (fieldRef.current?.value === text) submitRef.current(fromHeldRead, repeat);
+      });
+      return;
+    }
     // An image still being read goes with the send: hold it (one hold; more Enters only refresh it) until the read
     // settles. A read that outlives the hold no longer blocks sending.
     const read = reading.current;
