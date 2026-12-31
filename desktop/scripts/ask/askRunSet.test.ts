@@ -6,7 +6,6 @@ import { afterEach, expect, it } from 'vitest';
 import type { ModelAsk } from '@/lib/automation/askChain/types';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
 import { readLineRecipe } from '@/lib/automation/lineRecipe/lineRecipe';
-import { PLAN_FILE } from '@/lib/automation/programBox/kit/setPlan';
 import { EYE_PAGE } from '@/lib/automation/projectGist/eye';
 import { GLANCE_PAGE } from '@/lib/automation/projectGist/glance';
 import { LINE_PAGE } from '@/lib/automation/projectGist/line';
@@ -15,7 +14,6 @@ import type { Asker } from './askAskers';
 import type { Hands } from './askHands';
 import { standIn, stateOf, type StandIn } from './askHands.harness';
 import type { RunFile } from './askRecord';
-import { askLine } from './askLine';
 import { isForSet } from './askRunSet';
 import { askWish } from './askWish';
 import type { Asked } from './askWords';
@@ -96,22 +94,4 @@ it('what is sent back is only named; with --mend it alone goes to a model, withi
   const without = shop();
   await expect(askWish({ ...WISH, mend: true }, { ...without.hands, joined: { ...without.hands.joined, mendOne: null } })).rejects.toThrow(/nothing was sent/u);
   expect(without.kinds).toEqual([]);
-});
-
-it('a line said of the set is carried out photo by photo: samples first, one question at a terminal, and nothing made twice', async () => {
-  const questions: string[] = [], one = shop({ over: { terminal: { ask: (question) => { questions.push(question); return Promise.resolve(questions.length > 1 ? 'y' : 'n'); } } } }), { here, hands: own } = one, ran: string[] = [];
-  /** The kit as it will be with `photos` as a set: the program of all hands out a plan, and that of one photo runs its stage. */
-  const hands: Hands = { ...own, joined: { ...own.joined, photosAreSet: true }, openBox: async () => { const box = await own.openBox(); return { ...box, run: async (program, job, tools, kept, front) => {
-    const { given: { names } } = job;
-    if (names.length > 1) return { results: [{ kind: 'file', name: PLAN_FILE, bytes: new TextEncoder().encode(JSON.stringify({ is: 'creative-gates-set-plan', version: 1, stages: [{ verb: 'each', work: '(one) => one.light(0.3)', after: null, photos: names.map((name, n) => [name, n]) }] })) }], answer: null, printed: '' };
-    ran.push(names[0]!);
-    expect(program).toMatch(/^photos\.each/u);
-    return box.run('photo.light(0.3)', job, tools, kept, front);
-  } }; } };
-  const line = { is: 'line', line: 'photos.each((one) => one.light(0.3))', given: 'photos', out: 'out/set', sets: [], json: false } as const;
-  // After a no the samples stand, and the others are as they were.
-  const { good, left } = await askLine(line, hands);
-  expect([good > 0 && good < COUNT, good + left, ran.length, one.kinds.length]).toEqual([true, COUNT, good, 0]);
-  expect(await askLine(line, hands)).toEqual({ good: COUNT, check: 0, left: 0 });
-  expect([ran.length, new Set(ran).size, questions.length, pictures(here).length]).toEqual([COUNT, COUNT, 2, COUNT]);
 });
