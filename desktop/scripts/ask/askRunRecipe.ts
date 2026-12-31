@@ -72,6 +72,7 @@ export const likeText = (ran: readonly RecipeRow[]): string => { const unlike = 
 export async function askRunRecipe(asked: Extract<Asked, { is: 'run' }>, hands: Hands): Promise<Counts> {
   const { here, signal, told } = hands, project = projectOf(here, asked.project, asked.given), recipe = await recipeNamed(project, asked.name), knobs = orSentence(() => knobsFromText(recipe.knobs, Object.fromEntries(asked.sets))), paid = whyNotAlone(recipe);
   if (paid) throw new Sentence(paid);
+  if (asked.front !== null && asked.front !== recipe.front) throw new Sentence(`${recipe.name} is written in front ${recipe.front.toString()} of the lines, and a recipe runs in its own front alone. Run it without --front.`);
   const given = photosIn(resolve(here, asked.given), Infinity), { folder, names } = given;
   told.say(RECIPE_RUN_SAYS);
   if (asked.dryRun) {

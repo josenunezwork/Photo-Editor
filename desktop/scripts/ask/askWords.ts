@@ -2,7 +2,7 @@
 import { parseArgs } from 'node:util';
 
 import { ASK_WAYS, isAskWay, type AskWay } from '@/lib/automation/askWay/askWay';
-import type { Front } from '@/lib/automation/programBox/programBox';
+import { FRONTS, type Front } from '@/lib/automation/programBox/programBox';
 
 import { holdsKey, KEY_PLACE } from './askKey';
 
@@ -14,13 +14,13 @@ export interface Paying { readonly way: AskWay | null; readonly mostUsd: number 
 export type Asked =
   | { readonly is: 'way'; readonly save: AskWay | null }
   | { readonly is: 'help' }
-  | ({ readonly is: 'wish'; readonly given: string; readonly out: string; readonly wish: string; readonly mend: boolean; readonly keepAs: string | null; readonly project: string | null; readonly json: boolean } & Paying)
+  | ({ readonly is: 'wish'; /** The front of the lines that they are to be written in. */ readonly front: Front; readonly given: string; readonly out: string; readonly wish: string; readonly mend: boolean; readonly keepAs: string | null; readonly project: string | null; readonly json: boolean } & Paying)
   | { readonly is: 'look'; readonly given: string; readonly outDir: string; readonly json: boolean }
-  | { readonly is: 'line'; /** The front of the lines that it is written in. */ readonly front: Front; readonly line: string; readonly given: string; readonly out: string; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly json: boolean }
-  | { readonly is: 'guide'; readonly types: boolean; readonly json: boolean }
+  | { readonly is: 'line'; /** The one that it is written in. */ readonly front: Front; readonly line: string; readonly given: string; readonly out: string; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly json: boolean }
+  | { readonly is: 'guide'; readonly front: Front; readonly types: boolean; readonly json: boolean }
   | { readonly is: 'recipes'; readonly project: string | null; readonly given: string | null; readonly json: boolean }
   | { readonly is: 'show'; readonly name: string; readonly project: string | null; readonly given: string | null; readonly json: boolean }
-  | { readonly is: 'run'; readonly name: string; readonly given: string; readonly out: string; readonly project: string | null; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly dryRun: boolean; readonly json: boolean }
+  | { readonly is: 'run'; readonly name: string; /** Null where nothing was said: a recipe has its own. */ readonly front: Front | null; readonly given: string; readonly out: string; readonly project: string | null; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly dryRun: boolean; readonly json: boolean }
   | { readonly is: 'failed'; readonly out: string; readonly json: boolean }
   | ({ readonly is: 'mend'; readonly out: string; readonly only: readonly string[] | null; readonly json: boolean } & Paying)
   | { readonly is: 'keep'; readonly file: string; readonly as: string; readonly project: string; readonly json: boolean };
@@ -28,18 +28,18 @@ export type Word = Exclude<Asked['is'], 'way' | 'help'>;
 
 const FLAGS = {
   in: { type: 'string' }, out: { type: 'string' }, 'out-dir': { type: 'string' }, say: { type: 'string' }, with: { type: 'string' }, most: { type: 'string' }, yes: { type: 'boolean' }, mend: { type: 'boolean' },
-  'keep-as': { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' }, types: { type: 'boolean' }, set: { type: 'string', multiple: true }, 'dry-run': { type: 'boolean' }, only: { type: 'string' }, as: { type: 'string' },
+  'keep-as': { type: 'string' }, project: { type: 'string' }, json: { type: 'boolean' }, types: { type: 'boolean' }, set: { type: 'string', multiple: true }, 'dry-run': { type: 'boolean' }, only: { type: 'string' }, as: { type: 'string' }, front: { type: 'string' },
 } as const;
 type Flag = keyof typeof FLAGS;
 /** Of each word: its flags, how many bare words follow it, and how it is written. */
 export const TAKES: Readonly<Record<Word, { readonly flags: readonly Flag[]; readonly words: number; readonly like: string }>> = {
-  wish: { flags: ['in', 'out', 'say', 'with', 'most', 'yes', 'mend', 'keep-as', 'project', 'json'], words: 0, like: 'npm run ask -- --in <photo or folder> --out <new folder> --say "make the background white"' },
+  wish: { flags: ['in', 'out', 'say', 'with', 'most', 'yes', 'mend', 'keep-as', 'project', 'front', 'json'], words: 0, like: 'npm run ask -- --in <photo or folder> --out <new folder> --say "make the background white"' },
   look: { flags: ['in', 'out-dir', 'json'], words: 0, like: 'npm run ask -- look --in <photo or folder> --out-dir <folder>' },
-  line: { flags: ['in', 'out', 'set', 'json'], words: 1, like: 'npm run ask -- line "photo.light(0.3)" --in <photo or folder> --out <new folder>' },
-  guide: { flags: ['types', 'json'], words: 0, like: 'npm --silent run ask -- guide' },
+  line: { flags: ['in', 'out', 'set', 'front', 'json'], words: 1, like: 'npm run ask -- line "photo.light(0.3)" --in <photo or folder> --out <new folder>' },
+  guide: { flags: ['types', 'front', 'json'], words: 0, like: 'npm --silent run ask -- guide' },
   recipes: { flags: ['project', 'in', 'json'], words: 0, like: 'npm run ask -- recipes --project <folder>' },
   show: { flags: ['project', 'in', 'json'], words: 1, like: 'npm run ask -- show <name> --project <folder>' },
-  run: { flags: ['in', 'out', 'project', 'set', 'dry-run', 'json'], words: 1, like: 'npm run ask -- run <name> --in <folder> --out <new folder>' },
+  run: { flags: ['in', 'out', 'project', 'set', 'front', 'dry-run', 'json'], words: 1, like: 'npm run ask -- run <name> --in <folder> --out <new folder>' },
   failed: { flags: ['out', 'json'], words: 0, like: 'npm run ask -- failed --out <folder>' },
   mend: { flags: ['out', 'only', 'with', 'most', 'yes', 'json'], words: 0, like: 'npm run ask -- mend --out <folder>' },
   keep: { flags: ['as', 'project', 'json'], words: 1, like: 'npm run ask -- keep <file> --as <name> --project <folder>' },
@@ -69,16 +69,17 @@ export function askedIn(typed: readonly string[]): Asked {
   const most = values.most === undefined ? null : typeof values.most === 'string' && /^\d+(?:\.\d+)?$/u.test(values.most) && Number(values.most) > 0 ? Number(values.most) : notMoney();
   const paying: Paying = { way: isAskWay(values.with) ? values.with : null, mostUsd: most, yes: values.yes === true };
   const sets = (): (readonly [string, string])[] => (Array.isArray(values.set) ? values.set : []).map((one) => { const at = one.indexOf('='); return at > 0 ? [one.slice(0, at).trim(), one.slice(at + 1)] as const : notKnob(); });
+  const saidFront = values.front === undefined ? null : FRONTS.find((one) => one.toString() === values.front) ?? noFront(), front = saidFront ?? 3;
   switch (word) {
-    case 'wish': return { is: 'wish', given: need('in'), out: need('out'), wish: need('say').trim(), mend: values.mend === true, keepAs: text('keep-as'), project: text('project'), json, ...paying };
+    case 'wish': return { is: 'wish', front, given: need('in'), out: need('out'), wish: need('say').trim(), mend: values.mend === true, keepAs: text('keep-as'), project: text('project'), json, ...paying };
     case 'look': return { is: 'look', given: need('in'), outDir: need('out-dir'), json };
-    case 'line': return { is: 'line', front: 3, line: bare[0]!.trim() || missing(like), given: need('in'), out: need('out'), sets: sets(), json };
-    case 'guide': return { is: 'guide', types: values.types === true, json };
+    case 'line': return { is: 'line', front, line: bare[0]!.trim() || missing(like), given: need('in'), out: need('out'), sets: sets(), json };
+    case 'guide': return { is: 'guide', front, types: values.types === true, json };
     case 'recipes': return { is: 'recipes', project: text('project'), given: text('in'), json };
     case 'show': return { is: 'show', name: bare[0]!, project: text('project'), given: text('in'), json };
     case 'run': {
       if (PAID.some((flag) => values[flag] !== undefined)) throw new Sentence('A recipe run asks nobody and spends nothing, so it takes no --mend, --yes, --most or --with. What fails is named; then mend it with: npm run ask -- mend --out <folder>');
-      return { is: 'run', name: bare[0]!, given: need('in'), out: need('out'), project: text('project'), sets: sets(), dryRun: values['dry-run'] === true, json };
+      return { is: 'run', name: bare[0]!, front: saidFront, given: need('in'), out: need('out'), project: text('project'), sets: sets(), dryRun: values['dry-run'] === true, json };
     }
     case 'failed': return { is: 'failed', out: need('out'), json };
     case 'mend': return { is: 'mend', out: need('out'), only: text('only')?.split(',').map((name) => name.trim()).filter(Boolean) ?? null, json, ...paying };
@@ -91,4 +92,5 @@ const unknownWord = (): never => { throw new Sentence(`The first word after “a
 export const helpText = (): string => [...Object.values(TAKES).map(({ like }) => like), 'npm run ask:way -- plan', 'All of it: docs/agents/ask-cli.md'].join('\n');
 const missing = (like: string): never => { throw new Sentence(`Something is missing in this command. It goes like this: ${like}`); };
 const notMoney = (): never => { throw new Sentence('After --most comes a price in dollars, like --most 0.50.'); };
+const noFront = (): never => { throw new Sentence(`After --front comes ${FRONTS.join(' or ')}: the front of the lines, which says what their words are.`); };
 const notKnob = (): never => { throw new Sentence('After --set comes a knob and its value, like --set color=#f5f1ea.'); };

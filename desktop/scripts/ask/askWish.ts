@@ -48,8 +48,9 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
   const { here, joined, signal: stop, told } = hands, way = asked.way ?? hands.savedWay(), trouble = hands.wayTrouble(way);
   if (trouble) throw new Sentence(trouble);
   if (asked.keepAs !== null) throw new Sentence('Keeping what a wish worked out as a recipe is not joined to this command yet, so nothing was sent. Run it without --keep-as.');
+  if (asked.front !== FRONT.version) throw new Sentence(`A wish is written in front ${FRONT.version.toString()} of the lines: the guide for a writer of front ${asked.front.toString()} is not joined to this command yet, so nothing was sent. Run it without --front, or write the line yourself: npm run ask -- line "…" --front ${asked.front.toString()} --in <photo or folder> --out <new folder>`);
   const given = photosIn(resolve(here, asked.given), MOST_IN_SET, TOO_MANY), out = openOut(resolve(here, asked.out), given);
-  const record = await openRecord(out, given.folder, given.names, { word: 'wish', what: asked.wish, knobs: {}, front: FRONT.version }, 'model');
+  const record = await openRecord(out, given.folder, given.names, { word: 'wish', what: asked.wish, knobs: {}, front: asked.front }, 'model');
   try {
     const prints = new Map(given.names.map((name) => [name, printOf(join(given.folder, name))])), todo: string[] = [];
     for (const name of given.names) if (!await record.made(name, prints.get(name)!)) todo.push(name);

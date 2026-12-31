@@ -4,17 +4,18 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
 import { chainPage } from '@/lib/automation/program/chainPage';
-import { STEPS } from '@/lib/automation/programBox/kit/lineFront';
+import { STEPS, TAKES as STEPS_TAKE } from '@/lib/automation/programBox/kit/lineFront';
+import { FIRST_4 } from '@/lib/automation/programBox/kit/lineNames';
 
 import { carryOut } from './askCarry';
-import { GUIDE_HEAD, guideText, stepsText } from './askGuide';
+import { GUIDE_HEAD, GUIDE_HEAD_4, guideText, stepsText } from './askGuide';
 import { standIn, type StandIn } from './askHands.harness';
 import { kitPage } from './askRun';
 import { askedIn, TAKES, type Word } from './askWords';
 
 const ROOT = join(import.meta.dirname, '../../..'), page = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
 /** Every page that tells somebody outside how the command is typed. */
-const PAGES: Readonly<Record<string, string>> = { 'the head of the guide': GUIDE_HEAD, 'docs/agents/ask-cli.md': page('docs/agents/ask-cli.md'), 'the skill': page('.claude/skills/creative-gates-ask/SKILL.md'), 'the rules of the agent kit': page('automation-agent-kit/AGENT_RULES.md') };
+const PAGES: Readonly<Record<string, string>> = { 'the head of the guide': GUIDE_HEAD, 'the head for front 4': GUIDE_HEAD_4, 'docs/agents/ask-cli.md': page('docs/agents/ask-cli.md'), 'the skill': page('.claude/skills/creative-gates-ask/SKILL.md'), 'the rules of the agent kit': page('automation-agent-kit/AGENT_RULES.md') };
 
 const made: StandIn[] = [];
 afterEach(() => { for (const { here } of made.splice(0)) rmSync(here, { recursive: true, force: true }); });
@@ -77,4 +78,8 @@ it('the guide that is printed is the text our own writer is given, and every ste
   expect(guideText().startsWith(GUIDE_HEAD)).toBe(true);
   expect(stepsText().split('\n').map((line) => line.split(':')[0])).toEqual([...STEPS]);
   expect(guideText(true)).toBe(stepsText());
+  // Of front 4 every step by its own word, and none by the word that front 3 has for it.
+  const four = guideText(false, 4);
+  expect([stepsText(4).split('\n').length, four.includes(stepsText(4)), guideText(true, 4)]).toEqual([Object.keys(STEPS_TAKE).length, true, stepsText(4)]);
+  for (const [was, now] of Object.entries(FIRST_4)) if (was in STEPS_TAKE) expect([was, new RegExp(`^${was}:|\\.${was}\\(`, 'mu').test(four), new RegExp(`^${now}: `, 'mu').test(four)]).toEqual([was, false, true]);
 });

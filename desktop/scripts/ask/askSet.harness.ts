@@ -18,7 +18,7 @@ import type { Asked } from './askWords';
 export const COUNT = 9;
 const made: StandIn[] = [];
 afterEach(() => { for (const { here } of made.splice(0)) rmSync(here, { recursive: true, force: true }); });
-export const WISH = { is: 'wish', given: 'photos', out: 'out/set', wish: 'a touch brighter', mend: false, keepAs: null, project: null, json: false, way: 'key', mostUsd: 2, yes: true } as const satisfies Asked;
+export const WISH = { is: 'wish', front: 3, given: 'photos', out: 'out/set', wish: 'a touch brighter', mend: false, keepAs: null, project: null, json: false, way: 'key', mostUsd: 2, yes: true } as const satisfies Asked;
 export const runOf = (here: string): RunFile => JSON.parse(readFileSync(join(here, 'out/set/run.json'), 'utf8')) as RunFile;
 export const pictures = (here: string): string[] => readdirSync(join(here, 'out/set')).filter((name) => /\.(?:png|jpg)$/u.test(name)).sort();
 
