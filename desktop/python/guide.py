@@ -29,7 +29,7 @@ Stages
 - What cg asks of the app, such as a cut-out, a shadow or words, is kept by what went in: the same call costs nothing the second time, in any stage and in any run into this folder.
 - One stage has 180 seconds of its own work. The app's work for it does not count.
 - cg.goals([...]) in the first stage says in plain sentences what must be true at the end, cg.finish(result, note) in the last one hands over. A goal such as "the ground is plain white" or "the mug is unchanged" has code measure just that.
-- cg.look and cg.ask are for a writer who is answered while the program waits. Yours ends its stage there: open the views after the run, and ask the person yourself."""
+- cg.look is for a writer who is answered while the program waits. Yours ends its stage there and goes on with the next: open the views after the run. What only the person knows, ask them yourself."""
 
 
 def _help(call, function):

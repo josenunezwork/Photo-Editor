@@ -56,16 +56,16 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { asker
       const failed = asker.trouble();
       throw stop.aborted ? new Sentence('Stopped.') : late.aborted ? new Sentence('It took longer than 20 minutes, so it was stopped. Ask for less at once.') : failed ? new Sentence(troubleText(failed, PRICE)) : error;
     }
-    const { end: { doubts, end, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
+    const { question = null } = ran.end as { readonly question?: string | null }, { end: { doubts, end, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
     const handed = isMade ? await handedBy({ folder, given: [...given.names, ...texts].map(at), tools, signal: stop }, { program, files, note, isStraight: stages.length === program.length }).finally(() => { tools.close(); }) : { files: [], beside: [] };
     for (const { name, path } of [...handed.files, ...handed.beside]) { mkdirSync(dirname(join(out, name)), { recursive: true }); copyFileSync(path, join(out, name)); }
     for (const { name } of handed.files) told.say(`Saved: ${join(out, name)}`);
     for (const { name } of handed.beside) told.say(`Saved with it, and looked at by nobody: ${join(out, name)}`);
-    if (note) told.say(note);
-    told.say(end === 'done' ? 'Done: nothing was found against it.' : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
+    if (note && question === null) told.say(note);
+    told.say(end === 'done' ? 'Done: nothing was found against it.' : question !== null ? `It asks: ${question} Put your answer into --say with your wish, then run it again.` : end === 'refused' ? 'Nothing was made.' : `In doubt. What was found against it:\n${doubts.map((one) => `- ${one}`).join('\n')}`);
     if (isMade) { writeFileSync(join(folder, 'program.py'), programText(program)); told.say(`Its program, for going on by hand with --run: ${join(folder, 'program.py')}`); }
     told.say(spent());
-    told.row({ is: 'python', end, files: [...handed.files, ...handed.beside].map(({ name }) => name), unseen: handed.beside.map(({ name }) => name), note, doubts, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - from) / 100) / 10, record: folder });
+    told.row({ is: 'python', end, files: [...handed.files, ...handed.beside].map(({ name }) => name), unseen: handed.beside.map(({ name }) => name), note, question, doubts, stages: stages.length, redos: redos.length, answers: answers.length, cents: Math.round(asker.usd() * 10_000) / 100, seconds: Math.round((Date.now() - from) / 100) / 10, record: folder });
     return { good: Number(end === 'done'), check: Number(end === 'in doubt'), left: Number(end === 'refused') };
   } finally { rmSync(desk, { recursive: true, force: true }); }
 }
