@@ -12,6 +12,8 @@ from .told import WrongCall, told
 
 USUAL = 128
 """The step of 256 that means a surface in its usual light."""
+A_HAIR_OVER = np.nextafter(np.float32(1), np.float32(2))
+"""The usual light on the surface. What lies outside the mask is at 1 itself: so the two are told apart when a light cloth is held under white."""
 LIT = 0.98
 """So many of the pixels tell how light the lit side is; the rest are gleams."""
 MOST = 512
@@ -29,7 +31,9 @@ def shading_of(img, mask=None):
     value, blocks = asked('shading_of', {'masked': mask is not None}, [img, *([] if mask is None else [packed(mask, (height, width))])])
     if value['why']:
         raise WrongCall(value['why'])
-    return np.frombuffer(blocks[0], np.uint8).reshape(height, width).astype(np.float32) / USUAL
+    light = np.frombuffer(blocks[0], np.uint8).reshape(height, width).astype(np.float32) / USUAL
+    light[(light == 1) & (True if mask is None else held(mask, (height, width)) > 0)] = A_HAIR_OVER
+    return light
 
 
 def _held_under_white(lit, is_lit):
@@ -91,6 +95,7 @@ def apply_shading(new, shading, img=None, mask=None):
         img, cover = picture(img), held(mask, shading.shape)
         if img.shape != out.shape:
             raise WrongCall(f'img is {img.shape[1]} wide and {img.shape[0]} high, the shading {out.shape[1]} and {out.shape[0]}.')
+        is_lit |= cover > 0
     lit = np.minimum(np.floor(out[..., :3] * light[..., None] + 0.5), MOST - 1)
     drawn = _held_under_white(lit, is_lit & (out[..., 3] > 0))
     np.copyto(out[..., :3], np.minimum(lit, 255).astype(np.uint8) if drawn is None else drawn[lit.astype(np.intp)], where=is_lit[..., None])

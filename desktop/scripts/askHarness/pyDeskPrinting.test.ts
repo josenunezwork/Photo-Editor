@@ -132,6 +132,17 @@ say(follows=np.corrcoef(light(bowl)[inner], light(flat)[inner])[0, 1], spread=li
     expect([said.print, said.outside]).toEqual([0, 0]);
   });
 
+  it('draws no line on a light cloth where the light is just the usual one, and leaves the ground as it is', async () => {
+    const said = await facts<{ jump: number; ground: number; share: number }>(`
+shade, on = cg.shading_of(bowl, thing), thing == 1
+laid = np.where(on[..., None], np.uint8([233, 223, 200, 255]), bowl); made = cg.apply_shading(laid, shade)
+usual, near = on & (np.abs(shade - 1) < 0.001), on & (np.abs(shade - 1) > 0.005) & (np.abs(shade - 1) < 0.012)
+say(jump=abs(made[usual, 0].mean() - made[near, 0].mean()), ground=off(made, laid)[thing == 0].max(), share=usual.sum() / on.sum())`);
+    expect(said.share).toBeGreaterThan(0.002);
+    expect(said.jump).toBeLessThan(2);
+    expect(said.ground).toBe(0);
+  });
+
   it('puts an even rim around a thing', async () => {
     const said = await facts<{ grown: number[]; rim: number[]; kept: number }>(`
 disc = np.zeros((200, 240, 4), np.uint8); cv2.circle(disc, (120, 100), 60, (200, 40, 30, 255), -1, cv2.LINE_AA)

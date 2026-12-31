@@ -84,6 +84,13 @@ class Light(unittest.TestCase):
             return dressed[np.abs(fold - light) < 0.01, 0].mean()
         self.assertTrue(at(0.98) < 255 and at(0.98) - at(0.85) > 5 and at(0.85) - at(0.72) > 10 and at(0.72) > 195)
 
+    def test_a_light_cloth_has_no_line_where_the_light_is_just_the_usual_one(self):
+        light = np.tile(np.arange(90, 180) / 128, (40, 1)).astype(np.float32)
+        photo, mask = painted(90, 40, lambda x, y: x * 0 + 120), np.ones((40, 90))
+        made = cg.apply_shading((236, 230, 218), light, photo, mask)[20, :, 0].astype(int)
+        self.assertGreaterEqual(np.diff(made).min(), 0)
+        self.assertLess(np.diff(made).max(), 5)
+
     def test_laid_back_it_has_no_rim_of_the_old_color(self):
         big = np.zeros((640, 800), np.uint8)
         cv2.circle(big, (400, 320), 200, 255, -1)
