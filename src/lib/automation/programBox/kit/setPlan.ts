@@ -3,6 +3,7 @@
  * notes the stages and the names, and the host carries them out photo by photo (askSet/runPlan.ts), each alone in a box where the
  * very same words run at once. The types that the set in the box and the host around it share stand here, below both.
  */
+import type { CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { isRecord } from '@/lib/guards';
 
 import type { KitResult } from './folder';
@@ -46,7 +47,7 @@ export interface SetSteps { readonly usual: SetUsual; /** In the order asked; nu
 /** Photos that need the same work, the largest group first, with the two on which a line is tried; and the odd ones with why. */
 export interface SetGroups { readonly groups: readonly { readonly letter: string; readonly names: readonly string[]; readonly middle: string; readonly hardest: string; readonly hard: string; readonly words: string }[]; readonly odd: readonly { readonly name: string; readonly why: string }[] }
 /** What the host knows of a set before its program runs: the file `TABLE_FILE`. `steps` and `groups` are of all its photos together. */
-export interface SetTable { readonly rows: readonly ToldRow[]; readonly steps: SetSteps | null; readonly groups: SetGroups | null; readonly mostLarger: number }
+export interface SetTable { readonly rows: readonly ToldRow[]; readonly steps: SetSteps | null; readonly groups: SetGroups | null; readonly mostLarger: number; /** How the boxes of its rows are counted (seenUnit.ts); 3 without a word. */ readonly counted?: CountedAs }
 
 type Plain = null | boolean | number | string | readonly Plain[] | { readonly [key: string]: Plain };
 /** What a set verb asks of its kit. */
@@ -180,12 +181,13 @@ export function programFor({ stages }: SetPlan, name: string): string {
   return mine.filter((n) => !mine.some((later) => stages[later]!.after === n)).map((n) => `${chain(n)};`).join('\n');
 }
 
+const COUNTED: ReadonlySet<unknown> = new Set<CountedAs>([3, 4, 'own', 'recipe 3', 'recipe 4']);
 const isRow = (one: unknown): one is ToldRow => isRecord(one) && typeof one.name === 'string' && typeof one.width === 'number' && typeof one.height === 'number' && typeof one.brightness === 'number' && typeof one.sharpness === 'number' && Array.isArray(one.colors);
 /** The table as the kit reads it; null where it is not the host's. */
 export function tableIn(bytes: Uint8Array): SetTable | null {
   let said: unknown;
   try { said = JSON.parse(new TextDecoder().decode(bytes)); } catch { return null; }
   if (!isRecord(said) || said.is !== 'creative-gates-set-table' || said.version !== 1 || !Array.isArray(said.rows) || !said.rows.every(isRow) || typeof said.mostLarger !== 'number') return null;
-  return { rows: said.rows, steps: isRecord(said.steps) ? said.steps as unknown as SetSteps : null, groups: isRecord(said.groups) ? said.groups as unknown as SetGroups : null, mostLarger: said.mostLarger };
+  return { rows: said.rows, steps: isRecord(said.steps) ? said.steps as unknown as SetSteps : null, groups: isRecord(said.groups) ? said.groups as unknown as SetGroups : null, mostLarger: said.mostLarger, ...(COUNTED.has(said.counted) ? { counted: said.counted as CountedAs } : {}) };
 }
 export const tableBytes = (table: SetTable): Uint8Array<ArrayBuffer> => new TextEncoder().encode(JSON.stringify({ is: 'creative-gates-set-table', version: 1, ...table }));

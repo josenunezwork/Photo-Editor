@@ -7,7 +7,7 @@
  * is written a second time here.
  */
 import { groupsOf as byKey } from '@/lib/automation/programBox/manyNames';
-import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
+import { unitOf, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { middleOf } from './byColor';
 import type { OwnColor } from './colorsIn';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
@@ -66,13 +66,13 @@ export interface GistOfPhoto {
   readonly thing: { readonly colors: readonly OwnColor[] } | null;
 }
 const KIND = { even: 'plain', soft: 'soft', busy: 'scene' } as const;
-/** Units of a photo as it was seen for each of its own pixels, as `seenAt` (photoTools.ts) counts them. */
-const seenBy = ({ height, width }: { readonly width: number; readonly height: number }): number => Math.min(1, SEEN_EDGE / Math.max(width, height));
+/** Units of a photo as it was seen for each of its own pixels. */
+const seenBy = ({ height, width }: { readonly width: number; readonly height: number }, counted: CountedAs): number => 1 / unitOf({ width, height }, counted);
 
 /** `rim`: the color at the edge of the photo, as `rimMiddle` (askSet/unlike.ts) reads it. The gist needs no mask for this much. */
 export const uncutFactsOfGist = ({ height, light, name, sharp, width }: Pick<GistOfPhoto, 'name' | 'width' | 'height' | 'sharp' | 'light'>, rim: readonly number[]): UncutFacts => ({ name, width, height, brightness: light / 255, sharpness: sharp, ground: colorText(rim) });
-export function factsOfGist(gist: GistOfPhoto, rim: readonly number[]): PhotoFacts {
-  const { facts, ground, height, isWritten, thing, width } = gist, across = width * seenBy(gist), down = height * seenBy(gist);
+export function factsOfGist(gist: GistOfPhoto, rim: readonly number[], counted: CountedAs = 3): PhotoFacts {
+  const { facts, ground, height, isWritten, thing, width } = gist, across = width * seenBy(gist, counted), down = height * seenBy(gist, counted);
   return {
     ...uncutFactsOfGist(gist, rim), kind: isWritten ? 'writing' : !thing ? 'nothing found' : ground ? KIND[ground.kind] : 'scene',
     box: facts && [Math.round(facts.box.left * across), Math.round(facts.box.top * down), Math.round(facts.box.right * across), Math.round(facts.box.bottom * down)],
@@ -137,6 +137,8 @@ export type SetStage<L> =
 
 /** What a set is made with. Each call is for the lines it names and for no others; `all` are in the order of the set. */
 export interface PhotoSetKit<L> {
+  /** How the places in its rows are counted (seenUnit.ts); 3 without a word. */
+  readonly counted?: CountedAs;
   /** What needs no mask. It never waits for one. */
   uncutOf(one: L): Promise<UncutFacts>;
   /** It waits for the mask of the thing. Asked for all photos at once: it takes its own turns. */
@@ -166,8 +168,8 @@ function optionsIn(called: string, given: unknown, names: readonly string[], lik
 }
 
 /** Where the thing lies, in shares of its picture. */
-function sharesOf({ box, height, width }: Pick<PhotoFacts, 'box' | 'width' | 'height'>): { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } | null {
-  const across = width * seenBy({ width, height }), down = height * seenBy({ width, height });
+function sharesOf({ box, height, width }: Pick<PhotoFacts, 'box' | 'width' | 'height'>, counted: CountedAs): { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number } | null {
+  const across = width * seenBy({ width, height }, counted), down = height * seenBy({ width, height }, counted);
   return box && { left: box[0] / across, top: box[1] / down, right: box[2] / across, bottom: box[3] / down };
 }
 const middle = (values: readonly number[]): number => middleOf(Float64Array.from(values));
@@ -180,9 +182,9 @@ function stepsFor(rows: readonly PhotoFacts[], steps: SetSteps): SetSteps {
   return steps;
 }
 /** The app's own usual, in the words of a row; beside it the size most of them have, and the middle of what needs no mask. */
-export function usualOf(rows: readonly PhotoFacts[], steps: SetSteps): SetUsual {
+export function usualOf(rows: readonly PhotoFacts[], steps: SetSteps, counted: CountedAs = 3): SetUsual {
   if (!rows.length) throw new Error(NO_USUAL);
-  const [width, height] = sizeOfMost(rows), { usual } = stepsFor(rows, steps), found = steps.each.flatMap((one) => one ?? []), places = rows.flatMap((row) => { const at = sharesOf(row); return at && row.foot !== null ? [{ foot: row.foot, center: (at.top + at.bottom) / 2 }] : []; });
+  const [width, height] = sizeOfMost(rows), { usual } = stepsFor(rows, steps), found = steps.each.flatMap((one) => one ?? []), places = rows.flatMap((row) => { const at = sharesOf(row, counted); return at && row.foot !== null ? [{ foot: row.foot, center: (at.top + at.bottom) / 2 }] : []; });
   const far = (of: 'foot' | 'center'): number => (usual && places.length ? middle(places.map((one) => Math.abs(one[of] - usual[of]))) : 0);
   const even = Object.fromEntries(SEEN_FACTS.map((fact) => [fact, found.length ? found.filter(({ off }) => traitsOf(fact).every((trait) => off[trait]! <= 1)).length / found.length : 0])) as Record<SeenFact, number>;
   return {
@@ -201,12 +203,12 @@ const factsSeen = (what: unknown): readonly SeenFact[] => {
  * Those that stand out: off by more than a person sees side by side, where three in four of the others are not. So a set that is tight has no odd
  * one by rounding, and a loose one, pens and jugs, has no odd size. The size itself is judged by the app (`isOddSize`).
  */
-export function oddOf(rows: readonly PhotoFacts[], steps: SetSteps, what?: SeenFact): (NamedWhy & { readonly n: number })[] {
+export function oddOf(rows: readonly PhotoFacts[], steps: SetSteps, what?: SeenFact, counted: CountedAs = 3): (NamedWhy & { readonly n: number })[] {
   const facts = factsSeen(what), { usual } = stepsFor(rows, steps), found = steps.each.flatMap((one, n) => (one ? [{ ...one, n }] : []));
   if (!usual || found.length < FEWEST) return [];
   const isAgreed = (trait: string): boolean => found.filter(({ off }) => off[trait]! <= 1).length >= found.length * AGREE;
   const numbers = (fact: SeenFact, trait: string, row: PhotoFacts): string => {
-    const at = sharesOf(row), [own, of] = fact === 'fills' ? [`it fills ${told(row.fills!)} of its picture`, told(usual.size)] : fact === 'foot' ? [`its foot at ${told(row.foot!)} of the height`, told(usual.foot)]
+    const at = sharesOf(row, counted), [own, of] = fact === 'fills' ? [`it fills ${told(row.fills!)} of its picture`, told(usual.size)] : fact === 'foot' ? [`its foot at ${told(row.foot!)} of the height`, told(usual.foot)]
       : fact === 'box' && at ? [`its middle at ${told((at.left + at.right) / 2)} of the width`, told(usual.middle)] : fact === 'ground' ? [row.ground, colorText(usual.ground)] : trait === 'shadow' ? [told(row.shadow!), told(usual.shadow)] : ['', ''];
     return own ? ` (${own}, and ${of} is usual)` : '';
   };
@@ -272,12 +274,12 @@ const HAIR = 1e-9;
 const beyond = (value: number, [least, most]: readonly [number, number], is: string): string | null => (value < least - HAIR ? `${is}, and ${told(least)} is the least` : value > most + HAIR ? `${is}, and ${told(most)} is the most` : null);
 type CheckedRow = UncutFacts & Partial<Pick<PhotoFacts, 'box' | 'fills'>>;
 /** What is free around the thing, as a share of the shorter side; null where there is no thing. */
-function marginOf({ box, height, width }: CheckedRow): number | null {
-  const across = width * seenBy({ width, height }), down = height * seenBy({ width, height });
+function marginOf({ box, height, width }: CheckedRow, counted: CountedAs): number | null {
+  const across = width * seenBy({ width, height }, counted), down = height * seenBy({ width, height }, counted);
   return box ? Math.max(0, Math.min(box[0], box[1], across - box[2], down - box[3])) / Math.min(across, down) : null;
 }
 /** Each rule as a question to a row: what is wrong, or null. Refused here, before any photo is looked at. */
-function testsOf(given: unknown): ((row: CheckedRow) => string | null)[] {
+function testsOf(given: unknown, counted: CountedAs = 3): ((row: CheckedRow) => string | null)[] {
   const rules = optionsIn('check', given, RULES, RULES_LIKE), tests: ((row: CheckedRow) => string | null)[] = [], isNear = (row: CheckedRow, colors: readonly string[]): boolean => colors.some((color) => apart(readColor(row.ground), readColor(color)) < ONE_COLOR);
   if (rules.ground !== undefined) { const colors = saidColors('ground', rules.ground); tests.push((row) => (isNear(row, colors) ? null : `its ground is ${row.ground}, and ${colors.join(' or ')} was asked for`)); }
   if (rules.colors !== undefined && !(Array.isArray(rules.colors) && !rules.colors.length)) {
@@ -285,7 +287,7 @@ function testsOf(given: unknown): ((row: CheckedRow) => string | null)[] {
     tests.push((row) => (isNear(row, colors) ? null : `its ground is ${row.ground}, which is none of the brand's colors; the nearest is ${colors.reduce((best, color) => (apart(readColor(row.ground), readColor(color)) < apart(readColor(row.ground), readColor(best)) ? color : best))}`));
   }
   if (rules.fills !== undefined) { const limits = limitsIn('fills', rules.fills, 1, 'the share of its picture that the thing fills, from 0 to 1'); tests.push((row) => (row.fills === null || row.fills === undefined ? NOTHING : beyond(row.fills, limits, `it fills ${told(row.fills)} of its picture`))); }
-  if (rules.margin !== undefined) { const limits = limitsIn('margin', rules.margin, 0.5, 'the free ground on every side as a share of the shorter one, from 0 to 0.5'); tests.push((row) => { const margin = marginOf(row); return margin === null ? NOTHING : beyond(margin, limits, `its margin is ${told(margin)} of the shorter side`); }); }
+  if (rules.margin !== undefined) { const limits = limitsIn('margin', rules.margin, 0.5, 'the free ground on every side as a share of the shorter one, from 0 to 0.5'); tests.push((row) => { const margin = marginOf(row, counted); return margin === null ? NOTHING : beyond(margin, limits, `its margin is ${told(margin)} of the shorter side`); }); }
   if (rules.sharpness !== undefined) { const limits = limitsIn('sharpness', rules.sharpness, 1, 'from 0 to 1, about 0.6 and more is sharp'); tests.push((row) => beyond(row.sharpness, limits, `its sharpness is ${told(row.sharpness)}`)); }
   if (rules.weight !== undefined) { const limits = limitsIn('weight', rules.weight, 1e6, 'of its file in kB, 500 is half a megabyte'); tests.push((row) => (row.weight === undefined ? 'the weight of its file is not known' : beyond(row.weight, limits, `its file has ${told(row.weight)} kB`))); }
   if (rules.size !== undefined) {
@@ -298,8 +300,8 @@ function testsOf(given: unknown): ((row: CheckedRow) => string | null)[] {
   return tests;
 }
 /** Rows against rules, by code. One that fails is named once, with all that is wrong with it. */
-export function checkOf(rows: readonly CheckedRow[], rules: SetRules): SetCheck {
-  const tests = testsOf(rules), fail = rows.flatMap((row) => { const wrong = [...new Set(tests.flatMap((test) => test(row) ?? []))]; return wrong.length ? [{ name: row.name, why: wrong.join('; ') }] : []; });
+export function checkOf(rows: readonly CheckedRow[], rules: SetRules, counted: CountedAs = 3): SetCheck {
+  const tests = testsOf(rules, counted), fail = rows.flatMap((row) => { const wrong = [...new Set(tests.flatMap((test) => test(row) ?? []))]; return wrong.length ? [{ name: row.name, why: wrong.join('; ') }] : []; });
   return { pass: !fail.length, fail };
 }
 
@@ -320,11 +322,11 @@ function sameIn(how: unknown): Asked {
     ground: color(given.ground), size: given.size as Size | undefined ?? (usual ? [usual.width, usual.height] : undefined),
     fills: share('fills', given.fills),
     ...(hasLine || usual ? { foot: isOnFeet ? share('foot', given.foot) ?? null : null, center: isOnFeet ? null : share('center', given.center) ?? null } : {}),
-    light: share('light', given.light ?? usual?.brightness), shadow: share('shadow', given.shadow),
+    light: share('light', given.light === undefined ? usual?.brightness : given.light), shadow: share('shadow', given.shadow),
   };
 }
 /** The target of a set, and those that are named and not made: where nothing was found, and what would get soft. */
-function samePlanOf(rows: readonly PhotoFacts[], asked: Asked, usual: SetUsual | null, mostLarger: number): SamePlan {
+function samePlanOf(rows: readonly PhotoFacts[], asked: Asked, usual: SetUsual | null, mostLarger: number, counted: CountedAs): SamePlan {
   const or = <T>(said: T | undefined, own: (of: SetUsual) => T): T => (said === undefined ? own(usual!) : said), [width, height] = usual ? [usual.width, usual.height] : sizeOfMost(rows);
   const sized = asked.size === undefined ? { width, height } : pixelsOf('same', asked.size, { width, height }), fills = or(asked.fills, (of) => of.fills), isOnFeet = asked.foot === undefined && asked.center === undefined ? usual!.stands !== 'center' : null;
   const target: SameTarget = {
@@ -334,7 +336,7 @@ function samePlanOf(rows: readonly PhotoFacts[], asked: Asked, usual: SetUsual |
   };
   const alone = rows.flatMap((row): NamedWhy[] => {
     if (!row.box) return [{ name: row.name, why: NOTHING }];
-    const wide = (row.box[2] - row.box[0]) / seenBy(row), tall = (row.box[3] - row.box[1]) / seenBy(row), by = fills === null ? Math.min(sized.width / row.width, sized.height / row.height) : Math.min(fills * sized.width / wide, fills * sized.height / tall);
+    const wide = (row.box[2] - row.box[0]) / seenBy(row, counted), tall = (row.box[3] - row.box[1]) / seenBy(row, counted), by = fills === null ? Math.min(sized.width / row.width, sized.height / row.height) : Math.min(fills * sized.width / wide, fills * sized.height / tall);
     return by > mostLarger ? [{ name: row.name, why: `it is too small: for ${sized.width.toString()} by ${sized.height.toString()} pixels it would be enlarged ${by.toFixed(1)} times, and ${mostLarger.toString()} is the most` }] : [];
   });
   return { target, names: rows.filter(({ name }) => !alone.some((one) => one.name === name)).map(({ name }) => name), alone };
@@ -411,14 +413,14 @@ export class PhotoSet<L extends PhotoOfSet> extends Array<L> {
   get facts(): Promise<PhotoFacts[]> { return Promise.all(this.#lines().map((one) => rowOf(this.#kit, one, true))); }
   get usual(): Promise<SetUsual> {
     const lines = this.#lines();
-    return lines.length ? Promise.all([this.facts, this.#kit.stepsOf(lines)]).then(([rows, steps]) => usualOf(rows, steps)) : Promise.reject(new Error(NO_USUAL));
+    return lines.length ? Promise.all([this.facts, this.#kit.stepsOf(lines)]).then(([rows, steps]) => usualOf(rows, steps, this.#kit.counted)) : Promise.reject(new Error(NO_USUAL));
   }
   /** Those that stand out in `what`, or in any fact that has a step a person sees, each with its `why`. */
   odd(what?: SeenFact): Promise<PhotoSet<L & { readonly why: string }>> {
     factsSeen(what);
     const lines = this.#lines();
     if (lines.length < FEWEST) return Promise.resolve(this.#like<L & { readonly why: string }>([]));
-    return Promise.all([this.facts, this.#kit.stepsOf(lines)]).then(([rows, steps]) => this.#like(oddOf(rows, steps, what).map(({ n, why }) => withWhy(lines[n]!, why))));
+    return Promise.all([this.facts, this.#kit.stepsOf(lines)]).then(([rows, steps]) => this.#like(oddOf(rows, steps, what, this.#kit.counted).map(({ n, why }) => withWhy(lines[n]!, why))));
   }
   /** Without `by`: the groups that need the same work, as the app sorts them, the largest first. */
   groups(by?: GroupBy<PhotoFacts>): Promise<SetGroups<L>> {
@@ -441,7 +443,7 @@ export class PhotoSet<L extends PhotoOfSet> extends Array<L> {
     const asked = sameIn(how), lines = this.#lines();
     if (!lines.length) return this.#like<L>([]);
     const isWhole = (['ground', 'size', 'fills', 'foot', 'light', 'shadow'] as const).every((name) => asked[name] !== undefined);
-    const plan = (async () => { const rows = await this.facts; return samePlanOf(rows, asked, isWhole ? null : usualOf(rows, await this.#kit.stepsOf(lines)), this.#kit.mostLarger); })();
+    const plan = (async () => { const rows = await this.facts; return samePlanOf(rows, asked, isWhole ? null : usualOf(rows, await this.#kit.stepsOf(lines), this.#kit.counted), this.#kit.mostLarger, this.#kit.counted ?? 3); })();
     plan.catch(() => undefined);
     return this.#planned({ verb: 'same', plan });
   }
@@ -462,7 +464,7 @@ export class PhotoSet<L extends PhotoOfSet> extends Array<L> {
     testsOf(rules);
     const lines = this.#lines(), hasCutRule = rules.fills !== undefined || rules.margin !== undefined;
     this.#kit.plan({ verb: 'check', rules }, lines);
-    const check = Promise.all(lines.map((one): Promise<CheckedRow> => rowOf(this.#kit, one, hasCutRule))).then((rows) => checkOf(rows, rules));
+    const check = Promise.all(lines.map((one): Promise<CheckedRow> => rowOf(this.#kit, one, hasCutRule))).then((rows) => checkOf(rows, rules, this.#kit.counted));
     check.catch(() => undefined);
     return check;
   }

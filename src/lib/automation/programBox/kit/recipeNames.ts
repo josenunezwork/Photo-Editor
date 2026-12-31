@@ -6,10 +6,10 @@
  */
 import { KEPT, outName, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import { BRAND_KEPT, keptFile, knobsOf, LEARNED_KEPT, learnedValue, learnedWith, lineRecipeName, OWN_KEPT, PROJECT_KEPT, RECIPE_KEPT, recipeFunction, withKnobs, type BoxProject, type BoxRecipe, type Brand, type Knobs } from '@/lib/automation/programBox/lineRecipeRules';
+import { FRONTS, type Front } from '@/lib/automation/programBox/programBox';
 import { isRecord } from '@/lib/guards';
 
 import { quoted, type KitFolder } from './folder';
-import { FRONT } from './lineFront';
 import { Work } from './photoChain';
 import { fileOf } from './photoTools';
 import type { Picture } from './pictures';
@@ -32,7 +32,7 @@ const words = (all: unknown): string[] => (Array.isArray(all) ? all.filter((one)
 function frozen<T>(value: T): T { if (typeof value === 'object' && value !== null) { Object.values(value).forEach(frozen); Object.freeze(value); } return value; }
 
 function boxRecipeIn(value: unknown): BoxRecipe | null {
-  try { return isRecord(value) && Number.isInteger(value.front) && (value.front as number) >= 1 && (value.front as number) <= FRONT.version ? { program: recipeFunction(value.program), knobs: knobsOf(value.knobs), front: value.front as number } : null; } catch { return null; }
+  try { return isRecord(value) && Number.isInteger(value.front) && (value.front as number) >= 1 && (value.front as number) <= Math.max(...FRONTS) ? { program: recipeFunction(value.program), knobs: knobsOf(value.knobs), front: value.front as number } : null; } catch { return null; }
 }
 function projectIn(value: unknown): BoxProject | null {
   if (!isRecord(value) || !isRecord(value.note) || !Array.isArray(value.groups)) return null;
@@ -41,10 +41,10 @@ function projectIn(value: unknown): BoxProject | null {
 }
 
 /**
- * `namesOf`: the names as a program of that front finds them. `front`: the front of the program that runs now. `mayStandIn`: whether it was
+ * `namesOf`: the names as a program of that front finds them; it throws for a front that this program cannot give. `front`: the front of the program that runs now. `mayStandIn`: whether it was
  * handed a stand-in for something that is not made yet, as for `keep` (keep.ts).
  */
-export async function recipeNames(folder: KitFolder, namesOf: (front: number) => Readonly<Record<string, unknown>>, { front = FRONT.version, mayStandIn = () => false }: { readonly front?: number; readonly mayStandIn?: () => boolean } = {}): Promise<RecipeNames> {
+export async function recipeNames(folder: KitFolder, namesOf: (front: number) => Readonly<Record<string, unknown>>, { front = 3, mayStandIn = () => false }: { readonly front?: Front; readonly mayStandIn?: () => boolean } = {}): Promise<RecipeNames> {
   const valueOf = async (name: string): Promise<unknown> => {
     const file = keptFile(name), bytes = folder.names.includes(file) ? await folder.read(file) : null;
     if (!(bytes instanceof Uint8Array)) return undefined;

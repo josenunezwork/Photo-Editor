@@ -1,0 +1,82 @@
+/** `photos` under front 4: a few photos are done in the box, many leave it as a plan, and what is known of them is the host's table. */
+import { expect, it } from 'vitest';
+
+import { isKeptName } from '@/lib/automation/programBox/keptNames';
+
+import { at, made, names, ran, type One, type Start } from './lines.harness';
+import { fill, type Picture } from './pictures';
+import { PLAN_FILE, planAmong, programFor, TABLE_FILE, type SetTable } from './setPlan';
+
+type Four = readonly [number, number, number, number];
+/** Each a thing on a ground of its own; the table tells of all of them, in the unit that it names. */
+const SHOTS: Readonly<Record<string, readonly [width: number, height: number, box: Four, ground: string]>> = { 'a.jpg': [600, 400, [100, 80, 240, 360], '#d8d8d4'], 'b.jpg': [900, 900, [300, 200, 500, 600], '#bcbcb8'], 'c.jpg': [400, 600, [120, 260, 260, 540], '#e4e4e0'] };
+const shot = ([width, height, [left, top, right, bottom], ground]: (typeof SHOTS)[string]): Picture => { const all = fill(width, height, ground); for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) all.data.set([40, 70, 170], (y * width + x) * 4); return { ...all, left: 0, top: 0 }; };
+const tableOf = (shots: typeof SHOTS): SetTable & { readonly is: string; readonly version: number } => ({
+  is: 'creative-gates-set-table', version: 1, counted: 'own', mostLarger: 2, steps: null, groups: null,
+  rows: Object.entries(shots).map(([name, [width, height, box, ground]]) => ({ name, width, height, box, fills: Math.max((box[2] - box[0]) / width, (box[3] - box[1]) / height), foot: box[3] / height, ground, brightness: 0.7, sharpness: 0.8, colors: [], kind: 'plain' as const })),
+});
+/** Cuts what is blue in the place that is asked for. */
+const ask: Start['ask'] = (header) => {
+  const { box: { bottom, left, right, top }, of } = header as unknown as { readonly box: Readonly<Record<'bottom' | 'left' | 'right' | 'top', number>>; readonly of: { readonly file: string } }, { data, width } = shot(SHOTS[of.file]!), wide = right - left, payload = new Uint8ClampedArray(wide * (bottom - top) * 4);
+  for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) { const from = (y * width + x) * 4; if (data[from + 2]! > data[from]! + 60) payload.set(data.subarray(from, from + 4), ((y - top) * wide + x - left) * 4); }
+  return Promise.resolve({ header: { left, top, width: wide, height: bottom - top, foot: bottom, step: 'cut' }, payload }) as never;
+};
+const start = (shots: typeof SHOTS, more: Record<string, unknown> = {}): Start => ({ front: 4, ask, files: { ...Object.fromEntries(Object.entries(shots).map(([name, one]) => [name, shot(one)])), [TABLE_FILE]: tableOf(shots), ...more } });
+/** Around what is blue in it. */
+const boxIn = (one: One): Four => { const { height, width } = one as Extract<One, { kind: 'picture' }>; let [left, top, right, bottom] = [width, height, 0, 0]; for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const [r, , b] = at(one, x, y); if (b! > r! + 60) { left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1); } } return [left, top, right, bottom]; };
+const sizeOf = (one: One): string => (one.kind === 'picture' ? `${one.width.toString()}x${one.height.toString()}` : one.kind), bytes = (one: One | undefined): string => Buffer.from(one!.bytes).toString('base64');
+const TARGET = "{ground: '#ffffff', size: [500, 500], fills: 0.6, foot: 0.85, light: null, shadow: 0}";
+
+it('each photo of a set is a line with its name; front 3 has the plain list that it had', async () => {
+  const set = await made('photos.each((one, n) => one.light(n ? 0.3 : -0.3))', [], start(SHOTS)), list = await made('photos.map((one, n) => one.light(n ? 0.3 : -0.3))', [], start(SHOTS)), old = await made('photos.map((one, n) => one.light(n ? 0.3 : -0.3))', [], { ...start(SHOTS), front: 3 });
+  expect(names(set)).toEqual(names(list));
+  expect(set.map(bytes)).toEqual(list.map(bytes));
+  expect(names(old)).toEqual(names(list));
+  const told = async (front: 3 | 4): Promise<unknown> => (await ran("say(['each' in photos ? 'a set' : 'a list', Object.getPrototypeOf(photos) === Array.prototype, photos[1].name ?? 'no name', photos.length].join(', '))", [], { ...start(SHOTS), front })).said()!.say;
+  expect([await told(3), await told(4)]).toEqual(['a list, true, no name, 3', 'a set, false, b.jpg, 3']);
+});
+
+it('`same` brings a few photos to one ground, one size and one line in this box', async () => {
+  const all = await made(`photos.same(${TARGET})`, [], start(SHOTS));
+  expect(all.map(sizeOf)).toEqual(['500x500', '500x500', '500x500']);
+  for (const one of all) {
+    const [left, top, right, bottom] = boxIn(one);
+    expect(Math.abs(bottom - 425)).toBeLessThanOrEqual(2);
+    expect(Math.abs((left + right) / 2 - 250)).toBeLessThanOrEqual(2);
+    expect(Math.abs(Math.max(right - left, bottom - top) - 300)).toBeLessThanOrEqual(3);
+    expect(at(one, 4, 4)).toEqual([255, 255, 255]);
+  }
+  // What stands on goes on from what the set made.
+  const [first] = await made(`photos.same(${TARGET}).each((one) => one.fit([250, 250]))`, [], start(SHOTS));
+  expect(sizeOf(first!)).toBe('250x250');
+});
+
+it('a photo that a set cannot make is left as it is and told; alone, it says why', async () => {
+  const small = { ...SHOTS, 'c.jpg': [400, 600, [180, 280, 210, 330], '#e4e4e0'] as const }, { results, said } = await ran(`photos.same(${TARGET})`, [], start(small));
+  expect(names(results).some((name) => name.startsWith('c'))).toBe(false);
+  expect([results.length, said()!.say]).toEqual([2, expect.stringMatching(/“c\.jpg” is left as it is: it is too small/u)]);
+  await expect(made(`photos.same(${TARGET})`, [], start({ 'a.jpg': [400, 600, [180, 280, 210, 330], '#e4e4e0'] }))).rejects.toThrow('too small');
+});
+
+it('more photos than one box takes leave as a plan, and its program makes one of them as this box would', async () => {
+  const many = Object.fromEntries(Array.from({ length: 9 }, (_, n) => [n ? `p${n.toString()}.jpg` : 'a.jpg', SHOTS['a.jpg']!])), results = await made(`photos.same(${TARGET}).each((one, n) => one.light(0.05 * n))`, [], start(many)), { others, plan } = planAmong(results);
+  expect([others.filter(({ name }) => !isKeptName(name)), plan!.stages.map(({ after, photos, verb }) => [verb, after, photos.length])]).toEqual([[], [['same', null, 9], ['each', 0, 9]]]);
+  const own = { 'a.jpg': SHOTS['a.jpg']! }, [one] = await made(programFor(plan!, 'a.jpg'), [], start(own)), [here] = await made(`photos.same(${TARGET}).each((one, n) => one.light(0.05 * n))`, [], start(own));
+  expect(bytes(one)).toBe(bytes(here));
+  await expect(made('photos.each((one) => one.light(0.1))[0].light(0.2)', [], start(many))).rejects.toThrow('photos.each((one) => one.light(…))');
+  expect(results.filter(({ name }) => name === PLAN_FILE)).toHaveLength(1);
+});
+
+it('the facts are those of the table in the unit of the lines, and without a table only those are missing', async () => {
+  const large = { ...SHOTS, 'b.jpg': [2400, 1800, [800, 400, 1300, 1200], '#bcbcb8'] as const };
+  const [plain, dark] = await made("const rows = await photos.facts, its = rows.find(({name}) => name === 'b.jpg'); photos[1].save('plain.jpg'); photos[1].only(its.box).own((picture) => change(picture, () => [0, 0, 0])).save('dark.jpg'); if (its.kind !== 'plain' || photos.filter(({name}) => name !== 'a.jpg').length !== 2) throw new Error('other rows');", [], start(large));
+  // The box of the row, laid on the photo as a place of a line, holds the thing and hardly more.
+  expect(boxIn(plain!)).toEqual([800, 400, 1300, 1200]);
+  expect(boxIn(dark!)[2]).toBe(0);
+  expect([at(dark!, 794, 800), at(dark!, 1306, 800)]).toEqual([[188, 188, 184], [188, 188, 184]]);
+  const bare = start(SHOTS, { [TABLE_FILE]: {} });
+  await expect(made('await photos.facts', [], bare)).rejects.toThrow('Nobody measured “a.jpg”');
+  expect(await made('photos.each((one) => one.light(0.2))', [], bare)).toHaveLength(3);
+  const sheet = await made("photos.sheet({labels: [1, 2, 3], columns: 3}).save('all.jpg')", [], bare);
+  expect([names(sheet), sheet[0]!.kind]).toEqual([['all.jpg'], 'picture']);
+});
