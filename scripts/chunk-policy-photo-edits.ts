@@ -938,6 +938,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/kit/whole.ts',
     'src/ui/canvas/ask-face-lazy/hardLimits.ts',
     'src/ui/canvas/ask-face-lazy/hardRoad.ts',
+    'src/ui/canvas/ask-face-lazy/groundStepsAside.ts',
     'src/ui/canvas/ask-face-lazy/photoPorts.ts',
     'src/lib/automation/program/photoGuide.ts',
     'src/ui/canvas/ask-face-lazy/photoRoad.ts',

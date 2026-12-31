@@ -106,11 +106,35 @@ function shadowsOf(dark: Float32Array, { goes, others }: Sorted, { height, width
 
 /** Left and right, or top and bottom. */
 const endsOf = (one: Stay, way: 0 | 1): readonly number[] => { if (!('data' in one)) return one.filter((_, n) => n % 2 === way); const from = way ? one.top : one.left; return [from, from + (way ? one.height : one.width)]; };
-/** `marks`: outlines, boxes as their four corners, or cut pictures. Null where the ground is not even, or too little of it is bare; and, but for `isAny`, where nothing else is near. */
-export function clearBeside(photo: Picture, marks: readonly Stay[], stays: readonly Stay[], isAny = false): Picture | null {
+/** What is looked at, and in cells of how many pixels; null where that is too little. */
+function placeOf(photo: Picture, marks: readonly Stay[]): { readonly place: Box; readonly by: number; readonly long: number } | null {
   const xs = marks.flatMap((one) => endsOf(one, 0)), ys = marks.flatMap((one) => endsOf(one, 1)), [l, t, r, b] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], long = Math.max(photo.width, photo.height), more = Math.max(r - l, b - t) * ROOM + long * MORE;
   const place: Box = { left: Math.max(0, Math.round(l - more)), top: Math.max(0, Math.round(t - more)), right: Math.min(photo.width, Math.round(r + more)), bottom: Math.min(photo.height, Math.round(b + more)) }, by = Math.max(1, Math.ceil(Math.max(place.right - place.left, place.bottom - place.top) / EDGE));
   if (place.right - place.left < 24 * by || place.bottom - place.top < 24 * by) return null;
+  return { place, by, long };
+}
+/** So far past what counts as even a ground may lie before its marks are cut exactly: a finer rim moves the light by less. */
+const NEARLY = 1.5;
+/** Whether this way is worth a look at all. `goes` and `stays`: masks of the photo; a rough or shiny ground is told by them without cutting along every fiber, and that is most of a second. */
+export function mayBeEven(photo: Picture, goes: ArrayLike<number>, stays: ArrayLike<number> | null): boolean {
+  const { width } = photo, covered = (cover: ArrayLike<number>): Picture | null => {
+    let l = width, t = Infinity, r = 0, b = 0;
+    for (let p = 0; p < cover.length; p += 1) if (cover[p]) { const x = p % width, y = (p - x) / width; if (x < l) l = x; if (x >= r) r = x + 1; if (y < t) t = y; b = y + 1; }
+    if (!r) return null;
+    const data = new Uint8ClampedArray((r - l) * (b - t) * 4);
+    for (let y = t, at = 3; y < b; y += 1) for (let x = l; x < r; x += 1, at += 4) data[at] = cover[y * width + x]!;
+    return { width: r - l, height: b - t, left: l, top: t, data };
+  };
+  const mark = covered(goes), held = stays && covered(stays), marks = mark ? [mark] : [], placed = mark && placeOf(photo, marks);
+  if (!placed) return false;
+  const { by, long, place } = placed, small = smaller(photo, place, by), kept = held ? cellsOf([held], photo, place, by) : null, near = wider(cellsOf(marks, photo, place, by), small.width, small.height, Math.max(2, Math.ceil(long * CUT / by)));
+  try { return lightOf(small, (x, y) => !near[y * small.width + x] && !kept?.[y * small.width + x]).usual * 4 <= UNEVEN * NEARLY; } catch { return true; }
+}
+/** `marks`: outlines, boxes as their four corners, or cut pictures. Null where the ground is not even, or too little of it is bare; and, but for `isAny`, where nothing else is near. */
+export function clearBeside(photo: Picture, marks: readonly Stay[], stays: readonly Stay[], isAny = false): Picture | null {
+  const placed = placeOf(photo, marks);
+  if (!placed) return null;
+  const { by, long, place } = placed;
   const small = smaller(photo, place, by), { data, height, width } = small, size = width * height, kept = cellsOf(stays.filter((one) => !isCorners(one)), photo, place, by), boxed = cellsOf(stays.filter(isCorners), photo, place, by), marked = cellsOf(marks, photo, place, by), slack = Math.max(2, Math.ceil(long * (marks.every((one) => 'data' in one) ? CUT : DRAWN / 2) / by)), near = wider(marked, width, height, slack);
   let light: ReturnType<typeof lightOf>;
   try { light = lightOf(small, (x, y) => !near[y * width + x] && !kept[y * width + x] && !boxed[y * width + x]); } catch { return null; }
