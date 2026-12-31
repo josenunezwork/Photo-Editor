@@ -1,5 +1,5 @@
 #!/bin/sh
-# The tests of cg itself. Without the desk's Python they are skipped and say so; with PYDESK_REQUIRED=1 that is a failure.
+# The tests of cg itself, and the checks of a picture in six parts that together take every case, all side by side. Without the desk's Python they are skipped and say so; with PYDESK_REQUIRED=1 that is a failure.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 env=$("$here/setup.sh" --where)
@@ -8,4 +8,15 @@ if [ ! -f "$env/desk-is-ready" ]; then
   echo 'SKIPPED: the desk has no Python on this Mac. Run desktop/python/setup.sh.' >&2
   exit 0
 fi
-exec "$env/bin/python" -B -m unittest discover -s "$here"
+said=$(mktemp -d)
+trap 'rm -r "$said"' EXIT
+"$env/bin/python" -B -m unittest discover -s "$here" >"$said/cg" 2>&1 &
+running=$!
+for part in 0 1 2 3 4 5; do
+  CHECK_PART=$part/6 "$env/bin/python" -B -m unittest discover -s "$here/tests/check" >"$said/checks-$part" 2>&1 &
+  running="$running $!"
+done
+failed=0
+for one in $running; do wait "$one" || failed=1; done
+cat "$said"/* >&2
+exit $failed
