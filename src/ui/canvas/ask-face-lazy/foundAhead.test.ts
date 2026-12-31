@@ -9,8 +9,9 @@ import { useEditorStore } from '@/state/editorStore';
 import { beginAhead, forgetAhead, photoAhead, thingsIn } from './foundAhead';
 
 vi.mock('@/lib/automation/askDesk/foundAside', () => ({ findThingsAside: vi.fn() }));
-vi.mock('./cutterHere', () => ({ lacksModel: () => Promise.resolve({ hasSpare: false, model: null }) }));
-vi.mock('@/ui/canvas/segmentation-lazy/strongCutterClient', () => ({ hasRoomAhead: () => Promise.resolve(true) }));
+const mac = vi.hoisted(() => ({ finder: 'strong' as 'none' | 'spare' | 'strong' }));
+vi.mock('./cutterHere', () => ({ lacksModel: () => Promise.resolve({ model: mac.finder === 'none' }) }));
+vi.mock('@/ui/canvas/segmentation-lazy/strongCutterClient', () => ({ hasRoomAhead: () => Promise.resolve(true), isStrongHere: () => Promise.resolve(mac.finder === 'strong') }));
 vi.mock('./photoPorts', () => ({ photoPorts: () => Promise.resolve({ cutout: undefined }), readOpenPhoto: ({ height, width }: Document) => Promise.resolve({ width, height, data: new Uint8ClampedArray(width * height * 4) }) }));
 
 const search = vi.mocked(findThingsAside), room = (): Promise<boolean> => Promise.resolve(true), stop = new AbortController().signal;
@@ -21,7 +22,7 @@ function open(): Document { useEditorStore.getState().setDocument(createBlankDoc
 const said = (type: string, isAsk: boolean): void => { document.querySelector(isAsk ? 'input' : 'button')!.dispatchEvent(new Event(type, { bubbles: true })); };
 
 beforeEach(() => {
-  ends = []; signals = []; search.mockReset();
+  ends = []; signals = []; mac.finder = 'strong'; search.mockReset();
   search.mockImplementation((_photo, _find, signal) => new Promise((resolve, reject) => { signals.push(signal); ends.push(() => { resolve(things); }); signal.addEventListener('abort', () => { reject(signal.reason as Error); }, { once: true }); }));
   document.body.innerHTML = '<div data-ask-composer><input></div><button></button>';
 });
@@ -34,6 +35,17 @@ describe('what is looked for while the person still types', () => {
     expect(await thingsIn(photo!, stop)).toBe(things);
     await beginAhead(doc, room);
     expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['none', 'spare'] as const)('is looked for anew, once, when a better finder came with the wish: before it there was %s', async (before) => {
+    mac.finder = before;
+    const doc = open(); void beginAhead(doc, room); await settled(); ends[0]!();
+    const photo = await photoAhead(doc);
+    mac.finder = 'strong';
+    const whole = [{ ...things[0]!, color: '#cc7755' }]; search.mockResolvedValueOnce(whole);
+    expect(await thingsIn(photo!, stop)).toBe(whole);
+    expect(await thingsIn(photo!, stop)).toBe(whole);
+    expect(search).toHaveBeenCalledTimes(2);
   });
 
   it('gives way at once to work elsewhere, not to a letter in Ask, and begins again with the next one', async () => {

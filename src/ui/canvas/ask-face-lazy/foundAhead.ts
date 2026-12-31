@@ -12,13 +12,19 @@ import { useEditorStore } from '@/state/editorStore';
 import { lacksModel } from './cutterHere';
 import { photoPorts, readOpenPhoto } from './photoPorts';
 
-interface Ahead { readonly document: Document; readonly stop: AbortController; readonly photo: Promise<Pixels | null>; readonly things: Promise<readonly FoundThing[]>; /** The desk works with it: from now on only Stop ends it. */ isTaken: boolean; isDone: boolean }
+type Finds = 'none' | 'spare' | 'strong';
+interface Ahead { readonly document: Document; readonly stop: AbortController; readonly photo: Promise<Pixels | null>; readonly things: Promise<readonly FoundThing[]>; /** The finder that was here when it began. */ readonly by: Promise<Finds>; /** The desk works with it: from now on only Stop ends it. */ isTaken: boolean; isDone: boolean }
 let ahead: Ahead | null = null;
 /** Whose photo is open in Ask, also after the search gave way. */
 let wanted: Document | null = null;
 const ASK = '[data-ask-face], [data-ask-composer], [data-creative-partner-host], [data-ask-panel-rail]', ELSEWHERE = ['pointerdown', 'wheel', 'keydown'] as const;
 const isInAsk = ({ target }: Event): boolean => target instanceof Element && target.closest(ASK) !== null;
 
+async function finderNow(): Promise<Finds> {
+  const { hasSpare, model } = await lacksModel();
+  if (model && !hasSpare) return 'none';
+  return await (await import('@/ui/canvas/segmentation-lazy/strongCutterClient')).isStrongHere() ? 'strong' : 'spare';
+}
 /** The model of the app, only where it is on this Mac: nothing is fetched and nobody is asked for a search nobody asked for. */
 async function finderHere(): Promise<Parameters<typeof findThingsAside>[1]> {
   const { hasSpare, model } = await lacksModel();
@@ -50,7 +56,7 @@ export async function beginAhead(document: Document, hasRoom: () => Promise<bool
   if (ahead?.document === document || useEditorStore.getState().document !== document) return;
   if (wanted !== document) forgetAhead();
   wanted = document; hear();
-  const stop = new AbortController(), { signal } = stop, photo = hasRoom().then((has) => (has && !signal.aborted ? readOpenPhoto(document, signal) : null)), things = photo.then((one) => { if (!one) throw new Error('The photo was not read ahead.'); return search(one, signal); }), mine: Ahead = { document, stop, photo, things, isTaken: false, isDone: false };
+  const stop = new AbortController(), { signal } = stop, photo = hasRoom().then((has) => (has && !signal.aborted ? readOpenPhoto(document, signal) : null)), by = photo.then(finderNow), things = Promise.all([photo, by]).then(([one]) => { if (!one) throw new Error('The photo was not read ahead.'); return search(one, signal); }), mine: Ahead = { document, stop, photo, things, by, isTaken: false, isDone: false };
   ahead = mine;
   await things.then(() => { mine.isDone = true; }, () => { if (ahead === mine) ahead = null; });
 }
@@ -63,10 +69,19 @@ export async function photoAhead(document: Document): Promise<Pixels | null> {
   one.isTaken = true;
   return one.photo.catch(() => null);
 }
-/** What was found in it, or is looked for now. */
+/** What was found in it, or is looked for now. A finder that came to this Mac meanwhile, by the press on Download, looks anew: without it, half a mug is a thing by itself. */
 export async function thingsIn(photo: Pixels, signal: AbortSignal): Promise<readonly FoundThing[]> {
-  const one = ahead, own = await one?.photo.catch(() => null);
+  let one = ahead;
+  const own = await one?.photo.catch(() => null);
   if (one && own?.data === photo.data) {
+    const now = await finderNow();
+    if (await one.by.catch(() => null) !== now) {
+      one.stop.abort();
+      const stop = new AbortController(), next: Ahead = { ...one, stop, things: search(photo, stop.signal), by: Promise.resolve(now), isDone: false };
+      if (ahead === one) ahead = next;
+      one = next;
+      next.things.then(() => { next.isDone = true; }, () => { if (ahead === next) ahead = null; });
+    }
     one.isTaken = true;
     const known = await Promise.race([one.things.catch(() => null), new Promise<null>((done) => { if (signal.aborted) done(null); else signal.addEventListener('abort', () => { done(null); }, { once: true }); })]);
     signal.throwIfAborted();
