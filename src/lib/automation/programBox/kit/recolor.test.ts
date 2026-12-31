@@ -68,3 +68,43 @@ it('covers a cream thing on white to its edge, for so faint a color does not tel
   const made = recolor(photo, pictureOf(SIZE, SIZE, (x) => [240, 230, 212, x > 19 && x < 37 ? 255 : x > 36 && x < 40 ? 250 : 0]), '#1f3a5f');
   for (const x of [37, 38, 39]) expect(at(made, x, 30)[0]).toBeLessThan(80);
 });
+
+it('draws no line of the new color around the foot of a lamp that is kept, though its cut ends a little further in and both are soft at the ground', () => {
+  const size = 120, ground: Color = [240, 170, 150], shade: Color = [220, 205, 180], foot: Color = [190, 160, 120];
+  const cover = (x: number, by: number): number => Math.min(1, Math.max(0, (40 - by - Math.abs(x + 0.5 - 60)) / 2 + 0.5)), isFoot = (y: number): boolean => y >= 60;
+  const colorAt = (y: number): Color => (isFoot(y) ? foot : shade), isIn = (y: number): boolean => y >= 20 && y < 100;
+  const photo = pictureOf(size, size, (x, y) => { const much = isIn(y) ? cover(x, 0) : 0; return [...ground.map((value, c) => value + (colorAt(y)[c]! - value) * much) as unknown as Color, 255]; });
+  const lamp = pictureOf(size, size, (x, y) => [...colorAt(y), isIn(y) ? cover(x, 0) * 255 : 0]), kept = pictureOf(size, size, (x, y) => [...foot, isIn(y) && isFoot(y) ? cover(x, 2) * 255 : 0]);
+  const made = recolor(photo, lamp, '#2f5d9b', { keep: kept });
+  expect(at(made, 60, 40)[2]! - at(made, 60, 40)[0]!).toBeGreaterThan(60);
+  for (let y = 64; y < 98; y += 3) for (let x = 14; x < 106; x += 1) for (const [c, value] of at(made, x, y).entries()) expect(Math.abs(value - at(photo, x, y)[c]!)).toBeLessThanOrEqual(3);
+});
+
+it('leaves the rim and the outside of a clay bowl clay when only its inside becomes white, for they are no light that the inside throws', () => {
+  const size = 200, table: Color = [200, 206, 212], clay: Color = [190, 110, 70], isBowl = (x: number, y: number): boolean => x >= 40 && x < 160 && y >= 60 && y < 140, isInside = (x: number, y: number): boolean => isBowl(x, y) && y < 95;
+  const photo = pictureOf(size, size, (x, y) => [...(isBowl(x, y) ? clay : table), 255]), made = recolor(photo, pictureOf(size, size, (x, y) => [...clay, isInside(x, y) ? 255 : 0]), '#f1ece2');
+  expect(at(made, 100, 75)[2]!).toBeGreaterThan(200);
+  for (let y = 96; y < 140; y += 3) for (let x = 42; x < 158; x += 4) expect(at(made, x, y)).toEqual([...clay]);
+});
+
+it('keeps the white sole and the small white letters of a red shoe, and not the gleams of its knit and laces', () => {
+  const RED: Color = [225, 74, 70], SOLE: Color = [244, 243, 242], isLetter = (x: number, y: number): boolean => y >= 30 && y < 42 && x >= 60 && x < 90 && x % 6 < 3;
+  // Each gleam goes more than half of the way to white, some of them on several pixels side by side.
+  const gleam = (x: number, y: number): Color => { const way = [0.3, 0.45, 0.6][(x + y) % 3]!; return RED.map((value) => Math.round(value + (250 - value) * way)) as unknown as Color; }, isKnit = (x: number, y: number): boolean => y >= 60 && y < 120 && x % 5 < 2 && y % 4 < 2;
+  const shoe = pictureOf(200, 160, (x, y) => [...(y >= 130 ? SOLE : isLetter(x, y) ? SOLE : isKnit(x, y) ? gleam(x, y) : RED), 255]), made = recolor(shoe, shoe, '#1f2a44', { keep: ['#ffffff'] });
+  for (const [x, y] of [[100, 145], [20, 158], [61, 35], [85, 36]] as const) for (let c = 0; c < 3; c += 1) expect(Math.abs(at(made, x, y)[c]! - SOLE[c]!)).toBeLessThan(6);
+  // Kept, a gleam would be a gray speck of 170 on the navy.
+  let most = 0;
+  for (let y = 62; y < 118; y += 1) for (let x = 5; x < 195; x += 1) most = Math.max(most, at(made, x, y)[0]!);
+  expect(most).toBeLessThan(90);
+});
+
+it.each([12, 24])('leaves a brown bag brown under its handles, %s pixels below them, when only the handles get a new color', (gap) => {
+  // The handles were cut out by themselves; the bag of the same leather is not their mirror image on a table.
+  const wall: Color = [226, 224, 220], leather: Color = [150, 92, 54], isHandle = (x: number, y: number): boolean => x >= 100 && x < 220 && y >= 40 && y < 120 && (y < 54 || x < 114 || x >= 206), isBag = (x: number, y: number): boolean => x >= 70 && x < 250 && y >= 120 + gap && y < 290;
+  const photo = pictureOf(320, 320, (x, y) => [...(isHandle(x, y) || isBag(x, y) ? leather : wall), 255]), handles: Named = { ...pictureOf(120, 80, (x, y) => [...leather, isHandle(x + 100, y + 40) ? 255 : 0]), left: 100, top: 40 }, made = recolor(photo, handles, '#1e3a6e');
+  expect(at(made, 106, 80)[2]!).toBeGreaterThan(at(made, 106, 80)[0]! + 30);
+  let most = 0;
+  for (let y = 122 + gap; y < 288; y += 1) for (let x = 72; x < 248; x += 1) for (let c = 0; c < 3; c += 1) most = Math.max(most, Math.abs(at(made, x, y)[c]! - leather[c]!));
+  expect(most).toBeLessThan(5);
+});

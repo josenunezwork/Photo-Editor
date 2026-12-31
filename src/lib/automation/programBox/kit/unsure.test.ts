@@ -11,3 +11,8 @@ it('warns of an unsure cut in one line with the place, and lets nothing be built
   expect(() => { checkBuilt('recolor', [{ data: [] }, lid(0.9), '#ff0000', { keep: [] }]); }).not.toThrow();
   expect(() => { checkBuilt('newGround', [{ data: [] }, [lid(0.9), lid(0.4)], '#ffffff']); }).toThrow(/newGround: “the lid” did not come out right: 40 %.*Mend it first/u);
 });
+
+it('a picture that a command made and tells of is no cut: a doubt in it stops nobody, and no place is read out of its sentences', () => {
+  const made = { name: 'the shoe', data: [], said: 'It stands on white.', sure: 0.52, wrong: ['It leans by 10 degrees.', 'It is a little soft.'] };
+  expect(() => { checkBuilt('savePicture', [made, 'shoe.png']); }).not.toThrow();
+});

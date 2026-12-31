@@ -2,9 +2,10 @@ import { encode } from 'jpeg-js';
 import { describe, expect, it } from 'vitest';
 
 import { qualityOf } from './fileWeight';
+import { carryOn } from './carry';
 import { carriedOver, fit, shapeOf } from './fit';
 import { maskOf } from './maskOf';
-import { fill, type Box, type Picture } from './pictures';
+import { blankPicture, fill, type Box, type Picture } from './pictures';
 
 const RED: Box = { left: 210, top: 90, right: 290, bottom: 220 };
 /** Ground that falls from light to dark, with grain, and red things on it. */
@@ -63,4 +64,16 @@ describe('fit', () => {
     expect(() => fit(photo, 'tall')).toThrow("a size is a shape like '4:5'");
     expect(() => fit(photo, '4:5', { size: 3 } as never)).toThrow('not size');
   });
+});
+
+it('carries a sky with streaks of cloud on without laying their streaks as stripes', () => {
+  // Streaks along the edge, each some 24 pixels wide, over a ground with fine grain.
+  const sky = photoOf(480, 400, []), rowOf = ({ data, width }: Picture, y: number): number => { let sum = 0; for (let x = 0; x < width; x += 1) sum += data[(y * width + x) * 4 + 1]!; return sum / width; };
+  for (let y = 0; y < 400; y += 1) for (let x = 0; x < 480; x += 1) for (let c = 0; c < 3; c += 1) sky.data[(y * 480 + x) * 4 + c]! += 7 * Math.max(0, Math.sin(y / 8)) ** 2 * (y < 200 ? 1 : 0);
+  const made = blankPicture(480, 800);
+  made.data.set(sky.data, 400 * 480 * 4);
+  carryOn(made, sky, 'top', { more: 400, bare: 200 }, { left: 0, top: 400 });
+  let most = 0;
+  for (let y = 60; y < 340; y += 1) most = Math.max(most, Math.abs(rowOf(made, y) - (rowOf(made, y - 24) + rowOf(made, y + 24)) / 2));
+  expect(most).toBeLessThan(1.5);
 });

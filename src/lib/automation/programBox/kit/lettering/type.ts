@@ -17,7 +17,7 @@ export interface Block { readonly width: number; readonly height: number; readon
 export interface Drawn { readonly picture: Picture; readonly left: number; readonly top: number; readonly cell: Cell }
 
 const FONTS: Readonly<Record<Look, readonly string[]>> = { modern: ['Avenir Next', 'Helvetica Neue', 'Helvetica', 'Arial'], classic: ['Baskerville', 'Georgia', 'Times New Roman'] };
-const MEASURED = 200, SPACE = 0.36;
+const MEASURED = 200, SPACE = 0.36, TIGHT = -0.012, LOOSE = 0.004;
 
 /** Straight marks from a keyboard become the ones that print has. Feet and inches behind a number stay. */
 export const typeset = (text: string): string => text
@@ -40,6 +40,9 @@ export function breaksOf(text: string, most = 3): string[][] {
   return found;
 }
 
+/** A block is reckoned with the spacing of large letters: set small, its longest line gets so much longer. */
+export const looseOf = ({ pieces }: Block): number => Math.max(...pieces.map(({ size, text }) => size * text.length)) * (LOOSE - TIGHT);
+
 export class Type {
   private readonly inks = new Map<string, Ink>();
   private readonly font: string;
@@ -50,7 +53,7 @@ export class Type {
   }
   private raw(text: string, size: number, weight: number): Picture {
     // Large letters stand closer, small ones wider: both read as even.
-    return this.letters(text, { size, color: '#000000', font: this.font, bold: false, weight, spacing: size * (size > 60 ? -0.012 : 0.004) })!;
+    return this.letters(text, { size, color: '#000000', font: this.font, bold: false, weight, spacing: size * (size > 60 ? TIGHT : LOOSE) })!;
   }
   /** Where the letters are painted, from the start of their line. */
   private ink(text: string, weight: number): Ink {

@@ -92,3 +92,31 @@ it('puts a strip below a photo that stays whole when no size is named, and says 
   expect(() => writeAs(letters, from, 'New', { as: 'label' as never, keep: [] })).toThrow(/as is 'title', 'caption', 'badge'/u);
   expect(() => pointAt(letters, from, [{ to: [300, 200], say: 'Arm' }], { as: 'sizes', keep: [] })).toThrow(/height: '28 cm'/u);
 });
+
+it('sets the words of a tag all as large, and a price with its currency in one piece', () => {
+  const sizes = new Map<string, number>(), sized: Letters = (text, how) => { for (const word of text.split(' ')) sizes.set(word, how.size); return letters(text, how); }, of = (...words: string[]): number[] => words.map((word) => sizes.get(word)!);
+  for (const text of ['Organic cotton', 'Free returns within 30 days', '100 % cotton']) { sizes.clear(); writeAs(sized, photo(), text, { as: 'tag', keep: [...GOODS] }); expect(new Set(of(...text.split(' '))).size).toBe(1); }
+  for (const text of ['€ 24', 'CHF 24', '€24']) { set.length = 0; writeAs(letters, photo(), text, { as: 'tag', keep: [...GOODS] }); expect(set).toContain(text); }
+  sizes.clear(); writeAs(sized, photo(), 'Now € 24', { as: 'tag', keep: [...GOODS] });
+  const [now, sign, amount] = of('Now', '€', '24');
+  expect(sign).toBe(amount); expect(now).toBeLessThan(amount!);
+});
+
+it('sets words in the middle where they are asked for there, and says so when something that stays free is in the way or lies under them', () => {
+  const plain = { ...photo(), data: photo().data.map((_, p) => [214, 208, 198, 255][p % 4]!) }, made = writeAs(letters, plain, 'HELLO', { keep: [], at: 'middle' }), at = [...Array(W * H).keys()].filter((p) => made.data[p * 4] !== plain.data[p * 4]), xs = at.map((p) => p % W), ys = at.map((p) => Math.floor(p / W));
+  const middleOf = (all: readonly number[]): number => (all.reduce((one, other) => Math.min(one, other)) + all.reduce((one, other) => Math.max(one, other))) / 2;
+  expect(Math.abs(middleOf(xs) - W / 2)).toBeLessThan(6); expect(Math.abs(middleOf(ys) - H / 2)).toBeLessThan(6);
+  expect(made.misfits).toBeUndefined();
+  const beside = writeAs(letters, photo(), 'HI', { keep: [...GOODS], at: 'middle' });
+  expect(changed(photo(), beside, onGoods)).toBe(0);
+  expect(beside.misfits?.join()).toMatch(/do not stand in the middle/u);
+  const busy = photo();
+  for (let p = 0; p < W * H; p += 1) if (onGoods(p % W, Math.floor(p / W)) && (p % W >> 3) % 2) busy.data.set([20, 20, 20, 255], p * 4);
+  expect(writeAs(letters, busy, 'HELLO', { keep: [], at: 'middle' }).misfits?.join()).toMatch(/look whether they read/u);
+});
+
+it('keeps the line below a long title large enough to read', () => {
+  const sizes = new Map<string, number>(), sized: Letters = (text, how) => { sizes.set(text, how.size); return letters(text, how); }, second = 'Handmade since 1974';
+  for (const [title, at] of [['Tea', 'bottom'], ['The mug that keeps your coffee warm all morning', 'bottom'], ['The mug that keeps your coffee warm', 'top']] as const) { const made = writeAs(sized, photo(), [title, second], { keep: [...GOODS.slice(0, 3), 330], at }); expect(sizes.get(second)).toBeGreaterThan(Math.sqrt(W * H) * 0.025); expect(made.misfits).toBeUndefined(); }
+  expect(writeAs(sized, photo(), ['The mug that keeps your coffee warm all morning', second], { keep: [...GOODS.slice(0, 3), 380], at: 'bottom' }).misfits?.join()).toMatch(/very small/u);
+});

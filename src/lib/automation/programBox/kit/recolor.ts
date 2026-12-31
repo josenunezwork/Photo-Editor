@@ -1,7 +1,10 @@
 /** Recolors a solid-colored thing in OKLab while keeping its shading, either alone or blended into its photo without an edge rim. */
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+
 import { bareGround } from './bareGround';
 import { keptParts, partsBack, type RecolorOptions } from './keptParts';
 import { ofMainColor, pictureIn } from './mainColor';
+import { HALF, nearestSet, softened } from './maskPixels';
 import { thingTone } from './thingTone';
 import { paleStuff } from './paleStuff';
 import { isPart } from './partOf';
@@ -143,7 +146,17 @@ function meanWhere(data: Uint8ClampedArray, before: Uint8ClampedArray, isIn: (la
 }
 
 /** How far the light of a thing shines on its ground, as a share of its shorter side, and how much of it is taken: a shadow is a little warm by itself. Stronger than FAINT it is no shine but another thing of that color, except right at the edge; and a ground less even than EVEN has colors of its own. */
-const SHINES = 0.7, FAINT = 0.05, EVEN = 0.012, TAKEN = 0.7, /** A shine lies straight between the ground and the color of the thing. So far aside of that, as a share of its strength, it is another color: a yellow sun beside a red badge has red in it and is none. */ ASIDE = 0.5, /** Of 255: a pixel of the edge that is covered less still has some of the old color. */ WHOLE = 235, /** So many times its own height a mirror image reaches down before nothing of it is left. */ MIRRORED = 1.6, /** With so much of the color of the thing a pixel right at it is a rest of the thing that the cut missed. */ LEFT_OVER = 0.35;
+const /** A mirror image has never all of the color of its thing: what has is the same stuff going on, a bag under its handles. From here on, as a share of that color, less is taken. */ MIRROR_MOST = 0.75, SHINES = 0.7, FAINT = 0.05, EVEN = 0.012, TAKEN = 0.7, /** A shine lies straight between the ground and the color of the thing. So far aside of that, as a share of its strength, it is another color: a yellow sun beside a red badge has red in it and is none. */ ASIDE = 0.5, /** Of 255: a pixel of the edge that is covered less still has some of the old color. */ WHOLE = 235, /** So many times its own height a mirror image reaches down before nothing of it is left. */ MIRRORED = 1.6, /** With so much of the color of the thing a pixel right at it is a rest of the thing that the cut missed. */ LEFT_OVER = 0.35, /** So many times the width of such a rest it is looked at, and from the first on it goes on. */ GOES_ON = [1.3, 2] as const, /** With so much of the color of the thing it is the same stuff, and no light or mirror image of it. */ SAME_STUFF = 0.7, /** Pixels over which grain is evened out before that is told. */ GRAIN = 4;
+/** A rest that the cut missed is a hair of the thing, and behind it lies ground. Where the same stuff goes on farther out without a gap, a rim beside the inside of a bowl, it is what stands beside the part, and no light of it. */
+function goingOn({ far, high, rim, wide }: { readonly far: Float32Array; readonly wide: number; readonly high: number; readonly rim: number }, isSame: (p: number) => boolean): Uint8Array {
+  const size = { width: wide, height: high }, most = rim * GOES_ON[1], solid = softened(Uint8Array.from(far, (one, p) => (one === 0 || (one <= most && isSame(p)) ? 255 : 0)), size, GRAIN), is = Uint8Array.from(far, (one, p) => (one > 0 && one <= most && solid[p]! >= HALF ? 1 : 0)), { components, labels } = labelComponents(is, wide, high, 4), begins = new Uint32Array(components.length + 1), ends = new Uint32Array(components.length + 1);
+  for (let p = 0; p < is.length; p += 1) if (is[p]) { if (far[p]! <= rim / 2) begins[labels[p]!]! += 1; if (far[p]! > rim * GOES_ON[0]) ends[labels[p]!]! += 1; }
+  const goesOn = is.map((one, p) => (one && begins[labels[p]!]! > rim * rim && ends[labels[p]!]! > rim * rim ? 1 : 0));
+  // A gleam on it is paler, and belongs to it.
+  if (!goesOn.includes(1)) return goesOn;
+  const near = nearestSet(goesOn, size, most);
+  return goesOn.map((_, p) => Number(near.far(p) <= most * most));
+}
 /** From each place the way to the nearest 0, along rows, columns and corners; a step down counts `down`. */
 function farFrom(far: Float32Array, wide: number, high: number, down: number): void {
   for (let y = 0, p = 0; y < high; y += 1) for (let x = 0; x < wide; x += 1, p += 1) {
@@ -189,9 +202,14 @@ function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fr
   // A mirror image on a table is as tall as its thing: so far down the way counts less.
   const reach = Math.max(4, Math.round(Math.min(own.width, own.height) * SHINES)), down = Math.min(1, reach / (own.height * MIRRORED)), room = Math.ceil(reach * 1.5), x0 = Math.max(0, left - room), y0 = Math.max(0, top - room), wide = Math.min(width, left + own.width + room) - x0, high = Math.min(height, top + own.height + Math.ceil(room / down)) - y0;
   if (wide <= 0 || high <= 0) return;
-  const far = new Float32Array(wide * high).fill(Infinity);
-  for (let y = 0; y < own.height; y += 1) for (let x = 0; x < own.width; x += 1) { const u = x + left - x0, v = y + top - y0; if (whole.data[(y * own.width + x) * 4 + 3]! > WHOLE && u >= 0 && v >= 0 && u < wide && v < high) far[v * wide + u] = 0; }
-  farFrom(far, wide, high, down);
+  const farOf = (thing: Named): Float32Array => {
+    const far = new Float32Array(wide * high).fill(Infinity);
+    for (let y = 0; y < own.height; y += 1) for (let x = 0; x < own.width; x += 1) { const u = x + left - x0, v = y + top - y0; if (thing.data[(y * own.width + x) * 4 + 3]! > WHOLE && u >= 0 && v >= 0 && u < wide && v < high) far[v * wide + u] = 0; }
+    farFrom(far, wide, high, down);
+    return far;
+  };
+  // What stays as it is throws the light it always threw: what lies nearer to it than to the part with the new color is left alone.
+  const far = farOf(whole), farOwn = own === whole ? far : farOf(own), isIts = (p: number): number => (farOwn === far ? 1 : Math.max(0, 1 - (farOwn[p]! - far[p]!) / Math.max(2, far[p]! / 2)));
   const at = (p: number): number => ((Math.floor(p / wide) + y0) * width + p % wide + x0) * 4, { at: slotOf, values: labs } = colorTable(far.length, rgbToOklab), labAt = (p: number): number => { const i = at(p); return slotOf(data[i]!, data[i + 1]!, data[i + 2]!); };
   let rings = 0;
   for (let p = 0; p < far.length; p += 7) if (far[p]! > reach && far[p]! <= room) rings += 1;
@@ -205,11 +223,12 @@ function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fr
   const { isIn, mean: [meanL, meanA, meanB] } = thingTone(own.data, rgbToOklab), toA = meanA - groundA * meanL, toB = meanB - groundB * meanL, [freshL, freshA, freshB] = meanWhere(fresh.data, own.data, isIn), byA = freshA - groundA * freshL - toA, byB = freshB - groundB * freshL - toB, long = Math.hypot(toA, toB);
   if (rough > EVEN || long < FAINT) return;
   const under = underOf(whole), rimOf = reach * 0.03 + 3, { isGround, isThrown } = bareGround({ wide, high, far, reach, room, rim: rimOf, ground: [groundA, groundB], rough, way: [toA / long, toB / long], tintAt: (p, into) => { const lab = labAt(p), light = Math.max(labs[lab]!, 0.05); into[0] = labs[lab + 1]! / light; into[1] = labs[lab + 2]! / light; } });
+  const isOther = goingOn({ far, wide, high, rim: rimOf }, (p) => { const lab = labAt(p), l = labs[lab]!, byRed = labs[lab + 1]! - groundA * l, byYellow = labs[lab + 2]! - groundB * l, much = (byRed * toA + byYellow * toB) / long; return much > long * SAME_STUFF && Math.abs(byRed * toB - byYellow * toA) / long < much * ASIDE; });
   for (let y = 0, p = 0; y < high; y += 1) for (let x = 0, i = ((y + y0) * width + x0) * 4; x < wide; x += 1, p += 1, i += 4) {
-    if (far[p]! === 0 || far[p]! >= reach) continue;
+    if (far[p]! === 0 || far[p]! >= reach || isIts(p) === 0 || isOther[p]) continue;
     const lab = slotOf(data[i]!, data[i + 1]!, data[i + 2]!), l = labs[lab]!, a = labs[lab + 1]!, b = labs[lab + 2]!, byRed = a - groundA * l, byYellow = b - groundB * l, much = (byRed * toA + byYellow * toB) / long, aside = Math.max(0, Math.abs(byRed * toB - byYellow * toA) / long - rough * 2);
     if (much <= 0 || aside >= much * ASIDE * 2) continue;
-    const below = under(x + x0 - left, y + y0 - top), rim = Math.max(0, 1 - far[p]! / rimOf), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (below + (1 - below) * (TAKEN + (1 - TAKEN) * rim)) * Math.min(1, (1 - far[p]! / reach) / 0.6) * (below + (1 - below) * isThrown(p) * Math.max(isGround(p), rim > 0 ? Math.min(1, (much / long - LEFT_OVER) / 0.15) : 0));
+    const below = under(x + x0 - left, y + y0 - top) * Math.min(1, Math.max(0, (MIRROR_MOST - much / long) / 0.15)), rim = Math.max(0, 1 - far[p]! / rimOf), most = FAINT * (1 + rim * 4), takes = isIts(p) * much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (below + (1 - below) * (TAKEN + (1 - TAKEN) * rim)) * Math.min(1, (1 - far[p]! / reach) / 0.6) * (below + (1 - below) * isThrown(p) * Math.max(isGround(p), rim > 0 ? Math.min(1, (much / long - LEFT_OVER) / 0.15) : 0));
     if (takes > 0.001) { const [red, green, blue] = oklabToRgb(l, a + byA / long * takes, b + byB / long * takes, byteShown); data[i] = red; data[i + 1] = green; data[i + 2] = blue; }
   }
 }

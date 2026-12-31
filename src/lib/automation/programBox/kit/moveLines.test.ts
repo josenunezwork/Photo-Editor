@@ -49,6 +49,17 @@ it('what gets soft, a ground that is only filled softly and a cut that would sho
   await expect(run('photo.scale(1.2)')).rejects.toThrow(/scale needs a thing/u);
 });
 
+it('no part of a thing leaves the picture without a word, however small: it says which edge, how much, and the most that fits', async () => {
+  // A thin handle at its right is hardly 1 % of the thing.
+  const photo = change(photoOf(), (r, g, b, a, x, y) => (x >= 268 && x < 310 && y >= 180 && y < 184 ? [170, 40, 36, 255] : [r, g, b, a])), mask = maskOf(photo, [200, 140, 270, 240]).join(maskOf(photo, [268, 180, 310, 184])), thing = mask.cut('the box'), ground = (): Picture => photoOf();
+  const { misfits } = await moved(photo, thing, { scale: 1.4, by: [150, 0] }, ground);
+  expect(misfits.join()).toMatch(/[1-3] % of its width lies beyond the right edge.*\.scale\(1\.\d+\) is the most that fits/u);
+  const most = Number(/\.scale\((1\.\d+)\)/u.exec(misfits.join())![1]);
+  expect((await moved(photo, thing, { scale: most, by: [150, 0] }, ground)).misfits).toEqual([]);
+  // What the photo itself cut off at one side is told at the others.
+  expect((await moved(photo, { ...thing, cutOff: ['left'] }, { by: [-20, 200] }, ground)).misfits.join()).toMatch(/beyond the bottom edge/u);
+});
+
 it('a ground out of focus: the thing keeps every pixel, and nothing of its color runs into what is beside it', async () => {
   const was = photoOf(true), { made } = await run(`kept(await photo.blur(0.6, {keep: ${IT}}))`, was), { made: same } = await run(`kept(await photo.without(${IT}).blur(0.6))`, was);
   expect(at(made, 235, 190)).toEqual(at(was, 235, 190));

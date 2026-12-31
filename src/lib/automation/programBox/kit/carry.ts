@@ -25,6 +25,8 @@ const DARKER = 0.12, BRIGHTER = 0.02;
 const RIM = 0.015, RIM_STEP = 3, /** An uneven rim shows in the mean alone, which a few places far off must not move. */ RIM_MEAN = 1.2, FAR_OFF = 24;
 /** Pieces of grain, as many pixels wide at most, and how many places they are taken from. */
 const PIECE = 96, PLACES = 72;
+/** What runs along the edge and is wider than so many pixels to both sides is a cloud or a fold and no thread: as grain it would come back in every row of pieces, as stripes. */
+const THREADS = 5;
 
 /** `along` steps along the edge, `inward` away from it; `edge` is the first pixel. */
 const strideOf = ({ height, width }: Pixels, side: Side): { readonly along: number; readonly inward: number; readonly edge: number; readonly long: number; readonly deep: number } => (side === 'left' ? { along: width, inward: 1, edge: 0, long: height, deep: width }
@@ -158,6 +160,8 @@ export function carryOn(into: Picture, photo: Pixels, side: Side, { bare, more }
       const row = d * long * 3 + c;
       for (let i = 0; i < long; i += 1) { grain[row + i * 3] = value(d, i) - sum[i]! / (2 * blur + 1); sum[i]! += value(d + blur + 1, i) - value(d - blur, i); }
     }
+    const bands = Array.from({ length: depth }, (_, d) => smoothed(smoothed(Float32Array.from({ length: long }, (_one, i) => grain[(d * long + i) * 3 + c]!), blur >> 1), blur >> 1));
+    for (let d = 0; d < depth; d += 1) { const beside = bands.slice(Math.max(0, d - THREADS), d + THREADS + 1); for (let i = 0; i < long; i += 1) { let all = 0; for (const band of beside) all += band[i]!; grain[(d * long + i) * 3 + c]! -= all / beside.length; } }
   }
   const random = chances(long * 31 + more), spots = Array.from({ length: PLACES }, (_, n) => {
     const d = Math.floor(random() * (depth - piece + 1)), i = Math.min(long - piece, Math.floor((n + random()) / PLACES * (long - piece + 1)));

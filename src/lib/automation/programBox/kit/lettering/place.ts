@@ -42,6 +42,9 @@ export class Calm {
 export const meet = (one: Box, other: Box): boolean => one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom;
 export const around = (all: readonly Box[]): Box => ({ left: Math.min(...all.map(({ left }) => left)), top: Math.min(...all.map(({ top }) => top)), right: Math.max(...all.map(({ right }) => right)), bottom: Math.max(...all.map(({ bottom }) => bottom)) });
 
+/** A face laid flat (flat.ts): it ends where the thing ends, not where a photo does, and what is written on it stands in its middle. */
+export type Face = Picture & { readonly isFace?: true };
+
 export interface Wanted {
   readonly blocks: readonly Block[];
   /** Largest and smallest height of the main letters, in pixels. */
@@ -59,6 +62,8 @@ export interface Wanted {
   readonly perLine?: number;
   /** How much a restless ground matters. */
   readonly calm?: number;
+  /** Smallest heights of any letters, in pixels, the best first: the first that has room is held. */
+  readonly fine?: readonly number[];
   /** Against a place of the photo instead of `at`. */
   readonly near?: Near;
 }
@@ -70,7 +75,7 @@ export type Rooms = Readonly<Record<'under' | 'above' | 'left' | 'right', number
 export class NoRoom extends Error {
   constructor(readonly side: Near['side'], /** The least height, or beside it the least width, that is needed. */ readonly needs: number, readonly rooms: Rooms) { super(`There is no room ${side} it: ${Math.ceil(needs).toString()} pixels are needed.`); }
 }
-export interface Found extends Box { readonly block: Block; readonly unit: number }
+export interface Found extends Box { readonly block: Block; readonly unit: number; /** Just in the middle, as it was asked for; or not, since something that stays free lies there. */ readonly isMiddle?: true; readonly isBeside?: true }
 
 export const marginOf = ({ height, width }: { readonly width: number; readonly height: number }): number => Math.round(Math.min(width, height) * 0.06);
 const PLACE = /^(?:(top|bottom|middle)(?: (left|right))?|left|right)$/u;
@@ -82,14 +87,15 @@ export function roomsBy({ height, width }: { readonly width: number; readonly he
     left: free(left - Math.max(edge, ...along.filter((one) => one.right <= left).map((one) => one.right))), right: free(Math.min(width - edge, ...along.filter((one) => one.left >= right).map((one) => one.left)) - right),
   };
 }
-/** Throws `NoRoom` where even the smallest letters have none. */
-function placeNear(photo: Picture, calm: Calm, keep: readonly Box[], { blocks, calm: matters = 1, large = 0.9, least, most, pad: [padX, padY] = [0, 0], perLine = 0 }: Wanted, { box: by, side }: Near): Found {
-  const { height, width } = photo, edge = marginOf(photo) * 0.5, middleX = (by.left + by.right) / 2, middleY = (by.top + by.bottom) / 2, isIn = (value: number, long: number, all: number): number => Math.min(all - edge - long, Math.max(edge, value));
+const smallestOf = ({ pieces }: Block): number => Math.min(...pieces.map(({ size }) => size));
+/** Throws `NoRoom` where even the smallest letters have none; null where only letters of that least height, `fine`, have none. */
+function placeNear(photo: Picture, calm: Calm, keep: readonly Box[], { blocks, calm: matters = 1, large = 0.9, least, most, pad: [padX, padY] = [0, 0], perLine = 0 }: Wanted, { box: by, side }: Near, fine: number): Found | null {
+  const { height, width } = photo, edge = marginOf(photo) * 0.5, middleX = (by.left + by.right) / 2, middleY = (by.top + by.bottom) / 2, isIn = (value: number, long: number, all: number): number => Math.min(all - edge - long, Math.max(edge, value)), smallest = Math.min(...blocks.map(smallestOf));
   let best: Found | null = null, top = -Infinity, needs = Infinity;
   for (const block of blocks) for (let part = 1; most * part >= least - 0.01; part -= 0.06) {
     const unit = most * part, w = (block.width + padX * 2) * unit, h = (block.height + padY * 2) * unit, gap = Math.max(edge * 0.6, unit * 0.35), step = Math.max(2, h / 4);
     needs = Math.min(needs, side === 'beside' ? w + gap : side === 'on' ? h : h + gap);
-    if (w > width - edge * 2 || h > height - edge * 2) continue;
+    if (w > width - edge * 2 || h > height - edge * 2 || smallestOf(block) * unit < fine) continue;
     const spots: (readonly [x: number, y: number, off: number])[] = [], x = isIn(middleX - w / 2, w, width), y = isIn(middleY - h / 2, h, height);
     if (side === 'on') { if (w <= (by.right - by.left) * 0.94 && h <= (by.bottom - by.top) * 0.94) spots.push([middleX - w / 2, middleY - h / 2, 0]); }
     else if (side === 'beside') { for (let at = by.right + gap; at + w <= width - edge; at += step) spots.push([at, y, at - by.right]); for (let at = by.left - gap - w; at >= edge; at -= step) spots.push([at, y, by.left - at - w]); }
@@ -98,29 +104,34 @@ function placeNear(photo: Picture, calm: Calm, keep: readonly Box[], { blocks, c
     for (const [left, at, off] of spots) {
       const box = { left, top: at, right: left + w, bottom: at + h };
       if (keep.some((one) => meet(wider(one, gap * 0.5), box))) continue;
-      const here = calm.at(box), score = part * large - perLine * (new Set(block.pieces.filter((one) => one.size === 1).map((one) => one.base)).size - 1) - matters * (5 * here.rough + 1.6 * here.uneven + 16 * here.over) - off / Math.min(width, height) * 3;
+      const here = calm.at(box), score = part * large - (smallestOf(block) - smallest) * 0.3 - perLine * (new Set(block.pieces.filter((one) => one.size === 1).map((one) => one.base)).size - 1) - matters * (5 * here.rough + 1.6 * here.uneven + 16 * here.over) - off / Math.min(width, height) * 3;
       if (score > top) { top = score; best = { ...box, block, unit }; }
     }
   }
-  if (!best) throw new NoRoom(side, needs, roomsBy(photo, by, keep, edge));
+  if (!best && !fine) throw new NoRoom(side, needs, roomsBy(photo, by, keep, edge));
   return best;
 }
 /** A named place holds: at the very top or bottom, and only when nothing fits there a little further in. */
 export function findPlace(photo: Picture, calm: Calm, keep: readonly Box[], wanted: Wanted): Found | null {
-  if (wanted.near) return placeNear(photo, calm, keep, wanted, wanted.near);
-  return (/top|bottom/u.test(wanted.at ?? '') ? placeIn(photo, calm, keep, wanted, true) : null) ?? placeIn(photo, calm, keep, wanted, false);
+  const named = (one: Wanted, fine: number): Found | null => {
+    const strict = /top|bottom|^middle$/u.test(one.at ?? '') ? placeIn(photo, calm, keep, one, fine, true) : null, found = strict ?? placeIn(photo, calm, keep, one, fine, false);
+    return found && one.at === 'middle' ? { ...found, ...(strict ? { isMiddle: true } : { isBeside: true }) } : found;
+  };
+  return [...wanted.fine ?? [], 0].reduce<Found | null>((found, fine) => found ?? (wanted.near ? placeNear(photo, calm, keep, wanted, wanted.near, fine) : named(wanted, fine)), null);
 }
-function placeIn(photo: Picture, calm: Calm, keep: readonly Box[], { at, blocks, calm: matters = 1, isCorner = false, large = 0.9, least, most, pad: [padX, padY] = [0, 0], perLine = 0, wide = 1 }: Wanted, isStrict: boolean): Found | null {
+function placeIn(photo: Picture, calm: Calm, keep: readonly Box[], { at, blocks, calm: usual = 1, isCorner = false, large = 0.9, least, most, pad: [padX, padY] = [0, 0], perLine = 0, wide = 1 }: Wanted, fine: number, isStrict: boolean): Found | null {
   if (at !== undefined && !PLACE.test(at)) throw new Error(`at is 'top', 'bottom', 'left', 'right', 'middle', 'top left' and so on, not '${at}'. Leave it out and the calmest free place is taken.`);
   const { height, width } = photo, margin = marginOf(photo), free = margin * 0.45, thing = keep.length ? around(keep) : null, spots = [...Array(11).keys()].map((n) => n / 10);
   const middleY = thing ? (thing.top + thing.bottom) / 2 : height / 2;
+  // Where the place is given to the point, only the size is to be chosen, and the calm of the ground says nothing about that.
+  const isCenter = isStrict && at === 'middle', matters = isCenter ? 0 : usual, smallest = Math.min(...blocks.map(smallestOf));
   let best: Found | null = null, top = -Infinity;
   for (const block of blocks) for (let part = 1; most * part >= least - 0.01; part -= 0.08) {
     const unit = most * part, w = (block.width + padX * 2) * unit, h = (block.height + padY * 2) * unit, held = keep.map((box) => wider(box, isCorner ? free : Math.max(margin * 0.6, unit * 0.42))), right = width - margin - w, bottom = height - margin - h;
-    if (right < margin || bottom < margin || w > width * wide) continue;
+    if (right < margin || bottom < margin || w > width * wide || smallestOf(block) * unit < fine) continue;
     const inX = (x: number): boolean => x >= margin - 1 && x <= right + 1, inY = (y: number): boolean => y >= margin - 1 && y <= bottom + 1;
-    const xs = isStrict && /left|right/u.test(at!) ? [at!.includes('left') ? margin : right] : [margin, right, (width - w) / 2, ...(isCorner ? [] : [...keep.map((box) => (box.left + box.right - w) / 2), ...(thing ? [(thing.left - w) / 2, (thing.right + width - w) / 2, thing.left] : []), ...spots.map((n) => margin + (right - margin) * n)])].filter(inX);
-    const ys = isStrict ? [at!.includes('top') ? margin : bottom] : [margin, bottom, ...(isCorner && !at ? [] : [(height - h) / 2, middleY - h / 2, ...(thing ? [(thing.top - h) / 2, (thing.bottom + height - h) / 2] : []), ...spots.map((n) => margin + (bottom - margin) * n)])].filter(inY);
+    const xs = isCenter ? [(width - w) / 2] : isStrict && /left|right/u.test(at!) ? [at!.includes('left') ? margin : right] : [margin, right, (width - w) / 2, ...(isCorner ? [] : [...keep.map((box) => (box.left + box.right - w) / 2), ...(thing ? [(thing.left - w) / 2, (thing.right + width - w) / 2, thing.left] : []), ...spots.map((n) => margin + (right - margin) * n)])].filter(inX);
+    const ys = isCenter ? [(height - h) / 2] : isStrict ? [at!.includes('top') ? margin : bottom] : [margin, bottom, ...(isCorner && !at ? [] : [(height - h) / 2, middleY - h / 2, ...(thing ? [(thing.top - h) / 2, (thing.bottom + height - h) / 2] : []), ...spots.map((n) => margin + (bottom - margin) * n)])].filter(inY);
     for (const x of xs) for (const y of ys) {
       const box = { left: x, top: y, right: x + w, bottom: y + h }, cx = (x + w / 2) / width, cy = (y + h / 2) / height;
       if (at?.includes('top') && cy > 0.42 || at?.includes('bottom') && cy < 0.58 || at?.includes('left') && cx > 0.46 || at?.includes('right') && cx < 0.54 || at?.startsWith('middle') && Math.abs(cy - 0.5) > 0.12) continue;
@@ -128,7 +139,7 @@ function placeIn(photo: Picture, calm: Calm, keep: readonly Box[], { at, blocks,
       const here = calm.at(box), near = calm.at(wider(box, Math.max(free, unit * 0.3))), isMiddle = Math.abs(cx * width - width / 2) < 2, isOver = keep.some((box) => Math.abs(x + w / 2 - (box.left + box.right) / 2) < 2 && box.right - box.left > w * 0.4 && box.right > x && box.left < x + w), isLeft = Math.abs(x - margin) < 2, isRight = Math.abs(x - right) < 2, isBetween = thing !== null && (Math.abs(x - (thing.left - w) / 2) < 2 || Math.abs(x - (thing.right + width - w) / 2) < 2);
       const line = { left: isLeft ? 0.16 : isBetween ? 0.1 : thing && Math.abs(x - thing.left) < 2 ? 0.08 : -0.08, center: isOver ? 0.18 : isMiddle ? 0.16 : isBetween ? 0.12 : -0.12, right: isRight ? 0.1 : -0.1 }[block.align];
       const upright = Math.abs(cy * height - middleY) < 2 && !isMiddle && !isOver ? 0.08 : Math.abs(y - margin) < 2 || Math.abs(y - bottom) < 2 ? 0.05 : 0;
-      const score = part * large - perLine * (new Set(block.pieces.filter((one) => one.size === 1).map((one) => one.base)).size - 1) - matters * (5 * here.rough + 2.5 * near.rough + 1.6 * here.uneven + 16 * here.over) - (at?.includes('top') ? (y - margin) / height : at?.includes('bottom') ? (bottom - y) / height : 0) * 1.5 + (isCorner ? (isLeft || isRight ? 0.1 : 0) + (cy < 0.5 ? 0.04 : 0) : line + upright);
+      const score = part * large - (smallestOf(block) - smallest) * 0.3 - perLine * (new Set(block.pieces.filter((one) => one.size === 1).map((one) => one.base)).size - 1) - matters * (5 * here.rough + 2.5 * near.rough + 1.6 * here.uneven + 16 * here.over) - (at?.includes('top') ? (y - margin) / height : at?.includes('bottom') ? (bottom - y) / height : 0) * 1.5 + (isCorner ? (isLeft || isRight ? 0.1 : 0) + (cy < 0.5 ? 0.04 : 0) : line + upright);
       if (score > top) { top = score; best = { ...box, block, unit }; }
     }
   }

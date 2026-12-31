@@ -17,7 +17,8 @@ export const warned = (words: string, one: Unsure): string => `${CAREFUL}cutOut 
 /** Stops what would build on a thing that is too unsure, wherever it stands among what was given. */
 export function checkBuilt(command: string, given: readonly unknown[]): void {
   for (const one of given.flat()) {
-    if (typeof one !== 'object' || one === null || !('sure' in one) || !('data' in one)) continue;
+    // What a command made and tells of (told.ts) is no cut: its `sure` is of the picture, and its `wrong` are sentences for the person.
+    if (typeof one !== 'object' || one === null || !('sure' in one) || !('data' in one) || 'said' in one) continue;
     const thing = one as Unsure;
     if (thing.sure !== undefined && !isBuiltOn(thing)) throw new Error(`${command}: “${thing.name ?? 'the thing'}” did not come out right: ${Math.round(thing.sure * 100).toString()} % of its rim lies on an edge of the photo${placesOf(thing) ? `; ${placesOf(thing)}` : ''}. Mend it first: const m = maskOf(photo, thing), then m.without(m.flood([x, y])) for what does not belong to it and m.join(maskOf(photo, box).flood([x, y])) for what is missing, and give m here. Or go another way to the thing, by its colors.`);
   }
