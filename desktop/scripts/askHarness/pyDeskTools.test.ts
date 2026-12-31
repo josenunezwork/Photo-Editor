@@ -114,8 +114,15 @@ say(under=dark[foot + 3:foot + 9, middle - 20:middle + 20].mean(), peak=cg.shado
   });
 
   it('says that a photo shows no shadow, so that the program can take another one', async () => {
-    const { printed } = await run("flat = np.full((200, 200, 4), 255, np.uint8); flat[60:140, 60:140, :3] = (200, 30, 30)\nspot = np.zeros((200, 200)); spot[60:140, 60:140] = 1\ntry: cg.shadow(flat, spot)\nexcept cg.NothingFound as error: print('none:', error)");
+    const { printed } = await run("flat = np.full((200, 200, 4), 255, np.uint8); flat[60:140, 60:140, :3] = (200, 30, 30)\nspot = np.zeros((200, 200)); spot[60:140, 60:140] = 1\ntry: cg.shadow(flat, spot, 'own')\nexcept cg.NothingFound as error: print('none:', error)");
     expect(printed).toMatch(/^none: No shadow of it/u);
+    const said = await facts<{ why: string; ok: boolean; peak: number; own: string; cut: [string, boolean, number[]] }>(`
+cast, low = cg.shadow(flat, spot), np.zeros((200, 200)); low[60:, 60:140] = 1
+none = cg.shadow(flat, low, ground='#c8b496', at=(3, 0))
+say(why=cast.why, ok=cast.ok, peak=cast[..., 3].max(), own=cg.shadow(bowl, thing).why, cut=[none.why, none.ok, none[70, 73].tolist()])`);
+    expect(said.why).toMatch(/^No shadow of it.*It is a new soft shadow/u);
+    expect([said.ok, said.peak > 20, said.own]).toEqual([true, true, 'It is the shadow that the thing has in the photo.']);
+    expect(said.cut).toEqual([expect.stringMatching(/ends at the foot.*It has no shadow/u), false, [200, 30, 30, 255]]);
   });
 
   it('clears a thing: its place is ground, with no seam, and all else stays', async () => {
@@ -170,6 +177,30 @@ say(layers=[told(one) for one in file.descendants()][::-1], same=off(flat, cut)[
     expect((await run("cg.finish('page.psd', 'Done.')")).finished).toEqual({ files: ['page.psd'], note: 'Done.' });
   });
 
+  it('takes a cut-out wherever it takes a mask, and gives the same', async () => {
+    const said = await facts<{ same: boolean[] }>(`
+cut = cg.cutout(bowl, mask=thing); by = cut.mask
+def same(work): return bool((np.asarray(work(cut)) == np.asarray(work(by))).all())
+say(same=[same(lambda m: cg.recolor(bowl, m, 'teal')), same(lambda m: cg.clear(bowl, m)), same(lambda m: cg.shadow(bowl, m)), same(lambda m: cg.shadow(bowl, np.array(m), 'floor', ground='white')),
+    same(lambda m: cg.match(bowl, lamp, thing=m)), same(lambda m: cg.cutout(bowl, mask=m)), same(lambda m: cg.shadow(bowl, cut[..., 3], 'floor')) and cg.check.rim(bowl, cut) == cg.check.rim(bowl, by)])
+cg.show(bowl, over=cut)`);
+    expect(said.same).toEqual(Array(7).fill(true));
+  });
+
+  it('says of its own work where it is not right, with the place, and the desk keeps that', async () => {
+    const { printed, steps, why } = await run(`
+half = thing.copy(); half[:, :int(np.flatnonzero((thing > 0.5).any(0)).mean())] = 0
+good, part, left = cg.recolor(bowl, thing, 'teal'), cg.recolor(bowl, half, 'teal'), cg.clear(bowl, thing, shadow=False)
+say(ok=[good.ok, part.ok, left.ok, cg.clear(bowl, thing).ok], why=[good.why, part.why, left.why])`);
+    expect(why).toBeNull();
+    const said = JSON.parse(printed.trim().split('\n').at(-1)!) as { ok: boolean[]; why: string[] };
+    expect(said.ok).toEqual([true, false, false, true]);
+    expect(said.why).toEqual(['', expect.stringMatching(/still has the old color/u), expect.stringMatching(/shadow of the thing/u)]);
+    expect(steps.map(({ certain, line, tool }) => [tool, line, certain])).toEqual([['recolor', 3, false], ['clear', 3, true]]);
+    expect(steps[0]!.at).toHaveLength(4);
+    expect(desk.record.steps.slice(-2).map(({ tool }) => tool)).toEqual(['recolor', 'clear']);
+  });
+
   it('answers each call out of the store the second time', async () => {
     const code = "cg.recolor(bowl, thing, 'teal'); cg.match(bowl, lamp); cg.relight(bowl, by=0.2); cg.shadow(bowl, thing, 'wall'); cg.clear(bowl, thing); cg.text('Once', 20)\nagain = cg.doc(9, 9); again.add(bowl, 'One'); again.save('again.psd')";
     await run(code);
@@ -182,8 +213,8 @@ say(layers=[told(one) for one in file.descendants()][::-1], same=off(flat, cut)[
       ["cg.recolor(bowl, thing[:9], 'red')", 'as large as the picture', 'Outside the mask nothing changes'],
       ['cg.match(bowl, bowl)', 'the same picture', 'in the light and the tint'],
       ['cg.relight(bowl, by=3)', 'by must be', 'white in truth'],
-      ["cg.shadow(bowl, thing, 'under')", 'kind must be one of', 'take "floor"'],
-      ['cg.clear(bowl, thing * 0)', 'mask is empty', 'uneven ground'],
+      ["cg.shadow(bowl, thing, 'under')", 'kind must be one of', 'a new cast one'],
+      ['cg.clear(bowl, thing * 0)', 'mask is empty', 'the ground is uneven'],
       ["cg.text('', 20)", 'words must be', 'the words stay text'],
       ['cg.doc(0, 10)', 'whole numbers', 'lies lowest'],
       ["cg.doc(9, 9).add(bowl, 'x', blend='burn it')", 'blend must be one of', 'becomes a text layer'],

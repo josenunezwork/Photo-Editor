@@ -14,7 +14,7 @@ import { canTestDesk, lacksDesk } from '../desktop/scripts/pydesk/lockedPython';
 /** A change of any of these chooses this test (`scripts/test-heavy.mjs`). */
 const DESK = [
   'desktop/scripts/askHarness/pyDeskOnSample.ts', 'desktop/scripts/pydesk/pyDesk.ts', 'desktop/scripts/askHarness/pyDeskTools.ts', 'desktop/scripts/pydesk/deskStore.ts', 'desktop/scripts/pydesk/kernelProcess.ts', 'desktop/scripts/pydesk/frames.ts', 'desktop/scripts/pydesk/lockedPython.ts',
-  'desktop/python/kernel.py', 'desktop/python/cg/seeing.py', 'desktop/python/cg/edges.py', 'desktop/python/lock.sb',
+  'desktop/python/kernel.py', 'desktop/python/cg/seeing.py', 'desktop/python/cg/edges.py', 'desktop/python/cg/laying.py', 'desktop/python/cg/selfcheck.py', 'desktop/python/lock.sb',
 ];
 const hasModel = existsSync(join(homedir(), '.cache/gimpshop/models/isnet-general-use-1024-f32.tflite'));
 

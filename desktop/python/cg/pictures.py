@@ -8,6 +8,9 @@ from PIL import Image, ImageCms, ImageOps
 
 from .told import WrongCall, told
 
+# Resizing with a sharp filter runs this far over 0 to 1 and less.
+OVER = 0.5
+MOST_LIGHT = 1000
 GIVEN = os.path.join('..', 'given')
 ENDINGS = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.webp': 'WEBP', '.tif': 'TIFF', '.tiff': 'TIFF'}
 
@@ -16,22 +19,85 @@ def said_shape(value):
     return f'an array of shape {value.shape} and type {value.dtype}' if isinstance(value, np.ndarray) else f'a {type(value).__name__}'
 
 
+def _numbers(value, name, needed):
+    """An array that can be reckoned with: not empty, no nan, and without a last axis of one."""
+    if not isinstance(value, np.ndarray) or value.dtype.kind not in 'buif' or not value.size:
+        raise WrongCall(f'{name} must be {needed}; this is {said_shape(value)}{", and empty" if isinstance(value, np.ndarray) and not value.size else ""}.')
+    if value.dtype.kind == 'f' and not np.isfinite(value).all():
+        raise WrongCall(f'{name} must be {needed}; this is {said_shape(value)} with nan or inf in it. np.nan_to_num(x) takes them out.')
+    value = np.asarray(value)
+    return value[..., 0] if value.ndim == 3 and value.shape[2] == 1 else value
+
+
+def _to_255(part, name, needed):
+    """By its range: 0 to 1, 0 to 255, or 16 bits. What lies a little outside is clipped."""
+    if part.dtype == np.uint8:
+        return part
+    most, least = float(part.max()), float(part.min())
+    if part.dtype == np.uint16 and most > 255:
+        by = 1 / 257
+    elif most > MOST_LIGHT or least < -MOST_LIGHT:
+        raise WrongCall(f'{name} must be {needed}; this is {said_shape(part)} from {least:.4g} to {most:.4g}.')
+    else:
+        by = 255 if part.dtype == bool or part.dtype.kind == 'f' and most <= 1 + OVER else 1
+    return np.clip(np.rint(part.astype(np.float32) * by), 0, 255).astype(np.uint8)
+
+
+def of_pil(image):
+    if image.mode.startswith('I;16'):
+        grey = np.rint(np.asarray(image, np.float32) / 257).astype(np.uint8)
+        return np.dstack([grey, grey, grey, np.full_like(grey, 255)])
+    return np.array(image.convert('RGBA'))
+
+
 def picture(value, name='img'):
-    """The array itself, in one piece of memory, or a wrong call that says how to come to a right one."""
-    if not isinstance(value, np.ndarray) or value.ndim != 3 or value.shape[2] != 4 or value.dtype != np.uint8 or not value.size:
-        more = ' Add the fourth channel with np.dstack([rgb, np.full(rgb.shape[:2], 255, np.uint8)]).' if isinstance(value, np.ndarray) and value.ndim == 3 and value.shape[2] == 3 else ''
-        more += ' Round and clip first: np.clip(np.rint(x), 0, 255).astype(np.uint8).' if isinstance(value, np.ndarray) and value.dtype != np.uint8 else ''
-        raise WrongCall(f'{name} must be a picture (height, width, 4), RGBA, uint8; this is {said_shape(value)}.{more}')
-    return np.ascontiguousarray(value)
+    """RGBA, 8 bit, in one piece of memory, from any usual form: RGB, gray, float from 0 to 1 or 0 to 255, or a PIL picture. A right one comes back as it is."""
+    if isinstance(value, Image.Image) and value.width and value.height:
+        return of_pil(value)
+    if isinstance(value, np.ndarray) and value.ndim == 3 and value.shape[2] == 4 and value.dtype == np.uint8 and value.size:
+        return np.ascontiguousarray(value)
+    needed = 'a picture (height, width, 4), RGBA, uint8, or RGB, or gray'
+    value = _numbers(value, name, needed)
+    if value.ndim == 2:
+        # Whole numbers of 0 and 1 alone are a mask.
+        grey = _to_255(value.astype(bool) if value.dtype.kind in 'ui' and value.max() <= 1 and value.min() >= 0 else value, name, needed)
+        return np.dstack([grey, grey, grey, np.full_like(grey, 255)])
+    if value.ndim != 3 or value.shape[2] not in (3, 4):
+        raise WrongCall(f'{name} must be {needed}; this is {said_shape(value)}.')
+    colors = _to_255(value[..., :3], name, needed)
+    # Colors to 255 often come with a mask to 1 as their alpha.
+    alpha = _to_255(value[..., 3], name, needed) if value.shape[2] == 4 else np.full(value.shape[:2], 255, np.uint8)
+    return np.dstack([colors, alpha])
+
+
+def cover_in(value, name='mask'):
+    """How much is covered, height by width, float32 from 0 to 1, from any usual form of a mask; a cut-out or any other picture with an alpha is taken by that."""
+    needed = 'a mask (height, width), float from 0 to 1, or a cut-out'
+    if isinstance(value, Image.Image):
+        value = np.asarray(value if value.mode in ('1', 'L') else value.convert('RGBA'))
+    value = _numbers(value, name, needed)
+    if value.ndim == 3 and value.shape[2] == 4:
+        value = value[..., 3]
+    if value.ndim != 2:
+        raise WrongCall(f'{name} must be {needed}; this is {said_shape(value)}.')
+    if value.dtype == bool:
+        return value.astype(np.float32)
+    most, least = float(value.max()), float(value.min())
+    is_whole = value.dtype.kind in 'ui'
+    if least < (0 if is_whole else -OVER) or most > (255 if is_whole else 1 + OVER):
+        raise WrongCall(f'{name} must be {needed}; this is {said_shape(value)} from {least:.4g} to {most:.4g}. Divide it by its largest value.')
+    value = value.astype(np.float32)
+    return value / np.float32(255) if is_whole and most > 1 else np.clip(value, 0, 1)
 
 
 def mask(value, size, name='mask'):
-    """As float32, 0 to 1. True and false count as 1 and 0."""
-    if not isinstance(value, np.ndarray) or value.shape != tuple(size):
-        raise WrongCall(f'{name} must be a mask (height, width) as large as the picture, {tuple(size)}; this is {said_shape(value)}.')
-    if value.dtype != bool and (not np.issubdtype(value.dtype, np.floating) or not np.isfinite(value).all() or value.min() < 0 or value.max() > 1):
-        raise WrongCall(f'{name} must be float from 0 to 1; this is {said_shape(value)} from {value.min()} to {value.max()}.')
-    return np.asarray(value, np.float32)
+    """As float32, 0 to 1, as large as the picture. What is taken, `cover_in` says."""
+    cover = cover_in(value, name)
+    if cover.shape != tuple(size):
+        raise WrongCall(f'{name} must be as large as the picture, {tuple(size)}; this is {said_shape(value)}.')
+    if not hasattr(value, 'is_soft') and getattr(value, 'ndim', 2) == 3 and value.shape[2] == 4 and cover.min() == 1:
+        print(f'{name} is a picture with nothing see-through, so it covers everything. For one thing in it take cg.cutout(img).')
+    return cover
 
 
 def place(value, size, name='box'):
@@ -73,10 +139,7 @@ def open(name):
     if not path:
         raise WrongCall(f'there is no file {name!r}. Files here: {", ".join(names_here()) or "none"}.')
     with Image.open(path) as image:
-        if image.mode.startswith('I;16'):
-            grey = np.rint(np.asarray(image, np.float32) / 257).astype(np.uint8)
-            return np.dstack([grey, grey, grey, np.full_like(grey, 255)])
-        return np.array(_in_srgb(ImageOps.exif_transpose(image)).convert('RGBA'))
+        return of_pil(image if image.mode.startswith('I;16') else _in_srgb(ImageOps.exif_transpose(image)))
 
 
 @told
@@ -89,10 +152,11 @@ def save(img, name, quality=95):
     ending = ENDINGS.get(os.path.splitext(name)[1].lower())
     if not ending:
         raise WrongCall(f'{name!r} must end in {", ".join(ENDINGS)}.')
-    if isinstance(img, np.ndarray) and img.ndim == 2:
-        image = Image.fromarray(np.rint(mask(img, img.shape, 'img') * 255).astype(np.uint8))
+    is_gray, img = isinstance(img, np.ndarray) and img.ndim == 2, picture(img)
+    if is_gray:
+        image = Image.fromarray(img[..., 0].copy())
     else:
-        image = Image.fromarray(picture(img))
+        image = Image.fromarray(img)
         if ending == 'JPEG':
             ground = Image.new('RGB', image.size, (255, 255, 255))
             ground.paste(image, mask=image.getchannel('A'))
