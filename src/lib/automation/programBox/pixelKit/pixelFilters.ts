@@ -35,6 +35,12 @@ export function readPaint(color: unknown, name: string, canBeClear = false): Pai
   throw new Error(`${name} is no color here: ${typeof color === 'string' ? `"${color.slice(0, 40)}"` : String(color).slice(0, 40)}. Write it as ${COLOR_FORMS}${canBeClear ? ", or 'transparent'" : ''}.`);
 }
 
+/** A thing traced pixel by pixel through a large photo has fewer. */
+const MOST_POINTS = 20_000;
+/** An outline with more points than an outline has is a mistake, and would take the program's time. */
+export function checkPoints(points: readonly unknown[], call: string): void {
+  if (points.length > MOST_POINTS) throw new Error(`${call}: this outline has ${points.length.toString()} points, and it takes ${MOST_POINTS.toString()} at most. Take some of them: points.filter((_, n) => n % ${Math.ceil(points.length / MOST_POINTS).toString()} === 0).`);
+}
 /** The options of a call, also of one that has none. What nobody knows is refused with what there is, never left out. `told`: the names that the refusal tells, where others are taken too. */
 export function readHow(how: unknown, names: readonly string[], call: string, told = names): Readonly<Record<string, unknown>> {
   if (how === undefined || how === null) return {};

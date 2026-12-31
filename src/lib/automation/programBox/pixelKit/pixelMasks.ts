@@ -5,6 +5,7 @@ import { HALF, nearestSet } from '@/lib/automation/programBox/kit/maskPixels';
 import { checkedPicture, inkBox, inRange, type Box, type Picture } from '@/lib/automation/programBox/kit/pictures';
 import { boxIn, isOutline } from '@/lib/automation/programBox/kit/places';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { checkPoints } from './pixelFilters';
 import { aboutColor, isMaskGiven, lightIn10k, maskGiven, maskInPhoto, numberGiven, optionsGiven, photoOfMask, rgbGiven, shownGiven, type ColorGiven, type GridGiven, type MaskGiven, type PictureGiven } from './pixelMeasures';
 
 type Rule = (r: number, g: number, b: number, a: number, x: number, y: number) => unknown;
@@ -46,7 +47,7 @@ function byPlace(photo: Picture, what: unknown): Mask {
     if (!made.box.right) throw outside('box', photo);
     return made;
   }
-  if (isOutline(what)) { const made = maskOf(photo, what); if (!made.box.right) throw outside('outline', photo); return made; }
+  if (isOutline(what)) { checkPoints(what, 'mask'); const made = maskOf(photo, what); if (!made.box.right) throw outside('outline', photo); return made; }
   if (isRecord(what) && 'data' in what) return maskInPhoto(photo, what, 'mask');
   if (Array.isArray(what) && what.length && what.every((one) => typeof one === 'object' && one !== null)) return what.map((one) => byPlace(photo, one)).reduce((all, one) => all.join(one));
   throw new Error(`mask(picture, what): what is to be masked is ${PLACES}; this is ${shownGiven(what)}.`);

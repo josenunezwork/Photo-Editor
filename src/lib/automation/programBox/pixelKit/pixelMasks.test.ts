@@ -53,6 +53,9 @@ describe('a mask is made', () => {
     expect(() => mask(PHOTO, { cx: 50, cy: 40, r: 3 })).toThrow('mask: this circle holds no pixel of the picture');
     expect(() => mask(PHOTO, { cx: 5, cy: 4 })).toThrow('A circle is {cx, cy, r}: its middle and how far it reaches, in pixels, as in mask(picture, {cx: 200, cy: 150, r: 80}); this is {cx, cy}.');
     expect(() => mask(PHOTO, (r: number) => r)).toThrow('The rule given to mask says how much of each pixel belongs, from 0 to 1 (true and false count as 1 and 0); at 0, 0 it gave 51. Divide what it gives by 255.');
+    const many = Array.from({ length: 20_001 }, (_, n) => [n % 4, n % 3]);
+    expect(() => mask(PHOTO, many)).toThrow('mask: this outline has 20001 points, and it takes 20000 at most.');
+    expect(() => subtract(TWO, many)).toThrow('subtract: this outline has 20001 points');
     expect(() => mask(PHOTO, 'the jar')).toThrow('mask(picture, what): what is to be masked is a box [left, top, right, bottom], an outline [[x, y], [x, y], [x, y], …], a circle {cx, cy, r}, or a rule (r, g, b, a, x, y) => how much of that pixel belongs, 0 to 1; this is “the jar”.');
   });
 

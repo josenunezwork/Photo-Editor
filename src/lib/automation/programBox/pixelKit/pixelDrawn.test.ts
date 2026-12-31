@@ -120,6 +120,7 @@ describe('circle and polygon', () => {
     expect(() => circle(ground(4, 4), [1] as never, 1, { color: '#000' })).toThrow('the center is a point [x, y] in pixels of the picture, not [1].');
     expect(() => circle(ground(4, 4), [1, 1], 0, { color: '#000' })).toThrow('r goes from 0.5 to 30000, not 0. It is the radius in pixels, or [rx, ry] for an oval.');
     expect(() => polygon(ground(4, 4), [[0, 0], [1, 1]], { color: '#000' })).toThrow('needs three points or more, one after the other round the shape: [[x, y], [x, y], [x, y]].');
+    expect(() => polygon(ground(4, 4), Array.from({ length: 50_000 }, (_, n) => [n % 4, n % 3] as const), { color: '#000' })).toThrow('this outline has 50000 points, and it takes 20000 at most. Take some of them: points.filter((_, n) => n % 3 === 0).');
     expect(() => polygon(ground(4, 4), [[10, 10], [14, 10], [10, 14]], { color: '#000' })).toThrow('This shape lies outside the picture, so nothing would be drawn.');
   });
 });
