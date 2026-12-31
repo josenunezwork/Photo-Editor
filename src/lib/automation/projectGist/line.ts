@@ -60,5 +60,5 @@ export function lineIn(text: string): string | null {
 export function trialOf(group: Seen['groups'][number], grouped: readonly GistGroup[], hardnessOf: (name: string) => number): Pick<GistGroup, 'middle' | 'hardest' | 'hard'> {
   const inIt = new Set(group.photos), from = grouped.map((one) => ({ one, count: one.names.filter((name) => inIt.has(name)).length })).reduce((best, now) => (now.count > best.count ? now : best)).one;
   const sorted = [...group.photos].sort((a, b) => hardnessOf(a) - hardnessOf(b)), hardest = inIt.has(from.hardest) ? from.hardest : sorted.at(-1)!, usual = inIt.has(from.middle) ? from.middle : sorted[(sorted.length - 1) >> 1]!;
-  return { middle: usual, hardest: usual === hardest ? sorted.findLast((name) => name !== usual) ?? usual : hardest, hard: inIt.has(from.hardest) ? from.hard : '' };
+  return { middle: usual, hardest: usual === hardest ? [...sorted].reverse().find((name) => name !== usual) ?? usual : hardest, hard: inIt.has(from.hardest) ? from.hard : '' };
 }

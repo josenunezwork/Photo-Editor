@@ -140,9 +140,15 @@ export function groupsOf(all: readonly PhotoGist[], matters: readonly Matter[] =
       const some = group.filter(({ name }) => !extra.has(name)), from = some.length ? some : group, sums = from.map((one) => ({ one, by: from.reduce((sum, other) => sum + far(at.get(one.name)!, at.get(other.name)!), 0) }));
       const middle = sums.reduce((best, now) => (now.by < best.by ? now : best)).one, hardest = from.reduce((best, now) => (hardness(now) > hardness(best) ? now : best)), isHarder = hardness(hardest) > hardness(middle) + 0.1;
       // Where none is harder, the one furthest from the middle shows what the line has to bear.
-      const other = isHarder ? hardest : from.reduce((best, now) => (far(at.get(now.name)!, at.get(middle.name)!) > far(at.get(best.name)!, at.get(middle.name)!) ? now : best));
+      const rest = from.filter((one) => one !== middle), other = isHarder ? hardest : (rest.length ? rest : from).reduce((best, now) => (far(at.get(now.name)!, at.get(middle.name)!) > far(at.get(best.name)!, at.get(middle.name)!) ? now : best));
       return { letter: String.fromCharCode(65 + n % 26) + (n >= 26 ? Math.floor(n / 26).toString() : ''), names: group.map(({ name }) => name).sort((a, b) => order.get(a)! - order.get(b)!), middle: middle.name, hardest: other.name, hard: isHarder ? hardIn(hardest).slice(0, 2).map(({ why }) => why).join(', ') : '', words: groupWords(group) };
     }),
     odd: all.flatMap(({ name }) => (odd.has(name) ? [{ name, why: odd.get(name)!.join(', ') }] : [])),
   };
+}
+
+/** The one of these groups that a new photo belongs to; null when it is like none of them. */
+export function nearestOf(one: PhotoGist, groups: readonly (readonly PhotoGist[])[], matters: readonly Matter[] = ['ground']): number | null {
+  const at = vectorOf(one, matters), away = groups.map((group) => middleOf(group.map((other) => far(at, vectorOf(other, matters))))), least = Math.min(...away);
+  return least <= OTHER ? away.indexOf(least) : null;
 }
