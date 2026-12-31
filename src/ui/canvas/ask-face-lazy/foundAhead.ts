@@ -12,7 +12,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { lacksModel } from './cutterHere';
 import { photoPorts, readOpenPhoto } from './photoPorts';
 
-interface Ahead { readonly document: Document; readonly stop: AbortController; readonly photo: Promise<Pixels | null>; readonly things: Promise<readonly FoundThing[]>; /** It began while the strong finder was not there: what the small one found has holes and takes shadow along. */ readonly isWeak: Promise<boolean>; /** The desk works with it: from now on only Stop ends it. */ isTaken: boolean; isDone: boolean }
+interface Ahead { readonly document: Document; readonly stop: AbortController; readonly photo: Promise<Pixels | null>; readonly things: Promise<readonly FoundThing[]>; /** The desk works with it: from now on only Stop ends it. */ isTaken: boolean; isDone: boolean }
 let ahead: Ahead | null = null;
 /** Whose photo is open in Ask, also after the search gave way. */
 let wanted: Document | null = null;
@@ -24,8 +24,6 @@ async function finderHere(): Promise<Parameters<typeof findThingsAside>[1]> {
   const { hasSpare, model } = await lacksModel();
   return model && !hasSpare ? null : (await photoPorts(false)).cutout;
 }
-/** Whether the strong finder is not on this Mac yet. */
-const lacksFinder = async (): Promise<boolean> => (await lacksModel()).isStrong === true;
 const search = async (photo: Pixels, signal: AbortSignal): Promise<readonly FoundThing[]> => findThingsAside(photo, await finderHere(), signal);
 
 function giveWay(event: Event): void {
@@ -52,7 +50,7 @@ export async function beginAhead(document: Document, hasRoom: () => Promise<bool
   if (ahead?.document === document || useEditorStore.getState().document !== document) return;
   if (wanted !== document) forgetAhead();
   wanted = document; hear();
-  const stop = new AbortController(), { signal } = stop, photo = hasRoom().then((has) => (has && !signal.aborted ? readOpenPhoto(document, signal) : null)), things = photo.then((one) => { if (!one) throw new Error('The photo was not read ahead.'); return search(one, signal); }), mine: Ahead = { document, stop, photo, things, isWeak: lacksFinder().catch(() => false), isTaken: false, isDone: false };
+  const stop = new AbortController(), { signal } = stop, photo = hasRoom().then((has) => (has && !signal.aborted ? readOpenPhoto(document, signal) : null)), things = photo.then((one) => { if (!one) throw new Error('The photo was not read ahead.'); return search(one, signal); }), mine: Ahead = { document, stop, photo, things, isTaken: false, isDone: false };
   ahead = mine;
   await things.then(() => { mine.isDone = true; }, () => { if (ahead === mine) ahead = null; });
 }
@@ -72,8 +70,7 @@ export async function thingsIn(photo: Pixels, signal: AbortSignal): Promise<read
     one.isTaken = true;
     const known = await Promise.race([one.things.catch(() => null), new Promise<null>((done) => { if (signal.aborted) done(null); else signal.addEventListener('abort', () => { done(null); }, { once: true }); })]);
     signal.throwIfAborted();
-    // The finder came while they read or typed: it is looked for again.
-    if (known && !(await one.isWeak && !await lacksFinder().catch(() => true))) return known;
+    if (known) return known;
   }
   return search(photo, signal);
 }
