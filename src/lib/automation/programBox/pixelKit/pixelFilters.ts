@@ -321,11 +321,11 @@ const warmth = alone('warmth', 'warmth');
 function levelled(picture: Picture, black: number, white: number, gamma: number): Picture {
   return byTables(picture, adjustedBy({ type: 'levels', rgb: { shadowInput: black, highlightInput: white, shadowOutput: 0, highlightOutput: 255, midtoneInput: gamma } })!);
 }
-const toneOf = (value: unknown, name: string): number => { const tone = inRange(value, 0, 255, name, 'It is a share from 0 to 1; a number above 1 is read as a byte, up to 255.'); return tone > 1 ? tone : tone * 255; };
+const toneOf = (value: unknown, name: string, inBytes = false): number => { const tone = inRange(value, 0, 255, name, 'It is a share from 0 to 1; a number above 1 is read as a byte, up to 255.'); return tone > 1 || (inBytes && tone === 1) ? tone : tone * 255; };
 const LEVELS = 'levels(picture, {black: 0.05, white: 0.95, gamma: 1})';
 /** A picture with new black and white points and a new middle: what is as dark as `black` gets black, what is as light as `white` gets white, shares from 0 to 1 (above 1 they are bytes), and `gamma` above 1 lightens the middle. */
 function levels(given: Picture, how?: { readonly black?: number; readonly white?: number; readonly gamma?: number }): Picture {
-  const { black = 0, gamma = 1, white = 1 } = readHow(how, ['black', 'white', 'gamma'], LEVELS), from = toneOf(black, 'black'), to = toneOf(white, 'white');
+  const { black = 0, gamma = 1, white = 1 } = readHow(how, ['black', 'white', 'gamma'], LEVELS), from = toneOf(black, 'black', typeof white === 'number' && white > 1), to = toneOf(white, 'white');
   if (to <= from) throw new Error(`${LEVELS}: white must lie above black, and here black is ${String(black)} and white ${String(white)}. Give both as shares from 0 to 1, or both as bytes.`);
   return levelled(takePicture(given, LEVELS), from, to, inRange(gamma, 0.1, 10, 'gamma', '1 leaves the middle where it is, 1.5 lightens it, 0.7 darkens it.'));
 }

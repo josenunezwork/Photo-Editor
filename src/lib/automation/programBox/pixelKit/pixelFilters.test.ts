@@ -146,6 +146,7 @@ describe('levels, autoLevels and curves', () => {
   it('sets the black and the white point and the middle, in shares or in bytes', () => {
     expect(reds(levels(gray([0, 51, 102, 204, 255]), { black: 0.2, white: 0.8 }))).toEqual([0, 0, 85, 255, 255]);
     expect(reds(levels(gray([0, 51, 102, 204, 255]), { black: 51, white: 204 }))).toEqual([0, 0, 85, 255, 255]);
+    expect(levels(gray([0, 1, 128, 255]), { black: 1, white: 255 }).data).toEqual(levels(gray([0, 1, 128, 255]), { black: 1 / 255, white: 1 }).data);
     expect(reds(levels(gray([64]), { gamma: 2 }))).toEqual([128]);
     expect(levels(SOME).data).toEqual(SOME.data);
   });
