@@ -12,8 +12,6 @@ import { parseDeliveryChoiceRow, parseDeliveryRow, type DeliveryChoiceRow, type 
 
 export const PROJECT_DELIVERIES_DB_NAME = 'gimpshop-project-deliveries';
 export const PROJECT_DELIVERIES_DB_VERSION = 1;
-/** Rows kept per destination; the oldest go first. A project holds far fewer photos. */
-export const MAX_DELIVERY_ROWS = 5_000;
 /** Projects whose rows could not be removed, tried again the next time the store is read. */
 export const PENDING_DELIVERY_REMOVALS_KEY = 'gimpshop.projectDeliveriesRemovalPending.v1';
 const MAX_PENDING_REMOVALS = 200;
@@ -169,15 +167,6 @@ export function createDeliveryStore(factory?: IDBFactory): DeliveryStore {
           if (!destinations.get(key)) continue;
           const kept = parseDeliveryRow(await ask(store.get([...projectParts(row), row.destinationId, row.photoId])));
           if (!kept || kept.at <= row.at) await ask(store.put(row));
-        }
-        for (const [key, exists] of destinations) {
-          if (!exists) continue;
-          const range = under(...JSON.parse(key) as [string, number, string]);
-          if (await ask(store.count(range)) <= MAX_DELIVERY_ROWS) continue;
-          const all = await ask<unknown[]>(store.getAll(range));
-          const oldest = all.map(parseDeliveryRow).filter(row => row !== null).sort((a, b) => a.at - b.at)
-            .slice(0, all.length - MAX_DELIVERY_ROWS);
-          for (const row of oldest) await ask(store.delete([...projectParts(row), row.destinationId, row.photoId]));
         }
       });
       for (const projectId of new Set(checked.map(row => row.projectId))) announce(projectId);

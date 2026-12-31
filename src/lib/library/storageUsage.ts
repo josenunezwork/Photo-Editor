@@ -15,6 +15,7 @@
 import { APP_SHORT_NAME } from '@/lib/brand';
 import { formatBytes } from '@/lib/document/documentStats';
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
+import { storageRoom } from '@/lib/platform/storageRoom';
 
 export { browserStoragePersisted, requestBrowserStoragePersistence } from './storagePersistence';
 
@@ -38,20 +39,13 @@ export interface BrowserStorageEstimate {
  * `storage`, no `estimate`, or a rejected/throwing call) and returning `null`
  * when the API is unavailable so callers can hide the meter rather than show a
  * misleading zero. Never throws. Non-finite/negative reported values are clamped
- * to zero.
+ * to zero. `fresh` is for a figure a person reads; a check for room before a
+ * write takes `storageRoom`'s kept answer.
  */
-export async function estimateBrowserStorage(): Promise<BrowserStorageEstimate | null> {
-  if (typeof navigator === 'undefined') {
-    return null;
-  }
-
-  const storage = navigator.storage;
-  if (!storage || typeof storage.estimate !== 'function') {
-    return null;
-  }
-
+export async function estimateBrowserStorage(options?: { readonly fresh?: boolean }): Promise<BrowserStorageEstimate | null> {
   try {
-    const estimate = await storage.estimate();
+    const estimate = await storageRoom(options);
+    if (!estimate) return null;
     const usageBytes = clampBytes(estimate.usage);
     const quotaBytes = clampBytes(estimate.quota);
     return { usageBytes, quotaBytes };

@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { forgetProjectRowsForTests } from '@/lib/library/projectRows';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOT_FOLDER_WRITTEN_FLUSH_MS } from '@/lib/automation/project/hotFolder/hotFolderRun';
 import {
-  PROJECT_DELIVERY_LEDGER_KEY,
   diffProjectDeliveryState,
-  readProjectDeliveryHeads,
+  loadProjectDeliveryHeads,
 } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
@@ -30,20 +31,25 @@ const folder = (overrides: Partial<KeptFilesFolder> = {}): KeptFilesFolder => ({
   output: 'GIMPshop output', state: 'watching', willSave: new Set(ids(13)), ...overrides,
 });
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  forgetProjectRowsForTests();
+});
+afterEach(() => vi.unstubAllGlobals());
 
 describe('kept files', () => {
-  it('puts 20 written files on the delivery record by witness only, and names all 20 after their Undo', () => {
+  it('puts 20 written files on the delivery record by witness only, and names all 20 after their Undo', async () => {
     const kept = Array.from({ length: 20 }, (_, index) => photo(index, `tile-kept-${index}`));
     const project = { id: 'project-1', createdAt: 1_700_000_000_000, documents: kept };
     const port = keptFilePort(project);
     for (let index = 0; index < 20; index += 1) port(written(index));
 
-    const heads = readProjectDeliveryHeads(project.id, project.createdAt);
+    const heads = await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt });
     expect(Object.keys(heads?.heads ?? {})).toHaveLength(20);
-    expect(diffProjectDeliveryState(kept, heads).changedOrNew).toEqual([]);
+    expect(diffProjectDeliveryState(kept, heads!).changedOrNew).toEqual([]);
     expect(savedFor(project.id, ids(20))).toHaveLength(20);
-    const ledger = localStorage.getItem(PROJECT_DELIVERY_LEDGER_KEY)!;
+    const ledger = JSON.stringify(heads);
     expect(ledger).not.toMatch(/mug-|GIMPshop output|\.png|\.jpg|\//u);
 
     // Undo puts each photo's earlier head back; the files stay where they are.
@@ -52,10 +58,10 @@ describe('kept files', () => {
     expect(savedFor(project.id, ids(20)).map(file => file.output)).toEqual(ids(20).map((_, index) => `GIMPshop output/mug-${index}.png`));
   });
 
-  it('remembers a file whose photo left the project without touching the record', () => {
+  it('remembers a file whose photo left the project without touching the record', async () => {
     keptFilePort({ id: 'project-1', createdAt: 1, documents: [] })(written(1));
     expect(savedFor('project-1', ['photo-1'])).toEqual([{ documentId: 'photo-1', output: 'GIMPshop output/mug-1.png' }]);
-    expect(localStorage.getItem(PROJECT_DELIVERY_LEDGER_KEY)).toBeNull();
+    expect(await loadProjectDeliveryHeads({ projectId: 'project-1', projectCreatedAt: 1 })).toBeNull();
   });
 
   it('refuses an absolute path or an id that is not a library id', () => {
@@ -65,13 +71,13 @@ describe('kept files', () => {
     expect(localStorage.getItem(`${KEPT_FILES_KEY_PREFIX}project-1`)).toBeNull();
   });
 
-  it(`keeps at most ${KEPT_FILES_LIMIT} files per project, dropping the oldest`, () => {
-    const port = keptFilePort({ id: 'project-1', createdAt: 1, documents: [] });
+  it(`keeps at most ${KEPT_FILES_LIMIT} files per project, dropping only files of photos that left it`, () => {
+    const port = keptFilePort({ id: 'project-1', createdAt: 1, documents: [photo(0)] });
     const files = Array.from({ length: KEPT_FILES_LIMIT }, (_, index) => [`photo-${index}`, `out/${index}.png`]);
     localStorage.setItem(`${KEPT_FILES_KEY_PREFIX}project-1`, JSON.stringify({ version: 1, files }));
     port({ path: 'new.jpg', documentId: 'photo-new', output: 'out/new.png' });
-    expect(savedFor('project-1', ['photo-0'])).toEqual([]);
-    expect(savedFor('project-1', ['photo-1', 'photo-new'])).toHaveLength(2);
+    expect(savedFor('project-1', ['photo-1'])).toEqual([]);
+    expect(savedFor('project-1', ['photo-0', 'photo-2'])).toHaveLength(2);
   });
 
   it('reads a damaged saved list as empty', () => {
@@ -93,21 +99,22 @@ describe('kept files', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
-  it('batches a kept-file delivery into one keptFiles write, one delivery ledger write and one notification', () => {
+  it('batches a kept-file delivery into one keptFiles write, one delivery ledger write and one notification', async () => {
     const kept = Array.from({ length: 20 }, (_, index) => photo(index, `tile-kept-${index}`));
     const project = { id: 'project-1', createdAt: 1_700_000_000_000, documents: kept };
     const listener = vi.fn();
     const off = subscribeKeptFiles(listener);
     const setItem = vi.spyOn(localStorage, 'setItem');
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put');
     try {
       recordKeptFiles(project, [
         ...Array.from({ length: 20 }, (_, index) => written(index)),
         { path: 'bad.jpg', documentId: 'photo-99', output: '/abs/bad.png' },
       ]);
       const keptWrites = setItem.mock.calls.filter(([key]) => key === `${KEPT_FILES_KEY_PREFIX}${project.id}`);
-      const ledgerWrites = setItem.mock.calls.filter(([key]) => key === PROJECT_DELIVERY_LEDGER_KEY);
+      await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt });
       expect(keptWrites).toHaveLength(1);
-      expect(ledgerWrites).toHaveLength(1);
+      expect(put).toHaveBeenCalledTimes(1);
       expect(listener).toHaveBeenCalledTimes(1);
 
       // Empty or all-invalid batch writes nothing at all.
@@ -116,13 +123,14 @@ describe('kept files', () => {
       recordKeptFiles(project, [{ path: 'bad.jpg', documentId: 'a/b', output: 'out/a.png' }]);
       expect(setItem).not.toHaveBeenCalled();
     } finally {
+      put.mockRestore();
       setItem.mockRestore();
       off();
     }
     expect(savedFor(project.id, ids(20))).toHaveLength(20);
-    const heads = readProjectDeliveryHeads(project.id, project.createdAt);
+    const heads = await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt });
     expect(Object.keys(heads?.heads ?? {})).toHaveLength(20);
-    expect(diffProjectDeliveryState(kept, heads).changedOrNew).toEqual([]);
+    expect(diffProjectDeliveryState(kept, heads!).changedOrNew).toEqual([]);
   });
 });
 

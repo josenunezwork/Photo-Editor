@@ -35,6 +35,8 @@ describe('Library hydration project-document boundary', () => {
 
   it('publishes ready metadata and records a deferred diagnostic when the implementation load rejects', async () => {
     const loading = deferred<ProjectDocumentsModule>();
+    // The maintenance asks for the module a moment after the start: until then nobody listens.
+    loading.promise.catch(() => undefined);
     vi.doMock('@/lib/library/projectDocumentAccess', () => ({
       loadProjectDocuments: vi.fn().mockReturnValue(loading.promise),
     }));

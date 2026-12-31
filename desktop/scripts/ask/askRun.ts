@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { LinesLeft } from '@/lib/automation/askDesk/linesLeft';
+import type { Lent } from '@/lib/automation/askRoad/foundFirst';
 import { newMemory } from '@/lib/automation/askRoad/passes';
 import { takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
 import { photoGuide } from '@/lib/automation/program/photoGuide';
@@ -30,7 +31,7 @@ export function readPhotos({ folder, names }: Given): ReadonlyMap<string, Pixels
 }
 
 export interface Ran { readonly end: RoadEnd; /** The wish needed a picture that only an image model can draw. */ readonly wantedPicture: boolean }
-export async function runWish({ ask, asks, beside, box, files, front, onStage, tools, wish }: { readonly ask: Asker['ask']; readonly asks: number; readonly box: AskBox; readonly files: BoxJob; /** The front that the line is written in: its guide, its unit of places, and a shelf where it can keep things. */ readonly front: Front; /** What only the box reads for this program, such as what code measured of its photos together. */ readonly beside?: (program: string) => Promise<KeptIn | null>; readonly onStage: (stage: string) => void; readonly tools: MacTools; readonly wish: string }): Promise<Ran> {
+export async function runWish({ ask, asks, beside, box, files, front, onStage, recipes, tools, wish }: { readonly ask: Asker['ask']; readonly asks: number; readonly box: AskBox; readonly files: BoxJob; /** The front that the line is written in: its guide, its unit of places, and a shelf where it can keep things. */ readonly front: Front; /** What only the box reads for this program, such as what code measured of its photos together. */ readonly beside?: (program: string) => Promise<KeptIn | null>; readonly onStage: (stage: string) => void; /** Under front 4: what its writer is told of recipes, and who reads out what its program declares. */ readonly recipes?: Lent; readonly tools: MacTools; readonly wish: string }): Promise<Ran> {
   const { given: { names }, photos, signal } = files;
   // Whoever is asked makes the JPEG; until then a token stands for the pixels.
   const behind = new WeakMap<Uint8Array, Pixels>(), jpeg = (picture: Pixels): Promise<Uint8Array<ArrayBuffer>> => { const token = new Uint8Array(1); behind.set(token, picture); return Promise.resolve(token); };
@@ -39,7 +40,7 @@ export async function runWish({ ask, asks, beside, box, files, front, onStage, t
     wish, files: names, lists: '', page: kitPage(),
     photo: (name) => Promise.resolve(photos.get(name) ?? null), memory, cutOut: tools.cutOut, ...(tools.clear ? { clear: tools.clear } : {}), imagine: tools.imagine, signal, look: gearOf('claude').look, jpeg, standsOut: tools.cutout,
     pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length, inLines: IN_LINES, ...inFront },
-    ...inFront, ...(front === 4 ? { shelf: new KeptShelf(new LinesLeft()) } : {}),
+    ...inFront, ...(front === 4 ? { shelf: new KeptShelf(new LinesLeft()), ...(recipes ? { recipes } : {}) } : {}),
     agree: () => Promise.resolve(false), onStage,
     ports: { ...macPorts(tools, front), asks, ask },
     glance: (outcome) => box.glance(files, jpeg, outcome),

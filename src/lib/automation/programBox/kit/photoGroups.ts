@@ -146,6 +146,15 @@ export function groupsOf(all: readonly PhotoGist[], matters: readonly Matter[] =
   };
 }
 
+/** The most unlike of these, so many at most: the first, then each time the one that is farthest from those taken. A second one like another never takes the place of a new kind. */
+export function unlikeOnes<T extends Omit<PhotoGist, 'copy' | 'name'>>(all: readonly T[], most: number, matters: readonly Matter[] = ['ground']): T[] {
+  const at = all.map((one) => vectorOf({ ...one, name: '' }, matters)), taken = all.length ? [0] : [];
+  while (taken.length < Math.min(most, all.length)) {
+    const away = at.map((one, n) => (taken.includes(n) ? -1 : Math.min(...taken.map((other) => far(one, at[other]!)))));
+    taken.push(away.indexOf(Math.max(...away)));
+  }
+  return taken.sort((a, b) => a - b).map((n) => all[n]!);
+}
 /** The one of these groups that a new photo belongs to; null when it is like none of them. */
 export function nearestOf(one: Omit<PhotoGist, 'copy'>, groups: readonly (readonly Omit<PhotoGist, 'copy'>[])[], matters: readonly Matter[] = ['ground']): number | null {
   const at = vectorOf(one, matters), away = groups.map((group) => middleOf(group.map((other) => far(at, vectorOf(other, matters))))), least = Math.min(...away);

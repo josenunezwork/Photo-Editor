@@ -5,7 +5,7 @@ import { widen } from './ground';
 import type { Layer } from './kit';
 import { Calm } from './lettering/place';
 import { looseThing } from './looseThing';
-import { cut, resize, type Picture } from './pictures';
+import { blankPicture, cut, resize, type Picture } from './pictures';
 import type { Named } from './setting';
 import { things, type Thing } from './things';
 
@@ -68,6 +68,21 @@ function thingsOf(seen: Seen, photo: Picture): readonly Thing[] | null {
 /** A picture that fills a place, and where the pixels of its photo lie in it. */
 const fittedFrom = new WeakMap<Picture, { readonly seen: Seen; readonly photo: Picture; readonly at: (x: number, y: number) => readonly [number, number] }>();
 
+/** A step of a color that is one shade and no noise of a saved photo; and so many pixels of a line that show it. */
+const SHADE = 3, IN_SHADE = 0.01;
+/** The thing with the shadow it throws on a ground of one flat color, line by line until the ground is bare again: a frame that ends in between cuts the shadow off in a straight line. A ground that is not flat shows no such end, and the thing alone counts. */
+function withShade({ data, height, width }: Picture, isWide: boolean, [from, to]: readonly [number, number]): readonly [number, number] {
+  const rim: number[] = [];
+  for (let x = 0; x < width; x += 1) rim.push(x, (height - 1) * width + x);
+  for (let y = 0; y < height; y += 1) rim.push(y * width, y * width + width - 1);
+  const ground = [0, 1, 2].map((c) => rim.map((p) => data[p * 4 + c]!).sort((a, b) => a - b)[rim.length >> 1]!), isOther = (p: number): boolean => ground.some((value, c) => Math.abs(data[p * 4 + c]! - value) >= SHADE);
+  if (rim.filter(isOther).length > rim.length * IN_SHADE) return [from, to];
+  const long = isWide ? width : height, across = isWide ? height : width, hasShade = (line: number): boolean => { let count = 0; for (let n = 0; n < across; n += 1) if (isOther(isWide ? n * width + line : line * width + n)) count += 1; return count > across * IN_SHADE; };
+  let first = Math.max(0, Math.floor(from)), last = Math.min(long - 1, Math.ceil(to));
+  while (first > 0 && hasShade(first - 1)) first -= 1;
+  while (last < long - 1 && hasShade(last + 1)) last += 1;
+  return [Math.min(from, first), Math.max(to, last + 1)];
+}
 /** Where the thing is, from one end of the photo to the other. */
 function seenAlong(photo: Picture, isWide: boolean, seen: Seen): readonly [number, number, boolean] {
   const kept = seen.along.get(isWide);
@@ -75,7 +90,7 @@ function seenAlong(photo: Picture, isWide: boolean, seen: Seen): readonly [numbe
   const all = (thingsOf(seen, photo) ?? []).filter((one) => (one.right - one.left) * (one.bottom - one.top) > photo.width * photo.height * 0.01), long = isWide ? photo.width : photo.height;
   // Many patches are a room or a table full of things: which of them is meant, nobody can tell from pixels. Without an even ground, what is restless is what is to be seen.
   let found: readonly [number, number, boolean];
-  if (all.length === 1) found = isWide ? [all[0]!.left, all[0]!.right, true] : [all[0]!.top, all[0]!.bottom, true];
+  if (all.length === 1) found = [...withShade(photo, isWide, isWide ? [all[0]!.left, all[0]!.right] : [all[0]!.top, all[0]!.bottom]), true];
   else {
     const calm = new Calm(photo), bands = Array.from({ length: 60 }, (_, n) => calm.at(isWide ? { left: long * n / 60, right: long * (n + 1) / 60, top: 0, bottom: photo.height } : { left: 0, right: photo.width, top: long * n / 60, bottom: long * (n + 1) / 60 }).busy), sum = bands.reduce((every, one) => every + one, 0);
     let before = 0, from = 0, to = 60;
@@ -146,6 +161,19 @@ function goesPast(made: Picture, frame: Picture): boolean | null {
   }
   return past > own * 0.005;
 }
+/** Air round a thing without ground in a frame, as a share of the frame; and from this share on a side of its photo is one that cut it off. */
+const AIR = 0.07, ON_END = 0.02;
+/** A thing without ground in a frame: all of it with its shadow, and what the frame is laid on shows round it. A side at which its photo ended lies on that side of the frame. */
+function standingIn(photo: Picture, width: number, height: number): Picture {
+  const ink = cut({ ...photo, left: 0, top: 0 }), solid = (x: number, y: number): boolean => photo.data[(y * photo.width + x) * 4 + 3]! > 200, ends = (across: number, at: (n: number) => boolean): boolean => { let count = 0; for (let n = 0; n < across; n += 1) if (at(n)) count += 1; return count > across * ON_END; };
+  const isLeft = ends(photo.height, (n) => solid(0, n)), isRight = ends(photo.height, (n) => solid(photo.width - 1, n)), isTop = ends(photo.width, (n) => solid(n, 0)), isBottom = ends(photo.width, (n) => solid(n, photo.height - 1));
+  const small = resize(ink, { width: Math.round(width * (1 - AIR * (Number(!isLeft) + Number(!isRight)))), height: Math.round(height * (1 - AIR * (Number(!isTop) + Number(!isBottom)))), fit: 'inside' }), made = blankPicture(width, height);
+  const left = isLeft ? 0 : isRight ? width - small.width : Math.round((width - small.width) / 2), top = isTop && !isBottom ? 0 : isBottom ? height - small.height : Math.round((height - small.height) / 2);
+  for (let y = 0; y < small.height; y += 1) made.data.set(small.data.subarray(y * small.width * 4, (y + 1) * small.width * 4), ((y + top) * width + left) * 4);
+  return made;
+}
+/** Solid pixels that a round frame, or a mask, leaves out. */
+const isOutside = (made: Picture, frame: Picture): boolean => { let own = 0, past = 0; for (let at = 3; at < made.data.length; at += 4) if (made.data[at]! > 200) { own += 1; if (frame.data[at]! < 100) past += 1; } return past > own * 0.005; };
 /** How far a thing that stands free may reach beside the old one. */
 export interface Free { readonly left: number; readonly right: number }
 const MOST_WIDER = 1.6;
@@ -162,9 +190,15 @@ export function laidInPlace({ isHeld, picture: old }: { readonly picture: Pictur
   const { height, left, top, width } = old;
   if (Math.min(width / photo.width, height / photo.height) > MOST_ENLARGED) tell('small');
   if (isFrame(old) || isHeld) {
+    if (hasClear(photo)) {
+      const made = standingIn(photo, width, height);
+      if (isOutside(made, old)) tell('cut');
+      if (!isHeld) for (let at = 3; at < made.data.length; at += 4) made.data[at] = made.data[at]! * old.data[at]! / 255;
+      return { ...made, left, top };
+    }
     const filled = filling(photo, width, height), isKnown = cutInto.get(filled), isPast = goesPast(filled, old);
     if (isKnown || isPast) tell('cut'); else if (isKnown === false || isPast === null) tell('busy');
-    if (filled.data.some((value, at) => at % 4 === 3 && value < 255 && old.data[at]! === 255) && !hasClear(photo)) throw new Error('its photo does not fill the frame');
+    if (filled.data.some((value, at) => at % 4 === 3 && value < 255 && old.data[at]! === 255)) throw new Error('its photo does not fill the frame');
     // A round frame, or one with round corners, stays round. Under a mask it does so by itself. What fills the frame is kept for the next row, so the round one is a picture of its own.
     const made = isHeld ? filled : { ...filled, data: filled.data.slice() };
     if (!isHeld) for (let at = 3; at < made.data.length; at += 4) made.data[at] = made.data[at]! * old.data[at]! / 255;

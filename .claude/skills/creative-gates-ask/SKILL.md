@@ -47,7 +47,7 @@ npm run ask -- run white-4x5 --in photos --out out/white --project shop/creative
 npm run ask -- failed --out out/white
 ```
 
-A recipe is a line that the owner kept under a name. `run` puts every photo of a folder through it, each by itself, with no model. A photo that is like none of those the recipe was made on is left. `failed` names what is to look at or was left, and why. The same command typed again goes on: it makes only what is missing, and nothing twice.
+A recipe is a line that the owner kept under a name. `run` puts every photo of a folder through it, each by itself, with no model. A photo that is like none of those the recipe was made on is left. `failed` names what is to look at or was left, and why. The same command typed again goes on: it makes only what is missing, and nothing twice. `--dry-run` names the photos that would be left before anything is made. `look` over a larger folder writes a table of all of it, `photos.csv`.
 
 No recipe fits? Write the line as one function of the photo and its knobs, and it runs on each photo of the folder by itself. `own.box` is the place of its thing, which each photo brings:
 
@@ -89,6 +89,8 @@ It makes a card for each row of a list: the layered file with that row's words, 
 ## Only when the owner asked in this session
 
 - `--say "…"`: their words and small pictures of the photos go to their Claude, for one photo or a set of up to 300.
-- `mend`, `--with key`, `--yes` (with `--most DOLLARS`), `--keep-as` and `keep`.
+- `mend --out FOLDER`: what failed goes to their Claude, one photo at a time, 12 cents a photo at most. Then look at each yourself: `by` mend is no promise.
+- `--keep-as NAME` beside `--say`: the line that worked is proposed as a recipe with knobs. Only `keep`, on their word, keeps it.
+- `--with key`, `--yes` (with `--most DOLLARS`) and `keep`.
 
 Never write a `.recipe.json` or a `run.json` by hand: the command makes them. All words and flags: `docs/agents/ask-cli.md`.

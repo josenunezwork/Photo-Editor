@@ -2,23 +2,29 @@
  * What a run left undone, read from its record. `failed` names each photo that is to look at or was left, and why. `mend` sends those to the person's
  * Claude one by one, with what each was made by and why it failed: it says first what that costs at most, and nothing is sent before the one yes.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { remembered } from '@/lib/automation/askChain/memory';
+import type { Pixels, Size } from '@/lib/automation/askChain/types';
 import { ONCE_LIMITS } from '@/lib/automation/askSet/onceForAll';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { ASK_WAY_COPY } from '@/lib/automation/askWay/askWay';
+import { parseImageDisplayDimensionsFromPrefix } from '@/lib/image/fastHeaderProbe';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { shellQuote } from '../../../scripts/catalogue/storage';
+import { answersIn } from '../askHarness/chainPorts';
 import { troubleText } from './askAskers';
 import { photosIn, type Given } from './askFiles';
-import { countsOf, isDone, type Counts, type Hands } from './askHands';
+import { countsOf, isDone, type Counts, type Hands, type PhotoRow } from './askHands';
+import { madeByOf } from './askMadeBy';
 import { agreed, ceilingOf } from './askMoney';
-import { HIDDEN, openRecord, readRun } from './askRecord';
+import { HIDDEN, openRecord, printOf, readRun, type RunFile } from './askRecord';
 import { isAside, keepRows, leftAs, tellRows } from './askRows';
 import { readPhotos } from './askRun';
+import { shelfIn, usesShelf } from './askShelf';
 import { Sentence, type Asked } from './askWords';
 
 export function tellFailed({ out: to }: Extract<Asked, { is: 'failed' }>, { here, told }: Hands): Counts {
@@ -28,6 +34,19 @@ export function tellFailed({ out: to }: Extract<Asked, { is: 'failed' }>, { here
   told.row({ is: 'sum', word: 'failed', ...countsOf(photos), missing: sum.missing, looked });
   return aside.length ? { ...countsOf(photos), left: countsOf(photos).left - aside.length } : countsOf(photos);
 }
+
+/** What was made of a photo before, as it lies in the folder of the run. */
+function pictureIn(out: string, { files }: Pick<PhotoRow, 'files'>): Pixels | null {
+  const file = files.find((name) => /\.(?:png|jpe?g|webp|tiff?)$/iu.test(name) && existsSync(join(out, name)));
+  return file === undefined ? null : readPhotos({ folder: out, names: [file], left: [] }).get(file)!;
+}
+/** The size that all finished pictures have; null where they differ, for then each photo has its own. */
+function sizeOfAll(out: string, photos: readonly PhotoRow[]): Size | null {
+  const all = photos.filter(isDone).flatMap((row) => { const [file] = row.files; try { return file === undefined ? [] : parseImageDisplayDimensionsFromPrefix(new Uint8Array(readFileSync(join(out, file)))) ?? []; } catch { return []; } }), [first] = all;
+  return first && all.length > 1 && all.every(({ height, width }) => width === first.width && height === first.height) ? { width: first.width, height: first.height } : null;
+}
+/** What earlier lines on these photos kept, where the line took something up from there. */
+const keptBy = (out: string, from: string, { asked: { front, what, word }, photos }: Pick<RunFile, 'asked' | 'photos'>): ReturnType<typeof shelfIn> | null => (word === 'line' && usesShelf(what) ? shelfIn(out, new Map(photos.map(({ name }) => [name, printOf(join(from, name))])), front === 4 ? 4 : 3) : null);
 
 export async function askMend(asked: Extract<Asked, { is: 'mend' }>, hands: Hands): Promise<Counts> {
   const { here, joined: { mendOne }, signal, told } = hands, out = resolve(here, asked.out), { from, run } = readRun(out), failed = run.photos.filter((one) => !isDone(one) && !isAside(one));
@@ -44,20 +63,25 @@ export async function askMend(asked: Extract<Asked, { is: 'mend' }>, hands: Hand
   try {
     const desk = mkdtempSync(join(tmpdir(), 'ask-mend-')), tools = hands.macTools(join(out, HIDDEN, 'cuts'));
     try {
-      const asker = hands.askerFor(way, mostUsd, desk), box = await hands.openBox();
+      const asker = hands.askerFor(way, mostUsd, desk), ask = remembered(asker.ask, answersIn(join(out, HIDDEN, 'answers'))), box = await hands.openBox(), size = sizeOfAll(out, run.photos), kept = keptBy(out, from, run);
+      let sent = 0;
       try {
         for (const row of wanted) {
-          if (signal.aborted || asker.trouble()) break;
-          const one: Given = { folder: from, names: [row.name], left: [] }, before = asker.usd();
-          const { results, state, why } = await mendOne({ row, asked: run.asked, asker, mostUsd: Math.min(each, mostUsd - before), box, files: { given: one, photos: readPhotos(one), signal }, tools });
+          if (signal.aborted || asker.trouble() || asker.usd() >= mostUsd) break;
+          const one: Given = { folder: from, names: [row.name], left: [] }, before = asker.usd(), { note, program } = madeByOf(out, run.asked, row.print);
+          const { results, state, why } = await mendOne({ row, asked: { ...run.asked, program }, note, before: pictureIn(out, row), of: run.photos.length, size, kept, asker: { ...asker, ask }, mostUsd: Math.min(each, mostUsd - before), box, files: { given: one, photos: readPhotos(one), signal }, tools });
           if (signal.aborted) break;
+          sent += 1;
           const usd = asker.usd() - before + row.cents / 100;
+          // Nobody could be asked any more: that says nothing of the photo, so the same command sends it again.
+          if (state === 'left' && asker.trouble()) { await record.add({ ...row, cents: Math.ceil(usd * 100 - 1e-6) }); sent -= 1; break; }
           // What was made before stays the photo's picture when the mend made none.
           if (state === 'left') await record.add({ ...row, by: 'mend', cents: Math.ceil(usd * 100 - 1e-6), why: `${row.why} A mend did not help: ${why || 'nothing better came of it.'}`.trim() });
           else await keepRows(record, one, [row.name], new Map([[row.name, row.print]]), { by: 'mend', usd, results, doubt: () => (state === 'check' ? why || 'Something stands out in it.' : ''), none: () => why || row.why }, desk);
         }
       } finally { box.close(); }
       told.say(asker.cost());
+      if (sent < wanted.length && !signal.aborted && !asker.trouble()) told.say(`${countNoun(wanted.length - sent, 'photo')} ${wanted.length - sent === 1 ? 'was' : 'were'} not sent: the most that this may cost was reached. The same command goes on with ${wanted.length - sent === 1 ? 'it' : 'them'}.`);
       if (signal.aborted) throw new Sentence('Stopped. What is mended stays: the same command goes on with the others.');
       const failedNow = asker.trouble();
       if (failedNow) throw new Sentence(troubleText(failedNow, { aboutUsd: mostUsd, mostUsd }));

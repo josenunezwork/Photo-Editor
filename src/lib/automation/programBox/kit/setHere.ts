@@ -23,6 +23,7 @@ export interface SetTools {
   /** A recipe by its name; it throws when there is none. */ readonly recipe: (name: string) => (one: Work) => unknown;
   /** What a function gave back for a photo, as a line named for it. */ readonly lineOf: (name: string, made: unknown) => Work;
   /** To the person. */ readonly say?: (words: string) => void;
+  /** What stands out in a picture that is made all the same. */ readonly doubt?: ((words: string) => void) | undefined;
 }
 export interface SetHere {
   readonly kit: PhotoSetKit<Work>;
@@ -50,7 +51,7 @@ const small = (picture: Picture, edge: number): Picture => { const longer = Math
 /** The target as a plan takes it: a set stands on one line, and only that one is named. */
 const onOneLine = ({ center, foot, ...rest }: SameTarget): object => ({ ...rest, ...(center === null ? { foot } : { center }) });
 
-export function setHere({ counted, lighter, lineOf, names, read, recipe, say, sheet, table: readTable }: SetTools): SetHere {
+export function setHere({ counted, doubt, lighter, lineOf, names, read, recipe, say, sheet, table: readTable }: SetTools): SetHere {
   let table: SetTable | null = null;
   const rows = new Map<string, PhotoFacts>(), /** What a verb made of a photo here, or will make after this program, with the name of the photo. */ changed = new WeakMap<Work, string>(), nameOf = (one: Work): string => changed.get(one) ?? one.name;
   const unmeasured = (name: string): Error => new Error(`Nobody measured “${name}” for this program, so nothing is known of it but its picture. photos.each((one) => one.light(0.2)) needs no facts; of one photo, await one.facts tells what the line is for.`);
@@ -84,6 +85,9 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, say, sh
     const [left, top, right, bottom] = row.box, unit = unitOf(row, counted), across = (right - left) * ROOM, down = (bottom - top) * ROOM;
     return [Math.max(0, left - across), Math.max(0, top - down), Math.min(row.width / unit, right + across), Math.min(row.height / unit, bottom + down)];
   };
+  /** Whether each thing gets a place on a ground of its own: then one that its photo cuts off sticks to an edge of the new picture, where the others stand free. */
+  const isSetDown = ({ center, fills, foot, ground, size }: SameTarget): boolean => ground !== null && (size !== null || fills !== null || foot !== null || center !== null);
+  const tellCutOff = (name: string, on: State['on']): void => { const sides = on !== null && 'data' in on && 'cutOff' in on ? on.cutOff ?? [] : []; if (sides.length) doubt?.(`${name}: the photo cuts it off at the ${sides.join(' and the ')}, so it stays at that edge.`); };
   /** One photo of `same`, as the steps of its line: only what the target names is touched. */
   function sameLine(line: Work, { on, photo }: State, row: PhotoFacts, { center, fills, foot, ground, light, shadow, size: asked }: SameTarget): Work {
     const by = light === null ? 0 : lightFor(row, light), isFramed = asked !== null || fills !== null || foot !== null || center !== null;
@@ -119,7 +123,7 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, say, sh
   function here(stage: SetStage<Work>, lines: readonly Work[]): readonly Work[] {
     if (stage.verb === 'check') return lines;
     if (stage.verb === 'each') { const work = workOf(stage.work); return lines.map((one, n) => { const made: unknown = work(one, n, rowFor(one.name)); return made === undefined ? one : lineOf(one.name, made); }); }
-    if (stage.verb === 'same') return lines.map((one) => one.later(async (line, state) => { const { alone, target } = await stage.plan, why = alone.find(({ name }) => name === one.name)?.why; if (why !== undefined) return { left: `“${one.name}” is left as it is: ${why}` }; const next = sameLine(line, state, rowOf(one.name), target); return next === line && !state.said.length ? { left: `“${one.name}” is left as it is: it has what was asked for already` } : { line: next }; }, names.length === 1));
+    if (stage.verb === 'same') return lines.map((one) => one.later(async (line, state) => { const { alone, target } = await stage.plan, why = alone.find(({ name }) => name === one.name)?.why; if (why !== undefined) return { left: `“${one.name}” is left as it is: ${why}` }; const next = sameLine(line, state, rowOf(one.name), target); return next === line && !state.said.length ? { left: `“${one.name}” is left as it is: it has what was asked for already` } : { line: isSetDown(target) ? next.later((made, { on }) => { tellCutOff(one.name, on); return { line: made }; }) : next }; }, names.length === 1));
     const { how } = stage, { weight } = how, saved = savedAs(lines, how);
     return lines.map((one, n) => { const name = saved[n]!, ready = weight === undefined ? one : one.later((line, { photo: { height, width } }) => ({ line: line.fit([width, height], { weight }) })); return name === null ? ready.save() : ready.save(name); });
   }

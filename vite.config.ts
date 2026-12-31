@@ -1054,6 +1054,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/lib/library/exportRecord/exportRecordWriter.ts',
     'src/lib/library/exportRecord/exportTee.ts',
     'src/lib/library/projectDeliveryLedger.ts',
+    'src/lib/library/lastProjectExports.ts',
     'src/lib/library/projectPhotoNames.ts',
     'src/lib/library/projectPhotoTabCopy.ts',
     'src/lib/library/projectThumbnailCache.ts',
@@ -1088,6 +1089,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/projects/projectCollectionAppendCopy.ts',
     'src/ui/projects/projectCollectionSaveStatus.ts',
     'src/ui/projects/projectDeleteCopy.ts',
+    'src/ui/projects/deliveredMarksNotice.ts',
     'src/ui/projects/projectDetailCopy.ts',
     'src/ui/projects/projectDocumentBatch.ts',
     'src/ui/projects/projectDocumentSelectionInspectorCopy.ts',
@@ -1199,6 +1201,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/automation/generalImage/programMemoryStorage.ts' },
   // It needs the storage key above and only maintenance needs it: apart, the two chunks import each other.
   { chunk: 'library-maintenance', match: 'exact', path: 'src/lib/library/projectLeftovers.ts' },
+  // What this device keeps in rows for a photo or a project: Ask reads both, and apart they are two very small files.
+  { chunk: 'project-rows', match: 'exact', path: 'src/lib/library/projectRows.ts' },
+  { chunk: 'project-rows', match: 'exact', path: 'src/lib/library/askPhotoConversations.ts' },
   // Cloud-sync sidecars load through Library's fixed first-use import. Keep
   // their named chunk install-precached for offline availability while the
   // boot guard below prevents parsing it on an ordinary empty Hub open.

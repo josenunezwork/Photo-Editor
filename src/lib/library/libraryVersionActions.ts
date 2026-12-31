@@ -4,7 +4,7 @@
  * These functions receive a fresh transaction preimage from `libraryDb` and
  * return only the proposed row plus a refusal reason. Database ownership,
  * locking, validation, tile-reference admission, cleanup journals, and writes
- * remain in `libraryDb`.
+ * remain in `libraryDb`. `verifiedVersionPicture` runs before that transaction and only reads.
  */
 
 import type {
@@ -15,6 +15,7 @@ import type {
   SnapshotFidelity,
 } from './types';
 
+import { loadProjectDocuments } from './projectDocumentAccess';
 import {
   isValidPhotoReplacement,
   matchesProjectPhotoHead,
@@ -579,4 +580,26 @@ export function planRestoreProjectDocumentVersionV1(
       documents: project.documents.map((document) => document.id === refId ? updatedRef : document),
     },
   };
+}
+
+/**
+ * Whether the version's stored picture can still be read on this device, asked before the write transaction, and its
+ * thumbnail, rendered once for every caller. Pixels are read only when the row itself looks restorable (else null), so
+ * missing projects and stale expectations keep their exact results.
+ */
+export async function verifiedVersionPicture(project: LibraryProject, refId: string, versionId: string, archivedHeadId: string,
+  savedAt: number, expected: RestoreProjectDocumentVersionExpectationV1 | undefined, thumbnail: string | null | undefined,
+): Promise<{ readonly tileDocumentId: string; readonly thumbnail: string | null | undefined } | 'missing' | null> {
+  const plan = planRestoreProjectDocumentVersionV1(project, refId, versionId, archivedHeadId, savedAt, expected, undefined, thumbnail);
+  const target = plan.project && plan.conflict === null
+    ? project.documents.find((entry) => entry.id === refId)?.versions?.find((version) => version.id === versionId) : undefined;
+  if (!target) return null;
+  const { tileDocumentId } = target;
+  const fitted = await loadProjectDocuments()
+    .then(({ loadProjectDocumentFittedComposite }) => loadProjectDocumentFittedComposite(tileDocumentId, 192)).catch(() => null);
+  if (!fitted) return 'missing';
+  if (thumbnail !== undefined || typeof document === 'undefined') return { tileDocumentId, thumbnail };
+  // Rendering the thumbnail is best-effort once the stored picture is verified readable.
+  const rendered = await import('./thumbnailSizing').then(({ pixelsToLibraryThumbnail }) => pixelsToLibraryThumbnail(fitted.pixels)).catch(() => null);
+  return { tileDocumentId, thumbnail: rendered ?? undefined };
 }

@@ -16,7 +16,11 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### The window keeps answering (2026-12-31)
 
-- Filters, turns, mirrors, cuts and many other commands on a large photo no longer hold the window still for more than half a second. The pictures are the same, and the work takes about as long.
+- Filters, cuts and many other commands on a large photo hold the window still far shorter than before, most of them under a quarter of a second. The pictures are the same, and the work takes about as long.
+- A brush stroke let go just before turning, mirroring or resizing no longer leaves the photo locked until a reload.
+
+### A year of projects
+- Saving, importing and starting no longer slow down as projects pile up, and what you said to Ask and which photos are Delivered are no longer dropped when there are many. An earlier version of the editor cannot open the Library afterwards.
 
 ### The night to 31 December (2026-12-31)
 

@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { IDBFactory } from 'fake-indexeddb';
+import { forgetProjectRowsForTests } from '@/lib/library/projectRows';
 import { File as NodeFile } from 'node:buffer';
 
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -6,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as batchExport from '@/lib/library/batchExport';
 import { DEFAULT_BATCH_EXPORT_SETTINGS, type BatchExportDestination } from '@/lib/library/batchExportSettings';
-import { readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { loadProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { readProjectExportActivity } from '@/lib/library/projectExportActivity';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
@@ -124,9 +126,9 @@ async function exportWith(destination: BatchExportDestination, request: { curren
 }
 
 /** What the two stores hold, with timestamps and random ids reduced to their shape. */
-function recorded() {
+async function recorded() {
   const receipts = readProjectExportActivity().map(({ id, at, ...rest }) => ({ ...rest, id: typeof id, at: typeof at }));
-  const ledger = readProjectDeliveryHeads(project.id, project.createdAt);
+  const ledger = await loadProjectDeliveryHeads({ projectId: project.id, projectCreatedAt: project.createdAt });
   return { receipts, heads: ledger ? Object.keys(ledger.heads).sort() : [] };
 }
 
@@ -169,6 +171,8 @@ async function exportStoppedAt(destination: BatchExportDestination, atPhoto: num
 
 beforeEach(() => {
   localStorage.clear();
+  vi.stubGlobal('indexedDB', new IDBFactory());
+  forgetProjectRowsForTests();
   downloads.names = [];
   downloads.fail = false;
   disk.closeFails = false;
@@ -200,7 +204,7 @@ describe('a several-preset ZIP stopped before it is saved leaves one stopped rec
     const outcome = await exportStoppedAt({ kind: 'zip' }, firstPhotoOf(3), runs);
     expect(outcome?.termination).toBe('stopped');
     expect(downloads.names).toEqual([]);
-    expect(recorded()).toEqual({ receipts: [stoppedNothingSaved], heads: [] });
+    expect(await recorded()).toEqual({ receipts: [stoppedNothingSaved], heads: [] });
     // Rule 12: the production Stop path reaches the new branch once for the one dropped ZIP.
     expect(reached.calls()).toBe(1);
   });
@@ -208,7 +212,7 @@ describe('a several-preset ZIP stopped before it is saved leaves one stopped rec
   it('Stop pressed during preset 1 also leaves exactly one stopped receipt', async () => {
     const reached = countStoppedArchiveReceipts();
     await exportStoppedAt({ kind: 'zip' }, firstPhotoOf(1), runs);
-    expect(recorded()).toEqual({ receipts: [stoppedNothingSaved], heads: [] });
+    expect(await recorded()).toEqual({ receipts: [stoppedNothingSaved], heads: [] });
     expect(reached.calls()).toBe(1);
   });
 });
@@ -221,7 +225,7 @@ describe('everything else records exactly what main records', () => {
     expect(downloads.names).toEqual(['Catalogue.zip']);
     const receipt = { projectId: project.id, projectCreatedAt: 7, total: 3, requested: 3, failed: 0, unrequested: 0,
       delivery: 'zip', outcome: 'completed', id: 'string', at: 'number' };
-    expect(recorded()).toEqual({ receipts: [receipt], heads: ['p0', 'p1', 'p2'] });
+    expect(await recorded()).toEqual({ receipts: [receipt], heads: ['p0', 'p1', 'p2'] });
     expect(reached.calls()).toBe(0);
   });
 
@@ -229,7 +233,7 @@ describe('everything else records exactly what main records', () => {
     const reached = countStoppedArchiveReceipts();
     await exportStoppedAt({ kind: 'zip' }, 2);
     // The shape the dropped several-preset ZIP now reuses: stopped, nothing requested, no delivery heads.
-    expect(recorded()).toEqual({ receipts: [stoppedNothingSaved], heads: [] });
+    expect(await recorded()).toEqual({ receipts: [stoppedNothingSaved], heads: [] });
     expect(reached.calls()).toBe(0);
   });
 
@@ -237,10 +241,10 @@ describe('everything else records exactly what main records', () => {
     const reached = countStoppedArchiveReceipts();
     const folder = memoryDirectory();
     await exportStoppedAt({ kind: 'folder', directory: folder.handle }, firstPhotoOf(3), runs);
-    expect(recorded().receipts.map(receipt => [receipt.delivery, receipt.outcome, receipt.requested])).toEqual([
+    expect((await recorded()).receipts.map(receipt => [receipt.delivery, receipt.outcome, receipt.requested])).toEqual([
       ['folder', 'stopped', 0],
     ]);
-    expect(recorded().heads).toEqual([]);
+    expect((await recorded()).heads).toEqual([]);
     expect(reached.calls()).toBe(0);
   });
 
@@ -248,7 +252,7 @@ describe('everything else records exactly what main records', () => {
     mockConversion();
     disk.closeFails = true;
     await exportWith({ kind: 'zip' }, { current: () => true }, runs);
-    expect(recorded()).toEqual({ receipts: [], heads: [] });
+    expect(await recorded()).toEqual({ receipts: [], heads: [] });
   });
 });
 
@@ -269,7 +273,7 @@ describe('a several-preset ZIP that ends without Stop never records a stopped re
     mockConversion();
     throwOnExport(1);
     await exportWith({ kind: 'zip' }, { current: () => true });
-    expect(recorded().receipts.map(receipt => receipt.outcome)).toEqual(['unconfirmed']);
+    expect((await recorded()).receipts.map(receipt => receipt.outcome)).toEqual(['unconfirmed']);
   });
 
   it('preset 2 of 3 throws: the dropped ZIP records one unconfirmed receipt, nothing requested, no heads', async () => {
@@ -278,7 +282,7 @@ describe('a several-preset ZIP that ends without Stop never records a stopped re
     throwOnExport(2);
     await exportWith({ kind: 'zip' }, { current: () => true }, runs);
     expect(downloads.names).toEqual([]);
-    expect(recorded()).toEqual({ receipts: [unconfirmedNothingSaved], heads: [] });
+    expect(await recorded()).toEqual({ receipts: [unconfirmedNothingSaved], heads: [] });
     expect(reached.calls()).toBe(1);
   });
 
@@ -286,7 +290,7 @@ describe('a several-preset ZIP that ends without Stop never records a stopped re
     mockConversion();
     throwOnExport(1);
     await exportWith({ kind: 'zip' }, { current: () => true }, runs);
-    expect(recorded()).toEqual({ receipts: [unconfirmedNothingSaved], heads: [] });
+    expect(await recorded()).toEqual({ receipts: [unconfirmedNothingSaved], heads: [] });
   });
 
   it('preset 2 fails before the hook runs (nothing of its own held): no receipt, as main', async () => {
@@ -297,6 +301,6 @@ describe('a several-preset ZIP that ends without Stop never records a stopped re
       if (calls === 2) throw new Error('planning failed');
       return run(...args);
     });
-    expect(recorded()).toEqual({ receipts: [], heads: [] });
+    expect(await recorded()).toEqual({ receipts: [], heads: [] });
   });
 });

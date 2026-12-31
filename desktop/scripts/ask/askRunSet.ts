@@ -18,7 +18,8 @@ import { ONCE_LIMITS } from '@/lib/automation/askSet/onceForAll';
 import { SetError } from '@/lib/automation/askSet/runSet';
 import { NOBODY_LOOKED, whyNot } from '@/lib/automation/askSet/words';
 import { hashOf } from '@/lib/automation/askRoad/passes';
-import { kindOf, lineRecipeOf, lineRecipeText, recipeOfLine, type RecipeNeed, type RecipeRan } from '@/lib/automation/lineRecipe/lineRecipe';
+import { kindOf, lineRecipeOf, lineRecipeText, type LineRecipe, type RecipeNeed, type RecipeRan } from '@/lib/automation/lineRecipe/lineRecipe';
+import { recipeOfWish } from '@/lib/automation/lineRecipe/recipeOfWish';
 import { chainPage } from '@/lib/automation/program/chainPage';
 import { freeName } from '@/lib/automation/programBox/fileNames';
 import { RECIPE_ENDING } from '@/lib/automation/programBox/lineRecipeRules';
@@ -28,7 +29,8 @@ import type { PhotoGist } from '@/lib/automation/projectGist/facts';
 
 import type { Asker } from './askAskers';
 import { MOST_PHOTOS, type Given } from './askFiles';
-import { macPorts, type AskBox, type Joined, type MacTools, type Told } from './askHands';
+import { macPorts, type AskBox, type Joined, type KeepWorked, type MacTools, type Told, type Worked } from './askHands';
+import { noteMadeBy } from './askMadeBy';
 import { HIDDEN, type AskRecord } from './askRecord';
 import { keepRows } from './askRows';
 import { kitPage } from './askRun';
@@ -53,6 +55,8 @@ export interface SetJobHere {
   readonly mostUsd: number;
   /** What code or a look sends back goes to a model, one by one and within the price. */
   readonly mendOne: Joined['mendOne'];
+  /** Proposes the lines under a name that the person typed; null where they typed none. */
+  readonly keep: KeepWorked | null;
   readonly record: AskRecord;
   readonly box: AskBox;
   readonly tools: MacTools;
@@ -82,24 +86,26 @@ function goesOnWith(out: string, { front, wish }: Pick<SetJobHere, 'front' | 'wi
 export const isForSet = (out: string, asked: Pick<SetJobHere, 'front' | 'wish'>, todo: readonly string[], prints: ReadonlyMap<string, string>): boolean => todo.length > MOST_PHOTOS || goesOnWith(out, asked, todo, prints) !== null;
 
 /** Each line that came out right on a few is proposed as a recipe; it is kept only on a person's word. */
-function proposeLines({ lines, rows }: GroupsEnd, stateOf: (name: string) => RecipeRan['state'], out: string, today: string, { front, wish }: Pick<SetJobHere, 'front' | 'wish'>, told: Told): void {
-  const folder = join(out, 'recipes');
+async function proposeLines({ lines, rows }: GroupsEnd, stateOf: (name: string) => RecipeRan['state'], out: string, today: string, { front, keep, wish }: Pick<SetJobHere, 'front' | 'keep' | 'wish'>, told: Told): Promise<void> {
+  const folder = join(out, 'recipes'), worked: Worked[] = [], fewest = keep ? 1 : FEWEST_GOOD, wrote: LineRecipe['wrote'] = { by: 'a small model', door: 'set', on: today, wish };
   for (const [n, { line, name, photos }] of lines.entries()) {
     const needs = line === null ? [] : NEEDS.flatMap(([need, calls]) => (calls.test(line) ? [need] : [])), ran = photos.flatMap((photo): RecipeRan[] => { const gist = rows.get(photo); return gist ? [{ state: stateOf(photo), ran: true, kind: kindOf(gist), needs }] : []; });
-    if (line === null || ran.filter(({ state }) => state === 'good').length < FEWEST_GOOD) continue;
+    if (line === null || ran.filter(({ state }) => state === 'good').length < fewest) continue;
+    if (keep) { try { worked.push({ ...recipeOfWish(line, front), front, of: name, rows: ran, wrote }); } catch (error) { told.say(`The line for ${name} can be no recipe. ${error instanceof Error ? error.message : ''}`.trim()); } continue; }
     const short = `group ${(n + 1).toString()}`;
     let text: string;
     // A line that no recipe may be, such as one that names a file, is left where it is.
-    try { text = lineRecipeText(lineRecipeOf({ name: short, front, program: recipeOfLine(line), rows: ran, wrote: { by: 'a small model', door: 'set', on: today, wish } })); } catch { continue; }
+    try { text = lineRecipeText(lineRecipeOf({ name: short, front, ...recipeOfWish(line, front), rows: ran, wrote })); } catch { continue; }
     mkdirSync(folder, { recursive: true });
     const file = join(folder, freeName(`${short}${RECIPE_ENDING}`, (one) => existsSync(join(folder, one))));
     writeFileSync(file, text, { flag: 'wx' });
     told.say(`Proposed as a recipe, for ${name}: ${file}. The next photos like these then need no model. It is kept only on your word: npm run ask -- keep <this file> --as <name> --project <folder>`);
     told.row({ is: 'proposed', file, group: name, photos: photos.length });
   }
+  if (keep) await keep(worked);
 }
 
-export async function runSet({ asker, box, front, given: { folder }, mendOne, mostUsd, prints, record, signal, told, today, todo, tools, wish }: SetJobHere): Promise<void> {
+export async function runSet({ asker, box, front, given: { folder }, keep, mendOne, mostUsd, prints, record, signal, told, today, todo, tools, wish }: SetJobHere): Promise<void> {
   const hidden = join(record.out, HIDDEN, 'set'), desk = mkdtempSync(join(tmpdir(), 'ask-set-')), before = goesOnWith(record.out, { front, wish }, todo, prints), names = before ?? todo;
   /** The writer of a line reads places off these copies, so each is as large as its front shows a photo. */
   const edge = seenEdge(front), ports = { ...macPorts(tools, front), asks: asker.asks, ask: asker.ask }, { find, gone, judged: rowsOf, keptAs, load, loadOrNone, one, table: rows, hands } = photosOfSet({ folder, hidden, prints, box, tools, signal, wish, ports, start: { front }, cutOut: tools.cutOut });
@@ -111,6 +117,7 @@ export async function runSet({ asker, box, front, given: { folder }, mendOne, mo
   const share = (photos: number): number => (asker.usd() - usdKept) / Math.max(1, photos);
   const keepOne = async (name: string, usd: number): Promise<void> => {
     const stood = stands.get(name), why = verdicts.has(name) ? verdicts.get(name)! : back.get(name) ?? NOBODY_LOOKED;
+    if (stood) noteMadeBy(record, [prints.get(name)!], { program: stood.set.program, note: stood.set.note });
     await keepRows(record, one(name), [name], prints, {
       by: 'wish', usd, results: stood ? [pictureOf(name, keptAs(stood.one.made.kept))] : [], doubt: () => sayable(why), none: () => sayable(gone.get(name) ?? left.get(name) ?? back.get(name) ?? whyNot('look')),
       // What nobody could look at, or this Mac did not get done, is tried again by the same command.
@@ -121,10 +128,11 @@ export async function runSet({ asker, box, front, given: { folder }, mendOne, mo
   /** One that was sent back, to a model alone; without a yes to that it is only named. */
   const mend = async (name: string, why: string, set: ForAll): Promise<void> => {
     back.set(name, why);
+    noteMadeBy(record, [prints.get(name)!], { program: set.program, note: set.note });
     const usd = asker.usd();
     if (!mendOne || !todo.includes(name) || usd >= mostUsd) return;
-    const row = { is: 'photo', name, print: prints.get(name)!, state: stands.has(name) ? 'check' : 'left', why, by: 'wish', cents: 0, files: [] } as const;
-    const { results, state, why: still } = await mendOne({ row, asked: { ...record.asked, program: set.program }, asker, mostUsd: Math.min(ONCE_LIMITS.inGroup.usd, mostUsd - usd), box, files: { given: one(name), photos: new Map([[name, await load(name)]]), signal }, tools });
+    const stood = stands.get(name), row = { is: 'photo', name, print: prints.get(name)!, state: stands.has(name) ? 'check' : 'left', why, by: 'wish', cents: 0, files: [] } as const;
+    const { results, state, why: still } = await mendOne({ row, asked: { ...record.asked, program: set.program }, note: set.note, before: stood ? keptAs(stood.one.made.kept) : null, of: names.length, asker, mostUsd: Math.min(ONCE_LIMITS.inGroup.usd, mostUsd - usd), box, files: { given: one(name), photos: new Map([[name, await load(name)]]), signal }, tools });
     if (signal.aborted || state === 'left') return;
     await keepRows(record, one(name), [name], prints, { by: 'mend', results, usd: 0, doubt: () => (state === 'check' ? still || why : ''), none: () => why }, desk);
     mended.add(name);
@@ -153,7 +161,7 @@ export async function runSet({ asker, box, front, given: { folder }, mendOne, mo
     const last = todo.filter((name) => !mended.has(name)), usd = share(last.length);
     usdKept = asker.usd();
     for (const name of last) await keepOne(name, usd);
-    proposeLines(end, (name) => { const state = record.rows().find((row) => row.name === name)?.state ?? 'left'; return state === 'accepted' ? 'check' : state; }, record.out, today, { front, wish }, told);
+    await proposeLines(end, (name) => { const state = record.rows().find((row) => row.name === name)?.state ?? 'left'; return state === 'accepted' ? 'check' : state; }, record.out, today, { front, keep, wish }, told);
   } catch (error) {
     // What was looked at and is right has its row, whatever ended the run.
     const right = todo.filter((name) => !mended.has(name) && stands.has(name) && verdicts.get(name) === ''), usd = share(right.length);

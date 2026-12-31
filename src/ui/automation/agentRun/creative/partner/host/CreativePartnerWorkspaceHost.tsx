@@ -769,7 +769,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     if (!projectThreadVisible) conversation.messages = messages;
     conversation.text = draft.text;
   }, [conversation, messages, draft.text, projectThreadVisible]);
-  const photoStorageFailed = useAskPhotoConversationStore(documentWorkspace.storageKey, messages, projectThreadVisible, setDocumentMessages);
+  const photoStorageFailed = useAskPhotoConversationStore(documentWorkspace.conversationRow, messages, projectThreadVisible, setDocumentMessages);
   const retainReply = useCallback((reply: string, drafted: boolean) => {
     if (restoringRef.current) return;
     setMessages(current => {
