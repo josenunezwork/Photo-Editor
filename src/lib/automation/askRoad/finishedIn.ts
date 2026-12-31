@@ -5,6 +5,7 @@ import { partAsGiven, partOf, type PartOf } from '@/lib/automation/askLook/partO
 import { turnedFrom } from '@/lib/automation/askLook/turned';
 import { sheetOf, smaller } from '@/lib/automation/programBox/kit/sheet';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { CAREFUL, signsOf } from '@/lib/automation/programBox/seenWords';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
@@ -46,7 +47,11 @@ function shadowSaid(name: string, was: Pixels | null, now: Pixels): string {
 }
 
 /** Of several pictures each is looked at alone, and the wish is about all of them: without a word one is sent back because the others are not in it. */
-export const oneOfMany = (count: number): string => (count > 1 ? `This is one of ${count.toString()} finished pictures, each made from its own photo, and the other ones are looked at by themselves. So judge only what this one owes to what they asked: that the other things or photos are not in it, or that you cannot compare it with them, is no fault.` : '');
+export function oneOfMany(all: readonly Pick<Finished, 'name' | 'now'>[], name: string, photos: number): string {
+  if (all.length < 2) return '';
+  if (photos !== 1) return `This is one of ${all.length.toString()} finished pictures, each made from its own photo, and the other ones are looked at by themselves. So judge only what this one owes to what they asked: that the other things or photos are not in it, or that you cannot compare it with them, is no fault.`;
+  return `For this one wish ${all.length.toString()} pictures were made, and this is “${oneLine(name)}”. The others are looked at by themselves: ${all.filter((one) => one.name !== name).slice(0, 12).map(({ name: other, now }) => `“${oneLine(other)}”, ${dimensionText(now.width, now.height)}`).join('; ')}. Each may hold another part of what they asked. So what one of the others holds, as its name and size tell, is not missing here.`;
+}
 
 /** Somebody who names a size, wants it small, or wants only a part of the photo gets it. */
 const NAMES_A_SIZE = /\d{3}|\b(?:small|half|quarter|shrink|reduce|resize|thumb|icon|web|e?-?mail|crop|trim|zoom)/iu;
@@ -82,5 +87,6 @@ export async function finishedIn({ results }: ProgramBoxOutcome, files: readonly
   if (!pictures.length) return [];
   // Little may be left of a photo whose hand and ground went: of several it is then the one it is named after, in the same size.
   const namesake = ({ height, name, width }: Shown): Pixels | null => { const one = all.filter((_, n) => stem(files[n]!) === stem(name)); return given.length > 1 && one.length === 1 && one[0]?.width === width && one[0].height === height ? one[0] : null; };
-  return (await compare(pictures, given, lists)).map(({ before, ...more }, n) => { const { bytes, height, laid, name, width } = pictures[n]!; return { ...more, name, now: { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, before: before !== null ? given[before]! : more.part ? partAsGiven(given[0]!, more.part, pictures[n]!) : namesake(pictures[n]!), ...(laid ? { laid } : {}) }; });
+  const made = (await compare(pictures, given, lists)).map(({ before, ...more }, n): Finished => { const { bytes, height, laid, name, width } = pictures[n]!; return { ...more, name, now: { width, height, data: new Uint8ClampedArray(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength) }, before: before !== null ? given[before]! : more.part ? partAsGiven(given[0]!, more.part, pictures[n]!) : namesake(pictures[n]!), ...(laid ? { laid } : {}) }; });
+  return made.length < 2 ? made : made.map((one) => ({ ...one, besides: oneOfMany(made, one.name, files.length) }));
 }

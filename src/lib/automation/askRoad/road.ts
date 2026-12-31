@@ -27,7 +27,7 @@ import { withoutEmpty } from './bestLeft';
 import { FEWEST_ASKS, type ToolPorts } from './contract';
 import { cropCuts } from './cropCuts';
 import { cropForRemoval } from './cropTold';
-import { finishedIn, type Compare, MOST_LOOKED_AT, oneOfMany, standingIn, tooSmall } from './finishedIn';
+import { finishedIn, type Compare, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
 import { lookHere, type LookPort } from './overLook';
 import { isEmptied } from './emptied';
 import { foundFirst, type KeptFiles } from './foundFirst';
@@ -239,7 +239,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   /** The close look at one picture. `more`: what else is known of it. */
   const overOne = async (one: Finished, count: number, more: readonly string[], canMend: boolean, given: readonly Pixels[], stop: AbortSignal): Promise<Over> => {
     const photos = await Promise.all(files.map(photo)), found = given.length === 1 && !namesAPlace(wish) ? thingsOf(memory, files[photos.findIndex((is) => is !== null)]!, given[0]!) : null, asks = stop === signal ? { small: look, large: decide } : { small: eyesOf(ports.ask, stop), large: eyesOf(ports.ask, stop, 'large') };
-    return eyes.over({ wish, one, known: [one.known, oneOfMany(count), ...more].filter(Boolean).join('\n'), pictures: count, given, canMend, isLight: !usesTools && isLightOnly(program), ...(isEasy() ? { isCuts: true } : {}), ...(found?.things.length ? { found } : {}) }, asks.small, asks.large, stop);
+    return eyes.over({ wish, one, known: [one.known, one.besides, ...more].filter(Boolean).join('\n'), pictures: count, given, canMend, isLight: !usesTools && isLightOnly(program), ...(isEasy() ? { isCuts: true } : {}), ...(found?.things.length ? { found } : {}) }, asks.small, asks.large, stop);
   };
   /** The last look, begun while the cuts of the result are still being looked at. */
   let ahead: { readonly outcome: ProgramBoxOutcome; readonly over: Promise<Over | null> } | null = null;
