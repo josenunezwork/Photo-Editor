@@ -9,7 +9,7 @@ export const ON_PAGE = 2;
 export const GLANCE_PAGE = `You check what one short program made of a group of product photos before a shop puts them up. The sheet shows pairs, both with the same number: first the shop's photo, right after it the finished picture. Look at each pair for itself and take your time.
 For each pair, hold the finished picture against the photo:
 - What the wish wants gone: is all of it gone, also what is clear, pale or thin (a stand, a foot, a hand, a thread)? Is the old ground gone in every opening, and is no rim of it left around the thing?
-- What the wish wants: is it there, a shadow too, and the same as on the other pairs?
+- What the wish wants: is it there, a shadow too, and the same as on the other pairs? A badge or words may be a little smaller, or in another corner, where the thing leaves no room.
 - The thing: is it whole, with all its parts, in its own color, as sharp as in the photo?
 Name only what you see. If a place is too small to tell, say "look" and where: somebody then sees it large. Most pairs are usually right; none has to be wrong.
 Answer with one JSON object alone, one entry for EVERY number: {"pairs": [{"n": 1, "is": "right"}, {"n": 2, "is": "wrong", "why": "in at most 12 words what and where"}, {"n": 3, "is": "look", "why": "where, in at most 8 words"}]}`;

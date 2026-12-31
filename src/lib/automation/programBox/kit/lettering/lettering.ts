@@ -28,6 +28,19 @@ function slices(outline: Outline): Box[] {
     return xs.length ? [{ left: Math.min(...xs), right: Math.max(...xs), top: from, bottom: to }] : [];
   });
 }
+/** The same for what was cut out: it knows its outline itself. All of it where nothing of it is clear. */
+function covered({ data, height, left, top, width }: Picture): Box[] {
+  const tall = Math.max(1, Math.ceil(height / 12)), all = Array.from({ length: Math.ceil(height / tall) }, (_, n) => {
+    const from = n * tall, to = Math.min(height, from + tall);
+    let first = width, last = -1;
+    for (let y = from; y < to; y += 1) {
+      for (let x = 0; x < first; x += 1) if (data[(y * width + x) * 4 + 3]! > 32) first = x;
+      for (let x = width - 1; x > last; x -= 1) if (data[(y * width + x) * 4 + 3]! > 32) last = x;
+    }
+    return last < first ? [] : [{ left: left + first, right: left + last + 1, top: top + from, bottom: top + to }];
+  }).flat();
+  return all.length ? all : [{ left, top, right: left + width, bottom: top + height }];
+}
 function boxesOf(value: unknown): Box[] {
   if (Array.isArray(value)) {
     const list = value as readonly unknown[];
@@ -35,8 +48,8 @@ function boxesOf(value: unknown): Box[] {
     if (list.length > 2 && list.every((one): one is readonly [number, number] => Array.isArray(one) && one.length === 2 && one.every((n) => typeof n === 'number'))) return slices(list as Outline);
     return list.flatMap(boxesOf);
   }
-  const { bottom, data, height, left, right, top, width } = (value ?? {}) as Record<string, number>;
-  if (data !== undefined) return [{ left: left!, top: top!, right: left! + width!, bottom: top! + height! }];
+  const { bottom, left, right, top } = (value ?? {}) as Record<string, number>, { data } = (value ?? {}) as { readonly data?: Picture['data'] };
+  if (data !== undefined) return covered(value as Picture);
   if (![left, top, right, bottom].every((one) => typeof one === 'number' && Number.isFinite(one))) throw new Error('keep takes places of that photo: seen(photo, [left, top, right, bottom]), what cutOut gave, or a list of these.');
   return [{ left: left!, top: top!, right: right!, bottom: bottom! }];
 }
@@ -158,6 +171,8 @@ function patchTones({ out, tones }: Desk, box: Box, color: string | undefined): 
 export interface Badge extends Free { readonly shape?: 'round' | 'label'; /** Small on purpose, and so nearly always the same size: for a whole set. */ readonly small?: boolean }
 /** Of the usual largest size. */
 const SMALL_BADGE = 0.62;
+/** One badge for a whole set: its size and its corner as on the others, else smaller there, else as large in another corner. Few photos of a set need more than the first. */
+const SMALL_FIRST = (at?: string): readonly (readonly [least: number, at: string | undefined])[] => [[0.9, at], [0.55, at], [0.9, undefined], [0.55, undefined]];
 export function badge(letters: Letters, photo: Picture, text: string, how: Badge = {}): Picture {
   const called = "write(photo, words, {as: 'badge', keep})", desk = deskOf(letters, photo, how, called), words = wordsOf(text, called), offer = offerRows(words, true), isRound = how.shape ? how.shape === 'round' : offer.length > 0;
   if (how.shape !== undefined && how.shape !== 'round' && how.shape !== 'label') throw new Error(`shape is 'round' or 'label', not ${String(how.shape)}.`);
@@ -166,7 +181,7 @@ export function badge(letters: Letters, photo: Picture, text: string, how: Badge
   const blocks = (isRound ? offer.length ? [offer] : breaksOf(words).map(plain) : [plain([words])]).map((rows) => desk.type.block(rows, 'center'));
   if (isRound) {
     const radius = (block: Block): number => Math.hypot(block.width * 0.92, block.height) / 2 * 1.32, [block] = blocks.sort((one, other) => radius(one) - radius(other)), r = radius(block!), most = desk.size * 0.105 * (how.small ? SMALL_BADGE : 1);
-    const box: Block = { ...block!, width: 2, height: 2 }, found = find(desk, called, { blocks: [box], most, least: most * (how.small ? 0.9 : 0.55), at: how.at, isCorner: true, calm: 0.4 }), unit = found.unit / r, cx = (found.left + found.right) / 2, cy = (found.top + found.bottom) / 2;
+    const box: Block = { ...block!, width: 2, height: 2 }, inCorner = (least: number, at = how.at): Wanted => ({ blocks: [box], most, least: most * least, at, isCorner: true, calm: 0.4 }), found = (how.small ? SMALL_FIRST(how.at) : []).reduce<Found | null>((one, [least, at]) => one ?? findPlace(desk.out, desk.calm, desk.keep, { ...inCorner(least), at }), null) ?? find(desk, called, inCorner(0.55)), unit = found.unit / r, cx = (found.left + found.right) / 2, cy = (found.top + found.bottom) / 2;
     const [ground, ink] = patchTones(desk, found, how.color);
     shape(desk.out, found, ground, disc(cx, cy, found.unit));
     setBlock(desk, { block: block!, unit }, cx - block!.width * unit / 2, cy - block!.height * unit / 2, ink);
