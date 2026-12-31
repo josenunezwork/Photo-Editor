@@ -74,9 +74,32 @@ export function planeOf({ channels, height, picture, width }: PsdParts, channel:
   return out;
 }
 
+const makeFunction = (async () => undefined).constructor as new (...text: string[]) => (...values: unknown[]) => Promise<unknown>;
+export interface SavedBox {
+  readonly folder: KitFolder;
+  readonly printed: string[];
+  readonly open: (name: string) => Promise<Doc>;
+  readonly layers: (name: string) => LayerSet;
+  readonly said: () => string;
+  /** The bytes of a result; of a picture its pixels, four bytes each. */
+  readonly saved: (name: string) => Uint8Array;
+  /** A file that was saved here, opened as the next program would find it. */
+  readonly again: (name: string) => Promise<Doc>;
+  /** A whole program, run to its end as the box runs one (desktop/src/codeBox/worker.ts); what it returns. */
+  readonly run: (program: string) => Promise<unknown>;
+}
 /** The box as a program finds it: these files by name, and what it saved. */
-export function boxOf(files: Readonly<Record<string, Uint8Array | Picture>>): { readonly folder: KitFolder; readonly open: (name: string) => Promise<Doc>; readonly layers: (name: string) => LayerSet; readonly said: () => string; readonly saved: (name: string) => Uint8Array; readonly again: (name: string) => Promise<Doc> } {
-  const folder: KitFolder = { names: Object.keys(files), open: null, results: [], print: () => undefined, letters: () => null, read: (name) => { const own = files[name]; return Promise.resolve(own === undefined ? null : own instanceof Uint8Array ? new Uint8Array(own) : own); }, readLayer: () => Promise.reject(new Error('none')) };
-  const { names, said } = makeCommands(folder), saved = (name: string): Uint8Array => { const found = folder.results.find((one) => one.kind !== 'layer' && one.name === name); if (!found) throw new Error(`no ${name} among ${folder.results.map((one) => one.name).join(', ')}`); return found.bytes; };
-  return { folder, open: names['openFile'] as (name: string) => Promise<Doc>, layers: names['layers'] as (name: string) => LayerSet, said: () => said()?.say ?? '', saved, again: (name) => boxOf({ [name]: saved(name) }).open(name) };
+export function boxOf(files: Readonly<Record<string, Uint8Array | Picture | string>>, more: Partial<KitFolder> = {}): SavedBox {
+  const printed: string[] = [], read = (name: string): Promise<Picture | Uint8Array<ArrayBuffer> | null> => { const own = files[name]; return Promise.resolve(own === undefined ? null : typeof own === 'string' ? new TextEncoder().encode(own) : own instanceof Uint8Array ? new Uint8Array(own) : own); };
+  const folder: KitFolder = { names: Object.keys(files), open: null, results: [], print: (line) => { printed.push(line); }, letters: () => null, read, readLayer: () => Promise.reject(new Error('none')), ...more };
+  const { names, namesFor, runLines, said, unfinished } = makeCommands(folder), saved = (name: string): Uint8Array => { const found = folder.results.find((one) => one.kind !== 'layer' && one.name === name); if (!found) throw new Error(`no ${name} among ${folder.results.map((one) => one.name).join(', ')}`); return found.bytes; };
+  const run = async (program: string): Promise<unknown> => {
+    const all = { ...names, ...await namesFor(program) }, came = await new makeFunction(...Object.keys(all), `"use strict";${program}\n`)(...Object.values(all));
+    await runLines();
+    while (unfinished.atWork.size) await Promise.allSettled(unfinished.atWork);
+    const mistake = unfinished.mistake();
+    if (mistake) throw mistake.error;
+    return came;
+  };
+  return { folder, printed, open: names['openFile'] as (name: string) => Promise<Doc>, layers: names['layers'] as (name: string) => LayerSet, said: () => said()?.say ?? '', saved, again: (name) => boxOf({ [name]: saved(name) }, more).open(name), run };
 }

@@ -7,6 +7,7 @@ import { HEX, inLine, keyOf, lookOver, makeOne, pathed, patternOf, type Doubt, t
 import { quoted } from './folder';
 import { filling, isFrame, layBack, photosFor, PICTURE, type Caution } from './intoPlace';
 import type { Doc, Layer } from './kit';
+import { listedAs, listOf, type LayerPicture } from './layerList';
 import { answering } from './lineNames';
 import { shiftedBy } from './lineWays';
 import { shapeOf } from './fit';
@@ -47,7 +48,8 @@ const MODES: Readonly<Record<number, string>> = { 0: 'black and white', 1: 'gray
 const asRead = (all: readonly Layer[]): Layer[] => [...all].sort((a, b) => (Math.abs((a.top + a.bottom) / 2 - (b.top + b.bottom) / 2) > Math.min(a.height, b.height) / 2 ? a.top - b.top : a.left - b.left));
 /** Layers of a name, of a path, or with a star in it all of a kind. */
 function layersFor(doc: Doc, wanted: string): Layer[] {
-  const exact = doc.find(wanted);
+  const exact = doc.find(wanted), listed = exact.length === 1 ? undefined : listedAs(doc, wanted);
+  if (listed) return [listed];
   if (exact.length === 1 || !wanted.includes('*')) return [doc.one(wanted)];
   // A star stands for a part of a name, and in a path for a part between two strokes.
   const isPath = wanted.includes('/'), like = new RegExp(`^${wanted.trim().split('*').map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/gu, '\\$&')).join(isPath ? '[^/]*' : '.*')}$`, 'iu');
@@ -109,6 +111,11 @@ export class LayerSet implements Layers {
     if (typeof file !== 'string' || !LAYERED.test(file)) throw new Error("layers takes the name of a layered file: layers('menu.psd').set({Title: 'Tomato soup'}).");
   }
 
+  /** Each layer as a picture of its own, top first, with its name, kind, box, words, fonts and colors (layerList.ts). */
+  get all(): Promise<readonly LayerPicture[]> {
+    if (this.steps !== NO_STEPS) throw new Error("all is the list of the layers in the file as it was given: await layers('menu.psd').all. A line with set, sizes or save gives its files.");
+    return this.tools.begin(this.tools.openFile(this.file).then(listOf));
+  }
   /** `{Title: 'Tomato soup', Photo: 'soup.jpg', Plate: '#c0392b', Badge: null, 'Price *': ['$4', '$5']}` */
   set(values: Readonly<Record<string, LayerValue>>): LayerSet {
     if (typeof values !== 'object' || values === null || Array.isArray(values)) throw new Error("set takes {Layer: value}: set({Title: 'Tomato soup', Photo: 'soup.jpg', Badge: null}).");
@@ -235,4 +242,4 @@ export class LayerSet implements Layers {
     throw new Error(`Nothing was saved: read back, the new file has lost something that nobody named: ${lost.slice(0, 4).join('; ')}. Do this one with openFile, or in Photoshop.`);
   }
 }
-answering(LayerSet.prototype, (name) => new Error(`A line for a layered file has no “${name}”. It has set, sizes, check, save and say; what a layer holds is changed in set: layers('menu.psd').set({Title: 'Rice', Photo: (was) => was.light(0.3)}). All else is code of your own: const doc = await openFile('menu.psd').`));
+answering(LayerSet.prototype, (name) => new Error(`A line for a layered file has no “${name}”. It has set, sizes, check, save and say, and all for its layers as a list; what a layer holds is changed in set: layers('menu.psd').set({Title: 'Rice', Photo: (was) => was.light(0.3)}). All else is code of your own: const doc = await openFile('menu.psd').`));
