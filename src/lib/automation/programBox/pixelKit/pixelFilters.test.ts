@@ -64,6 +64,21 @@ describe('blur', () => {
   });
 });
 
+describe('blur at the edge of the picture', () => {
+  /** The picture with itself mirrored on every side, `room` pixels wide. */
+  const goingOn = (of: Picture, room: number): Picture => {
+    const at = (n: number, many: number): number => { const m = ((n % (2 * many)) + 2 * many) % (2 * many); return m < many ? m : 2 * many - 1 - m; }, width = of.width + 2 * room, height = of.height + 2 * room, data = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const from = (at(y - room, of.height) * of.width + at(x - room, of.width)) * 4; data.set(of.data.subarray(from, from + 4), (y * width + x) * 4); }
+    return { width, height, left: 0, top: 0, data };
+  };
+  it.each([[2, 24], [9, 72], [20, 144]])('goes on past the edge as a mirror shows it, by %s pixels', (by, room) => {
+    const width = 61, height = 47, photo = gray(Array.from({ length: width * height }, (_, p) => (p % width) * 3 + ((p * 7919) % 5) * 10), width), made = reds(blur(photo, by)), large = reds(blur(goingOn(photo, room), by));
+    let most = 0;
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) most = Math.max(most, Math.abs(made[y * width + x]! - large[(y + room) * (width + 2 * room) + x + room]!));
+    expect(most).toBeLessThanOrEqual(1);
+  });
+});
+
 describe('sharpen', () => {
   const SLOPE = [0, 0, 0, 54, 108, 162, 216, 216, 216];
   // With radius 1 the soft copy of 54 is 57.5 and that of 162 is 158.5: 0.4 moves each 2.8 steps away from it.
