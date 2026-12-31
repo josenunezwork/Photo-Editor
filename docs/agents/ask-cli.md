@@ -47,8 +47,8 @@ A front is the set of words that a line is written in. Front 3 is the usual one,
 
 **Many photos as one set**, front 4. `photos` is all of them. `photos.same({ground: '#f4f1ec', size: [1200, 1200], fills: 0.7, foot: 0.85})` gives them one ground, one size and one line to stand on.
 
-- What is left out is what is usual among them, and each one's own where they have none in common. So say `fills` and `foot` where all are to match.
-- The light is evened out too, which can shift the color of a thing. `light: null` leaves it as it is.
+- It makes alike what you name; `true` takes what is usual among them. What you leave out stays as each photo has it, so say `fills` and `foot` where all are to match.
+- Light and color stay unless you name `light`, which can shift the color of a thing.
 - `photos.each('lighter')` puts each through a recipe that an earlier line noted with `recipe('lighter', (photo, knobs) => …, {…})`.
 - `photos.sheet({columns: 4})` shows the photos as they are, and behind `same` as `same` left them. Up to 8 photos: for a sheet of more run it as a second line over the folder of the finished ones.
 - `.save({name: (row, n) => 'shop-' + (n + 1) + '.jpg', weight: 200})` holds for each photo, over any number of them: here none is heavier than 200 kB.

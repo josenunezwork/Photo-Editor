@@ -43,7 +43,7 @@ const GUIDE_MORE_4 = `# On the command line
 
 **The next program is the next line** over the same photos into the same \`--out\`: there \`kept('cup')\` goes on from \`keep('cup', found[1].recolor('#2f6b46'))\`, and \`kept('refused')\` from what a line had before it stopped. That holds for up to 8 photos at once.
 
-**A set.** \`same\` evens the light out too, which can shift the color of a thing: write \`light: null\` where each is to keep its own. Say \`fills\` and \`foot\` where all are to be as large and to stand on one line. More than 8 photos are made one by one, a few of them first.
+**A set.** Say \`fills\` and \`foot\` where all are to be as large and to stand on one line. More than 8 photos are made one by one, a few of them first.
 
 **A recipe by its name.** \`recipe('lighter', (photo, knobs) => photo.light(knobs.by), {by: 0.2})\` notes one for the lines after it into the same folder, which call it \`recipes.lighter(photo, {by: 0.3})\` or \`photos.each('lighter')\`. One for the whole project is a line that is only the function, with \`--set by=0.2\`: the command proposes it, and \`keep\` makes it stay. \`own.box\` in it is the place of each photo's own thing.
 

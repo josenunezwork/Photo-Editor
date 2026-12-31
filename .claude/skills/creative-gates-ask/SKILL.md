@@ -55,13 +55,13 @@ No recipe fits? Write the line as one function of the photo and its knobs, and i
 npm run ask -- line "(photo, knobs) => photo.light(knobs.by)" --set by=0.2 --in photos --out out/lighter
 ```
 
-Are they to look like one set? Then the line speaks of all of them: `photos.same({ground: '#f4f1ec', size: [1200, 1200], fills: 0.7, foot: 0.85, light: null})` with `--front 4`. Over more than 8 it goes on by itself, a few photos first. A sheet of finished pictures is a line over their folder:
+Are they to look like one set? Then the line speaks of all of them: `photos.same({ground: '#f4f1ec', size: [1200, 1200], fills: 0.7, foot: 0.85})` with `--front 4`. Over more than 8 it goes on by itself, a few photos first. A sheet of finished pictures is a line over their folder:
 
 ```sh
 npm run ask -- line "photos.sheet({columns: 2}).save('all.jpg')" --front 4 --in out/lighter --out out/sheet
 ```
 
-A set is not right because code calls it good. Open each picture, and compare the color of the thing with its photo: `same` evens out the light unless it says `light: null`.
+A set is not right because code calls it good. Open each picture, and compare the thing with its photo: its color, and whether all of it is there, such as a white sole on a white ground.
 
 What came out right from a function is proposed as `out/lighter/recipes/proposed.recipe.json`. Tell the owner: only their word keeps it.
 
