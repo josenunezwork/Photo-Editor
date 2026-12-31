@@ -39,15 +39,15 @@ class Back(unittest.TestCase):
         self.names['img'][3] = 5
         self.assertEqual(self.names['cut']['at'][0][1].min(), 5)
 
-    def test_a_mask_keeps_what_it_knows_and_a_pen_its_picture(self):
-        mask = np.ones((4, 4), np.float32).view(cg.seeing.Mask)
-        mask.box = (0, 0, 4, 4)
+    def test_a_cut_out_keeps_what_it_knows_and_a_pen_its_picture(self):
+        mask = np.full((4, 4, 4), 255, np.uint8).view(cg.seeing.Cut)
+        mask.why = 'seen'
         page = Image.new('RGB', (30, 30))
         self.names.update(mask=mask, page=page, pen=ImageDraw.Draw(page))
         self.marks.take(1)
         self.assertTrue(self.marks.go_back(1))
         self.names['pen'].rectangle((0, 0, 30, 30), fill='red')
-        self.assertEqual([self.names['mask'].box, self.names['page'].getpixel((5, 5)), page.getpixel((5, 5))], [(0, 0, 4, 4), (255, 0, 0), (0, 0, 0)])
+        self.assertEqual([self.names['mask'].why, self.names['page'].getpixel((5, 5)), page.getpixel((5, 5))], ['seen', (255, 0, 0), (0, 0, 0)])
 
     def test_it_says_so_where_something_cannot_be_copied(self):
         self.names['steps'] = (one for one in range(3))
@@ -116,8 +116,8 @@ class Glance(unittest.TestCase):
             one[60:140, 60:140, :3] = np.random.default_rng(2).integers(20, 90, (80, 80, 3))
         cg.save(photo, 'thing.png')
         cg.save(made, 'half.png')
-        mask = np.zeros((200, 200), np.float32).view(cg.seeing.Mask)
-        mask[60:140, 60:140] = 1
+        mask = np.zeros((200, 200, 4), np.uint8).view(cg.seeing.Cut)
+        mask[60:140, 60:140] = 255
         mask.sure = True
         with mock.patch.object(cg, 'cutout', lambda img: mask):
             by = [[one['id'] for one in self.said(glance.result, 'half.png', ['thing.png'], goals)[0]['findings']] for goals in (['the background is plain gray'], ['the background is a sky'], ['the background is plain gray', 'the price is on it'])]

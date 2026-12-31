@@ -49,7 +49,8 @@ of the laces), and the small model found nothing at the end. The first run named
 - Opus looked in both, although the guide says that most wishes need none. Whether its looks are worth their time is not measured.
 - That it is right more often than one program without any of this is not measured.
 - The goals are the program's own. If it reads the wish wrongly, only the question about the wish itself can say so.
-- `rim`, `color`, `rest`, `fill`, `untouched` and `print_place` are not called at the end: they need the mask or the place that a stage meant, and a program does not say which of its names that is.
+- `rim`, `color`, `rest` and `fill` are run by the tools themselves on their own work ([record](draft-pytools.md)), and what they find counts here only where it is seen in the result. For what a program does with numpy alone they are
+  not called: it does not say which of its names is the mask or the place.
 - Whether words are pixels is told from the program's text and from names. Words that came with a photo, or in another language than the few it knows, are not noticed.
 - Files that a later stage saved are still in the folder when an earlier one is done again.
 - The copies cost memory: a program with many large pictures of its own comes to the limit sooner.

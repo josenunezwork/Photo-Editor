@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import edges, link
+from . import check, edges, link, selfcheck
 from .pictures import mask as held
 from .pictures import picture, place
 from .told import WrongCall, told
@@ -15,18 +15,42 @@ class NothingFound(Exception):
     pass
 
 
-class Mask(np.ndarray):
-    """What cutout gives: a mask like any other that also knows its thing. What is worked out from it is a mask that knows nothing."""
-    box = None
+def _plain(value):
+    if isinstance(value, Cut):
+        return value.view(np.ndarray)
+    if isinstance(value, (list, tuple)):
+        return type(value)(_plain(one) for one in value) if type(value) in (list, tuple) else value
+    return {name: _plain(one) for name, one in value.items()} if type(value) is dict else value
+
+
+class Cut(np.ndarray):
+    """What cutout gives: the thing on clear ground, a picture like any other that also knows how it came out. What numpy works out from it, a part of it, too, is an ordinary array."""
+    ok = None
     sure = None
     why = ''
-    rgba = None
     is_soft = None
     _of = None
 
+    def __array_ufunc__(self, work, way, *given, **named):
+        return getattr(work, way)(*_plain(given), **_plain(named))
+
+    def __array_function__(self, work, types, given, named):
+        return work(*_plain(given), **_plain(named))
+
+    def __getitem__(self, at):
+        return self.view(np.ndarray)[at]
+
+    @property
+    def rgba(self):
+        return self.view(np.ndarray)
+
     @property
     def mask(self):
-        return np.array(self, np.float32)
+        return self[..., 3] / np.float32(255)
+
+    @property
+    def box(self):
+        return edges.box_of(self.mask)
 
     @property
     def soft(self):
@@ -38,20 +62,25 @@ class Mask(np.ndarray):
         if fine is None:
             print('cg.cutout: no finer rim was found, so .soft is None. Go on with the cut-out as it is.')
             return None
-        return _with_colors(_whole(fine, spot, size), photo, fine, spot, self.sure, self.why, True)
+        return _cut(photo, fine, spot, size, self.sure, self.why, True)
 
 
-def _whole(part, spot, size):
-    all_of_it = np.zeros((*size, *part.shape[2:]), part.dtype)
-    all_of_it[spot] = part
-    return all_of_it
+def _ordinary(name):
+    def called(self, *given, **named):
+        return getattr(self.view(np.ndarray), name)(*given, **named)
+    return called
 
 
-def _with_colors(whole, photo, mask, spot, sure, why, is_soft):
-    made = whole.view(Mask)
-    made.box, made.sure, made.why, made.is_soft = edges.box_of(whole), sure, why, is_soft
-    made.rgba = _whole(edges.own_colors(photo, mask), spot, whole.shape)
-    made._of = photo, mask, spot, whole.shape
+for _name in ('astype', 'copy', 'flatten', 'ravel', 'repeat', 'reshape', 'squeeze', 'swapaxes', 'take', 'transpose'):
+    setattr(Cut, _name, _ordinary(_name))
+
+
+def _cut(photo, mask, spot, size, sure, why, is_soft):
+    """`photo` and `mask` are cut to the thing's place, `spot`; the cut-out is as large as the whole photo."""
+    whole = np.zeros((*size, 4), np.uint8)
+    whole[spot] = edges.own_colors(photo, mask)
+    made = whole.view(Cut)
+    made.ok, made.sure, made.why, made.is_soft, made._of = True, sure, why, is_soft, (photo, mask, spot, size)
     return made
 
 
@@ -90,19 +119,17 @@ def find(img, words=None):
 
 @told
 def cutout(img, words=None, box=None, mask=None):
-    """cg.cutout(img) -> what stands out, cut out. cg.cutout(img, "the mug", box=(x0, y0, x1, y1)) -> the thing in that place; the box goes round all of it.
-    cg.cutout(img, mask=mask) -> the thing under a mask you have or have changed.
-    .rgba is the thing on clear ground, as large as the picture, with the old ground's color taken out of its rim. cg.lay(cut, ground) lays it on a new one.
-    img's own pixels times the mask would bring a rim of the old ground along.
-    .mask is the mask alone, float 0 to 1, for a change within the same photo. The mask has .box, .sure and .why, too.
-    Where .sure is False, look before you act: cg.show(img, over=cut, at=cut.box).
+    """cg.cutout(img) -> what stands out, as a picture (height, width, 4) as large as img: the thing on clear ground, RGBA, uint8, the old ground's color taken out of its rim.
+    cg.cutout(img, "the mug", box=(x0, y0, x1, y1)) -> the thing in that place; the box goes round all of it. cg.cutout(img, mask=mask) -> the thing under a mask of yours.
+    cg.lay(cut, ground) lays it on a new ground. cut.mask is its mask, float 0 to 1. Whatever asks for a mask takes the cut-out, too.
+    It has .box, .ok, .sure and .why. Where .ok or .sure is False, look before you act: cg.show(img, over=cut, at=cut.box).
     .is_soft says that the edge is fur, hair or the like. Then .soft is a second cut-out with a finer rim, not always the better one: look at both."""
     img = picture(img)
     size = img.shape[:2]
     if mask is not None:
         if words is not None or box is not None:
             raise WrongCall('either a mask, or words and a box.')
-        whole, sure, why = np.array(held(mask, size)), True, 'The mask was given.'
+        whole, sure, why = held(mask, size), True, ''
     else:
         value, masks = _asked('cutout', img, {'words': _words(words), 'box': None if box is None else place(box, size)})
         if not masks:
@@ -113,11 +140,15 @@ def cutout(img, words=None, box=None, mask=None):
         raise NothingFound('The mask is empty: no pixel of it is half covered or more.')
     photo, part = img[spot].copy(), np.array(whole[spot])
     soft = edges.soft_share(part)
-    made = _with_colors(whole, photo, part, spot, sure, why, soft >= edges.SOFT_SHARE)
-    if mask is None:
-        made.box = tuple(value['box'])
+    made = _cut(photo, part, spot, size, sure, why, soft >= edges.SOFT_SHARE)
+    # A mask of one's own may end where the photo shows no edge, and a thing may be cut off by the photo and still be laid rightly.
+    doubts = selfcheck.rim(img, whole, mask is None) + selfcheck.doubts_of('whole', check.whole(img, whole), False)
+    if doubts:
+        made.ok, made.why = False, selfcheck.said(doubts, why)
+        selfcheck.tell('cutout', doubts, img, made)
+        print(f'cg.cutout: {selfcheck.said(doubts)}')
     if not made.sure:
-        print(f'cg.cutout is not sure: {made.why}')
+        print(f'cg.cutout is not sure: {why}')
     if made.is_soft:
         print(f'cg.cutout: {soft:.0%} of the edge is soft, like fur or hair. .soft has a finer rim: look at both.')
     return made
