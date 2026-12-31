@@ -87,6 +87,8 @@ export interface BoxStart {
   readonly desk?: boolean;
   /** A kept recipe runs: every photo counts as if it were seen at the full width of its front, also a smaller one. */
   readonly isRecipe?: boolean;
+  /** Of a recipe that runs over a folder, under front 4: the size of photo that a shape like '4:5' is counted on, for all of its photos come out in one size. Without a word it is 1000 by 1000. */
+  readonly usual?: { readonly width: number; readonly height: number };
 }
 
 /** All a program is told at its start: the names of the files it may ask for, `folder/name`, and the open picture. */

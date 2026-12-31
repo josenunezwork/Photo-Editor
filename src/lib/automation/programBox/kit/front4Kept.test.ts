@@ -7,7 +7,7 @@ import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBo
 
 import { at, isGreen, made, names, ran, shelfOf, type One } from './lines.harness';
 import { fill, type Picture } from './pictures';
-import { PLAN } from './setPlan';
+import { PLAN, planAmong, programFor } from './setPlan';
 
 const shelf = { front: 4, desk: false } as const, print = (one: One | undefined): string => Buffer.from(one!.bytes).toString('base64');
 /** A plain photo of this size, green in its left quarter. */
@@ -16,10 +16,10 @@ const edgeOf = (one: One): number => { let x = 0; while (at(one, x, 3)[0]! < 90)
 
 it('a start says its front, its desk and whether a recipe runs, each only where somebody said it', async () => {
   const started: unknown[] = [], closed = Promise.resolve({ frame: null, failed: 'unavailable' as const });
-  const port: ProgramBoxPort = { start: (frame) => { const { desk, front, isRecipe } = readBoxFrame(frame).header as Record<string, unknown>; started.push({ desk, front, isRecipe }); return closed; }, step: () => closed, end: () => undefined };
+  const port: ProgramBoxPort = { start: (frame) => { const { desk, front, isRecipe, usual } = readBoxFrame(frame).header as Record<string, unknown>; started.push({ desk, front, isRecipe, usual }); return closed; }, step: () => closed, end: () => undefined };
   const job = { folder: { files: [], open: null }, program: '', readFile: () => Promise.resolve(null) };
-  await Promise.allSettled([runProgramInBox(port, job), runProgramInBox(port, { ...job, front: 4, desk: false, isRecipe: true })]);
-  expect(started).toEqual([{}, { front: 4, desk: false, isRecipe: true }]);
+  await Promise.allSettled([runProgramInBox(port, job), runProgramInBox(port, { ...job, front: 4, desk: false, isRecipe: true, usual: { width: 600, height: 750 } })]);
+  expect(started).toEqual([{}, { front: 4, desk: false, isRecipe: true, usual: { width: 600, height: 750 } }]);
 });
 
 it('a shelf that is no desk leaves the road as it is: the same file, the same places, and `keep` and `kept` beside them', async () => {
@@ -61,6 +61,27 @@ it('a line noted as a recipe is there for the next program under its name, and o
   expect(value).toMatchObject({ front: 4 });
   await expect(made('recipes.greener()', [], { ...shelf, files: { ...files, [name]: { is: 'value', value: { ...value, front: 3 } } } })).rejects.toThrow('written for front 3');
   await expect(made("recipe('photo', (photo, knobs) => photo.light(0.2))", [], 4)).rejects.toThrow('name of the kit');
+});
+
+it('a recipe that the program noted just before is found by its name, by `recipes` and by `photos.each`, and is newer than a kept one of that name', async () => {
+  const note = (green: number, photo = 'photo'): string => `recipe('greener', (${photo}, knobs) => ${photo}.only([0, 0, 90, 90]).change(() => [10, knobs.green, 15, 255]), {green: ${green.toString()}}); `, files = { 'a.jpg': quarter(640, 480), 'b.jpg': quarter(480, 640), [KEPT_LIST]: [] };
+  const pictures = async (program: string, more: Record<string, unknown> = {}): Promise<string[]> => (await made(program, [], { ...shelf, files: { ...files, ...more } })).filter(({ kind }) => kind === 'picture').map(print);
+  const plain = await pictures('photos.each((one) => one.only([0, 0, 90, 90]).change(() => [10, 139, 15, 255]))'), before = shelfOf(await made(note(60), [], { ...shelf, files }));
+  expect([plain.length, await pictures(`${note(139)}photos.each('greener')`), await pictures(`${note(139)}photos.each((one) => recipes.greener(one))`), await pictures(`${note(139)}photos.each('greener')`, before)]).toEqual([2, plain, plain, plain]);
+  // One that lay there runs by its name, too, and what a program notes changes nothing but the names.
+  expect(await pictures("photos.each('greener')", before)).toEqual(await pictures('photos.each((one) => recipes.greener(one))', before));
+  await expect(pictures(`${note(139)}recipes.greener = () => photos[0]`)).rejects.toThrow();
+  await expect(pictures(`${note(139)}photos.each('greyer')`)).rejects.toThrow('Kept are: “greener”');
+  await expect(pictures("photos.each('greener')")).rejects.toThrow('No recipe is kept as “greener”');
+  // It is kept as its text, so a value that stands beside it is not there, neither now nor for the next program.
+  await expect(pictures("const by = 0.2; recipe('softer', (photo) => photo.light(by)); photos.each('softer')")).rejects.toThrow('is a knob');
+});
+
+it('a recipe noted in the same line runs by its name over more photos than one box holds, each in a box of its own', async () => {
+  const program = "recipe('greener', (photo, knobs) => photo.only([0, 0, 90, 90]).change(() => [10, knobs.green, 15, 255]), {green: 139}); photos.each('greener')", all = Object.fromEntries(Array.from({ length: 9 }, (_, n) => [n ? `p${n.toString()}.jpg` : 'a.jpg', quarter(320, 240)]));
+  const first = await made(program, [], { ...shelf, files: { ...all, [KEPT_LIST]: [] } }), { plan } = planAmong(first), one = { 'p3.jpg': all['p3.jpg']! };
+  const pictures = async (line: string, files: Record<string, unknown>): Promise<string[]> => (await made(line, [], { ...shelf, files })).filter(({ kind }) => kind === 'picture').map(print);
+  expect([first.filter(({ kind }) => kind === 'picture').length, await pictures(programFor(plan!, 'p3.jpg'), { ...one, ...shelfOf(first) })]).toEqual([0, await pictures(program, { ...one, [KEPT_LIST]: [] })]);
 });
 
 it('a place in a recipe is the same share of every photo it runs on, also of one smaller than a photo is seen', async () => {

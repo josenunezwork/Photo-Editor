@@ -30,7 +30,7 @@ const letters: KitFolder['letters'] = (text, { color, size }) => {
   return { width, height, left: 0, top: 0, data };
 };
 /** What a program is started with: its front, the other words of the start, and files beside the photo or in its place, as pictures, bytes or plain values. */
-export interface Start extends BoxStart { readonly files?: Readonly<Record<string, unknown>>; /** A list of one's own for what it leaves: of a program that ends in a mistake, too. */ readonly results?: KitResult[]; /** The app's tools behind the box; without a word nobody is asked. */ readonly ask?: KitFolder['ask'] }
+export interface Start extends BoxStart { readonly files?: Readonly<Record<string, unknown>>; /** A list of one's own for what it leaves: of a program that ends in a mistake, too. */ readonly results?: KitResult[]; /** The app's tools behind the box; without a word nobody is asked. */ readonly ask?: KitFolder['ask']; /** Hears what is printed. */ readonly print?: KitFolder['print'] }
 /** What left one box, as the files that the next one is handed. */
 export const shelfOf = (results: readonly KitResult[]): Record<string, unknown> => ({ [KEPT_LIST]: [], ...Object.fromEntries(results.flatMap((one) => { const name = nameOfOut(one.name); return name === null ? [] : [[`${KEPT}${name}.${one.name.split('.').at(-1)!}`, one.kind === 'picture' ? { width: one.width, height: one.height, left: 0, top: 0, data: new Uint8ClampedArray(one.bytes) } : new Uint8Array(one.bytes)]]; })) });
 const isPicture = (one: unknown): one is Picture => typeof one === 'object' && one !== null && 'data' in one;
@@ -39,12 +39,11 @@ const makeFunction = (async () => undefined).constructor as new (...text: string
 /** Runs a program to its end as the box does (desktop/src/codeBox/worker.ts), with both things of the photo found. `start`: the front it is written in, without a word 3 as in the box, or all that a start says. `said`: what the person is told. */
 export async function ran(program: string, more: readonly string[] = [], start?: Front | Start): Promise<{ readonly results: KitFolder['results']; readonly said: () => Answer | null }> {
   const files = [LEFT, RIGHT].map((place) => { const data = new Uint8ClampedArray(W * H * 4).fill(255); for (let p = 0; p < W * H; p += 1) data.fill(isIn(place, p) ? 255 : 0, p * 4, p * 4 + 3); return { width: W, height: H, left: 0, top: 0, data }; });
-  const { files: own = {}, results = [], ask = () => Promise.reject(new Error('nobody is asked')), ...how } = typeof start === 'object' ? start : { front: start };
+  const { files: own = {}, results = [], ask = () => Promise.reject(new Error('nobody is asked')), print = () => undefined, ...how } = typeof start === 'object' ? start : { front: start };
   const read = (name: string): Promise<Picture | Uint8Array> => Promise.resolve(Object.hasOwn(own, name) ? fresh(own[name]) : name === 'a.psd' ? new Uint8Array(LAYERED) : name === 'green.png' ? fill(W, H, '#28a046') : !name.startsWith(KEPT) ? photo() : name.endsWith('.json') ? new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, isMask: true, of: 'a.jpg' } })) : files[Number(/\d+/u.exec(name)![0]) - 1]!);
-  const folder = { names: ['a.jpg', 'a.psd', ...more, ...Object.keys(own).filter((name) => name !== 'a.jpg'), ...[1, 2].flatMap((n) => [`${KEPT}found${n.toString()}.json`, `${KEPT}found${n.toString()}.png`])], open: null, read, results, print: () => undefined, advance: null, letters, ask } as unknown as KitFolder;
-  const { handedBack, names, namesFor, runLines, said, unfinished } = makeCommands(folder, { ...how, pixelKit }), all = { ...names, ...await namesFor(program) };
-  await handedBack(await new makeFunction(...Object.keys(all), `"use strict";${program}\n`)(...Object.values(all)));
-  await runLines();
+  const folder = { names: ['a.jpg', 'a.psd', ...more, ...Object.keys(own).filter((name) => name !== 'a.jpg'), ...[1, 2].flatMap((n) => [`${KEPT}found${n.toString()}.json`, `${KEPT}found${n.toString()}.png`])], open: null, read, results, print, advance: null, letters, ask } as unknown as KitFolder;
+  const { names, namesFor, runLines, said, unfinished } = makeCommands(folder, { ...how, pixelKit }), all = { ...names, ...await namesFor(program) };
+  await runLines(await new makeFunction(...Object.keys(all), `"use strict";${program}\n`)(...Object.values(all)) ?? null);
   while (unfinished.atWork.size) await Promise.allSettled(unfinished.atWork);
   const mistake = unfinished.mistake();
   if (mistake) throw mistake.error;

@@ -63,29 +63,32 @@ export async function recipeNames(folder: KitFolder, namesOf: (front: number) =>
     return isRecord(own) ? own : new Proxy({}, { get: (_, key) => { if (typeof key === 'symbol' || ASKED.has(key)) return undefined; throw new Error(`${called} reads own.${key}, and nobody measured ${file === null ? 'which photo it runs on' : `“${file}”`} for it: give it one photo, ${called}(open('a.jpg')).`); } });
   };
 
+  /** A recipe from its text, as the next program will have it: with what code measured of each photo as `own`. */
+  const callOf = (name: string, one: BoxRecipe): RecipeCall => (photo = namesOf(one.front).photo, knobs = undefined) => {
+    const now = withKnobs(one.knobs, knobs), names = namesOf(one.front), called = `recipes['${name}']`;
+    let line: unknown;
+    try { line = new makeFunction(...Object.keys(names), 'own', `"use strict"; return (${one.program}\n);`)(...Object.values(names), ownFor(photo, called)); } catch (error) { throw new Error(`${called} cannot be read as a line: ${(error as Error).message}`, { cause: error }); }
+    try { return (line as (photo: unknown, knobs: Knobs) => unknown)(photo, now); } catch (error) { throw error instanceof ReferenceError ? new Error(`${called}: ${error.message} in it. A recipe is kept as its text alone, so what it needs stands in the line itself or is a knob.`, { cause: error }) : error; }
+  };
   const kept = new Map<string, RecipeCall>();
   for (const file of folder.names) {
     if (!file.startsWith(`${KEPT}${RECIPE_KEPT}`) || !file.endsWith('.json')) continue;
     const name = file.slice(KEPT.length + RECIPE_KEPT.length, -5), one = boxRecipeIn(await valueOf(`${RECIPE_KEPT}${name}`));
     try { lineRecipeName(name); } catch { continue; }
-    if (!one) continue;
-    kept.set(name, (photo = namesOf(one.front).photo, knobs = undefined) => {
-      const now = withKnobs(one.knobs, knobs), names = namesOf(one.front), called = `recipes['${name}']`;
-      let line: unknown;
-      try { line = new makeFunction(...Object.keys(names), 'own', `"use strict"; return (${one.program}\n);`)(...Object.values(names), ownFor(photo, called)); } catch (error) { throw new Error(`${called} cannot be read as a line: ${(error as Error).message}`, { cause: error }); }
-      return (line as (photo: unknown, knobs: Knobs) => unknown)(photo, now);
-    });
+    if (one) kept.set(name, callOf(name, one));
   }
-  // A kept name is a key here and nothing else: no name of the kit and nothing that every record has can be reached or hidden by it.
-  const all = Object.freeze(Object.assign(Object.create(null) as Record<string, RecipeCall>, Object.fromEntries(kept)));
-  const recipes = new Proxy(all, { get: (own, name) => { if (typeof name === 'symbol' || Object.hasOwn(own, name) || ASKED.has(name)) return own[name as string]; throw new Error(`No recipe is kept as “${name}”. Kept are: ${quoted(Object.keys(own))}.`); } });
+  // A kept name is a key here and nothing else: no name of the kit and nothing that every record has can be reached or hidden by it. Only `recipe` adds to them.
+  const all = Object.assign(Object.create(null) as Record<string, RecipeCall>, Object.fromEntries(kept)), no = (): false => false;
+  const recipes = new Proxy(all, { set: no, defineProperty: no, deleteProperty: no, setPrototypeOf: no, preventExtensions: no, get: (own, name) => { if (typeof name === 'symbol' || Object.hasOwn(own, name) || ASKED.has(name)) return own[name as string]; throw new Error(`No recipe is kept as “${name}”. Kept are: ${quoted(Object.keys(own))}.`); } });
 
   const recipe: RecipeNames['recipe'] = (name, line, defaults) => {
     const named = lineRecipeName(name);
     if (named in namesOf(front)) throw new Error(`“${named}” is a name of the kit already: a recipe takes a name of its own, like “${named}-set”.`);
     if (typeof line !== 'function') throw new Error("recipe(name, line, knobs) takes the line as a function of the photo and its knobs: recipe('white-4x5', (photo, knobs) => photo.find('the mug', own.box).ground(knobs.ground), {ground: '#ffffff'}).");
-    const knobs = knobsOf(defaults);
-    leave(`${RECIPE_KEPT}${named}`, { program: recipeFunction(Function.prototype.toString.call(line)), knobs, front } satisfies BoxRecipe);
+    const knobs = knobsOf(defaults), noted: BoxRecipe = { program: recipeFunction(Function.prototype.toString.call(line)), knobs, front };
+    leave(`${RECIPE_KEPT}${named}`, noted);
+    // By its name it is found in this program, too, as `photos.each('white-4x5')`; one of that name from before gives way, as it will for the next program.
+    all[named] = callOf(named, noted);
     return (photo = namesOf(front).photo, now = undefined) => (line as (photo: unknown, knobs: Knobs) => unknown)(photo, withKnobs(knobs, now));
   };
 
