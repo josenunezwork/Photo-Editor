@@ -49,9 +49,10 @@ export async function runOverPhotos({ by, isProof = false, knobs, recipe }: Over
         ports: { cutout: tools.cutout, ...(tools.cut ? { cut: tools.cut } : {}), ...(tools.fill ? { fill: tools.fill } : {}), sam: null }, ...(tools.clear ? { clear: tools.clear } : {}), signal,
         run: (program, _name, still, start) => box.run(program, { given: one, photos, signal }, still, undefined, start.front === 4 ? 4 : 3),
       };
-      const measured = await measurePhoto({ name, pixels }, hands), row = await runLineRecipe(isProof ? { ...recipe, on: [kindOf(measured.gist)] } : recipe, { name, pixels, measured }, hands, knobs);
+      const made = async (): Promise<RecipeRow> => { const measured = await measurePhoto({ name, pixels }, hands); return runLineRecipe(isProof ? { ...recipe, on: [kindOf(measured.gist)] } : recipe, { name, pixels, measured }, hands, knobs); };
       // What came after the stop is not kept: the same command makes it again.
-      if (signal.aborted) break;
+      const row = await made().catch((error: unknown) => { if (signal.aborted) return null; throw error; });
+      if (!row || signal.aborted) break;
       await keepRows(record, one, [name], prints, { by, results: row.picture ? [pictureOf(name, row.picture)] : [], doubt: () => (row.state === 'check' ? row.why || 'Something stands out in it.' : ''), none: () => row.why || 'Nothing was made of it.', lasts: () => !row.isMac }, desk);
       ran.push({ ...row, picture: row.picture && NOTHING });
     }
