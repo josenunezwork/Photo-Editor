@@ -64,8 +64,14 @@ it('says that a list is too long for one program before it makes the first file'
 it('casts a shadow on the floor for another thing, and none for one that its photo cuts off at the bottom', async () => {
   const cone = (width: number, height: number): Picture => change(fill(width, height, '#c04030'), (r, g, b, _a, x, y) => [r, g, b, Math.abs(x - width / 2) < width / 8 + y / 4 ? 255 : 0]), { folder, names } = box(), doc = names.newFile({ width: 300, height: 300 }), thing = { ...cone(80, 80), left: 100, top: 220 };
   doc.add(fill(300, 300, '#f2eee6'), { name: 'Ground' }); doc.add(names.shadow(thing), { name: 'Shadow' }); doc.add(thing, { name: 'Photo' }); doc.saveCopy('card.psd');
-  const made = box({ 'card.psd': new Uint8Array(folder.results[0]!.bytes) }), whole = cone(60, 90), box8 = { ...fill(40, 80, '#3060a0'), cutOff: ['bottom'] };
-  for (const [name, photo] of [['whole', whole], ['cut', { ...whole, cutOff: ['bottom'] }], ['box', box8]] as const) await made.names.layers('card.psd').set({ Photo: photo }).save(`${name}.psd`);
+  const made = box({ 'card.psd': new Uint8Array(folder.results[0]!.bytes) }), whole = cone(60, 90), cutBelow = (one: Picture): Picture => Object.assign({ ...one }, { cutOff: ['bottom'] });
+  for (const [name, photo] of [['whole', whole], ['cut', cutBelow(whole)], ['box', cutBelow(fill(40, 80, '#3060a0'))]] as const) await made.names.layers('card.psd').set({ Photo: photo }).save(`${name}.psd`);
   const cast = await Promise.all(made.folder.results.map(async ({ bytes }) => (await again(new Uint8Array(bytes))).one('Shadow').picture().data.some((value, at) => at % 4 === 3 && value > 0)));
   expect(cast).toEqual([true, false, false]);
+});
+
+it('takes a number for the name of a new layer, and says in words what is none', () => {
+  const doc = box().names.newFile({ width: 40, height: 40 }), one = doc.add(fill(4, 4, '#c04030'), { name: 7 as never }), other = doc.add(words('Mug'), { name: 8 as never });
+  expect([one.name, other.name, other.kind, doc.group([one], 9 as never).name]).toEqual(['7', '8', 'text', '9']);
+  expect(() => doc.add(fill(4, 4, '#c04030'), { name: null as never })).toThrow('The name of a layer is a text');
 });

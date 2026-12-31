@@ -601,6 +601,11 @@ export class Layer {
   }
 }
 
+/** A loop that numbers its layers gives a number. */
+function nameGiven(name: unknown): string {
+  if (typeof name !== 'string' && typeof name !== 'number') throw new Error(`The name of a layer is a text, like {name: 'Title'}, and not ${String(name)}.`);
+  return String(name);
+}
 const share = (value: number, name: string): number => inRange(value, 0, 1, name, '40 % is 0.4.');
 /** What ag-psd wants as `{ units, value }`, with the most Photoshop takes. A plain number means pixels. */
 const EFFECT_SIZES: Readonly<Record<string, number>> = { size: 250, distance: 30_000, choke: 250, soften: 16 };
@@ -739,8 +744,9 @@ export class Doc {
   }
 
   /** On top of everything. It lies where the picture says it does. What `words` made is a text layer, every other picture a picture. */
-  add(picture: Picture, { name = 'Picture', left = picture.left, top = picture.top }: { name?: string; left?: number; top?: number } = {}): Layer {
+  add(picture: Picture, { name: called = 'Picture', left = picture.left, top = picture.top }: { name?: string; left?: number; top?: number } = {}): Layer {
     this.assertCanWritePixels('add');
+    const name = nameGiven(called);
     this.noteColors();
     const laid = { ...this.colors.into(checked(picture)), left: Math.round(left), top: Math.round(top) }, words = recordOfWords(this.file, () => ({ name, id: this.freshId() }), picture, laid, this.colors.intoColor);
     if (words && 'why' in words) this.note(`“${name}” is a picture and no text layer: ${words.why}.`);
@@ -756,8 +762,8 @@ export class Doc {
     return layer;
   }
   /** A new group in the place of the topmost of these layers. */
-  group(layers: readonly Layer[], name: string): Layer {
-    const chosen = this.all().filter(({ record }) => layers.some((layer) => layer.record === record)), isNone = chosen.length === 0;
+  group(layers: readonly Layer[], called: string): Layer {
+    const name = nameGiven(called), chosen = this.all().filter(({ record }) => layers.some((layer) => layer.record === record)), isNone = chosen.length === 0;
     if (!Array.isArray(layers) || isNone || chosen.length !== layers.length) throw new Error('group needs a list of layers of this file, and a name: doc.group([one, two], "Name").');
     // What lies in one of them, or is clipped to it, comes along by itself.
     const along = new Set(chosen.flatMap((layer) => [...inOrder(layer.inside ?? []), ...inOrder(layer.tied())]).map(({ record }) => record)), going = chosen.filter(({ record }) => !along.has(record)), loose = going.find((layer) => layer.frame());
