@@ -126,6 +126,8 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   let atLook: Tried | null = null;
   /** What was sent back last, as it was then, with its names and words. */
   let sentTried: Tried | null = null, strict = 0, wasAsked = false, /** The last one came back for nothing but its own words, and nobody had looked. */ isOwnBack = false, sent: readonly { readonly what: unknown; readonly as: string }[] = [], sentWords = '', seenBacks = 0, /** It went back once for nothing but its own remark: that is enough. */ wasOwnWord = false;
+  /** Saved for the owner and not handed in: named once each. */
+  const toldSaved = new Set<string>();
   const share = (): number => Math.max(usd / limits.usd, (Date.now() - from - (task.waited?.() ?? 0)) / limits.ms, limits.steps ? count / limits.steps : 0);
 
   /** The kept pictures as files. */
@@ -152,7 +154,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   const wordsOnly = (did: 'ask' | 'refuse', say: string, isCutOff = false): DeskEnd => endOf({ outcome: outcomeOf([], did, say), looks: [], told: [], open: '' }, isCutOff);
   /** A result without a name of its own, also the fourth try of it, is called as its photo, and is a PNG when one sees through it. */
   const nameFor = (kept: string): string => {
-    const before = wayBack.fileOf(kept);
+    const before = wayBack.fileOf(kept) ?? desk.savedAs(kept);
     if (before !== undefined) return before;
     const of = kept.replace(/^result[-_ ]?/iu, '').toLowerCase(), photo = of ? photos.find((one) => own(one, '').toLowerCase() === `${of}.`) ?? (photos.length === 1 && /^\d+$/u.test(of) ? photos[0] : undefined) : photos[0], data = desk.pictures.get(kept)?.pixels.data;
     if (photo === undefined || !data) return kept;
@@ -164,8 +166,10 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const all = [...desk.pictures].flatMap(([name, { facts }]) => (/^result(?:$|[-_ ]|\d)/iu.test(name) && !facts.isMask && desk.pictures.get(name) !== task.before?.pictures.get(name) ? [name] : [])), isOf = (name: string): boolean => photos.some((one) => own(one, '').toLowerCase() === `${name.replace(/^result[-_ ]?/iu, '').toLowerCase()}.`);
     // One for each photo; else `result` itself; else what the last program called so: numbers behind it are tries of one picture.
     const each = all.filter(isOf), alone = all.find((name) => name.toLowerCase() === 'result'), tries = all.filter((name) => /\d$/u.test(name)), names = each.length ? each : alone ? [alone] : [...all.filter((name) => !tries.includes(name)), ...tries.slice(-1)];
-    if (!names.length) return null;
-    const pictures = names.map((name) => { const of = name.replace(/^result[-_ ]?/iu, ''); return { kept: name, as: own(photos.find((one) => of !== '' && own(one, '').toLowerCase() === `${of.toLowerCase()}.`) ?? (of || (photos[0] ?? 'picture')), 'png') }; });
+    // What was saved for the owner is theirs also when the work breaks off, beside a result that has no file yet.
+    const saved = desk.saved().filter((name) => desk.pictures.get(name) !== task.before?.pictures.get(name));
+    if (!names.length && !saved.length) return null;
+    const pictures = [...saved.map((name) => ({ kept: name, as: desk.savedAs(name)! })), ...names.filter((name) => !saved.includes(name)).map((name) => { const of = name.replace(/^result[-_ ]?/iu, ''); return { kept: name, as: own(photos.find((one) => of !== '' && own(one, '').toLowerCase() === `${of.toLowerCase()}.`) ?? (of || (photos[0] ?? 'picture')), 'png') }; })];
     const outcome = outcomeOf(resultsOf(pictures), 'done', isStopped ? '' : 'This is not finished yet: the work broke off in the middle. Go on?');
     return endOf({ outcome, looks: outcome.results.map(({ name }) => ({ name, doubts: null, close: NO_CLOSE })), told: [], open: 'The work was ended before it was finished, so nobody has checked this state to its end.' }, true, true);
   };
@@ -226,8 +230,12 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       if (!isLast && desk.programs.length > 0 && noes < MOST_NO && share() < ROOM) { noes += 1; trail.gaveUp([words, left].filter(Boolean).join(' ')); return { words: `Only ${Math.round(share() * 100).toString()} % of the money and time is used. If something is missing that only the owner has, use \`ask\`; if what they want written is not true, call finish again. But if only a command refused, it is not over: take the best outline or state there is and mend it, or do that part in a different way than before. For a cut that is refused: \`find([left, top, right, bottom])\` finds a thing by a box around it, \`find([x, y])\` by a spot on it, and \`.rim(3)\` lays its rim along the edge.`, pictures: [], isError: true }; }
       return wordsOnly('refuse', [words, left].filter(Boolean).join(' ') || 'It could not be done with what was given.');
     }
+    // What a program saved is for the owner: it is left out on purpose, or not at all.
+    const leftOut = isLast ? [] : desk.saved().filter((name) => !toldSaved.has(name) && !wanted.some(({ kept }) => plainName(kept) === name));
+    if (leftOut.length) { for (const name of leftOut) toldSaved.add(name); return { words: `Not handed over yet: ${leftOut.map((name) => desk.savedAs(name)!).join(', ')} ${leftOut.length > 1 ? 'were' : 'was'} saved for the owner, too, and ${leftOut.length > 1 ? 'are' : 'is'} not among these. Hand in all pictures that belong to the end together. If you leave one out on purpose, call finish again as you did.`, pictures: [], isError: true }; }
     let results: ProgramBoxResult[];
     try { results = resultsOf(wanted); } catch (error) { return { words: (error as Error).message, pictures: [], isError: true }; }
+    for (const { kept } of wanted) toldSaved.add(plainName(kept));
     const unseen = wanted.filter(({ kept }) => desk.pictures.get(plainName(kept))?.isSeen === false);
     if (unseen.length && !isLast && !isBlind) return { words: `Not handed over: nobody has looked at ${unseen.map(({ kept }) => kept).join(', ')} as it is now. Look at it whole and at the place that was worked on.`, pictures: [], isError: true };
     const now = wanted.map(({ kept }, n) => ({ what: desk.pictures.get(plainName(kept)) ?? desk.others.get(kept), as: results[n]!.name })), last = sentTried, isSame = now.length === sent.length && now.every(({ as, what }, n) => what === sent[n]!.what && as === sent[n]!.as);
@@ -321,7 +329,15 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       }
       const ran = await desk.run(program);
       trail.ran(program, ran.words, ran.isError === true);
-      const said = typeof given.done === 'string' ? given.done.trim() : '', results = said && !ran.isError ? desk.madeResults() : [];
+      // The words of a program mean what the tools of the same meaning do: `ask` asks, `refuse` ends without pictures, `say` hands in what it made, and nothing gets past the look.
+      const { answer } = ran, madeNow = answer && desk.madeResults();
+      if (answer && answer.did !== 'done') {
+        if (madeNow!.length) return { ...ran, isError: true, words: `${ran.words}\nIt made something for the owner and also ${answer.did === 'ask' ? 'asks them a question: that ends the work, and nothing is handed over with it' : 'says that it cannot be done'}. So neither was done. Hand in what is good, or ${answer.did === 'ask' ? 'ask' : 'refuse'} in a program that makes nothing.` };
+        if (answer.did === 'ask') return wordsOnly('ask', answer.say);
+        const end = await finish({ pictures: [], say: answer.say });
+        return 'outcome' in end ? end : { ...end, words: `${ran.words}\n${end.words}` };
+      }
+      const said = (typeof given.done === 'string' ? given.done.trim() : '') || (answer?.say.trim() ?? ''), results = said && !ran.isError ? desk.madeResults() : [];
       if (results.length) {
         tell();
         onTurn?.(`  run: ${ran.words.replace(/\s+/gu, ' ').slice(0, 300)}`);
@@ -331,7 +347,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       }
       const wantsLook = Array.isArray(given.look) ? given.look.length > 0 : Boolean(given.look), views = wantsLook ? await desk.look(given.look) : null, made = await desk.lookAtMade(given.look);
       tell();
-      return { ...ran, words: [ran.words, views?.words].filter(Boolean).join('\n'), pictures: [...views?.pictures ?? [], ...made] };
+      return { ...ran, words: [ran.words, answer ? `It says to the owner: “${answer.say}” But it made no picture to hand in with that, so nothing was handed over.` : '', views?.words].filter(Boolean).join('\n'), pictures: [...views?.pictures ?? [], ...made] };
     }
     if (name === 'look') return desk.look(given.views ?? given);
     if (name === 'finish') return finish(given);

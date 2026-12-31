@@ -1,6 +1,8 @@
 /** `keep` and `kept`: pictures, things that were cut out, and values that stay for the next program. A mistake after a `keep` does not take it back. */
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
-import { KEPT, outName, type KeptFacts, type KeptSaid } from '@/lib/automation/programBox/keptNames';
+import { KEPT, outName, savedName, type KeptFacts, type KeptSaid } from '@/lib/automation/programBox/keptNames';
+
+import { nameKey } from '@/lib/automation/programBox/fileNames';
 
 import { quoted, type KitFolder } from './folder';
 import { Mask } from './maskOf';
@@ -17,6 +19,8 @@ export const plainName = (name: unknown): string => {
   if (!NAME.test(plain)) throw new Error('keep(name, what) and kept(name) take a short name of letters and numbers first, like "jar".');
   return plain;
 };
+/** A line that names no file is saved as its `result`: that is a name at the desk, and none for the owner. */
+const isFile = (file: string | undefined): file is string => file !== undefined && !/^result[-_ ]?\d*$/iu.test(file.trim());
 const isPicture = (value: unknown): value is Picture => typeof value === 'object' && value !== null && 'data' in value && 'width' in value && 'height' in value;
 /** A mask has one number for each pixel. It goes out as a gray picture, so that it can be looked at. */
 const isMask = (value: unknown): value is Mask => value instanceof Mask || (isPicture(value) && value.data.length === value.width * value.height);
@@ -59,8 +63,10 @@ function bare(name: string, { height, width }: Picture, data: Uint8Array): objec
 const photoOf = (mask: Mask): Picture | null => (mask as unknown as { photo?: Picture }).photo ?? null;
 
 /** `mayStandIn`: whether this program was handed a stand-in for something that is not made yet. */
-export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => false): { readonly keep: (name: string, value: unknown, /** Of a picture: the line that made it. */ line?: string) => void; readonly kept: (name: string) => Promise<unknown> } {
+export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => false): { readonly keep: (name: string, value: unknown, /** Of a picture: the line that made it. */ line?: string, /** The file that it is saved as, for the owner. */ savedAs?: string) => void; readonly kept: (name: string) => Promise<unknown> } {
   const now = new Map<string, unknown>();
+  /** In this program: which file lies under which name. */
+  const files = new Map<string, string>();
   let count = 0;
   /** By their pixels: pictures that were kept in this program. */
   const keptAs = new WeakMap<object, string>();
@@ -70,8 +76,10 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
   const say = (name: string, said: KeptSaid): void => { const text = JSON.stringify(said); if (text.length > MOST_VALUE) throw new Error(`“${name}” is too long to be kept as a value. Pictures and masks are kept as pictures.`); folder.results.push({ kind: 'file', name: outName(name, count, 'json'), bytes: new TextEncoder().encode(text) }); };
   /** What is written into it stays with whoever asked for it, as it does in the next program. */
   const copyOf = (mask: Mask): object => { const photo = photoOf(mask); return photo ? new Mask(photo, mask.data.slice(), mask.wrong) : mask; };
-  const keepOne: ReturnType<typeof keepFor>['keep'] = (named, value, line) => {
-      const name = plainName(named);
+  /** mug.jpg and mug.png are two files: the second one lies beside the first. */
+  const besideOthers = (name: string, file: string): string => { let own = name; for (let n = 2; files.has(own) && files.get(own) !== nameKey(file); n += 1) own = `${name} ${n.toString()}`; files.set(own, nameKey(file)); return own; };
+  const keepOne: ReturnType<typeof keepFor>['keep'] = (named, value, line, file) => {
+      const savedAs = isFile(file) ? file : undefined, name = savedAs === undefined ? plainName(named) : besideOthers(savedName(savedAs), savedAs);
       count += 1;
       if (value === null || value === undefined) { now.set(name, null); say(name, { is: 'gone' }); return; }
       if (!isPicture(value) && !isMask(value)) {
@@ -92,7 +100,7 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
       now.set(name, step === null ? own : known(own, { step }));
       // A mask of it that is kept later finds it under this name.
       keptAs.set(value.data, `${KEPT}${name}.png`);
-      say(name, { is: 'picture', facts: { left: Math.round(value.left || 0), top: Math.round(value.top || 0), ...(typeof foot === 'number' ? { foot } : {}), ...(Array.isArray(cutOff) ? { cutOff } : {}), ...(typeof called === 'string' ? { name: called } : {}), ...(step === null ? {} : { step }), ...(line === undefined ? {} : { line }), ...mark() } });
+      say(name, { is: 'picture', facts: { left: Math.round(value.left || 0), top: Math.round(value.top || 0), ...(typeof foot === 'number' ? { foot } : {}), ...(Array.isArray(cutOff) ? { cutOff } : {}), ...(typeof called === 'string' ? { name: called } : {}), ...(step === null ? {} : { step }), ...(line === undefined ? {} : { line }), ...(savedAs === undefined ? {} : { savedAs }), ...mark() } });
       folder.results.push({ kind: 'picture', name: outName(name, count, 'png'), width, height, quality: null, ...laidOn(value), bytes: new Uint8Array(data) });
       for (const sign of standingSignsOf(value)) folder.print(`${CAREFUL}in ${name} ${sign}`);
       for (const [its, mask] of [...alone]) if (photoOf(mask)?.data === value.data && now.get(its) === mask) keepOne(its, mask);
@@ -110,7 +118,7 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
       if (said.is === 'value') return asBox(said.value);
       const file = `${KEPT}${found}.png`, picture = await folder.read(file);
       if (!picture || picture instanceof Uint8Array || said.is !== 'picture') throw new Error(`“${name}” cannot be read.`);
-      const { isMask: isOne, line, mayStandIn: _, of, step, was, wrong, ...where } = said.facts;
+      const { isMask: isOne, line, mayStandIn: _, savedAs: _file, of, step, was, wrong, ...where } = said.facts;
       if (isOne) {
         const numbers = oneOf(picture), isThere = of !== undefined && folder.names.includes(of), photo = isThere ? await folder.read(of) : null;
         // Of a picture that nobody kept only its numbers are left: `maskOf(photo, kept)` lays them on one again.

@@ -6,11 +6,11 @@
 import { blank, scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { NotDrawnYet, runInPasses, type PassJob } from '@/lib/automation/askRoad/passes';
-import { isKeptName, KEPT } from '@/lib/automation/programBox/keptNames';
+import { isKeptName, KEPT, nameOfOut, outName, savedName, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import { findName } from '@/lib/automation/programBox/kit/folder';
 import { forgetKeptNames, isStandInAnswer, KeptShelf, type KeptPicture } from '@/lib/automation/programBox/keptShelf';
 import { isPicture } from '@/lib/automation/programBox/manyNames';
-import { ProgramBoxError, type Front, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxPlace, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type Front, type ProgramBoxAnswer, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxPlace, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { isRecord } from '@/lib/guards';
@@ -32,7 +32,7 @@ function isSame(one: Pixels, other: Pixels): boolean {
   return true;
 }
 export interface Shown { readonly pixels: Pixels; readonly shows: string }
-export interface DeskReply { readonly words: string; readonly pictures: readonly Shown[]; readonly isError?: true }
+export interface DeskReply { readonly words: string; readonly pictures: readonly Shown[]; readonly isError?: true; /** What the program itself says to the owner, under front 4. */ readonly answer?: ProgramBoxAnswer }
 /** What the box may read of the desk besides the given files, and who hears of each result as it leaves the box. */
 export interface DeskFiles { readonly names: readonly string[]; readonly read: (name: string) => ProgramBoxGiven | null; /** The given photos as they stand on this desk, where that is not as they were given. */ readonly photo?: (name: string) => Promise<Pixels | null>; readonly onResult: (result: ProgramBoxResult) => void }
 export interface DeskJob extends Omit<PassJob, 'isLast' | 'run' | 'standsBy' | 'without'> {
@@ -59,8 +59,14 @@ const DIED: Readonly<Partial<Record<ProgramBoxError['code'], string>>> = {
 const NOT_SHARP = ', and in light blue where it goes on faintly outside of that';
 const percent = (box: ProgramBoxPlace, edge: number): string => `, at ${Math.round(timesOf(box, edge, RESULT_TIMES) * 100).toString()} %`;
 const boxText = ({ bottom, left, right, top }: ProgramBoxPlace): string => `[${[left, top, right, bottom].map(Math.round).join(', ')}]`;
-/** A color as it is written beside a number: its name, then itself. */
-const isResult = (name: string, { facts }: KeptPicture): boolean => /^result/iu.test(name) && !facts.isMask;
+/** Meant for the owner: called a result, or saved as a file. */
+const isResult = (name: string, { facts }: KeptPicture): boolean => !facts.isMask && (/^result/iu.test(name) || facts.savedAs !== undefined);
+/** A picture that was saved and not kept lies here all the same, under the name of its file: nobody drops it. */
+const asKept = (results: readonly ProgramBoxResult[]): ProgramBoxResult[] => results.flatMap((one, n): ProgramBoxResult[] => {
+  if (one.kind !== 'picture' || nameOfOut(one.name) !== null) return [one];
+  const name = savedName(one.name), said: KeptSaid = { is: 'picture', facts: { left: 0, top: 0, savedAs: one.name } };
+  return [{ kind: 'file', name: outName(name, n + 1, 'json'), bytes: new TextEncoder().encode(JSON.stringify(said)) }, { ...one, name: outName(name, n + 1, 'png') }];
+});
 const plain = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?|json)$/iu, '');
 
 export class Desk {
@@ -111,17 +117,22 @@ export class Desk {
     const isOut = ({ pixels }: KeptPicture): boolean => isSame(pixels, out!), pictures = new Map(this.pictures), now = pictures.get('result');
     if (out && !(now && isOut(now))) {
       const its = [...pictures].find(([name, one]) => name !== 'result' && !one.facts.isMask && isOut(one))?.[1];
-      pictures.set('result', { pixels: out, facts: its?.facts ?? { left: 0, top: 0 }, isSeen: true });
+      const { savedAs: _, ...facts } = its?.facts ?? { left: 0, top: 0 };
+      pictures.set('result', { pixels: out, facts, isSeen: true });
     }
     return { pictures, values: new Map(this.values), lines: this.lines, found: this.found };
   }
+  /** The file a program saved it as. */
+  savedAs(kept: string): string | undefined { return this.pictures.get(kept)?.facts.savedAs; }
+  /** What was saved for the owner and still lies here, by the names it is kept under. */
+  saved(): string[] { return [...this.pictures.keys()].filter((name) => this.savedAs(name) !== undefined); }
   /** What the last program made to be handed over. */
   madeResults(): string[] { return this.lastMade.filter((name) => { const one = this.pictures.get(name); return one !== undefined && isResult(name, one); }); }
 
   /** `front`: only of a program that the desk writes itself. */
   async run(program: string, front = this.job.front): Promise<DeskReply> {
     const caught: ProgramBoxResult[] = [], from = Date.now(), since = (): string => `${((Date.now() - from) / 1000).toFixed(1)} s`;
-    let isStandIn = false, isKilled = false, trouble = '', printed = '';
+    let isStandIn = false, isKilled = false, trouble = '', printed = '', answer: ProgramBoxAnswer | null = null;
     this.programs.push(program);
     // The same name may hold another picture by now.
     forgetKeptNames(this.job.memory.prints);
@@ -133,6 +144,7 @@ export class Desk {
         return this.job.run(text, { ...tools, answer: async (question, signal) => { const given = await tools.answer(question, signal); isStandIn ||= isStandInAnswer(given); return given; } }, this.shelf.files((one) => { caught.push(one); }, true), front);
       } });
       printed = saidAtDesk(outcome.printed);
+      if (front === 4) answer = outcome.answer;
     } catch (error) {
       if (this.job.signal.aborted || !(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
       printed = saidAtDesk(error.printed);
@@ -140,14 +152,17 @@ export class Desk {
       if (isStandIn || error instanceof NotDrawnYet) caught.splice(0, caught.length, ...KeptShelf.sure(caught));
       trouble = error.code === 'program' ? `It stopped${error.line ? ` in line ${error.line.toString()}` : ''}: ${saidAtDesk(error.detail)}` : DIED[error.code] ?? `The box could not run it (${error.code}${error.detail ? `: ${error.detail}` : ''}).`;
     }
-    const { gone, names } = this.shelf.takeIn(caught);
+    const before = new Map(this.saved().map((name) => [name, this.savedAs(name)!])), renames = front === 4 && caught.some(({ kind }) => kind === 'move');
+    const { gone, names } = this.shelf.takeIn(front === 4 ? asKept(caught) : caught);
     this.lastMade = names;
+    const files = names.flatMap((name) => this.savedAs(name) ?? []), lost = [...before].filter(([name, file]) => !gone.includes(name) && !this.saved().some((other) => this.savedAs(other) === file)).map(([, file]) => file);
     const facts = await this.measured(names).catch((error: unknown) => { if (this.job.signal.aborted) throw error; return [] as string[]; });
     return {
-      ...(trouble ? { isError: true as const } : {}), pictures: [],
+      ...(trouble ? { isError: true as const } : {}), ...(answer ? { answer } : {}), pictures: [],
       words: [
         trouble ? `${trouble}\n${names.length ? `Kept before that: ${names.map((name) => this.shelf.saysOf(name)).join(' · ')}. ` : ''}What was kept earlier is still there.${isKilled ? ' What this program kept after it last read a photo or called a photo tool is lost.' : ''}` : `It ran to its end in ${since()}.${names.length ? ` Kept: ${names.map((name) => this.shelf.saysOf(name)).join(' · ')}` : ''}`,
-        ...(printed ? [`It printed:\n${printed}`] : !trouble && !names.length ? ['It kept and printed nothing.'] : []), ...(gone.length ? [`Too much was kept, so the oldest is gone: ${gone.join(', ')}.`] : []), ...facts,
+        ...(printed ? [`It printed:\n${printed}`] : !trouble && !names.length ? ['It kept and printed nothing.'] : []), ...(gone.length ? [`Too much was kept, so the oldest is gone: ${gone.join(', ')}.`] : []),
+        ...(files.length ? [`Saved for the owner, who gets it when it is handed in: ${files.join(', ')}.`] : []), ...(lost.length ? [`What was saved as ${lost.join(', ')} before is gone: the name it was kept under holds something else now, or nothing.`] : []), ...(renames ? ['No file was renamed: a file gets its name where it is saved, .save(\'new-name.jpg\').'] : []), ...facts,
       ].join('\n'),
     };
   }
@@ -158,9 +173,10 @@ export class Desk {
     const made = names.flatMap((name) => { const one = this.pictures.get(name); return one && !one.facts.isMask ? [{ name, one }] : []; }).slice(-MOST_MEASURED), lines: string[] = [];
     if (!made.length) return [];
     const photos = (await Promise.all(this.job.files.slice(0, MOST_SHOWN).map(async (name) => ({ name, pixels: await this.job.photo(name) })))).flatMap(({ name, pixels }) => (pixels ? [{ name, pixels }] : []));
-    for (const { name, one: { facts: { left, top }, pixels } } of made) {
+    for (const { name, one } of made) {
+      const { facts: { left, top }, pixels } = one;
       const box = { left, top, right: left + pixels.width, bottom: top + pixels.height };
-      if (!/^result/iu.test(name)) { const thing = this.facts.rim ? this.shelf.madeThing(`${KEPT}${name}.png`, { width: box.right, height: box.bottom }) : null, from = thing && photos.find((photo) => isFrom(photo.pixels, { box, pixels })); if (from) lines.push(rimFacts(name, from.pixels, { box, pixels }, this.told)); continue; }
+      if (!isResult(name, one)) { const thing = this.facts.rim ? this.shelf.madeThing(`${KEPT}${name}.png`, { width: box.right, height: box.bottom }) : null, from = thing && photos.find((photo) => isFrom(photo.pixels, { box, pixels })); if (from) lines.push(rimFacts(name, from.pixels, { box, pixels }, this.told)); continue; }
       const own = photos.find((photo) => photo.pixels.width === pixels.width && photo.pixels.height === pixels.height && isFrom(photo.pixels, { box, pixels })) ?? (photos.length === 1 ? photos[0]! : null);
       if (this.facts.outside && own) lines.push(outsideFacts(name, own.name, own.pixels, pixels));
       if (this.facts.rim) lines.push(signFacts(name, own && own.pixels, pixels, this.told));
@@ -170,7 +186,7 @@ export class Desk {
   /** What is kept under that name, with or without an ending; a dash, a space or a capital more or less is no other name while only one fits. */
   keptName(name: string): string | null {
     const held = [...this.pictures.keys()], like = (one: string): string => plain(one).toLowerCase().replace(/[-_\s]+/gu, ' ').trim(), close = held.filter((one) => like(one) === like(name));
-    return held.find((one) => one === name) ?? held.find((one) => one === plain(name)) ?? (close.length === 1 ? close[0]! : null);
+    return held.find((one) => one === name) ?? held.find((one) => this.savedAs(one) === name) ?? held.find((one) => one === plain(name)) ?? (close.length === 1 ? close[0]! : null);
   }
   /** A given photo or a kept picture, by its name with or without an ending. */
   private async pictureOf(name: unknown): Promise<{ readonly name: string; readonly pixels: Pixels; readonly kept: KeptPicture | null }> {

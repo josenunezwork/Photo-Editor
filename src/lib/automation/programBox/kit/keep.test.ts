@@ -104,3 +104,10 @@ it('takes a line at the desk: what was found by its number, and what it made is 
   // What is said is `finish`'s to say.
   expect(said()).toBeNull();
 });
+
+it('a picture that is saved carries the name of its file to whoever hands it over, and two files are two pictures', () => {
+  const results: KitFolder['results'] = [], { keep } = keepFor({ names: [], results, print: () => undefined, read: () => Promise.resolve(null) } as unknown as KitFolder), one = { width: 1, height: 1, data: new Uint8ClampedArray([1, 2, 3, 255]) };
+  for (const file of ['shop/mug.jpg', 'mug.png', 'Mug.PNG', 'found2.jpg', 'result']) keep(file.split('/').at(-1)!, one, undefined, file);
+  const said = results.flatMap((made) => (made.kind === 'file' ? [[nameOfOut(made.name), (JSON.parse(new TextDecoder().decode(made.bytes as Uint8Array)) as { facts: { savedAs?: string } }).facts.savedAs]] : []));
+  expect(said).toEqual([['mug', 'shop/mug.jpg'], ['mug 2', 'mug.png'], ['Mug', 'Mug.PNG'], ['file found2', 'found2.jpg'], ['result', undefined]]);
+});
