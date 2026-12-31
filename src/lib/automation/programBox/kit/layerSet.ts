@@ -192,7 +192,12 @@ export class LayerSet implements Layers {
         if (!old?.picture.data.length) throw cannot('its old picture cannot be opened here, so a function has nothing to change. Give it a new picture, or the name of one.');
         was = old.picture;
         value = given(lines.lineOf({ picture: old.picture, name: photo.name, way: old.way, file: { width: layer.doc.width, height: layer.doc.height } }) as never, number);
-      } else value = given((layer.text ?? '') as never, number);
+      } else {
+        // Steps like .light() are of an old picture, and only a photo hands one over.
+        const worded = (error: unknown): never => { throw error instanceof TypeError && /is not a function$/u.test(error.message) ? cannot(`it is a ${layer.kind}, so its function gets ${layer.text === null ? 'an empty text' : 'its old words'} and no old picture to work on (${error.message}). Only a picture or a smart object hands its old picture to a function.`) : error; };
+        try { value = given((layer.text ?? '') as never, number); } catch (error) { worded(error); }
+        if (value instanceof Promise) value = value.catch(worded);
+      }
       lines.take(value);
     }
     const sound = ({ photo, wrong = [] }: Made): Picture => { if (wrong.length) throw cannot(wrong.join(' ')); return photo; };
@@ -214,7 +219,7 @@ export class LayerSet implements Layers {
     return [...by.values()];
   }
   private inSize(doc: Doc, width: number, height: number, told: string[]): Doc {
-    const cannot = (why: string): Error => new Error(`Nothing was saved, for ${width.toString()}x${height.toString()} cannot be made: ${why}. Leave this size out, or lay it out by hand.`);
+    const cannot = (why: string): Error => new Error(`Nothing was saved, for ${width.toString()}x${height.toString()} cannot be made: ${why.replace(/\.$/u, '')}. Leave this size out, or lay it out by hand.`);
     let laid: Doc;
     try { laid = laidAnew(doc.again(), width, height, { filling, isFrame, more: new Map() }); } catch (error) { throw cannot(error instanceof Error ? error.message : String(error)); }
     const { notes, why } = lookOver(doc, laid);

@@ -95,6 +95,16 @@ it('every line for a layered file in the guide of one-line programs is a whole p
   }
 });
 
+it('refuses in words a function that takes a shape for a photo, and still takes one that gives a color', async () => {
+  const corner = (x: number, y: number) => ({ linked: false, points: [x, y, x, y, x, y] });
+  const plate = block('Plate', 7, 150, 60, 30, 30, '#00aa00', { vectorFill: { type: 'color', color: { r: 0, g: 170, b: 0 } }, vectorMask: { paths: [{ open: false, fillRule: 'non-zero', knots: [corner(150, 60), corner(180, 60), corner(180, 90), corner(150, 90)] }] } });
+  const { folder, layers } = box([plate]), why = '“Plate”: it is a shape, so its function gets an empty text and no old picture to work on';
+  await expect(layers('menu.psd').set({ Plate: (was) => was.light(0.3) })).rejects.toThrow(why);
+  await expect(layers('menu.psd').set({ Plate: async (was) => was.light(0.3) })).rejects.toThrow(why);
+  expect(folder.results).toEqual([]);
+  expect((await layers('menu.psd').set({ Plate: () => '#2f6b46' })).names).toHaveLength(2);
+});
+
 it('a group is meant by its name, though a layer in it has the name, too', async () => {
   const { folder, given, layers } = box([{ name: 'Label', id: 20, opened: true, children: [block('Label', 21, 150, 150, 30, 20, '#000000')] }]);
   expect((await layers('menu.psd').set({ Label: null })).said).toContain('“Label” is hidden');

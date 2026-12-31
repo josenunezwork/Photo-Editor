@@ -178,7 +178,7 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
         if (over?.enabled !== false && over && layer.effects) layer.setEffects({ ...layer.effects, solidFill: [{ ...over, color: color as never }] });
       }
     } catch (error) {
-      const why = error instanceof Error ? error.message : String(error), same = faults.findIndex((fault) => fault.endsWith(`: ${why}`));
+      const why = (error instanceof Error ? error.message : String(error)).replace(/\.$/u, ''), same = faults.findIndex((fault) => fault.endsWith(`: ${why}`));
       if (same >= 0) faults[same] = `${called}, ${faults[same]!}`; else faults.push(`${called}: ${why}`);
       continue;
     }
