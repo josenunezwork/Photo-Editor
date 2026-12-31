@@ -129,7 +129,7 @@ export class Desk {
     return names;
   }
   /** A picture that nothing at this desk made: it lies here as if it had been kept. */
-  lay(name: string, pixels: Pixels): void { this.values.delete(name); this.pictures.delete(name); this.pictures.set(name, { pixels, facts: { left: 0, top: 0 }, isSeen: false }); }
+  lay(name: string, pixels: Pixels, known: Omit<KeptPicture, 'pixels'> = { facts: { left: 0, top: 0 }, isSeen: false }): KeptPicture { const one = { ...known, pixels }; this.values.delete(name); this.pictures.delete(name); this.pictures.set(name, one); return one; }
   /** The oldest go when too much is held. */
   private makeRoom(fresh: readonly string[]): string[] {
     const gone: string[] = [];

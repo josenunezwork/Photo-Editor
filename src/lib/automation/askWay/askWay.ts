@@ -12,22 +12,28 @@ export const isAskWay = (value: unknown): value is AskWay => value === 'plan' ||
 /** Nobody has chosen: the plan. A key is only ever used once somebody chose it, or saved one where there was no plan. */
 export const wayOf = (chosen: AskWay | null): AskWay => chosen ?? 'plan';
 
-/** Dollars for a million tokens. A model that is not here is never asked with a key: nobody could say what it costs. */
+/** Dollars for a million tokens: new ones, those kept for the next question (for five minutes), kept ones read again, and those of the answer. */
+interface Prices { readonly in: number; readonly keep: number; readonly read: number; readonly out: number }
+/**
+ * The only table of what Claude costs, for the app, the key and the test runner; read off Anthropic's own page on 30 December 2026. `long`: a question
+ * of more tokens than `past`, the kept ones too, costs this for all of it. A model that is not here is never asked with a key: nobody could say what it costs.
+ */
 export const KEY_PRICES = {
-  'claude-haiku-5-5': { in: 0.1, out: 0.5 },
-  'claude-sonnet-5-6': { in: 2, out: 10 },
-} as const satisfies Readonly<Record<string, { readonly in: number; readonly out: number }>>;
+  'claude-haiku-5-5': { in: 0.1, keep: 0.125, read: 0.01, out: 0.5, long: { past: 100_000, in: 0.5, keep: 0.625, read: 0.05, out: 2.5 } },
+  'claude-sonnet-5-6': { in: 2, keep: 2.5, read: 0.1, out: 10 },
+} as const satisfies Readonly<Record<string, Prices & { readonly long?: Prices & { readonly past: number } }>>;
 export type KeyModel = keyof typeof KEY_PRICES;
 export const isKeyModel = (value: unknown): value is KeyModel => typeof value === 'string' && Object.hasOwn(KEY_PRICES, value);
-/** What is kept from one question to the next costs this much of the price when it is written and when it is read again. */
-const KEPT_WRITE = 1.25, KEPT_READ = 0.1;
+/** What a question of so many tokens costs, whichever of them are kept. */
+export const pricesFor = (model: KeyModel, tokens: number): Prices => { const all: Prices & { readonly long?: Prices & { readonly past: number } } = KEY_PRICES[model]; return all.long && tokens > all.long.past ? all.long : all; };
 
 export interface KeyTokens { readonly fresh: number; readonly written: number; readonly read: number; readonly out: number }
-export const usdFor = (model: KeyModel, { fresh, out, read, written }: KeyTokens): number => ((fresh + written * KEPT_WRITE + read * KEPT_READ) * KEY_PRICES[model].in + out * KEY_PRICES[model].out) / 1e6;
+export const usdFor = (model: KeyModel, { fresh, out, read, written }: KeyTokens): number => { const price = pricesFor(model, fresh + read + written); return (fresh * price.in + written * price.keep + read * price.read + out * price.out) / 1e6; };
 
 /** Rather too many than too few: plain letters for each token, tokens for each letter of another script, and tokens of a picture as large as any that is sent; `pictures` are the tokens of each. */
 const LETTERS = 3, OTHER_LETTER_TOKENS = 2;
 export const PICTURE_TOKENS = 3000;
+export const pictureTokens = ({ height, width }: { readonly width: number; readonly height: number }): number => Math.ceil(((width + 28) * (height + 28)) / 700);
 export function mostTokensIn(text: string, pictures: readonly number[]): number {
   let others = 0;
   for (let at = 0; at < text.length; at += 1) if (text.charCodeAt(at) > 126) others += 1;
