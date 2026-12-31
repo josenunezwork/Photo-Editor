@@ -53,7 +53,9 @@ export interface Finished {
   readonly now: Pixels;
   /** The given picture it comes from; null when it comes from several, or none. */
   readonly before: Pixels | null;
-  /** All given pictures, small, on one sheet; null when `before` is the only one. */
+  /** Where the photo's things were set elsewhere, made larger or smaller, or turned: the photo as it lies in the picture (lies.ts), and as large. It is only looked at, for its pixels are no more the photo's own; `before` is null then, and all that measures leaves it alone. */
+  readonly carried?: Pixels;
+  /** All given pictures, small, on one sheet; the one photo, where it was `carried`; null when `before` is the only one. */
   readonly given: Pixels | null;
   /** What our program read of the file, which a picture does not show or shows wrongly. */
   readonly known: string;
@@ -70,8 +72,10 @@ export interface Finished {
 }
 /** What is wrong at an edge, by the tool that can mend it. */
 export type FaultKind = 'rim' | 'torn' | 'rest' | 'color' | 'shadow';
-export interface Doubt { readonly place: Place | null; /** Only of a fault at an edge, that a tool may mend there (mended.ts). */ readonly kind?: FaultKind; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true; /** Of cut-outs on a plain ground: the person can live with it, so it is told, and begins nothing anew (cutsOnly.ts). */ readonly isSlight?: true; /** For whoever writes the program, and not for the person: how it is mended. */ readonly hint?: string }
-export interface Looked { readonly name: string; /** Null when nobody looked: the one asked gave no clear answer. */ readonly doubts: readonly Doubt[] | null; readonly close: Close }
+export interface Doubt { readonly place: Place | null; /** Only of a fault at an edge, that a tool may mend there (mended.ts). */ readonly kind?: FaultKind; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true; /** Of cut-outs on a plain ground: the person can live with it, so it is told, and begins nothing anew (cutsOnly.ts). */ readonly isSlight?: true; /** Surely there and hard to see: it is told with the result, and it neither begins anything nor holds the result back. Always `isSlight`, too. */ readonly isFaint?: true; /** For whoever writes the program, and not for the person: how it is mended. */ readonly hint?: string }
+/** A remark that somebody else looked at again, closer, and took back: only with what is there in its place. */
+export interface Answered { readonly why: string; readonly instead: string }
+export interface Looked { /** What was said against it and is not, for the record: no remark goes without a word. */ readonly answered?: readonly Answered[]; readonly name: string; /** Null when nobody looked: the one asked gave no clear answer. */ readonly doubts: readonly Doubt[] | null; readonly close: Close }
 type Question = Omit<ModelAsk, 'model'>;
 
 const RED = [230, 0, 40, 255], FRAME = 8;
@@ -95,18 +99,19 @@ function saidIn(of: unknown): Said[] | null {
 /** So much of a side, and it is the picture as a whole that is meant. */
 const ALL = 0.8;
 
+const both = (one: Box, other: Box): Box => ({ left: Math.max(one.left, other.left), top: Math.max(one.top, other.top), right: Math.min(one.right, other.right), bottom: Math.min(one.bottom, other.bottom) });
+const size = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top);
 /** Where something laid on later reaches over an edge of what was laid before it: a label over the corner of a thing. What lies wholly on it, or beside it, is none. */
 function reachesOver(laid: readonly Box[]): Box[] {
-  const both = (one: Box, other: Box): Box => ({ left: Math.max(one.left, other.left), top: Math.max(one.top, other.top), right: Math.min(one.right, other.right), bottom: Math.min(one.bottom, other.bottom) }), size = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top);
   return laid.flatMap((over, n) => laid.slice(0, n).flatMap((under) => { const part = both(over, under), share = size(part) / size(over); return size(over) < size(under) && share > 0.02 && share < 0.98 ? [part] : []; }));
 }
 
-function walkOver(wish: string, { before, given, known, laid = [], name, now, part, turned }: Finished): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
-  const shown = view(now, '', undefined, MOST_EDGE - FRAME * 2), seen = [...(given ? [{ pixels: given, words: 'the given pictures, small, on one sheet' }] : []), ...(before ? [{ pixels: before, words: part ? 'the part of it that the finished picture shows, as it was given' : 'the one this comes from, as it was given' }] : [])];
+function walkOver(wish: string, { before, carried, given, known, laid = [], name, now, part, turned }: Finished): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
+  const shown = view(now, '', undefined, MOST_EDGE - FRAME * 2), seen = [...(given ? [{ pixels: given, words: carried ? 'what they gave' : 'the given pictures, small, on one sheet' }] : []), ...(before ? [{ pixels: before, words: part ? 'the part of it that the finished picture shows, as it was given' : 'the one this comes from, as it was given' }] : [])];
   const placeOf = (at: unknown): Place | null => {
     if (!Array.isArray(at) || at.length !== 4 || !at.every((one) => typeof one === 'number' && Number.isFinite(one))) return null;
     const [left, top, right, bottom] = (at as number[]).map((one) => one - FRAME) as [number, number, number, number], box = right > left && bottom > top ? boxAt(shown, { left, top, right, bottom }) : null;
-    return !box || (box.right - box.left > now.width * ALL && box.bottom - box.top > now.height * ALL) ? null : placeAt(before, now, box);
+    return !box || (box.right - box.left > now.width * ALL && box.bottom - box.top > now.height * ALL) ? null : placeAt(before ?? carried ?? null, now, box);
   };
   const by = shown.pixels.width / now.width, over = reachesOver(laid).slice(0, 4).map(({ bottom, left, right, top }) => `At [${[left, top, right, bottom].map((one) => Math.round(one * by) + FRAME).join(', ')}] of the picture with the red frame something that was added reaches over the edge of a thing laid there before. A program knows only their boxes. Look there and answer it in "asked", as a line of its own: is any of the thing for sale hidden under it? Then "ok" is false, however small the hidden part and whatever is on it, unless the person asked for it to lie over the thing.`).join('\n');
   return {
@@ -117,9 +122,10 @@ function walkOver(wish: string, { before, given, known, laid = [], name, now, pa
     read: (answer) => {
       const raw = answered(answer), [asked, stands, whole, first] = ['asked', 'stands', 'whole', 'first'].map((part) => (raw ? saidIn(raw[part]) : null));
       if (!asked || !stands || !whole || !first) return null;
-      const wrong = [...asked.map((one) => ({ ...one, isMissed: true as const })), ...stands, ...whole].filter(({ ok }) => !ok);
-      // What strikes first is mostly one of those again.
-      return [...wrong, ...(wrong.length ? [] : first.filter(({ ok }) => !ok))].map(({ at, see, ...more }) => ({ place: placeOf(at), why: see, ...('isMissed' in more ? { isMissed: true } : {}) }));
+      const doubtsOf = (some: readonly Said[]): Doubt[] => some.flatMap(({ at, ok, see }) => (ok ? [] : [{ place: placeOf(at), why: see }]));
+      const wrong = [...doubtsOf(asked).map((one): Doubt => ({ ...one, isMissed: true })), ...doubtsOf(stands), ...doubtsOf(whole)];
+      // What strikes first is mostly one of those again, and then it is said once: at the same place, or without one of its own.
+      return [...wrong, ...doubtsOf(first).filter(({ place }) => !wrong.some((one) => !place || !one.place || size(both(place.box, one.place.box)) > 0))];
     },
   };
 }
@@ -153,7 +159,7 @@ export async function lookAt(wish: string, finished: Finished, ask: (question: Q
   // The picture as a whole takes longest to answer, and nothing has to be measured for it: it is asked about first.
   const whole = asked(walkOver(wish, finished));
   whole.catch(() => undefined);
-  const close = closePlaces(finished.before, finished.now, finished.laid), parts = Array.from({ length: Math.ceil(close.places.length / atOnce) }, (_, n) => close.places.slice(n * atOnce, (n + 1) * atOnce));
+  const close = closePlaces(finished.before, finished.now, finished.laid, undefined, finished.carried), parts = Array.from({ length: Math.ceil(close.places.length / atOnce) }, (_, n) => close.places.slice(n * atOnce, (n + 1) * atOnce));
   const all = await Promise.all([whole, ...parts.map((places) => asked(pairsOf(wish, places, close)))]), found = all.flatMap((one) => one ?? []);
   return { name: finished.name, doubts: found.length || !all.includes(null) ? found : null, close };
 }

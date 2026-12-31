@@ -8,7 +8,7 @@ import { quoted } from '@/lib/automation/programBox/seenWords';
 import { isRecord } from '@/lib/guards';
 
 import { AGAIN } from './cutsOnly';
-import type { Doubt, Finished } from './look';
+import type { Answered, Doubt, Finished } from './look';
 import { pairOf } from './pairs';
 
 export const STEPS_PAGE = `A program did a job for a person who runs a small shop, often one of several steps: cut out, straighten, a new ground or color, words, a size. A checker went through the finished picture step by step and says that the steps below are not done, or only in part. Some of these remarks are wrong. You decide each of them: the person gets the picture right away, or the program goes back to work.
@@ -33,9 +33,9 @@ Answer with one JSON object and nothing else:
 /** The engine takes twelve pictures; close ones of so many remarks go along. */
 const MOST_CLOSE = 4, WHOLE = 1000;
 
-/** Those that hold, in the words of the one who decided. All of them when there is no clear answer. */
-export async function missedSteps(wish: string, { before, besides, given, name, now }: Finished, missed: readonly Doubt[], ask: (question: Omit<ModelAsk, 'model'>) => Promise<string | null>, isCuts = false): Promise<readonly Doubt[]> {
-  if (!missed.length) return missed;
+/** Those that hold, in the words of the one who decided, and what the others were answered. All of them when there is no clear answer. */
+export async function missedSteps(wish: string, { before, besides, given, name, now }: Finished, missed: readonly Doubt[], ask: (question: Omit<ModelAsk, 'model'>) => Promise<string | null>, isCuts = false): Promise<{ readonly doubts: readonly Doubt[]; readonly answered: readonly Answered[] }> {
+  if (!missed.length) return { doubts: missed, answered: [] };
   const from = before ?? given, pictures: Pixels[] = [...(from ? [view(from, '', undefined, WHOLE).pixels] : []), view(now, '', undefined, WHOLE).pixels], told = [...(from ? [before ? 'what they gave' : 'what they gave, small, on one sheet'] : []), 'the finished picture'].map((one, n) => `Picture ${(n + 1).toString()}: ${one}.`);
   let close = 0;
   const lines = missed.map(({ place, why }, n) => {
@@ -46,8 +46,15 @@ export async function missedSteps(wish: string, { before, besides, given, name, 
   const answer = await ask({ for: 'result', page: isCuts ? `${STEPS_PAGE}\n\n${AGAIN}` : STEPS_PAGE, pictures, words: `The person said: ${quoted(wish)}\n\n${told.join(' ')} It is “${name}”.${besides ? `\n\n${besides}` : ''}\n\nThe remarks:\n${lines.join('\n')}` });
   let said: unknown = null;
   try { const raw: unknown = JSON.parse(answer!.slice(answer!.indexOf('{'), answer!.lastIndexOf('}') + 1)); said = isRecord(raw) ? raw.steps : null; } catch { /* No clear answer. */ }
-  if (!Array.isArray(said) || said.length !== missed.length || !said.every((one): one is Record<string, unknown> => isRecord(one) && typeof one.done === 'boolean')) return missed;
+  if (!Array.isArray(said) || said.length !== missed.length || !said.every((one): one is Record<string, unknown> => isRecord(one) && typeof one.done === 'boolean')) return { doubts: missed, answered: [] };
   // Who sees our squares takes them for a ground now and then; the file has none.
   const all = said, isSquares = (see: unknown): boolean => typeof see === 'string' && /\bgr[ae]y(?: and |[ -])white check|\bchecker(?:board|ed) (?:back)?ground/iu.test(see) && now.data.some((one, n) => n % 4 === 3 && one < 8);
-  return missed.flatMap((doubt, n) => { const { again, done, see } = all[n]!; return done || isSquares(see) ? [] : [{ ...doubt, why: typeof see === 'string' && see.trim() ? see.trim().slice(0, 240) : doubt.why, ...(isCuts && again === 'no' ? { isSlight: true as const } : {}) }]; });
+  const doubts: Doubt[] = [], answered: Answered[] = [];
+  for (const [n, doubt] of missed.entries()) {
+    const { again, done, see } = all[n]!, seen = typeof see === 'string' ? see.trim().slice(0, 240) : '';
+    // Who takes a remark back says what is there instead; without that it stands.
+    if ((done && seen) || isSquares(see)) answered.push({ why: doubt.why, instead: seen });
+    else doubts.push({ ...doubt, why: done ? doubt.why : seen || doubt.why, ...(isCuts && again === 'no' ? { isSlight: true as const } : {}) });
+  }
+  return { doubts, answered };
 }

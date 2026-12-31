@@ -788,6 +788,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askLook/mendFlaw.ts',
     'src/lib/automation/askLook/mendPlace.ts',
     'src/lib/automation/askLook/mended.ts',
+    'src/lib/automation/askLook/lies.ts',
     'src/lib/automation/askLook/outline.ts',
     'src/lib/automation/askLook/pairs.ts',
     'src/lib/automation/askLook/partOf.ts',

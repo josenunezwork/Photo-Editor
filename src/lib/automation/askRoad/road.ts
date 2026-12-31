@@ -83,7 +83,11 @@ const MOST_SHOWN = 4;
 
 const faultsOf = (looks: readonly Looked[]): number => looks.reduce((all, { doubts }) => all + (doubts ?? []).reduce((sum, { isMissed, place }) => sum + (place && !isMissed ? 1 : WHOLE), 0), 0);
 /** What a new program may cure. A fault at an edge goes to the tool that owns it (askLook/mended.ts), and what is left of it is told; but a filling with one is not given out, so its place needs another way. And a picture that would be held back for it is its writer's to mend first (`held`). */
-const forWriter = (looks: readonly Looked[], filled: readonly Step[], held: ReadonlySet<string>, files: readonly string[], made: readonly ProgramBoxResult[]): Looked[] => looks.map((one) => ({ ...one, doubts: one.doubts && one.doubts.filter((doubt) => (!doubt.kind && !doubt.isSlight) || held.has(one.name) || filled.some((step) => isIn(step, doubt) && looksOf(step, looks, files, made, true).includes(one))) }));
+const forWriter = (looks: readonly Looked[], filled: readonly Step[], held: ReadonlySet<string>, files: readonly string[], made: readonly ProgramBoxResult[]): Looked[] => looks.map((one) => {
+  const isSent = (doubt: Doubt): boolean => !doubt.isFaint && ((!doubt.kind && !doubt.isSlight) || held.has(one.name) || filled.some((step) => isIn(step, doubt) && looksOf(step, looks, files, made, true).includes(one)));
+  // A faint one begins no round, and goes along with what does.
+  return { ...one, doubts: one.doubts && (one.doubts.some(isSent) ? one.doubts.filter((doubt) => doubt.isFaint || isSent(doubt)) : []) };
+});
 /** Between two results: one that nobody saw is no better than one with a real fault. */
 const riskOf = (looks: readonly Looked[]): number => faultsOf(looks) + looks.filter(({ doubts }) => doubts === null).length * WHOLE;
 const said = (box: Box): string => toldPlace(box, null, 'own');
@@ -131,7 +135,7 @@ export async function seenAgain({ ask, decide, files, finished, first, glance, j
       },
     });
     const outcome = await withoutEmpty(wish, [first.outcome, one.outcome], files, photo);
-    return { program: outcome === first.outcome ? first.program : one.program, outcome, doubts: signs, looks: [...looks.filter(({ doubts }) => doubts?.length), ...[...told.doubts, ...checked].map(({ name, why }): Looked => ({ name, doubts: [{ place: null, why }], close: { places: [], isPair: false, ground: null } }))], notes: unseen.length ? [NOT_AGAIN(unseen)] : [], unseen };
+    return { program: outcome === first.outcome ? first.program : one.program, outcome, doubts: signs, looks: [...looks.filter(({ answered, doubts }) => doubts?.length || answered?.length), ...[...told.doubts, ...checked].map(({ name, why }): Looked => ({ name, doubts: [{ place: null, why }], close: { places: [], isPair: false, ground: null } }))], notes: unseen.length ? [NOT_AGAIN(unseen)] : [], unseen };
   } catch (error) {
     if (signal.aborted) throw error;
     const unseen = first.outcome.results.length ? first.outcome.results.map(({ name }) => name) : files;
@@ -140,7 +144,7 @@ export async function seenAgain({ ask, decide, files, finished, first, glance, j
 }
 
 /** Whether somebody who looked close found a fault in a place that `clear` filled. */
-const faultIn = (step: Step, looks: readonly Looked[], files: readonly string[], made: readonly ProgramBoxResult[]): string | null => looksOf(step, looks, files, made).flatMap(({ doubts }) => doubts ?? []).find((doubt) => isIn(step, doubt))?.why ?? null;
+const faultIn = (step: Step, looks: readonly Looked[], files: readonly string[], made: readonly ProgramBoxResult[]): string | null => looksOf(step, looks, files, made).flatMap(({ doubts }) => doubts ?? []).find((doubt) => !doubt.isFaint && isIn(step, doubt))?.why ?? null;
 /** Something of what was to go is still there. Then the filling is no bad one, it only did not reach that far, and the rest can be taken away on top of it. */
 const REST = /\b(?:remnants?|left ?overs?|left over|remains?|remaining|residue|traces?|fragments?|still (?:visible|there|shows?|left|in place|partly)|(?:is|are|was|were) (?:still )?left\b)/iu;
 const STILL_THERE = (why: string): string => `clear: it was filled, but something of what was to go is still there, says somebody who looked at it: ${why} Take that away too: \`clear\` once more on the picture it made, with a box of its own around the rest and some ground on each side.`;

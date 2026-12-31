@@ -39,4 +39,6 @@ export const gain = ({ before, now, wish }: GainStart, small: Asks): Promise<num
 /** All of it, in the page or aside. */
 export interface LookPort { readonly compare: (all: Parameters<typeof compared>, signal: AbortSignal) => Promise<Compared[]>; readonly over: (start: LookStart, small: Asks, large: Asks, signal: AbortSignal) => Promise<LookedOver>; readonly gain: (start: GainStart, small: Asks, signal: AbortSignal) => Promise<number> }
 export const lookHere: LookPort = { compare: (all) => Promise.resolve(compared(...all)), over: lookOver, gain };
-export type LookWork = { readonly compare: Parameters<typeof compared> } | { readonly over: LookStart } | { readonly gain: GainStart };
+/** Its own worker: no look needs the code for it (compareGiven.worker.ts). */
+export interface CompareWork { readonly compare: Parameters<typeof compared> }
+export type LookWork = { readonly over: LookStart } | { readonly gain: GainStart };

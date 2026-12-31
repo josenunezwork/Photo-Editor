@@ -14,7 +14,7 @@ type Made = ReturnType<typeof made>;
 const again = (first: Made, next: Partial<Record<'small' | 'large', Made | null>>, wrong: readonly string[], confirms = true) => {
   const asked: string[] = [], anew = vi.fn((_from: Made, _doubt: string, _close: unknown, who: 'small' | 'large') => { asked.push(who); return Promise.resolve(next[who] ?? null); });
   const ask = ({ page, words }: { readonly page: string; readonly words: string }): Promise<string | null> => Promise.resolve(page === CHECK_PAGE ? JSON.stringify({ faults: wrong.some((one) => words.includes(`now: ${one}.`)) ? [{ name: '1.psd', why: 'The price is not the one in the list.' }] : [] }) : null);
-  const decide = ({ page }: { readonly page: string }): Promise<string | null> => Promise.resolve(page === SURE_PAGE ? JSON.stringify({ faults: [{ shows: '', real: confirms }] }) : null);
+  const decide = ({ page }: { readonly page: string }): Promise<string | null> => Promise.resolve(page === SURE_PAGE ? JSON.stringify({ faults: [{ shows: 'Line 2.', real: confirms }] }) : null);
   return { asked, anew, end: lookAgain<Made>({ wish: 'New prices, please.', files, lists: 'prices.csv:\n1;5', first, kept: [], finished: () => Promise.resolve([]), photo: () => Promise.resolve(null), ask, decide, anew, about: () => Promise.resolve(''), cameOut: ({ answer }) => (answer!.say === 'broken' ? Promise.reject(new Error('The box is closed.')) : Promise.resolve(`now: ${answer!.say}.`)) }) };
 };
 
