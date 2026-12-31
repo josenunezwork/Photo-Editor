@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 
+import { makeCommands } from './commands';
 import { flat } from './flat';
+import type { KitFolder } from './folder';
 import { like } from './like';
 import { maskOf } from './maskOf';
 import { photoChains, type ChainCommands } from './photoChain';
@@ -30,6 +32,15 @@ it('a photo follows another one in a line; how much is named, its parts are hand
   expect(at(none['a-new.jpg']!, 40, 150)).toEqual(at(FILES['a.jpg']!, 40, 150));
   expect(at(own['bare.png']!, 190, 150)[0]!).toBeGreaterThan(215);
   await expect(runLine("open('a.jpg').like('b.jpg', {light: -1})")).rejects.toThrow(/how much of it, from 0/u);
+});
+
+it('with commands it is saved, too, when it could only come near, and the writer reads what did not fit and what to do', async () => {
+  const busy = change(FILES['b.jpg']!, (r, g, b, a, x, y) => { const by = 0.55 + 0.45 * Math.sin(x / 13) * Math.cos(y / 17); return [r * by, g * by, b * by, a]; }), files: Record<string, Picture> = { 'a.jpg': FILES['a.jpg']!, 'b.jpg': busy }, results: { readonly name: string }[] = [], told: string[] = [];
+  const { names, namesFor, runLines } = makeCommands({ names: Object.keys(files), read: (name: string) => Promise.resolve({ ...files[name]! }), results, print: (line: string) => { told.push(line); }, advance: null, letters: () => null, ask: () => Promise.reject(new Error('nobody is asked')) } as unknown as KitFolder), program = "open('a.jpg').like('b.jpg')", all = { ...names, ...await namesFor(program) };
+  await new makeFunction(...Object.keys(all), program)(...Object.values(all));
+  await runLines();
+  expect(results.map(({ name }) => name)).toEqual(['a-new.jpg']);
+  expect(told.join(' ')).toMatch(/no even ground.*each take a number/su);
 });
 
 it('steps on a place that lies flat go back into the photo, by a line, by code and in a surface of its own', async () => {

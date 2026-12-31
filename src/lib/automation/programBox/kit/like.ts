@@ -19,7 +19,7 @@ export interface LikeOptions { readonly light?: Much; readonly color?: Much; rea
 export const LIKE_WAYS = 'To go on by hand: {light, color, shadow} each take a number for how much, 1 as it is by itself; .parts has the bare `ground` of the other photo and the `thing` in its light; or {ground: false}, and a ground of your own under it.';
 /** A drawn shadow is as deep as it is and no deeper. */
 const MOST_OF_IT = 4;
-export interface Likeness { /** Made when they are asked for. `ground`: that of the other photo without its thing, as large as this one. `thing`: in the light of the other one. */ readonly parts: Readonly<Record<string, Picture>>; /** 0 to 1: how sure it is that it has the look of the other one now. */ readonly sure: number; /** What does not fit, in words; empty when all does. */ readonly wrong: readonly string[]; /** What followed. */ readonly took: readonly ('light' | 'color' | 'ground' | 'shadow')[] }
+export interface Likeness { /** Made when they are asked for. `ground`: that of the other photo without its thing, as large as this one. `thing`: in the light of the other one. */ readonly parts: Readonly<Record<string, Picture>>; /** 0 to 1: how near it came to the look of the other one. Not `sure`: on a picture that is how well it was cut out, and too little of it stops whoever saves it. */ readonly near: number; /** What does not fit, in words; empty when all does. */ readonly misfits: readonly string[]; /** What followed. */ readonly took: readonly ('light' | 'color' | 'ground' | 'shadow')[] }
 
 const EDGE = 200;
 /** Linear light as it is shown, 0 to 255 with its fractions; dark values have a finer table. */
@@ -106,7 +106,7 @@ export function like<T extends Picture>(photo: T, second: unknown, third?: Pictu
   if (own.data === lead.data) throw new Error('like(photo, thing, other): both photos are the same one. The last is the one that leads.');
   const thing = !isNamed ? null : isPicture(second) ? second as CutThing : maskOf(own, second).cut();
   if (how.ground === true && !thing) throw new Error("like(photo, other, {ground: true}) needs the thing, or it would change along with the ground: like(photo, await cutOut(photo, 'the mug', box), other).");
-  const here = groundOf(own, thing), there = groundOf(lead, null), wrong: string[] = [], took: Likeness['took'][number][] = [], isEvenHere = here.even >= EVEN, isEvenThere = there.even >= EVEN, areEven = isEvenHere && isEvenThere;
+  const here = groundOf(own, thing), there = groundOf(lead, null), misfits: string[] = [], took: Likeness['took'][number][] = [], isEvenHere = here.even >= EVEN, isEvenThere = there.even >= EVEN, areEven = isEvenHere && isEvenThere;
 
   // What the light did: by the two grounds where both are even, else by the middle of all that is nearly gray, and then only part of it.
   const plainly = (one: Ground): number[] => (areEven ? [0, 1, 2].map((c) => one.field.log(0.5, 0.5, c)) : middleLogs(one, (p) => { const [red, blue] = tintOf(one.cells.logs, p * 3); return Math.hypot(red, blue) < 0.7; }));
@@ -115,27 +115,27 @@ export function like<T extends Picture>(photo: T, second: unknown, third?: Pictu
   for (let c = 0; c < 3; c += 1) gain[c]! = (gain[c]! / Math.exp(level)) ** much('color') * (sameLight ? 1 : Math.exp(level * part * much('light')));
   if (!sameLight && Math.abs(level * part) > SEEN) took.push('light');
   if (wants('color') && change.isLamp && tint > SEEN) took.push('color');
-  if (!areEven) wrong.push(`${isEvenThere ? 'This photo' : 'The photo that leads'} has no even ground, so its light and tint could only be brought near`);
-  else if (wants('color') && !change.isLamp) wrong.push('The two grounds are of different colors and not one ground in another light, so the colors of the thing stay as they are');
+  if (!areEven) misfits.push(`${isEvenThere ? 'This photo' : 'The photo that leads'} has no even ground, so its light and tint could only be brought near`);
+  else if (wants('color') && !change.isLamp) misfits.push('The two grounds are of different colors and not one ground in another light, so the colors of the thing stay as they are');
 
   let data: Uint8ClampedArray<ArrayBuffer>;
   if (thing && wants('ground') && isEvenThere) {
     const power = wants('shadow') && here.depth && there.depth ? Math.min(DEEPER[1], Math.max(DEEPER[0], there.depth / here.depth)) : 1;
     took.push('ground');
     if (wants('shadow') && isEvenHere && here.depth && there.depth && Math.abs(power - 1) > 0.1) took.push('shadow');
-    else if (wants('shadow') && isEvenHere && there.depth === null) wrong.push('How deep the shadow of the other photo is could not be told, so the shadow stays as deep as it was');
+    else if (wants('shadow') && isEvenHere && there.depth === null) misfits.push('How deep the shadow of the other photo is could not be told, so the shadow stays as deep as it was');
     data = isEvenHere ? onGround(own, thing, gain, here.field, there.field, power ** much('shadow')) : onNewGround(own, thing, gain, there.field, much('shadow'));
-    if (!isEvenHere) wrong.push('Its own ground was not even, so the shadow is a new one');
+    if (!isEvenHere) misfits.push('Its own ground was not even, so the shadow is a new one');
   } else {
     data = relit(own.data, gain);
-    if (wants('ground') && !isEvenThere && thing) wrong.push('The ground of the other photo is not even, so it cannot be laid behind another thing: the ground stays');
-    else if (wants('ground') && areEven && !thing && Math.hypot(...diff.map((one, c) => one - Math.log(gain[c]!))) > SEEN * 2) wrong.push('The ground is still another one: only with the thing named, by `find` in a line, can it follow');
+    if (wants('ground') && !isEvenThere && thing) misfits.push('The ground of the other photo is not even, so it cannot be laid behind another thing: the ground stays');
+    else if (wants('ground') && areEven && !thing && Math.hypot(...diff.map((one, c) => one - Math.log(gain[c]!))) > SEEN * 2) misfits.push('The ground is still another one: only with the thing named, by `find` in a line, can it follow');
   }
   const parts = Object.defineProperties({}, {
     ...(isEvenThere ? { ground: { enumerable: true, get: () => bareGround(own, there.field) } } : {}),
     ...(thing ? { thing: { enumerable: true, get: () => ({ ...thing, data: relit(thing.data, gain) }) } } : {}),
   }) as Likeness['parts'];
-  return { ...photo, data, parts, sure: Math.round(100 * Math.min(1, there.even, areEven ? 1 : 0.5) * (wrong.length > 1 ? 0.8 : 1)) / 100, wrong, took };
+  return { ...photo, data, parts, near: Math.round(100 * Math.min(1, there.even, areEven ? 1 : 0.5) * (misfits.length > 1 ? 0.8 : 1)) / 100, misfits, took };
 }
 
 /** The thing in its own light over a ground, `under` in linear light, along its soft rim. */

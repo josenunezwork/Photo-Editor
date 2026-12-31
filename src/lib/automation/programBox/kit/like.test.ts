@@ -27,8 +27,8 @@ it('the ground becomes that of the other photo and keeps its shadow; the thing k
 it('a ground of another color is not taken for another lamp, and what does not fit is said', () => {
   const photo = photoOf(GRAY), green = photoOf([190, 225, 200]), whole = like(photo, green);
   expect(whole.took).not.toContain('color');
-  expect(whole.wrong.join(' ')).toMatch(/different colors.*with the thing named/u);
+  expect(whole.misfits.join(' ')).toMatch(/different colors.*with the thing named/u);
   const busy = like(photo, boxOf(photo), photoOf(CREAM, { isBusy: true }));
-  expect([busy.took.includes('ground'), busy.sure < 0.6, /not even/u.test(busy.wrong.join(' '))]).toEqual([false, true, true]);
+  expect([busy.took.includes('ground'), busy.near < 0.6, /not even/u.test(busy.misfits.join(' '))]).toEqual([false, true, true]);
   expect(() => like(photo, photoOf(CREAM), { ground: true })).toThrow(/needs the thing/u);
 });
