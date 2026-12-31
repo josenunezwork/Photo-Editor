@@ -51,7 +51,6 @@ const COLOURS: readonly (readonly [string, string])[] = Object.entries({
   'light blue': '#dbe9f6', navy: '#1f2a44', blue: '#2f6fd6', red: '#d93a3a', 'light green': '#e3f1e6', green: '#3a9d5d',
   yellow: '#f5d742', 'light pink': '#fbe9ef', pink: '#f7d6e0', sand: '#e8dcc4',
 }).sort((a, b) => b[0].length - a[0].length);
-const COLOUR_RE = new RegExp(`\\b(${COLOURS.map(([name]) => name).join('|')})\\b`);
 
 /** Words that carry no request of their own; anything else left after the requests are taken is "not understood". */
 const FILLERS = new Set(('please pls make makes it its the a an to set use change put give me can could would will you i id want like some on of '
@@ -72,6 +71,40 @@ const LARGE_AMOUNT = /\b(?:a lot|lots|much|way|loads|significantly|considerably|
 const MORE = /\b(?:more|bigger|larger|wider|increase|increased|extra|additional|add|added|looser|loosen)\b/;
 const LESS = /\b(?:less|smaller|tighter|narrower|reduce|reduced|decrease|thinner|trim|tighten|closer)\b/;
 
+/**
+ * Whose colour it is. A colour in the words is the background's only when they say so ("a white background", "the
+ * background in white"), when it is what things are set on ("on white", "against light grey"), or when the clause has
+ * nothing else in it ("make it light grey please"). "The rope handle in deep red" is about the handle: this look has no
+ * setting for that, so the colour is left among the words not understood, and the caller hands them to Ask.
+ */
+const GROUND = '(?:background|backdrop|bg)';
+const SHADES = '(?:plain|solid|simple|clean|smooth|seamless|deep|dark|darker|bright|light|lighter|pale|soft|warm|cool|rich)';
+const NAMES = COLOURS.map(([name]) => name).join('|');
+const COLOUR = `(?<![\\w#])(?:#(?:[0-9a-f]{6}|[0-9a-f]{3})|(?:lighter|darker) grey|${NAMES}|(?:lighter|darker)(?! (?:${NAMES})\\b))\\b`;
+const GAP = '[^a-z0-9#]+';
+/** What the background is behind, or whom it is for: "behind the products", "for each listing". */
+const PLACE = `(?:behind|around|for|per|of)${GAP}(?:(?:the|all|of|my|our|these|those|each|every|single)${GAP})*(?:(?:${PRODUCT}${GAP})?(?:shots?|listings?|photos?|images?|pictures?)|${PRODUCT}|it|them)`;
+const COLOUR_OF_GROUND = [
+  // This one first: "change the white background to light grey" asks for the new one.
+  `(?<=\\b${GROUND}${GAP}(?:(?:${PLACE}|colour|to|into|in|as|is|be|should|a|an|the|bit|little|slightly|much|very|${SHADES})${GAP})*)${COLOUR}`,
+  `${COLOUR}(?=${GAP}(?:(?:colour|coloured|studio|for|as|a|the|${SHADES})${GAP})*${GROUND}\\b)`,
+  `(?<=\\b(?:on|onto|against|over)${GAP}(?:(?:a|an|the|very|${SHADES})${GAP})*)${COLOUR}(?=[^a-z0-9#]*(?:$|(?:please|instead|too|now|for|in|at|as|behind)\\b))`,
+].map(source => new RegExp(source));
+const ANY_COLOUR = new RegExp(COLOUR, 'g');
+/** Words that name no other thing beside a colour. */
+const OF_NOTHING_ELSE = new RegExp(`\\b(?:${PLACE}|behind|colour|${GROUND}|${SHADES})\\b`, 'g');
+
+/** The colour in a clause that is the background's; null when there is none, or when it is the colour of something else. */
+function groundColour(text: string): RegExpExecArray | null {
+  for (const re of COLOUR_OF_GROUND) { const match = re.exec(text); if (match) return match; }
+  return [...text.matchAll(ANY_COLOUR)].find(match => {
+    // "lighter" and "darker" alone say nothing of the background; with "colour" they do.
+    if (/^(?:lighter|darker)$/.test(match[0]) && !/\bcolour\b/.test(text)) return false;
+    const beside = `${text.slice(0, match.index)} ${text.slice(match.index + match[0].length)}`;
+    return beside.replace(OF_NOTHING_ELSE, ' ').split(/[^a-z0-9']+/).every(word => !word || FILLERS.has(word));
+  }) ?? null;
+}
+
 function normalise(words: string): string {
   return words.toLowerCase()
     .replace(/[‘’`]/g, "'").replace(/[“”"]/g, ' ')
@@ -84,7 +117,8 @@ function normalise(words: string): string {
 
 const UNDO = /^(?:please )?(?:undo(?: that| it| the last change| last change| the change)?|go back|revert(?: that| it)?|put it back(?: how it was)?|back)(?: please)?[.!]?$/;
 // Commas, full stops not inside a number, and joining words separate one request from the next.
-const SPLIT = /[,;!?&]|(?<!\d)\.|\.(?!\d)|\b(?:and|then|also|plus|but|with)\b/;
+// "Black and white" is one thing asked for, and no background.
+const SPLIT = /[,;!?&]|(?<!\d)\.|\.(?!\d)|\b(?:and(?!(?<=\bblack and) white\b)|then|also|plus|but|with)\b/;
 
 interface Draft {
   background: string;
@@ -177,35 +211,6 @@ function readClause(clause: string, draft: Draft, photoSize: Size | undefined): 
     draft.shadow = 'add'; draft.touched.add('shadow');
   }
 
-  // Background.
-  const hasBackgroundWord = /\b(?:background|backdrop|bg|colour)\b/.test(text);
-  const transparent = take(/\b(?:transparent|see through|no background|clear background|alpha|cut ?out)\b/);
-  if (transparent) draft.notes.push(COPY.transparent);
-  const hex = take(/#([0-9a-f]{6}|[0-9a-f]{3})\b/);
-  if (hex) {
-    const digits = hex[1]!.length === 3 ? [...hex[1]!].map(d => d + d).join('') : hex[1]!;
-    draft.background = `#${digits}`; draft.touched.add('background');
-  }
-  const relative = take(/\b(lighter|darker) grey\b/) ?? (hasBackgroundWord ? take(/\b(lighter|darker)\b/) : null);
-  if (relative) {
-    const grey = relative[0].endsWith('grey');
-    const lighter = relative[1] === 'lighter';
-    const index = (GREYS as readonly string[]).indexOf(draft.background);
-    if (grey) {
-      if (index >= LIGHTEST_GREY && index <= DARKEST_GREY) {
-        const next = lighter ? index - 1 : index + 1;
-        if (next < LIGHTEST_GREY) draft.notes.push(COPY.lightestGrey);
-        else if (next > DARKEST_GREY) draft.notes.push(COPY.darkestGrey);
-        else draft.background = GREYS[next]!;
-      } else draft.background = lighter ? GREYS[LIGHTEST_GREY] : GREYS[3];
-    } else if (index >= 0) draft.background = GREYS[Math.min(GREYS.length - 1, Math.max(0, index + (lighter ? -1 : 1)))]!;
-    else draft.background = mix(draft.background, lighter ? 255 : 0, 0.25);
-    draft.touched.add('background');
-  }
-  const named = take(COLOUR_RE);
-  if (named) { draft.background = COLOURS.find(([name]) => name === named[1])![1]; draft.touched.add('background'); }
-  if (draft.touched.has('background') || relative || hex || transparent) while (take(/\b(?:background|backdrop|bg|colour)\b/));
-
   // Room around the product: an explicit percent, or a step from the current margin.
   const pixels = take(new RegExp(`\\b${ROOM_NOUN} (?:to |of |at )?\\d+(?:\\.\\d+)? px\\b|\\b\\d+(?:\\.\\d+)? px ${ROOM_NOUN}\\b`));
   if (pixels) draft.notes.push(COPY.marginPixels);
@@ -226,10 +231,33 @@ function readClause(clause: string, draft: Draft, photoSize: Size | undefined): 
       setMarginPercent(draft, absolute ? value : current + direction * value);
     } else if (direction) setMarginPercent(draft, current + direction * steps * ROOM_STEP);
     take(/\b(\d+(?:\.\d+)?) percent\b/);
-    for (const re of [new RegExp(`\\b${ROOM_NOUN}\\b`), MORE, LESS, SMALL_AMOUNT, LARGE_AMOUNT, /\b(?:around|round|by|the product|products?)\b/, /\b\d+(?:\.\d+)?\b/]) {
+    for (const re of [new RegExp(`\\b${ROOM_NOUN}\\b`), MORE, LESS, SMALL_AMOUNT, LARGE_AMOUNT, /\b(?:around|round|by|the product|products?)\b/, /(?<![\w#.])\d+(?:\.\d+)?\b/]) {
       while (take(re));
     }
   }
+
+  // Background; behind the room step, for "white space" is room, and a colour alone in what is left is the background's.
+  const transparent = take(/\b(?:transparent|see through|no background|clear background|alpha|cut ?out)\b/);
+  if (transparent) draft.notes.push(COPY.transparent);
+  const ofGround = groundColour(text), colour = ofGround?.[0] ?? '';
+  if (ofGround) text = `${text.slice(0, ofGround.index)} ${text.slice(ofGround.index + colour.length)}`;
+  if (colour.startsWith('#')) draft.background = colour.length === 4 ? `#${[...colour.slice(1)].map(d => d + d).join('')}` : colour;
+  else if (/^(?:lighter|darker)/.test(colour)) {
+    const grey = colour.endsWith('grey');
+    const lighter = colour.startsWith('lighter');
+    const index = (GREYS as readonly string[]).indexOf(draft.background);
+    if (grey) {
+      if (index >= LIGHTEST_GREY && index <= DARKEST_GREY) {
+        const next = lighter ? index - 1 : index + 1;
+        if (next < LIGHTEST_GREY) draft.notes.push(COPY.lightestGrey);
+        else if (next > DARKEST_GREY) draft.notes.push(COPY.darkestGrey);
+        else draft.background = GREYS[next]!;
+      } else draft.background = lighter ? GREYS[LIGHTEST_GREY] : GREYS[3];
+    } else if (index >= 0) draft.background = GREYS[Math.min(GREYS.length - 1, Math.max(0, index + (lighter ? -1 : 1)))]!;
+    else draft.background = mix(draft.background, lighter ? 255 : 0, 0.25);
+  } else if (ofGround) draft.background = COLOURS.find(([name]) => name === colour)![1];
+  if (ofGround) draft.touched.add('background');
+  if (draft.touched.has('background') || transparent) while (take(/\b(?:background|backdrop|bg|colour)\b/));
   return text;
 }
 
