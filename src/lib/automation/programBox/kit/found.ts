@@ -8,7 +8,8 @@ import { clearCover } from './clearMask';
 import { keepHues, keepOwn } from './keepOwn';
 import { withFoot } from './footShade';
 import { boxAt, coverInBox, edgeShare } from './inBox';
-import { STEPS } from './lineFront';
+import { HANDED, TAKES } from './lineFront';
+import { sameAs, SECOND } from './lineNames';
 import { alongEdge } from './rimPath';
 import { Mask, maskOf } from './maskOf';
 import { outlinesOf } from './maskLines';
@@ -155,10 +156,13 @@ type Beside = (photo: Picture, goes: Mask) => Promise<Mask[]>;
 type End = (found: Found, step: readonly unknown[], says: string, work: () => Promise<Picture>) => PromiseLike<Picture>;
 /** One thing. Its steps wait for each other, so a chain needs one `await` or a `return`. */
 export class Found {
-  constructor(private readonly kit: FoundKit, private readonly all: (n: number) => Found, private readonly end: End, private readonly load: () => Promise<{ readonly photo: Picture; readonly mask: Mask }>, private readonly beside: Beside = () => Promise.resolve([]), /** What it was found by, and what was done to its outline since. */ readonly made: readonly unknown[] | null = null, /** A box that was typed for it. */ private readonly place: readonly number[] | null = null) {
+  constructor(private readonly kit: FoundKit, private readonly all: (n: number) => Found, private readonly end: End, private readonly load: () => Promise<{ readonly photo: Picture; readonly mask: Mask }>, private readonly beside: Beside = () => Promise.resolve([]), /** What it was found by, and what was done to its outline since. */ readonly made: readonly unknown[] | null = null, /** A box that was typed for it; `place` is a step. */ private readonly typed: readonly number[] | null = null) {
     // What it does not do itself a line does that begins with it.
-    const { lineFrom } = kit;
-    if (lineFrom) for (const step of STEPS) if (!(step in this)) Object.defineProperty(this, step, { value: (...given: unknown[]) => (lineFrom(this) as Record<string, (...all: unknown[]) => unknown>)[step]!(...given) });
+    const { lineFrom } = kit, own = this as unknown as Record<string, (...all: unknown[]) => unknown>;
+    if (lineFrom) for (const { isGiven, mine, step } of HANDS_ON) if (!(step in this)) {
+      const line = (): Record<string, unknown> => lineFrom(this) as Record<string, unknown>;
+      Object.defineProperty(this, step, isGiven ? { get: () => line()[step] } : { value: (...given: unknown[]) => (mine ? own[mine]!(...given) : (line()[step] as (...all: unknown[]) => unknown)(...given)) });
+    }
   }
   private got: Promise<{ readonly photo: Picture; readonly mask: Mask }> | null = null;
   private read(): Promise<{ readonly photo: Picture; readonly mask: Mask }> { this.got ??= this.load(); return this.got; }
@@ -171,7 +175,7 @@ export class Found {
 
   /** As a part that stays: a box is enough where no edge tells it apart, for its border is settled by the colors on both sides (keepOwn.ts). */
   private async asStaying(photo: Picture): Promise<Mask> {
-    const { place } = this;
+    const { typed: place } = this;
     if (place?.length !== 4) return (await this.read()).mask;
     const found = await this.read().then(({ mask }) => mask, () => null);
     return found && edgeShare(photo, found.data, found.box) >= SURE_STAYS && found.size > ROUND * (place[2]! - place[0]!) * (place[3]! - place[1]!) * 0.7 ? found : roundIn(photo, place);
@@ -223,6 +227,8 @@ function seamsOf(photo: Picture, parts: Mask, whole: Mask): Mask {
   for (let p = 0; p < near.length; p += 1) if (near[p]! <= far) cover[at(p)] = Math.max(cover[at(p)]!, whole.data[at(p)]!);
   return new Mask(photo, cover);
 }
+/** Every step of a line and all that one hands back. `mine`: under a second word, the step of that pair which a find does itself. */
+const HANDS_ON = [...Object.keys(TAKES), ...HANDED, ...Object.keys(SECOND)].map((step) => { const pair = sameAs(step); return { step, mine: pair.find((name) => typeof Object.getOwnPropertyDescriptor(Found.prototype, name)?.value === 'function'), isGiven: [step, ...pair].some((name) => (HANDED as readonly string[]).includes(name)) }; });
 type Rgb = readonly [number, number, number];
 const rgbOf = (one: unknown): Rgb | null => { const hex = /^#?([0-9a-f]{6})$/iu.exec(String(one).trim())?.[1]; return hex ? [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)) as unknown as Rgb : null; };
 /** Two boxes that share this much of what they cover together are around one thing; its color as a person reads it off is this near to its middle one. */

@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import * as clearing from '@/lib/automation/programBox/kit/clearMask';
+import { made } from '@/lib/automation/programBox/kit/lines.harness';
 import * as recoloring from '@/lib/automation/programBox/kit/recolor';
 
 import { after, apart, at, deskWith, H, W } from './linesHere.harness';
@@ -87,6 +88,26 @@ it('what a program kept before its mistake is there, and goes on', async () => {
   expect((await desk.run("await keep('a', found[1].color('#2f8b46')); await photo.find('nothing');")).isError).toBe(true);
   await desk.run("return kept('a').light(-0.3);");
   expect(isGreen(at(desk, 100, 120))).toBe(true);
+});
+it('a second word is written down as its first one: what stands under the one is known again by the other', async () => {
+  const [desk, line] = [await after('return found[1].away().light(-0.1);'), await after('return photo.find(1).away().light(-0.1);')], calls = cleared.mock.calls.length;
+  await desk.run('return found[1].erase().light(-0.2);'); await line.run('return photo.find(1).remove().light(-0.2);');
+  expect(cleared).toHaveBeenCalledTimes(calls);
+  // Gone, and the ground in its place darker by the new step alone.
+  expect([at(desk, 100, 120), at(line, 100, 120), at(desk, 20, 20)]).toEqual([[183, 183, 179], [183, 183, 179], [200, 200, 196]]);
+});
+const YELLOW = '.change(() => [255, 255, 0, 255])';
+it.each([
+  `photo.find([100, 120], {apart: 20})${YELLOW}`, `find([100, 120])${YELLOW}`, `find([100, 120], {apart: 20})${YELLOW}`, 'found[1].soften(10).light(-0.8)', `found[1].smooth(2).fillHoles().biggest().withoutThin(4)${YELLOW}`,
+  'photo.flip().find(1).light(-0.8)', "photo.add(fill(20, 20, '#28a046'), {keep: found[1]})", "found[1].place(fill(20, 20, '#28a046'), {at: 'top left', opacity: 0.5})", `photo.only((await found[1].facts).box)${YELLOW}`, 'open(await found[2].alone).light(-0.5)',
+])('%s means the same on the road and at the desk', async (line) => {
+  const [road] = await made(line), { data } = (await after(`return ${line};`)).pictures.get('result')!.pixels, { bytes } = road as { readonly bytes: Uint8Array };
+  expect([bytes.length, bytes.reduce((many, value, n) => many + Number(value !== data[n]), 0)]).toEqual([data.length, 0]);
+});
+it('`say`, `ask` and `refuse` do here what `answer` does here', async () => {
+  const printed = async (program: string): Promise<string | undefined> => (await (await deskWith()).run(program)).words.split('It printed:')[1];
+  for (const word of ['say', 'ask', 'refuse']) expect([word, await printed(`${word}('The lid is missing.');`)]).toEqual([word, await printed("answer({say: 'The lid is missing.'});")]);
+  expect(await printed("say('The lid is missing.');")).toContain('does nothing here');
 });
 it('holds only so much: the oldest state goes, and its steps are worked out again', () => {
   const left = new LinesLeft(100), state = (key: string, many: number): ProgramBoxResult => ({ kind: 'file', name: `~kept/~line ${key}~1.json`, bytes: new Uint8Array(many) });

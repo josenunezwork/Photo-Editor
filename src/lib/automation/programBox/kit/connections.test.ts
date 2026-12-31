@@ -16,13 +16,13 @@ const PICTURES: readonly { readonly is: string; readonly gives: string; readonly
   { is: 'a layer', isOther: true, gives: `(await openFile('a.psd')).one('Photo').setPicture(fill(120, 80, '#28a046')).picture()` },
   { is: 'a layered file that is drawn', gives: "(() => { const doc = newFile({width: 320, height: 240}); doc.add(fill(320, 240, '#28a046')); return doc.draw(); })()" },
   { is: 'a layered file that a line saved', isOther: true, gives: "await layers('a.psd').set({Paper: 'green.png', Photo: null, Bag: null}).save('green.psd', 'own.png')", isLater: true }, { is: 'such a line itself', isOther: true, gives: "layers('a.psd').set({Paper: 'green.png', Photo: null, Bag: null}).save('green.psd', 'own.png')", isLater: true },
-  { is: 'a thing that was cut out', gives: "traced(await readPicture('green.png'), 'the thing', [[0, 0], [320, 0], [320, 240], [0, 240]])" },
+  { is: 'a thing that was cut out', gives: "traced(await readPicture('green.png'), 'the thing', [[0, 0], [320, 0], [320, 240], [0, 240]])" }, { is: 'what a line is for, alone', gives: "await open('green.png').alone" },
   ...['Uint8ClampedArray.from(all)', 'Uint8Array.from(all)', 'all', 'Float32Array.from(all, (one) => one / 255)'].map((data) => ({ is: `pixels of one’s own, ${data}`, gives: `{width: 320, height: 240, data: ${data}}`, before: `const all = ${PIXELS}` })),
 ];
 /** `own` is the giver; `spot` is green then. */
 const INTO: readonly { readonly into: string; readonly program: string; readonly spot: readonly [number, number]; readonly file?: string; /** It is worked out at once, so what is not there yet is refused with the way on. */ readonly isAtOnce?: true; /** A line there would count for the whole photo as well. */ readonly isAlone?: true }[] = [
   { into: 'open', program: "open(own).save('out.png')", spot: [30, 30] }, { into: 'the ground', program: "found[1].ground(own, {shadow: false}).save('out.png')", spot: [300, 20] },
-  { into: 'a print', program: "photo.print(own, [[60, 60], [140, 60], [140, 180], [60, 180]], {on: 'flat', size: 'large', at: [0.5, 0.5]}).save('out.png')", spot: [100, 120] },
+  { into: 'a print', program: "photo.print(own, [[60, 60], [140, 60], [140, 180], [60, 180]], {on: 'flat', size: 'large', at: [0.5, 0.5]}).save('out.png')", spot: [100, 120] }, { into: 'a picture laid on top', program: "photo.add(own, {at: 'middle', fills: 1}).save('out.png')", spot: [160, 120] },
   { into: 'a step of one’s own', program: "photo.own(() => own).save('out.png')", spot: [20, 20], isAlone: true }, { into: 'a place', program: "photo.only([0, 0, 40, 40]).own(() => own).save('out.png')", spot: [20, 20], isAlone: true },
   { into: 'a layer', program: "layers('a.psd').set({Photo: own}).save('out.psd', 'out.png')", spot: [70, 50] }, { into: 'a layer, by a function', program: "layers('a.psd').set({Photo: () => own}).save('out.psd', 'out.png')", spot: [70, 50] },
   { into: 'savePicture', program: "savePicture(own, 'out.png')", spot: [20, 20], isAtOnce: true }, { into: 'resize', program: "savePicture(await resize(own, {width: 160}), 'out.png')", spot: [20, 20], isAtOnce: true },
@@ -45,6 +45,7 @@ const COVER = 'Array.from({length: 320 * 240}, (_, p) => (p % 320 >= 60 && p % 3
   { is: 'a box', gives: '[60, 60, 140, 180]', isBare: true }, { is: 'a circle', gives: '{cx: 100, cy: 120, r: 74}', isBare: true }, { is: 'an outline', gives: '[[60, 60], [140, 60], [140, 180], [60, 180]]' }, { is: 'a list', gives: '[[[60, 60], [140, 60], [140, 120], [60, 120]], [[60, 120], [140, 120], [140, 180], [60, 180]]]' },
   { is: 'a number', gives: '1' }, { is: 'a find', gives: 'found[1]' }, { is: 'a line', gives: "photo.find('the blue thing', [[60, 60], [140, 60], [140, 180], [60, 180]])" }, { is: 'a place of a line', gives: 'photo.only([60, 60, 140, 180])' },
   { is: 'a box that `seen` read', gives: 'seen(photo, [60, 60, 140, 180])', isBare: true }, { is: 'points that `seen` read, each by itself', gives: '[[60, 60], [140, 60], [140, 180], [60, 180]].map((one) => seen(photo, one))' }, { is: 'an outline that `seen` read of a picture', gives: "seen(await readPicture('a.jpg'), [[60, 60], [140, 60], [140, 180], [60, 180]])" },
+  { is: 'the box that was measured', gives: '(await found[1].facts).box', isBare: true }, { is: 'what hangs together with a spot', gives: 'photo.find([100, 120], {apart: 20})' }, { is: 'a find that was mended', gives: 'found[1].smooth(2).fillHoles().biggest()' },
   { is: 'a mask', gives: 'await found[1].mask' }, { is: 'a mask of the kit', gives: 'maskOf(await readPicture("a.jpg"), [60, 60, 140, 180])' }, { is: 'a thing that was cut out', gives: "traced(await readPicture('a.jpg'), 'the thing', [[60, 60], [140, 60], [140, 180], [60, 180]])" },
   ...['Uint8Array.from(all, (one) => one * 255)', 'Uint8Array.from(all)', 'all', 'Float32Array.from(all)', 'all.map((one) => one * 255)', 'all.map((one) => one > 0)'].map((data) => ({ is: `a mask of one’s own, ${data}`, gives: `(() => { const all = ${COVER}; return {width: 320, height: 240, data: ${data}}; })()` })),
 ];
@@ -57,6 +58,8 @@ const AT: readonly { readonly into: string; readonly program: string; readonly g
   { into: 'what stays in `color`', program: "found[1].join(found[2]).color('#28a046', {keep: place, all: true})", gets: [false, true], notBare: true }, { into: 'what stays in `away`', program: `photo.away(2, {keep: place}); photo.only(place)${PAINT}`, gets: [true, false] },
   { into: 'what stays in `blur`', program: `photo.blur(0.4, {keep: place}); photo.only(place)${PAINT}`, gets: [true, false] }, { into: 'what stays in `fit`', program: `photo.only(place)${PAINT}.fit([320, 240], {keep: place})`, gets: [true, false], spots: [[146, 120], [300, 120]] },
   { into: 'what stays in `write`', program: `photo.write('Sale', {keep: place, at: 'top'}); photo.only(place)${PAINT}`, gets: [true, false] },
+  // Laid on what stays, the line says so: only then the place is painted.
+  { into: 'what stays in `add`', program: `const it = await photo.add(fill(8, 8, '#1e3c96'), {at: [0.3125, 0.5], keep: place}); if (it.wrong.length) photo.only(place)${PAINT}`, gets: [true, false] },
 ];
 it.each(AT.flatMap((into) => PLACES.map((giver) => ({ ...into, ...giver }))).filter(({ isBare, notBare }) => !(isBare && notBare)))('$is goes into $into', async ({ gets, gives, into, program, spots = [[100, 120], [220, 120]] }) => {
   // A bare place without words, and words with something that is no outline: that one the model cuts out in the box around it.
