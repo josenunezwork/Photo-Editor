@@ -29,5 +29,5 @@ it('names a thing that the photo cuts off at the bottom, where it is set anew wi
 it('counts a photo that came back as it was as not done, but where its recipe only makes the file lighter or gives it another format', () => {
   const same = drawn(beam(0), [240, 240, 242]), never = (program: string): string | null => heldByCode('beam.jpg', same, same, null, program).never;
   expect([never("photo.fit([200, 160], {weight: 150}).save({format: 'jpg'})"), never("photo.save({format: 'webp'})")]).toEqual([null, null]);
-  expect([never('photo.light(0.2)'), never("photo.light(0.2).fit([200, 160], {weight: 150})"), never('photo.fit([200, 160])')]).toEqual([expect.any(String), expect.any(String), expect.any(String)]);
+  expect([never('photo.light(0.2)'), never('photo.light(0.2).fit([200, 160], {weight: 150})'), never('photo.fit([200, 160])')]).toEqual([expect.any(String), expect.any(String), expect.any(String)]);
 });
