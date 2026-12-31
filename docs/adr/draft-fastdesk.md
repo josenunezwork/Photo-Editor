@@ -41,4 +41,7 @@ Also seen: a first wish in a fresh app kept what the small finder had found. joi
 
 **The candle's edge** (`recolor.ts`, `coverBy`): single pale dots or a blurred foot of the wick, seen enlarged only.
 
-**What makes the sofa slow**: the throw is cut out with words (`cutOut(…, {rough: true})`), 15 to 17 seconds, then its outline is typed. The finder does not number the throw. That is the next gain in time, not another check.
+**What makes the sofa slow** (`kit/keepOwn.ts`, `keepHues`). Its first line, `find(box, '#85877a').color('#A6492F', {keep: ['#c1b5a7', …]})`, takes 2 seconds and is nearly right; run again without a model it shows what is left: a few red spots at the folds of the throw, and, where the near-white of the wall was named to stay as well, pale green on the arm in the sun. For these the model cuts sofa, throw and table out with words (12 to 17 seconds) and types outlines. So the next gain is there: a named color that is none of what lies on the thing, the wall's, must keep nothing on it, and a spot of the thing's new color inside what stays goes with what is round it. The finder gives the throw no number; with one, this would fall away too.
+
+## What is not proven in the app
+Mends 4 and 5 came after the last sitting. They are proven by tests and on the saved runs (the place that was claimed three times lies 95 % within the found sofa), not by a run. Two more sofas were tried with them, outside the fifteen: the first was the first wish of a fresh app without the mend of 114bcb5263, worked with the small finder's list and was stopped at step 14; the second ran into the money limit at step 5, and the app said that it had broken off.
