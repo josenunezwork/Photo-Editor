@@ -31,7 +31,7 @@ const KIND_ALSO: Readonly<Record<string, HarmonyKind>> = { complementary: 'compl
 
 const isList = (value: unknown): value is ArrayLike<unknown> => Array.isArray(value) || (ArrayBuffer.isView(value) && !(value instanceof DataView));
 const isOneColor = (value: unknown): boolean => typeof value === 'string' || (isList(value) && (value.length === 3 || value.length === 4) && Array.from(value).every((one) => typeof one === 'number'));
-const rounded = (value: number, places: number): number => { const by = 10 ** places; return Math.round(value * by) / by; };
+const roundedTo = (value: number, places: number): number => { const by = 10 ** places; return Math.round(value * by) / by; };
 const turned = (hue: number): number => ((hue % 360) + 360) % 360;
 const orList = (all: readonly string[]): string => `${all.slice(0, -1).map((one) => `'${one}'`).join(', ')} or '${all.at(-1) ?? ''}'`;
 
@@ -116,7 +116,7 @@ const readShare = (by: unknown, called: string, way: string): number => inRange(
 /** A color as [hue, saturation, lightness]: the hue from 0 to 360, the two others from 0 to 1. */
 function toHsl(color: ColorIn | number, green?: number, blue?: number): [number, number, number] {
   const [h, s, l] = hslOfBytes(readColorBytes(typeof color === 'number' ? [color, green, blue] : color, 'toHsl'));
-  return [rounded(h, 2) % 360, rounded(s, 4), rounded(l, 4)];
+  return [roundedTo(h, 2) % 360, roundedTo(s, 4), roundedTo(l, 4)];
 }
 
 /** The color of [hue, saturation, lightness], the hue in degrees (past 360 it goes round) and the two others from 0 to 1. */
@@ -137,8 +137,8 @@ function fromLab(light: ThreeIn<'l' | 'a' | 'b'>, a?: number, b?: number): strin
 
 /** A color as [lightness, chroma, hue] in OKLCH, where even steps look even: lightness from 0 to 1, chroma from 0 (gray) to about 0.3, hue from 0 to 360. */
 function toOklch(color: ColorIn | number, green?: number, blue?: number): [number, number, number] {
-  const [l, a, b] = oklabOf(readColorBytes(typeof color === 'number' ? [color, green, blue] : color, 'toOklch')), { c, h } = oklabToOklch({ l, a, b }), chroma = rounded(c, 5);
-  return [rounded(l, 5), chroma, chroma ? rounded(h, 3) % 360 : 0];
+  const [l, a, b] = oklabOf(readColorBytes(typeof color === 'number' ? [color, green, blue] : color, 'toOklch')), { c, h } = oklabToOklch({ l, a, b }), chroma = roundedTo(c, 5);
+  return [roundedTo(l, 5), chroma, chroma ? roundedTo(h, 3) % 360 : 0];
 }
 
 /** The color of [lightness, chroma, hue] in OKLCH; one that no screen shows comes back with as much chroma as a screen has for it. */
@@ -165,7 +165,7 @@ function darken(color: ColorIn, by: number | { readonly by: number }): string {
 /** The color a share of the way to the strongest one of its lightness and hue that a screen shows; a gray has no hue and stays gray. */
 function saturate(color: ColorIn, by: number | { readonly by: number }): string {
   const bytes = readColorBytes(color, 'saturate'), [l, a, b] = oklabOf(bytes), { c, h } = oklabToOklch({ l, a, b }), share = readShare(by, 'saturate', 'the strongest color');
-  if (!rounded(c, 5)) return hexOf(bytes);
+  if (!roundedTo(c, 5)) return hexOf(bytes);
   const { a: toRed, b: toYellow } = oklchToOklab({ l, c: c + (Math.max(c, mostChroma(l, h)) - c) * share, h });
   return hexOfOklab(l, toRed, toYellow);
 }
@@ -188,11 +188,17 @@ function mixColors(colors: ColorIn | readonly ColorIn[], shares?: readonly numbe
   return colorText(now);
 }
 
-/** So many colors from one to the other, both ends among them, in steps that look even: ramp('#000000', '#ffffff', 5). */
-function ramp(from: ColorIn, to: ColorIn, steps: number | { readonly steps: number }): string[] {
-  const first = readColorBytes(from, 'ramp'), last = readColorBytes(to, 'ramp'), count = readWhole(readPlain(steps, 'steps', 'ramp'), 2, 256, 'ramp: steps', 'It counts both ends: ramp(from, to, 5) gives five colors.');
-  const [l, a, b] = oklabOf(first), [toL, toA, toB] = oklabOf(last);
-  return Array.from({ length: count }, (_, at) => { const t = at / (count - 1); return at === 0 ? hexOf(first) : at === count - 1 ? hexOf(last) : hexOfOklab(l + (toL - l) * t, a + (toA - a) * t, b + (toB - b) * t); });
+/** So many colors from one to the other, both ends among them, in steps that look even: ramp('#000000', '#ffffff', 5); a list of colors in place of the two, ramp(colors, 5), leads through all of them. */
+function ramp(from: ColorIn | readonly ColorIn[], to: ColorIn | number | { readonly steps: number }, steps?: number | { readonly steps: number }): string[] {
+  const isMany = isList(from) && !isOneColor(from), stops = isMany ? readColors(from, 'ramp') : [readColorBytes(from, 'ramp'), readColorBytes(to, 'ramp')];
+  if (stops.length < 2) throw new Error("ramp steps between two colors or more, not from one alone: ramp('#000000', '#ffffff', 5).");
+  const count = readWhole(readPlain(isMany ? to : steps, 'steps', 'ramp'), 2, 256, 'ramp: steps', 'It counts both ends: ramp(from, to, 5) gives five colors.'), all = stops.map(oklabOf), reach = [0];
+  for (let at = 1; at < all.length; at += 1) reach.push(reach[at - 1]! + Math.hypot(all[at]![0] - all[at - 1]![0], all[at]![1] - all[at - 1]![1], all[at]![2] - all[at - 1]![2]));
+  return Array.from({ length: count }, (_, n) => {
+    if (n === 0 || n === count - 1) return hexOf(stops[n ? stops.length - 1 : 0]!);
+    const far = reach[reach.length - 1]! * n / (count - 1), at = Math.max(1, reach.findIndex((one) => one >= far)), one = all[at - 1]!, other = all[at]!, t = (far - reach[at - 1]!) / (reach[at]! - reach[at - 1]! || 1);
+    return hexOfOklab(one[0] + (other[0] - one[0]) * t, one[1] + (other[1] - one[1]) * t, one[2] + (other[2] - one[2]) * t);
+  });
 }
 
 /** The colors that go with one on the color wheel, itself not among them: 'complement' (the one across), 'analogous' (the two beside it), 'triad' (two), 'split' (the two beside the one across) or 'tetrad' (three). */
@@ -222,7 +228,7 @@ function nearest(color: ColorIn, colors: readonly ColorIn[]): { readonly color: 
   const [r, g, b] = readColorBytes(color, 'nearest'), own = srgb8ToLab(r, g, b), all = readColors(colors, 'nearest');
   let at = 0, least = Infinity;
   all.forEach(([red, green, blue], n) => { const far = deltaE2000Lab(own, srgb8ToLab(red, green, blue)); if (far < least) { least = far; at = n; } });
-  return { color: hexOf(all[at]!), at, distance: rounded(least, 2) };
+  return { color: hexOf(all[at]!), at, distance: roundedTo(least, 2) };
 }
 
 /** The everyday name of a color, like 'dark green'. */

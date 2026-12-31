@@ -164,7 +164,7 @@ function layOver(into: Picture, from: Picture, left: number, top: number, streng
     into.data[to + 3] = sum * 255;
   }
 }
-function fade(picture: Picture, alpha: number): Picture {
+function fadeTo(picture: Picture, alpha: number): Picture {
   if (alpha < 255) for (let at = 3; at < picture.data.length; at += 4) picture.data[at] = picture.data[at]! * alpha / 255;
   return picture;
 }
@@ -258,10 +258,10 @@ export function wordsKit(given: Drawer | DrawerSet) {
     const gap = inRange(lineGap, -size / 2, size * 4, `${called}: lineGap`, 'It is pixels more, or fewer, between two lines; 0 leaves them as the drawer sets them.');
     const said = readWords(words, how.font, called), align = readAlign(asked, said, called, 'left'), desk = deskOf(how, called);
     const lines = width === undefined ? said.split('\n') : breakLines(desk, said.split('\n'), inRange(width, 1, 30_000, `${called}: width`, 'It is in pixels: lines break there.'), align, called);
-    if (width !== undefined || align !== 'left' || gap) return { picture: fade(stackLines(desk, lines, align, size * PITCH + gap, called), alpha), lines: lines.length };
+    if (width !== undefined || align !== 'left' || gap) return { picture: fadeTo(stackLines(desk, lines, align, size * PITCH + gap, called), alpha), lines: lines.length };
     const whole = desk.draw(said), ink = inkBox(whole);
     if (!ink) throw new Error(`${called}: these words leave nothing to see.`);
-    return { picture: fade({ ...cut(whole, ink), left: 0, top: 0 }, alpha), lines: lines.length };
+    return { picture: fadeTo({ ...cut(whole, ink), left: 0, top: 0 }, alpha), lines: lines.length };
   }
 
   /** Words as a picture with nothing around them: `height` is the height of the letters in pixels (48), `width` breaks lines there, `lineGap` puts pixels between them, and `align` sets the lines 'left', 'center' or 'right'. */
@@ -299,7 +299,7 @@ export function wordsKit(given: Drawer | DrawerSet) {
     if (!best) throw new Error(`fitText: these words do not fit into ${width.toString()} by ${height.toString()} pixels with letters of ${least.toString()} pixels or higher. Give them more room, fewer words, or a lower least.`);
     const toX = align === 'left' ? 0 : align === 'right' ? width - best.width : Math.round((width - best.width) / 2), toY = Math.round((height - best.height) / 2);
     for (let y = 0; y < best.height; y += 1) out.data.set(best.data.subarray(y * best.width * 4, (y + 1) * best.width * 4), ((toY + y) * width + toX) * 4);
-    return fade(out, look.alpha);
+    return fadeTo(out, look.alpha);
   }
 
   /** One line of words round a circle, for a badge or a round label: the middle of the letters runs `radius` pixels from the middle of the square picture, over its top, or along its bottom with upward: false; without a radius the words span a third of the circle. */
@@ -332,7 +332,7 @@ export function wordsKit(given: Drawer | DrawerSet) {
         if (alpha > out.data[to + 3]!) { out.data[to] = r; out.data[to + 1] = g; out.data[to + 2] = b; out.data[to + 3] = alpha; }
       }
     });
-    return fade(out, look.alpha);
+    return fadeTo(out, look.alpha);
   }
 
   /** A filled badge with the words in it, sized to them: `shape` 'round' or 'pill', `color` its fill (black), `ink` its letters (else black or white, whichever reads on the fill), `height` the height of the letters, which are bold unless bold: false. */

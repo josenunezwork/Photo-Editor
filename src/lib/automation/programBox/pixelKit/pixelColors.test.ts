@@ -128,6 +128,9 @@ describe('several colors as one, and one as several', () => {
   it('steps from one color to another evenly for the eye, with both ends', () => {
     expect(ramp('#000000', '#ffffff', 3)).toEqual(['#000000', '#636363', '#ffffff']);
     expect(ramp('#fff', [0, 0, 0], { steps: 2 })).toEqual(['#ffffff', '#000000']);
+    expect(ramp(['#000000', '#ffffff'], 3)).toEqual(['#000000', '#636363', '#ffffff']);
+    expect(ramp(['#000000', '#636363', '#ffffff'], 5)).toEqual(['#000000', '#222222', '#636363', '#aeaeae', '#ffffff']);
+    expect(ramp(['#ff0000', '#ff0000', '#0000ff'], 2)).toEqual(['#ff0000', '#0000ff']);
     const all = ramp('#2f6b46', '#ffd400', 9), far = all.slice(1).map((one, at) => apart(one, all[at]!));
     expect([all[0], all[8], all.length]).toEqual(['#2f6b46', '#ffd400', 9]);
     expect(Math.max(...far) / Math.min(...far)).toBeLessThan(1.1);
@@ -135,6 +138,8 @@ describe('several colors as one, and one as several', () => {
   it('refuses a number of steps that is none', () => {
     expect(() => ramp('#000', '#fff', 1)).toThrow(/ramp: steps goes from 2 to 256, not 1\. It counts both ends/u);
     expect(() => ramp('#000', '#fff', 2.5)).toThrow(/ramp: steps is a whole number from 2 to 256, not 2\.5/u);
+    expect(() => ramp(['#000'], 3)).toThrow(/ramp steps between two colors or more, not from one alone/u);
+    expect(() => ramp(['#000', '#fff'], undefined as never)).toThrow(/ramp: steps goes from 2 to 256, not undefined/u);
   });
   it('turns the color wheel for the colors that go with one', () => {
     expect(harmonies('#ff0000', 'complement')).toEqual(['#00ffff']);
