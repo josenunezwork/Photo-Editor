@@ -8,7 +8,7 @@ import { FOR_ALL_PAGE, forAllTool, type ForAll, type OneMade } from '@/lib/autom
 import { faultsIn } from '@/lib/automation/askDesk/handOver';
 import { takeDesk, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
 import { hashOf, newMemory, runInPasses, type Memory } from '@/lib/automation/askRoad/passes';
-import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type Front, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { seenEdge } from '@/lib/automation/programBox/seenUnit';
 import { isRecord } from '@/lib/guards';
@@ -54,8 +54,10 @@ export interface OnceHands extends Pick<SetPorts, 'record'> {
   readonly work: DeskWork;
   /** The guide for lines (program/chainPage.ts). With it a set is worked out group by group (byGroups.ts); one that was begun the way of before goes on that way. */
   readonly lines?: string;
-  /** Runs a program over these files alone; `desk` where it runs at the desk. */
-  readonly run: (program: string, names: readonly string[], tools: ProgramBoxTools, desk: Parameters<DeskTask['run']>[2] | null) => Promise<ProgramBoxOutcome>;
+  /** The front that `lines` is written for; without a word it is 3. */
+  readonly front?: Front;
+  /** Runs a program over these files alone; `desk` where it runs at the desk; `front`: the one of the guide it was written from. */
+  readonly run: (program: string, names: readonly string[], tools: ProgramBoxTools, desk: Parameters<DeskTask['run']>[2] | null, front?: Front) => Promise<ProgramBoxOutcome>;
   /** Photos worked on at once, and desks. */
   readonly atOnce: { readonly photos: number; readonly desks: number };
   readonly onTurn?: (line: string) => void;
@@ -103,11 +105,11 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
   const orGone = async <T>(work: () => Promise<T>): Promise<T | null> => { try { return await work(); } catch (error) { if (!(error instanceof PhotoGone)) throw error; left.set(error.photo, whyNot('unread')); stands.delete(error.photo); return null; } };
 
   /** One program, alone with one photo. */
-  const runAlone = async (program: string, name: string, memory: Memory, short: Partial<Pick<Parameters<typeof runInPasses>[1], 'endsAtCut' | 'ports'>> = {}): Promise<{ readonly made: OneMade; readonly faults: readonly string[]; readonly isMac?: true }> => {
+  const runAlone = async (program: string, name: string, memory: Memory, short: Partial<Pick<Parameters<typeof runInPasses>[1], 'endsAtCut' | 'ports'>> = {}, front?: Front): Promise<{ readonly made: OneMade; readonly faults: readonly string[]; readonly isMac?: true }> => {
     goesOn();
     const own = await hands.load(name), photo = (one: string): Promise<Pixels | null> => Promise.resolve(one === name ? own : null);
     try {
-      const outcome = await runInPasses(program, { ...work, ...short, wish: words, photo, memory, signal, run: (text, tools) => hands.run(text, [name], tools, null) }), { answer, printed, results } = outcome;
+      const outcome = await runInPasses(program, { ...work, ...short, wish: words, photo, memory, signal, run: (text, tools) => hands.run(text, [name], tools, null, front) }), { answer, printed, results } = outcome;
       goesOn();
       const pictures = results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), [one] = pictures;
       if (answer?.did === 'refuse' || answer?.did === 'ask') return { made: { picture: null, why: answer.say || 'It refused this photo.', isProgram: true }, faults: [] };
@@ -144,7 +146,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     const handed = given && `${from?.words ?? ''}${begun ? 'This was begun before and broken off, and this program did both of your photos already.' : ''} Call \`forAll\` with \`mends: []\` first: that runs it as it is. Look, and only mend it.\n\`\`\`js\n${given.program}\n\`\`\`\nIts note: ${given.note}`;
     let one: ForAll | null = null;
     try {
-      const end = await takeDesk({ ...work, wish: words, files: two, lists: listed, photo, memory: newMemory(), signal, limits, page: `${work.page}${FOR_ALL_PAGE}`, run: (program, tools, desk) => hands.run(program, two, tools, desk), onTurn: hands.onTurn, beside, ...(handed ? { handed } : {}) });
+      const end = await takeDesk({ ...work, wish: words, files: two, lists: listed, photo, memory: newMemory(), signal, limits, page: `${work.page}${FOR_ALL_PAGE}`, run: (program, tools, desk, front?: Front) => hands.run(program, two, tools, desk, front), onTurn: hands.onTurn, beside, ...(handed ? { handed } : {}) });
       one = last();
       if (!one) throw new SetError('no-program', end.outcome.answer?.say || 'It did not come to a program that does these photos. Nothing has changed. Say it in other words, then try again.');
     } catch (error) {
@@ -157,15 +159,15 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
   };
   const inHand = places(atOnce.photos);
   /** Each photo's program over it by itself. `none` hears what it could not do. */
-  const make = async (setOf: (name: string) => ForAll, names: readonly string[], none: (name: string, why: string) => void, onDone: (name: string) => void, short: Parameters<typeof runAlone>[3] = {}): Promise<void> => {
+  const make = async (setOf: (name: string) => ForAll, names: readonly string[], none: (name: string, why: string) => void, onDone: (name: string) => void, short: Parameters<typeof runAlone>[3] = {}, front?: Front): Promise<void> => {
     let busy = 0;
     await Promise.all(names.map((name) => inHand(async () => {
       goesOn();
       const set = setOf(name), key = await madeBy(prints.get(name)!, set.program), before = await record.get(key);
       if (before?.made) stands.set(name, { one: before, doubt: before.say, set });
       else await orGone(async () => {
-        let run = await runAlone(set.program, name, newMemory(), short);
-        if (run.isMac) run = await runAlone(set.program, name, newMemory(), short);
+        let run = await runAlone(set.program, name, newMemory(), short, front);
+        if (run.isMac) run = await runAlone(set.program, name, newMemory(), short, front);
         const { faults, made } = run;
         if (run.isMac) { busy += 1; if (!stands.has(name)) left.set(name, whyNot('busy')); if (busy * 2 > names.length) throw new SetError('too-busy', 'This Mac is too busy right now. Start it again later: nothing is asked or made twice.'); return; }
         if (!made.picture) { none(name, made.why); return; }
@@ -200,7 +202,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     await orGone(async () => {
       const given = await hands.load(name), first = stands.get(name), was = first ? await hands.kept(first.one.made.kept) : null;
       const end = await takeDesk({
-        ...work, ...MENDER, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? given : null), memory: newMemory(), signal, limits, run: (program, tools, desk) => hands.run(program, [name], tools, desk), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
+        ...work, ...MENDER, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? given : null), memory: newMemory(), signal, limits, run: (program, tools, desk, front?: Front) => hands.run(program, [name], tools, desk, front), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
         ...(was ? { beside: { lies: [{ name: 'result', pixels: was }] } } : {}),
         handed: `This photo is one of a set of ${files.length.toString()}, and one program did them all. ${was ? `What it made of this one lies here as \`result\`. Whoever looked over the set sent it back: ${why}. Look there first, enlarged; mend that alone, in few steps, and keep all that is right.` : `It made nothing of this one: ${why}`} It must look like the others of its set: the same colors, ground, shadow, margins and size as the program gives them. You have this one alone on purpose, and somebody else holds it beside the others: \`open\` names only a place in this picture that the owner should look at, in one short plain sentence, and is empty when there is none. A \`run\` here may use its parts, with \`keep\` for \`savePicture\` and without \`answer\`.\nIts note: ${own.note}\n\`\`\`js\n${own.program}\n\`\`\``,
       }).catch((error: unknown) => { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer) return null; throw error; }), one = end?.outcome.results.find((made) => made.kind === 'picture');
@@ -225,7 +227,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
       find: async (photo) => { goesOn(); try { const cover = await work.ports.cutout(photo, signal) as Uint8Array | undefined; return cover?.length === photo.width * photo.height ? cover : null; } catch (error) { goesOn(); if (error instanceof NoAnswer) return null; throw error; } },
       ask: async (model, { page: how, pictures, words: said }) => { try { goesOn(); return isSpent ? null : (await work.ports.ask({ for: 'steer', model, page: how, words: said, pictures }, signal)).text; } catch (error) { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer) return null; throw error; } },
       ahead: (name, box, whole) => { ahead.begin(name, () => load(name), box, whole, signal); },
-      make: (setOf, some, none, onDone) => make(setOf, some, none, (name) => { ahead.end(name); onMade(name); onDone(name); }, { endsAtCut: true, ports: { ...work.ports, cutout: ahead.cutout } }),
+      make: (setOf, some, none, onDone) => make(setOf, some, none, (name) => { ahead.end(name); onMade(name); onDone(name); }, { endsAtCut: true, ports: { ...work.ports, cutout: ahead.cutout } }, hands.front),
       result: async (name) => { const one = stands.get(name), small = one && await orGone(() => hands.small({ kept: one.one.made.kept }, SMALL)); return small ? { small, doubt: one.doubt } : null; },
       pair: async (name) => { const one = stands.get(name); return one ? await orGone(async () => [await hands.small({ name }, LARGE), await hands.small({ kept: one.one.made.kept }, LARGE)] as const) : null; },
       judged: {

@@ -16,7 +16,7 @@ import { breakerFor } from '@/lib/automation/crafts/providerBreaker';
 import type { Look } from '@/lib/automation/program/programLook';
 import { keptIn, picturesFor, programIn, promptFor, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, type EarlierTry, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
 import { BY_THE_SMALL, writeProgram, WriterError, type Who, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
-import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { namesOf } from '@/lib/automation/programBox/manyNames';
 import { seenEdge, toldPlace } from '@/lib/automation/programBox/seenUnit';
 import { signsOf } from '@/lib/automation/programBox/seenWords';
@@ -40,12 +40,14 @@ import { isMany, isRefusedIn, unmadeIn, unmadeSaid, withoutThem, type Without } 
 import { refusedOn } from './wrongIn';
 
 export interface RoadJob extends Omit<PassJob, 'memory' | 'run' | 'standsBy'> {
-  /** `kept`: files that only the box reads, besides the given ones (foundFirst.ts). */
-  readonly run: (...given: [...Parameters<PassJob['run']>, kept?: KeptFiles]) => ReturnType<PassJob['run']>;
+  /** `kept`: files that only the box reads, besides the given ones (foundFirst.ts). `front`: the one below, handed on with every program. */
+  readonly run: (...given: [...Parameters<PassJob['run']>, kept?: KeptFiles, front?: Front]) => ReturnType<PassJob['run']>;
   /** Of an earlier sentence about the same files: what was done then is not done again. */
   readonly memory?: Memory;
   /** The commands, in words. */
   readonly page: string;
+  /** The front that `page` is written for: whoever hands the guide on says it with it. Without a word it is 3. */
+  readonly front?: Front;
   readonly task: ProgramTask;
   /** The given photos, each a small picture of its own: places are read off them. */
   readonly pictures: readonly SeenPicture[];
@@ -191,14 +193,14 @@ async function withNumbers(job: RoadJob): Promise<RoadJob> {
   const { jpeg, pictures, run, task } = job, first = task.inLines && pictures.length ? await foundFirst(job) : null;
   if (!first) return job;
   const { height, width } = first.sheet;
-  return { ...job, pictures: [...pictures, { jpeg: await jpeg(first.sheet), width, height, shows: 'what is found, with numbers' }], task: { ...task, pictures: pictures.length + 1, found: first.words }, run: (program, tools) => run(program, tools, first.kept) };
+  return { ...job, pictures: [...pictures, { jpeg: await jpeg(first.sheet), width, height, shows: 'what is found, with numbers' }], task: { ...task, pictures: pictures.length + 1, found: first.words }, run: (program, tools, kept, front) => run(program, tools, kept ?? first.kept, front) };
 }
 export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   const job = await withNumbers(given);
-  const { eyes = lookHere, files, glance, jpeg, lists, look: gear, memory = newMemory(), onMended, onStage, onStands, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
+  const { eyes = lookHere, files, front, glance, jpeg, lists, look: gear, memory = newMemory(), onMended, onStage, onStands, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
   const judged: Judgement[] = [];
   /** What each program asked of the photo tools. */
-  const askedBy = new Map<string, Step[]>(), noting = (steps: Step[], onFill?: (step: Step) => void): PassJob['run'] => (one, tools) => job.run(one, { ...tools, answer: async (...asked) => { const given = await tools.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step && !steps.includes(step)) steps.push(step); if (step?.tool === 'clear') onFill?.(step); return given; } });
+  const askedBy = new Map<string, Step[]>(), noting = (steps: Step[], onFill?: (step: Step) => void): PassJob['run'] => (one, tools) => job.run(one, { ...tools, answer: async (...asked) => { const given = await tools.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step && !steps.includes(step)) steps.push(step); if (step?.tool === 'clear') onFill?.(step); return given; } }, undefined, front);
   /** Photos that were left out of an outcome before anybody looked at it. */
   const goneOf = new WeakMap<ProgramBoxOutcome, ReadonlySet<string>>(), madeBy = (text: string, outcome: ProgramBoxOutcome): Pick<RoadEnd, 'gone' | 'used'> => { const gone = goneOf.get(outcome) ?? new Set<string>(); return { gone, used: stepsIn(askedBy.get(text) ?? [], files, gone) }; };
   let program = '', written = 0, runs = 0, mends = 0, usesTools = false, isPlain = false, last: Judgement | null = null, early: string | null = null, standsBy = false, filled: Step[] = [], used: Step[] = [];
