@@ -57,6 +57,7 @@ import { onceHere } from './onceHere';
 import { talkInWords } from '@/lib/automation/askDesk/talkInWords';
 import { answersIn, askClaude, eyeByCommand, localTools, paintBy, takeSecrets, talkClaude } from './chainPorts';
 import { openMadeTruth, PLAYED_SORTS, playedPainter, savedFirst, type PlayedReply } from './playedPainter';
+import { lineUseOf, type LineUse } from './lineUse';
 import { Purse } from './purse';
 import { openShellModels } from './shellModels';
 import { isNearTruth, scoreAgainstTruth } from './truthScore';
@@ -136,7 +137,7 @@ await Promise.all(list.map(async (id) => {
   const home = join(jobs, id), { files, words: wish } = JSON.parse(readFileSync(join(home, 'job.json'), 'utf8')) as { files: string[]; words: string }, desk = join(out, id), from = Date.now(), memory = newMemory(), seen = new Map<string, Pixels>(), halt = new AbortController(), signal = AbortSignal.any([halt.signal, AbortSignal.timeout(Number(args.minutes) * 60_000)]);
   mkdirSync(desk, { recursive: true });
   const photo = (name: string): Promise<Pixels | null> => { if (!isPhoto(name)) return Promise.resolve(null); const known = seen.get(name) ?? pixelsOf(join(home, 'in', name)); seen.set(name, known); return Promise.resolve(known); };
-  const drawn = drawingsOf(id, (line) => { note(line); }, halt), real = openMadeTruth(home), played: PlayedReply[] = [], saved: string[] = [];
+  const drawn = drawingsOf(id, (line) => { note(line); }, halt), real = openMadeTruth(home), played: PlayedReply[] = [], saved: string[] = [], used: LineUse[] = [];
   const player = args.paint && real ? playedPainter({ truth: real, by: whosePaint as 'google' | 'agy', sort: paintSort as 'mixed', seed: `${args['paint-seed']} ${id}`, whence: (part) => cutFrom.get(partPrint(part.data)) ?? null, onNone: (why) => { note(`nothing was played: ${why}`); }, onPlayed: (one) => { played.push(one); note(`PLAYED, no real picture: ${one.by}, ${one.sort}${one.miss ? `, ${one.miss}` : ''}, for “${one.words.slice(0, 240).replace(/\s+/gu, ' ')}”`); } }) : null;
   const playing = player || replies.length ? chainPainter({ folder: join(desk, 'played'), send: savedFirst(replies, (key, words) => { saved.push(key); note(`A SAVED REAL REPLY, paid for before: ${key.slice(0, 12)}, for “${words.slice(0, 240).replace(/\s+/gu, ' ')}”`); }, player) }) : null;
   const timed = async <T,>(work: () => Promise<T>): Promise<T> => { const start = Date.now(); try { return await work(); } finally { note(`the box worked for ${((Date.now() - start) / 1000).toFixed(1)} s`); } };
@@ -153,7 +154,7 @@ await Promise.all(list.map(async (id) => {
   };
   try {
     const about = await inTurn(() => lookAtFiles(looking, files, true)), lists = files.filter((name) => /\.(?:csv|txt)$/iu.test(name)).map((name) => `${name}:\n${readFileSync(join(home, 'in', name), 'utf8').slice(0, 2000)}`).join('\n');
-    const road: Omit<RoadJob, 'run'> & { readonly run: (program: string, tools: ProgramBoxTools, names: readonly string[]) => Promise<ProgramBoxOutcome> } = {
+    const road: Omit<RoadJob, 'run'> & { readonly run: (program: string, tools: ProgramBoxTools, names: readonly string[], kept?: Parameters<RoadJob['run']>[2]) => Promise<ProgramBoxOutcome> } = {
       // The one who started this run said yes to its pictures; a reply that was lost is not paid a second time.
       agree: (plan) => {
         note(`the price: about $${plan.aboutUsd.toFixed(2)} for ${plan.pictures.map(({ of, tool, words }) => `${tool} of ${of}: “${words}”`).join('; ')}`);
@@ -181,8 +182,8 @@ await Promise.all(list.map(async (id) => {
         if (args['first-only']) { writeFileSync(join(desk, 'program-1.js'), programIn(text)); throw new NoAnswer('Only the first program was asked for.'); }
         return text;
       },
-      run: (text, still, names) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); } return inTurn(async () => {
-        const once = (): Promise<ProgramBoxOutcome> => timed(() => runProgramInBox(box.port, { folder: { files: names, open: null }, program: text, tools: still, readFile, readFacts: (name) => factsOf(join(home, 'in'), name) }, signal));
+      run: (text, still, names, kept) => { passes += 1; if (!existsSync(join(desk, `program-${written.toString()}.js`)) || readFileSync(join(desk, `program-${written.toString()}.js`), 'utf8') !== text) { written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), text); if (args.chain) used.push(lineUseOf(text)); } return inTurn(async () => {
+        const once = (): Promise<ProgramBoxOutcome> => timed(() => runProgramInBox(box.port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program: text, tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name) }, signal));
         // As in the app (programOver.ts): a full Mac ends the box or does not open it, and that says nothing of the program.
         const outcome = await once().catch((error: unknown) => { if (!(error instanceof ProgramBoxError) || !['crashed', 'unavailable'].includes(error.code) || signal.aborted) throw error; note('the box ended or did not open; the program runs once more'); return once(); }).catch((error: unknown) => { if (error instanceof ProgramBoxError) note(`program ${written.toString()} was sent back: ${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}`); throw error; });
         // What each program made, so that who chose between them can be judged, too.
@@ -192,7 +193,7 @@ await Promise.all(list.map(async (id) => {
     };
     const runDesk: Parameters<typeof takeDesk>[0]['run'] = (program, still, kept) => { passes += 1; written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), program); return inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...files, ...kept.names], open: null }, program, tools: still, readFile: (name) => { const own = kept.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name), pack: (one) => { kept.onResult(one); return Promise.resolve(one); } }, signal))); };
     const deskTask = { ...road, run: runDesk, photo: (name) => photo(name), page: deskPage(readFileSync(join(KIT, '../../askDesk/DESK.md'), 'utf8'), page, Boolean(drawn ?? playing ?? painter), road.task), limits: { usd: Number(args['desk-usd']), ms: (Number(args.minutes) - 0.5) * 60_000 }, onTurn: note, freshEye: talk && talker !== 'words' ? async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: blocks.map((one) => (one.type === 'text' && typeof one.text === 'string' ? one.text : '')).join(''), usd }; } : ((small, large): NonNullable<Parameters<typeof takeDesk>[0]['freshEye']> => (eyePage, said, size) => (size === 'large' ? large(eyePage, said) : small(eyePage, said)))(talk ? async (eyePage, said) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: 'small' }, signal); return { text: blocks.map((one) => (one.type === 'text' && typeof one.text === 'string' ? one.text : '')).join(''), usd }; } : eyeByCommand(join(desk, 'views'), signal, 'small'), eyeByCommand(join(desk, 'views'), signal)) }, toDesk = (handed = ''): ReturnType<typeof takeDesk> => (talk ? takeDesk({ ...deskTask, handed, model: talks as 'small' | 'large' | 'lead', ...(talker === 'words' && talks === 'large' ? { stronger: 'lead' as const } : {}), talk }) : takeDeskByCommand(deskTask, { model: talks, effort: args.effort, desk: join(desk, 'views') }));
-    const ended = (one: Awaited<ReturnType<typeof takeDesk>>): typeof one => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }, short = (agree = road.agree, watched = (one: typeof road.cutOut): typeof road.cutOut => one): ReturnType<typeof takeRoad> => takeRoad({ ...road, agree, cutOut: watched(road.cutOut), run: (program, still) => road.run(program, still, files) });
+    const ended = (one: Awaited<ReturnType<typeof takeDesk>>): typeof one => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }, short = (agree = road.agree, watched = (one: typeof road.cutOut): typeof road.cutOut => one): ReturnType<typeof takeRoad> => takeRoad({ ...road, agree, cutOut: watched(road.cutOut), run: (program, still, kept) => road.run(program, still, files, kept) });
     if (args.once) {
       if (!talk || !asker) throw new Error('--once needs --desk with a talker and --asker.');
       // Each photo is read when it is worked on: a set is not held in memory.
@@ -215,7 +216,7 @@ await Promise.all(list.map(async (id) => {
   } catch (error) {
     note(`${id} stopped after ${passes.toString()} passes: ${error instanceof ProgramBoxError ? `${error.code}${error.line ? ` in line ${error.line.toString()}` : ''}: ${error.detail}` : error instanceof Error ? error.message : String(error)}`);
   }
-  writeFileSync(join(desk, 'result.json'), JSON.stringify({ say: answered, states: memory.steps.size + passes, programs: written, passes, seconds: Math.round((Date.now() - from) / 1000), usd: memory.paid.usd, ...(args.paint ? { paint: 'played', played, ...(replies.length ? { saved } : {}) } : {}), ...(truth ? { truth } : {}) }, null, 1));
+  writeFileSync(join(desk, 'result.json'), JSON.stringify({ say: answered, states: memory.steps.size + passes, programs: written, passes, seconds: Math.round((Date.now() - from) / 1000), usd: memory.paid.usd, ...(args.chain ? { used } : {}), ...(args.paint ? { paint: 'played', played, ...(replies.length ? { saved } : {}) } : {}), ...(truth ? { truth } : {}) }, null, 1));
   console.log(log.at(-1));
 }));
 tools.close();

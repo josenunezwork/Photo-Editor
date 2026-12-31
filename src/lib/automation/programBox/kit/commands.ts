@@ -1,7 +1,7 @@
 /** The names a program finds, besides those of files and layers (kit.ts). `PAGE.md` is all a writer is told of them. */
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { ProgramBoxFacts } from '@/lib/automation/programBox/programBox';
-import { isKeptName, KEPT, KEPT_LIST, nameOfOut } from '@/lib/automation/programBox/keptNames';
+import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { Doc } from './kit';
@@ -293,7 +293,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
       ...(onDesk ?? {}),
   }));
-  const lines = photoChains({ ...names, ...(!desk && foundNames.length ? { found: stands(keepFor(folder).kept).found } : {}) } as unknown as ChainCommands, sayFor, onDesk ? 'result' : null);
+  const lines = photoChains({ ...names, ...(!desk && foundNames.length ? { found: stands(keepFor(folder).kept).found, foundIn: async () => { const facts = await folder.read(`${KEPT}${foundNames[0]!}.json`), said = facts instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(facts)) as KeptSaid : null; return said?.is === 'picture' ? said.facts.of ?? null : null; } } : {}) } as unknown as ChainCommands, sayFor, onDesk ? 'result' : null);
   return {
     said: () => { checkNames(folder); return said ?? (toSay.length && !onDesk ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); },
     unfinished, runLines: () => lines.end(() => folder.results.length > 0), namesFor: lines.before, names: { ...lines.names, ...names },

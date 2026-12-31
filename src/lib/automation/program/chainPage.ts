@@ -14,6 +14,7 @@ export const CHAIN_EXAMPLES: readonly Example[] = [
   ['The jar in rust, its label stays', "found[1].color('#a4502f', {keep: find('the label', [180, 210, 400, 330])})"],
   ['The blue heel of the shoe in red, the same blue is on the wall', "found[1].part('#3d6fa8').color('#b3272d')"],
   ['This bag in olive, the leather straps and buckles stay', "photo.find('the bag with its straps', [130, 60, 480, 420]).color('#6b6b3a')"],
+  ['The stripe of many blues in gold', "photo.find('the stripe', [[250, 140], [272, 148], [258, 230], [266, 330], [244, 334], [236, 232]]).color('#c9a24b')"],
   ['The brown cloth in navy, the brown box on it stays', "photo.only([0, 0, 640, 480]).color('#22335a', {keep: found[2]})"],
   ['White background', "found[1].ground('#ffffff')"],
   ['Without background, for our site', "found[1].ground('transparent').save('mug.png')"],
@@ -61,7 +62,7 @@ Answer with one \`\`\`js block. Nearly every wish is one line: say where, then w
 **Where**
 - \`found[2]\` what stands in the photo is found already when a picture beside this text shows it with numbers. Take it whenever one of them is what they mean: its rim lies on the edges of the photo. Nearly right: \`found[2].join(found[3])\`, \`.join([left, top, right, bottom])\`, \`.without(…)\`, \`.grow(1)\`, \`.shrink(1)\`, \`.rim(3)\` lays its rim anew along the edge. \`photo.without(found[2])\` is all but it.
 - \`photo.find('the jar with its lid', box)\` a thing without a number, cut out whole: the box holds all of it with some ground on every side, the words say what belongs to it, never its ground. When it stops because the thing cannot be cut out: an outline of your own in place of the box, 8 to 60 points close round it, a corner each. Not for one color of a thing: that is \`part\`.
-- \`photo.part('#e2702a', place)\` all that has this color there, about as you see it: letters, stripes, a pattern. After a thing it looks only on that thing. Not for a whole thing in light and shade: that is \`find\`.
+- \`photo.part('#e2702a', place)\` all that has this color there, about as you see it: letters, stripes, a pattern. After a thing it looks only on that thing. Not for a whole thing in light and shade, and not for what shimmers in several colors, an opal, a melange: that is \`find\` with an outline.
 - \`photo.only(place, {soft: 20})\` the next steps change nothing outside of it, and fade out over so many pixels; \`photo.only((x, y) => x)\` by a rule of your own, how much from 0 to 1.
 
 A place is read off the small picture, just as you see it there, and stays good behind \`turn\` and in a new size: a box \`[left, top, right, bottom]\`, an outline \`[[x, y], [x, y], …]\` or a circle \`{cx, cy, r}\`. Never \`seen(…)\` in a line. In a rule \`x\` and \`y\` go from 0 to 1, over the thing in \`color\`, over the whole picture elsewhere.
