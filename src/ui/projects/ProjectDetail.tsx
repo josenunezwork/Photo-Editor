@@ -43,6 +43,7 @@ import { projectCullWaiting, projectWaitingCullQuery, projectWaitingMethodsFlow,
 import { useProjectWaiting, type ProjectWaitingInputs } from './useProjectWaiting';
 import { projectMethodRunEndedAt } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { reviewedExportKeepsRequest } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
+import { useDeliveredMarksNotice } from '@/ui/projects/deliveredMarksNotice';
 import { isLibraryThumbnailReference } from '@/lib/library/documentThumbnailStore';
 import { holdLibraryThumbnailUrl, peekLibraryThumbnailUrl } from '@/lib/library/libraryThumbnailUrls';
 import { projectPhotoSelection, rememberProjectPhotoSelection, selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
@@ -129,12 +130,8 @@ import {
 import { hasProjectStart } from '@/lib/library/projectsHomePrefs';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
-import {
-  browserStoragePersisted,
-  estimateBrowserStorage,
-  storageMeterMeta,
-  type BrowserStorageEstimate,
-} from '@/lib/library/storageUsage';
+import { storageMeterMeta } from '@/lib/library/storageUsage';
+import { useProjectBrowserStorage } from '@/ui/projects/useProjectBrowserStorage';
 import type {
   LibraryDocumentRef,
   LibraryDocumentVersion,
@@ -738,6 +735,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const touchProjectOpened = useLibraryStore((state) => state.touchProjectOpened);
 
   const actions = useCanvasActions();
+  useDeliveredMarksNotice(actions?.showToast);
   const unreadableRefusal = unreadablePhotosRefusal(project);
   const activeDocument = useEditorStore((state) => state.document);
   // A run or a Keep may open a set photo behind this page for a moment: it is not the person's open photo, so Add waits.
@@ -936,8 +934,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const addCurrentRequestRef = useRef<AddCurrentRequest | null>(null);
 
   const [snapshotBytes, setSnapshotBytes] = useState<{ key: string; bytes: number | null } | null>(null);
-  const [storage, setStorage] = useState<BrowserStorageEstimate | null>(null);
-  const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
   const [projectDetailsOpen, setProjectDetailsOpen] = useState(readProjectDetailsOpen);
 
   // Project view preferences stay local and survive editor visits.
@@ -992,7 +988,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     forgetBusy.current = true;
     void (async () => {
       const [runtime, touches] = await Promise.all([import('@/ui/projects/remember/forgetRuntime'), remembered.touchesOfFix(fixId)]);
-      const opening = runtime.openForget(project, fixId, touches);
+      const opening = await runtime.openForget(project, fixId, touches);
       if (opening.plan.drafts.length === 0 && opening.plan.kept.length === 0) await settleForget(opening, false);
       else setForgetting({ choice, opening, progress: null });
     })().catch(() => actions.showToast(REMEMBER_FORGET_FAILED, 'error')).finally(() => { forgetBusy.current = false; });
@@ -1927,22 +1923,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     };
   }, [project.id, snapshotTileSignature, snapshotKey]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void estimateBrowserStorage().then((estimate) => {
-      if (!cancelled) {
-        setStorage(estimate);
-      }
-    });
-    void browserStoragePersisted().then((persisted) => {
-      if (!cancelled) {
-        setStoragePersisted(persisted);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [project.id, snapshotTileSignature]);
+  const { storage, storagePersisted } = useProjectBrowserStorage(project.id, snapshotTileSignature);
 
   const canAddCurrent = Boolean(actions && activeDocument) && !working && !photoBorrowed;
   const titleLimit = rename.view?.phase === 'draft' && rename.view.edited ? projectNameLimitNote(rename.view.name) : undefined;

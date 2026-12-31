@@ -14,6 +14,9 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### A year of projects
+- Saving, importing and starting no longer slow down as projects pile up, and what you said to Ask and which photos are Delivered are no longer dropped when there are many. An earlier version of the editor cannot open the Library afterwards.
+
 ### The night to 31 December (2026-12-31)
 
 #### The command line (`npm run ask`)

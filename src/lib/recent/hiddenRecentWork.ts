@@ -9,15 +9,11 @@
 import { storedEntries } from '@/lib/platform/storedList';
 
 const HIDDEN_RECENT_WORK_KEY = 'gimpshop.hiddenRecentWork.v1';
-const MAX_HIDDEN_RECENT_WORK = 64;
 
 export type HiddenRecentWorkMap = Readonly<Record<string, number>>;
 
-const newest = (entries: [string, number][], most: number) => entries.sort((a, b) => b[1] - a[1]).slice(0, most);
 const hidden = storedEntries<number>({
-  key: HIDDEN_RECENT_WORK_KEY, strict: true,
-  entry: at => typeof at === 'number' && Number.isFinite(at) ? at : null,
-  tidy: entries => entries.length > MAX_HIDDEN_RECENT_WORK ? newest(entries, MAX_HIDDEN_RECENT_WORK) : entries,
+  key: HIDDEN_RECENT_WORK_KEY, strict: true, entry: at => typeof at === 'number' && Number.isFinite(at) ? at : null,
 });
 
 /** Stable snapshot for `useSyncExternalStore`. */
@@ -36,8 +32,5 @@ export function isRecentWorkHidden(hidden: HiddenRecentWorkMap | undefined, id: 
  * if browser storage refused to read or write, leaving the entry visible.
  */
 export function hideRecentWork(id: string, at: number): boolean {
-  if (!Number.isFinite(at)) return false;
-  // The newly hidden id always has a place, so hiding an older photo never evicts itself.
-  return hidden.change(({ [id]: before = -Infinity, ...others }) =>
-    Object.fromEntries([[id, Math.max(before, at)], ...newest(Object.entries(others), MAX_HIDDEN_RECENT_WORK - 1)])).stored;
+  return Number.isFinite(at) && hidden.change(all => ({ ...all, [id]: Math.max(all[id] ?? -Infinity, at) })).stored;
 }

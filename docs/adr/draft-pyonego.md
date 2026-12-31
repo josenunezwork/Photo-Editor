@@ -1,18 +1,24 @@
-# ADR draft — From the command line, a model may do a wish by one Python program, and only the stage at fault is written again
+# ADR draft — From the command line, a model may do a wish by one Python program, stops to look only where it wants to, and writes again only what is certainly wrong
 
-Decided by the owner, 31 December 2026 (hard work belongs on the desktop, in stages); the form of the program, the check and the redo were decided by the lane that built them.
+Decided by the owner, 31 December 2026 (hard work belongs on the desktop, in stages); later that day, after a blind trial: stages are not forced, looking is the choice of the model. The rest was decided by the lane that built it.
 It opens the door that the record of the Python desk ([draft](draft-pydesk.md)) had left shut. The app has none: this is the command line alone, on macOS alone.
 
-**Why.** A model that looked at its whole result and went on, up to six times, was right hardly more often than one that wrote its program once. Most wrong results had one step at
-fault, and doing that step again mended most of them. So the model writes once. The stages are for our code: it runs them one by one, knows which one changed a place, and can go back to it.
+**Why.** Programs that had to be written in stages were right no more often than plain ones and took about twice as long. Writing a stage again for a doubt of the small model helped 2 times of 14 with
+Sonnet and 6 of 9 with Opus, though its doubts were mostly true. A model that was free to look when it wanted had done best of all. So nothing is asked for but one program.
 
 **What may now happen.**
 - `npm run ask -- python --in … --out … --say …` sends the words of the wish, small pictures of the photos, and what stands in the files of words beside them (a price list) to Claude. It says so
   first, with the most it may cost, and nothing leaves before the one yes. It goes by the person's plan or their key, as every wish of this command does; 60 cents at most, or what `--most` says.
-- Claude writes one program in stages: Opus on a person's plan, Sonnet by key. Our code runs it in the lock of the desk. A stage that crashes is asked for again by itself, three times at most in a run.
-- The result is checked once: by code, and by the small model, asked twice side by side, against the program's own goals and seven narrow questions, with the changed places enlarged.
-- A finding goes to a stage: the one that the model names, unless code sees that the place was last changed before it. That one stage is written again, and it and those after it run again; twice
-  at most. The new result takes the place of the old one only if less speaks against it, and two looks, one in each order, find it better at the place and no worse as a whole.
+- Claude writes one program: Opus on a person's plan, Sonnet by key. Our code runs it in the lock of the desk. What crashes is asked for again, three times at most in a run. If the writer gave the program lines
+  `# stage: …`, only the stage that crashed is.
+- With `cg.look("…")` a program stops where the model wants to see something. The model is sent what it put up with `cg.show` and what it printed, every name stays in memory, and it writes how it goes on. Six times
+  at most in a run.
+- The result is measured by code. A finding of code has the program, or the stage it belongs to, written again, twice at most. The new result is taken if code finds less against it, unless two looks, one in
+  each order, both call it worse as a whole.
+- One finding is of layered files: the words of the wish are there only as pixels. It counts only where the program set words itself, no layer of the file is text, and a layer is named for words or the wish or the
+  goals speak of them.
+- Then the small model looks once, asked twice side by side, and tells its doubts. They are the person's to weigh; nothing is written again for them. `--redo look` brings the old way back, for trials.
+- A layered file that a program saved, and a file that its note names, are handed over even if the program forgot them.
 - The run ends as done, in doubt with what is not true, or refused with why. Every result, stage, answer and price of it lies in `.ask/python` of the output folder.
 - `--relay` sends to an address on this computer in the place of Claude, for trials.
 
@@ -24,19 +30,21 @@ fault, and doing that step again mended most of them. So the model writes once. 
 - A relay is never sent the person's key, and an address that is not on this computer is refused.
 - No file that is there already is written over, and nothing changes a document.
 
-**How a stage is gone back to.** Before each stage the names in memory are copied, with every picture that a stage could change in place; one that stayed as it was is copied once. Where
+**How a part is gone back to.** Before each part the names in memory are copied, with every picture that it could change in place; one that stayed as it was is copied once. Where
 something cannot be copied, the process starts again and runs the earlier stages, with their costly calls out of the store.
 
 **The guide** is made from the help texts of the package `cg`, so a function that is added is in it. It stays under 3,000 letters: each function is told as fully as there is room for, and if not even the
 calls fit, it fails.
 
-**What was measured.** Two wishes of several steps on sample photos, one run each, Sonnet writing and Haiku looking: a price picture in 30 seconds for 4 cents, 3 answers, no finding; a poster in 67 seconds
-for 14 cents, 13 answers. In the poster the feet of the dog were cut by a bar. The stage of the layout was done again and they were whole; a second redo, of the fur's edge, was not better and was not
-kept, so the run ended in doubt.
+**What was measured.** Two wishes on sample photos, one run each, Opus on a plan. A sale picture with a layered file: 144 seconds, 7 answers, 3 looks and 1 crash; both lines of words are text in the file. Red laces
+on a shoe: 163 seconds, 9 answers, 5 looks and 1 crash; 0.8 % of the pixels changed. The answers after the looks took 93 and 122 of these seconds. In both something was mended after a look (a pink rim, pale edges
+of the laces), and the small model found nothing at the end. The first run named its layered file and did not hand it over, which is why such files now go along by themselves.
 
 **Known and left open.**
+- Opus looked in both, although the guide says that most wishes need none. Whether its looks are worth their time is not measured.
 - That it is right more often than one program without any of this is not measured.
 - The goals are the program's own. If it reads the wish wrongly, only the question about the wish itself can say so.
 - `rim`, `color`, `rest`, `fill`, `untouched` and `print_place` are not called at the end: they need the mask or the place that a stage meant, and a program does not say which of its names that is.
+- Whether words are pixels is told from the program's text and from names. Words that came with a photo, or in another language than the few it knows, are not noticed.
 - Files that a later stage saved are still in the folder when an earlier one is done again.
 - The copies cost memory: a program with many large pictures of its own comes to the limit sooner.

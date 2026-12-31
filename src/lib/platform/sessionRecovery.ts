@@ -38,6 +38,7 @@ import { DEEP_SOURCE_RESOURCE_PREFIX, layerDeepSourceResourceId, layerMaskResour
 import { recoveryCheckpointWitnessFromOffer, recoveryTileDocumentId, TILED_PAYLOAD_KIND } from './recoverySessionOffer';
 import { isNewerRecoveryRecord, readOnlyKnownLayers, storedCheckpointId, unreadableRecoveryCopy, withoutUnknownLayers, type UnreadableRecoveryCopy } from './recoveryUnknownContent';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
+import { storageRoom } from './storageRoom';
 import {
   captureRecoverySavedSelections,
   recoverySavedSelectionsBytes,
@@ -687,11 +688,8 @@ function elapsedMilliseconds(startedAt: number): number {
 }
 
 async function readOriginStorageHeadroomBytes(): Promise<number | null> {
-  if (typeof navigator === 'undefined') return null;
-  const storage = navigator.storage;
-  if (!storage || typeof storage.estimate !== 'function') return null;
   try {
-    const estimate = await storage.estimate();
+    const estimate = await storageRoom();
     const quota = estimate?.quota;
     const usage = estimate?.usage ?? 0;
     if (typeof quota !== 'number' || !Number.isFinite(quota) || quota <= 0) {

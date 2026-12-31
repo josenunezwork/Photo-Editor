@@ -337,7 +337,7 @@ function StorageSection({ onSafetyCopies }: { onSafetyCopies: () => void }) {
   const [meter, setMeter] = useState<StorageMeterMeta | 'reading' | null>('reading');
   useEffect(() => {
     let live = true;
-    void estimateBrowserStorage().then((estimate) => {
+    void estimateBrowserStorage({ fresh: true }).then((estimate) => {
       if (live) setMeter(estimate && estimate.quotaBytes > 0 ? storageMeterMeta(estimate.usageBytes, estimate.quotaBytes) : null);
     });
     return () => { live = false; };

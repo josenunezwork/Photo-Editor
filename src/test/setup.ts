@@ -1,9 +1,16 @@
+// @ts-expect-error The package has types for this file and forgets to export them.
+import FDBKeyRange from 'fake-indexeddb/lib/FDBKeyRange';
 import { beforeEach, expect, vi } from 'vitest';
 import { setResourceScope } from '@/lib/platform/resourceScope';
 import { typedArrayBytesEqual } from './typedArrayEquality';
 
 // Equal integer typed arrays (rasters) compare by bytes instead of element by element; see typedArrayEquality.ts.
 expect.addEqualityTesters([typedArrayBytesEqual]);
+
+// Every browser that has IndexedDB has key ranges; a test that brings its own factory needs them as much.
+if (typeof globalThis.IDBKeyRange === 'undefined') {
+  Object.defineProperty(globalThis, 'IDBKeyRange', { value: FDBKeyRange, configurable: true, writable: true });
+}
 
 // The app loads this code with the renderer, before a photo opens. A test that mounts a canvas hook with a stand-in
 // renderer starts past that point, so it finds the code loaded; a test that touches no canvas never loads it.

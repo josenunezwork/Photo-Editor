@@ -15,7 +15,7 @@ function word(name: string, id: number, left: number, top: number, text: string,
 }
 export const LIST = 'sku,title,price,photo,note\nM1,Mug,$24,mug.jpg,first\nJ2,Tall jar,$18,jar.jpg,second\n';
 /** `card.psd` and `rows.csv` beside the photos of a stand-in. */
-export function layCard(here: string, list = LIST): void {
-  writeFileSync(join(here, 'card.psd'), writePsdUint8Array({ width: 480, height: 600, children: [block('Paper', 1, 0, 0, 480, 600, '#e9e2d6'), block('Photo', 2, 90, 60, 300, 300, '#3366aa'), word('Title', 3, 40, 420, 'A name', 32), word('Price', 4, 40, 500, '$10', 24)] }));
+export function layCard(here: string, list = LIST, /** The ground of the card: that of its own photo is #3366aa. */ paper = '#e9e2d6'): void {
+  writeFileSync(join(here, 'card.psd'), writePsdUint8Array({ width: 480, height: 600, children: [block('Paper', 1, 0, 0, 480, 600, paper), block('Photo', 2, 90, 60, 300, 300, '#3366aa'), word('Title', 3, 40, 420, 'A name', 32), word('Price', 4, 40, 500, '$10', 24)] }));
   writeFileSync(join(here, 'rows.csv'), list);
 }

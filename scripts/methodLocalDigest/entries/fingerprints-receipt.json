@@ -1,14 +1,14 @@
 {
-  "base": "d1eadf302822a1b0638777c7d83f0053b5242e9900c15360c1c3272a7a0a72ad",
-  "result": "0bb15d596c27631aba567b5ab47a61554dd913ed05f1b5c63bec23a05369ef82",
+  "base": "0bb15d596c27631aba567b5ab47a61554dd913ed05f1b5c63bec23a05369ef82",
+  "result": "7a6e317cf659281d261a700f7fb6aac0086da453ff563cd0fc32c63c663814ec",
   "declarations": [
     {
-      "lane": "mb-u5-quickroad",
+      "lane": "mb-u5-yearone",
       "files": [
-        "src/lib/marketplace/outlineAtFullSize.ts"
+        "src/lib/library/projectDocuments.ts"
       ],
       "kind": "equivalent",
-      "reason": "The outline is drawn only where a rim can be, and no longer over the whole photo; every number in it is the same. No saved Look can come out differently: 160 random outlines and 116 cuts of real photos from 1.5 to 24 megapixels are the same byte for byte by the old and the new code."
+      "reason": "Only when and how the Library is asked changes in this file: which pictures a project uses is asked by key and not by reading every project, how much room the browser has left is asked between saves, deleted pictures go in groups, and the photos Undo took out are found by their own rows. What is decoded, drawn, measured, encoded and stored for a photo is untouched, so no saved Look can come out differently. The tests of the file (projectDocuments, gridDerivative, addedPhotosUndo) pass unchanged in what they expect of the pictures."
     }
   ]
 }

@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';

@@ -8,7 +8,7 @@ import {
 } from '@/lib/library/exportRecord/exportFolderStand';
 import { lastWrittenNamesOf, type ExportWrittenNames } from '@/lib/library/exportRecord/exportChanged';
 import { listExportFolders } from '@/lib/library/exportReceipts';
-import { isAsDelivered, readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
+import { isAsDelivered, loadProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 
 import { readAllOfType } from './useExportRecord';
@@ -26,7 +26,9 @@ async function readRows(project: Project, documents: readonly LibraryDocumentRef
     return typeof receiptId === 'string' && destination !== 'folder' ? [receiptId] : [];
   }));
   const now = await exportContentKeysFromRecord(async () => db)(key, documents, signal);
-  const heads = readProjectDeliveryHeads(project.id, project.createdAt)?.heads ?? {};
+  const ledger = await loadProjectDeliveryHeads(key);
+  if (ledger === undefined) return null;
+  const heads = ledger?.heads ?? {};
   const byId = new Map(documents.map(ref => [ref.id, ref]));
   return { exported, now, outsideFolders, isAsLastDelivered: id => { const ref = byId.get(id); return ref !== undefined && isAsDelivered(ref, heads[id]); } };
 }
