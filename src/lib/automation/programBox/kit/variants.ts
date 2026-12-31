@@ -9,6 +9,7 @@ import type { Doc, Layer } from './kit';
 import { resize, type Box, type Picture } from './pictures';
 import { laidAnew } from './relay';
 import { isGround, placedIn, roomOf, type Placed } from './room';
+import { checkCount } from './rowNames';
 import { rememberVariant } from './whole';
 
 export interface VariantsHow {
@@ -154,6 +155,8 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
   const holes = typeof name === 'string' && !columns.some((one) => plain(one) === plain(name)) ? [...name.matchAll(/\{([^}]+)\}/gu)].map(([, column]) => column!) : [], missing = holes.find((hole) => hole !== 'number' && !columns.some((one) => plain(one) === plain(hole)));
   if (typeof name === 'string' && (missing !== undefined || (!holes.length && !columns.some((one) => plain(one) === plain(name))))) throw new Error(`name: the list has no column “${missing ?? name}”. It has: ${quoted(columns)}.`);
   const formats = sizes.length ? sizes.map((size) => { const [, width, height] = /^\s*(\d{2,5})\s*[x×]\s*(\d{2,5})\s*$/iu.exec(String(size)) ?? []; if (!width || !height) throw new Error(`sizes are written like '1080x1350', not '${String(size)}'.`); return { width: Number(width), height: Number(height) }; }) : [{ width: first.width, height: first.height }];
+  // Beside them one overview is saved. A part of a list has been counted by the host.
+  if (!part) checkCount(rows.length, formats.length, kinds.length, 1);
   // A second line needs its room when the design is laid out: how long each text gets is seen before.
   const more = new Map<string, number>();
   if (sizes.length) for (const { key, kind, layer, take } of pairs) if (kind === 'words') {

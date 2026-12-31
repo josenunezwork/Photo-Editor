@@ -54,3 +54,9 @@ it('gives another thing a shadow of its own, takes the shadow away with the thin
   expect(Math.abs((badge.left + badge.right) / 2 - (plate.left + plate.right) / 2)).toBeLessThanOrEqual(1);
   expect(none.all().map(({ name, shown }) => [name, shown])).toEqual([['Badge', true], ['Plate', true], ['Title', true], ['Photo', false], ['Shadow', false], ['Ground', true]]);
 });
+
+it('says that a list is too long for one program before it makes the first file', async () => {
+  const { folder, names } = box({ 'card.psd': design() }), rows = Array.from({ length: 334 }, (_, n) => ({ sku: `P-${n.toString()}` }));
+  await expect(names.layers('card.psd').each(rows, () => ({ Title: 'Leek' })).sizes('4:5', '16:9').save('{sku}.jpg')).rejects.toThrow('334 rows in 3 sizes would be 1002 files, and one program gives back 1000 at most. Make 333 rows at a time.');
+  expect(folder.results).toEqual([]);
+});

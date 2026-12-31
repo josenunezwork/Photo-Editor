@@ -18,7 +18,7 @@ import type { ForLayers, Made } from './photoChain';
 import type { Picture } from './pictures';
 import { laidAnew } from './relay';
 import { placedIn, roomOf } from './room';
-import { rowNames, type RowName } from './rowNames';
+import { checkCount, rowNames, type RowName } from './rowNames';
 import { contentsOf } from './smartObject';
 import { nameColumn, pairsFor, readRows } from './variants';
 import { rememberVariant } from './whole';
@@ -232,6 +232,7 @@ export class LayerSet implements Layers {
     const given = await tools.openFile(file), { columns, rows } = await readRows({ readText }, list), naming = rowNames(names, file, columns, rows, nameColumn(tools.names, columns, rows)), layered = /\.psb$/iu.test(file) ? 'psb' : 'psd', inFolder = naming.folder ? `${naming.folder}/` : '';
     const formats = [{ width: given.width, height: given.height }, ...sizes.map((size) => sizeFor(given, size))].filter(({ height, width }, at, every) => every.findIndex((one) => one.width === width && one.height === height) === at), sized = ({ height, width }: { readonly width: number; readonly height: number }): string => `${width.toString()}x${height.toString()}`;
     if (given.file.depth !== 8 || given.file.mode !== 3) throw deepColors(file, given.file.mode, given.file.depth);
+    checkCount(rows.length, formats.length, naming.endings.length);
     // Without a function each column finds its layer as `variants` finds it: by what the layer can hold, by its name and by its words.
     const found = valuesOf ? null : pairsFor(given, tools.names, columns, rows);
     if (found && values.length) throw new Error('each with a list alone takes no set beside it. Say both in a function of the row: .each(rows, (row) => ({Title: row.name, Badge: null})).');

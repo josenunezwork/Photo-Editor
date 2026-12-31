@@ -3,6 +3,9 @@
  * braces and `{number}` for the number of the row, or a function of the row gives the whole name. All files of a row share their folder and their
  * name and differ in their ending, as those of `variants` do.
  */
+import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
+import { countNoun } from '@/lib/shell/copyFormat';
+
 import type { ListRow } from './filledPattern';
 import { quoted } from './folder';
 
@@ -40,4 +43,10 @@ export function rowNames(names: readonly RowName[], file: string, columns: reado
   if (missing !== undefined) throw new Error(`The list has no column “${missing}” for the name of a file. It has: ${quoted(columns)}; {number} counts the rows.`);
   if (!holes.length && rows.length > 1) throw new Error(`each saves a file for every row, so their names take a column in braces, or {number}: ${LIKE}.`);
   return { folder, endings, stem: (row, number) => inName(stem.replaceAll(/\{([^{}]+)\}/gu, (_, hole: string) => (hole === 'number' ? numbered(number) : row[columnFor(hole)!] ?? ''))) || numbered(number) };
+}
+
+/** One file too many and the host takes nothing of the program, so it is said before the first is made. */
+export function checkCount(rows: number, sizes: number, kinds: number, others = 0): void {
+  const each = sizes * kinds, most = PROGRAM_BOX_LIMITS.results - others;
+  if (rows * each > most) throw new Error(`Nothing was made: ${countNoun(rows, 'row')}${sizes > 1 ? ` in ${sizes.toString()} sizes` : ''}${kinds > 1 ? ` as ${kinds.toString()} files each` : ''} would be ${(rows * each).toString()} files, and one program gives back ${PROGRAM_BOX_LIMITS.results.toString()} at most. Make ${Math.floor(most / each).toString()} rows at a time.`);
 }
