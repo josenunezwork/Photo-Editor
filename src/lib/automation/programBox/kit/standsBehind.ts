@@ -48,6 +48,8 @@ const apart = (one: ArrayLike<number>, p: number, other: ArrayLike<number>, q: n
 const LEAST_TINT = 0.5, MOST_TINT = 1.9, ASIDE = 0.3, GRAY = 0.035, DARKER = 0.45, LIGHTER = 1.5;
 /** What has so little color for its light is told by its light, too, within these shares of it. */
 const TINTED = 0.07, GRAY_LIGHT = [0.62, 1.3] as const;
+/** So dark is a shadow on any ground, and a black thing as well: what was missed or taken in there nobody can tell, and nothing is said. */
+const NIGHT = 0.2;
 function sameAs([light, a, b]: Lab): (of: ArrayLike<number>, q: number) => boolean {
   const u0 = a / light, v0 = b / light, tint = Math.hypot(u0, v0);
   return (of, q) => {
@@ -259,7 +261,7 @@ function spilledOver(seen: Read, moved: Float32Array, way: number, came: Lab): L
   const { box, isLike, look } = seen, { cover, now, was } = look, size = cover.length, isOut = new Uint8Array(size), isIn = new Uint8Array(size), faults: LineFault[] = [];
   for (let q = 0; q < size; q += 1) {
     if (cover[q]! < 0.02) isOut[q] = Number(moved[q]! > Math.max(THROWN, way * IN_OTHER) && apart(now, q, came, 0) < apart(was, q, came, 0) * TOWARD);
-    else if (cover[q]! > 0.5 && moved[q]! > Math.max(THROWN, way * IN_OTHER) && !isLike(was, q)) isIn[q] = 1;
+    else if (cover[q]! > 0.5 && moved[q]! > Math.max(THROWN, way * IN_OTHER) && was[q * 3]! >= NIGHT && !isLike(was, q)) isIn[q] = 1;
   }
   const fault = (one: Piece, say: string): LineFault => ({ kind: 'spilled', box: one.box, strong: upTo(one.step / 0.25) * upTo(Math.sqrt(one.share / 0.05)), sure: Math.min(0.9, 0.4 + 0.3 * upTo(one.cut) + 0.2 * upTo(one.share / 0.02)), say });
   for (const one of piecesOf(seen, isOut, (q) => moved[q]! < way * STAYED).pieces) {
@@ -330,7 +332,7 @@ function cutThrough({ box, look, own }: Read, hasChanged: (q: number) => boolean
     const x = middle(run.map(([, q]) => q % width)), y = middle(run.map(([, q]) => Math.floor(q / width))), is = [0, 1, 2].map((c) => middle(run.map(([, q]) => was[q * 3 + c]!)));
     // Against the rim nearby, for light falls off along a thing and its ground.
     const to = (rim: readonly number[]): number => middle(rim.map((q) => [Math.hypot(q % width - x, Math.floor(q / width) - y), q] as const).sort((one, other) => one[0] - other[0]).slice(0, RIM).map(([, q]) => apart(was, q, is, 0))), toThing = to(inner), toGround = to(outer), isMissed = toThing < toGround * NEARER, isTaken = toGround < toThing * AS_GROUND && run.filter(([, q]) => goesOn[stayed.labels[q]!]).length > run.length / 2;
-    if (!isMissed && !isTaken) continue;
+    if ((!isMissed && !isTaken) || is[0]! < NIGHT) continue;
     const near = Math.max(toThing, toGround) * OF_IT, front = run.map(([one, other]) => (isMissed ? other : one)), seenAt = new Uint8Array(size), isOf = isMissed ? hasStayed : hasChanged;
     let count = 0, left = width, top = height, right = 0, bottom = 0;
     while (front.length) {
