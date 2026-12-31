@@ -101,6 +101,11 @@ describe('taking over early', () => {
     await takeDesk(task);
     expect([by[4], heard[4]!.length]).toEqual(['large', 9]);
   });
+  it('has its turn before a mend that gained nothing goes out with its faults, in the app too', async () => {
+    const all = [make, hand, make, hand, make, hand], quiet = atWork(all, [RIM, RIM], { stronger: 'large', onStands: () => undefined }), early = atWork(all, [RIM, RIM], { stronger: 'large', isEarly: true, onStands: () => undefined });
+    expect([(await takeDesk(quiet.task)).looks[0]!.doubts!.length, quiet.by]).toEqual([1, ['small', 'small', 'small', 'small']]);
+    expect([(await takeDesk(early.task)).looks[0]!.doubts!.length, early.by]).toEqual([0, ['small', 'small', 'small', 'small', 'large', 'large']]);
+  });
   it('comes at one way that stops twice, before anything was handed in', async () => {
     const run: DeskTask['run'] = () => Promise.reject(new ProgramBoxError('program', 'Error: no edge there', 1)), { by, heard, task } = atWork([stop, stop, stop], [], { stronger: 'large', isEarly: true, isBriefed: true, run, limits: { usd: 1, ms: 60_000, steps: 3 } });
     await takeDesk(task);

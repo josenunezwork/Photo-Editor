@@ -52,6 +52,8 @@ export interface Step {
   doubt?: string;
   /** Of a cut that was refused: what there was. */
   nearly?: Nearly;
+  /** Of a cut that is used already and still being looked at: what it comes to. */
+  sure?: Promise<Tooled<Thing>>;
   said: string;
   usd: number;
   ms: number;
@@ -67,7 +69,7 @@ export interface Memory {
 }
 export const newMemory = (): Memory => ({ steps: new Map(), prints: new Map(), outlines: new Map(), paid: { pictures: 0, usd: 0, held: 0, isRefused: false, guessed: new Map(), refusal: null } });
 /** For the next sentence about the same files: what was done stays done, what nobody paid for or answered may be asked again, and after a no the person may be asked anew. What was paid counts for all of the wish. */
-export const goingOn = ({ outlines, paid, prints, steps }: Memory): Memory => ({ outlines, paid: { ...paid, held: 0, isRefused: false, refusal: null }, prints, steps: new Map([...steps].filter(([, { isOnlyNow }]) => !isOnlyNow)) });
+export const goingOn = ({ outlines, paid, prints, steps }: Memory): Memory => ({ outlines, paid: { ...paid, held: 0, isRefused: false, refusal: null }, prints, steps: new Map([...steps].filter(([, { isOnlyNow, sure }]) => !isOnlyNow && !sure)) });
 /**
  * What a wish may cost with all its sentences. What one picture costs, and what one is held for until its price is known, is in
  * askChain/picturePrice.ts.
@@ -122,6 +124,8 @@ export interface PassJob {
   readonly without?: Map<string, Step | null>;
   /** Told whenever a step changes. */
   readonly onStep?: (step: Step) => void;
+  /** Told of a result that is there while its cuts are still being looked at; what a look changes is made again, and the result comes once more. */
+  readonly onEarly?: (outcome: ProgramBoxOutcome) => void;
 }
 
 interface Real { readonly step: Step; /** It works on what an earlier step gave, and not on a file. */ readonly isMade: boolean; /** Whatever is found is wanted, to be mended. */ readonly isRough: boolean; readonly photo: Pixels; readonly print: string; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
@@ -222,16 +226,38 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
   };
 }
 
-/** What a refused cut had, handed over to be mended: the step is done, and its doubt stays with whatever is made of it, so that it never passes for a clean cut. */
+/** What a refused cut had, handed over with how sure it is (programBox/kit/unsure.ts) or to be mended: the step is done, and its doubt stays with whatever is made of it, so that it never passes for a clean cut. */
 function asRough(step: Step, nearly: Nearly, on: Size): void {
   step.state = 'done'; step.made = { thing: nearly.thing, on: { width: on.width, height: on.height } }; step.nearly = nearly;
-  step.said = `cutOut “${step.words}”: refused, and given as a mask that is not good yet. ${nearly.why}`;
+  step.said = `cutOut “${step.words}”: it did not come out right, and what was found was given with that said. ${nearly.why}`;
   step.doubt = `The outline of ${step.words} did not come out right by itself and was mended. Please look close at its edge.`;
 }
 const withoutPaint = ({ paint: _, ...ports }: ToolPorts): ToolPorts => ports;
 
+/** Why a step gave nothing this time. The program can do without it, or say so: that is for its writer to decide. */
+function gaveNothing(step: Step, error: NotPaid | NoAnswer, isPlan: boolean): void {
+  step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? (isPlan ? 0 : PICTURE_USD) : 0;
+  step.said = error instanceof NotPaid ? error.message : 'isRefusal' in error ? `${step.tool} “${step.words}”: no picture can be had for this wish, in any words. ${error.message} The app tells the person that by itself, so do not repeat it. Do it with the kit where that truly gives what they asked for, or refuse with \`answer\`.` : `${step.tool} “${step.words}”: no picture came. ${error.message} ${step.tool === 'cutOut' ? `Nobody looked at the photo, so other words or another box do not help. Take it ${BY_ITS_COLORS}. An outline of the whole by eye is worse: \`traced\` only where no color tells the thing from what is beside it.` : 'Say it in other words, do it with the kit, or let `answer` say what is missing.'}`;
+}
+/** What was used before it was looked at. True when the looks changed anything: then the program runs again. */
+async function areChanged(steps: readonly Step[], onStep: PassJob['onStep']): Promise<boolean> {
+  const each = await Promise.all(steps.map(async (step) => {
+    const { made, sure } = step;
+    try {
+      const { usd, ...did } = await sure!;
+      step.usd += usd;
+      if (did.ok) { step.said = did.said; if (did.doubt) step.doubt = did.doubt; if (made && 'thing' in made && made.thing.pixels === did.made.pixels) return false; step.made = { thing: did.made, on: made && 'thing' in made ? made.on : { width: did.made.pixels.width, height: did.made.pixels.height } }; return true; }
+      step.said = did.say; if (did.nearly) step.nearly = did.nearly;
+    } catch (error) { if (!(error instanceof NoAnswer)) throw error; gaveNothing(step, error, true); }
+    step.state = 'refused'; step.made = null;
+    return true;
+  }).map((one, n) => one.finally(() => { delete steps[n]!.sure; onStep?.(steps[n]!); })));
+  return each.some(Boolean);
+}
+
 /** All at once, but cut-outs that may be of one thing one after the other: what the first one buys serves the next. */
-function oneByOne(all: readonly Real[]): Real[][] {
+function oneByOne(all: readonly Real[], isPaid: boolean): Real[][] {
+  if (!isPaid) return [[...all]];
   const rounds: Real[][] = [];
   for (const one of all) {
     const isBeside = (round: readonly Real[]): boolean => round.every(({ print, step }) => print !== one.print || !step.at || !one.step.at || step.tool !== 'cutOut' || one.step.tool !== 'cutOut' || !mayBeOne(step.at, one.step.at)), free = rounds.find(isBeside);
@@ -268,7 +294,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
   };
   const withBought = (print: string, ports: ToolPorts): ToolPorts => { const all = outlines.get(print) ?? []; outlines.set(print, all); return { ...ports, bought: boughtIn(all) }; };
 
-  const asked = new Set<Step>();
+  const asked = new Set<Step>(), /** Cuts that did not come through a look: where an outline may be bought they are asked for once more, with that way. */ isLooked = new Set<string>();
   for (let pass = 1; ; pass += 1) {
     const noted = new Map<string, Real>();
     let gave: 'nothing' | 'drawing' | 'cut-out' = 'nothing', isOpen = false;
@@ -307,7 +333,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       if (before?.state === 'done' && before.made) {
         if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
-        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough ? { wrong: before.nearly?.wrong ?? [] } : {}) }, data: bytesOf(pixels) };
+        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough || before.nearly ? { wrong: before.nearly?.wrong ?? [] } : {}), ...(!rough && before.nearly?.sure !== undefined ? { sure: before.nearly.sure } : {}) }, data: bytesOf(pixels) };
       }
       const free = tool === 'imagine' && !before && !job.isLast && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
       if (free !== null) return { header: { refused: free } };
@@ -315,7 +341,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       steps.set(key, step); asked.add(step);
       if (!before) onStep?.(step);
       noted.set(key, { step, isMade: 'step' in of, isRough: rough, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
-        ? job.cutOut({ photo: main.pixels, words, box: box! }, rough ? withoutPaint(ports) : ports, signal)
+        ? job.cutOut({ photo: main.pixels, words, box: box!, wish, ...(job.onEarly && !rough && !isLooked.has(key) ? { isEarly: true } : {}) }, rough || (job.onEarly && !isLooked.has(key)) ? withoutPaint(ports) : ports, signal)
         : tool === 'clear' ? (job.clear?.({ photo: main.pixels, places, things: kept.map((one) => one!.lifted!.thing), keep: [...keepPlaces, ...others.flatMap((one) => one!.lifted?.thing ?? [])] }, ports, signal) ?? Promise.resolve({ ok: false, say: 'clear: the ground here is not even. `imagine` is the way here.', usd: 0 }))
         : job.imagine({ photo: main.pixels, words, see: others.map((one) => one!.pixels), keep: kept.map((one) => one!.lifted!.thing), at: box }, ports, signal)) });
       return standIn();
@@ -324,6 +350,14 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     let outcome: ProgramBoxOutcome | null = null, failure: ProgramBoxError | null = null;
     try { outcome = await job.run(program, { now, seed: 1, answer }); } catch (error) { if (!(error instanceof ProgramBoxError) || error.code !== 'program') throw error; failure = error; }
     signal.throwIfAborted();
+    const unsure = [...asked].filter(({ sure }) => sure);
+    if (unsure.length) {
+      if (outcome && !failure && gave === 'nothing' && !noted.size) job.onEarly?.(outcome);
+      const isAgain = await areChanged(unsure, onStep);
+      signal.throwIfAborted();
+      if (job.ports.paint) for (const { key, state } of unsure) if (state === 'refused') { isLooked.add(key); steps.delete(key); }
+      if (isAgain) { pass -= 1; continue; }
+    }
     if (failure) failure = withOthers(failure, [...asked]);
     if (gave === 'nothing') { if (failure) throw failure; return outcome!; }
     // What is free comes first: what a program does with a real outline may be something else.
@@ -332,7 +366,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     if (!todo.length && outcome && without?.size) return outcome;
     // Nothing is paid that no run is left to use.
     if (!todo.length || pass >= MOST_PASSES) throw failure ?? new ProgramBoxError('program', isOpen && !todo.length ? 'Its steps wait for each other without end' : `It needs more than ${MOST_PASSES.toString()} rounds of cutOut, clear and imagine. Ask for what does not depend on another picture at once, one after the other in the program.`);
-    for (const round of oneByOne(todo)) {
+    for (const round of oneByOne(todo, job.ports.paint !== undefined)) {
       const gate = gateFor(job, round.length);
       await Promise.all(round.map(async ({ isMade, isRough, others, photo: of, print, run, step }) => {
         const from = Date.now();
@@ -340,15 +374,13 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         try {
           const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at, ...(job.ports.by === 'agy' && step.tool === 'imagine' ? { sharp: sharpOf(step.at, of) } : {}) }, step.key)));
           step.usd += usd;
-          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
+          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.sure) step.sure = did.sure as Promise<Tooled<Thing>>; if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
           // A second step that finds nothing to do must not take the good first one with it.
-          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && isRough) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
+          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && (isRough || did.nearly.sure !== undefined)) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {
           step.state = 'noted';
-          // The program can do without it, or say so: that is for its writer to decide.
           if (!(error instanceof NotPaid || error instanceof NoAnswer)) throw error;
-          step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? (job.ports.by === 'agy' ? 0 : PICTURE_USD) : 0;
-          step.said = error instanceof NotPaid ? error.message : 'isRefusal' in error ? `${step.tool} “${step.words}”: no picture can be had for this wish, in any words. ${error.message} The app tells the person that by itself, so do not repeat it. Do it with the kit where that truly gives what they asked for, or refuse with \`answer\`.` : `${step.tool} “${step.words}”: no picture came. ${error.message} ${step.tool === 'cutOut' ? `Nobody looked at the photo, so other words or another box do not help. Take it ${BY_ITS_COLORS}. An outline of the whole by eye is worse: \`traced\` only where no color tells the thing from what is beside it.` : 'Say it in other words, do it with the kit, or let `answer` say what is missing.'}`;
+          gaveNothing(step, error, job.ports.by === 'agy');
         } finally { gate.isOver(); step.ms += Date.now() - from; onStep?.(step); }
       }));
     }

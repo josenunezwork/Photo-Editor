@@ -8,6 +8,7 @@ import { inOrder } from '@/lib/automation/askChain/inOrder';
 import { NoAnswer, PAGE_WORTH_KEEPING, type ChainPorts, type ModelAsk, type ModelAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import type { Said, Talk, Turn } from '@/lib/automation/askDesk/talk';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
+import { usdFor } from '@/lib/automation/askWay/askWay';
 import { pageAndTask } from '@/lib/automation/program/programTask';
 
 import { saveHandImage } from '../../../scripts/hand/io';
@@ -15,8 +16,8 @@ import { chainPainter, type SendPicture } from '../../../scripts/generalImageWor
 import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObjectModel';
 import type { Purse } from './purse';
 
-/** Haiku and Sonnet only: dollars for a million tokens in and out, list prices of 29 December 2026. A cached token costs a tenth to read, a quarter more to write. */
-const MODELS = { small: { name: 'claude-haiku-5-5', in: 0.1, out: 0.5, most: 0.01 }, large: { name: 'claude-sonnet-5-6', in: 2, out: 10, most: 0.15 }, /** Only over the signed-in command, never for API money. */ lead: { name: 'claude-opus-5-6', in: 0, out: 0, most: 0 } } as const;
+/** What one question may cost at most; its price stands in askWay.ts. */
+const MODELS = { small: { name: 'claude-haiku-5-5', most: 0.01 }, large: { name: 'claude-sonnet-5-6', most: 0.15 }, /** Only over the signed-in command, never for API money. */ lead: { name: 'claude-opus-5-6', most: 0 } } as const;
 interface Usage { readonly input_tokens: number; readonly output_tokens: number; readonly cache_read_input_tokens?: number; readonly cache_creation_input_tokens?: number }
 
 /** Everything secret leaves the environment at once and goes only to the one command that asks; what is started later (the program box, Python) cannot see it. */
@@ -41,15 +42,15 @@ export function askClaude({ asker, desk, effort, env, purse }: AskOptions): Chai
   return async ({ for: what, model, page: given, pictures, words: all }: ModelAsk, signal): Promise<ModelAnswer> => {
     // A wish's own page goes first and alone, as the app sends it (writeProgram.ts, howToAsk).
     const own = pageAndTask(all), { page, words } = own.page ? { page: own.page, words: own.task } : { page: given, words: all };
-    const from = Date.now(), n = (count += 1), { in: inPrice, most, name, out: outPrice } = MODELS[model];
+    const from = Date.now(), n = (count += 1), { most, name } = MODELS[model];
     const shown = await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), content = what === 'desk' ? inOrder(words, shown.length).map((one) => (typeof one === 'number' ? shown[one] : { type: 'text', text: one })) : [...shown, { type: 'text', text: words }];
     writeFileSync(join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}.txt`), words);
     if (asker === null) return byCommand(name, page, content, effort, from, signal, plainEnv());
-    if (model === 'lead') throw new NoAnswer('This model is only asked over the signed-in command.');
+    if (name === 'claude-opus-5-6') throw new NoAnswer('This model is only asked over the signed-in command.');
     // Killed or broken off, or answered without its count, the hold stays: it may have been paid.
     const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, effort, page, content }), signal, env)) as { text?: string; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
     if (said.text === undefined || !said.usage) { if (said.text === undefined && !said.maybe) hold.settle(0, { none: said.none }); throw new NoAnswer(said.none ?? 'Claude gave no answer.'); }
-    const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = ((fresh + written * 1.25 + read * 0.1) * inPrice + out * outPrice) / 1e6;
+    const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = usdFor(name, { fresh, out, read, written });
     hold.settle(usd, { for: what, model: name, ...said.usage });
     return { text: said.text, usd, ms: Date.now() - from };
   };
@@ -64,12 +65,13 @@ export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions,
   const parts = (said: readonly Said[]): Promise<unknown[]> => Promise.all(said.map((one) => (one.is === 'words' ? { type: 'text', text: one.text } : shown(one.pixels))));
   const messageOf = async (turn: Turn): Promise<{ role: string; content: unknown[] }> => (turn.by === 'model' ? { role: 'assistant', content: [...turn.blocks] } : { role: 'user', content: [...await Promise.all(turn.replies.map(async ({ id, isError, said }) => ({ type: 'tool_result', tool_use_id: id, ...(isError && said.every((one) => one.is === 'words') ? { is_error: true } : {}), content: await parts(said) }))), ...await parts(turn.said)] });
   return async ({ model, page, tools, turns }, signal) => {
-    if (model === 'lead') throw new NoAnswer('This model is only asked over the signed-in command.');
-    const from = Date.now(), { in: inPrice, most, name, out: outPrice } = MODELS[model], messages = await Promise.all(turns.map(messageOf)), mark = { cache_control: { type: 'ephemeral' } };
+    const from = Date.now(), { most, name } = MODELS[model];
+    if (name === 'claude-opus-5-6') throw new NoAnswer('This model is only asked over the signed-in command.');
+    const messages = await Promise.all(turns.map(messageOf)), mark = { cache_control: { type: 'ephemeral' } };
     for (const { content } of messages.filter(({ role }) => role === 'user').slice(-2)) Object.assign(content, { [content.length - 1]: { ...content.at(-1) as object, ...mark } });
     const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, max_tokens: 16_000, system: [{ type: 'text', text: page, ...mark }], ...(tools.length ? { tools } : {}), output_config: { effort }, messages }), signal, env)) as { content?: { type: string }[]; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
     if (!said.content || !said.usage) { if (!said.maybe) hold.settle(0, { none: said.none }); throw new NoAnswer(said.none ?? 'Claude gave no answer.'); }
-    const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = ((fresh + written * 1.25 + read * 0.1) * inPrice + out * outPrice) / 1e6;
+    const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = usdFor(name, { fresh, out, read, written });
     hold.settle(usd, { for: tools.length ? 'desk' : 'eye', model: name, ...said.usage });
     return { blocks: said.content, usd, ms: Date.now() - from, isCut: said.stop === 'max_tokens' };
   };

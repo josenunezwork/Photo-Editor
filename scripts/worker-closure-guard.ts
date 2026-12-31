@@ -121,6 +121,8 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   // 2026-12-30: new; Ask takes a thing off its ground here, away from the window (17.65 kB measured).
   // 2026-12-30: raised from 21 kB; it gives soft shadows their light back, carries the light on through the place and matches the grain (25.95 kB measured).
   'worker-lazy/clearAway.worker': 27 * KB,
+  // 2026-12-30: new; Ask looks here for what stands in the open photo while the person still types, away from the window (16.34 kB measured).
+  'worker-lazy/findThings.worker': 18 * KB,
   // 2026-12-30: new; Ask measures a finished picture for its last look here, away from the window (37.4 kB measured).
   // 2026-12-30: raised from 41 kB; the clearing it mends leftovers with gives soft shadows their light back, and a layered file is read in one line (44.03 kB measured, all lanes together).
   'worker-lazy/overLook.worker': 45 * KB,

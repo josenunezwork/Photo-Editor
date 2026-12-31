@@ -7,7 +7,7 @@ When whoever leads at the desk is stuck, a larger model can go on in its place, 
 
 ## What was built, all of it off
 - `askDesk/trail.ts` reads four signs off what the desk said: two looks find a fault at the same place, this photo refuses one command twice for one reason, a mend made it worse, the model wants to end with nothing. A slip in a program (a wrong name, a mask where a picture belongs) is no sign: the next program nearly always has it right.
-- `DeskTask.isEarly`: `stronger` goes on at the first sign, not only after two send-backs.
+- `DeskTask.isEarly`: `stronger` goes on at the first sign, not only after two send-backs. In the app the work also ends after a mend that gained nothing, with the faults named; with `isEarly` the larger one has its turn before that, or it would never come for the very wishes it is for.
 - `DeskTask.isBriefed` with `askDesk/standing.ts`: `stronger` gets a page in place of the conversation. On it: photo, finds and wish; the state that stands, under its name, with at most three doubtful places enlarged; one line for each try and why it did not hold; what lies ready. If the larger one cannot be had, the first one goes on with its own conversation.
 - `DeskTask.advisor` with `askDesk/advice.ts`: the same page, and only a few lines come back.
 

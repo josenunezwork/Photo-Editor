@@ -6,6 +6,7 @@ import { BOX_EDGE, cutOutInBox, OUTLINE_EDGE, sharpenCut } from '@/lib/selection
 
 import { onPlain } from './clearGround';
 import { flooded } from './maskColors';
+import { evened } from './maskEven';
 import { biggest, HALF, holesFilled, shrunk, grown } from './maskPixels';
 import { cut, type Box, type Picture } from './pictures';
 import { alongEdge } from './rimPath';
@@ -18,9 +19,12 @@ const REACH = 2.5;
 const OUT = 0.7;
 /** A piece that hangs on by less than this share of the thing is a spur, and a hole of less is a gleam. */
 const CRUMB = 0.004;
+/** The line came off a copy and waves by a pixel of it: over so much of the thing's longer side, and so many pixels at most, it is evened. */
+const EVEN = 0.01, MOST_EVEN = 20;
 
 /** Each pixel of the small one is the mean of what it covers. */
-export function meanCopy({ data, height, width }: Picture, edge: number): { readonly width: number; readonly height: number; readonly data: Uint8Array } {
+type Plain = Pick<Picture, 'data' | 'height' | 'width'>;
+export function meanCopy({ data, height, width }: Plain, edge: number): { readonly width: number; readonly height: number; readonly data: Uint8Array } {
   const by = Math.min(1, edge / Math.max(width, height)), w = Math.max(1, Math.round(width * by)), h = Math.max(1, Math.round(height * by)), out = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
     const l = Math.floor(x * width / w), r = Math.max(l + 1, Math.floor((x + 1) * width / w)), t = Math.floor(y * height / h), b = Math.max(t + 1, Math.floor((y + 1) * height / h)), hop = Math.max(1, Math.floor((r - l) / 3));
@@ -43,7 +47,7 @@ export async function coverInBox(photo: Picture, box: Box): Promise<Uint8Array |
   for (let y = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1) rough[y * size.width + x] = sharp[Math.min(middle.height - 1, Math.floor(y / step)) * middle.width + Math.min(middle.width - 1, Math.floor(x / step))] ? 255 : 0;
   // Crumbs and spurs of the ground that hang on by a thread go; what is thin and long, a wick or a strap, comes back whole.
   const main = biggest(rough, size, 1), slim = Math.max(1, step), body = grown(biggest(shrunk(main, size, slim), size, 1), size, slim + 1), clean = holesFilled(main.map((one, p) => (body[p]! >= HALF ? one : 0)), size, size.width * size.height * CRUMB);
-  const line = grown(alongEdge(picture, clean, size, Math.max(2, Math.ceil(step * REACH)), near, step), size, OUT), out = new Uint8Array(photo.width * photo.height);
+  const line = grown(evened(alongEdge(picture, clean, size, Math.max(2, Math.ceil(step * REACH)), near, step), size, Math.min(MOST_EVEN, Math.max(2, long * EVEN))), size, OUT), out = new Uint8Array(photo.width * photo.height);
   for (let y = 0; y < size.height; y += 1) out.set(line.subarray(y * size.width, (y + 1) * size.width), (y + near.top) * photo.width + near.left);
   return out;
 }
@@ -60,8 +64,8 @@ export function boxAt(photo: Picture, spot: readonly [number, number]): Box {
 
 /** The share of a rim on which the photo changes, too: a line through an even place is no edge. Reckoned on a copy, so that grain is none. */
 const LOOKED = 400, CHANGES = 30;
-export function edgeShare(photo: Picture, cover: Uint8Array, box: Box): number {
-  const room = Math.round(Math.max(box.right - box.left, box.bottom - box.top) * 0.06) + 6, near = { left: Math.max(0, box.left - room), top: Math.max(0, box.top - room), right: Math.min(photo.width, box.right + room), bottom: Math.min(photo.height, box.bottom + room) }, part = meanCopy(cut(photo, near), LOOKED), { data, height, width } = part, by = (near.right - near.left) / width, inside = (x: number, y: number): boolean => cover[Math.min(photo.height - 1, near.top + Math.floor((y + 0.5) * by)) * photo.width + Math.min(photo.width - 1, near.left + Math.floor((x + 0.5) * by))]! >= HALF;
+export function edgeShare(photo: Plain, cover: Uint8Array, box: Box): number {
+  const room = Math.round(Math.max(box.right - box.left, box.bottom - box.top) * 0.06) + 6, near = { left: Math.max(0, box.left - room), top: Math.max(0, box.top - room), right: Math.min(photo.width, box.right + room), bottom: Math.min(photo.height, box.bottom + room) }, part = meanCopy(cut({ ...photo, left: 0, top: 0 }, near), LOOKED), { data, height, width } = part, by = (near.right - near.left) / width, inside = (x: number, y: number): boolean => cover[Math.min(photo.height - 1, near.top + Math.floor((y + 0.5) * by)) * photo.width + Math.min(photo.width - 1, near.left + Math.floor((x + 0.5) * by))]! >= HALF;
   let rim = 0, real = 0;
   for (let y = 2; y < height - 2; y += 1) for (let x = 2; x < width - 2; x += 1) {
     if (!inside(x, y)) continue;

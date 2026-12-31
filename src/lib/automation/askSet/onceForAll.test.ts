@@ -70,6 +70,13 @@ describe('a wish worked out once for many photos', () => {
     expect(new Set(end.rows.map(({ state }) => state))).toEqual(new Set(['check']));
   });
 
+  it('has the program written by the large model, gives one photo that came back to the small one first, and never asks the strongest', async () => {
+    const { hands } = shop({ back: (count) => said(count, { 2: 'the stand is still there' }) }), who: string[] = [], { talk } = hands.work;
+    await go({ ...hands, work: { ...hands.work, talk: (ask, signal) => { if (ask.tools.length) who.push(`${ask.tools.some(({ name }) => name === 'forAll') ? 'set' : 'photo'} ${ask.model}`); return talk(ask, signal); } } });
+    expect(new Set(who.filter((one) => one.startsWith('set')))).toEqual(new Set(['set large']));
+    expect(who.find((one) => one.startsWith('photo'))).toBe('photo small');
+    expect(who.join()).not.toContain('lead');
+  });
   it('keeps the first result, to be looked at, where a photo that was sent back got no better', async () => {
     const { hands } = shop({ back: (count) => said(count, { [count]: 'a rim' }) }), end = await go(hands), check = end.rows.filter(({ state }) => state === 'check');
     expect(check.map(({ why }) => why)).toEqual(['A rim', 'A rim']);

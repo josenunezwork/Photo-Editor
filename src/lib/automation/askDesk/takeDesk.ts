@@ -19,9 +19,9 @@ import { isOver } from './isOver';
 import { isLaterBetter, type LaterBetter } from './better';
 import { placeOf, ruled, VIEW_EDGE } from './ruled';
 import { takenOver, type Standing } from './standing';
-import { bestOf, isClose, weightOf, type Tried, type Weighed } from './tries';
+import { bestOf, hasOnlySmall, isClose, weightOf, type Tried, type Weighed } from './tries';
 import { WayBack } from './wayBack';
-import { callsIn, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
+import { callsIn, roomFor, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
 import { Trail } from './trail';
 
 export interface DeskLimits { /** Of the model, in dollars; pictures have a limit of their own (passes.ts). */ readonly usd: number; readonly ms: number; /** Answers of the model, where that is what was named to the person. */ readonly steps?: number }
@@ -97,6 +97,8 @@ export interface AtDesk {
   readonly trail: Trail;
   /** What stands, as an advisor gets it; kept under a name of its own when another picture has its name now. */
   readonly standing: () => Omit<Standing, 'question' | 'sign'>;
+  /** The larger one has its turn now, or cannot be had. */
+  readonly takenOver: () => void;
   /** Somebody was asked beside the work: paid from the same money, no step of it. `isEnd`: it may end now with nothing in hand. */
   readonly advised: (usd: number, isEnd: boolean) => void;
 }
@@ -107,6 +109,8 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   const desk = new Desk({ ...task, ports: { ...task.ports, ask } }), from = Date.now(), photos = files.filter(isPicture), wayBack = new WayBack(desk);
   let usd = 0, count = 0, backs = 0, noes = 0, isWarned = false, isLast = false;
   const trail = new Trail();
+  /** Somebody larger waits for the first sign, so nothing goes out with a fault that was seen before it had its turn. */
+  let isWaitedFor = task.stronger !== undefined && task.isEarly === true;
   /** All that was handed in to be finished, for the best of it. */
   const tried: Tried[] = [];
   /** What was handed in and is being looked at: whoever stops now still gets it. */
@@ -159,7 +163,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
 
   /** What stands for whoever stops now, only when there is something. */
   const tell = (): void => { const stands = bestThere(true); if (stands) onStands?.(stands); };
-  const bestThere = (isStopped = false): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? endOf(best, true, best === atLook) : standing(isStopped); };
+  const bestThere = (isStopped = false): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? { ...endOf(best, true, best === atLook), ...(best === atLook ? { isHandedIn: true as const } : {}) } : standing(isStopped); };
   const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>, size: 'small' | 'large'): Promise<{ readonly looked: Looked }> => {
     const { read, said } = eyeAsk(wish, one);
     // Without an answer nobody has looked: the result is not lost with it.
@@ -226,7 +230,8 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const checked = await faultsIn(outcomeOf(results, 'done', words), { wish, files, photo, lists, memory, made: [...results, ...carried].filter(({ kind }) => kind === 'picture').length, compare: (...all) => eyes.compare(all, signal) }).catch((error: unknown) => { if (signal.aborted || isOver(error)) throw error; onTurn?.(`  nothing was measured: ${error instanceof Error ? error.message : String(error)}`); return null; }), given = checked?.given ?? [];
     // What is as it was, or empty, does not go out; the others do.
     const out = new Set((checked?.faults ?? []).flatMap((one) => (one.never ? [one.name] : []))), faults = (checked?.faults ?? []).map((one) => (results.length > 1 && one.name ? { ...one, why: `${one.name}: ${one.why}` } : one)), finished = (checked?.finished ?? []).filter(({ name }) => !out.has(name)), never = out.size && results.every(({ name }) => out.has(name)) ? faults.find((one) => one.never) : undefined;
-    const outcome = outcomeOf([...results.filter(({ name }) => !out.has(name)), ...carried], 'done', saidOfAll), canGoBack = !isLast && backs < MOST_BACK && share() < ROOM;
+    // The same one when all of it goes on: what the person sees already is this very outcome.
+    const outcome = out.size ? outcomeOf([...results.filter(({ name }) => !out.has(name)), ...carried], 'done', saidOfAll) : atLook.outcome, canGoBack = !isLast && backs < MOST_BACK && share() < ROOM;
     // Two look at once, a small one and a large one that finds twice as much: one after the other costs the owner more time than the small one saves. Where both name a place, the large one's words stand.
     const isStrict = freshEye !== undefined && !faults.length && finished.length <= MOST_STRICT && strict < MOST_STRICT_ALL && share() < STRICT_ROOM;
     if (isStrict && !never) strict += finished.length;
@@ -249,7 +254,9 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     atLook = null;
     // It has a remark, and whoever looked at it whole and close found nothing: it goes out with the remark. Another round made none of these better.
     const isPassed = isOwnWord && looked.length > 0 && looked.every(({ looked: { doubts } }) => doubts !== null);
-    if (told.length && canGoBack && !isPassed && !(isOwnWord && wasOwnWord)) {
+    // The person has it on the screen already. After a mend that left as much against it, and only at small places, it goes out with those named: they say what is still to be mended.
+    const isNoGain = !isWaitedFor && onStands !== undefined && seenBacks > 0 && !never && stood !== undefined && !isOwnWord && hasOnlySmall(mine) && hasOnlySmall(stood) && weightOf(mine) >= weightOf(stood);
+    if (told.length && canGoBack && !isPassed && !isNoGain && !(isOwnWord && wasOwnWord)) {
       backs += 1; sent = now; sentTried = never ? null : mine; sentWords = `${words}\n${left}`; wasOwnWord ||= isOwnWord; isOwnBack = isOwnWord;
       if (!isOwnWord) { seenBacks += 1; trail.back([...seen.map(({ one: doubt }) => doubt), ...faults.map(({ why }) => ({ place: null, why }))], worse !== null); }
       tell();
@@ -310,6 +317,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   return {
     first: begins,
     trail,
+    takenOver: () => { isWaitedFor = false; },
     advised: (more, isEnd) => { usd += more; if (isEnd) noes = MOST_NO; trail.helped(); },
     standing: () => {
       const best = bestOf(tried), made = best?.outcome.results.find(({ kind }) => kind === 'picture'), pixels: Pixels | null = made?.kind === 'picture' ? { width: made.width, height: made.height, data: new Uint8ClampedArray(made.bytes) } : desk.pictures.get('result')?.pixels ?? null;
@@ -364,7 +372,8 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
     signal.throwIfAborted();
     const isHelped = stronger !== undefined && (desk.isStuck() || (task.isEarly === true && desk.trail.sign() !== null)) && !mayAdvise(), who = isHelped ? stronger! : model;
     if (isHelped && who !== asked && task.isBriefed) { whole = turns; turns = [{ by: 'desk', replies: [], said: takenOver({ ...desk.standing(), sign: desk.trail.sign() ?? 'late' }) }]; }
-    turns = withoutOld(turns, who !== asked);
+    turns = withoutOld(turns, who !== asked, roomFor(who, page, tools));
+    if (isHelped) desk.takenOver();
     asked = who;
     let answer;
     try { answer = await talk({ page, tools, turns, model: who }, signal); }

@@ -54,6 +54,8 @@ const COLORED = 0.05, BLENDED = 0.3, LIT = 0.1;
 /** A thing of a pale or a dark color, still from this chroma on, has a color, too: only what lies on the other side of gray is no part of it, like the leather on a navy bag or the wax in a pale blue jar. */
 const /** Below this lightness a small difference is noise in the black, and no light that a new color should show as much. */ DIM = 0.35, LESS = 0.6, TINGED = 0.02, OTHER = -0.7, SAME = -0.2;
 /** Next to black one step of the 256 in a file is a large step in this lightness, and a black thing has only the blocks of its JPEG there: below TOE it goes on straight, so they stay as faint in the new color. `much`: 1 for a black thing, 0 for one on which black is another stuff. */
+/** The hue of a thing turns a little in its light and shade. Further round than the first, as sideways to along, a pixel begins to be of another stuff, and from the second on it is: the brown wood of a hanger in the collar of a pink cardigan. A paler one than TELLS has no hue to go by. */
+const TURNED = [1, 2.1] as const, TELLS = [0.015, 0.03] as const;
 const TOE = 0.12, evenly = (light: number, much: number): number => (light < TOE ? light + ((light ** 3 / TOE ** 2 + 2 * TOE) / 3 - light) * much : light);
 
 /** White letters are all as bright as a gleam. Lighter than the thing by less than this, in its lightness, nothing on it gleams. */
@@ -84,7 +86,8 @@ function recolorAlone(thing: Named, color: string): Named {
   const { values, at: colorAt } = colorTable(source.data.length >> 2, rgbToOklab), read: ReadPixel = (r, g, b, into, at) => {
     const from = colorAt(r, g, b), x = evenly(values[from]!, black), y = values[from + 1]!, z = values[from + 2]!, of = x / Math.max(meanL, 0.01);
     const share = isTinged ? (y * meanA + z * meanB) / strong / (strong * Math.min(1, Math.max(0.05, of))) : 1, aside = isColored ? 0 : Math.sqrt((y - meanA * of) ** 2 + (z - meanB * of) ** 2);
-    into[at] = x; into[at + 1] = Math.min(1, Math.max(0, isColored ? share / BLENDED : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0])))); into[at + 2] = y; into[at + 3] = z;
+    const other = isColored && share > 0 ? Math.min(1, Math.max(0, (Math.abs(y * meanB - z * meanA) / (y * meanA + z * meanB) - TURNED[0]) / (TURNED[1] - TURNED[0]))) * Math.min(1, Math.max(0, (Math.hypot(y, z) - TELLS[0]) / (TELLS[1] - TELLS[0]))) : 0;
+    into[at] = x; into[at + 1] = Math.min(1, Math.max(0, isColored ? Math.min(1, share / BLENDED) * (1 - other) : Math.min((share - OTHER) / (SAME - OTHER), (PRINT[1] - aside) / (PRINT[1] - PRINT[0])))); into[at + 2] = y; into[at + 3] = z;
   };
   // Cloth has no gleam, only a lit side: it is told by its threads.
   const { noise, rough: threads } = noiseOf(source, read, stepAt), pale = Math.min(1, Math.max(0, mean - PALE) / (WHOLLY * (1 - Math.min(1, Math.max(0, (threads - CLOTH[0]) / (CLOTH[1] - CLOTH[0]))) * SOONER))), lit = meanL + (end - meanL) * pale;
@@ -162,6 +165,19 @@ function farFrom(far: Float32Array, wide: number, high: number, down: number): v
     far[p] = is;
   }
 }
+/** Its mirror image lies under a thing, where it stands: 1 there, and less beside its foot and higher up, little by little. Else the place where it begins is seen as a straight line across a soft shadow. */
+const FOOT = 0.85, BESIDE_FOOT = 0.08, UNDER = [0.8, 0.95] as const;
+function underOf({ data, height, width }: Named): (x: number, y: number) => number {
+  const soft = Math.max(2, Math.round(width * BESIDE_FOOT)), pad = soft * 2, long = width + pad * 2;
+  let stands = new Float64Array(long);
+  for (let x = 0; x < width; x += 1) for (let y = height - 1; y >= height * FOOT; y -= 1) if (data[(y * width + x) * 4 + 3]! > 127) { stands[x + pad] = 1; break; }
+  for (let turn = 0; turn < 2; turn += 1) {
+    const was = stands, sums = new Float64Array(long + 1);
+    for (let x = 0; x < long; x += 1) sums[x + 1] = sums[x]! + was[x]!;
+    stands = was.map((_, x) => { const from = Math.max(0, x - soft), to = Math.min(long, x + soft + 1); return (sums[to]! - sums[from]!) / (soft * 2 + 1); });
+  }
+  return (x, y) => (stands[x + pad] ?? 0) * Math.min(1, Math.max(0, (y / height - UNDER[0]) / (UNDER[1] - UNDER[0])));
+}
 /** A clay mug throws a reddish light on the table around it. Once the mug is green, that light, and its mirror image on a table, are as much green as they were red; their brightness, and so the shadow, stays. */
 function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fresh: Named, left: number, top: number): void {
   // A mirror image on a table is as tall as its thing: so far down the way counts less.
@@ -182,12 +198,12 @@ function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fr
   const groundA = middle((n) => ringA[n]! / ringL[n]!), groundB = middle((n) => ringB[n]! / ringL[n]!), rough = middle((n) => Math.hypot(ringA[n]! - groundA * ringL[n]!, ringB[n]! - groundB * ringL[n]!));
   const { isIn, mean: [meanL, meanA, meanB] } = thingTone(own.data, rgbToOklab), toA = meanA - groundA * meanL, toB = meanB - groundB * meanL, [freshL, freshA, freshB] = meanWhere(fresh.data, own.data, isIn), byA = freshA - groundA * freshL - toA, byB = freshB - groundB * freshL - toB, long = Math.hypot(toA, toB);
   if (rough > EVEN || long < FAINT) return;
-  const rimOf = reach * 0.03 + 3, isGround = bareGround({ wide, high, far, reach, room, rim: rimOf, ground: [groundA, groundB], rough, tintAt: (p, into) => { const lab = labAt(p), light = Math.max(labs[lab]!, 0.05); into[0] = labs[lab + 1]! / light; into[1] = labs[lab + 2]! / light; } });
+  const under = underOf(whole), rimOf = reach * 0.03 + 3, isGround = bareGround({ wide, high, far, reach, room, rim: rimOf, ground: [groundA, groundB], rough, tintAt: (p, into) => { const lab = labAt(p), light = Math.max(labs[lab]!, 0.05); into[0] = labs[lab + 1]! / light; into[1] = labs[lab + 2]! / light; } });
   for (let y = 0, p = 0; y < high; y += 1) for (let x = 0, i = ((y + y0) * width + x0) * 4; x < wide; x += 1, p += 1, i += 4) {
     if (far[p]! === 0 || far[p]! >= reach) continue;
     const lab = slotOf(data[i]!, data[i + 1]!, data[i + 2]!), l = labs[lab]!, a = labs[lab + 1]!, b = labs[lab + 2]!, byRed = a - groundA * l, byYellow = b - groundB * l, much = (byRed * toA + byYellow * toB) / long, aside = Math.max(0, Math.abs(byRed * toB - byYellow * toA) / long - rough * 2);
     if (much <= 0 || aside >= much * ASIDE * 2) continue;
-    const u = x + x0 - left, isBelow = u >= 0 && u < own.width && y + y0 - top > own.height * 0.95, rim = Math.max(0, 1 - far[p]! / rimOf), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (isBelow ? 1 : TAKEN + (1 - TAKEN) * rim) * Math.min(1, (1 - far[p]! / reach) / 0.6) * (isBelow ? 1 : Math.max(isGround(p), rim > 0 ? Math.min(1, (much / long - LEFT_OVER) / 0.15) : 0));
+    const below = under(x + x0 - left, y + y0 - top), rim = Math.max(0, 1 - far[p]! / rimOf), most = FAINT * (1 + rim * 4), takes = much * Math.min(1, 2 - aside / (much * ASIDE)) * Math.min(1, Math.max(0, 2 - much / most)) * (below + (1 - below) * (TAKEN + (1 - TAKEN) * rim)) * Math.min(1, (1 - far[p]! / reach) / 0.6) * (below + (1 - below) * Math.max(isGround(p), rim > 0 ? Math.min(1, (much / long - LEFT_OVER) / 0.15) : 0));
     if (takes > 0.001) { const [red, green, blue] = oklabToRgb(l, a + byA / long * takes, b + byB / long * takes, byteShown); data[i] = red; data[i + 1] = green; data[i + 2] = blue; }
   }
 }
