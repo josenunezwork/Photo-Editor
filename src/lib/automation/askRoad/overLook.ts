@@ -15,18 +15,19 @@ import { unaskedIn, type FoundThing } from './unasked';
 
 export type Asks = (question: Omit<ModelAsk, 'model'>) => Promise<string | null>;
 /** `known`: what the look is told besides; `canMend`: whether a mend can go back to where the picture came from. */
-export interface LookStart { readonly wish: string; readonly one: Finished; readonly known: string; readonly pictures: number; readonly given: readonly Pixels[]; readonly canMend: boolean; /** Its program did nothing but light and color. */ readonly isLight?: boolean; /** What was cut out of the only photo: measured for what changed in it though nobody asked. */ readonly found?: { readonly things: readonly FoundThing[]; readonly isDrawn: boolean } }
+export interface LookStart { readonly wish: string; readonly one: Finished; readonly known: string; readonly pictures: number; readonly given: readonly Pixels[]; readonly canMend: boolean; /** Its program did nothing but light and color. */ readonly isLight?: boolean; /** Its program did nothing but cut things out and lay them on a plain ground (askLook/cutsOnly.ts). */ readonly isCuts?: boolean; /** What was cut out of the only photo: measured for what changed in it though nobody asked. */ readonly found?: { readonly things: readonly FoundThing[]; readonly isDrawn: boolean } }
 /** `now`: the picture with its faults mended; null when it is as it was. */
 export interface LookedOver { readonly looked: Looked; readonly now: Pixels | null }
 export interface GainStart { readonly wish: string; readonly before: Finished; readonly now: Finished }
 
-export async function lookOver({ canMend, found, given, isLight = false, known, one, pictures, wish }: LookStart, small: Asks, large: Asks): Promise<LookedOver> {
+export async function lookOver({ canMend, found, given, isCuts = false, isLight = false, known, one, pictures, wish }: LookStart, small: Asks, large: Asks): Promise<LookedOver> {
   const { before, now } = one;
   if (isLight && before && !one.part && before.width === now.width && before.height === now.height) return { looked: await lookAtLight(wish, { ...one, before }, small, large), now: null };
   const [photo] = given, unasked = found && photo ? unaskedIn(wish, photo, one.now, { ...found, laid: one.laid }).map(({ box, why }) => ({ place: box && placeAt(photo, one.now, box), why })) : [];
   const withUnasked = (looked: Looked): Looked => (unasked.length ? { ...looked, doubts: [...unasked, ...looked.doubts ?? []] } : looked);
-  const looked = await lastLook(wish, one, lookAt(wish, { ...one, known }, small), pictures, small, large);
-  if (!canMend) return { looked: withUnasked(looked), now: null };
+  const looked = await lastLook(wish, one, lookAt(wish, { ...one, known }, small), pictures, small, large, isCuts);
+  // A mend is looked at twice more, and what is left here is small or for a new cut.
+  if (!canMend || isCuts) return { looked: withUnasked(looked), now: null };
   const after = await mendedAt(wish, one, looked, given, large);
   return { looked: withUnasked(after.looked), now: after.now === one.now ? null : after.now };
 }

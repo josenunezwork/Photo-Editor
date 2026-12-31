@@ -26,7 +26,7 @@ export async function onceHands({ ask, asks, boxes, files, page, ports: { record
     record, small, print: files.print, load: files.load, keep: (name, hash, picture) => files.keep(name, hash, picture, null), kept: (kept) => files.kept(kept, false),
     program: { get: async (key) => { const said = await store.answer(key).catch(() => null); return said === null ? null : JSON.parse(said) as Awaited<ReturnType<OnceHands['program']['get']>>; }, put: (key, one) => store.putAnswer(key, JSON.stringify(one)) },
     work: {
-      cutOut, imagine, clear: clearAwayAside(), eyes: lookAside(), ports: { ...tools, ask }, talk: talkInWords(ask), model: 'large', stronger: 'lead',
+      cutOut, imagine, clear: clearAwayAside(), eyes: lookAside(), ports: { ...tools, ask }, talk: talkInWords(ask), model: 'large',
       page: deskPage(DESK, `${page.trim()}\n\n${PHOTO.trim()}`, false, { words, about: '' }),
       // No image model is there for a set, so nobody is asked for its price.
       agree: () => Promise.resolve(false),

@@ -54,6 +54,8 @@ export interface Step {
   nearly?: Nearly;
   /** Of a cut that is used already and still being looked at: what it comes to. */
   sure?: Promise<Tooled<Thing>>;
+  /** Of such a cut: nothing that was measured speaks against it. */
+  isClean?: boolean;
   said: string;
   usd: number;
   ms: number;
@@ -124,8 +126,8 @@ export interface PassJob {
   readonly without?: Map<string, Step | null>;
   /** Told whenever a step changes. */
   readonly onStep?: (step: Step) => void;
-  /** Told of a result that is there while its cuts are still being looked at; what a look changes is made again, and the result comes once more. */
-  readonly onEarly?: (outcome: ProgramBoxOutcome) => void;
+  /** Told of a result that is there while its cuts are still being looked at; what a look changes is made again, and the result comes once more. What it gives back is called when that happens: this result is no longer the one. */
+  readonly onEarly?: (outcome: ProgramBoxOutcome, /** Every cut in it is measured as good. */ isClean: boolean) => (() => void) | undefined;
 }
 
 interface Real { readonly step: Step; /** It works on what an earlier step gave, and not on a file. */ readonly isMade: boolean; /** Whatever is found is wanted, to be mended. */ readonly isRough: boolean; readonly photo: Pixels; readonly print: string; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
@@ -240,13 +242,16 @@ function gaveNothing(step: Step, error: NotPaid | NoAnswer, isPlan: boolean): vo
   step.said = error instanceof NotPaid ? error.message : 'isRefusal' in error ? `${step.tool} “${step.words}”: no picture can be had for this wish, in any words. ${error.message} The app tells the person that by itself, so do not repeat it. Do it with the kit where that truly gives what they asked for, or refuse with \`answer\`.` : `${step.tool} “${step.words}”: no picture came. ${error.message} ${step.tool === 'cutOut' ? `Nobody looked at the photo, so other words or another box do not help. Take it ${BY_ITS_COLORS}. An outline of the whole by eye is worse: \`traced\` only where no color tells the thing from what is beside it.` : 'Say it in other words, do it with the kit, or let `answer` say what is missing.'}`;
 }
 /** What was used before it was looked at. True when the looks changed anything: then the program runs again. */
-async function areChanged(steps: readonly Step[], onStep: PassJob['onStep']): Promise<boolean> {
+async function areChanged(steps: readonly Step[], canPaint: boolean, onStep: PassJob['onStep']): Promise<boolean> {
   const each = await Promise.all(steps.map(async (step) => {
-    const { made, sure } = step;
+    const { made, sure } = step, on = made && 'thing' in made ? made.on : null;
     try {
       const { usd, ...did } = await sure!;
       step.usd += usd;
-      if (did.ok) { step.said = did.said; if (did.doubt) step.doubt = did.doubt; if (made && 'thing' in made && made.thing.pixels === did.made.pixels) return false; step.made = { thing: did.made, on: made && 'thing' in made ? made.on : { width: did.made.pixels.width, height: did.made.pixels.height } }; return true; }
+      if (did.ok) { step.said = did.said; if (did.doubt) step.doubt = did.doubt; if (made && 'thing' in made && made.thing.pixels === did.made.pixels) return false;
+        step.made = { thing: did.made, on: on ?? did.made.pixels }; return true; }
+      // Where an outline may be bought it is asked for once more, with that way; else it comes back unsure, as one that nobody used before its look.
+      if (did.nearly?.sure !== undefined && !canPaint && on) { asRough(step, did.nearly, on); return true; }
       step.said = did.say; if (did.nearly) step.nearly = did.nearly;
     } catch (error) { if (!(error instanceof NoAnswer)) throw error; gaveNothing(step, error, true); }
     step.state = 'refused'; step.made = null;
@@ -352,8 +357,9 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     signal.throwIfAborted();
     const unsure = [...asked].filter(({ sure }) => sure);
     if (unsure.length) {
-      if (outcome && !failure && gave === 'nothing' && !noted.size) job.onEarly?.(outcome);
-      const isAgain = await areChanged(unsure, onStep);
+      const drop = outcome && !failure && gave === 'nothing' && !noted.size ? job.onEarly?.(outcome, [...asked].every(({ doubt, isClean, nearly, sure, tool }) => tool === 'cutOut' && !doubt && !nearly && (!sure || isClean === true))) : undefined;
+      const isAgain = await areChanged(unsure, job.ports.paint !== undefined, onStep).catch((error: unknown) => { drop?.(); throw error; });
+      if (isAgain) drop?.();
       signal.throwIfAborted();
       if (job.ports.paint) for (const { key, state } of unsure) if (state === 'refused') { isLooked.add(key); steps.delete(key); }
       if (isAgain) { pass -= 1; continue; }
@@ -374,7 +380,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         try {
           const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at, ...(job.ports.by === 'agy' && step.tool === 'imagine' ? { sharp: sharpOf(step.at, of) } : {}) }, step.key)));
           step.usd += usd;
-          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.sure) step.sure = did.sure as Promise<Tooled<Thing>>; if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
+          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.sure) { step.sure = did.sure as Promise<Tooled<Thing>>; step.isClean = did.isClean === true; } if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
           // A second step that finds nothing to do must not take the good first one with it.
           else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && (isRough || did.nearly.sure !== undefined)) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {

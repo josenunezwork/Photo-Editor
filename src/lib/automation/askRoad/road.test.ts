@@ -280,3 +280,36 @@ it('keeps a result with a flaw in one place when its writer then says that it ca
   const no = js("answer({did: 'ask', say: 'Could you send another photo?'});"), { mine } = job({ finds: [[false, true]], writes: [js(HAND), no, 'KEEP'] }), end = await takeRoad(mine);
   expect([end.outcome.answer?.did, end.outcome.results.length, end.looks[0]!.doubts!.length]).toEqual(['done', 1, 1]);
 });
+
+const LAID = "const photo = await readPicture('a.jpg'), jar = await cutOut(photo, 'the jar', [5, 5, 40, 40]); savePicture(newGround(photo, jar, '#ffffff'), 'white.png'); answer({say: 'The jar is on white.'});";
+/** A cut that is used at once; `comesTo` is what the look at it says, when it says it. */
+const early = (isClean: boolean, comesTo: (made: Extract<Awaited<ReturnType<CutOut>>, { ok: true }>['made']) => ReturnType<CutOut>): CutOut => async (...all) => { const did = await thing(...all); return did.ok && all[0].isEarly ? { ...did, made: { ...did.made, exact: false }, sure: comesTo(did.made), ...(isClean ? { isClean: true as const } : {}) } : did; };
+const walked = (asked: readonly ModelAsk[]): number => asked.filter(({ page }) => page === WALK_PAGE).length;
+
+it('begins the last look while a cut that is measured as good is still being looked at, asks nothing twice, and waits with it for any other cut', async () => {
+  const went = async (isClean: boolean): Promise<readonly unknown[]> => {
+    let say = (): void => undefined; const gate = new Promise<void>((done) => { say = done; }), { asked, mine } = job({ writes: [js(LAID)] });
+    let before = -1;
+    const end = await takeRoad({ ...mine, wish: 'The jar on plain white', files: ['a.jpg'], cutOut: early(isClean, async (made) => { await gate; return { ok: true, usd: 0, made: { ...made, exact: false }, said: 'seen' }; }), onStands: () => { if (before < 0) { before = 0; setTimeout(() => { before = walked(asked); say(); }, 300); } } });
+    return [before, walked(asked), asked.some(({ page }) => page === EDGES_PAGE), end.outcome.results.length, mine.write.mock.calls.length];
+  };
+  expect([await went(true), await went(false)]).toEqual([[1, 1, false, 1, 1], [0, 1, false, 1, 1]]);
+});
+
+it('throws the early look away when the cut changes, and looks at what is made with the other one', async () => {
+  const { asked, mine } = job({ finds: [[true]], writes: [js(LAID)] }), stops: AbortSignal[] = [], ask = mine.ports as unknown as { ask: (question: ModelAsk, signal: AbortSignal) => Promise<unknown> }, first = ask.ask;
+  ask.ask = (question, signal) => { if (question.page === WALK_PAGE) stops.push(signal); return first(question, signal); };
+  const end = await takeRoad({ ...mine, wish: 'The jar on plain white', files: ['a.jpg'], cutOut: early(true, async (made) => { await new Promise((done) => { setTimeout(done, 300); }); return { ok: true, usd: 0, made: { ...made, exact: false, pixels: { ...made.pixels, data: made.pixels.data.map((one) => one) } }, said: 'the other way' }; }) });
+  expect([walked(asked), stops.map(({ aborted }) => aborted), end.looks[0]!.doubts]).toEqual([2, [true, false], []]);
+});
+
+it('hands a picture with a fault that one can live with to the person, who reads of it, and mends one that nobody can use', async () => {
+  const went = async (again: boolean): Promise<readonly unknown[]> => {
+    const { mine } = job({ finds: [[true], [false]], writes: [js(LAID), js(LAID.replace('the jar', 'the whole jar'))] }), ports = mine.ports as unknown as { ask: (question: ModelAsk) => Promise<{ text: string }> }, first = ports.ask;
+    ports.ask = (question) => (question.model === 'large' ? Promise.resolve({ usd: 0, ms: 1, text: JSON.stringify({ steps: [{ see: 'A thin strip of the shelf is left.', done: false, again }] }) }) : first(question));
+    const end = await takeRoad({ ...mine, wish: 'The jar on plain white', files: ['a.jpg'], cutOut: early(true, (made) => Promise.resolve({ ok: true, usd: 0, made, said: 'seen' })) });
+    return [mine.write.mock.calls.length, end.looks[0]?.doubts?.map(({ isSlight, why }) => [why, isSlight])];
+  };
+  expect(await went(false)).toEqual([1, [['A thin strip of the shelf is left.', true]]]);
+  expect(await went(true)).toEqual([2, []]);
+});
