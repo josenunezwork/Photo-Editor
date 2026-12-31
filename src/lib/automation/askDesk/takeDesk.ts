@@ -135,7 +135,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
 
   /** What stands for whoever stops now, only when there is something. */
   const tell = (): void => { const stands = bestThere(true); if (stands) onStands?.(stands); };
-  const bestThere = (isStopped = false): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? endOf(best, true, best === atLook) : standing(isStopped); };
+  const bestThere = (isStopped = false): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? { ...endOf(best, true, best === atLook), ...(best === atLook ? { isHandedIn: true as const } : {}) } : standing(isStopped); };
   const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>, size: 'small' | 'large'): Promise<{ readonly looked: Looked }> => {
     const { read, said } = eyeAsk(wish, one);
     // Without an answer nobody has looked: the result is not lost with it.
@@ -197,7 +197,8 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const checked = await faultsIn(outcomeOf(results, 'done', words), { wish, files, photo, lists, memory, made: [...results, ...carried].filter(({ kind }) => kind === 'picture').length, compare: (...all) => eyes.compare(all, signal) }).catch((error: unknown) => { if (signal.aborted || isOver(error)) throw error; onTurn?.(`  nothing was measured: ${error instanceof Error ? error.message : String(error)}`); return null; }), given = checked?.given ?? [];
     // What is as it was, or empty, does not go out; the others do.
     const out = new Set((checked?.faults ?? []).flatMap((one) => (one.never ? [one.name] : []))), faults = (checked?.faults ?? []).map((one) => (results.length > 1 && one.name ? { ...one, why: `${one.name}: ${one.why}` } : one)), finished = (checked?.finished ?? []).filter(({ name }) => !out.has(name)), never = out.size && results.every(({ name }) => out.has(name)) ? faults.find((one) => one.never) : undefined;
-    const outcome = outcomeOf([...results.filter(({ name }) => !out.has(name)), ...carried], 'done', saidOfAll), canGoBack = !isLast && backs < MOST_BACK && share() < ROOM;
+    // The same one when all of it goes on: what the person sees already is this very outcome.
+    const outcome = out.size ? outcomeOf([...results.filter(({ name }) => !out.has(name)), ...carried], 'done', saidOfAll) : atLook.outcome, canGoBack = !isLast && backs < MOST_BACK && share() < ROOM;
     // Two look at once, a small one and a large one that finds twice as much: one after the other costs the owner more time than the small one saves. Where both name a place, the large one's words stand.
     const isStrict = freshEye !== undefined && !faults.length && finished.length <= MOST_STRICT && strict < MOST_STRICT_ALL && share() < STRICT_ROOM;
     if (isStrict && !never) strict += finished.length;

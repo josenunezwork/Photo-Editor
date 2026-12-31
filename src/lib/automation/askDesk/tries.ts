@@ -28,7 +28,7 @@ export const bestOf = (all: readonly Tried[]): Tried | undefined => all.reduce<T
 export const isClose = (later: Tried, standing: Tried): boolean => isBetter(later, standing) && weightOf(standing) - weightOf(later) < WHOLE;
 
 /** `against`: its weight. `isUnseen`: nobody checked this state, it only stood there when the work was ended. */
-export interface Weighed extends RoadEnd { readonly against?: number; readonly isUnseen?: true }
+export interface Weighed extends RoadEnd { readonly against?: number; readonly isUnseen?: true; /** Handed in as done, and being looked at just now. */ readonly isHandedIn?: true }
 /** What the desk hands in, with the good pictures of the short way whose photos it made nothing of. */
 export function besideFirst<T extends Omit<Weighed, 'memory'>>(made: T, first: Bare | null, files: readonly string[]): T {
   const all = made.outcome.results.length ? besideOthers(made, first, files) : made;

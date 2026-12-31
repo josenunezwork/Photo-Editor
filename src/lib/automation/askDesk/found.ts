@@ -93,21 +93,12 @@ function apartFrom(cover: Uint8Array, { height, width }: Size, least: number): U
 const scaledBox = ({ bottom, left, right, top }: Box, by: number, { height, width }: Size, room = 0): Box => ({ left: Math.max(0, Math.floor((left - room) * by)), top: Math.max(0, Math.floor((top - room) * by)), right: Math.min(width, Math.ceil((right + room) * by)), bottom: Math.min(height, Math.ceil((bottom + room) * by)) });
 
 interface One { readonly small: Uint8Array; readonly cover: Uint8Array; /** The whole it is a part of, or -1. */ readonly of: number; readonly isThin?: boolean }
-type Finder = (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
+export type Finder = (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
 /** A long search does not hold up the page. */
 const breath = (signal: AbortSignal): Promise<void> => new Promise((done) => { setTimeout(done, 0); }).then(() => { signal.throwIfAborted(); });
 
-/** What is found in a photo stays with it: whoever begins while the person still types has it ready when they send. */
-const before = new WeakMap<Pixels['data'], Promise<readonly FoundThing[]>>();
 /** `standsOut`: the finder, asked only where it is here already. */
-export function findThings(photo: Pixels, standsOut: Finder | undefined, signal: AbortSignal): Promise<readonly FoundThing[]> {
-  const known = before.get(photo.data);
-  if (known) return known;
-  const now = search(photo, standsOut, signal);
-  before.set(photo.data, now); now.catch(() => { before.delete(photo.data); });
-  return now;
-}
-async function search(photo: Pixels, standsOut: Finder | undefined, signal: AbortSignal): Promise<readonly FoundThing[]> {
+export async function findThings(photo: Pixels, standsOut: Finder | undefined, signal: AbortSignal): Promise<readonly FoundThing[]> {
   const from = { ...photo, left: 0, top: 0 }, copy = meanCopy(from, EDGE), small: Size = { width: copy.width, height: copy.height }, all = small.width * small.height, by = photo.width / small.width;
   const seen = standsOut ? await standsOut(photo, signal).catch((error: unknown) => { if (signal.aborted) throw error; return null; }) : null, seenSmall = seen && laidOn(seen, photo, small);
   await breath(signal);

@@ -33,11 +33,8 @@ describe('what is found before anybody is asked', () => {
     expect(await findThings({ width: 60, height: 40, data: new Uint8ClampedArray(9600).fill(200) }, () => Promise.reject(new Error('not here')), signal)).toEqual([]);
   });
 
-  it('searches a photo once, and shows each thing on a tile of its own', async () => {
-    let asked = 0;
-    const one = photo(), counting = (): Promise<Uint8Array> => { asked += 1; return finder(); }, things = await findThings(one, counting, signal);
-    expect(await findThings(one, counting, signal)).toBe(things);
-    expect(asked).toBe(1);
-    expect(sheetOf(one, things).width).toBeGreaterThan(900);
+  it('shows each thing on a tile of its own', async () => {
+    const one = photo();
+    expect(sheetOf(one, await findThings(one, finder, signal)).width).toBeGreaterThan(900);
   });
 });

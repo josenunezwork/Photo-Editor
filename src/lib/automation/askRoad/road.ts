@@ -5,6 +5,7 @@
  */
 import { view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
+import type { FoundThing } from '@/lib/automation/askDesk/found';
 import { lookAgain } from '@/lib/automation/askLook/again';
 import { isLightOnly } from '@/lib/automation/askLook/lightOnly';
 import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
@@ -59,6 +60,8 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
   readonly together?: (outcome: ProgramBoxOutcome) => ProgramBoxOutcome;
   /** What stands out in a photo, where the model for it is on this Mac already: null where it is not, and nothing is offered for it. */
   readonly standsOut?: (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
+  /** What stands in the photo, looked for on this Mac, often before the wish was sent (askDesk/found.ts). */
+  readonly things?: (photo: Pixels, signal: AbortSignal) => Promise<readonly FoundThing[]>;
   /** Hears that a result has another in its place, with a fault mended in it. */
   readonly onMended?: (was: ProgramBoxOutcome, now: ProgramBoxOutcome) => void;
   readonly jpeg: (picture: Pixels) => Promise<Uint8Array<ArrayBuffer>>;
