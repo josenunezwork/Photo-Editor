@@ -68,10 +68,22 @@ it('things of one photo stand together as large as they are beside each other', 
 
 it('the inside of a line and the names that the box keeps are closed', async () => {
   for (const line of ['found[1].shop.kit', 'photo.light(0.1).shop.kit', "open('a.jpg').shop.kit"]) await refused(`say(typeof ${line})`, 'no “shop”');
+  // Nor does a file of layers hand out what the box is made of, under both fronts.
+  for (const front of [3, 4] as const) {
+    await expect(made("say(typeof newFile({width: 9, height: 9}).folder)", [], front)).rejects.toThrow('has no “folder”');
+    await expect(made("say(typeof layers('a.psd').tools)", [], front)).rejects.toThrow('has no “tools”');
+    expect((await ran("say(Object.keys(newFile({width: 9, height: 9}).lettering).join())", [], front)).said()!.say).toBe('advance,letters');
+  }
   for (const front of [3, 4] as const) for (const line of ["photo.save('~plan/set.png')", "photo.light(0.1).save('~kept/x~1.png')", "newFile({width: 9, height: 9}).saveCopy('~kept/x.psd')"]) await expect(made(line, [], front), line).rejects.toThrow('keeps for itself');
   await expect(made("saveFile('{}', '~plan/set.json')")).rejects.toThrow('keeps for itself');
   await refused("open('b.jpg').light(0.1)", 'There are: “a.jpg”, “a.psd”, “green.png”.');
   // `together` takes what was found by its number, too, and says so of a whole photo.
   expect(await run('together([1, 2])')).toEqual(await run('together([found[1], found[2]])'));
   await refused("together([found[1], open('green.png')])", 'one of these is a whole photo');
+});
+
+it('a layered file that the program has saved can be opened again as layers', async () => {
+  const all = await run("await layers('a.psd').set({Bag: '#2f6b46'}).save('b.psd'); await layers('b.psd').set({Photo: null}).save('c.jpg')");
+  expect(all.map((one) => ('name' in one ? one.name : ''))).toEqual(['b.psd', 'c.jpg']);
+  expect(at(all[1]!, 160, 140)[1]!).toBeGreaterThan(at(all[1]!, 160, 140)[0]!);
 });

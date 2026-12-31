@@ -298,11 +298,13 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
   const toSay: string[] = [], sayFor = (sentence: string, isOwn = false): void => { if (!isDesk4 || isOwn) toSay.push(sentence); texts.push(sentence); };
   /** A function in them may take up a line of the program, so they come before the lines that count by themselves. */
   const layering: Promise<unknown>[] = [];
+  /** A layered file that this program has saved, as `openFile` opens it. */
+  const savedHere = (path: string): string | undefined => folder.results.find((one) => one.kind === 'photoshop' && findName([one.name], path))?.name;
   const layers = (name: string): LayerSet => new LayerSet({
     names: given, openFile, readPicture, readText, savePicture, ...(folder.makeRoom ? { makeRoom: folder.makeRoom } : {}), print, say: sayFor, begin: (work) => { const own = awaited(work, 'layers'); layering.push(work); return own; }, lines: lines.forLayers,
     savedAs: (path) => { const own = folder.results.find((one) => one.kind === 'picture' && findName([one.name], path)); return own ? readPicture(path).then((photo) => ({ photo, parts: {} })) : null; },
     saved: { last: () => { const last = folder.results.at(-1)!; return { name: last.name, bytes: last.bytes }; }, drop: () => { folder.results.pop(); } },
-  }, typeof name === 'string' ? nameOf(name) : name);
+  }, typeof name === 'string' ? (front === 4 ? savedHere(name) : undefined) ?? nameOf(name) : name);
   const given = folder.names.filter((name) => !isKeptName(name) && !isPlanName(name)), shelf = folder.names.includes(KEPT_LIST) ? keepFor(folder, () => hadStandIn) : null, desk = isDesk ? shelf : null, ask = folder.ask?.bind(folder);
   /** From here on what this program makes may hold something that is not made yet. */
   let hadStandIn = false;

@@ -153,19 +153,21 @@ export class LayerSet implements Layers {
   private made: Promise<LayersMade> | null = null;
   /** It is worked out by itself: who waits for the line hears of a fault there, and may go another way. */
   private going: Promise<unknown> | null = null;
-  constructor(private readonly tools: LayerSetTools, private readonly file: string, private readonly steps: Steps = NO_STEPS) {
+  readonly #tools: LayerSetTools;
+  constructor(tools: LayerSetTools, private readonly file: string, private readonly steps: Steps = NO_STEPS) {
+    this.#tools = tools;
     if (typeof file !== 'string' || !LAYERED.test(file)) throw new Error("layers takes the name of a layered file: layers('menu.psd').set({Title: 'Tomato soup'}).");
   }
 
   /** Each layer as a picture of its own, top first, with its name, kind, box, words, fonts and colors (layerList.ts). */
   get all(): Promise<readonly LayerPicture[]> {
     if (this.steps !== NO_STEPS) throw new Error("all is the list of the layers in the file as it was given: await layers('menu.psd').all. A line with set, sizes or save gives its files.");
-    return this.tools.begin(this.tools.openFile(this.file).then(listOf));
+    return this.#tools.begin(this.#tools.openFile(this.file).then(listOf));
   }
   /** `{Title: 'Tomato soup', Photo: 'soup.jpg', Plate: '#c0392b', Badge: null, 'Price *': ['$4', '$5']}` */
   set(values: Readonly<Record<string, LayerValue>>): LayerSet {
     if (typeof values !== 'object' || values === null || Array.isArray(values)) throw new Error("set takes {Layer: value}: set({Title: 'Tomato soup', Photo: 'soup.jpg', Badge: null}).");
-    for (const one of Object.values(values).flat()) this.tools.lines.take(one);
+    for (const one of Object.values(values).flat()) this.#tools.lines.take(one);
     return this.next({ values: [...this.steps.values, ...Object.entries(values)] });
   }
   /** The same design in other formats too, laid out anew. */
@@ -186,13 +188,13 @@ export class LayerSet implements Layers {
   check(how: CheckHow & { readonly logo?: unknown } = {}): LayerSet { return this.next({ how: { ...this.steps.how, ...rulesIn(how) }, hasLogo: this.steps.hasLogo || (how as { readonly logo?: unknown } | null)?.logo !== undefined }); }
   /** In place of what it says was done, for a person who writes another language. What to look at is still told. */
   say(words: string): LayerSet { return this.next({ words }); }
-  then<A = LayersMade, B = never>(done?: ((made: LayersMade) => A | PromiseLike<A>) | null, failed?: ((why: unknown) => B | PromiseLike<B>) | null): Promise<A | B> { void this.going?.catch(() => null); return this.tools.begin(this.run()).then(done, failed); }
+  then<A = LayersMade, B = never>(done?: ((made: LayersMade) => A | PromiseLike<A>) | null, failed?: ((why: unknown) => B | PromiseLike<B>) | null): Promise<A | B> { void this.going?.catch(() => null); return this.#tools.begin(this.run()).then(done, failed); }
 
   /** A line that is one step longer; this one stays as it is. All that stands in one line belongs together, so the work begins behind it. */
   private next(step: Partial<Steps>): LayerSet {
-    const line = new LayerSet(this.tools, this.file, { ...this.steps, ...step });
+    const line = new LayerSet(this.#tools, this.file, { ...this.steps, ...step });
     this.hasMore = true;
-    line.going = this.tools.begin(Promise.resolve().then(() => (line.hasMore ? null : line.run())));
+    line.going = this.#tools.begin(Promise.resolve().then(() => (line.hasMore ? null : line.run())));
     return line;
   }
   private run(): Promise<LayersMade> { return this.made ??= this.work(this.steps); }
@@ -200,7 +202,7 @@ export class LayerSet implements Layers {
   private async work(steps: Steps): Promise<LayersMade> {
     if (steps.rows) return this.forRows(steps, steps.rows);
     const { hasLogo, how, sizes, values, words } = steps, names = steps.names.map((name) => { if (typeof name !== 'string' && typeof name !== 'function') throw new Error(`“${String(name)}” is no name for a file: .save('menu-red.psd', 'menu-red.jpg').`); if (typeof name === 'function') throw new Error("A name as a function of a row is for each: layers('card.psd').each(rows).save((row) => row.sku + '.jpg')."); return name; });
-    const { tools } = this, given = await tools.openFile(this.file);
+    const tools = this.#tools, given = await tools.openFile(this.file);
     if (!values.length && !sizes.length && !names.length) {
       if (!how) throw new Error(`Say what to change: layers('${this.file}').set({Layer: 'words'}). Its layers:\n${given.list({ show: ['place', 'text'] })}`);
       const faults = faultsIn(given, given.stored() ?? given.draw(), how), said = `${faults.length ? `To look at in ${this.file}: ${faults.map((one) => one.say).join(' ')}` : `Nothing is wrong in ${this.file}.`}${hasLogo ? ` ${NO_LOGO}` : ''}`;
@@ -244,7 +246,7 @@ export class LayerSet implements Layers {
 
   /** `each`: the file is opened and looked at once, laid out once for each size, and filled in for each row; what one row cannot have leaves the others alone. */
   private async forRows({ hasLogo, how, names, sizes, values, words }: Steps, { list, values: valuesOf }: NonNullable<Steps['rows']>): Promise<LayersMade> {
-    const { file, tools } = this, readText = (name: string): Promise<string> => { if (!tools.readText) throw new Error(`each cannot read the list “${name}” here. Give it the rows themselves: .each([{name: 'Mug', price: '$16'}]).`); return tools.readText(name); };
+    const { file } = this, tools = this.#tools, readText = (name: string): Promise<string> => { if (!tools.readText) throw new Error(`each cannot read the list “${name}” here. Give it the rows themselves: .each([{name: 'Mug', price: '$16'}]).`); return tools.readText(name); };
     if (typeof list !== 'string' && !list.length) throw new Error(EACH_TAKES);
     const given = await tools.openFile(file), { columns, rows } = await readRows({ readText }, list, 'each'), naming = rowNames(names, file, columns, rows, nameColumn(tools.names, columns, rows)), layered = /\.psb$/iu.test(file) ? 'psb' : 'psd';
     const formats = [{ width: given.width, height: given.height }, ...sizes.map((size) => sizeFor(given, size))].filter(({ height, width }, at, every) => every.findIndex((one) => one.width === width && one.height === height) === at), sized = ({ height, width }: { readonly width: number; readonly height: number }): string => `${width.toString()}x${height.toString()}`;
@@ -361,7 +363,7 @@ export class LayerSet implements Layers {
 
   /** What a layer gets: a picture of the program's own by the name that it has here, all else as it was given. */
   private async valued(layer: Layer, given: LayerValue | undefined, number: number, own: OwnPictures): Promise<One> {
-    const { lines } = this.tools, cannot = (why: string): Error => new Error(`Nothing was saved: “${layer.name}”: ${why}`);
+    const { lines } = this.#tools, cannot = (why: string): Error => new Error(`Nothing was saved: “${layer.name}”: ${why}`);
     let value: unknown = given, was: Picture | null = null;
     if (typeof given === 'function') {
       const photo = photoIn(layer);
@@ -383,12 +385,12 @@ export class LayerSet implements Layers {
     const line = lines.pictureOf(value), plain = line ? null : await value, came = line ?? lines.pictureOf(plain), made = came ? sound(await came) : plain, text = typeof made === 'string' ? made.trim() : '';
     if (typeof made === 'object' && made !== null && (!isPixels(made) || layer.kind === 'text')) throw cannot(`it takes ${layer.kind === 'text' ? "words, like 'Tomato soup'" : isPhoto(layer) ? "the name of a picture, a line, or a color like '#2f6b46'" : layer.kind === 'group' ? 'words, the name of a picture or a color' : "a color like '#2f6b46'"}, and not ${isPixels(made) ? 'a picture' : (JSON.stringify(made) ?? String(made)).slice(0, 80)}. null hides it.`);
     if (typeof made === 'object' && made !== null) return own.put(layer, was && !(hasClear(was) && !hasClear(made as Picture)) ? layBack(made as Picture) : made as Picture, was ? 'is changed' : 'shows its new picture');
-    if (PICTURE.test(text) && layer.kind !== 'text' && !photosFor(this.tools.names, text).length) { const saved = await (this.tools.savedAs(text) ?? lines.savedAs(text)); if (saved) return own.put(layer, sound(saved), `shows ${text}`); }
+    if (PICTURE.test(text) && layer.kind !== 'text' && !photosFor(this.#tools.names, text).length) { const saved = await (this.#tools.savedAs(text) ?? lines.savedAs(text)); if (saved) return own.put(layer, sound(saved), `shows ${text}`); }
     return made as One;
   }
   /** A name counts before a star, and what is said last before what was said first. */
   private async wishes(doc: Doc, values: Steps['values'], own: OwnPictures): Promise<Wish[]> {
-    const by = new Map<string, Wish>(), put = (layer: Layer, value: One): void => { const wish = wishFor(doc, [...this.tools.names, ...own.all.keys()], layer, value), key = `${keyOf(doc, wish.layer)}|${wish.kind === 'color' ? 'color' : ''}`; by.delete(key); by.set(key, wish); };
+    const by = new Map<string, Wish>(), put = (layer: Layer, value: One): void => { const wish = wishFor(doc, [...this.#tools.names, ...own.all.keys()], layer, value), key = `${keyOf(doc, wish.layer)}|${wish.kind === 'color' ? 'color' : ''}`; by.delete(key); by.set(key, wish); };
     const parted = values.map(([name, value]) => ({ name, value, found: layersFor(doc, name) })), named = new Set(parted.flatMap(({ found, name }) => (name.includes('*') ? [] : found.map(({ record }) => record))));
     for (const { found, name, value } of parted) {
       const all = name.includes('*') ? found.filter(({ record }) => !named.has(record)) : found;
@@ -408,9 +410,9 @@ export class LayerSet implements Layers {
   }
   /** The file as Photoshop will find it, against the one that was given. */
   private readBack(given: Doc, doc: Doc, changed: ReadonlySet<Layer>): void {
-    const order = doc.recordsNow(), named = new Set([...changed].map(({ record }) => order.indexOf(record))), lost = lostIn({ ...given.file, records: given.recordsNow() }, this.tools.saved.last().bytes, named);
+    const order = doc.recordsNow(), named = new Set([...changed].map(({ record }) => order.indexOf(record))), lost = lostIn({ ...given.file, records: given.recordsNow() }, this.#tools.saved.last().bytes, named);
     if (!lost.length) return;
-    this.tools.saved.drop();
+    this.#tools.saved.drop();
     throw new Error(`Nothing was saved: read back, the new file has lost something that nobody named: ${lost.slice(0, 4).join('; ')}. Do this one with openFile, or in Photoshop.`);
   }
 }

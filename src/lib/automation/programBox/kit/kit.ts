@@ -73,6 +73,8 @@ const carry = (from: LayerRecord, to: LayerRecord): LayerRecord => { const own =
 const firstLooks = new WeakMap<Uint8Array, { readonly picture: Picture; readonly color: string | undefined }>();
 const redOf = (record: LayerRecord): Uint8Array | undefined => record.channels.find(({ id }) => id === 0)?.data;
 /** Layers of files a program has saved, with pictures that are old: whoever opens one again must know it. */
+/** What a file saves into. No field of it: a program holds the file, and would reach the names and the tools behind it. */
+const folders = new WeakMap<object, KitFolder>();
 const savedOld = new WeakMap<KitFolder, Map<string, readonly (Old | undefined)[]>>();
 const colorsIn = ({ text, vectorFill }: PsdLayer): string[] => {
   const all = vectorFill ? [vectorFill.type === 'color' ? vectorFill.color : undefined] : text ? [text.style, ...(text.styleRuns ?? []).map(({ style }) => style)].flatMap((style) => style?.fillColor ?? []) : [];
@@ -647,7 +649,8 @@ export class Doc {
   /** The layers of the picture that is open in the app, as they were at the start: new ones go back as layers. Null for a file. */
   private atStart: readonly Drawable[] | null = null;
 
-  constructor(public file: PsdParts, private readonly path: string | null, private readonly folder: KitFolder) {
+  constructor(public file: PsdParts, private readonly path: string | null, folder: KitFolder) {
+    folders.set(this, folder);
     this.original = { records: file.records, width: file.width, height: file.height };
     const open: Layer[] = [];
     for (const record of file.records) {
@@ -663,7 +666,9 @@ export class Doc {
     if (open.length) throw new Error('The groups of this file are damaged.');
     this.nextId = 1 + Math.max(0, ...file.records.map(({ blocks }) => { const data = blocks.find(({ key }) => key === 'lyid')?.data; return data ? new DataView(data.buffer, data.byteOffset).getUint32(0) : 0; }));
     this.firstMadeId = this.nextId;
-    return guarded(this, 'A file', DOC_WORDS);
+    const closed = guarded(this, 'A file', DOC_WORDS);
+    folders.set(closed, folder);
+    return closed;
   }
 
   get width(): number { return this.file.width; }
@@ -680,7 +685,7 @@ export class Doc {
     this.original = { records: this.inside.flatMap((layer) => recordsOf(layer)), width: this.width, height: this.height };
     return this;
   }
-  get lettering(): Pick<KitFolder, 'letters' | 'advance' | 'lacking'> { return this.folder; }
+  get lettering(): Pick<KitFolder, 'letters' | 'advance' | 'lacking'> { const { advance, lacking, letters } = folders.get(this)!; return { advance, letters, ...(lacking && { lacking }) }; }
   freshId(): number { this.nextId += 1; return this.nextId - 1; }
   linkedFiles(): { id: string; name: string; data?: Uint8Array }[] {
     return this.linked ??= readPhotoshopFile(joinPsd({ ...this.file, records: [], resources: [], picture: new Uint8Array(2) }), { skipCompositeImageData: true, skipLayerImageData: true, skipThumbnail: true }).linkedFiles ?? [];
@@ -795,7 +800,7 @@ export class Doc {
   draw(): Picture {
     if (this.file.depth !== 8 || this.file.mode !== 3) this.assertCanWritePixels('draw');
     checkWhole(this.width, this.height, inOrder(this.inside));
-    if (!colorsOf(this.file.resources)) this.folder.print('This file has a color profile that cannot be read here: in pictures of it colors can look a little different than in Photoshop.');
+    if (!colorsOf(this.file.resources)) folders.get(this)!.print('This file has a color profile that cannot be read here: in pictures of it colors can look a little different than in Photoshop.');
     return rememberSigns(rememberLaid(this.outside(this.drawnHere()), inOrder(this.inside)), inOrder(this.inside));
   }
   private drawnHere(): Picture { return drawLayers(blankPicture(this.width, this.height), this.inside.map((layer) => layer.drawable())); }
@@ -806,14 +811,14 @@ export class Doc {
   stored(): Picture | null { return this.path === null ? null : storedPicture(this.file); }
   /** A second one just like it, to be changed apart from it. */
   again(): Doc {
-    const next = new Doc({ ...this.file, records: this.inside.flatMap((layer) => recordsOf(layer)) }, this.path, this.folder);
+    const next = new Doc({ ...this.file, records: this.inside.flatMap((layer) => recordsOf(layer)) }, this.path, folders.get(this)!);
     next.original = this.original; next.atStart = this.atStart;
     for (const [about, sentence] of this.notes) next.note(sentence, about);
     return next;
   }
   /** Opened again after this program saved it: which of its pictures are old is not written in a file. */
   knowOld(): this {
-    const saved = savedOld.get(this.folder), name = saved && this.path !== null ? findName([...saved.keys()], this.path) : undefined;
+    const saved = savedOld.get(folders.get(this)!), name = saved && this.path !== null ? findName([...saved.keys()], this.path) : undefined;
     if (name !== undefined) saved!.get(name)!.forEach((own, index) => { if (own) old.set(this.file.records[index]!, own); });
     return this;
   }
@@ -826,7 +831,7 @@ export class Doc {
   /** `picture`: the finished picture, when it is drawn already. */
   saveCopy(path?: string, picture?: Picture): SaveReport {
     checkWhole(this.width, this.height, inOrder(this.inside));
-    return waitable(this.folder, path === undefined ? this.giveLayers() : this.giveCopy(path, picture));
+    return waitable(folders.get(this)!, path === undefined ? this.giveLayers() : this.giveCopy(path, picture));
   }
   /** Words that `add` made layers of, set as they lie now. */
   private setAsLaid(): void {
@@ -842,9 +847,9 @@ export class Doc {
     const { file, original } = this, now = this.inside.flatMap((layer) => recordsOf(layer)), notes = this.noted;
     for (const layer of this.all()) { const own = old.get(layer.record); if (own) notes.push(`“${layer.name}”${layer.text !== null && records.wordsIn(own.shows) !== layer.text ? OLD_WORDS : OLD_COLOR}`); }
     const save = (parts: PsdParts): SaveReport => {
-      giveResult(this.folder, { kind: 'photoshop', name: path, notes, ...variantOf(picture), bytes: joinPsd(parts) }, file.version === 2 ? /\.psb$/iu : /\.psd$/iu, `saveCopy writes a .${file.version === 2 ? 'psb' : 'psd'} here. For a flat picture use savePicture(doc.draw(), path).`);
-      const saved = savedOld.get(this.folder) ?? new Map<string, readonly (Old | undefined)[]>(), last = this.folder.results.at(-1)!;
-      savedOld.set(this.folder, saved.set(last.kind === 'photoshop' ? last.name : path, parts.records.map((record) => old.get(record))));
+      giveResult(folders.get(this)!, { kind: 'photoshop', name: path, notes, ...variantOf(picture), bytes: joinPsd(parts) }, file.version === 2 ? /\.psb$/iu : /\.psd$/iu, `saveCopy writes a .${file.version === 2 ? 'psb' : 'psd'} here. For a flat picture use savePicture(doc.draw(), path).`);
+      const saved = savedOld.get(folders.get(this)!) ?? new Map<string, readonly (Old | undefined)[]>(), last = folders.get(this)!.results.at(-1)!;
+      savedOld.set(folders.get(this)!, saved.set(last.kind === 'photoshop' ? last.name : path, parts.records.map((record) => old.get(record))));
       return { notes };
     };
     const isChanged = now.length !== original.records.length || now.some((record, index) => record !== original.records[index]) || file.width !== original.width || file.height !== original.height;
@@ -860,7 +865,7 @@ export class Doc {
     const given = fresh.map((layer) => ({ name: layer.name, opacity: layer.opacity, blendMode: layer.blendMode, picture: layer.alone() }));
     this.checkLaidOn(this.atStart, given.map(({ blendMode, name, opacity, picture }): Drawable => ({ name, opacity, blendMode, hidden: false, fillOpacity: 1, clipping: false, inside: null, facts: {}, isStale: false, pixels: () => picture, coverage: () => null })));
     if (!given.length) throw new Error('There is no new or changed layer to give back. Add one with doc.add(picture, { name }).');
-    for (const { blendMode, name, opacity, picture: { data, height, left, top, width } } of given) giveResult(this.folder, { kind: 'layer', name, left, top, width, height, opacity, blendMode, bytes: new Uint8Array(data) }, /./u, '');
+    for (const { blendMode, name, opacity, picture: { data, height, left, top, width } } of given) giveResult(folders.get(this)!, { kind: 'layer', name, left, top, width, height, opacity, blendMode, bytes: new Uint8Array(data) }, /./u, '');
     return { notes: this.noted };
   }
   /** Nothing of the open picture itself changes: the new layers laid on top of it must look like this doc does. Whatever else was done to it would be lost without a word. */
