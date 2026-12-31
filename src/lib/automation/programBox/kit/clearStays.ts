@@ -11,7 +11,7 @@ export interface Staying { readonly place: number[]; readonly cover: Uint8Array 
 export async function stayingIn(photo: Picture, drawn: readonly number[]): Promise<Staying> {
   const [left, top, right, bottom] = drawn as readonly [number, number, number, number], box = { left: Math.max(0, Math.round(left)), top: Math.max(0, Math.round(top)), right: Math.min(photo.width, Math.round(right)), bottom: Math.min(photo.height, Math.round(bottom)) }, asDrawn = { place: [...drawn], cover: null };
   if (box.right - box.left < LEAST || box.bottom - box.top < LEAST) return asDrawn;
-  const cover = await coverInBox(photo, box), lines = cover && edgeShare(photo, cover, box) >= STANDS ? outlinesOf(new Mask(photo, cover)) : null;
+  const cover = await coverInBox(photo, box), lines = cover && edgeShare(photo, cover, box) >= STANDS ? outlinesOf(new Mask(photo, cover), true) : null;
   // A ring, or a thing in pieces, is not told by one outline.
   return lines?.length === 1 ? { place: lines[0]!.flat(), cover } : asDrawn;
 }

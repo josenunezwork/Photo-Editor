@@ -1,7 +1,11 @@
 /** Takes away exactly what a mask covers: the light of the ground runs through from rim to rim, and the ground's own grain lies on it. For letters, lines and small marks on any ground, and for larger things on a soft one. */
+import { oklabOf } from '@/lib/color/oklab';
+import { SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 import { CLEAR } from './clearGround';
 import { withoutShade } from './lightBack';
+import { nearestSet } from './maskPixels';
 import type { Box, Picture } from './pictures';
+import { rememberSign } from './standing';
 
 /** Beside letters a photo holds the ringing of its JPEG and a sharpened rim, lighter than the ground: so many pixels more go along. */
 const MORE = 4;
@@ -97,5 +101,66 @@ export function clearCover(given: Picture, cover: Uint8Array, box: Box, kept: Ui
     for (let c = 0; c < 3; c += 1) data[q + c] = even.color[p * 3 + c]! + grain[p * 3 + c]!;
     if (alpha) data[q + 3] = alpha[p * 3]!;
   }
-  return { ...photo, data };
+  const made = { ...photo, data }, says = alpha ? null : softSays(placeLook(given, made, cover, box, kept));
+  return says ? rememberSign(made, says.replace('It is', 'a thing that was to go is')) : made;
+}
+
+/*
+ * Whether a filled place looks like the ground beside it. Where no way of filling fits, only the light of the ground is laid through the place: it has
+ * the ground's grain, and still none of its waves, boards and stones, and where it began in a shadow it is dark there. An eye sees that at once.
+ */
+/** The place and so much around it, in shares of its longer side, is looked at in so many cells; what lies between cells so far apart is what the ground is made of. */
+const CELLS = 120, LOOK_ROOM = 0.18, STEP = 2;
+/** With less than that share of the ground's pattern a place was only filled softly: sound fillings and the ground itself had 0.55 and more on 23 grounds, soft ones 0.48 and less. */
+const LOOK_SOFT = 0.5;
+/** On a ground with less pattern than that a soft place is well, unless it breaks off dark along so much of its rim: then it began in the shadow of what went. */
+const CALM = 0.002, HOLLOW = 0.03;
+/** Fewer cells than that are a line or a letter, and nobody looks for a pattern there. */
+const FEW = 80;
+/** Half of the place, and four fifths of it. */
+const SHARES = [0.5, 0.8];
+/** Just inside its rim the place is darker than just outside by that, in steps of light, and by so many times what the ground changes a little farther out: there it breaks off. A shadow of what stays runs on, and a step larger than the last is another thing, as where a print was taken off a black bag near its edge. Fewer spots than that are strays. */
+const DARKER = 0.012, OVER = 3, THING = 0.12, STRAYS = 3, /** And a shadow has the hue of its ground. */ HUE = 0.02;
+
+export interface PlaceLook { /** How much of the ground's own pattern the place has: 1 as much as the ground beside it. */ readonly has: number; /** How strong that pattern is in the ground, in steps of light. */ readonly ground: number; /** Along how much of its rim it breaks off darker than the ground, 0 to 1. */ readonly dark: number }
+
+export function placeLook(before: Picture, after: Picture, cover: Uint8Array, box: Box, /** What was named to stay is no ground. */ kept: Uint8Array | null = null): PlaceLook | null {
+  const long = Math.max(box.right - box.left, box.bottom - box.top), room = Math.ceil(long * LOOK_ROOM) + 4, left = Math.max(0, box.left - room), top = Math.max(0, box.top - room), by = Math.max(1, Math.ceil(Math.max(Math.min(before.width, box.right + room) - left, Math.min(before.height, box.bottom + room) - top) / CELLS)), width = Math.floor((Math.min(before.width, box.right + room) - left) / by), height = Math.floor((Math.min(before.height, box.bottom + room) - top) / by), size = width * height;
+  const light = new Float32Array(size), hue = new Float32Array(size * 2), much = new Float32Array(size), changed = new Float32Array(size), stays = new Uint8Array(size), { data } = after;
+  for (let q = 0; q < size; q += 1) {
+    let r = 0, g = 0, b = 0, goes = 0, other = 0;
+    for (let v = 0; v < by; v += 1) for (let u = 0; u < by; u += 1) { const p = (top + Math.floor(q / width) * by + v) * before.width + left + q % width * by + u, at = p * 4; r += LINEAR[data[at]!]!; g += LINEAR[data[at + 1]!]!; b += LINEAR[data[at + 2]!]!; goes += cover[p]!; if (kept && kept[p]! > 0) stays[q] = 1; if (before.data[at] !== data[at] || before.data[at + 1] !== data[at + 1] || before.data[at + 2] !== data[at + 2]) other += 1; }
+    const all = by * by;
+    const [l, one, two] = oklabOf(r / all, g / all, b / all);
+    light[q] = l; hue[q * 2] = one; hue[q * 2 + 1] = two; much[q] = goes / all / 255; changed[q] = other / all;
+  }
+  const cross = (q: number): readonly number[] => [q, q - STEP, q + STEP, q - STEP * width, q + STEP * width], inner: number[] = [], ground = new Uint8Array(size), rough = new Float32Array(size);
+  for (let y = STEP; y < height - STEP; y += 1) for (let x = STEP; x < width - STEP; x += 1) {
+    const q = y * width + x, [, a, b, c, d] = cross(q) as [number, number, number, number, number];
+    rough[q] = Math.abs(light[q]! - (light[a]! + light[b]! + light[c]! + light[d]!) / 4);
+    if (cross(q).every((p) => much[p]! > 0.5)) inner.push(q); else if (cross(q).every((p) => much[p]! < 0.02 && !stays[p] && changed[p]! < 0.2)) ground[q] = 1;
+  }
+  if (inner.length < FEW || !ground.includes(1)) return null;
+  // Sky is held against sky and grass against grass: each spot of the place against what lies nearest to it, and all of it against all that lies around.
+  const near = nearestSet(ground, { width, height }), beside = inner.map((q) => q + near.dx[q]! + near.dy[q]! * width), sorted = (all: readonly number[]): number[] => [...all].sort((one, other) => one - other), at = (all: readonly number[], share: number): number => all[Math.floor(all.length * share)]!;
+  const own = sorted(inner.map((q) => rough[q]!)), round = sorted([...ground.keys()].filter((q) => ground[q]).map((q) => rough[q]!)), its = sorted(beside.map((q) => rough[q]!)), share = (all: readonly number[]): number => Math.min(...SHARES.map((part) => at(own, part) / Math.max(1e-6, at(all, part))));
+  return { has: Math.max(share(round), share(its)), ground: at(round, SHARES[0]!), dark: brokenOff(light, hue, much, stays, width) };
+}
+function brokenOff(light: Float32Array, hue: Float32Array, much: Float32Array, stays: Uint8Array, width: number): number {
+  let rim = 0, dark = 0;
+  for (let q = 0; q < light.length; q += 1) if (much[q]! > 0.5) for (const step of [-1, 1, -width, width]) {
+    const [inner, outer, far] = [q - step * 2, q + step * 3, q + step * 6] as const, isIn = (p: number): boolean => p >= 0 && p < light.length && (Math.abs(step) > 1 || Math.floor(p / width) === Math.floor(q / width));
+    if (!isIn(far) || !isIn(inner) || much[q + step]! > 0.5 || much[inner]! <= 0.5 || much[outer]! > 0 || much[far]! > 0 || [1, 2, 3, 4, 5, 6].some((by) => stays[q + step * by])) continue;
+    rim += 1;
+    const drop = light[outer]! - light[inner]!;
+    dark += Number(drop > Math.max(DARKER, OVER * Math.abs(light[far]! - light[outer]!)) && drop < THING && Math.hypot(hue[outer * 2]! - hue[inner * 2]!, hue[outer * 2 + 1]! - hue[inner * 2 + 1]!) < HUE);
+  }
+  return dark > STRAYS ? dark / rim : 0;
+}
+
+/** What an eye sees of a place that was only filled softly, in words for the writer of the program; null where nothing. */
+export function softSays(look: PlaceLook | null): string | null {
+  if (!look || look.has >= LOOK_SOFT) return null;
+  if (look.ground >= CALM) return `It is not cleared: where it stood only a smooth smear lies, with ${Math.max(1, Math.round(look.has * 100)).toString()} % of the pattern that the ground has around it, for no way of filling fitted there. \`imagine\` fills that place anew.`;
+  return look.dark >= HOLLOW ? 'It is not cleared: a dark hollow stays where it stood, for the filling began in its shadow. Take the shadow at its foot into the outline, too.' : null;
 }

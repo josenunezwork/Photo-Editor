@@ -149,11 +149,12 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     return { boxes, outlines, things };
   };
   /** A mask says itself to the pixel what goes. Of letters, lines and small marks nothing is left but the light of the ground; a whole thing needs the ground's own boards and threads, so it goes as if it were drawn. */
-  const clearMasked = (photo: Picture, what: Mask, keep: unknown): Picture | Promise<Picture> => {
-    const { box, data } = what;
+  const clearMasked = (photo: Picture, given: Mask, keep: unknown): Picture | Promise<Picture> => {
+    // Through the handle of a mug one sees the ground, and that is made anew with the rest of the place.
+    const lines = outlinesOf(given), what = lines && !outlinesOf(given, true) ? given.fillHoles(Infinity) : given, { box, data } = what;
     if (!box.right) throw new Error('clear(photo, mask): that mask is empty.');
     if (what.width !== photo.width || what.height !== photo.height) throw new Error('clear(photo, mask): that mask is of a photo of another size.');
-    const covered = (): Picture => clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data), lines = outlinesOf(what), stays = keep instanceof Mask ? outlinesOf(keep) ?? outlinesOf(keep.fillHoles(Infinity)) : keep;
+    const covered = (): Picture => clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data), stays = keep instanceof Mask ? outlinesOf(keep) ?? outlinesOf(keep.fillHoles(Infinity)) : keep;
     // Right beside something that stays, or many at once: on an even ground each shadow is told by whose it is, and mask and neighbor are known to the pixel.
     if ((lines || what.shrink(WHOLE).size) && !hasClear(photo) && mayBeEven(photo, data, keep === undefined || keep === null ? null : maskOf(photo, keep).data)) { const beside = clearBeside(checkedPicture(photo), [what.cut('what goes')], keep === undefined || keep === null ? [] : [maskOf(photo, keep).cut('what stays')], !lines); if (beside) return beside; }
     if (!lines || stays === null && keep instanceof Mask) return covered();
