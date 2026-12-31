@@ -39,6 +39,10 @@ const STRAYS = 1.5;
 const TOUCHES = 0.12;
 /** A shadow is over before it has to end: no more cells at its end are still dark than so many times the root of all it has. */
 const ENDS = 0.4;
+/** What nobody named is a thing where its rim is an edge: over so many cells the color changes there by more than what tells a thing from its ground. What only runs out is a glow on the ground. */
+const OVER = 4;
+/** A shadow may lie at the foot of a thing only. Then the ground at one distance from it is dark at one end and bright at the other, by more than so much of 255, and only what so large a share of it shows is there all along. */
+const ONE_SIDED = 50, ALL_ALONG = 0.25, /** Fewer cells than that at one distance say nothing of it. */ FEW = 20;
 /** Colors nearer than that, of 255, are not told apart in one pixel. */
 const APART = 24;
 
@@ -137,6 +141,9 @@ export function clearBeside(photo: Picture, marks: readonly Stay[], stays: reado
   const isExact = kept.includes(1) && marks.every((one) => 'data' in one);
   if (whose.reduce((sum, one) => sum + Number(one === 1), 0) > (isExact ? LARGE : DRAWN_LARGE) * thing.reduce((sum, one) => sum + one, 0) || !isSmooth(small, dark, whose, thing, (at) => !round[at] && !others[at] && !held[at] && offs[at]! <= limit) || hasLine(small, wider(zone, width, height, STEP * 2), (at) => !zone[at] && !held[at] && offs[at]! <= limit && whose[at] !== 2)) return null;
 
+  // A glow hangs on its thing, and no line can be drawn between the two.
+  if (isGlow(small, { goes: zone, others }, kept)) return null;
+
   // The light as it will be: what the ground beside the zone has over the smooth light, run through it. What stays tells nothing.
   const rest = Float32Array.from(data, (one, n) => one - usual[n]!), isFoot = (at: number): boolean => !zone[at] && !held[at] && offs[at]! > limit, isGround = (at: number): boolean => !zone[at] && !held[at] && !isFoot(at), even = runThrough({ ...small, data: rest }, isGround, (at) => !isGround(at));
   // The other's shadow goes on along its rim, as dark at each way from it as it is near by, and what is over of it beside the place runs out in there.
@@ -150,8 +157,11 @@ export function clearBeside(photo: Picture, marks: readonly Stay[], stays: reado
 function footOf({ height, width }: Small, others: Uint8Array, isBeside: (at: number) => boolean, over: (at: number, c: number) => number, goes: Uint8Array, thick: number): Float32Array {
   const out = new Float32Array(others.length * 3);
   if (!others.includes(1)) return out;
-  const to = nearestSet(others, { width, height }), from = nearestSet(goes, { width, height }), many = Math.ceil(thick * 2) + 2, sums = new Float64Array(many * 3), weights = new Float64Array(many), row = (at: number): number => Math.floor(Math.sqrt(to.far(at)));
-  for (let at = 0; at < others.length; at += 1) { const n = row(at); if (n >= many || !isBeside(at)) continue; const by = 1 / (1 + from.far(at) / (thick * thick / 4)) ** 2; weights[n]! += by; for (let c = 0; c < 3; c += 1) sums[n * 3 + c]! += by * over(at, c); }
+  const to = nearestSet(others, { width, height }), from = nearestSet(goes, { width, height }), many = Math.ceil(thick * 2) + 2, sums = new Float64Array(many * 3), weights = new Float64Array(many), row = (at: number): number => Math.floor(Math.sqrt(to.far(at))), rows: number[][] = Array.from({ length: many }, () => []);
+  for (let at = 0; at < others.length; at += 1) { const n = row(at); if (n < many && isBeside(at)) rows[n]!.push(at); }
+  const light = (at: number): number => over(at, 0) + over(at, 1) + over(at, 2);
+  const lights = rows.map((all) => Float32Array.from(all, light).sort()), shareOf = (all: Float32Array, share: number): number => all[Math.floor(all.length * share)]!, isOneSided = lights.some((all) => all.length >= FEW && shareOf(all, 0.8) - shareOf(all, 0.2) > ONE_SIDED * 3);
+  rows.forEach((all, n) => { for (const at of all) { if (isOneSided && light(at) < shareOf(lights[n]!, 1 - ALL_ALONG)) continue; const by = 1 / (1 + from.far(at) / (thick * thick / 4)) ** 2; weights[n]! += by; for (let c = 0; c < 3; c += 1) sums[n * 3 + c]! += by * over(at, c); } });
   // Right at the rim nothing is read: there it is as dark as beside it.
   for (let n = many - 2; n >= 0; n -= 1) if (weights[n]! < 1e-3) { weights[n] = weights[n + 1]!; for (let c = 0; c < 3; c += 1) sums[n * 3 + c] = sums[n * 3 + 3 + c]!; }
   for (let at = 0; at < others.length; at += 1) { const n = row(at); if (n < many && weights[n]! > 0) for (let c = 0; c < 3; c += 1) out[at * 3 + c] = sums[n * 3 + c]! / weights[n]!; }
@@ -180,6 +190,15 @@ function isSmooth({ height, width }: Small, dark: Float32Array, whose: Uint8Arra
   }
   const most = (all: number[]): number => all.sort((a, b) => a - b)[Math.floor(all.length * 0.8)] ?? 0;
   return own.length < 60 || most(own) <= ROUGH * most(usual) + STEPPED;
+}
+/** Whether what stands there and was not named runs out into the ground without an edge. */
+function isGlow({ data, height, width }: Small, { goes, others }: Sorted, kept: Uint8Array): boolean {
+  const steps: number[] = [], isOpen = (at: number): boolean => !others[at] && !goes[at];
+  for (let y = OVER; y < height - OVER; y += 1) for (let at = y * width + OVER; at < y * width + width - OVER; at += 1) if (others[at] && !kept[at]) for (const way of [1, -1, width, -width]) {
+    const far = at + way * OVER;
+    if (isOpen(at + way) && isOpen(far)) steps.push(Math.max(...[0, 1, 2].map((c) => Math.abs(data[at * 3 + c]! - data[far * 3 + c]!))));
+  }
+  return steps.length > 0 && steps.sort((a, b) => a - b)[steps.length >> 1]! < OFF;
 }
 /** Whether a line, boards or strong threads run up to the place: that is no work for one smooth light. */
 function hasLine({ data, height, width }: Small, round: Uint8Array, isBare: (at: number) => boolean): boolean {
