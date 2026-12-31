@@ -109,7 +109,9 @@ function reachOf(roles: Uint8Array, width: number, height: number, [left, top, r
   // How thick the thing is: the way from its middle to its rim.
   const l = Math.max(0, left - 1), t = Math.max(0, top - 1), wide = Math.min(width, right + 1) - l, high = Math.min(height, bottom + 1) - t, open = new Uint8Array(wide * high);
   for (let y = 0, q = 0; y < high; y += 1) for (let x = 0, p = (y + t) * width + l; x < wide; x += 1, p += 1, q += 1) open[q] = roles[p] === FILL_HOLE ? 0 : 1;
-  const thick = stepsToValue(open, 1, wide, high, Math.min(60_000, Math.max(width, height))).reduce((most, one) => (one > most ? one : most), 0);
+  const steps = stepsToValue(open, 1, wide, high, Math.min(60_000, Math.max(width, height)));
+  let thick = 0;
+  for (let q = 0; q < steps.length; q += 1) if (steps[q]! > thick) thick = steps[q]!;
   return { thick, reach: Math.min(Math.round(REACH * thick) + SOME, Math.max(SOME, Math.round(MOST_REACH * Math.max(right - left, bottom - top)))) };
 }
 /** So many pixels to a cell. */
@@ -207,7 +209,8 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
     for (const n of cellsNear(x, y)) { const u = feetX[n]! - x, v = feetY[n]! - y, off = u * u + v * v; if (off < most) { own.push(cells[n]!); share.push((1 - off / most) ** 2); } }
     const many = own.length;
     if (many < 60) return none;
-    const weights = Float64Array.from(share), way = Int32Array.from(own, (q) => far[q]!), mean = Float64Array.from(own, (q) => lightIn(light, q)), at = new Beside(Float64Array.from(way, (d) => Math.sqrt(d) / long), Float64Array.from(own, (q) => (q % wide - x) / long), Float64Array.from(own, (q) => (Math.floor(q / wide) - y) / long), weights), { sure } = at, fallen = falls.map((one) => Float64Array.from(way, (d) => one[d]!)), off = new Float64Array(many);
+    const numbers = (of: (n: number) => number): Float64Array => { const all = new Float64Array(many); for (let n = 0; n < many; n += 1) all[n] = of(n); return all; };
+    const weights = Float64Array.from(share), way = Int32Array.from(numbers((n) => far[own[n]!]!)), mean = numbers((n) => lightIn(light, own[n]!)), at = new Beside(numbers((n) => Math.sqrt(way[n]!) / long), numbers((n) => (own[n]! % wide - x) / long), numbers((n) => (Math.floor(own[n]! / wide) - y) / long), weights), { sure } = at, fallen = falls.map((one) => { const all = new Float64Array(many); for (let n = 0; n < many; n += 1) all[n] = one[way[n]!]!; return all; }), off = new Float64Array(many);
     let best = -1, bestLeft = 0, bestBy: Float64Array | null = null, flatLeft = 0;
     at.weigh();
     if (!at.fit(mean, null)) return none;
@@ -228,7 +231,7 @@ function around({ data, height, width }: Pixels, roles: Uint8Array, [left, top, 
     varied.push(grain);
     if (dark < SEEN || dark > BLACK || end > LAST) return none;
     const isSure = (gain >= BESIDE || (gain > PLAIN[0] && dark > PLAIN[1] && dark > PLAIN[2] * grain)) && dark >= OUT * grain;
-    const own3 = [0, 1, 2].map((c) => -(at.fit(Float64Array.from(own, (q) => light[q * 3 + c]!), fallen[best]!)?.[4] ?? -dark));
+    const own3 = [0, 1, 2].map((c) => -(at.fit(numbers((n) => light[own[n]! * 3 + c]!), fallen[best]!)?.[4] ?? -dark));
     const past = Float64Array.from(own.filter((_, n) => Math.sqrt(way[n]!) / long >= end * 0.9), (q) => lightIn(calm, q)).sort();
     if (past.length < 10) return none;
     return { x, y, dark: isSure ? dark : 0, maybe: dark, end, stays, tint: own3.map((one) => one / dark), gain, most: past[Math.floor(past.length * LIGHTEST)]! };

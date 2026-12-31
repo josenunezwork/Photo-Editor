@@ -68,7 +68,7 @@ export function evenHole(image: Pixels, roles: Uint8Array<ArrayBuffer>): Uint8Ar
   // How much of the way round the place has ground beside it.
   let rim = 0, open = 0;
   const count = (role: number | undefined): void => { if (role !== FILL_HOLE) { rim += 1; if (role === FILL_KNOWN) open += 1; } };
-  for (let y = top; y < bottom; y += 1) for (let x = left, p = y * width + left; x < right; x += 1, p += 1) if (roles[p] === FILL_HOLE) { count(x > 0 ? roles[p - 1] : -1); count(x < width - 1 ? roles[p + 1] : -1); count(y > 0 ? roles[p - width] : -1); count(y < height - 1 ? roles[p + width] : -1); }
+  for (let y = top; y < bottom; y += 1) for (let x = left, p = y * width + left; x < right; x += 1, p += 1) if (roles[p] === FILL_HOLE && !(x > 0 && x < width - 1 && y > 0 && y < height - 1 && roles[p - 1] === FILL_HOLE && roles[p + 1] === FILL_HOLE && roles[p - width] === FILL_HOLE && roles[p + width] === FILL_HOLE)) { count(x > 0 ? roles[p - 1] : -1); count(x < width - 1 ? roles[p + 1] : -1); count(y > 0 ? roles[p - width] : -1); count(y < height - 1 ? roles[p + width] : -1); }
   if (open < rim * ROUND) return null;
   const l = Math.max(0, left - ring), t = Math.max(0, top - ring), r = Math.min(width, right + ring), b = Math.min(height, bottom + ring), across = r - l, by = Math.max(1, Math.ceil(Math.max(across, b - t) / CELLS)), wide = Math.ceil(across / by), high = Math.ceil((b - t) / by), sums = new Float64Array(wide * high * 4), own = new Uint8Array(across * (b - t)), gone = new Uint8Array(wide * high);
   for (let y = t; y < b; y += 1) own.set(roles.subarray(y * width + l, y * width + r), (y - t) * across);
