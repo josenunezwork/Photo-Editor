@@ -6,6 +6,7 @@
 import { boxOf, frameIn, seenIn, type Frame } from './frameSearch';
 import { carryOn, type Side } from './carry';
 import { enlargeWithDetail } from './enlarge';
+import { qualityFor, rememberQuality } from './fileWeight';
 import { blankPicture, checkedPicture, cut, fill, inRange, resize, type Box, type Picture } from './pictures';
 import { told, type Told } from './told';
 
@@ -24,11 +25,10 @@ export function shapeOf(shape: unknown, second?: unknown): { readonly ratio: num
   return { ratio: across / down, size: null, name: NAMED[words] ? words : `${across.toString()}x${down.toString()}` };
 }
 
-const weights = new WeakMap<object, number>();
-/** How many bytes the file of this picture may have, where somebody asked for it. */
-export const mostBytesOf = (picture: object): number | undefined => weights.get(picture);
+/** Where the photo went: what lay at x, y in it lies at (x - left) * by, (y - top) * by now. */
+export interface Fitted extends Picture, Told { readonly came: { readonly left: number; readonly top: number; readonly by: number } }
 
-export function fit(given: Picture, shape: Shape, { keep, margin, weight, ...more }: FitHow = {}): Picture & Told {
+export function fit(given: Picture, shape: Shape, { keep, margin, weight, ...more }: FitHow = {}): Fitted {
   const photo = { ...checkedPicture(given), left: 0, top: 0 }, { name, ratio, size } = shapeOf(shape), wrongName = Object.keys(more)[0];
   if (wrongName) throw new Error(`fit takes {keep, margin, weight}, not ${wrongName}.`);
   if (margin !== undefined) inRange(margin, 0, 0.45, 'fit: margin', 'It is a share of the shorter side: 0.1 is a tenth.');
@@ -45,9 +45,17 @@ export function fit(given: Picture, shape: Shape, { keep, margin, weight, ...mor
   if (stays && !named && (stays.right - stays.left) * (stays.bottom - stays.top) < 0.04 * (frame.right - frame.left) * (frame.bottom - frame.top)) wrong.push('The thing is small in the picture.');
   if (size && made.width < size.width - 1) wrong.push(`It is ${made.width.toString()} by ${made.height.toString()} pixels and not ${name.replace('x', ' by ')}: larger it would get soft.`);
   const did = isLaid ? 'with a plain band' : [loses > 0.001 || frame.crops > 0.02 ? `${share(frame.crops)} of the photo cropped` : '', grown > 0.005 ? 'the ground carried on at the edge' : ''].filter(Boolean).join(', ');
-  const out = told(made, { said: `The picture is ${size ? `${made.width.toString()} by ${made.height.toString()}` : name.replace('x', ':')} now${did ? `, ${did}` : ''}.`, sure: frame.sure, wrong });
-  if (weight !== undefined) weights.set(out, weight * 1000);
-  return out;
+  // A file that is to be light is pressed first, and made smaller only when that would show.
+  let out = made, quality: number | null = null;
+  if (weight !== undefined) for (let tries = 0; tries < 6; tries += 1) {
+    const now = qualityFor(out, weight * 1000);
+    quality = now.quality;
+    if (now.isEnough || Math.min(out.width, out.height) < 200) break;
+    out = resize(made, { width: Math.round(out.width * 0.8), height: Math.round(out.height * 0.8), fit: 'stretch' });
+  }
+  if (out !== made) wrong.push(`It is ${out.width.toString()} by ${out.height.toString()} pixels, or a file of ${(weight ?? 0).toString()} kB would look bad.`);
+  const result = { ...told(out, { said: `The picture is ${size ? `${out.width.toString()} by ${out.height.toString()}` : name.replace('x', ':')} now${did ? `, ${did}` : ''}.`, sure: frame.sure, wrong }), came: { left: frame.left + (given.left || 0), top: frame.top + (given.top || 0), by: out.width / (frame.right - frame.left) } };
+  return quality === null ? result : rememberQuality(result, quality);
 }
 
 function built(photo: Picture, frame: Frame, size: { readonly width: number; readonly height: number } | null): Picture {

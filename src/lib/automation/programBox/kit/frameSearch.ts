@@ -98,7 +98,7 @@ export function boxOf(thing: unknown, { left = 0, top = 0 }: Picture): Box {
   if (Array.isArray(thing) && thing.length && !isOutline(thing) && !boxIn(thing)) return aroundAll(thing.map((one) => boxOf(one, { left, top } as Picture)))!;
   if (isOutline(thing)) { const xs = thing.map(([x]) => x!), ys = thing.map(([, y]) => y!); return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }; }
   const box = boxIn(thing);
-  if (!box) throw new Error("fit: {keep} takes what cutOut or maskOf gave of this photo, or a box [left, top, right, bottom].");
+  if (!box) throw new Error('fit: {keep} takes what cutOut or maskOf gave of this photo, or a box [left, top, right, bottom].');
   return { left: box[0]!, top: box[1]!, right: box[2]!, bottom: box[3]! };
 }
 
