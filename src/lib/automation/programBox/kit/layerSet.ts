@@ -9,7 +9,7 @@ import { HEX, inLine, keyOf, lookOver, makeOne, pathed, patternOf, shareOf, type
 import { quoted } from './folder';
 import { filling, isFrame, layBack, photosFor, PICTURE, type Caution } from './intoPlace';
 import type { Doc, Layer } from './kit';
-import { listedAs, listOf, type LayerPicture } from './layerList';
+import { listedAs, listOf, namesIn, type LayerPicture } from './layerList';
 import { answering } from './lineNames';
 import { shiftedBy } from './lineWays';
 import { shapeOf } from './fit';
@@ -62,6 +62,12 @@ const asRead = (all: readonly Layer[]): Layer[] => [...all].sort((a, b) => (Math
 function layersFor(doc: Doc, wanted: string): Layer[] {
   const exact = doc.find(wanted), listed = exact.length === 1 ? undefined : listedAs(doc, wanted);
   if (listed) return [listed];
+  if (exact.length > 1) {
+    const spelled = exact.filter(({ name }) => name === wanted), whole = exact.filter(({ path }) => path.trim().toLowerCase() === wanted.trim().toLowerCase()), [one] = [whole, spelled].find((all) => all.length === 1) ?? [];
+    const isOfThese = (layer: Layer | null): boolean => layer !== null && (exact.some(({ record }) => record === layer.record) || isOfThese(layer.parent));
+    if (!one) throw new Error(`“${wanted}” is ${exact.length.toString()} layers. Write which: ${quoted([...namesIn(doc)].filter(([layer]) => isOfThese(layer)).map(([, name]) => name))}.`);
+    return [one];
+  }
   if (exact.length === 1 || !wanted.includes('*')) return [doc.one(wanted)];
   // A star stands for a part of a name, and in a path for a part between two strokes.
   const isPath = wanted.includes('/'), like = new RegExp(`^${wanted.trim().split('*').map((part) => part.replaceAll(/[.+?^${}()|[\]\\]/gu, '\\$&')).join(isPath ? '[^/]*' : '.*')}$`, 'iu');

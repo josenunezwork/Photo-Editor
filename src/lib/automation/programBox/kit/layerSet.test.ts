@@ -117,6 +117,14 @@ it('a group is meant by its name, though a layer in it has the name, too', async
   expect(records.filter(({ flags }, n) => (flags & 2) !== (before[n]!.flags & 2))).toHaveLength(1);
 });
 
+it('of two layers with one name says what to write for each, in a group too, and takes the one that is spelled so', async () => {
+  const pair = (id: number, top: number, text: string): PsdLayer => ({ name: 'Pair', id, children: [word('In', id + 1, 100, top, text)] }), { folder, layers } = box([word('Twin', 7, 100, 100, 'one'), word('Twin', 8, 100, 115, 'two'), word('title', 9, 100, 130, 'low'), pair(10, 145, 'a'), pair(12, 160, 'b')]);
+  await expect(layers('menu.psd').set({ Twin: 'x' })).rejects.toThrow('“Twin” is 2 layers. Write which: “Twin 1”, “Twin 2”.');
+  await expect(layers('menu.psd').set({ Pair: null })).rejects.toThrow('“Pair/In 1”, “Pair/In 2”');
+  await layers('menu.psd').set({ 'Twin 2': 'x', Title: 'Rice' });
+  expect(told(folder.results[0]!.bytes).filter((one) => /^(?:twin|title)/iu.test(one))).toEqual(['title low', 'Twin two', 'Twin x', 'Title Rice']);
+});
+
 it('makes a file for each row of a list, a set for each, and leaves out and names the row that cannot be made', async () => {
   const { folder, given, layers } = box(), rows: ListRow[] = [{ sku: 'A1', name: 'Tomato', price: '$4', second: '$7' }, { sku: 'A2', name: 'Tomato '.repeat(30), price: '$5' }, { sku: 'A3', name: 'Rice', price: '' }];
   const made = await layers('menu.psd').each(rows, (row) => ({ Title: row['name']!, 'Price 1': row['price']!, 'Price 2': row['second']!, Badge: row['sku'] === 'A3' ? true : null })).save('{sku}.psd', '{sku}.jpg');
