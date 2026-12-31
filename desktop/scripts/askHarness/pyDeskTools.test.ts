@@ -137,15 +137,19 @@ say(ok=made.ok, left=np.abs(rows).max(), seam=steps[rim[:, 1:]].max(), far=off(m
     expect(said.seam).toBeLessThan(6);
   });
 
-  it('says of an uneven ground that it was only filled softly', async () => {
-    const said = await facts<{ ok: boolean; why: string }>(`
+  it('goes on with an uneven ground, says how, and what to do where it cannot', async () => {
+    const said = await facts<{ ok: boolean; why: string; near: number; plain: number; none: string }>(`
 ys, xs = np.mgrid[0:400, 0:400]
 boards = np.dstack([np.where((xs // 23 + ys // 31) % 2, 205, 90)] * 3 + [np.full((400, 400), 255)]).astype(np.uint8)
 spot = np.zeros((400, 400)); cv2.circle(spot, (200, 200), 70, 1, -1); boards[spot > 0, :3] = (200, 20, 20)
-made = cg.clear(boards, spot)
-say(ok=made.ok, why=made.why)`);
-    expect(said.ok).toBe(false);
-    expect(said.why).toContain('cv2.inpaint');
+made, truth = cg.clear(boards, spot), np.where((xs // 23 + ys // 31) % 2, 205, 90)
+few = boards.copy(); few[20:-20, 20:-20, :3] = (200, 20, 20)
+all_but = np.zeros((400, 400)); all_but[20:-20, 20:-20] = 1
+say(ok=made.ok, why=made.why, near=np.abs(made[..., 0].astype(int) - truth)[spot > 0].mean(), plain=np.abs(148 - truth)[spot > 0].mean(), none=cg.clear(few, all_but).why)`);
+    expect(said.ok).toBe(true);
+    expect(said.near).toBeLessThan(said.plain / 4);
+    expect(said.why).toMatch(/^The ground there is not even/u);
+    expect(said.none).toMatch(/only filled softly.*lay|a patch of the ground/u);
   });
 
   it('saves a layered file in which words are text, with its groups, places and blends', async () => {

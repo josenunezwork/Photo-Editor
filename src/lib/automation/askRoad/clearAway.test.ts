@@ -46,6 +46,15 @@ it('keeps the filling that is most like the ground around it', async () => {
   expect([times > 1, at(done.made, 120, 80)]).toEqual([true, GROUND]);
 });
 
+it('gives a filling that shows to who asks to see it, with what speaks against it and where', async () => {
+  const green: typeof fill = async (part, roles, signal) => { const out = (await fill(part, roles, signal))!; roles.forEach((role, p) => { if (role === FILL_HOLE) out.set([(p * 37) % 200, 200, (p * 91) % 200, 255], p * 4); }); return out; };
+  const [quiet, shown] = [await clear({ places: [SHORT] }, { fill: green }), await clear({ places: [SHORT], isShown: true }, { fill: green })];
+  if (quiet.ok || shown.ok || !shown.almost) throw new Error('It passed for sound.');
+  expect([quiet.almost, shown.say === quiet.say]).toEqual([undefined, true]);
+  const { at: { bottom, left, right, top }, made, why } = shown.almost;
+  expect([exact(made, 120, 80)[1]! > 170, exact(made, 20, 20), why, left >= 90 && right <= 150 && top >= 50 && bottom <= 110]).toEqual([true, exact(photo(), 20, 20), 'a patch shows that fits nothing beside it', true]);
+});
+
 it('says that a picture is needed where the ground cannot go on', async () => {
   const nothing = await clear({ places: [SHORT] }, { fill: undefined }), all = await clear({ places: [[0, 0, WIDE, HIGH - 20]] }), little = await clear({ places: [SHORT] }, { fill: () => Promise.resolve(null) });
   expect([nothing, all, little].map((one) => !one.ok && one.say.includes('`imagine` is the way here'))).toEqual([true, true, true]);

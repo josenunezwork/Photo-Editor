@@ -18,7 +18,7 @@ import { carryLight } from './carriedLight';
 import { keptThings, ownIn, restIn, thingsIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, Tooled, ToolPorts } from './contract';
 import { evenHole } from './evenGround';
-import { boxOf, isGuess, judged, type FillFault } from './fillFaults';
+import { boxOf, isGuess, judged, wipedLine, type FillFault, type Judged } from './fillFaults';
 import { grainBack } from './grainBack';
 import { broughtBack, isSoft } from './softGround';
 import { softSeam } from './softSeam';
@@ -37,8 +37,8 @@ const CLEAR = 8;
 const ANYWHERE = 0;
 /** The shadow at the foot goes with the thing; or one anywhere beside it gets its light back first, for a wall has edges that no filling draws as well. */
 type Way = 'foot' | 'lit';
-/** `isLit`: soft shadows get their light back; `isApart`: each ground is worked on by itself; `isPlain`: neither, and light, stripes and grain stay as the fill leaves them. */
-interface How { readonly isLit: boolean; readonly isApart: boolean; readonly isPlain?: true }
+/** `isLit`: soft shadows get their light back; `isApart`: each ground is worked on by itself; `isPlain`: neither, and light, stripes and grain stay as the fill leaves them; `isExact`: what is marked goes, and nothing beside it. */
+interface How { readonly isLit: boolean; readonly isApart: boolean; readonly isPlain?: true; readonly isExact?: true }
 /** The edge of a shade on one ground may look like the border of two: where nothing sound comes of each by itself, they are one. */
 const HOWS: readonly How[] = [{ isLit: true, isApart: true }, { isLit: true, isApart: false }, { isLit: false, isApart: true }], PLAIN: readonly How[] = [{ isLit: false, isApart: false, isPlain: true }];
 const NO_WAY = '`imagine` is the way here, about 6 cents.';
@@ -121,7 +121,7 @@ function partOf({ data, height, width }: Pixels, labels: Int32Array, stays: Mark
 /** What does not have to be done twice while ways are tried on one copy: one place after its light was given back, by its mark; and all that was filled so far. */
 interface Tried { readonly lit: Map<Mark, { readonly data: Uint8ClampedArray<ArrayBuffer>; readonly roles: Uint8Array<ArrayBuffer>; readonly isMissing: boolean; /** The grounds where a rim goes along. */ readonly wide: ReadonlySet<number> }>; readonly made: { readonly data: Uint8ClampedArray; readonly roles: Uint8Array }[] }
 /** The photo with the marked places filled, the smallest first: the ground beside the largest is whole by then. Null where there is too little ground, `same` where that was tried already. */
-async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, { isApart, isLit, isPlain, way }: How & { readonly way: Way }, fill: NonNullable<ToolPorts['fill']>, signal: AbortSignal, held: Mark, tried: Tried | null = null): Promise<{ readonly picture: Pixels; /** What was filled, on the small copy: ground that only got its light back is the photo's own. */ readonly filled: Mark; /** Whether more than one ground was seen. */ readonly isParted: boolean } | 'same' | null> {
+export async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, { isApart, isExact, isLit, isPlain, way }: How & { readonly way: Way }, fill: NonNullable<ToolPorts['fill']>, signal: AbortSignal, held: Mark, tried: Tried | null = null): Promise<{ readonly picture: Pixels; /** What was filled, on the small copy: ground that only got its light back is the photo's own. */ readonly filled: Mark; /** Whether more than one ground was seen. */ readonly isParted: boolean } | 'same' | null> {
   const laid = mark.slice(), { components, labels } = holesIn(mark, small.width, small.height), now: Pixels = { ...photo, data: photo.data.slice() }, by = small.width / photo.width;
   let isParted = false;
   for (const { box, id } of [...components].sort((a, b) => a.pixels - b.pixels)) {
@@ -146,14 +146,14 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
       });
       if (components.length === 1) tried?.lit.set(mark, { data: new Uint8ClampedArray(image.data), roles: roles.slice(), isMissing: isGiven, wide });
     }
-    each(roles, before, (roles) => { if (way === 'lit') lightShadow(image, roles, ANYWHERE); takeShadow(image, roles); });
+    if (!isExact) each(roles, before, (roles) => { if (way === 'lit') lightShadow(image, roles, ANYWHERE); takeShadow(image, roles); });
     if (tried && components.length === 1) {
       if (tried.made.some((one) => isAlike(one.roles, roles) && isAlike(one.data, image.data))) return 'same';
       tried.made.push({ data: image.data.slice(), roles: roles.slice() });
     }
     // The outermost pixels of the thing are mixed with the ground: left standing, they show as a thin line.
     const seen = roles.slice();
-    each(roles, before, (roles, ground) => { if (!wide.has(ground)) widen(roles, image, Math.max(EDGE, Math.round(RIM * Math.max(photo.width, photo.height))), isHeld); });
+    if (!isExact) each(roles, before, (roles, ground) => { if (!wide.has(ground)) widen(roles, image, Math.max(EDGE, Math.round(RIM * Math.max(photo.width, photo.height))), isHeld); });
     // Now that the light is right the lines are drawn, and then each ground goes on from its own side.
     const apart = before && await fill.steps?.grounds(image, seen, roles, signal), work: Pixels = apart?.data ? { ...image, data: apart.data } : image, state = apart?.state ?? roles.slice(), soft = Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height)));
     for (const ground of apart ? [...groundsIn(state, apart.own), 0] : [0]) {
@@ -223,7 +223,7 @@ async function inBox(small: Pixels, box: Mark, asked: Mark, look: (box: Mark) =>
   return stay.size ? seen.thing.map((is, p) => Number(is && stay.has(labels[p]!))) : null;
 }
 
-const SAYS: Readonly<Record<FillFault['what'], string>> = { edge: 'a straight edge breaks', patch: 'a patch shows that fits nothing beside it', thing: 'it takes something along of what stays' };
+export const SAYS: Readonly<Record<FillFault['what'], string>> = { edge: 'a straight edge breaks', patch: 'a patch shows that fits nothing beside it', thing: 'it takes something along of what stays' };
 /** Where a fault lies, as a person would point at it. */
 const whereIn = ({ height, width }: Pixels, { at: [left, top, right, bottom] }: FillFault): string => { const third = (one: number, names: readonly string[]): string => names[Math.min(2, Math.floor(one * 3))]!, down = third((top + bottom) / 2 / height, ['at the top', '', 'at the bottom']), across = third((left + right) / 2 / width, ['on the left', '', 'on the right']); return [down, across].filter(Boolean).join(' ') || 'in the middle'; };
 
@@ -235,7 +235,7 @@ function boxed(place: readonly number[]): readonly number[] {
 
 export const isOnePiece = (thing: Mark, neighbors: Mark): boolean => thing.reduce((sum, is, p) => sum + (is ? Number(neighbors[p] === 1) - TIED : 0), 0) > 0;
 
-export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, things }, { cutout, fill }, signal) => {
+export const clearAway: ClearAway = async ({ isShown, keep: named, photo, places: drawn, things }, { cutout, fill }, signal) => {
   const places = drawn.map(boxed), keep = named.map((one) => ('pixels' in one ? one : boxed(one)));
   const no = (say: string) => ({ ok: false, say: `clear: ${say}`, usd: 0 }) as const;
   if (!fill) return no(`the ground here is not even. ${THIN} ${NO_WAY}`);
@@ -284,6 +284,8 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
   /** The size a place is worked on in: that of the photo, or a smaller one where its ground shows no more than that. */
   const sizeFor = (mark: Mark): Pixels => { const long = Math.max(photo.width, photo.height); for (const share of SMALLER) if (long * share > PLAN) { const copy = scaled(photo, Math.round(long * share)); if (isSoft(photo, copy, mark, small.width)) return copy; } return photo; };
   let fault: FillFault | null = null;
+  /** For who asks to see it: the filling with the least against it. */
+  const least: (Judged & { readonly make: () => Promise<Drawn | null> })[] = [], hold = (one: typeof least[number]): void => { if (isShown) { least.push(one); least.sort((a, b) => a.faults.length - b.faults.length || a.rough - b.rough).length = 1; } };
   let isParted = false;
   const tryRoad = async ({ barred, marks, stays }: Road, how: How): Promise<Tooled<Pixels> | null> => {
     const drawn: Drawn[] = [], tried: Tried = { lit: new Map(), made: [] }, ways: (readonly [Mark, Way])[] = marks.map((mark) => [mark, 'foot']);
@@ -291,8 +293,12 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
     const made = async (of: Pixels, mark: Mark, way: Way, isFirst: boolean): Promise<Drawn | null> => { const size = isLarge && of === photo && !how.isPlain ? sizeFor(mark) : of, one = await filledIn(size, small, mark, barred, { ...how, way }, fill, signal, stays, isFirst ? tried : null); if (!one || one === 'same') return null; isParted ||= one.isParted; const picture = size === of ? one.picture : broughtBack(photo, size, one.picture, one.filled, small.width), view = of === small ? picture : scaledAgain(picture, of, small, PLAN); return { picture, view, place: one.filled, changed: changedBy(small, [view], mark), mark, way }; };
     for (const [mark, way] of ways) { const one = await made(copy, mark, way, true); if (one && !drawn.some((other) => isAlike(other.view.data, one.view.data))) drawn.push(one); }
     if (!drawn.length) return null;
-    const all = join(size, ...drawn.map(({ place }) => place)), says = judged(small, drawn, stays), sound = drawn.map((one, n) => ({ ...one, says: says[n]! })).filter(({ says: { faults } }) => !faults.length);
-    if (!sound.length) { fault ??= says[0]!.faults[0]!; return null; }
+    const all = join(size, ...drawn.map(({ place }) => place)), says = judged(small, drawn, stays).map((one, n) => { const { changed, place, view } = drawn[n]!, wiped = one.faults.length ? null : wipedLine(small, view, place, changed); return wiped ? { ...one, faults: [wiped] } : one; }), sound = drawn.map((one, n) => ({ ...one, says: says[n]! })).filter(({ says: { faults } }) => !faults.length);
+    if (!sound.length) {
+      fault ??= says[0]!.faults[0]!;
+      drawn.forEach((one, n) => hold({ ...says[n]!, make: () => (isLarge ? made(photo, one.mark, one.way, false) : Promise.resolve(one)) }));
+      return null;
+    }
     const strange = sound.length > 1 ? strangenessOf(sound.map(({ view }) => view), all) : [0], best = sound.reduce((least, { says }, n) => { const by = says.rough - sound[least]!.says.rough; return by < -ROUGHER || (by <= ROUGHER && (strange[n] ?? Infinity) < (strange[least] ?? Infinity)) ? n : least; }, 0);
     const order: Drawn[] = [sound[best]!, ...sound.filter((_, n) => n !== best)];
     // A piece of it that was left out breaks off at the rim now: with that gone, too, less breaks off, or it was none.
@@ -303,7 +309,7 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
     }
     for (const one of order) {
       const last = isLarge ? await made(photo, one.mark, one.way, false) : one, wrong = isLarge && last ? judged(small, [last], stays)[0]!.faults[0] : undefined;
-      if (!last || wrong) { fault ??= wrong ?? null; continue; }
+      if (!last || wrong) { fault ??= wrong ?? null; if (wrong) hold({ faults: [wrong], rough: 0, make: () => Promise.resolve(last) }); continue; }
       const isGuessed = isGuess(last.view, last.place, stays);
       const [left, top, right, bottom] = boxOf(last.changed, small).map((side) => side / by) as [number, number, number, number], apart = holesIn(last.changed, small.width, small.height).components.map(({ box: { height, width, x, y } }) => ({ left: x / by, top: y / by, right: (x + width) / by, bottom: (y + height) / by }));
       return { ok: true, at: { left, top, right, bottom }, places: apart, made: last.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around${isGuessed ? `. NOT DONE: ${DOUBT}` : ''}`, usd: 0, ...(isGuessed ? { doubt: DOUBT } : {}) };
@@ -322,5 +328,6 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
     for (const how of isSure ? HOWS : [...HOWS, ...PLAIN]) { if (how.isLit && !how.isApart && !isParted) continue; const done = await tryRoad(road, how); if (done) return done; }
   }
   if (!fault) return no(`there is too little ground around it. ${NO_WAY}`);
-  return no(`filled from around it, ${SAYS[(fault as FillFault).what]} ${whereIn(small, fault)}, so it was not used. ${NO_WAY}`);
+  const [shown] = least, almost = await shown?.make(), wrong = shown?.faults[0] ?? fault as FillFault, [left, top, right, bottom] = wrong.at.map((side) => side / by) as [number, number, number, number];
+  return { ...no(`filled from around it, ${SAYS[wrong.what]} ${whereIn(small, wrong)}, so it was not used. ${NO_WAY}`), ...(almost ? { almost: { made: almost.picture, why: SAYS[wrong.what], at: { left, top, right, bottom } } } : {}) };
 };

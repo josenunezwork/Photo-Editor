@@ -9,10 +9,10 @@ from .told import WrongCall, told
 @told
 def clear(img, mask, shadow=True):
     """cg.clear(img, mask) -> the picture without the thing in the mask and without its soft shadow: the ground beside it goes on there,
-    with its light and grain. The mask holds all of the thing. With shadow=False nothing changes farther than 4 pixels from the mask,
-    for letters, a logo or a mark, or where the mask holds the shadow, too. The result has .ok and .why: .ok is False where a piece,
-    a patch or a smear is left, or the ground is uneven (boards, a pattern) and the place was only filled softly.
-    There take cv2.inpaint, or lay a patch of the ground over it."""
+    with its light, lines and grain, also over boards or a pattern. The mask holds all of the thing. With shadow=False nothing changes
+    farther than 4 pixels from the mask, for letters, a logo or a mark, or where the mask holds the shadow, too.
+    The result has .ok and .why, which says how it was filled. .ok is False where a piece, a patch or a smear shows, or what lay behind
+    is only guessed. Then look at the place, take a mask closer to the thing, or lay a patch of the ground there by hand; cv2.inpaint does worse."""
     img = picture(img)
     if not isinstance(shadow, bool):
         raise WrongCall(f'shadow must be True or False, not {shadow!r}.')
