@@ -123,6 +123,7 @@ import {
   type RawTextureTileSnapshot,
 } from './gl/rawTextureTileSnapshot';
 import { CutoutMendMask, cutoutMendViewMode, type CutoutMendView } from './gl/cutoutMendMask';
+import { readPixelsThroughBuffer } from './gl/readPixelsThroughBuffer';
 import { getTexImageSourceSize, Texture } from './gl/texture';
 import {
   askDraftPreviewScale,
@@ -3488,6 +3489,7 @@ export class Compositor {
 
   async prepareBoundedDocumentGeometry(): Promise<import('./boundedDocumentGeometry').BoundedDocumentGeometry> {
     const { BoundedDocumentGeometry } = await import('./boundedDocumentGeometry');
+    if (!globalThis.document?.hidden) await whenGpuCaughtUp(this.gl); // What the caller asks the card next is answered at once.
     return this.createBoundedDocumentGeometry((gl, formats, resources) => new BoundedDocumentGeometry(gl, formats, resources));
   }
 
@@ -7125,7 +7127,7 @@ export class Compositor {
     const { width, height } = this.layerSampleSize(source, maxSampleEdge);
     const pixels = new Uint8Array(width * height * 4);
     return this.withLayerEffectSample(layer, source, maxSampleEdge, () => {
-      this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+      readPixelsThroughBuffer(this.gl, 0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
       return { width, height, data: this.flipRgbaRows(pixels, width, height) };
     });
   }

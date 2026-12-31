@@ -7,6 +7,7 @@ import { glBatchClean, glCallClean } from './gl/glErrorPolicy';
 import { keepGlState } from './gl/keptGlState';
 import { Program } from './gl/program';
 import { FullscreenQuad } from './gl/quad';
+import { readPixelsThroughBuffer } from './gl/readPixelsThroughBuffer';
 import { Texture } from './gl/texture';
 import { colorManagementGLSL, fullscreenVertexShader } from './shaders/common';
 import { rememberedParameter } from './gl/rememberedGlState';
@@ -342,7 +343,7 @@ export class CompositorReadback {
       try {
         target.bind();
         this.renderThumbnail(texture, maskOnly, width === texture.width && height === texture.height);
-        this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
+        readPixelsThroughBuffer(this.gl, 0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
         this.assertNoGlError('during texture readback');
       } finally {
         target.destroy();
@@ -446,7 +447,7 @@ export class CompositorReadback {
         target.bind();
         this.gl.viewport(0, 0, outputWidth, outputHeight);
         this.renderRegionSample(texture, x, y, width, height, sourceWidth, sourceHeight, maskOnly, 0, 0, false, resample);
-        this.gl.readPixels(0, 0, outputWidth, outputHeight, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
+        readPixelsThroughBuffer(this.gl, 0, 0, outputWidth, outputHeight, this.gl.RGBA, this.gl.UNSIGNED_BYTE, data);
         this.assertNoGlError('during regional texture readback');
       } finally {
         if (!reusable) target.destroy();
@@ -856,7 +857,7 @@ export class CompositorReadback {
             this.renderRegionSample(
               texture, 0, originY, regionW, regionH, texture.width, texture.height, false, 0, 0, false, !exactSize,
             );
-            this.gl.readPixels(0, 0, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
+            readPixelsThroughBuffer(this.gl, 0, 0, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
             quantizeFloatRgbaToU16(scratch, bandHeight * width * 4, data, y * width * 4);
           }
         } else {
@@ -864,7 +865,7 @@ export class CompositorReadback {
           this.renderThumbnail(texture, false, exactSize);
           for (let y = 0; y < height; y += bandRows) {
             const bandHeight = Math.min(bandRows, height - y);
-            this.gl.readPixels(0, y, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
+            readPixelsThroughBuffer(this.gl, 0, y, width, bandHeight, this.gl.RGBA, this.gl.FLOAT, scratch);
             quantizeFloatRgbaToU16(scratch, bandHeight * width * 4, data, y * width * 4);
           }
         }
@@ -941,7 +942,7 @@ export class CompositorReadback {
       try {
         target.bind();
         this.renderThumbnail(texture, maskOnly);
-        this.gl.readPixels(0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
+        readPixelsThroughBuffer(this.gl, 0, 0, width, height, this.gl.RGBA, this.gl.UNSIGNED_BYTE, pixels);
       } finally {
         target.destroy();
       }
