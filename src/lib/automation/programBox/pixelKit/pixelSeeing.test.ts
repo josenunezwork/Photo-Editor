@@ -42,10 +42,15 @@ describe('colorAt', () => {
 describe('detail', () => {
   it('is 0 on an even ground and near 1 where black meets white', () => {
     expect(SEEING.detail(flat)).toBe(0);
-    // Of 16 cells four change by all of the light: 0.25 restless, 0.5 apart in light, 0.24375 standing out; 1.19 of 1.29.
-    expect(SEEING.detail(halves)).toBe(0.922);
+    expect(SEEING.detail(painted(160, 160, (x) => (x < 80 ? BLACK : WHITE)), [70, 70, 90, 90])).toBeGreaterThan(0.75);
     expect(SEEING.detail(halves, [0, 0, 2, 4])).toBe(0);
     expect(SEEING.detail(halves, { left: 0, top: 0, right: 2, bottom: 4 })).toBe(0);
+  });
+  it('counts the plain ground around a thing as the calm it is, and a pattern all over as busy', () => {
+    const isBusy = (x: number, y: number): readonly number[] => (Math.floor(x / 3) + Math.floor(y / 3)) % 2 ? BLACK : gray(200), product = painted(160, 160, (x, y) => (Math.hypot(x - 80, y - 80) < 30 ? isBusy(x, y) : gray(200)));
+    expect(SEEING.detail(product)).toBeLessThan(0.35);
+    expect(SEEING.detail(product, [60, 60, 100, 100])).toBeGreaterThan(0.5);
+    expect(SEEING.detail(painted(160, 160, isBusy))).toBeGreaterThan(0.5);
   });
   it('refuses a box beside the picture', () => {
     expect(() => SEEING.detail(halves, [5, 0, 9, 4])).toThrow('detail(picture, box): the box [5, 0, 9, 4] holds nothing of this picture, which is 4 by 4 pixels. Places count its own pixels from its upper left corner, left before right and top before bottom.');
@@ -86,8 +91,12 @@ describe('edges', () => {
     expect(found).toBeInstanceOf(Mask);
     expect([...found.data]).toEqual([0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0]);
   });
-  it('softens by one pixel unless told otherwise: the step is spread over all four', () => {
-    expect([...SEEING.edges(step).data.subarray(0, 4)]).toEqual([85, 170, 170, 85]);
+  it('is full on a hard step however soft it is asked for, and less to both sides of it', () => {
+    const wide = painted(40, 3, (x) => (x < 20 ? BLACK : WHITE));
+    for (const soft of [0, 1, 4]) { const { data } = SEEING.edges(wide, { soft }); expect(data[19]).toBe(255); expect(data[19 - 3 * soft - 2]).toBe(0); }
+  });
+  it('sees where red meets a green that is as light', () => {
+    expect(SEEING.edges(painted(20, 3, (x) => (x < 10 ? [200, 0, 0] : [0, 102, 0]))).data[9]).toBeGreaterThan(150);
   });
   it('takes the outline of a thing on clear ground for an edge', () => {
     expect(SEEING.edges(painted(4, 1, (x) => (x < 2 ? [0, 0, 0, 0] : [0, 0, 0, 255])), { soft: 0 }).data[1]).toBe(255);
@@ -168,6 +177,9 @@ describe('colorCast', () => {
     expect(SEEING.colorCast(painted(2, 2, () => [200, 180, 160]))).toEqual({ color: '#ffe6cc', strength: 0.2, grays: 1 });
     expect(SEEING.colorCast(painted(2, 2, (x) => (x ? [200, 180, 160] : [200, 20, 20])))).toEqual({ color: '#ffe6cc', strength: 0.2, grays: 0.5 });
     expect(SEEING.colorCast(painted(2, 2, () => gray(180)))).toEqual({ color: '#ffffff', strength: 0, grays: 1 });
+    // A cream mug on blue paper is cream; on paper that is as warm it may be the light.
+    expect(SEEING.colorCast(painted(4, 1, (x) => (x ? [140, 180, 210] : [202, 192, 175])))).toEqual({ color: '#ffffff', strength: 0, grays: 0.25 });
+    expect(SEEING.colorCast(painted(4, 1, (x) => (x ? [210, 180, 140] : [202, 192, 175]))).strength).toBeGreaterThan(0.1);
   });
   it('finds no tint where nothing is gray: a red thing is red', () => {
     expect(SEEING.colorCast(painted(2, 2, () => [200, 20, 20]))).toEqual({ color: '#ffffff', strength: 0, grays: 0 });
@@ -178,6 +190,11 @@ describe('colorCast', () => {
 });
 
 describe('noiseLevel', () => {
+  it('takes the weave of a cloth for none, and grain on that cloth for grain', () => {
+    const next = throws(3), weave = (x: number, y: number): number => 120 + 14 * Math.sin(x * 0.9) * Math.cos(y * 0.8), cloth = painted(96, 96, (x, y) => gray(weave(x, y))), grainy = painted(96, 96, (x, y) => gray(weave(x, y) + next() * 11));
+    expect(SEEING.noiseLevel(cloth)).toBeLessThan(0.2);
+    expect(SEEING.noiseLevel(grainy)).toBeGreaterThan(SEEING.noiseLevel(cloth) + 0.2);
+  });
   it('is 0 for something drawn, and counts grain by how far it goes', () => {
     expect(SEEING.noiseLevel(flat)).toBe(0);
     // Five steps up and down from pixel to pixel: √(64 / 61) × 5 of the 12.75 that are as grainy as it gets.
@@ -196,7 +213,7 @@ describe('noiseLevel', () => {
 describe('evenness', () => {
   const shown = (light: number): number => Math.round(255 * (1.055 * light ** (1 / 2.4) - 0.055));
   it('is 1 in the same light everywhere', () => {
-    expect(SEEING.evenness(flat)).toEqual({ even: 1, darkest: { left: 0, top: 0, right: 2, bottom: 2 }, lightest: { left: 0, top: 0, right: 2, bottom: 2 } });
+    expect(SEEING.evenness(flat)).toEqual({ even: 1, darkest: { left: 0, top: 0, right: 2, bottom: 2 }, lightest: { left: 0, top: 0, right: 2, bottom: 2 }, ground: 1 });
   });
   it('is the light of the darkest part by that of the lightest: a half where the light doubles from left to right', () => {
     const { darkest, even, lightest } = SEEING.evenness(painted(8, 1, (x) => gray(shown(0.1 * 2 ** (x / 7)))));

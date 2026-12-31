@@ -238,11 +238,24 @@ function nearest(color: ColorIn, colors: readonly ColorIn[]): { readonly color: 
   return { color: hexOf(all[at]!), at, distance: roundedTo(least, 2) };
 }
 
+/** The kit's names have no brown but one, no tan and no salmon, and know light blue as light teal: under these names of theirs a color is looked at again. */
+const VAGUE = /brown|orange|olive|red|teal|coral/u;
+/** The everyday name of red, green and blue in bytes: an orange with little light is a brown, a pale one a tan, a beige or a peach, and a pale red a salmon. Light from 0 to 1, strength and hue in degrees, as OKLCH counts them. */
+export function everydayName(rgb: readonly number[]): string {
+  const known = colorName(rgb), { c, h, l } = oklabToOklch(linearRgbToOklab(SRGB8_TO_LINEAR[Math.round(rgb[0]!)]!, SRGB8_TO_LINEAR[Math.round(rgb[1]!)]!, SRGB8_TO_LINEAR[Math.round(rgb[2]!)]!));
+  if (!VAGUE.test(known) || c < 0.012) return known;
+  if (h >= 200 && h < 265 && l >= 0.7) return 'light blue';
+  if (l >= 0.75 && h >= 20 && h < 65 && c >= 0.06 && c < 0.14) return h < 45 ? 'salmon' : 'peach';
+  if (h < 30 || h > 95) return known;
+  if (l < 0.64 && c < 0.14 && (h < 75 || c < 0.09)) return c < 0.03 ? 'gray brown' : l < 0.42 ? 'dark brown' : 'brown';
+  return c < 0.09 ? (l >= 0.75 ? 'beige' : 'tan') : known;
+}
+
 /** The everyday name of a color, like 'dark green'. */
 function nameOf(color: ColorIn): string {
   if (typeof color === 'string' && color.trim().toLowerCase() === 'transparent') return 'transparent';
   const [r, g, b, a] = readColorBytes(color, 'nameOf');
-  return a === 0 ? 'transparent' : colorName([r, g, b]);
+  return a === 0 ? 'transparent' : everydayName([r, g, b]);
 }
 
 /** Whether a color is a gray, white or black: its red, green and blue lie no further apart than `apart` bytes, 8 without it. */

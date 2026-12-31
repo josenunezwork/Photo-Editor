@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { Mask } from '@/lib/automation/programBox/kit/maskOf';
 import { fill, type Picture } from '@/lib/automation/programBox/kit/pictures';
 
+import { MASKS } from './pixelMasks';
+import { MEASURES } from './pixelMeasures';
+import { OVER } from './pixelOver';
+import { SEEING } from './pixelSeeing';
 import { SHAPES } from './pixelShapes';
 
 const { crop, flip, flipHorizontal, flipVertical, pad, resize, rotate, shift, tile, trim } = SHAPES;
@@ -45,6 +49,26 @@ describe('resize', () => {
   });
 });
 
+/** A thing on a ground that gets darker across the photo by far more than its grain, with a soft shadow at its foot. */
+const studio = (): Picture => {
+  const width = 120, height = 100, out = fill(width, height, '#000000');
+  for (let y = 0, at = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, at += 4) {
+    const isThing = x >= 40 && x < 80 && y >= 30 && y < 70, shadow = 14 * Math.max(0, 1 - Math.hypot((x - 60) / 34, (y - 72) / 18)), ground = 205 - x * 0.25 - shadow + (x * 7 + y * 5) % 4;
+    out.data.set(isThing ? [190, 90, 60] : [ground, ground + 4, ground + 9], at);
+  }
+  return out;
+};
+describe('places', () => {
+  it('takes in one function what another gives out: a box of bounds, of calmest and of a difference', () => {
+    const photo = studio(), thing = MASKS.bounds(MASKS.mask(photo, [40, 30, 80, 70])), free = SEEING.calmest(photo, { width: 20, height: 10 }, { keep: thing });
+    expect(sizeOf(crop(photo, thing))).toEqual([40, 40, 40, 30]);
+    const badge = fill(20, 10, '#00ff00'), laid = OVER.composite(photo, badge, free), changed = MEASURES.difference(photo, laid).box!;
+    expect([changed.left, changed.top, changed.right, changed.bottom]).toEqual([free.left, free.top, free.right, free.bottom]);
+    expect(OVER.composite(photo, badge, { ...free, mode: 'multiply' }).data[(free.top * 120 + free.left) * 4]).toBe(0);
+    expect(sizeOf(crop(photo, changed))).toEqual([20, 10, free.left, free.top]);
+  });
+});
+
 describe('crop', () => {
   it('gives the part in a box of the picture\'s own pixels, cut to the picture, and the part knows where it lay', () => {
     expect(rows(crop(rgb(), [1, 0, 9, 9]))).toEqual(['GB']);
@@ -75,6 +99,7 @@ describe('trim', () => {
     expect(rows(trim(framed))).toEqual(['RB']);
     expect(sizeOf(trim(framed))).toEqual([2, 1, 1, 1]);
     // With less room for the color, the two pixels that are not quite white hold their rows; the white columns at both ends still go.
+    expect(sizeOf(trim(studio()))).toEqual([40, 40, 40, 30]);
     expect(rows(trim(framed, { apart: 2 }))).toEqual(['(250,251,252,255)W', 'RB', 'W(250,251,252,255)']);
     const bar = picture(3, 1, [K, [10, 10, 10, 255], R]);
     expect(rows(trim(bar, { color: '#000000' }))).toEqual(['R']);

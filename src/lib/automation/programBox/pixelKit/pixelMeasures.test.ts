@@ -80,6 +80,15 @@ describe('the colors of a picture', () => {
     expect(colorDistance([200, 30, 30], [200, 60, 30])).toBeLessThan(20);
     expect(dominantColors(reds)).toEqual([{ color: '#c81e1e', name: 'red', share: 1 }]);
   });
+  it('dominantColors tells a thing from a ground that is nearly as light, and the shades of one cloth as one color', () => {
+    // A cream mug on light blue, 19 apart: hardly a pixel lies between the two.
+    const mug = drawn(60, 60, (x, y) => { const grain = (x * 7 + y * 13) % 5 - 2; return (Math.hypot(x - 30, y - 30) < 15 ? [202, 192, 175] : [162, 189, 206]).map((one) => one + grain); }), told = dominantColors(mug);
+    expect(told).toHaveLength(2);
+    expect(told[1]!.name).toBe('beige');
+    expect(told[1]!.share).toBeGreaterThan(0.17);
+    // The same red from its shade to its lit side.
+    expect(dominantColors(drawn(60, 60, (x) => [228, 98, 96].map((one) => one * (0.72 + x / 210))))).toHaveLength(1);
+  });
   it('dominantColors refuses more colors than a picture is told in, and half a color', () => {
     expect(() => dominantColors(FLAG, 7)).toThrow('many goes from 1 to 6, not 7. A picture is told in 6 main colors at most.');
     expect(() => dominantColors(FLAG, 2.5)).toThrow('many is a whole number from 1 to 6, not 2.5.');
@@ -163,6 +172,9 @@ describe('how crisp and how level a picture is', () => {
   });
 
   /** Three dark lines with soft edges on a light ground, leaning by so many degrees clockwise. */
+  it('tilt is 0 for a round thing, whose edges lean every way', () => {
+    expect(tilt(drawn(200, 160, (x, y) => (Math.hypot((x - 90) / 1.3, y - 84) < 50 ? [180, 90, 60] : [200, 205, 210])))).toBe(0);
+  });
   const leaning = (degrees: number): Picture => {
     const cos = Math.cos(degrees * Math.PI / 180), sin = Math.sin(degrees * Math.PI / 180), ink = (off: number, half: number): number => Math.min(1, Math.max(0, half + 0.5 - Math.abs(off)));
     return drawn(320, 240, (x, y) => { const off = (y - 120) * cos - (x - 160) * sin; return gray(235 - 205 * Math.max(ink(off, 4), ink(off - 60, 3), ink(off + 70, 3))); });

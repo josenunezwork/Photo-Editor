@@ -5,11 +5,14 @@ import { asCover, isCoverGrid } from '@/lib/automation/programBox/kit/grids';
 import { levelAngle } from '@/lib/automation/programBox/kit/levelTurn';
 import { Mask, maskOf } from '@/lib/automation/programBox/kit/maskOf';
 import { HALF } from '@/lib/automation/programBox/kit/maskPixels';
-import { blankPicture, checkedPicture, colorName, colorText, cut, inRange, measure, resize, type Box, type Picture } from '@/lib/automation/programBox/kit/pictures';
+import { blankPicture, checkedPicture, colorText, cut, inRange, measure, resize, type Box, type Picture } from '@/lib/automation/programBox/kit/pictures';
 import { boxIn, isOutline } from '@/lib/automation/programBox/kit/places';
 import { deltaE2000Lab, srgb8ToLab } from '@/lib/marketplace/color';
 import { readPhotoSharpness } from '@/lib/photoBlurReading';
 import { chooseParts, SMALL_EDGE } from '@/lib/pixelOps/photoSoftnessSquares';
+
+import { everydayName } from './pixelColors';
+import { SEEING } from './pixelSeeing';
 
 /** What code of a program's own makes: four numbers for each pixel of a picture, or one for each of a mask (grids.ts). */
 export interface GridGiven { readonly width: number; readonly height: number; readonly data: ArrayLike<number> }
@@ -188,8 +191,23 @@ function medianColor(picture: PictureGiven, mask?: unknown): string {
 export interface MainColor { /** The middle of it, in all its light and shade. */ readonly color: string; readonly name: string; /** Of all that is painted whole, 0 to 1. */ readonly share: number }
 /** The kit tells a picture in so many colors at most (`tonesIn` in colorsIn.ts). */
 const MOST_COLORS = 6;
-/** Nearer than this by `colorDistance`, two main colors are one. */
+type LabNumbers = readonly [number, number, number];
+const labNumbers = ([r, g, b]: Rgb): LabNumbers => { const { a, b: blue, l } = srgb8ToLab(r, g, b); return [l, a, blue]; };
+/** Farther apart than this by `colorDistance`, two main colors are two, whatever lies between them. */
 const UNLIKE = 20;
+/** Nearer than this an eye that sees them one after the other takes them for the same color. */
+const ALIKE = 10;
+/** Nearer ones are shades of one color where the picture runs on from one to the other, and two where hardly a pixel lies between them: looked at in so many steps, no farther beside the way than that share of it, and it is a gap where a step has less than this of what the smaller one has. */
+const WAY = 8, BESIDE = 1 / 3, GAP = 0.1;
+function isRunOn(all: readonly LabNumbers[], one: LabNumbers, other: LabNumbers): boolean {
+  const way = other.map((value, c) => value - one[c]!), long = way.reduce((sum, value) => sum + value * value, 0), steps = new Float64Array(WAY + 1);
+  if (!long) return true;
+  for (const lab of all) {
+    const off = lab.map((value, c) => value - one[c]!), at = off.reduce((sum, value, c) => sum + value * way[c]!, 0) / long, step = Math.round(at * WAY);
+    if (step >= 0 && step <= WAY && off.reduce((sum, value, c) => sum + (value - at * way[c]!) ** 2, 0) <= long * BESIDE * BESIDE) steps[step]! += 1;
+  }
+  return Math.min(...steps.subarray(2, WAY - 1)) >= GAP * Math.min(steps[0]! + steps[1]!, steps[WAY - 1]! + steps[WAY]!);
+}
 const FEW_PIXELS = 4;
 /** The part of a picture under a limit, clear wherever the limit does not cover it. */
 function underLimit(photo: Picture, limit: Mask): Picture | null {
@@ -199,18 +217,18 @@ function underLimit(photo: Picture, limit: Mask): Picture | null {
   for (let y = top, at = 3; y < bottom; y += 1) for (let x = left, p = y * photo.width + left; x < right; x += 1, p += 1, at += 4) data[at] = data[at]! * cover[p]! / 255;
   return part;
 }
-/** Up to `many` main colors of a picture (5 if none is given, 6 at most) as [{color, name, share}], the largest first and no two alike, each color in all its light and shade; only under `mask` if one is given. */
+/** Up to `many` main colors of a picture (5 if none is given, 6 at most) as [{color, name, share}], the largest first, each color in all its light and shade, and a thing of another color than its ground beside that ground however near the two are; only under `mask` if one is given. */
 function dominantColors(picture: PictureGiven, many?: unknown, mask?: unknown): MainColor[] {
   const usage = 'dominantColors(picture, 5, mask)', photo = checkedPicture(picture as Picture);
   const how = typeof many === 'number' || many === undefined || many === null ? { many: many ?? undefined, mask } : isLimit(many) ? { many: undefined, mask: many } : optionsGiven(many, ['many', 'mask'], usage);
   const most = wholeGiven(how.many ?? 5, 1, MOST_COLORS, 'many', `A picture is told in ${MOST_COLORS.toString()} main colors at most.`), limit = limitIn(photo, how.mask ?? mask, usage), from = limit ? underLimit(photo, limit) : photo;
   // The kit tells no color from three pixels or fewer: counted several times they are enough, and their shares stay.
-  const some = from ? samplesOf(from) : [], kept: { tone: Rgb; share: number }[] = [];
+  const some = from ? samplesOf(from) : [], labs = some.map(labNumbers), kept: { tone: Rgb; share: number }[] = [];
   for (const { share, tone } of tonesIn(some.length < FEW_PIXELS ? Array.from({ length: FEW_PIXELS }, () => some).flat() : some)) {
-    const like = kept.find((one) => colorDistance(one.tone, tone) < UNLIKE);
+    const like = kept.find((one) => colorDistance(one.tone, tone) < ALIKE || colorDistance(one.tone, tone) < UNLIKE && isRunOn(labs, labNumbers(one.tone), labNumbers(tone)));
     if (like) like.share += share; else kept.push({ tone, share });
   }
-  return kept.sort((one, other) => other.share - one.share).slice(0, most).map(({ share, tone }) => ({ color: colorText(tone), name: colorName(tone), share: Math.round(share * 100) / 100 }));
+  return kept.sort((one, other) => other.share - one.share).slice(0, most).map(({ share, tone }) => ({ color: colorText(tone), name: everydayName(tone), share: Math.round(share * 100) / 100 }));
 }
 
 /** How light a picture is, from 0 for black to 1 for white: the mean lightness of all that is painted in it, or only of what lies under `mask`. */
@@ -274,9 +292,15 @@ function sharpness(picture: PictureGiven, mask?: unknown): number {
   return readPhotoSharpness(parts) ?? readPhotoSharpness(Array.from({ length: Math.max(FEW_TIMES, Math.min(ASKED, Math.floor(MOST_READ / pixels))) }, () => parts).flat()) ?? 0;
 }
 
+/** So near, in degrees, a line agrees with the angle of all edges together. */
+const AGREES = 1;
 /** The degrees clockwise by which the long straight lines of a picture lean from level or upright, and 0 where it has none: turned by the opposite, it stands straight; a whole photo is read up to a lean of about 10 degrees, a thing that was cut out square up to 45. */
 function tilt(picture: PictureGiven): number {
-  return -levelAngle(checkedPicture(picture as Picture), 0) || 0;
+  const photo = checkedPicture(picture as Picture), { data, height, width } = photo, angle = -levelAngle(photo, 0) || 0;
+  // The kit always names the angle at which edges come together best, and those of a shoe do so somewhere too: in a whole photo one long line, or the middle of two that lean apart, has to say the same.
+  if (!angle || [0, width - 1, (height - 1) * width, height * width - 1].some((p) => data[p * 4 + 3] !== 255)) return angle;
+  const leans = SEEING.lines(photo).map((line) => line.angle - Math.round(line.angle / 90) * 90);
+  return leans.some((one, n) => leans.some((other, m) => m >= n && Math.abs((one + other) / 2 - angle) <= AGREES)) ? angle : 0;
 }
 
 /** Of the shorter side: so wide is the frame along the edges when no width is given. */

@@ -27,6 +27,10 @@ function shown(value: unknown): string {
 
 const isOptions = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value) && !ArrayBuffer.isView(value) && !('data' in value);
 
+/** A box, as `bounds`, `calmest` and the others give one, is a place too: its upper left corner says where. */
+const OF_A_BOX: ReadonlySet<string> = new Set(['right', 'bottom', 'width', 'height', 'centerX', 'centerY']);
+const isBox = (value: Readonly<Record<string, unknown>>): boolean => typeof value.left === 'number' && typeof value.top === 'number' && typeof value.right === 'number' && typeof value.bottom === 'number';
+
 function pictureIn(value: unknown, call: string): Picture {
   const picture = checkedPicture(value as Picture);
   if (!picture.width || !picture.height) throw new Error(`${call}: this picture is empty, 0 pixels, so there is nothing to work on. Look at the step that made it.`);
@@ -54,11 +58,11 @@ function solid(width: number, height: number, [r, g, b, a]: readonly [number, nu
 
 const coverIn = (value: unknown): Cover | null => (value instanceof Mask ? value : typeof value === 'object' && value !== null && 'data' in value ? asCover(value) : null);
 
-/** `top`, a picture or a color, laid over `base`, in the size of `base`: `mask` is a mask as large as either, or a number from 0 to 1 for how strong, and left out the alpha of `top` decides; `how` is {opacity, mode, left, top} and may stand in the place of the mask, with mode 'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'add' or 'difference'; a smaller top lies at left, top of the base, else where its own place says. */
+/** `top`, a picture or a color, laid over `base`, in the size of `base`: `mask` is a mask as large as either, or a number from 0 to 1 for how strong, and left out the alpha of `top` decides; `how` is {opacity, mode, left, top} and may stand in the place of the mask, with mode 'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'add' or 'difference'; a smaller top lies at left, top of the base, else where its own place says, in its own size, and a box, as `calmest` or `bounds` gives one, may stand for the two. */
 function composite(base: Picture, top: Picture | Color, mask?: Mask | Cover | number | How | null, how?: How): Picture {
   const ground = pictureIn(base, CALL), isHowThird = how === undefined && isOptions(mask), given: unknown = isHowThird ? mask : how ?? {}, through = isHowThird ? undefined : mask ?? undefined;
   if (!isOptions(given)) throw new Error(`${CALL}: the last is {opacity, mode, left, top}, not ${shown(given)}.`);
-  const { left, mode = 'normal', opacity: strength = 1, top: down, ...more } = given, odd = Object.keys(more)[0];
+  const { left, mode = 'normal', opacity: strength = 1, top: down, ...more } = given, odd = Object.keys(more).find((name) => !isBox(given) || !OF_A_BOX.has(name));
   if (odd !== undefined) throw new Error(`composite takes {opacity, mode, left, top} at the end, not ${odd}. A mask, or a number from 0 to 1 for how strong, goes before it.`);
   if (typeof mode !== 'string' || !Object.hasOwn(MODES, mode)) throw new Error(`mode is ${MODE_WORDS}, not ${shown(mode)}. Left out, the top is laid on as it is.`);
   let share = inRange(strength, 0, 1, 'opacity', 'It is a share: 0.5 lays the top on half as strong.'), cover: Cover | null = null;

@@ -246,7 +246,7 @@ function contactShadow(picture: Picture, how?: Thrown): Picture {
 }
 
 interface Stretched { readonly angle?: number; readonly length?: number; readonly color?: unknown; readonly opacity?: number }
-/** The picture on a flat shadow that stretches away from what is painted, as in flat design: `angle` in degrees clockwise from pointing right (45 falls to the lower right), `length` in pixels, in `color` at `opacity` from 0 to 1; the picture grows by the shadow. */
+/** The picture on a flat shadow that stretches away from what is painted, as in flat design: `angle` in degrees clockwise from pointing right (45 falls to the lower right, 135, as it is by itself, to the lower left), `length` in pixels, as long as the thing is large by itself, in `color` at `opacity` from 0 to 1; the picture grows by the shadow. */
 function longShadow(picture: Picture, how?: Stretched): Picture {
   const form = 'longShadow(picture, {angle, length, color, opacity})', { angle = 135, color = '#000000', length, opacity = 0.25 } = optionsIn(how, form), of = checkedPicture(picture), { data, height, left, top, width } = of, box = inkBox(of);
   const [r, g, b, cover] = anyColor(color, 'color');
@@ -507,7 +507,7 @@ function burn(picture: Picture, mask: unknown, how?: Omit<Burnt, 'mask'>): Pictu
 }
 
 interface Leaked { readonly color?: unknown; readonly at?: string; readonly size?: number; readonly strength?: number }
-/** The picture with warm light falling in from a side or a corner, added to its own as on film: `at` names the side in words like 'top right' or 'left', `size` from 0 to 1 is how far the light reaches in shares of the longer side, `strength` from 0 to 1 how bright it is, in `color`. */
+/** The picture with warm light falling in from a side or a corner, added to its own as on film: `at` names the side in words like 'top right' or 'left', `size` from 0 to 1 is how far the light reaches in shares of the longer side, `strength` from 0 to 1 how bright it is, in `color`, which it keeps on a light ground too. */
 function lightLeak(picture: Picture, how?: Leaked): Picture {
   const form = 'lightLeak(picture, {color, at, size, strength})', { at = 'top right', color = '#ff8a3c', size = 0.5, strength = 0.5 } = optionsIn(how, form), { data, height, left, top, width } = checkedPicture(picture), out = data.slice();
   const glow = anyColor(color, 'color'), words = typeof at === 'string' ? at.replace(/([a-z])([A-Z])/gu, '$1 $2').toLowerCase().split(/[\s,_-]+/u).filter(Boolean) : [], sides = ['top', 'bottom', 'left', 'right'];
@@ -523,7 +523,10 @@ function lightLeak(picture: Picture, how?: Leaked): Picture {
       const dx = fromX < 0 ? 0 : Math.abs(x + 0.5 - fromX), far = (dx && dy ? Math.hypot(dx, dy) : dx + dy) / reach;
       if (far >= 1) continue;
       const lit = strength * (1 - far) * (1 - far) * glow[3] / 255;
-      for (let c = 0; c < 3; c += 1) out[p + c] = data[p + c]! + glow[c]! * lit;
+      const r = data[p]! + glow[0] * lit, g = data[p + 1]! + glow[1] * lit, b = data[p + 2]! + glow[2] * lit, over = Math.max(r, g, b);
+      // On a light ground every color would run into white: it keeps its own, as on film, by what is too much for the strongest.
+      const held = over > 255 ? 255 / over : 1;
+      out[p] = r * held; out[p + 1] = g * held; out[p + 2] = b * held;
     }
   }
   return { width, height, left, top, data: out };

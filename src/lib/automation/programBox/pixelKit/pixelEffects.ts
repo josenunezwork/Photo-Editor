@@ -17,10 +17,10 @@ const DOT = Float32Array.from({ length: 257 }, (_, n) => {
   return share >= 1 ? Math.SQRT1_2 : high;
 });
 const HALFTONE = 'halftone(picture, {cell: 12, angle: 45})';
-/** A picture as dots of `ink` on `paper`, larger where it is darker: `cell` is the way from dot to dot in pixels, an 80th of the width when none is given, and `angle` turns their rows. */
+/** A picture as dots of `ink` on `paper`, larger where it is darker: `cell` is the way from dot to dot in pixels, a 120th of the width when none is given, and `angle` turns their rows. */
 function halftone(given: Picture, how?: { readonly cell?: number; readonly angle?: number; readonly ink?: Paint; readonly paper?: Paint }): Picture {
   const picture = takePicture(given, HALFTONE), { data, height, width } = picture, asked = readHow(how, ['cell', 'angle', 'ink', 'paper'], HALFTONE);
-  const cell = inRange(asked.cell ?? Math.max(2, width / 80), 2, 2000, 'cell', 'It is the way from dot to dot in pixels: 6 is fine print, 24 is seen from afar.'), turn = inRange(asked.angle ?? 45, -360, 360, 'angle', 'It turns the rows of dots, in degrees clockwise: 45 is usual.') * Math.PI / 180;
+  const cell = inRange(asked.cell ?? Math.max(2, width / 120), 2, 2000, 'cell', 'It is the way from dot to dot in pixels: 6 is fine print, 24 is seen from afar.'), turn = inRange(asked.angle ?? 45, -360, 360, 'angle', 'It turns the rows of dots, in degrees clockwise: 45 is usual.') * Math.PI / 180;
   const ink = readPaint(asked.ink ?? '#111111', 'The ink of halftone'), paper = readPaint(asked.paper ?? '#f4ecd8', 'The paper of halftone', true), out = new Uint8ClampedArray(data.length);
   // Dots stand on a grid that is turned about the middle of the picture, one of them in that middle.
   const right = Math.cos(turn) / cell, down = Math.sin(turn) / cell, most = Math.ceil(Math.hypot(width, height) / 2 / cell) + 2, side = most * 2 + 1, darks = new Float64Array(side * side), counts = new Uint32Array(side * side);
