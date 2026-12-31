@@ -233,9 +233,8 @@ class Layered:
         self._saved = name, self._data
         return name
 
-    @property
     def files(self):
-        """For cg.finish: the file as it is now, saved under its own name where it was not saved since its last change, and its picture beside it."""
+        """For cg.finish, which asks for them: the file as it is now, saved under its own name where it was not saved since its last change, and its picture beside it."""
         name = self._saved[0] if self._saved[1] is self._data else self.save(self.name)
         return [name, save(self.img, f'{os.path.splitext(name)[0]}.png')]
 

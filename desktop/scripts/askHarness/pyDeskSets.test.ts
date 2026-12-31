@@ -1,0 +1,147 @@
+/**
+ * What cg.photos, usual, same and sheet make of the app's seven samples, made small, in the locked Python. What the trained finder would see is
+ * replaced (seenByColor.harness.ts), for the dog on its beach by an outline.
+ */
+import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import type { Pixels } from '@/lib/automation/askChain/types';
+
+import { canTestDesk } from '../pydesk/lockedPython';
+import { openPyDesk, type PyDesk } from '../pydesk/pyDesk';
+import { setTools, type SetHands } from './pyDeskSets';
+import { moreTools } from './pyDeskToolsMore';
+import { knowBy, standsOut } from './seenByColor.harness';
+
+const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples'), DOG_WIDE = 374;
+/** In thousandths of its photo. */
+const DOG = [[745, 248], [677, 247], [636, 269], [634, 312], [654, 303], [653, 331], [594, 348], [552, 353], [525, 318], [483, 304], [454, 347], [478, 362], [488, 404], [512, 422], [510, 440], [528, 446], [544, 448], [540, 526], [550, 598], [568, 607], [590, 731], [621, 734], [609, 654], [623, 610], [642, 652], [640, 692], [650, 702], [672, 654], [658, 602], [700, 569], [721, 626], [712, 708], [722, 726], [734, 715], [745, 636], [736, 534], [759, 301], [777, 325], [776, 276]] as const;
+const isInDog = (x: number, y: number): boolean => DOG.reduce((isIn, [x1, y1], n) => { const [x0, y0] = DOG.at(n - 1)!; return (y1 > y) !== (y0 > y) && x < (x0 - x1) * (y - y1) / (y0 - y1) + x1 ? !isIn : isIn; }, false);
+
+const seenIn = (photo: Pixels): Uint8Array => (photo.width === DOG_WIDE ? Uint8Array.from({ length: photo.width * photo.height }, (_, p) => (isInDog(p % photo.width / photo.width * 1000, Math.floor(p / photo.width) / photo.height * 1000) ? 255 : 0)) : standsOut(photo));
+
+const BEGIN = `
+import json
+def say(**facts): print(json.dumps(facts, default=float))
+def small(name): return cv2.resize(cg.open(name), None, fx=0.15, fy=0.15, interpolation=cv2.INTER_AREA)
+names = ['photo-dog', 'product-backpack', 'product-bowl', 'product-lamp', 'product-mug', 'product-shoe', 'product-vase']
+seven = {name: small(f'sample-{name}.jpg') for name in names}
+def stands(img, by=40):
+    "The place of what differs from the color in the corner: the page is one flat color."
+    off = (np.abs(img[..., :3].astype(int) - img[0, 0, :3]).max(-1) > by).astype(np.uint8)
+    x, y, wide, high = cv2.boundingRect(off)
+    return dict(fills=max(wide / img.shape[1], high / img.shape[0]), foot=y + high, middle=x + wide / 2, ground=img[0, 0].tolist(), rest=float((off == 0).mean()))
+`;
+
+describe.runIf(canTestDesk())('a set of photos', () => {
+  const know = vi.fn<SetHands['know']>(knowBy(seenIn));
+  let at = '', desk: PyDesk;
+  const facts = async <T>(code: string): Promise<T> => { const { printed, why } = await desk.run(code); expect(why).toBeNull(); return JSON.parse(printed.trim().split('\n').at(-1)!) as T; };
+  beforeAll(async () => {
+    at = realpathSync(mkdtempSync(join(tmpdir(), 'py-sets-')));
+    const no = (): Promise<never> => Promise.reject(new Error('Not asked here.')), close = (): void => undefined;
+    desk = await openPyDesk({ folder: at, tools: { name: 'a set', find: no, cutout: no, more: { ...moreTools({ set: no, close }), ...setTools({ know, close }) }, close }, photos: readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name)) });
+    expect((await desk.run(BEGIN)).why).toBeNull();
+  });
+  afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
+
+  it('brings seven unlike photos to one ground, one size and one foot line, and leaves the one whose photo cuts it off', async () => {
+    const { left, made } = await facts<{ made: { name: string; size: number[]; fills: number; foot: number; middle: number; ground: number[]; rest: number }[]; left: [string, string][] }>(`
+look = cg.same({**seven, 'half a mug': seven['product-mug'][:, 78:]}, ground='#2f9e6e', size=(240, 300), fills=0.7, foot=0.86, shadow=0)
+say(made=[dict(name=one.name, size=one.size, **stands(one.img)) for one in look], left=[(one.name, one.why) for one in look.left])`);
+    expect(made.map(({ name }) => name)).toEqual(['photo-dog', 'product-backpack', 'product-bowl', 'product-lamp', 'product-mug', 'product-shoe', 'product-vase']);
+    for (const { fills, foot, ground, middle, size } of made) {
+      expect([size, ground]).toEqual([[240, 300], [0x2f, 0x9e, 0x6e, 255]]);
+      expect(Math.abs(fills - 0.7)).toBeLessThan(0.014);
+      expect(Math.abs(foot - 258)).toBeLessThanOrEqual(2);
+      expect(Math.abs(middle - 120)).toBeLessThanOrEqual(2);
+    }
+    expect(left).toEqual([['half a mug', expect.stringContaining('ends in the middle')]]);
+  });
+
+  it('changes only what is named: on their own grounds the things come to one size and foot line, and the ground goes on where there is none', async () => {
+    const { made, off, seam } = await facts<{ made: { fills: number; foot: number }[]; off: number; seam: number }>(`
+own = {name: seven[name] for name in ('product-lamp', 'product-mug')}
+look = cg.same(own, size=(240, 240), fills=0.6, foot=0.85)
+low = cg.same({'mug': seven['product-mug']}, foot=0.98)[0].img
+rows = low[..., :3].astype(int)[:, :8].mean((1, 2))
+say(made=[stands(one.img) for one in look], off=max(np.abs(one.img[2:16, 2:16, :3].mean((0, 1)) - own[one.name][2:12, 2:12, :3].mean((0, 1))).max() for one in look), seam=np.abs(np.diff(rows)).max())`);
+    for (const { fills, foot } of made) { expect(Math.abs(fills - 0.6)).toBeLessThan(0.012); expect(Math.abs(foot - 204)).toBeLessThanOrEqual(2); }
+    expect(off).toBeLessThan(12);
+    expect(seam).toBeLessThan(5);
+  });
+
+  it('makes a dark photo as light as the others, and no good one darker', async () => {
+    const said = await facts<{ was: number; now: number; good: number }>(`
+dark = seven['product-mug'].copy(); dark[..., :3] = dark[..., :3] * 0.55
+look = {one.name: one.img[..., :3].astype(float) for one in cg.same({'dark': dark, **{name: seven[name] for name in ('product-mug', 'product-bowl', 'product-vase', 'product-lamp')}}, light=True)}
+mug = seven['product-mug'][..., :3]
+say(was=mug.mean() - dark[..., :3].mean(), now=abs(look['product-mug'].mean() - look['dark'].mean()), good=min((look[name] - seven[name][..., :3]).mean() for name in ('product-mug', 'product-bowl', 'product-lamp')))`);
+    expect(said.was).toBeGreaterThan(60);
+    expect(said.now).toBeLessThan(12);
+    expect(said.good).toBeGreaterThanOrEqual(0);
+  });
+
+  it('knows what is usual, which photo stands apart and which is there twice', async () => {
+    const said = await facts<{ foot: number; odd: string[]; twice: string[][] }>(`
+mug = seven['product-mug']
+row = {f'mug {n}': np.roll(mug, n, 1) for n in range(5)}
+high = np.roll(mug, -36, 0); high[-36:] = mug[-37:-36]
+usual = cg.usual({**row, 'high': high, 'saved again': cv2.resize(row['mug 0'], (144, 180), interpolation=cv2.INTER_AREA)})
+say(foot=usual.foot, odd=[one.name for one in usual.odd], twice=usual.twice)`);
+    expect(said.foot).toBeCloseTo(0.8, 1);
+    expect(said.odd).toEqual(['high']);
+    expect(said.twice.some((some) => some.includes('mug 0') && some.includes('saved again'))).toBe(true);
+  });
+
+  it('cuts no photo twice, not even one that it made itself and gets back as a plain array', async () => {
+    expect((await desk.run("first = cg.same({name: seven[name] for name in ('product-bowl', 'product-mug')}, ground='#f0e8dc', size=(200, 200), fills=0.6, foot=0.8)")).why).toBeNull();
+    const before = know.mock.calls.length;
+    const { made } = await facts<{ made: number[][] }>(`
+again = cg.same([one.img for one in first], ground='#2f9e6e', size=(200, 200), fills=0.5, foot=0.9, shadow=0)
+cg.same(cg.photos({'x': seven['product-bowl']}), ground='white')
+say(made=[[stands(one.img)['fills'], stands(one.img)['foot']] for one in again])`);
+    expect(know.mock.calls.length).toBe(before);
+    for (const [fills, foot] of made) { expect(Math.abs(fills! - 0.5)).toBeLessThan(0.012); expect(Math.abs(foot! - 180)).toBeLessThanOrEqual(2); }
+  });
+
+  it('lays out a page to the pixel: cells, and what is made as large as a place', async () => {
+    const said = await facts<{ wrong: unknown[]; fits: boolean[]; row: number[][]; sheet: number[] }>(`
+wrong, dice = [], np.random.default_rng(4)
+for _ in range(200):
+    width, height = (int(one) for one in dice.integers(90, 2000, 2))
+    rows, columns, gutter, margin = (int(dice.integers(least, most)) for least, most in ((1, 9), (1, 9), (0, 9), (0, 9)))
+    cells = cg.grid((width, height), rows, columns, gutter, margin)
+    across, down = [cells.at(0, n) for n in range(columns)], [cells.at(n, 0) for n in range(rows)]
+    for line, a, b, end in ((across, 0, 2, width), (down, 1, 3, height)):
+        sides = [cell[b] - cell[a] for cell in line]
+        if (line[0][a], line[-1][b]) != (margin, end - margin) or max(sides) - min(sides) > 1 or any(two[a] - one[b] != gutter for one, two in zip(line, line[1:])): wrong.append((width, height, rows, columns))
+wide, narrow = cg.grid((400, 90), 1, [3, 1])
+plate = np.full((30, 60, 4), 255, np.uint8); plate[:, 30:] = (0, 0, 0, 255)
+cut = np.zeros((90, 90, 4), np.uint8); cut[20:50, 10:70] = plate
+inside, corner = cg.fit(cut, (100, 100, 220, 200), at=(1, 1))
+full, at = cg.fit(plate, (0, 0, 50, 50), cover=True, at=(0, .5))
+row = [(at[0], at[1], at[0] + img.shape[1], at[1] + img.shape[0]) for img, at in cg.fit([plate, plate[:, :30], cut], (10, 10, 210, 60), at=(0, 1))]
+sheet = cg.sheet([plate, plate, plate], columns=2, gutter=10, width=230, names=False, ground='#ff0000')
+is_red = (sheet == (255, 0, 0, 255)).all(-1)
+say(wrong=wrong, row=row, sheet=[*sheet.shape, *np.flatnonzero(~is_red.all(0))[[0, -1]], *np.flatnonzero(~is_red.all(1))[[0, -1]], int(is_red[:60].all(0).sum())],
+    fits=[wide[2] - narrow[0] == 0, wide[2] == 300, inside.shape == (60, 120, 4), corner == (100, 140), full.shape == (50, 50, 4), at == (0, 0), bool((full[:, :45, 0] == 255).all())])`);
+    expect(said.wrong).toEqual([]);
+    expect(said.fits).toEqual(said.fits.map(() => true));
+    const [first, second, third] = said.row as [number[], number[], number[]];
+    // Equally high, on one line, with the same room between.
+    expect(new Set(said.row.map(([, top, , foot]) => `${top!} ${foot!}`)).size).toBe(1);
+    expect([first[0], first[3], third[2]]).toEqual([10, 60, 210]);
+    expect(Math.abs((second[0]! - first[2]!) - (third[0]! - second[2]!))).toBeLessThanOrEqual(1);
+    expect(said.sheet).toEqual([130, 230, 4, 10, 219, 10, 119, 30]);
+  });
+
+  it('says why a wrong call is wrong, with the help of the function', async () => {
+    for (const [code, why, help] of [
+      ["cg.photos(['none.jpg'])", 'there is no photo', '.fills'], ['cg.same(seven, fills=70)', 'fills must be a number from 0.01 to 1', 'the same foot line|one foot line'], ["cg.same(seven, shadow=0.5, foot=0.8)", 'name that, too', 'one look'],
+      ['cg.sheet(seven, columns=0)', 'columns must be', 'equal cells'], ['cg.usual([])', '1 to 1000 photos', 'in common'],
+    ] as const) { const { why: said } = await desk.run(code); expect(said).toContain(why); expect(said).toMatch(new RegExp(help, 'u')); }
+  });
+});

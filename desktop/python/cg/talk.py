@@ -12,8 +12,8 @@ from .pictures import ENDINGS, names_here, open, picture, save
 from .sets import left_out, listed
 from .told import WrongCall, told
 
-MOST_COMPARED, AT_ONCE = 60, 8
-"""So many results are held in memory against the steps of the program, and so many are saved side by side: a large set has no room in memory."""
+MOST_COMPARED, AT_ONCE, MOST_WHY = 60, 8, 180
+"""So many results are held in memory against the steps of the program, and so many are saved side by side: a large set has no room in memory. And the letters of a reason."""
 
 
 def _text(value, name, most=2000):
@@ -69,9 +69,15 @@ def _not_taken(name, taken, twins):
     return own
 
 
+def _short(why):
+    """Without the middle where it is long: it begins with what is wrong and ends with why."""
+    why = why.rstrip('.')
+    return why if len(why) <= MOST_WHY else f'{why[:MOST_WHY // 2].rstrip()} … {why[-MOST_WHY // 2:].lstrip()}'
+
+
 def _left_said(handed, note=''):
     """What the sets of this program did without, and why, if the note does not say so by itself."""
-    left = [f'{name}: {why.rstrip(".")}' for name, why in left_out(handed).items() if not (name in note and why in note)]
+    left = [f'{name}: {_short(why)}' for name, why in left_out(handed).items() if not (name in note and why in note)]
     return f'Left out: {listed(left)}.' if left else ''
 
 
@@ -85,7 +91,7 @@ def finish(result, note=''):
     if not some:
         raise WrongCall(f'there is no result in the list. {_left_said(())}'.strip())
     note = _text(note, 'the note') if note else ''
-    own_files = [getattr(one, 'files', None) for one in some]
+    own_files = [own() if callable(own) else own for own in (getattr(one, 'files', None) for one in some)]
     taken = {file.casefold() for one, own in zip(some, own_files) for file in (own or [one]) if isinstance(file, str)}
     files, results, twins, saving = [], [], {}, deque()
     with ThreadPoolExecutor(AT_ONCE) as side_by_side:

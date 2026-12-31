@@ -94,7 +94,8 @@ def _rows_in(rows):
         raise WrongCall('rows must be the name of a csv file, or a list with a {"column": value} for each result.')
     columns, pictures, made = list(dict.fromkeys(str(key) for row in rows for key in row)), {}, []
     for n, row in enumerate(rows, 1):
-        cells = dict.fromkeys(columns, '')
+        # A row without a column says nothing of its layer, which stays; an empty cell takes the words away.
+        cells = {}
         for key, value in row.items():
             if in_it(value) is not None:
                 name = f'row-{n}-{re.sub(r"[^A-Za-z0-9]+", "-", str(key))}.png'
@@ -187,7 +188,7 @@ def _photos_of(rows, pairs, pictures, edge):
         if pair['kind'] != 'photo':
             continue
         for row in rows:
-            cell = row[pair['column']]
+            cell = row.get(pair['column'], '')
             name = cell if cell in pictures else here.get(_key(cell)) or here.get(os.path.splitext(_key(cell))[0])
             if cell.strip() and name:
                 row[pair['column']] = name
@@ -216,7 +217,7 @@ def _calls(rows, columns, photos, size):
     most = max(1, min(MOST_IN_A_CALL, MOST_BYTES // max(1, size)))
     start, held = 0, {}
     for n, row in enumerate(rows):
-        own = {row[column]: photos[row[column]] for column in columns if row[column] in photos}
+        own = {row[column]: photos[row[column]] for column in columns if row.get(column) in photos}
         if n > start and (n - start >= most or sum(one.shape[0] * one.shape[1] for one in {**held, **own}.values()) > MOST_PIXELS):
             yield start, n, held
             start, held = n, {}
@@ -253,7 +254,7 @@ def _save(name, ending, data, kinds):
 @told
 def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
     """cg.variants("card.psd", "prices.csv") -> one result for each row of the list: each has .name, .files (a layered file and a picture, saved here) and .img.
-    card: a layered file by its name, what cg.layered gave, or a cg.doc page. rows: a csv file, or a list of {"column": value}; a value may be a picture.
+    card: a layered file by its name, what cg.layered gave, or a cg.doc page. rows: a csv file, or a list of {"column": value}, where one may be a picture.
     A column goes to the layer that is called like it or holds its words; put={"Title": "product"} says it yourself, a function of the row does, too.
     A cell names a photo for a picture layer, "#c0392b" is a color, an empty one hides its words. name="{sku}" names the files; sizes=[(1080, 1080)] lays it out anew.
     Each is checked: words that have no room, a photo that is not there, words that can hardly be told from their ground. Rows that cannot be made
@@ -290,11 +291,11 @@ def variants(card, rows, put=None, name=None, sizes=None, files=('psd', 'jpg')):
             for one in value['doubts']:
                 said.setdefault((one['row'], one['size']), []).append(one['say'])
             for one in value['made']:
-                said.setdefault((one['row'], one['size']), []).extend(looks[cell] for cell in (rows[one['row']][column] for column in takes) if cell in looks)
+                said.setdefault((one['row'], one['size']), []).extend(looks[cell] for cell in (rows[one['row']].get(column) for column in takes) if cell in looks)
             saved = list(side_by_side.map(lambda each: (each[0], called(each[0]), _save(called(each[0]), ending, each[1], kinds)), zip(value['made'], blocks)))
             made += [((one['row'], one['size']), Variant(own, given[one['row']], files, said.get((one['row'], one['size']), []))) for one, own, files in saved]
             for one in value['left']:
-                cells = [rows[one['row']][column] for column in takes]
+                cells = [rows[one['row']].get(column) for column in takes]
                 own = next((why[cell] for cell in cells if cell in why), one['why'])
                 left.append(((one['row'], one['size']), Named(called(one), own)))
             notes += [one for one in value['notes'] if one not in notes]

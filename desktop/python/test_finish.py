@@ -69,7 +69,8 @@ class Finish(unittest.TestCase):
     def test_whatever_has_files_hands_over_those(self):
         for name in ('one.png', 'two.png'):
             cg.save(PLAIN[0], name)
-        self.assertEqual(self.end([types.SimpleNamespace(name='card', files=['one.png', 'two.png']), PLAIN[1]])[0], ['one.png', 'two.png', 'result-2.png'])
+        for own in (['one.png', 'two.png'], lambda: ['one.png', 'two.png']):
+            self.assertEqual(self.end([types.SimpleNamespace(name='card', files=own), PLAIN[1]])[0], ['one.png', 'two.png', 'result-2.png'])
 
     def test_what_is_no_result_is_told(self):
         for result in ([], 'none.png', [PLAIN[0], 7]):
