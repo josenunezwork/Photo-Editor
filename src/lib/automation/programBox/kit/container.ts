@@ -170,6 +170,32 @@ function writeRecords(into: Writer, { mergedAlpha, records, version }: PsdParts)
   for (const { channels } of records) for (const { data } of channels) into.bytes(data);
 }
 
+/** Rows of a finished picture as Photoshop packs them, channels `from` up to `to`: the length of each row, and the rows. Null for any other packing. */
+function packedRows({ channels, height, picture, version }: Pick<PsdParts, 'channels' | 'height' | 'picture' | 'version'>, from: number, to: number): { lengths: Uint8Array; rows: Uint8Array } | null {
+  const wide = version === 2 ? 4 : 2, view = new DataView(picture.buffer, picture.byteOffset, picture.byteLength), table = 2 + channels * height * wide;
+  if (picture.length < table || view.getUint16(0) !== 1) return null;
+  const sum = (first: number, last: number): number => { let all = 0; for (let row = first; row < last; row += 1) all += wide === 4 ? view.getUint32(2 + row * 4) : view.getUint16(2 + row * 2); return all; };
+  const start = table + sum(0, from * height), end = start + sum(from * height, to * height);
+  return end > picture.length ? null : { lengths: picture.subarray(2 + from * height * wide, 2 + to * height * wide), rows: picture.subarray(start, end) };
+}
+
+/**
+ * The new finished picture `made` for `file`, with the channels behind the picture of `file` behind it: saved selections and spot colors stay
+ * the bytes they were, and the file keeps its number of channels. Null where that cannot be: another packing, or clear places in a file that has no channel for them.
+ */
+export function withChannelsBehind(file: PsdParts, made: Pick<PsdParts, 'channels' | 'height' | 'picture' | 'version'>): Uint8Array | null {
+  const own = file.mergedAlpha ? 4 : 3, behind = packedRows(file, own, file.channels), fresh = packedRows(made, 0, made.channels), wide = file.version === 2 ? 4 : 2;
+  if (!behind || !fresh || made.channels > own || made.height !== file.height) return null;
+  // A picture without clear places is written without their channel, and this file has one: every pixel of it is whole.
+  const whole: number[] = [];
+  for (let left = made.channels < own ? file.width : 0; left > 0; left -= 128) whole.push(left > 1 ? 257 - Math.min(128, left) : 0, 255);
+  const into = new Writer(false).number(1, 2).bytes(fresh.lengths);
+  for (let row = 0; row < (whole.length ? file.height : 0); row += 1) into.number(whole.length, wide);
+  into.bytes(behind.lengths).bytes(fresh.rows);
+  for (let row = 0; row < (whole.length ? file.height : 0); row += 1) into.bytes(Uint8Array.from(whole));
+  return into.bytes(behind.rows).done();
+}
+
 export function joinPsd(parts: PsdParts): Uint8Array {
   const { blocks, channels, depth, globalMask, height, layersIn, mode, modeData, picture, records, resources, round, version, width } = parts, long = version === 2;
   const into = new Writer(long).text('8BPS').number(version, 2).zeros(6).number(channels, 2).number(height, 4).number(width, 4).number(depth, 2).number(mode, 2);

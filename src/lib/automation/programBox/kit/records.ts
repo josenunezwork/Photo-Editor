@@ -79,14 +79,32 @@ export function readFacts(file: PsdParts, records: readonly LayerRecord[], withP
 const to8 = (pixels: PixelData): Uint8ClampedArray<ArrayBuffer> => (pixels.data instanceof Uint16Array ? Uint8ClampedArray.from(pixels.data, (value) => value / 257)
   : pixels.data instanceof Float32Array ? Uint8ClampedArray.from(pixels.data, (value) => value * 255) : new Uint8ClampedArray(pixels.data));
 
+/**
+ * Stored pixels that were unpacked, by the channels they were packed in: those are never changed in place, and a layer that is only moved, hidden or
+ * renamed keeps them. A layer nobody touched is drawn again for every row of a list, and unpacking it took most of that. The oldest go when
+ * together they take too much room; one that is larger than half of it is unpacked each time, as before.
+ */
+const unpacked = new WeakMap<readonly Channel[], { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray<ArrayBuffer> }>(), waiting: { readonly channels: WeakRef<readonly Channel[]>; readonly bytes: number }[] = [];
+const MOST_UNPACKED = 256 * 1024 * 1024;
+let unpackedBytes = 0;
+
 /** `isOnlyRead`: nobody writes into it, so what is there already is not copied. */
 export function readPixels(file: PsdParts, record: LayerRecord, isOnlyRead = false): Picture | null {
   const { bottom, left, right, top } = record.rect;
   if (right <= left || bottom <= top) return null;
   const plain = plainOf(record);
   if (plain) return { width: right - left, height: bottom - top, left, top, data: isOnlyRead ? plain : plain.slice() };
-  const pixels = readLayerPixels(readFacts(file, [record], true));
-  return pixels ? { width: pixels.width, height: pixels.height, left, top, data: to8(pixels) } : null;
+  let kept = unpacked.get(record.channels);
+  if (!kept) {
+    const pixels = readLayerPixels(readFacts(file, [record], true));
+    if (!pixels) return null;
+    kept = { width: pixels.width, height: pixels.height, data: to8(pixels) };
+    if (kept.data.length > MOST_UNPACKED / 2) return { ...kept, left, top };
+    unpacked.set(record.channels, kept);
+    waiting.push({ channels: new WeakRef(record.channels), bytes: kept.data.length });
+    for (unpackedBytes += kept.data.length; unpackedBytes > MOST_UNPACKED;) { const { bytes, channels } = waiting.shift()!, old = channels.deref(); if (old) unpacked.delete(old); unpackedBytes -= bytes; }
+  }
+  return { width: kept.width, height: kept.height, left, top, data: isOnlyRead ? kept.data : kept.data.slice() };
 }
 
 /** The mask picture with its place, and what counts outside it. */

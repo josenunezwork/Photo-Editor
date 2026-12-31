@@ -21,13 +21,23 @@ export function isCutShort({ channels, depth, height, picture, version, width }:
   return picture.length < needed;
 }
 
-/** The finished picture as the file holds it; null when there is none, only an empty one, or a part of one. */
+/** Resource 1057 says in its fifth byte whether the finished picture shows the layers; a file without it is taken at its word. */
+const isMarkedOld = ({ resources }: PsdParts): boolean => resources.some(({ data, id }) => id === 1057 && data.length > 4 && data[4] === 0);
+
+/** The finished picture as the file holds it; null when there is none, only an empty one, a part of one, or one that the file itself calls old. */
 export function storedPicture(file: PsdParts): Picture | null {
-  if (file.depth !== 8 || file.mode !== 3 || file.channels < 3 || isCutShort(file)) return null;
+  if (file.depth !== 8 || file.mode !== 3 || file.channels < 3 || isCutShort(file) || isMarkedOld(file)) return null;
   try {
     const { imageData } = readPhotoshopFile(joinPsd({ ...file, records: [], resources: [] }), { useImageData: true, skipThumbnail: true });
     if (imageData?.width !== file.width || imageData.height !== file.height) return null;
-    const data = new Uint8ClampedArray(imageData.data), first = data.slice(0, 4);
+    const data = new Uint8ClampedArray(imageData.data), hasLayers = file.records.length > 0;
+    // Photoshop mixes white into what is half clear. Beside layers that say the picture has no clear places, a fourth channel is a saved selection.
+    for (let at = 0; at < data.length; at += 4) {
+      const cover = data[at + 3]!;
+      if (hasLayers && !file.mergedAlpha) data[at + 3] = 255;
+      else if (file.mergedAlpha && cover !== 0 && cover !== 255) for (let channel = 0; channel < 3; channel += 1) data[at + channel] = data[at + channel]! * 255 / cover + 255 - 255 * 255 / cover;
+    }
+    const first = data.slice(0, 4);
     // Programs that write no finished picture leave one color there.
     for (let at = 4; at < data.length; at += 4) if (data[at] !== first[0] || data[at + 1] !== first[1] || data[at + 2] !== first[2] || data[at + 3] !== first[3]) return { width: file.width, height: file.height, left: 0, top: 0, data };
     return null;

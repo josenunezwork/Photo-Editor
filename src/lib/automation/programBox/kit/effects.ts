@@ -115,7 +115,7 @@ const moved = (shape: Shape, dx: number, dy: number, outside: number): Float32Ar
 /** A color for each place of the layer's box, and how much of it. */
 type Paint = (x: number, y: number) => readonly [number, number, number, number];
 interface Stops { readonly colorStops: readonly { color: Color; location: number; midpoint: number }[]; readonly opacityStops: readonly { opacity: number; location: number; midpoint: number }[] }
-function gradientPaint({ angle = 90, gradient, reverse = false, scale = 100, type = 'linear' }: { angle?: number; gradient?: Stops; reverse?: boolean; scale?: number; type?: string }, box: Box): Paint {
+function gradientPaint({ angle = 90, gradient, reverse = false, scale = 1, type = 'linear' }: { angle?: number; gradient?: Stops; reverse?: boolean; scale?: number; type?: string }, box: Box): Paint {
   const between = <T extends { location: number; midpoint: number }>(stops: readonly T[], at: number): readonly [T, T, number] => {
     const all = [...stops].sort((a, b) => a.location - b.location), next = all.findIndex(({ location }) => location >= at), high = all[next < 0 ? all.length - 1 : next]!, low = all[Math.max(0, (next < 0 ? all.length : next) - 1)]!;
     if (high === low || high.location === low.location) return [high, high, 0];
@@ -127,7 +127,7 @@ function gradientPaint({ angle = 90, gradient, reverse = false, scale = 100, typ
     const at = (reverse ? 256 - n : n) / 256, [a, b, t] = between(colorStops, at), one = rgbOf(a.color) ?? [0, 0, 0], two = rgbOf(b.color) ?? [0, 0, 0], [c, d, u] = opacityStops.length ? between(opacityStops, at) : [{ opacity: 1 }, { opacity: 1 }, 0] as const;
     return [one[0] + (two[0] - one[0]) * t, one[1] + (two[1] - one[1]) * t, one[2] + (two[2] - one[2]) * t, c.opacity + (d.opacity - c.opacity) * u];
   });
-  const turn = angle * Math.PI / 180, [cos, sin] = [Math.cos(turn), -Math.sin(turn)], width = box.right - box.left, height = box.bottom - box.top, length = Math.min(width / Math.max(1e-6, Math.abs(cos)), height / Math.max(1e-6, Math.abs(sin))) * scale / 100;
+  const turn = angle * Math.PI / 180, [cos, sin] = [Math.cos(turn), -Math.sin(turn)], width = box.right - box.left, height = box.bottom - box.top, length = Math.min(width / Math.max(1e-6, Math.abs(cos)), height / Math.max(1e-6, Math.abs(sin))) * scale;
   const middleX = (box.left + box.right) / 2, middleY = (box.top + box.bottom) / 2;
   return (x, y) => {
     const dx = x + 0.5 - middleX, dy = y + 0.5 - middleY, along = (dx * cos + dy * sin) / length;
