@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
 import { TABLE_FILE } from '@/lib/automation/programBox/kit/setPlan';
+import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { loadHandImage } from '../../../scripts/hand/io';
+import { tellFailed } from './askFailed';
 import type { Hands } from './askHands';
 import { standIn, type StandIn } from './askHands.harness';
 import { askLine } from './askLine';
@@ -45,4 +47,18 @@ it('a few photos become one set in the box itself: one ground, one size and one 
     const { data, height, width } = loadHandImage(join(here, 'out/set', files[0]!)).photo, dark = Array.from({ length: height }, (_, y) => y).filter((y) => Array.from({ length: width }, (_, x) => data[(y * width + x) * 4]!).some((v) => v < 120));
     expect([width, height, data[0], Math.abs(dark.at(-1)! - 160) < 4, Math.abs(dark.length - 120) < 5]).toEqual([200, 200, 255, true, true]);
   }
+});
+
+it('a line that makes one picture of all of them did what it says: no photo failed, and a picture that is saved without a word counts', async () => {
+  const { hands, here } = fresh({ photos: 3 }), all = { good: 0, check: 0, left: 0 };
+  expect(await askLine({ ...LINE, line: "photos.sheet({columns: 3}).save('all.jpg')" }, hands)).toEqual(all);
+  expect([readdirSync(join(here, 'out/set')).includes('all.jpg'), tellFailed({ is: 'failed', out: 'out/set', json: false }, hands)]).toEqual([true, all]);
+  // Nothing saved and nothing said is no result.
+  expect(await askLine({ ...LINE, line: 'await photos[0]' }, hands)).toEqual({ ...all, left: 3 });
+});
+
+it('what the kit warns of is told of the photo it was seen in, also where it names the picture that was made of it', async () => {
+  const { hands, here } = fresh({ photos: 3 });
+  expect(await askLine({ ...LINE, line: `photos.each((one) => one.light(0.3)); console.log('${CAREFUL}in jar-new.jpg something leans.')` }, hands)).toEqual({ good: 2, check: 1, left: 0 });
+  expect(rowsOf(here).filter(({ state }) => state === 'check').map(({ files, name }) => [name, files])).toEqual([['jar.jpg', ['jar-new.jpg']]]);
 });

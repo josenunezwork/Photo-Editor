@@ -18,7 +18,7 @@ import { happenedIn } from '@/lib/automation/program/programTask';
 import { freeName } from '@/lib/automation/programBox/fileNames';
 import { isKeptName } from '@/lib/automation/programBox/keptNames';
 import { withoutKeptNames, type KeptShelfInFolder } from '@/lib/automation/programBox/keptShelf';
-import { knobsOf, RECIPE_ENDING, recipeFunction, type Knob } from '@/lib/automation/programBox/lineRecipeRules';
+import { knobsOf, RECIPE_ENDING, RECIPE_KEPT, recipeFunction, type Knob } from '@/lib/automation/programBox/lineRecipeRules';
 import { sourcesOf } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type BoxStart, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
@@ -29,7 +29,7 @@ import { besides, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn
 import { isOfSet, runLinePlan, SAME_FINDS, tableFor } from './askPlan';
 import { orSentence } from './askRecipes';
 import { HIDDEN, openRecord, printOf } from './askRecord';
-import { keepRows, tellRows, type Came } from './askRows';
+import { ASIDE, keepRows, tellRows, type Came } from './askRows';
 import { readPhotos } from './askRun';
 import { likeText, runOverPhotos } from './askRunRecipe';
 import { lend, shelfAfter, shelfIn, usesShelf } from './askShelf';
@@ -65,21 +65,23 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
     const why = happenedIn(error, error.printed);
     return { results: [], doubt: () => '', none: () => why, kept };
   }
-  const { answer, printed } = outcome, results = withoutKeptNames(outcome.results), given = [...photos.values()], from = sourcesOf(results, names, { anyKind: true }), held = new Set<ProgramBoxResult>(), never = new Map<string | null, string>();
-  // A line that only keeps something says no more, and that is all it was to do.
-  if (answer === null && kept.length && !results.length) return { results: [], doubt: () => '', none: () => 'It only kept something for the next line, and made no picture.', kept };
-  if (answer?.did !== 'done') { const why = answer?.say || 'It ended without saying that it is done, so nothing it made counts.'; return { results: [], doubt: () => '', none: () => why, kept }; }
+  const { answer, printed } = outcome, results = withoutKeptNames(outcome.results), given = [...photos.values()], from = sourcesOf(results, names, { anyKind: true }), held = new Set<ProgramBoxResult>(), never = new Map<string | null, string>(), isBesides = results.length > 0 && results.every((one) => one.kind !== 'move' && from(one.name) === null);
+  if (answer === null && kept.length && !results.length) return { results: [], doubt: () => '', none: () => ASIDE.kept, kept };
+  // A program that came to its end and saved something is done, also when it does not say so.
+  if (answer ? answer.did !== 'done' : !results.length) { const why = answer?.say || 'It came to its end and saved no picture: let the line end with .save(), or call savePicture.'; return { results: [], doubt: () => '', none: () => why, kept }; }
   for (const one of results) {
     if (one.kind !== 'picture' || one.packed) continue;
     const now: Pixels = { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength) };
     const why = isEmptied('', now, given) ? 'Nothing but an empty ground was left in its picture, so that was not saved.' : isUntouched(now, given) ? 'Its picture came out as the photo was: nothing a person sees was changed, so nothing was saved.' : null;
     if (why) { held.add(one); never.set(from(one.name), why); }
   }
-  const signs = signsOf(printed).map(signForPerson), isOf = (sign: string, name: string): boolean => sign.includes(name) || names.length === 1 || !names.some((other) => sign.includes(other));
+  const signs = signsOf(printed).map(signForPerson);
+  // A sign names the photo or what was made of it. One that names neither is told of all of them.
+  const namedIn = new Map(signs.map((sign) => [sign, new Set([...names.filter((name) => sign.includes(name)), ...results.flatMap((one) => { const name = sign.includes(one.name) ? from(one.name) : null; return name === null ? [] : [name]; })])])), isOf = (sign: string, name: string): boolean => { const named = namedIn.get(sign)!; return named.size === 0 || named.has(name); };
   return {
     results: results.filter((one) => !held.has(one)),
-    doubt: (name, made) => [...new Set([...[...used].flatMap((step) => (step.doubt && isStepOf(step, name) ? [step.doubt] : [])), ...signs.filter((sign) => isOf(sign, name) || made.some((file) => sign.includes(file)))])].join(' '),
-    none: (name) => never.get(name) ?? (saidOf(answer.say, name) || 'Nothing was made of it.'), kept,
+    doubt: (name) => [...new Set([...[...used].flatMap((step) => (step.doubt && isStepOf(step, name) ? [step.doubt] : [])), ...signs.filter((sign) => isOf(sign, name))])].join(' '),
+    none: (name) => never.get(name) ?? (saidOf(answer?.say ?? '', name) || (isBesides ? ASIDE.besides : 'Nothing was made of it.')), kept,
     // A photo that was left for want of the cutter is tried again once the cutter is there.
     lasts: () => !tools.lacksCutter(),
   };
@@ -152,7 +154,7 @@ export async function askLine(asked: Extract<Asked, { is: 'line' }>, hands: Hand
             // Every line has the shelf: one that refuses leaves there what it had before.
             const shelf = shelfIn(out, prints, front), beside = isSet ? await tableFor({ given, prints, out, box, tools, signal, start: { front } }) : null, { kept, ...made } = await madeAlone(line, { given, photos: readPhotos(given), signal }, box, tools, { front, shelf, beside });
             besides = await keepRows(record, given, todo, prints, { ...made, by: 'line' }, desk);
-            if (kept.length) { told.say(`Kept for the next line on ${given.names.length === 1 ? 'this photo' : 'these photos'} into the same folder: ${kept.join(', ')}.`); told.row({ is: 'kept', names: kept }); }
+            if (kept.length) { told.say(`Kept for the next line on ${given.names.length === 1 ? 'this photo' : 'these photos'} into the same folder: ${kept.map((name) => (name.startsWith(RECIPE_KEPT) ? `the recipe ${name.slice(RECIPE_KEPT.length)}` : name)).join(', ')}.`); told.row({ is: 'kept', names: kept }); }
           }
           after?.note();
         } finally { box.close(); }

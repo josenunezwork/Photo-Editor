@@ -36,7 +36,7 @@ A line is a short program over the person's photos. It runs in a closed box on t
 3. Read \`out/mug/run.json\`, a row a photo. \`good\`: code found nothing against it. \`check\`: made, and something stands out: say what its row says, and never call it right. \`left\`: nothing was made, and \`why\` is what the line was told.
 4. Look at the picture yourself before you tell the person it is right: nobody but code did.
 
-Nobody is there to be asked, and no model looks or draws: \`imagine\` refuses, and a question gets no answer. A step gives a line, and the next step goes on from it: \`found[1].recolor('#2f6b46').light(-0.2)\`. A line that names nothing is saved by itself; \`.save('mug.jpg')\` gives it a name.`;
+Nobody is there to be asked, and no model looks or draws: \`imagine\` refuses, and a question gets no answer. A step gives a line, and the next step goes on from it: \`found[1].recolor('#2f6b46').light(-0.2)\`. A color after \`keep\` in \`recolor\` can leave specks of the old color: try without it first, and name a thing or a place there. A line that names nothing is saved by itself; \`.save('mug.jpg')\` gives it a name.`;
 
 /** What only front 4 has, behind its steps. */
 const GUIDE_MORE_4 = `## What stays for the next line
@@ -45,15 +45,15 @@ const GUIDE_MORE_4 = `## What stays for the next line
 
 ## Many photos as one set
 
-\`photos\` is all of them at once, also a part of them: \`photos.filter((one, n) => n < 3)\`. Whatever says nothing in \`same\` is what is usual among these photos.
+\`photos\` is all of them at once, also a part of them: \`photos.filter((one, n) => n < 3)\`. What is left out of \`same\` is what is usual among these photos, and each one's own where they have none in common: so say \`fills\` and \`foot\` where all are to be as large and to stand on one line, and \`light: null\` where each is to keep its own light and color.
 \`photos.same({ground: '#f4f1ec', size: [1200, 1200], fills: 0.7, foot: 0.85})\`: one ground, one size, each thing as large and standing on one line; also \`center\` in place of \`foot\`, \`light\`, \`shadow\`.
 \`photos.each((photo, n) => photo.light(0.2))\`: a line for each, or \`photos.each('lighter')\`, a recipe that an earlier line kept.
-\`photos.sheet({labels: ['Mug', 'Jar'], columns: 2})\`: all of them on one picture · \`photos.save({format: 'jpg', weight: 300})\`: each as a file of so many kB at most.
+\`photos.sheet({labels: ['Mug', 'Jar'], columns: 2})\`: the photos of \`--in\` on one picture, as they were given, also behind \`same\`: for a sheet of the finished ones run it as a second line, with their folder after \`--in\` · \`photos.save({format: 'jpg', weight: 300})\`: each as a file of so many kB at most.
 \`await photos.facts\`, \`await photos.usual\`, \`await photos.odd()\`, \`await photos.groups()\`, \`await photos.alike()\`, \`await photos.check({fills: [0.6, 0.8]})\`: what is known of them. \`console.log\` shows it.
 
 ## A recipe by its name
 
-\`recipe('lighter', (photo, knobs) => photo.light(knobs.by), {by: 0.2})\` notes one for the lines after it into the same folder, which call it \`recipes.lighter(photo, {by: 0.3})\`. One for the whole project is a line that is only the function, with \`--set by=0.2\`: the command proposes it, and \`keep\` makes it stay.`;
+\`recipe('lighter', (photo, knobs) => photo.light(knobs.by), {by: 0.2})\` notes one for the lines after it into the same folder, which call it \`recipes.lighter(photo, {by: 0.3})\`. \`photos.each('lighter')\` finds it from the next line on. One for the whole project is a line that is only the function, with \`--set by=0.2\`: the command proposes it, and \`keep\` makes it stay.`;
 
 /** The deep library by its families, as the box has it. */
 const pixelText = (): string => `## The deep library, \`px\`

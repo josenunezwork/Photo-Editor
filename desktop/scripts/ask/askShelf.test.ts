@@ -27,7 +27,7 @@ it.each([3, 4] as const)('what one line keeps lies in the output folder, and the
   const one = standIn(), { asked, hands, here, said } = one, out = join(here, 'out/mug'), run = (line: string): ReturnType<typeof askLine> => askLine({ ...LINE, front, line }, hands), latest = (): RunFile['photos'][number] => (JSON.parse(readFileSync(join(out, 'run.json'), 'utf8')) as RunFile).photos[0]!;
   made.push(here);
   // A line that only keeps makes no picture, and says that and no more.
-  expect(await run(`keep('cut', ${THING}.light(0.2))`)).toEqual({ good: 0, check: 0, left: 1 });
+  expect(await run(`keep('cut', ${THING}.light(0.2))`)).toEqual({ good: 0, check: 0, left: 0 });
   expect([latest().why, said.some((line) => /^Kept for the next line on this photo.*: cut\.$/u.test(line))]).toEqual([expect.stringMatching(/only kept something/u), true]);
   expect(readdirSync(out).sort()).toEqual(['.ask', 'run.json']);
   // The next one is still for that thing: the ground stays as it was. Another start of the box is not the desk.
