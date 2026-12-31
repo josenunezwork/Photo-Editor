@@ -105,13 +105,17 @@ export interface SetUsual {
   /** For each fact the share of them that lies no further from the usual than a person sees side by side. */ readonly even: Readonly<Record<SeenFact, number>>;
 }
 
-/** Left out: the set's own usual. Null: each keeps its own. `foot` or `center`: the line of their feet, or of their middles. */
-export interface SameHow { readonly ground?: string | null; readonly size?: Size; readonly fills?: number | null; readonly foot?: number | null; readonly center?: number | null; readonly light?: number | null; readonly shadow?: number | null }
+/**
+ * Only what is named gets the same: a value for all, `true` for what is usual in the set, null for each its own. Where nothing is named they are framed
+ * alike: ground, size, share filled and the line they stand on, each as it is usual. `foot` or `center`: the line of their feet, or of their middles.
+ * `light` changes the photos themselves, so it is never done unasked. `shadow` is that on the new ground: left out, it is the photo's own where the thing stays in its place, and else as strong as usual in the set.
+ */
+export interface SameHow { readonly ground?: string | true | null; readonly size?: Size | true | null; readonly fills?: number | true | null; readonly foot?: number | true | null; readonly center?: number | true | null; readonly light?: number | true | null; readonly shadow?: number | true | null }
 /** What every photo of a set is brought to. Null: each keeps its own. */
 export interface SameTarget {
-  readonly ground: string | null; readonly size: readonly [width: number, height: number]; readonly fills: number | null;
-  /** One of the two: the line of their feet, or of their middles. */ readonly foot: number | null; readonly center: number | null;
-  readonly light: number | null; readonly shadow: number | null;
+  readonly ground: string | null; readonly size: readonly [width: number, height: number] | null; readonly fills: number | null;
+  /** At most one of the two: the line of their feet, or of their middles. */ readonly foot: number | null; readonly center: number | null;
+  readonly light: number | null; /** On a new ground. Null: as a new ground has it by itself. Left out where the things stay in their places: that of the photo, and where it cannot be taken along one as strong as usual. */ readonly shadow?: number | null;
 }
 export interface SamePlan { readonly target: SameTarget; /** Those it would make. */ readonly names: readonly string[]; /** Those it names and does not make. */ readonly alone: readonly NamedWhy[] }
 
@@ -151,6 +155,8 @@ export interface PhotoSetKit<L> {
   thumbOf(one: L): Promise<Picture>;
   stepsOf(all: readonly L[]): Promise<SetSteps>;
   groupsOf(all: readonly L[]): Promise<SetGrouped>;
+  /** How strong a shadow is usual among all photos there are, where that is known: for a new ground of which nobody said it. */
+  usualShadow?(): number | null;
   /** Enlarged more than so many times a photo is named and not made: `MOST_LARGER` of askSet/kit.ts. */
   readonly mostLarger: number;
   /** The stage goes to whoever carries it out, photo by photo. It gives the line of each as it will be then, and a later stage is planned on those. */
@@ -316,35 +322,45 @@ export function checkOf(rows: readonly CheckedRow[], rules: SetRules, counted: C
 const SAME = wordsOf<SameHow>({ ground: true, size: true, fills: true, foot: true, center: true, light: true, shadow: true });
 const USUAL = wordsOf<SetUsual>({ count: true, width: true, height: true, brightness: true, sharpness: true, ground: true, foot: true, center: true, shadow: true, fills: true, stands: true, even: true });
 const SAME_LIKE = "{ground: '#ececea', size: [1500, 1500]}";
-/** What was said; what is left out is undefined, and the set's own usual. */
-type Asked = { readonly [K in keyof SameTarget]?: K extends 'size' ? Size : SameTarget[K] };
+/** What was said, in full: a value, null for each its own, and `true` for what is usual. `isFraming`: nothing was named, so what is not usual among them stays as it is in silence. */
+type OrUsual<T> = { readonly [K in keyof T]: T[K] | true };
+type Asked = Omit<OrUsual<SameTarget>, 'size' | 'shadow'> & { readonly size: Size | true | null; /** Undefined: nobody said it. */ readonly shadow: number | true | null | undefined; /** The line on which they agree more. */ readonly isOnUsualLine: boolean; readonly isFraming: boolean };
+const isSaid = (value: unknown): boolean => value !== undefined && value !== null;
 function sameIn(how: unknown): Asked {
   const isUsual = typeof how === 'object' && how !== null && typeof (how as Partial<SetUsual>).even === 'object' && typeof (how as Partial<SetUsual>).count === 'number';
   const given = optionsIn('same', how, isUsual ? [...SAME, ...USUAL] : SAME, `${SAME_LIKE}, or what \`await photos.usual\` gave, whole`), usual = isUsual ? how as SetUsual : null;
-  if (!usual && given.foot !== undefined && given.center !== undefined) throw new Error('same: a set stands on one line, of its feet (foot) or of its middles (center), not on both.');
-  const share = (name: 'fills' | 'foot' | 'center' | 'light' | 'shadow', value: unknown): number | null | undefined => (value === undefined || value === null ? value : inRange(value, 0, 1, `same: ${name}`, 'It is a share: 0.8 is four fifths.'));
-  const color = (value: unknown): string | null | undefined => (value === undefined || value === null ? value : colorText(readColor(typeof value === 'string' ? value : shown(value))));
-  if (given.size !== undefined) pixelsOf('same', given.size as Size, { width: 1000, height: 1000 });
-  const hasLine = given.foot !== undefined || given.center !== undefined, isOnFeet = usual ? usual.stands !== 'center' : given.center === undefined;
+  if (!usual && isSaid(given.foot) && isSaid(given.center)) throw new Error('same: a set stands on one line, of its feet (foot) or of its middles (center), not on both.');
+  // Nothing named, or only what is to stay: then they are framed alike.
+  const isFraming = !usual && !SAME.some((name) => isSaid(given[name])), rest = isFraming ? true : null;
+  const share = (name: 'fills' | 'foot' | 'center' | 'light' | 'shadow', value: unknown): number | true | null => (value === undefined || value === null ? null : value === true ? true : inRange(value, 0, 1, `same: ${name}`, 'It is a share: 0.8 is four fifths. true is what is usual in the set.'));
+  const framed = (name: 'fills' | 'foot' | 'center'): number | true | null => (given[name] === undefined && name === 'fills' ? rest : share(name, given[name]));
+  const color = (value: unknown): string | true | null => (value === undefined ? rest : value === null || value === true ? value : colorText(readColor(typeof value === 'string' ? value : shown(value))));
+  if (isSaid(given.size) && given.size !== true) pixelsOf('same', given.size as Size, { width: 1000, height: 1000 });
+  const isOnFeet = usual?.stands !== 'center', ground = color(given.ground);
+  if (!usual && isSaid(given.shadow) && ground === null) throw new Error('same: a shadow is laid on a new ground, so name that, too: {ground: true, shadow: 0.1}, or a color for the ground. Where each photo keeps its ground, it keeps the shadow on it.');
   return {
-    ground: color(given.ground), size: given.size as Size | undefined ?? (usual ? [usual.width, usual.height] : undefined),
-    fills: share('fills', given.fills),
-    ...(hasLine || usual ? { foot: isOnFeet ? share('foot', given.foot) ?? null : null, center: isOnFeet ? null : share('center', given.center) ?? null } : {}),
-    light: share('light', given.light === undefined ? usual?.brightness : given.light), shadow: share('shadow', given.shadow),
+    ground, size: given.size === undefined ? (usual ? [usual.width, usual.height] : rest) : given.size as Size | true | null,
+    fills: framed('fills'), foot: usual && !isOnFeet ? null : framed('foot'), center: usual && isOnFeet ? null : framed('center'),
+    light: given.light === true && usual ? usual.brightness : share('light', given.light), shadow: given.shadow === undefined ? undefined : share('shadow', given.shadow),
+    isOnUsualLine: isFraming && given.foot === undefined && given.center === undefined, isFraming,
   };
 }
 /** The target of a set, and those that are named and not made: where nothing was found, and what would get soft. */
-function samePlanOf(rows: readonly PhotoFacts[], asked: Asked, usual: SetUsual | null, mostLarger: number, counted: CountedAs): SamePlan {
-  const or = <T>(said: T | undefined, own: (of: SetUsual) => T): T => (said === undefined ? own(usual!) : said), [width, height] = usual ? [usual.width, usual.height] : sizeOfMost(rows);
-  const sized = asked.size === undefined ? { width, height } : pixelsOf('same', asked.size, { width, height }), fills = or(asked.fills, (of) => of.fills), isOnFeet = asked.foot === undefined && asked.center === undefined ? usual!.stands !== 'center' : null;
+function samePlanOf(rows: readonly PhotoFacts[], asked: Asked, usual: SetUsual | null, usualShadow: number | null, mostLarger: number, counted: CountedAs): SamePlan {
+  const or = <T>(said: T | true, own: (of: SetUsual) => T): T => (said === true ? own(usual!) : said), fills = or(asked.fills, (of) => of.fills), ground = or(asked.ground, (of) => of.ground), [width, height] = sizeOfMost(rows);
+  if (asked.fills === true && fills === null && !asked.isFraming) throw new Error('same: fills: true takes the size that these photos have in common, and they have none: a small thing and a large one. Say a share, like {fills: 0.7}.');
+  const said = asked.size === true ? { width, height } : asked.size === null ? null : pixelsOf('same', asked.size, { width, height }), line = asked.isOnUsualLine ? usual!.stands : null;
+  const foot = line ? (line === 'foot' ? usual!.foot : null) : or(asked.foot, (of) => of.foot), center = line ? (line === 'center' ? usual!.center : null) : or(asked.center, (of) => of.center), isFramed = said !== null || fills !== null || foot !== null || center !== null;
   const target: SameTarget = {
-    ground: or(asked.ground, (of) => of.ground), size: [sized.width, sized.height], fills,
-    foot: isOnFeet === null ? asked.foot ?? null : isOnFeet ? usual!.foot : null, center: isOnFeet === null ? asked.center ?? null : isOnFeet ? null : usual!.center,
-    light: or(asked.light, (of) => of.brightness), shadow: or(asked.shadow, (of) => of.shadow),
+    ground, size: said && [said.width, said.height], fills, foot, center, light: or(asked.light, (of) => of.brightness),
+    // At full strength a new shadow is darker than those of a shop's photos.
+    ...(ground === null ? { shadow: null } : asked.shadow !== undefined ? { shadow: or(asked.shadow, (of) => of.shadow) } : isFramed ? { shadow: usualShadow } : {}),
   };
   const alone = rows.flatMap((row): NamedWhy[] => {
+    // Light alone needs no thing.
+    if (ground === null && !isFramed) return [];
     if (!row.box) return [{ name: row.name, why: NOTHING }];
-    const wide = (row.box[2] - row.box[0]) / seenBy(row, counted), tall = (row.box[3] - row.box[1]) / seenBy(row, counted), share = fills ?? row.fills ?? 1, by = Math.min(share * sized.width / wide, share * sized.height / tall);
+    const sized = said ?? row, wide = (row.box[2] - row.box[0]) / seenBy(row, counted), tall = (row.box[3] - row.box[1]) / seenBy(row, counted), share = fills ?? row.fills ?? 1, by = Math.min(share * sized.width / wide, share * sized.height / tall);
     return by > mostLarger ? [{ name: row.name, why: `it is too small: for ${sized.width.toString()} by ${sized.height.toString()} pixels it would be enlarged ${by.toFixed(1)} times, and ${mostLarger.toString()} is the most` }] : [];
   });
   return { target, names: rows.filter(({ name }) => !alone.some((one) => one.name === name)).map(({ name }) => name), alone };
@@ -453,17 +469,22 @@ export class PhotoSet<L extends PhotoOfSet> extends Array<L> {
     return this.#asTaken(() => Promise.all([Promise.all(lines.map((one) => rowOf(this.#kit, one, false))), Promise.all(lines.map((one) => this.#kit.thumbOf(one)))]))
       .then(([rows, thumbs]) => alikeOf(thumbs, rows).map((some) => this.#like(some.sort((a, b) => rows[b]!.sharpness - rows[a]!.sharpness).map((n) => lines[n]!))));
   }
-  /** A line for each photo that brings them to one ground, size, share filled, line to stand on, light and shadow. What is left out is the set's own usual, which has no size where they do not agree on one. */
+  /**
+   * A line for each photo that makes the same among them what is named, and nothing else: `same({ground: '#f4f1ec'})` changes the ground alone, `true`
+   * takes what is usual in the set, null leaves each its own. `same()` frames them alike, as is usual: ground, size, share filled (where they agree on
+   * one) and the line they stand on. Light changes only by `light: true` or a value.
+   */
   same(how: SameHow | SetUsual = {}): PhotoSet<L> {
     const asked = sameIn(how), lines = this.#lines();
     if (!lines.length) return this.#like<L>([]);
-    const isWhole = (['ground', 'size', 'fills', 'foot', 'light', 'shadow'] as const).every((name) => asked[name] !== undefined);
+    // A size that most have, and that of all is told by the rows.
+    const needsUsual = asked.isOnUsualLine || (['ground', 'fills', 'foot', 'center', 'light', 'shadow'] as const).some((name) => asked[name] === true);
     const plan = (async (): Promise<SamePlan> => {
       // One photo that nobody could measure is named, and the others are made.
       const all = await Promise.allSettled(lines.map((one) => rowOf(this.#kit, one, true))), rows = all.flatMap((one) => (one.status === 'fulfilled' ? [one.value] : [])), known = lines.filter((_, n) => all[n]!.status === 'fulfilled');
       const unknown = all.flatMap((one, n): (NamedWhy & { readonly error: unknown })[] => (one.status === 'rejected' ? [{ name: this.#kit.nameOf?.(lines[n]!) ?? lines[n]!.name, why: one.reason instanceof Error ? one.reason.message : String(one.reason), error: one.reason }] : []));
       if (!known.length) throw unknown[0]!.error;
-      const { alone, names, target } = samePlanOf(rows, asked, isWhole ? null : usualOf(rows, await this.#kit.stepsOf(known), this.#kit.counted), this.#kit.mostLarger, this.#kit.counted ?? 3);
+      const usual = needsUsual ? usualOf(rows, await this.#kit.stepsOf(known), this.#kit.counted) : null, { alone, names, target } = samePlanOf(rows, asked, usual, this.#kit.usualShadow?.() ?? usual?.shadow ?? null, this.#kit.mostLarger, this.#kit.counted ?? 3);
       return { target, names, alone: [...alone, ...unknown.map(({ name, why }) => ({ name, why }))] };
     })();
     plan.catch(() => undefined);

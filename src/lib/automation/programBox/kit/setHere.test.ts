@@ -17,7 +17,7 @@ const tableOf = (shots: typeof SHOTS): SetTable & { readonly is: string; readonl
 });
 /** Cuts what is blue in the place that is asked for. */
 const ask: Start['ask'] = (header) => {
-  const { box: { bottom, left, right, top }, of } = header as unknown as { readonly box: Readonly<Record<'bottom' | 'left' | 'right' | 'top', number>>; readonly of: { readonly file: string } }, { data, width } = shot(SHOTS[of.file]!), wide = right - left, payload = new Uint8ClampedArray(wide * (bottom - top) * 4);
+  const { box: { bottom, left, right, top }, of } = header as unknown as { readonly box: Readonly<Record<'bottom' | 'left' | 'right' | 'top', number>>; readonly of: { readonly file: string } }, { data, width } = shot(SHOTS[of.file] ?? SHOTS['a.jpg']!), wide = right - left, payload = new Uint8ClampedArray(wide * (bottom - top) * 4);
   for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) { const from = (y * width + x) * 4; if (data[from + 2]! > data[from]! + 60) payload.set(data.subarray(from, from + 4), ((y - top) * wide + x - left) * 4); }
   return Promise.resolve({ header: { left, top, width: wide, height: bottom - top, foot: bottom, step: 'cut' }, payload }) as never;
 };
@@ -25,6 +25,9 @@ const start = (shots: typeof SHOTS, more: Record<string, unknown> = {}): Start =
 /** Around what is blue in it. */
 const boxIn = (one: One): Four => { const { height, width } = one as Extract<One, { kind: 'picture' }>; let [left, top, right, bottom] = [width, height, 0, 0]; for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const [r, , b] = at(one, x, y); if (b! > r! + 60) { left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1); } } return [left, top, right, bottom]; };
 const sizeOf = (one: One): string => (one.kind === 'picture' ? `${one.width.toString()}x${one.height.toString()}` : one.kind), bytes = (one: One | undefined): string => Buffer.from(one!.bytes).toString('base64');
+/** A shop's set: each ground as light as its photo was taken, and what is usual among them. */
+const reckoned = (shots: typeof SHOTS): SetTable => ({ ...tableOf(shots), steps: { usual: { size: 0.6, foot: 0.8, center: 0.5, middle: 0.5, ground: [240, 240, 238], shadow: 0.05, side: 0, tint: { warm: 0, green: 0 }, width: 600, height: 400 }, each: Object.keys(shots).map(() => ({ off: { size: 0, foot: 0, middle: 0, ground: 0, shadow: 0, side: 0, tint: 0 }, isOddSize: false, words: [] })) } });
+const middleOf = (one: One): number[] => { const [left, top, right, bottom] = boxIn(one); return at(one, (left + right) >> 1, (top + bottom) >> 1); };
 const TARGET = "{ground: '#ffffff', size: [500, 500], fills: 0.6, foot: 0.85, light: null, shadow: 0}";
 
 it('each photo of a set is a line with its name; front 3 has the plain list that it had', async () => {
@@ -49,6 +52,23 @@ it('`same` brings a few photos to one ground, one size and one line in this box'
   // What stands on goes on from what the set made.
   const [first] = await made(`photos.same(${TARGET}).each((one) => one.fit([250, 250]))`, [], start(SHOTS));
   expect(sizeOf(first!)).toBe('250x250');
+});
+
+it('`same` touches only what is named, here as in a plan: the light of a photo is its own unless it is asked for', async () => {
+  const known = start(SHOTS, { [TABLE_FILE]: reckoned(SHOTS) }), shots = Object.values(SHOTS), blue = [40, 70, 170];
+  const isBlue = (one: One): boolean => middleOf(one).every((value, c) => Math.abs(value - blue[c]!) <= 1);
+  for (const how of ['', "{ground: '#f4f1ec', size: [500, 500], fills: 0.6, foot: 0.85}"]) expect((await made(`photos.same(${how})`, [], known)).map(isBlue), how).toEqual([true, true, true]);
+  const lit = await made('photos.same({light: true})', [], known), ground = await made("photos.same({ground: '#ffffff'})", [], known);
+  expect(lit.map(isBlue)).toEqual([false, false, false]);
+  // Neither its size nor its place is named, so both are those of the photo.
+  for (const all of [lit, ground]) expect(all.map((one) => [sizeOf(one), boxIn(one)])).toEqual(shots.map(([width, height, box]) => [`${width.toString()}x${height.toString()}`, box]));
+  expect(ground.map((one) => at(one, 4, 4))).toEqual([[255, 255, 255], [255, 255, 255], [255, 255, 255]]);
+  expect(at((await made('photos.same({foot: 0.95, ground: true})', [], known))[0]!, 170, 370)).not.toEqual(at(ground[0]!, 170, 370));
+  const many = Object.fromEntries(Array.from({ length: 9 }, (_, n) => [n ? `p${n.toString()}.jpg` : 'a.jpg', SHOTS['a.jpg']!])), table = { [TABLE_FILE]: reckoned(many) }, few = { 'a.jpg': many['a.jpg']!, 'p1.jpg': many['p1.jpg']! };
+  for (const how of ['', "{ground: '#ffffff'}", '{light: true, foot: 0.9}', '{size: true, light: null}']) {
+    const { plan } = planAmong(await made(`photos.same(${how})`, [], start(many, table)));
+    expect(bytes((await made(programFor(plan!, 'a.jpg'), [], start({ 'a.jpg': many['a.jpg']! }, table)))[0]), how).toBe(bytes((await made(`photos.same(${how})`, [], start(few, { [TABLE_FILE]: reckoned(few) })))[0]));
+  }
 });
 
 it('a photo that a set cannot make is left as it is and told; alone, it says why', async () => {

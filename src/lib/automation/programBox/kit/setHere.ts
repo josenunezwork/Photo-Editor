@@ -6,6 +6,7 @@
 import { freeName, nameKey } from '@/lib/automation/programBox/fileNames';
 import { toSeen, unitOf, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 
+import { ownShadow } from './ownShadow';
 import type { State, Work } from './photoChain';
 import type { PhotoFacts, PhotoSetKit, SameTarget, SaveHow, SetStage, SheetHow } from './photoSet';
 import { fill, readColor, resize, type Picture } from './pictures';
@@ -54,7 +55,7 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, sheet, 
   /** The host reckons for all of its photos together, and nothing here can do it for some of them. */
   const whole = <T>(lines: readonly Work[], what: string, own: (of: SetTable) => T | null): T => {
     const asked = lines.map((one) => rowOf(nameOf(one)).name), isAll = asked.length === table?.rows.length && new Set(asked).size === asked.length, said = isAll ? own(table!) : null;
-    if (isAll && !said) throw new Error(`${what} was not reckoned for this program. Say it yourself: (await photos.facts) has a row for each, and photos.same({ground, size, fills, foot, light, shadow}) with every one of them said needs nothing else; null leaves a photo its own.`);
+    if (isAll && !said) throw new Error(`${what} was not reckoned for this program. Say it yourself: (await photos.facts) has a row for each, and photos.same({ground: '#f4f1ec', size: [1200, 1200], fills: 0.7, foot: 0.85}) needs nothing of it.`);
     if (!said) throw new Error(`${what} is known here for all photos of this wish together, and not for some of them: take it of photos itself. (await photos.facts) has a row for each, for numbers of your own.`);
     return said;
   };
@@ -68,14 +69,26 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, sheet, 
     for (let n = 0; n < 12; n += 1) { const by = (from + to) / 2; if (lightOf([...lighter(patch, by).data.subarray(0, 3)]) < want) from = by; else to = by; }
     return Math.round((from + to) * 50) / 100;
   }
-  /** One photo of `same`, as the steps of its line. */
-  function sameLine(line: Work, { on, photo }: State, row: PhotoFacts, { center, fills, foot, ground, light, shadow, size }: SameTarget): Work {
-    const [left, top, right, bottom] = row.box!, wide = right - left, high = bottom - top, by = light === null ? 0 : lightFor(row, light), isThing = on !== null && 'data' in on;
-    const share = fills ?? Math.min(1, row.fills ?? 1), tall = Math.min(share, share * size[0] * high / (wide * size[1])), stands = foot ?? (center === null ? row.foot ?? 0.9 : Math.min(1, center + tall / 2)), place = { size, at: [0.5, stands] as const };
+  /** How strong a shadow is usual among all of them. */
+  const usualShadow = (): number | null => (table?.steps?.each.some(Boolean) ? table.steps.usual.shadow : null);
+  /** As a line takes it, for one that is so strong beside its thing. */
+  const strengthOf = (shadow: number | null): { readonly shadow?: number | false } => (shadow === null ? {} : { shadow: shadow < NONE ? false : Math.min(1, shadow / OWN_SHADOW) });
+  /** One photo of `same`, as the steps of its line: only what the target names is touched. */
+  function sameLine(line: Work, { on, photo }: State, row: PhotoFacts, { center, fills, foot, ground, light, shadow, size: asked }: SameTarget): Work {
+    const by = light === null ? 0 : lightFor(row, light), isFramed = asked !== null || fills !== null || foot !== null || center !== null;
+    const litWhole = (): Work => (by ? line.find({ width: photo.width, height: photo.height, data: new Uint8Array(photo.width * photo.height).fill(255) }).light(by) : line);
+    if (ground === null && !isFramed) return litWhole();
+    const size = asked ?? [photo.width, photo.height] as const, [left, top, right, bottom] = row.box!, wide = right - left, high = bottom - top, isThing = on !== null && 'data' in on;
+    const share = fills ?? Math.min(1, row.fills ?? 1), tall = Math.min(share, share * size[0] * high / (wide * size[1])), stands = foot ?? (center === null ? row.foot ?? 0.9 : Math.min(1, center + tall / 2));
+    // Raised or lowered alone, it does not go sideways.
+    const across = asked === null && fills === null ? (left + right) / 2 * unitOf(row, counted) / row.width : 0.5, place = { size, at: [across, stands] as const };
     // Its own ground stays: all of the photo gets the light, and the thing its size by the ground that is left around it.
-    if (ground === null) { const lit = by ? line.find({ width: photo.width, height: photo.height, data: new Uint8Array(photo.width * photo.height).fill(255) }).light(by) : line; return lit.find('the thing', row.box!).fit(size, { at: place.at, margin: Math.min(0.45, Math.max(0, (1 - share) / 2)) }); }
+    if (ground === null) return litWhole().find('the thing', row.box!).fit(size, { at: place.at, margin: Math.min(0.45, Math.max(0, (1 - share) / 2)) });
     const thing = isThing ? line : line.find('the thing', row.box!);
-    return (by ? thing.light(by) : thing).ground(ground, { ...place, fills: share, ...(shadow === null ? {} : { shadow: shadow < NONE ? false : Math.min(1, shadow / OWN_SHADOW) }) });
+    const lit = by ? thing.light(by) : thing;
+    if (shadow !== undefined) return lit.ground(ground, { ...(isFramed ? { ...place, fills: share } : {}), ...strengthOf(shadow) });
+    // `ground` draws a new shadow at full strength where that of the photo cannot be taken along, and makes both thinner by the same word.
+    return lit.later((one, { on: cut, photo: { data, height, width } }) => ({ line: one.ground(ground, cut !== null && 'data' in cut && !('shadow' in ownShadow({ width, height, data, left: 0, top: 0 }, [cut as Picture])) ? strengthOf(usualShadow()) : {}) }));
   }
   /** One name for each: a photo of the same name with another ending gets a number. */
   function savedAs(lines: readonly Work[], { format, name: named }: SaveHow): (string | null)[] {
@@ -93,7 +106,7 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, sheet, 
   function here(stage: SetStage<Work>, lines: readonly Work[]): readonly Work[] {
     if (stage.verb === 'check') return lines;
     if (stage.verb === 'each') { const work = workOf(stage.work); return lines.map((one, n) => { const made: unknown = work(one, n, rowFor(one.name)); return made === undefined ? one : lineOf(one.name, made); }); }
-    if (stage.verb === 'same') return lines.map((one) => one.later(async (line, state) => { const { alone, target } = await stage.plan, why = alone.find(({ name }) => name === one.name)?.why; return why === undefined ? { line: sameLine(line, state, rowOf(one.name), target) } : { left: `“${one.name}” is left as it is: ${why}` }; }, names.length === 1));
+    if (stage.verb === 'same') return lines.map((one) => one.later(async (line, state) => { const { alone, target } = await stage.plan, why = alone.find(({ name }) => name === one.name)?.why; if (why !== undefined) return { left: `“${one.name}” is left as it is: ${why}` }; const next = sameLine(line, state, rowOf(one.name), target); return next === line && !state.said.length ? { left: `“${one.name}” is left as it is: it has what was asked for already` } : { line: next }; }, names.length === 1));
     const { how } = stage, { weight } = how, saved = savedAs(lines, how);
     return lines.map((one, n) => { const name = saved[n]!, ready = weight === undefined ? one : one.later((line, { photo: { height, width } }) => ({ line: line.fit([width, height], { weight }) })); return name === null ? ready.save() : ready.save(name); });
   }
@@ -113,6 +126,7 @@ export function setHere({ counted, lighter, lineOf, names, read, recipe, sheet, 
     thumbOf: async ({ name }) => small(await read(name), THUMB),
     stepsOf: async (lines) => whole(lines, 'What is usual', ({ rows: all, steps }) => steps && { usual: steps.each.some(Boolean) ? steps.usual : null, each: lines.map((line) => { const one = steps.each[all.findIndex((row) => row.name === nameOf(line))]; return one ? { ...one, words: Object.fromEntries(one.words.map(({ trait, words }) => [trait, words])) } : null; }) }),
     groupsOf: async (lines) => whole(lines, 'Which photos need the same work', ({ groups }) => groups),
+    usualShadow,
     get mostLarger() { return table?.mostLarger ?? 1; },
     plan: (stage, lines) => {
       const made = door ? door.plan(askOf(stage), lines) : here(stage, lines);
