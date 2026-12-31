@@ -118,7 +118,8 @@ it('the page keeps what the person may count on, word for word, and is the same 
   const made = chainPage(page), rights = /^`answer\(\{say.*$/mu.exec(page)![0], adds = (about: string): string => partsFor(page, { about });
   expect(made).toContain(rights);
   expect(made.length).toBeLessThan(18_000);
-  expect([adds('“a.jpg”: 1280 × 960'), adds('“a.jpg”, “b.jpg”').slice(0, 18), adds('“menu.psd”').slice(0, 18)]).toEqual(['', '**Several photos**', '**A layered file**']);
+  // As the first look tells of them (kit/looks.ts): a logo beside a photo is no second photo.
+  expect([adds('a.jpg: photo, 640 × 480'), adds('a.jpg: photo, 640 × 480\nlogo.png: a logo or a cut out thing, clear around it, 640 × 299'), adds('a.jpg: photo, 640 × 480\nb.jpg: photo, 640 × 480').slice(0, 18), adds('“menu.psd”').slice(0, 18)]).toEqual(['', '', '**Several photos**', '**A layered file**']);
   // What a stopped program used besides lines is explained then, and nothing else.
   expect(chainRest(page, 'photo.light(0.4)')).toBe('');
   expect(chainRest(page, "savePicture(widen(photo, 'left', 20), 'a.jpg')")).toContain('`widen(');
