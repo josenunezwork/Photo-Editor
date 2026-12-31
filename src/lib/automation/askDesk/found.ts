@@ -5,7 +5,7 @@
 import { biggest, grown, HALF, shrunk, type Size } from '@/lib/automation/programBox/kit/maskPixels';
 import { cut } from '@/lib/automation/programBox/kit/pictures';
 import { evened } from '@/lib/automation/programBox/kit/maskEven';
-import { coverInBox, meanCopy } from '@/lib/automation/programBox/kit/inBox';
+import { coverInBox, edgeShare, meanCopy } from '@/lib/automation/programBox/kit/inBox';
 import { blank, sized } from '@/lib/automation/askChain/picture';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
@@ -169,13 +169,13 @@ function thinIn(photo: Pixels, own: Uint8Array, of: number, small: Size, isFree 
 }
 function cut1(cover: Uint8Array, width: number, { bottom, left, right, top }: Box): Uint8Array { const out = new Uint8Array((right - left) * (bottom - top)); for (let y = top; y < bottom; y += 1) out.set(cover.subarray(y * width + left, y * width + right), (y - top) * (right - left)); return out; }
 /** Where a part ends with its whole, the finder's rim is the finer one; but only as far as the part's own line runs along it, or a piece of the neighbor hangs on where the two part. */
-const ALONG = 1.2, STEP = 0.01;
+const ALONG = 1.2, STEP = 0.01, AS_WELL = 0.02;
 function endedWith(cover: Uint8Array, whole: One, small: Size, photo: Pixels): Uint8Array {
   const rim = laidOn(whole.small.map((_, p) => (atRim(whole.small, p, small) ? 255 : 0)), small, photo, true), { bottom, left, right, top } = boxOf(cover, photo), box = { left: Math.max(0, left - 8), top: Math.max(0, top - 8), right: Math.min(photo.width, right + 8), bottom: Math.min(photo.height, bottom + 8) }, size = { width: box.right - box.left, height: box.bottom - box.top };
   const own = cut1(cover, photo.width, box), wide = grown(own, size, ALONG), narrow = shrunk(own, size, ALONG), out = new Uint8Array(cover.length), made = new Uint8Array(own.length);
   for (let y = 0, q = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1, q += 1) { const p = (y + box.top) * photo.width + x + box.left, finer = whole.cover[p]!; made[q] = rim[p] && wide[q]! > 0 && narrow[q]! < 255 ? finer : own[q]!; }
-  // The two lines meet with a step of a pixel or two: it is evened out over a hundredth of the thing.
-  const even = evened(made, size, Math.min(20, Math.max(3, Math.max(size.width, size.height) * STEP)));
+  // The two lines meet with a step of a pixel or two: it is evened out over a hundredth of the thing. Where the part's own line lies on the edges of the photo just as well, it runs through without such steps.
+  const by = Math.min(20, Math.max(3, Math.max(size.width, size.height) * STEP)), place = { ...cut({ ...photo, left: 0, top: 0 }, box), left: 0, top: 0 }, at = { left: 0, top: 0, right: size.width, bottom: size.height }, [both, alone] = [made, own].map((one) => evened(one, size, by)) as [Uint8Array, Uint8Array], even = edgeShare(place, alone, at) >= edgeShare(place, both, at) - AS_WELL ? alone : both;
   for (let y = 0, q = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1, q += 1) out[(y + box.top) * photo.width + x + box.left] = even[q]!;
   return out;
 }

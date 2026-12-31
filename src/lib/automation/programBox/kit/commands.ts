@@ -19,13 +19,14 @@ import { pointAt, writeAs, type Ways } from './lettering/ways';
 import { widen } from './ground';
 import { newGround, type GroundOptions } from './newGround';
 import { keepFor } from './keep';
-import { known, photoTools, seenAsIs, type AskTool } from './photoTools';
+import { known, photoTools, refOf, seenAsIs, type AskTool } from './photoTools';
 import { clear } from './clear';
 import { printOn, type PrintOptions } from './printOn';
 import { Mask, maskOf } from './maskOf';
 import { recolor } from './recolor';
 import { Found, foundThings, withoutThing } from './found';
 import { outlinesOf } from './maskLines';
+import { boxIn, isOutline } from './places';
 import { reword, type RewordOptions } from './reword';
 import { arrange as arrangeSet, shadow, stand, tallest, type ArrangeOptions, type Named } from './setting';
 import { isTable, noSlip } from './slips';
@@ -268,9 +269,16 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   /** What would build on a cut asks first how sure it is (unsure.ts). */
   const withSure = (all: Record<string, unknown>): Record<string, unknown> => ({ ...all, ...Object.fromEntries(BUILDS.flatMap((name) => { const command = all[name]; return typeof command === 'function' ? [[name, (...now: unknown[]): unknown => { checkBuilt(name, now); return (command as (...now: unknown[]) => unknown)(...now); }]] : []; })) });
   /** What the app makes for a program: cut-outs, places cleared, pictures drawn. */
-  const made = asked ? photoTools(asked, awaited, (line) => { folder.print(`${CAREFUL}${line}`); }) : {}, filled = 'clear' in made ? made.clear as (photo: Picture, what: unknown, how?: { readonly keep?: unknown }) => Picture | Promise<Picture> : null;
-  /** The mask of a whole thing goes the way of `found[2].away()`, however it is written. */
-  const clearHere = (photo: Picture, what: unknown, how: { readonly keep?: unknown } = {}): Picture | Promise<Picture> => (what instanceof Mask && outlinesOf(what) ? awaited(withoutThing(filled, photo, what, how.keep === undefined || how.keep === null ? [] : [how.keep].flat().map((one) => maskOf(photo, one))), 'clear') : filled ? filled(photo, what, how) : clear(photo, what as readonly number[]));
+  const made = asked ? photoTools(asked, awaited, (line) => { folder.print(`${CAREFUL}${line}`); }) : {}, app = 'clear' in made ? made.clear as (photo: Picture, what: unknown, how?: { readonly keep?: unknown }) => Picture | Promise<Picture> : null;
+  // Without its words on what an eye may still see: beside a thing that stays they are about that one, and the end is looked at anyway.
+  const filled = asked ? photoTools(asked, awaited).clear as NonNullable<typeof app> : null;
+  const marksIn = (value: unknown): readonly unknown[] => (Array.isArray(value) && !boxIn(value) && !isOutline(value) ? value : [value]);
+  /** A whole thing goes the way of `found[2].away()`, however it is written: by its mask, or as it was cut out by hand. */
+  const clearHere = (photo: Picture, what: unknown, how: { readonly keep?: unknown } = {}): Picture | Promise<Picture> => {
+    const thing = what instanceof Mask ? (outlinesOf(what) ? what : null) : typeof what === 'object' && what !== null && 'data' in what && !refOf(what as Picture) ? maskOf(photo, what) : null;
+    if (thing) return awaited(withoutThing(filled, photo, thing, how.keep === undefined || how.keep === null ? [] : marksIn(how.keep).map((one) => maskOf(photo, one))), 'clear');
+    return app ? app(photo, what, how) : clear(photo, what as readonly number[]);
+  };
   /** One program of several on one desk (askDesk/desk.ts): what it saves is kept for the next one, places are the picture's own pixels, and the end is not a program's to say. */
   const onDesk = desk && {
     // Things that are found already, and `handedBack` for a program that only hands back what it made (askDesk/desk.ts).
