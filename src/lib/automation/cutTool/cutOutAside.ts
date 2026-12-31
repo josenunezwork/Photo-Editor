@@ -9,6 +9,6 @@ const start = (): CutWorker | null => { try { return typeof Worker === 'function
 
 export const cutOutAside = (open: () => CutWorker | null = start): typeof cutOut => async (ask, signal) => {
   signal.throwIfAborted();
-  const { box, exact, exactFor, eye, find, photo, sam, thing } = ask, hands: Partial<Record<AskedBack, (...given: never[]) => Promise<unknown>>> = { find, ...(find.small ? { findSmall: find.small } : {}), ...(sam ? { byName: sam.byName, inBox: sam.inBox } : {}), ...(eye ? { eye } : {}), ...(exact ? { exact } : {}) };
-  return aside<CutStart, Cut>({ worker: open(), start: { ask: { photo, thing, ...(box === undefined ? {} : { box }), ...(exactFor === undefined ? {} : { exactFor }) }, has: Object.keys(hands) as AskedBack[] }, hands, here: () => cutOut(ask, signal), broke: 'Cutting it out broke off.' }, signal);
+  const { box, exact, exactFor, eye, find, isClose, photo, sam, thing } = ask, hands: Partial<Record<AskedBack, (...given: never[]) => Promise<unknown>>> = { find, ...(find.small ? { findSmall: find.small } : {}), ...(sam ? { byName: sam.byName, inBox: sam.inBox } : {}), ...(eye ? { eye } : {}), ...(exact ? { exact } : {}) };
+  return aside<CutStart, Cut>({ worker: open(), start: { ask: { photo, thing, ...(box === undefined ? {} : { box }), ...(exactFor === undefined ? {} : { exactFor }), ...(isClose ? { isClose } : {}) }, has: Object.keys(hands) as AskedBack[] }, hands, here: () => cutOut(ask, signal), broke: 'Cutting it out broke off.' }, signal);
 };

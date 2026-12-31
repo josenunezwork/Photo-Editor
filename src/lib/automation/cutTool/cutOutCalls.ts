@@ -4,6 +4,6 @@ import type { Cut, CutAsk } from './cutOut';
 
 export const ASKED_BACK = ['find', 'findSmall', 'byName', 'inBox', 'eye', 'exact'] as const;
 export type AskedBack = (typeof ASKED_BACK)[number];
-export interface CutStart { readonly ask: Pick<CutAsk, 'photo' | 'thing' | 'box' | 'exactFor'>; /** Which of them there are. */ readonly has: readonly AskedBack[] }
+export interface CutStart { readonly ask: Pick<CutAsk, 'photo' | 'thing' | 'box' | 'exactFor' | 'isClose'>; /** Which of them there are. */ readonly has: readonly AskedBack[] }
 export type ToWorker = To<CutStart>;
 export type ToPage = Back<Cut>;

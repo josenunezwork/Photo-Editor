@@ -23,7 +23,7 @@ import { oddOnesIn, unlikeOf } from './unlike';
 import { NOBODY_LOOKED, whyNot } from './words';
 
 /** Goes up when a program would come out otherwise for the same photo: then nothing that was kept counts. */
-const MADE_BY = 1;
+const MADE_BY = 2;
 const SMALL = 640, ON_SHEET = 2, ON_GLANCE = 8, /** On the sheet for the writer; of more a spread of them. */ MOST_SHOWN = 64;
 /** So many that come back are first done by a mended program, and only what is still wrong then goes to the desk one by one. */
 const SEVERAL = 4;
