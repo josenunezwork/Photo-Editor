@@ -4,9 +4,9 @@ import { boxOf, scaled, whole } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import type { Side } from '@/lib/automation/askChain/wholeness';
 import { measureOutline } from '@/lib/marketplace/outlineFault';
-import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import { grown } from './grown';
+import { below, labelComponents } from './labelled';
 import { checkRim, RIM_DOUBT, type RimCheck } from './rimCheck';
 
 export interface CutReport {
@@ -72,7 +72,7 @@ export function readCut({ agrees, area, asked, by: way, cover: full, ends, fille
   full.forEach((value, p) => { gray.data[p * 4 + 3] = value; });
   const small = scaled(gray, READ_EDGE), cover = new Uint8Array(photo.width * photo.height).map((_, p) => small.data[p * 4 + 3]!), first = outlineOn(photo, cover, whole(photo));
   const box: Box = first ? { left: Math.round(area.left + first.box.left * by), top: Math.round(area.top + first.box.top * by), right: Math.round(area.left + first.box.right * by), bottom: Math.round(area.top + first.box.bottom * by) } : area;
-  const holes = labelComponents(cover.map((value) => Number(value < 128)), photo.width, photo.height, 4).components.filter(({ touchesFrame }) => !touchesFrame).length;
+  const holes = labelComponents(below(cover, 128), photo.width, photo.height, 4).components.filter(({ touchesFrame }) => !touchesFrame).length;
   const stands = footOf(cover, photo.width), report: Omit<CutReport, 'doubt'> = {
     by: way, box, cutOff: ends, touches, pieces: first?.pieces ?? 0, loose, holes, unsureInside: insideOf(cover, photo.width, photo.height), filled, soft: softOf(cover, photo.width, photo.height), ragged: measureOutline({ width: photo.width, height: photo.height, rgba: photo.data }, cover).find(({ reason }) => reason === 'outline-ragged')?.amount ?? 0, rim: checkRim(photo, cover), isRimShared: false, isLeftOut, beside: strangers(aroundOf(photo, cover)), empty: mostOf(asked, box, 1), past: pastOf(asked, box), agrees, unclear,
     foot: stands && { y: Math.round(area.top + stands.y * by), left: Math.round(area.left + stands.left * by), right: Math.round(area.left + stands.right * by), tilt: stands.tilt },
@@ -95,7 +95,7 @@ function pastOf(asked: Box, box: Box): CutReport['past'] {
 
 /** A thin chain is all rim: only what has nothing clear near it is inside. */
 function insideOf(cover: Uint8Array, width: number, height: number): number {
-  const out = grown(cover.map((value) => Number(value < CLEAR)), width, height, INSIDE);
+  const out = grown(below(cover, CLEAR), width, height, INSIDE);
   let all = 0, unsure = 0;
   for (let p = 0; p < cover.length; p += 1) { if (cover[p]! >= CLEAR) all += 1; if (cover[p]! >= CLEAR && cover[p]! < SOLID && !out[p]) unsure += 1; }
   return all ? unsure / all : 1;

@@ -68,6 +68,16 @@ function isDisc({ alpha }: SalientObjectProbability): boolean {
   return right > seen * 0.99;
 }
 
+/** The last masks by what was looked at: a box that takes in the whole photo gives the near look and the wide one the same picture, and a second try with other words the same part. The same picture always gives the same mask. */
+const KEPT = 12, kept = new Map<string, SalientObjectProbability>();
+async function lookOnce(session: ort.InferenceSession, input: Float32Array): Promise<SalientObjectProbability> {
+  const key = new Uint32Array(await crypto.subtle.digest('SHA-256', input as Float32Array<ArrayBuffer>)).join(' '), made = kept.get(key) ?? await look(session, preparedForStrong(input));
+  kept.delete(key); kept.set(key, made);
+  if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+  // Who gets it may take its bytes away.
+  return { ...made, alpha: made.alpha.slice() };
+}
+
 const connections = new Map<number, { readonly port: MessagePort; readonly gone: AbortController }>();
 let queue: Promise<unknown> = Promise.resolve(), fetching: AbortController | null = null;
 
@@ -82,7 +92,7 @@ function attach(id: number, port: MessagePort): void {
       try {
         if (data.kind !== 'object') throw new Error('This model finds things only.');
         opened ??= open();
-        reply = { id: data.id, value: await look(await opened, preparedForStrong(data.input)) };
+        reply = { id: data.id, value: await lookOnce(await opened, data.input) };
       } catch (error) {
         opened = null;
         say({ broke: true });
@@ -97,6 +107,10 @@ self.onmessage = ({ data }: MessageEvent<ToStrongWorker | ObjectSegmentationCont
   if (data.kind === 'attach') attach(data.id, data.port);
   else if (data.kind === 'detach') { const one = connections.get(data.id); one?.gone.abort(); one?.port.close(); connections.delete(data.id); }
   else if (data.kind === 'stop') fetching?.abort();
+  else if (data.kind === 'warm') {
+    say({ busy: 1 });
+    queue = queue.then(async () => { try { await (opened ??= open()); } catch { opened = null; say({ broke: true }); } }).finally(() => { say({ busy: -1 }); });
+  }
   else {
     const mine = fetching = new AbortController();
     bringFiles(data.withSpare === true, mine.signal).then((fetched) => { say({ fetched }); }, () => { say({ fetched: 'failed' }); });
