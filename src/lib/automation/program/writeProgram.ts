@@ -15,7 +15,7 @@ import {
 import { isByKey, KEY_WRITER, KEY_WRITER_ONCE, keyInsteadOfCommand, type KeyPurse } from '@/lib/automation/askWay/askByKey';
 import { KEY_TROUBLE_COPY, wayOf, wishPrice, type KeyTrouble } from '@/lib/automation/askWay/askWay';
 import { KEY_GOES_ON, usedUpWords } from '@/lib/automation/askWay/usedUp';
-import { getPlatformHost, type PlatformAiSection, type PlatformAskWaySection } from '@/lib/platform/host/platformHost';
+import { getPlatformHost, type PlatformAccountsSection, type PlatformAiSection, type PlatformAskWaySection } from '@/lib/platform/host/platformHost';
 
 import { isLookWorth } from './lookWorth';
 import type { Look } from './programLook';
@@ -25,11 +25,22 @@ import { gearOf, type WriterGear } from './writerGears';
 
 export type { DesktopCliSourceV1 as ProgramWriter };
 /** Who can write: with a way chosen, that one and nobody else; before that, any command of the person's own. Nobody: what was chosen is not there. */
-export async function programWriters(ai: PlatformAiSection | null, askWay: PlatformAskWaySection | null = getPlatformHost().askWay): Promise<readonly DesktopCliSourceV1[]> {
+export async function programWriters(ai: PlatformAiSection | null, askWay: PlatformAskWaySection | null = getPlatformHost().askWay, accounts: PlatformAccountsSection | null = getPlatformHost().accounts): Promise<readonly DesktopCliSourceV1[]> {
   const state = await askWay?.state({}).catch(() => null);
   if (state?.ok && wayOf(state.value.chosen) === 'key') return state.value.hasKey ? [KEY_WRITER] : [];
-  const own = await desktopCliProviderSourcesV1(ai);
-  return state?.ok && state.value.chosen === 'plan' ? own.filter(({ id }) => id === 'claude') : own;
+  const own = await notSignedOut(await desktopCliProviderSourcesV1(ai), accounts);
+  const claude = own.filter(({ id }) => id === 'claude');
+  // The first one writes. Power says "Claude plan" to whoever has not chosen, so where Claude is there it is that one.
+  return state?.ok && state.value.chosen === 'plan' ? claude : [...claude, ...own.filter(({ id }) => id !== 'claude')];
+}
+/** Without the commands that say themselves that nobody is signed in: a wish given to one of those only fails. One that cannot say stays. */
+async function notSignedOut(own: readonly DesktopCliSourceV1[], accounts: PlatformAccountsSection | null): Promise<readonly DesktopCliSourceV1[]> {
+  if (!accounts || own.every(({ kind }) => kind !== 'cli')) return own;
+  const outIn = async (ask: 'list' | 'refresh'): Promise<ReadonlySet<string>> => { const reply = await accounts[ask]({}).catch(() => null); return new Set(reply?.ok ? reply.value.clis.flatMap(({ id, signedIn }) => (signedIn === 'no' ? [id] : [])) : []); };
+  const hasOut = (out: ReadonlySet<string>): boolean => own.some(({ id }) => out.has(id));
+  // The list may be from before they signed in.
+  const known = await outIn('list'), out = hasOut(known) ? await outIn('refresh') : known;
+  return hasOut(out) ? own.filter(({ id }) => !out.has(id)) : own;
 }
 /** What a press with this writer costs with the key; null on a plan or a model of this Mac. */
 export const priceOfPress = (writer: DesktopCliSourceV1, look: WriterGear['look'], hasEyes: boolean): ReturnType<typeof wishPrice> | null => (isByKey(writer) ? wishPrice(turnsFor(look), hasEyes) : null);
