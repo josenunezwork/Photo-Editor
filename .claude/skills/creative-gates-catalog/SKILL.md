@@ -31,7 +31,13 @@ SKU,Photo,Title,Price
 
 ## 3. The card file
 
-The person's own `.psd` is best. Its layers must be called like the columns, and its words must be text layers.
+The person's own `.psd` is best. Its layers must be called like the columns, and its words must be text layers. Make three cards with it first and open them. Does the photo stand as a lighter or darker box on the card? That is a fault, not a frame. Read the color of the card off one of them:
+
+```sh
+npm run ask -- line "console.log(px.toHex(px.borderColor(await photo)))" --front 4 --in out/three/101.jpg --out work/color
+```
+
+Then run the line of the photos again, over the photos as they first came, with `--set color=` that color, into a new folder, and give that folder to `cards`. The line and its knobs stand in `out/set/run.json`. A finished photo gets a second ground less cleanly, so take it only if the first ones are gone. Leave the person's `.psd` as it is.
 
 If there is none, make one. This line runs over one finished photo. Change the colors, fonts and places to suit:
 
