@@ -7,8 +7,10 @@ reach: no part of the app starts it.
 rim of the old ground along. In the trial, judged blind by the one who built it, 1 of 27 places was clean that way, and 20 were with the thing's colors worked out again under the same mask.
 
 **What may now happen.**
-- `cg.cutout` still gives a mask that can be used as one. It also has `.rgba`, the thing on clear ground with its own colors at the rim, and `.mask`, the mask alone.
-  `cg.cutout(img, mask=mask)` does the same for a mask that a program has or has changed, without asking the app.
+- `cg.cutout` gives the thing on clear ground as a picture, RGBA, 8 bit, as large as the photo, with its own colors at the rim. It carries `.mask`, `.box`, `.ok`, `.sure`, `.why`, `.is_soft` and `.soft`; `.mask` and `.box`
+  are read from its pixels as they are now. What numpy works out from it is an ordinary array. At first it gave a mask that knew its thing, and 13 of 16 crashes in 24 runs came from programs that took it for a picture.
+- Whatever in `cg` asks for a mask takes a cut-out, or any picture as large as the photo, by its alpha, and a mask in whole numbers up to 255, too. A picture with nothing see-through is refused there, unless a cut-out fills the frame.
+  `cg.cutout(img, mask=mask)` cuts by a mask that a program has or has changed, without asking the app.
 - `cg.lay(cut, ground, at=, scale=)` lays it on a ground, weighed by its cover also while it is made smaller or larger.
 - `.is_soft` says by code that an edge is fur or hair, and the cell is told. Then `.soft` is a second cut-out with a narrow band of the rim worked out hair by hair.
 

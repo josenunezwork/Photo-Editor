@@ -8,6 +8,8 @@ from PIL import Image, ImageCms, ImageOps
 
 from .told import WrongCall, told
 
+# So far may a sum run over 1 that is meant to be 1.
+ROUNDED = 1e-3
 GIVEN = os.path.join('..', 'given')
 ENDINGS = {'.png': 'PNG', '.jpg': 'JPEG', '.jpeg': 'JPEG', '.webp': 'WEBP', '.tif': 'TIFF', '.tiff': 'TIFF'}
 
@@ -25,13 +27,26 @@ def picture(value, name='img'):
     return np.ascontiguousarray(value)
 
 
+def cover_in(value, name='mask'):
+    """What covers, height by width: a cut-out or any other picture is taken by its alpha, and whole numbers up to 255 as shares of 255. A mask comes back as it is."""
+    if not isinstance(value, np.ndarray) or value.dtype != np.uint8:
+        return value
+    if value.ndim == 3 and value.shape[2] == 4:
+        alpha = np.asarray(value)[..., 3]
+        if not hasattr(value, 'is_soft') and alpha.size and alpha.min() == 255:
+            raise WrongCall(f'{name} is a whole picture and holds nothing apart: nothing of it is see-through. Take cg.cutout(img), or a mask.')
+        return alpha / np.float32(255)
+    return value / np.float32(255 if value.size and value.max() > 1 else 1) if value.ndim == 2 else value
+
+
 def mask(value, size, name='mask'):
-    """As float32, 0 to 1. True and false count as 1 and 0."""
+    """As float32, 0 to 1. True and false count as 1 and 0; what else is taken, `cover_in` says."""
+    value = cover_in(value, name)
     if not isinstance(value, np.ndarray) or value.shape != tuple(size):
-        raise WrongCall(f'{name} must be a mask (height, width) as large as the picture, {tuple(size)}; this is {said_shape(value)}.')
-    if value.dtype != bool and (not np.issubdtype(value.dtype, np.floating) or not np.isfinite(value).all() or value.min() < 0 or value.max() > 1):
+        raise WrongCall(f'{name} must be a mask (height, width) or a cut-out as large as the picture, {tuple(size)}; this is {said_shape(value)}.')
+    if value.dtype != bool and (not np.issubdtype(value.dtype, np.floating) or not np.isfinite(value).all() or value.min() < -ROUNDED or value.max() > 1 + ROUNDED):
         raise WrongCall(f'{name} must be float from 0 to 1; this is {said_shape(value)} from {value.min()} to {value.max()}.')
-    return np.asarray(value, np.float32)
+    return np.clip(np.asarray(value, np.float32), 0, 1)
 
 
 def place(value, size, name='box'):

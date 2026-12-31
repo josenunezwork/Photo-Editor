@@ -3,8 +3,8 @@ import os
 
 import numpy as np
 
-from . import link
-from .pictures import names_here, save
+from . import link, selfcheck
+from .pictures import names_here, open, save
 from .told import WrongCall, told
 
 
@@ -57,5 +57,5 @@ def finish(result, note=''):
             raise WrongCall(f'{one!r} is no picture and no file saved here. Files: {", ".join(names_here()) or "none"}.')
     # The person is not told of a file that they do not get.
     files += [one for one in sorted(os.listdir('.')) if one not in files and os.path.isfile(one) and not one.startswith('.') and (one in note or one.lower().endswith(('.psd', '.psb')))]
-    desk.said['finished'] = {'files': files, 'note': note}
+    desk.said['finished'], desk.said['steps_end'] = {'files': files, 'note': note}, selfcheck.end(some, open)
     raise link.Ended

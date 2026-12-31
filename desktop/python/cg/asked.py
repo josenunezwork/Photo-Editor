@@ -21,8 +21,6 @@ def picture_of(block, width, height):
 
 def packed(value, size, name='mask'):
     """A mask goes up as a picture a quarter as wide, four of its pixels in each of that one's."""
-    if isinstance(value, np.ndarray) and value.ndim == 2 and value.dtype == np.uint8:
-        raise WrongCall(f'{name} must be float from 0 to 1. Of 0 to 255 make it with {name} / 255.')
     cover = np.rint(mask(value, size, name) * 255).astype(np.uint8)
     if not cover.any():
         raise WrongCall(f'{name} is empty: nothing in it is above 0.')
@@ -76,6 +74,7 @@ class Made(np.ndarray):
 
 
 def made(img, ok, why, name):
+    """What `why` says is printed, too, for the program may not ask."""
     out = img.view(Made)
     out.ok, out.why = ok, why
     if why:
