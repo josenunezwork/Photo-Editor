@@ -90,6 +90,7 @@ it('every line for a layered file in the guide of one-line programs is a whole p
   for (const [wish, line] of LAYER_EXAMPLES) {
     const { folder, layers, said } = box(), one = new Function('layers', `return ${line}`) as (all: typeof layers) => PromiseLike<unknown>;
     await one(layers);
+    if (line.includes('.say(')) expect(said()?.say).toBe('Der Titel heißt jetzt Reis.');
     expect([wish, line.includes('.check(') || folder.results.length > 1, (said()?.say.length ?? 0) > 0]).toEqual([wish, true, true]);
   }
 });

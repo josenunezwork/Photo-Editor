@@ -43,6 +43,7 @@ export const LAYER_EXAMPLES: readonly (readonly [wish: string, line: string])[] 
   ['Each price one dollar up', "layers('menu.psd').set({'Price *': (was) => '$' + (Number(was.slice(1)) + 1)})"],
   ['Title Rice, the badge green, for Instagram as well', "layers('menu.psd').set({Title: 'Rice', Badge: '#2f6b46'}).sizes('4:5')"],
   ['Without the badge, call it summer', "layers('menu.psd').set({Badge: null}).save('summer.psd', 'summer.jpg')"],
+  ['Der Titel soll Reis heißen', "layers('menu.psd').set({Title: 'Reis'}).say('Der Titel heißt jetzt Reis.')"],
   ['Is all of it large enough to read?', "layers('menu.psd').check({smallest: 14})"],
 ];
 
@@ -74,7 +75,7 @@ const HOLDS_ALWAYS = /^`answer\(\{say.*$|^`console\.log.*$/gmu;
 export function chainPage(page: string): string {
   const index = writerPage(page, new Set()), always = index.match(HOLDS_ALWAYS) ?? [], rest = index.replace(HOLDS_ALWAYS, '').replace(/^# .*\n+/u, '').replace(/\n{3,}/gu, '\n\n').trim();
   return [
-    FIRST, CALLS.join('\n'), `**A layered file.** ${OF_LAYERS.exec(page)?.[0] ?? ''}`,
+    FIRST, CALLS.join('\n'), `**A layered file.** ${OF_LAYERS.exec(page)?.[0] ?? ''}. \`.say('…')\` as for a photo`,
     `**Examples**\n${[...CHAIN_EXAMPLES, ...LAYER_EXAMPLES].map(([wish, line]) => `- ${wish}: \`${line}\``).join('\n')}`,
     `**Asking, refusing, answering a question.** Only then you write \`answer\` yourself, and no line that changes something:\n${always.join('\n')}`,
     `# When no line does it\nThen write a program with these commands, in which you save and \`answer\` yourself; \`photo\` is the photo there, too, read already. Lines that begin with \`photo\` may stand in it; they run at its end.\n${rest}`,

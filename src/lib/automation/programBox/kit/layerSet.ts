@@ -78,8 +78,8 @@ function sizeFor(doc: Doc, wanted: string): { width: number; height: number } {
   return { width: Math.round(wide * by), height: Math.round(high * by) };
 }
 
-interface Steps { readonly values: (readonly [string, LayerValue])[]; readonly names: string[]; readonly sizes: string[]; how: CheckHow | null }
-const noSteps = (): Steps => ({ values: [], names: [], sizes: [], how: null });
+interface Steps { readonly values: (readonly [string, LayerValue])[]; readonly names: string[]; readonly sizes: string[]; how: CheckHow | null; words: string | null }
+const noSteps = (): Steps => ({ values: [], names: [], sizes: [], how: null, words: null });
 
 export class LayerSet implements PromiseLike<LayerSetMade> {
   private steps = noSteps();
@@ -102,6 +102,8 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
   save(...names: (string | readonly string[])[]): this { this.steps.names.push(...names.flat()); return this.goes(); }
   /** What the file has to keep to: `{colors: ['#1b4332'], fonts: ['Inter'], smallest: 14, contrast: 4.5}`. By itself it only looks, and saves nothing. */
   check(how: CheckHow = {}): this { this.steps.how = { ...this.steps.how, ...how }; return this.goes(); }
+  /** In place of what it says was done, for a person who writes another language. What to look at is still told. */
+  say(words: string): this { this.steps.words = words; return this.goes(); }
   then<A = LayerSetMade, B = never>(done?: ((made: LayerSetMade) => A | PromiseLike<A>) | null, failed?: ((why: unknown) => B | PromiseLike<B>) | null): Promise<A | B> { return (this.begun ?? this.goes().begun!).then(done, failed); }
 
   /** All that stands in one line belongs together, so the work begins behind it. */
@@ -110,7 +112,7 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
     return this;
   }
 
-  private async work({ how, names, sizes, values }: Steps): Promise<LayerSetMade> {
+  private async work({ how, names, sizes, values, words }: Steps): Promise<LayerSetMade> {
     const { tools } = this, given = await tools.openFile(this.file);
     if (!values.length && !sizes.length && !names.length) {
       if (!how) throw new Error(`Say what to change: layers('${this.file}').set({Layer: 'words'}). Its layers:\n${given.list({ show: ['place', 'text'] })}`);
@@ -148,7 +150,7 @@ export class LayerSet implements PromiseLike<LayerSetMade> {
     }
     told.push(...doubts.filter(({ caution, layer }) => !(caution === 'busy' && doubts.some((one) => one.caution === 'cut' && one.layer === layer)) && !(caution === 'pale' && faults.some(({ what }) => what === 'contrast'))).map((one) => LOOK[one.caution](one)));
     const what = wishes.map(({ kind, layer, value }) => `“${given.find(layer.name).length > 1 ? layer.path : layer.name}” ${kind === 'words' && value ? `says “${inLine(value)}”` : kind === 'photo' ? `shows ${value}` : kind === 'color' ? `is ${value}` : kind === 'show' ? 'is shown' : 'is hidden'}`);
-    const said = [`${made.join(', ')}: ${what.length ? `${what.slice(0, 12).join(', ')}${what.length > 12 ? ` and ${(what.length - 12).toString()} more` : ''}` : 'the same design'}.`, ...new Set([...told, ...faults.map((one) => one.say)])].join(' ');
+    const said = [words ?? `${made.join(', ')}: ${what.length ? `${what.slice(0, 12).join(', ')}${what.length > 12 ? ` and ${(what.length - 12).toString()} more` : ''}` : 'the same design'}.`, ...new Set([...told, ...faults.map((one) => one.say)])].join(' ');
     tools.print(said); tools.say(said);
     return { ok: !faults.length, names: made, faults, said };
   }
