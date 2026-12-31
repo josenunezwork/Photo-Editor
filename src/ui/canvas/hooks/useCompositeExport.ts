@@ -5,7 +5,8 @@ import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY, type ClipboardCopy
 import { EXPORT_FAILED_COPY } from '@/lib/export/exportFailedCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import type { NotificationPolicy } from '@/lib/platform/notifications';
-import { useEditorStore } from '@/state/editorStore';
+import { hasPendingRasterCommit, useEditorStore } from '@/state/editorStore';
+import { releasedStrokeFinished } from '@/state/releasedStroke';
 import type { RecentFileKind } from '@/lib/recent/recentFiles';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
@@ -87,20 +88,32 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
       return pending;
     };
     let runningCopy = null as { document: EditorDocument; epoch: number; scale: ClipboardImageScale | undefined; scope: ClipboardCopyScope | undefined; done: Promise<void> } | null;
-    const captureRequest = (request: InteractiveExportRequest): InteractiveExportRequest => {
+    /** The photo asked for, with the stroke just let go in it. Another photo that came to the front meanwhile is not it. */
+    const finishStroke = async (asked: EditorDocument): Promise<EditorDocument> => {
+      await releasedStrokeFinished();
+      const { document } = useEditorStore.getState();
+      return document?.id === asked.id ? document : asked;
+    };
+    const captureRequest = async (request: InteractiveExportRequest): Promise<InteractiveExportRequest> => {
       const { document, documentReplacementEpoch } = useEditorStore.getState();
+      if (document && hasPendingRasterCommit()) {
+        const finished = await finishStroke(document);
+        const { sourceExpectation: expected } = request;
+        if (expected && expected.document.deref() !== document) return request;
+        return { ...request, sourceExpectation: { replacementEpoch: documentReplacementEpoch, retired: false, ...expected, document: new WeakRef(finished) } };
+      }
       return request.sourceExpectation || !document ? request : {
         ...request,
         sourceExpectation: { document: new WeakRef(document), replacementEpoch: documentReplacementEpoch, retired: false },
       };
     };
     const exportComposite = async (request: ExportRequest) => {
-      const capturedRequest = captureRequest({ ...request, metadata: undefined });
+      const capturedRequest = await captureRequest({ ...request, metadata: undefined });
       return (await load()).runCompositeExport(capturedRequest);
     };
     return {
       runCompositeExport: async request => {
-        const capturedRequest = captureRequest(request);
+        const capturedRequest = await captureRequest(request);
         return (await load()).runCompositeExport(capturedRequest);
       },
       readExportPreviewPixels: async ({ document, revision, signal, scope, rect, rects, hideAdjustmentLayers }) => {
@@ -134,7 +147,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
       },
       exportComposite,
       exportCompositeWithMetadata: async request => {
-        const capturedRequest = captureRequest(request);
+        const capturedRequest = await captureRequest(request);
         return (await load()).exportCompositeWithMetadata(capturedRequest);
       },
       prepareReviewedExport: async request => (await load()).prepareReviewedExport(request),
@@ -151,13 +164,14 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
           && running.scale === scale && running.scope === scope) return running.done;
         // The reader loads before the check below: from there to the submitted read nothing waits for a task, so no
         // edit, Undo or tab switch can come between.
+        const stroke = hasPendingRasterCommit() ? finishStroke(document) : document;
         const prepared = Promise.all([
-          load().catch(() => { throw new ImageCopyRefusal(''); }), compositorRef.current?.loadAsyncReadback(),
+          stroke, load().catch(() => { throw new ImageCopyRefusal(''); }), compositorRef.current?.loadAsyncReadback(),
           // Without it the picture still goes out, as before there were layers to hold.
           scope === 'layers' ? import('./pasteCopiedLayers').catch(() => null) : null,
-        ]).then(([actions, reader, layers]) => {
+        ]).then(([photo, actions, reader, layers]) => {
           const current = useEditorStore.getState();
-          if (current.document !== document || current.documentReplacementEpoch !== documentReplacementEpoch) {
+          if (current.document !== photo || current.documentReplacementEpoch !== documentReplacementEpoch) {
             throw new ImageCopyRefusal(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.changed : CLIPBOARD_COPY_IMAGE_COPY.changed);
           }
           if (reader === false) throw new Error('The pixel reader did not load.');
