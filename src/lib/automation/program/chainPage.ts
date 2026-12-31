@@ -38,6 +38,13 @@ export const CHAIN_EXAMPLES: readonly (readonly [wish: string, line: string])[] 
   ['Brighter, and the background white', "photo.light(0.4).find('the vase', [100, 40, 500, 440]).ground('#ffffff')"],
   ['The mug in blue and in green, two pictures', "for (const [name, color] of [['blue', '#2f5d9b'], ['green', '#3b6b4a']]) open('a.jpg').find('the mug with its handle', [130, 90, 480, 420]).color(color).save('mug-' + name + '.jpg')"],
 ];
+/** For layered files; they run in kit/layerSet.test.ts. */
+export const LAYER_EXAMPLES: readonly (readonly [wish: string, line: string])[] = [
+  ['Each price one dollar up', "layers('menu.psd').set({'Price *': (was) => '$' + (Number(was.slice(1)) + 1)})"],
+  ['Title Rice, the badge green, for Instagram as well', "layers('menu.psd').set({Title: 'Rice', Badge: '#2f6b46'}).sizes('4:5')"],
+  ['Without the badge, call it summer', "layers('menu.psd').set({Badge: null}).save('summer.psd', 'summer.jpg')"],
+  ['Is all of it large enough to read?', "layers('menu.psd').check({smallest: 14})"],
+];
 
 const CALLS = [
   "`photo` the one given photo, open already · `open('b.jpg')` one of several by its name · `photos` all of them",
@@ -57,16 +64,18 @@ const CALLS = [
 ];
 const FIRST = [
   '# One line is the program',
-  "Answer with one ```js block. Nearly every wish is one line that begins with `photo`: say where, then what. Nothing is read, saved, reckoned or answered by you: `photo.find('the mug with its handle', [130, 90, 480, 420]).color('#1f4d3a')` is a whole program. No comments, no `await`, no variables in it.",
+  "Answer with one ```js block. Nearly every wish is one line that begins with `photo`: say where, then what. For a layered file it begins with `layers`: say which layer, then what it is now. Nothing is read, saved, reckoned or answered by you: `photo.find('the mug with its handle', [130, 90, 480, 420]).color('#1f4d3a')` is a whole program. No comments, no `await`, no variables in it.",
 ].join('\n');
 
+/** One text for both guides: what the page says of `layers`. */
+const OF_LAYERS = /^`layers\('.*$/mu;
 /** The person's rights, told once and in one place: these lines of the page hold for every program. */
 const HOLDS_ALWAYS = /^`answer\(\{say.*$|^`console\.log.*$/gmu;
 export function chainPage(page: string): string {
   const index = writerPage(page, new Set()), always = index.match(HOLDS_ALWAYS) ?? [], rest = index.replace(HOLDS_ALWAYS, '').replace(/^# .*\n+/u, '').replace(/\n{3,}/gu, '\n\n').trim();
   return [
-    FIRST, CALLS.join('\n'),
-    `**Examples**\n${CHAIN_EXAMPLES.map(([wish, line]) => `- ${wish}: \`${line}\``).join('\n')}`,
+    FIRST, CALLS.join('\n'), `**A layered file.** ${OF_LAYERS.exec(page)?.[0] ?? ''}`,
+    `**Examples**\n${[...CHAIN_EXAMPLES, ...LAYER_EXAMPLES].map(([wish, line]) => `- ${wish}: \`${line}\``).join('\n')}`,
     `**Asking, refusing, answering a question.** Only then you write \`answer\` yourself, and no line that changes something:\n${always.join('\n')}`,
     `# When no line does it\nThen write a program with these commands, in which you save and \`answer\` yourself; \`photo\` is the photo there, too, read already. Lines that begin with \`photo\` may stand in it; they run at its end.\n${rest}`,
   ].join('\n\n');

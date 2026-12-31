@@ -285,7 +285,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
       ...(onDesk ?? {}),
   });
-  const lines = photoChains(names as unknown as ChainCommands, sayFor);
+  const lines = photoChains(names as unknown as ChainCommands, sayFor, onDesk ? 'result' : null);
   return {
     said: () => { checkNames(folder); return said ?? (toSay.length && !onDesk ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); },
     unfinished, runLines: lines.end, namesFor: lines.before, names: { ...lines.names, ...names },

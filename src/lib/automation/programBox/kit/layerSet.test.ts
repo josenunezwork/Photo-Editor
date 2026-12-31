@@ -1,6 +1,8 @@
 import { writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
 import { expect, it } from 'vitest';
 
+import { LAYER_EXAMPLES } from '@/lib/automation/program/chainPage';
+
 import { makeCommands } from './commands';
 import { joinPsd, splitPsd } from './container';
 import { lostIn } from './fileCheck';
@@ -82,4 +84,12 @@ it('takes a star for whole groups, and leaves alone what is in them', async () =
   expect((await layers('menu.psd').set({ 'Item *': null, '*/Dish': 'Rolls' })).said).toContain('“Item 1” is hidden, “Item 2” is hidden, “Dish” says “Rolls”');
   const hidden = splitPsd(folder.results[0]!.bytes).records.filter(({ flags }, at) => (flags & 2) !== (splitPsd(given).records[at]!.flags & 2));
   expect(hidden).toHaveLength(2);
+});
+
+it('every line for a layered file in the guide of one-line programs is a whole program', async () => {
+  for (const [wish, line] of LAYER_EXAMPLES) {
+    const { folder, layers, said } = box(), one = new Function('layers', `return ${line}`) as (all: typeof layers) => PromiseLike<unknown>;
+    await one(layers);
+    expect([wish, line.includes('.check(') || folder.results.length > 1, (said()?.say.length ?? 0) > 0]).toEqual([wish, true, true]);
+  }
 });
