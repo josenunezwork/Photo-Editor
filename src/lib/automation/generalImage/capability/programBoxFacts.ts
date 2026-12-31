@@ -1,7 +1,7 @@
 /** Size, date and kind of a file handed to a program, read from its first part: no picture is decoded for it, unless only the decoder knows how it is turned. */
-import { bytesStartWith } from '@/lib/export/metadata';
+import { bytesStartWith } from '@/lib/export/fileTags';
 import { readDateTaken } from '@/lib/export/convertPhotos/cameraData';
-import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { PNG_SIGNATURE } from '@/lib/bytes';
 import { probeImageDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 

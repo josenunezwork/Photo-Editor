@@ -1,0 +1,9 @@
+{
+  "lane": "mb-u5-longtests-2",
+  "files": [
+    "src/lib/export/fileTags.ts",
+    "src/lib/image/pngPixels.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Both files are new and hold code that stood in src/lib/image/pngDecoder.ts and src/lib/export/metadata.ts, which this list already named. No saved Look can come out differently: 78 PNGs, 36 JPEGs and 5 made pictures read, written and tagged by the old and the new code are the same byte for byte."
+}

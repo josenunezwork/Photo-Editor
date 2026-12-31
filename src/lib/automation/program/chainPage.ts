@@ -31,6 +31,8 @@ export const CHAIN_EXAMPLES: readonly Example[] = [
   ['On the label it should say Honey Oat, not Amber Vanilla', "photo.reword([190, 220, 420, 260], 'Amber Vanilla', 'Honey Oat').say('The label says Honey Oat now. Please make sure that the picture matches what you sell.')"],
   ['Bitte etwas heller', "photo.light(0.4).say('Das Foto ist jetzt etwas heller.')"],
   ['Everything looks yellow, the paper should be white', 'photo.light({white: [200, 300, 330, 380]})'],
+  ['Warmer light, but the mug keeps its color', 'photo.without(found[1]).light({warmer: 0.3})'],
+  ['The room behind it out of focus', 'photo.blur(0.4, {keep: found[1]})'],
   ['It leans, make it straight', 'photo.turn(-3, {level: true})'],
   ['In blue and in green, two pictures', "for (const [name, color] of [['blue', '#2f5d9b'], ['green', '#3b6b4a']]) found[1].color(color).save('mug-' + name + '.jpg')"],
 ];
@@ -73,7 +75,8 @@ A place is read off the small picture, just as you see it there, and stays good 
 
 **What**
 - \`.color('#2f6b46', {keep})\` its light, folds and shine stay, and so does by itself what has another color: print, leather, metal, a zipper. So most lines need no \`keep\`: only for what is of a like color as the thing, or has several colors: a number, a \`find\`, or a list; print too fine for that by its color, \`'#ffffff'\`; never a bare box. Name all parts that change, a lamp with its cord. A dark color asked for is a dark hex: \`#22335a\` is navy, \`#2f5d9b\` is not. In place of the color a rule. \`{all: true}\` when what has another color inside it changes, too: an opal, a melange, a pattern.
-- \`.light(0.4)\` brighter: 0.3 a touch, 0.6 clearly, 0.9 much too dark, below 0 darker. \`.light({white: place})\` takes a tint out by a place that is white in truth.
+- \`.light(0.4)\` brighter: 0.3 a touch, 0.6 clearly, 0.9 much too dark, below 0 darker. \`.light({white: place})\` takes a tint out by a place that is white in truth. \`.light({warmer: 0.3})\` a touch warmer, 0.6 clearly, below 0 cooler; white and skin hold.
+- \`photo.blur(0.4, {keep: found[1]})\` the ground out of focus, more the farther behind; 0.2 a touch. Seen from above or before a wall: \`{depth: false}\`. A place alone, a face, a number plate: \`photo.only(place).blur(0.8)\`. A person's loose hair may keep a rim: say so then.
 - \`.ground('#ffffff')\` a new ground; the thing stays as large and where it was, with its shadow. \`{size: [1200, 1200]}\` or \`{size: '4:5'}\` a picture of that size, the thing large in its middle; \`{fills: 0.6, at: [0.5, 0.9]}\` only when they say how large or where, \`at\` is its foot. \`{shadow: 0.5}\` weaker, \`{shadow: false}\` none, \`{on: 'wall'}\` for what hangs or lies seen from above. In place of the color \`'transparent'\`, a rule, or a picture: \`open('table.jpg')\`.
 - \`.away(place, {keep})\` it goes, and the ground goes on there, free: an outline of 8 to 40 points close around it and its shadow, a box or circle for something small, a number, or one list of all that goes. \`keep\`: what stands near. Not for what hides a part of something else: there \`await imagine(…)\`, which costs money.
 - \`.write(lines, {as, at, keep, was})\` their words exactly as they gave them, a title and lines below it. \`keep\`: what nothing may lie on, goods, faces and print, \`[]\` when there is none; not needed after \`found[1]\` or \`find\`, whose thing stays free. \`as\`: 'badge', 'price' with \`was\`, 'tag', 'caption', 'strip'; \`at: 'top right'\`, \`color\` and for a badge \`shape: 'round'\` only when they name them.

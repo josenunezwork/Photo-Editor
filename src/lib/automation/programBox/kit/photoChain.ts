@@ -10,6 +10,7 @@ import { nameOfShape, type Fitted, type Shape } from './fit';
 import { besideOne, Found } from './found';
 import type { FinishOf } from './finish';
 import type { FlatHow } from './flat';
+import type { Moved, MoveHow } from './moved';
 import { edgeShare } from './inBox';
 import type { LikeOptions, Likeness } from './like';
 import { STEPS as TOLD, TAKES as TAKEN, type FitHow, type Given, type GroundHow, type Line, type Names, type Parts, type PrintHow, type Size, type Trial, type TrialNames, type WriteHow } from './lineFront';
@@ -43,7 +44,7 @@ export interface ChainCommands {
   readonly seen: Call<Place>; readonly cutOut: Call<Promise<Thing>>; readonly traced: Call<Thing>; readonly partOf: Call<Thing>;
   readonly recolor: Call<Picture>; readonly fixLight: Call<Picture>; readonly newGround: Call<Picture>; readonly clear: Call<Picture | Promise<Picture>>;
   readonly printOn: Call<Picture>; readonly write: Call<Picture>; readonly reword: Call<Picture>; readonly turn: Call<Picture>; readonly change: Call<Picture>;
-  readonly like: Call<Picture & Likeness>; readonly laidFlat: Call<Promise<Picture>>;
+  readonly like: Call<Picture & Likeness>; readonly laidFlat: Call<Promise<Picture>>; readonly blur: Call<Picture>; readonly moved: Call<Promise<Picture & Moved>>;
   readonly fit: Call<Fitted>; readonly together: Call<Group>;
   readonly newFile: Call<{ add: (picture: Picture, how: { name: string }) => unknown; draw: () => Picture }>;
   /** What was found before the first question (askDesk/found.ts). */ readonly found?: readonly Found[]; /** The photo they stand in, where a logo lies beside it. */ readonly foundIn?: () => Promise<string | null>;
@@ -74,7 +75,7 @@ const froms = new WeakMap<Picture | Mask, From>();
 const states = new WeakMap<object, { readonly state: State; readonly key: string | null; readonly isRead: () => boolean }>();
 const isPicture = (value: unknown): value is Picture => typeof value === 'object' && value !== null && !(value instanceof Mask) && 'data' in value && 'width' in value && 'height' in value && (value as Picture).data.length === (value as Picture).width * (value as Picture).height * 4;
 /** Slower than handing its picture on to the next program: that takes a fifth of a second for four megapixels, a color or a new ground hardly more. */
-const SLOW = new Set(['away']);
+const SLOW = new Set(['away', 'scale', 'move']);
 const begun = (photo: Picture, wrong: readonly string[] = []): State => ({ photo, given: photo, way: HERE, ...froms.get(photo), called: null, on: null, soft: 0, said: [], parts: {}, wrong });
 const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, RIM = 1, ROOM = 60, WIDER = 3, /** Less of what `fills` asked for is told. */ NEARLY = 0.97;
 /** The name of the picture in `laidFlat`, and what followed in `like` as a person says it. */
@@ -101,7 +102,7 @@ function movedOn(on: On | null, by: Way, was: Picture, now: Picture): On | null 
   return isCut(on) ? new Mask(now, coverBy(by, maskOf(was, on), now)) : placeBy(by, on);
 }
 const thinner = (picture: Picture, share: number): Picture => { const data = new Uint8ClampedArray(picture.data); for (let at = 3; at < data.length; at += 4) data[at] = data[at]! * share; return { ...picture, data }; };
-export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' | 'stand'> {
+export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' | 'move' | 'scale' | 'stand'> {
   hasMore = false;
   /** The program's own code has it: it is not saved by itself any more. */
   private isTaken = false;
@@ -244,10 +245,12 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
       return { ...colorChecked(given, mask, { color, kept: stay, isNamed: this.list<Stays>(keep ?? []).every((one) => typeof one === 'string' || isReady(one)), hasColors: things.length < (stays.keep ?? []).length }, made, (from, thing) => call(recolor, from, thing, color, stays)), parts };
     }, { takesThing: true });
   }
-  light(by: number | { readonly white: Place | Ready }): Work {
-    if (typeof by !== 'number') used(by.white);
-    return this.makes(typeof by === 'number' ? (by > 0 ? 'it is lighter now' : 'it is darker now') : 'the tint is gone', async (state) => {
-      const { kit } = this.shop, { on, photo } = state, how = typeof by === 'number' ? { by } : { white: isReady(by.white) ? innerBox(await this.ready(state, by.white)) : this.inPhoto(state, by.white, 'light({white: place})') };
+  light(by: number | { readonly white: Place | Ready } | { readonly warmer: number }): Work {
+    const isWarmth = typeof by === 'object' && 'warmer' in by, white = typeof by === 'object' && 'white' in by ? by.white : undefined;
+    if (isWarmth && white !== undefined) throw new Error('light takes {white} or {warmer} and not both: first .light({white: place}), then .light({warmer: 0.3}).');
+    used(white);
+    return this.makes(typeof by === 'number' ? (by > 0 ? 'it is lighter now' : 'it is darker now') : isWarmth ? (by.warmer > 0 ? 'its light is warmer now' : 'its light is cooler now') : 'the tint is gone', async (state) => {
+      const { kit } = this.shop, { on, photo } = state, how = typeof by === 'number' ? { by } : isWarmth ? by : { white: isReady(white) ? innerBox(await this.ready(state, white)) : this.inPhoto(state, white!, 'light({white: place})') };
       if (!on) return call(kit.fixLight, photo, how);
       if (typeof by !== 'number') return laidOver(photo, call(kit.fixLight, photo, how), this.cover(state));
       // Of the place alone, or the light of all the rest would decide how much.
@@ -281,6 +284,32 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
     const tall = Math.round(ends('top') && ends('bottom') ? height : ends('left') && ends('right') ? width / shape : Math.min(fills * height, call(kit.tallest, thing), (most ?? FILLS) * width / shape)), wide = tall * shape;
     return call(kit.stand, thing, { centerX: Math.round(at ? at[0] * width : ends('left') ? wide / 2 : ends('right') ? width - wide / 2 : width / 2), foot: at ? Math.round(at[1] * height) : ends('bottom') ? height : ends('top') ? tall : Math.round(hasWords ? Math.max(tall, FOOT_BELOW_WORDS * height) : (height + tall) / 2), height: tall });
   }
+  /** What was found beside it. */
+  private async beside({ photo, way }: State, mask: Mask): Promise<readonly Mask[]> {
+    const { found = [] } = this.shop.kit;
+    return found.length && isHere(way) && !this.source.isMade ? besideOne(mask, (await Promise.all(Array.from({ length: found.length }, (_, n) => found[n + 1]!.mask))).filter(({ height, width }) => width === photo.width && height === photo.height)) : [];
+  }
+  /** Out of focus: all but `keep`, or only the place that the line is for. */
+  blur(much: number, { keep, ...how }: { readonly keep?: Many<Stays>; readonly depth?: boolean | number } = {}): Work {
+    used(keep);
+    return this.makes(keep === undefined ? 'it is out of focus now' : 'what is around it is out of focus now', async (state) => {
+      const { isOnly = false, off, on, photo } = state;
+      if (isCut(on) && !isOnly && !off) throw new Error('Is the thing to be sharp, or soft? What stays sharp is named: photo.blur(0.4, {keep: found[1]}). To make the thing itself soft: photo.only(found[1]).blur(0.6).');
+      const all = [...(await this.stays(state, keep, 'print')).keep ?? [], ...(off ? [off.cut('what stays')] : [])], cover = on === null ? null : this.cover(state);
+      // All but the thing, as `without` has it, is no place of its own: the rim is the one of the thing.
+      const isRest = cover !== null && !state.soft && off?.data.length === cover.length && cover.every((one, p) => one + off.data[p]! > 250);
+      return call(this.shop.kit.blur, photo, much, { ...how, ...(all.length ? { keep: all } : {}), ...(cover && !isRest ? { on: new Mask(photo, cover) } : {}) });
+    });
+  }
+  /** The thing in its own photo, set anew with its shadow. */
+  private set(step: string, says: string, how: (state: State) => MoveHow): Work {
+    return this.next(async (state) => {
+      const { called, photo, said } = state, thing = this.cutThing(state, step), beside = await this.beside(state, maskOf(photo, thing)), made = await call(this.shop.kit.moved, photo, thing, { ...how(state), ...(beside.length ? { keep: beside } : {}) }), { data, height, misfits, parts, width } = made;
+      return { ...this.told(state, true, misfits.map(sentence)), photo: { ...photo, data, height, width }, parts, on: parts.thing, off: null, isOld: false, isShare: false, isOnly: false, said: [...said, sentence(`${called ?? 'it'} ${says}`)] };
+    }, { isChange: true });
+  }
+  scale(times: number): Work { return this.set('scale', times > 1 ? 'is larger now' : 'is smaller now', () => ({ scale: times })); }
+  move(right: number, down = 0): Work { return this.set('move', 'stands elsewhere now', (state) => ({ by: [this.inPixels(state, right), this.inPixels(state, down)] })); }
   /** `where`: what goes, a place, a number, a mask, or a list of them; without one, what the line is for. */
   away(given?: Many<Place | Ready> | { readonly keep?: Many<Stays> }, how: { readonly keep?: Many<Stays> } = {}): Work {
     if (given && !Array.isArray(given) && !isPlace(given) && !isReady(given)) return this.away(undefined, given as typeof how);
@@ -293,8 +322,8 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
       if (!goes) throw new Error('away needs to know what goes: photo.away([[x, y], [x, y], …]), an outline close around it and its shadow, or a list of places.');
       // What was found by its number is known to the pixel. What was found beside it stays, asked for or not.
       if (goes instanceof Mask || (places && (goes as readonly On[]).some((one) => one instanceof Mask))) {
-        const all = (some: readonly unknown[]): Mask => some.map((one) => maskOf(photo, one)).reduce((sum, one) => sum.join(one)), mask = all(places ? goes as readonly On[] : [goes]), { found = [] } = this.shop.kit;
-        const beside = found.length && isHere(state.way) && !this.source.isMade ? besideOne(mask, (await Promise.all(Array.from({ length: found.length }, (_, n) => found[n + 1]!.mask))).filter(({ height, width }) => width === photo.width && height === photo.height)) : [], stays = [...(await this.stays(state, keep)).keep ?? [], ...beside];
+        const all = (some: readonly unknown[]): Mask => some.map((one) => maskOf(photo, one)).reduce((sum, one) => sum.join(one)), mask = all(places ? goes as readonly On[] : [goes]);
+        const stays = [...(await this.stays(state, keep)).keep ?? [], ...await this.beside(state, mask)];
         const kept = stays.length ? all(stays) : null;
         return { ...await awayChecked(photo, mask, { kept, wider: this.inPixels(state, WIDER) }, (now) => call(clear, photo, now, kept ? { keep: kept } : {})), parts: { mask } };
       }
@@ -545,7 +574,7 @@ const formatted = (name: string, { name: format, photo }: { readonly name: strin
 /** Said when a line is written into another one: it is no change of its own then. */
 function used(...given: readonly unknown[]): void { for (const one of given.flat()) if (one instanceof Work) one.taken(); }
 /** What a picture from `await` can do like `photo`. */
-const STEPS = [...TOLD, 'stand', 'like', 'laidFlat', 'answer'] as const;
+const STEPS = [...TOLD, 'stand', 'like', 'laidFlat', 'scale', 'move', 'answer'] as const;
 function withSteps(picture: Picture, line: Work, wrong: readonly string[]): Given<Work> {
   Object.defineProperty(picture, 'wrong', { value: wrong, configurable: true });
   for (const step of STEPS) Object.defineProperty(picture, step, { value: (line[step] as (...given: unknown[]) => unknown).bind(line), configurable: true });

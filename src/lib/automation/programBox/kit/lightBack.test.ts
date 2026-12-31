@@ -36,6 +36,15 @@ it('takes the rim of a thing against a lighter wall for no shadow, and changes n
   expect(photo.data.every((one, at) => Math.abs(one - was[at]!) < 5)).toBe(true);
 });
 
+it('takes a wall that begins behind the thing for no shadow of it', () => {
+  // The floor is darker than the wall, and the way from one to the other is out of focus: it runs on to both sides of the thing.
+  const photo = ground(0, 60);
+  for (let y = 0; y < HIGH; y += 1) for (let x = 0; x < WIDE; x += 1) if (!isIn(x, y)) { const lighter = 1 + 0.4 * Math.min(1, Math.max(0, (TOP - 14 - y) / 16)); for (let c = 0; c < 3; c += 1) photo.data[(y * WIDE + x) * 4 + c]! *= 0.65 * lighter; }
+  const was = photo.data.slice();
+  lightRound(photo, roles());
+  expect(photo.data.every((one, at) => Math.abs(one - was[at]!) < 8)).toBe(true);
+});
+
 it('says how much darker or smoother a filled place is, names what it cut off, and nothing where all is well', () => {
   const photo = ground(0, 60), clean = ground(0, null), tail = (of: Pixels, until: number): Pixels => { for (let y = 100; y < 112; y += 1) for (let x = 150; x < until; x += 1) of.data.set([60, 54, 48, 255], (y * WIDE + x) * 4); return of; };
   const dark = ground(0, null);

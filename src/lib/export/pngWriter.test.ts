@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { unzlibSync, zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
-import { encodeRgba8Png, encodeRgba8PngFast } from './pngWriter';
+import { encodeRgba8Png, encodeRgba8PngFastBytes } from './pngWriter';
 
 /**
  * An independent inverse, written against RFC 2083 rather than against the
@@ -305,7 +305,7 @@ function referenceEncodeRgba8Png(
 describe('encodeRgba8Png', () => {
   it('fast export preserves all straight-alpha bytes with fast deflate', async () => {
     for (const source of [alphaSweep(), { width: 131, height: 97, data: seededPixels(131, 97) }]) {
-      const fast = new Uint8Array(await (await encodeRgba8PngFast(source)).arrayBuffer());
+      const fast = encodeRgba8PngFastBytes(source);
       expect(decodeRgba8Png(fast).data).toEqual(source.data);
       expect(decodeRgba8Png(fast).data).toEqual(decodeRgba8Png(encodeRgba8Png(source)).data);
     }

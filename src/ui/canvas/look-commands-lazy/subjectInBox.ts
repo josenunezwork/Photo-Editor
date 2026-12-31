@@ -62,7 +62,7 @@ async function byFinder(cutting: Cutting, id: string, signal: AbortSignal): Prom
 /** By color and edges against the ground around the box, then fitted to the picture at its own size. */
 async function byGround(cutting: Cutting, box: PixelBox, signal: AbortSignal): Promise<Float32Array | null> {
   const { data, height, width } = cutting, small = sampleOf(cutting, BOX_EDGE), scale = small.width / width;
-  const thing = await cutOutInBox(small, { x: Math.round(box.x * scale), y: Math.round(box.y * scale), width: Math.round(box.width * scale), height: Math.round(box.height * scale) });
+  const thing = await cutOutInBox(small, { x: Math.round(box.x * scale), y: Math.round(box.y * scale), width: Math.round(box.width * scale), height: Math.round(box.height * scale) }, () => new Promise((resolve) => { setTimeout(resolve, 0); }));
   if (!thing || signal.aborted) return null;
   const larger = sampleOf(cutting, OUTLINE_EDGE), sharp = sharpenCut(larger, thing, small.width, small.height);
   const alpha = await refineFullSubjectCutout(width, height, data.slice(), sharp.map((value) => value * 255), { width: larger.width, height: larger.height }, signal);

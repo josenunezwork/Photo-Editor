@@ -53,12 +53,8 @@ import {
   planGeminiOutlineCanvas,
   renderGeminiOutlineCarrier,
 } from './geminiOutlineRequest';
-import {
-  decodeGeminiJpeg,
-  hasExpectedGeminiJpegGeometry,
-  readGeminiJpegGeometry,
-  GeminiJpegDecodeFailure,
-} from './geminiJpegDecode';
+import { decodeGeminiJpeg, hasExpectedGeminiJpegGeometry, GeminiJpegDecodeFailure } from './geminiJpegDecode';
+import { readGeminiJpegGeometry } from './geminiJpegGeometry';
 
 const NB3 = 'gemini-nano-banana-3';
 const signal = () => new AbortController().signal;
