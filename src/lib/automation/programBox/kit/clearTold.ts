@@ -17,19 +17,30 @@ const RAN_ON = 0.12, BREAKS = 0.4, ALONG = 0.012, LEAST_ALONG = 8;
 type Place = readonly [number, number, number, number];
 const middleOf = (all: number[]): number => all.sort((one, other) => one - other)[all.length >> 1] ?? 0;
 
+/** A place that shows: `share` lighter, below 0 darker, than the ground around it; `grain`: what it has of the ground's own; `piece`: where something is cut off at its rim. */
+export interface Patch { readonly place: Place; readonly share: number | null; readonly grain: number | null; readonly piece: Place | null }
+
 /** What shows where `after` differs from `before`, a line for each place; nothing where all is well. */
-export function patchesTold(before: Pixels, after: Pixels): string[] {
+export const patchesTold = (before: Pixels, after: Pixels): string[] => patchesIn(before, after).map(toldOf);
+function toldOf({ grain, piece, place, share }: Patch): string {
+  const says: string[] = [];
+  if (share !== null) says.push(`is ${Math.abs(share * 100).toFixed(0)} % ${share < 0 ? 'darker' : 'lighter'} than the ground around it`);
+  if (grain !== null) says.push(`has only ${(grain * 100).toFixed(0)} % of its grain, so it looks smooth`);
+  if (piece) says.push(`cuts something off at [${piece.join(', ')}]: if that is a piece of what goes, it belongs inside`);
+  return `the place [${place.join(', ')}] ${says.join(', and ')}`;
+}
+export function patchesIn(before: Pixels, after: Pixels): Patch[] {
   const { height, width } = before, by = Math.max(4, Math.ceil(Math.max(width, height) / PLACES)), wide = Math.ceil(width / by), cells = new Uint8Array(wide * Math.ceil(height / by));
   for (let p = 0; p < width * height; p += 1) if (isChanged(before, after, p)) cells[Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by)] = 1;
   return [...labelComponents(cells, wide, cells.length / wide).components].sort((one, other) => other.pixels - one.pixels).slice(0, MOST).flatMap(({ box }) => {
-    const place: Place = [box.x * by, box.y * by, Math.min(width, (box.x + box.width) * by), Math.min(height, (box.y + box.height) * by)], said = place[2] - place[0] < LEAST || place[3] - place[1] < LEAST ? '' : placeTold(before, after, place);
-    return said ? [said] : [];
+    const place: Place = [box.x * by, box.y * by, Math.min(width, (box.x + box.width) * by), Math.min(height, (box.y + box.height) * by)], patch = place[2] - place[0] < LEAST || place[3] - place[1] < LEAST ? null : patchAt(before, after, place);
+    return patch ? [patch] : [];
   });
 }
 const isChanged = ({ data: one }: Pixels, { data: other }: Pixels, p: number): boolean => one[p * 4] !== other[p * 4] || one[p * 4 + 1] !== other[p * 4 + 1] || one[p * 4 + 2] !== other[p * 4 + 2];
 const lightAt = ({ data }: Pixels, p: number): number => (data[p * 4]! + data[p * 4 + 1]! + data[p * 4 + 2]!) / 3;
 
-function placeTold(before: Pixels, after: Pixels, [left, top, right, bottom]: Place): string {
+function patchAt(before: Pixels, after: Pixels, [left, top, right, bottom]: Place): Patch | null {
   const { height, width } = before, room = Math.round(Math.max(right - left, bottom - top) * AROUND) + LEAST, l = Math.max(0, left - room), t = Math.max(0, top - room), r = Math.min(width, right + room), b = Math.min(height, bottom + room), by = Math.max(1, Math.ceil(Math.max(r - l, b - t) / CELLS)), wide = Math.floor((r - l) / by), size = wide * Math.floor((b - t) / by);
   const now = new Float32Array(size * 3), was = new Float32Array(size * 3), inside = new Uint8Array(size), open = new Uint8Array(size), fine = [0, 0], count = [0, 0];
   for (let q = 0; q < size; q += 1) {
@@ -42,16 +53,12 @@ function placeTold(before: Pixels, after: Pixels, [left, top, right, bottom]: Pl
     }
     if (changed > by * by * 0.9) inside[q] = 1; else if (!changed) open[q] = 1;
   }
-  const { off, spread } = surfaceOf(now, open, wide, size / wide), all = [...open.keys()], filled = all.filter((q) => inside[q]), ground = all.filter((q) => open[q]), light = (q: number): number => (now[q * 3]! + now[q * 3 + 1]! + now[q * 3 + 2]!) / 3, says: string[] = [];
-  if (filled.length < 12 || ground.length < 40 || !count[0] || !count[1]) return '';
+  const { off, spread } = surfaceOf(now, open, wide, size / wide), all = [...open.keys()], filled = all.filter((q) => inside[q]), ground = all.filter((q) => open[q]), light = (q: number): number => (now[q * 3]! + now[q * 3 + 1]! + now[q * 3 + 2]!) / 3;
+  if (filled.length < 12 || ground.length < 40 || !count[0] || !count[1]) return null;
   // Two readings, and the one that says less: beside a dark thing or on folds the one light through all is far off.
   const one = middleOf(filled.map(off)), other = middleOf(filled.map(light)) - middleOf(ground.map(light)), least = Math.sign(one) === Math.sign(other) ? Math.sign(one) * Math.min(Math.abs(one), Math.abs(other)) : 0, share = Math.exp(least) - 1;
-  if (Math.abs(share) > Math.max(SHOWS, TIMES * spread)) says.push(`is ${Math.abs(share * 100).toFixed(0)} % ${share < 0 ? 'darker' : 'lighter'} than the ground around it`);
-  const grain = [fine[0]! / count[0], fine[1]! / count[1]] as const;
-  if (grain[0] > GRAIN && grain[1] < WIPED * grain[0]) says.push(`has only ${(grain[1] / grain[0] * 100).toFixed(0)} % of its grain, so it looks smooth`);
-  const piece = brokenAt(before, after, [left, top, right, bottom], [l, t, r, b]);
-  if (piece) says.push(`cuts something off at [${piece.join(', ')}]: if that is a piece of what goes, it belongs inside`);
-  return says.length ? `the place [${[left, top, right, bottom].join(', ')}] ${says.join(', and ')}` : '';
+  const grain = [fine[0]! / count[0], fine[1]! / count[1]] as const, piece = brokenAt(before, after, [left, top, right, bottom], [l, t, r, b]), isLit = Math.abs(share) > Math.max(SHOWS, TIMES * spread), isWiped = grain[0] > GRAIN && grain[1] < WIPED * grain[0];
+  return isLit || isWiped || piece ? { place: [left, top, right, bottom], share: isLit ? share : null, grain: isWiped ? grain[1] / grain[0] : null, piece } : null;
 }
 
 /** Where a thing that ran on over the rim breaks off now. */

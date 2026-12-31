@@ -7,7 +7,7 @@ import { numbered } from '@/lib/automation/programBox/kit/things';
 const GAP = 4, BACK = '#808080';
 
 /** On gray, so that a white photo and a black one both show where they end. */
-function sheet(cells: readonly { readonly picture: Pixels; readonly number: number | null }[], columns: number, cell: number): Pixels {
+export function sheet(cells: readonly { readonly picture: Pixels; readonly number: number | null }[], columns: number, cell: number): Pixels {
   const rows = Math.ceil(cells.length / columns), out: Picture = fill(Math.min(columns, cells.length) * (cell + GAP) - GAP, rows * (cell + GAP) - GAP, BACK);
   for (const [n, { number, picture }] of cells.entries()) {
     const small = scaled(picture, cell), plain: Picture = { ...small, left: 0, top: 0, data: small.data.slice() }, x0 = (n % columns) * (cell + GAP) + ((cell - small.width) >> 1), y0 = Math.floor(n / columns) * (cell + GAP) + ((cell - small.height) >> 1);
