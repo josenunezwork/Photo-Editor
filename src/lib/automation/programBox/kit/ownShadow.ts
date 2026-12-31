@@ -42,6 +42,12 @@ export const FOLLOWED = 0.4;
 interface Ends { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
 /** Whether something faint and dark apart from a thing lies as the shadow of a thing in the air does: flat, and below it. */
 export const liesFlat = (part: Ends, thing: Ends): boolean => part.top >= (thing.top + thing.bottom) / 2 && part.right - part.left >= (thing.right - thing.left) * ACROSS && part.right - part.left >= (part.bottom - part.top) * FLAT;
+/**
+ * The shade of a wall or a room behind a person is none of theirs. A shadow on the floor lies low, at the foot, however far to the side it goes; one that runs up
+ * along its thing, as from above or on a wall close behind, is deeper toward the thing or deep altogether. So it is the wall's where more than this share of
+ * all lies higher than `HIGH` of the thing's height and apart from it, is there `ALIKE` as deep as close by, and nowhere near a real shadow (`WEAK`).
+ */
+const WALL = 0.1, HIGH = 0.3, ALIKE = 0.7, WEAK = 0.15;
 /** So much of what is dark close to the thing may be something else. */
 const OTHER = 0.12;
 /** So near to the thing, as a share of the reach, another thing counts. */
@@ -49,6 +55,7 @@ const CLOSE = 0.3;
 
 const BUSY = 'the ground of this photo is not plain, so its shadow cannot be told apart from it';
 const NONE = 'no shadow of it is to be seen in this photo';
+const ON_WALL = 'the shade beside it in this photo is that of the wall or the room, and on an even ground it would be a gray smudge';
 const BESIDE = 'something else lies right beside it, so its shadow cannot be told apart';
 
 /** All things as one, in the photo's own frame. */
@@ -132,6 +139,9 @@ function shadowIn({ by, dark: raw, h, isOpen, left, many, thing, tint, top, w }:
   for (let c = 0; c < count; c += 1) if (isOpen[c] && steps[c]! > 1 && steps[c]! <= reach * CLOSE) { open += 1; if (!own[c] && (Math.abs(smooth[c]!) > starts * 2 || tint[c]! > TINT * 2 + rough * 2)) other += 1; }
   if (other > open * OTHER || farDeep > taken * FEW) return { why: BESIDE };
   if (!taken) return { why: NONE };
+  const close = { sum: 0, many: 0 }, off = { sum: 0, many: 0 }, line = box.bottom - (box.bottom - box.top) * HIGH;
+  for (let c = 0; c < Math.min(count, Math.floor(line) * w); c += 1) if (own[c] && steps[c]! > 2) { const to = steps[c]! > apart ? off : close; to.sum += smooth[c]!; to.many += 1; }
+  if (off.many > taken * WALL && off.sum / off.many < WEAK && off.sum / off.many > close.sum / Math.max(1, close.many) * ALIKE) return { why: ON_WALL };
   // Its soft end goes on past what is surely dark; there the ground is what lies around it, for the field may miss a little of its light.
   const around = stepsTo((c) => own[c] === 1, w, h, Math.round(ENDS * Math.max(w, h)) + 1), end = Math.round(ENDS * Math.max(w, h)), base = smooth.slice(), isKnown = new Uint8Array(count);
   for (let c = 0; c < count; c += 1) { if (isOpen[c] && around[c]! > end && Math.abs(smooth[c]!) < starts * 2) isKnown[c] = 1; else base[c] = 0; }
