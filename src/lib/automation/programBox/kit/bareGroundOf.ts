@@ -16,12 +16,16 @@ export interface BareGround extends Picture { /** Told by its field and not fill
 const EVEN = 0.8, OTHER = 0.03;
 /** Darker than the ground by this, as a logarithm, begins its shadow; a line of the floor or a wall behind is less. */
 const SHADE = 0.035, TINT = 0.1;
+/** A soft patch of light on the floor is no more than that; what is lighter is another thing. */
+const LIT = 0.21;
 /** Cells around the thing that show some of it. */
 const BESIDE = 2;
 /** So dark right at its foot there is hardly any ground left to give light to: the field takes its place. */
 const FOOT = 0.3;
 /** A shadow runs out within so many times the thing's long side; what is dark farther off, or does not touch it, is the ground's own. */
 const REACH = 0.8;
+/** And so near to it, in shares of that way, another thing or a corner of the photo in another light counts. */
+const CLOSE = 0.35;
 /** So much of a row at each side tells what the ground is like there. */
 const ENDS = 0.03;
 
@@ -48,9 +52,9 @@ export function bareGroundOf(photo: Picture, thing: Picture): BareGround | null 
   const take1 = (q: number): void => { if (isShade[q] && !own[q] && !isThing[q] && steps[q]! <= reach) { own[q] = 1; queue.push(q); } }, around = (p: number): void => { const x = p % w; if (x > 0) take1(p - 1); if (x < w - 1) take1(p + 1); if (p >= w) take1(p - w); if (p + w < count) take1(p + w); };
   for (let p = 0; p < count; p += 1) if (isThing[p]) around(p);
   while (queue.length) around(queue.pop()!);
-  // What is neither ground nor shadow is another thing, and then the field is not all that lies behind this one.
+  // What is neither ground nor shadow close to it is another thing, and then the field is not all that lies behind this one.
   let other = 0, open = 0;
-  for (let p = 0; p < count; p += 1) if (!isThing[p]) { const tint = Math.hypot(off[p * 3]! - off[p * 3 + 1]!, off[p * 3 + 2]! - off[p * 3 + 1]!); open += 1; if (tint > TINT * (own[p] ? 4 : 1.5) || lightOf(off, p) > SHADE * 4) other += 1; }
+  for (let p = 0; p < count; p += 1) if (!isThing[p] && steps[p]! <= reach * CLOSE) { const tint = Math.hypot(off[p * 3]! - off[p * 3 + 1]!, off[p * 3 + 2]! - off[p * 3 + 1]!); open += 1; if (tint > TINT * (own[p] ? 4 : 1.5) || lightOf(off, p) > LIT) other += 1; }
   if (other > open * OTHER) return null;
   const isHole = isThing.slice();
   for (let p = 0; p < count; p += 1) { if (own[p] && lightOf(off, p) < -FOOT) isHole[p] = 1; if (!isThing[p] && !own[p]) known[p] = 1; }

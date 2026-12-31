@@ -52,6 +52,24 @@ function spread(value: Float32Array, known: Float32Array, width: number, height:
   }
 }
 
+/** Of a filled ground: 0 above, 1 from about the lowest fifth of the thing on. */
+const atFoot = (y: number, foot: number, high: number): number => Math.min(1, Math.max(0, (y - foot + high * 0.45) / (high * 0.25)));
+/** What was never hidden stays the photo's own: a filling takes some of it along with the thing. Only at the foot, where its shadow lies, the filling counts. */
+function filledOnly(photo: Picture, ground: BareGround, thing: CutThing): BareGround {
+  if (ground.isEven) return ground;
+  const l = Math.round(thing.left - (photo.left || 0)), t = Math.round(thing.top - (photo.top || 0)), rim = Math.ceil(RIM * Math.max(photo.width, photo.height) / 1000), fades = rim * 2, left = l - fades, width = thing.width + 2 * fades, top = t - fades, height = thing.height + 2 * fades;
+  const steps = stepsTo((p) => { const u = p % width - fades, v = Math.floor(p / width) - fades; return u >= 0 && v >= 0 && u < thing.width && v < thing.height && thing.data[(v * thing.width + u) * 4 + 3]! > 8; }, width, height, fades), data = new Uint8ClampedArray(ground.data);
+  for (let y = 0; y < photo.height; y += 1) {
+    const low = atFoot(y, t + thing.height, thing.height);
+    if (low === 1) break;
+    for (let x = 0, p = y * photo.width * 4; x < photo.width; x += 1, p += 4) {
+      const u = x - left, v = y - top, far = u < 0 || v < 0 || u >= width || v >= height ? 1 : Math.max(0, steps[v * width + u]! - rim) / (fades - rim), own = far * (1 - low);
+      if (own > 0) for (let c = 0; c < 3; c += 1) data[p + c] = data[p + c]! + (photo.data[p + c]! - data[p + c]!) * own;
+    }
+  }
+  return { ...ground, data };
+}
+
 /** How much less light there is on the ground beside the thing than on the same ground without it. */
 function shadeOf(photo: Picture, ground: BareGround, thing: CutThing): Shade {
   const l = Math.round(thing.left - (photo.left || 0)), t = Math.round(thing.top - (photo.top || 0)), room = Math.round(Math.max(thing.width, thing.height) * ROOM), left = Math.max(0, l - room), top = Math.max(0, t - room), right = Math.min(photo.width, l + thing.width + room), bottom = Math.min(photo.height, t + thing.height + room), cell = Math.max(1, Math.ceil(Math.max(right - left, bottom - top) / CELLS)), width = Math.ceil((right - left) / cell), height = Math.ceil((bottom - top) / cell);
@@ -66,7 +84,7 @@ function shadeOf(photo: Picture, ground: BareGround, thing: CutThing): Shade {
   // It runs out toward the edge of that room, or its end would show as a line.
   const steps = stepsTo((p) => isThing[p] === 1, width, height, CELLS), reach = Math.max(1, room * (ground.isEven ? 1 : NEAR) / cell);
   // Of a filled ground only what lies about the foot is told as shadow: farther up it is that something else was filled in there.
-  const foot = (t - top + thing.height) / cell, high = thing.height / cell, low = (y: number): number => (ground.isEven ? 1 : Math.min(1, Math.max(0, (y - foot + high * 0.45) / (high * 0.25))));
+  const foot = (t - top + thing.height) / cell, high = thing.height / cell, low = (y: number): number => (ground.isEven ? 1 : atFoot(y, foot, high));
   const lumaAt = (of: readonly Float32Array[], p: number): number => 0.2126 * of[0]![p]! + 0.7152 * of[1]![p]! + 0.0722 * of[2]![p]!;
   const share = Float32Array.from(known, (is, p) => { const there = lumaAt(now, p), by = is && there > 1e-6 ? 1 - lumaAt(was, p) / there : 0; return Math.min(DEEPEST, Math.max(0, by - FAINT) / (1 - FAINT)) * Math.min(1, Math.max(0, 1 - steps[p]! / reach) * 3) * low(Math.floor(p / width)); });
   // Its tint only where the ground beside is known for sure; a color may miss half as much again as the light does, not more.
@@ -107,7 +125,7 @@ export async function moved<T extends Picture>(photo: T, thing: CutThing, how: M
   const { by: [right, down] = [0, 0], scale = 1 } = how, before = isLifted(photo, thing) ? lifts.get(photo.data)! : null;
   inRange(scale, 0.05, 20, 'scale', '1.2 is a fifth larger, 0.8 a fifth smaller.'); inRange(right, -30_000, 30_000, 'move(right, down)'); inRange(down, -30_000, 30_000, 'move(right, down)');
   if (scale === 1 && !right && !down) throw new Error('scale(1) and move(0, 0) change nothing: scale(1.2) is a fifth larger, move(-40, 0) goes 40 pixels to the left.');
-  const was = before?.was ?? thing, bare = before?.ground ?? await ground(), shade = before?.shade ?? shadeOf(photo, bare, was), wanted = (before?.scale ?? 1) * scale, whole = Math.min(MOST_ENLARGED, wanted), x = (before?.right ?? 0) + right, y = (before?.down ?? 0) + down, cutOff = was.cutOff ?? [], misfits: string[] = [];
+  const was = before?.was ?? thing, bare = before?.ground ?? filledOnly(photo, await ground(), was), shade = before?.shade ?? shadeOf(photo, bare, was), wanted = (before?.scale ?? 1) * scale, whole = Math.min(MOST_ENLARGED, wanted), x = (before?.right ?? 0) + right, y = (before?.down ?? 0) + down, cutOff = was.cutOff ?? [], misfits: string[] = [];
   // Where the photo ends it, there is no more of it to show.
   const shows = [...(sides(was, 'left', 'right') && whole < 1 ? ['left', 'right'] : []), ...(sides(was, 'top', 'bottom') && whole < 1 ? ['top', 'bottom'] : []), ...cutOff.filter((side) => (side === 'left' && x > 0) || (side === 'right' && x < 0) || (side === 'top' && y > 0) || (side === 'bottom' && y < 0))];
   if (shows.length) throw new Error(`“${was.name ?? 'It'}” is cut off by the photo at the ${[...new Set(shows)].join(' and the ')}, and that cut would come into the picture. ${whole < 1 && !x && !y ? 'It cannot get smaller here' : 'It can only go the other way, or along that edge'}; or put it on a ground of its own: .ground('#f2f2f0').`);
