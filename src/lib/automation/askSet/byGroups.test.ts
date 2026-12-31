@@ -4,6 +4,7 @@ import { scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { Talk } from '@/lib/automation/askDesk/talk';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { declaredIn, recipeFiles } from '@/lib/automation/lineRecipe/recipeFiles';
 import { EYE_PAGE } from '@/lib/automation/projectGist/eye';
 import { gistOf } from '@/lib/automation/projectGist/facts';
 import { GLANCE_PAGE } from '@/lib/automation/projectGist/glance';
@@ -177,7 +178,7 @@ describe('the groups of a set, with its table and with fewer looks', () => {
       const made = await one(program, files, tools, null), said = { kind: 'file', name: '~kept/~learned ground~1.json', bytes: new TextEncoder().encode('{"is":"value","value":"#e6dccb"}') } as const;
       kept.push(desk?.names ?? []); fronts.push(front);
       return { ...made, results: [...made.results, said] };
-    }, end = await go({ ...hands, run, front: 4, recipes: { brand: { colors: ['#112233'], fonts: [] } } });
+    }, end = await go({ ...hands, run, front: 4, recipes: { files: recipeFiles({ brand: { colors: ['#112233'], fonts: [] } }), declaredIn } });
     expect([new Set(fronts), new Set(kept.flat()), ran.length]).toEqual([new Set([4]), new Set(['~kept/~brand.json']), names.length]);
     expect([states(end.rows), [...end.declared!.learned]]).toEqual([names.map(() => 'good'), [['ground', '#e6dccb']]]);
   });

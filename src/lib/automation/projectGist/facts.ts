@@ -4,44 +4,13 @@ import { regions } from '@/lib/automation/agent/creativePartner/regions/paperOfP
 import { cut, scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels, Size } from '@/lib/automation/askChain/types';
 import { luma, measureSetPhoto } from '@/lib/automation/askSet/measure';
-import type { Rgb, SetFacts } from '@/lib/automation/askSet/types';
+import type { SetFacts } from '@/lib/automation/askSet/types';
 import { rimColor } from '@/lib/automation/askSet/unlike';
 import { colorsIn } from '@/lib/automation/programBox/kit/colorsIn';
-import { smallCopyOf, type SmallCopy } from '@/lib/automation/programBox/kit/doubles';
+import { smallCopyOf } from '@/lib/automation/programBox/kit/doubles';
+import type { GroundKind, PhotoGist, ThingGist } from '@/lib/automation/programBox/kit/setFacts';
 
-/** `even`: one color. `soft`: it runs from light to dark. `busy`: things, cloth, wood, a room. */
-export type GroundKind = 'even' | 'soft' | 'busy';
-export interface ThingGist {
-  /** Of the photo, 0 to 1. */
-  readonly share: number;
-  /** Width by height. */
-  readonly shape: number;
-  /** Large parts that hang together: 1 for one thing. */
-  readonly pieces: number;
-  /** Around the largest of these parts, in shares of the photo: a mug without the spoon beside it. */
-  readonly main: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
-  /** It goes on beyond the photo there. */
-  readonly beyond: readonly ('left' | 'top' | 'right' | 'bottom')[];
-  readonly colors: readonly { readonly name: string; readonly color: string; readonly share: number }[];
-  /** 0 to 255, the middle of it, and how far that is from the ground: near 0 is pale on pale or dark on dark. */
-  readonly light: number;
-  readonly apart: number;
-  /** Of what the mask holds, the share it is not sure of: hair, glass, a clear stand. */
-  readonly unsure: number;
-}
-export interface PhotoGist extends Size {
-  readonly name: string;
-  readonly facts: SetFacts | null;
-  readonly ground: { readonly kind: GroundKind; readonly color: Rgb; /** The share of it that is no plain ground. */ readonly rough: number; /** The photo is one color all around its edge, and yet much stands in it that the mask does not hold. */ readonly isMissed: boolean } | null;
-  readonly thing: ThingGist | null;
-  /** Mostly writing or a drawn page: a screenshot, a label sheet, an advert. */
-  readonly isWritten: boolean;
-  /** Its strongest edges: about 0.6 and more is sharp, under 0.35 soft. */
-  readonly sharp: number;
-  /** All of the photo, 0 to 255. */
-  readonly light: number;
-  readonly copy: SmallCopy;
-}
+export type { GroundKind, PhotoGist, ThingGist };
 
 const EDGE = 480, SOLID = 128, FEW = 0.002;
 /** A neighbor this many steps on that differs by more than STEP is no plain ground. */

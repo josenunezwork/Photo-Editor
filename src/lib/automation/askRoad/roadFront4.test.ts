@@ -4,11 +4,12 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { finds, H, photo, runHere, W } from '@/lib/automation/askDesk/linesHere.harness';
 import { LinesLeft } from '@/lib/automation/askDesk/linesLeft';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
-import { recipeFiles } from '@/lib/automation/lineRecipe/recipeFiles';
+import { declaredIn, recipeFiles } from '@/lib/automation/lineRecipe/recipeFiles';
 import { outName } from '@/lib/automation/programBox/keptNames';
 import { LEARNED_KEPT, RECIPE_KEPT } from '@/lib/automation/programBox/lineRecipeRules';
 import type { AskTool } from '@/lib/automation/programBox/kit/photoTools';
 import { KeptShelf } from '@/lib/automation/programBox/keptShelf';
+import { learnedTold } from '@/lib/automation/projectGist/note';
 import type { Front, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxQuestion } from '@/lib/automation/programBox/programBoxRun';
 
@@ -98,7 +99,7 @@ it('hands recipes and the note into the box alone, tells the writer what was lea
     for (const one of results) kept!.onResult!(one);
     return Promise.resolve({ results, printed: '', answer: { did: 'done', say: 'Done.', value: null } });
   };
-  const job = { ...road(run, { shelf, recipes: given, front: 4 }), write: vi.fn<RoadJob['write']>(() => Promise.resolve(js('x'))) }, end = await takeRoad(job);
+  const job = { ...road(run, { shelf, recipes: { files: recipeFiles(given), told: learnedTold(note), declaredIn }, front: 4 }), write: vi.fn<RoadJob['write']>(() => Promise.resolve(js('x'))) }, end = await takeRoad(job);
   expect(read).toEqual(recipeFiles(given).names);
   expect(String(job.write.mock.calls[0]![0])).toContain('- badge: "top right"');
   expect([[...end.declared!.recipes], [...end.declared!.learned], [...shelf.values.keys()], end.outcome.results.map(({ name }) => name)]).toEqual([[['gray', { program: 'p' }]], [['ground', '#eee']], ['n'], ['list.csv']]);

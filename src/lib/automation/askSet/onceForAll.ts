@@ -6,9 +6,9 @@
 import { NoAnswer, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import { FOR_ALL_PAGE, forAllTool, type ForAll } from '@/lib/automation/askDesk/forAll';
 import { takeDesk, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
+import type { Lent } from '@/lib/automation/askRoad/foundFirst';
 import { hashOf, newMemory } from '@/lib/automation/askRoad/passes';
 import { handedOn } from '@/lib/automation/lineRecipe/handedOn';
-import { declaredIn, recipeFiles, type RecipesIn } from '@/lib/automation/lineRecipe/recipeFiles';
 import { withoutKeptNames } from '@/lib/automation/programBox/keptShelf';
 import type { Front, ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
@@ -66,7 +66,7 @@ export interface OnceHands extends Pick<SetPorts, 'record'> {
   /** A person chose it and was told what it costs, never a default: only what code doubts is looked at, and of each group the two its line was tried on. */
   readonly onlyDoubted?: true;
   /** The kept recipes, the project's note and the brand for programs of front 4. */
-  readonly recipes?: RecipesIn;
+  readonly recipes?: Lent;
   /** Photos worked on at once, and desks. */
   readonly atOnce: { readonly photos: number; readonly desks: number };
   readonly onTurn?: (line: string) => void;
@@ -102,7 +102,7 @@ export const inShort = (doubts: readonly string[], most = 180): string => {
 };
 
 /** `onlyByCode`: the photos that code found right and nobody has looked at, where a person chose that. `declared`: what the programs left, to be proposed to a person; nothing of it is kept here. */
-export interface OnceEnd extends SetEnd { readonly onlyByCode?: readonly string[]; readonly declared?: ReturnType<typeof declaredIn> }
+export interface OnceEnd extends SetEnd { readonly onlyByCode?: readonly string[]; readonly declared?: ReturnType<Lent['declaredIn']> }
 
 export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHands, signal: AbortSignal, tell: (event: SetEvent) => void = () => undefined): Promise<OnceEnd> {
   const goesOn = (): void => { if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
@@ -122,7 +122,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     print: (name) => Promise.resolve(`${prints.get(name)!}${front === 4 ? ' front 4' : ''}`),
     run: async (program, names, tools, desk) => {
       if (front !== 4 || !hands.recipes || desk) return hands.run(program, names, tools, desk, front);
-      const outcome = await hands.run(program, names, tools, { ...recipeFiles(hands.recipes), onResult: () => undefined }, front), said = declaredIn(outcome.results);
+      const outcome = await hands.run(program, names, tools, { ...hands.recipes.files, onResult: () => undefined }, front), said = hands.recipes.declaredIn(outcome.results);
       for (const [name, one] of said.recipes) recipes.set(name, one);
       for (const [key, one] of said.learned) learned.set(key, one);
       return { ...outcome, results: withoutKeptNames(outcome.results) };

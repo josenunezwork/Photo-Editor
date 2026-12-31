@@ -5,6 +5,7 @@
  */
 import { findThings, sheetOf, toldThings, type FoundThing } from '@/lib/automation/askDesk/found';
 import type { Pixels } from '@/lib/automation/askChain/types';
+import type { declaredIn } from '@/lib/automation/lineRecipe/recipeFiles';
 import { KEPT } from '@/lib/automation/programBox/keptNames';
 import type { KeptPicture, KeptShelf } from '@/lib/automation/programBox/keptShelf';
 import type { ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
@@ -12,6 +13,8 @@ import { unitOf } from '@/lib/automation/programBox/seenUnit';
 
 /** Files that only the box reads, besides the given ones. */
 export interface KeptFiles { readonly names: readonly string[]; readonly read: (name: string) => ProgramBoxGiven | null }
+/** What a run is lent of recipes, the note and the brand (lineRecipe/recipeFiles.ts), handed in ready made: whoever has none of it loads none of its rules. `told`: what the project learned before, for the writer. */
+export interface Lent { readonly files: KeptFiles; readonly told?: string; readonly declaredIn: typeof declaredIn }
 export interface FoundFirst { readonly sheet: Pixels; readonly words: string; readonly kept: KeptFiles; /** The same masks on a shelf, as `found1` and on: where a road has one, the box reads them from there. */ readonly lay: (shelf: KeptShelf) => void }
 export interface Looking { readonly files: readonly string[]; readonly photo: (name: string) => Promise<Pixels | null>; readonly things?: ((photo: Pixels, signal: AbortSignal) => Promise<readonly FoundThing[]>) | undefined; readonly standsOut?: ((photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>) | undefined; readonly signal: AbortSignal }
 

@@ -14,18 +14,15 @@ import { pairOf } from '@/lib/automation/askLook/pairs';
 import { signsOf as measuredIn } from '@/lib/automation/askLook/signs';
 import { breakerFor } from '@/lib/automation/crafts/providerBreaker';
 import type { Look } from '@/lib/automation/program/programLook';
-import { declaredIn, recipeFiles, type RecipesIn } from '@/lib/automation/lineRecipe/recipeFiles';
 import { keptIn, picturesFor, programIn, promptFor, PROGRAMS_AFTER_A_LOOK, PROGRAMS_FOR_A_WISH, type EarlierTry, type ProgramTask, type SeenPicture } from '@/lib/automation/program/programTask';
 import { BY_THE_SMALL, writeProgram, WriterError, type Who, type WishJob, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import { ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
-import { KEPT, nameOfOut } from '@/lib/automation/programBox/keptNames';
+import { KEPT, lineKeyIn, nameOfOut } from '@/lib/automation/programBox/keptNames';
 import { forgetKeptNames, isStandInAnswer, withoutKeptNames, type KeptShelf } from '@/lib/automation/programBox/keptShelf';
-import { LEARNED_KEPT, RECIPE_KEPT } from '@/lib/automation/programBox/lineRecipeRules';
 import { namesOf } from '@/lib/automation/programBox/manyNames';
 import { seenEdge, toldPlace } from '@/lib/automation/programBox/seenUnit';
 import { signsOf } from '@/lib/automation/programBox/seenWords';
 
-import { learnedTold } from '@/lib/automation/projectGist/note';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 
@@ -36,7 +33,7 @@ import { cropForRemoval } from './cropTold';
 import { finishedIn, type Compare, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
 import { lookHere, type LookPort } from './overLook';
 import { isEmptied } from './emptied';
-import { foundFirst, type KeptFiles } from './foundFirst';
+import { foundFirst, type KeptFiles, type Lent } from './foundFirst';
 import { endInWords, isUntouched, withoutHeld } from './neverOut';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
 import { namesAPlace, thingsOf } from './unasked';
@@ -55,8 +52,8 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'run' | 'standsBy'> {
    * that the box reads, so only a door whose programs find `keep` and `kept` hands one in; without it nothing is kept and no writer is told of it.
    */
   readonly shelf?: KeptShelf;
-  /** Beside a shelf: the kept recipes, what each photo brings, the project's note and the brand, for the box alone. What programs learned for the project before is told to the writer, too. */
-  readonly recipes?: RecipesIn;
+  /** Beside a shelf: the kept recipes, what each photo brings, the project's note and the brand. */
+  readonly recipes?: Lent;
   /** The commands, in words. */
   readonly page: string;
   /** The front that `page` is written for: whoever hands the guide on says it with it. Without a word it is 3. */
@@ -90,7 +87,7 @@ export interface RoadJob extends Omit<PassJob, 'memory' | 'run' | 'standsBy'> {
   readonly onStands?: (stands: Omit<RoadEnd, 'memory'>) => void;
 }
 export interface RoadEnd extends WrittenProgram { /** Of each finished picture that was looked at close; what is still in doubt is told to the person. */ readonly looks: readonly Looked[]; readonly memory: Memory; /** For the person, after a second look: what nobody looked at again. Without it there was none. */ readonly notes?: readonly string[]; /** The steps of the photo tools that what is handed out was made with. */ readonly used?: readonly Step[]; /** The photos whose pictures were left out. */ readonly gone?: ReadonlySet<string>; /** The recipes that its program declared, and what it learned for the project: to be proposed to the person, for nothing of it is kept here. */ readonly declared?: Declared }
-type Declared = ReturnType<typeof declaredIn>;
+type Declared = ReturnType<Lent['declaredIn']>;
 
 /** What is not what they asked for weighs more than a bad place in it. */
 const WHOLE = 2;
@@ -222,7 +219,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   // These two are of the wish before, and a mend would go on from them.
   for (const own of ['result', 'refused']) shelf?.pictures.delete(own);
   /** With a shelf a mend is told what stands on it, and goes on from there. */
-  const task: ProgramTask = shelf ? { ...job.task, about: [job.task.about, recipes?.project ? learnedTold(recipes.project.note) : ''].filter(Boolean).join('\n'), kept: () => shelf.told() } : job.task, besides = recipes && shelf ? recipeFiles(recipes) : null;
+  const task: ProgramTask = shelf ? { ...job.task, about: [job.task.about, recipes?.told].filter(Boolean).join('\n'), kept: () => shelf.told() } : job.task;
   const judged: Judgement[] = [];
   /** What the pass that is running has kept so far, and whether it was handed a stand-in. Each pass begins anew: the one without a stand-in counts. */
   const caught: ProgramBoxResult[] = [];
@@ -236,10 +233,10 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   /** What each program asked of the photo tools. */
   const askedBy = new Map<string, Step[]>(), noting = (steps: Step[], onFill?: (step: Step) => void, onKept?: (usesTools: boolean) => void): PassJob['run'] => async (one, tools) => {
     caught.length = 0; hadStandIn = false; learnedBefore.clear();
-    const lies = shelf?.files((kept) => { caught.push(kept); }), shelfFiles = lies && { ...lies, names: [...lies.names, ...besides?.names ?? []], read: (name: string) => {
+    const lies = shelf?.files((kept) => { caught.push(kept); }), shelfFiles = lies && { ...lies, names: [...lies.names, ...recipes?.files.names ?? []], read: (name: string) => {
       const before = name.endsWith('.png') ? madeWith.get(name.slice(KEPT.length, -4)) : undefined;
       if (before) { for (const step of before.used) { if (!steps.includes(step)) steps.push(step); if (step.tool === 'clear') onFill?.(step); } onKept?.(before.usesTools); for (const [key, one] of before.learned) learnedBefore.set(key, one); }
-      return lies.read(name) ?? besides?.read(name) ?? null;
+      return lies.read(name) ?? recipes?.files.read(name) ?? null;
     } };
     const outcome = await job.run(one, { ...tools, answer: async (...asked) => { const given = await tools.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (isStandInAnswer(given)) hadStandIn = true; if (step && !steps.includes(step)) steps.push(step); if (step?.tool === 'clear') onFill?.(step); return given; } }, shelfFiles, front);
     // Nothing that is called like a kept thing is a result a person gets.
@@ -253,8 +250,8 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
     forgetKeptNames(memory.prints);
     const over = (error?: unknown): void => {
       // A recipe and what was learned are no things on the shelf, and of a program that stopped neither counts.
-      const isDeclared = ({ name }: ProgramBoxResult): boolean => [RECIPE_KEPT, LEARNED_KEPT].some((start) => nameOfOut(name)?.startsWith(start)), all = caught.splice(0), { recipes: said, learned } = declaredIn(error ? [] : all.filter(isDeclared));
-      declaredBy.set(text, { recipes: said, learned: new Map([...learnedBefore, ...learned]) });
+      const isDeclared = ({ name }: ProgramBoxResult): boolean => { const kept = nameOfOut(name); return kept !== null && kept.startsWith('~') && lineKeyIn(kept) === null; }, all = caught.splice(0), now = error ? undefined : recipes?.declaredIn(all.filter(isDeclared));
+      declaredBy.set(text, { recipes: now?.recipes ?? new Map(), learned: new Map([...learnedBefore, ...now?.learned ?? []]) });
       keptLast = shelf.takeIn(all.filter((one) => !isDeclared(one)), hadStandIn || error instanceof NotDrawnYet).names;
       for (const name of keptLast) madeWith.set(name, { used: askedBy.get(text) ?? [], usesTools, learned: declaredBy.get(text)!.learned });
     };
