@@ -19,18 +19,21 @@ import { pointAt, writeAs, type Ways } from './lettering/ways';
 import { widen } from './ground';
 import { newGround, type GroundOptions } from './newGround';
 import { keepFor } from './keep';
-import { known, photoTools, seenAsIs, type AskTool } from './photoTools';
+import { known, photoTools, refOf, seenAsIs, type AskTool } from './photoTools';
 import { clear } from './clear';
 import { printOn, type PrintOptions } from './printOn';
 import { Mask, maskOf } from './maskOf';
 import { recolor } from './recolor';
-import { Found, foundThings } from './found';
+import { Found, foundThings, withoutThing } from './found';
+import { outlinesOf } from './maskLines';
+import { boxIn, isOutline } from './places';
 import { reword, type RewordOptions } from './reword';
 import { arrange as arrangeSet, shadow, stand, tallest, type ArrangeOptions, type Named } from './setting';
 import { isTable, noSlip } from './slips';
 import { standingSignsOf } from './standing';
 import { straight } from './straight';
 import { through } from './through';
+import { checkBuilt } from './unsure';
 import { traced } from './traced';
 import { overview } from './overview';
 import { showVariants, type VariantRow } from './variantLook';
@@ -46,6 +49,8 @@ import { splitPsd } from './container';
 import { keepsEnding, startsAsPhotoshopFile } from '@/lib/automation/programBox/programBox';
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
+/** What makes something of a cut thing. */
+const BUILDS = ['recolor', 'newGround', 'stand', 'clear', 'shadow', 'arrange', 'savePicture'] as const;
 /** Reading takes a moment. Whoever forgets to wait for it is told so, instead of finding nothing in it. */
 type Awaiting = <T>(work: Promise<T>, call: string) => Promise<T>;
 /** What a program forgot to wait for must not be lost behind “Done”: the commands still at work, and the first one that failed while nobody listened. */
@@ -261,11 +266,24 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   const holds = (value: unknown): boolean => value instanceof Found || (Array.isArray(value) ? value.some(holds) : typeof value === 'object' && value !== null && 'keep' in value && !('data' in value) && holds(value.keep));
   const ready = async (value: unknown): Promise<unknown> => (value instanceof Found ? value.cut() : Array.isArray(value) ? Promise.all(value.map(ready)) : holds(value) ? { ...value as object, keep: await ready((value as { keep: unknown }).keep) } : value);
   const withFound = (all: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(all).map(([name, command]) => [name, typeof command !== 'function' ? command : (...given: unknown[]): unknown => (given.some(holds) ? awaited(Promise.all(given.map(ready)).then((now) => (command as (...now: unknown[]) => unknown)(...now)), name) : (command as (...now: unknown[]) => unknown)(...given))]));
+  /** What would build on a cut asks first how sure it is (unsure.ts). */
+  const withSure = (all: Record<string, unknown>): Record<string, unknown> => ({ ...all, ...Object.fromEntries(BUILDS.flatMap((name) => { const command = all[name]; return typeof command === 'function' ? [[name, (...now: unknown[]): unknown => { checkBuilt(name, now); return (command as (...now: unknown[]) => unknown)(...now); }]] : []; })) });
+  /** What the app makes for a program: cut-outs, places cleared, pictures drawn. */
+  const made = asked ? photoTools(asked, awaited, (line) => { folder.print(`${CAREFUL}${line}`); }) : {}, app = 'clear' in made ? made.clear as (photo: Picture, what: unknown, how?: { readonly keep?: unknown }) => Picture | Promise<Picture> : null;
+  // Without its words on what an eye may still see: beside a thing that stays they are about that one, and the end is looked at anyway.
+  const filled = asked ? photoTools(asked, awaited).clear as NonNullable<typeof app> : null;
+  const marksIn = (value: unknown): readonly unknown[] => (Array.isArray(value) && !boxIn(value) && !isOutline(value) ? value : [value]);
+  /** A whole thing goes the way of `found[2].away()`, however it is written: by its mask, or as it was cut out by hand. */
+  const clearHere = (photo: Picture, what: unknown, how: { readonly keep?: unknown } = {}): Picture | Promise<Picture> => {
+    const thing = what instanceof Mask ? (outlinesOf(what) ? what : null) : typeof what === 'object' && what !== null && 'data' in what && !refOf(what as Picture) ? maskOf(photo, what) : null;
+    if (thing) return awaited(withoutThing(filled, photo, thing, how.keep === undefined || how.keep === null ? [] : marksIn(how.keep).map((one) => maskOf(photo, one))), 'clear');
+    return app ? app(photo, what, how) : clear(photo, what as readonly number[]);
+  };
   /** One program of several on one desk (askDesk/desk.ts): what it saves is kept for the next one, places are the picture's own pixels, and the end is not a program's to say. */
   const onDesk = desk && {
     // Things that are found already, and `handedBack` for a program that only hands back what it made (askDesk/desk.ts).
-    ...(({ find, found, last }) => ({ find, found, handedBack: async (back: unknown) => { const made = back ?? await last(); if (!folder.results.some((one) => one.kind === 'picture' && /^result/iu.test(nameOfOut(one.name) ?? '')) && typeof made === 'object' && made !== null && 'data' in made && !(made instanceof Mask)) desk.keep('result', made); } }))(foundThings({ given, keptNames: folder.names.filter((name) => name.startsWith(KEPT) && name.endsWith('.json')).map((name) => name.slice(KEPT.length, -5)), kept: desk.kept, readPicture, print: folder.print, newGround: (photo, thing, color, how) => newGround(newFile, photo, thing, color, how) })),
-    recolor: withMasks(recolor), stand: withMasks(stand),
+    ...(({ find, found, last }) => ({ find, found, handedBack: async (back: unknown) => { const made = back ?? await last(); if (!folder.results.some((one) => one.kind === 'picture' && /^result/iu.test(nameOfOut(one.name) ?? '')) && typeof made === 'object' && made !== null && 'data' in made && !(made instanceof Mask)) desk.keep('result', made); } }))(foundThings({ given, keptNames: folder.names.filter((name) => name.startsWith(KEPT) && name.endsWith('.json')).map((name) => name.slice(KEPT.length, -5)), kept: desk.kept, readPicture, print: folder.print, newGround: (photo, thing, color, how) => newGround(newFile, photo, thing, color, how), clear: filled })),
+    recolor: withMasks(recolor), stand: withMasks(stand), clear: clearHere,
     keep: desk.keep, kept: (name: string) => awaited(desk.kept(name), 'kept'), seen: seenAsIs,
     savePicture: (picture: Picture, path: string) => { desk.keep(path, picture); },
     readPicture: (path: string) => awaited(typeof path === 'string' && !findName(given, path) ? desk.kept(path) as Promise<Picture> : readPicture(path), 'readPicture'),
@@ -276,15 +294,15 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   };
   return {
     said: () => { checkNames(folder); return said ?? (toSay.length && !onDesk ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); }, unfinished,
-    names: (desk ? withFound : (all: Record<string, unknown>) => all)({
+    names: (desk ? withFound : (all: Record<string, unknown>) => all)(withSure({
       showGiven: (how?: { each?: boolean }) => showGiven(tools, how), showVariants: (pattern: { readonly name: string; readonly now: string }, rows: readonly VariantRow[], how?: Parameters<typeof showVariants>[3]) => showVariants({ ...tools, letters }, pattern, rows, how), showCameOut: (rows: readonly CameOutRow[], folders?: readonly FolderRow[]) => showCameOut(tools, rows, folders),
       files: Object.freeze(Object.assign([...given], { photos: Object.freeze(given.filter((name) => PICTURE.test(name))) })), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       layers, openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
       variants: (pattern: string, list: string | readonly ListRow[], how?: VariantsHow) => awaited(manyFrom(pattern, list, how), 'variants'), layered: (photo: Picture, how?: LayeredHow) => awaited(layered(photo, how, { letters: folder.letters, ...(folder.advance ? { advance: folder.advance } : {}), print: folder.print, newFile }), 'layered'),
-      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, maskOf, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }, desk !== null), reword: (photo: Picture, place: Parameters<typeof reword>[1], old: string, text: string, how: RewordOptions = {}) => reword(photo, place, old, text, how, (line, look) => folder.letters(line, look), (words) => { folder.print(`${CAREFUL}${words}`); }), through: (...given: Parameters<typeof through>) => awaited(through(...given), 'through'), recolor, clear, inLight, ...lettered, learnLook, withLook, ...(asked ? photoTools(asked, awaited, (line) => { folder.print(`${CAREFUL}${line}`); }) : {}), ...own, fixLight: (photo: Picture, how?: Parameters<typeof own.fixLight>[1]) => own.fixLight(photo, how, (words) => { folder.print(`${CAREFUL}${words}`); }),
+      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, maskOf, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }, desk !== null), reword: (photo: Picture, place: Parameters<typeof reword>[1], old: string, text: string, how: RewordOptions = {}) => reword(photo, place, old, text, how, (line, look) => folder.letters(line, look), (words) => { folder.print(`${CAREFUL}${words}`); }), through: (...given: Parameters<typeof through>) => awaited(through(...given), 'through'), recolor, clear, inLight, ...lettered, learnLook, withLook, ...made, ...own, fixLight: (photo: Picture, how?: Parameters<typeof own.fixLight>[1]) => own.fixLight(photo, how, (words) => { folder.print(`${CAREFUL}${words}`); }),
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
       ...(onDesk ?? {}),
-    }),
+    })),
   };
 }

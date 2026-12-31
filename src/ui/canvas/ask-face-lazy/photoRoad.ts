@@ -47,6 +47,7 @@ import type { ProgramLive } from '@/ui/canvas/program-box-lazy/programLive';
 
 import { lacksModel } from './cutterHere';
 import { DESK_MINUTES, DESK_STEPS } from './hardLimits';
+import { photoAhead, thingsIn } from './foundAhead';
 import { photoPorts, readOpenPhoto, restCutter, warmCutter, type PhotoToolsCan } from './photoPorts';
 
 const LISTED = new Intl.ListFormat('en', { type: 'conjunction', style: 'long' });
@@ -102,6 +103,7 @@ export async function photoWay(files: readonly File[] | null, document: Document
 const isList = ({ name }: File): boolean => /\.(?:csv|txt)$/iu.test(name);
 /** Who looks close: the engine on this Mac asks nobody else (chainService.ts), whoever writes the program. */
 export const LOOKER = 'Claude';
+export { beginAhead } from './foundAhead';
 /** For the bar, which may not import it itself: the photo tools would be loaded with it, and the two would wait for each other. */
 export { MOST_EDGE } from '@/lib/automation/askChain/shown';
 /** What leaves beside the program's own turns, in words. `hasPictures`: no picture is there to be looked at where only lists were given. */
@@ -208,7 +210,7 @@ export const photoDesk = (files: readonly File[] | null, document: Document | nu
         if (!document) return null;
         await inFront();
         // The person may turn away while it is read.
-        return await readOpenPhoto(document, signal) ?? (useEditorStore.getState().document === document ? null : inFront().then(() => readOpenPhoto(document, signal)));
+        return await photoAhead(document) ?? await readOpenPhoto(document, signal) ?? (useEditorStore.getState().document === document ? null : inFront().then(() => readOpenPhoto(document, signal)));
       }
       const file = name === beside?.name ? beside : files?.find((one) => one.name === name), given = file && isPicture(name) ? await readForProgram(file) : null;
       return given && 'data' in given ? { width: given.width, height: given.height, data: new Uint8ClampedArray(given.data) } : null;
@@ -252,7 +254,8 @@ export interface PhotoJob {
   /** Null over files. */
   readonly document: Document | null;
   /** What stands so far, for whoever stops now. */
-  readonly onStands: (end: () => Promise<PhotoEnd>) => void;
+  /** `isHandedIn`: whoever made it calls it done, and only the last look at it is still going on. */
+  readonly onStands: (end: () => Promise<PhotoEnd>, isHandedIn?: boolean) => void;
   /** From here on the desk works on it, not one program after another. */
   readonly onDesk?: () => void;
   /** What they said, all of it. */
@@ -327,6 +330,8 @@ export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, 
       return true;
     }, onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
     // Only where the model is here already: a crop is no reason to offer a download.
+    // The model tells things from their ground far better, so what is lacking is offered before the work and not in the middle of it. After Not Now the photo's own edges do.
+    things: async (photo, stop) => { const { hasSpare, model } = await lacksModel(); if (model && !hasSpare) await ready('cut'); return thingsIn(photo, stop); },
     standsOut: async (part, stop) => { const { hasSpare, model } = await lacksModel(); return model && !hasSpare ? null : ports.cutout(part, stop); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
@@ -344,7 +349,7 @@ export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, 
       return outcome;
     },
     onMended: (was, now) => { madeWith.set(now, madeWith.get(was) ?? []); },
-    onStands: (one) => { fresh = []; if (!signal.aborted) onStands(() => endOf(one)); },
+    onStands: (one) => { fresh = []; if (!signal.aborted) onStands(() => endOf(one), 'isHandedIn' in one && one.isHandedIn === true); },
     ...(own && flat !== null ? { together: (outcome: ProgramBoxOutcome) => together(outcome, flat, own) } : {}),
   };
   /** All that was used at the desk: what lies in its result may come from any of its programs. */
