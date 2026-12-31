@@ -7,6 +7,7 @@ import { within, wider } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 import { patchesIn } from '@/lib/automation/programBox/kit/clearTold';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { stepsTo } from '@/lib/pixelOps/stepsTo';
 
 import { POINT, rimDrift, type RimPoint } from './rimDrift';
 
@@ -109,36 +110,36 @@ function edgeFlaws(rings: readonly (readonly RimPoint[])[], by: number, size: Si
     const isGone = kind !== 'spill' && points.filter(({ seam }) => seam !== null).length > points.length / 2;
     out.push({ kind, box: around(points, 6 * by, size), at: [Math.round(worst.x), Math.round(worst.y)], strength, sure: clamp(sure), words: isGone ? `a rest of what was taken away, about ${inPixels(strength)} wide` : EDGE[kind](inPixels(strength)), todo: kind === 'bumpy' || isGone ? 'look' : 'mend' });
   };
+  /** What is wider than a soft edge ends in a step of its own. */
+  const isTrue = ({ mean, points }: Run): boolean => (by === 1 && mean < 2.5) || points.filter(({ isBorn }) => isBorn).length > points.length * 0.6;
   for (const ring of rings) {
-    const told = ring.filter(({ isTold }) => isTold);
-    if (told.length < 12) continue;
-    for (const side of ['left', 'over'] as const) for (const run of runsOf(ring, (point) => (point.isTold ? point[side] : null), 4, 0.9, 8)) {
-      const long = run.points.length * POINT, shift = middleOf(run.points.filter(({ isTold }) => isTold).map((point) => point.shift)), wide = run.mean, kind = side === 'over' ? 'spill' : by > 1 && long < wide * 5 ? 'scrap' : 'halo';
-      if (by > 1 && wide < 1.6) continue;
-      add(kind, run, wide * by, 0.3 + 0.2 * (wide - 0.8) + 0.15 * clamp(long / 60) + 0.2 * clamp((shift - 22) / 60));
+    for (const run of runsOf(ring, ({ left, seen }) => (left === null ? null : left * clamp((seen - 16) / 30)), 4, 0.55, 8)) {
+      if (!isTrue(run)) continue;
+      const long = run.points.length * POINT, seen = middleOf(run.points.filter(({ left }) => left !== null).map((point) => point.seen)), wide = run.mean;
+      add(by > 1 && long < wide * 8 ? 'scrap' : 'halo', run, wide * by, 0.25 + 0.25 * (wide - 0.5) + 0.2 * clamp(long / 60) + 0.25 * clamp((seen - 16) / 60));
     }
+    for (const run of runsOf(ring, ({ over }) => over, 4, 0.8, 8)) if (isTrue(run)) add('spill', run, run.mean * by, 0.2 + 0.3 * (run.mean - 0.7) + 0.2 * clamp(run.points.length * POINT / 60));
     if (by > 1) continue;
-    const n = ring.length, drift = ring.map(({ isTold, left, over }) => (isTold ? left - over : null)), even = drift.map((_, i) => { let sum = 0, all = 0; for (let k = -12; k <= 12; k += 1) { const value = drift[(i + k + n) % n]!; if (value !== null) { sum += value; all += 1; } } return all > 12 ? sum / all : null; });
-    const off = drift.map((value, i) => (value === null || even[i] === null ? null : value - even[i]!));
-    for (const run of runsOf(ring, (_, i) => (off[i] === null ? null : Math.min(4, Math.abs(off[i]!))), 12, 0.55, 24)) add('bumpy', run, run.mean * 2.5, 0.25 + 0.5 * (run.mean - 0.5) + 0.1 * clamp(run.points.length * POINT / 200));
+    const n = ring.length, even = ring.map((_, i) => { let sum = 0, all = 0; for (let k = -12; k <= 12; k += 1) { const { drift } = ring[(i + k + n) % n]!; if (drift !== null) { sum += drift; all += 1; } } return all > 12 ? sum / all : null; }), off = ring.map(({ drift }, i) => (drift === null || even[i] === null ? null : Math.min(4, Math.abs(drift - even[i]!))));
+    for (const run of runsOf(ring, (_, i) => off[i]!, 12, 0.6, 24)) add('bumpy', run, run.mean * 2.5, 0.2 + 0.5 * (run.mean - 0.5) + 0.1 * clamp(run.points.length * POINT / 200));
   }
   return out;
 }
 
-/** A border that shows although both sides are one ground: a step of light that does not go away over many pixels of it. */
+/** A border that shows although both sides are one ground: a step of light along many pixels of it, larger than any that the ground has by itself just outside. */
 function seamFlaws(rings: readonly (readonly RimPoint[])[], size: Size): Flaw[] {
   return rings.flatMap((ring) => {
-    const seams = ring.flatMap(({ seam }) => (seam === null ? [] : [seam]));
-    if (seams.length < 24) return [];
-    const middle = middleOf(seams), usual = middleOf(seams.map((value) => Math.abs(value - middle))) * 1.5, least = Math.max(2, usual * 0.9);
-    return [1, -1].flatMap((way) => runsOf(ring, ({ seam }) => (seam === null ? null : seam * way), 10, least, 20).map((run): Flaw => ({ kind: 'patch', box: around(run.points, 12, size), at: [Math.round(run.worst.x), Math.round(run.worst.y)], strength: run.mean, sure: clamp(0.3 + 0.07 * (run.mean - 2) + 0.2 * clamp(run.points.length / ring.length) + 0.1 * clamp(run.mean / usual - 1)), words: `the border of the place shows: ${way > 0 ? 'lighter' : 'darker'} than the ground right beside it by ${run.mean.toFixed(0)} of 255`, todo: 'look' })));
+    if (ring.filter(({ seam }) => seam !== null).length < 24) return [];
+    const own = [1, -1].flatMap((way) => runsOf(ring, ({ usual }) => (usual === null ? null : usual * way), 10, 1, 8).map(({ worst }) => Math.abs(worst.usual ?? 0) / 2 + 1)), least = Math.max(3, 1.6 * Math.max(0, ...own));
+    return [1, -1].flatMap((way) => runsOf(ring, ({ seam }) => (seam === null ? null : seam * way), 10, least, 16).map((run): Flaw => ({ kind: 'patch', box: around(run.points, 12, size), at: [Math.round(run.worst.x), Math.round(run.worst.y)], strength: run.mean, sure: clamp(0.35 + 0.06 * (run.mean - 3) + 0.2 * clamp(run.points.length / ring.length) + 0.15 * clamp(run.mean / least - 1)), words: `the border of the place shows: ${way > 0 ? 'lighter' : 'darker'} than the ground right beside it by ${run.mean.toFixed(0)} of 255`, todo: 'look' })));
   });
 }
 
-interface Tiles { readonly wide: number; readonly high: number; readonly isIn: Uint8Array; readonly was: Float32Array; readonly now: Float32Array; readonly fine: Float32Array; readonly fineNow: Float32Array; readonly side: number }
+interface Tiles { readonly wide: number; readonly high: number; readonly isIn: Uint8Array; readonly was: Float32Array; readonly now: Float32Array; readonly fine: Float32Array; readonly fineNow: Float32Array; /** How far light and dark lie apart within a square of the photo: with an edge in it, it is of two things. */ readonly mixed: Float32Array; readonly side: number; /** Light and dark lie where they lay: it is the same surface in another color or light, and no new ground. */ readonly isSame: boolean }
 /** Light, color and grain of the squares that lie wholly in the change. A few of their pixels are read, each with the ones right beside it. */
 function tilesOf({ data: a, width }: Pixels, { data: b }: Pixels, cover: Uint8Array, { bottom, left, right, top }: Box): Tiles {
-  const side = (right - left) * (bottom - top) > LARGE ? TILE * 2 : TILE, wide = Math.floor((right - left) / side), high = Math.floor((bottom - top) / side), size = wide * high, isIn = new Uint8Array(size), was = new Float32Array(size * 3), now = new Float32Array(size * 3), fine = new Float32Array(size), fineNow = new Float32Array(size), hop = side / 8, many = Math.ceil((side - 2) / hop) ** 2, corners = [0, 1, 2, 3].map((n) => Math.floor((side - 1) * n / 3));
+  const side = (right - left) * (bottom - top) > LARGE ? TILE * 2 : TILE, wide = Math.floor((right - left) / side), high = Math.floor((bottom - top) / side), size = wide * high, isIn = new Uint8Array(size), was = new Float32Array(size * 3), now = new Float32Array(size * 3), fine = new Float32Array(size), fineNow = new Float32Array(size), mixed = new Float32Array(size), hop = side / 8, many = Math.ceil((side - 2) / hop) ** 2, corners = [0, 1, 2, 3].map((n) => Math.floor((side - 1) * n / 3));
+  let ab = 0, aa = 0, bb = 0;
   for (let q = 0; q < size; q += 1) {
     const l = left + (q % wide) * side, t = top + Math.floor(q / wide) * side;
     if (!corners.every((v) => corners.every((u) => cover[(t + v) * width + l + u]))) continue;
@@ -147,27 +148,36 @@ function tilesOf({ data: a, width }: Pixels, { data: b }: Pixels, cover: Uint8Ar
       const at = ((t + v) * width + l + u) * 4, line = width * 4;
       for (let c = 0; c < 3; c += 1) { was[q * 3 + c]! += a[at + c]! / many; now[q * 3 + c]! += b[at + c]! / many; }
       // Green is most of what the eye takes for light.
-      const g = at + 1;
+      const g = at + 1, wasStep = a[g + 4]! - a[g - 4]! + a[g + line]! - a[g - line]!, nowStep = b[g + 4]! - b[g - 4]! + b[g + line]! - b[g - line]!;
+      mixed[q]! += a[g]! * a[g]! / many;
+      ab += wasStep * nowStep; aa += wasStep * wasStep; bb += nowStep * nowStep;
       fine[q]! += Math.min(12, Math.abs(4 * a[g]! - a[g - 4]! - a[g + 4]! - a[g - line]! - a[g + line]!) / 4) / many;
       fineNow[q]! += Math.min(12, Math.abs(4 * b[g]! - b[g - 4]! - b[g + 4]! - b[g - line]! - b[g + line]!) / 4) / many;
     }
   }
-  return { wide, high, isIn, was, now, fine, fineNow, side };
+  for (let q = 0; q < size; q += 1) mixed[q] = Math.sqrt(Math.max(0, mixed[q]! - was[q * 3 + 1]! ** 2));
+  return { wide, high, isIn, was, now, fine, fineNow, mixed, side, isSame: ab > 0.5 * Math.sqrt(aa * bb) };
 }
 
 /** Where a part of a recolored or relit place does not follow the rule by which the rest of it changed; and where its texture went or a grain came. */
 function insideFlaws(tiles: Tiles, { left, top }: Box, size: Size): Flaw[] {
-  const { fine, fineNow, high, isIn, now, side, was, wide } = tiles, own = [...isIn.keys()].filter((q) => isIn[q]);
+  const { fine, fineNow, high, isIn, mixed, now, side, was, wide } = tiles, own = [...isIn.keys()].filter((q) => isIn[q]);
   if (own.length < 24) return [];
   const light = (of: Float32Array, q: number): number => of[q * 3]! * 0.3 + of[q * 3 + 1]! * 0.59 + of[q * 3 + 2]! * 0.11, out: Flaw[] = [];
-  /** Squares of one color in the photo should have one color now, too. */
-  const kinds = new Map<number, number[]>(), kindOf = (q: number): number => Math.floor(light(was, q) / 12) * 10000 + Math.floor((was[q * 3]! - was[q * 3 + 1]!) / 16 + 20) * 100 + Math.floor((was[q * 3 + 2]! - was[q * 3 + 1]!) / 16 + 20);
+  /** What had one color and light in the photo should have one now, too: a curve from old light to new for each color, and how far each square is off it. */
+  const kinds = new Map<number, number[]>(), kindOf = (q: number): number => Math.round((was[q * 3]! - was[q * 3 + 1]!) / 20) * 100 + Math.round((was[q * 3 + 2]! - was[q * 3 + 1]!) / 20);
   for (const q of own) { const kind = kindOf(q), all = kinds.get(kind); if (all) all.push(q); else kinds.set(kind, [q]); }
-  const off = new Float32Array(isIn.length);
+  const off = new Float32Array(isIn.length), bend = new Float32Array(isIn.length);
   for (const all of kinds.values()) {
-    if (all.length < 6) continue;
-    const usual = middleOf(all.map((q) => light(now, q) - light(was, q)));
-    for (const q of all) off[q] = light(now, q) - light(was, q) - usual;
+    if (all.length < 12) continue;
+    const sorted = [...all].sort((one, other) => light(was, one) - light(was, other)), step = Math.max(6, Math.ceil(sorted.length / 40)), knots = Array.from({ length: Math.ceil(sorted.length / step) }, (_, n) => { const some = sorted.slice(n * step, (n + 1) * step); return [middleOf(some.map((q) => light(was, q))), middleOf(some.map((q) => light(now, q)))] as const; });
+    let n = 0;
+    for (const q of sorted) {
+      const x = light(was, q);
+      while (n < knots.length - 2 && x > knots[n + 1]![0]) n += 1;
+      const from = knots[n]!, to = knots[Math.min(knots.length - 1, n + 1)]!, slope = to[0] - from[0] > 0.5 ? (to[1] - from[1]) / (to[0] - from[0]) : 0;
+      off[q] = light(now, q) - from[1] - slope * clamp(x - from[0], 0, to[0] - from[0]); bend[q] = Math.abs(slope);
+    }
   }
   const spread = middleOf(own.map((q) => Math.abs(off[q]!))) * 1.5;
   const told = (is: (q: number) => boolean, share: number, fewest: number, tell: (cells: readonly number[], box: Box, at: readonly [number, number]) => Flaw | null): void => {
@@ -179,7 +189,7 @@ function insideFlaws(tiles: Tiles, { left, top }: Box, size: Size): Flaw[] {
     }
   };
   // Where the light follows no rule at all another ground was laid there, and this says nothing.
-  if (spread < 5) for (const way of [1, -1]) told((q) => off[q]! * way > Math.max(2, spread * 3), 0.35, 4, (cells, box, at) => { const much = middleOf(cells.map((q) => Math.abs(off[q]!))); return { kind: 'patch', box, at, strength: much, sure: clamp(0.25 + 0.05 * (much - 2) + 0.15 * clamp(much / Math.max(0.5, spread) / 10) + 0.1 * clamp(cells.length / 30)), words: `a patch ${way > 0 ? 'lighter' : 'darker'} than the rest that had the same color in the photo, by ${much.toFixed(0)} of 255`, todo: 'look' }; });
+  if (spread < 5) for (const way of [1, -1]) told((q) => off[q]! * way > Math.max(2, spread * 3, bend[q]! * 2, mixed[q]! * Math.max(0.35, bend[q]! * 0.5)), 0.35, 4, (cells, box, at) => { const much = middleOf(cells.map((q) => Math.abs(off[q]!))); return { kind: 'patch', box, at, strength: much, sure: clamp(0.25 + 0.05 * (much - 2) + 0.15 * clamp(much / Math.max(0.5, spread) / 10) + 0.1 * clamp(cells.length / 30)), words: `a patch ${way > 0 ? 'lighter' : 'darker'} than the rest that had the same color in the photo, by ${much.toFixed(0)} of 255`, todo: 'look' }; });
   if (spread < 5) {
     const gain = own.map((q) => (light(now, q) + 6) / (light(was, q) + 6)), textured = own.filter((q) => fine[q]! > 0.8), usual = middleOf(textured.length > 12 ? textured.map((q) => fineNow[q]! / fine[q]!) : [middleOf(gain)]), lit = middleOf(gain);
     const grown = (q: number): boolean => fineNow[q]! > 1.1 && fineNow[q]! > 1.9 * Math.max(fine[q]! * Math.max(1, usual), 0.5), lost = (q: number): boolean => fine[q]! > 0.9 && fineNow[q]! < 0.5 * fine[q]! * Math.min(1, usual);
@@ -194,35 +204,62 @@ function insideFlaws(tiles: Tiles, { left, top }: Box, size: Size): Flaw[] {
   return out;
 }
 
-/** Spots inside of what changed that did not, though all around them had their color and has another one now. `small`: the change in a copy a quarter as large. */
-function spotFlaws(before: Pixels, after: Pixels, { cover, height: h, width: w }: Size & { readonly cover: Uint8Array }, { left, top }: Box): Flaw[] {
-  const { width } = before, still = cover.map((one) => (one ? 0 : 1)), changed = still.reduce((sum, one) => sum - one, still.length), { components, labels } = labelComponents(still, w, h, 4);
-  return components.flatMap(({ box, id, pixels, touchesFrame }): Flaw[] => {
-    if (touchesFrame || pixels < 3 || pixels > changed * 0.03) return [];
-    const own = [0, 0, 0], ring = [0, 0, 0], ringNow = [0, 0, 0];
-    let many = 0;
-    for (let y = Math.max(0, box.y - 2); y < Math.min(h, box.y + box.height + 2); y += 1) for (let x = Math.max(0, box.x - 2); x < Math.min(w, box.x + box.width + 2); x += 1) for (const [u, v] of [[1, 1], [3, 1], [1, 3], [3, 3]] as const) {
-      const at = ((y * 4 + v + top) * width + x * 4 + u + left) * 4;
-      if (labels[y * w + x] === id) { for (let c = 0; c < 3; c += 1) own[c]! += before.data[at + c]! / pixels / 4; } else if (!still[y * w + x]) { many += 1; for (let c = 0; c < 3; c += 1) { ring[c]! += before.data[at + c]!; ringNow[c]! += after.data[at + c]!; } }
-    }
-    if (many < 24) return [];
-    const like = Math.hypot(...own.map((one, c) => one - ring[c]! / many)), moved = Math.hypot(...ring.map((one, c) => (one - ringNow[c]!) / many));
-    if (like > 24 || moved < 30 || like > moved * 0.5) return [];
-    const across = Math.sqrt(pixels) * 4, place = { left: left + box.x * 4, top: top + box.y * 4, right: left + (box.x + box.width) * 4, bottom: top + (box.y + box.height) * 4 };
-    return [{ kind: 'scrap', box: place, at: [(place.left + place.right) >> 1, (place.top + place.bottom) >> 1], strength: across, sure: clamp(0.45 + 0.25 * clamp((moved - 30) / 60) + 0.25 * clamp(across / 30) - 0.2 * clamp(like / 24)), words: `a spot about ${inPixels(across)} across that kept the old color`, todo: 'mend' }];
+/** New ground has one grain: a part of it that has far more or less than all the rest was smeared, or comes from elsewhere. */
+function groundGrain({ fineNow, high, isIn, side, wide }: Tiles, { left, top }: Box, size: Size): Flaw[] {
+  const own = [...isIn.keys()].filter((q) => isIn[q]), sorted = own.map((q) => fineNow[q]!).sort((one, other) => one - other), at = (share: number): number => sorted[Math.floor((sorted.length - 1) * share)] ?? 0, usual = at(0.5);
+  // Where it differs from place to place by itself, a street or a lawn, nothing can be said.
+  if (own.length < 80 || usual < 0.35 || at(0.8) > 1.5 * at(0.2)) return [];
+  return [true, false].flatMap((isGrown) => {
+    const { components, labels } = labelComponents(Uint8Array.from(isIn, (is, q) => Number(is === 1 && (isGrown ? fineNow[q]! > 1.9 * usual + 0.4 : fineNow[q]! < 0.45 * usual))), wide, high, 4);
+    return components.filter(({ pixels }) => pixels >= 6 && pixels < own.length * 0.3).map(({ box, id }): Flaw => {
+      const level = middleOf(own.filter((q) => labels[q] === id).map((q) => fineNow[q]!)), times = isGrown ? level / usual : usual / Math.max(0.05, level), place = within({ left: left + box.x * side, top: top + box.y * side, right: left + (box.x + box.width) * side, bottom: top + (box.y + box.height) * side }, size);
+      return { kind: 'grain', box: place, at: [(place.left + place.right) >> 1, (place.top + place.bottom) >> 1], strength: times, sure: clamp(0.35 + 0.12 * clamp(times - 1.9, 0, 3) + 0.12 * clamp(Math.abs(level - usual) - 0.5, 0, 2)), words: isGrown ? `grain that the rest of the new ground does not have, ${times.toFixed(1)} times as strong` : `a smooth patch in the new ground, ${times.toFixed(1)} times as smooth as the rest`, todo: 'look' };
+    });
   });
 }
 
-const gapOf = (a: Box, b: Box): number => Math.max(a.left - b.right, b.left - a.right, a.top - b.bottom, b.top - a.bottom);
-interface Piece { readonly box: Box; readonly weight: number; readonly much: number; readonly isMeant: boolean }
-function piecesOf({ count, high, much, wide }: Change, size: Size, { boxes, mask }: Wanted): Piece[] {
-  const { components, labels } = labelComponents(Uint8Array.from(count, (many) => Number(many >= 6)), wide, high, 8), weight = new Float64Array(components.length + 1), sum = new Float64Array(components.length + 1), meant = new Uint8Array(components.length + 1);
-  labels.forEach((id, cell) => {
-    if (!id) return;
-    weight[id]! += count[cell]!; sum[id]! += much[cell]!;
-    if (mask && !meant[id]) { const x = (cell % wide) * CELL, y = Math.floor(cell / wide) * CELL; for (let v = 0; v < CELL; v += 3) for (let u = 0; u < CELL; u += 3) if (y + v < size.height && x + u < size.width && mask[(y + v) * size.width + x + u]! > 64) meant[id] = 1; }
+/** So far, in pixels of the small copy, a notch in the rim still belongs to what it is a notch of. */
+const NOTCH = 14;
+/**
+ * Spots inside of what changed, and in notches of its rim, that did not change though all around them had their color and has another one
+ * now. `small`: the change in a copy a quarter as large. What lies in a notch and has the color of what stays is ground.
+ */
+function spotFlaws(before: Pixels, after: Pixels, { cover, height: h, width: w }: Size & { readonly cover: Uint8Array }, { left, top }: Box): Flaw[] {
+  const { width } = before, near = stepsTo((p) => cover[p]! > 0, w, h, NOTCH + 1), open = stepsTo((p) => near[p]! > NOTCH, w, h, NOTCH + 1), pocket = cover.map((one, p) => Number(one === 0 && open[p]! > NOTCH)), changed = cover.reduce((sum, one) => sum + (one ? 1 : 0), 0), { components, labels } = labelComponents(pocket, w, h, 4);
+  return components.flatMap(({ box, id, pixels }): Flaw[] => {
+    if (pixels < 3 || pixels > changed * 0.03) return [];
+    // The spot itself, the change around it before and now, and what stays around it.
+    const sums = [0, 1, 2, 3].map(() => [0, 0, 0, 0]);
+    for (let y = Math.max(0, box.y - 4); y < Math.min(h, box.y + box.height + 4); y += 1) for (let x = Math.max(0, box.x - 4); x < Math.min(w, box.x + box.width + 4); x += 1) {
+      const q = y * w + x, isOwn = labels[q] === id;
+      // A pixel where both meet is of neither.
+      if (isOwn ? pixels > 12 && near[q]! < 2 : cover[q] ? !(x > 0 && x < w - 1 && y > 0 && y < h - 1 && cover[q - 1] && cover[q + 1] && cover[q - w] && cover[q + w]) : near[q]! < 2) continue;
+      for (const [u, v] of [[1, 1], [3, 1], [1, 3], [3, 3]] as const) {
+        const at = ((y * 4 + v + top) * width + x * 4 + u + left) * 4, add = (to: number, from: Pixels): void => { const sum = sums[to]!; for (let c = 0; c < 3; c += 1) sum[c]! += from.data[at + c]!; sum[3]! += 1; };
+        if (isOwn) add(0, before); else if (cover[q]) { add(1, before); add(2, after); } else add(3, before);
+      }
+    }
+    const [own, old, fresh, stays] = sums.map((sum) => [sum[0]! / sum[3]!, sum[1]! / sum[3]!, sum[2]! / sum[3]!] as const) as [Rgb3, Rgb3, Rgb3, Rgb3], far = (one: Rgb3, other: Rgb3): number => Math.hypot(one[0] - other[0], one[1] - other[1], one[2] - other[2]);
+    if (!sums[0]![3] || sums[1]![3]! < 24) return [];
+    const like = far(own, old), moved = far(old, fresh), stands = far(own, fresh);
+    if (like > 24 || moved < 30 || like > moved * 0.5 || stands < 24 || (sums[3]![3]! >= 12 && far(own, stays) < Math.max(20, like * 1.5))) return [];
+    const across = Math.sqrt(pixels) * 4, place = { left: left + box.x * 4, top: top + box.y * 4, right: left + (box.x + box.width) * 4, bottom: top + (box.y + box.height) * 4 };
+    return [{ kind: 'scrap', box: place, at: [(place.left + place.right) >> 1, (place.top + place.bottom) >> 1], strength: across, sure: clamp(0.45 + 0.25 * clamp((stands - 30) / 60) + 0.25 * clamp(across / 30) - 0.3 * clamp(like / 24)), words: `a spot about ${inPixels(across)} across that kept the old color`, todo: 'mend' }];
   });
-  return components.map(({ box, id }) => { const own = within({ left: box.x * CELL, top: box.y * CELL, right: (box.x + box.width) * CELL, bottom: (box.y + box.height) * CELL }, size); return { box: own, weight: weight[id]!, much: sum[id]! / Math.max(1, weight[id]!), isMeant: meant[id] === 1 || (boxes ?? []).some((one) => gapOf(one, own) < 0) }; }).sort((one, other) => other.weight - one.weight);
+}
+type Rgb3 = readonly [number, number, number];
+
+const overlaps = (a: Box, b: Box): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+interface Piece { readonly box: Box; readonly weight: number; readonly much: number; readonly isMeant: boolean; /** Pixels from it to the work itself; 0 for a part of the work. */ readonly far: number }
+/** What changed, in pieces that hang together, the largest first. The work is what lies in the place that was meant; where nobody said which, the large pieces. */
+function piecesOf({ count, high, much, wide }: Change, size: Size, { boxes, mask }: Wanted): Piece[] {
+  const { components, labels } = labelComponents(Uint8Array.from(count, (many) => Number(many >= 6)), wide, high, 8), weight = new Float64Array(components.length + 1), sum = new Float64Array(components.length + 1), meant = new Uint8Array(components.length + 1), inMask = new Uint8Array(mask ? count.length : 0);
+  if (mask) for (let cell = 0; cell < count.length; cell += 1) { const x = (cell % wide) * CELL, y = Math.floor(cell / wide) * CELL; for (let v = 0; v < CELL && !inMask[cell]; v += 3) for (let u = 0; u < CELL; u += 3) if (y + v < size.height && x + u < size.width && mask[(y + v) * size.width + x + u]! > 64) { inMask[cell] = 1; break; } }
+  labels.forEach((id, cell) => { if (!id) return; weight[id]! += count[cell]!; sum[id]! += much[cell]!; if (inMask[cell]) meant[id] = 1; });
+  const all = weight.reduce((total, one) => total + one, 0), own = components.map(({ box, id }) => { const place = within({ left: box.x * CELL, top: box.y * CELL, right: (box.x + box.width) * CELL, bottom: (box.y + box.height) * CELL }, size); return { id, box: place, weight: weight[id]!, much: sum[id]! / Math.max(1, weight[id]!), isMeant: meant[id] === 1 || (boxes ?? []).some((one) => overlaps(one, place)) }; }), isNamed = own.some(({ isMeant }) => isMeant), work = new Set(own.filter((one) => (isNamed ? one.isMeant : one.weight >= all * 0.05)).map(({ id }) => id));
+  const steps = work.size < own.length ? stepsTo((cell) => work.has(labels[cell]!) || inMask[cell] === 1, wide, high, 60) : null, far = new Float64Array(components.length + 1).fill(Infinity);
+  if (steps) labels.forEach((id, cell) => { if (id && steps[cell]! < far[id]!) far[id] = steps[cell]!; });
+  return own.map(({ id, ...one }) => ({ ...one, far: work.has(id) ? 0 : far[id]! * CELL })).sort((one, other) => other.weight - one.weight);
 }
 
 /** On an even ground, unlike the photo's own colors there, a cut-out is an edit of its ground. */
@@ -249,18 +286,19 @@ export function flaws(before: Pixels, after: Pixels, wanted: Wanted = {}): Flaw[
   if (before.width !== after.width || before.height !== after.height) return [];
   const now = hasClear(after) && !hasClear(before) ? onGround(after, before) : after, size: Size = { width: now.width, height: now.height }, change = changeOf(before, now), pieces = piecesOf(change, size, wanted), all = pieces.reduce((sum, { weight }) => sum + weight, 0);
   if (!pieces.length) return [];
-  const isNamed = pieces.some(({ isMeant }) => isMeant), main = pieces.filter(({ isMeant, weight }) => (isNamed ? isMeant : weight >= all * 0.05)), long = Math.max(size.width, size.height), out: Flaw[] = [];
-  for (const { box, much, weight } of pieces.filter((one) => !main.includes(one) && main.every((other) => gapOf(one.box, other.box) > long * (isNamed ? 0.02 : 0.08))).slice(0, MOST)) out.push({ kind: 'stray', box, at: [(box.left + box.right) >> 1, (box.top + box.bottom) >> 1], strength: much, sure: clamp(0.3 + (isNamed ? 0.25 : 0.05) + 0.02 * much + 0.1 * clamp(weight / 2000) - (change.isExact ? 0 : 0.2)), words: `a place far from the work changed too, by ${much.toFixed(0)} of 255`, todo: 'mend' });
+  const isNamed = pieces.some(({ isMeant }) => isMeant), main = pieces.filter(({ far }) => far === 0), long = Math.max(size.width, size.height), out: Flaw[] = [];
+  for (const { box, much, weight } of pieces.filter(({ far, weight: pixels }) => far > (isNamed ? 36 : long * 0.08) && pixels >= 40).slice(0, MOST)) out.push({ kind: 'stray', box, at: [(box.left + box.right) >> 1, (box.top + box.bottom) >> 1], strength: much, sure: clamp(0.3 + (isNamed ? 0.25 : 0.05) + 0.02 * much + 0.1 * clamp(weight / 2000) - (change.isExact ? 0 : 0.2)), words: `a place far from the work changed too, by ${much.toFixed(0)} of 255`, todo: 'mend' });
   const area = within(wider(main.reduce((sum, { box }) => ({ left: Math.min(sum.left, box.left), top: Math.min(sum.top, box.top), right: Math.max(sum.right, box.right), bottom: Math.max(sum.bottom, box.bottom) }), main[0]!.box), 64), size), w = area.right - area.left, h = area.bottom - area.top, part = new Uint8Array(w * h);
+  const tiles = tilesOf(before, now, change.cover, area);
   if (all < size.width * size.height * ALL) {
     for (let y = 0; y < h; y += 1) part.set(change.cover.subarray((y + area.top) * size.width + area.left, (y + area.top) * size.width + area.right), y * w);
     const rings = rimDrift(before, now, part, { width: w, height: h }, area), was4 = quarterOf(before, change.cover, area), now4 = quarterOf(now, change.cover, area), wideRings = rimDrift(was4.pixels, now4.pixels, was4.cover, was4.pixels, { left: 0, top: 0 }).map((ring) => ring.map((point) => ({ ...point, x: point.x * 4 + area.left, y: point.y * 4 + area.top })));
     out.push(...edgeFlaws(rings, 1, size), ...edgeFlaws(wideRings, 4, size), ...spotFlaws(before, now, { cover: was4.cover, width: was4.pixels.width, height: was4.pixels.height }, area));
     const points = rings.flat(), isFilled = points.filter(({ seam }) => seam !== null).length > points.length * 0.4;
-    out.push(...seamFlaws(rings, size));
-    if (isFilled && w * h < 6_000_000) out.push(...filledFlaws(before, now, main, size));
+    if (!tiles.isSame) out.push(...seamFlaws(rings, size));
+    if (!tiles.isSame && isFilled && w * h < LARGE) out.push(...filledFlaws(before, now, main, size));
   }
-  out.push(...insideFlaws(tilesOf(before, now, change.cover, area), area, size));
+  out.push(...(tiles.isSame ? insideFlaws : groundGrain)(tiles, area, size));
   return worst(out);
 }
 

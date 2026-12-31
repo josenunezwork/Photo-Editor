@@ -18,8 +18,8 @@ export interface ToolPorts {
   readonly cutout: ChainPorts['cutout'] & HasSmallFind;
   /** Another finder, free too: asked only where the cut of the first one is refused, before an image model is paid or an edge is traced by hand. */
   readonly cutoutElse?: ChainPorts['cutout'];
-  /** `cutout` tells a thing from its neighbor when it looks close: the stronger model does. */
-  readonly isSharp?: boolean;
+  /** `cutout` tells a thing from its neighbor when it looks close: the stronger model does. It is asked at each cut: the finder can be fetched in the middle of a wish. */
+  readonly isSharp?: () => Promise<boolean>;
   /** SAM, where this Mac has it: asked first. */
   readonly sam?: CutAsk['sam'];
   /** The same cutting tool away from the window, where there is a window to keep free. */

@@ -74,9 +74,8 @@ export async function hasRoomAhead(): Promise<boolean> { await primeDeviceMemory
 /** A wish over a photo was sent: the model starts now, while the first answer is written, and not at the first look. Nothing is fetched, and nothing waits for it. */
 export async function warmStrong(signal: AbortSignal): Promise<void> {
   if (!await isStrongHere()) return;
-  const hasRoom = await hasRoomAhead();
   // Ask may be closed again by now: then nobody would give its memory back early.
-  if (signal.aborted || !hasRoom || isBroken) return;
+  if (!await hasRoomAhead() || signal.aborted || isBroken) return;
   isAskOpen = true;
   retireIdleWorker();
   const one = start();

@@ -4,7 +4,7 @@
  * holds it, nor anything the other side wrote about it.
  */
 import { inOrder } from '@/lib/automation/askChain/inOrder';
-import { isKeyModel, KEY_PRICES, mostTokensIn, PICTURE_TOKENS, usdFor, type KeyModel, type KeyTokens, type KeyTrouble } from '@/lib/automation/askWay/askWay';
+import { isKeyModel, mostTokensIn, PICTURE_TOKENS, pictureTokens, pricesFor, usdFor, type KeyModel, type KeyTokens, type KeyTrouble } from '@/lib/automation/askWay/askWay';
 
 import { readGeminiJpegGeometry } from '../generalImageWorker/geminiJpegDecode';
 
@@ -107,15 +107,15 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
   if (!isKeyModel(model)) return none('failed');
   if (!isSendableKey(key)) return none('key-refused');
   const late = AbortSignal.timeout(timeoutMs), stop = AbortSignal.any([signal, late]), ended = (usd = 0): KeyAnswer => none(signal.aborted ? 'cancelled' : 'timeout', usd);
-  const inUsd = usdFor(model, { fresh: 0, read: 0, written: mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), content.flatMap((one) => (one.type === 'image' ? [pictureTokens(one.source.data)] : []))), out: 0 });
-  const room = (): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - inUsd) * 1e6 / KEY_PRICES[model].out));
+  const inTokens = mostTokensIn(system + content.map((one) => (one.type === 'text' ? one.text : '')).join(''), content.flatMap((one) => (one.type === 'image' ? [tokensOf(one.source.data)] : []))), sent = { fresh: 0, read: 0, written: inTokens }, inUsd = usdFor(model, { ...sent, out: 0 });
+  const room = (): number => Math.min(MOST_OUT, Math.floor((purse.leftUsd - inUsd) * 1e6 / pricesFor(model, inTokens).out));
   /** One question, once. With `waitMs` it was sent back for nothing, and may go again after that. */
   const once = async (tries: number): Promise<KeyAnswer & { readonly waitMs?: number }> => {
     let out = room();
     // What others have set aside mostly comes back: it is waited for before this one is cut short or refused.
     while (out < MOST_OUT && purse.isHeld) { try { await purse.changed(stop); } catch { return ended(); } out = room(); }
     if (out < LEAST_OUT) return none('limit');
-    const most = inUsd + usdFor(model, { fresh: 0, read: 0, written: 0, out }), settle = purse.hold(most), sentAt = lanes.pace, waitMs = WAIT_MS * 2 ** (tries - 1);
+    const most = usdFor(model, { ...sent, out }), settle = purse.hold(most), sentAt = lanes.pace, waitMs = WAIT_MS * 2 ** (tries - 1);
     /** Until the other side has said what it counted, anything that left may have cost all of it. */
     let real = most;
     try {
@@ -154,9 +154,9 @@ export async function askByKey({ address, fetch: send, lanes, wait }: KeyDeps, k
 }
 
 /** What a picture counts at most, by the size in its head; one that cannot be read counts as the largest that is sent. */
-function pictureTokens(base64: string): number {
+function tokensOf(base64: string): number {
   const size = readGeminiJpegGeometry(Buffer.from(base64, 'base64'));
-  return size ? Math.ceil(((size.width + 28) * (size.height + 28)) / 700) : PICTURE_TOKENS;
+  return size ? pictureTokens(size) : PICTURE_TOKENS;
 }
 /** Pictures where the words name them, as the engine lays a question of the desk; without such a place they stand in front (askChain/inOrder.ts). */
 export const inPlaces = (words: string, pictures: readonly KeyContent[]): readonly KeyContent[] => inOrder(words, pictures.length).map((one) => (typeof one === 'number' ? pictures[one]! : { type: 'text', text: one }));

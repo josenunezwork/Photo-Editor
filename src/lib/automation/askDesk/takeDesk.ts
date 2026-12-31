@@ -18,7 +18,7 @@ import { isOver } from './isOver';
 import { isLaterBetter, type LaterBetter } from './better';
 import { bestOf, hasOnlySmall, isClose, weightOf, type Tried, type Weighed } from './tries';
 import { WayBack } from './wayBack';
-import { callsIn, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
+import { callsIn, roomFor, textIn, withoutOld, type DeskModel, type Said, type Block, type Talk, type Tool, type ToolCall, type Turn } from './talk';
 
 export interface DeskLimits { /** Of the model, in dollars; pictures have a limit of their own (passes.ts). */ readonly usd: number; readonly ms: number; /** Answers of the model, where that is what was named to the person. */ readonly steps?: number }
 export interface DeskTask extends DeskJob {
@@ -223,7 +223,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const looks = [...(checked ? [] : results.map(({ name }): Looked => ({ name, doubts: null, close: NO_CLOSE }))), ...looksBefore, ...looked.map(({ looked: one }): Looked => ({ ...one, doubts: ((more: Doubt[]) => (one.doubts === null && !more.length ? null : [...more, ...(one.doubts ?? [])]))(faults.filter(({ name }) => name === one.name).map(({ why }) => ({ place: null, why }))) }))], ofNone = faults.filter(({ name }) => !looks.some((one) => one.name === name)).map(({ why }) => why);
     const seen = looked.flatMap(({ looked: { doubts, name } }) => (doubts ?? []).map((one) => ({ name, one }))), told: Doubt[] = [...faults.map(({ why }) => ({ place: null, why })), ...seen.map(({ one }) => one), ...(left ? [{ place: null, why: left }] : [])];
     onTurn?.(`  handed in: ${told.map(({ place, why }) => `${place ? `${boxText(place.box)} ` : ''}${why}`).join(' | ').slice(0, 900) || 'nothing found'}`);
-    const one: Tried = { outcome, looks, told: ofNone, open: left }, stood = bestOf(tried), worse = never ? null : await worseThan(one, finished);
+    const one: Tried = { outcome, looks, told: ofNone, open: left }, worse = never ? null : await worseThan(one, finished);
     if (worse) { told.push({ place: null, why: worse }); seen.push({ name: finished[0]?.name ?? '', one: { place: null, why: worse } }); }
     const isOwnWord = !faults.length && !seen.length;
     const mine: Tried = worse ? { ...one, isWorse: true } : one;
@@ -323,13 +323,14 @@ export async function takeDesk(task: DeskTask): Promise<DeskEnd> {
   const freshEye: DeskTask['freshEye'] = async (eyePage, said, size) => { const { blocks, usd } = await talk({ page: eyePage, tools: [], turns: [{ by: 'desk', said, replies: [] }], model: size }, signal); return { text: textIn(blocks), usd }; };
   const desk = await atDesk({ freshEye, ...task, mostShown: task.mostShown ?? talk.mostShown });
   let turns: readonly Turn[] = [{ by: 'desk', replies: [], said: desk.first }], wordless = 0, failed = 0, wasHeard = false, asked = model, { stronger } = task;
+  const tools = [...DESK_TOOLS, ...(task.beside?.tools ?? [])];
   for (let count = 0; count < (task.limits.steps ?? MOST_TURNS); count += 1) {
     signal.throwIfAborted();
     const isHelped = stronger !== undefined && desk.isStuck(), who = isHelped ? stronger! : model;
-    turns = withoutOld(turns, who !== asked);
+    turns = withoutOld(turns, who !== asked, roomFor(who, page, tools));
     asked = who;
     let answer;
-    try { answer = await talk({ page, tools: [...DESK_TOOLS, ...(task.beside?.tools ?? [])], turns, model: who }, signal); }
+    try { answer = await talk({ page, tools, turns, model: who }, signal); }
     catch (error) {
       if (signal.aborted || isOver(error)) throw error;
       const { usd } = desk.pay(paidIn(error));

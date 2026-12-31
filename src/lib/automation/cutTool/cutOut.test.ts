@@ -80,7 +80,12 @@ it('looks from close by with one look of the finder, once more where that came o
   const photo = photoOf(inside(THING)), close = (find: FindThing) => cutOut({ photo, thing: 'box', box: ROUND, isClose: true, find }, signal), one = vi.fn(seesRed), clean = await close(one);
   expect([clean.ok && clean.use, one.mock.calls.length]).toEqual(['yes', 1]);
   // The first look eats most of it away, from the left side on, with a rough edge.
-  const hollow = vi.fn<FindThing>((part, stop) => (hollow.mock.calls.length > 1 ? seesRed(part, stop) : Promise.resolve(seesRed(part, stop)).then((all) => all!.map((value, p) => { const x = p % part.width, y = Math.floor(p / part.width); return x < part.width * (0.55 + (y % 9) / 30) && y > part.height * 0.15 && y < part.height * 0.85 ? 0 : value; })))), again = await close(hollow);
+  let looks = 0;
+  const hollow = vi.fn<FindThing>(async (part, stop) => {
+    const all = await seesRed(part, stop);
+    looks += 1;
+    return looks > 1 ? all : all!.map((value, p) => { const x = p % part.width, y = Math.floor(p / part.width); return x < part.width * (0.55 + (y % 9) / 30) && y > part.height * 0.15 && y < part.height * 0.85 ? 0 : value; });
+  }), again = await close(hollow);
   if (!again.ok) throw new Error(again.say);
   expect(hollow).toHaveBeenCalledTimes(2);
   near(again.report.box, THING);
