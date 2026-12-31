@@ -1,9 +1,9 @@
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { RoadJob } from '@/lib/automation/askRoad/road';
 import { WriterError, type WriterTrouble } from '@/lib/automation/program/writeProgram';
 
-import { openStrongest, strongestFirst } from './whoLeads';
+import { isHardWish, openStrongest, sizeOfWish, strongestFirst } from './whoLeads';
 
 const never = new AbortController().signal;
 /** The strongest model ends like this, the usual one answers. */
@@ -25,4 +25,28 @@ it('asks nobody else after Stop, without the consent, or when nothing can be rea
   const write = writer('failed');
   await expect(strongestFirst(write, openStrongest(vi.fn()))('a', [], 'small', AbortSignal.abort())).rejects.toMatchObject({ code: 'failed' });
   expect(write).toHaveBeenCalledTimes(1);
+});
+
+describe('how much a wish asks of who writes it', () => {
+  it.each([
+    ['one part in another color', ['turn the bag a deep red', 'Die Kissen in Senfgelb, das Sofa so lassen', 'El respaldo en verde oscuro, las patas igual', 'Les coussins en vert, le reste ne change pas']],
+    ['something away', ['White background without the hand', 'Die Steckdose hinter dem Sessel bitte wegretuschieren', 'Quita el cable de la pared', 'Efface la main qui tient le flacon']],
+    ['lettering on a thing', ['Swap the wording on the jar for Wild Honey', 'Auf dem Schild steht noch Sommer, mach da Winter draus', 'Cambia el nombre de la etiqueta', "Sur l'étiquette remplace 'fraise' par 'abricot'", 'Our slogan in a curve around the rim']],
+    ['a made thing with several parts', ['A flyer with this photo, a headline and our opening hours', 'Mach eine Collage aus den Fotos', 'Haz un cartel con la foto, la fecha y el precio', 'Une affiche avec les deux bougies et le titre Hiver', 'Each thing on its own layer']],
+    ['a repair', ['The handle is chipped, mend it', 'Den Kratzer auf der Tasche bitte wegmachen', 'La taza tiene una grieta', 'Il y a une tache sur le tissu']],
+    ['several that match, or several of one', ['These should look like one set, all in the same light', 'Alle drei im gleichen Stil', 'Las tres fotos con la misma luz', 'Je voudrais trois versions de cette photo']],
+    ['a thing in a scene', ['Put the candle on a table by the window', 'Stell die Tasse auf einen Holztisch', 'Pon la silla en un salón moderno', 'Mets la théière sur une table de jardin']],
+  ])('%s is hard, in four languages', (_kind, wishes) => { expect(wishes.filter((wish) => sizeOfWish(wish) !== 'hard')).toEqual([]); });
+
+  it('what is plainly small stays small, whatever else is said with it', () => {
+    expect(['crop it square so the table is gone', 'just make it 1500 pixels wide', 'just add a thin border', 'take the frame off', 'White background without shadow', 'make it black and white', 'rustic wooden bowl on plain white', 'stainless steel pan, white background', 'Banner 3:1, bag on the right so I can put text there later',
+      'Bitte auf 1200 mal 1200 Pixel verkleinern', 'Weinglas auf weißem Hintergrund', 'Das Bild ist zu dunkel, etwas aufhellen', 'Endereza la foto, está torcida', 'quita el fondo', 'Fondo gris claro, liso', 'Recadre en 4:5', 'Ajoute une bordure blanche fine'].filter(isHardWish)).toEqual([]);
+  });
+
+  it('a small thing asked first hides no hard one after it', () => { expect(['crop it and take the person out', 'White background, square, and remove the cup', 'brighten it and make the handle blue', 'Quadratisch und den Kratzer entfernen'].map(sizeOfWish)).toEqual(['hard', 'hard', 'hard', 'hard']); });
+
+  it('what no word is known of goes to the strongest model, and a mark of somebody else to the way that says so first', () => {
+    expect(['背景を海にして', 'make it like the last one'].map((wish) => [sizeOfWish(wish), isHardWish(wish)])).toEqual([['unsure', true], ['unsure', true]]);
+    expect(isHardWish('remove the watermark')).toBe(false);
+  });
 });
