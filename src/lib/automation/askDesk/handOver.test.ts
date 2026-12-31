@@ -59,3 +59,14 @@ it('holds a picture against the format in numbers and the ground in numbers, and
   expect(await of('The mug on cream, 1:1.')).toEqual([expect.stringContaining('is not 1 to 1')]);
   expect(await of('The mug with a transparent background, 1200 x 1200.')).toHaveLength(2);
 });
+
+it('lets a file of the same pixels go that is lighter, or has the format or the name they asked for, and still holds back a photo that nobody changed', async () => {
+  const old = picture(40, 30, () => table), of = async (wish: string, name: string, quality: number | null = null): Promise<[string[], boolean]> => {
+    const { faults, finished } = await faultsIn({ answer: { did: 'done', say: '', value: null }, printed: '', results: [{ kind: 'picture', name, width: 40, height: 30, quality, bytes: new Uint8Array(old.data) }] } as unknown as ProgramBoxOutcome, { wish, files: ['mug.jpg'], photo: () => Promise.resolve(old), lists: '', memory: newMemory() });
+    return [faults.map(({ why }) => why), finished[0]!.besides?.includes('only the file is another one') === true];
+  };
+  expect(await of('jpg, unter 500 KB, alle Pixel behalten', 'mug-new.jpg', 71)).toEqual([[], true]);
+  expect(await of('The same as a PNG, please', 'mug-new.png')).toEqual([[], true]);
+  expect(await of('Call it cup-front.jpg', 'cup-front.jpg')).toEqual([[], true]);
+  for (const name of ['mug-new.jpg', 'mug-new.png', 'cup.jpg']) expect(await of('Make it a bit lighter', name)).toEqual([[expect.stringContaining('as it was')], false]);
+});

@@ -157,7 +157,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       taken.push(called);
       const bytes = new Uint8Array(one.pixels.data);
       if (/\.jpe?g$/iu.test(called)) for (let at = 0; at < bytes.length; at += 4) { const a = bytes[at + 3]! / 255; if (a < 1) { for (let c = 0; c < 3; c += 1) bytes[at + c] = 255 - (255 - bytes[at + c]!) * a; bytes[at + 3] = 255; } }
-      const result: ProgramBoxResult = { kind: 'picture', name: called, width: one.pixels.width, height: one.pixels.height, quality: null, ...(one.laid ? { laid: one.laid } : {}), bytes };
+      const result: ProgramBoxResult = { kind: 'picture', name: called, width: one.pixels.width, height: one.pixels.height, quality: one.facts.quality ?? null, ...(one.laid ? { laid: one.laid } : {}), bytes };
       wayBack.remember(result, one.facts);
       return result;
     });
