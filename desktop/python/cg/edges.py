@@ -1,17 +1,13 @@
-"""The edge of a cut-out: the thing's own colors at its rim, whether that rim is soft, and laying it on a new ground.
+"""The edge of a cut-out: the thing's own colors at its rim, and whether that rim is soft.
 
 At its rim a photo holds a mix of the thing and of the ground it stood on. `own_colors` takes the two apart again and leaves the mask as it is."""
 import hashlib
 from collections import OrderedDict
-from numbers import Real
 
 import cv2
 import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import splu
-
-from .pictures import picture
-from .told import WrongCall, told
 
 SOFT_FROM = 10
 """Partly covered pixels for each pixel of outline, from which on an edge is soft. A clean line has 1 to 4. It was set on seven photos, one of them of fur."""
@@ -190,61 +186,3 @@ def fine_mask(photo, mask):
     made = band.ravel()
     made[inside] = np.clip(answer, 0, 1)
     return made.reshape(high, wide).astype(np.float32)
-
-
-def _mixed(thing, ground):
-    """The thing over the ground, each weighed by how much it covers, with values from 0 to 1. `thing` is weighed already."""
-    through = 1 - thing[..., 3:]
-    ground_covers = ground[..., 3:] * through
-    covers = thing[..., 3:] + ground_covers
-    colors = (thing[..., :3] + ground[..., :3] * ground_covers) / np.maximum(covers, 1e-6)
-    return np.rint(np.clip(np.dstack([colors, covers]), 0, 1) * 255).astype(np.uint8)
-
-
-@told
-def lay(cut, ground, at=None, scale=1):
-    """cg.lay(cut, ground) -> the picture of the cut-out thing on a new ground, without a rim of its old one.
-    cut is what cg.cutout gave, or a picture on clear ground such as cut.rgba after a change of its colors; ground is a picture.
-    Without at, the thing stays where it stood in its photo, and the ground must be as large as that photo.
-    at=(x, y) is where the upper left corner of the thing's box comes to lie on the ground; scale=0.5 makes the thing half as large.
-    What reaches over the ground is cut off. It casts no shadow."""
-    thing = getattr(cut, 'rgba', cut)
-    if thing is None or isinstance(thing, np.ndarray) and thing.ndim == 2:
-        raise WrongCall('this is only a mask and has no colors. Take cut = cg.cutout(img, mask=mask) and lay that.')
-    thing, ground = picture(thing, 'cut'), picture(ground, 'ground')
-    if thing[..., 3].min() == 255:
-        raise WrongCall('cut has no clear part: it is a whole picture. Lay what cg.cutout gave.')
-    if isinstance(scale, bool) or not isinstance(scale, Real) or not 0 < scale <= 64:
-        raise WrongCall(f'scale must be a number from 0 to 64, not {scale!r}.')
-    box = box_of(thing[..., 3] / np.float32(255))
-    if not box:
-        raise WrongCall('cut is empty: nothing in it covers.')
-    if at is None:
-        if thing.shape != ground.shape:
-            raise WrongCall(f'the ground is {ground.shape[1]} wide and {ground.shape[0]} high, the photo of the thing {thing.shape[1]} and {thing.shape[0]}. Say at=(x, y).')
-        if scale != 1:
-            raise WrongCall('with a scale, say at=(x, y), too.')
-        at = box[:2]
-    try:
-        x, y = (int(round(float(one))) for one in at)
-    except (TypeError, ValueError, OverflowError):
-        raise WrongCall(f'at must be (x, y) in pixels of the ground, not {at!r}.') from None
-    left, top, wide, high = cv2.boundingRect((thing[..., 3] > 0).astype(np.uint8))
-    part = cv2.copyMakeBorder(thing[top:top + high, left:left + wide], 2, 2, 2, 2, cv2.BORDER_CONSTANT).astype(np.float32) / 255
-    left, top = left - 2, top - 2
-    part[..., :3] *= part[..., 3:]
-    if scale != 1:
-        size = max(1, round(part.shape[1] * scale)), max(1, round(part.shape[0] * scale))
-        if size[0] * size[1] > 100_000_000:
-            raise WrongCall(f'at this scale the thing would be {size[0]} wide and {size[1]} high, which is too large.')
-        part = np.clip(cv2.resize(part, size, interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC), 0, 1)
-        part[..., :3] = np.minimum(part[..., :3], part[..., 3:])
-    x0, y0 = x + round((left - box[0]) * scale), y + round((top - box[1]) * scale)
-    x1, y1 = min(ground.shape[1], x0 + part.shape[1]), min(ground.shape[0], y0 + part.shape[0])
-    if x1 <= max(0, x0) or y1 <= max(0, y0):
-        raise WrongCall(f'at={tuple(at)} lays the thing outside the ground, which is {ground.shape[1]} wide and {ground.shape[0]} high.')
-    seen = part[max(0, -y0):y1 - y0, max(0, -x0):x1 - x0]
-    made, spot = ground.copy(), (slice(max(0, y0), y1), slice(max(0, x0), x1))
-    under = ground[spot]
-    made[spot] = np.where(seen[..., 3:] > 0, _mixed(seen, under.astype(np.float32) / 255), under)
-    return made

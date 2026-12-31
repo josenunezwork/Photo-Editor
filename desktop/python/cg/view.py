@@ -69,10 +69,7 @@ def show(img, at=None, zoom=None, over=None, beside=None):
         raise WrongCall(f'zoom must be a number from 0 to 64, not {zoom!r}.')
 
     def seen(one, name):
-        if not (isinstance(one, np.ndarray) and one.ndim == 2):
-            return picture(one, name)
-        grey = np.rint(mask(one, one.shape, name) * 255).astype(np.uint8)
-        return np.dstack([grey, grey, grey, np.full_like(grey, 255)])
+        return picture(one, name)
 
     first = seen(img, 'img')
     pages = []

@@ -8,8 +8,9 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 
-from .asked import asked, color_of, spot
+from .asked import asked, spot
 from .layers import Doc
+from .layout import in_it
 from .pictures import GIVEN, _in_srgb, names_here, picture, said_shape
 from .told import WrongCall, told
 
@@ -162,10 +163,9 @@ class Layered:
             if layer.name in names:
                 raise WrongCall(f'“{layer.name}” is named twice.')
             names[layer.name] = value
-            thing = getattr(value, 'rgba', None)
-            if isinstance(value if thing is None else thing, np.ndarray):
-                img = picture(value if thing is None else thing, f'the picture for “{layer.name}”')
-                pictures.append((f'picture-{len(pictures) + 1}.png', img))
+            img = in_it(value)
+            if img is not None:
+                pictures.append((f'picture-{len(pictures) + 1}.png', picture(img, f'the picture for “{layer.name}”')))
                 value = {'picture': pictures[-1][0]}
             elif isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, (bool, np.bool_)):
                 value = str(value)

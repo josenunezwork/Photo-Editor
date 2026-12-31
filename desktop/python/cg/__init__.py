@@ -3,9 +3,9 @@ a place is (x0, y0, x1, y1) in the picture's own pixels, and arrays are indexed 
 from . import check
 from .clearing import clear
 from .coloring import match, recolor, relight
-from .edges import lay
 from .layered import layered
 from .layers import doc, text
+from .laying import lay
 from .layout import fit, grid
 from .pictures import open, save
 from .seeing import NothingFound, cutout, find

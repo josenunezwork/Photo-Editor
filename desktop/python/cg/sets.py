@@ -13,7 +13,8 @@ from PIL import Image, ImageOps
 
 from . import edges
 from .asked import asked, color_of, number, packed, picture_of
-from .layout import grid, set_words, sized
+from .laying import _mixed
+from .layout import grid, in_it, set_words, sized
 from .pictures import ENDINGS, GIVEN, names_here, picture
 from .pictures import open as open_file
 from .seeing import NothingFound, cutout
@@ -119,7 +120,7 @@ class Photo:
         made = cutout(self.img, mask=self._mask())
         doubt = self._row and (self._row['why'] or self._row['doubt'])
         if doubt:
-            made.sure, made.why = False, doubt
+            made.sure, made.why = False, ' '.join(filter(None, [f'{doubt.rstrip(".")}.', made.why]))
         return made
 
 
@@ -181,27 +182,26 @@ def path_of(name):
     return path
 
 
-def _photo_of(one, name):
-    if isinstance(one, Photo):
+def _photo_of(one, name, n=1):
+    if isinstance(one, Photo) and name in (None, one.name):
         return one
     if isinstance(one, str):
         return Photo(name or one, path_of(one))
-    if isinstance(one, np.ndarray):
-        return Photo(name, _laid_down(picture(one, name)))
-    # A variant is a picture with a name, too.
-    if hasattr(one, '_path') and hasattr(one, 'name'):
+    # A variant is a picture with a name, too, and lies in a file.
+    if hasattr(one, '_path'):
         return Photo(name or one.name, one._path)
-    raise WrongCall(f'a set is made of photos, names or pictures, and this is a {type(one).__name__}.')
+    img = in_it(one)
+    if img is None:
+        raise WrongCall(f'a set is made of photos, names or pictures, and this is a {type(one).__name__}.')
+    return Photo(name or getattr(one, 'name', None) or f'picture {n}', _laid_down(img))
 
 
 def set_of(some):
     """Whatever was given for a set, as a list of photos: photos, names, pictures, or names with their pictures."""
     if isinstance(some, dict):
         made = [_photo_of(one, str(name)) for name, one in some.items()]
-    elif isinstance(some, (list, tuple)):
-        made = [_photo_of(one, f'picture {n}' if isinstance(one, np.ndarray) else None) for n, one in enumerate(some, 1)]
     else:
-        made = [_photo_of(some, 'picture 1' if isinstance(some, np.ndarray) else None)]
+        made = [_photo_of(one, None, n) for n, one in enumerate(some if isinstance(some, (list, tuple)) else [some], 1)]
     if not made or len(made) > MOST_PHOTOS:
         raise WrongCall(f'a set has 1 to {MOST_PHOTOS} photos, and this has {len(made)}.')
     for one in made:
@@ -283,7 +283,7 @@ def _over(top, under):
     """Two pictures of one size, the first over the second."""
     top = top.astype(np.float32) / 255
     top[..., :3] *= top[..., 3:]
-    return edges._mixed(top, under.astype(np.float32) / 255)
+    return _mixed(top, under.astype(np.float32) / 255)
 
 
 def _stood(thing, by, page, middle, foot):
@@ -319,7 +319,7 @@ def _shade(photo, img, laid, target, strength):
     """The shadow on the new ground: the photo's own where its thing stays in its place, and else a new one, as strong as was asked or as is usual among them."""
     if strength is None and not target.is_framed:
         try:
-            return shadow(np.ascontiguousarray(img), photo._mask())
+            return shadow(img, photo._mask(), 'own')
         except NothingFound:
             strength = photo.shadow
         strength = None if strength is None else strength / OWN_SHADOW if strength >= NO_SHADOW else 0

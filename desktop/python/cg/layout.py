@@ -1,6 +1,7 @@
 """Places on a page: a grid that fills it to the pixel, and pictures and words made as large as a place holds."""
 import cv2
 import numpy as np
+from PIL import Image
 
 from .asked import asked, color_of, number, picture_of, text_of
 from .layers import text
@@ -21,6 +22,8 @@ def area(page, name='page'):
     """A picture, (width, height) or a place, as the place it is."""
     if isinstance(page, np.ndarray) and page.ndim in (2, 3):
         return 0, 0, page.shape[1], page.shape[0]
+    if isinstance(page, Image.Image):
+        return 0, 0, *page.size
     try:
         sides = [int(round(float(one))) for one in page]
         x0, y0, x1, y1 = (0, 0, *sides) if len(sides) == 2 else sides
@@ -106,11 +109,16 @@ def sized(img, width, height):
     return np.rint(np.clip(part, 0, 1) * 255).astype(np.uint8)
 
 
+def in_it(value):
+    """The picture that something is or has, such as a photo of a set, a variant or a layer, or None."""
+    value = getattr(value, 'img', value)
+    return value if isinstance(value, (np.ndarray, Image.Image)) else None
+
+
 def seen_of(what, name='what'):
-    """The picture, or the thing of a cut-out, without the clear ground around it. A photo of a set and a variant are pictures, too."""
-    what = getattr(what, 'img', what)
-    thing = getattr(what, 'rgba', None)
-    img = picture(what if thing is None else thing, name)
+    """The picture, or the thing of a cut-out, without the clear ground around it."""
+    found = in_it(what)
+    img = picture(what if found is None else found, name)
     x, y, wide, high = cv2.boundingRect((img[..., 3] > FAINT).astype(np.uint8))
     if not wide:
         raise WrongCall(f'{name} is empty: nothing in it covers.')

@@ -35,13 +35,14 @@ class Seen:
         if self.source is None:
             return None
         try:
-            mask = cg.cutout(self.photos[self.source])
+            cut = cg.cutout(self.photos[self.source])
         except (cg.NothingFound, RuntimeError):
             return None
+        mask = cut.mask
         inside, outside = mask > 0.9, mask < 0.1
-        if not mask.sure or not inside.any() or not outside.any():
+        if not cut.sure or not inside.any() or not outside.any():
             return None
-        return np.asarray(mask) if self.is_new[inside].mean() < 0.5 and self.is_new[outside].mean() > 0.6 else None
+        return mask if self.is_new[inside].mean() < 0.5 and self.is_new[outside].mean() > 0.6 else None
 
     def says(self, words):
         return any(words.search(goal) for goal in self.goals)
@@ -93,9 +94,9 @@ def given(name):
         says.append(f'{clear:.0%} of it is see-through' + (f'; what is drawn lies in ({", ".join(map(str, box))})' if box else ''))
     else:
         try:
-            mask = cg.cutout(img)
-            box = [int(v) for v in mask.box]
-            says.append(f'cg.cutout(img) finds one thing in ({", ".join(map(str, box))}), {float(mask.mean()):.0%} of the picture' + ('' if mask.sure else f', and is not sure of it: {mask.why}'))
+            cut = cg.cutout(img)
+            box = [int(v) for v in cut.box]
+            says.append(f'cg.cutout(img) finds one thing in ({", ".join(map(str, box))}), {float(cut.mask.mean()):.0%} of the picture' + ('' if cut.sure else f', and is not sure of it: {cut.why}'))
         except (cg.NothingFound, RuntimeError):
             box = None
             says.append('cg.cutout(img) finds nothing that stands out')

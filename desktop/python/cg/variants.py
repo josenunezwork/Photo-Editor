@@ -9,7 +9,7 @@ from PIL import Image
 
 from .layered import IS_LAYERED, Layered, as_strip, asked_or_refused, bytes_of, finished_picture, lay_file, pictures_strip
 from .layers import Doc
-from .layout import seen_of, sized
+from .layout import in_it, seen_of, sized
 from .pictures import ENDINGS, GIVEN, names_here, picture
 from .sets import Named, Photo, Several, look_at, path_of, photos_in, set_of
 from .told import WrongCall, told
@@ -94,9 +94,10 @@ def _rows_in(rows):
     for n, row in enumerate(rows, 1):
         cells = dict.fromkeys(columns, '')
         for key, value in row.items():
-            if isinstance(value, Photo) or isinstance(getattr(value, 'rgba', value), np.ndarray):
+            img = value if isinstance(value, Photo) else in_it(value)
+            if img is not None:
                 name = f'row-{n}-{re.sub(r"[^A-Za-z0-9]+", "-", str(key))}.png'
-                pictures[name] = value if isinstance(value, Photo) else picture(getattr(value, 'rgba', value), f'the picture of row {n}')
+                pictures[name] = img if isinstance(value, Photo) else picture(img, f'the picture of row {n}')
                 value = name
             cells[str(key)] = _cell(value)
         made.append(cells)
