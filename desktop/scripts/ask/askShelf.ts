@@ -6,15 +6,16 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { basename, join } from 'node:path';
 
 import { LinesLeft } from '@/lib/automation/askDesk/linesLeft';
-import { KeptShelfInFolder, withoutKeptNames, type KeptFolder } from '@/lib/automation/programBox/keptShelf';
-import { FRONT } from '@/lib/automation/programBox/kit/lineFront';
-import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { isStandInAnswer, KeptShelfInFolder, type KeptFolder } from '@/lib/automation/programBox/keptShelf';
+import type { Front, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { encodeRgba8PngFastBytes } from '@/lib/export/pngWriter';
 import { openPng } from '@/lib/image/pngPixels';
 
 import { batchDigest } from '../../../scripts/catalogue/batchJournal';
 import type { KeptIn } from './askHands';
 import { HIDDEN } from './askRecord';
+import { readJson, write } from './askSetFiles';
 import { Sentence } from './askWords';
 
 export function keptFolder(folder: string): KeptFolder {
@@ -32,19 +33,37 @@ export function keptFolder(folder: string): KeptFolder {
   };
 }
 
-/** Whether a line keeps something or takes up what was kept: only then a shelf goes along with it. */
-export const usesShelf = (line: string): boolean => /\bke(?:ep|pt)\b/u.test(line);
-/** `prints`: of the photos the line runs on. Another photo under the same name has a shelf of its own. */
-export function shelfIn(out: string, prints: ReadonlyMap<string, string>): KeptShelfInFolder {
-  try { return new KeptShelfInFolder(keptFolder(join(out, HIDDEN, 'kept', batchDigest([...prints]).slice(0, 16))), new LinesLeft(), `front ${FRONT.version.toString()}`); } catch (error) { throw new Sentence(error instanceof Error ? error.message : 'What was kept in this folder cannot be read.'); }
+/** Whether a line keeps something, notes a recipe, or takes up what was kept, a recipe by its name too. What it makes depends on the shelf then. */
+export const usesShelf = (line: string): boolean => /\b(?:keep|kept|recipes?)\b|\.\s*each\s*\(\s*['"`]/u.test(line);
+const placeOf = (out: string, prints: ReadonlyMap<string, string>): string => join(out, HIDDEN, 'kept', batchDigest([...prints]).slice(0, 16));
+/** `prints`: of the photos the line runs on. Another photo under the same name has a shelf of its own. `front`: of the line that runs now. */
+export function shelfIn(out: string, prints: ReadonlyMap<string, string>, front: Front): KeptShelfInFolder {
+  try { return new KeptShelfInFolder(keptFolder(placeOf(out, prints)), new LinesLeft(), `front ${front.toString()}`); } catch (error) { throw new Sentence(error instanceof Error ? error.message : 'What was kept in this folder cannot be read.'); }
 }
+
 /**
- * One run of a program with the shelf beside `found`, the things that were found in its photo. What it keeps is taken in when it came to its
- * end, and is no result a person gets.
+ * How the shelf lay when each line had run. A line that takes up what was kept makes something else once that is something else, so what it made
+ * is still its answer only while the shelf lies as it left it.
  */
-export async function withShelf(shelf: KeptShelfInFolder, found: KeptIn | undefined, run: (kept: KeptIn) => Promise<ProgramBoxOutcome>): Promise<ProgramBoxOutcome> {
-  const caught: ProgramBoxResult[] = [], files = shelf.files((one) => { caught.push(one); });
-  const outcome = await run({ names: [...new Set([...found?.names ?? [], ...files.names])], read: (name) => files.read(name) ?? found?.read(name) ?? null, onResult: (one) => { files.onResult(one); found?.onResult?.(one); } });
-  shelf.takeIn(caught);
-  return { ...outcome, results: withoutKeptNames(outcome.results) };
+export function shelfAfter(out: string, prints: ReadonlyMap<string, string>, line: object): { readonly isAsLeft: () => boolean; readonly note: () => void } {
+  const file = `${placeOf(out, prints)}.after.json`, key = batchDigest(line), now = (): string => { try { return readFileSync(join(placeOf(out, prints), 'shelf.json'), 'utf8'); } catch { return ''; } }, before = (): Record<string, string> => readJson<Record<string, string>>(file) ?? {};
+  return { isAsLeft: () => before()[key] === batchDigest(now()), note: () => { mkdirSync(join(out, HIDDEN, 'kept'), { recursive: true }); write(file, JSON.stringify({ ...before(), [key]: batchDigest(now()) })); } };
+}
+
+/** The shelf as one line has it, which may run several times until its photo tools are done: only what its last run kept counts. */
+export interface Lent {
+  /** Before each run. */
+  readonly files: () => KeptIn;
+  readonly tools: (tools: ProgramBoxTools) => ProgramBoxTools;
+  /** What was kept, taken in; `isWhole`: the line came to its end. A line that refused leaves what it had before that, unless a stand-in is in it. The names of it. */
+  readonly takeIn: (isWhole: boolean) => readonly string[];
+}
+export function lend(shelf: KeptShelfInFolder): Lent {
+  const caught: ProgramBoxResult[] = [];
+  let hasStandIn = false;
+  return {
+    files: () => { caught.length = 0; hasStandIn = false; return shelf.files((one) => { caught.push(one); }); },
+    tools: (tools) => ({ ...tools, answer: async (...asked) => { const given = await tools.answer(...asked); hasStandIn ||= isStandInAnswer(given); return given; } }),
+    takeIn: (isWhole) => shelf.takeIn(caught, !isWhole && hasStandIn).names,
+  };
 }

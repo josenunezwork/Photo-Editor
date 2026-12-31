@@ -22,13 +22,22 @@ npm --silent run ask -- guide
 npm run ask -- line "photo.light(0.3)" --in photos/mug.jpg --out out/mug
 ```
 
-`guide` prints every step a line can take, with examples; `guide --types` prints only the steps. Write the line by that guide, never from memory. `line` asks no model, sends nothing and costs nothing. Then read `out/mug/run.json`: a row a photo.
+`guide` prints every step a line can take, with examples; `guide --types` prints only the steps. Write the line by that guide, never from memory. A line of front 4 is written by `guide --front 4` and run with `--front 4`: that front has photos as one set and recipes by name. `line` asks no model, sends nothing and costs nothing. Then read `out/mug/run.json`: a row a photo.
 
 - **good**: made, and code found nothing against it.
 - **check**: made, and something stands out. Say what its row says. Never call such a photo right.
 - **left**: nothing was made, the photo is as it was, and `why` says what stopped the line.
 
 The command ends with 0 when all are good, with 2 when some are to look at or left, with 1 when it could not run. Nobody but code looks at what a line made, so open the picture yourself before you tell the owner it is right. A line that stopped is mended and run again into the same folder: it costs nothing.
+
+## Go on from the line before
+
+```sh
+npm run ask -- line "keep('lit', photo.light(0.2))" --front 4 --in photos/mug.jpg --out out/steps
+npm run ask -- line "kept('lit').light({warmer: 0.2})" --front 4 --in photos/mug.jpg --out out/steps
+```
+
+What `keep` lays down stays in the output folder for the next line on the same photos. So write only the new step, not all of it again. A line that was refused leaves what it had as `kept('refused')`.
 
 ## Many photos
 
@@ -46,7 +55,15 @@ No recipe fits? Write the line as one function of the photo and its knobs, and i
 npm run ask -- line "(photo, knobs) => photo.light(knobs.by)" --set by=0.2 --in photos --out out/lighter
 ```
 
-What came out right is proposed as `out/lighter/recipes/proposed.recipe.json`. Tell the owner: only their word keeps it.
+Are they to look like one set? Then the line speaks of all of them, up to 8 at once: `photos.same({ground: '#f4f1ec', size: [1200, 1200], fills: 0.7, foot: 0.85, light: null})` with `--front 4`. A sheet of the finished ones is a second line over their folder:
+
+```sh
+npm run ask -- line "photos.sheet({columns: 2}).save('all.jpg')" --front 4 --in out/lighter --out out/sheet
+```
+
+A set is not right because code calls it good. Open each picture, and compare the color of the thing with its photo: `same` evens out the light unless it says `light: null`.
+
+What came out right from a function is proposed as `out/lighter/recipes/proposed.recipe.json`. Tell the owner: only their word keeps it.
 
 ## Promises
 

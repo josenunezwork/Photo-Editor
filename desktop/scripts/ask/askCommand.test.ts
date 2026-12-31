@@ -24,9 +24,9 @@ const made: StandIn[] = [];
 const fresh = (...given: Parameters<typeof standIn>): StandIn => { const one = standIn(...given); made.push(one); return one; };
 afterEach(() => { for (const { here } of made.splice(0)) rmSync(here, { recursive: true, force: true }); });
 
-const LINE = { is: 'line', line: 'photo.light(0.3)', given: 'photos/mug.jpg', out: 'out/mug', sets: [], json: false } as const satisfies Asked;
-const RUN = { is: 'run', name: 'white-4x5', given: 'photos', out: 'out/white', project: 'shop/creative-gates', sets: [], dryRun: false, json: false } as const satisfies Asked;
-const WISH = { is: 'wish', given: 'photos/mug.jpg', out: 'out/wish', wish: 'a touch brighter', mend: false, keepAs: null, project: null, json: false, way: 'key', mostUsd: null, yes: false } as const satisfies Asked;
+const LINE = { is: 'line', front: 3, line: 'photo.light(0.3)', given: 'photos/mug.jpg', out: 'out/mug', sets: [], json: false } as const satisfies Asked;
+const RUN = { is: 'run', name: 'white-4x5', front: null, given: 'photos', out: 'out/white', project: 'shop/creative-gates', sets: [], dryRun: false, json: false } as const satisfies Asked;
+const WISH = { is: 'wish', front: 3, given: 'photos/mug.jpg', out: 'out/wish', wish: 'a touch brighter', mend: false, keepAs: null, project: null, json: false, way: 'key', mostUsd: null, yes: false } as const satisfies Asked;
 const MEND = { is: 'mend', out: 'out/white', only: null, json: false, way: 'key', mostUsd: null, yes: false } as const satisfies Asked;
 const runOf = (here: string, out: string): RunFile => JSON.parse(readFileSync(join(here, out, 'run.json'), 'utf8')) as RunFile;
 const pictures = (here: string, out: string): string[] => readdirSync(join(here, out)).filter((name) => /\.(?:png|jpg)$/u.test(name)).sort();
@@ -127,11 +127,22 @@ it('a recipe runs on a photo that is like one of those it was made on, whatever 
   // Made on three others besides, each on a ground of its own.
   keepIn(here, { ...one, name: 'many', on: [...([[240, 90, 80], [60, 160, 90], [20, 20, 24]] as const).map((color) => ({ ...own!, ground: own!.ground && { ...own!.ground, color }, facts: own!.facts && { ...own!.facts, ground: color } })), own!] });
   expect(await askRunRecipe({ ...RUN, name: 'many', out: 'out/many' }, hands)).toEqual({ good: 1, check: 0, left: 0 });
+  // Each in the front that it was written for, and as a recipe.
+  keepIn(here, recipeOn({ name: 'four', front: 4 }));
+  await askRunRecipe({ ...RUN, name: 'four', out: 'out/four' }, hands);
+  expect([asked.starts, runOf(here, 'out/many').asked.front, runOf(here, 'out/four').asked.front]).toEqual([[{ front: 3, isRecipe: true }, { front: 4, isRecipe: true }], 3, 4]);
+  await expect(askRunRecipe({ ...RUN, name: 'four', front: 3, out: 'out/other' }, hands)).rejects.toThrow(/front 4 .*Run it without --front/u);
   // And none of them is like it: it is left with the reason, and nothing ran.
   keepIn(here, { ...one, name: 'others', on: [{ ...own!, ground: own!.ground && { ...own!.ground, kind: 'busy' }, facts: null, thing: null }] });
   const before = asked.programs;
   expect(await askRunRecipe({ ...RUN, name: 'others', out: 'out/others' }, hands)).toEqual({ good: 0, check: 0, left: 1 });
   expect([asked.programs - before, runOf(here, 'out/others').photos[0]!.why]).toMatchObject([0, expect.stringMatching(/not like the photos/u)]);
+});
+
+it('a wish in words is not written in front 4 yet: it says so, and nothing is sent or made', async () => {
+  const { asked, hands, here } = fresh();
+  await expect(askWish({ ...WISH, front: 4, mostUsd: 1, yes: true }, hands)).rejects.toThrow(/nothing was sent.*--front 4/u);
+  expect([asked.boxes, asked.askers, existsSync(join(here, WISH.out))]).toEqual([0, 0, false]);
 });
 
 it('a wish builds nobody and sends nothing before the one yes, never asks twice, and is held to what was typed', async () => {

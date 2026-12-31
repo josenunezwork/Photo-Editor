@@ -21,6 +21,6 @@ export async function carryOut(asked: Exclude<Asked, { is: 'way' | 'help' }>, ha
     case 'failed': return tellFailed(asked, hands);
     case 'mend': return askMend(asked, hands);
     case 'keep': return keepRecipe(asked, hands);
-    case 'guide': { const text = guideText(asked.types); hands.told.say(text); hands.told.row({ is: 'guide', text }); return { good: 0, check: 0, left: 0 }; }
+    case 'guide': { const text = guideText(asked.types, asked.front); hands.told.say(text); hands.told.row({ is: 'guide', text }); return { good: 0, check: 0, left: 0 }; }
   }
 }

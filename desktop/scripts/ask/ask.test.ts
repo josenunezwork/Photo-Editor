@@ -91,3 +91,12 @@ it('refuses a key in the command without repeating it, after every first word', 
   for (const paid of [['--mend'], ['--yes'], ['--most', '1'], ['--with', 'key']]) expect(() => askedIn(['run', 'white', '--in', 'a', '--out', 'b', ...paid])).toThrow(/asks nobody/u);
   expect(askedIn(['run', 'white', '--in', 'a', '--out', 'b', '--set', 'color=#f5f1ea', '--set', 'size=4:5'])).toMatchObject({ is: 'run', name: 'white', sets: [['color', '#f5f1ea'], ['size', '4:5']] });
 });
+
+it('takes the front of the lines behind each word that writes or runs one, and no other front than those there are', () => {
+  const line = ['line', 'photo', '--in', 'a', '--out', 'b'], run = ['run', 'white', '--in', 'a', '--out', 'b'], frontOf = (...typed: string[]): unknown => (askedIn(typed) as { readonly front?: unknown }).front;
+  expect([frontOf(...line), frontOf(...TYPED), frontOf(...run), frontOf('guide')]).toEqual([3, 3, null, 3]);
+  for (const typed of [line, TYPED, run, ['guide']]) {
+    expect([frontOf(...typed, '--front', '3'), frontOf(...typed, '--front', '4')]).toEqual([3, 4]);
+    for (const wrong of ['5', '4.0', '']) expect(() => askedIn([...typed, '--front', wrong])).toThrow(/3 or 4/u);
+  }
+});

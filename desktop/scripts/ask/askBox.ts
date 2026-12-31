@@ -24,11 +24,11 @@ export async function openAskBox(): Promise<AskBox> {
   const readFile = ({ photos }: BoxJob) => (name: string): Promise<ProgramBoxGiven | null> => { const own = photos.get(name); return Promise.resolve(own ? { width: own.width, height: own.height, data: new Uint8Array(own.data.buffer, own.data.byteOffset, own.data.byteLength) } : null); };
   const looking = (job: BoxJob, jpeg: Jpeg): LookTools => ({ port: box.port, readFile: readFile(job), signal: job.signal, jpeg: ({ bytes, height, width }) => jpeg({ width, height, data: new Uint8ClampedArray(bytes) }) });
   return {
-    // The start of every program of the command line: what a program says of itself there, its front, goes into this one call.
-    run: (program, job, tools, kept, front) => inTurn(() => {
+    // The start of every program of the command line: what is said with it goes into this one call.
+    run: (program, job, tools, kept, start) => inTurn(() => {
       const { given: { folder, names }, signal } = job, own = readFile(job);
       const once = (): ReturnType<typeof runProgramInBox> => runProgramInBox(box.port, {
-        folder: { files: [...names, ...kept?.names ?? []], open: null }, program, ...(front === undefined ? {} : { front }), ...(tools ? { tools } : {}), readFacts: (name) => factsOf(folder, name),
+        folder: { files: [...names, ...kept?.names ?? []], open: null }, program, ...start, ...(tools ? { tools } : {}), readFacts: (name) => factsOf(folder, name),
         readFile: (name) => { const held = kept?.read(name); return held ? Promise.resolve(held) : own(name); },
         ...(kept?.onResult ? { pack: (one) => { kept.onResult!(one); return Promise.resolve(one); } } : {}),
       }, signal);

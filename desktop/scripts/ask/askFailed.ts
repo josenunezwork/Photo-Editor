@@ -17,20 +17,20 @@ import { photosIn, type Given } from './askFiles';
 import { countsOf, type Counts, type Hands } from './askHands';
 import { agreed, ceilingOf } from './askMoney';
 import { HIDDEN, openRecord, readRun } from './askRecord';
-import { keepRows, tellRows } from './askRows';
+import { isAside, keepRows, tellRows } from './askRows';
 import { readPhotos } from './askRun';
 import { Sentence, type Asked } from './askWords';
 
 export function tellFailed({ out: to }: Extract<Asked, { is: 'failed' }>, { here, told }: Hands): Counts {
-  const { run: { looked, photos, sum } } = readRun(resolve(here, to)), failed = photos.filter(({ state }) => state !== 'good');
+  const { run: { looked, photos, sum } } = readRun(resolve(here, to)), failed = photos.filter((one) => one.state !== 'good' && !isAside(one)), aside = photos.filter(isAside);
   for (const one of failed) { told.row(one); told.say(`${one.name}: ${one.state === 'check' ? `made as ${one.files.join(', ')}, to look at` : 'left as it was'}. ${one.why}`); }
-  told.say(failed.length ? `${countNoun(failed.length, 'photo')} of ${photos.length.toString()} failed. ${looked === 'code' ? 'Nobody but code looked at the others.' : ''}`.trim() : `Nothing failed: all ${photos.length.toString()} are good.${sum.missing ? ` ${countNoun(sum.missing, 'photo')} of the folder ${sum.missing === 1 ? 'is' : 'are'} not made yet.` : ''}`);
+  told.say(!failed.length && aside.length ? `Nothing failed. ${aside[0]!.why}` : failed.length ? `${countNoun(failed.length, 'photo')} of ${photos.length.toString()} failed. ${looked === 'code' ? 'Nobody but code looked at the others.' : ''}`.trim() : `Nothing failed: all ${photos.length.toString()} are good.${sum.missing ? ` ${countNoun(sum.missing, 'photo')} of the folder ${sum.missing === 1 ? 'is' : 'are'} not made yet.` : ''}`);
   told.row({ is: 'sum', word: 'failed', ...countsOf(photos), missing: sum.missing, looked });
-  return countsOf(photos);
+  return aside.length ? { ...countsOf(photos), left: countsOf(photos).left - aside.length } : countsOf(photos);
 }
 
 export async function askMend(asked: Extract<Asked, { is: 'mend' }>, hands: Hands): Promise<Counts> {
-  const { here, joined: { mendOne }, signal, told } = hands, out = resolve(here, asked.out), { from, run } = readRun(out), failed = run.photos.filter(({ state }) => state !== 'good');
+  const { here, joined: { mendOne }, signal, told } = hands, out = resolve(here, asked.out), { from, run } = readRun(out), failed = run.photos.filter((one) => one.state !== 'good' && !isAside(one));
   // A photo that a mend did not help is not sent again by itself: only its name after --only tries once more.
   const wanted = asked.only === null ? failed.filter(({ by }) => by !== 'mend') : failed.filter(({ name }) => asked.only!.includes(name)), tried = failed.length - wanted.length;
   if (asked.only && wanted.length !== asked.only.length) throw new Sentence(`Not every name after --only is a photo that failed here. ${failed.length ? `Failed: ${failed.map(({ name }) => name).join(', ')}.` : 'Nothing failed here.'}`);
