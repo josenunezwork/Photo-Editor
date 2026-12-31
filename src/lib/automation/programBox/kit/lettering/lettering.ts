@@ -7,7 +7,7 @@ import { blankPicture, checkedPicture, inRange, readColor, type Box, type Pictur
 import { clamp, disc, letter, line, paint, rounded, shape, sided, softShadow, wider, without, type Shape } from './paint';
 import { around, Calm, findPlace, marginOf, meet, type Found, type Wanted } from './place';
 import { between, fromHsl, lightOf, mean, readable, reads, samples, toHsl, tonesOf, type Tones } from './tones';
-import { breaksOf, Type, typeset, type Align, type Block, type Cell, type Look, type Row } from './type';
+import { breaksOf, looseOf, Type, typeset, type Align, type Block, type Cell, type Look, type Row } from './type';
 
 export type Letters = (text: string, how: Lettering) => Picture | null;
 type Outline = readonly (readonly number[])[];
@@ -65,7 +65,12 @@ export function deskOf(letters: Letters, photo: Picture, { keep, look = 'modern'
 }
 function done({ keep, out }: Desk, used: readonly Box[]): Picture { taken.set(out, [...keep, ...used]); return out; }
 const wordsOf = (value: unknown, called: string): string => { if (typeof value !== 'string' && typeof value !== 'number' || !String(value).trim()) throw new Error(`${called} needs its words.`); return typeset(String(value).trim()); };
-export const isAmount = (word: string): boolean => /\d/u.test(word) && !/\p{L}{3,}/u.test(word);
+const MONEY = /\p{Sc}|(?<!\p{L})(?:EUR|USD|GBP|CHF|kr|Rs)(?!\p{L})/u, MONEY_ALONE = /^(?:\p{L}{0,2}\p{Sc}|EUR|USD|GBP|CHF|kr\.?|Rs\.?)$/u;
+export const isAmount = (word: string): boolean => /\d/u.test(word) && !/\p{L}{3,}/u.test(word.replace(MONEY, ''));
+/** Its words, a currency in front of its number as one with it. */
+const wordsIn = (text: string): string[] => text.split(/\s+/u).reduce<string[]>((all, one) => (/^\d/u.test(one) && MONEY_ALONE.test(all.at(-1) ?? '') ? [...all.slice(0, -1), `${all.at(-1)!} ${one}`] : [...all, one]), []);
+/** Not every number is a price: “100 % cotton” and “Since 1974” are words. */
+const hasPrice = (words: readonly string[]): boolean => words.every(isAmount) || words.some(isAmount) && words.some((one) => MONEY.test(one) || /\d[.,]\d{2}(?!\d)/u.test(one));
 
 /** The ground's darkest and brightest part below lettering, of which only a tenth is worse, or less. */
 function groundsOf(photo: Picture, box: Box, worse = 0.1): { readonly low: number; readonly high: number } {
@@ -156,7 +161,7 @@ export function write(letters: Letters, photo: Picture, text: Entry | readonly E
 
 /** Words of a price or an offer, its number large. Small words before it stand above, the ones after it below. */
 function offerRows(text: string, isRound: boolean): Row[] {
-  const words = text.split(/\s+/u), at = words.findIndex(isAmount), small = (some: readonly string[]): Row[] => (some.length ? [{ gap: 0.02, cells: [{ text: some.join(' '), size: isRound ? 0.5 : 0.42, weight: 600 }] }] : []);
+  const words = wordsIn(text), at = words.findIndex(isAmount), small = (some: readonly string[]): Row[] => (some.length ? [{ gap: 0.02, cells: [{ text: some.join(' '), size: isRound ? 0.5 : 0.42, weight: 600 }] }] : []);
   return at < 0 ? [] : [...small(words.slice(0, at)), { gap: 0.02, cells: [{ text: words[at]!, size: 1, weight: 700 }] }, ...small(words.slice(at + 1))];
 }
 /** A color for a patch that lies on the photo, and one for the letters on it. */
@@ -197,12 +202,14 @@ export function badge(letters: Letters, photo: Picture, text: string, given: Bad
 
 export interface Price extends Free { /** The price before, struck through. */ readonly was?: string; /** On a paper tag. */ readonly tag?: boolean; readonly big?: boolean }
 export function price(letters: Letters, photo: Picture, text: string, how: Price = {}): Picture {
-  const called = "write(photo, '$24.00', {as: 'price', keep})", desk = deskOf(letters, photo, how, called), words = wordsOf(text, called).split(/\s+/u), main = Math.max(0, words.findIndex(isAmount)), { big = false, tag = false, was } = how;
-  const now = words.map((one, n): Cell => (n === main ? { text: one, size: 1, weight: 600, role: 'accent' } : { text: one, size: 0.46, weight: 500 })), before = was === undefined ? [] : wordsOf(was, called).split(/\s+/u).map((one): Cell => ({ text: one, size: 0.46, weight: 500, isStruck: isAmount(one) }));
-  const lines: Row[] = [...(before.length ? [{ cells: before }] : []), { cells: now, gap: 0.12 }], own = how.color ? readColor(how.color) : null;
+  const called = "write(photo, '$24.00', {as: 'price', keep})", desk = deskOf(letters, photo, how, called), words = wordsIn(wordsOf(text, called)), main = words.findIndex(isAmount), { big = false, tag = false, was } = how, isWords = main < 0 || tag && was === undefined && !hasPrice(words);
+  const now = words.map((one, n): Cell => (n === main ? { text: one, size: 1, weight: 600, role: 'accent' } : { text: one, size: 0.46, weight: 500 })), before = was === undefined ? [] : wordsIn(wordsOf(was, called)).map((one): Cell => ({ text: one, size: 0.46, weight: 500, isStruck: isAmount(one) }));
+  // Without an amount no word is the main one: all of them are as large.
+  const said: readonly Row[][] = isWords ? breaksOf(words.join(' '), 2).map((some) => some.map((one, n): Row => ({ cells: [{ text: one, size: 1, weight: 600, role: 'accent' }], gap: n ? 0.04 : 0.12 }))) : [[{ cells: now, gap: 0.12 }]];
+  const lines = said.map((some): Row[] => [...(before.length ? [{ cells: before }] : []), ...some]), own = how.color ? readColor(how.color) : null;
   if (tag) {
-    const block = desk.type.block(lines, 'left'), pad = [0.62, 0.52] as const, nose = (block.height + pad[1] * 2) * 0.42, wide: Block = { ...block, width: block.width + nose };
-    const found = find(desk, called, { blocks: [wide], most: desk.size * 0.062, least: desk.size * 0.03, at: how.at, isCorner: true, calm: 0.4, pad }), { bottom, left, right, top, unit } = found, r = unit * 0.16, tall = bottom - top, tip = nose * unit * 0.72, cy = (top + bottom) / 2;
+    const pad = [0.62, 0.52] as const, noseOf = ({ height }: Block): number => (height + pad[1] * 2) * 0.42, blocks = lines.map((some) => desk.type.block(some, 'left')).map((block): Block => ({ ...block, width: block.width + noseOf(block) + looseOf(block) }));
+    const found = find(desk, called, { blocks, most: desk.size * (isWords ? 0.05 : 0.062), least: desk.size * 0.03, at: how.at, isCorner: true, calm: 0.4, perLine: 0.3, pad }), { bottom, left, right, top, unit } = found, nose = noseOf(found.block), r = unit * 0.16, tall = bottom - top, tip = nose * unit * 0.72, cy = (top + bottom) / 2;
     const ground = lightOf(mean(samples(desk.out, found))), paper = own ?? desk.tones.light, ink = lightOf(paper) > 0.35 ? desk.tones.dark : ([255, 255, 255] as const), end = tall * 0.2;
     const paperShape: Shape = without(sided([[left + tip + r, top + r], [right - r, top + r], [right - r, bottom - r], [left + tip + r, bottom - r], [left + r, cy + end], [left + r, cy - end]], r), disc(left + tip * 0.95, cy, unit * 0.13));
     softShadow(desk.out, found, paperShape, unit * 0.22, ground > 0.5 ? 0.34 : 0.4);
@@ -210,7 +217,7 @@ export function price(letters: Letters, photo: Picture, text: string, how: Price
     setBlock(desk, found, left + (pad[0] + nose) * unit, top + pad[1] * unit, ink, own ? ink : readable(desk.tones.accent ?? ink, lightOf(paper), 4.5) ?? ink);
     return done(desk, [found]);
   }
-  const blocks = (['left', 'center'] as const).map((align) => desk.type.block(lines, align)), wanted: Wanted = { blocks, most: desk.size * (big ? 0.16 : 0.09), least: desk.size * 0.034, at: how.at, large: big ? 2 : 0.9 }, found = big ? findLarge(desk, called, wanted) : find(desk, called, wanted);
+  const blocks = lines.flatMap((some) => (['left', 'center'] as const).map((align) => desk.type.block(some, align))), wanted: Wanted = { blocks, most: desk.size * (big ? 0.16 : 0.09), least: desk.size * 0.034, at: how.at, large: big ? 2 : 0.9 }, found = big ? findLarge(desk, called, wanted) : find(desk, called, wanted);
   const ink = inkFor(desk, found, found.unit, own ?? undefined), { high, low } = groundsOf(desk.out, found), accent = was !== undefined && desk.tones.accent ? readable(desk.tones.accent, lightOf(ink) < 0.4 ? low : high, 4.5) : null;
   setBlock(desk, found, found.left, found.top, ink, own ?? accent ?? ink);
   return done(desk, [found]);

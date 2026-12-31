@@ -92,3 +92,12 @@ it('puts a strip below a photo that stays whole when no size is named, and says 
   expect(() => writeAs(letters, from, 'New', { as: 'label' as never, keep: [] })).toThrow(/as is 'title', 'caption', 'badge'/u);
   expect(() => pointAt(letters, from, [{ to: [300, 200], say: 'Arm' }], { as: 'sizes', keep: [] })).toThrow(/height: '28 cm'/u);
 });
+
+it('sets the words of a tag all as large, and a price with its currency in one piece', () => {
+  const sizes = new Map<string, number>(), sized: Letters = (text, how) => { for (const word of text.split(' ')) sizes.set(word, how.size); return letters(text, how); }, of = (...words: string[]): number[] => words.map((word) => sizes.get(word)!);
+  for (const text of ['Organic cotton', 'Free returns within 30 days', '100 % cotton']) { sizes.clear(); writeAs(sized, photo(), text, { as: 'tag', keep: [...GOODS] }); expect(new Set(of(...text.split(' '))).size).toBe(1); }
+  for (const text of ['€ 24', 'CHF 24', '€24']) { set.length = 0; writeAs(letters, photo(), text, { as: 'tag', keep: [...GOODS] }); expect(set).toContain(text); }
+  sizes.clear(); writeAs(sized, photo(), 'Now € 24', { as: 'tag', keep: [...GOODS] });
+  const [now, sign, amount] = of('Now', '€', '24');
+  expect(sign).toBe(amount); expect(now).toBeLessThan(amount!);
+});
