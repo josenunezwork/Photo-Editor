@@ -159,3 +159,6 @@ export function maskOf(photo: Picture, what?: unknown): Mask {
   }
   throw new Error(`This is no place in the photo. ${HOW}.`);
 }
+
+/** `mask[p]` is `mask.data[p]`: programs write it so, and what is undefined would leave their pixels as they were, without a word. */
+Object.setPrototypeOf(Mask.prototype, new Proxy(Object.prototype, { get: (own, name, whom: Mask) => { const first = typeof name === 'string' ? name.charCodeAt(0) : 0; return first >= 48 && first <= 57 ? whom.data[Number(name)] : Reflect.get(own, name, whom) as unknown; } }));

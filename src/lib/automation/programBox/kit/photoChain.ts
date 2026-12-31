@@ -751,7 +751,8 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
         let known: Promise<State> | null = null;
         // What is wrong in the line that it came from goes along.
         const state = (): Promise<State> => known ??= (async () => { const { photo: own, wrong = [] } = await (typeof one === 'string' ? byName(one, before) : shop.pictured(one)), plain = own.left || own.top ? { ...own, left: 0, top: 0 } : own; return { ...begun(plain, wrong), ...froms.get(own) }; })();
-        return new Work(shop, { name: typeof one === 'string' ? () => one : only, open: async () => (await state()).photo, isMade: true, isOpened: true, state });
+        // Put together from several photos it is named for none of them.
+        return new Work(shop, { name: typeof one === 'string' ? () => one : () => (photos.length === 1 ? photos[0]! : 'picture.jpg'), open: async () => (await state()).photo, isMade: true, isOpened: true, state });
       },
       // Its parts may be lines, finds, masks or cut things; what comes back is a line, too.
       together: (things, how: TogetherOptions = {}) => {
