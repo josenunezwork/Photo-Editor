@@ -13,6 +13,8 @@
  * picture, and keeps what that card says in ID/price.json. With `--shell` things are cut out as in the Mac app: its own models section, set up by that
  * `desktop.json`, gives the free finder and SAM (`--no-sam`: as on a Mac without it). Without it the free finder is the web's and there is no SAM.
  *
+ * `--chain`: the writer gets the guide for programs of one line (chainPage.ts) in place of the usual one.
+ *
  * `--paint played[:google|:agy][:good|:usual|:bad]` `[--paint-seed 1]`: nothing is sent and nothing paid; an image model is played from the truth of a
  * made case (playedPainter.ts). Each result says that it was played, and how far it is from the truth. A job without a truth has no image model.
  * `--replies <folder>[,<folder>]`: a real reply that lies there for the same photo, place and words comes first. The folders are only read.
@@ -60,7 +62,7 @@ import { openShellModels } from './shellModels';
 import { isNearTruth, scoreAgainstTruth } from './truthScore';
 import { strongFinder } from './strongFinder';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { strong: { type: 'string' }, once: { type: 'boolean', default: false }, jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, /** As on a Mac to which no cut-out model was ever loaded. */ 'no-finder': { type: 'boolean', default: false }, desk: { type: 'string' }, 'as-app': { type: 'boolean', default: false }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' }, without: { type: 'string', default: '' } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { chain: { type: 'boolean', default: false }, strong: { type: 'string' }, once: { type: 'boolean', default: false }, jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, /** As on a Mac to which no cut-out model was ever loaded. */ 'no-finder': { type: 'boolean', default: false }, desk: { type: 'string' }, 'as-app': { type: 'boolean', default: false }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' }, without: { type: 'string', default: '' } } });
 /** Parts of the road that are left out, to see what each is worth: `large`, the next larger model; else the name of a command, whose lines then are not in the guide. */
 const without = new Set(args.without.split(',').filter(Boolean)), isLeftOut = (line: string): boolean => { const name = /^(?:- )?`(?:await )?(\w+)\(/u.exec(line)?.[1]; return name !== undefined && without.has(name); };
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
@@ -160,7 +162,7 @@ await Promise.all(list.map(async (id) => {
         halt.abort(new Error('It needs a picture that is paid.'));
         return Promise.reject(halt.signal.reason as Error);
       },
-      wish, files, lists, page, photo, memory, cutOut, clear: clearAway, imagine: told, standsOut: cutout, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
+      wish, files, lists, page, photo, memory, cutOut, clear: clearAway, imagine: told, standsOut: cutout, signal, look: isApp ? gear.look : 'always', jpeg, pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length, ...(args.chain ? { inLines: true } : {}) },
       onStage: (stage) => { note(stage); },
       onStep: ({ ms, nearly, of, said, state, tool, words }) => { if (state === 'refused' && nearly) { const { is, thing: { box: at, pixels }, why } = nearly, name = `nearly-${(refused += 1).toString()}`; void saveHandImage(join(desk, `${name}.png`), pixels.width, pixels.height, pixels.data); writeFileSync(join(desk, `${name}.json`), JSON.stringify({ is, why, words, of, at })); } note(`${state} ${tool} “${words.slice(0, 60)}” of ${of}${state === 'doing' || state === 'noted' ? '' : ` in ${(ms / 1000).toFixed(1)} s: ${said}`}`); },
       ports: { cutout, sam, asks: asksAtOnce(totalmem()), fill: fillHere, cut: async (how, stop) => {

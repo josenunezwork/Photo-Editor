@@ -23,6 +23,7 @@ import { known, photoTools, seenAsIs, type AskTool } from './photoTools';
 import { clear } from './clear';
 import { printOn, type PrintOptions } from './printOn';
 import { Mask, maskOf } from './maskOf';
+import { photoChains, type ChainCommands } from './photoChain';
 import { recolor } from './recolor';
 import { Found, foundThings } from './found';
 import { reword, type RewordOptions } from './reword';
@@ -76,7 +77,7 @@ const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 export interface Answer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
 
 /** `said` is asked once, when the program has ended: it throws when the new names do not fit together. */
-export function makeCommands(folder: KitFolder): { readonly names: Record<string, unknown>; readonly said: () => Answer | null; readonly unfinished: Unfinished } {
+export function makeCommands(folder: KitFolder): { readonly names: Record<string, unknown>; readonly said: () => Answer | null; readonly unfinished: Unfinished; /** Runs the lines that begin with `photo`: when the program has been read to its end. */ readonly runLines: () => Promise<void>; /** Names that only this program is given. */ readonly namesFor: (program: string) => Promise<Record<string, unknown>> } {
   const { awaited, ...unfinished } = watched();
   let said: Answer | null = null;
   /** Saved with nothing in them. Any other result that holds nothing has left the box. */
@@ -245,9 +246,9 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     return { made: good.length, names: good.map(({ name }) => name), wrong: wrong.length ? wrong.map((one) => `${one.name} (${one.why})`) : '', put, said: toSay };
   };
   /** What one-line commands have to tell, for a program that does not answer itself. */
-  const toSay: string[] = [];
+  const toSay: string[] = [], sayFor = (sentence: string): void => { toSay.push(sentence); texts.push(sentence); };
   const layers = (name: string): LayerSet => new LayerSet({
-    names: given, openFile, readPicture, savePicture, print, say: (sentence) => { toSay.push(sentence); texts.push(sentence); }, begin: (work) => awaited(work, 'layers'),
+    names: given, openFile, readPicture, savePicture, print, say: sayFor, begin: (work) => awaited(work, 'layers'),
     saved: { last: () => { const last = folder.results.at(-1)!; return { name: last.name, bytes: last.bytes }; }, drop: () => { folder.results.pop(); } },
   }, typeof name === 'string' ? nameOf(name) : name);
   const given = folder.names.filter((name) => !isKeptName(name)), desk = folder.names.includes(KEPT_LIST) ? keepFor(folder, () => hadStandIn) : null, ask = folder.ask?.bind(folder);
@@ -274,17 +275,19 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     layers: () => { throw new Error('`layers` writes a layered file, and here pictures are only kept, so it would be lost. Say with `finish` that this wish needs the layered file by itself.'); },
     variants: () => { throw new Error('`variants` makes many files at once, and here pictures are only kept, so they would be lost. Say with `finish` that this wish needs the layered file and its list by themselves.'); },
   };
-  return {
-    said: () => { checkNames(folder); return said ?? (toSay.length && !onDesk ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); }, unfinished,
-    names: (desk ? withFound : (all: Record<string, unknown>) => all)({
+  const names = (desk ? withFound : (all: Record<string, unknown>) => all)({
       showGiven: (how?: { each?: boolean }) => showGiven(tools, how), showVariants: (pattern: { readonly name: string; readonly now: string }, rows: readonly VariantRow[], how?: Parameters<typeof showVariants>[3]) => showVariants({ ...tools, letters }, pattern, rows, how), showCameOut: (rows: readonly CameOutRow[], folders?: readonly FolderRow[]) => showCameOut(tools, rows, folders),
       files: Object.freeze(Object.assign([...given], { photos: Object.freeze(given.filter((name) => PICTURE.test(name))) })), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
       layers, openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
       variants: (pattern: string, list: string | readonly ListRow[], how?: VariantsHow) => awaited(manyFrom(pattern, list, how), 'variants'), layered: (photo: Picture, how?: LayeredHow) => awaited(layered(photo, how, { letters: folder.letters, ...(folder.advance ? { advance: folder.advance } : {}), print: folder.print, newFile }), 'layered'),
-      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, maskOf, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }, desk !== null), reword: (photo: Picture, place: Parameters<typeof reword>[1], old: string, text: string, how: RewordOptions = {}) => reword(photo, place, old, text, how, (line, look) => folder.letters(line, look), (words) => { folder.print(`${CAREFUL}${words}`); }), through: (...given: Parameters<typeof through>) => awaited(through(...given), 'through'), recolor, clear, inLight, ...lettered, learnLook, withLook, ...(asked ? photoTools(asked, awaited) : {}), ...own, fixLight: (photo: Picture, how?: Parameters<typeof own.fixLight>[1]) => own.fixLight(photo, how, (words) => { folder.print(`${CAREFUL}${words}`); }),
+      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, maskOf, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }, desk !== null), reword: (photo: Picture, place: Parameters<typeof reword>[1], old: string, text: string, how: RewordOptions = {}) => reword(photo, place, old, text, how, (line, look) => folder.letters(line, look), (words) => { folder.print(`${CAREFUL}${words}`); }), through: (...given: Parameters<typeof through>) => awaited(through(...given), 'through'), recolor, clear, inLight, ...lettered, learnLook, withLook, ...(asked ? photoTools(asked, awaited, (line) => { folder.print(`${CAREFUL}${line}`); }) : {}), ...own, fixLight: (photo: Picture, how?: Parameters<typeof own.fixLight>[1]) => own.fixLight(photo, how, (words) => { folder.print(`${CAREFUL}${words}`); }),
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
       ...(onDesk ?? {}),
-    }),
+  });
+  const lines = photoChains(names as unknown as ChainCommands, sayFor, onDesk ? 'result' : null);
+  return {
+    said: () => { checkNames(folder); return said ?? (toSay.length && !onDesk ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); },
+    unfinished, runLines: lines.end, namesFor: lines.before, names: { ...lines.names, ...names },
   };
 }
