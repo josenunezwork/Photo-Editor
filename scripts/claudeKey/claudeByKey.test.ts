@@ -75,6 +75,14 @@ it('never passes the limit of a wish with questions side by side, even when each
   expect(purse.leftUsd).toBeCloseTo(0.5 - purse.spentUsd, 9);
 });
 
+it('sets the higher price aside for a question to Haiku that is long', async () => {
+  // Every letter one token: past 100,000 of them the whole question costs five times as much.
+  const text = '红'.repeat(120_000), purse = new WishPurse(0.2);
+  const answer = await ask(over((init) => stream({ type: 'message_start', message: { usage: { input_tokens: 0, cache_creation_input_tokens: text.length, output_tokens: 1 } } }, says('Yes.'), ends({ output_tokens: asked(init).max_tokens }), STOP)), { purse, given: { model: HAIKU, system: '', content: [{ type: 'text', text }] } });
+  expect(answer.usd).toBeGreaterThan(text.length * 0.625 / 1e6);
+  expect(purse.spentUsd).toBeLessThanOrEqual(0.2);
+});
+
 it('sets enough aside for a text that is not English', async () => {
   // One Chinese letter is about one token; a list of a shop may hold 16,000 of them.
   const text = '红'.repeat(16_000), purse = new WishPurse(0.1);

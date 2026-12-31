@@ -116,6 +116,25 @@ describe('the desk', () => {
     const missed = await spoil(['{"faults":[{"piece":1,"at":[0,0,500,500],"why":"Not done","missed":true}]}']).end;
     expect((missed.outcome.results[0] as { readonly bytes: Uint8Array }).bytes[60]).toBe(110);
   });
+  it('lays the better state back under a name of its own, and ends with it, looked at by nobody again, when it is handed in', async () => {
+    let level = 150, looks = 0, looksBefore = -1;
+    const again = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], read: number[] = [];
+    const { heard, task: one } = task([...again, ...again, call('run', { program: 'back' }), call('finish', { pictures: [{ kept: 'handed1' }], say: 'The first one is the best.' })], (text, desk) => {
+      if (text === 'back') { looksBefore = looks; for (const name of ['handed1', 'result']) read.push((desk.read(`~kept/${name}.png`) as { readonly data: Uint8Array }).data[60]!); return; }
+      for (const result of picture('result', 1, flat(level -= 20, 40))) desk.onResult(result);
+    });
+    const end = await takeDesk({ ...one, freshEye: (page) => { looks += 1; return Promise.resolve({ text: page === LATER_PAGE ? '{"A":"dull","B":"dull","better":"A"}' : looks < 3 ? '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}' : '{"faults":[]}', usd: 0 }); } }), told = wordsOf(heard[4]!.at(-1));
+    expect(told).toMatch(/It lies here again as `handed1`[^]*A rim[^]*await kept\('handed1'\)/u);
+    expect(told).not.toContain('starting from this state');
+    expect(told).not.toContain('that ends the work');
+    // The later one still has the name of the first.
+    expect(read).toEqual([130, 110]);
+    expect((end.outcome.results[0] as { readonly bytes: Uint8Array }).bytes[60]).toBe(130);
+    expect(end.outcome.results.map(({ name }) => name)).toEqual(['a-new.jpg']);
+    expect(end.outcome.answer?.say).toBe('The first one is the best.');
+    expect(looksBefore).toBeGreaterThan(2);
+    expect(looks).toBe(looksBefore);
+  });
   const shot = (name: string, level: number, desk: DeskFiles, isMask = false): void => { for (const result of picture(name, 1, flat(level, 40))) desk.onResult(result.kind === 'file' && isMask ? { ...result, bytes: new TextEncoder().encode(JSON.stringify({ is: 'picture', facts: { left: 0, top: 0, isMask: true } })) } : result); };
   const namesOf = (end: { readonly outcome: { readonly results: readonly { readonly name: string }[] } }): string[] => end.outcome.results.map(({ name }) => name);
   const made = (...looks: string[]): Block[] => call('run', { program: 'x', look: looks.map((of) => ({ of })) });
