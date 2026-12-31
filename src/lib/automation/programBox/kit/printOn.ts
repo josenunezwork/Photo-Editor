@@ -73,7 +73,8 @@ const shareOf = (back: NonNullable<ReturnType<typeof invertHomography>>, [x, y]:
 function onFlat(photo: Picture, given: readonly Corner[], logo: Picture, how: PrintOptions, isWhole = false): Laid {
   let corners = given;
   const spot: Corner = [given.reduce((sum, [x]) => sum + x, 0) / 4, given.reduce((sum, [, y]) => sum + y, 0) / 4];
-  if (how.on === 'cloth' && how.size) ({ corners } = freeCloth(edgesOf(photo), given, SIZES[how.size].face, how.at === 'spot'));
+  // A place that was given by its numbers is meant just so.
+  if (how.on === 'cloth' && how.size && !Array.isArray(how.at)) ({ corners } = freeCloth(edgesOf(photo), given, SIZES[how.size].face, how.at === 'spot'));
   if (how.on === 'flat') {
     const [tl, tr, br, bl] = given as [Corner, Corner, Corner, Corner], edges = edgesOf(photo), tall = (far(tl, bl) + far(tr, br)) / 2, wide = (far(tl, tr) + far(bl, br)) / 2;
     // An edge is never looked for beyond the middle of the face.

@@ -27,9 +27,10 @@ import { withoutEmpty } from './bestLeft';
 import { FEWEST_ASKS, type ToolPorts } from './contract';
 import { cropCuts } from './cropCuts';
 import { cropForRemoval } from './cropTold';
-import { finishedIn, type Compare, MOST_LOOKED_AT, oneOfMany, standingIn, tooSmall } from './finishedIn';
+import { finishedIn, type Compare, MOST_LOOKED_AT, standingIn, tooSmall } from './finishedIn';
 import { lookHere, type LookPort } from './overLook';
 import { isEmptied } from './emptied';
+import { foundFirst, type KeptFiles } from './foundFirst';
 import { endInWords, isUntouched, withoutHeld } from './neverOut';
 import { cardOf, newMemory, NotDrawnYet, runInPasses, type Memory, type PassJob, type Step } from './passes';
 import { namesAPlace, thingsOf } from './unasked';
@@ -37,7 +38,9 @@ import { besideNo, goneIn, isIn, looksOf, losesGood, olderOf, stepsIn, withOther
 import { isMany, isRefusedIn, unmadeIn, unmadeSaid, withoutThem, type Without } from './withoutOne';
 import { refusedOn } from './wrongIn';
 
-export interface RoadJob extends Omit<PassJob, 'memory' | 'standsBy'> {
+export interface RoadJob extends Omit<PassJob, 'memory' | 'run' | 'standsBy'> {
+  /** `kept`: files that only the box reads, besides the given ones (foundFirst.ts). */
+  readonly run: (...given: [...Parameters<PassJob['run']>, kept?: KeptFiles]) => ReturnType<PassJob['run']>;
   /** Of an earlier sentence about the same files: what was done then is not done again. */
   readonly memory?: Memory;
   /** The commands, in words. */
@@ -178,7 +181,15 @@ async function sentBack(seen: readonly { readonly finished: Finished; readonly l
 
 const ALL_AGAIN = 'The next program saves the pictures of all photos under the same names, not only the one it mends.';
 const ALL_LOST = 'What it had saved before that is lost with it: the next program makes the pictures of all photos, not only this one.';
-export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
+/** Before the first question: what stands in the one photo goes to the writer with numbers, and the box can take it by them. */
+async function withNumbers(job: RoadJob): Promise<RoadJob> {
+  const { jpeg, pictures, run, task } = job, first = task.inLines && pictures.length ? await foundFirst(job) : null;
+  if (!first) return job;
+  const { height, width } = first.sheet;
+  return { ...job, pictures: [...pictures, { jpeg: await jpeg(first.sheet), width, height, shows: 'what is found, with numbers' }], task: { ...task, pictures: pictures.length + 1, found: first.words }, run: (program, tools) => run(program, tools, first.kept) };
+}
+export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
+  const job = await withNumbers(given);
   const { eyes = lookHere, files, glance, jpeg, lists, look: gear, memory = newMemory(), onMended, onStage, onStands, page, photo, pictures, signal, task, together = (one) => one, wish, write } = job, ports = inLanes(job.ports);
   const judged: Judgement[] = [];
   /** What each program asked of the photo tools. */
@@ -201,7 +212,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
     return gains.reduce((sum, gain) => sum + gain, 0) >= 0;
   };
   const canPaint = ports.paint !== undefined, endOf = ({ emptied, filled: fills, looks, outcome, program: text, programOf, ran, untouched, used: steps }: Judgement, also?: ReadonlyMap<string, string>): RoadEnd => {
-    const one = withoutBadFill({ looks, outcome, program: text, doubts: [], memory }, fills, files), left = withoutHeld(one, { wish, program: text, programOf, used: steps, memory, looks: one.looks, emptied, untouched, canPaint, files, ...(also ? { also } : {}) }), gone = new Set([...goneOf.get(ran) ?? [], ...goneIn(outcome, left.outcome, files)]);
+    const one = withoutBadFill({ looks, outcome, program: text, doubts: [], memory }, fills, files), left = withoutHeld(one, { wish, program: text, programOf, used: steps, memory, looks: one.looks, emptied, untouched, canPaint, files, inLines: task.inLines, ...(also ? { also } : {}) }), gone = new Set([...goneOf.get(ran) ?? [], ...goneIn(outcome, left.outcome, files)]);
     return { ...left, gone, used: stepsIn(steps, files, gone) };
   }, bestOf = (): RoadEnd => endOf(standing!.one);
   /** Its pictures that the person would not get as it is now. */
@@ -228,7 +239,7 @@ export async function takeRoad(job: RoadJob): Promise<RoadEnd> {
   /** The close look at one picture. `more`: what else is known of it. */
   const overOne = async (one: Finished, count: number, more: readonly string[], canMend: boolean, given: readonly Pixels[], stop: AbortSignal): Promise<Over> => {
     const photos = await Promise.all(files.map(photo)), found = given.length === 1 && !namesAPlace(wish) ? thingsOf(memory, files[photos.findIndex((is) => is !== null)]!, given[0]!) : null, asks = stop === signal ? { small: look, large: decide } : { small: eyesOf(ports.ask, stop), large: eyesOf(ports.ask, stop, 'large') };
-    return eyes.over({ wish, one, known: [one.known, oneOfMany(count), ...more].filter(Boolean).join('\n'), pictures: count, given, canMend, isLight: !usesTools && isLightOnly(program), ...(isEasy() ? { isCuts: true } : {}), ...(found?.things.length ? { found } : {}) }, asks.small, asks.large, stop);
+    return eyes.over({ wish, one, known: [one.known, one.besides, ...more].filter(Boolean).join('\n'), pictures: count, given, canMend, isLight: !usesTools && isLightOnly(program), ...(isEasy() ? { isCuts: true } : {}), ...(found?.things.length ? { found } : {}) }, asks.small, asks.large, stop);
   };
   /** The last look, begun while the cuts of the result are still being looked at. */
   let ahead: { readonly outcome: ProgramBoxOutcome; readonly over: Promise<Over | null> } | null = null;

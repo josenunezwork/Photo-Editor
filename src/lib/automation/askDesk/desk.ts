@@ -9,7 +9,6 @@ import type { Thing } from '@/lib/automation/askRoad/contract';
 import { NotDrawnYet, runInPasses, type PassJob } from '@/lib/automation/askRoad/passes';
 import { isKeptName, KEPT, KEPT_LIST, nameOfOut, type KeptFacts, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import { findName } from '@/lib/automation/programBox/kit/folder';
-import { colorName } from '@/lib/automation/programBox/kit/pictures';
 import { isPicture } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxPlace, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
@@ -17,13 +16,16 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { isRecord } from '@/lib/guards';
 
 import { ALL_FACTS, isFrom, outsideFacts, placeFacts, rimFacts, signFacts, Told, Ways, type Facts } from './facts';
-import { findThings, sheetOf, type FoundThing } from './found';
+import { findThings, sheetOf, toldThings, type FoundThing } from './found';
 import { piecesOf } from './freshEye';
+import { LinesLeft } from './linesLeft';
 import { BESIDE_EDGE, difference, LINE_TIMES, placeOf, RESULT_TIMES, ruled, timesOf, VIEW_EDGE } from './ruled';
 import { saidAtDesk } from './page';
 
 type Outside = Exclude<ProgramBoxResult, { kind: 'layer' | 'move' | 'picture' }>;
 export interface KeptPicture { readonly pixels: Pixels; readonly facts: KeptFacts; readonly laid?: readonly ProgramBoxPlace[]; /** Shown since it is as it is. */ isSeen: boolean; /** What it holds in memory, where that is not all its pixels. */ readonly held?: () => number }
+/** All that stood on a desk when a wish was done, for the next words about the same photo. */
+export interface DeskLeft { readonly pictures: ReadonlyMap<string, KeptPicture>; readonly values: ReadonlyMap<string, unknown>; readonly lines: LinesLeft; readonly found: { readonly shown: Shown; readonly words: string; /** Where each stands in the photo. */ readonly things: readonly { readonly name: string; readonly box: ProgramBoxPlace }[] } | null }
 /** A mask of a large photo is a hundred megabytes as a picture, and of several that are found one or two are used: each becomes one when it is asked for. */
 function foundMask(cover: Uint8Array, { height, width }: Pixels, of: string): KeptPicture {
   let made: Pixels | null = null;
@@ -69,6 +71,8 @@ export class Desk {
   readonly others = new Map<string, Outside>();
   readonly programs: string[] = [];
   /** Names of what the last program kept. */
+  /** What the lines of earlier programs left. */ private readonly lines: LinesLeft;
+  private found: DeskLeft['found'] = null;
   private lastMade: readonly string[] = [];
   /** Pictures that were shown since the last answer of whoever leads. */
   private shown = 0;
@@ -77,15 +81,21 @@ export class Desk {
   private readonly ways = new Ways();
   private readonly told = new Told();
   private readonly facts: Facts;
-  constructor(private readonly job: DeskJob) { this.facts = { ...ALL_FACTS, ...job.facts }; }
+  constructor(private readonly job: DeskJob, before?: DeskLeft) {
+    this.facts = { ...ALL_FACTS, ...job.facts }; this.lines = before?.lines ?? new LinesLeft(); this.found = before?.found ?? null;
+    for (const [name, one] of before?.pictures ?? []) this.pictures.set(name, one);
+    for (const [name, value] of before?.values ?? []) this.values.set(name, value);
+  }
   newTurn(): void { this.shown = 0; for (const one of this.onTheWay) one.isSeen = true; this.onTheWay.clear(); }
 
   private files(onResult: DeskFiles['onResult']): DeskFiles {
     const said = new Map<string, KeptSaid>([...[...this.values].map(([name, value]) => [name, { is: 'value', value }] as const), ...[...this.pictures].map(([name, { facts }]) => [name, { is: 'picture', facts }] as const)]);
     return {
-      names: [KEPT_LIST, ...[...said.keys()].map((name) => `${KEPT}${name}.json`), ...[...this.pictures.keys()].map((name) => `${KEPT}${name}.png`)], onResult,
+      names: [KEPT_LIST, ...[...said.keys()].map((name) => `${KEPT}${name}.json`), ...[...this.pictures.keys()].map((name) => `${KEPT}${name}.png`), ...this.lines.names], onResult: (one) => { if (!this.lines.take(one)) onResult(one); },
       read: (name) => {
-        if (name === KEPT_LIST) return { bytes: new TextEncoder().encode('[]') };
+        if (name === KEPT_LIST) return { bytes: new TextEncoder().encode(JSON.stringify(Object.fromEntries([...this.pictures].flatMap(([own, { facts: { line } }]) => (line === undefined ? [] : [[line, own]]))))) };
+        const line = this.lines.read(name);
+        if (line) return { bytes: line };
         const own = plain(name.slice(KEPT.length)), picture = name.endsWith('.png') ? this.pictures.get(own)?.pixels : undefined;
         if (picture) return { width: picture.width, height: picture.height, data: new Uint8Array(picture.data.buffer, picture.data.byteOffset, picture.data.byteLength) };
         const one = name.endsWith('.json') ? said.get(own) : undefined;
@@ -116,6 +126,7 @@ export class Desk {
       if (one.kind === 'layer' || one.kind === 'move') continue;
       const name = nameOfOut(one.name);
       if (name === null) { if (one.kind !== 'picture') { this.others.set(one.name, one); put(one.name); } continue; }
+      if (/^found\d+$/u.test(name)) this.lines.clear();
       if (one.kind === 'picture') {
         this.values.delete(name); this.pictures.delete(name);
         this.pictures.set(name, { pixels: { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer, one.bytes.byteOffset, one.bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> }, facts: facts.get(one.name.slice(0, -4)) ?? { left: 0, top: 0 }, ...(one.laid ? { laid: one.laid } : {}), isSeen: false });
@@ -151,16 +162,24 @@ export class Desk {
   list(): string { return [...this.pictures.keys(), ...this.values.keys(), ...this.others.keys()].map((name) => this.saysOf(name)).join(' · ') || 'nothing'; }
 
   /** What stands in the one given photo, found before anybody is asked: numbered on one picture, and kept as `found1`, `found2`, … for `found[1]` (kit/found.ts). */
-  async find(): Promise<{ readonly shown: Shown; readonly words: string } | null> {
+  async find(): Promise<DeskLeft['found']> {
+    if (this.found) return this.found;
     const [name, ...others] = this.job.files.filter(isPicture), photo = name !== undefined && !others.length ? await this.job.photo(name) : null;
     if (!photo) return null;
     const things = await (this.job.things ? this.job.things(photo, this.job.signal) : findThings(photo, this.job.standsOut, this.job.signal)).catch((error: unknown) => { if (this.job.signal.aborted) throw error; return []; });
     if (!things.length) return null;
     for (const [n, { cover }] of things.entries()) this.pictures.set(`found${(n + 1).toString()}`, foundMask(cover, photo, name!));
-    return {
+    this.found = {
       shown: { pixels: sheetOf(photo, things), shows: `What is found in ${name!} already, each with its number, all else veiled` },
-      words: things.map(({ box, color, isThin, partOf }, n) => `found[${(n + 1).toString()}]: ${partOf === null ? 'a thing by itself' : `${isThin ? 'a thin part that stands out' : 'a part'} of ${partOf.toString()}`}, ${colorName([1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)))} ${color}, inside ${boxText(box)}`).join('\n'),
+      words: toldThings(things), things: things.map(({ box }, n) => ({ name: `found[${(n + 1).toString()}]`, box })),
     };
+    return this.found;
+  }
+  /** For the next words about the same photo. What went out is the `result` they begin with. */
+  left(out: Pixels | null): DeskLeft {
+    const its = out && [...this.pictures].find(([name, { facts, pixels }]) => name !== 'result' && !facts.isMask && pixels.width === out.width && pixels.height === out.height && pixels.data.every((value, at) => value === out.data[at])), now = this.pictures.get('result');
+    if (its && !(now && out && now.pixels.data.length === out.data.length && now.pixels.data.every((value, at) => value === out.data[at]))) this.lay('result', its[1].pixels, { facts: its[1].facts, isSeen: true });
+    return { pictures: this.pictures, values: this.values, lines: this.lines, found: this.found };
   }
   /** What the last program made to be handed over. */
   madeResults(): string[] { return this.lastMade.filter((name) => { const one = this.pictures.get(name); return one !== undefined && isResult(name, one); }); }

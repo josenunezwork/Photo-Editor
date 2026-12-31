@@ -57,6 +57,8 @@ export interface Finished {
   readonly given: Pixels | null;
   /** What our program read of the file, which a picture does not show or shows wrongly. */
   readonly known: string;
+  /** What else was made for the same wish, in words (askRoad/finishedIn.ts). */
+  readonly besides?: string;
   /** It is a given photo that was turned or mirrored (turned.ts), in words. */
   readonly turned?: string;
   /** It is cropped from the only photo, and `before` is that part as it was given. */
