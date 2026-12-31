@@ -6,7 +6,7 @@
 import { view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type ModelAsk, type Pixels } from '@/lib/automation/askChain/types';
 import type { FoundThing } from '@/lib/automation/askDesk/found';
-import { lookAgain } from '@/lib/automation/askLook/again';
+import { lookAgain, type AgainJob } from '@/lib/automation/askLook/again';
 import { isCutsOnly } from '@/lib/automation/askLook/cutsOnly';
 import { isLightOnly } from '@/lib/automation/askLook/lightOnly';
 import type { Doubt, Finished, Looked } from '@/lib/automation/askLook/look';
@@ -132,14 +132,16 @@ export interface AgainOver extends Pick<RoadJob, 'glance' | 'jpeg' | 'lists' | '
   readonly first: WrittenProgram; readonly files: readonly string[]; readonly photo: RoadJob['photo'];
   readonly ask: ReturnType<typeof eyesOf>; readonly decide: ReturnType<typeof eyesOf>; /** Every word in several Photoshop files (wordsInFiles). */ readonly wordsIn: () => Promise<string>; readonly write: (prompt: string, pictures: readonly SeenPicture[], who: Who) => Promise<string>; readonly run: (program: string) => Promise<ProgramBoxOutcome>;
   readonly finished: (outcome: ProgramBoxOutcome) => Promise<readonly Finished[]>;
+  /** The close look at what a photo tool had a hand in (askLook/again.ts). */
+  readonly over?: AgainJob<WrittenProgram>['over'];
   /** Hears of a result that is sent back, before its writer is asked. */
   readonly onSentBack?: (from: WrittenProgram) => void;
 }
 /** The second look at a result that nobody has looked at close yet (askLook/again.ts), and one more program when it finds something. A finished result is never lost by it. */
-export async function seenAgain({ ask, decide, files, finished, first, glance, jpeg, lists, onSentBack, onStage, page, photo, pictures, run, signal, task, wish, wordsIn, write }: AgainOver): Promise<Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program'> & { /** What nobody looked at, as the notes say. */ readonly unseen: readonly string[] }> {
+export async function seenAgain({ ask, decide, files, finished, first, glance, jpeg, lists, onSentBack, onStage, over, page, photo, pictures, run, signal, task, wish, wordsIn, write }: AgainOver): Promise<Pick<RoadEnd, 'doubts' | 'looks' | 'notes' | 'outcome' | 'program'> & { /** What nobody looked at, as the notes say. */ readonly unseen: readonly string[] }> {
   try {
     const { checked, looks, one, signs, told, unseen } = await lookAgain({
-      wish, files, lists, first, kept: first.doubts, finished, photo, ask, decide,
+      wish, files, lists, first, kept: first.doubts, finished, photo, ask, decide, ...(over ? { over } : {}),
       cameOut: async (outcome) => (await glance(outcome, 1)).words, about: async () => [task.about, await wordsIn()].filter(Boolean).join('\n'),
       anew: async (from, doubt, close, who): Promise<WrittenProgram | null> => {
         const earlier: EarlierTry[] = [{ program: from.program, happened: doubt, pictures: close && pictures.length ? [{ jpeg: await jpeg(close), width: close.width, height: close.height }] : [] }];
@@ -328,6 +330,11 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
     ahead = { outcome, over };
     return () => { end.abort(); if (ahead?.outcome === outcome) ahead = null; };
   };
+  /** From here on this is the program that runs: what is known of the one before is not known of it. */
+  const passesOf = (text: string, more: Pick<PassJob, 'isLast' | 'onEarly' | 'standsBy'> = {}): PassJob => {
+    program = text; usesTools = false; isPlain = false; last = null; early = null; standsBy = false; goesOn = false; filled = []; used = []; askedBy.set(text, used);
+    return { ...job, ports, memory, ...more, run: (one, tools) => noting(used, (step) => { if (!filled.includes(step)) filled.push(step); }, (tooled) => { goesOn = true; if (tooled) usesTools = true; })(one, { ...tools, answer: (...asked) => { usesTools = true; return tools.answer(...asked); } }) };
+  };
   let end: WrittenProgram;
   try {
     end = await writeProgram({
@@ -336,8 +343,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
       startFrom: () => (standing && standing.one !== last ? standing.one.number : null),
       run: async (text) => {
         const stands = standsBy, isLast = judged.length ? mends >= PROGRAMS_AFTER_A_LOOK : (runs += 1) >= PROGRAMS_FOR_A_WISH;
-        program = text; usesTools = false; isPlain = false; last = null; early = null; standsBy = false; goesOn = false; filled = []; used = []; askedBy.set(text, used);
-        const passes: PassJob = { ...job, ports, memory, standsBy: stands, isLast, onEarly: showEarly, run: (one, tools) => noting(used, (step) => { if (!filled.includes(step)) filled.push(step); }, (tooled) => { goesOn = true; if (tooled) usesTools = true; })(one, { ...tools, answer: (...asked) => { usesTools = true; return tools.answer(...asked); } }) };
+        const passes = passesOf(text, { standsBy: stands, isLast, onEarly: showEarly });
         try { return await inPasses(text, passes); }
         catch (error) {
           if (error instanceof NotDrawnYet) early = text;
@@ -414,7 +420,9 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   onStands?.(plain);
   const seen = await seenAgain({
     ask: look, decide, files, first: end, wordsIn: job.wordsIn ?? (() => Promise.resolve('')), glance, jpeg, lists, onStage, page, photo, pictures, signal, task, wish, onSentBack: ({ outcome, program: text }) => { layResult(outcome, askedBy.get(text) ?? [], text); },
-    finished: (outcome) => finishedIn(together(outcome), files, photo, lists, compare), run: (text) => { const steps: Step[] = []; askedBy.set(text, steps); return inPasses(text, { ...job, ports, memory, run: noting(steps) }); },
+    finished: (outcome) => finishedIn(together(outcome), files, photo, lists, compare), // Its first result had no photo tool, but the program that mends it may cut or clear, and that is looked at as closely as any other.
+    over: ({ program: text }, one, count) => (usesTools && text === program ? Promise.all(files.map(photo)).then(async (all) => { const given = all.filter((is) => is !== null); return withPlaces((await overOne(one, count, [], false, given, signal)).looked, one, given[0]); }) : null),
+    run: (text) => inPasses(text, passesOf(text)),
     write: (prompt, shown, given) => byLarge((who) => write(prompt, shown, who, signal), given, signal),
   });
   return { ...seen, memory, ...madeBy(seen.program, seen.outcome) };

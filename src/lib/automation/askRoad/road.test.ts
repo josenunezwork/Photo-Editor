@@ -313,3 +313,18 @@ it('hands a picture with a fault that one can live with to the person, who reads
   expect(await went('no')).toEqual([1, [['A thin strip of the shelf is left.', true]]]);
   expect(await went('part')).toEqual([2, []]);
 });
+
+it('looks at the mend of the second look as closely as at any other when it cut something out, and asks nothing more when it did not', async () => {
+  const PLAIN = "const photo = await readPicture('a.jpg'); savePicture(photo, 'new.png'); answer({say: 'Done.'});", CUTS = "const photo = await readPicture('a.jpg'); savePicture(await cutOut(photo, 'the cup', [5, 5, 40, 40]), 'new.png'); answer({say: 'Done.'});", LESS = PLAIN.replace('savePicture(', 'photo.data[0] = 9; savePicture(');
+  const second = async (mend: string): Promise<{ readonly pages: string[]; readonly over: number; readonly stands: string }> => {
+    const over = vi.fn<typeof lookHere.over>((start) => Promise.resolve({ looked: { name: start.one.name, doubts: [{ place: null, why: 'the fur is cut smooth' }], close: { places: [], isPair: false, ground: null } }, now: null }));
+    const { asked, mine } = job({ finds: [[true, true, true]], look: 'never', writes: [js(PLAIN), js(mend)] }), end = await takeRoad({ ...mine, eyes: { ...lookHere, over } });
+    return { pages: asked.map(({ page }) => page), over: over.mock.calls.length, stands: end.program };
+  };
+  const cut = await second(CUTS), plain = await second(LESS);
+  // With as much in doubt as before the mend does not take the place of the first.
+  expect([cut.over, cut.stands, plain.stands]).toEqual([1, PLAIN, LESS]);
+  expect([plain.over, plain.pages.filter((page) => page === WALK_PAGE).length]).toEqual([0, 2]);
+  // The first result is looked at as before; of the one that was cut nothing is asked a second way.
+  expect(cut.pages.filter((page) => page === WALK_PAGE).length).toBe(1);
+});
