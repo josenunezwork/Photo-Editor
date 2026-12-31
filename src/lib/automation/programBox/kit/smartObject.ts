@@ -2,13 +2,15 @@
  * Another picture inside a smart object: its contents and the picture of the layer are new, its place, turn, warp, mask and effects stay the
  * bytes they were. Whether we lay contents as Photoshop does is measured on the old ones; where that cannot be shown, nothing is changed.
  */
+import { zlibSync } from 'fflate';
 import jpeg from 'jpeg-js';
 import type { PlacedLayer } from 'ag-psd';
 
 import { applyHomography, homographyFromUnitSquare, invertHomography, type Homography, type QuadCorners } from '@/lib/homography';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { embedExportSrgbProfile, embedJpegPixelDensity, embedPngPixelDensity } from '@/lib/export/metadata';
-import { decodePngPixels } from '@/lib/image/pngDecoder';
+import { embedJpegIccProfile, embedJpegPixelDensity, embedPackedPngProfile, embedPngPixelDensity } from '@/lib/export/fileTags';
+import { srgbIccProfile } from '@/lib/export/srgbProfile';
+import { openPng } from '@/lib/image/pngPixels';
 
 import { splitPsd, type Block } from './container';
 import { storedPicture } from './finished';
@@ -165,10 +167,10 @@ function looksAlike(one: Picture, other: Picture): boolean {
 }
 
 /** The old contents as a picture; null when this kit cannot open such a file. */
-async function openedFile(bytes: Uint8Array): Promise<Picture | null> {
+function openedFile(bytes: Uint8Array): Picture | null {
   const plain = ({ data, height, width }: { data: Uint8Array | Uint8ClampedArray; height: number; width: number }): Picture => ({ width, height, left: 0, top: 0, data: new Uint8ClampedArray(data) });
   try {
-    if (bytes[0] === 0x89) return plain(await decodePngPixels(bytes));
+    if (bytes[0] === 0x89) return plain(openPng(bytes)());
     if (bytes[0] === 0xff) return plain(jpeg.decode(bytes, { useTArray: true, maxMemoryUsageInMB: 1024, maxResolutionInMP: 120 }));
     if (latin.decode(bytes.subarray(0, 4)) === '8BPS') return storedPicture(splitPsd(bytes));
   } catch { /* Damaged, or of a kind that is not read here. */ }
@@ -190,7 +192,7 @@ export async function withContents(layer: Layer, name: string, change: (old: Pic
   if (placed.filter) throw cannot('its smart filters can only be drawn by Photoshop');
   const block = doc.file.blocks.find((one) => LINKED.includes(one.key) && entriesOf(one).some(({ id }) => id === placed.id)), entry = block && entriesOf(block).find(({ id }) => id === placed.id), stored = layer.embedded;
   if (!block || !entry || !stored) throw cannot('its picture is a file outside of this one');
-  const old = await openedFile(stored.data), size = sizeOf(placed, old), shown = layer.picture();
+  const old = openedFile(stored.data), size = sizeOf(placed, old), shown = layer.picture();
   if (!(size.width >= 1 && size.height >= 1 && size.width * size.height <= MOST_PIXELS)) throw cannot('its contents are too large, or their size is not said');
   try {
     if (old) { if (shown.data.length && !looksAlike(shownIn(old, placed), shown)) throw new Error('drawn here, its old contents look unlike what the file shows'); }
@@ -207,7 +209,7 @@ export async function withContents(layer: Layer, name: string, change: (old: Pic
   const picture = shownIn(contents, placed);
   if (isThere) { layer.takeContents(known.id, picture, doc.file.blocks); return; }
   const dpi = placed.resolution?.units === 'Density' ? placed.resolution.value : 72, data = new Uint8Array(contents.data.buffer, contents.data.byteOffset, contents.data.byteLength), isJpeg = size.width * size.height > 2_000_000 && isSolid(contents);
-  const plain = isJpeg ? embedJpegPixelDensity(new Uint8Array(jpeg.encode({ width: size.width, height: size.height, data }, 95).data), dpi) : embedPngPixelDensity(encodeRgba8Png({ ...size, data }), dpi), bytes = await embedExportSrgbProfile(plain, isJpeg ? 'jpeg' : 'png');
+  const profile = srgbIccProfile(), bytes = isJpeg ? embedJpegIccProfile(embedJpegPixelDensity(new Uint8Array(jpeg.encode({ width: size.width, height: size.height, data }, 95).data), dpi), profile) : embedPackedPngProfile(embedPngPixelDensity(encodeRgba8Png({ ...size, data }), dpi), zlibSync(profile), 'sRGB');
   const id = freshId(placed.id, bytes), made = entryWith(entry, stored.data, id, `${name.replace(/^.*\//u, '').replace(/\.[^.]+$/u, '')}.${isJpeg ? 'jpg' : 'png'}`, isJpeg ? 'JPEG' : 'png ', bytes);
   const others = doc.all().some((one) => one.record !== layer.record && one.placed?.id === placed.id), stay = entriesOf(block).filter((one) => others || one.id !== placed.id).map((one) => one.bytes), parts = [...stay, made], whole = new Uint8Array(parts.reduce((sum, { length }) => sum + length, 0));
   let at = 0;

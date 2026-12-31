@@ -17,7 +17,8 @@ import { blendZoneEdgeMembrane } from './composePaidCarrierResult';
 import { ensureDurableJournalDirectory } from './durableJournalDirectory';
 import { changesOf, easedOf, fadeOf, reachOf } from './chainReach';
 import { createGeminiFrameMapping, GEMINI_FRAME_LIMITS, GEMINI_REGISTRATION_LIMITS, geminiPasteWeights, mapGeminiFullFrame, prepareGeminiFullFrame, registerGeminiCarrierFrame, type GeminiCarrierRegistrationResult } from './geminiFrameMapping';
-import { decodeGeminiJpeg, readGeminiJpegGeometry } from './geminiJpegDecode';
+import { decodeGeminiJpeg } from './geminiJpegDecode';
+import { readGeminiJpegGeometry } from './geminiJpegGeometry';
 import { correctGenerativeDrift, DRIFT_SKIP_CODE, GENERATIVE_DRIFT_RING_LIMITS } from './generativeDriftCorrection';
 import { isBlankReply } from './paidCarrierFrameCheck';
 

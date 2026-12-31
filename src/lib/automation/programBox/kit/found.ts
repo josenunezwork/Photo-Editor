@@ -5,13 +5,16 @@
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { clearCover } from './clearMask';
+import { keepOwn } from './keepOwn';
 import { withFoot } from './footShade';
 import { boxAt, coverInBox, edgeShare } from './inBox';
 import { alongEdge } from './rimPath';
 import { Mask, maskOf } from './maskOf';
 import { outlinesOf } from './maskLines';
-import { HALF } from './maskPixels';
+import { evened } from './maskEven';
+import { HALF, shrunk } from './maskPixels';
 import { partOf } from './ownPlaces';
+import { stepsTo } from '@/lib/pixelOps/stepsTo';
 import { recolor } from './recolor';
 import type { RecolorOptions } from './keptParts';
 import type { CutThing } from './photoTools';
@@ -33,11 +36,35 @@ interface FoundKit {
 const SURE = 0.55, RIM = 3, /** What goes takes its soft rim along. */ AROUND = 2, /** Two that share less than this of the smaller one are neighbors, and no part and its whole. */ APART = 0.2;
 const listed = <T>(value: T | readonly T[] | undefined): readonly T[] => (value === undefined ? [] : Array.isArray(value) ? (value as readonly T[]) : [value as T]);
 
+/** The round shape in a box: most of what stays on a thing, a filling, a label, a badge, holds the middle of its box. */
+const ROUND = Math.PI / 4, SURE_STAYS = 0.7;
+function roundIn(photo: Picture, [left = 0, top = 0, right = 0, bottom = 0]: readonly number[]): Mask {
+  const cover = new Uint8Array(photo.width * photo.height), x0 = (left + right) / 2, y0 = (top + bottom) / 2, wide = Math.max(1, (right - left) / 2), high = Math.max(1, (bottom - top) / 2);
+  for (let y = Math.max(0, Math.floor(top)); y < Math.min(photo.height, bottom); y += 1) for (let x = Math.max(0, Math.floor(left)); x < Math.min(photo.width, right); x += 1) if (((x + 0.5 - x0) / wide) ** 2 + ((y + 0.5 - y0) / high) ** 2 <= 1) cover[y * photo.width + x] = 255;
+  const made = new Mask(photo, cover);
+  ROUGH.add(made);
+  return made;
+}
+/** Of these only the place is known. */
+const ROUGH = new WeakSet<Mask>();
 const sameOf = ({ data }: Mask, other: Mask): number => data.reduce((sum, one, p) => sum + Number(one >= HALF && other.data[p]! >= HALF), 0);
 
 /** Of all that was found, what only stands beside a thing and stays when that one goes; a part of it and its whole do not. */
 export const besideOne = (mask: Mask, all: readonly Mask[]): Mask[] => all.filter((one) => sameOf(one, mask) < APART * Math.min(one.size, mask.size));
 
+/** Where a thing goes that stood close to another: the narrow strip of ground between them goes along, for left there it is a line of other light; and the rim of the one that stays, which holds some of the other's color, ends a pixel further in, soft and even. For each pixel of that rim how much of the photo stays. */
+const STRIP = 0.04, MOST_STRIP = 24, RIM_NEAR = 5;
+function seamOf(photo: Picture, going: Mask, kept: Mask, cover: Uint8Array): Map<number, number> {
+  const { box } = going, strip = Math.min(MOST_STRIP, Math.max(3, Math.round(STRIP * Math.max(box.right - box.left, box.bottom - box.top)))), left = Math.max(0, box.left - strip * 2), top = Math.max(0, box.top - strip * 2), right = Math.min(photo.width, box.right + strip * 2), bottom = Math.min(photo.height, box.bottom + strip * 2), width = right - left, height = bottom - top, at = (p: number): number => (Math.floor(p / width) + top) * photo.width + p % width + left;
+  const own = new Uint8Array(width * height), stays = new Uint8Array(width * height), soft = new Map<number, number>();
+  for (let p = 0; p < own.length; p += 1) { own[p] = Number(going.data[at(p)]! >= HALF); stays[p] = kept.data[at(p)]!; }
+  const toGoing = stepsTo((p) => own[p] === 1, width, height, strip + 1), toKept = stepsTo((p) => stays[p]! >= HALF, width, height, strip + 1), even = evened(shrunk(stays, { width, height }, 1), { width, height }, 2.5);
+  for (let p = 0; p < own.length; p += 1) {
+    if (stays[p]! < HALF && toGoing[p]! <= strip && toKept[p]! <= strip) cover[at(p)] = 255;
+    if (toGoing[p]! <= RIM_NEAR + strip && toKept[p]! <= 2) soft.set(at(p), Math.min(even[p]!, 255));
+  }
+  return soft;
+}
 /** An outline runs a pixel or two past a seam: what still stands of the thing after the filling, as slivers, goes as well. */
 function withoutRest(photo: Picture, made: Picture, { data: cover, box, width }: Mask, kept: Mask | null): Picture {
   const stands = (p: number): boolean => cover[p]! >= HALF && [0, 1, 2].every((c) => Math.abs(made.data[p * 4 + c]! - photo.data[p * 4 + c]!) < 2), rest = new Uint8Array(cover.length);
@@ -54,6 +81,7 @@ function withoutRest(photo: Picture, made: Picture, { data: cover, box, width }:
 /** A photo without one thing and without the dark at its foot; what stays is its own pixels up to the rim. A thing with a body goes by its outline, as the app fills it from the ground's own boards and threads; a cable or a frame has none, and there the light of the ground runs through. */
 export async function withoutThing(clear: FoundKit['clear'], photo: Picture, mask: Mask, stays: readonly Mask[]): Promise<Picture> {
   const kept = stays.reduce<Mask | null>((all, one) => (all ? all.join(one) : one), null), going = mask.grow(AROUND), cover = withFoot(photo, going.data, going.box, kept?.data ?? null);
+  const seam = kept && seamOf(photo, going, kept, cover);
   if (kept) for (let p = 0; p < cover.length; p += 1) if (kept.data[p]! >= HALF) cover[p] = 0;
   const goes = new Mask(photo, cover), lines = outlinesOf(goes), held = kept ? outlinesOf(kept.fillHoles(Infinity)) : [];
   let made: Picture | null = null;
@@ -61,22 +89,29 @@ export async function withoutThing(clear: FoundKit['clear'], photo: Picture, mas
   made ??= clearCover(photo, cover, goes.box, kept?.data ?? null, false);
   if (!kept) return made;
   const data = made.data.slice();
-  kept.data.forEach((by, p) => { if (by) for (let c = p * 4; c < p * 4 + 3; c += 1) data[c] = Math.round(photo.data[c]! * by / 255 + made.data[c]! * (1 - by / 255)); });
+  kept.data.forEach((full, p) => { const by = seam?.get(p) ?? full; if (by) for (let c = p * 4; c < p * 4 + 3; c += 1) data[c] = Math.round(photo.data[c]! * by / 255 + made.data[c]! * (1 - by / 255)); });
   return { ...made, data };
 }
 
 /** One thing. Its steps wait for each other, so a chain needs one `await` or a `return`. */
 export class Found {
-  constructor(private readonly kit: FoundKit, private readonly all: (n: number) => Found, private readonly end: (made: Promise<Picture>) => Promise<Picture>, private readonly load: () => Promise<{ readonly photo: Picture; readonly mask: Mask }>, private readonly others: () => Promise<readonly Mask[]> = () => Promise.resolve([])) {}
+  constructor(private readonly kit: FoundKit, private readonly all: (n: number) => Found, private readonly end: (made: Promise<Picture>) => Promise<Picture>, private readonly load: () => Promise<{ readonly photo: Picture; readonly mask: Mask }>, private readonly others: () => Promise<readonly Mask[]> = () => Promise.resolve([]), /** A box that was typed for it. */ private readonly place: readonly number[] | null = null) {}
   private got: Promise<{ readonly photo: Picture; readonly mask: Mask }> | null = null;
   private read(): Promise<{ readonly photo: Picture; readonly mask: Mask }> { this.got ??= this.load(); return this.got; }
   private changed(change: (now: { readonly photo: Picture; readonly mask: Mask }) => Promise<Mask> | Mask): Found { return new Found(this.kit, this.all, this.end, async () => { const now = await this.read(); return { photo: now.photo, mask: await change(now) }; }, this.others); }
   private async stays(keep: ChangeHow['keep']): Promise<{ readonly masks: readonly Mask[]; readonly rest: readonly unknown[] }> {
     const { photo } = await this.read(), masks: Mask[] = [], rest: unknown[] = [];
-    for (const one of listed(keep as Stays | readonly Stays[] | undefined)) { const it = await (typeof one === 'number' ? this.all(one) : one); if (it instanceof Found) masks.push((await it.read()).mask); else if (typeof it === 'string') rest.push(it); else masks.push(maskOf(photo, it)); }
+    for (const one of listed(keep as Stays | readonly Stays[] | undefined)) { const it = await (typeof one === 'number' ? this.all(one) : one); if (it instanceof Found) masks.push(await it.asStaying(photo)); else if (typeof it === 'string') rest.push(it); else masks.push(maskOf(photo, it)); }
     return { masks, rest };
   }
 
+  /** As a part that stays: a box is enough where no edge tells it apart, for its border is settled by the colors on both sides (keepOwn.ts). */
+  private async asStaying(photo: Picture): Promise<Mask> {
+    const { place } = this;
+    if (place?.length !== 4) return (await this.read()).mask;
+    const found = await this.read().then(({ mask }) => mask, () => null);
+    return found && edgeShare(photo, found.data, found.box) >= SURE_STAYS && found.size > ROUND * (place[2]! - place[0]!) * (place[3]! - place[1]!) * 0.7 ? found : roundIn(photo, place);
+  }
   /** The mask itself, for whatever the steps here do not do. */
   get mask(): Promise<Mask> { return this.read().then(({ mask }) => mask); }
   /** Its rim laid anew along the edge in the photo, at most so many pixels off. */
@@ -92,7 +127,7 @@ export class Found {
 
   /** The photo with it in a new color; light, folds and shine stay. */
   color(color: string, { finish, keep }: ChangeHow = {}): Promise<Picture> {
-    return this.end((async () => { const { photo, mask } = await this.read(), { masks, rest } = await this.stays(keep), how: RecolorOptions = { keep: [...masks.map((one) => one.cut('what stays')), ...rest as string[]] }; return recolor(photo, mask.cut('the thing'), color, { ...(masks.length || rest.length ? how : {}), ...(finish ? { finish } : {}) }); })());
+    return this.end((async () => { const { photo, mask } = await this.read(), { masks: named, rest } = await this.stays(keep), masks = named.map((one) => (one.size ? new Mask(photo, keepOwn(photo, mask.data, one.data, one.box, ROUGH.has(one))) : one)), how: RecolorOptions = { keep: [...masks.map((one) => one.cut('what stays')), ...rest as string[]] }; return recolor(photo, mask.cut('the thing'), color, { ...(masks.length || rest.length ? how : {}), ...(finish ? { finish } : {}) }); })());
   }
   recolor(color: string, how?: ChangeHow): Promise<Picture> { return this.color(color, how); }
   /** The photo without it: the ground goes on in its place. What was found beside it stays as it is, asked for or not. */
@@ -121,7 +156,7 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
       const photo = typeof name === 'string' ? await kit.readPicture(name) : name as Picture, all = Array.isArray(place) ? place as unknown[] : [];
       if (![2, 4].includes(all.length) || !all.every((one) => typeof one === 'number' && Number.isFinite(one))) throw new Error('find takes a box around the thing, [left, top, right, bottom], or a spot on it, [x, y], and the color it has, if that helps: find([120, 80, 340, 300], \'#e8e0d0\').');
       return { photo, mask: await foundIn(photo, all as number[], typeof color === 'string' ? color : null, kit.print) };
-    });
+    }, undefined, Array.isArray(place) ? place as number[] : null);
   };
   // A number that is not there says so, instead of “undefined has no color”.
   const found = new Proxy([] as Found[], { get: (own, key) => (typeof key === 'string' && /^\d+$/u.test(key) ? number(Number(key)) : key === 'length' ? many : Reflect.get(own, key) as unknown) });

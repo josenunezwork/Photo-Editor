@@ -10,7 +10,7 @@ import { createRasterSourceProvenance } from './sourceProvenance';
 import { declaresNoColorTransform } from './srgbSource';
 import { imageImportNoteCopy, imageResizeWarning } from './imageOpenCopy';
 import { TextureLimitError, textureLimitError } from '@/lib/platform/gpuTextureLimits';
-import { PNG_SIGNATURE } from './encodedDimensions';
+import { PNG_SIGNATURE } from '@/lib/bytes';
 import { afterImagePaint } from './afterImagePaint';
 import { createImageDecodeSession, decodeImageInWorker, unpackDecodedImageSurface, type DecodedImageSurface, type DeepDecodedPixels, type ImageDecodeRequest, type ImageWorkerDecoder } from './decodeWorkerClient';
 import { isTiffSignature } from './openableImageFile';
@@ -427,7 +427,7 @@ export async function decodeBlobToSrgbBitmap(blob: Blob, content?: Uint8Array): 
   const bytes = content ?? new Uint8Array(await blob.arrayBuffer());
   // JPEG and WebP use the browser decoder; only a PNG needs the exact-alpha codec chunk.
   const pixels = await decodeUntransformedPng(bytes).catch(async (error: unknown) => {
-    const { PngDecodeError } = await import('./pngDecoder');
+    const { PngDecodeError } = await import('./pngPixels');
     if (error instanceof PngDecodeError) throw new ImageDecodeError(error.message, { cause: error });
     throw error;
   });

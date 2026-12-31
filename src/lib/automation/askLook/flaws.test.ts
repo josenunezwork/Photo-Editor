@@ -4,6 +4,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { flaws, STOPS, type FlawKind } from './flaws';
 import { flawSheet } from './flawSheet';
+import { maySave } from './maySave';
 import { mendFlaw } from './mendFlaw';
 
 const WIDE = 420, HIGH = 320, OLD = [176, 52, 44], NEW = [40, 86, 160], GROUND = [206, 200, 190];
@@ -61,5 +62,42 @@ describe('flaws', () => {
     const after = changed(clean, [10, 10, 40, 40], (value) => value - 20), stray = flaws(photo, after).find(({ kind }) => kind === 'stray')!, patch = flaws(photo, changed(clean, [170, 120, 240, 190], (value) => value + 14)).find(({ kind }) => kind === 'patch')!;
     expect(mendFlaw(photo, after, stray)?.data).toEqual(clean.data);
     expect(mendFlaw(photo, clean, patch)).toBeNull();
+  });
+
+  it('draws an edge that the color ran over once more from the photo', () => {
+    const after = thing(NEW, (angle) => (Math.abs(angle) < 0.4 ? 4 : 0)), flaw = flaws(photo, after).find(({ kind }) => kind === 'spill')!, made = mendFlaw(photo, after, flaw)!;
+    const off = (one: Pixels): number => one.data.reduce((sum, value, at) => sum + Math.abs(value - clean.data[at]!), 0);
+    expect(made).toBeTruthy();
+    expect(off(made)).toBeLessThan(off(after) * 0.35);
+  });
+});
+
+describe('maySave', () => {
+  it('lets a clean result through as the very same picture', () => { expect(maySave(photo, clean)).toEqual({ saves: true, wrong: [], pixels: clean, much: 0 }); expect(maySave(photo, clean).pixels).toBe(clean); });
+
+  it('puts the photo back where a place that was not meant changed, and lets the rest through', () => {
+    const mask = Uint8Array.from({ length: WIDE * HIGH }, (_, p) => (Math.hypot(p % WIDE - 210, Math.floor(p / WIDE) - 160) < 102 ? 255 : 0)), { pixels, saves } = maySave(photo, changed(clean, [10, 10, 40, 40], (value) => value - 20), { mask });
+    expect(saves).toBe(true);
+    expect(pixels.data).toEqual(clean.data);
+  });
+
+  it('stops at a wrong edge although a part of it could be mended', () => {
+    const after = thing(NEW, (angle) => (Math.abs(angle) < 0.4 ? -3 : 0), OLD), { pixels, saves } = maySave(photo, after);
+    expect(saves).toBe(false);
+    expect(pixels).toBe(after);
+  });
+
+  it('stops at what no cure is known for, says it without a place, and touches nothing', () => {
+    const after = changed(clean, [180, 130, 236, 190], (value) => value + 34), { pixels, saves, wrong } = maySave(photo, after);
+    expect(saves).toBe(false);
+    expect(wrong[0]).toMatchObject({ kind: 'patch', stops: true });
+    expect(wrong[0]!.say).toMatch(/^A patch lighter .*\.$/);
+    expect(pixels).toBe(after);
+  });
+
+  it('never touches what is only a hint', () => {
+    const after = changed(clean, [10, 10, 40, 40], (value) => value - 20), { pixels, wrong } = maySave(photo, after);
+    expect(wrong.map(({ stops }) => stops)).toEqual([false]);
+    expect(pixels).toBe(after);
   });
 });

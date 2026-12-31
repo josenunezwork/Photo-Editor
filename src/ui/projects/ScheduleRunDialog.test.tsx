@@ -158,6 +158,7 @@ describe('ScheduleRunDialog', () => {
     await openDialog();
     chooseCustomPreset();
     fireEvent.change(screen.getByLabelText(COPY.when), { target: { value: '2001-01-01T09:00' } });
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: COPY.schedule }).getAttribute('aria-disabled')).toBeNull());
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.schedule })); });
     expect(screen.getByText(COPY.timePast)).toBeTruthy();
     await closeAndReopen();

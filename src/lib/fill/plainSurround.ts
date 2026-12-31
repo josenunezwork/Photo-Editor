@@ -509,7 +509,11 @@ export function keepToPlainSurround(image: TextureFillImage, state: Uint8Array, 
   const next = state.slice();
   for (let y = 0, p = 0; y < height; y += 1) {
     const row = ((y / f) | 0) * w;
-    for (let x = 0; x < width; x += 1, p += 1) if (state[p] === FILL_KNOWN && wide[row + ((x / f) | 0)]) next[p] = FILL_IGNORED;
+    for (let cell = row, end = p + width; p < end; cell += 1) {
+      const last = Math.min(end, p + f);
+      if (!wide[cell]) { p = last; continue; }
+      for (; p < last; p += 1) if (state[p] === FILL_KNOWN) next[p] = FILL_IGNORED;
+    }
   }
 
   // Objects the selection only grazes: their edge inside it is theirs, not what is being removed.

@@ -8,7 +8,7 @@
  */
 
 import { isRecord } from '@/lib/guards';
-import { MOST_PROGRAM_BOXES, type ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
+import { MOST_PROGRAM_BOXES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 import { nameKey, resultName } from './fileNames';
 

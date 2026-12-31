@@ -3,7 +3,8 @@ import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
-import { canDecodePngWithoutColorConversion, decodePngPixels, decodeRgba8Png, PngDecodeError, canDecodePng16WithoutColorConversion, decodePngPixels16 } from './pngDecoder';
+import { canDecodePngWithoutColorConversion, decodePngPixels, decodeRgba8Png, canDecodePng16WithoutColorConversion, decodePngPixels16 } from './pngDecoder';
+import { PngDecodeError } from './pngPixels';
 
 function chunk(type: string, payload: Uint8Array): Uint8Array {
   const result = new Uint8Array(payload.length + 12);

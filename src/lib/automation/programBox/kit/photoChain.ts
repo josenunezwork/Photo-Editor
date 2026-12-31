@@ -92,7 +92,7 @@ function movedOn(on: On | null, by: Way, was: Picture, now: Picture): On | null 
   return isCut(on) ? new Mask(now, coverBy(by, maskOf(was, on), now)) : placeBy(by, on);
 }
 const thinner = (picture: Picture, share: number): Picture => { const data = new Uint8ClampedArray(picture.data); for (let at = 3; at < data.length; at += 4) data[at] = data[at]! * share; return { ...picture, data }; };
-export class Work implements Line<Work>, Pick<Trial<Work>, 'blur' | 'laidFlat' | 'like' | 'move' | 'scale' | 'stand'> {
+export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' | 'move' | 'scale' | 'stand'> {
   private hasMore = false;
   /** The program's own code has it: it is not saved by itself any more. */
   private isTaken = false;
@@ -517,7 +517,7 @@ const formatted = (name: string, { name: format, photo }: { readonly name: strin
 /** Said when a line is written into another one: it is no change of its own then. */
 function used(...given: readonly unknown[]): void { for (const one of given.flat()) if (one instanceof Work) one.taken(); }
 /** What a picture from `await` can do like `photo`. */
-const STEPS = [...TOLD, 'stand', 'like', 'laidFlat', 'blur', 'scale', 'move', 'answer'] as const;
+const STEPS = [...TOLD, 'stand', 'like', 'laidFlat', 'scale', 'move', 'answer'] as const;
 function withSteps(picture: Picture, line: Work, wrong: readonly string[]): Given<Work> {
   Object.defineProperty(picture, 'wrong', { value: wrong, configurable: true });
   for (const step of STEPS) Object.defineProperty(picture, step, { value: (line[step] as (...given: unknown[]) => unknown).bind(line), configurable: true });

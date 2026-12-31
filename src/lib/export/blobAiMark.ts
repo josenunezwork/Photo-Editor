@@ -1,8 +1,8 @@
 import type { AiMade } from '@/lib/aiMadeType';
-import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { PNG_SIGNATURE } from '@/lib/bytes';
 
 import { MAX_READ_XMP_BYTES, jpegAiMark, psdResourcesAiMark, readFileAiMark, readXmpAiMark, scanJpegAiMark, webpAiMark } from './fileAiMark';
-import { bytesStartWith, MAX_PNG_CHUNK_SCAN, PNG_HEADER_BYTES } from './metadata';
+import { bytesStartWith, MAX_PNG_CHUNK_SCAN, PNG_HEADER_BYTES } from './fileTags';
 
 // A whole file's note, read in small slices. Apart from fileAiMark.ts, because only windows that load on demand ask for it.
 

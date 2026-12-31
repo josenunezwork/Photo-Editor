@@ -3,6 +3,8 @@
  * processing. This deliberately does not decode pixels: a tiny encoded header
  * can otherwise describe an image that is unsafe to rasterize in the browser.
  */
+import { PNG_SIGNATURE } from '@/lib/bytes';
+
 export const AI_EXAMPLE_ENCODED_MIME_TYPES = [
   'image/png',
   'image/jpeg',
@@ -27,8 +29,6 @@ export interface AiExampleEncodedDimensions {
   width: number;
 }
 
-/** The eight-byte PNG file signature every PNG stream opens with. */
-export const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
 const WEBP_RIFF = 'RIFF';
 const WEBP_MAGIC = 'WEBP';
 
