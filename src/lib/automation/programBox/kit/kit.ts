@@ -694,7 +694,8 @@ export class Doc {
     return this.all().filter((layer) => Object.entries(wanted).every(([key, value]) => { if (key === 'color' && typeof value === 'string') return layer.ownColor(value) !== undefined; const own = layer[key as keyof Layer]; return value instanceof RegExp ? typeof own === 'string' && matches(own, value) : own === value; }));
   }
   one(wanted: Wanted): Layer {
-    const found = this.find(wanted), names = (found.length ? found : this.all()).map(({ path }) => path);
+    // “Label” is the whole path of the group with that name, also when a layer in it has the name, too.
+    const all = this.find(wanted), whole = typeof wanted === 'string' ? all.filter(({ path }) => path.trim().toLowerCase() === wanted.trim().toLowerCase()) : [], found = all.length > 1 && whole.length === 1 ? whole : all, names = (found.length ? found : this.all()).map(({ path }) => path);
     if (found.length !== 1) throw new Error(`${found.length ? `${countNoun(found.length, 'layer')} fit` : 'No layer fits'} ${String(typeof wanted === 'object' && !(wanted instanceof RegExp) ? JSON.stringify(wanted) : wanted)}. Use the whole path, or find() for several. ${found.length ? 'They are' : 'There are'}: ${quoted(names)}.`);
     return found[0]!;
   }

@@ -94,3 +94,11 @@ it('every line for a layered file in the guide of one-line programs is a whole p
     expect([wish, line.includes('.check(') || folder.results.length > 1, (said()?.say.length ?? 0) > 0]).toEqual([wish, true, true]);
   }
 });
+
+it('a group is meant by its name, though a layer in it has the name, too', async () => {
+  const { folder, given, layers } = box([{ name: 'Label', id: 20, opened: true, children: [block('Label', 21, 150, 150, 30, 20, '#000000')] }]);
+  expect((await layers('menu.psd').set({ Label: null })).said).toContain('“Label” is hidden');
+  // The group and nothing in it: one layer has another flag than before.
+  const { records } = splitPsd(folder.results[0]!.bytes as Uint8Array), before = splitPsd(given).records;
+  expect(records.filter(({ flags }, n) => (flags & 2) !== (before[n]!.flags & 2))).toHaveLength(1);
+});

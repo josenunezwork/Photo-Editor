@@ -44,6 +44,7 @@ it.each(INTO.flatMap((into) => PICTURES.map((giver) => ({ ...into, ...giver })))
 const COVER = 'Array.from({length: 320 * 240}, (_, p) => (p % 320 >= 60 && p % 320 < 140 && p >= 320 * 60 && p < 320 * 180 ? 1 : 0))', PLACES: readonly { readonly is: string; readonly gives: string; readonly isBare?: true }[] = [
   { is: 'a box', gives: '[60, 60, 140, 180]', isBare: true }, { is: 'a circle', gives: '{cx: 100, cy: 120, r: 74}', isBare: true }, { is: 'an outline', gives: '[[60, 60], [140, 60], [140, 180], [60, 180]]' }, { is: 'a list', gives: '[[[60, 60], [140, 60], [140, 120], [60, 120]], [[60, 120], [140, 120], [140, 180], [60, 180]]]' },
   { is: 'a number', gives: '1' }, { is: 'a find', gives: 'found[1]' }, { is: 'a line', gives: "photo.find('the blue thing', [[60, 60], [140, 60], [140, 180], [60, 180]])" }, { is: 'a place of a line', gives: 'photo.only([60, 60, 140, 180])' },
+  { is: 'a box that `seen` read', gives: 'seen(photo, [60, 60, 140, 180])', isBare: true }, { is: 'points that `seen` read, each by itself', gives: '[[60, 60], [140, 60], [140, 180], [60, 180]].map((one) => seen(photo, one))' }, { is: 'an outline that `seen` read of a picture', gives: "seen(await readPicture('a.jpg'), [[60, 60], [140, 60], [140, 180], [60, 180]])" },
   { is: 'a mask', gives: 'await found[1].mask' }, { is: 'a mask of the kit', gives: 'maskOf(await readPicture("a.jpg"), [60, 60, 140, 180])' }, { is: 'a thing that was cut out', gives: "traced(await readPicture('a.jpg'), 'the thing', [[60, 60], [140, 60], [140, 180], [60, 180]])" },
   ...['Uint8Array.from(all, (one) => one * 255)', 'Uint8Array.from(all)', 'all', 'Float32Array.from(all)', 'all.map((one) => one * 255)', 'all.map((one) => one > 0)'].map((data) => ({ is: `a mask of one’s own, ${data}`, gives: `(() => { const all = ${COVER}; return {width: 320, height: 240, data: ${data}}; })()` })),
 ];
@@ -59,10 +60,18 @@ const AT: readonly { readonly into: string; readonly program: string; readonly g
 ];
 it.each(AT.flatMap((into) => PLACES.map((giver) => ({ ...into, ...giver }))).filter(({ isBare, notBare }) => !(isBare && notBare)))('$is goes into $into', async ({ gets, gives, into, program, spots = [[100, 120], [220, 120]] }) => {
   // A bare place without words, and words with something that is no outline: that one the model cuts out in the box around it.
-  if (into === 'find by its name' && !gives.startsWith('[')) { await expect(made(`const place = ${gives}; ${program}`)).rejects.toThrow('nobody is asked'); return; }
-  if (into === 'find' && gives.startsWith('[')) { await expect(made(`const place = ${gives}; ${program}`)).rejects.toThrow('needs to know what is there'); return; }
+  if (into === 'find by its name' && !/^(?:\[|seen\(await)/u.test(gives)) { await expect(made(`const place = ${gives}; ${program}`)).rejects.toThrow('nobody is asked'); return; }
+  if (into === 'find' && /^(?:\[|seen\(await)/u.test(gives)) { await expect(made(`const place = ${gives}; ${program}`)).rejects.toThrow('needs to know what is there'); return; }
   const [one] = await made(`const place = ${gives}; ${program}`);
   expect([into, isGreen(at(one!, ...spots[0])), isGreen(at(one!, ...spots[1]))]).toEqual([into, ...gets]);
+});
+
+it('a place that `seen` read is not reckoned a second time', async () => {
+  for (const place of ['seen(large, [60, 60, 140, 180])', 'await seen(large, [60, 60, 140, 180])', 'seen(await large, [60, 60, 140, 180])']) {
+    // Four times as large as it is looked at: a second time it would lie four times as far off.
+    const all = await made(`const large = open(await resize(await photo, {width: 2560})); const place = ${place}; large.only(place)${PAINT}.save('out.png')`), one = named(all, 'out.png');
+    expect([place, isGreen(at(one, 400, 400)), isGreen(at(one, 200, 200)), isGreen(at(one, 600, 800))]).toEqual([place, true, false, false]);
+  }
 });
 
 it.each([['a box', '[10, 10, 70, 90]'], ['an outline', '[[10, 10], [70, 10], [70, 90], [10, 90]]'], ['a mask of the layer', '(await was.only([10, 10, 70, 90]).mask)'], ['a mask of one’s own', '{width: 120, height: 80, data: Array.from({length: 9600}, (_, p) => p % 120 < 60)}'], ['a line', 'was.only([10, 10, 70, 90])']])('%s goes into a layer that was taken out', async (_, place) => {
