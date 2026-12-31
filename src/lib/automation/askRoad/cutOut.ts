@@ -14,6 +14,7 @@ import { cutByMask, cutOut as cutFree, type CutThing } from '@/lib/automation/cu
 import { readWhole, type CutEye } from '@/lib/automation/cutTool/cutEye';
 import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
 import { sureCut } from '@/lib/automation/cutTool/sureCut';
+import { edgeShare } from '@/lib/automation/programBox/kit/inBox';
 import { isRecord } from '@/lib/guards';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
@@ -142,6 +143,14 @@ function solid(photo: Pixels, { left, pixels, report: { cutOff }, top }: CutThin
 
 const saidOf = (words: string, { box, cutOff, exact, foot }: Thing): string => `cutOut “${words}”: ${(box.right - box.left).toString()} × ${(box.bottom - box.top).toString()} at [${[box.left, box.top].join(', ')}], stands on y ${foot.toString()}${cutOff.length ? `, cut off by the photo itself at the ${cutOff.join(' and the ')}` : ''}${exact ? '; its edge came from the image model' : ''}`;
 
+/** Whether what was found is to be built on (programBox/kit/unsure.ts): a line through an even place is no edge, and a thing that nobody knew is none. */
+function sureOf(photo: Pixels, { is, thing: { box, pixels } }: Nearly): number {
+  if (is === null || is === 'other') return 0;
+  const cover = new Uint8Array(photo.width * photo.height);
+  for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) cover[(y + box.top) * photo.width + x + box.left] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
+  return edgeShare(photo, cover, box);
+}
+
 export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal) => {
   const asked = within(box, photo), why: string[] = [], words = given.replace(WITH_LIGHT, '');
   if (asked.right - asked.left < LEAST_SIDE || asked.bottom - asked.top < LEAST_SIDE) return { ok: false, usd: 0, say: `cutOut “${words}”: The box holds nothing of the picture. A box is [left, top, right, bottom].` };
@@ -233,5 +242,5 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
   const ways = isNear ? `What it found is not lost: the same call with \`{rough: true}\` after the box gives it as a mask.${wrong.length ? ` Measured: ${toldWrong(wrong, photo, ports.inOwnPixels)}.` : ''} Mend it there: \`const m = await cutOut(photo, words, box, {rough: true})\`, then \`m.without(m.flood(seen(photo, [x, y])))\` takes off what is too much, \`.join(part)\` adds what is missing, a rough cutOut of that part in a small box, and \`.cut('the jar')\` makes the thing of it. Its rim lies on the thing already and true corners are in it: \`.smooth(2)\` before that only where it is really jagged. Not \`traced\`: an outline of the whole by eye is worse. ${askThem}`
     : isBought ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.'
       : `Go the free ways first: once more with a box with all of it and a little ground on every side, and words that name what belongs to it; then ${BY_ITS_COLORS}; and only then \`traced(photo, name, seen(photo, points))\`, your own outline of it. ${askThem}`;
-  return { ok: false, usd, isRefused: true, ...(rough ? { nearly: { ...rough, wrong } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
+  return { ok: false, usd, isRefused: true, ...(rough ? { nearly: { ...rough, wrong, ...(isNear ? { sure: sureOf(photo, rough) } : {}) } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
 };

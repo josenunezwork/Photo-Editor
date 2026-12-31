@@ -330,7 +330,8 @@ export async function takePhotoRoad({ agree: agreed, ask, looks: eyes, leftUsd, 
       return true;
     }, onSpent: (usd, guessUsd) => { send({ kind: 'spent', usd, guessUsd }); },
     // Only where the model is here already: a crop is no reason to offer a download.
-    things: thingsIn,
+    // The model tells things from their ground far better, so what is lacking is offered before the work and not in the middle of it. After Not Now the photo's own edges do.
+    things: async (photo, stop) => { const { hasSpare, model } = await lacksModel(); if (model && !hasSpare) await ready('cut'); return thingsIn(photo, stop); },
     standsOut: async (part, stop) => { const { hasSpare, model } = await lacksModel(); return model && !hasSpare ? null : ports.cutout(part, stop); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {

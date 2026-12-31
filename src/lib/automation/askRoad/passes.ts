@@ -222,10 +222,10 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
   };
 }
 
-/** What a refused cut had, handed over to be mended: the step is done, and its doubt stays with whatever is made of it, so that it never passes for a clean cut. */
+/** What a refused cut had, handed over with how sure it is (programBox/kit/unsure.ts) or to be mended: the step is done, and its doubt stays with whatever is made of it, so that it never passes for a clean cut. */
 function asRough(step: Step, nearly: Nearly, on: Size): void {
   step.state = 'done'; step.made = { thing: nearly.thing, on: { width: on.width, height: on.height } }; step.nearly = nearly;
-  step.said = `cutOut “${step.words}”: refused, and given as a mask that is not good yet. ${nearly.why}`;
+  step.said = `cutOut “${step.words}”: it did not come out right, and what was found was given with that said. ${nearly.why}`;
   step.doubt = `The outline of ${step.words} did not come out right by itself and was mended. Please look close at its edge.`;
 }
 const withoutPaint = ({ paint: _, ...ports }: ToolPorts): ToolPorts => ports;
@@ -307,7 +307,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       if (before?.state === 'done' && before.made) {
         if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
-        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough ? { wrong: before.nearly?.wrong ?? [] } : {}) }, data: bytesOf(pixels) };
+        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough || before.nearly ? { wrong: before.nearly?.wrong ?? [] } : {}), ...(!rough && before.nearly?.sure !== undefined ? { sure: before.nearly.sure } : {}) }, data: bytesOf(pixels) };
       }
       const free = tool === 'imagine' && !before && !job.isLast && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
       if (free !== null) return { header: { refused: free } };
@@ -342,7 +342,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
           step.usd += usd;
           if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
           // A second step that finds nothing to do must not take the good first one with it.
-          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && isRough) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
+          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && (isRough || did.nearly.sure !== undefined)) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {
           step.state = 'noted';
           // The program can do without it, or say so: that is for its writer to decide.

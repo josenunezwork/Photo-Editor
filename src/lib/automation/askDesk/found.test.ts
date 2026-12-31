@@ -28,6 +28,16 @@ describe('what is found before anybody is asked', () => {
     expect(thin.box.bottom).toBeGreaterThan(178);
   });
 
+  it('finds the thin thing that stands on another one without a finder too, down to its foot in front of it, and takes no gap between boards for one', async () => {
+    const one = photo();
+    // The gap between two boards runs up to the mug from the side.
+    for (let y = 230; y < 234; y += 1) for (let x = 0; x < 150; x += 1) one.data.set([40, 40, 40, 255], (y * W + x) * 4);
+    const thin = (await findThings(one, undefined, signal)).filter(({ isThin }) => isThin);
+    expect(thin).toHaveLength(1);
+    expect(share(thin[0]!.cover, inStick)).toBeGreaterThan(0.7);
+    expect(thin[0]!.box.bottom).toBeGreaterThan(178);
+  });
+
   it('looks through the photo by itself where there is no finder, and finds nothing on an even ground', async () => {
     expect(Math.max(...(await findThings(photo(), undefined, signal)).map(({ cover }) => share(cover, (x, y) => inMug(x, y) || inStick(x, y))))).toBeGreaterThan(0.9);
     expect(await findThings({ width: 60, height: 40, data: new Uint8ClampedArray(9600).fill(200) }, () => Promise.reject(new Error('not here')), signal)).toEqual([]);
