@@ -1,0 +1,39 @@
+import { expect, it } from 'vitest';
+
+import { knobsFromText, withKnobs } from '@/lib/automation/programBox/lineRecipeRules';
+
+import { gistOfDrawn } from './drawn.harness';
+import { kindOf, lineRecipeOf, lineRecipeText, readLineRecipe, type RecipeRan } from './lineRecipe';
+
+const kind = kindOf(gistOfDrawn('a.jpg')), ran = (state: RecipeRan['state']): RecipeRan => ({ state, ran: true, kind, needs: ['find'] });
+const kept = lineRecipeOf({
+  name: 'white-4x5-a', program: "(photo, knobs) => photo.find('the mug with its handle', own.box).ground(knobs.ground, {size: knobs.size, fills: knobs.fills})", knobs: { ground: '#ffffff', size: '4:5', fills: 0.62 },
+  wrote: { by: 'a small model', door: 'set', on: '2026-12-31', wish: 'On white, 4:5, each mug large in the middle' }, rows: [ran('good'), ran('good'), ran('check'), { ...ran('left'), ran: false }],
+});
+/** A kept file as somebody else may have left it. */
+interface Loose { [field: string]: unknown; on: Record<string, unknown>[]; did: Record<string, unknown> }
+
+it('reads a stored recipe back equal, and refuses an unknown version or a broken file whole', () => {
+  const text = lineRecipeText(kept), changed = (change: (file: Loose) => void): string => { const file = JSON.parse(text) as Loose; change(file); return JSON.stringify(file); };
+  expect(readLineRecipe(text)).toEqual(kept);
+  expect(lineRecipeText(readLineRecipe(text))).toBe(text);
+  // Only the photos it ran on are counted, and those it failed on are kept as code saw them.
+  expect(kept.did).toEqual({ ran: 3, good: 2, check: 1, left: 0, failedOn: [kind] });
+  expect(() => readLineRecipe(changed((file) => { file.version = 2; }))).toThrow(/newer version/u);
+  expect(() => readLineRecipe(text.slice(0, -40))).toThrow(/broken/u);
+  const broken: readonly ((file: Loose) => void)[] = [
+    (file) => { file.later = true; }, (file) => { file.on = []; }, (file) => { file.on[0]!.thing = { share: 'much' }; }, (file) => { file.did.good = 99; }, (file) => { file.front = 99; },
+    (file) => { file.program = 'photo.light(0.2)'; }, (file) => { file.program = "(photo) => open('a.jpg').light(0.2)"; }, (file) => { file.knobs = { a: 1, b: 2, c: 3, d: 4 }; }, (file) => { file.knobs = { ground: null }; }, (file) => { file.name = '../white'; },
+  ];
+  for (const change of broken) expect(() => readLineRecipe(changed(change))).toThrow();
+});
+
+it('refuses a knob of the wrong kind with its sentence, and never leaves one out', () => {
+  const { knobs } = kept;
+  expect(withKnobs(knobs, { ground: '#f5f1ea' })).toEqual({ ground: '#f5f1ea', size: '4:5', fills: 0.62 });
+  expect(withKnobs(knobs, { size: [1200, 1500], fills: 1 })).toEqual({ ground: '#ffffff', size: [1200, 1500], fills: 1 });
+  for (const [given, sentence] of [[{ ground: 5 }, /“ground” takes a color.*not 5/u], [{ ground: 'white' }, /“ground” takes a color/u], [{ size: '#ffffff' }, /“size” takes a size/u], [{ fills: 3 }, /“fills” takes an amount/u], [{ fills: '0.8' }, /“fills” takes an amount/u], [{ shadow: false }, /no knob “shadow”.*ground.*size.*fills/u], [['#f5f1ea'], /by their names/u]] as const) expect(() => withKnobs(knobs, given)).toThrow(sentence);
+  // As typed on a command line, a number is read by the kind of its default; what is none is refused all the same.
+  expect(knobsFromText(knobs, { fills: '0.8', size: '1200x1500' })).toEqual({ ground: '#ffffff', size: '1200x1500', fills: 0.8 });
+  expect(() => knobsFromText(knobs, { fills: 'much' })).toThrow(/“fills” takes an amount.*much/u);
+});
