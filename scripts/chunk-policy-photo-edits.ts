@@ -754,6 +754,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/askDesk/asNamed.ts',
     'src/lib/automation/askDesk/better.ts',
     'src/lib/automation/askDesk/closeLook.ts',
+    'src/lib/automation/askDesk/declaredTwice.ts',
     'src/lib/automation/askDesk/desk.ts',
     'src/lib/automation/askDesk/facts.ts',
     'src/lib/automation/askDesk/found.ts',

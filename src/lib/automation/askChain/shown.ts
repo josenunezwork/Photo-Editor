@@ -30,7 +30,7 @@ export function boxAt(view: View, { bottom, left, right, top }: Box): Box | null
 export const told = ({ bottom, left, right, top }: Box, frame: Size): string => { const by = wholeBy(frame); return `[${[left, top, right, bottom].map((at) => Math.round(at * by)).join(', ')}]`; };
 
 /** Light squares where a picture is clear, as everywhere in the app. */
-function onSquares(from: Pixels): Pixels {
+export function onSquares(from: Pixels): Pixels {
   const out = blank(from.width, from.height);
   for (let p = 0; p < from.width * from.height; p += 1) {
     const x = p % from.width, y = (p - x) / from.width, ground = (Math.floor(x / 10) + Math.floor(y / 10)) % 2 ? 214 : 240, a = from.data[p * 4 + 3]! / 255;

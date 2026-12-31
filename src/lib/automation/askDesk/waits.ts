@@ -10,3 +10,18 @@ export function openWaits(now: () => number = Date.now): Waits {
     },
   };
 }
+
+const LONGEST = 2 ** 31 - 1;
+/** The end of a time that stands still while somebody is waited for. `end` puts the clock away. */
+export function openClock(ms: number, waited: () => number = () => 0): { readonly signal: AbortSignal; readonly over: Promise<never>; readonly end: () => void } {
+  const stop = new AbortController(), from = Date.now(), before = waited();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const over = new Promise<never>((_, fail) => { stop.signal.addEventListener('abort', () => { fail(stop.signal.reason as Error); }, { once: true }); });
+  over.catch(() => undefined);
+  const wait = (): void => {
+    const left = ms + waited() - before - (Date.now() - from);
+    if (left <= 0) stop.abort(new Error('The time was up.')); else timer = setTimeout(wait, Math.min(left, LONGEST));
+  };
+  timer = setTimeout(wait, Math.min(Math.max(ms, 0), LONGEST));
+  return { signal: stop.signal, over, end: () => { clearTimeout(timer); } };
+}
