@@ -30,6 +30,7 @@ import { HIDDEN, openRecord, printOf } from './askRecord';
 import { keepRows, tellRows, type Came } from './askRows';
 import { readPhotos } from './askRun';
 import { likeText, runOverPhotos } from './askRunRecipe';
+import { shelfIn, usesShelf, withShelf } from './askShelf';
 import { Sentence, type Asked } from './askWords';
 
 const TOO_MANY = 'A line runs on these at once. For a whole folder write it as one function of the photo and its knobs, which runs on each photo by itself: npm run ask -- line "(photo, knobs) => photo.light(knobs.by)" --set by=0.3 --in <folder> --out <new folder>';
@@ -37,7 +38,7 @@ const nobody = (): Promise<never> => Promise.reject(new NoAnswer('No model is as
 const MAC_FULL: readonly string[] = ['crashed', 'unavailable', 'busy', 'reply'];
 
 /** One program over these photos with no model. What it made is judged by code alone: what never goes out, and what a tool or the kit was not sure of. */
-export async function madeAlone(program: string, files: BoxJob, box: AskBox, tools: MacTools): Promise<Omit<Came, 'by'>> {
+export async function madeAlone(program: string, files: BoxJob, box: AskBox, tools: MacTools, shelf: ReturnType<typeof shelfIn> | null = null): Promise<Omit<Came, 'by'>> {
   const { given: { names }, photos, signal } = files, photo = (name: string): Promise<Pixels | null> => Promise.resolve(photos.get(name) ?? null), memory = newMemory(), used = new Set<Step>();
   const first = await foundFirst({ files: names, photo, standsOut: tools.cutout, signal });
   let outcome: ProgramBoxOutcome;
@@ -46,7 +47,7 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
       // With nobody to look at a cut, the cutter's own measure decides (lineRecipe/cutByMeasure.ts): the tool of a wish would refuse them all.
       wish: '', photo, memory, signal, cutOut: cutByMeasure, imagine: tools.imagine, ...(tools.clear ? { clear: tools.clear } : {}), agree: () => Promise.resolve(false),
       ports: { cutout: tools.cutout, ...(tools.cut ? { cut: tools.cut } : {}), ...(tools.fill ? { fill: tools.fill } : {}), sam: null, asks: 1, ask: nobody },
-      run: (text, still) => box.run(text, files, { ...still, answer: async (...asked) => { const given = await still.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }, first?.kept),
+      run: (text, still) => { const tooled: typeof still = { ...still, answer: async (...asked) => { const given = await still.answer(...asked), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }; return shelf ? withShelf(shelf, first?.kept, (kept) => box.run(text, files, tooled, kept)) : box.run(text, files, tooled, first?.kept); },
     });
   } catch (error) {
     if (signal.aborted || !(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
@@ -129,7 +130,7 @@ export async function askLine(asked: Extract<Asked, { is: 'line' }>, hands: Hand
       const desk = mkdtempSync(join(tmpdir(), 'ask-line-')), tools = hands.macTools(join(out, HIDDEN, 'cuts'));
       try {
         const box = await hands.openBox();
-        try { besides = await keepRows(record, given, todo, prints, { ...await madeAlone(line, { given, photos: readPhotos(given), signal }, box, tools), by: 'line' }, desk); } finally { box.close(); }
+        try { besides = await keepRows(record, given, todo, prints, { ...await madeAlone(line, { given, photos: readPhotos(given), signal }, box, tools, hands.joined.linesKeep && usesShelf(line) ? shelfIn(out, prints) : null), by: 'line' }, desk); } finally { box.close(); }
       } finally { lacksCutter = tools.lacksCutter(); tools.close(); rmSync(desk, { recursive: true, force: true }); }
     }
     for (const { files, name } of record.rows()) if (todo.includes(name)) for (const file of files) told.say(`Saved: ${join(out, file)}`);

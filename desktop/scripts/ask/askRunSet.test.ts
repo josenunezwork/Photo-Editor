@@ -17,13 +17,13 @@ import type { RunFile } from './askRecord';
 import { askWish } from './askWish';
 import type { Asked } from './askWords';
 
-const COUNT = 10, made: StandIn[] = [];
+const COUNT = 9, made: StandIn[] = [];
 afterEach(() => { for (const { here } of made.splice(0)) rmSync(here, { recursive: true, force: true }); });
 const WISH = { is: 'wish', given: 'photos', out: 'out/set', wish: 'a touch brighter', mend: false, keepAs: null, project: null, json: false, way: 'key', mostUsd: 2, yes: true } as const satisfies Asked;
 const runOf = (here: string): RunFile => JSON.parse(readFileSync(join(here, 'out/set/run.json'), 'utf8')) as RunFile;
 const pictures = (here: string): string[] => readdirSync(join(here, 'out/set')).filter((name) => /\.(?:png|jpg)$/u.test(name)).sort();
 
-/** Ten photos, and somebody who puts all of them into one group, writes its line, and calls the pairs in `wrong` wrong (their numbers in the order they are looked at). */
+/** Nine photos, and somebody who puts all of them into one group, writes its line, and calls the pairs in `wrong` wrong (their numbers in the order they are looked at). */
 function shop({ wrong = [], over = {} }: { readonly wrong?: readonly number[]; readonly over?: Parameters<typeof standIn>[0] } = {}): StandIn & { readonly kinds: string[]; readonly mostOf: number[]; readonly hands: Hands } {
   const one = standIn({ photos: COUNT, ...over }), kinds: string[] = [], mostOf: number[] = [];
   made.push(one);
@@ -44,8 +44,8 @@ it('a folder of more than 8 photos goes as a set: the price first, one look, one
   await expect(askWish(unasked, hands)).rejects.toThrow(/Nothing was sent/u);
   expect([asked.boxes, kinds.length, mostOf.length]).toEqual([0, 0, 0]);
   expect(await askWish(unasked, hands)).toEqual({ good: COUNT, check: 0, left: 0 });
-  expect(questions[0]).toMatch(/^10 photos\. .*go to Claude.*About 50 cents.*never more than \$1\.70/u);
-  expect([mostOf, kinds.filter((one) => one !== 'look'), kinds.filter((one) => one === 'look').length, asked.programs]).toEqual([[setPrice(COUNT).most / 100], ['eye', 'line'], COUNT / 2, COUNT]);
+  expect(questions[0]).toMatch(/^9 photos\. .*go to Claude.*About 47 cents.*never more than \$1\.67/u);
+  expect([mostOf, kinds.filter((one) => one !== 'look'), kinds.filter((one) => one === 'look').length, asked.programs]).toEqual([[setPrice(COUNT).most / 100], ['eye', 'line'], Math.ceil(COUNT / 2), COUNT]);
   expect([pictures(here).length, stateOf(join(here, 'photos'))]).toEqual([COUNT, photos]);
   const { photos: rows, sum } = runOf(here), [proposed] = readdirSync(join(here, 'out/set/recipes'));
   // What the rows carry is never less than what was paid.
@@ -60,7 +60,7 @@ it('a set that was stopped goes on where it was: nothing is asked twice and noth
   const before = pictures(here), looks = kinds.length, first = stateOf(join(here, 'out/set')).filter((line) => before.some((name) => line.startsWith(`${name} `)));
   expect(before.length).toBeLessThan(COUNT);
   expect(await askWish(WISH, { ...hands, signal: new AbortController().signal })).toEqual({ good: COUNT, check: 0, left: 0 });
-  expect([kinds.filter((kind) => kind !== 'look'), kinds.length <= looks + COUNT / 2, asked.programs <= COUNT + 2, pictures(here).length]).toEqual([['eye', 'line'], true, true, COUNT]);
+  expect([kinds.filter((kind) => kind !== 'look'), kinds.length <= looks + Math.ceil(COUNT / 2), asked.programs <= COUNT + 2, pictures(here).length]).toEqual([['eye', 'line'], true, true, COUNT]);
   expect(stateOf(join(here, 'out/set'))).toEqual(expect.arrayContaining(first));
   // All is there: nobody is built or asked.
   const count = [kinds.length, asked.programs, asked.boxes];
@@ -77,11 +77,11 @@ it('what is sent back is only named; with --mend it alone goes to a model, withi
   const named = shop({ wrong: [3] });
   expect(await askWish(WISH, named.hands)).toEqual({ good: COUNT - 1, check: 1, left: 0 });
   expect([named.asked.mends, runOf(named.here).photos.find(({ state }) => state === 'check')?.why, pictures(named.here).length]).toEqual([[], 'Its foot is gone.', COUNT]);
-  const most: number[] = [], mending = shop({ wrong: [3] }), mendOne = mending.hands.joined.mendOne!, hands: Hands = { ...mending.hands, joined: { mendOne: (job) => { most.push(job.mostUsd); return mendOne(job); } } };
+  const most: number[] = [], mending = shop({ wrong: [3] }), mendOne = mending.hands.joined.mendOne!, hands: Hands = { ...mending.hands, joined: { linesKeep: false, mendOne: (job) => { most.push(job.mostUsd); return mendOne(job); } } };
   expect(await askWish({ ...WISH, mend: true }, hands)).toEqual({ good: COUNT, check: 0, left: 0 });
   expect([mending.asked.mends.length, most.every((usd) => usd <= 0.12), runOf(mending.here).photos.filter(({ by }) => by === 'mend').length]).toEqual([1, true, 1]);
   // While no mend is joined, the word for it stops before anything is sent.
   const without = shop();
-  await expect(askWish({ ...WISH, mend: true }, { ...without.hands, joined: { mendOne: null } })).rejects.toThrow(/nothing was sent/u);
+  await expect(askWish({ ...WISH, mend: true }, { ...without.hands, joined: { linesKeep: false, mendOne: null } })).rejects.toThrow(/nothing was sent/u);
   expect(without.kinds).toEqual([]);
 });

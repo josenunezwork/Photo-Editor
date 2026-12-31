@@ -47,6 +47,8 @@ export interface MacTools extends Pick<PassJob, 'cutOut' | 'imagine' | 'clear'>,
 export interface Made { readonly state: State; readonly why: string; readonly results: readonly ProgramBoxResult[] }
 /** The parts that are not joined to this command yet: a word says so in one sentence where its part is missing. */
 export interface Joined {
+  /** `keep` and `kept` stand in the scope of a line beside `photo`. Until then the list of what is kept turns the box into the desk (kit/commands.ts), where a line saves nothing by itself, so no shelf goes along. */
+  readonly linesKeep: boolean;
   /** One failed photo to a model, with what it was made by and why it failed; never more than `mostUsd`. Null until it is joined. */
   readonly mendOne: ((job: { readonly row: PhotoRow; readonly asked: AskRecord['asked']; readonly asker: Asker; readonly mostUsd: number; readonly box: AskBox; readonly files: BoxJob; readonly tools: MacTools }) => Promise<Made>) | null;
 }
