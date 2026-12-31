@@ -37,3 +37,35 @@ it('imagine keeps one place as well as a list, and counts it as every place that
   }
   expect(asked[0]!.box).toEqual({ left: 100, top: 100, right: 1800, bottom: 900 });
 });
+
+it('a mask is resized and cropped as its picture is, and stays the place that it was', async () => {
+  const [half, part] = await made("const m = await found[1].mask, small = px.resize(await photo, 160); open(px.composite(small, '#00ff00', px.resize(m, 160))).save('half.png'); const box = [100, 40, 200, 200]; open(px.composite(px.crop(photo, box), '#00ff00', px.crop(m, box))).save('part.png'); if (!(px.resize(m, 160).box.right === 70 && px.crop(m, box).box.right === 40)) throw new Error('elsewhere');", [], FOUR) as [One, One];
+  expect([at(half, 50, 60), at(half, 80, 60), at(part, 20, 80), at(part, 50, 80)]).toEqual([[0, 255, 0], [200, 200, 196], [0, 255, 0], [200, 200, 196]]);
+});
+
+it('a pair is a size for warp and unwarp, too', async () => {
+  const [one, other] = await made("const c = [[60, 60], [140, 60], [140, 180], [60, 180]]; photo.own((p) => px.unwarp(p, c, [40, 60])).save('a.png'); open(px.warp(await photo, c, [200, 220])).save('b.png');", [], FOUR) as (One & { width: number; height: number })[];
+  expect([one!.width, one!.height, other!.width, other!.height, at(one!, 20, 30)]).toEqual([40, 60, 200, 220, [40, 70, 170]]);
+});
+
+it('words on a whole photo keep off what is known to stand there; where nothing is known it is asked for', async () => {
+  const [free, before] = await made("photo.text('Sale', {as: 'title', at: 'top'}).save('a.png'); open(await photo).save('b.png')", [], FOUR) as [One, One];
+  for (const [x, y] of [[100, 120], [220, 120], [62, 62], [258, 62]] as const) expect(at(free, x, y)).toEqual(at(before, x, y));
+  expect(await made("together([found[1], found[2]], {size: [600, 500]}).text('Winter', {as: 'title', at: 'top'}).save('a.png')", [], FOUR)).toHaveLength(1);
+  await refused("open('b.png').text('Sale')", 'text needs `keep`', { ...FOUR, files: { 'b.png': fill(320, 240, '#c8c8c4') } });
+});
+
+it('a name that a line has not says where its job is done', async () => {
+  await refused("open('a.jpg').found[1].cutout", "open('b.jpg').find('the vase')");
+  await refused('photo.pixelate(12)', 'photo.own((picture, mask) => px.pixelate(picture, …))');
+  await refused("photo.save('a.jpg', {maxBytes: 500000})", "photo.fit([2496, 1560], {weight: 480}).save('mug.jpg')");
+  await refused("photo.save('a.jpg', {maxBytes: 500000})", "save takes no options, and not maxBytes. Like photo.light(0.4).save('mug.jpg').", { front: 3 });
+});
+
+it('a step said of a set is done to each photo of it, and say stands behind forEach', async () => {
+  const SET: Start = { ...FOUR, files: { 'b.png': fill(320, 240, '#808080') } };
+  const all = await made("photos.filter((one) => one.name !== 'c.jpg').grayscale().say('Both are gray now.')", [], SET);
+  expect([all.length, ...all.map((one) => new Set(at(one, 100, 100)).size)]).toEqual([2, 1, 1]);
+  expect(await made("photos.forEach((one) => one.light(0.2)).say('Both are lighter.')", [], SET)).toHaveLength(2);
+  await refused('photos.light(0.2)', 'photos.each((one) => one.light(…))', { ...FOUR, files: Object.fromEntries(Array.from({ length: 9 }, (_, n) => [`${n.toString()}.png`, fill(20, 20, '#808080')])) });
+});
