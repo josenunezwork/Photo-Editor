@@ -103,16 +103,31 @@ function clearSolid(photo: Picture, box: readonly number[], drawn: readonly (rea
 }
 /** On the calm grounds of both sides of a line the light around the place lies so near to what is carried along it: mostly, and nearly everywhere. */
 const CALM_LINE = [2.5, 8] as const;
+/** So many times that far off on the small copy it is so at full size, too. */
+const SURELY = 1.5;
 /** What was drawn stands before a line, like the back edge of a table, and there is even ground on both sides of that: it is carried on behind the thing. Null where it is not so. */
 function clearAlong(photo: Picture, outlines: readonly (readonly number[])[], stays: readonly Stay[]): Picture | null {
   const { height, width } = photo, most = Math.max(width, height), xs = outlines.flatMap((one) => one.filter((_, n) => n % 2 === 0)), ys = outlines.flatMap((one) => one.filter((_, n) => n % 2 === 1)), [l, t, r, b] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], more = Math.max(r - l, b - t) * 0.3 + most * 0.03;
   const place: Box = { left: Math.max(0, Math.round(l - more)), top: Math.max(0, Math.round(t - more)), right: Math.min(width, Math.round(r + more)), bottom: Math.min(height, Math.round(b + more)) }, by = Math.max(1, Math.ceil(Math.max(place.right - place.left, place.bottom - place.top) / EDGE)), wide = Math.floor((place.right - place.left) / by), high = Math.floor((place.bottom - place.top) / by);
   if (wide < 40 || high < 40) return null;
-  const kept = cellsOf(stays, photo, place, by), gone = wider(cellsOf(outlines, photo, place, by), wide, high, Math.ceil(most * DRAWN / 2 / by)).map((is, at) => Number(is && !kept[at])), cellOf = cellIn(photo, place, { by, height: high, width: wide }), lit = smaller(withoutShade(photo, place, (p) => gone[cellOf(p)] === 1, (p) => kept[cellOf(p)] === 1), place, by), line = crossingOf(lit, gone, kept);
-  if (!line) return null;
-  const curve = alongLine(lit, line), round = wider(gone, wide, high, Math.max(4, Math.round(Math.max(wide, high) * NEAR))), offs = [...round.keys()].filter((at) => round[at] && !gone[at] && !kept[at]).map((at) => Math.max(...[0, 1, 2].map((c) => Math.abs(lit.data[at * 3 + c]! - curve[at * 3 + c]!)))).sort((one, other) => one - other);
-  if (offs.length < 40 || !(offs[offs.length >> 1]! <= CALM_LINE[0] && offs[Math.floor(offs.length * 0.9)]! <= CALM_LINE[1])) return null;
-  return runInto(photo, place, smaller(photo, place, by), (at) => !gone[at] && !kept[at], gone, kept);
+  const kept = cellsOf(stays, photo, place, by), gone = wider(cellsOf(outlines, photo, place, by), wide, high, Math.ceil(most * DRAWN / 2 / by)).map((is, at) => Number(is && !kept[at])), small = smaller(photo, place, by);
+  /** How far the ground right around the place lies off what is carried along the line in this copy: mostly, and nearly everywhere. Null where no line runs. */
+  const offLine = (lit: Small): readonly [number, number] | null => {
+    const line = crossingOf(lit, gone, kept);
+    if (!line) return null;
+    const curve = alongLine(lit, line), round = wider(gone, wide, high, Math.max(4, Math.round(Math.max(wide, high) * NEAR))), offs = [...round.keys()].filter((at) => round[at] && !gone[at] && !kept[at]).map((at) => Math.max(...[0, 1, 2].map((c) => Math.abs(lit.data[at * 3 + c]! - curve[at * 3 + c]!)))).sort((one, other) => one - other);
+    return offs.length < 40 ? null : [offs[offs.length >> 1]!, offs[Math.floor(offs.length * 0.9)]!];
+  }, isCalm = (off: readonly [number, number] | null, times: number): boolean => off !== null && off[0] <= CALM_LINE[0] * times && off[1] <= CALM_LINE[1] * times;
+  // The small copy shows whether it can be so at all: only then the light round the thing is given back at full size, which takes long.
+  if (by > 1 && !isCalm(offLine(litSmall(small, gone, kept)) ?? offLine(small), SURELY)) return null;
+  const cellOf = cellIn(photo, place, { by, height: high, width: wide }), lit = smaller(withoutShade(photo, place, (p) => gone[cellOf(p)] === 1, (p) => kept[cellOf(p)] === 1), place, by);
+  if (!isCalm(offLine(lit), 1)) return null;
+  return runInto(photo, place, small, (at) => !gone[at] && !kept[at], gone, kept);
+}
+/** The small copy with the light given back there. */
+function litSmall({ by, data, height, width }: Small, gone: Uint8Array, kept: Uint8Array): Small {
+  const own = Uint8ClampedArray.from({ length: width * height * 4 }, (_, n) => (n % 4 === 3 ? 255 : data[(n >> 2) * 3 + n % 4]!)), lit = withoutShade({ width, height, left: 0, top: 0, data: own }, { left: 0, top: 0, right: width, bottom: height }, (at) => gone[at] === 1, (at) => kept[at] === 1).data;
+  return { by, width, height, data: lit === own ? data : Float32Array.from({ length: data.length }, (_, n) => lit[Math.floor(n / 3) * 4 + n % 3]!) };
 }
 const rimOf = ({ height, width }: Picture, [l, t, r, b]: readonly number[]): number => Math.max(r! - l!, b! - t!) * RIM + Math.max(width, height) * RIM / 4;
 /** The light on a wall may change in ways that no smooth curve follows. Where nothing runs over the edge of the box, or of one a little larger, all in it goes, and the light runs through. Null where something does. */
