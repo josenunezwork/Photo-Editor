@@ -1,4 +1,4 @@
-/** How large a thing is to be so that it looks as large as others: all get the same visible area, where a hole counts a good half and what is dark a little more, but each goes a part of the way to filling its frame, and never past it. */
+/** How large a thing is to be so that it looks as large as others: it fills its frame, and what looks heavy, by its visible area, where a hole counts a good half and what is dark a little more, stays a little smaller. */
 import { checkedPicture, type Box, type Picture, type Rgb } from './pictures';
 import { lightOf } from './lettering/tones';
 import type { Named } from './setting';
@@ -10,7 +10,7 @@ const PLACES = 240;
 /** What a hole counts, and how much more black weighs than white. */
 const HOLE = 0.6, DARK = 0.2;
 /** The visible area, of the frame (of a long one less, or what is round would grow with it), and how far a thing goes from filling its frame to having that area. */
-const AREA = 0.5, EVEN = 0.7;
+const AREA = 0.5, EVEN = 0.7, /** Smaller than this share of its frame it would look lost. */ LEAST = 0.85;
 /** So near to the ground, of 255, an outline is not seen; and so much of it has to be. */
 const NEAR = 14, FADES = 0.45;
 
@@ -60,7 +60,7 @@ export function heavyOf(thing: Picture): Heavy {
 /** By how much the thing is to be enlarged for a frame of that size. It depends on nothing but the thing and the frame, so what comes later fits what is there. */
 export function evenScale({ body, height, width }: Pick<Heavy, 'body' | 'height' | 'width'>, frame: { readonly width: number; readonly height: number }): number {
   const fills = Math.min(frame.width / width, frame.height / height), even = Math.sqrt(AREA * Math.min(frame.width, frame.height) ** 1.5 * Math.max(frame.width, frame.height) ** 0.5 / (body * width * height));
-  return Math.min(fills, fills ** (1 - EVEN) * even ** EVEN);
+  return Math.min(fills, Math.max(fills * LEAST, fills ** (1 - EVEN) * even ** EVEN));
 }
 
 /** Whether its outline is lost on a ground of that color. */

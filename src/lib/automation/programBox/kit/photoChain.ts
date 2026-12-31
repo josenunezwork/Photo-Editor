@@ -14,7 +14,7 @@ import { Mask, maskOf } from './maskOf';
 import { isOutline } from './places';
 import type { Picture } from './pictures';
 import type { StandSetOptions } from './standSet';
-import type { TogetherOptions } from './together';
+import type { Group, TogetherOptions } from './together';
 import type { Told } from './told';
 import { alongEdge } from './rimPath';
 
@@ -30,7 +30,7 @@ export interface ChainCommands {
   readonly newFile: Call<{ add: (picture: Picture, how: { name: string }) => unknown; draw: () => Picture }>;
   /** What was found before the first question (askDesk/found.ts). */ readonly found?: readonly Found[];
   readonly fill: Call<Picture>; readonly stand: Call<Thing>; readonly shadow: Call<Picture>; readonly tallest: Call<number>; readonly cut: Call<Picture>;
-  readonly fit: Call<Fitted>; readonly together: Call<Picture & Told>;
+  readonly fit: Call<Fitted>; readonly together: Call<Group>;
 }
 /** What was found by its number, or a mask or a line of the program's own. */
 type Ready = Found | Mask | Work | number;
@@ -309,9 +309,9 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
       together: (things: readonly unknown[], how: TogetherOptions = {}) => {
         if (!Array.isArray(things) || !things.length) throw new Error("together takes a list of things: together([open('a.jpg').find('the mug', [left, top, right, bottom]), open('b.jpg').find('the jar', [left, top, right, bottom])]).");
         used(...things as unknown[]);
-        let made: Promise<Picture & Told> | null = null;
-        const make = (): Promise<Picture & Told> => made ??= Promise.all((things as readonly unknown[]).map(async (one) => (one instanceof Work ? one.thingItself() : one instanceof Found ? one.cut() : one instanceof Mask ? one.cut() : one))).then((all) => call(kit.together, all, how));
-        return new Work(shop, { name: () => 'together.jpg', open: make, isMade: true }).next(async (state) => { const { said, wrong } = await make(); return { ...state, said: [said, ...wrong] }; }, { isChange: true });
+        let made: Promise<Group> | null = null;
+        const make = (): Promise<Group> => made ??= Promise.all((things as readonly unknown[]).map(async (one) => (one instanceof Work ? one.thingItself() : one instanceof Found ? one.cut() : one instanceof Mask ? one.cut() : one))).then((all) => call(kit.together, all, how));
+        return new Work(shop, { name: () => 'together.jpg', open: make, isMade: true }).next(async (state) => { const { asks, said, wrong } = await make(); return { ...state, said: [said, ...wrong], ...(asks ? { doubt: asks } : {}) }; }, { isChange: true });
       },
       ...(found && !saveAs ? { found: new Proxy([] as Work[], { get: (own, key) => (typeof key === 'string' && /^\d+$/u.test(key) ? new Work(shop, { name: only, open: () => read(only()) }, photo, async (state) => ({ ...state, on: maskOf(state.photo, await found[Number(key)]!.mask), isOld: true }), { isOffered: true }) : key === 'length' ? found.length : Reflect.get(own, key) as unknown) }) } : {}),
     },

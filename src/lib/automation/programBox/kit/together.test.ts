@@ -74,12 +74,25 @@ it('makes a thing the same alone and in a set, all on one line and evenly large'
   expect(alone!.data).toEqual(all[1]!.data);
   near(a!.bottom, b!.bottom); near(b!.bottom, c!.bottom);
   for (const one of [a!, b!, c!]) { near(one.left, 300 - one.right, 2); expect(Math.min(one.left, one.top)).toBeGreaterThanOrEqual(29); }
-  expect(c!.right - c!.left).toBeGreaterThan(a!.right - a!.left);
+  // Weight makes a little of the size and no more: nothing stands lost in its square.
+  for (const { bottom, left, right, top } of [a!, b!, c!]) expect(Math.max((right - left) / 240, (bottom - top) / 228)).toBeGreaterThan(0.8);
+  const [ring] = standSet(newFile, [thing('the slim ring', 60, 120, RED)], { size }), hung = boxOf(ring!, RED);
+  near(hung.top, 300 - hung.bottom);
 });
 
-it('leaves a thing smaller where it would get soft, and says which', () => {
+it('enlarges what is small in its photo a little past sharp and no further, and says which', () => {
   const [small, large] = standSet(newFile, [thing('Pin', 40, 40, RED), box], { size: [300, 300] }), { bottom, top } = boxOf(small!, RED);
-  expect(bottom - top).toBeLessThanOrEqual(65);
+  expect(bottom - top).toBeLessThanOrEqual(125);
   expect(small!.wrong.join(' ')).toContain('Pin');
   expect(large!.wrong).toEqual([]);
+});
+
+it('has to be told how tall unlike things are, and gives the picture and its parts all the same', () => {
+  const unlike = together(letters, newFile, [box, bottle], { size: [600, 340] }), alike = together(letters, newFile, [box, bottle], { size: [600, 340], tall: 'alike' });
+  expect(unlike.asks).toContain('tall: [');
+  expect(unlike.sure).toBeLessThan(0.5);
+  expect(alike.asks).toBeUndefined();
+  expect(alike.data).toEqual(unlike.data);
+  expect(alike.parts.things.map(({ name }) => name)).toEqual(['Box', 'Bottle']);
+  expect(together(letters, newFile, [thing('the small mug', 100, 90, RED), thing('two mugs', 100, 90, BLUE)], { size: [600, 340] }).asks).toBeUndefined();
 });

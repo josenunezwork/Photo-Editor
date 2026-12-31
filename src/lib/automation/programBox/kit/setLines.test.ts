@@ -48,3 +48,7 @@ it('waits for no cut: what stands in for one that is still being made is set dow
   const { files } = await saved("const box = {...fill(80, 120, '#777777'), foot: 120, name: 'the jar', cutOff: []}; savePicture(stand([box, box], {size: [400, 400]})[1], 'one.jpg'); savePicture(await together([box, box], {size: [600, 400]}), 'two.jpg')");
   expect(files).toEqual({ 'one.jpg': [400, 400], 'two.jpg': [600, 400] });
 });
+
+it('does not save unlike things side by side while nobody said how tall they are', async () => {
+  await expect(saved(`together([open('jar.jpg').find('the jar', ${JAR}), open('tin.jpg').find('the tin', ${TIN})]).save('both.jpg')`)).rejects.toMatchObject({ detail: expect.stringContaining('tall: [') as unknown });
+});

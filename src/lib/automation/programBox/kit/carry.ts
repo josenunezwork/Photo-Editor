@@ -22,7 +22,7 @@ const LINE = 10, FAINT = 3, PLAIN = 20, STRAIGHT = 0.05, SHARP = 14, HARD = 40, 
 /** Light goes on falling by this share at most, and rises by less, so that nothing turns blank. */
 const DARKER = 0.12, BRIGHTER = 0.02;
 /** The rim is no deeper than this share, and so much darker or lighter than what lies behind it. */
-const RIM = 0.015, RIM_STEP = 3;
+const RIM = 0.015, RIM_STEP = 3, /** An uneven rim shows in the mean alone, which a few places far off must not move. */ RIM_MEAN = 1.2, FAR_OFF = 24;
 /** Pieces of grain, as many pixels wide at most, and how many places they are taken from. */
 const PIECE = 96, PLACES = 72;
 
@@ -114,11 +114,17 @@ export function endsAt(photo: Pixels, side: Side, bare: number): Uint8Array {
 /** So many of the outermost pixels are no ground but the rim of a scan or of an old cut: a darker or lighter line along all of the side. They are left out before the ground goes on. */
 export function rimAt(photo: Pixels, side: Side): number {
   const { along, deep, edge, inward, long } = strideOf(photo, side), { data } = photo, most = Math.floor(deep * RIM), step = Math.max(1, Math.floor(long / 200));
-  const light = (d: number): number => { const line: number[] = []; for (let i = 0; i < long; i += step) line.push(data[(edge + d * inward + i * along) * 4 + 1]!); return line.sort((a, b) => a - b)[line.length >> 1]!; };
-  const usual = light(most * 2), next = light(most * 3);
-  if (most < 1 || Math.abs(usual - next) > RIM_STEP) return 0;
+  const at = (d: number, i: number): number => data[(edge + d * inward + i * along) * 4 + 1]!, light = (d: number): number => { const line: number[] = []; for (let i = 0; i < long; i += step) line.push(at(d, i)); return line.sort((a, b) => a - b)[line.length >> 1]!; };
+  const behind = Math.round(most * 1.5), mean = (d: number): number => { let sum = 0, count = 0; for (let i = 0; i < long; i += step) { sum += Math.max(-FAR_OFF, Math.min(FAR_OFF, at(d, i) - at(behind, i))); count += 1; } return sum / count; };
+  if (most < 1) return 0;
+  const usual = light(most * 2);
   let last = 0;
-  for (let d = 0; d < most; d += 1) if (Math.abs(light(d) - usual) > RIM_STEP) last = d + 1;
+  // Light that goes on changing is no rim.
+  if (Math.abs(usual - light(most * 3)) <= RIM_STEP) for (let d = 0; d < most; d += 1) if (Math.abs(light(d) - usual) > RIM_STEP) last = d + 1;
+  // An uneven rim: a clear step in the first few rows, and calm behind it.
+  let calm = behind;
+  while (calm > 0 && Math.abs(mean(calm - 1)) < RIM_MEAN) calm -= 1;
+  if (calm <= most / 4 && Math.abs(mean(0)) > RIM_MEAN * 2) last = Math.max(last, calm);
   return last ? Math.min(most, last + 2) : 0;
 }
 

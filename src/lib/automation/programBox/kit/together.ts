@@ -6,6 +6,7 @@ import { breaksOf, Type, typeset, type Block } from './lettering/type';
 import { change, fill, inkBox, inRange, type Rgb } from './pictures';
 import { shadow, stand, tallest, type Named } from './setting';
 import { nameOf, readPage, readThings, signsOf, type NewFile } from './standSet';
+import { wordOf } from './thingWords';
 import { told, type Told } from './told';
 
 export interface TogetherOptions {
@@ -13,7 +14,7 @@ export interface TogetherOptions {
   /** '#rrggbb' or 'transparent'. */ readonly ground?: string;
   /** Pixels between what one sees of two neighbors. */ readonly gap?: number;
   /** One for each thing, in its order. */ readonly labels?: readonly (string | number)[];
-  /** How tall each really is, 12 or '12 cm'; null for one that nobody knows. */ readonly tall?: readonly (number | string | null)[];
+  /** How tall each really is, 12 or '12 cm'; null for one that nobody knows; 'alike' for all as large as looks even. */ readonly tall?: readonly (number | string | null)[] | 'alike';
   readonly on?: 'floor' | 'wall';
 }
 
@@ -32,8 +33,11 @@ const MIDDLE = 0.485;
 /** In cm. */
 const UNITS: Readonly<Record<string, number>> = { mm: 0.1, cm: 1, m: 100, in: 2.54, inch: 2.54, inches: 2.54, '"': 2.54, '″': 2.54, ft: 30.48, feet: 30.48, "'": 30.48 };
 
+/** `asks`: what has to be known first, or the picture shows sizes that are not so. `parts`: what it was made of, each where it lies, to build it anew in another way. */
+export type Group = Named & Told & { readonly asks?: string; readonly parts: { readonly things: readonly Named[]; readonly shadows: readonly Named[] } };
+
 function readTall(called: string, tall: TogetherOptions['tall'], count: number): (number | null)[] | null {
-  if (tall === undefined) return null;
+  if (tall === undefined || tall === 'alike') return null;
   if (!Array.isArray(tall) || tall.length !== count) throw new Error(`${called}: tall needs one entry for each of the ${count.toString()} things, how tall it really is, like [12, 30]; null for one that nobody knows.`);
   const kinds = new Set<string>(), all = (tall as readonly (number | string | null)[]).map((one) => {
     if (one === null || one === undefined) return null;
@@ -68,7 +72,7 @@ function inRows(widths: readonly number[], air: number, rows: number): number[][
 
 interface Plan { readonly rows: readonly (readonly number[])[]; readonly by: number; readonly gap: number; readonly unit: number; readonly blocks: readonly Block[] | null; readonly score: number }
 
-export function together(letters: Letters, newFile: NewFile, given: readonly Named[], { gap, ground = '#ffffff', labels, on = 'floor', size, tall }: TogetherOptions = {}): Named & Told {
+export function together(letters: Letters, newFile: NewFile, given: readonly Named[], { gap, ground = '#ffffff', labels, on = 'floor', size, tall }: TogetherOptions = {}): Group {
   const called = '`together(things, {size: [1800, 1000]})`', { color, groundSaid, height, width } = readPage(called, size, ground, [1800, 1000]);
   const isAllCut = Array.isArray(given) && given.length > 0 && !labels?.length && on === 'floor' && (given as readonly Named[]).every((one) => one?.cutOff?.includes('bottom')), { heavy, things, uncut } = readThings(called, 'together([jar, cup], {size: [1800, 1000]})', given, on, isAllCut);
   const count = things.length, names = things.map(nameOf), wrong = things.flatMap((thing, n) => signsOf(thing, heavy[n]!, names[n]!, on, color));
@@ -149,7 +153,8 @@ export function together(letters: Letters, newFile: NewFile, given: readonly Nam
   }
   if (color) doc.add(fill(width, height, ground), { name: 'Ground' });
   // All shadows lie below all things: none falls on its neighbor.
-  if (!isAllCut) for (const one of set) { const cast = shadow(one, { on }); doc.add(cast, { name: cast.name }); }
+  const shadows = isAllCut ? [] : set.map((one) => shadow(one, { on }));
+  for (const cast of shadows) doc.add(cast, { name: cast.name });
   for (const [n, one] of set.entries()) doc.add(one, { name: things[n]!.name ?? `Thing ${(n + 1).toString()}` });
   if (blocks && texts && type) {
     const ink: Rgb = !color || lightOf(color) > 0.3 ? [28, 27, 26] : [250, 249, 247];
@@ -158,5 +163,8 @@ export function together(letters: Letters, newFile: NewFile, given: readonly Nam
   if (Math.min(...set.map((one) => Math.max(one.width, one.height))) < area * 0.05) wrong.push('Beside the largest thing the smallest one is hard to see at its true size: show it once more by itself.');
   const sizes = real ? (guessed.length ? 'mostly true to size among each other' : 'true to size among each other') : 'as large as looks even';
   const where = on === 'wall' ? 'side by side' : isAllCut ? 'side by side on the lower edge' : rows.length > 1 ? `standing in ${rows.length.toString()} rows` : 'standing on one line', withLabels = texts ? `, ${count > 1 ? 'each ' : ''}with its label` : '';
-  return told(doc.draw(), { said: count > 1 ? `${count.toString()} things ${where} ${groundSaid}, ${sizes}${withLabels}.` : `${names[0]!} ${groundSaid}, with even margins${withLabels}.`, sure: 0.92 - wrong.length * 0.15, wrong });
+  // Unlike things of which nobody said how tall they are: a jar would stand there as tall as a boot.
+  const asks = count > 1 && tall === undefined && new Set(things.map(({ name }) => wordOf(name) || '?')).size > 1 ? `How tall ${names.slice(0, -1).join(', ')} and ${names.at(-1)!} really are is not said, and side by side one sees it. Give \`tall\` with a height for each, what they told you or what such things usually measure, like tall: [${things.map(() => "'12 cm'").join(', ')}]; ask in one line only when nobody could guess it, and take tall: 'alike' when they want all equally large.` : undefined;
+  if (asks) wrong.push(asks);
+  return Object.assign(told(doc.draw(), { said: count > 1 ? `${count.toString()} things ${where} ${groundSaid}, ${sizes}${withLabels}.` : `${names[0]!} ${groundSaid}, with even margins${withLabels}.`, sure: Math.min(asks ? 0.4 : 1, 0.92 - wrong.length * 0.15), wrong }), { parts: { things: set, shadows }, ...(asks ? { asks } : {}) });
 }
