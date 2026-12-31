@@ -7,6 +7,7 @@ import { KEPT } from '@/lib/automation/programBox/keptNames';
 
 import { makeCommands, type Answer } from './commands';
 import type { KitFolder } from './folder';
+import { unlikeColors } from './lineFacts';
 import { FRONT, HANDED, STEPS, TAKES, TRIAL, type Facts } from './lineFront';
 import { SECOND } from './lineNames';
 import { photoChains, type ChainCommands } from './photoChain';
@@ -282,6 +283,7 @@ it('what was measured of a line comes back as facts, and its box and foot are a 
   // All of the photo: largest first, and no two of them alike.
   const { colors, cutOff, light } = await facts('photo');
   expect([colors.map(({ color, share }) => [color, share]), cutOff, light.dark < light.middle]).toEqual([[['#c8c8c4', 0.75], ['#2846aa', 0.13], ['#aa3228', 0.13]], ['left', 'top', 'right', 'bottom'], true]);
+  expect(unlikeColors([{ color: '#c8c8c4', name: 'light gray', share: 0.3 }, { color: '#2846aa', name: 'dark blue', share: 0.45 }, { color: '#bcbcb8', name: 'light gray', share: 0.25 }])).toEqual([{ color: '#c8c8c4', name: 'light gray', share: 0.55 }, { color: '#2846aa', name: 'dark blue', share: 0.45 }]);
   // As a place it counts the photo as it was seen, in a larger file and where the photo cuts it off, mirrored too.
   const large = await facts("open(resize(photo, {width: 960, height: 720, fit: 'stretch'})).find([200, 240], {apart: 20})");
   expect([large.box.map((one, n) => Math.abs(one - [120, 120, 280, 360][n]!) <= 1), large.color]).toEqual([[true, true, true, true], '#2846aa']);

@@ -13,7 +13,8 @@ const OUT = { left: [-1, 0], top: [0, -1], right: [1, 0], bottom: [0, 1] } as co
 const sideBy = ([a, b, , d, e]: Way, side: Side): Side => { const [x, y] = OUT[side], u = a * x + b * y, v = d * x + e * y; return Math.abs(u) >= Math.abs(v) ? (u < 0 ? 'left' : 'right') : v < 0 ? 'top' : 'bottom'; };
 const rounded = (value: number, to = 100): number => Math.round(value * to) / to;
 
-function unlike(colors: readonly OwnColor[]): OwnColor[] {
+/** Largest first, and no two of them alike. */
+export function unlikeColors(colors: readonly OwnColor[]): OwnColor[] {
   const all: { readonly one: OwnColor; share: number }[] = [];
   for (const one of colors) { const near = all.find((other) => apart(readColor(one.color), readColor(other.one.color)) < SAME); if (near) near.share += one.share; else all.push({ one, share: one.share }); }
   return all.sort((one, other) => other.share - one.share).map(({ one, share }) => ({ ...one, share: rounded(share) }));
@@ -31,8 +32,8 @@ export function factsOf(thing: Thing, way: Way, by: number): Facts {
   const [left, top, right, bottom] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], { colors, light } = colorsIn(thing), mean = rounded(brightness, 1000);
   return {
     box: Object.defineProperties([left, top, right, bottom], { left: { value: left }, top: { value: top }, right: { value: right }, bottom: { value: bottom } }) as unknown as Facts['box'],
-    foot: seen((ink.left + ink.right) / 2, thing.foot ?? ink.bottom)[1], cutOff: (thing.cutOff ?? []).filter((side): side is Side => side in OUT).map((side) => sideBy(from, side)),
+    foot: seen((ink.left + ink.right) / 2, thing.foot ?? ink.bottom)[1], cutOff: (thing.cutOff ?? []).filter((side): side is Side => Object.hasOwn(OUT, side)).map((side) => sideBy(from, side)),
     filled: rounded(Math.min(1, filled * thing.width * thing.height / ((ink.right - ink.left) * (ink.bottom - ink.top))), 1000), color, name,
-    colors: colors.length ? unlike(colors) : [{ color, name, share: 1 }], brightness: mean, light: light ?? { dark: mean, middle: mean, bright: mean },
+    colors: colors.length ? unlikeColors(colors) : [{ color, name, share: 1 }], brightness: mean, light: light ?? { dark: mean, middle: mean, bright: mean },
   };
 }
