@@ -59,7 +59,7 @@ export function planAsker(desk: string, effort: WriterEffort = 'low'): Asker {
   let hasAnswered = false;
   const { ask, fail, trouble } = kept(async (one, signal) => {
     const late = AbortSignal.timeout(ASK_MS), model = one.model === 'lead' ? LEAD : modelOf(one.model);
-    try { const { ms, text } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; return { text, ms, usd: 0 }; } catch (error) {
+    try { const { ms, text } = await sends[one.model](one, AbortSignal.any([signal, late])); hasAnswered = true; return { text, ms, usd: 0, by: one.model }; } catch (error) {
       if (signal.aborted) throw error;
       fail(late.aborted ? 'timeout' : planTrouble(error, model));
       throw error instanceof NoAnswer ? error : new NoAnswer('The claude command gave no answer.');
@@ -88,7 +88,7 @@ export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: stri
   const { ask, fail, trouble } = kept(async ({ model, page, pictures, words }, signal) => {
     const from = Date.now(), content = inPlaces(words, await Promise.all(pictures.map(jpeg)));
     const got = await askByKey(deps, key, { model: modelOf(model), effort: model === 'large' ? effort : 'low', system: page, content }, purse, signal, ASK_MS);
-    if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from };
+    if (got.is === 'answer') return { text: got.text, usd: got.usd, ms: Date.now() - from, by: model };
     if (got.usd > 0) isGuess = true;
     signal.throwIfAborted();
     fail(got.why);

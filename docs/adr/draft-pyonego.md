@@ -3,8 +3,8 @@
 Decided by the owner, 31 December 2026 (hard work belongs on the desktop, in stages); later that day, after a blind trial: stages are not forced, looking is the choice of the model. The rest was decided by the lane that built it.
 It opens the door that the record of the Python desk ([draft](draft-pydesk.md)) had left shut. The app has none: this is the command line alone, on macOS alone.
 
-**Why.** Programs that had to be written in stages were right no more often than plain ones and took about twice as long. Writing a stage again for a doubt of the small model helped 2 times of 14 with
-Sonnet and 6 of 9 with Opus, though its doubts were mostly true. A model that was free to look when it wanted had done best of all. So nothing is asked for but one program.
+**Why.** Programs that had to be written in stages were right no more often than plain ones and took about twice as long. Writing a stage again for a doubt of the small model was kept 2 times of 14 with
+Sonnet and 6 of 9 with Opus, so it stays for Opus alone. A model that was free to look when it wanted had done best of all. So nothing is asked for but one program.
 
 **What may now happen.**
 - `npm run ask -- python --in … --out … --say …` sends the words of the wish, small pictures of the photos, and what stands in the files of words beside them (a price list) to Claude. It says so
@@ -17,7 +17,12 @@ Sonnet and 6 of 9 with Opus, though its doubts were mostly true. A model that wa
   each order, both call it worse as a whole.
 - One finding is of layered files: the words of the wish are there only as pixels. It counts only where the program set words itself, no layer of the file is text, and a layer is named for words or the wish or the
   goals speak of them.
-- Then the small model looks once, asked twice side by side, and tells its doubts. They are the person's to weigh; nothing is written again for them. `--redo look` brings the old way back, for trials.
+- The small model looks at the result, asked twice side by side, and tells its doubts. Where Opus writes, the program or stage is written again for a doubt, too, twice at most in a run, and the new result is taken only
+  if less speaks against it and both looks find it better. Where Sonnet writes, doubts are only told. `--redo code` or `--redo look` says it by hand.
+- A doubt that something changed which nobody asked for is told and moves nothing, for a repair looks like that: with a yellow cast gone the ground, too, has another color.
+- Code checks every result; the look sees the first four. The run is not done where a result was not seen, and it says which.
+- A program that asks something of the person ends with that question. The guide does not offer it, as long as nobody can answer in the middle of a run.
+- A file of words over 6,000 letters is cut for the writer, who is told so and where the whole of it lies. A run that failed tells the person the line that names the error.
 - A layered file that a program saved, and a file that its note names, are handed over even if the program forgot them.
 - The run ends as done, in doubt with what is not true, or refused with why. Every result, stage, answer and price of it lies in `.ask/python` of the output folder.
 - `--relay` sends to an address on this computer in the place of Claude, for trials.
@@ -26,7 +31,7 @@ Sonnet and 6 of 9 with Opus, though its doubts were mostly true. A model that wa
 - Nothing is called done that nobody could look at.
 - No program of a model runs where results are measured and shown: that is a process of its own.
 - A check by code that does not fit the wish is not held against the result. `ground` and `thing` count only where the program's own goals speak of a plain ground or of a thing that stays as it is,
-  and where nothing is laid on it; the signs of `pasted` only say where to look.
+  and where nothing is laid on it; `thing` not where the wish, a goal or a step of the program gives it another color or light; the signs of `pasted` only say where to look.
 - A relay is never sent the person's key, and an address that is not on this computer is refused.
 - No file that is there already is written over, and nothing changes a document.
 
