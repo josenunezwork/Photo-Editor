@@ -12,6 +12,10 @@ export type KernelAnswer = { readonly ok: true; readonly value: unknown; readonl
 export interface CellView extends Shown { readonly at: readonly number[]; readonly scale: number; readonly jpeg: Block }
 /** What a stage left in memory: every name with what it is, and a small picture of the last one that can be seen. */
 export interface StageLeft { readonly names: readonly (readonly [name: string, what: string])[]; readonly seen: (Shown & { readonly name: string; readonly isMask: boolean; readonly jpeg: Block }) | null }
+/** What a tool of cg found wrong in its own work (desktop/python/cg/selfcheck.py). `certain`: false where the program may have meant it so. */
+export interface OwnFault { readonly tool: string; readonly line: number | null; readonly check: string; readonly why: string; readonly at: readonly [number, number, number, number] | null; readonly numbers: Readonly<Record<string, number>>; readonly certain: boolean }
+/** Held against the finished pictures: whether the step's work went `on` into one of them, and which. */
+export interface EndFault extends OwnFault { readonly cell: number; readonly went: 'on' | 'gone' | 'unknown'; readonly picture: number }
 export type Stopped = 'time' | 'memory' | 'crash';
 export interface CellEnd {
   /** Null where the cell ran to its end, in an error or not. After any other end the process is gone. */
@@ -26,6 +30,10 @@ export interface CellEnd {
   /** What whoever wrote the cell wants to see before it goes on. */
   readonly look: string | null;
   readonly finished: { readonly files: readonly string[]; readonly note: string } | null;
+  /** Of this cell. */
+  readonly steps: readonly OwnFault[];
+  /** Where the cell finished: of all cells so far. */
+  readonly stepsEnd: readonly EndFault[];
   /** Of a stage that ran to its end without an error. */
   readonly left: StageLeft | null;
 }
@@ -38,7 +46,7 @@ export interface Kernel {
   readonly close: () => Promise<void>;
 }
 
-const START_MS = 60_000, LOOK_MS = 250, MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, BACK_MS = 30_000;
+const START_MS = 60_000, LOOK_MS = 250, MOST_PRINTED = 250_000, MOST_VIEWS = 6, MOST_JPEG = 20_000_000, MOST_PIXELS = 200_000_000, MOST_PICTURES = 4, MOST_NAMES = 60, MOST_FAULTS = 40, BACK_MS = 30_000;
 const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) > 0;
 const isText = (value: unknown): value is string => typeof value === 'string';
 
@@ -61,6 +69,19 @@ function finishedOf(value: unknown): CellEnd['finished'] {
   if (!isRecord(value) || !Array.isArray(value.files)) return null;
   return { files: value.files.filter(isText), note: isText(value.note) ? value.note : '' };
 }
+
+function faultsOf(value: unknown): readonly EndFault[] {
+  return !Array.isArray(value) ? [] : value.slice(0, MOST_FAULTS).flatMap((one: unknown): EndFault[] => {
+    if (!isRecord(one) || !isText(one.tool) || !isText(one.check) || !isText(one.why)) return [];
+    const { at, cell, certain, check, line, numbers, picture, tool, went, why } = one;
+    return [{
+      tool: tool.slice(0, 40), check: check.slice(0, 40), why: why.slice(0, 800), line: isCount(line) ? line : null, certain: certain === true, cell: isCount(cell) ? cell : 0, picture: isCount(picture) ? picture : 0, went: went === 'on' || went === 'gone' ? went : 'unknown',
+      at: Array.isArray(at) && at.length === 4 && at.every((side) => Number.isSafeInteger(side)) ? at as unknown as EndFault['at'] : null,
+      numbers: isRecord(numbers) ? Object.fromEntries(Object.entries(numbers).filter((pair): pair is [string, number] => typeof pair[1] === 'number').slice(0, 20)) : {},
+    }];
+  });
+}
+const ownFault = ({ at, certain, check, line, numbers, tool, why }: EndFault): OwnFault => ({ tool, line, check, why, at, numbers, certain });
 
 /** In MB, or null where the process is gone. */
 const memoryOf = (pid: number): Promise<number | null> => new Promise((done) => {
@@ -125,7 +146,7 @@ export async function startKernel(folder: string, env?: string): Promise<Kernel>
       const end = (of: Pick<CellEnd, 'stopped' | 'why'> & Partial<CellEnd>): void => {
         const ms = clock.rest();
         clearInterval(looks); hear = null; leave = null; serving.abort();
-        done({ printed, views, ms, goals: null, asked: null, look: null, finished: null, left, ...of });
+        done({ printed, views, ms, goals: null, asked: null, look: null, finished: null, steps: [], stepsEnd: [], left, ...of });
       };
       leave = () => {
         const over = { time: `The cell ran over its ${limits.ms / 1000} seconds and was stopped.`, memory: `The cell took more than its ${limits.mb} MB of memory and was stopped.`, crash: reason() };
@@ -150,7 +171,7 @@ export async function startKernel(folder: string, env?: string): Promise<Kernel>
         else if (is === 'left') left = leftOf(message, blocks);
         else if (is === 'call' && isText(tool)) void answer(call, { tool, args, pictures: picturesOf(message.pictures) });
         else if (is === 'pictures') { sent?.(blocks); sent = null; }
-        else if (is === 'done') end({ stopped: null, why: isText(why) ? why : null, goals: Array.isArray(goals) ? goals.filter(isText) : null, asked: isText(asked) ? asked : null, look: isText(look) ? look : null, finished: finishedOf(message.finished) });
+        else if (is === 'done') end({ stopped: null, why: isText(why) ? why : null, goals: Array.isArray(goals) ? goals.filter(isText) : null, asked: isText(asked) ? asked : null, look: isText(look) ? look : null, finished: finishedOf(message.finished), steps: faultsOf(message.steps).map(ownFault), stepsEnd: faultsOf(message.steps_end) });
         else throw new Error('The Python said something unknown.');
       };
       if (isOver) { leave(); return; }

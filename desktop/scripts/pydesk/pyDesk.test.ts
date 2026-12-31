@@ -122,6 +122,23 @@ print(sorted(os.environ), 'the key' in str(os.environ))`);
     expect((await one.run('import time\nmuch = np.ones(60_000_000)\ntime.sleep(20)', { mb: 300 })).stopped).toBe('memory');
   });
 
+  it('gives a cut-out as the picture that programs take it for, and what is worked out from it as an ordinary array', async () => {
+    const one = await desk(), { printed, why } = await one.run(`
+photo = np.zeros((40, 60, 4), np.uint8); photo[..., 3] = 255; photo[:, :30, 0] = 200
+def crop_to_alpha(img):
+    ys, xs = np.where(img[..., 3] > 12)
+    return img[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+cut = cg.cutout(photo)
+ys, xs = np.where(cut[..., 3] > 12)
+part = crop_to_alpha(cg.cutout(photo))
+print([cut.shape, cut.dtype.name, part.shape, int(ys.max()), int(xs.max()), cut[0, 0].tolist(), cut[0, 40].tolist()])
+print([type(one) is np.ndarray for one in (part, cut[..., 3], cut * 1, cut.copy(), cut.astype(float), np.dstack([cut[..., :3], cut[..., 3]]), np.where(cut > 9, cut, 0), cv2.resize(cut, (9, 9)), cut.mask, cut.rgba)])
+cut[..., 0] = 7
+print([type(cut).__name__, cut[0, 0].tolist(), cut.box, cut.mask.dtype.name, float(cut.mask.sum())])`);
+    expect(why).toBeNull();
+    expect(printed.split('\n').filter((line) => line.startsWith('['))).toEqual(["[(40, 60, 4), 'uint8', (40, 30, 4), 39, 29, [200, 0, 0, 255], [200, 0, 0, 0]]", `[${Array(10).fill('True').join(', ')}]`, "['Cut', [7, 0, 0, 255], (0, 0, 30, 40), 'float32', 1200.0]"]);
+  });
+
   it('goes on from its folder when it is opened again', async () => {
     const first = await desk();
     await first.run(`cg.goals(['the cup is blue'])\n${PICTURE}\nmask = cg.cutout(img)`);
@@ -181,8 +198,8 @@ for tool, args, pictures in (('unknown', {'by': 1}, [one, two]), ('toString', {'
   });
 
   it('answers a wrong call with the help of that function', async () => {
-    const one = await desk(), { why } = await one.run('cg.cutout(np.zeros((4, 4, 3)))');
-    expect(why).toMatch(/line 1 of cell 1.*cg\.cutout: img must be a picture.*The mask has \.box/su);
+    const one = await desk(), { why } = await one.run('cg.cutout(np.zeros((4, 4, 2)))');
+    expect(why).toMatch(/line 1 of cell 1.*cg\.cutout: img must be a picture.*It has \.box/su);
     expect((await one.run('cg.show()')).why).toContain('at=(x0, y0, x1, y1)');
   });
 

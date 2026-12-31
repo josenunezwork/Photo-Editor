@@ -65,8 +65,7 @@ class Edges(unittest.TestCase):
         laid = cg.lay(cut, ground)
         np.testing.assert_array_equal(laid[mask == 1], img[mask == 1])
         np.testing.assert_array_equal(laid[mask == 0], ground[mask == 0])
-        np.testing.assert_array_equal(cut.mask, mask)
-        np.testing.assert_array_equal(cut.rgba[..., 3], np.rint(mask * 255))
+        np.testing.assert_array_equal(cut[..., 3], np.rint(mask * 255))
 
     def test_a_hard_edge_has_no_soft_version_and_fur_has_one(self):
         mask = disc()
@@ -77,7 +76,7 @@ class Edges(unittest.TestCase):
         cut, said = quietly(lambda: cg.cutout(mixed(hairs), mask=given))
         self.assertTrue(cut.is_soft)
         self.assertIn('.soft', said)
-        np.testing.assert_array_equal(cut.mask, given)
+        np.testing.assert_allclose(cut.mask, given, atol=0.002)
         # The finer rim comes nearer to the hairs as they were drawn.
         self.assertLess(np.abs(cut.soft.mask - hairs).mean(), 0.5 * np.abs(given - hairs).mean())
 
@@ -93,7 +92,7 @@ class Edges(unittest.TestCase):
         mask = disc()
         img = np.dstack([flat(RED)[..., :3], np.rint(mask * 255).astype(np.uint8)])
         img[mask == 0] = 0
-        np.testing.assert_array_equal(cg.cutout(img, mask=mask).rgba, img)
+        np.testing.assert_array_equal(cg.cutout(img, mask=mask), img)
 
     def test_laid_elsewhere_and_smaller_it_has_no_fringe(self):
         mask = disc()
@@ -112,8 +111,8 @@ class Edges(unittest.TestCase):
         cut = cg.cutout(mixed(mask), mask=mask)
         clear = np.zeros((160, 200, 4), np.uint8)
         laid = cg.lay(cut, clear)
-        np.testing.assert_array_equal(laid[..., 3], cut.rgba[..., 3])
-        np.testing.assert_array_equal(laid[mask > 0.1], cut.rgba[mask > 0.1])
+        np.testing.assert_array_equal(laid[..., 3], cut[..., 3])
+        np.testing.assert_array_equal(laid[mask > 0.1], cut[mask > 0.1])
         part = cg.lay(cut, clear, at=(-30, 130))
         self.assertEqual(part.shape, clear.shape)
         self.assertTrue(part[159, 20, 3] and not part[:120].any())
@@ -123,9 +122,9 @@ class Edges(unittest.TestCase):
         img = mixed(mask)
         with mock.patch.object(edges, '_thing_alone', wraps=edges._thing_alone) as work:
             first = cg.cutout(img, mask=mask)
-            was = first.rgba.copy()
-            first.rgba[:] = 0
-            np.testing.assert_array_equal(cg.cutout(img.copy(), mask=mask.copy()).rgba, was)
+            was = first.copy()
+            first[:] = 0
+            np.testing.assert_array_equal(cg.cutout(img.copy(), mask=mask.copy()), was)
             self.assertEqual(work.call_count, 1)
             img[80, 100, 0] ^= 1
             cg.cutout(img, mask=mask)
@@ -135,11 +134,11 @@ class Edges(unittest.TestCase):
         mask = disc()
         img = mixed(mask)
         cut = cg.cutout(img, mask=mask)
-        for given, named in (((mask, img), {}), ((cut * 1, img), {}), ((img, img), {}), ((cut, img[:50]), {}), ((cut, img), {'at': (900, 0)}), ((cut, img), {'at': 5}), ((cut, img), {'scale': 0.5}), ((cut, img), {'at': (0, 0), 'scale': 0}), ((cut, img[..., :3]), {})):
+        for given, named in (((mask, img), {}), ((cut.mask, img), {}), ((cut, img[:50]), {}), ((cut, img), {'at': (900, 0)}), ((cut, img), {'at': 5}), ((cut, img), {'scale': 0.5}), ((cut, img), {'at': (0, 0), 'scale': 0})):
             with self.assertRaisesRegex(cg.WrongCall, r'cg\.lay\(cut, ground\) -> '):
                 cg.lay(*given, **named)
         for named in ({'mask': mask[:9]}, {'mask': mask, 'words': 'the ball'}):
-            with self.assertRaisesRegex(cg.WrongCall, r'\.rgba is the thing on clear ground'):
+            with self.assertRaisesRegex(cg.WrongCall, r'the thing on clear ground, RGBA'):
                 cg.cutout(img, **named)
         with self.assertRaises(cg.NothingFound):
             cg.cutout(img, mask=mask * 0)

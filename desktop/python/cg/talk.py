@@ -2,9 +2,10 @@
 import os
 
 import numpy as np
+from PIL import Image
 
-from . import link
-from .pictures import names_here, save
+from . import link, selfcheck
+from .pictures import names_here, open, picture, save
 from .told import WrongCall, told
 
 
@@ -46,6 +47,7 @@ def finish(result, note=''):
     some = list(result) if isinstance(result, (list, tuple)) else [result]
     if not some:
         raise WrongCall('there is no result in the list.')
+    some = [picture(one, 'the result') if isinstance(one, (np.ndarray, Image.Image)) else one for one in some]
     note = _text(note, 'the note') if note else ''
     files = []
     for number, one in enumerate(some, 1):
@@ -57,5 +59,5 @@ def finish(result, note=''):
             raise WrongCall(f'{one!r} is no picture and no file saved here. Files: {", ".join(names_here()) or "none"}.')
     # The person is not told of a file that they do not get.
     files += [one for one in sorted(os.listdir('.')) if one not in files and os.path.isfile(one) and not one.startswith('.') and (one in note or one.lower().endswith(('.psd', '.psb')))]
-    desk.said['finished'] = {'files': files, 'note': note}
+    desk.said['finished'], desk.said['steps_end'] = {'files': files, 'note': note}, selfcheck.end(some, open)
     raise link.Ended

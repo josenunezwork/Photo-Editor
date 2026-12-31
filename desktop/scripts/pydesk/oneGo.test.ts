@@ -27,18 +27,18 @@ it('splits a program at its stage lines, and takes one stage out of an answer', 
 // Side by side, each in a folder of its own: nearly all their time is the start of a Python.
 describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
   let home = '';
-  /** The left half of each picture is the thing. */
+  /** The left half of each picture is the thing, but for its foot: a thing that the photo cuts off is told. */
   const countingTools = (onCut: () => void = () => undefined): DeskTools => ({
     name: 'counting', close: () => undefined, find: () => Promise.resolve({ value: { things: [] }, masks: [] }),
-    cutout: ({ height, width }) => { onCut(); return Promise.resolve({ value: { box: [0, 0, width / 2, height], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width < width / 2 ? 255 : 0))] }); },
+    cutout: ({ height, width }) => { onCut(); return Promise.resolve({ value: { box: [0, 0, width / 2, height], sure: true, why: '' }, masks: [Uint8Array.from({ length: width * height }, (_, p) => (p % width < width / 2 && p < width * (height - 2) ? 255 : 0))] }); },
   });
   beforeAll(() => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'one-go-')));
-    execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-c', `from PIL import Image; Image.new('RGB', (120, 80), (250, 250, 250)).save('${join(home, 'cup.png')}')`]);
+    execFileSync(join(deskEnv(), 'bin/python'), ['-I', '-c', `from PIL import Image; one = Image.new('RGB', (120, 80), (250, 250, 250)); one.paste((190, 200, 210), (60, 0, 120, 80)); one.paste((190, 200, 210), (0, 78, 60, 80)); one.save('${join(home, 'cup.png')}')`]);
   });
   afterAll(() => { rmSync(home, { recursive: true, force: true }); });
 
-  const ONE = "# stage: open it\nprint('ran one')\ncg.goals(['the left half is red'])\nimg = cg.open('cup.png')\nmask = cg.cutout(img, box=(0, 0, 60, 80))";
+  const ONE = "# stage: open it\nprint('ran one')\ncg.goals(['the left half is red'])\nimg = cg.open('cup.png')\nmask = cg.cutout(img, box=(0, 0, 60, 80)).mask";
   const TWO = "# stage: color it\nprint('ran two')\nred = img.copy()\nred[mask > 0.5, 1:3] = 90";
   const THREE = "# stage: hand it over\nprint('ran three')\nred[:4] = 0\ncg.finish(red, 'It is red.')";
   const fine = '{"answers": [{"q": "wish", "see": "all there", "grade": "fine"}]}', found = (stage: number): string => `{"answers": [{"q": "light", "see": "The red is pale.", "grade": "back", "at": [10, 20, 40, 60], "stage": ${stage}}]}`;
@@ -115,12 +115,12 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
 
   it('stops where the program wants to look, shows what it put up, and goes on with every name in memory', async () => {
     const { asked, cuts, end, printed, record, replays, words } = await go({ program: () => block(`${ONE}\nprint(mask.sum())\ncg.show(img, over=mask)\ncg.look('whether the mask is whole')\nprint('never')`), goOn: (nth) => block(nth === 1 ? `${TWO}\ncg.show(red)\ncg.look('the red')` : THREE), look: () => fine });
-    expect([end.end, printed, cuts, replays]).toEqual(['done', ['ran one\n4800.0', 'ran two', 'ran three'], 2, []]);
+    expect([end.end, printed, cuts, replays]).toEqual(['done', ['ran one\n4680.0', 'ran two', 'ran three'], 2, []]);
     expect(record.ran.map(({ look, views }) => [look, views.length])).toEqual([['whether the mask is whole', 1], ['the red', 1], [null, 0]]);
     const [first, second] = asked.filter(({ about }) => about === 'goOn');
     expect(first!.said.flatMap((one) => (typeof one === 'string' ? [] : [one.jpeg.split('/').at(-1)]))).toContain('001-1.jpg');
     expect(second!.said.flatMap((one) => (typeof one === 'string' ? [] : [one.jpeg.split('/').at(-1)]))).toContain('002-1.jpg');
-    expect(words('goOn')[0]).toMatch(/You wanted to see: whether the mask is whole\n\nIt printed:\nran one\n4800\.0/u);
+    expect(words('goOn')[0]).toMatch(/You wanted to see: whether the mask is whole\n\nIt printed:\nran one\n4680\.0/u);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
   });
 
@@ -138,6 +138,22 @@ describe.runIf(canTestDesk()).concurrent('a wish in one go', () => {
     const { asked, end, record } = await go({ program: () => block([ONE, "cg.finish(img, 'Done.')"].join('\n# stage: hand it over\n')), redo: () => block(`${TWO}\n${THREE}`), look: () => fine, compare: () => '{"place": 0, "whole": 0}' });
     expect([end.end, record.redos.map(({ isKept, stage }) => [stage, isKept]), asked.map(({ about }) => about)]).toEqual(['done', [[1, true]], ['program', 'redo', 'compare', 'compare', 'look', 'look']]);
     expect(await firstPixel(end.files[0]!, 40)).toEqual([250, 90, 90, 255]);
+  });
+
+  /** A tool that paints what the program says, and says itself that it is not right. */
+  const CLEARS = "from cg import selfcheck\ndef clear(img, by):\n    out = img.copy(); out[20:60, 10:50, :3] = by\n    selfcheck.tell('clear', [selfcheck.Doubt('rest', 'A smear lies there at (10, 20, 50, 60).', (10, 20, 50, 60), {'pattern': 0.1})] if by == 90 else [], img, out)\n    return out\nimg = cg.open('cup.png')\nmade = clear(img, 90)";
+  it('has written again what a tool found wrong in its own work, once, where that is seen in the result', async () => {
+    const { asked, end, folder, record, words } = await go({ program: () => block(`${CLEARS}\nclear(img, 90)\ncg.finish(made, 'Cleared.')`), redo: () => block(`${CLEARS.replace(/90\)$/u, '200)')}\ncg.finish(made, 'Cleared.')`), look: () => fine, compare: () => '{"place": 0, "whole": 0}' });
+    expect([end.end, end.doubts, record.redos.map(({ findings, isKept }) => [findings, isKept]), asked.map(({ about }) => about)]).toEqual(['done', [], [[['A smear lies there at (10, 20, 50, 60).'], true]], ['program', 'redo', 'compare', 'compare', 'look', 'look']]);
+    expect(words('redo')[0]).toContain('cg.clear in line 4 says it of its own work');
+    expect((JSON.parse(readFileSync(join(folder, 'record.json'), 'utf8')) as { steps: unknown[] }).steps[0]).toMatchObject({ cell: 1, tool: 'clear', line: 4, check: 'rest', at: [10, 20, 50, 60], numbers: { pattern: 0.1 } });
+  });
+
+  it('leaves out what the program itself put right, and tells as a doubt what nobody can know', async () => {
+    const mended = await go({ program: () => block(`${CLEARS}\nmade[20:60, 10:50] = img[20:60, 10:50]; made[70:, 90:, :3] = 5\ncg.finish(made, 'Cleared.')`), look: () => fine });
+    expect([mended.end.end, mended.record.redos]).toEqual(['done', []]);
+    const other = await go({ program: () => block(`${CLEARS}\ncg.finish(made[:70], 'Cleared.')`), look: () => fine });
+    expect([other.end.end, other.record.redos, other.end.doubts]).toEqual(['in doubt', [], [expect.stringMatching(/^cg\.clear in line 4: A smear .* is not known\.$/u)]]);
   });
 
   it('does not take what code asked for where the picture came out worse', async () => {

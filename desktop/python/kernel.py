@@ -80,11 +80,17 @@ class Desk:
         self.pipe = pipe
         self.calls = 0
         self.is_open = False
-        self.begin()
+        # What the tools found wrong in their own work, each with its cell (cg/selfcheck.py).
+        self.steps = []
+        self.begin(0)
 
-    def begin(self):
+    def begin(self, cell):
+        self.cell = cell
         self.views = 0
         self.said = {}
+
+    def forget(self, cell):
+        self.steps = [one for one in self.steps if one[0] < cell]
 
     def call(self, tool, args, pictures):
         """Up to the app and back. A picture goes along only where the app has no kept answer for its print."""
@@ -173,6 +179,7 @@ def main():
     while True:
         message, _ = pipe.hear()
         if message['is'] == 'back':
+            desk.forget(message['cell'])
             pipe.tell({'is': 'back', 'ok': marks.go_back(message['cell'])})
             continue
         is_stage = message.get('stage') is True
@@ -180,7 +187,7 @@ def main():
             marks.take(message['cell'])
         code, name = message['code'], f'<cell {message["cell"]}>'
         linecache.cache[name] = (len(code), None, code.splitlines(True), name)
-        desk.begin()
+        desk.begin(message['cell'])
         os.chdir(work)
         seeds.begin(code)
         printed = Printed(pipe)
@@ -200,7 +207,7 @@ def main():
         if is_stage and why is None:
             left, jpeg = what_is_left(code, room.__dict__)
             pipe.tell({'is': 'left', **left}, *([jpeg] if jpeg else []))
-        pipe.tell({'is': 'done', 'cell': message['cell'], 'ok': why is None, 'ms': round(ms, 2), 'printed': printed.many, **({'why': why} if why else {}), **desk.said})
+        pipe.tell({'is': 'done', 'cell': message['cell'], 'ok': why is None, 'ms': round(ms, 2), 'printed': printed.many, **({'why': why} if why else {}), 'steps': [step.told() for cell, step in desk.steps if cell == desk.cell], **desk.said})
 
 
 if __name__ == '__main__':

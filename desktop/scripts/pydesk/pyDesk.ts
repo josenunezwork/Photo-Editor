@@ -10,12 +10,14 @@ import { basename, join } from 'node:path';
 import { callDigest, deskStore, pictureDigest } from './deskStore';
 import { ToldFailure, type DeskAnswer, type DeskPicture, type DeskTools, type NamedCall, type Place } from './deskToolsPort';
 import { isRecord } from './frames';
-import { startKernel, type CellEnd, type CellLimits, type Kernel, type KernelAnswer, type KernelCall, type StageLeft, type Stopped } from './kernelProcess';
+import { startKernel, type CellEnd, type CellLimits, type EndFault, type Kernel, type KernelAnswer, type KernelCall, type OwnFault, type StageLeft, type Stopped } from './kernelProcess';
 
 export interface DeskRecord {
   readonly is: 'creative-gates-python-desk'; readonly version: 1;
   goals: readonly string[];
   findings: readonly { readonly cell: number; readonly text: string }[];
+  /** What the tools of cg found wrong in their own work, cell by cell, whatever became of it. */
+  steps: readonly (OwnFault & { readonly cell: number })[];
   /** `cellMs`: the cells' own work; `toolMs`: that of the app's tools; `usd`: what models cost, as whoever asks them says. */
   spent: { cellMs: number; toolMs: number; usd: number };
   finished: { readonly cell: number; readonly files: readonly string[]; readonly note: string } | null;
@@ -33,6 +35,8 @@ export interface CellResult {
   readonly asked: string | null;
   readonly look: string | null;
   readonly finished: CellEnd['finished'];
+  readonly steps: readonly OwnFault[];
+  readonly stepsEnd: readonly EndFault[];
   readonly ms: number;
   readonly limits: CellLimits;
   /** The process had to come back before this cell: the cells that ran again, and those that ended otherwise than the first time. */
@@ -120,7 +124,7 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
   for (const one of FOLDERS) await mkdir(join(folder, one), { recursive: true });
   const home = await realpath(folder), at = (...parts: readonly string[]): string => join(home, ...parts), store = deskStore(storeFolder ?? at('store')), limits = { ...LIMITS, ...own };
   for (const photo of photos) await copyFile(photo, at('given', basename(photo)), constants.COPYFILE_FICLONE);
-  const record: DeskRecord = await readFile(at('record.json'), 'utf8').then((text) => JSON.parse(text) as DeskRecord, () => ({ is: 'creative-gates-python-desk', version: 1, goals: [], findings: [], spent: { cellMs: 0, toolMs: 0, usd: 0 }, finished: null }));
+  const record: DeskRecord = await readFile(at('record.json'), 'utf8').then((text) => JSON.parse(text) as DeskRecord, () => ({ is: 'creative-gates-python-desk', version: 1, goals: [], findings: [], steps: [], spent: { cellMs: 0, toolMs: 0, usd: 0 }, finished: null }));
   let saving: Promise<void> = Promise.resolve();
   /** One after the other: two at once would take each other's half-written file away. */
   const save = (): Promise<void> => { const mine = saving.then(() => layWhole(at('record.json'), record)); saving = mine.catch(() => undefined); return mine; };
@@ -187,14 +191,15 @@ export async function openPyDesk({ env, folder, isLate = false, isStaged = false
     if (backTo !== undefined) { undo(backTo); if (kernel && !kernel.isOver() && !await kernel.goBack(backTo)) await kernel.close(); }
     const { again, kernel: ready } = await bringBack(), cell = last += 1, calls: CellResult['calls'][number][] = [];
     await writeFile(at('cells', `${numbered(cell)}.py`), code);
-    const { asked, finished, goals, left, look, ms, printed, stopped, views, why } = await ready.run(cell, code, most, serveInto(calls), isStaged), shown: CellResult['views'][number][] = [], files: string[] = [];
+    const { asked, finished, goals, left, look, ms, printed, steps, stepsEnd, stopped, views, why } = await ready.run(cell, code, most, serveInto(calls), isStaged), shown: CellResult['views'][number][] = [], files: string[] = [];
     for (const [n, { jpeg, ...view }] of views.entries()) { const file = `${numbered(cell)}-${n + 1}.jpg`; await writeFile(at('views', file), jpeg); shown.push({ file, ...view }); }
     for (const name of finished?.files ?? []) if (PLAIN_NAME.test(name) && await takeOut(at('work', name), at('result', name))) files.push(name);
     const seen = left?.seen ? { file: `${numbered(cell)}-left.jpg`, name: left.seen.name, isMask: left.seen.isMask, width: left.seen.width, height: left.seen.height } : null;
     if (seen) await writeFile(at('views', seen.file), left!.seen!.jpeg);
-    const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, look, finished: finished && { files, note: finished.note }, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}), ...(backTo === undefined ? {} : { backTo }), ...(left ? { left: { names: left.names, seen } } : {}) };
+    const result: CellResult = { cell, ok: !stopped && why === null, stopped, why, printed: cutShort(printed), views: shown, calls, goals, asked, look, finished: finished && { files, note: finished.note }, steps, stepsEnd, ms: Math.round(ms * 100) / 100, limits: most, ...(again ? { again } : {}), ...(backTo === undefined ? {} : { backTo }), ...(left ? { left: { names: left.names, seen } } : {}) };
     record.spent.cellMs += Math.round(ms);
     if (goals) record.goals = goals;
+    record.steps = [...record.steps ?? [], ...steps.map((one) => ({ cell, ...one }))];
     if (result.finished) record.finished = { cell, ...result.finished };
     await layWhole(at('cells', `${numbered(cell)}.json`), result);
     await save();

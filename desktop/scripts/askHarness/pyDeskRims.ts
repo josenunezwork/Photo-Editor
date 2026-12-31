@@ -47,7 +47,7 @@ def measured(name):
         said['before'].append(old_ground(part(img), part(by_hand), part(mask), new, part(mask)))
         said['after'].append(old_ground(part(img), part(laid), part(mask), new, part(mask)))
         said['inside'] = said['inside'] and bool((laid[mask == 1] == img[mask == 1]).all())
-    said['mask_is_kept'] = bool((cut.rgba[..., 3] == np.rint(mask * 255)).all())
+    said['mask_is_kept'] = bool((cut[..., 3] == np.rint(mask * 255)).all())
     soft = cut.soft
     said['after_soft'] = None if soft is None else old_ground(part(img), part(cg.lay(soft, ground)), part(soft.mask), new, part(mask))
     said['seconds'] = {}

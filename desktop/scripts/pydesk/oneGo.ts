@@ -9,7 +9,7 @@ import { basename, join } from 'node:path';
 
 import { deskGuide } from './deskGuide';
 import type { DeskTools } from './deskToolsPort';
-import type { CellLimits, StageLeft } from './kernelProcess';
+import type { CellLimits, EndFault, StageLeft } from './kernelProcess';
 import { isNamedStage, namesUsedLater, programIn, stageIn, stagesOf, type ProgramStage } from './programStages';
 import { openPyDesk, type CellResult } from './pyDesk';
 import { openResultEye, type AskModel, type Finding, type Judged, type MadeResult, type Measured, type Question, type Said } from './resultEye';
@@ -57,13 +57,13 @@ export interface GoRecord {
   end: OneGoEnd | null;
 }
 
-const PROGRAM_MS = 180_000, MOST_LOOKS = 6, MOST_CRASHES = 3, MOST_REDOS = 2, MOST_TEXT = 6000, MOST_CLOSE = 2, NO_BLOCK = 'No whole ```python block was found in that answer.';
+const PROGRAM_MS = 180_000, MOST_LOOKS = 6, MOST_CRASHES = 3, MOST_REDOS = 2, MOST_TEXT = 6000, MOST_CLOSE = 2, MOST_OWN_DOUBTS = 3, NO_BLOCK = 'No whole ```python block was found in that answer.';
 const onlyThis = (program: readonly ProgramStage[]): string => (program.length === 1 ? 'Write the program anew, whole, as one ```python block.' : 'Write this ONE stage anew, whole, as one ```python block. The others stay as they are.');
 
 /** Ends the run without a result, in words for the person. */
 class Refused extends Error {}
 interface Live { readonly stage: ProgramStage; readonly isGood: boolean; readonly result: CellResult }
-interface Made extends MadeResult { readonly note: string; readonly program: readonly ProgramStage[]; /** In memory after each stage. */ readonly names: readonly StageLeft['names'][] }
+interface Made extends MadeResult { /** What the tools found wrong in their own work and what went on into the result, or may have. */ readonly own: readonly Finding[]; readonly ownDoubts: readonly string[]; readonly note: string; readonly program: readonly ProgramStage[]; /** In memory after each stage. */ readonly names: readonly StageLeft['names'][] }
 
 const byCode = ({ by }: Finding): boolean => by === 'code';
 /** Where a finding of code names no stage: a layered file belongs to where it is made, all else to the end. */
@@ -73,6 +73,18 @@ const placed = (program: readonly ProgramStage[]) => (one: Finding): Finding => 
   const at = one.id === 'words' ? program.findLastIndex(({ code }) => MAKES_LAYERS.test(code)) : -1;
   return { ...one, stage: at >= 0 ? at : program.length - 1 };
 };
+/** What a tool says of its own work counts as found by code only where that work is seen in the result and nobody can have meant it so. Each thing once. */
+function ownFaults(all: readonly EndFault[], live: readonly Live[]): Pick<Made, 'own' | 'ownDoubts'> {
+  const own: Finding[] = [], ownDoubts: string[] = [], told = new Set<string>();
+  for (const { at, cell, certain, check, line, picture, tool, went, why } of [...all].sort((a, b) => Number(b.certain && b.went === 'on') - Number(a.certain && a.went === 'on'))) {
+    if (went === 'gone' || told.has(why)) continue;
+    told.add(why);
+    const stage = live.findIndex(({ result }) => result.cell === cell), by = `cg.${tool}${line === null ? '' : ` in line ${line}`}`;
+    if (certain && went === 'on') own.push({ id: `${tool}: ${check}`, by: 'code', why, mend: `${by} says it of its own work, in .ok and .why.`, weight: 2, picture, at, stage: stage < 0 ? null : stage });
+    else if (ownDoubts.length < MOST_OWN_DOUBTS) ownDoubts.push(`${by}: ${why} Whether that is seen in the result is not known.`);
+  }
+  return { own, ownDoubts };
+}
 const weightOf = (findings: readonly Finding[]): number => findings.reduce((sum, { weight }) => sum + weight, 0);
 /** The stage that most speaks against, the earliest of equals; one that was redone in vain comes after all others. */
 function worstStage(findings: readonly Finding[], inVain: ReadonlySet<number>): number | null {
@@ -80,8 +92,8 @@ function worstStage(findings: readonly Finding[], inVain: ReadonlySet<number>): 
   for (const { stage, weight } of findings) if (stage !== null) by.set(stage, (by.get(stage) ?? 0) + weight);
   return [...by].sort(([a, one], [b, other]) => Number(inVain.has(a)) - Number(inVain.has(b)) || other - one || a - b)[0]?.[0] ?? null;
 }
-const endOf = ({ files, note }: Made, { findings, unseen }: Judged, brokeOff = ''): OneGoEnd => {
-  const doubts = [...findings.map(({ why }) => why), unseen ?? '', brokeOff].filter(Boolean);
+const endOf = ({ files, note, ownDoubts }: Made, { findings, unseen }: Judged, brokeOff = ''): OneGoEnd => {
+  const doubts = [...findings.map(({ why }) => why), ...ownDoubts, unseen ?? '', brokeOff].filter(Boolean);
   return { end: doubts.length ? 'in doubt' : 'done', files, note, doubts };
 };
 const placeSaid = ({ at, picture }: Finding, many: number): string => `${at ? `at (${at.join(', ')}) of the result` : 'in all of the result'}${many > 1 ? `, picture ${picture + 1}` : ''}`;
@@ -171,7 +183,7 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
         for (const file of files) await copyFile(join(folder, 'result', file), join(lies, file));
         const lefts = live.map((one) => one.result.left);
         return {
-          name, files: files.map((file) => join(lies, file)), note: finished.note, program: program.slice(0, at + 1), goals: record.goals, code: live.map(({ stage: { code } }) => code).join('\n'), names: lefts.map((one) => one?.names ?? []),
+          ...ownFaults(result.stepsEnd, live), name, files: files.map((file) => join(lies, file)), note: finished.note, program: program.slice(0, at + 1), goals: record.goals, code: live.map(({ stage: { code } }) => code).join('\n'), names: lefts.map((one) => one?.names ?? []),
           stages: lefts.map((one, n) => ({ title: program[n]!.title, picture: one?.seen ? { path: join(folder, 'views', one.seen.file), width: one.seen.width, height: one.seen.height } : null })),
         };
       }
@@ -192,7 +204,7 @@ export async function goInOneGo({ ask: send, env, folder: asked, limits, onStep 
     /** The look costs answers: where it moves nothing, it waits for the result that stands. */
     const held = async (made: Made): Promise<{ readonly measured: Measured; readonly judged: Judged }> => {
       onStep(isByLook ? 'The result is measured and looked at' : 'The result is measured');
-      const raw = await eye.measure(wish, made), measured = { ...raw, findings: raw.findings.map(placed(made.program)) };
+      const raw = await eye.measure(wish, made), measured = { ...raw, findings: [...raw.findings, ...made.own].map(placed(made.program)) };
       return { measured, judged: isByLook ? await eye.look(wish, made, measured, signal) : { ...measured, unseen: null } };
     };
     let standing = await held(best);
