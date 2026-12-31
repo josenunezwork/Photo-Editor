@@ -1,6 +1,7 @@
 /** Pictures as the kit hands them round: straight RGBA bytes that know where on the canvas they lie. */
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { asPicture } from './grids';
+
+import { asPicture, isSide } from './grids';
 import { resample, type Rgba } from './resample';
 import { nearestBackgroundColourLabel } from '@/lib/selection/subjectBackgroundColours';
 
@@ -33,10 +34,11 @@ function whatItIs(value: unknown): string {
   return 'left' in rest && 'right' in rest ? 'a box: cut(picture, box) gives the picture in it' : 'something else';
 }
 export function checkedPicture(picture: Picture): Picture {
-  if (picture?.data instanceof Uint8ClampedArray && picture.data.length === picture.width * picture.height * 4 && Number.isFinite(picture.left) && Number.isFinite(picture.top)) return picture;
+  const isWhole = isSide(picture?.width) && isSide(picture?.height);
+  if (isWhole && picture.data instanceof Uint8ClampedArray && picture.data.length === picture.width * picture.height * 4 && Number.isFinite(picture.left) && Number.isFinite(picture.top)) return picture;
   const own = asPicture(picture);
   if (own) return own;
-  if (!(picture?.data instanceof Uint8ClampedArray) || picture.data.length !== picture.width * picture.height * 4) throw new Error(`This is no picture, but ${whatItIs(picture)}. Pictures come from await readPicture, fill, words, cut, resize, turn, change, layer.picture() and draw().`);
+  if (!isWhole || !(picture.data instanceof Uint8ClampedArray) || picture.data.length !== picture.width * picture.height * 4) throw new Error(`This is no picture, but ${whatItIs(picture)}. Pictures come from await readPicture, fill, words, cut, resize, turn, change, layer.picture() and draw().`);
   return picture;
 }
 

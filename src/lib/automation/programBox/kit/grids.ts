@@ -5,11 +5,13 @@
 import type { Picture } from './pictures';
 
 interface Rows { readonly width: number; readonly height: number; readonly data: ArrayLike<number>; readonly left?: number; readonly top?: number }
+/** A side of a picture: a whole number of pixels, 0 or more. */
+export const isSide = (side: unknown): side is number => Number.isInteger(side) && (side as number) >= 0;
 function rowsIn(value: unknown, perPixel: number): Rows | null {
   if (typeof value !== 'object' || value === null || !('data' in value) || !('width' in value) || !('height' in value)) return null;
   const { data, height, width } = value as { readonly data: unknown; readonly width: unknown; readonly height: unknown };
-  if (!Number.isInteger(width) || !Number.isInteger(height) || !(Array.isArray(data) || (ArrayBuffer.isView(data) && !(data instanceof DataView)))) return null;
-  return (data as ArrayLike<number>).length === (width as number) * (height as number) * perPixel && (data as ArrayLike<number>).length > 0 ? value as Rows : null;
+  if (!isSide(width) || !isSide(height) || !(Array.isArray(data) || (ArrayBuffer.isView(data) && !(data instanceof DataView)))) return null;
+  return (data as ArrayLike<number>).length === width * height * perPixel && (data as ArrayLike<number>).length > 0 ? value as Rows : null;
 }
 const isShares = (data: ArrayLike<number>): boolean => { for (let at = 0; at < data.length; at += 1) if (data[at]! > 1) return false; return true; };
 function inBytes(data: ArrayLike<number>): Uint8ClampedArray<ArrayBuffer> { const by = isShares(data) ? 255 : 1, out = new Uint8ClampedArray(data.length); for (let at = 0; at < out.length; at += 1) out[at] = Number(data[at]) * by; return out; }
