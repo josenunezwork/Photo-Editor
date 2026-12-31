@@ -43,7 +43,7 @@ export interface GroundHow {
 export interface WriteHow<L> {
   /** What nothing may lie on; not needed when the line is for a thing. */ readonly keep?: Keep<L>;
   readonly as?: 'title' | 'badge' | 'price' | 'tag' | 'caption' | 'strip'; readonly at?: Corner; readonly was?: string;
-  readonly color?: string; readonly shape?: 'round' | 'label'; /** Of the whole picture with its strip. */ readonly size?: Size;
+  readonly color?: string; readonly shape?: 'round' | 'label'; /** A small badge, the same size on all photos of a set. */ readonly small?: boolean; /** Of the whole picture with its strip. */ readonly size?: Size;
 }
 export type Corner = 'top left' | 'top' | 'top right' | 'left' | 'middle' | 'right' | 'bottom left' | 'bottom' | 'bottom right';
 export interface FitHow<L> {
@@ -164,7 +164,7 @@ export const TAKES: Readonly<Record<Step, Takes>> = {
   light: { most: 1, how: ['white'], like: 'photo.light(0.4), or photo.light({white: place}); what stays as it is: photo.without(found[2]).light(0.4)' },
   ground: { most: 2, how: options<GroundHow>()('size', 'on', 'shadow', 'fills', 'at'), like: "found[2].ground('#ffffff', {size: [1200, 1200]})" },
   away: { most: 2, how: options<Keeps>()('keep'), like: 'photo.away([[120, 402], [240, 380], [246, 392]], {keep: found[1]})' },
-  write: { most: 2, how: options<WriteHow<unknown>>()('keep', 'as', 'at', 'was', 'color', 'shape', 'size'), like: "photo.write(['Spring Sale', 'Until Sunday'], {keep: found[1], at: 'top right'})" },
+  write: { most: 2, how: options<WriteHow<unknown>>()('keep', 'as', 'at', 'was', 'color', 'shape', 'small', 'size'), like: "photo.write(['Spring Sale', 'Until Sunday'], {keep: found[1], at: 'top right'})" },
   print: { most: 3, how: options<PrintHow<unknown>>()('on', 'size', 'at', 'keep'), like: "photo.print('logo.png', corners, {on: 'cloth', size: 'small'})" },
   reword: { most: 3, like: "photo.reword([190, 220, 420, 260], 'Amber Vanilla', 'Honey Oat')" }, turn: { most: 2, how: ['level'], like: 'photo.turn(-3, {level: true})' },
   fit: { most: 3, how: options<FitHow<unknown>>()('keep', 'at', 'margin', 'weight'), like: "photo.fit('4:5', {keep: [130, 90, 480, 420]})" },

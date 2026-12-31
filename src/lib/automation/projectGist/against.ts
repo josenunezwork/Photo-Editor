@@ -15,6 +15,8 @@ const LOST = 0.0009;
 const SOFTER = 0.62;
 /** Darker than the ground by this, right under and beside the thing: a shadow that is seen. */
 const SHADE = 0.035;
+/** So far off, of 255, a place that the wish does not name was changed. */
+const BESIDE = 26;
 /** So much of a rim around the thing, a few pixels wide, that is still like the photo and not like the new ground. */
 const LEFT = 0.1;
 /** The new ground of one is off from the usual one by so much. */
@@ -39,11 +41,11 @@ function placeOf(marked: Uint8Array, { height, width }: Size): Box | null {
   return { left: Math.max(0, (x - 1) / SIDE), top: Math.max(0, (y - 1) / SIDE), right: Math.min(1, (x + 2) / SIDE), bottom: Math.min(1, (y + 2) / SIDE) };
 }
 
-/** `coverOf`: the mask that the result was made with, in the size it is asked for: one found ahead may still hold a stand. `isMoved`: the wish moves or sizes the thing, so that places are not the same. `keepsColor`: the wish changes nothing on the thing itself. */
-export function heldAgainst(name: string, photo: Pixels, result: Pixels, coverOf: ((size: Size) => Uint8Array) | null, { hasNewGround = true, isMoved = false, keepsColor = true } = {}): Held {
+/** `coverOf`: the mask that the result was made with, in the size it is asked for: one found ahead may still hold a stand. `isMoved`: the wish moves or sizes the thing, so that places are not the same. `keepsColor`: the wish changes nothing on the thing itself. `keepsRest`: it changes nothing beside the thing. */
+export function heldAgainst(name: string, photo: Pixels, result: Pixels, coverOf: ((size: Size) => Uint8Array) | null, { hasNewGround = true, isMoved = false, keepsColor = true, keepsRest = false } = {}): Held {
   const faults: { why: string; at: Box | null }[] = [], ground = rimColor(scaled(result, EDGE));
-  if (Math.abs(Math.log((photo.width * result.height) / (photo.height * result.width))) > 0.01) faults.push({ why: 'another shape than its photo', at: null });
-  else if (Math.max(result.width, result.height) < Math.max(photo.width, photo.height) * 0.98) faults.push({ why: 'smaller than its photo', at: null });
+  if (!isMoved && Math.abs(Math.log((photo.width * result.height) / (photo.height * result.width))) > 0.01) faults.push({ why: 'another shape than its photo', at: null });
+  else if (!isMoved && Math.max(result.width, result.height) < Math.max(photo.width, photo.height) * 0.98) faults.push({ why: 'smaller than its photo', at: null });
   if (hasNewGround && !ground) faults.push({ why: 'its ground is not one even color', at: null });
   if (isMoved || !coverOf) return { name, faults, ground, shade: null };
   const before = scaled(photo, EDGE), after = sized(result, before), cover = coverOf(before), { height, width } = before, { data: a } = before, { data: b } = after, off = (p: number): number => Math.max(...[0, 1, 2].map((c) => Math.abs(a[p * 4 + c]! - b[p * 4 + c]!)));
@@ -61,6 +63,12 @@ export function heldAgainst(name: string, photo: Pixels, result: Pixels, coverOf
   const middle = inside.sort((x, y) => x - y)[inside.length >> 1] ?? 0;
   if (keepsColor && middle > TURNED) faults.push({ why: 'the thing has another color or light than in its photo', at: null });
   if (count && fineAfter < fineBefore * SOFTER) faults.push({ why: 'the thing is softer than in its photo', at: null });
+  if (keepsRest) {
+    const beside = new Uint8Array(cover.length), far = stepsTo((p) => cover[p]! > 25, width, height, 9);
+    let all = 0;
+    for (let p = 0; p < cover.length; p += 1) if (far[p]! >= 8 && off(p) > BESIDE) { beside[p] = 1; all += 1; }
+    if (all > cover.length * LOST * 2) faults.push({ why: 'something beside the thing has changed', at: placeOf(beside, before) });
+  }
   let shade: number | null = null;
   if (hasNewGround && ground) {
     // Around the thing what still looks like the photo, and is not the new ground nor its shadow, is a rest of what had to go.

@@ -1,39 +1,39 @@
-/** One short program for each group of a project, written once from its middle photo and its hardest one. What differs from photo to photo each photo brings itself, in `own`: nobody is asked for it. */
+/** One short program for each group of a project, written once from its middle photo and its hardest one. It is in the lines of the kit's front (programBox/kit/lineFront.ts). What differs from photo to photo each photo brings itself, in `own`: nobody is asked for it. */
 import { photosSheet } from '@/lib/automation/askSet/sheets';
 import type { SetAsk } from '@/lib/automation/askSet/types';
 import type { Pixels } from '@/lib/automation/askChain/types';
+import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 
 import type { Seen } from './eye';
 import type { PhotoGist } from './facts';
 import type { GistGroup } from './groups';
 
-/** What a photo brings to the line of its group, in its own pixels. */
-export interface Own { readonly file: string; readonly width: number; readonly height: number; /** Around the thing and all that touches it: left, top, right, bottom. */ readonly box: readonly [number, number, number, number]; readonly ground: string; readonly light: number }
+/** What a photo brings to the line of its group. */
+export interface Own { readonly file: string; readonly width: number; readonly height: number; /** Around the thing and all that touches it: left, top, right, bottom, in pixels of the small picture, as every place in a line. All of the photo where code found no thing. */ readonly box: readonly [number, number, number, number]; readonly ground: string | null; readonly light: number }
 
 const ROOM = 0.06;
 const hex = (color: readonly number[]): string => `#${color.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
-/** Null where code found no thing: that photo needs a look of its own. */
-export function ownOf({ facts, ground, height, light, name, width }: PhotoGist): Own | null {
-  if (!facts || !ground) return null;
-  const { bottom, left, right, top } = facts.box, more = Math.max((right - left) * width, (bottom - top) * height) * ROOM;
-  return { file: name, width, height, box: [Math.max(0, Math.round(left * width - more)), Math.max(0, Math.round(top * height - more)), Math.min(width, Math.round(right * width + more)), Math.min(height, Math.round(bottom * height + more))], ground: hex(ground.color), light: Math.round(light) };
+export function ownOf({ facts, ground, height, light, name, width }: PhotoGist): Own {
+  const by = Math.max(1, Math.max(width, height) / SEEN_EDGE), { bottom, left, right, top } = facts?.box ?? { left: 0, top: 0, right: 1, bottom: 1 }, more = Math.max((right - left) * width, (bottom - top) * height) * ROOM;
+  return { file: name, width, height, box: [Math.floor(Math.max(0, left * width - more) / by), Math.floor(Math.max(0, top * height - more) / by), Math.ceil(Math.min(width, right * width + more) / by), Math.ceil(Math.min(height, bottom * height + more) / by)], ground: ground && hex(ground.color), light: Math.round(light) };
 }
 /** The program as it runs on one photo. */
 export const forPhoto = (line: string, own: Own): string => `const own = ${JSON.stringify(own)};\n${line}`;
 
-/** Behind the page of the photo tools. */
+/** Behind the guide for lines (program/chainPage.ts). */
 export const LINE_PAGE = `
 
 ---
 
-# One program for a group of photos
+# One line for a group of photos
 
-These photos need the same work. You write ONE program, and it runs on each of them by itself; nobody writes one for a single photo, and nobody looks before all are made. So it is short, uses the calls above, and leaves out what only might be needed.
-- Each photo brings what is its own in \`own\`, which is there before your first line: \`own.file\` (give it to \`readPicture\`), \`own.width\`, \`own.height\`, \`own.box\` (in real pixels, around the thing with some room, given to \`cutOut\` as it is, without \`seen\`), \`own.ground\` (the color of its ground), \`own.light\` (0 to 255). Never write a place, a box or a file name of your own: they would be true of one photo only. \`seen\` is not there.
-- The words for \`cutOut\` fit EVERY photo of the group ("the ring", "the clay figure"), and say what does not belong to the thing where something touches it ("the stone without the clear plastic stand under it").
-- Save one picture for each photo: \`savePicture(…, own.file.replace(/\\.\\w+$/, '.png'))\`. End with \`answer({say: '…', value: {sure: true or false, why: '…'}})\`; \`sure\` is false when \`cutOut\` said a \`sure\` under 0.7 or named something \`wrong\`.
+These photos need the same work. You write ONE program, one line where that does it, and it runs on each of them by itself: \`photo\` is each time another one of them. Nobody writes one for a single photo, and nobody looks before all are made. Leave out what only might be needed.
+- Nothing is numbered here, so there is no \`found\`. What is its own, each photo brings in \`own\`, which is there already: \`own.box\` around the thing and all that touches it, with some room, to be given as it is: \`photo.find('the ring', own.box)\`; \`own.width\` and \`own.height\` in real pixels; \`own.ground\`, the color of its ground; \`own.light\`, 0 to 255. Never a place, an outline or a file name of your own: it would be true of one photo only.
+- The words for \`find\` fit EVERY photo of the group ("the ring", "the clay figure"), and say what does not belong to the thing where something touches it ("the stone without the clear plastic stand under it").
 - A thing keeps the size and the place it has in its photo, unless the wish names another.
-- What must come out alike on all photos of the project is given with its values: use exactly these, other groups do the same.
+- What must come out alike on all photos of the project is given with its values: use exactly these, other groups do the same. A badge gets them all, \`{as: 'badge', color: '#7a3b22', at: 'top right', shape: 'round', small: true}\`, words their \`color\` and \`at\`: else each photo chooses its own; \`small\` keeps a badge at one size.
+- Where words are laid on, \`keep\` is the thing itself, \`photo.find('the mug', own.box)\`, and not the box: a box takes the free corners along.
+- No \`save\` and no \`say\`: each result is saved by itself under the name of its photo.
 Answer with the program alone, in one \`\`\`js block.`;
 
 /** `photos`: small copies of the group's photos; `large`: the middle and the hardest, 640 pixels. `faults`: what was wrong with what the line before it made. */
@@ -50,10 +50,10 @@ export function askLine(wish: string, seen: Pick<Seen, 'project' | 'same' | 'sta
     ].join('\n'),
   };
 }
-/** The program out of an answer; null when there is none, or when it names a photo or a place of its own. */
+/** The program out of an answer; null when there is none, or when it names a photo or a number of its own. */
 export function lineIn(text: string): string | null {
   const line = (/```(?:js|javascript)?\n([\s\S]*?)```/u.exec(text)?.[1] ?? '').trim();
-  return line && !/\bseen\(|readPicture\(\s*['"`]/u.test(line) ? line : null;
+  return line && !/\bseen\(|\bfound\b|(?:readPicture|open)\(\s*['"`]/u.test(line) ? line : null;
 }
 
 /** Middle and hardest of a group as the eye left it: of the photos that are in it. */

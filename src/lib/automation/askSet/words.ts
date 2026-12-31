@@ -99,7 +99,7 @@ const SIDES: Readonly<Record<Side, string>> = { left: 'left', top: 'top', right:
 export function whyNot(not: NotForSet, sides: readonly Side[] = []): string {
   return {
     nothing: 'no product was found in it', cut: `the photo ends in the middle of the product${sides.length ? ` (${sides.map((one) => SIDES[one]).join(', ')})` : ''}`, person: 'a person is in it',
-    fills: 'the product fills the whole photo', text: 'it is a page with text', unsure: 'the edge of the product could not be found', small: 'the photo is too small for this size', unread: 'it could not be read', busy: 'cutting it out broke off on this Mac', look: 'it did not come out clean',
+    fills: 'the product fills the whole photo', text: 'it is a page with text', unsure: 'the edge of the product could not be found', small: 'the photo is too small for this size', unread: 'it could not be read', busy: 'cutting it out broke off on this Mac', look: 'it did not come out clean', unasked: 'your words ask nothing of it',
   }[not];
 }
 export const BY_GROUND_WORDS = 'bits of the old background may be left along its edge';

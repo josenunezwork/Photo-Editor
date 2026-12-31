@@ -961,9 +961,17 @@ export const LATER_EDIT_SOURCE_PATHS = {
   // Any other work on many photos, worked out once: loaded when such a set is sent.
   'menu-rare-ask-set-once': [
     'src/lib/automation/askDesk/forAll.ts',
+    'src/lib/automation/askSet/byGroups.ts',
+    'src/lib/automation/askSet/foundAhead.ts',
     'src/lib/automation/askSet/onceForAll.ts',
     'src/lib/automation/askSet/oldGround.ts',
     'src/lib/automation/askSet/unlike.ts',
+    'src/lib/automation/projectGist/against.ts',
+    'src/lib/automation/projectGist/eye.ts',
+    'src/lib/automation/projectGist/facts.ts',
+    'src/lib/automation/projectGist/glance.ts',
+    'src/lib/automation/projectGist/groups.ts',
+    'src/lib/automation/projectGist/line.ts',
     'src/ui/automation/agentRun/setRun/onceHands.ts',
   ],
   'menu-rare-ask-object-finder': [

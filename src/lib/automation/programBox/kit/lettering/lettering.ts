@@ -155,7 +155,9 @@ function patchTones({ out, tones }: Desk, box: Box, color: string | undefined): 
   return [readable(seen, 1, 4) ?? tones.dark, [255, 255, 255]];
 }
 
-export interface Badge extends Free { readonly shape?: 'round' | 'label' }
+export interface Badge extends Free { readonly shape?: 'round' | 'label'; /** Small on purpose, and so nearly always the same size: for a whole set. */ readonly small?: boolean }
+/** Of the usual largest size. */
+const SMALL_BADGE = 0.62;
 export function badge(letters: Letters, photo: Picture, text: string, how: Badge = {}): Picture {
   const called = "write(photo, words, {as: 'badge', keep})", desk = deskOf(letters, photo, how, called), words = wordsOf(text, called), offer = offerRows(words, true), isRound = how.shape ? how.shape === 'round' : offer.length > 0;
   if (how.shape !== undefined && how.shape !== 'round' && how.shape !== 'label') throw new Error(`shape is 'round' or 'label', not ${String(how.shape)}.`);
@@ -163,14 +165,14 @@ export function badge(letters: Letters, photo: Picture, text: string, how: Badge
   // In a circle the corners of the words count, in a label their sides.
   const blocks = (isRound ? offer.length ? [offer] : breaksOf(words).map(plain) : [plain([words])]).map((rows) => desk.type.block(rows, 'center'));
   if (isRound) {
-    const radius = (block: Block): number => Math.hypot(block.width * 0.92, block.height) / 2 * 1.32, [block] = blocks.sort((one, other) => radius(one) - radius(other)), r = radius(block!), most = desk.size * 0.105;
-    const box: Block = { ...block!, width: 2, height: 2 }, found = find(desk, called, { blocks: [box], most, least: most * 0.55, at: how.at, isCorner: true, calm: 0.4 }), unit = found.unit / r, cx = (found.left + found.right) / 2, cy = (found.top + found.bottom) / 2;
+    const radius = (block: Block): number => Math.hypot(block.width * 0.92, block.height) / 2 * 1.32, [block] = blocks.sort((one, other) => radius(one) - radius(other)), r = radius(block!), most = desk.size * 0.105 * (how.small ? SMALL_BADGE : 1);
+    const box: Block = { ...block!, width: 2, height: 2 }, found = find(desk, called, { blocks: [box], most, least: most * (how.small ? 0.9 : 0.55), at: how.at, isCorner: true, calm: 0.4 }), unit = found.unit / r, cx = (found.left + found.right) / 2, cy = (found.top + found.bottom) / 2;
     const [ground, ink] = patchTones(desk, found, how.color);
     shape(desk.out, found, ground, disc(cx, cy, found.unit));
     setBlock(desk, { block: block!, unit }, cx - block!.width * unit / 2, cy - block!.height * unit / 2, ink);
     return done(desk, [found]);
   }
-  const pad = [0.95, 0.72] as const, found = find(desk, called, { blocks, most: desk.size * 0.05, least: desk.size * 0.026, at: how.at, isCorner: true, calm: 0.4, pad }), [ground, ink] = patchTones(desk, found, how.color);
+  const pad = [0.95, 0.72] as const, found = find(desk, called, { blocks, most: desk.size * 0.05 * (how.small ? SMALL_BADGE : 1), least: desk.size * 0.026, at: how.at, isCorner: true, calm: 0.4, pad }), [ground, ink] = patchTones(desk, found, how.color);
   shape(desk.out, found, ground, rounded(found, (found.bottom - found.top) / 2));
   setBlock(desk, found, found.left + pad[0] * found.unit, found.top + pad[1] * found.unit, ink);
   return done(desk, [found]);

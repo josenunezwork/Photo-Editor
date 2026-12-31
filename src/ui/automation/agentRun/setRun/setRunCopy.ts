@@ -21,9 +21,9 @@ export const SET_RUN_COPY = {
   once: {
     label: 'Same work',
     title: (photos: number, project: string) => `The same work on ${countNoun(photos, 'photo')} of ${project}`,
-    goes: (byKey: boolean) => `Your words, small pictures of these photos and of the results, and enlarged parts of a few of them go to Claude, with ${byKey ? 'your API key' : 'your own sign-in'}. The files themselves stay on this Mac, and so do their names.`,
+    goes: (byKey: boolean) => `Your words, small pictures of these photos and of the results, and enlarged parts of them go to Claude, with ${byKey ? 'your API key' : 'your own sign-in'}. The files themselves stay on this Mac, and so do their names.`,
     price: (photos: number, byKey = false) => `About ${moneyText(onceCents(photos)[0] / 100)} ${byKey ? 'on your API key' : 'of your Claude plan'}, never more than ${moneyText(onceCents(photos)[1] / 100)}. Claude works it out on two photos, then this Mac does them all: about ${Math.round(12 + photos * 0.5).toString()} minutes.`,
-    start: 'Looking at the photos', reads: (done: number, of: number) => `Looking at the photos: ${done.toString()} of ${of.toString()}`, writes: 'Claude is working it out on two of them. This takes the longest',
+    start: 'Looking at the photos', reads: (done: number, of: number) => `Looking at the photos: ${done.toString()} of ${of.toString()}`, writes: 'Claude is working out what these photos need',
   },
   again: 'This set was begun before. It goes on where it was: what Claude has answered is not asked again.',
   replaces: (words: string) => `An earlier set of this project is not kept yet${words ? `: “${words}”` : ''}. Send discards it. To go on with it, say its words again.`,

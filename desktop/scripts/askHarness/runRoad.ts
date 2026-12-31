@@ -39,12 +39,14 @@ import { imagine } from '@/lib/automation/askRoad/imagine';
 import { cardOf, newMemory } from '@/lib/automation/askRoad/passes';
 import { takeRoad, type RoadJob } from '@/lib/automation/askRoad/road';
 import { deskPage } from '@/lib/automation/askDesk/page';
+import { desksAtOnce, oneOf } from '@/lib/automation/askSet/sideBySide';
+import { chainPage } from '@/lib/automation/program/chainPage';
 import { takeDesk } from '@/lib/automation/askDesk/takeDesk';
 import { roadOrDesk } from '@/lib/automation/askDesk/whoGoes';
 import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
 import { programIn } from '@/lib/automation/program/programTask';
 import { gearOf } from '@/lib/automation/program/writerGears';
-import { ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { boxesAtOnce, ProgramBoxError, type ProgramBoxGiven, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { asksAtOnce } from '@/lib/automation/askSet/sideBySide';
 import { runProgramInBox, type ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
@@ -65,7 +67,7 @@ import { openShellModels } from './shellModels';
 import { isNearTruth, scoreAgainstTruth } from './truthScore';
 import { strongFinder } from './strongFinder';
 
-const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { chain: { type: 'boolean', default: false }, strong: { type: 'string' }, advise: { type: 'string' }, 'advise-tool': { type: 'boolean', default: false }, 'take-over': { type: 'string' }, once: { type: 'boolean', default: false }, jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, /** As on a Mac to which no cut-out model was ever loaded. */ 'no-finder': { type: 'boolean', default: false }, desk: { type: 'string' }, 'as-app': { type: 'boolean', default: false }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' }, without: { type: 'string', default: '' } } });
+const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: { chain: { type: 'boolean', default: false }, strong: { type: 'string' }, advise: { type: 'string' }, 'advise-tool': { type: 'boolean', default: false }, 'take-over': { type: 'string' }, once: { type: 'boolean', default: false }, boxes: { type: 'string' }, jobs: { type: 'string' }, programs: { type: 'string' }, out: { type: 'string' }, only: { type: 'string' }, cases: { type: 'string' }, asker: { type: 'string' }, painter: { type: 'string' }, cap: { type: 'string', default: '1' }, 'picture-cap': { type: 'string', default: '0' }, 'first-only': { type: 'boolean', default: false }, minutes: { type: 'string', default: '8' }, 'stop-at-price': { type: 'boolean', default: false }, writer: { type: 'string', default: 'app' }, shell: { type: 'string' }, 'no-sam': { type: 'boolean', default: false }, /** As on a Mac to which no cut-out model was ever loaded. */ 'no-finder': { type: 'boolean', default: false }, desk: { type: 'string' }, 'as-app': { type: 'boolean', default: false }, 'desk-usd': { type: 'string', default: '0.06' }, effort: { type: 'string', default: 'medium' }, paint: { type: 'string' }, 'paint-seed': { type: 'string', default: '1' }, replies: { type: 'string' }, without: { type: 'string', default: '' } } });
 /** Parts of the road that are left out, to see what each is worth: `large`, the next larger model; else the name of a command, whose lines then are not in the guide. */
 const without = new Set(args.without.split(',').filter(Boolean)), isLeftOut = (line: string): boolean => { const name = /^(?:- )?`(?:await )?(\w+)\(/u.exec(line)?.[1]; return name !== undefined && without.has(name); };
 if (args.writer !== 'app' && args.writer !== 'turns') throw new Error('--writer is app or turns.');
@@ -212,8 +214,10 @@ await Promise.all(list.map(async (id) => {
     if (args.once) {
       if (!talk || !asker) throw new Error('--once needs --desk with a talker and --asker.');
       // Each photo is read when it is worked on: a set is not held in memory.
-      const { end: set, usd } = await onceHere({ files, from: join(home, 'in'), out: desk, words: wish, signal, note, run: (program, names, still, kept) => inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program, tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name).finally(() => { seen.delete(name); }); }, readFacts: (name) => factsOf(join(home, 'in'), name), ...(kept ? { pack: (one) => { kept.onResult(one); return Promise.resolve(one); } } : {}) }, signal))),
+      const most = Number(args.boxes ?? desksAtOnce(totalmem())), more = await Promise.all(Array.from({ length: Math.min(most, boxesAtOnce(totalmem())) - 1 }, openBox)), inBox = oneOf([box, ...more].map(({ port }) => port));
+      const { end: set, usd } = await onceHere({ files, from: join(home, 'in'), out: desk, words: wish, signal, note, lines: chainPage(page), most, run: (program, names, still, kept) => inBox((port) => timed(() => runProgramInBox(port, { folder: { files: [...names, ...kept?.names ?? []], open: null }, program, tools: still, readFile: (name) => { const own = kept?.read(name); return own ? Promise.resolve(own) : readFile(name).finally(() => { seen.delete(name); }); }, readFacts: (name) => factsOf(join(home, 'in'), name), ...(kept ? { pack: (one) => { kept.onResult(one); return Promise.resolve(one); } } : {}) }, signal))),
         work: { ...road, page: deskTask.page, talk, model: talks as 'small' | 'large' | 'lead', ...(talks === 'small' ? { stronger: 'large' as const } : {}), ports: { ...road.ports, asks: 6 } } });
+      for (const one of more) one.close();
       answered = set.say;
       note(`${id} came to its end: ${set.say} ${set.rows.map(({ name, state, why }) => `${name} ${state}${why ? ` (${why})` : ''}`).join('; ')}. $ ${JSON.stringify(usd)}`);
       writeFileSync(join(desk, 'result.json'), JSON.stringify({ say: answered, seconds: Math.round((Date.now() - from) / 1000), usd }, null, 1));

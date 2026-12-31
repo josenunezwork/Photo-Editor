@@ -15,9 +15,10 @@ Name only what you see. If a place is too small to tell, say "look" and where: s
 Answer with one JSON object alone, one entry for EVERY number: {"pairs": [{"n": 1, "is": "right"}, {"n": 2, "is": "wrong", "why": "in at most 12 words what and where"}, {"n": 3, "is": "look", "why": "where, in at most 8 words"}]}`;
 export interface Glance { readonly is: 'right' | 'wrong' | 'look'; readonly why: string }
 
-/** `pairs`: photo and result, small. Numbers start at 1. */
-export function askGlance(wish: string, pairs: readonly (readonly [photo: Pixels, result: Pixels])[]): SetAsk {
-  return { for: 'look', page: GLANCE_PAGE, words: `The wish: “${wish}”\n${pairs.length.toString()} pairs.`, pictures: [pairsSheet(pairs)] };
+/** `pairs`: photo and result, small. Numbers start at 1. `measured`: for each what code says against it, '' for nothing. */
+export function askGlance(wish: string, pairs: readonly (readonly [photo: Pixels, result: Pixels])[], measured: readonly string[] = []): SetAsk {
+  const odd = measured.flatMap((why, n) => (why ? [`${(n + 1).toString()}: ${why.slice(0, 400)}`] : []));
+  return { for: 'look', page: GLANCE_PAGE, words: `The wish: “${wish}”\n${pairs.length.toString()} pairs.${odd.length ? `\nMeasured, and not always true, so look there yourself:\n${odd.join('\n')}` : ''}`, pictures: [pairsSheet(pairs)] };
 }
 /** Whoever is not spoken of was not looked at. */
 export function glancesIn(text: string, count: number): (Glance | null)[] {
