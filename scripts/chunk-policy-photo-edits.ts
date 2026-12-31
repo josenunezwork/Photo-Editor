@@ -139,6 +139,7 @@ export const LATER_EDIT_SOURCE_PATHS = {
     'src/lib/automation/programBox/programBox.ts',
     'src/lib/automation/programBox/programBoxQuestion.ts',
     'src/lib/automation/programBox/programBoxRun.ts',
+    'src/lib/automation/programBox/seenUnit.ts',
     'src/lib/automation/programBox/seenWords.ts',
   ],
   // The new Ask's setting and its first card, only in the Mac app: Preferences, the bar and a set's card share them.
