@@ -167,6 +167,11 @@ describe('histogram', () => {
 });
 
 describe('clipped', () => {
+  it('takes no options, nor do the others that measure under a mask, and says so', () => {
+    for (const measure of [SEEING.clipped, SEEING.colorCast, SEEING.noiseLevel, SEEING.evenness]) expect(() => measure(flat, null, { bins: 4 } as never)).toThrow('knows no bins: it takes no options.');
+    expect(() => SEEING.detail(flat, [0, 0, 8, 8], { bins: 4 } as never)).toThrow('knows no bins: it takes no options.');
+    expect(() => SEEING.alike(flat, flat, { bins: 4 } as never)).toThrow('knows no bins: it takes no options.');
+  });
   it('gives the shares that are sunk in black and burnt out to white', () => {
     expect(SEEING.clipped(row)).toEqual({ dark: 0.5, bright: 0.25 });
     expect(SEEING.clipped(row, [2, 0, 4, 1])).toEqual({ dark: 0, bright: 0.5 });

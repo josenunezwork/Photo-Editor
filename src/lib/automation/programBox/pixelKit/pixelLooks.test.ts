@@ -109,6 +109,8 @@ describe('a mirror image, shadows and cuts', () => {
     expect(made).toMatchObject({ width: 3, height: 4, left: 3, top: 3 });
     expect(pixelsOf(made)).toEqual([white, white, white, white, [255, 0, 0, 255], white, white, white, white, white, white, white]);
     expect(pixelsOf(LOOKS.frame(pic(1, 1, [RED]), 1)).filter((pixel) => pixel[1] === 255)).toHaveLength(8);
+    expect(LOOKS.frame(pic(1, 1, [RED]), 1, { color: '#0000ff', bottom: 2 })).toEqual(LOOKS.frame(pic(1, 1, [RED]), { width: 1, color: '#0000ff', bottom: 2 }));
+    expect(() => LOOKS.frame(pic(1, 1, [RED]), { width: 1 }, { color: '#0000ff' })).toThrow('frame(picture, {width, color, radius, bottom}) takes its options once');
     expect(covers(LOOKS.frame(pic(1, 1, [RED]), { width: 1, color: 'transparent' }))).toEqual([0, 0, 0, 0, 255, 0, 0, 0, 0]);
     expect(() => LOOKS.frame(pic(1, 1, [RED]), { color: 'red' })).toThrow("'red' is not a color here: write color as '#rrggbb', '#rgb', [r, g, b] or [r, g, b, a] in bytes, or 'transparent'.");
   });
@@ -258,6 +260,10 @@ describe('every look', () => {
     const grid = { width: 2, height: 1, data: [1, 0, 0, 1, 0, 0, 1, 1] };
     expect(pixelsOf(LOOKS.displace(grid as never, (x, y) => [1 - x, y]))).toEqual([[0, 0, 255, 255], [255, 0, 0, 255]]);
     expect(() => LOOKS.roundCorners('photo.jpg' as never, 2)).toThrow('This is no picture, but the text “photo.jpg”');
+  });
+  it('refuses options where it has none, and leaves nothing out in silence', () => {
+    const given = pic(2, 2, all(4, RED)), more = { soft: 1 } as never;
+    for (const call of [() => LOOKS.roundCorners(given, 1, more), () => LOOKS.displace(given, (x, y) => [x, y], more), () => LOOKS.threeColors(given, ['#000', '#fff'], more)]) expect(call).toThrow('knows no soft: it takes no options.');
   });
   it('has no second name that is a first name too', () => {
     expect(Object.keys(LOOKS_ALSO).filter((name) => name in LOOKS)).toEqual([]);

@@ -138,6 +138,7 @@ describe('relit', () => {
   });
   it('refuses a shading of another size, and a picture where a shading is meant', () => {
     expect(() => SHADING.relit(flat, SHADING.shadingOf(plain))).toThrow('relit(colorPicture, shading): the color picture is 16 by 16 pixels and the shading 160 by 120 pixels. They must be of one size: bring the color picture to the size of the shading first.');
+    for (const call of [() => SHADING.relit(flat, SHADING.shadingOf(flat), { strength: 0.5 } as never), () => SHADING.shadingOf(flat, null, { strength: 0.5 } as never), () => SHADING.flatColor(flat, null, { strength: 0.5 } as never), () => SHADING.splitDetail(flat, 2, { strength: 0.5 } as never)]) expect(call).toThrow('knows no strength: it takes no options.');
     expect(() => SHADING.relit(SHADING.shadingOf(flat) as never, flat)).toThrow('relit(colorPicture, shading): the picture of color comes first and the shading second; here a mask comes first.');
     expect(() => SHADING.relit(flat, flat)).toThrow('relit(colorPicture, shading): the shading is a mask as shadingOf gives it, or a grid {width, height, data} with one number for each pixel, 128 where the color stays as it is; this is a picture.');
   });
