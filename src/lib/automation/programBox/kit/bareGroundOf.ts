@@ -24,6 +24,8 @@ const BESIDE = 2;
 const FOOT = 0.3;
 /** A shadow runs out within so many times the thing's long side; what is dark farther off, or does not touch it, is the ground's own. */
 const REACH = 0.8;
+/** Steps of 256 that the grain of a ground makes at most. */
+const GRAIN = 5;
 /** And so near to it, in shares of that way, another thing or a corner of the photo in another light counts. */
 const CLOSE = 0.35;
 /** So much of a row at each side tells what the ground is like there. */
@@ -79,8 +81,14 @@ export function bareGroundOf(photo: Picture, thing: Picture): BareGround | null 
     for (let x = 0; x < photo.width; x += 1) {
       const u = Math.min(w - 1, Math.max(0, (x + 0.5) * w / photo.width - 0.5)), i = Math.floor(u), du = u - i, beside = Math.min(w - 1, i + 1), a = j * w + i, b = j * w + beside, c = below * w + i, d = below * w + beside;
       const at = (of: Float32Array, n: number, k: number): number => (of[a * n + k]! * (1 - du) + of[b * n + k]! * du) * (1 - dv) + (of[c * n + k]! * (1 - du) + of[d * n + k]! * du) * dv, full = at(take, 1, 0), p = (y * photo.width + x) * 4;
-      if (full > 0) for (let k = 0; k < 3; k += 1) { const bare = shown(Math.exp(field.log((x + 0.5) / photo.width, (y + 0.5) / photo.height, k) + at(rest, 3, k)) - 0.003) + grainAt(p + k), own = full < 1 ? shown(light[photo.data[p + k]!]! * Math.exp(at(soft, 3, k))) : 0; out[p + k] = bare * full + own * (1 - full); }
-      else if (taken[a] || taken[b] || taken[c] || taken[d]) for (let k = 0; k < 3; k += 1) out[p + k] = shown(light[photo.data[p + k]!]! * Math.exp(at(soft, 3, k)));
+      if (full <= 0 && !taken[a] && !taken[b] && !taken[c] && !taken[d]) continue;
+      for (let k = 0; k < 3; k += 1) {
+        const more = full < 1 ? at(soft, 3, k) : 0, own = full < 1 ? shown(light[photo.data[p + k]!]! * Math.exp(more)) : 0;
+        if (full <= 0 && more < 0.05) { out[p + k] = own; continue; }
+        // Where much light came back, a thread of the thing or its dark line would stand there as a streak: no more than grain is left of it.
+        const bare = shown(Math.exp(field.log((x + 0.5) / photo.width, (y + 0.5) / photo.height, k) + at(rest, 3, k)) - 0.003), sure = Math.min(1, Math.max(0, (more - 0.05) / 0.1, full * 4));
+        out[p + k] = (bare + grainAt(p + k)) * full + (own + (Math.min(bare + GRAIN, Math.max(bare - GRAIN, own)) - own) * sure) * (1 - full);
+      }
     }
   }
   return { ...photo, data: out, isEven: true };

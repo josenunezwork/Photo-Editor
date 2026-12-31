@@ -4,6 +4,7 @@
  */
 import { SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 
+import { looseRim, type LooseRim } from './looseRim';
 import { Mask, maskOf } from './maskOf';
 import { checkedPicture, inRange, type Picture } from './pictures';
 import { wider } from './shadowOf';
@@ -28,6 +29,10 @@ const MOST_GRAIN = 4;
 
 /** A find holds a breath of cover far beside its thing; below this it is none. */
 const BREATH = 12;
+
+/** With so much of its loose rim before a ground that is full of detail, a head of hair does not come out as the photo has it. */
+const LOST = 0.35;
+export const HAIR_WAY = 'its fine rim, hair, fur or threads, lies before a ground full of detail: the two cannot be told apart there, so the rim may be soft or have a seam. A smooth ground of its own keeps each hair: .ground(\'#e9e6e1\'). Else `imagine`';
 
 /** Red, green, blue in linear light, times how much of the ground is there, and that. */
 interface Sums { readonly width: number; readonly height: number; readonly sums: Float32Array }
@@ -104,14 +109,24 @@ function grainOf({ data, height, width }: Picture): number {
 
 const marked = (own: Uint8Array): Uint8Array => { const out = new Uint8Array(own.length); for (let p = 0; p < out.length; p += 1) if (own[p]! > BREATH) out[p] = 1; return out; };
 
+/** What gives no color to the soft ground: the thing with its rim, and each of its loose hairs. */
+function awayOf(own: Uint8Array, width: number, height: number, rim: number, loose: LooseRim | null): Uint8Array {
+  if (!loose) return wider(marked(own), width, height, rim);
+  const cellOf = (p: number): number => Math.floor(Math.floor(p / width) / loose.cell) * loose.width + Math.floor((p % width) / loose.cell), is = new Uint8Array(own.length);
+  for (let p = 0; p < own.length; p += 1) if (own[p]! > BREATH && (own[p]! > 200 || loose.kept[cellOf(p)]! < 0.5)) is[p] = 1;
+  const out = wider(is, width, height, rim);
+  for (let p = 0; p < out.length; p += 1) if (loose.isHair[p]) out[p] = 1;
+  return out;
+}
+
 /** `much`: 0 to 1; 0.2 is a touch, 0.4 a photo with an open lens, 0.8 only colors. */
-export function blur<T extends Picture>(photo: T, much: number, how: BlurHow = {}): T {
+export function blur<T extends Picture>(photo: T, much: number, how: BlurHow = {}): T & { readonly misfits: readonly string[] } {
   const odd = Object.keys(how).find((name) => !['keep', 'on', 'depth'].includes(name));
   if (odd) throw new Error(`blur(photo, 0.4, {keep, on, depth}) knows no ${odd}.`);
   inRange(much, 0.02, 1, 'blur', '0.2 is a touch, 0.4 a photo with an open lens, 0.8 leaves only colors.');
   const { depth = true, keep, on } = how;
   if (typeof depth !== 'boolean' && !(depth > 0 && depth <= 20)) throw new Error('blur(…, {depth}) takes false, or how far behind the thing it gets as soft as it can: 1 as it is by itself, 2 twice as far.');
-  const of = checkedPicture(photo), { data, height, width } = of, long = Math.max(width, height), stays = keep === undefined || keep === null ? null : maskOf(of, keep), thing = stays?.box.right ? stays.cut('what stays') : null, own = thing ? stays!.data : null, rim = Math.max(1, RIM * long / EACH), away = thing ? wider(marked(own!), width, height, Math.ceil(rim)) : null, cover = on === undefined || on === null ? null : on instanceof Mask ? on.data : maskOf(of, on).data;
+  const of = checkedPicture(photo), { data, height, width } = of, long = Math.max(width, height), stays = keep === undefined || keep === null ? null : maskOf(of, keep), thing = stays?.box.right ? stays.cut('what stays') : null, own = thing ? stays!.data : null, rim = Math.max(1, RIM * long / EACH), loose = own ? looseRim(of, own) : null, away = thing ? awayOf(own!, width, height, Math.ceil(rim), loose) : null, cover = on === undefined || on === null ? null : on instanceof Mask ? on.data : maskOf(of, on).data;
   if (away && !away.includes(0)) throw new Error('blur(photo, 0.4, {keep}): what is to stay sharp is all of the photo.');
   const most = Math.max(LEAST, much * MOST * long), radii: number[] = [], levels: Level[] = [];
   for (let radius = most; radius >= LEAST; radius /= 2) radii.push(radius);
@@ -119,6 +134,8 @@ export function blur<T extends Picture>(photo: T, much: number, how: BlurHow = {
   const hasFloor = thing !== null && depth !== false && !thing.cutOff?.includes('bottom'), foot = hasFloor ? (thing as { readonly foot?: number }).foot! - (of.top || 0) : 0, reach = hasFloor ? Math.max(1, thing.height * REACH * (depth === true ? 1 : depth)) : 1, least = radii.at(-1)!, radiusAt = (y: number): number => (hasFloor ? most * Math.min(1, Math.abs(y + 0.5 - foot) / reach) : most);
   // Each size of disc only for the rows that have it.
   const cell = Math.max(1, Math.round(long / 160)), coarse = away && filled(smaller(of, away, cell, 0, Math.ceil(height / cell), Math.max(1, cell >> 2)));
+  // Between hairs no open ground may be in reach; there it is that of right beside them, and not the mean of the whole wall.
+  if (coarse && loose) for (let v = 0; v < coarse.height; v += 1) for (let u = 0; u < coarse.width; u += 1) { const from = (Math.min(loose.height - 1, Math.floor((v + 0.5) * cell / loose.cell)) * loose.width + Math.min(loose.width - 1, Math.floor((u + 0.5) * cell / loose.cell))), to = (v * coarse.width + u) * 4; if (loose.kept[from]! > 0 && loose.ground[from * 3]! >= 0) for (let c = 0; c < 3; c += 1) coarse.sums[to + c] = LINEAR[Math.round(loose.ground[from * 3 + c]!)]!; }
   radii.forEach((radius, n) => { let first = -1, last = 0; for (let y = 0; y < height; y += 1) { const one = radiusAt(y); if (one >= 0.3 && (one > radius || n === 0 || one > (radii[n + 1] ?? 0)) && (n === 0 || one < radii[n - 1]!)) { if (first < 0) first = y; last = y + 1; } } if (first >= 0) levels[n] = levelOf(of, away, coarse, radius, first, last); });
   const shown = shownOf, grained = grainAt, out = new Uint8ClampedArray(data), one = new Float32Array(width * 3), two = new Float32Array(width * 3), held = new Float32Array((width + 1) * 4), grain = Math.max(0.5, grainOf(of)) * 1.2, l = thing ? Math.round(thing.left - (of.left || 0)) : 0, t = thing ? Math.round(thing.top - (of.top || 0)) : 0;
   for (let y = 0; y < height; y += 1) {
@@ -130,12 +147,21 @@ export function blur<T extends Picture>(photo: T, much: number, how: BlurHow = {
     const next = levels[n + 1], part = radius >= radii[n]! || !next ? 1 : (radius - next.radius) / (radii[n]! - next.radius), much = Math.min(1, radius / least), /** Right beside the thing its own shadow is worth more than a clean ground, as long as there is hardly any softness. */ beside = Math.min(1, radius / (rim * 4));
     rowOf(levels[n]!, y, width, held, one);
     if (part < 1 && next) { rowOf(next, y, width, held, two); for (let x = 0; x < width * 3; x += 1) one[x] = one[x]! * part + two[x]! * (1 - part); }
+    const v = loose ? Math.min(loose.height - 1, Math.max(0, (y + 0.5) / loose.cell - 0.5)) : 0, j = Math.floor(v), dv = v - j, below = loose ? Math.min(loose.height - 1, j + 1) * loose.width : 0, above = loose ? j * loose.width : 0;
     for (let x = 0, p = y * width; x < width; x += 1, p += 1) {
       const a = own && own[p]! > BREATH ? (own[p]! - BREATH) / (255 - BREATH) : 0, share = (cover ? cover[p]! / 255 : 1) * much * (away?.[p] ? beside : 1);
       if (a === 1 || share === 0) continue;
       const from = a > 0 ? ((y - t) * thing!.width + x - l) * 4 : 0, more = grained(p) * grain;
-      for (let c = 0; c < 3; c += 1) { const soft = shown(one[x * 3 + c]!) + more, now = a > 0 ? thing!.data[from + c]! * a + soft * (1 - a) : soft; out[p * 4 + c] = data[p * 4 + c]! + (now - data[p * 4 + c]!) * share; }
+      let keeps = 0, i = 0, du = 0, beyond = 0;
+      if (loose) { const u = Math.min(loose.width - 1, Math.max(0, (x + 0.5) / loose.cell - 0.5)); i = Math.floor(u); du = u - i; beyond = Math.min(loose.width - 1, i + 1); keeps = (loose.kept[above + i]! * (1 - du) + loose.kept[above + beyond]! * du) * (1 - dv) + (loose.kept[below + i]! * (1 - du) + loose.kept[below + beyond]! * du) * dv; }
+      for (let c = 0; c < 3; c += 1) {
+        const was = data[p * 4 + c]!, bare = shown(one[x * 3 + c]!), soft = bare + more;
+        let now = a > 0 ? thing!.data[from + c]! * a + soft * (1 - a) : soft;
+        // The hair stays as it is, and between the hairs the ground goes from its own light to the soft one.
+        if (keeps > 0 && loose!.ground[(above + i) * 3]! >= 0 && loose!.ground[(above + beyond) * 3]! >= 0 && loose!.ground[(below + i) * 3]! >= 0 && loose!.ground[(below + beyond) * 3]! >= 0) { const g = loose!.ground, at = (n: number): number => g[n * 3 + c]!, ground = (at(above + i) * (1 - du) + at(above + beyond) * du) * (1 - dv) + (at(below + i) * (1 - du) + at(below + beyond) * du) * dv, /** Cover over a half is more than the haze that a mask lays between hairs. */ hair = Math.min(1, Math.max(0, a * 2 - 1, (Math.abs(was - ground) - 6) / Math.max(24, ground * 0.6))); now += (was + (bare - ground) * (1 - hair) - now) * keeps; }
+        out[p * 4 + c] = was + (now - was) * share;
+      }
     }
   }
-  return { ...photo, data: out };
+  return { ...photo, data: out, misfits: loose && loose.lost > LOST ? [HAIR_WAY] : [] };
 }

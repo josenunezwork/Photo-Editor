@@ -40,7 +40,7 @@ export interface ChainCommands {
   readonly seen: Call<Place>; readonly cutOut: Call<Promise<Thing>>; readonly traced: Call<Thing>; readonly partOf: Call<Thing>;
   readonly recolor: Call<Picture>; readonly fixLight: Call<Picture>; readonly newGround: Call<Picture>; readonly clear: Call<Picture | Promise<Picture>>;
   readonly printOn: Call<Picture>; readonly write: Call<Picture>; readonly reword: Call<Picture>; readonly turn: Call<Picture>; readonly change: Call<Picture>;
-  readonly like: Call<Picture & Likeness>; readonly laidFlat: Call<Promise<Picture>>; readonly blur: Call<Picture>; readonly moved: Call<Promise<Picture & Moved>>;
+  readonly like: Call<Picture & Likeness>; readonly laidFlat: Call<Promise<Picture>>; readonly blur: Call<Picture & { readonly misfits: readonly string[] }>; readonly moved: Call<Promise<Picture & Moved>>;
   readonly fit: Call<Fitted>; readonly together: Call<Group>;
   readonly newFile: Call<{ add: (picture: Picture, how: { name: string }) => unknown; draw: () => Picture }>;
   /** What was found before the first question (askDesk/found.ts). */ readonly found?: readonly Found[]; /** The photo they stand in, where a logo lies beside it. */ readonly foundIn?: () => Promise<string | null>;
@@ -276,13 +276,14 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'blur' | 'laidFlat' |
   /** Out of focus: all but `keep`, or only the place that the line is for. */
   blur(much: number, { keep, ...how }: { readonly keep?: Many<Stays>; readonly depth?: boolean | number } = {}): Work {
     used(keep);
-    return this.makes(keep === undefined ? 'it is out of focus now' : 'what is around it is out of focus now', async (state) => {
+    return this.checked(keep === undefined ? 'it is out of focus now' : 'what is around it is out of focus now', async (state) => {
       const { isOnly = false, off, on, photo } = state;
       if (isCut(on) && !isOnly && !off) throw new Error('Is the thing to be sharp, or soft? What stays sharp is named: photo.blur(0.4, {keep: found[1]}). To make the thing itself soft: photo.only(found[1]).blur(0.6).');
       const all = [...(await this.stays(state, keep, 'print')).keep ?? [], ...(off ? [off.cut('what stays')] : [])], cover = on === null ? null : this.cover(state);
       // All but the thing, as `without` has it, is no place of its own: the rim is the one of the thing.
       const isRest = cover !== null && !state.soft && off?.data.length === cover.length && cover.every((one, p) => one + off.data[p]! > 250);
-      return call(this.shop.kit.blur, photo, much, { ...how, ...(all.length ? { keep: all } : {}), ...(cover && !isRest ? { on: new Mask(photo, cover) } : {}) });
+      const { misfits, ...made } = call(this.shop.kit.blur, photo, much, { ...how, ...(all.length ? { keep: all } : {}), ...(cover && !isRest ? { on: new Mask(photo, cover) } : {}) });
+      return { photo: made, parts: {}, wrong: misfits.map(sentence) };
     });
   }
   /** The thing in its own photo, set anew with its shadow. */

@@ -7,6 +7,7 @@ import { stepsTo } from '@/lib/pixelOps/stepsTo';
 
 import type { BareGround } from './bareGroundOf';
 import { enlargeWithDetail } from './enlarge';
+import { patchesIn } from './clearTold';
 import type { CutThing } from './photoTools';
 import { inRange, resize, type Picture } from './pictures';
 import { MOST_ENLARGED, PLAIN_ENLARGED } from './setting';
@@ -23,22 +24,26 @@ const RIM = 3;
 const FAINT = 0.012, DEEPEST = 0.998;
 /** From this share on the missing light tells the tint of a shadow. */
 const SHADE = 0.1;
+/** On a filled ground a shadow takes at most so much more of one color than of all, as a power. */
+const MOST_TINT = 1.12;
 /** The line where the thing touches the ground is the photo's own, pixel by pixel: so many of them for each thousand of its long side. */
 const TOUCH = 4;
 /** So much of the thing may leave the picture by the change, before it is said. */
 const LEAVES = 0.02;
 /** A shadow the photo's edge cut off runs out over this part of its way, where that edge comes into the picture. */
-const RUNS_OUT = 0.7;
+const RUNS_OUT = 1;
+/** Darker by that much than so many cells above and below it right at the photo's edge: a cord or a strap and no shadow. */
+const CORD = 0.05, THIN = 6;
 /** Of a filled ground a shadow is told as far as this part of that room. */
 const NEAR = 0.45;
 /** A softly filled place is seen from this share of the thing on, on a ground whose fields, so many along the photo, differ by this from those beside them. */
-const SHOWS = 0.05, FIELDS = 200, ROUGH = 3;
+const SHOWS = 0.05, FIELDS = 200, ROUGH = 2;
 
 interface Shade { readonly left: number; readonly top: number; readonly cell: number; readonly width: number; readonly height: number; /** 0 to 1: the light that is missing, of red, green and blue each, or a warm shadow turned gray. */ readonly less: readonly Float32Array[]; /** Cells from the thing to the end of that room: left, top, right, bottom. */ readonly beside: readonly [number, number, number, number] }
 /** How much of the photo's own ground goes along right beside the thing, 0 to 1. */
 interface Touch { readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly much: Float32Array }
 /** What a photo made here was made of: a second step begins at the first photo again, so nothing is filled or enlarged twice. */
-interface Lift { readonly photo: Picture; readonly ground: BareGround; readonly touch: Touch; readonly was: CutThing; readonly shade: Shade; readonly scale: number; readonly right: number; readonly down: number; readonly now: CutThing }
+interface Lift { readonly isCovered: boolean; readonly photo: Picture; readonly ground: BareGround; readonly touch: Touch; readonly was: CutThing; readonly shade: Shade; readonly scale: number; readonly right: number; readonly down: number; readonly now: CutThing }
 const lifts = new WeakMap<Uint8ClampedArray, Lift>();
 export const isLifted = (photo: Picture, thing: unknown): boolean => lifts.get(photo.data)?.now === thing;
 
@@ -108,8 +113,8 @@ function shadeOf(photo: Picture, ground: BareGround, thing: CutThing): Shade {
   const share = Float32Array.from(known, (is, p) => { const there = lumaAt(now, p), by = is && there > 1e-6 ? 1 - lumaAt(was, p) / there : 0; return Math.min(DEEPEST, Math.max(0, by - FAINT) / (1 - FAINT)) * Math.min(1, Math.max(0, 1 - steps[p]! / reach) * 3) * low(Math.floor(p / width)); });
   // Its tint: place by place on an even ground; of a filled one, whose boards and threads are others, one for all of it. A color may miss half as much again as the light does, not more.
   const sums = [0, 0, 0], tints = [1, 1, 1];
-  if (!ground.isEven) { share.forEach((all, p) => { if (all > SHADE) for (let c = 0; c < 3; c += 1) sums[c]! += 1 - was[c]![p]! / Math.max(1e-6, now[c]![p]!); }); const all = 0.2126 * sums[0]! + 0.7152 * sums[1]! + 0.0722 * sums[2]!; if (all > 0) sums.forEach((one, c) => { tints[c] = Math.min(1.5, Math.max(0.5, one / all)); }); }
-  const less = [0, 1, 2].map((c) => Float32Array.from(share, (all, p) => (all <= 0 || now[c]![p]! < 1e-6 ? all : Math.min(DEEPEST, ground.isEven ? Math.max(all * 0.5, Math.min(all * 1.5, 1 - was[c]![p]! / now[c]![p]!)) : all * tints[c]!))));
+  if (!ground.isEven) { share.forEach((all, p) => { if (all > SHADE) for (let c = 0; c < 3; c += 1) sums[c]! -= Math.log(Math.max(1e-3, was[c]![p]! / Math.max(1e-6, now[c]![p]!))); }); const all = 0.2126 * sums[0]! + 0.7152 * sums[1]! + 0.0722 * sums[2]!; if (all > 0) sums.forEach((one, c) => { tints[c] = Math.min(MOST_TINT, Math.max(1 / MOST_TINT, one / all)); }); }
+  const less = [0, 1, 2].map((c) => Float32Array.from(share, (all, p) => (all <= 0 || now[c]![p]! < 1e-6 ? all : ground.isEven ? Math.min(DEEPEST, Math.max(all * 0.5, Math.min(all * 1.5, 1 - was[c]![p]! / now[c]![p]!))) : 1 - (1 - all) ** tints[c]!)));
   // Under the thing it goes on as it is at the rim; a cell that has only some of the thing in it is known.
   for (const one of less) spread(one, Float32Array.from(known), width, height);
   // Grain and the threads of the ground are no shade: the farther from the thing, the wider the mean. At the foot it is as sharp as it was.
@@ -117,21 +122,27 @@ function shadeOf(photo: Picture, ground: BareGround, thing: CutThing): Shade {
   return { left, top, cell, width, height, less: out, beside: [(l - left) / cell, (t - top) / cell, (right - l - thing.width) / cell, (bottom - t - thing.height) / cell] };
 }
 
-/** Does a softly filled place show where the thing was, on a ground that is not soft itself? Told by means over small fields, so that grain does not count. */
-function isBlurred(photo: Picture, bare: Picture, was: CutThing, now: Uint8ClampedArray): boolean {
+/** What there is to see where the thing was. `shows`: the share of it that is bare now; `rough`: how much the ground around it changes from one small field to the next, so that grain does not count. */
+export function placeLeft(photo: Picture, was: CutThing, isBare: (p: number) => boolean): { readonly shows: number; readonly rough: number } {
   const field = Math.max(2, Math.round(Math.max(photo.width, photo.height) / FIELDS)), room = Math.max(was.width, was.height) * 0.15, l = was.left - (photo.left || 0), t = was.top - (photo.top || 0), left = Math.max(0, Math.floor((l - room) / field)), top = Math.max(0, Math.floor((t - room) / field)), width = Math.floor(Math.min(photo.width, l + was.width + room) / field) - left, height = Math.floor(Math.min(photo.height, t + was.height + room) / field) - top, means = new Float32Array(width * height), own = new Uint8Array(width * height);
   let shows = 0, all = 0, rough = 0, many = 0;
   for (let j = 0; j < height; j += 1) for (let i = 0; i < width; i += 1) {
     let sum = 0;
-    for (let y = 0; y < field; y += 1) for (let x = 0; x < field; x += 1) sum += bare.data[(((top + j) * field + y) * photo.width + (left + i) * field + x) * 4 + 1]!;
+    for (let y = 0; y < field; y += 1) for (let x = 0; x < field; x += 1) sum += photo.data[(((top + j) * field + y) * photo.width + (left + i) * field + x) * 4 + 1]!;
     means[j * width + i] = sum / field ** 2;
-    const px = (left + i) * field + (field >> 1), py = (top + j) * field + (field >> 1), u = Math.round(px - l), v = Math.round(py - t), p = (py * photo.width + px) * 4;
+    const px = (left + i) * field + (field >> 1), py = (top + j) * field + (field >> 1), u = Math.round(px - l), v = Math.round(py - t);
     if (u < 0 || v < 0 || u >= was.width || v >= was.height || was.data[(v * was.width + u) * 4 + 3]! < 128) continue;
     own[j * width + i] = 1; all += 1;
-    if (now[p] === bare.data[p] && now[p + 1] === bare.data[p + 1]) shows += 1;
+    if (isBare(py * photo.width + px)) shows += 1;
   }
   for (let j = 1; j < height - 1; j += 1) for (let i = 1; i < width - 1; i += 1) { const p = j * width + i; if ([p, p - 1, p + 1, p - width, p + width].some((q) => own[q])) continue; rough += Math.min(24, Math.abs(4 * means[p]! - means[p - 1]! - means[p + 1]! - means[p - width]! - means[p + width]!)); many += 1; }
-  return shows > all * SHOWS && many > 0 && rough / many > ROUGH;
+  return { shows: all ? shows / all : 0, rough: many ? rough / many : 0 };
+}
+
+/** The sides at which something thin and dark leaves the photo. */
+function cordsOf({ cell, height, left, less: [, less], width }: Shade, photo: Picture): (readonly ['left' | 'right'])[] {
+  const ends = (x: number): boolean => { let most = 0; for (let y = THIN; y < height - THIN; y += 1) { const p = y * width + x; most = Math.max(most, Math.min(less![p]! - less![p - THIN * width]!, less![p]! - less![p + THIN * width]!)); } return most > CORD; };
+  return [...(left === 0 && ends(1) ? [['left'] as const] : []), ...(left + width * cell >= photo.width && ends(width - 2) ? [['right'] as const] : [])];
 }
 
 /** The dark line at the foot, and what is dark right beside the thing: from the rim on it runs out into the shadow that is laid on. */
@@ -154,21 +165,25 @@ function anchorOf(thing: CutThing, photo: Picture): readonly [number, number] {
   return [ends('left') === ends('right') ? l + thing.width / 2 : ends('left') ? 0 : photo.width, ends('top') && !ends('bottom') ? 0 : ends('bottom') ? photo.height : t + ((thing.foot ?? thing.top + thing.height) - thing.top)];
 }
 
-/** `ground`: the photo without the thing, asked for only when it is needed. */
-export async function moved<T extends Picture>(photo: T, thing: CutThing, how: MoveHow, ground: () => Promise<BareGround> | BareGround): Promise<T & Moved> {
+/** `ground`: the photo without the thing, asked for only when it is needed; `isCovered`: the thing covers its old place, so hardly any of it is seen. */
+export async function moved<T extends Picture>(photo: T, thing: CutThing, how: MoveHow, ground: (photo: Picture, thing: CutThing, isCovered: boolean) => Promise<BareGround> | BareGround): Promise<T & Moved> {
   const { by: [right, down] = [0, 0], scale = 1 } = how, before = isLifted(photo, thing) ? lifts.get(photo.data)! : null;
   inRange(scale, 0.05, 20, 'scale', '1.2 is a fifth larger, 0.8 a fifth smaller.'); inRange(right, -30_000, 30_000, 'move(right, down)'); inRange(down, -30_000, 30_000, 'move(right, down)');
   if (scale === 1 && !right && !down) throw new Error('scale(1) and move(0, 0) change nothing: scale(1.2) is a fifth larger, move(-40, 0) goes 40 pixels to the left.');
-  const was = before?.was ?? thing, bare = before?.ground ?? filledOnly(photo, await ground(), was), shade = before?.shade ?? shadeOf(photo, bare, was), first = before?.photo ?? photo, touch = before?.touch ?? touchOf(photo, bare, was), wanted = (before?.scale ?? 1) * scale, whole = Math.min(MOST_ENLARGED, wanted), x = (before?.right ?? 0) + right, y = (before?.down ?? 0) + down, cutOff = was.cutOff ?? [], misfits: string[] = [];
+  const was = before?.was ?? thing, first = before?.photo ?? photo, wanted = (before?.scale ?? 1) * scale, whole = Math.min(MOST_ENLARGED, wanted), x = (before?.right ?? 0) + right, y = (before?.down ?? 0) + down, isCovered = whole >= 1 && !x && !y, cutOff = was.cutOff ?? [], misfits: string[] = [];
   // Where the photo ends it, there is no more of it to show.
   const shows = [...(sides(was, 'left', 'right') && whole < 1 ? ['left', 'right'] : []), ...(sides(was, 'top', 'bottom') && whole < 1 ? ['top', 'bottom'] : []), ...cutOff.filter((side) => (side === 'left' && x > 0) || (side === 'right' && x < 0) || (side === 'top' && y > 0) || (side === 'bottom' && y < 0))];
   if (shows.length) throw new Error(`“${was.name ?? 'It'}” is cut off by the photo at the ${[...new Set(shows)].join(' and the ')}, and that cut would come into the picture. ${whole < 1 && !x && !y ? 'It cannot get smaller here' : 'It can only go the other way, or along that edge'}; or put it on a ground of its own: .ground('#f2f2f0').`);
+  // A ground that was only made to be covered is no ground to look at.
+  const known = before && (isCovered || !before.isCovered) ? before : null, bare = known?.ground ?? filledOnly(first, await ground(first, was, isCovered), was), shade = known?.shade ?? shadeOf(first, bare, was), touch = known?.touch ?? touchOf(first, bare, was);
   if (wanted > MOST_ENLARGED + 1e-9) misfits.push(`It cannot be ${(Math.round(wanted * 100) / 100).toString()} times as large and stay sharp: ${MOST_ENLARGED.toString()} times is the most, .scale(${MOST_ENLARGED.toString()})`);
   const [ax, ay] = anchorOf(was, photo), size = { width: Math.max(1, Math.round(was.width * whole)), height: Math.max(1, Math.round(was.height * whole)) }, drawn = whole === 1 ? was : whole > PLAIN_ENLARGED ? enlargeWithDetail(was, size) : resize(was, { ...size, fit: 'stretch' });
   const ox = photo.left || 0, oy = photo.top || 0, left = Math.round(ax + (was.left - ox - ax) * whole + x), top = Math.round(ay + (was.top - oy - ay) * whole + y), foot = Math.round(ay + ((was.foot ?? was.top + was.height) - oy - ay) * whole + y);
   const data = new Uint8ClampedArray(bare.data), { width, height } = photo, light = LINEAR, shown = shownOf;
   // The shadow, larger or smaller by as much and set off by as much.
   const from = { left: ax + (shade.left - ax) * whole + x, top: ay + (shade.top - ay) * whole + y }, cell = shade.cell * whole, at = (of: Float32Array, u: number, v: number): number => (u < 0 || v < 0 || u >= shade.width || v >= shade.height ? 0 : of[v * shade.width + u]!);
+  const cords = cordsOf(shade, photo).filter(([side]) => (side === 'left' ? from.left > 1 : from.left + shade.width * cell < width - 1));
+  if (cords.length) misfits.push(`Something that hangs on it, a cord or a strap, runs out of the photo at the ${cords.map(([side]) => side).join(' and the ')}, and its end would come into the picture. Larger, or moved toward that side, it does not`);
   const [l, t, r, b] = shade.beside, isInside = [from.left > 1, from.top > 1, from.left + shade.width * cell < width - 1, from.top + shade.height * cell < height - 1], out = (one: number, many: number, before: number, after: number, isBefore: boolean, isAfter: boolean): number => Math.min(1, isBefore && before > 1 ? Math.max(0, one / (before * RUNS_OUT)) : 1, isAfter && after > 1 ? Math.max(0, (many - 1 - one) / (after * RUNS_OUT)) : 1);
   for (let py = Math.max(0, Math.floor(from.top)); py < Math.min(height, from.top + shade.height * cell); py += 1) for (let px = Math.max(0, Math.floor(from.left)); px < Math.min(width, from.left + shade.width * cell); px += 1) {
     const u = (px + 0.5 - from.left) / cell - 0.5, v = (py + 0.5 - from.top) / cell - 0.5, i = Math.floor(u), j = Math.floor(v), s = u - i, d = v - j, ends = out(u, shade.width, l, r, isInside[0]!, isInside[2]!) * out(v, shade.height, t, b, isInside[1]!, isInside[3]!);
@@ -204,8 +219,11 @@ export async function moved<T extends Picture>(photo: T, thing: CutThing, how: M
     data[p + 3] = Math.max(data[p + 3]!, a);
   }
   if (!cutOff.length && inside < all * (1 - LEAVES)) misfits.push(`${Math.round(100 * (1 - inside / all)).toString()} % of it lies outside of the picture now: make it smaller or move it back`);
-  if (bare.isSoft && isBlurred(photo, bare, was, data)) misfits.push('The ground that was behind it is only filled softly and does not go with the rest. `imagine` fills it anew; or make it larger, so that it covers that place');
+  if (!bare.isEven) {
+    const { rough, shows } = placeLeft(first, was, (p) => data[p * 4] === bare.data[p * 4] && data[p * 4 + 1] === bare.data[p * 4 + 1]), told = shows > SHOWS ? bare.isSoft ? rough > ROUGH ? 'is only filled softly and does not go with the rest' : null : patchesIn(first, bare).map(({ grain, share }) => (share !== null ? `came out ${share < 0 ? 'darker' : 'lighter'} than the rest` : grain !== null ? 'came out without its grain' : 'has an edge where a shadow or a thing breaks off'))[0] ?? null : null;
+    if (told) misfits.push(`The ground that was behind it ${told}. \`imagine\` fills it anew; or make it larger, so that it covers that place`);
+  }
   const now: CutThing = { ...drawn, left: left + ox, top: top + oy, foot: foot + oy, name: was.name, cutOff };
-  lifts.set(data, { photo: first, touch, ground: bare, was, shade, scale: whole, right: x, down: y, now });
+  lifts.set(data, { isCovered: known ? known.isCovered : isCovered, photo: first, touch, ground: bare, was, shade, scale: whole, right: x, down: y, now });
   return { ...photo, data, misfits, parts: { ground: bare, thing: now } };
 }

@@ -42,6 +42,7 @@ import { through } from './through';
 import { flat, type FlatHow, type FlatWork } from './flat';
 import { bareGroundOf, type BareGround } from './bareGroundOf';
 import { blur, type BlurHow } from './blur';
+import { isOneGround } from './oneGround';
 import { laidOver } from './linePieces';
 import { moved, type MoveHow } from './moved';
 import { like, LIKE_WAYS, type LikeOptions } from './like';
@@ -292,15 +293,18 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     return app ? app(photo, what, how) : clear(photo, what as readonly number[]);
   };
   /** What lies behind a thing: told by the light of an even ground, else filled as when the thing goes. */
-  const behind = async (photo: Picture, thing: Picture, keep: unknown): Promise<BareGround> => {
+  const behind = async (photo: Picture, thing: CutThing, keep: unknown, isCovered: boolean): Promise<BareGround> => {
     const stays = keep === undefined || keep === null ? [] : marksIn(keep).map((one) => maskOf(photo, one)), even = bareGroundOf(photo, thing);
     if (even) return stays.length ? { ...laidOver(even, photo, stays.reduce((all, one) => all.join(one)).data), isEven: true } : even;
+    // What lies behind it nobody knows there, and a filling would show; larger it covers the place itself, and the quick way is enough.
+    const isOne = isOneGround(photo, thing);
+    if (!isOne && !isCovered) throw new Error(`Around “${thing.name ?? 'it'}” there is more than one kind of ground, so what it hides cannot be told, and smaller or moved it would leave a patch. Larger works on the spot: .scale(1.2). Else \`imagine\`, or a ground of its own: .ground('#f2f2f0').`);
     let isSoft = true;
     // A handle has a hole and so no outline, by which the app fills: what shows through it is filled as well.
-    const made = await withoutThing(filled && (async (...all) => { const done = await filled(...all); isSoft = false; return done; }), photo, maskOf(photo, thing).fillHoles(Infinity), stays);
+    const made = await withoutThing(isOne && filled && (async (...all) => { const done = await filled(...all); isSoft = false; return done; }), photo, maskOf(photo, thing).fillHoles(Infinity), stays);
     return { ...made, isSoft };
   };
-  const movedHere = async (photo: Picture, thing: CutThing, { keep, ...how }: MoveHow & { readonly keep?: unknown } = {}): ReturnType<typeof moved> => { const made = await moved(photo, thing, how, () => behind(photo, thing, keep)); for (const one of made.misfits) folder.print(`${CAREFUL}moved: ${one}.`); return made; };
+  const movedHere = async (photo: Picture, thing: CutThing, { keep, ...how }: MoveHow & { readonly keep?: unknown } = {}): ReturnType<typeof moved> => { const made = await moved(photo, thing, how, (first, was, isCovered) => behind(first, was, keep, isCovered)); for (const one of made.misfits) folder.print(`${CAREFUL}moved: ${one}.`); return made; };
   /** One program of several on one desk (askDesk/desk.ts): what it saves is kept for the next one, places are the picture's own pixels, and the end is not a program's to say. */
   const foundNames = folder.names.filter((name) => name.startsWith(KEPT) && name.endsWith('.json') && name !== KEPT_LIST).map((name) => name.slice(KEPT.length, -5)), stands = (kept: (name: string) => Promise<unknown>): ReturnType<typeof foundThings> => foundThings({ given, keptNames: foundNames, kept, readPicture, print: folder.print, newGround: (photo, thing, color, how) => newGround(newFile, photo, thing, color, how), clear: filled });
   const onDesk = desk && {
@@ -326,7 +330,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       layers, openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
       variants: (pattern: string, list: string | readonly ListRow[], how?: VariantsHow) => awaited(manyFrom(pattern, list, how), 'variants'), layered: (photo: Picture, how?: LayeredHow) => awaited(layered(photo, how, { letters: folder.letters, ...(folder.advance ? { advance: folder.advance } : {}), print: folder.print, newFile }), 'layered'),
       newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand: withMasks(standing), fit: fitted, together: withMasks((things: readonly Named[], how?: TogetherOptions) => careful(together(letters, newFile, things, how))), tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, maskOf, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }, desk !== null), reword: (photo: Picture, place: Parameters<typeof reword>[1], old: string, text: string, how: RewordOptions = {}) => reword(photo, place, old, text, how, (line, look) => folder.letters(line, look), (words) => { folder.print(`${CAREFUL}${words}`); }), through: (...given: Parameters<typeof through>) => awaited(through(...given), 'through'), laidFlat: (photo: Picture, place: unknown, work?: FlatWork, how?: FlatHow) => awaited(flat(photo, place, work, how), 'laidFlat'),
-      like: (photo: Picture, ...given: [Picture, (Picture | LikeOptions)?, LikeOptions?]) => { const made = like(photo, ...given as [Picture]); if (made.misfits.length) folder.print(`${CAREFUL}like: ${made.misfits.join('. ')}. ${LIKE_WAYS}`); return made; }, blur: (photo: Picture, much: number, how?: BlurHow) => blur(photo, much, how), moved: (photo: Picture, thing: CutThing, how?: MoveHow & { readonly keep?: unknown }) => awaited(movedHere(photo, thing, how), 'moved'), recolor: withMasks(recolor), inLight, ...lettered, learnLook, withLook, ...made, clear: clearHere, ...own, fixLight: (photo: Picture, how?: Parameters<typeof own.fixLight>[1]) => own.fixLight(photo, how, (words) => { folder.print(`${CAREFUL}${words}`); }),
+      like: (photo: Picture, ...given: [Picture, (Picture | LikeOptions)?, LikeOptions?]) => { const made = like(photo, ...given as [Picture]); if (made.misfits.length) folder.print(`${CAREFUL}like: ${made.misfits.join('. ')}. ${LIKE_WAYS}`); return made; }, blur: (photo: Picture, much: number, how?: BlurHow) => { const made = blur(photo, much, how); for (const one of made.misfits) folder.print(`${CAREFUL}blur: ${one}.`); return made; }, moved: (photo: Picture, thing: CutThing, how?: MoveHow & { readonly keep?: unknown }) => awaited(movedHere(photo, thing, how), 'moved'), recolor: withMasks(recolor), inLight, ...lettered, learnLook, withLook, ...made, clear: clearHere, ...own, fixLight: (photo: Picture, how?: Parameters<typeof own.fixLight>[1]) => own.fixLight(photo, how, (words) => { folder.print(`${CAREFUL}${words}`); }),
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
       ...(onDesk ?? {}),
   }));
