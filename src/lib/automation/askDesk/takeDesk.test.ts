@@ -126,6 +126,7 @@ describe('the desk', () => {
     const end = await takeDesk({ ...one, freshEye: (page) => { looks += 1; return Promise.resolve({ text: page === LATER_PAGE ? '{"A":"dull","B":"dull","better":"A"}' : looks < 3 ? '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}' : '{"faults":[]}', usd: 0 }); } }), told = wordsOf(heard[4]!.at(-1));
     expect(told).toMatch(/It lies here again as `handed1`[^]*A rim[^]*await kept\('handed1'\)/u);
     expect(told).not.toContain('starting from this state');
+    expect(told).not.toContain('that ends the work');
     // The later one still has the name of the first.
     expect(read).toEqual([130, 110]);
     expect((end.outcome.results[0] as { readonly bytes: Uint8Array }).bytes[60]).toBe(130);

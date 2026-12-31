@@ -9,7 +9,7 @@ import type { Desk, KeptPicture } from './desk';
 import type { Tried } from './tries';
 
 type PictureResult = Extract<ProgramBoxResult, { kind: 'picture' }>;
-const MOST_TOLD = 4, MOST_NAMED = 6;
+const MOST_TOLD = 4, MOST_NAMED = 6, /** So many worse tries in a row, and it hears that it may end with what stands. Told so after the first one, the small model always ended there, and most second tries are as good or better. */ TRIES = 2;
 const isSamePicture = (a: PictureResult, b: PictureResult): boolean => {
   if (a.width !== b.width || a.bytes.length !== b.bytes.length) return false;
   for (let at = 0; at < a.bytes.length; at += 1) if (a.bytes[at] !== b.bytes[at]) return false;
@@ -36,9 +36,9 @@ export class WayBack {
     return pictures.length > 0 && pictures.every((one) => { const back = this.laid.get(one as KeptPicture); return back !== undefined && all.includes(back.of.bytes); });
   }
 
-  /** Lays back what stands, the `n`th that was handed in, without what the later one holds just the same; and says how to go on from there. */
-  words(stands: Tried, n: number, later: Tried, isCalledWorse: boolean): string {
-    const now = picturesOf(later), gone = picturesOf(stands).filter((one) => !now.some((other) => other.name === one.name && isSamePicture(one, other)));
+  /** Lays back what stands, without what the later one holds just the same; and says how to go on from there. */
+  words(tried: readonly Tried[], stands: Tried, later: Tried, isCalledWorse: boolean): string {
+    const n = tried.indexOf(stands) + 1, now = picturesOf(later), gone = picturesOf(stands).filter((one) => !now.some((other) => other.name === one.name && isSamePicture(one, other)));
     if (!gone.length) return '';
     const names = gone.map((one) => {
       const name = `handed${n.toString()}${gone.length > 1 ? `-${one.name.replace(/\.[^.]+$/u, '')}` : ''}`.slice(0, 60), held = this.desk.pictures.get(name);
@@ -50,7 +50,7 @@ export class WayBack {
     return [
       `${isCalledWorse ? 'What you handed in before is the better one' : 'Less was found against what you handed in before'}, so that goes out if nothing better comes. ${them} here again as ${listed}.${known.length ? ` Against that there was:\n${known.slice(0, MOST_TOLD).map((one) => `- ${one}`).join('\n')}` : ' Nobody found a fault in it.'}`,
       isCalledWorse ? `Go on from \`await kept('${names[0]!}')\` and not from this state, and mend only what one sees there at 100 %, in another way than now.` : `Look which of the two is really better, ${first} or this one, and go on from that one: mend only what one sees there at 100 %.`,
-      `If you know no better way, call finish with ${first}${names.length > 1 ? ' and the others' : ''} as it is: that ends the work.`,
+      ...(tried.length - n >= TRIES ? [`If you know no better way, call finish with ${first}${names.length > 1 ? ' and the others' : ''} as it is: that ends the work.`] : []),
     ].join('\n');
   }
 }
