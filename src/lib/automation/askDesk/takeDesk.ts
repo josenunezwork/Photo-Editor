@@ -42,6 +42,8 @@ export interface DeskTask extends DeskJob {
   readonly beside?: { readonly tools?: readonly Tool[]; readonly first?: readonly Shown[]; readonly lies?: readonly { readonly name: string; readonly pixels: Pixels }[]; readonly call?: (call: ToolCall, desk: Desk) => Promise<DeskReply | ToolCall> };
   /** What stood on the desk when the first words of this wish were done; `onLeft` hands it out at the end. It holds pictures, so nobody keeps it who does not go on. */
   readonly before?: DeskLeft;
+  /** What was asked and made before, and what stands of it, in words (stays.ts). */
+  readonly stood?: string;
   readonly onLeft?: (left: DeskLeft) => void;
   /** What the road before found and why it did not end well, in words. */
   readonly handed?: string;
@@ -50,7 +52,7 @@ export interface DeskTask extends DeskJob {
   /** Each turn in a line, for a record. */
   readonly onTurn?: (line: string) => void;
   /** What could be handed out if somebody stopped now. */
-  readonly onStands?: (stands: Omit<Weighed, 'memory'>) => void;
+  readonly onStands?: (stands: Omit<Weighed, 'memory'> & { /** What stands on the desk with it, for the next wish. */ readonly left: () => DeskLeft }) => void;
   /** Milliseconds in which a person was asked something: that is no time of the work. */
   readonly waited?: () => number;
   /** Who goes on at the same desk once the first one is stuck: the same faults came back twice, or it gave up. */
@@ -158,7 +160,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   };
   /** What the model marked as the best so far. After Stop the card itself says that it ended early. */
   const standing = (isStopped: boolean): DeskEnd | null => {
-    const all = [...desk.pictures].flatMap(([name, { facts }]) => (/^result(?:$|[-_ ]|\d)/iu.test(name) && !facts.isMask ? [name] : [])), isOf = (name: string): boolean => photos.some((one) => own(one, '').toLowerCase() === `${name.replace(/^result[-_ ]?/iu, '').toLowerCase()}.`);
+    const all = [...desk.pictures].flatMap(([name, { facts }]) => (/^result(?:$|[-_ ]|\d)/iu.test(name) && !facts.isMask && desk.pictures.get(name) !== task.before?.pictures.get(name) ? [name] : [])), isOf = (name: string): boolean => photos.some((one) => own(one, '').toLowerCase() === `${name.replace(/^result[-_ ]?/iu, '').toLowerCase()}.`);
     // One for each photo; else `result` itself; else what the last program called so: numbers behind it are tries of one picture.
     const each = all.filter(isOf), alone = all.find((name) => name.toLowerCase() === 'result'), tries = all.filter((name) => /\d$/u.test(name)), names = each.length ? each : alone ? [alone] : [...all.filter((name) => !tries.includes(name)), ...tries.slice(-1)];
     if (!names.length) return null;
@@ -168,7 +170,8 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   };
 
   /** What stands for whoever stops now, only when there is something. */
-  const tell = (): void => { const stands = bestThere(true); if (stands) onStands?.(stands); };
+  const tell = (): void => { const stands = bestThere(true); if (stands) onStands?.({ ...stands, left: () => leftOf(stands) }); };
+  const leftOf = ({ outcome }: Pick<DeskEnd, 'outcome'>): DeskLeft => { const out = outcome.results.find((one) => one.kind === 'picture'); return desk.left(out?.kind === 'picture' ? { width: out.width, height: out.height, data: new Uint8ClampedArray(out.bytes) } : null); };
   const bestThere = (isStopped = false): DeskEnd | null => { const best = bestOf(atLook ? [...tried, atLook] : tried); return best ? { ...endOf(best, true, best === atLook), ...(best === atLook ? { isHandedIn: true as const } : {}) } : standing(isStopped); };
   const lookFresh = async (one: Finished, eye: NonNullable<DeskTask['freshEye']>, size: 'small' | 'large'): Promise<{ readonly looked: Looked }> => {
     const { read, said } = eyeAsk(wish, one);
@@ -337,7 +340,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
       ...(task.beside?.first ?? []).flatMap(({ pixels, shows }): Said[] => [{ is: 'words', text: shows }, { is: 'picture', pixels }]),
       ...first.flatMap(({ pixels, shows }): Said[] => [{ is: 'words', text: shows }, { is: 'picture', pixels }]),
       ...(found ? [{ is: 'words', text: found.shown.shows }, { is: 'picture', pixels: found.shown.pixels }] satisfies Said[] : []),
-      { is: 'words', text: [`Given: ${files.join(', ')}.${photos.length > first.length ? ` Only ${first.length.toString()} are shown here.` : ''}`, found ? `Found in it already, ready to use:\n${found.words}` : '', lists ? `The lists among them:\n${lists}` : '', task.before ? `The first part of these words is done, and the owner has it. It stands here as it was left: ${desk.list()}. Go on from it, \`kept('result')\`, and write only what is new.` : '', handed ? `Somebody tried it with one program before you, and it did not end well. What they found:\n${handed}` : '', `You have about ${Math.max(1, Math.round(limits.ms / 60_000)).toString()} minutes.`, `The owner's words: ${wish}`, talked ? `What was said between you and the owner, in turn:\n${talked}` : ''].filter(Boolean).join('\n\n') },
+      { is: 'words', text: [`Given: ${files.join(', ')}.${photos.length > first.length ? ` Only ${first.length.toString()} are shown here.` : ''}`, found ? `Found in it already, ready to use:\n${found.words}` : '', lists ? `The lists among them:\n${lists}` : '', task.stood ?? '', handed ? `Somebody tried it with one program before you, and it did not end well. What they found:\n${handed}` : '', `You have about ${Math.max(1, Math.round(limits.ms / 60_000)).toString()} minutes.`, `The owner's words: ${wish}`, talked ? `What was said between you and the owner, in turn:\n${talked}` : ''].filter(Boolean).join('\n\n') },
   ];
   return {
     first: begins,
@@ -363,7 +366,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     isStuck: () => seenBacks > 1 || noes > 0 || (seenBacks > 0 && share() >= HALF),
     pay: (more) => { usd += more; count += 1; desk.newTurn(); return { usd, turn: count }; },
     best: bestThere,
-    left: ({ outcome }) => { const out = outcome.results.find((one) => one.kind === 'picture'); task.onLeft?.(desk.left(out?.kind === 'picture' ? { width: out.width, height: out.height, data: new Uint8ClampedArray(out.bytes) } : null)); },
+    left: (end) => { task.onLeft?.(leftOf(end)); },
     nothing: () => wordsOnly('refuse', 'It did not come to a good end in the time and for the money that was agreed to, so your photo is as it was.', true),
   };
 }

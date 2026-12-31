@@ -34,6 +34,8 @@ const ONLY = /^\s*(?:please )?(?:just|only|keep only|nothing but)\b/iu;
 /** Whether that may go at all is decided on the short way, whose page says so first. */
 const MARKS = /watermark|©|copyright|(?:stock|maker|supplier|manufacturer|competitor|other shop|another shop)(?:['’]s)?\b[^.;]{0,40}\b(?:name|logo|brand|mark|sign)/iu;
 
+/** Whether that may go at all is said on the short way, so such a wish does not begin where the one before it ended. */
+export const goesTheShortWay = (wish: string): boolean => MARKS.test(wish);
 /** Null says nothing about the wish but that no pattern fits it. */
 export function hardKind(wish: string): HardKind | null {
   if (MARKS.test(wish)) return null;

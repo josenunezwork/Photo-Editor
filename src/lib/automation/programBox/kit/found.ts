@@ -217,23 +217,50 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
   return { found, find, last: () => made };
 }
 
+/** How large the desk shows a whole photo (`timesOf` in askDesk/ruled.ts, which a test holds this to): its longest side at 1000 pixels, and as it is from half of that to a little above it. */
+export const viewTimes = ({ height, width }: { readonly height: number; readonly width: number }): number => { const by = 1000 / Math.max(width, height); return (by > 1 ? by < 2 : by >= 0.8 && width * height <= 1_050_000) ? 1 : Math.min(8, by); };
+/** Where a thing fills this share of a box that was typed, the box was meant for it. */
+const CLOSE = 0.7, /** Below this it is a piece of something else. */ PIECE = 0.25, /** So near the ground's color, in each part, and so much of it: that is ground, seen through an opening. */ ALIKE = 16, BARE = 0.9;
+interface Seen { readonly mask: Mask; readonly sure: number }
+const sameBox = (one: Box, other: Box): number => { const both = Math.max(0, Math.min(one.right, other.right) - Math.max(one.left, other.left)) * Math.max(0, Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top)), size = ({ bottom, left, right, top }: Box): number => (right - left) * (bottom - top); return both / Math.max(1, size(one) + size(other) - both); };
+const listOf = ({ bottom, left, right, top }: Box): string => [left, top, right, bottom].join(', ');
+const boxOf = ({ height, width }: Picture, [left = 0, top = 0, right = 0, bottom = 0]: readonly number[]): Box | null => { const box = { left: Math.max(0, left), top: Math.max(0, top), right: Math.min(width, right), bottom: Math.min(height, bottom) }; return box.right - box.left < 4 || box.bottom - box.top < 4 ? null : box; };
+
 /** Several ways side by side, and the one whose rim lies on edges of the photo. */
-export async function foundIn(photo: Picture, place: readonly number[], color: string | null, print: (line: string) => void): Promise<Mask> {
-  const spot = place.length === 2 ? place as [number, number] : null, box: Box = spot ? boxAt(photo, spot) : { left: Math.max(0, place[0]!), top: Math.max(0, place[1]!), right: Math.min(photo.width, place[2]!), bottom: Math.min(photo.height, place[3]!) };
-  if (box.right - box.left < 4 || box.bottom - box.top < 4) throw new Error(`find: the place ${place.join(', ')} is empty or outside of the photo, which is ${photo.width.toString()} × ${photo.height.toString()}.`);
+async function seenIn(photo: Picture, box: Box, seed: readonly [number, number] | null): Promise<Seen | null> {
   const tries: { readonly mask: Mask; readonly way: string }[] = [], byEdge = await coverInBox(photo, box);
   if (byEdge) tries.push({ mask: new Mask(photo, byEdge), way: 'edges' });
-  const seed = spot ?? (color ? spotOf(photo, box, color) : null);
-  if (seed) { try { const flood = maskOf(photo, [box.left, box.top, box.right, box.bottom]).flood(seed).only([box.left, box.top, box.right, box.bottom]).fillHoles(); if (flood.size > 40) tries.push({ mask: flood, way: 'color' }); } catch { /* No even place there: the other way stands. */ } }
+  if (seed) { try { const flood = maskOf(photo, [box.left, box.top, box.right, box.bottom]).flood([...seed]).only([box.left, box.top, box.right, box.bottom]).fillHoles(); if (flood.size > 40) tries.push({ mask: flood, way: 'color' }); } catch { /* No even place there: the other way stands. */ } }
   const all = tries.map((one) => ({ ...one, sure: edgeShare(photo, one.mask.data, one.mask.box), size: one.mask.size })).filter(({ size }) => size > 0).sort((a, b) => b.sure - a.sure), best = all[0];
-  if (!best) throw new Error('find: nothing in that box differs from what is around it. Give a box that holds all of the thing with a little ground on every side, or a spot on it.');
   // Two that are about as sure: the one of the edges takes light and dark sides together.
-  const one = all.find(({ sure, way }) => way === 'edges' && sure > best.sure - 0.1) ?? best, { bottom, left, right, top } = one.mask.box;
-  print(`${one.sure < SURE ? CAREFUL : ''}find: a thing of ${mainOf(photo, one.mask)} at ${[left, top, right, bottom].join(', ')}, ${Math.round(one.sure * 100).toString()} % of its rim on an edge of the photo.`);
+  return best ? all.find(({ sure, way }) => way === 'edges' && sure > best.sure - 0.1) ?? best : null;
+}
+/** A box typed in pixels of the view, where the photo has others: said with the right numbers, and only where the box as typed holds nothing sure, or a small piece, and that one closes round something sure. */
+async function asViewed(photo: Picture, place: readonly number[], color: string | null): Promise<string> {
+  const times = viewTimes(photo), by = 1 / times, box = place.length === 4 && times !== 1 ? boxOf(photo, place.map((one) => Math.round(one * by))) : null, seen = box && await seenIn(photo, box, color ? spotOf(photo, box, color) : null);
+  return box && seen && seen.sure >= SURE && sameBox(seen.mask.box, box) >= CLOSE ? ` These numbers fit as pixels of the view, which shows the photo's ${photo.width.toString()} × ${photo.height.toString()} at ${Math.round(times * 100).toString()} %: in the photo's own pixels, those of the ruler, they are [${listOf(box)}], and there is a thing of ${mainOf(photo, seen.mask)}, ${Math.round(seen.sure * 100).toString()} % of its rim on an edge. If you meant that one, type it so, and all other places of this program, too.` : '';
+}
+/** A box, or a spot, and what lies there, with how sure that is. */
+export async function foundIn(photo: Picture, place: readonly number[], color: string | null, print: (line: string) => void): Promise<Mask> {
+  const spot = place.length === 2 ? place as [number, number] : null, box = spot ? boxAt(photo, spot) : boxOf(photo, place), size = `${photo.width.toString()} × ${photo.height.toString()}`;
+  if (!box) throw new Error(`find: the place ${place.join(', ')} is empty or outside of the photo, which is ${size}.${await asViewed(photo, place, color)}`);
+  const one = await seenIn(photo, box, spot ?? (color ? spotOf(photo, box, color) : null));
+  if (!one) throw new Error(`find: nothing in that box differs from what is around it, in a photo of ${size}. Give a box that holds all of the thing with a little ground on every side, or a spot on it.${await asViewed(photo, place, color)}`);
+  const isSure = one.sure >= SURE, isGround = groundShare(photo, one.mask, groundOf(photo, spot ? { left: 0, top: 0, right: photo.width, bottom: photo.height } : box)) > BARE, viewed = isSure && (spot || sameBox(one.mask.box, box) >= PIECE) ? '' : await asViewed(photo, place, color);
+  print(`${isSure && !viewed && !isGround ? '' : CAREFUL}find: a thing of ${mainOf(photo, one.mask)} at ${listOf(one.mask.box)}, ${Math.round(one.sure * 100).toString()} % of its rim on an edge of the photo.${isGround ? ' All of it has the color of the ground, as an opening has: if you meant what lies around it, give a box around all of that.' : ''}${viewed}`);
   return one.mask;
 }
-function middleOf({ data }: Picture, mask: Mask): Rgb { const all: number[][] = [[], [], []], hop = Math.max(1, Math.floor(mask.data.length / 40_000)); for (let p = 0; p < mask.data.length; p += hop) if (mask.data[p]! > 250) for (let c = 0; c < 3; c += 1) all[c]!.push(data[p * 4 + c]!); return all.map((one) => one.sort((a, b) => a - b)[one.length >> 1] ?? 0) as unknown as Rgb; }
+const middle = (all: readonly number[][]): number[] => all.map((one) => one.sort((a, b) => a - b)[one.length >> 1] ?? 0);
+const hopOf = (mask: Mask): number => Math.max(1, Math.floor(mask.data.length / 40_000));
+function middleOf({ data }: Picture, mask: Mask): Rgb { const all: number[][] = [[], [], []], hop = hopOf(mask); for (let p = 0; p < mask.data.length; p += hop) if (mask.data[p]! > 250) for (let c = 0; c < 3; c += 1) all[c]!.push(data[p * 4 + c]!); return middle(all) as unknown as Rgb; }
 const mainOf = (photo: Picture, mask: Mask): string => colorName([...middleOf(photo, mask)]);
+function groundShare({ data }: Picture, mask: Mask, ground: readonly number[]): number { let all = 0, own = 0; const hop = hopOf(mask); for (let p = 0; p < mask.data.length; p += hop) if (mask.data[p]! > 250) { all += 1; if (ground.every((value, c) => Math.abs(value - data[p * 4 + c]!) <= ALIKE)) own += 1; } return own / Math.max(1, all); }
+/** The color along the border of a box. */
+function groundOf({ data, width }: Picture, { bottom, left, right, top }: Box): number[] {
+  const all: number[][] = [[], [], []], add = (x: number, y: number): void => { for (let c = 0; c < 3; c += 1) all[c]!.push(data[(Math.floor(y) * width + Math.floor(x)) * 4 + c]!); };
+  for (let n = 0; n < 1; n += 0.01) { const x = left + (right - left) * n, y = top + (bottom - top) * n; add(x, top); add(x, bottom - 1); add(left, y); add(right - 1, y); }
+  return middle(all);
+}
 /** Where in the box the photo comes nearest to that color. */
 function spotOf({ data, width }: Picture, box: Box, color: string): [number, number] | null {
   const hex = /^#?([0-9a-f]{6})$/iu.exec(color.trim())?.[1];
