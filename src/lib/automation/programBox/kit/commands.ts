@@ -24,14 +24,14 @@ import { standSet, type StandSetOptions } from './standSet';
 import { together, type TogetherOptions } from './together';
 import type { Told } from './told';
 import { keepFor } from './keep';
-import { known, photoTools, refOf, seenAsIs, type AskTool, type CutThing } from './photoTools';
+import { known, MOST_KEEP, photoTools, refOf, seenAsIs, type AskTool, type CutThing } from './photoTools';
 import { clear } from './clear';
 import { printOn, type PrintOptions } from './printOn';
 import { Mask, maskOf } from './maskOf';
 import { lineMemory } from './lineKept';
 import { photoChains, Work, type ChainCommands, type Chains } from './photoChain';
 import { recolor } from './recolor';
-import { Found, foundThings, withoutThing } from './found';
+import { Found, foundThings, laidBack, withoutThing } from './found';
 import { outlinesOf } from './maskLines';
 import { boxIn, isOutline } from './places';
 import { reword, type RewordOptions } from './reword';
@@ -296,9 +296,19 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   const marksIn = (value: unknown): readonly unknown[] => (Array.isArray(value) && !boxIn(value) && !isOutline(value) ? value : [value]);
   /** A whole thing goes the way of `found[2].away()`, however it is written: by its mask, or as it was cut out by hand. */
   const clearHere = (photo: Picture, what: unknown, how: { readonly keep?: unknown } = {}): Picture | Promise<Picture> => {
-    const thing = what instanceof Mask ? (outlinesOf(what) ? what : null) : typeof what === 'object' && what !== null && 'data' in what && !refOf(what as Picture) ? maskOf(photo, what) : null;
-    if (thing) return awaited(withoutThing(filled, photo, thing, how.keep === undefined || how.keep === null ? [] : marksIn(how.keep).map((one) => maskOf(photo, one))), 'clear');
-    return app ? app(photo, what, how) : clear(photo, what as readonly number[]);
+    const isOwn = (one: unknown): boolean => one instanceof Mask || (typeof one === 'object' && one !== null && 'data' in one && !refOf(one as Picture)), all = isOwn(what) || (Array.isArray(what) && what.length > 0 && what.every(isOwn)) ? maskOf(photo, what) : null, thing = all && (!(what instanceof Mask) || outlinesOf(all)) ? all : null;
+    const named = how.keep === undefined || how.keep === null ? [] : marksIn(how.keep), asAsked = (): Picture | Promise<Picture> => (app ? app(photo, what, how) : clear(photo, what as readonly number[]));
+    if (!numbered.found.length) return thing ? awaited(withoutThing(filled, photo, thing, named.map((one) => maskOf(photo, one))), 'clear') : asAsked();
+    // What else has a number stays by itself, whether the program names it or not.
+    return awaited((async () => {
+      if (thing) return withoutThing(filled, photo, thing, [...named.map((one) => maskOf(photo, one)), ...await numbered.beside(photo, thing)]);
+      let mark: Mask;
+      try { mark = maskOf(photo, what); } catch { return asAsked(); /* It says what is wrong with that place. */ }
+      const beside = await numbered.beside(photo, mark), lines = beside.flatMap((one) => outlinesOf(one.fillHoles(Infinity)) ?? []).slice(0, MOST_KEEP - named.length);
+      let made: Picture | null = null;
+      if (app && lines.length) try { made = await app(photo, what, { keep: [...named, ...lines] }); } catch { /* With too little ground beside it, as it was asked; what stays is laid back in either case. */ }
+      return laidBack(photo, made ?? await asAsked(), beside);
+    })(), 'clear');
   };
   /** What lies behind a thing: told by the light of an even ground, else filled as when the thing goes. */
   const behind = async (photo: Picture, thing: CutThing, keep: unknown, isCovered: boolean): Promise<BareGround> => {
@@ -315,13 +325,14 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   const movedHere = async (photo: Picture, thing: CutThing, { keep, ...how }: MoveHow & { readonly keep?: unknown } = {}): ReturnType<typeof moved> => { const made = await moved(photo, thing, how, (first, was, isCovered) => behind(first, was, keep, isCovered)); for (const one of made.misfits) folder.print(`${CAREFUL}moved: ${one}.`); return made; };
   /** One program of several on one desk (askDesk/desk.ts): what it saves is kept for the next one, places are the picture's own pixels, and the end is not a program's to say. */
   const foundNames = folder.names.filter((name) => name.startsWith(KEPT) && name.endsWith('.json') && name !== KEPT_LIST).map((name) => name.slice(KEPT.length, -5)), stands = (kept: (name: string) => Promise<unknown>): ReturnType<typeof foundThings> => foundThings({ given, keptNames: foundNames, kept, readPicture, print: folder.print, newGround: (photo, thing, color, how) => newGround(newFile, photo, thing, color, how), clear: filled, ...(desk ? { lineFrom: (one: Found) => lines.desk.lineFrom(one), goesOn: (...all: Parameters<Chains['desk']['goesOn']>) => lines.desk.goesOn(...all) } : {}) });
+  const numbered = stands((desk ?? keepFor(folder)).kept);
   const onDesk = desk && {
     // Things that are found already, and `handedBack` for a program that only hands back what it made (askDesk/desk.ts).
     ...(({ find, found, last }) => ({ find: (...all: unknown[]) => (typeof all[0] === 'string' && !findName(given, all[0]) ? lines.names.find(all[0], all[1] as never) : find(...all)), found, handedBack: async (back: unknown) => {
       // What was only kept on the side leaves an earlier `result` as it is.
       const step = last(), isAside = (one: unknown): boolean => lines.desk.hasName(one) && folder.names.includes(`${KEPT}result.png`), made = back ?? (isAside(step) ? null : await step);
       if (back === undefined && isAside(made)) return;
-      if (!folder.results.some((one) => one.kind === 'picture' && /^result/iu.test(nameOfOut(one.name) ?? '')) && typeof made === 'object' && made !== null && 'data' in made && !(made instanceof Mask)) lines.desk.keep('result', made); } }))(stands(desk.kept)),
+      if (!folder.results.some((one) => one.kind === 'picture' && /^result/iu.test(nameOfOut(one.name) ?? '')) && typeof made === 'object' && made !== null && 'data' in made && !(made instanceof Mask)) lines.desk.keep('result', made); } }))(numbered),
     seen: seenAsIs, savePicture: (picture: Picture, path: string) => { lines.desk.keep(path, picture); },
     readPicture: (path: string) => awaited(typeof path === 'string' && !findName(given, path) ? desk.kept(path) as Promise<Picture> : readPicture(path), 'readPicture'),
     answer: ({ say }: Partial<Answer> = {}) => { folder.print(`answer does nothing here${say ? '' : ', and needs none'}: \`finish\` hands over what is kept.`); },
@@ -345,7 +356,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
       ...(onDesk ?? {}),
   }))));
-  const lines: Chains = photoChains({ ...names, ...(desk ? { desk: { ...desk, memory: lineMemory(folder, () => hadStandIn), findAt: stands(desk.kept).findAt } } : {}), ...(!desk && foundNames.length ? { found: stands(keepFor(folder).kept).found, foundIn: async () => { const facts = await folder.read(`${KEPT}${foundNames[0]!}.json`), said = facts instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(facts)) as KeptSaid : null; return said?.is === 'picture' ? said.facts.of ?? null : null; } } : {}) } as unknown as ChainCommands, sayFor, onDesk ? 'result' : null);
+  const lines: Chains = photoChains({ ...names, ...(desk ? { desk: { ...desk, memory: lineMemory(folder, () => hadStandIn), findAt: numbered.findAt } } : {}), ...(!desk && foundNames.length ? { found: numbered.found, foundIn: async () => { const facts = await folder.read(`${KEPT}${foundNames[0]!}.json`), said = facts instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(facts)) as KeptSaid : null; return said?.is === 'picture' ? said.facts.of ?? null : null; } } : {}) } as unknown as ChainCommands, sayFor, onDesk ? 'result' : null);
   return {
     said: () => { checkNames(folder); return said ?? (toSay.length && !onDesk ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); },
     unfinished, runLines: async () => { for (let n = 0; n < layering.length; n += 1) await Promise.allSettled([layering[n]]); await lines.end(() => folder.results.length > 0); }, namesFor: lines.before, names: { ...lines.names, ...names, together: lines.names['together'], readPicture: lines.names['readPicture'], ...(desk ? { keep: lines.desk.keep, kept: lines.desk.kept } : {}) },

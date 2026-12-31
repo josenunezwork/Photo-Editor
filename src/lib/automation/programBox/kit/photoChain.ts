@@ -309,7 +309,7 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
   /** What was found beside it. */
   private async beside({ photo, way }: State, mask: Mask): Promise<readonly Mask[]> {
     const { found = [] } = this.shop.kit;
-    return found.length && isHere(way) && !this.source.isMade ? besideOne(mask, (await Promise.all(Array.from({ length: found.length }, (_, n) => found[n + 1]!.mask))).filter(({ height, width }) => width === photo.width && height === photo.height)) : [];
+    return found.length && isHere(way) && !this.source.isMade ? besideOne(photo, mask, (await Promise.all(Array.from({ length: found.length }, (_, n) => found[n + 1]!.mask))).filter(({ height, width }) => width === photo.width && height === photo.height)) : [];
   }
   /** Out of focus: all but `keep`, or only the place that the line is for. */
   blur(much: number, { keep, ...how }: { readonly keep?: Many<Stays>; readonly depth?: boolean | number } = {}): Work {

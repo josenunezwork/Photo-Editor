@@ -40,3 +40,14 @@ The lead decided that the new Ask, which itself stays off by default, writes a w
 - **Not in lines:** wishes about lists or layered files alone, and those about more than eight photos. They never went over the photo road.
 - **On since 30 December, 19:45, by the lead's word;** the new Ask itself stays off by default. With lines on, the cut-out model on this Mac runs before the writer is asked. The consent test
   (`newAskSent.test.tsx`) allows this one name, for the model runs on this Mac, only after the press on Ask, and nothing leaves by it. The same test now also holds that it never runs before that press.
+
+## What has a number stays when its neighbor goes (30 December, by the lead's word)
+
+`clear` leaves every other numbered thing alone, as `found[2].away()` did already, whether the program names it with `keep` or not. One rule for all three ways in (`besideOne` in `kit/found.ts`):
+
+- **A thing goes along only where the program names it, or where it lies wholly on what goes:** from 0.8 of its own pixels on, or in a hole of it. The larger thing that what goes is a part of is not a neighbor.
+- **Four kinds are not held**, and there all is as before: what stands farther off than a filling reaches (0.07 of what goes); two that grow out of each other, a cord out of its lamp; a piece of the
+  ground itself, which ends where the photo ends and has the colors of the rest; and what is gone or was moved by a step before.
+- **A place drawn by hand** that holds no numbered thing means something of its own. It may lie well on a numbered thing, a label on a bottle, and that one is not held then.
+- **What stays is laid back pixel by pixel**, and a filling that has colors the ground has nowhere (0.04 of it) is made once more without holding anything, before the light of the ground has to do.
+- Several things in one `clear(photo, [found[1], found[2]])` were refused; they go together now.

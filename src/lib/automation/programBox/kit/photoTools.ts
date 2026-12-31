@@ -41,7 +41,8 @@ export type AskTool = (question: ToolQuestion, own: Uint8ClampedArray<ArrayBuffe
 /** A picture of a thing, cut out along its own edge. */
 export interface CutThing extends Picture { readonly name: string; readonly foot: number; readonly cutOff: readonly string[]; /** Only of one that did not come out right (unsure.ts). */ readonly sure?: number; readonly wrong?: readonly WrongPlace[] }
 
-const MOST_WORDS = 1500, MOST_SEE = 4, MOST_KEEP = 12, MOST_BOXES = 60;
+const MOST_WORDS = 1500, MOST_SEE = 4, MOST_BOXES = 60;
+export const MOST_KEEP = 12;
 /** `clear` needs a little room; `areas` also finds specks. */
 const LEAST_ROOM = 10;
 const roomy = ([left, top, right, bottom]: readonly number[]): number[] => { const wide = right! > left! ? Math.max(0, LEAST_ROOM - right! + left!) / 2 : 0, high = bottom! > top! ? Math.max(0, LEAST_ROOM - bottom! + top!) / 2 : 0; return [left! - wide, top! - high, right! + wide, bottom! + high]; };
