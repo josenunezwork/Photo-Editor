@@ -48,12 +48,32 @@ const SAME = 3;
 /** The rim of a turned layer rounds a stray pixel further, so a few may, for this many pixels of the photo's sides. */
 const SIDE_PER_STRAY = 10;
 
+/** Rounding at a turned layer's corner may look like the photo's edge for this many pixels. */
+const EDGE_STRAY = 16;
+
+/**
+ * Whether the picture is solid up to the photo's edge and clear right past it, as when a photo is merged with something
+ * that hangs over: a blur of the larger layer would then make the photo's edge see-through.
+ */
+function endsAtPhotoEdge({ data, height, width }: ReadbackPixels, room: ReadbackPixels, { x, y }: Pick<MergeRoom, 'x' | 'y'>): boolean {
+  let found = 0;
+  const look = (column: number, row: number, outColumn: number, outRow: number) => {
+    const c = outColumn - x, r = outRow - y;
+    if (c < 0 || r < 0 || c >= room.width || r >= room.height) return;
+    if (data[(row * width + column) * 4 + 3]! >= 255 - SAME && room.data[(r * room.width + c) * 4 + 3]! <= SAME) found += 1;
+  };
+  for (let row = 0; row < height; row += 1) { look(0, row, -1, row); look(width - 1, row, width, row); }
+  for (let column = 0; column < width; column += 1) { look(column, 0, column, -1); look(column, height - 1, column, height); }
+  return found > EDGE_STRAY;
+}
+
 /**
  * Puts the photo's own pixels into those of the room, so that inside the photo nothing changes at all. False, and
  * `around` not to be used, when the two were drawn differently there, as by a vignette or a blur that goes by the
- * canvas's middle or edge: then what lies outside would not fit on.
+ * canvas's middle or edge: then what lies outside would not fit on. False too where the photo itself ends at its edge.
  */
 export function joinPastEdges(inside: ReadbackPixels, around: ReadbackPixels, { x, y }: MergeRoom): boolean {
+  if (endsAtPhotoEdge(inside, around, { x, y })) return false;
   const from = inside.data, into = around.data, rowBytes = inside.width * 4;
   let stray = (inside.width + inside.height) / SIDE_PER_STRAY;
   for (let row = 0; row < inside.height; row += 1) {
