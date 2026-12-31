@@ -14,8 +14,9 @@ import { openPng } from '@/lib/image/pngPixels';
 
 import { splitPsd, type Block } from './container';
 import { storedPicture } from './finished';
-import { isFrame, laidInPlace, type Caution } from './intoPlace';
+import { isFrame, isLaidBack, laidInPlace, type Caution } from './intoPlace';
 import type { Layer } from './kit';
+import { back, type Way } from './lineWays';
 import { inkBox, resize, type Box, type Picture } from './pictures';
 
 const latin = new TextDecoder('latin1');
@@ -217,9 +218,17 @@ export async function withContents(layer: Layer, name: string, change: (old: Pic
   layer.takeContents(id, picture, doc.file.blocks.map((one) => (one === block ? { ...one, data: whole, pad: (4 - whole.length % 4) % 4 } : one)));
   shares?.set(placed.id, { id, contents });
 }
+/** What a smart object holds, and how places of the file lie in it; that is null where it is bent or seen from the side. */
+export function contentsOf(layer: Layer): { readonly picture: Picture; readonly way: Way | null } | null {
+  const { embedded, placed } = layer, picture = embedded && placed ? openedFile(embedded.data) : null;
+  if (!picture || !placed) return null;
+  const [a, b, c, d] = cornersOf(placed), isBent = (placed.warp?.style ?? 'none') !== 'none' || Math.hypot(a.x + c.x - b.x - d.x, a.y + c.y - b.y - d.y) > 1, { height, width } = picture;
+  return { picture, way: isBent ? null : back([(b.x - a.x) / width, (d.x - a.x) / height, a.x, (b.y - a.y) / width, (d.y - a.y) / height, a.y]) };
+}
 /** A photo into a smart object, as it goes into any other place: a frame is filled, a thing stands where the old one stood. */
 export async function photoInto(layer: Layer, photo: Picture, name: string, tell: (caution: Caution) => void): Promise<void> {
   await withContents(layer, name, (old, { height, width }) => {
+    if (isLaidBack(photo, width, height)) return photo;
     const frame = old ?? { width, height, left: 0, top: 0, data: new Uint8ClampedArray(width * height * 4).fill(255) }, ink = old && !isFrame(old) ? inkBox(old) : null;
     if (!ink) { const { data } = laidInPlace({ picture: frame, isHeld: false }, photo, tell); return { width, height, left: 0, top: 0, data }; }
     // The thing alone, without the clear room around it.

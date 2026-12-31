@@ -12,7 +12,7 @@ import type { Circle, Outline, Place, Share } from './linePieces';
 import type { Mask } from './maskOf';
 import type { Picture } from './pictures';
 
-export const FRONT = { version: 2, isFrozen: true } as const;
+export const FRONT = { version: 3, isFrozen: true } as const;
 
 /** What goes wherever a place goes: a number of a find, a mask, or a line, meant is what that line is for. */
 export type Named<L> = number | Mask | L;
@@ -109,7 +109,7 @@ export interface Line<L> extends PromiseLike<Given<L>> {
 export interface Names<L> {
   /** The one photo; it stays the photo, whatever is made of it. */ readonly photo: L;
   /** All of them. */ readonly photos: readonly L[];
-  /** One by its name, or a picture that the program's own code made. */ readonly open: (one: string | Picture) => L;
+  /** One by its name, a picture that the program's own code made, or what `await layers(…)` gives: its finished picture. */ readonly open: (one: string | Picture | LayersMade | PromiseLike<Picture | LayersMade>) => L;
   readonly find: Line<L>['find'];
   /** What stands in the one photo, by its number from 1 on, and a list for code: `for (const one of found)`, `found.map(…)`. Missing where nothing was found. */ readonly found?: readonly L[];
   /** What it reads goes on like `photo`, too. */ readonly readPicture: (name: string) => Promise<Given<L>>;
@@ -119,9 +119,13 @@ export interface Names<L> {
   /** One layered file, in lines of its own. */ readonly layers: (file: string) => Layers;
 }
 
-/** Words, the name of a picture, a color, null for hidden, true for shown; for several layers also a list, or a function of the old words. */
-export type LayerValue = LayerOne | readonly LayerOne[] | ((was: string, number: number) => LayerOne);
-type LayerOne = string | number | boolean | null;
+/**
+ * Words, the name of a picture, a color, null for hidden, true for shown; for a photo also a picture or a line. For several layers a list, too, or a
+ * function of what was there: the old words, or of a photo its old picture as a line, which goes back where it lay. Places in that line are those of the whole file as it was seen.
+ */
+export type LayerValue = LayerOne | readonly LayerOne[] | ((was: string & OldLayer, number: number) => LayerOne | Promise<LayerOne>);
+type LayerOne = string | number | boolean | null | Picture | PromiseLike<Picture>;
+export type OldLayer = Line<OldLayer>;
 /** A line for a layered file: each step gives a new one here, too. It is saved beside the given file, layered and as a picture. */
 export interface Layers extends PromiseLike<LayersMade> {
   /** `{Title: 'Tomato soup', Photo: 'soup.jpg', Plate: '#2f6b46', Badge: null, 'Price *': (was) => …}` */
