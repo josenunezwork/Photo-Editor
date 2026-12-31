@@ -1,0 +1,74 @@
+/**
+ * The same photo in another format or size. What matters stays whole and well placed; where the format asks for more, even ground goes on (carry.ts); a
+ * restless one is cropped where least is lost. One search weighs both: every frame of that shape is asked what it cuts off, what it cuts through and
+ * how much ground it would need. After Suh (2003) and Liu (2010): what is unlike the border of the photo counts, and a good edge runs through calm.
+ */
+import { boxOf, frameIn, seenIn, type Frame } from './frameSearch';
+import { carryOn, type Side } from './carry';
+import { enlargeWithDetail } from './enlarge';
+import { blankPicture, checkedPicture, cut, fill, inRange, resize, type Box, type Picture } from './pictures';
+import { told, type Told } from './told';
+
+export interface FitHow { /** What stays whole: a box or an outline in the photo, a thing that was cut out, a mask, or a list of them. */ readonly keep?: unknown; /** Free ground around it, as a share of the shorter side. */ readonly margin?: number; /** The file is to be no heavier than so many kB. */ readonly weight?: number }
+export type Shape = string | readonly number[];
+const NAMED: Readonly<Record<string, readonly [number, number]>> = { square: [1, 1], portrait: [4, 5], landscape: [3, 2], story: [9, 16], wide: [16, 9], banner: [3, 1] };
+const PLAIN_ENLARGED = 1.3, MOST_ENLARGED = 1.6;
+
+/** `size` is null for a shape without a size: then no pixel of the photo is made anew. */
+export function shapeOf(shape: unknown, second?: unknown): { readonly ratio: number; readonly size: { readonly width: number; readonly height: number } | null; readonly name: string } {
+  const pair = Array.isArray(shape) ? shape as readonly unknown[] : typeof shape === 'number' ? [shape, typeof second === 'number' ? second : shape] : null, words = typeof shape === 'string' ? shape.trim().toLowerCase() : '';
+  const sized = pair ?? /^(\d{3,5})\s*[x×*]\s*(\d{3,5})(?:\s*px)?$/u.exec(words)?.slice(1).map(Number);
+  if (sized) { const [width, height] = [Math.round(inRange(sized[0], 16, 12_000, 'fit: width')), Math.round(inRange(sized[1], 16, 12_000, 'fit: height'))]; return { ratio: width / height, size: { width, height }, name: `${width.toString()}x${height.toString()}` }; }
+  const [across, down] = NAMED[words] ?? /^(\d+(?:\.\d+)?)\s*[:x×/]\s*(\d+(?:\.\d+)?)$/u.exec(words)?.slice(1).map(Number) ?? [0, 0];
+  if (!(across > 0 && down > 0) || across / down > 8 || down / across > 8) throw new Error(`fit takes a shape like '4:5', ${Object.keys(NAMED).map((name) => `'${name}'`).join(', ')}, or a size in pixels: fit(photo, [1600, 1600]). Not ${JSON.stringify(shape) ?? 'nothing'}.`);
+  return { ratio: across / down, size: null, name: NAMED[words] ? words : `${across.toString()}x${down.toString()}` };
+}
+
+const weights = new WeakMap<object, number>();
+/** How many bytes the file of this picture may have, where somebody asked for it. */
+export const mostBytesOf = (picture: object): number | undefined => weights.get(picture);
+
+export function fit(given: Picture, shape: Shape, { keep, margin, weight, ...more }: FitHow = {}): Picture & Told {
+  const photo = { ...checkedPicture(given), left: 0, top: 0 }, { name, ratio, size } = shapeOf(shape), wrongName = Object.keys(more)[0];
+  if (wrongName) throw new Error(`fit takes {keep, margin, weight}, not ${wrongName}.`);
+  if (margin !== undefined) inRange(margin, 0, 0.45, 'fit: margin', 'It is a share of the shorter side: 0.1 is a tenth.');
+  if (weight !== undefined) inRange(weight, 5, 100_000, 'fit: weight', 'It is in kB: 500 is half a megabyte.');
+  if (photo.width < 32 || photo.height < 32) throw new Error('This picture is too small for another format: it needs 32 pixels each way.');
+  const seen = seenIn(photo), named = keep === undefined ? null : boxOf(keep, given);
+  const frame = frameIn(seen, ratio, { named, ...(margin === undefined ? {} : { margin }), ...(size ? { size } : {}) }), made = built(photo, frame, size);
+  if (frame.asks) throw new Error(`fit: this is a scene, and ${name.replace('x', ':')} cuts much of it away, so say what has to stay whole, as you see it: fit(photo, ${size ? `[${size.width.toString()}, ${size.height.toString()}]` : `'${name.replace('x', ':')}'`}, {keep: [left, top, right, bottom]}), in a line .fit(…, {keep: [left, top, right, bottom]}). A list of places keeps several.`);
+  const wrong: string[] = [], { cutsOff, cutsWords, isLaid, loses, more: grown, stays } = frame, share = (value: number): string => `${Math.round(value * 100).toString()} %`;
+  if (isLaid) wrong.push('Words or things reach the edges, so the format could not be had by cropping: all of the photo stays, with a plain band beside it.');
+  if (cutsOff.length) wrong.push(`What matters did not fit whole: it is cut at the ${cutsOff.join(' and the ')}.`);
+  if (cutsWords) wrong.push('A side of it runs through words.');
+  if (!cutsOff.length && !isLaid && loses > 0.12) wrong.push('Something of the scene around it is cut off.');
+  if (stays && !named && (stays.right - stays.left) * (stays.bottom - stays.top) < 0.04 * (frame.right - frame.left) * (frame.bottom - frame.top)) wrong.push('The thing is small in the picture.');
+  if (size && made.width < size.width - 1) wrong.push(`It is ${made.width.toString()} by ${made.height.toString()} pixels and not ${name.replace('x', ' by ')}: larger it would get soft.`);
+  const did = isLaid ? 'with a plain band' : [loses > 0.001 || frame.crops > 0.02 ? `${share(frame.crops)} of the photo cropped` : '', grown > 0.005 ? 'the ground carried on at the edge' : ''].filter(Boolean).join(', ');
+  const out = told(made, { said: `The picture is ${size ? `${made.width.toString()} by ${made.height.toString()}` : name.replace('x', ':')} now${did ? `, ${did}` : ''}.`, sure: frame.sure, wrong });
+  if (weight !== undefined) weights.set(out, weight * 1000);
+  return out;
+}
+
+function built(photo: Picture, frame: Frame, size: { readonly width: number; readonly height: number } | null): Picture {
+  const wide = frame.right - frame.left, high = frame.bottom - frame.top, by = size ? Math.min(MOST_ENLARGED, size.width / wide) : 1, isFull = size !== null && size.width / wide <= MOST_ENLARGED;
+  const width = isFull ? size.width : Math.max(1, Math.round(wide * by)), height = isFull ? size.height : Math.max(1, Math.round(high * by));
+  const inside: Box = { left: Math.max(0, Math.round(frame.left)), top: Math.max(0, Math.round(frame.top)), right: Math.min(photo.width, Math.round(frame.right)), bottom: Math.min(photo.height, Math.round(frame.bottom)) };
+  const isWhole = frame.left >= -0.5 && frame.top >= -0.5 && frame.right <= photo.width + 0.5 && frame.bottom <= photo.height + 0.5, part = cut(photo, inside);
+  const to = isWhole ? { width, height } : { width: Math.min(width, Math.max(1, Math.round((inside.right - inside.left) * by))), height: Math.min(height, Math.max(1, Math.round((inside.bottom - inside.top) * by))) };
+  const sized = to.width === part.width && to.height === part.height ? part : by > PLAIN_ENLARGED ? enlargeWithDetail(part, to) : resize(part, { ...to, fit: 'stretch' });
+  if (isWhole) return { width, height, left: 0, top: 0, data: sized.data };
+  const left = Math.min(width - to.width, Math.max(0, Math.round((inside.left - frame.left) * by))), top = Math.min(height - to.height, Math.max(0, Math.round((inside.top - frame.top) * by))), out = frame.isLaid && frame.color ? fill(width, height, frame.color) : blankPicture(width, height);
+  for (let y = 0; y < to.height; y += 1) out.data.set(sized.data.subarray(y * to.width * 4, (y + 1) * to.width * 4), ((y + top) * width + left) * 4);
+  if (frame.isLaid || frame.isClear) return out;
+  // The two sides first, over the height of the photo; then what is above and below over all of the width, so that the corners go on, too.
+  const bare = (side: Side): number => frame.bare[side] * by;
+  if (left) carryOn(out, sized, 'left', { more: left, bare: bare('left') }, { left, top });
+  if (left + to.width < width) carryOn(out, sized, 'right', { more: width - left - to.width, bare: bare('right') }, { left, top });
+  if (top || top + to.height < height) {
+    const band = to.width === width ? sized : cut(out, { left: 0, top, right: width, bottom: top + to.height });
+    if (top) carryOn(out, band, 'top', { more: top, bare: bare('top') }, { left: 0, top });
+    if (top + to.height < height) carryOn(out, band, 'bottom', { more: height - top - to.height, bare: bare('bottom') }, { left: 0, top });
+  }
+  return out;
+}
