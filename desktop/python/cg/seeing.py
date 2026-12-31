@@ -152,6 +152,9 @@ def cutout(img, words=None, box=None, mask=None):
     made = _cut(photo, part, spot, size, sure, why, soft >= edges.SOFT_SHARE)
     # A mask of one's own may end where the photo shows no edge, and a thing may be cut off by the photo and still be laid rightly.
     doubts = selfcheck.rim(img, whole, mask is None) + selfcheck.doubts_of('whole', check.whole(img, whole), False)
+    if mask is None:
+        # One warning in fifteen is false, so it is something to look at and never a fault that is certain.
+        doubts = selfcheck.doubts_of('parts', check.parts(img, whole), False) + doubts
     if doubts:
         made.ok, made.why = False, selfcheck.said(doubts, why)
         selfcheck.tell('cutout', doubts, img, made)
