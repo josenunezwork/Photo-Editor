@@ -1,4 +1,5 @@
 /** A picture as whoever works at the desk sees it: whole or one place, with a ruler. It counts in the picture's own pixels, and under front 4 in those of the whole picture as it is shown (seenUnit.ts). */
+import { onSquares } from '@/lib/automation/askChain/shown';
 import { blank, cut, isEmpty, scaled, sized, whole, within } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { seenEdge, unitOf, type CountedAs } from '@/lib/automation/programBox/seenUnit';
@@ -23,7 +24,7 @@ export function shownTimes({ height, width }: Pick<Pixels, 'height' | 'width'>, 
   const isWhole = !box.left && !box.top && box.right === width && box.bottom === height;
   return isWhole ? Math.min(1, seenEdge(counted) / Math.max(width, height)) : Math.min(most, edge / Math.max(box.right - box.left, box.bottom - box.top));
 }
-/** See-through places are shown in this green, which no goods have. */
+/** A color that no goods have. To those who look, green ground around a thing is old ground that was left over, and they cut it away: what is shown to them stands on squares (`onSquares`). Only the page of front 3 still says green, so its desk shows it. */
 const CLEAR = [0, 220, 60];
 const DIGITS = ['69996', '26227', '69127', '61216', '99711', '78617', '68696', '71244', '69696', '69716'];
 const TIMES = 3, ADVANCE = 5 * TIMES, BAND = 5 * TIMES + 6, SIDE = 4 * ADVANCE + 10;
@@ -38,7 +39,7 @@ function stepFor(length: number): number {
   const raw = length / TICKS, ten = 10 ** Math.floor(Math.log10(Math.max(1, raw)));
   return Math.max(1, ([1, 2, 5, 10].find((one) => one * ten >= raw) ?? 10) * ten);
 }
-/** On the green where it is clear. */
+/** On the green where it is clear: to measure, for no gray of a photo is taken for clear then. */
 export function onGreen({ data, height, width }: Pixels): Pixels {
   const out = new Uint8ClampedArray(data);
   for (let at = 0; at < out.length; at += 4) { const a = out[at + 3]! / 255; if (a < 1) { for (let c = 0; c < 3; c += 1) out[at + c] = out[at + c]! * a + CLEAR[c]! * (1 - a); out[at + 3] = 255; } }
@@ -81,8 +82,8 @@ export function strong(from: Pixels): Pixels {
 }
 /** One view with its ruler in a dark band below and on the right, so that the picture begins at 0, 0 of the view and no width of a band gets into a place that is read off it; `line`: a mask of the same size whose rim is drawn over it; `isStrong`: with its contrast raised; `most`: enlarged so many times at most; `counted`: what the ruler counts. */
 export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels, isStrong = false, most = MOST_TIMES, counted: CountedAs = 'own'): Pixels {
-  const own = cut(from, box), part = onGreen(isStrong ? strong(own) : own), by = shownTimes(from, box, edge, most, counted), one = unitOf(from, counted);
-  const shown = by === 1 ? part : by < 1 ? scaled(part, Math.round(Math.max(part.width, part.height) * by)) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) });
+  const own = cut(from, box), seen = isStrong ? strong(own) : own, part = counted === 'own' ? onGreen(seen) : seen, by = shownTimes(from, box, edge, most, counted), one = unitOf(from, counted);
+  const shown = onSquares(by === 1 ? part : by < 1 ? scaled(part, Math.round(Math.max(part.width, part.height) * by)) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) }));
   if (line) lineOver(shown, line, box);
   const out = blank(shown.width + SIDE, shown.height + BAND), kx = shown.width / part.width, ky = shown.height / part.height;
   for (let at = 0; at < out.data.length; at += 4) out.data.set([40, 40, 40, 255], at);

@@ -4,6 +4,7 @@
  * Our code chooses no step. It says plainly what happened, and checks what is handed over.
  */
 import { blank, scaled } from '@/lib/automation/askChain/picture';
+import { onSquares } from '@/lib/automation/askChain/shown';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { neverSaved } from '@/lib/automation/askRoad/neverSaved';
 import { NotDrawnYet, runInPasses, type PassJob } from '@/lib/automation/askRoad/passes';
@@ -292,7 +293,7 @@ export class Desk {
   /** The first sight of the given photos: two large, some smaller, and of very many only their names. */
   async first(): Promise<readonly Shown[]> {
     const photos = (await Promise.all(this.job.files.slice(0, 12).map(async (name) => [name, await this.job.photo(name)] as const))).filter((one): one is readonly [string, Pixels] => one[1] !== null);
-    if (this.counted !== 'own') return photos.map(([name, pixels]) => (photos.length <= 4 ? { pixels: this.view(pixels, placeOf(null, pixels), VIEW_EDGE), shows: `${name}, ${this.sizeText(pixels)}` } : { pixels: scaled(pixels, 360), shows: `${name}, ${this.sizeText(pixels)} when you look at it by itself. Here it is only small, and no place is read off it` }));
+    if (this.counted !== 'own') return photos.map(([name, pixels]) => (photos.length <= 4 ? { pixels: this.view(pixels, placeOf(null, pixels), VIEW_EDGE), shows: `${name}, ${this.sizeText(pixels)}` } : { pixels: onSquares(scaled(pixels, 360)), shows: `${name}, ${this.sizeText(pixels)} when you look at it by itself. Here it is only small, and no place is read off it` }));
     return photos.map(([name, pixels]) => ({ pixels: photos.length <= 4 ? ruled(pixels, placeOf(null, pixels), photos.length <= 2 ? VIEW_EDGE : BESIDE_EDGE) : scaled(pixels, 360), shows: `${name}, ${dimensionText(pixels.width, pixels.height)}${photos.length <= 4 ? viewNote(pixels, photos.length <= 2 ? VIEW_EDGE : BESIDE_EDGE) : ''}` }));
   }
 }
