@@ -75,6 +75,8 @@ export function packagePlan(options) {
     // `npm --prefix desktop run build` also builds the engine bundle (scripts/buildEngine.mjs) into
     // `.tmp/desktop-engine`, which electron-builder copies to `Contents/Resources/engine`.
     { id: 'shell-build', kind: 'run', command: 'npm', args: ['--prefix', 'desktop', 'run', 'build'], cwd: root, env: {} },
+    // The Python of the desk with its code, trimmed, licensed and signed from the inside out before the app is signed around it.
+    { id: 'desk-python', kind: 'run', command: 'node', args: [`${desktopDir}/scripts/packDeskPython.mjs`], cwd: root, env: {} },
     {
       id: 'electron-builder',
       kind: 'run',
@@ -93,12 +95,13 @@ export function packagePlan(options) {
       env: {},
       expectJson: true,
       // Checks that must be present and true, not merely absent: the bundled engine's own smoke; file access
-      // (desktop/src/fileAccessSmoke.ts), whose values only real Electron can show; and a Look run on a linked
-      // folder and the engine panel (desktop/src/smokeRealUse.ts).
+      // (desktop/src/fileAccessSmoke.ts), whose values only real Electron can show; a Look run on a linked
+      // folder and the engine panel (desktop/src/smokeRealUse.ts); and the desk's Python in its lock (desktop/src/pythonDeskSmoke.ts).
       requireChecks: [
         'section:engine:bundled-engine-smoke',
         'dropped-file-readable', 'second-page-stops-file-access', 'desktop-folder-usable', 'refused-folder-says-so',
         'linked-folder-look', 'apply-goes-on-after-question', 'engine-panel-opens',
+        'python-desk-runs', 'python-desk-lock-holds', 'python-desk-shut-without-lock',
       ],
     },
     // The same smoke, started the way a person starts the app: through LaunchServices, with a GUI
@@ -109,6 +112,8 @@ export function packagePlan(options) {
     { id: 'check-no-updater', kind: 'no-updater', app },
     // A second instance sharing the first one's data folder must exit at once and open no window.
     { id: 'single-instance', kind: 'single-instance', app, binary: `${app}/Contents/MacOS/${PRODUCT_NAME}` },
+    // Asked last: the app has run by now, and must have written nothing into itself.
+    { id: 'check-seal', kind: 'run', command: '/usr/bin/codesign', args: ['--verify', '--deep', '--strict', app], cwd: root, env: {} },
     { id: 'report', kind: 'report', app, engine: `${app}/Contents/Resources/engine` },
   ];
 }

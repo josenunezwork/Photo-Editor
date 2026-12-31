@@ -11,7 +11,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir, totalmem } from 'node:os';
 import * as nodePath from 'node:path';
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, clipboard, Notification, protocol, screen, session, shell, webContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, clipboard, Notification, powerMonitor, protocol, screen, session, shell, webContents } from 'electron';
 
 import {
   createEmitter,
@@ -36,8 +36,10 @@ import { readClipboardPicture } from './clipboardPicture';
 import { fileAccessSmoke } from './fileAccessSmoke';
 import { applyMemoryFlags } from './memoryFlags';
 import { hasOpenableExtension } from './openableFiles';
+import { pythonDeskChecks } from './pythonDeskSmoke';
 import { realUseChecks } from './smokeRealUse';
 import { aliveReason, closeAction, CRASHED_PAGE_SHEET, hiddenNotice, quitSheet, type AliveReason, type UnloadKind } from './stayAlive';
+import { electronWarmDeps, hasOwnPython, warmPythonWhenQuiet } from './warmPython';
 import { attachWindowChrome, attachWindowTitle, isWindowLook, keepWindowKeys, TRAFFIC_LIGHTS, WINDOW_LOOK_CHANNEL, windowBackground } from './windowChrome';
 import { MIN_SIZE, placeWindow, readWindowState, rememberWindow } from './windowState';
 import {
@@ -848,6 +850,7 @@ async function run(): Promise<void> {
     }, SMOKE_TIMEOUT_MS).unref();
   }
   await window.loadURL(APP_ENTRY_URL + hash);
+  if (!throwaway && hasOwnPython(app.isPackaged)) warmPythonWhenQuiet(electronWarmDeps(app.getPath('userData'), () => powerMonitor.getSystemIdleTime()));
   if (batchProof === null) return;
   const { stopAfterMs, ...request } = batchProof;
   if (stopAfterMs !== undefined) setTimeout(() => { void batch.stop(); }, stopAfterMs);
@@ -977,6 +980,7 @@ async function runSmoke(
     dialog,
     log: (line) => { process.stderr.write(`${line}\n`); },
   }));
+  Object.assign(checks, await pythonDeskChecks((line) => { process.stderr.write(`${line}\n`); }));
 
   // Chromium asks will-frame-navigate first; a refusal there means will-navigate never fires.
   const navigationDenials = () => (denials.navigate ?? 0) + (denials['frame-navigate'] ?? 0);

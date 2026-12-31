@@ -55,12 +55,14 @@ describe('desktop package plan', () => {
       'web-chunk-cycles',
       'check-headers',
       'shell-build',
+      'desk-python',
       'electron-builder',
       'read-fuses',
       'smoke',
       'smoke-launchservices',
       'check-no-updater',
       'single-instance',
+      'check-seal',
       'report',
     ]);
     const web = steps.find(step => step.id === 'web-build');
@@ -91,6 +93,7 @@ describe('desktop package plan', () => {
       'section:engine:bundled-engine-smoke',
       'dropped-file-readable', 'second-page-stops-file-access', 'desktop-folder-usable', 'refused-folder-says-so',
       'linked-folder-look', 'apply-goes-on-after-question', 'engine-panel-opens',
+      'python-desk-runs', 'python-desk-lock-holds', 'python-desk-shut-without-lock',
     ];
     expect(smoke?.requireChecks).toEqual(required);
     const passing = Object.fromEntries(required.map(name => [name, true]));
@@ -217,7 +220,11 @@ describe('electron-builder config', () => {
       { from: '../.tmp/desktop-web', to: 'web' },
       { from: '../.tmp/desktop-native', to: 'native' },
       { from: '../.tmp/desktop-engine', to: 'engine' },
+      { from: '../.tmp/desktop-python', to: 'python' },
+      { from: '../.tmp/desktop-pydesk', to: 'pydesk' },
     ]);
+    // The list of files says which macOS its libraries need; an older one could not load them.
+    expect(mac.minimumSystemVersion).toBe((JSON.parse(readFileSync(nodePath.join(desktopDir, 'python/pinned.json'), 'utf8')) as { macOS: string }).macOS);
   });
 
   it('carries every fuse value, and no other', () => {
