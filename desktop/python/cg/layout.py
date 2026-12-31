@@ -10,6 +10,8 @@ from .told import WrongCall, told
 
 MOST_TRACKS, MOST_SIDE, LEAST_LETTER, MOST_LETTER, FAINT = 200, 30_000, 5, 4000, 4
 WORDS = {'color': '#000000', 'font': 'Helvetica', 'bold': False, 'size': MOST_LETTER, 'lines': 1}
+PLAIN_ENLARGED = 1.3
+"""Past so many times a picture gets soft the plain way, and the app enlarges it with clean edges."""
 
 
 def _whole(value, least, name):
@@ -97,6 +99,9 @@ def sized(img, width, height):
     """The picture in that size, its clear parts weighed by how much they cover."""
     if (img.shape[1], img.shape[0]) == (width, height):
         return img.copy()
+    if min(width / img.shape[1], height / img.shape[0]) > PLAIN_ENLARGED:
+        _, (block,) = asked('enlarged', {'size': [int(width), int(height)]}, [np.ascontiguousarray(img)])
+        return picture_of(block, width, height)
     way = cv2.INTER_AREA if width <= img.shape[1] and height <= img.shape[0] else cv2.INTER_CUBIC
     if img[..., 3].min() == 255:
         out = cv2.resize(img, (width, height), interpolation=way)

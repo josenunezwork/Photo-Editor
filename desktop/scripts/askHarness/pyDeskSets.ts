@@ -220,4 +220,15 @@ const windowTool: NamedTool = ({ box, size, window }, [photo, ...more]) => {
   };
 };
 
-export const setTools = (hands: SetHands): Readonly<Record<string, NamedTool>> => ({ photos: photosTool(hands), measured: measuredTool, usual: usualTool, same: windowTool });
+/** Larger than it is, with clean edges (kit/enlarge.ts). */
+const enlargedTool: NamedTool = ({ size }, [picture, ...more]) => {
+  if (!picture || more.length || !Array.isArray(size) || size.length !== 2 || !size.every((one) => isWhole(one, 1, 12_000))) return null;
+  const [width, height] = size as unknown as [number, number];
+  if (width < picture.width || height < picture.height) return null;
+  return {
+    args: { made: MADE, size }, sizes: () => [width * height * 4],
+    make: ([one]) => { const { data } = enlargeWithDetail({ width: picture.width, height: picture.height, left: 0, top: 0, data: one!.data }, { width, height }); return Promise.resolve({ value: {}, blocks: [new Uint8Array(data.buffer, data.byteOffset, data.byteLength)] }); },
+  };
+};
+
+export const setTools = (hands: SetHands): Readonly<Record<string, NamedTool>> => ({ photos: photosTool(hands), measured: measuredTool, usual: usualTool, same: windowTool, enlarged: enlargedTool });

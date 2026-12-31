@@ -14,8 +14,8 @@ from .told import WrongCall, told
 
 OWN_SHADOW, NO_SHADOW, FULL = 0.14, 0.02, 0.72
 """As it is measured beside a thing: a new shadow at its full strength, and what is none; and that strength as cg.shadow takes it."""
-SOFT = 1.8
-"""Enlarged more than so many times a photo is softer than the others, which one sees."""
+SOFT, CARRIES = 1.8, 0.02
+"""Enlarged more than so many times a photo is softer than the others, which one sees. And so much of its width must a line of the thing cover for it to stand on that."""
 LIGHTEST, LEAST_LIGHT, MOST_LIGHT, SAME_LIGHT = 99.5, 200, 4, 1.12
 """A photo is as light as its lightest parts: this share of its pixels is darker. No set is taken for darker than the second, no photo gets more than so many
 times its light, and what is less apart than the last is one light."""
@@ -36,7 +36,7 @@ def _lightest(photo):
 
 def _lights(photos):
     """What each photo needs to be in one light with the others: the tint of its lamp off, where a pale ground tells it, and a dark one as light as is usual.
-    None gets darker. By the ground alone a colored paper would be taken for the dark, and good photos would get darker."""
+    None gets less light. By the ground alone a colored paper would be taken for the dark, and good photos would get darker."""
     own = [_lightest(one) for one in photos]
     usual = LINEAR[int(max(LEAST_LIGHT, np.median(own)))]
     more = [usual / max(1e-3, LINEAR[int(one)]) for one in own]
@@ -64,12 +64,20 @@ def over(top, under):
     return _mixed(top, under.astype(np.float32) / 255)
 
 
+def _lowest(mask):
+    """The line below what the thing stands on. A thread, a tag or a few stray pixels do not carry it."""
+    x0, _, x1, y1 = edges.box_of(mask)
+    carries = np.flatnonzero((mask >= 0.5).sum(1) >= max(2, (x1 - x0) * CARRIES))
+    return int(carries[-1]) + 1 if len(carries) else y1
+
+
 def _stood(thing, by, page, middle, foot):
-    """The thing so many times as large on a clear page: the middle of its box at `middle`, and its lowest line, where half a pixel is covered, just at `foot`."""
+    """The thing so many times as large on a clear page: the middle of its box at `middle`, and the line that it stands on just at `foot`."""
     width, height = page
     large = sized(thing, max(1, int(round(thing.shape[1] * by))), max(1, int(round(thing.shape[0] * by))))
-    x0, _, x1, y1 = edges.box_of(large[..., 3] / np.float32(255))
-    left, top = int(round(middle - (x0 + x1) / 2)), foot - y1
+    cover = large[..., 3] / np.float32(255)
+    x0, _, x1, _ = edges.box_of(cover)
+    left, top = int(round(middle - (x0 + x1) / 2)), foot - _lowest(cover)
     out = np.zeros((height, width, 4), np.uint8)
     ys, xs = slice(max(0, top), min(height, top + large.shape[0])), slice(max(0, left), min(width, left + large.shape[1]))
     if ys.stop > ys.start and xs.stop > xs.start:
@@ -126,7 +134,7 @@ def _in_look(photo, target, strength, light):
     soft = ['the photo is small, so it looks softer than the others'] if by > SOFT else []
     if target.ground is None:
         # So much of the photo is to be seen, and where that is more than there is, its own ground goes on.
-        left, top = (x0 + x1) / 2 - middle * width / by, y1 - stands * height / by
+        left, top = (x0 + x1) / 2 - middle * width / by, _lowest(photo.mask()) - stands * height / by
         value, blocks = asked('same', {'box': row['box'], 'size': [width, height], 'window': [left, top, left + width / by, top + height / by]}, [np.ascontiguousarray(img)])
         if value['why']:
             raise NothingFound(f'{value["why"]}. Name a ground for all, or leave out what moves it')

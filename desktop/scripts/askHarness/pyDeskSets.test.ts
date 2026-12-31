@@ -61,6 +61,15 @@ say(made=[dict(name=one.name, size=one.size, **stands(one.img)) for one in look]
     expect(left).toEqual([['half a mug', expect.stringContaining('ends in the middle')]]);
   });
 
+  it('stands a thing on its body and not on a loose thread', async () => {
+    const { body, thread } = await facts<{ body: number; thread: number }>(`
+drawn = np.full((200, 200, 4), (214, 214, 214, 255), np.uint8); drawn[50:150, 40:160, :3] = (190, 40, 40); drawn[150:162, 99:101, :3] = (190, 40, 40)
+rows = (np.abs(cg.same({'block': drawn}, ground='#2f9e6e', size=(240, 240), fills=0.5, foot=0.8, shadow=0)[0].img[..., :3].astype(int) - (0x2f, 0x9e, 0x6e)).max(-1) > 40).sum(1)
+say(body=np.flatnonzero(rows > 20)[-1] + 1, thread=np.flatnonzero(rows)[-1] + 1)`);
+    expect(Math.abs(body - 192)).toBeLessThanOrEqual(1);
+    expect(thread).toBeGreaterThan(198);
+  });
+
   it('changes only what is named: on their own grounds the things come to one size and foot line, and the ground goes on where there is none', async () => {
     const { made, off, seam } = await facts<{ made: { fills: number; foot: number }[]; off: number; seam: number }>(`
 own = {name: seven[name] for name in ('product-lamp', 'product-mug')}
