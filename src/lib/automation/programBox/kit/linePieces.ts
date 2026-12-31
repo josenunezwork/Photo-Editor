@@ -2,11 +2,12 @@
 import { Mask, maskOf } from './maskOf';
 import { isOutline, numbers } from './places';
 import type { Picture } from './pictures';
+import type { Unsure } from './unsure';
 
 export type Outline = readonly (readonly number[])[];
 export interface Circle { readonly cx: number; readonly cy: number; readonly r: number }
 export type Place = readonly number[] | Outline | Circle;
-export type Thing = Picture & { readonly cutOff?: readonly string[]; readonly foot?: number };
+export type Thing = Picture & Unsure & { readonly cutOff?: readonly string[]; readonly foot?: number };
 export type Many<T> = T | readonly T[];
 
 const isCircle = (value: unknown): value is Circle => typeof value === 'object' && value !== null && 'cx' in value && 'cy' in value && 'r' in value;

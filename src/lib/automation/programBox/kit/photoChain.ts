@@ -11,11 +11,13 @@ import { edgeShare } from './inBox';
 import { filledPart, flatOutline, hasClear, isPlace, laidOver, newName, pastedIn, sentence, sharedOut, shortly, type Many, type Outline, type Place, type Share, type Thing } from './linePieces';
 import { Mask, maskOf } from './maskOf';
 import { levelAngle } from './levelTurn';
+import { colorChecked } from './lineChecks';
 import { coloredBy, drawnBy, mix, type ColorRule } from './lineRules';
 import { back, coverBy, HERE, isHere, placeBy, shiftedBy, thenBy, turnedBy, type Way } from './lineWays';
 import { isOutline } from './places';
 import { inkBox, type Picture } from './pictures';
 import { alongEdge } from './rimPath';
+import { isBuiltOn, SURE } from './unsure';
 
 export type { Circle, Place } from './linePieces';
 type Call<T> = (...given: never[]) => T;
@@ -36,16 +38,14 @@ type Stays = Ready | Place | string;
 type On = Thing | Mask | readonly number[] | Outline;
 /** What a step was made of, or how sure it is: for code that goes on with a part of it. */
 export type Parts = Readonly<Record<string, Picture | Mask>>;
-/** What a check found in what a line made. `stops`: it is so sure that nothing is saved by itself. */
-export interface Wrong { readonly say: string; readonly stops: boolean }
 /** The given photo by its size, and where its pixels lie now. */
 interface From { readonly given: Picture; readonly way: Way }
-interface State extends From { readonly photo: Picture; readonly parts: Parts; readonly wrong: readonly Wrong[]; /** The words for it, once something was named. */ readonly called: string | null; /** Places are in the photo's own pixels. */ readonly on: On | null; /** The photo was changed since the thing was cut out of it. */ readonly isOld?: boolean; /** The place says for each pixel how much of the next steps it takes. */ readonly isShare?: boolean; readonly soft: number; readonly said: readonly string[] }
-interface Made { readonly photo: Picture; readonly parts: Parts }
+interface State extends From { readonly photo: Picture; readonly parts: Parts; readonly wrong: readonly string[]; /** The words for it, once something was named. */ readonly called: string | null; /** Places are in the photo's own pixels. */ readonly on: On | null; /** The photo was changed since the thing was cut out of it. */ readonly isOld?: boolean; /** The place says for each pixel how much of the next steps it takes. */ readonly isShare?: boolean; /** Only what has one color, by `part`. */ readonly isColored?: boolean; readonly soft: number; readonly said: readonly string[] }
+interface Made { readonly photo: Picture; readonly parts: Parts; readonly wrong?: readonly string[] }
 /** `hasWords`: words are written on it somewhere in the line, so a new ground of another size leaves them room above the thing. */
 type Step = (state: State, line: { readonly hasWords: boolean }) => Promise<State> | State;
 interface Note { readonly isChange?: true; readonly isWords?: true; /** It is only there to be taken up: `found[2]`. */ readonly isOffered?: true; readonly name?: string; readonly words?: string; /** A thing by its name, not cut out yet. */ readonly named?: readonly [what: string, place: Place] }
-interface Source { readonly name: () => string; readonly open: () => Promise<Picture>; /** A picture that the program's own code made. */ readonly isMade?: true; /** What was found wrong in the line that made it. */ readonly wrong?: readonly Wrong[] }
+interface Source { readonly name: () => string; readonly open: () => Promise<Picture>; /** A picture that the program's own code made. */ readonly isMade?: true; /** What was found wrong in the line that made it. */ readonly wrong?: readonly string[] }
 /** What the lines of one program have in common. `printed`: files that some line prints on a photo, a logo mostly. They are no photos of the wish. */
 interface Shop { readonly kit: ChainCommands; readonly all: Work[]; readonly printed: Set<string> }
 
@@ -54,7 +54,7 @@ const isThing = (value: State['on']): value is Thing => value !== null && 'data'
 const isCut = (value: State['on']): value is Thing | Mask => value !== null && 'data' in value;
 /** Pictures and masks that lines gave to the program's own code, and how the given photo lies in them. */
 const froms = new WeakMap<Picture | Mask, From>();
-const begun = (photo: Picture, wrong: readonly Wrong[] = []): State => ({ photo, given: photo, way: HERE, ...froms.get(photo), called: null, on: null, soft: 0, said: [], parts: {}, wrong });
+const begun = (photo: Picture, wrong: readonly string[] = []): State => ({ photo, given: photo, way: HERE, ...froms.get(photo), called: null, on: null, soft: 0, said: [], parts: {}, wrong });
 const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, SOFT_RIM = 2, RIM = 3, ROOM = 60;
 const call = <T>(command: Call<T>, ...given: unknown[]): T => (command as unknown as (...all: unknown[]) => T)(...given);
 
@@ -69,6 +69,12 @@ export interface GroundHow {
 }
 /** A plain color, a rule for each place, or a picture that is cut to the size. */
 export type GroundOf = string | ColorRule | Picture | Work;
+/** Nothing is built on a cut that did not come out right (unsure.ts); the line names its own ways on. */
+function isSure(thing: Thing, called: string | null): void {
+  if (thing.sure === undefined || isBuiltOn(thing)) return;
+  const places = (thing.wrong ?? []).slice(0, 3).map(({ bottom, left, right, say, top }) => ` At [${[left, top, right, bottom].join(', ')}] of the photo's own pixels ${say}.`).join('');
+  throw new Error(`“${called ?? 'the thing'}” did not come out right: only ${Math.round(thing.sure * 100).toString()} % of its rim lies on an edge of the photo, ${(SURE * 100).toString()} are needed.${places} Mend it in the line: .find(…).join(place) for what is missing, .without(place) for what does not belong to it, .rim(3) for a rim that is a little off; or give an outline of your own in place of the box, 8 to 60 points close round it.`);
+}
 const thinner = (picture: Picture, share: number): Picture => { const data = new Uint8ClampedArray(picture.data); for (let at = 3; at < data.length; at += 4) data[at] = data[at]! * share; return { ...picture, data }; };
 export class Work implements PromiseLike<Picture> {
   private hasMore = false;
@@ -79,11 +85,11 @@ export class Work implements PromiseLike<Picture> {
 
   private next(step: Step | null, note: Note = {}): Work { return new Work(this.shop, this.source, this, step, note); }
   private makes(says: string | ((called: string) => string), work: (state: State) => Promise<Picture> | Picture, note: Note = {}): Work { return this.next(async (state) => ({ ...state, photo: await work(state), isOld: true, parts: {}, said: [...state.said, sentence(typeof says === 'string' ? says : says(state.called ?? 'it'))] }), { ...note, isChange: true }); }
-  /** A change that is measured afterwards. With a fault that is plain, the second way is tried by itself, and the better one of the two goes on. */
+  /** A change that is measured afterwards (lineChecks.ts). */
   private checked(says: string | ((called: string) => string), work: (state: State) => Promise<Made> | Made): Work {
     return this.next(async (state) => {
-      const { parts, photo } = await work(state);
-      return { ...state, photo, parts, isOld: true, said: [...state.said, sentence(typeof says === 'string' ? says : says(state.called ?? 'it'))] };
+      const { parts, photo, wrong = [] } = await work(state);
+      return { ...state, photo, parts, wrong: [...state.wrong, ...wrong], isOld: true, said: [...state.said, sentence(typeof says === 'string' ? says : says(state.called ?? 'it'))] };
     }, { isChange: true });
   }
   private inPhoto({ given, way }: From, place: Place, called: string): readonly number[] | Outline {
@@ -120,7 +126,7 @@ export class Work implements PromiseLike<Picture> {
     })) };
   }
   /** As it is now: a color it was given since goes along. */
-  private cutThing({ called, isOld, on, photo }: State, step: string): Thing { if (isCut(on)) return isThing(on) && !isOld ? on : maskOf(photo, on).cut(called ?? 'the thing'); throw new Error(`${step} needs a thing: photo.find('the jar with its lid', [left, top, right, bottom]).${step}(…).`); }
+  private cutThing({ called, isOld, on, photo }: State, step: string): Thing { if (isThing(on)) isSure(on, called); if (isCut(on)) return isThing(on) && !isOld ? on : maskOf(photo, on).cut(called ?? 'the thing'); throw new Error(`${step} needs a thing: photo.find('the jar with its lid', [left, top, right, bottom]).${step}(…).`); }
   private cover({ on, photo, soft }: State): Uint8Array { const mask = maskOf(photo, on ?? [0, 0, photo.width, photo.height]); return (soft ? mask.soften(Math.min(HOW_SOFT, soft * Math.max(1, photo.width / 640))) : mask).data; }
   /** What the line is for, made larger, smaller or finer. */
   private shaped(change: (mask: Mask, state: State) => Promise<Mask> | Mask): Work { return this.next(async (state) => { if (!state.on) throw new Error('This step needs something to work on: found[2], or .find(…) before it.'); return { ...state, isOld: true, on: await change(maskOf(state.photo, state.on), state) }; }); }
@@ -129,18 +135,18 @@ export class Work implements PromiseLike<Picture> {
   /** The thing that the next steps are for: by its words and a box, by its number, or a mask. An outline of one's own instead of a box is taken as it is. */
   find(what: string | Ready, place?: Place): Work {
     used(what);
-    if (typeof what !== 'string') return this.next(async (state) => ({ ...state, soft: 0, isShare: false, called: null, isOld: true, on: await this.ready(state, what) }));
-    return this.next(async (state) => ({ ...state, soft: 0, isShare: false, called: shortly(what), isOld: false, on: await this.thing(state, what, place!) }), this.before ? {} : { named: [what, place!] });
+    if (typeof what !== 'string') return this.next(async (state) => ({ ...state, soft: 0, isShare: false, isColored: false, called: null, isOld: true, on: await this.ready(state, what) }));
+    return this.next(async (state) => ({ ...state, soft: 0, isShare: false, isColored: false, called: shortly(what), isOld: false, on: await this.thing(state, what, place!) }), this.before ? {} : { named: [what, place!] });
   }
   /** What has this color: in a place, else in what the line is for already, else everywhere. */
   part(color: string, place?: Place): Work {
     return this.next((state) => {
       const { photo } = state, where = place === undefined ? isCut(state.on) ? this.cutThing(state, 'part') : state.on : this.inPhoto(state, place, 'part');
-      try { return { ...state, soft: 0, isShare: false, isOld: false, called: `what was ${color}`, on: call(this.shop.kit.partOf, photo, where, color) }; } catch (error) { throw isThing(where) ? error : new Error(`${(error as Error).message} In a line: .find('the shoe', [left, top, right, bottom]).part('${color}') looks only on that thing.`, { cause: error }); }
+      try { return { ...state, soft: 0, isShare: false, isColored: true, isOld: false, called: `what was ${color}`, on: call(this.shop.kit.partOf, photo, where, color) }; } catch (error) { throw isThing(where) ? error : new Error(`${(error as Error).message} In a line: .find('the shoe', [left, top, right, bottom]).part('${color}') looks only on that thing.`, { cause: error }); }
     });
   }
   /** The next steps change nothing outside of this place; by a rule of one's own only so much as it says. */
-  only(place: Place | Ready | Share, { soft = 0 }: { readonly soft?: number } = {}): Work { used(place); return this.next(async (state) => ({ ...state, soft, isShare: typeof place === 'function' || isReady(place), called: null, isOld: true, on: typeof place === 'function' ? sharedOut(state.photo, place) : isReady(place) ? await this.ready(state, place) : this.inPhoto(state, place, 'only') })); }
+  only(place: Place | Ready | Share, { soft = 0 }: { readonly soft?: number } = {}): Work { used(place); return this.next(async (state) => ({ ...state, soft, isColored: false, isShare: typeof place === 'function' || isReady(place), called: null, isOld: true, on: typeof place === 'function' ? sharedOut(state.photo, place) : isReady(place) ? await this.ready(state, place) : this.inPhoto(state, place, 'only') })); }
   join(other: Ready | Place): Work { used(other); return this.shaped(async (mask, state) => mask.join(await this.masked(state, other))); }
   /** On its own: all but that. */
   without(other: Ready | Place): Work { used(other); return this.next(async (state) => { const { on, photo } = state; return { ...state, isOld: true, on: maskOf(photo, on ?? [0, 0, photo.width, photo.height]).without(await this.masked(state, other)) }; }); }
@@ -154,8 +160,9 @@ export class Work implements PromiseLike<Picture> {
     const { keep } = how, isRule = typeof color === 'function';
     used(keep);
     return this.checked((called) => (isRule ? `${called} has its new colors now` : `${called} is ${color} now`), async (state) => {
-      const { on, photo, soft } = state;
+      const { isColored = false, on, photo, soft } = state;
       if (!on) throw new Error("color needs to know of what: photo.find('the jar', [left, top, right, bottom]).color('#2f6b46'), or part or only.");
+      if (isThing(on)) isSure(on, state.called);
       const stays = await this.stays(state, keep, 'color'), { cut, recolor } = this.shop.kit;
       let made: Picture;
       const { isShare = false } = state, whole = on instanceof Mask ? (isShare ? new Mask(photo, on.data.map((value) => (value ? 255 : 0))) : maskOf(photo, on)).cut(state.called ?? 'the thing') : on;
@@ -168,7 +175,12 @@ export class Work implements PromiseLike<Picture> {
         if (isCut(on)) throw error;
         throw new Error(`${(error as Error).message} In a line: .part('#2b2b2e', place).color('${String(color)}') for all that has this color there, or .find('the door', outline).color('${String(color)}').`, { cause: error });
       }
-      return { photo: soft || isShare ? laidOver(photo, made, this.cover(state)) : made, parts: { mask: maskOf(photo, on) } };
+      const mask = maskOf(photo, on), parts = { mask };
+      if (soft || isShare) return { photo: laidOver(photo, made, this.cover(state)), parts };
+      // Of a part of its color, of a bare box and of a rule nothing is known that could be held against it.
+      if (isRule || !isCut(on) || isColored) return { photo: made, parts };
+      const things = (stays.keep ?? []).filter((one) => typeof one !== 'string');
+      return { ...colorChecked(photo, mask, { color, kept: things.length ? maskOf(photo, things) : null, isNamed: this.list<Stays>(keep ?? []).every((one) => typeof one === 'string' || isReady(one)), hasColors: things.length < (stays.keep ?? []).length }, made, (from, thing) => call(recolor, from, thing, color, stays)), parts };
     });
   }
   light(by: number | { readonly white: Place }): Work {
@@ -297,8 +309,7 @@ export class Work implements PromiseLike<Picture> {
         for (const { step } of steps) if (step) state = await step(state, line);
         const { on, photo, said, wrong } = state, own = steps.map(({ note }) => note.words).filter(Boolean).at(-1), cutOff = isThing(on) ? on.cutOff ?? [] : [];
         if (!said.length && !source.isMade) throw new Error("This line looks for something and does nothing with it. Go on with .color('#2f6b46'), .ground('#f2f2f0'), .away(), .light(0.4) or another step.");
-        const stops = wrong.filter((one) => one.stops);
-        if (stops.length) throw new Error(`${stops.map((one) => one.say).join(' ')} So it was not saved.`);
+        if (wrong.length) throw new Error(`What this line made was measured, and it is not good enough to be saved: ${wrong.join(' ')}`);
         call(kit.savePicture, photo, name ?? (saveAs ? `${saveAs}${results ? ` ${(results + 1).toString()}` : ''}` : newName(source.name(), hasClear(photo))));
         results += 1;
         const words = own ?? [...said, ...(cutOff.length ? [`The photo cuts it off at the ${cutOff.join(' and the ')}, so it stays at that edge.`] : [])].join(' ');
@@ -311,8 +322,8 @@ export class Work implements PromiseLike<Picture> {
 function used(...given: readonly unknown[]): void { for (const one of given.flat()) if (one instanceof Work) one.taken(); }
 /** What a picture from `await` can do like `photo`. */
 const STEPS = ['find', 'part', 'only', 'join', 'without', 'grow', 'shrink', 'rim', 'color', 'light', 'ground', 'away', 'print', 'write', 'reword', 'turn', 'change', 'own', 'save', 'say'] as const;
-function withSteps(picture: Picture, line: Work, wrong: readonly Wrong[]): Picture {
-  Object.defineProperty(picture, 'wrong', { value: wrong.map(({ say }) => say), configurable: true });
+function withSteps(picture: Picture, line: Work, wrong: readonly string[]): Picture {
+  Object.defineProperty(picture, 'wrong', { value: wrong, configurable: true });
   for (const step of STEPS) Object.defineProperty(picture, step, { value: (line[step] as (...given: unknown[]) => unknown).bind(line), configurable: true });
   return picture;
 }

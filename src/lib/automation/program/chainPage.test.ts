@@ -6,6 +6,7 @@ import { run } from '@/lib/automation/askRoad/kitRun.harness';
 import { photoChains, type ChainCommands } from '@/lib/automation/programBox/kit/photoChain';
 import { maskOf } from '@/lib/automation/programBox/kit/maskOf';
 import { cut, fill, resize, type Picture } from '@/lib/automation/programBox/kit/pictures';
+import { recolor } from '@/lib/automation/programBox/kit/recolor';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { fixLight } from '@/lib/automation/programBox/kit/fixLight';
 import { seen } from '@/lib/automation/programBox/kit/photoTools';
@@ -17,12 +18,13 @@ const makeFunction = (async () => undefined).constructor as new (...text: string
 
 /** The real light and places; each other command leaves a photo as it is and notes that it was called. */
 async function runLine(line: string, photos: readonly string[] = ['a.jpg'], more: object = {}): Promise<{ calls: string[]; saved: [string, Picture][]; said: string[] }> {
-  const photo = fill(1280, 960, '#808080'), calls: string[] = [], saved: [string, Picture][] = [], said: string[] = [];
+  const photo = fill(1280, 960, '#808080'), places = [[300, 200, 500, 500], ...[0, 1, 2, 3].map((n) => [560 + n * 60, 400, 600 + n * 60, 700])] as const, calls: string[] = [], saved: [string, Picture][] = [], said: string[] = [];
+  for (const [left, top, right, bottom] of places) for (let y = top!; y < bottom!; y += 1) for (let x = left!; x < right!; x += 1) photo.data.set([64, 64, 64], (y * 1280 + x) * 4);
   const same = (name: string) => (of: Picture): Picture => { calls.push(name); return of; }, thing = (name: string) => (): Picture => { calls.push(name); return { ...fill(200, 300, '#404040'), left: 300, top: 200 }; };
   const kit = {
     files: { photos }, readPicture: (name: string) => Promise.resolve(name ? photo : null), savePicture: (picture: Picture, name: string) => { saved.push([name, picture]); }, seen,
-    cutOut: () => Promise.resolve(thing('cutOut')()), traced: thing('traced'), partOf: thing('partOf'), recolor: same('recolor'), newGround: same('newGround'), clear: (of: Picture) => Promise.resolve(same('clear')(of)), printOn: same('printOn'), write: same('write'), reword: same('reword'), turn: same('turn'), fixLight, cut,
-    newFile: ({ height, width }: { width: number; height: number }) => ({ add: (_: Picture, { name }: { name: string }) => { calls.push(name); }, draw: () => fill(width, height, '#ffffff') }), fill, resize, found: photos.length > 1 ? undefined : [0, 1, 2, 3].map((n) => ({ mask: Promise.resolve(maskOf(photo, [500 + n * 60, 400, 540 + n * 60, 700])) })), stand: (of: Picture) => of, shadow: (of: Picture) => of, tallest: () => 2000, ...more,
+    cutOut: () => Promise.resolve(thing('cutOut')()), traced: thing('traced'), partOf: thing('partOf'), recolor: (...given: Parameters<typeof recolor>) => { calls.push('recolor'); return 'data' in given[1] ? recolor(...given) : given[0]; }, newGround: same('newGround'), clear: (of: Picture) => Promise.resolve(same('clear')(of)), printOn: same('printOn'), write: same('write'), reword: same('reword'), turn: same('turn'), fixLight, cut,
+    newFile: ({ height, width }: { width: number; height: number }) => ({ add: (_: Picture, { name }: { name: string }) => { calls.push(name); }, draw: () => fill(width, height, '#ffffff') }), fill, resize, found: photos.length > 1 ? undefined : [0, 1, 2, 3].map((n) => ({ mask: Promise.resolve(maskOf(photo, places[n + 1])) })), stand: (of: Picture) => of, shadow: (of: Picture) => of, tallest: () => 2000, ...more,
   } as unknown as ChainCommands, { end, names } = photoChains(kit, (sentence) => { said.push(sentence); });
   await new makeFunction(...Object.keys(names), `"use strict";${line}`)(...Object.values(names));
   await end(() => false);
@@ -37,10 +39,10 @@ it('every example of the page is a whole program: it saves what it made and says
 });
 
 it('a line changes nothing outside of the place it is for', async () => {
-  const { saved: [[, { data }]] } = await runLine('photo.only([100, 100, 200, 200]).light(-0.8)') as unknown as { saved: [[string, Picture]] };
+  const { saved: [[, { data }]] } = await runLine('photo.only([10, 10, 60, 60]).light(-0.8)') as unknown as { saved: [[string, Picture]] };
   const at = (x: number, y: number): number => data[(y * 1280 + x) * 4]!;
-  expect([at(199, 300), at(401, 300), at(300, 199), at(300, 401)]).toEqual([128, 128, 128, 128]);
-  expect(at(300, 300)).toBeLessThan(110);
+  expect([at(19, 70), at(121, 70), at(70, 19), at(70, 121)]).toEqual([128, 128, 128, 128]);
+  expect(at(70, 70)).toBeLessThan(110);
 });
 
 it('a logo that lies beside the photo is no photo of the wish', async () => {
