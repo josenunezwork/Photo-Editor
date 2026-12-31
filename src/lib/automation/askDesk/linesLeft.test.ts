@@ -4,7 +4,7 @@ import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import * as clearing from '@/lib/automation/programBox/kit/clearMask';
 import * as recoloring from '@/lib/automation/programBox/kit/recolor';
 
-import { after, apart, at, deskWith, H, photo, W } from './linesHere.harness';
+import { after, apart, at, deskWith, H, W } from './linesHere.harness';
 import { LinesLeft } from './linesLeft';
 
 vi.mock('@/lib/automation/programBox/kit/recolor', async (original) => { const real = await original<typeof recoloring>(); return { ...real, recolor: vi.fn(real.recolor) }; });

@@ -40,7 +40,7 @@ it('masks stay while the photo has their edges, and what was only tried does not
 });
 it('what is done at the desk later changes nothing of what was left', async () => {
   const desk = await after("return found[1].color('#2f8b46');"), stay = leftBy(desk), was = stay.stands.data.slice();
-  await going(desk, "return found[2].light(-0.9);");
+  await going(desk, 'return found[2].light(-0.9);');
   await going(await next(stay), "return kept('result').light(-0.9);");
   expect(at(await next(stay), 220, 120)).toEqual(RED);
   expect(stay.stands.data.every((one, n) => one === was[n])).toBe(true);
@@ -62,6 +62,6 @@ it('says in one short block what was asked, how it was made and what stands, and
   const more = stoodWords({ ...stay, done: [{ words: 'First', program: 'secret()' }, ...stay.done] });
   expect([more.includes('one after the other: “First”, and then: “Make'), more.includes('secret')]).toEqual([true, false]);
   // A picture that no line made has nothing that goes on by itself.
-  const own = leftBy(await after("const own = await photo; for (let p = 0; p < 400; p += 4) own.data[p] = 0; return own;"));
+  const own = leftBy(await after('const own = await photo; for (let p = 0; p < 400; p += 4) own.data[p] = 0; return own;'));
   expect(stoodWords(own, deskFor(own, own.stands, 'a.jpg'))).toContain("`kept('result')` is the photo as it stands");
 });
