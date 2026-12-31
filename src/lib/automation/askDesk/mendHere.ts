@@ -32,7 +32,7 @@ export async function mendHere({ desk, finished, from, look, resultsOf, say, tri
   const [only] = against, one = finished.find(({ name }) => name === only?.name), of = only && from(only.name), doubts = only?.doubts ?? [];
   if (against.length !== 1 || !one?.before || !of || desk.pictures.has(HERE) || one.before.width !== one.now.width || one.before.height !== one.now.height) return null;
   const undo = (): null => { desk.pictures.delete(HERE); desk.programs.pop(); return null; };
-  await desk.run(`const made = mendedThere(await readPicture(${JSON.stringify(of.photo)}), await readPicture(${JSON.stringify(of.kept)}), ${JSON.stringify(doubts.map(({ place }) => place!.box))});\nif (made) savePicture(made, ${JSON.stringify(HERE)});`);
+  await desk.run(`const made = mendedThere(await readPicture(${JSON.stringify(of.photo)}), await readPicture(${JSON.stringify(of.kept)}), ${JSON.stringify(doubts.map(({ place }) => place!.box))});\nif (made) savePicture(made, ${JSON.stringify(HERE)});`, 3);
   const now: Pixels | undefined = desk.pictures.get(HERE)?.pixels;
   if (!now) return undo();
   const left = await look({ ...one, now }, doubts);

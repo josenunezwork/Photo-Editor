@@ -3,9 +3,10 @@
  * desk, though it still goes out at the end. Here it is laid back under a name of its own, and whoever leads hears so.
  */
 import type { KeptFacts } from '@/lib/automation/programBox/keptNames';
+import type { KeptPicture } from '@/lib/automation/programBox/keptShelf';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
-import type { Desk, KeptPicture } from './desk';
+import type { Desk } from './desk';
 import type { Tried } from './tries';
 
 type PictureResult = Extract<ProgramBoxResult, { kind: 'picture' }>;
