@@ -1,0 +1,62 @@
+import { expect, it } from 'vitest';
+
+import { shadow } from './castShadow';
+import type { Doc } from './kit';
+import { newGround, type GroundOptions } from './newGround';
+import { ownShadow } from './ownShadow';
+import type { Picture } from './pictures';
+import type { Named } from './setting';
+
+const W = 420, H = 360;
+/** Right at the foot the darkest line is a little softer than it was. */
+const NEAR = [[0, 0], [4, 0], [-4, 0], [0, 4], [0, -4]] as const;
+/** A round jar, cut out, where it stands in the photo. */
+const jar = (): Named => {
+  const width = 120, height = 160, data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) { const isIn = y < height - 14 || ((x - 60) / 60) ** 2 + ((y - height + 14) / 14) ** 2 < 1; data.set([150, 60, 40, isIn ? 255 : 0], (y * width + x) * 4); }
+  return { width, height, left: 140, top: 110, data, name: 'jar' };
+};
+/** The jar on a ground of its own light, with the shadow given; the grain is the same each time. */
+function photoOf(thing: Named, cast: Picture | null, groundAt: (x: number, y: number) => number): Picture {
+  const data = new Uint8ClampedArray(W * H * 4), over = ({ data: from, height, left, top, width }: Picture, x: number, y: number): readonly number[] => (x < left || y < top || x >= left + width || y >= top + height ? [0, 0, 0, 0] : [...from.subarray(((y - top) * width + x - left) * 4, ((y - top) * width + x - left) * 4 + 4)]);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+    const grain = (Math.imul(y * W + x, 0x9e3779b1) >>> 24) / 64 - 2, dark = cast ? over(cast, x, y)[3]! / 255 : 0, [r, g, b, a] = over(thing, x, y) as [number, number, number, number], light = groundAt(x, y) * (1 - dark) + grain;
+    data.set(a ? [r, g, b, 255] : [light, light * 0.98, light * 0.94, 255], (y * W + x) * 4);
+  }
+  return { width: W, height: H, left: 0, top: 0, data };
+}
+
+it('takes the shadow off a ground whose own light falls off, as deep as it was and nowhere else', () => {
+  const thing = jar(), cast = shadow(thing), made = ownShadow(photoOf(thing, cast, (x, y) => 225 - x * 0.05 - y * 0.04), [thing]);
+  if (!('shadow' in made)) throw new Error(made.why);
+  const at = ({ data, height, left, top, width }: Picture, x: number, y: number): number => (x < left || y < top || x >= left + width || y >= top + height ? 0 : data[((y - top) * width + x - left) * 4 + 3]!);
+  let off = 0, many = 0, far = 0;
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) { if (NEAR.some(([u, v]) => at(thing, x + u, y + v))) continue; const was = at(cast, x, y), is = at(made.shadow, x, y); if (was > 12) { off += Math.abs(was - is); many += 1; } else if (!was) far = Math.max(far, is); }
+  expect(many).toBeGreaterThan(500);
+  expect(off / many).toBeLessThan(5);
+  expect(far).toBeLessThan(8);
+});
+
+it('says why where there is none, and where the ground is not plain', () => {
+  const thing = jar(), why = (photo: Picture): string => { const made = ownShadow(photo, [thing]); return 'why' in made ? made.why : 'a shadow'; };
+  expect(why(photoOf(thing, null, () => 220))).toMatch(/no shadow/u);
+  expect(why(photoOf(thing, shadow(thing), (x, y) => ((Math.floor(x / 30) + Math.floor(y / 30)) % 2 ? 220 : 90)))).toMatch(/not plain/u);
+});
+
+it('sets the photo’s own shadow on a new ground, a new one when asked or when there is none, and says which', () => {
+  const thing = jar(), cast = shadow(thing), photo = photoOf(thing, cast, () => 225), bare = photoOf(thing, null, () => 220);
+  const made = (of: Picture, how: GroundOptions, one = thing): { readonly names: readonly string[]; readonly said: string } => {
+    const names: string[] = [], said: string[] = [], doc = { add: (_: Picture, { name }: { name: string }) => { names.push(name); }, draw: () => of } as unknown as Doc;
+    newGround(() => doc, of, one, '#336699', how, (words) => { said.push(words); });
+    return { names, said: said.join(' ') };
+  };
+  const own = made(photo, {}), none = made(bare, {});
+  expect(own.names).toHaveLength(3);
+  expect(own.said).toMatch(/photo’s own/u);
+  expect(none.names).toHaveLength(3);
+  expect(none.said).toMatch(/new one, not the photo’s: .*no shadow/u);
+  expect(made(photo, { on: 'floor' })).toEqual({ names: [own.names[0], cast.name, 'jar'], said: '' });
+  expect(made(photo, { on: false }).names).toEqual(['Ground', 'jar']);
+  // Moved, it is no longer where its shadow was.
+  expect(made(photo, {}, { ...thing, left: 20 }).said).toMatch(/new one/u);
+});

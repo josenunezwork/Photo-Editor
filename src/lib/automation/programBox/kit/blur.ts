@@ -126,7 +126,7 @@ export function blur<T extends Picture>(photo: T, much: number, how: BlurHow = {
   inRange(much, 0.02, 1, 'blur', '0.2 is a touch, 0.4 a photo with an open lens, 0.8 leaves only colors.');
   const { depth = true, keep, on } = how;
   if (typeof depth !== 'boolean' && !(depth > 0 && depth <= 20)) throw new Error('blur(…, {depth}) takes false, or how far behind the thing it gets as soft as it can: 1 as it is by itself, 2 twice as far.');
-  const of = checkedPicture(photo), { data, height, width } = of, long = Math.max(width, height), stays = keep === undefined || keep === null ? null : maskOf(of, keep), thing = stays?.box.right ? stays.cut('what stays') : null, own = thing ? stays!.data : null, rim = Math.max(1, RIM * long / EACH), loose = own ? looseRim(of, own) : null, away = thing ? awayOf(own!, width, height, Math.ceil(rim), loose) : null, cover = on === undefined || on === null ? null : on instanceof Mask ? on.data : maskOf(of, on).data;
+  const of = checkedPicture(photo), { data, height, width } = of, long = Math.max(width, height), stays = keep === undefined || keep === null ? null : maskOf(of, keep), thing = stays?.box.right ? stays.cut('what stays', true) : null, own = thing ? stays!.data : null, rim = Math.max(1, RIM * long / EACH), loose = own ? looseRim(of, own) : null, away = thing ? awayOf(own!, width, height, Math.ceil(rim), loose) : null, cover = on === undefined || on === null ? null : on instanceof Mask ? on.data : maskOf(of, on).data;
   if (away && !away.includes(0)) throw new Error('blur(photo, 0.4, {keep}): what is to stay sharp is all of the photo.');
   const most = Math.max(LEAST, much * MOST * long), radii: number[] = [], levels: Level[] = [];
   for (let radius = most; radius >= LEAST; radius /= 2) radii.push(radius);
