@@ -121,8 +121,8 @@ describe.runIf(canTestDesk()).concurrent('a program of one’s own', () => {
     // Its program can be gone on with by hand, and what it asked the app for is kept.
     writeFileSync(join(here, 'mended.py'), readFileSync(join(here, 'out/.ask/python/program.py'), 'utf8').replace('= 240', '= 250'));
     const one = fresh();
-    expect(await carryOut(askedIn(['python', '--run', join(here, 'mended.py'), '--in', join(here, 'photos/mug.jpg'), '--out', join(here, 'out')]) as Parameters<typeof carryOut>[0], one.hands)).toEqual({ good: 1, check: 0, left: 0 });
-    expect(one.asked.cuts).toBe(0);
+    expect(await carryOut(askedIn(['python', '--run', join(here, 'mended.py'), '--out', join(here, 'out')]) as Parameters<typeof carryOut>[0], one.hands)).toEqual({ good: 1, check: 0, left: 0 });
+    expect([one.asked.cuts, readdirSync(join(here, 'out')).sort()]).toEqual([0, ['.ask', 'half.jpg', 'page.psd', 'white.png']]);
   });
 });
 

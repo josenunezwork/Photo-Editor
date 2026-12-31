@@ -10,7 +10,7 @@
  * It ends with 0 when all is good, with 2 when some photos are to look at or were left, with 1 when it could not run. The way to Claude is the one
  * the app has saved; `--with` counts for one run. A key comes from ANTHROPIC_API_KEY alone.
  */
-import { DESK_TOOLS } from '../askHarness/pyDeskToolsName';
+import { deskToolsName } from '../askHarness/pyDeskToolsName';
 import { lateTools } from '../pydesk/deskToolsPort';
 import { takeKey, withoutKeys } from './askKey';
 import { askedIn, helpText, Sentence } from './askWords';
@@ -30,7 +30,7 @@ try {
     process.once('SIGINT', () => { halt.abort(new Error('Stopped.')); });
     // Whoever writes a program runs this many times, so it loads only what that needs, and the app's tools at the first call that nothing kept answers.
     const { check, left } = asked.is === 'program'
-      ? await (await import('./askProgram')).askProgram(asked, { ...hands, deskTools: (masks) => lateTools(DESK_TOOLS, async () => (await import('../askHarness/pyDeskTools')).deskTools(masks)) })
+      ? await (await import('./askProgram')).askProgram(asked, { ...hands, deskTools: (masks) => lateTools(deskToolsName(), async () => (await import('../askHarness/pyDeskTools')).deskTools(masks)) })
       : await (await import('./askHere')).carryOutHere(asked, key, hands);
     if (check + left > 0) process.exitCode = 2;
   }

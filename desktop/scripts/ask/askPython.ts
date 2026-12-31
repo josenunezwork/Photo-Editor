@@ -17,6 +17,7 @@ import { troubleText, type Asker } from './askAskers';
 import { openOut, photosIn } from './askFiles';
 import type { Counts, Hands } from './askHands';
 import { agreed, ceilingOf } from './askMoney';
+import { bindFolder } from './askProgram';
 import { HIDDEN } from './askRecord';
 import { Sentence, type Asked } from './askWords';
 
@@ -44,7 +45,8 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { asker
   const mostUsd = ceilingOf(PRICE.mostUsd, asked), to = relay ? `the relay at ${relay}` : 'Claude', cost = relay ? `The relay is asked for at most ${moneyText(mostUsd)}.` : way === 'key' ? ASK_WAY_COPY.usesKey({ aboutUsd: Math.min(PRICE.aboutUsd, mostUsd), mostUsd }) : `${ASK_WAY_COPY.usesPlan} It costs no money.`;
   await agreed(`${countNoun(given.names.length, 'photo')}. Your words${texts.length ? `, what stands in ${texts.join(', ')},` : ''} and small pictures of ${given.names.length === 1 ? 'it' : 'them'} and of what is made go to ${to}. ${cost}`, asked, terminal, told);
 
-  const desk = mkdtempSync(join(tmpdir(), 'gimpshop-ask-')), late = AbortSignal.timeout(RUN_MS), at = (name: string): string => join(given.folder, name), folder = join(out, HIDDEN, 'python'), from = Date.now();
+  const desk = mkdtempSync(join(tmpdir(), 'gimpshop-ask-')), late = AbortSignal.timeout(RUN_MS), at = (name: string): string => join(given.folder, name), folder = join(out, HIDDEN, 'python'), bind = (names: readonly string[]): void => { bindFolder(folder, resolve(here, asked.given), out, names); }, from = Date.now();
+  bind([]);
   try {
     const spent = (): string => (relay ? `The relay's answers would have cost ${moneyText(asker.usd())}.` : asker.cost());
     const asker = relay ? relayAsker(relay, mostUsd, desk, 'medium') : askerFor(way, mostUsd, desk, 'medium');
@@ -59,6 +61,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { asker
     const { question = null } = ran.end as { readonly question?: string | null }, { end: { doubts, end, files, note }, record: { answers, program, ran: stages, redos } } = ran, tools = deskTools(join(out, HIDDEN, 'cuts')), isMade = files.length > 0;
     const handed = isMade ? await handedBy({ folder, given: [...given.names, ...texts].map(at), tools, signal: stop }, { program, files, note, isStraight: stages.length === program.length }).finally(() => { tools.close(); }) : { files: [], beside: [] };
     for (const { name, path } of [...handed.files, ...handed.beside]) { mkdirSync(dirname(join(out, name)), { recursive: true }); copyFileSync(path, join(out, name)); }
+    bind([...handed.files, ...handed.beside].map(({ name }) => name));
     for (const { name } of handed.files) told.say(`Saved: ${join(out, name)}`);
     for (const { name } of handed.beside) told.say(`Saved with it, and looked at by nobody: ${join(out, name)}`);
     if (note && question === null) told.say(note);

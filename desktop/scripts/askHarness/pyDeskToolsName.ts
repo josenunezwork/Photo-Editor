@@ -1,2 +1,13 @@
-/** The name of the desk's tools as the command line has them, for whoever loads them only once a call needs them: they take seconds. pyDeskTools.test.ts holds it to theirs. */
-export const DESK_TOOLS = 'cut-out tools 1, kit 1';
+/**
+ * What the desk's tools are called in the print of each call (pydesk/deskStore.ts): a print of the files that hold them, `pyDesk….ts` in this folder. So a kept answer counts only for the
+ * tools that gave it, and whoever loads them only when a call needs them knows the name before. Where a function of the kit behind one of them changes, raise the number in its file.
+ */
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+export function deskToolsName(): string {
+  const made = createHash('sha256');
+  for (const name of readdirSync(import.meta.dirname).filter((one) => /^pyDesk\w*\.ts$/u.test(one)).sort()) made.update(`${name}\n`).update(readFileSync(join(import.meta.dirname, name)));
+  return `desk tools ${made.digest('hex').slice(0, 16)}`;
+}

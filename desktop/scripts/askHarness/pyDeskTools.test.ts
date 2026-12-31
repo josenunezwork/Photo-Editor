@@ -12,7 +12,7 @@ import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
 import { deskTools } from './pyDeskTools';
 import { moreTools } from './pyDeskToolsMore';
-import { DESK_TOOLS } from './pyDeskToolsName';
+import { deskToolsName } from './pyDeskToolsName';
 
 const SAMPLES = resolve(import.meta.dirname, '../../../src/ui/hub/samples');
 const no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
@@ -44,7 +44,7 @@ def say(**facts): print(json.dumps(facts, default=float))
 
 it('has the name that the command line knows before it loads them: under another one it would give out old answers, or none', () => {
   const all = deskTools(join(tmpdir(), 'no-masks'));
-  expect(all.name).toBe(DESK_TOOLS);
+  expect(all.name).toBe(deskToolsName());
   all.close();
 });
 

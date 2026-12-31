@@ -21,8 +21,13 @@ import { Sentence, type OwnAsked } from './askWords';
 /** What an output folder is for, and what this command laid into it: a file of ours that nobody changed since makes room for the next one. */
 interface Bound { readonly is: 'creative-gates-program'; readonly version: 1; readonly from: string; readonly laid: readonly { readonly name: string; readonly print: string }[] }
 
-const MOST_GIVEN = 300, none: Counts = { good: 0, check: 0, left: 0 };
+const BOUND = 'bound.json', MOST_GIVEN = 300, none: Counts = { good: 0, check: 0, left: 0 };
 const read = <T,>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
+/** Says in the folder of a request what it is for and what was laid into the output folder, so that a program of one's own goes on there: also after a wish that Claude did (askPython.ts). */
+export function bindFolder(folder: string, from: string, out: string, names: readonly string[]): void {
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, BOUND), `${JSON.stringify({ is: 'creative-gates-program', version: 1, from, laid: names.map((name) => ({ name, print: printOf(join(out, name)) })) } satisfies Bound, null, 1)}\n`);
+}
 const real = (path: string): string => { try { return realpathSync.native(path); } catch { return path; } };
 const isPicture = (name: string): boolean => /\.(?:png|jpe?g|webp|tiff?|ps[db])$/iu.test(name);
 const seconds = (ms: number): string => `${(ms / 1000).toFixed(ms < 995 ? 2 : 1)} s`;
@@ -83,7 +88,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
   if (trouble) throw new Sentence(trouble);
   if (asked.does === 'guide') { const text = `${PROGRAM_HEAD}\n\n${await deskGuide(undefined, 'own')}`; told.say(text); told.row({ is: 'guide', text }); return none; }
 
-  const out = resolve(here, asked.out), hidden = join(out, HIDDEN), folder = join(hidden, 'python'), path = join(folder, 'bound.json'), was = read<Bound>(path);
+  const out = resolve(here, asked.out), hidden = join(out, HIDDEN), folder = join(hidden, 'python'), was = read<Bound>(join(folder, BOUND));
   const from = asked.given === null ? was?.from : resolve(here, asked.given), file = asked.does === 'run' ? resolve(here, asked.file) : null;
   if (from === undefined) throw new Sentence(`This is the first time for ${out}: name a photo, or a folder of them, after --in.`);
   if (was && real(was.from) !== real(from)) throw new Sentence(`${out} is for ${was.from}. Leave --in out to go on with that, or name a new folder after --out.`);
@@ -93,13 +98,12 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
   // A program that lies beside the photos is none of them: with each change of it everything would run anew.
   const photos = photosIn(from, MOST_GIVEN), given = [...photos.names, ...photos.left.filter((name) => !name.endsWith('.py'))].map((name) => join(photos.folder, name));
   openOut(out, photos);
-  // A wish that Claude did by a program (askPython.ts) may be gone on with by hand.
-  if (!was && !existsSync(join(folder, 'go.json')) && readdirSync(out).some((name) => name !== '.DS_Store' && join(out, name) !== file)) throw new Sentence(`There are files in ${out} already that this command did not make, and none of them was changed. Name a new folder after --out.`);
+  if (!was && readdirSync(out).some((name) => name !== '.DS_Store' && join(out, name) !== file)) throw new Sentence(`There are files in ${out} already that this command did not make, and none of them was changed. Name a new folder after --out.`);
   mkdirSync(folder, { recursive: true });
   if ((await whoHolds(hidden)).length) throw new Sentence(`Another run is writing to ${out} right now. Wait for it, or name another folder after --out.`);
-  const release = await batchLock(hidden), bind = (laid: Bound['laid']): void => { writeFileSync(path, `${JSON.stringify({ is: 'creative-gates-program', version: 1, from, laid } satisfies Bound, null, 1)}\n`); }, tools = deskTools(join(hidden, 'cuts'));
+  const release = await batchLock(hidden), tools = deskTools(join(hidden, 'cuts'));
   try {
-    if (!was) bind([]);
+    if (!was) bindFolder(folder, from, out, []);
     if (asked.does === 'show') {
       const { at, beside, over, what, zoom } = asked, all = what === null ? photos.names.slice(0, MOST_PHOTOS) : at.map(() => what);
       const looks = (all.length ? all : [what!]).map((name, n): OwnLook => ({ what: name, over, beside, at: at[n] ?? null, zoom }));
@@ -132,7 +136,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
     if (!end.made) { row({ question: end.question, files: [] }); return tellEnd(end, stages, was?.laid.length ? out : null, told); }
     if (end.isAgain) told.say('Nothing changed since the last run, so nothing ran.');
     const laid = layOut(out, end.made, was?.laid ?? []), { beside, check, files, note } = end.made;
-    bind(laid);
+    bindFolder(folder, from, out, laid.map(({ name }) => name));
     row({ files: laid.map(({ name }) => name), unmeasured: laid.slice(files.length).map(({ name }) => name), note, check });
     return tellMade(out, { ...end.made, beside }, laid, told);
   } catch (error) {
