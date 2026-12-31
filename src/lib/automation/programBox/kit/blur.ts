@@ -30,8 +30,8 @@ const MOST_GRAIN = 4;
 /** A find holds a breath of cover far beside its thing; below this it is none. */
 const BREATH = 12;
 
-/** With so much of its loose rim before a ground that is full of detail, a head of hair does not come out as the photo has it. */
-const LOST = 0.35;
+/** With so much loose rim before a ground that is full of detail, as a share of the whole rim, a head of hair does not come out as the photo has it. */
+const LOST = 0.3;
 export const HAIR_WAY = 'its fine rim, hair, fur or threads, lies before a ground full of detail: the two cannot be told apart there, so the rim may be soft or have a seam. A smooth ground of its own keeps each hair: .ground(\'#e9e6e1\'). Else `imagine`';
 
 /** Red, green, blue in linear light, times how much of the ground is there, and that. */

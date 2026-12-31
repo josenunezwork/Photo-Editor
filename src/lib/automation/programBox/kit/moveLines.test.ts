@@ -76,6 +76,9 @@ it('loose hair before a smooth ground stays as the photo has it; before a ground
   const was = withHair(photoOf()), { made, said } = await run(line('kept(made)'), was);
   for (const [x, y] of [[204, 120], [240, 110], [230, 100], [228, 120]] as const) near(at(made, x, y), at(was, x, y), 14);
   expect(said).not.toMatch(/full of detail/u);
+  // The free finder's mask is hard and cuts the hair off: it is found in the photo itself.
+  const { made: cut } = await run(`kept(await photo.blur(0.5, {keep: ${IT}}))`, was);
+  for (const [x, y] of [[210, 132], [237, 120], [228, 120]] as const) near(at(cut, x, y), at(was, x, y), 14);
   const grass = change(photoOf(), (r, g, b, a, x, y) => (((x * 7) ^ (y * 13)) % 5 < 2 && !(x >= 200 && x < 270 && y >= 140 && y < 240) ? [r * 0.6, g * 0.6, b * 0.5, a] : [r, g, b, a]));
   expect((await run(line('kept(made)'), withHair(grass))).said).toMatch(/full of detail.*\.ground/u);
 });

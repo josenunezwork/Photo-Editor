@@ -145,9 +145,9 @@ export interface Trial<L> {
   like(other: string | Picture | L, how?: { readonly light?: boolean | number; readonly color?: boolean | number; readonly ground?: boolean; readonly shadow?: boolean | number }): L;
   /** A slanted face, 4 corners, or a round one, 6 points, laid flat in even light, worked on, and put back; places in it are still those of the photo. (libmatch) */
   laidFlat(place: Where<L>, work: (front: Given<L>, at: (place: Place) => unknown) => unknown, how?: { readonly keep?: Keep<L>; readonly light?: boolean }): L;
-  /** The thing the line is for, so many times as large, on the spot where it stands; its shadow goes along and the ground behind it is filled. Larger than 1.6 it is not sharp, and `wrong` says so. (libmatch) */
+  /** The thing the line is for, so many times as large, on the spot where it stands; its shadow goes along and the ground behind it is filled. Larger than 1.6 it is not sharp, and `wrong` says so. Smaller is refused before more than one kind of ground. (libmatch) */
   scale(times: number): L;
-  /** The thing elsewhere in its photo, in pixels as seen: to the right and down, below 0 to the left and up. (libmatch) */
+  /** The thing elsewhere in its photo, in pixels as seen: to the right and down, below 0 to the left and up; refused before more than one kind of ground. (libmatch) */
   move(right: number, down?: number): L;
   /** With another surface. (libmatch) */
   color(color: string | ColorRule, how?: { readonly keep?: Keep<L>; readonly finish?: FinishOf }): L;
