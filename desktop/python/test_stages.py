@@ -125,6 +125,22 @@ class Glance(unittest.TestCase):
         self.assertEqual(by, [['ground'], [], []])
         self.assertEqual([one['id'] for one in same['findings']], ['changed'])
 
+    def test_a_thing_is_not_held_to_its_old_color_where_it_is_to_change(self):
+        photo, made = np.full((200, 200, 4), 255, np.uint8), np.full((200, 200, 4), 255, np.uint8)
+        photo[..., :3] = (120, 90, 60)
+        for one, color in ((photo, (180, 30, 30)), (made, (25, 40, 110))):
+            one[60:140, 60:140, :3] = color
+        made[:20] = photo[:20]
+        cg.save(photo, 'thing.png')
+        cg.save(made, 'navy.png')
+        mask = np.zeros((200, 200), np.float32)
+        mask[60:140, 60:140] = 1
+        kept, plain = 'the mug keeps its shape', 'the background is plain white'
+        cases = [([kept, plain], '', False), (['the mug is navy, its handle as it was', plain], '', False), ([kept, plain], 'Make the mug navy', False), ([kept, plain], 'Put the mug on a plain white background', False), ([kept, plain], '', True)]
+        with mock.patch.object(glance.Seen, 'thing', mask):
+            held = ['thing' in [one['id'] for one in self.said(glance.result, 'navy.png', ['thing.png'], goals, 1, wish, is_turned)[0]['findings']] for goals, wish, is_turned in cases]
+        self.assertEqual(held, [True, False, False, True, False])
+
     def test_words_as_pixels_are_found_and_a_file_without_words_is_left_alone(self):
         def file(name, layers):
             made = PSDImage.new('RGB', (160, 120))
