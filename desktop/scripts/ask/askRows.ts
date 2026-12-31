@@ -1,6 +1,9 @@
 /** What a run made, photo by photo: its results are saved under names that were free, and each photo gets its row in the record. */
+import { neverSaved } from '@/lib/automation/askRoad/neverSaved';
 import { sourcesOf } from '@/lib/automation/programBox/manyNames';
-import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { withoutKeptNames } from '@/lib/automation/programBox/keptShelf';
+import type { ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { saveResults, type Given } from './askFiles';
 import { countsOf, countsText, type Counts, type PhotoRow, type Told } from './askHands';
@@ -23,8 +26,17 @@ export interface Came {
 }
 
 /** Why nothing was made of a photo where nothing was to be made of it: the line did what it says, so this is no failure. */
-export const ASIDE = { kept: 'The line only kept something for the next one, and that made no picture.', besides: 'The line made its picture of all of them together, and changed none by itself.' } as const;
+export const ASIDE = { words: 'The line answered in words and made no picture.', kept: 'The line only kept something for the next one, and that made no picture.', besides: 'The line made its picture of all of them together, and changed none by itself.' } as const;
 const NO_FAILURE: ReadonlySet<string> = new Set(Object.values(ASIDE));
+/** It says that it is done, and nobody has anything of it. */
+export const UNSAVED = 'It drew a picture and did not save it: let the line end with .save(), or call savePicture.';
+/** What a line that saved nothing says to the person, or prints because it was asked to; '' where it does neither. What the kit doubts is no answer. */
+export function inWords(program: string, outcome: ProgramBoxOutcome): string {
+  const { answer, printed, results } = outcome;
+  if ((answer && answer.did !== 'done') || neverSaved(program, outcome)) return '';
+  const lines = /\bconsole\s*\.\s*log\b/u.test(program) ? printed.split('\n').filter((line) => line.trim() && !line.startsWith(CAREFUL)) : [];
+  return withoutKeptNames(results).length ? '' : [answer?.say ?? '', ...lines].filter(Boolean).join('\n');
+}
 export const isAside = ({ state, why }: Pick<PhotoRow, 'state' | 'why'>): boolean => state === 'left' && NO_FAILURE.has(why);
 
 /** `todo`: the photos without a row; `prints`: of each photo's bytes. Gives the files that are of no single photo. */

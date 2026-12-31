@@ -10,6 +10,7 @@ import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
 import { isEmptied } from '@/lib/automation/askRoad/emptied';
 import { foundFirst } from '@/lib/automation/askRoad/foundFirst';
 import { isStepOf, isUntouched } from '@/lib/automation/askRoad/neverOut';
+import { neverSaved } from '@/lib/automation/askRoad/neverSaved';
 import { newMemory, runInPasses, type Step } from '@/lib/automation/askRoad/passes';
 import { cutByMeasure } from '@/lib/automation/lineRecipe/cutByMeasure';
 import { lineRecipeOf, lineRecipeText, recipeProgram, type LineRecipe } from '@/lib/automation/lineRecipe/lineRecipe';
@@ -29,7 +30,7 @@ import { besides, type AskBox, type BoxJob, type Counts, type Hands, type KeptIn
 import { isOfSet, runLinePlan, SAME_FINDS, tableFor } from './askPlan';
 import { orSentence } from './askRecipes';
 import { HIDDEN, openRecord, printOf } from './askRecord';
-import { ASIDE, keepRows, tellRows, type Came } from './askRows';
+import { ASIDE, inWords, keepRows, tellRows, UNSAVED, type Came } from './askRows';
 import { readPhotos } from './askRun';
 import { likeText, runOverPhotos } from './askRunRecipe';
 import { lend, shelfAfter, shelfIn, usesShelf } from './askShelf';
@@ -43,8 +44,8 @@ const MAC_FULL: readonly string[] = ['crashed', 'unavailable', 'busy', 'reply'];
 export interface AloneHow { readonly front: Front; readonly shelf?: KeptShelfInFolder | null; readonly beside?: KeptIn | null }
 /** The sentences that a program said of this photo by its name. */
 const saidOf = (say: string, name: string): string => (say.includes(`“${name}”`) ? say.split(/(?<=[.!?])\s+(?=“)/u).filter((one) => one.includes(`“${name}”`)).join(' ') : '');
-/** One program over these photos with no model. What it made is judged by code alone: what never goes out, and what a tool or the kit was not sure of. `kept`: what stays for the next line. */
-export async function madeAlone(program: string, files: BoxJob, box: AskBox, tools: MacTools, { beside, front, shelf = null }: AloneHow): Promise<Omit<Came, 'by'> & { readonly kept: readonly string[] }> {
+/** One program over these photos with no model. What it made is judged by code alone: what never goes out, and what a tool or the kit was not sure of. `kept`: what stays for the next line; `words`: what it answers where it makes no picture. */
+export async function madeAlone(program: string, files: BoxJob, box: AskBox, tools: MacTools, { beside, front, shelf = null }: AloneHow): Promise<Omit<Came, 'by'> & { readonly kept: readonly string[]; readonly words?: string }> {
   const { given: { names }, photos, signal } = files, memory = newMemory(), used = new Set<Step>(), lent = shelf && lend(shelf), start: BoxStart = { front, ...(shelf ? { desk: false } : {}) };
   // A step that goes on from what was kept asks for that picture by its name.
   const photo = (name: string): Promise<Pixels | null> => Promise.resolve((isKeptName(name) ? shelf?.under(name)?.pixels : photos.get(name)) ?? null);
@@ -66,9 +67,13 @@ export async function madeAlone(program: string, files: BoxJob, box: AskBox, too
     return { results: [], doubt: () => '', none: () => why, kept };
   }
   const { answer, printed } = outcome, results = withoutKeptNames(outcome.results), given = [...photos.values()], from = sourcesOf(results, names, { anyKind: true }), held = new Set<ProgramBoxResult>(), never = new Map<string | null, string>(), isBesides = results.length > 0 && results.every((one) => one.kind !== 'move' && from(one.name) === null);
-  if (answer === null && kept.length && !results.length) return { results: [], doubt: () => '', none: () => ASIDE.kept, kept };
+  const nothing = (why: string): Omit<Came, 'by'> & { readonly kept: readonly string[] } => ({ results: [], doubt: () => '', none: () => why, kept }), words = inWords(program, outcome);
+  if (answer === null && kept.length && !results.length) return { ...nothing(ASIDE.kept), words };
+  if (neverSaved(program, outcome)) return nothing(UNSAVED);
+  // Told again each time the line is typed: an answer lies in no file.
+  if (words) return { ...nothing(ASIDE.words), words, lasts: () => false };
   // A program that came to its end and saved something is done, also when it does not say so.
-  if (answer ? answer.did !== 'done' : !results.length) { const why = answer?.say || 'It came to its end and saved no picture: let the line end with .save(), or call savePicture.'; return { results: [], doubt: () => '', none: () => why, kept }; }
+  if (answer ? answer.did !== 'done' : !results.length) return nothing(answer?.say || 'It came to its end and saved no picture: let the line end with .save(), or call savePicture.');
   for (const one of results) {
     if (one.kind !== 'picture' || one.packed) continue;
     const now: Pixels = { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength) };
@@ -152,8 +157,9 @@ export async function askLine(asked: Extract<Asked, { is: 'line' }>, hands: Hand
           if (given.names.length > MOST_PHOTOS) besides = await runLinePlan({ line, front, given, todo, prints, record, box, tools, signal, told, terminal: hands.terminal, readPhotos, shelf: after && shelfIn(out, prints, front), noPlan: TOO_MANY });
           else {
             // Every line has the shelf: one that refuses leaves there what it had before.
-            const shelf = shelfIn(out, prints, front), beside = isSet ? await tableFor({ given, prints, out, box, tools, signal, start: { front } }) : null, { kept, ...made } = await madeAlone(line, { given, photos: readPhotos(given), signal }, box, tools, { front, shelf, beside });
+            const shelf = shelfIn(out, prints, front), beside = isSet ? await tableFor({ given, prints, out, box, tools, signal, start: { front } }) : null, { kept, words, ...made } = await madeAlone(line, { given, photos: readPhotos(given), signal }, box, tools, { front, shelf, beside });
             besides = await keepRows(record, given, todo, prints, { ...made, by: 'line' }, desk);
+            if (words) { told.say(words); told.row({ is: 'answer', words }); }
             if (kept.length) { told.say(`Kept for the next line on ${given.names.length === 1 ? 'this photo' : 'these photos'} into the same folder: ${kept.map((name) => (name.startsWith(RECIPE_KEPT) ? `the recipe ${name.slice(RECIPE_KEPT.length)}` : name)).join(', ')}.`); told.row({ is: 'kept', names: kept }); }
           }
           after?.note();

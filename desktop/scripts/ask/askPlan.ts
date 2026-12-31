@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import { neverSaved } from '@/lib/automation/askRoad/neverSaved';
 import { samplesOf, tableOf, type TableRow } from '@/lib/automation/askSet/factsTable';
 import { runPlan } from '@/lib/automation/askSet/runPlan';
 import { cutByMeasure } from '@/lib/automation/lineRecipe/cutByMeasure';
@@ -20,7 +21,7 @@ import { batchDigest } from '../../../scripts/catalogue/batchJournal';
 import type { Given } from './askFiles';
 import { besides, type AskBox, type KeptIn, type MacTools, type Terminal, type Told } from './askHands';
 import { HIDDEN, type AskRecord } from './askRecord';
-import { keepRows } from './askRows';
+import { ASIDE, inWords, keepRows, UNSAVED } from './askRows';
 import { pictureOf } from './askRunRecipe';
 import { macPorts, photosOfSet, write, type SetPhotosHere } from './askSetFiles';
 import { lend } from './askShelf';
@@ -64,13 +65,17 @@ export async function runLinePlan({ box, front, given, line, noPlan, prints, rea
     const set = setOf({ given, prints, out: record.out, box, tools, signal, start, beside: () => besides(table, shelf?.files(() => undefined)) }), { gone, hands, keptAs, savedAs } = set, { file, print, rows } = await measured(set, given.names, front);
     table = file;
     // The program makes nothing of so many photos: it says what is to be done with each of them.
-    const { answer, results } = await box.run(line, { given, photos: new ReadInTurn(given, readPhotos), signal }, undefined, besides(file, lent?.files()), start).catch((error: unknown) => {
+    const outcome = await box.run(line, { given, photos: new ReadInTurn(given, readPhotos), signal }, undefined, besides(file, lent?.files()), start).catch((error: unknown) => {
       if (signal.aborted || !(error instanceof ProgramBoxError)) throw error;
       lent?.takeIn(false);
       throw new Sentence(`The line stopped before anything was made. ${error.detail || error.code}`);
-    }), { others, plan } = planAmong(withoutKeptNames(results).flatMap((one) => (one.kind === 'move' || one.kind === 'layer' ? [] : [one])), given.names);
+    }), { answer, results } = outcome, words = inWords(line, outcome), { others, plan } = planAmong(withoutKeptNames(results).flatMap((one) => (one.kind === 'move' || one.kind === 'layer' ? [] : [one])), given.names);
     lent?.takeIn(true);
-    if (!plan && !others.length) throw new Sentence(answer?.did === 'refuse' && answer.say ? answer.say : noPlan);
+    if (words) {
+      told.say(words); told.row({ is: 'answer', words });
+      return await keepRows(record, given, todo, prints, { by: 'line', results: [], doubt: () => '', none: () => ASIDE.words, lasts: () => false }, desk);
+    }
+    if (!plan && !others.length) throw new Sentence(answer?.did === 'refuse' && answer.say ? answer.say : neverSaved(line, outcome) ? UNSAVED : noPlan);
     mkdirSync(agreed, { recursive: true });
     const end = plan && await runPlan(plan, {
       ...hands, samples: samplesOf(rows),
