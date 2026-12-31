@@ -139,6 +139,8 @@ export function programRoad(actions: CanvasActions): AskRoad {
       if (added && !files && !photos?.beside) return { cannot: road ? COPY.noImage : can?.isCutDeclined ? COPY.noCutter : COPY.noEngine };
       const mine: Seen = { files, document: files ? null : document, look, writer, port, photos, hasEyes, looker: road?.LOOKER ?? '', isEngineOff: can?.isEngineOff === true, asks: can?.asks }, shown = (photos ?? mine).look.pictures;
       seen = mine;
+      // The person reads and types now: what stands in the photo is looked for meanwhile.
+      if (photos && !files && document && can!.asks !== undefined) void road!.beginAhead(document);
       const atDesk = photos ? await road!.deskTextOf(photos, page) : () => null;
       if (signal.aborted) return null;
       const { leastEdge = null } = (photos ?? mine).look, isWhole = hasEyes ? leastEdge !== null && leastEdge <= road!.MOST_EDGE : look.isWhole === true;
@@ -354,7 +356,7 @@ function programRun(actions: CanvasActions, seen: Seen | null, wish: AskWish, se
         desk ??= road.photoDesk(wish.files, document, closed.signal, photos.beside, () => (document ? untilInFront(document, closed.signal, () => { send({ kind: 'saying', words: COPY.aside(document.name) }); }) : Promise.resolve()));
         made = await road.takePhotoRoad({
           way: photos, looks, ...(byKey ? { leftUsd: () => consent!.mostUsd - byKeyUsd } : {}), desk, document: over ? null : document, wish: wishSoFar(task.words, answers), task, page, files: over, look: gearOf(writer.id).look, port, ask: leaving.ask, run, checkStillOpen: isStillOpen, live: says, send, signal, ready, agree: async plan => await pressed(plan, signal) !== null,
-          read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end) => { was.stands = end; if (!was.isAtDesk) void showEarly(was, end, says, signal); }, onDesk: () => { was.isAtDesk = true; },
+          read: () => [...was.record.looked, ...[...was.record.layers].map(name => COPY.layer(name))], onStands: (end, isHandedIn = false) => { was.stands = end; if (!was.isAtDesk || isHandedIn) void showEarly(was, end, says, signal); }, onDesk: () => { was.isAtDesk = true; },
         });
       }
       let written: Ended = made ?? (leaving

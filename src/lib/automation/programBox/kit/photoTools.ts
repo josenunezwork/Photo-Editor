@@ -14,6 +14,7 @@ import { MOST_OUTLINE } from './outline';
 import { checkedPicture, type Box, type Picture } from './pictures';
 import { boxIn, isOutline, lineOf, numbers } from './places';
 import { rememberKept } from './standing';
+import { warned, type Unsure } from './unsure';
 import { withoutHaze } from './withoutHaze';
 import { isKeptName } from '@/lib/automation/programBox/keptNames';
 
@@ -38,7 +39,7 @@ export interface ToolQuestion {
 export interface ToolGiven { readonly header: Readonly<Record<string, unknown>>; readonly payload: Uint8ClampedArray<ArrayBuffer> }
 export type AskTool = (question: ToolQuestion, own: Uint8ClampedArray<ArrayBuffer> | null) => Promise<ToolGiven>;
 /** A picture of a thing, cut out along its own edge. */
-export interface CutThing extends Picture { readonly name: string; readonly foot: number; readonly cutOff: readonly string[] }
+export interface CutThing extends Picture { readonly name: string; readonly foot: number; readonly cutOff: readonly string[]; /** Only of one that did not come out right (unsure.ts). */ readonly sure?: number; readonly wrong?: readonly WrongPlace[] }
 
 const MOST_WORDS = 1500, MOST_SEE = 4, MOST_KEEP = 12, MOST_BOXES = 60;
 /** `clear` needs a little room; `areas` also finds specks. */
@@ -110,7 +111,9 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     failed(header);
     const { cutOff = [], foot, height, left, step, top, width } = header as { cutOff?: string[]; foot: number; height: number; left: number; step?: string; top: number; width: number };
     if (rough) return new Mask(of, laidIn(of, (p) => payload[p * 4 + 3]!, { left, top, width, height }), (header.wrong as WrongPlace[] | undefined) ?? []);
-    return known(withoutHaze(of, { width, height, left: left + (of.left || 0), top: top + (of.top || 0), data: payload, name: said.slice(0, 60), foot: foot + (of.top || 0), cutOff }), step === undefined ? { standIn: true } : { step });
+    const unsure: Unsure = typeof header.sure === 'number' ? { sure: header.sure, wrong: (header.wrong as WrongPlace[] | undefined) ?? [] } : {};
+    if (unsure.sure !== undefined) tell(warned(said, unsure));
+    return known(withoutHaze(of, { width, height, left: left + (of.left || 0), top: top + (of.top || 0), data: payload, name: said.slice(0, 60), foot: foot + (of.top || 0), cutOff, ...unsure }), step === undefined ? { standIn: true } : { step });
   }
   const listOf = (value: unknown, called: string, most: number): PictureRef[] => {
     const all = value === undefined ? [] : Array.isArray(value) ? value as Picture[] : [value as Picture];
