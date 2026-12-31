@@ -129,8 +129,8 @@ does not carry the bundle yet.
 ## The Python desk
 
 `scripts/pydesk/` runs cells of Python for a request in one locked process, with `python/cg/` as the only package of our own.
-`scripts/askHarness/pyDeskTools.ts` gives it the app's own tools. `oneGo.ts` has a model write one program in stages for a wish, checks
-the result, and has the stage at fault done again; `npm run ask -- python` is its door. Nothing in the app starts it. macOS only.
+`scripts/askHarness/pyDeskTools.ts` gives it the app's own tools. `oneGo.ts` has a model write one program for a wish, lets it stop to
+look, checks the result, and has written again what crashed or what code found wrong; `npm run ask -- python` is its door. Nothing in the app starts it. macOS only.
 
 ```sh
 desktop/python/setup.sh   # once a Mac, for all working copies: needs uv and Python 3.12; pinned packages from PyPI into the folder that python/place.txt names

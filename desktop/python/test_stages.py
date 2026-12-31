@@ -10,6 +10,7 @@ from unittest import mock
 
 import numpy as np
 from PIL import Image, ImageDraw
+from psd_tools import PSDImage
 
 import cg
 import glance
@@ -123,6 +124,22 @@ class Glance(unittest.TestCase):
             same, _ = self.said(glance.result, 'thing.png', ['thing.png'], [])
         self.assertEqual(by, [['ground'], [], []])
         self.assertEqual([one['id'] for one in same['findings']], ['changed'])
+
+    def test_words_as_pixels_are_found_and_a_file_without_words_is_left_alone(self):
+        def file(name, layers):
+            made = PSDImage.new('RGB', (160, 120))
+            for one in layers:
+                made.create_pixel_layer(Image.new('RGBA', (40, 20), 'red'), name=one)
+            made.save(name)
+        file('named.psd', ['Ground', 'Price text'])
+        file('plain.psd', ['Ground', 'Mug'])
+        cg.save(np.full((50, 50, 4), 255, np.uint8), 'other.png')
+        words, none = 'a poster with the words Fresh today', 'cut the mug out, in layers'
+        cases = [('named.psd', none, True, []), ('plain.psd', words, True, ['photo.png']), ('plain.psd', words, True, ['other.png']), ('plain.psd', none, True, []), ('plain.psd', words, False, []), ('gone.psd', words, True, [])]
+        self.assertEqual([self.said(glance.file_words, name, [said], drew, others)[0] is not None for name, said, drew, others in cases], [True, True, False, False, False, False])
+        text = types.SimpleNamespace(kind='type', name='Title', is_group=lambda: False)
+        with mock.patch.object(PSDImage, 'open', lambda path: types.SimpleNamespace(width=160, height=120, descendants=lambda: [text])):
+            self.assertIsNone(self.said(glance.file_words, 'named.psd', [words], True, [])[0])
 
     def test_a_place_belongs_to_the_stages_that_changed_it(self):
         made = self.photo.copy()

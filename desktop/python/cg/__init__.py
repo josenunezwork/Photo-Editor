@@ -8,11 +8,11 @@ from .layers import doc, text
 from .pictures import open, save
 from .seeing import NothingFound, cutout, find
 from .shadows import shadow
-from .talk import ask, finish, goals
+from .talk import ask, finish, goals, look
 from .told import WrongCall
 from .view import show
 
-__all__ = ['open', 'save', 'show', 'find', 'cutout', 'lay', 'goals', 'ask', 'finish',
+__all__ = ['open', 'save', 'show', 'find', 'cutout', 'lay', 'goals', 'ask', 'look', 'finish',
            'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc', 'check', 'NothingFound', 'WrongCall']
 
 

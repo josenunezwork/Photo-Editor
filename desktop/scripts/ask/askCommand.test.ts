@@ -173,7 +173,7 @@ it('a wish in front 4 over several photos may ask what code measured of them tog
 });
 
 it.runIf(canTestDesk())('a wish by a Python program says what goes where before the one yes, and to no relay but one on this computer', async () => {
-  const { asked, hands, here } = fresh(), wish = { is: 'python', given: 'photos', out: 'out', wish: 'a price in a corner', relay: null, json: false, way: null, mostUsd: null, yes: false } as const, questions: string[] = [];
+  const { asked, hands, here } = fresh(), wish = { is: 'python', given: 'photos', out: 'out', wish: 'a price in a corner', relay: null, redo: null, json: false, way: null, mostUsd: null, yes: false } as const, questions: string[] = [];
   writeFileSync(join(here, 'photos/prices.csv'), 'mug,12');
   const atTerminal = { ...hands, terminal: { ask: (question: string) => { questions.push(question); return Promise.resolve('n'); } } };
   expect(await said(askPython(wish, hands))).toMatch(/--yes together with --most/u);

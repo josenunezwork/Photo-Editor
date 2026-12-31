@@ -19,9 +19,8 @@ What holds
 """
 FOOT = """
 How to write
-- In stages. Each begins with a line `# stage: <what it is for>` at the left margin and leaves its result under a name of its own; later stages use it and do not change it in place. All names stay in memory. One stage has 60 seconds.
-- The first stage says what must be true at the end: cg.goals([...]). The last hands over: cg.finish(result, note).
-- Code checks the result, and a stage that is at fault is asked for again by itself.
+- One program in one go: cg.goals([...]) says first what must be true at the end, cg.finish(result, note) hands over. It has 180 seconds.
+- You may stop and look where the rest hangs on a place, a cut-out or a color: cg.show(...), at most six views, then cg.look("what I want to see"). You see it, every name stays, and you write how it goes on. Six times at most; most wishes need none.
 - Answer with one ```python block and nothing after it."""
 
 

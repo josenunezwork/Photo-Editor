@@ -23,6 +23,8 @@ export interface CellEnd {
   readonly ms: number;
   readonly goals: readonly string[] | null;
   readonly asked: string | null;
+  /** What whoever wrote the cell wants to see before it goes on. */
+  readonly look: string | null;
   readonly finished: { readonly files: readonly string[]; readonly note: string } | null;
   /** Of a stage that ran to its end without an error. */
   readonly left: StageLeft | null;
@@ -123,7 +125,7 @@ export async function startKernel(folder: string, env?: string): Promise<Kernel>
       const end = (of: Pick<CellEnd, 'stopped' | 'why'> & Partial<CellEnd>): void => {
         const ms = clock.rest();
         clearInterval(looks); hear = null; leave = null; serving.abort();
-        done({ printed, views, ms, goals: null, asked: null, finished: null, left, ...of });
+        done({ printed, views, ms, goals: null, asked: null, look: null, finished: null, left, ...of });
       };
       leave = () => {
         const over = { time: `The cell ran over its ${limits.ms / 1000} seconds and was stopped.`, memory: `The cell took more than its ${limits.mb} MB of memory and was stopped.`, crash: reason() };
@@ -142,13 +144,13 @@ export async function startKernel(folder: string, env?: string): Promise<Kernel>
         clock.goOn();
       };
       hear = (message, blocks) => {
-        const { args, asked, call, goals, is, text, tool, why } = message;
+        const { args, asked, call, goals, is, look, text, tool, why } = message;
         if (is === 'printed') { if (isText(text) && printed.length < MOST_PRINTED) printed += text; }
         else if (is === 'view') { if (views.length < MOST_VIEWS) views.push(viewOf(message, blocks)); }
         else if (is === 'left') left = leftOf(message, blocks);
         else if (is === 'call' && isText(tool)) void answer(call, { tool, args, pictures: picturesOf(message.pictures) });
         else if (is === 'pictures') { sent?.(blocks); sent = null; }
-        else if (is === 'done') end({ stopped: null, why: isText(why) ? why : null, goals: Array.isArray(goals) ? goals.filter(isText) : null, asked: isText(asked) ? asked : null, finished: finishedOf(message.finished) });
+        else if (is === 'done') end({ stopped: null, why: isText(why) ? why : null, goals: Array.isArray(goals) ? goals.filter(isText) : null, asked: isText(asked) ? asked : null, look: isText(look) ? look : null, finished: finishedOf(message.finished) });
         else throw new Error('The Python said something unknown.');
       };
       if (isOver) { leave(); return; }
