@@ -10,10 +10,9 @@ import { cut, sized, whole, within } from '@/lib/automation/askChain/picture';
 import { EDGE, outlined, roomy, view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types';
 import { keyWords } from '@/lib/automation/askChain/words';
-import { CLOSE, cutByMask, cutOut as cutFree, type Cut, type CutThing } from '@/lib/automation/cutTool/cutOut';
+import { cutByMask, cutOut as cutFree, type Cut, type CutThing } from '@/lib/automation/cutTool/cutOut';
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
 import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
-import { roomy as roomIn } from '@/lib/automation/cutTool/found';
 import { grown } from '@/lib/automation/cutTool/grown';
 import { sureCut } from '@/lib/automation/cutTool/sureCut';
 import { isRecord } from '@/lib/guards';
@@ -133,8 +132,6 @@ const isSame = (one: Thing, other: Thing): boolean => one.box.left === other.box
 /** One way a finder drew the thing, and what the look says of it. */
 interface Way { readonly one: CutThing & { readonly use: 'yes' | 'look' | 'no' }; /** Filled inside, as a thing is that nobody can see through. */ readonly full: Pixels; readonly pixels: Pixels; readonly fit: Fit | null }
 const RANK = { good: 0, small: 1, bad: 2 };
-/** A close look ends at the box: a thing that runs into that end is cut off there. */
-const runsOut = (photo: Pixels, asked: Box, one: Laid): boolean => { const end = roomIn(asked, CLOSE, photo), at = boxOf(one); return (at.left <= end.left + 1 && end.left > 0) || (at.top <= end.top + 1 && end.top > 0) || (at.right >= end.right - 1 && end.right < photo.width) || (at.bottom >= end.bottom - 1 && end.bottom < photo.height); };
 /** Close to a pale thing the finder takes its paper for the ground and leaves the print: then what it drew is loose pieces, and none of them is most of it. */
 const inPieces = ({ pixels: { data, height, width } }: Laid): boolean => { const { components } = labelComponents(Uint8Array.from({ length: width * height }, (_, p) => Number(data[p * 4 + 3]! >= 128)), width, height); return Math.max(0, ...components.map(({ pixels }) => pixels)) < components.reduce((sum, { pixels }) => sum + pixels, 0) * WHOLE; };
 const WHOLE = 0.9;
@@ -175,7 +172,7 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
   const refuse = (way: Way, is: Nearly['is'], reason: string): void => { why.push(reason); drawn.push({ ...thingOf(way, way.pixels), foot: way.one.report.box.bottom, is }); if (!nearly || nearTo(is) > nearTo(nearly.is)) nearly = { is, why: reason, thing: thingOf(way, way.pixels) }; };
   const wayOf = (one: Way['one']): Way => { const full = solid(photo, one); return { one, full, pixels: CLEAR.test(words) ? one.pixels : full, fit: null }; };
   const by = ports.cut ?? cutFree, askOf = (find: ToolPorts['cutout']) => ({ photo, thing: words, box: asked, eye, find, sam: ports.sam ?? null }), hasClose = ports.isSharp === true && !ports.sam;
-  const closeOf = (one: Cut): Way | null => (one.ok && one.use !== 'no' && !runsOut(photo, asked, one) && !inPieces(one) ? wayOf(one) : null);
+  const closeOf = (one: Cut): Way | null => (one.ok && one.use !== 'no' && !inPieces(one) ? wayOf(one) : null);
   /** What a finder drew, each way that is another one. Where two ways are alike, what is said of one is true of both. `isNearFirst`: the close look is seen already and goes first, so that nothing changes before the person's eyes without a reason; `had`: that look itself. */
   const waysOf = async (find: ToolPorts['cutout'], isCloseToo: boolean, isNearFirst = false, had: Way | null = null): Promise<Way[]> => {
     const [one, near] = await Promise.all([by(askOf(find), signal), had ?? (isCloseToo ? by({ ...askOf(find), isClose: true }, signal).then(closeOf) : null)]), far = one.ok && one.use !== 'no' ? wayOf(one) : null;

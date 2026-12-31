@@ -166,11 +166,6 @@ it('asks one question where both ways are alike, and hands a small fault on to t
   expect([ask.mock.calls.length, got.ok && got.doubt]).toEqual([1, 'Please look close: A thin strip of the shelf is left at its foot.']);
 });
 
-it('does not count a close look that runs out of its frame: the box was too small there', async () => {
-  const { ask, cutIt } = block((way) => (way === 'far' ? { left: 100, width: 80 } : { left: 85, width: 80 }), () => looked()), got = await cutIt();
-  expect([ask.mock.calls.length, got.ok && got.made.box.left]).toEqual([1, 100]);
-});
-
 it('does not count a close look that is only loose pieces: the print of a pale label', async () => {
   const { cut, ask, cutIt } = block(() => ({ left: 100, width: 80 }), () => looked()), far = await cut({}), torn = structuredClone(far.pixels);
   for (let y = 0; y < 120; y += 1) for (let x = 0; x < 80; x += 1) if (x % 20 < 8) torn.data[(y * 80 + x) * 4 + 3] = 0;

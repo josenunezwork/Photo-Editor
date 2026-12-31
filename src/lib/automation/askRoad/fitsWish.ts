@@ -16,7 +16,7 @@ The first picture is the photo there. The second is the same with a pink line al
 First go once round the line, clockwise from the top, and into every opening, and compare the pictures at each step.
 "missing": each part of the thing that is not in the third picture, with its place and how large it is beside the whole thing: a handle, foot, corner, lid, strap, cord, a bite in its edge, a hole in it. Look at every end of it: does each leg, arm and cord end where it ends in the photo?
 "along": each thing in the third picture that is not the thing, with its place and size: another object or a strip of one, old ground in an opening, a slab of what it stands on, a shadow.
-What the photo itself ends is no fault, and neither is an edge that is a pixel rough. What the thing holds, wears or has printed on it belongs to it.
+The program cuts out each thing by itself: when the person speaks of two bags and this is one of them, it is no fault that the other one is not here. What the photo itself ends is no fault, and neither is an edge that is a pixel rough. What the thing holds, wears or has printed on it belongs to it.
 
 Then think of the finished picture that the person asked for:
 - On a new ground each part that is missing is gone for good, and all that came along stands there with the thing. A crumb that has the color of the new ground does not show there.
