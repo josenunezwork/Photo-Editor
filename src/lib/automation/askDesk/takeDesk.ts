@@ -223,7 +223,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     const looks = [...(checked ? [] : results.map(({ name }): Looked => ({ name, doubts: null, close: NO_CLOSE }))), ...looksBefore, ...looked.map(({ looked: one }): Looked => ({ ...one, doubts: ((more: Doubt[]) => (one.doubts === null && !more.length ? null : [...more, ...(one.doubts ?? [])]))(faults.filter(({ name }) => name === one.name).map(({ why }) => ({ place: null, why }))) }))], ofNone = faults.filter(({ name }) => !looks.some((one) => one.name === name)).map(({ why }) => why);
     const seen = looked.flatMap(({ looked: { doubts, name } }) => (doubts ?? []).map((one) => ({ name, one }))), told: Doubt[] = [...faults.map(({ why }) => ({ place: null, why })), ...seen.map(({ one }) => one), ...(left ? [{ place: null, why: left }] : [])];
     onTurn?.(`  handed in: ${told.map(({ place, why }) => `${place ? `${boxText(place.box)} ` : ''}${why}`).join(' | ').slice(0, 900) || 'nothing found'}`);
-    const one: Tried = { outcome, looks, told: ofNone, open: left }, stood = bestOf(tried), worse = never ? null : await worseThan(one, finished);
+    const one: Tried = { outcome, looks, told: ofNone, open: left }, worse = never ? null : await worseThan(one, finished);
     if (worse) { told.push({ place: null, why: worse }); seen.push({ name: finished[0]?.name ?? '', one: { place: null, why: worse } }); }
     const isOwnWord = !faults.length && !seen.length;
     const mine: Tried = worse ? { ...one, isWorse: true } : one;
