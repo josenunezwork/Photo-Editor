@@ -179,7 +179,7 @@ function isOneSight(one: Picture, other: Picture): boolean { if (one === other |
 function isItsColor(photo: Picture, mask: Mask, color: Rgb): boolean { const [own, named] = [middleOf(photo, mask), color].map(([r, g, b]) => toneOf(Math.round(r), Math.round(g), Math.round(b))) as [Tone, Tone]; return offHue(hueOf(own), hueOf(named)) < ITS_HUE && Math.abs(own[0] - named[0]) / LIGHT < ITS_LIGHT; }
 
 /** `found[1]`, `found[2]`, … and `find(box or spot, color)`; `end`: what the last step made, when the program handed nothing back itself. */
-export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; readonly find: (...given: unknown[]) => Found; readonly last: () => PromiseLike<Picture> | null } {
+export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; readonly find: (...given: unknown[]) => Found; readonly last: () => PromiseLike<Picture> | null; /** What `find` does, for a line, too. */ readonly findAt: (photo: Picture, place: readonly number[], color: string | null) => Promise<Mask> } {
   let made: PromiseLike<Picture> | null = null;
   const end: End = (found, step, says, work) => { if (kit.goesOn) { made = kit.goesOn(found, step, says, work); return made; } const one = work(); one.catch(() => undefined); made = one; return one; };
   const many = kit.keptNames.filter((name) => /^found\d+$/u.test(name)).length;
@@ -203,22 +203,22 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
     const parts = all, whole = its.length > 1 ? numbered.find((one, at) => !its.includes(at + 1) && sameOf(one, parts) > IN_PLACE * parts.size) : undefined;
     return whole ? seamsOf(photo, parts, whole) : parts;
   };
+  const findAt = async (photo: Picture, place: readonly number[], color: string | null): Promise<Mask> => await numberedIn(photo, place, color) ?? await foundIn(photo, place, color, kit.print);
   const find = (...given: unknown[]): Found => {
     const [name, place, color] = typeof given[0] === 'string' ? given : typeof given[0] === 'object' && given[0] !== null && 'data' in given[0] ? given : [kit.given[0], ...given];
     return new Found(kit, number, end, async () => {
       const photo = typeof name === 'string' ? await kit.readPicture(name) : name as Picture, all = Array.isArray(place) ? place as unknown[] : [];
       if (![2, 4].includes(all.length) || !all.every((one) => typeof one === 'number' && Number.isFinite(one))) throw new Error('find takes a box around the thing, [left, top, right, bottom], or a spot on it, [x, y], and the color it has, if that helps: find([120, 80, 340, 300], \'#e8e0d0\').');
-      const want = typeof color === 'string' ? color : null;
-      return { photo, mask: await numberedIn(photo, all as number[], want) ?? await foundIn(photo, all as number[], want, kit.print) };
+      return { photo, mask: await findAt(photo, all as number[], typeof color === 'string' ? color : null) };
     }, undefined, ['find', name, place, color], Array.isArray(place) ? place as number[] : null);
   };
   // A number that is not there says so, instead of “undefined has no color”.
   const found = new Proxy([] as Found[], { get: (own, key) => (typeof key === 'string' && /^\d+$/u.test(key) ? number(Number(key)) : key === 'length' ? many : Reflect.get(own, key) as unknown) });
-  return { found, find, last: () => made };
+  return { found, find, findAt, last: () => made };
 }
 
 /** Several ways side by side, and the one whose rim lies on edges of the photo. */
-export async function foundIn(photo: Picture, place: readonly number[], color: string | null, print: (line: string) => void): Promise<Mask> {
+async function foundIn(photo: Picture, place: readonly number[], color: string | null, print: (line: string) => void): Promise<Mask> {
   const spot = place.length === 2 ? place as [number, number] : null, box: Box = spot ? boxAt(photo, spot) : { left: Math.max(0, place[0]!), top: Math.max(0, place[1]!), right: Math.min(photo.width, place[2]!), bottom: Math.min(photo.height, place[3]!) };
   if (box.right - box.left < 4 || box.bottom - box.top < 4) throw new Error(`find: the place ${place.join(', ')} is empty or outside of the photo, which is ${photo.width.toString()} × ${photo.height.toString()}.`);
   const tries: { readonly mask: Mask; readonly way: string }[] = [], byEdge = await coverInBox(photo, box);
