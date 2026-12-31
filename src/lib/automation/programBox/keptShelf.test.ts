@@ -71,6 +71,13 @@ it('lets the oldest go when the pictures weigh too much, and never a result or w
   expect([...shelf.pictures.keys()]).toEqual(['c', 'a', 'result', 'found1', 'd']);
 });
 
+it('tells a mend the pictures last, the newest at the end, and nothing of what was only found', () => {
+  const shelf = new KeptShelf(new LinesLeft());
+  shelf.layMask('found1', new Uint8Array(4), { width: 4, height: 1 }, 'a.jpg');
+  shelf.takeIn(keptBy((keep) => { keep('jar', dot(9)); keep('n', 1); keep('result', dot(7)); }));
+  expect(shelf.told().map((line) => line.split(':')[0])).toEqual(['n', 'jar', 'result']);
+});
+
 it('reads back in another run what lay in its folder: the next program goes on from the picture with its line, and the values are there', async () => {
   const other = new Uint8Array([7]), folder = folderOf(new Map([['1.png', other]]));
   await ran(withFound(new KeptShelfInFolder(folder, new LinesLeft(), 'kit')), "keep('n', [1, 2]); return found[1].color('#2f8b46');");

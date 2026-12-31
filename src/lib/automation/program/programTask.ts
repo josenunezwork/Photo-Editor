@@ -9,6 +9,7 @@ import { isList, MOST_SEEN } from '@/lib/automation/programBox/manyNames';
 import { asData, quoted, signsOf } from '@/lib/automation/programBox/seenWords';
 
 import { chainPage, chainRest, partsFor } from './chainPage';
+import { keptPart } from './keptPart';
 import { leftOut, leftOutIn, needsOf, writerPage } from './writerPage';
 
 /** Programs a wish may cost before one of them comes to an answer: the first, and two mends. */
@@ -53,6 +54,8 @@ export interface ProgramTask {
   readonly found?: string;
   /** The guide for programs of one line. */
   readonly inLines?: boolean;
+  /** What stands on the shelf of this wish at the time it is asked, a line for each thing (programBox/keptShelf.ts): a mend goes on from it. */
+  readonly kept?: () => readonly string[];
 }
 /** Whether a wish about photos is written as a line of steps in the new Ask. False: with the page of commands, to compare the two. */
 export const IN_LINES: boolean = true;
@@ -64,6 +67,8 @@ const CHECK = [
   '- What they did not name stays as it was: size, ground, shadows, other layers. Steps of 1 or 2 of 255 are rounding.',
   '- If you refused, asked or left something out: do the files really not allow it, or was a test of your own too strict? What only the person can know stays a question.',
 ].join('\n');
+/** In place of `AGAIN`, where a mend goes on from what is kept (keptPart.ts). */
+const ON_FROM_KEPT = 'If not, answer with the program that goes on, in one ```js block; the files are as they were at the start, and what is kept lies beside them.';
 const AGAIN = 'If not, answer with the whole program written anew, in one ```js block; the files are as they were at the start.', MAY_LOOK = 'It may first look, without `answer`.', IS_LAST = 'This is the last one: it must end with `answer`.', IS_LAST_LINE = 'This is the last one: it must do the wish, or end with `answer`.';
 
 /** Between the page, which is the same for every wish of its kind, and what is only of this one. */
@@ -103,7 +108,8 @@ const partOf = (text: string, most: number): string => (text.length <= most ? te
 export function promptFor(page: string, task: ProgramTask, earlier: readonly EarlierTry[], triesLeft: number, answered: readonly number[] = [], base: number | null = null): string {
   const { about, allFiles, answers = [], found, keepsPictures = false, pictures: given, reply, words } = task, files = found === undefined ? given : given - 1, shown = shownOf(given, earlier);
   const isCheck = earlier.length > 0 && answered.at(-1) === earlier.length, several = answered.length > 1;
-  const { inLines = false } = task, own = words.length + Math.min(about.length, LEAST_ABOUT) + answers.reduce((sum, { asked, said }) => sum + asked.length + said.length + 30, 0) + OF_THE_TASK, needs = needsOf(task, page, inLines ? Infinity : MOST_LETTERS - own), known = inLines ? chainPage(page) : writerPage(page, needs), ofFiles = inLines ? partsFor(page, task) : '', isUnsaid = !isCheck && triesLeft > 0 && earlier.at(-1)?.isUnsaid === true;
+  const held = earlier.length > 0 && triesLeft > 0 ? keptPart(task.kept?.() ?? []) : '';
+  const { inLines = false } = task, own = words.length + Math.min(about.length, LEAST_ABOUT) + answers.reduce((sum, { asked, said }) => sum + asked.length + said.length + 30, 0) + OF_THE_TASK + held.length, needs = needsOf(task, page, inLines ? Infinity : MOST_LETTERS - own), known = inLines ? chainPage(page) : writerPage(page, needs), ofFiles = inLines ? partsFor(page, task) : '', isUnsaid = !isCheck && triesLeft > 0 && earlier.at(-1)?.isUnsaid === true;
   const last = inLines ? IS_LAST_LINE : IS_LAST;
   // What stopped may have missed a command that this wish's page does not explain.
   let rest = earlier.some(({ happened }) => happened.startsWith(STOPPED)) ? (inLines ? chainRest(page, earlier.at(-1)!.program) : leftOut(page, needs)) : '';
@@ -131,8 +137,9 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
       CHECK,
       from,
       several ? `Compare the results of programs ${answered.join(' and ')}: a later one is not better for being later.` : '',
-      `${triesLeft > 0 ? 'If all of it is right' : 'There is no program left. For the best of them'}, answer with ${several ? `KEEP and its number, like KEEP ${answered[0]!.toString()}` : 'the one word KEEP'}.${triesLeft > 0 ? ` ${AGAIN} ${triesLeft > 1 ? MAY_LOOK : last}` : ''}`,
-    ].filter(Boolean).join('\n') : `${from ? `${from}\n` : ''}${isUnsaid ? UNSAID : ''}${earlier.length ? `${isUnsaid ? 'If not, write' : 'Now write'} the whole program.` : inLines ? 'Write the line. It needs no `answer`.' : 'Write the program.'} Answer with one \`\`\`js block and nothing else. ${triesLeft > 1 ? `${inLines ? 'If it stops with an error' : 'If it stops with an error, or ends without `answer`'}, you see the error and what it printed, and may write again (${(triesLeft - 1).toString()} more).` : last}`,
+      held,
+      `${triesLeft > 0 ? 'If all of it is right' : 'There is no program left. For the best of them'}, answer with ${several ? `KEEP and its number, like KEEP ${answered[0]!.toString()}` : 'the one word KEEP'}.${triesLeft > 0 ? ` ${held ? ON_FROM_KEPT : AGAIN} ${triesLeft > 1 ? MAY_LOOK : last}` : ''}`,
+    ].filter(Boolean).join('\n') : `${from ? `${from}\n` : ''}${held ? `${held}\n` : ''}${isUnsaid ? UNSAID : ''}${earlier.length ? `${isUnsaid ? 'If not, write' : 'Now write'} ${held ? 'the program that goes on' : 'the whole program'}.` : inLines ? 'Write the line. It needs no `answer`.' : 'Write the program.'} Answer with one \`\`\`js block and nothing else. ${triesLeft > 1 ? `${inLines ? 'If it stops with an error' : 'If it stops with an error, or ends without `answer`'}, you see the error and what it printed, and may write again (${(triesLeft - 1).toString()} more).` : last}`,
   ].join('\n\n');
   const over = (): number => text().length - MOST_LETTERS;
   if (over() <= 0) return text();

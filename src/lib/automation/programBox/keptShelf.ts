@@ -148,12 +148,13 @@ export class KeptShelf {
   /** All that is kept, in one line. */
   list(): string { return [...this.pictures.keys(), ...this.values.keys(), ...this.others.keys()].map((name) => this.saysOf(name)).join(' · ') || 'nothing'; }
   /**
-   * A line for each picture and value, the oldest first, as a mend is told of them (program/keptPart.ts). No place stands in it: a writer counts
-   * places as it sees the photo, and these lie in the picture's own pixels. What was found before anybody asked has its numbers, and is not told again.
+   * A line for each value and each picture, as a mend is told of them (program/keptPart.ts). The pictures stand last and the newest of them at
+   * the end, for where only the end is told that is what a mend goes on from. No place stands in a line: a writer counts places as it sees the
+   * photo, and these lie in the picture's own pixels. What was found before anybody asked has its numbers, and is not told again.
    */
   told(): string[] {
     const kind = ({ facts: { foot, isMask, left, top, wrong = [] }, pixels: { height, width } }: KeptPicture): string => `${isMask ? `a mask${wrong.length ? `, not right yet in ${wrong.length.toString()} ${wrong.length === 1 ? 'place' : 'places'}` : ''}` : left || top || foot !== undefined ? 'a thing cut out' : 'a picture'}, ${dimensionText(width, height)}`;
-    return [...[...this.pictures].flatMap(([name, one]) => (isFound(name) ? [] : [`${name}: ${kind(one)}`])), ...[...this.values.keys()].map((name) => `${name}: a value`)];
+    return [...[...this.values.keys()].map((name) => `${name}: a value`), ...[...this.pictures].flatMap(([name, one]) => (isFound(name) ? [] : [`${name}: ${kind(one)}`]))];
   }
 }
 
