@@ -39,6 +39,7 @@ export const mendOne: NonNullable<Joined['mendOne']> = async ({ asked, asker, be
   const own = recipe === null ? null : ownOf((await measurePhoto({ name, pixels: photo }, { ports: tools, signal })).gist, front === 4 ? 4 : 'own');
   const handed = [
     handedOn({ of, why, hasResult: before !== null, program, note, ...(own ? { recipe: { name: recipe!, knobs: asked.knobs as Knobs, own } } : {}) }),
+    ...(own ? ['A program here finds neither `own` nor `knobs`: write their values, and take the thing as `found[1]` where it is found already.'] : []),
     ...(size ? [`The finished pictures of the others are ${sizeText(size)}. Hand in exactly that size.`] : []),
   ].join('\n');
   let end: DeskEnd;

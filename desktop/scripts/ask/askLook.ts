@@ -28,6 +28,7 @@ const stem = (name: string): string => name.replace(/\.[^.]*$/u, '');
 
 const TABLE = 'photos.csv', COLUMNS = ['name', 'width', 'height', 'fills', 'foot', 'ground', 'kind', 'light'] as const;
 type Measured = Readonly<Record<(typeof COLUMNS)[number], string | number>>;
+const inShort = (share: number | null): string | number => (share === null ? '' : Math.round(share * 1000) / 1000);
 const cell = (value: string | number): string => (typeof value === 'string' && /[",\n]/u.test(value) ? `"${value.replaceAll('"', '""')}"` : String(value));
 /** What code measures of each photo of a larger folder, a row each: a writer is shown a few pictures at once, and a table of any number. */
 async function tellTable({ folder, names }: Given, out: string, front: Front, { macTools, signal, told }: Hands): Promise<void> {
@@ -38,7 +39,7 @@ async function tellTable({ folder, names }: Given, out: string, front: Front, { 
       let pixels: Pixels;
       try { pixels = readPhotos({ folder, names: [name], left: [] }).get(name)!; } catch (error) { if (!(error instanceof Sentence)) throw error; told.say(error.message); continue; }
       const { gist } = await measurePhoto({ name, pixels }, { ports: tools, signal }), { fills, foot, ground, kind } = factsOfGist(gist, gist.ground?.color ?? [255, 255, 255], front);
-      rows.push({ name, width: gist.width, height: gist.height, fills: fills ?? '', foot: foot ?? '', ground: gist.ground ? ground ?? '' : '', kind, light: Math.round(gist.light) });
+      rows.push({ name, width: gist.width, height: gist.height, fills: inShort(fills), foot: inShort(foot), ground: gist.ground ? ground ?? '' : '', kind, light: Math.round(gist.light) });
     }
   } finally { tools.close(); }
   const text = `${[COLUMNS.join(','), ...rows.map((row) => COLUMNS.map((column) => cell(row[column])).join(','))].join('\n')}\n`, isThere = existsSync(join(out, TABLE)) && readFileSync(join(out, TABLE), 'utf8') === text, file = isThere ? TABLE : freeName(TABLE, (taken) => existsSync(join(out, taken)));
