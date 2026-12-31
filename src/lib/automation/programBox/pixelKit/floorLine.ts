@@ -26,8 +26,10 @@ function endOfFoot(under: Float32Array, middle: number, way: 1 | -1, first: numb
 /** Between the places where it stands the floor runs straight, and beside them it goes on level. Rows count from the top of the picture; `under` is the line below the lowest solid one of each column. */
 export function floorLine({ data, height, width }: Picture): { readonly floor: Float32Array; readonly under: Float32Array } {
   const under = Float32Array.from({ length: width }, (_, x) => { let y = height; while (y > 0 && data[((y - 1) * width + x) * 4 + 3]! < 128) y -= 1; return y; });
-  const foot = under.reduce((most, at) => Math.max(most, at), 0), first = under.findIndex((at) => at > 0), last = under.findLastIndex((at) => at > 0), floor = new Float32Array(width).fill(foot), stands: number[] = [];
+  const foot = under.reduce((most, at) => Math.max(most, at), 0), first = under.findIndex((at) => at > 0), floor = new Float32Array(width).fill(foot), stands: number[] = [];
   if (first < 0) return { floor, under };
+  let last = width - 1;
+  while (!under[last]) last -= 1;
   const legs = legsOf(data, width, height, under);
   if (legs.length > 1) for (const leg of [...legs].sort((one, other) => one.left - other.left)) for (let x = leg.left; x <= leg.right; x += 1) { if (treads(leg, height, under[x]!)) stands.push(x); }
   else {
