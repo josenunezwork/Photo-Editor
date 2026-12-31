@@ -86,7 +86,7 @@ npm --silent run ask -- python --show card.png --at 440,1100,640,1260 --at 80,10
 - **Numbers.** Reckon in float, then round and clip to uint8. Pictures are RGBA, not BGR. Arrays go `[y, x]`, places `(x0, y0, x1, y1)`.
 - **Too large.** Make a thing larger only as far as its photo has pixels. Take it from its photo once, and size it once.
 - **Words.** Set them with `cg.text`: only those stay text in a layered file. On a flat picture lay them with `cg.lay(title, picture, at=(x, y))`. Letters differ from font to font, so place them by `title.shape`. Write just what was quoted.
-- **What `cg` has no function for** is yours to do with numpy and OpenCV, such as a bend with `cv2.remap`. Take the shape from the photo: its rims show how a round thing curves.
+- **What the guide does not list** `cg` does not do. That is yours with numpy and OpenCV, such as a warp with `cv2.remap`. Take the shape from the photo: its rims show how a round thing curves.
 
 All that the program saves goes to the person with the result. Begin a name with `_` to keep a file back.
 
