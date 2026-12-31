@@ -2,9 +2,9 @@
  * THE FRONT of the lines: every name a program can use in one, what it takes and what it gives back. `Work` in photoChain.ts has to fit it, the
  * guide (program/chainPage.ts) tells it to models, lineFront.test.ts holds each promise.
  *
- * What stands behind a call may be made better at any time. The front changes by these rules only: once `isFrozen` is true, calls and options are
- * added and never renamed, taken away or given another meaning, for saved programs go on running; a new one begins under `TRIAL` and is not told
- * to models. `version` goes up when something is added.
+ * What stands behind a call may be made better at any time. The front is frozen: calls and options are added
+ * and never renamed, taken away or given another meaning, for saved programs go on running; a new one begins under `TRIAL` and is not told to
+ * models. `version` goes up when something is added to what models are told. The names `project`, `brand` and `recipe` are kept for later doors.
  */
 import type { FinishOf } from './finish';
 import type { ColorRule } from './lineRules';
@@ -12,7 +12,7 @@ import type { Circle, Outline, Place, Share } from './linePieces';
 import type { Mask } from './maskOf';
 import type { Picture } from './pictures';
 
-export const FRONT = { version: 1, isFrozen: false } as const;
+export const FRONT = { version: 1, isFrozen: true } as const;
 
 /** What goes wherever a place goes: a number of a find, a mask, or a line, meant is what that line is for. */
 export type Named<L> = number | Mask | L;

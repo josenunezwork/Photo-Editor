@@ -7,7 +7,7 @@ import { KEPT } from '@/lib/automation/programBox/keptNames';
 
 import { makeCommands } from './commands';
 import type { KitFolder } from './folder';
-import { FRONT, STEPS, TRIAL } from './lineFront';
+import { FRONT, STEPS, TAKES, TRIAL } from './lineFront';
 import { photoChains, type ChainCommands } from './photoChain';
 import type { Picture } from './pictures';
 
@@ -207,4 +207,20 @@ it('behind `only`, a picture of one’s own shows there and nowhere else', async
   const [one] = await made('const dark = await photo.light(-0.8); photo.only([0, 0, 40, 40]).own(() => dark)'), [plain] = await made('photo.own((p) => p)');
   expect([at(one!, 10, 10)[0]! < at(plain!, 10, 10)[0]!, at(one!, 90, 60)]).toEqual([true, at(plain!, 90, 60)]);
   await expect(made('photo.only([0, 0, 40, 40]).own(() => fill(10, 10, "#ffffff"))')).rejects.toThrow(/has to be of its size/u);
+});
+
+/** Saved programs are written in these words. A line here is never changed or taken away; what version 2 adds gets a record of its own. */
+const VERSION_1 = {
+  steps: { find: 2, part: 2, only: 2, join: 1, without: 1, grow: 1, shrink: 1, rim: 1, color: 2, light: 1, ground: 2, away: 2, write: 2, print: 3, reword: 3, turn: 2, fit: 3, change: 1, own: 1, save: Infinity, say: 1 },
+  options: { only: ['soft'], color: ['keep', 'all'], light: ['white'], ground: ['size', 'on', 'shadow', 'fills', 'at'], away: ['keep'], write: ['keep', 'as', 'at', 'was', 'color', 'shape', 'size'], print: ['on', 'size', 'at', 'keep'], turn: ['level'], fit: ['keep', 'at', 'margin', 'weight'] },
+  names: ['photo', 'photos', 'found', 'find', 'open', 'mix', 'layers', 'readPicture'], given: ['mask', 'sure', 'parts'],
+} as const;
+it('version 1 is frozen: nothing of it is renamed, taken away or takes less', async () => {
+  expect(FRONT).toEqual({ version: 1, isFrozen: true });
+  for (const [step, most] of Object.entries(VERSION_1.steps)) { expect(STEPS).toContain(step); expect(TAKES[step as keyof typeof TAKES].most, step).toBeGreaterThanOrEqual(most); }
+  for (const [step, options] of Object.entries(VERSION_1.options)) expect(TAKES[step as keyof typeof TAKES].how, step).toEqual(expect.arrayContaining([...options]));
+  await made(`const there = {${VERSION_1.names.join(', ')}}; for (const [name, one] of Object.entries(there)) if (!one) throw new Error(name);
+    for (const one of ${JSON.stringify(VERSION_1.given)}) if (!(found[1][one] instanceof Promise)) throw new Error(one);
+    if ([typeof project, typeof brand, typeof recipe].some((one) => one !== 'undefined')) throw new Error('kept for later');
+    photo.light(0.1);`);
 });
