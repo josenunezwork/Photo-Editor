@@ -1,7 +1,7 @@
 /** A step that nobody made: what comes nearest to it, and how code of one's own does what no step does. The words of a step under each front, and what an older name says once it has left the scope. */
 import type { Front } from '@/lib/automation/programBox/programBox';
 
-import { STEPS, TAKES } from './lineFront';
+import { STEPS, TAKES, TAKES_4 } from './lineFront';
 
 const PIXELS = 'photo.change((r, g, b, a) => { const gray = 0.3 * r + 0.59 * g + 0.11 * b; return [gray, gray, gray, a]; }), a rule of your own for each pixel';
 /** Words that people and other libraries have for it. */
@@ -21,6 +21,8 @@ const WAYS = new Map(NEAREST.flatMap(([names, way]) => names.split(' ').map((nam
  * To tell the other word of a pair, turn the pair round here and rename the step in lineFront.ts: the compiler names every other place.
  */
 export const SECOND = { text: 'write', erase: 'away', remove: 'away', recolor: 'color', background: 'ground', rotate: 'turn', replaceText: 'reword', match: 'like', export: 'save', place: 'add', paste: 'add', feather: 'soften', cutout: 'alone' } as const;
+/** Second words of front 4 alone, and the first ones: a slider by the names that photo apps have for it. */
+export const SECOND_4 = { brightness: 'light', brighten: 'light', exposure: 'light', saturate: 'saturation', vibrance: 'saturation', temperature: 'warmth', sharp: 'sharpen', desaturate: 'grayscale', point: 'label', callout: 'label' } as const;
 /** Under front 4 the first word of these steps is the other one of its pair: a line of that front writes it down of itself and says it, and takes the word of front 3 as a second one. */
 export const FIRST_4 = { write: 'text', away: 'erase', color: 'recolor', ground: 'background', turn: 'rotate', reword: 'replaceText', like: 'match', add: 'place', soften: 'feather', alone: 'cutout' } as const satisfies { readonly [F in (typeof SECOND)[keyof typeof SECOND]]?: { readonly [S in keyof typeof SECOND]: (typeof SECOND)[S] extends F ? S : never }[keyof typeof SECOND] };
 /** A step by the word of its front. */
@@ -35,7 +37,7 @@ export const inWordsOf = (front: Front, text: string): string => (front === 4 ? 
 /** The other words for the step that this one names. */
 export const sameAs = (step: string): readonly string[] => { const first = (SECOND as Readonly<Record<string, string>>)[step] ?? step; return [first, ...Object.entries(SECOND).flatMap(([second, its]) => (its === first ? [second] : []))].filter((name) => name !== step); };
 /** Every name that a program calls behind a dot and that no step has: on a picture they are answered, too, for a picture itself holds no more than its pixels. */
-export const strangeIn = (program: string): readonly string[] => [...new Set([...program.matchAll(/\.\s*([a-z]\w*)\s*\(/gu)].map(([, name]) => name!))].filter((name) => !(name in TAKES) && !(name in SECOND) && !(name in Object.prototype));
+export const strangeIn = (program: string, front: Front = 3): readonly string[] => [...new Set([...program.matchAll(/\.\s*([a-z]\w*)\s*\(/gu)].map(([, name]) => name!))].filter((name) => !(name in TAKES) && !(name in SECOND) && !(front === 4 && (name in TAKES_4 || name in SECOND_4)) && !(name in Object.prototype));
 
 /** Letters put in, left out or changed; two that changed places are one slip. */
 function slips(one: string, other: string): number {

@@ -292,7 +292,7 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
   /** A function in them may take up a line of the program, so they come before the lines that count by themselves. */
   const layering: Promise<unknown>[] = [];
   const layers = (name: string): LayerSet => new LayerSet({
-    names: given, openFile, readPicture, savePicture, print, say: sayFor, begin: (work) => { const own = awaited(work, 'layers'); layering.push(work); return own; }, lines: lines.forLayers,
+    names: given, openFile, readPicture, readText, savePicture, ...(folder.makeRoom ? { makeRoom: folder.makeRoom } : {}), print, say: sayFor, begin: (work) => { const own = awaited(work, 'layers'); layering.push(work); return own; }, lines: lines.forLayers,
     savedAs: (path) => { const own = folder.results.find((one) => one.kind === 'picture' && findName([one.name], path)); return own ? readPicture(path).then((photo) => ({ photo, parts: {} })) : null; },
     saved: { last: () => { const last = folder.results.at(-1)!; return { name: last.name, bytes: last.bytes }; }, drop: () => { folder.results.pop(); } },
   }, typeof name === 'string' ? nameOf(name) : name);

@@ -59,14 +59,55 @@ export interface Wanted {
   readonly perLine?: number;
   /** How much a restless ground matters. */
   readonly calm?: number;
+  /** Against a place of the photo instead of `at`. */
+  readonly near?: Near;
+}
+/** Centered to a box: right below or above it, at the side with more calm room, or on it. */
+export interface Near { readonly side: 'under' | 'above' | 'beside' | 'on'; readonly box: Box }
+/** How much is free on each side of a box, up to what has to stay free or the edge of the photo, in pixels. */
+export type Rooms = Readonly<Record<'under' | 'above' | 'left' | 'right', number>>;
+/** Said by whoever knows how the writer counts pixels (lineBeside.ts). */
+export class NoRoom extends Error {
+  constructor(readonly side: Near['side'], /** The least height, or beside it the least width, that is needed. */ readonly needs: number, readonly rooms: Rooms) { super(`There is no room ${side} it: ${Math.ceil(needs).toString()} pixels are needed.`); }
 }
 export interface Found extends Box { readonly block: Block; readonly unit: number }
 
 export const marginOf = ({ height, width }: { readonly width: number; readonly height: number }): number => Math.round(Math.min(width, height) * 0.06);
 const PLACE = /^(?:(top|bottom|middle)(?: (left|right))?|left|right)$/u;
 
+export function roomsBy({ height, width }: { readonly width: number; readonly height: number }, { bottom, left, right, top }: Box, keep: readonly Box[], edge: number): Rooms {
+  const others = keep.filter((one) => !meet(one, { left, top, right, bottom })), across = others.filter((one) => one.left < right && one.right > left), along = others.filter((one) => one.top < bottom && one.bottom > top), free = (value: number): number => Math.max(0, value);
+  return {
+    under: free(Math.min(height - edge, ...across.filter((one) => one.top >= bottom).map((one) => one.top)) - bottom), above: free(top - Math.max(edge, ...across.filter((one) => one.bottom <= top).map((one) => one.bottom))),
+    left: free(left - Math.max(edge, ...along.filter((one) => one.right <= left).map((one) => one.right))), right: free(Math.min(width - edge, ...along.filter((one) => one.left >= right).map((one) => one.left)) - right),
+  };
+}
+/** Throws `NoRoom` where even the smallest letters have none. */
+function placeNear(photo: Picture, calm: Calm, keep: readonly Box[], { blocks, calm: matters = 1, large = 0.9, least, most, pad: [padX, padY] = [0, 0], perLine = 0 }: Wanted, { box: by, side }: Near): Found {
+  const { height, width } = photo, edge = marginOf(photo) * 0.5, middleX = (by.left + by.right) / 2, middleY = (by.top + by.bottom) / 2, isIn = (value: number, long: number, all: number): number => Math.min(all - edge - long, Math.max(edge, value));
+  let best: Found | null = null, top = -Infinity, needs = Infinity;
+  for (const block of blocks) for (let part = 1; most * part >= least - 0.01; part -= 0.06) {
+    const unit = most * part, w = (block.width + padX * 2) * unit, h = (block.height + padY * 2) * unit, gap = Math.max(edge * 0.6, unit * 0.35), step = Math.max(2, h / 4);
+    needs = Math.min(needs, side === 'beside' ? w + gap : side === 'on' ? h : h + gap);
+    if (w > width - edge * 2 || h > height - edge * 2) continue;
+    const spots: (readonly [x: number, y: number, off: number])[] = [], x = isIn(middleX - w / 2, w, width), y = isIn(middleY - h / 2, h, height);
+    if (side === 'on') { if (w <= (by.right - by.left) * 0.94 && h <= (by.bottom - by.top) * 0.94) spots.push([middleX - w / 2, middleY - h / 2, 0]); }
+    else if (side === 'beside') { for (let at = by.right + gap; at + w <= width - edge; at += step) spots.push([at, y, at - by.right]); for (let at = by.left - gap - w; at >= edge; at -= step) spots.push([at, y, by.left - at - w]); }
+    else if (side === 'under') for (let at = by.bottom + gap; at + h <= height - edge; at += step) spots.push([x, at, at - by.bottom]);
+    else for (let at = by.top - gap - h; at >= edge; at -= step) spots.push([x, at, by.top - at - h]);
+    for (const [left, at, off] of spots) {
+      const box = { left, top: at, right: left + w, bottom: at + h };
+      if (keep.some((one) => meet(wider(one, gap * 0.5), box))) continue;
+      const here = calm.at(box), score = part * large - perLine * (new Set(block.pieces.filter((one) => one.size === 1).map((one) => one.base)).size - 1) - matters * (5 * here.rough + 1.6 * here.uneven + 16 * here.over) - off / Math.min(width, height) * 3;
+      if (score > top) { top = score; best = { ...box, block, unit }; }
+    }
+  }
+  if (!best) throw new NoRoom(side, needs, roomsBy(photo, by, keep, edge));
+  return best;
+}
 /** A named place holds: at the very top or bottom, and only when nothing fits there a little further in. */
 export function findPlace(photo: Picture, calm: Calm, keep: readonly Box[], wanted: Wanted): Found | null {
+  if (wanted.near) return placeNear(photo, calm, keep, wanted, wanted.near);
   return (/top|bottom/u.test(wanted.at ?? '') ? placeIn(photo, calm, keep, wanted, true) : null) ?? placeIn(photo, calm, keep, wanted, false);
 }
 function placeIn(photo: Picture, calm: Calm, keep: readonly Box[], { at, blocks, calm: matters = 1, isCorner = false, large = 0.9, least, most, pad: [padX, padY] = [0, 0], perLine = 0, wide = 1 }: Wanted, isStrict: boolean): Found | null {
