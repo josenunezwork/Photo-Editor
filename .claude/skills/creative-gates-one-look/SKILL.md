@@ -9,19 +9,22 @@ Run everything from the root of this repository. The photos are never changed. N
 
 ## 1. Look at every photo first
 
-Open each photo of the folder yourself, all of them up to about 30, else 30 spread over the folder. Then let code measure them, up to 8 at once:
+Open each photo of the folder yourself, all of them up to about 30, else 30 spread over the folder. Then one line prints what code measured, a row a photo, over any number of them. It makes no picture:
 
 ```sh
-npm run ask -- look --in photos --out-dir work/look
+npm run ask -- line "for (const one of await photos.facts) console.log(one.name, one.width + 'x' + one.height, 'fills', one.fills.toFixed(2), 'ground', one.ground, 'light', one.brightness.toFixed(2), one.kind)" --front 4 --in photos --out work/facts
 ```
 
-Write down what is usual (ground, light, how the thing stands) and name each photo that is unlike the rest:
+Write down what is usual, and name each photo that is unlike the rest:
 
-- **The photo cuts the thing off** at an edge. It cannot join the set. Leave it out and say so.
-- **Too small**: the thing has fewer pixels than it needs in the new picture. It comes out as left.
-- **A tint or much darker light.** A new ground does not mend that: see step 5.
-- **The same thing twice.** Keep both, but tell the person.
-- **No product**, a person or an animal, a thing in the air, glass, fur, white on white. These go wrong most: look at them closest.
+- **The photo cuts the thing off** at an edge. It cannot join the set. Leave it out.
+- **Too small.** `fills` times the height of the photo is how many pixels the thing has. It can grow to about 1.6 times that and no further.
+- **A tint, or much darker light.** Compare it with the others, and most of all with a second photo of the same thing. A new ground does not mend it: see step 5.
+- **The same thing twice.** Say which files, and let the person choose: both go into the set.
+- **No product**, a person or an animal: leave it out unless it was asked for.
+- **Hard ones**: a thing in the air, glass, fur, white on white. Look at these closest.
+
+Copy the photos that can join into a folder of their own, `work/usable`. The person's folder stays as it is.
 
 ## 2. Write one line for all of them
 
@@ -29,11 +32,11 @@ Write down what is usual (ground, light, how the thing stands) and name each pho
 (photo, knobs) => photo.find('the thing', own.box).ground(knobs.color, {size: [1200, 1500], fills: knobs.share, at: [0.5, 0.88]})
 ```
 
-`own.box` is the place of each photo's own thing. Leave it as it is: a place that you type fits one photo only. `size` is in pixels, so that all come out alike; a shape such as `'4:5'` gives each photo another size. `at` is where the foot stands, as shares of the picture. `fills` is how much of the picture the thing takes. The person's own color and size go in; if they named none, take a quiet light ground and say which.
+`own.box` is the place of each photo's own thing. Leave it and `the thing` as they are: they fit every photo, and a place that you type fits one. `size` is in pixels, so that all come out alike; a shape such as `'4:5'` gives each photo another size. `at` is where the foot stands, as shares of the picture. `fills` is how much of the picture the thing takes, along the side that it fills most. The person's own color and size go in; if they named none, take a quiet light ground and say which.
 
 ## 3. Try it on three unlike photos
 
-Copy the three most unlike of the usable ones into a folder of their own, and run the line there:
+Copy the three most unlike of `work/usable` into a folder of their own, and run the line there:
 
 ```sh
 npm run ask -- line "THE LINE" --set color=#efe9df --set share=0.6 --in work/three --out work/three-out
@@ -43,7 +46,7 @@ Open all three results. Is the whole thing there, handle, strap and foot? Is the
 
 ## 4. Run it over the folder
 
-The same line with `--in photos --out out/set`. It takes about 6 seconds a photo. Typed again, it makes only what is missing. Then:
+The same line with `--in work/usable --out out/set`. It takes about 6 seconds a photo. Typed again, it makes only what is missing. Then:
 
 ```sh
 npm run ask -- failed --out out/set
@@ -55,7 +58,9 @@ npm run ask -- failed --out out/set
 
 ## 5. Those that are still unlike
 
-A photo with a tint or dark light gets a line of its own first, into a folder of its own, for example `photo.light(0.4)` or `photo.light({white: [x1, y1, x2, y2]})` with a place that is white in truth. Then the line of the set runs on that result. Do not guess at a color you cannot know: say that the photo is unlike and leave it to the person.
+Much darker or lighter light than the rest: give that photo a line of its own, `photo.light(0.4)`, into a folder of its own. The result is called `NAME-new.jpg`. Copy it into `work/usable` under its old name and run the line of the set again, into a new folder, so that no old picture lies beside the new one.
+
+A tint may be the light or the true color of the thing. Where a place in the photo is white in truth, `photo.light({white: [x1, y1, x2, y2]})` takes the tint out, with pixels of the picture that `look` writes. Where you cannot know, change nothing and ask the person: "this vase is peach and the other one is white, are there two colors?"
 
 ## 6. Hand over
 
@@ -63,9 +68,9 @@ A photo with a tint or dark light gets a line of its own first, into a folder of
 npm run ask -- review --out out/set
 ```
 
-It runs until it is ended, so start it in the background and give the person the address it prints. They say yes or no to each photo. Never answer in it yourself, and never say that a person has looked when none has.
+A file that you would not use does not stay in `out/set` without a word: name it. The page runs until it is ended, so start it in the background and give the person the address it prints. If you cannot leave it running, give them this command instead. They say yes or no to each photo. Never answer in it yourself, and never say that a person has looked when none has.
 
-Tell the person: how many photos, how many you looked at and would use, which ones are doubtful and why, which are left out and why, the folder, and the line with its knobs.
+Tell the person: how many photos, how many you looked at and would use, which are doubtful and why, which are left out and why, what is there twice, what is unlike in color or light, the folder, and the line with its knobs.
 
 **Keep it as a recipe** only when the person says so. `keep out/set/recipes/proposed.recipe.json --as NAME --project FOLDER` and then, for the next photos, `run NAME --in NEW --out OUT --project FOLDER`. A photo unlike those the recipe was made on is left.
 

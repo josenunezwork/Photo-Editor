@@ -9,7 +9,7 @@ Run everything from the root of this repository. You need three things: photos t
 
 ## 1. The photos
 
-`--photos` takes the output folder of a run (`line` or `run`), the one with `run.json` in it. A plain folder of photos does not do: run a line over it first. Only photos that are **good** there, or that a person accepted, get a card. See which are not:
+`--photos` takes the output folder of a run (`line` or `run`), the one with `run.json` in it (`failed` reads it, so if that works it is the right folder). A plain folder of photos does not do: run a line over it first. Only photos that are **good** there, or that a person accepted, get a card. See which are not:
 
 ```sh
 npm run ask -- failed --out out/set
@@ -17,7 +17,7 @@ npm run ask -- failed --out out/set
 
 ## 2. The list
 
-A CSV. Its first line names the columns, and each column is called like the layer that it fills:
+A CSV, with commas or semicolons. Its first line names the columns, and each column is called like the layer that it fills:
 
 ```csv
 SKU,Photo,Title,Price
@@ -50,7 +50,7 @@ await doc.saveCopy('card.psd');
 answer({say: 'The card is made.', did: 'done'});
 ```
 
-The photos bring their own ground into the card. So give `Ground` the very color that the run gave the photos, or a box shows around the thing. Make the title as long as a usual one of the list.
+The photos bring their own ground into the card. So give `Ground` the very color that the run gave the photos, or a box shows around the thing. `out/set/run.json` has that color. If the person wants another ground, run the photos anew on it first: the card cannot change it. Make the title as long as a usual one of the list.
 
 ## 4. Make the cards
 
@@ -60,7 +60,7 @@ First three rows in one size, into a folder of their own, and open them. Then al
 npm run ask -- cards work/card/card.psd --list rows.csv --photos out/set --out out/cards --sizes 1:1,story
 ```
 
-The file's own size is always made too. `--sizes` takes `4:5`, `1:1`, `story`, `wide` or `1080x1080`. For each card and size you get a `.psd` whose words can still be changed, and a `.jpg`.
+The file's own size is always made too, and it is the only one that is laid out just as you drew it. In the others the thing can be cut close, so that its shadow ends in a straight line. If you see that, make a second card file in that size and run it by itself. `--sizes` takes `4:5`, `1:1`, `story`, `wide` or `1080x1080`. For each card and size you get a `.psd` whose words can still be changed, and a `.jpg`.
 
 ## 5. Read what was left out
 
@@ -72,7 +72,7 @@ Each row that got no card is named with why.
 
 ## 6. Look, and hand over
 
-Open the `.jpg` of every card, in every size: up to 40, else 40 spread over the list. Is it the right thing for the name? Is the price the one in the list? Is a word cut off or very small beside the others? Does a box show around the thing?
+Open the `.jpg` of every card, in every size: up to 40, else 40 spread over the list. Is it the right thing for the name? Is the price the one in the list? Is a word cut off or very small beside the others? Does a box show around the thing, or does its shadow end in a straight line?
 
 Tell the person: how many rows, how many cards in which sizes, which rows have none and what each needs, which have no price, and that nobody but you has looked. They look through with `npm run ask -- review --out out/cards`.
 

@@ -11,21 +11,21 @@ Run everything from the root of this repository. The photo is never changed. Not
 2. **Read the guide, once.** `npm --silent run ask -- guide`. Write by it and never from memory.
 3. **Write one line.** It says where, then what: `found[1].color('#2f6b46')`. Most wishes are one line. Do what was asked and nothing else.
 4. **Run it.** `npm run ask -- line "THE LINE" --in photos/mug.jpg --out out/mug`.
-5. **Look at the result with your own eyes**, beside the photo, whole and at its rims. Then read what code measured: `good` means that code found nothing, not that it is right. With `check`, look at the place that its row names.
-6. **Mend it or say so.** Run a changed line into the same folder. After three tries with the same fault, stop. Give the best one and say plainly what is wrong with it, or say that it cannot be done.
+5. **Look at the result with your own eyes**, beside the photo, whole and close up. A close-up on a Mac: `sips -c HEIGHT WIDTH --cropOffset TOP LEFT out/mug/mug-new.jpg --out work/close.jpg`. Look at the rims, the foot, and white or clear parts: they may keep the tint of the old ground. Then read what code measured: `good` means that code found nothing, not that it is right. With `check`, look at the place that its row names.
+6. **Mend it or say so.** Run a changed line into the same folder: nothing is written over, so the next result is `mug-new (2).jpg`, and `run.json` names the one that counts. Tell the person that name. After three tries with the same fault, stop. Give the best one and say plainly what is wrong with it, or say that it cannot be done.
 
 ## Ten mistakes, and what to do instead
 
 1. Take the thing by its number, `found[1]`, not by a box that you guessed.
 2. Leave `keep` out when you recolor: print, leather and a white sole stay by themselves. A bare color in `keep` leaves specks; give a part, `found[1].part('#ffffff')`.
 3. Take a thing away with an outline of your own, 8 to 40 points loose around it **and its shadow**. The number alone leaves a dark patch where it stood, and code calls that good.
-4. After a new ground, look at the foot: a thing that hung in the air in its photo gets a shadow as if it stood. Then say `{shadow: false}`.
+4. After a new ground, look at the shadow. A thing that hangs in the air must not have one at its foot, as if it stood: then say `{shadow: false}`. Its own shadow, far below it, is right.
 5. To place a thing in a new picture, `at` is its foot, as shares: `at: [0.5, 0.9]`. Pixels are refused.
 6. Words go beside the thing. Write exactly the words that were quoted, and leave the rest of the wish out of the picture.
 7. An old price beside the new one is `{as: 'price', was: '$30'}`. Do not draw the line through it by hand.
 8. Make a thing larger only as far as it stays clear of every edge: a handle that leaves the picture is not told.
 9. When a name is refused, take the nearest that the refusal offers and read its place in the guide. Do not try names.
-10. Do not use words of the other front. Without `--front 4` it is `color`, `ground`, `away`, `write`, `turn`.
+10. There are two sets of words. This page and the plain `guide` use the usual one: `color`, `ground`, `away`, `write`, `turn`. `recolor`, `background`, `erase`, `text` and `rotate` belong to `--front 4` and are refused here.
 
 ## What a line cannot do
 
