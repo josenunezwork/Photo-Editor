@@ -16,6 +16,7 @@ The new Ask writes one program for a request, runs it in the program box and loo
 - Without the cut-out model the desk goes on: Not Now is an answer there, not a new start, and it holds at the desk until the app is closed.
 - What is handed in is checked by scripts (empty, untouched, size, name, count) and looked at by somebody who did not make it, first the small model, then once the larger one. What that one says is a hint to look there again, never an order.
 - A later state takes the place of the one that stands only when two looks, one with each of them first, call it better, or when it does what was missing (`better.ts`). It can be switched off.
+- When a later state is worse, the one that stands is laid back on the desk under a name of its own (`handed1`), and the model hears so: it goes on from there, or hands it in as it is, which ends the work without another look (`wayBack.ts`). A card with all states and wishes after each step was counted against 25 saved runs and not built: it would have saved about 1 % of the time, 6 % at the most.
 - A look can be asked for with raised contrast: faint patches of a filling are not seen without it.
 - Free facts stand beside what was asked for, one line each and only when something is found (`facts.ts`): colors and softness of a place, a rim that misses its edge, a slip far from the work, another way when the same one failed twice. Each can be switched off.
 - Pictures from earlier in the conversation are taken out of it as it grows.
