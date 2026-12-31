@@ -142,7 +142,7 @@ const FADED = 1.5;
 const GLOW = "glow(thing, {color: '#ffffff', size: 24, strength: 1})";
 /** A picture of soft light in one `color` around what is painted in a picture or a mask, to lay under it: it reaches `size` pixels, and `strength` above 1 makes it denser. */
 function glow(given: Picture | Mask | CoverGrid, how?: { readonly color?: Paint; readonly size?: number; readonly strength?: number }): Picture {
-  const { color = '#ffffff', size = 24, strength = 1 } = readHow(how, ['color', 'size', 'strength'], GLOW), shape = takeCover(given, GLOW), far = inRange(size, 1, 2000, 'size', 'It is how far the light reaches in pixels.'), room = Math.ceil(far * FADED);
+  const { color = '#ffffff', size = 24, strength = 1 } = readHow(how, ['color', 'size', 'strength'], GLOW), shape = takeCover(given, GLOW), far = inRange(size, 1, 1000, 'size', 'It is how far the light reaches in pixels.'), room = Math.ceil(far * FADED);
   const dense = inRange(strength, 0, 10, 'strength', '1 is a soft light, 3 a dense one like neon.'), { cover, height, width } = withRoom(shape, room, GLOW);
   return painted(softCover(cover, width, height, far / 2), width, height, shape.left - room, shape.top - room, readPaint(color, 'The color of glow'), dense);
 }
@@ -151,7 +151,7 @@ const DROP_SHADOW = "dropShadow(thing, {color: '#000000', right: 0, down: 8, blu
 /** The picture with a soft shadow under it, moved `right` and `down` by so many pixels and `blur` pixels soft; it grows as far as the shadow needs, and its `left` and `top` move with it. */
 function dropShadow(given: Picture, how?: { readonly color?: Paint; readonly right?: number; readonly down?: number; readonly blur?: number; readonly opacity?: number }): Picture {
   const { blur = 16, color = '#000000', down = 8, opacity = 0.35, right = 0 } = readHow(how, ['color', 'right', 'down', 'blur', 'opacity'], DROP_SHADOW), picture = takePicture(given, DROP_SHADOW), { data, height, width } = picture;
-  const soft = inRange(blur, 0, 2000, 'blur', 'It is how soft the shadow is in pixels: 0 is a hard one.'), dense = inRange(opacity, 0, 1, 'opacity', '0.35 is a light shadow, 1 as dark as its color.'), [r, g, b, a] = readPaint(color, 'The color of dropShadow');
+  const soft = inRange(blur, 0, 1000, 'blur', 'It is how soft the shadow is in pixels: 0 is a hard one.'), dense = inRange(opacity, 0, 1, 'opacity', '0.35 is a light shadow, 1 as dark as its color.'), [r, g, b, a] = readPaint(color, 'The color of dropShadow');
   const across = Math.round(inRange(right, -10_000, 10_000, 'right', 'It is in pixels, and below 0 the shadow falls to the left.')), along = Math.round(inRange(down, -10_000, 10_000, 'down', 'It is in pixels, and below 0 the shadow falls upward.')), reach = Math.ceil(soft * FADED);
   const before = Math.max(0, reach - across), above = Math.max(0, reach - along), wide = width + before + Math.max(0, reach + across), high = height + above + Math.max(0, reach + along), shade = new Uint8Array(wide * high);
   let some = 0;

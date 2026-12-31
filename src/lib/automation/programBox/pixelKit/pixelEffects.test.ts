@@ -131,7 +131,7 @@ describe('glow', () => {
     expect([rows(ofGrid, 3), ofGrid.left, ofGrid.top]).toEqual([rows(glow(DOT, { size: 2 }), 3), -3, -3]);
   });
   it('refuses a size of nothing', () => {
-    expect(() => glow(DOT, { size: 0 })).toThrow('size goes from 1 to 2000, not 0. It is how far the light reaches in pixels.');
+    expect(() => glow(DOT, { size: 0 })).toThrow('size goes from 1 to 1000, not 0. It is how far the light reaches in pixels.');
   });
 });
 
