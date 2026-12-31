@@ -175,6 +175,8 @@ export interface Trial<L> {
   scale(times: number): L;
   /** The thing elsewhere in its photo, in pixels as seen: to the right and down, below 0 to the left and up; refused before more than one kind of ground. (libmatch) */
   move(right: number, down?: number): L;
+  /** Glass or clear plastic: `clear` is the place around that part alone, and the new ground shows through it. (rims) */
+  ground(what: string | ColorRule | Picture | L, how?: GroundHow & { readonly clear?: Where<L> | readonly Where<L>[] }): L;
   /** With another surface. (libmatch) */
   color(color: string | ColorRule, how?: { readonly keep?: Keep<L>; readonly finish?: FinishOf }): L;
   /** The where-words of a mask, counted as the line counts: its rim fades out over so much; it is evened over so much; holes that are flaws are closed; only its largest piece, or so many; without what is thinner than that; only the letters and fine lines in it, none wider than that. */
@@ -229,7 +231,7 @@ export const TAKES: Readonly<Record<Step, Takes>> = {
   grow: { most: 1, like: 'found[2].grow(1)' }, shrink: { most: 1, like: 'found[2].shrink(1)' }, rim: { most: 1, like: 'found[2].rim()' },
   color: { most: 2, how: options<Keeps & { all: unknown }>()('keep', 'all'), trial: ['finish'], like: "found[2].color('#2f6b46', {keep: found[1]})" },
   light: { most: 1, how: ['white', 'warmer'], like: 'photo.light(0.4), photo.light({white: place}) or photo.light({warmer: 0.3}); what stays as it is: photo.without(found[2]).light(0.4)' },
-  ground: { most: 2, how: options<GroundHow>()('size', 'on', 'shadow', 'fills', 'at'), like: "found[2].ground('#ffffff', {size: [1200, 1200]})" },
+  ground: { most: 2, how: options<GroundHow>()('size', 'on', 'shadow', 'fills', 'at'), trial: ['clear'], like: "found[2].ground('#ffffff', {size: [1200, 1200]})" },
   away: { most: 2, how: options<Keeps>()('keep'), like: 'photo.away([[120, 402], [240, 380], [246, 392]], {keep: found[1]})' },
   write: { most: 2, how: options<WriteHow<unknown>>()('keep', 'as', 'at', 'was', 'color', 'shape', 'small', 'size'), like: "photo.write(['Spring Sale', 'Until Sunday'], {keep: found[1], at: 'top right'})" },
   print: { most: 3, how: options<PrintHow<unknown>>()('on', 'size', 'at', 'keep'), like: "photo.print('logo.png', corners, {on: 'cloth', size: 'small'})" },

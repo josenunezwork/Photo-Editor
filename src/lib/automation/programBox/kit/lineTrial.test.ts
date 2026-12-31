@@ -145,3 +145,21 @@ it('`say`, `ask` and `refuse` tell the person without a line, as `answer` does',
   await expect(ran("say('one'); ask('two')")).rejects.toThrow('has answered already');
   await expect(ran('refuse()')).rejects.toThrow('answer needs say');
 });
+
+/** A jar with a gray wall, a little dark inside, and a solid red print, on an even ground; and a mug on one that has a soft shadow beside it. */
+const JAR = `const jar = open(change(photo, (r, g, b, a, x, y) => { const isIn = x >= 100 && x < 200 && y >= 60 && y < 200; if (!isIn) return [240, 236, 228, 255]; if (x < 103 || x >= 197) return [168, 166, 162, 255]; return x >= 130 && x < 160 && y >= 100 && y < 130 ? [190, 40, 40, 255] : [229, 226, 218, 255]; })).find('the jar', [[100, 60], [200, 60], [200, 200], [100, 200]]);`;
+it('a new ground shows through what is said to be clear, also at another size, its print stays, and where nothing can be made clear the line says so', async () => {
+  const [shut] = await made(`${JAR} jar.ground('#466e96', {shadow: false})`), [open] = await made(`${JAR} jar.ground('#466e96', {shadow: false, clear: [100, 60, 200, 200]})`), [large] = await made(`${JAR} jar.ground('#466e96', {shadow: false, size: [320, 240], fills: 0.8, clear: [100, 60, 200, 200]})`);
+  const isThrough = ([r, , b]: readonly number[]): boolean => b! > r! + 40, isPrint = ([r, g]: readonly number[]): boolean => r! > g! + 90;
+  expect([isThrough(at(shut!, 180, 80)), isThrough(at(open!, 180, 80)), isPrint(at(open!, 145, 115)), isThrough(at(large!, 190, 60)), isPrint(at(large!, 153, 99))]).toEqual([false, true, true, true, true]);
+  await expect(made(`${JAR} jar.ground('#466e96', {clear: [10, 10, 40, 40]})`)).rejects.toThrow('Nothing could be made clear');
+  await expect(made("found[1].ground('#ffffff', {clean: 1})")).rejects.toThrow('ground takes {size, on, shadow, fills, at}, and not clean');
+});
+
+it('a thing that stays where it stood keeps the shadow it has in the photo, and the person is told which shadow it is', async () => {
+  const cast = "const mug = open(change(photo, (r, g, b, a, x, y) => { if (x >= 100 && x < 180 && y >= 60 && y < 180) return [40, 70, 170, 255]; const off = Math.hypot(Math.max(0, x - 200, 170 - x) / 40, (y - 176) / 14), dark = Math.max(0, 1 - off) * 70; return [214 - dark, 212 - dark, 208 - dark, 255]; })).find('the mug', [[100, 60], [180, 60], [180, 180], [100, 180]]);";
+  const own = await ran(`${cast} mug.ground('#ffffff')`), floor = await ran(`${cast} mug.ground('#ffffff', {on: 'floor'})`);
+  expect([own.said()!.say.includes('its shadow is the photo’s own') || own.said()!.say.includes('Its shadow is the photo’s own'), floor.said()!.say.includes('hadow')]).toEqual([true, false]);
+  // Where the photo is dark beside it the new ground is, too, and nothing of the shadow lies where the photo has none.
+  expect([at(own.results[0]!, 200, 176)[0]! < 215, at(own.results[0]!, 60, 176)]).toEqual([true, [255, 255, 255]]);
+});

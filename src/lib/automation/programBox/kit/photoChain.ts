@@ -36,7 +36,11 @@ import type { Told } from './told';
 import type { Front } from '@/lib/automation/programBox/programBox';
 import { toldPlace, unitOf } from '@/lib/automation/programBox/seenUnit';
 import { alongEdge } from './rimPath';
+import { ownShadow } from './ownShadow';
+import { seeThrough } from './seeThrough';
+import { markStood } from './standing';
 import { oneTone } from './standsBehind';
+import { liesInPhoto } from './withoutHaze';
 import { isBuiltOn, SURE } from './unsure';
 
 export type { Circle, Place } from './linePieces';
@@ -311,10 +315,10 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'bi
     });
   }
   /** On a new ground, in its place and size; with `size` in the middle of a picture of that size. */
-  ground(what: GroundOf, how: GroundHow = {}): Work {
-    this.takes(what);
+  ground(what: GroundOf, how: GroundHow & { readonly clear?: Many<Place | Ready> } = {}): Work {
+    this.takes(what); used(how.clear);
     const isPlain = typeof what === 'string' && !IS_NAME.test(what);
-    const { at: stands, fills, on, shadow: shade, size: asked } = how;
+    const { at: stands, clear, fills, on, shadow: shade, size: asked } = how;
     return this.next(async (state, { hasWords }) => {
       const { called, photo, way } = state, { kit } = this.shop, thing = this.cutThing(state, 'ground'), isClear = what === 'transparent', said = [...state.said, sentence(isClear ? `${called ?? 'it'} has no ground any more` : isPlain ? `${called ?? 'it'} is on a plain ground now, ${what}` : `${called ?? 'it'} is on a new ground now`)];
       const isSet = asked !== undefined || fills !== undefined || stands !== undefined, size = asked === undefined ? { width: photo.width, height: photo.height } : pixelsOf('ground', asked, photo), at = isSet ? this.stood(thing, size, hasWords, how) : thing;
@@ -322,13 +326,16 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'add' | 'alone' | 'bi
       const hasNoFoot = thing.cutOff?.includes('bottom') === true && on !== 'wall', under = shade === false || on === false ? false : hasNoFoot ? isSet && on === undefined && 'wall' : on ?? 'floor', layers: { ground?: Picture; shadow?: Picture; thing?: Picture } = {};
       const below = isPlain || typeof what === 'function' ? null : await this.shop.pictured(what), dark = typeof shade === 'object' ? await this.shop.pictured(shade) : null;
       if (!isClear) layers.ground = below ? call(kit.resize, below.photo, { ...size, fit: 'cover' }) : typeof what === 'function' ? drawnBy(size.width, size.height, what) : call(kit.fill, size.width, size.height, what as string);
-      if (dark) layers.shadow = dark.photo; else if (!isClear && under) { const drawn = call(kit.shadow, at, { on: under }); layers.shadow = typeof shade === 'number' ? thinner(drawn, Math.min(1, Math.max(0, shade))) : drawn; }
-      layers.thing = at;
+      if (dark) layers.shadow = dark.photo; else if (!isClear && under) { const own = on === undefined && at === thing && !hasNoFoot && liesInPhoto(photo, thing, 2) ? ownShadow({ ...photo, left: 0, top: 0 }, [{ ...thing, left: thing.left - (photo.left || 0), top: thing.top - (photo.top || 0) }]) : null, drawn = own && 'shadow' in own ? own.shadow : call(kit.shadow, at, { on: under }); if (own) said.push(sentence('shadow' in own ? 'its shadow is the photo’s own' : `its shadow is a new one: ${own.why}`)); layers.shadow = typeof shade === 'number' ? thinner(drawn, Math.min(1, Math.max(0, shade))) : drawn; }
+      const ink = inkBox(thing)!, scale = at === thing ? 1 : at.width / (ink.right - ink.left), now = inkBox(at)!, much = Math.max((now.right - now.left) / size.width, (now.bottom - now.top) / size.height);
+      const open = clear === undefined ? null : seeThrough(photo, thing, await this.masked(state, clear));
+      // Its size and its shadow are those of the whole thing, or a clear rim would set it down elsewhere.
+      layers.thing = !open?.share ? at : at === thing ? open.thing : markStood({ ...at, data: call(kit.resize, call(kit.cut, { ...open.thing, left: 0, top: 0 }, { left: ink.left - thing.left, top: ink.top - thing.top, right: ink.right - thing.left, bottom: ink.bottom - thing.top }), { width: at.width, height: at.height, fit: 'stretch' }).data });
       const doc = call(kit.newFile, size);
       for (const [name, layer] of Object.entries(layers)) doc.add(layer, { name });
-      const ink = inkBox(thing)!, scale = at === thing ? 1 : at.width / (ink.right - ink.left), now = inkBox(at)!, much = Math.max((now.right - now.left) / size.width, (now.bottom - now.top) / size.height);
       // Asked for in so many words: smaller is not what they said.
       const wrong = fills !== undefined && much < fills * NEARLY ? [`${called ?? 'The thing'} fills only ${Math.round(much * 100).toString()} % of the picture and not ${Math.round(fills * 100).toString()} %: the photo has no more pixels of it, larger it would get soft. Take {fills: ${(Math.floor(much * 100) / 100).toString()}}, or a smaller size.`] : [];
+      if (open && !open.share) wrong.push('Nothing could be made clear at the place of `clear`, so the old ground is still seen in it: the ground around it is not even, or what lies there is solid. Put the place around the clear part alone, or leave `clear` out.');
       wrong.push(...below?.wrong ?? [], ...dark?.wrong ?? []);
       return { ...this.told(state, true, wrong), said, on: at, isOld: false, isShare: false, isOnly: false, photo: doc.draw(), parts: layers, way: at === thing ? way : thenBy(way, shiftedBy(at.left - ink.left * scale, at.top - ink.top * scale, scale)) };
     }, { isChange: true });
