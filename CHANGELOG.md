@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Merging and grouping layers
+- Merging layers keeps what they have past the edge of the photo, so you can still move it back in. Where the photo itself ends at its edge, the part that hangs over is cut off as before, and now it says so.
+- Grouping layers that are clipped to the same layer keeps them clipped to it. Before, the picture changed without a word.
+
 ### A year of projects
 - Saving, importing and starting no longer slow down as projects pile up, and what you said to Ask and which photos are Delivered are no longer dropped when there are many. An earlier version of the editor cannot open the Library afterwards.
 
