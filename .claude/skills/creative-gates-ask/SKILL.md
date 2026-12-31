@@ -65,6 +65,14 @@ A set is not right because code calls it good. Open each picture, and compare th
 
 What came out right from a function is proposed as `out/lighter/recipes/proposed.recipe.json`. Tell the owner: only their word keeps it.
 
+## Let the owner look through a run
+
+```sh
+npm run ask -- review --out out/white
+```
+
+It opens one page on this Mac with each photo beside its result, those to look at first. The owner presses `Y` or `N`. A yes is recorded as **accepted** by a person, a no as left with their words. The command runs until they end it, so start it in the background and tell them the address it prints. Never answer in the page yourself: a yes says that a person looked.
+
 ## Cards from a list
 
 ```sh
@@ -76,7 +84,7 @@ It makes a card for each row of a list: the layered file with that row's words, 
 ## Promises
 
 - Originals never change. `--out` is a new folder, and no name in it is written over.
-- `look`, `line`, `guide`, `recipes`, `show`, `run`, `cards` and `failed` send nothing and cost nothing.
+- `look`, `line`, `guide`, `recipes`, `show`, `run`, `review`, `cards` and `failed` send nothing and cost nothing.
 
 ## Only when the owner asked in this session
 

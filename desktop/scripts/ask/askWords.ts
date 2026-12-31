@@ -22,6 +22,7 @@ export type Asked =
   | { readonly is: 'show'; readonly name: string; readonly project: string | null; readonly given: string | null; readonly json: boolean }
   | { readonly is: 'run'; readonly name: string; /** Null where nothing was said: a recipe has its own. */ readonly front: Front | null; readonly given: string; readonly out: string; readonly project: string | null; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly dryRun: boolean; readonly json: boolean }
   | { readonly is: 'cards'; /** The layered file. */ readonly card: string; readonly list: string; /** The folder that a run wrote to. */ readonly photos: string; readonly out: string; /** Besides its own size. */ readonly sizes: readonly string[]; readonly json: boolean }
+  | { readonly is: 'review'; readonly out: string; readonly json: boolean }
   | { readonly is: 'failed'; readonly out: string; readonly json: boolean }
   | ({ readonly is: 'mend'; readonly out: string; readonly only: readonly string[] | null; readonly json: boolean } & Paying)
   | { readonly is: 'keep'; readonly file: string; readonly as: string; readonly project: string; readonly json: boolean };
@@ -43,6 +44,7 @@ export const TAKES: Readonly<Record<Word, { readonly flags: readonly Flag[]; rea
   show: { flags: ['project', 'in', 'json'], words: 1, like: 'npm run ask -- show <name> --project <folder>' },
   run: { flags: ['in', 'out', 'project', 'set', 'front', 'dry-run', 'json'], words: 1, like: 'npm run ask -- run <name> --in <folder> --out <new folder>' },
   cards: { flags: ['list', 'photos', 'out', 'sizes', 'json'], words: 1, like: 'npm run ask -- cards <card.psd> --list <rows.csv> --photos <folder of a run> --out <new folder>' },
+  review: { flags: ['out', 'json'], words: 0, like: 'npm run ask -- review --out <folder of a run>' },
   failed: { flags: ['out', 'json'], words: 0, like: 'npm run ask -- failed --out <folder>' },
   mend: { flags: ['out', 'only', 'with', 'most', 'yes', 'json'], words: 0, like: 'npm run ask -- mend --out <folder>' },
   keep: { flags: ['as', 'project', 'json'], words: 1, like: 'npm run ask -- keep <file> --as <name> --project <folder>' },
@@ -85,6 +87,7 @@ export function askedIn(typed: readonly string[]): Asked {
       return { is: 'run', name: bare[0]!, front: saidFront, given: need('in'), out: need('out'), project: text('project'), sets: sets(), dryRun: values['dry-run'] === true, json };
     }
     case 'cards': return { is: 'cards', card: bare[0]!, list: need('list'), photos: need('photos'), out: need('out'), sizes: text('sizes')?.split(',').map((one) => one.trim()).filter(Boolean) ?? [], json };
+    case 'review': return { is: 'review', out: need('out'), json };
     case 'failed': return { is: 'failed', out: need('out'), json };
     case 'mend': return { is: 'mend', out: need('out'), only: text('only')?.split(',').map((name) => name.trim()).filter(Boolean) ?? null, json, ...paying };
     case 'keep': return { is: 'keep', file: bare[0]!, as: need('as'), project: need('project'), json };

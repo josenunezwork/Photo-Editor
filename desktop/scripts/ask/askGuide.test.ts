@@ -62,7 +62,8 @@ it('every command on the pages for outside writers is one that the command takes
 
 it('every example on those pages runs, in its order, in one folder: with no model, and with stand-ins for the parts that other folders bring', async () => {
   for (const [name, text] of Object.entries(PAGES)) {
-    const one = standIn(), examples = commandsIn(text).filter(({ isPattern, word }) => !isPattern && word !== 'way');
+    // Nobody sits before the page of `review`: it is opened and ended.
+    const one = standIn({ openPage: (address) => { void fetch(`${address}end`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: new URL(address).origin }, body: '{}' }); } }), examples = commandsIn(text).filter(({ isPattern, word }) => !isPattern && word !== 'way');
     made.push(one);
     layCard(one.here);
     for (const { argv } of examples) {

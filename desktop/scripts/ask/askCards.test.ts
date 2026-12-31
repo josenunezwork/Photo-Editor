@@ -44,7 +44,7 @@ it('makes a card for each row in every size, layered with words that stay words 
   expect([what.word, what.what, what.knobs.sizes, sum.missing]).toEqual(['cards', 'card.psd', ['1:1'], 0]);
   expect(photos.map(({ by, files, is, name, of }) => [is, by, name, of, files])).toEqual(['M1', 'J2'].map((name, n) => ['card', 'cards', name, ['mug.jpg', 'jar.jpg'][n], [`${name}-480x600.psd`, `${name}-480x600.jpg`, `${name}-480x480.psd`, `${name}-480x480.jpg`]]));
   expect([wordsIn(here, 'M1-480x600.psd'), wordsIn(here, 'J2-480x480.psd')]).toEqual([['Mug', '$24'], ['Tall jar', '$18']]);
-  expect(told.join('\n')).toContain('no layer takes “sku”, “note”');
+  expect(told.join('\n')).toContain('No layer takes “sku”, “note” of the list');
   // The run that it took its photos from is as it was.
   expect(stateOf(join(here, 'out/white'))).toEqual(before);
   const programs = asked.programs, lies = stateOf(join(here, 'out/cards')).filter((line) => !/^(?:run\.json|\.ask)/u.test(line));
@@ -84,7 +84,7 @@ it('names a title that is long for its place, and makes no card in a size where 
   await askCards(CARDS, hands);
   const [short, long, endless] = runOf(here, 'out/cards').photos;
   expect([short?.state, long?.state, endless?.state, endless?.files]).toEqual(['good', 'check', 'left', []]);
-  expect(long?.why).toMatch(/^In 480x600 the words of “Title” are long for their place: their letters are (?:6|7)\d % of their size/u);
+  expect(long?.why).toMatch(/^In 480x600 the words of “Title” are long for their place: their letters are (?:6|7)\d % of their usual size/u);
   expect(endless?.why).toMatch(/“Title”.* is too long for its place/u);
 });
 
@@ -92,7 +92,7 @@ it('says in one sentence what is wrong with the file, the list, the sizes or the
   const { hands, here } = await shop(), write = (name: string, text: string): string => { writeFileSync(join(here, name), text); return name; };
   for (const [over, why] of [
     [{ card: 'none.psd' }, /nothing at .*none\.psd/u], [{ card: 'rows.csv' }, /no layered file/u], [{ card: write('false.psd', 'words') }, /no Photoshop file/u], [{ list: 'none.csv' }, /nothing at .*none\.csv/u], [{ list: write('bare.csv', 'sku,photo\n') }, /no rows/u],
-    [{ list: write('twice.csv', 'photo,photo\na,b\n') }, /Two columns/u], [{ list: write('words.csv', 'title,price\nMug,$2\n') }, /No column of the list names a photo/u], [{ sizes: ['huge'] }, /a size is a shape like '4:5'/u], [{ photos: 'photos' }, /no record of a run/u], [{ out: 'out/white' }, /cannot go into the folder/u],
+    [{ list: write('twice.csv', 'photo,photo\na,b\n') }, /Two columns/u], [{ list: write('words.csv', 'title,price\nMug,$2\n') }, /No column of the list names a photo/u], [{ list: write('paper.csv', 'photo,paper\nmug.jpg,smooth\n') }, /“Paper” is a picture in this file, and the column “paper” cannot go into it/u], [{ sizes: ['huge'] }, /a size is a shape like '4:5'/u], [{ photos: 'photos' }, /no record of a run/u], [{ out: 'out/white' }, /cannot go into the folder/u],
   ] as const) { expect([over, await said(askCards({ ...CARDS, out: `out/${Object.values(over).join().replace(/\W/gu, '')}`, ...over }, hands))]).toEqual([over, expect.stringMatching(why)]); }
   await askCards(CARDS, hands);
   expect(await said(askCards({ ...CARDS, photos: 'out/cards', out: 'out/more' }, hands))).toMatch(/holds cards/u);

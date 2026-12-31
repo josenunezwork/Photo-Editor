@@ -27,13 +27,15 @@ const SMALL = 0.8;
 const SAMPLE = 60;
 /** So many of the longest words of a column, longer than those in the file, are known when a size is laid out: all cards of a list then get the same room, whichever is made first. */
 const LONGEST = 3;
+/** Goes up when `Looked` holds something else than before: then nothing that was kept of it counts. */
+const LOOKS_AS = 2;
 const NO_PICTURE = 'no picture of this name.png';
 
 interface Pair { readonly layer: string; readonly column: string; readonly kind: 'words' | 'photo' | 'color' }
 /** A number for each text layer, by its path; of a file that was made, how high its letters are. */
 type Letters = Readonly<Record<string, number>>;
 /** What the box said of the layered file, the list and the sizes. */
-interface Looked { readonly pairs: readonly Pair[]; readonly unused: readonly string[]; /** By size, like 1080x1080. */ readonly letters: Readonly<Record<string, Letters>>; /** How many letters each text layer of the file has. */ readonly long: Letters; /** What was said of the file itself, and so of every card. */ readonly said: string }
+interface Looked { readonly pairs: readonly Pair[]; readonly unused: readonly string[]; /** What a layer is told to hold in the rows that only give a layout its room: the longest words of the list, and no photo. */ readonly room: readonly Readonly<Record<string, string>>[]; /** By size, like 1080x1080, before a row is laid into it. */ readonly letters: Readonly<Record<string, Letters>>; /** What was said of the file itself, and so of every card. */ readonly said: string }
 interface Made { readonly names: readonly string[]; readonly wrong: readonly string[]; readonly said: string; readonly letters: Readonly<Record<string, Letters>> }
 
 const LETTERS = 'const lettersIn = (doc) => Object.fromEntries(doc.all().filter((one) => one.kind === "text" && one.shown).map((one) => [one.path, one.fontSize]));';
@@ -43,7 +45,7 @@ const card = ${JSON.stringify(card)}, doc = await openFile(card), letters = { [d
 for (const one of doc.all()) (paths[one.name] ??= []).push(one.path);
 ${sizes.length ? `for (const name of (await layers(card).sizes(...${JSON.stringify(sizes)}).save('laid.psd')).names) { const one = await openFile(name); letters[one.width + 'x' + one.height] = lettersIn(one); }` : ''}
 const { said } = await layers(card).each(${JSON.stringify(rows)}).save('{number}.jpg');
-answer({ say: 'Looked.', value: { said, letters, paths, long: Object.fromEntries(doc.all().filter((one) => one.text !== null).map((one) => [one.path, one.text.length])) } });`;
+answer({ say: 'Looked.', value: { said, letters, paths, kinds: Object.fromEntries(doc.all().map((one) => [one.path, one.kind])), long: Object.fromEntries(doc.all().filter((one) => one.text !== null).map((one) => [one.path, one.text.length])) } });`;
 /** `put`: the card itself first; the others hold the longest words of the list and no photo, so they give the layout its room and are not made. */
 const cardProgram = (card: string, name: string, put: readonly Readonly<Record<string, string | null>>[], sizes: readonly string[]): string => `${LETTERS}
 const put = ${JSON.stringify(put)}, called = (n) => (n === 1 ? ${JSON.stringify(name)} : 'room ' + n), letters = {};
@@ -58,16 +60,21 @@ const isMac = ({ code }: ProgramBoxError): boolean => ['crashed', 'reply', 'busy
 const partsOf = (wrong: string): { readonly of: string; readonly why: string } => { const at = wrong.indexOf(' ('); return { of: wrong.slice(0, at), why: wrong.slice(at + 2, -1) }; };
 
 /** Read out of the one sentence in which the kit says which column went where. */
-function lookedIn({ answer }: ProgramBoxOutcome, columns: readonly string[]): Looked {
-  const { letters, long, paths, said } = answer!.value as Pick<Made, 'letters' | 'said'> & { readonly long: Letters; readonly paths: Readonly<Record<string, readonly string[]>> };
+function lookedIn({ answer }: ProgramBoxOutcome, { columns, rows }: CardList, sizes: readonly string[]): Looked {
+  const { kinds, letters, long, paths, said } = answer!.value as Pick<Made, 'letters' | 'said'> & { readonly kinds: Readonly<Record<string, string>>; readonly long: Letters; readonly paths: Readonly<Record<string, readonly string[]>> };
   const pairs = [...said.matchAll(/“([^”]+)” ← “([^”]+)”(?: \((photo|color)\))?/gu)].filter(([, , column]) => columns.includes(column!)).map(([, layer = '', column = '', kind]): Pair => {
     const [path, ...more] = paths[layer] ?? [];
     if (path === undefined || more.length) throw new Sentence(`Several layers of this file are called “${layer}”: ${[path, ...more].join(', ')}. Give the one that takes “${column}” a name of its own.`);
     return { layer: path, column, kind: kind === 'photo' || kind === 'color' ? kind : 'words' };
   });
   if (!pairs.some(({ kind }) => kind === 'photo')) throw new Sentence(`No column of the list names a photo for a layer of this file. Call a column like its layer, as “Photo”, and write the names of the photos in it. Columns: ${columns.join(', ')}. Layers: ${Object.keys(paths).join(', ')}.`);
+  const unused = columns.filter((column) => !pairs.some((pair) => pair.column === column)), like = (text: string): string => text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  // Left alone, every card would show the words of the file, a price that is not its own among them.
+  for (const column of unused) for (const [layer, all] of Object.entries(paths)) if (like(layer) === like(column) && !all.some((path) => pairs.some((pair) => pair.layer === path))) throw new Sentence(`“${layer}” is a ${kinds[all[0]!] ?? 'layer'} in this file, and the column “${column}” cannot go into it, so every card would show what stands there now. Make it a text layer, or call the column something else.`);
+  const photo = pairs.find(({ kind }) => kind === 'photo')!.layer, longest = pairs.filter(({ kind }) => kind === 'words').map(({ column, layer }) => ({ layer, words: [...new Set(rows.map((row) => row[column]!))].filter((one) => one.length > (long[layer] ?? 0)).sort((a, b) => b.length - a.length || (a < b ? -1 : 1)).slice(0, LONGEST) }));
+  const room = sizes.length ? Array.from({ length: Math.max(0, ...longest.map(({ words }) => words.length)) }, (_, n) => Object.fromEntries([...longest.flatMap(({ layer, words }) => (words[n] === undefined ? [] : [[layer, words[n]] as const])), [photo, NO_PICTURE] as const])) : [];
   const own = said.split(/(?<=\.) /u).filter((one) => /^(?:Drawn here|In \d+x\d+) /u.test(one)).join(' ');
-  return { pairs, unused: columns.filter((column) => !pairs.some((pair) => pair.column === column)), letters, long, said: own };
+  return { pairs, unused, room, letters, said: own };
 }
 
 /** What speaks against a card that was made, or why it was not. */
@@ -76,7 +83,7 @@ function judged({ letters, names, said, wrong }: Made, name: string, looked: Loo
   for (const { of, why } of mine) by.set(why, [...by.get(why) ?? [], of === name ? '' : /^\d+x\d+$/u.test(of) ? of : sizeOf(of)]);
   const not = [...by].map(([why, sizes]) => (names.length ? `Not made in ${sizes.join(' and ')}: ${why}.` : `${why.charAt(0).toUpperCase()}${why.slice(1)}.`));
   if (!names.length) return { state: 'left', why: not.join(' ') || 'Nothing was made of it.' };
-  const small = Object.entries(letters).flatMap(([file, all]) => { const size = sizeOf(file) || only; return Object.entries(all).flatMap(([layer, now]) => { const usual = looked.letters[size]?.[layer]; return usual !== undefined && now < usual * SMALL ? [`In ${size} the words of “${layer}” are long for their place: their letters are ${Math.round(now / usual * 100).toString()} % of their size in the layered file.`] : []; }); });
+  const small = Object.entries(letters).flatMap(([file, all]) => { const size = sizeOf(file) || only; return Object.entries(all).flatMap(([layer, now]) => { const usual = looked.letters[size]?.[layer]; return usual !== undefined && now < usual * SMALL ? [`In ${size} the words of “${layer}” are long for their place: their letters are ${Math.round(now / usual * 100).toString()} % of their usual size there.`] : []; }); });
   // What the kit adds behind what it made: each of these sentences is about this card, or about the file.
   let rest = said.replace('§', '').replace(`Left out: ${wrong.filter((one) => !/^\d+x\d+ \(/u.test(one)).slice(0, 20).join('; ')}.`, '');
   for (const { of, why } of wrong.map(partsOf)) rest = rest.replace(`Not made in ${of}: ${why}.`, '');
@@ -99,10 +106,9 @@ export async function askCards(asked: Extract<Asked, { is: 'cards' }>, { here, o
     const opened: { box: Promise<AskBox> | null } = { box: null }, inBox = async (program: string, job: BoxJob): Promise<ProgramBoxOutcome> => (await (opened.box ??= openBox())).run(program, job, undefined, kept, { front: 3 }), desk = mkdtempSync(join(tmpdir(), 'ask-cards-'));
     try {
       const looked = await lookAt({ card, list, print, sizes, file: join(out, HIDDEN, 'card.json'), run: (program) => inBox(program, { given: { folder: from, names: run.photos.map(({ name }) => name), left: [] }, photos: new Map(), signal }), photos: run.photos.map(({ name }) => name) });
-      if (looked.unused.length) told.say(`Of the list no layer takes ${looked.unused.map((one) => `“${one}”`).join(', ')}. A column goes to the layer that is called like it.`);
+      if (looked.unused.length) told.say(`No layer takes ${looked.unused.map((one) => `“${one}”`).join(', ')} of the list: if the file shows such a thing, it stays the same on every card. A column goes to the layer that is called like it.`);
       if (looked.said) told.say(looked.said);
-      const photoColumns = looked.pairs.filter(({ kind }) => kind === 'photo'), longest = looked.pairs.filter(({ kind }) => kind === 'words').map(({ column, layer }) => ({ layer, words: [...new Set(rows.map((row) => row[column]!))].filter((one) => one.length > (looked.long[layer] ?? 0)).sort((a, b) => b.length - a.length || (a < b ? -1 : 1)).slice(0, LONGEST) }));
-      const room = sizes.length ? Array.from({ length: LONGEST }, (_, n) => Object.fromEntries([...longest.flatMap(({ layer, words }) => (words[n] === undefined ? [] : [[layer, words[n]] as const])), [photoColumns[0]!.layer, NO_PICTURE] as const])) : [];
+      const photoColumns = looked.pairs.filter(({ kind }) => kind === 'photo'), { room } = looked;
       let isNew = false;
       for (const [n, row] of rows.entries()) {
         if (signal.aborted) break;
@@ -134,11 +140,18 @@ export async function askCards(asked: Extract<Asked, { is: 'cards' }>, { here, o
 }
 
 /** Kept in the output folder: the same file, list and sizes are not looked at twice. */
-async function lookAt({ card, file, list: { columns, rows }, photos, print, run, sizes }: { readonly card: string; readonly file: string; readonly list: CardList; readonly photos: readonly string[]; readonly print: string; readonly run: (program: string) => Promise<ProgramBoxOutcome>; readonly sizes: readonly string[] }): Promise<Looked> {
-  const key = batchDigest([print, sizes, columns, rows.slice(0, SAMPLE), photos]), kept = readJson<{ readonly key: string; readonly looked: Looked }>(file);
+async function lookAt({ card, file, list, photos, print, run, sizes }: { readonly card: string; readonly file: string; readonly list: CardList; readonly photos: readonly string[]; readonly print: string; readonly run: (program: string) => Promise<ProgramBoxOutcome>; readonly sizes: readonly string[] }): Promise<Looked> {
+  const key = batchDigest([LOOKS_AS, print, sizes, list.columns, list.rows, photos]), kept = readJson<{ readonly key: string; readonly looked: Looked }>(file);
   if (kept?.key === key) return kept.looked;
   try {
-    const looked = lookedIn(await run(lookProgram(card, rows.slice(0, SAMPLE), sizes)), columns);
+    const first = lookedIn(await run(lookProgram(card, list.rows.slice(0, SAMPLE), sizes)), list, sizes);
+    let looked = first;
+    // With that room a size is laid out otherwise, and how large words are there is what they are in the file's own, laid out so.
+    if (first.room.length) {
+      const { letters, names } = (await run(cardProgram(card, 'usual', [{}, ...first.room], sizes))).answer!.value as Made, usual = Object.fromEntries(names.flatMap((name) => { const size = /-(\d+x\d+)\.psd$/u.exec(name)?.[1]; return size && letters[name] ? [[size, letters[name]] as const] : []; }));
+      const less = Object.entries(usual).flatMap(([size, all]) => { const share = Math.min(...Object.entries(all).map(([layer, now]) => now / (first.letters[size]?.[layer] ?? now))); return share < SMALL ? [`In ${size} the words of every card are smaller, ${Math.round(share * 100).toString()} % of what they could be, so that the longest of the list have room.`] : []; });
+      looked = { ...first, letters: { ...first.letters, ...usual }, said: [first.said, ...less].filter(Boolean).join(' ') };
+    }
     write(file, JSON.stringify({ key, looked }));
     return looked;
   } catch (error) { throw error instanceof ProgramBoxError && error.code !== 'cancelled' ? new Sentence(`No card was made. ${reasonOf(error)}`) : error; }

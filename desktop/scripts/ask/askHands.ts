@@ -12,13 +12,14 @@ import type { BoxStart, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automa
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
 import type { Asker } from './askAskers';
+import type { Mark } from './askDoubts';
 import type { Given } from './askFiles';
 import type { AskRecord } from './askRecord';
 
 /** `good`: code found nothing. `check`: made, and something stands out. `left`: nothing made, the photo is as it was; or a person said no to what was made. `accepted`: a person looked at it and said yes. */
 export type State = 'good' | 'check' | 'left' | 'accepted';
 /** A card is made from a row of a list and carries the name of that row. */
-export interface PhotoRow { readonly is: 'photo' | 'card'; readonly name: string; /** Of the photo's bytes; of a card, of all that it is made from. */ readonly print: string; readonly state: State; readonly why: string; readonly by: 'wish' | 'line' | 'recipe' | 'mend' | 'cards'; readonly cents: number; /** What was made of it, as it lies in the output folder. */ readonly files: readonly string[]; /** Of a card: the picture in it, as it lies in the folder of the run. */ readonly of?: string; /** What code had said before a person looked. */ readonly was?: { readonly state: State; readonly why: string } }
+export interface PhotoRow { readonly is: 'photo' | 'card'; readonly name: string; /** Of the photo's bytes; of a card, of all that it is made from. */ readonly print: string; readonly state: State; readonly why: string; readonly by: 'wish' | 'line' | 'recipe' | 'mend' | 'cards'; readonly cents: number; /** What was made of it, as it lies in the output folder. */ readonly files: readonly string[]; /** Of a card: the picture in it, as it lies in the folder of the run. */ readonly of?: string; /** What code had said before a person looked. */ readonly was?: { readonly state: State; readonly why: string }; /** Places in the photo that the check itself knew, in shares of it. */ readonly marks?: readonly Mark[] }
 export interface Counts { readonly good: number; readonly check: number; readonly left: number; /** Only where a person accepted some. */ readonly accepted?: number }
 export const countsOf = (rows: readonly Pick<PhotoRow, 'state'>[]): Counts => ({ good: rows.filter(({ state }) => state === 'good').length, check: rows.filter(({ state }) => state === 'check').length, left: rows.filter(({ state }) => state === 'left').length, ...(rows.some(({ state }) => state === 'accepted') ? { accepted: rows.filter(({ state }) => state === 'accepted').length } : {}) });
 /** Nothing about them is left to do. */
@@ -78,5 +79,7 @@ export interface Hands {
   readonly askerFor: (way: AskWay, mostUsd: number, desk: string) => Asker;
   /** The day, as a kept recipe names it: 2026-12-31. */
   readonly today: () => string;
+  /** Opens the page of `review` in the person's browser. Where that fails the address still stands in the terminal. */
+  readonly openPage: (address: string) => void;
   readonly joined: Joined;
 }
