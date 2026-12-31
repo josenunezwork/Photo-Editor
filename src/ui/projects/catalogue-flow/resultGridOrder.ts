@@ -15,6 +15,11 @@ export interface ResultGridOrderInput<T> {
   readonly states: ReadonlyMap<string, ProjectPhotoResolvedLookState>;
   /** The photo's place in the run's target list; photos outside the run sort after those in it. */
   readonly runOrdinal: (id: string) => number | undefined;
+  /**
+   * The run is still going, so nothing held can be decided yet: finished results stand first and held photos keep their
+   * given places in `rest`, where the grid draws them. `pinned` still names them for the counts.
+   */
+  readonly heldWait?: boolean;
 }
 
 export interface ResultGridOrder<T> {
@@ -24,7 +29,7 @@ export interface ResultGridOrder<T> {
   readonly ready: readonly T[];
   /** Kept, fixed and left-out photos, and photos the run did not touch, in their given order. */
   readonly rest: readonly T[];
-  /** `pinned`, `ready` and `rest` in one list, the order the grid shows. */
+  /** `pinned` (unless they wait for the run), `ready` and `rest` in one list, the order the grid shows. */
   readonly order: readonly T[];
 }
 
@@ -33,6 +38,12 @@ const NEEDS_YOU: ReadonlySet<ProjectPhotoResolvedLookState> = new Set(['needs-ch
 /** True when a look state means the photo waits on the person. */
 export function resultNeedsYou(state: ProjectPhotoResolvedLookState | undefined): boolean {
   return state !== undefined && NEEDS_YOU.has(state);
+}
+
+/** True when every held photo belongs to the run in question: one an earlier run held can be decided already. */
+export function heldAllOfRun(ids: readonly string[], states: ReadonlyMap<string, ProjectPhotoResolvedLookState>,
+  runOrdinal: (id: string) => number | undefined): boolean {
+  return ids.every(id => !resultNeedsYou(states.get(id)) || runOrdinal(id) !== undefined);
 }
 
 export function resultGridOrder<T>(input: ResultGridOrderInput<T>): ResultGridOrder<T> {
@@ -52,7 +63,16 @@ export function resultGridOrder<T>(input: ResultGridOrderInput<T>): ResultGridOr
     else rest.push(photo);
   }
   pinned.sort(byRun);
+  if (input.heldWait) {
+    const waiting = photos.filter(photo => states.get(idOf(photo)) !== 'ready');
+    return { pinned, ready, rest: waiting, order: [...ready, ...waiting] };
+  }
   return { pinned, ready, rest, order: [...pinned, ...ready, ...rest] };
+}
+
+/** The same order with its ready photos in another one. */
+export function withReadyInOrder<T>(order: ResultGridOrder<T>, ready: readonly T[], heldWait: boolean): ResultGridOrder<T> {
+  return ready === order.ready ? order : { ...order, ready, order: [...heldWait ? [] : order.pinned, ...ready, ...order.rest] };
 }
 
 /** True when a finished run's results are on the grid: some photo is ready or waits on the person. */

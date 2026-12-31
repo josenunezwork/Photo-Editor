@@ -1561,7 +1561,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...[
     'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'deliveryStep.ts', 'catalogueCheckStripCopy.ts',
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
-    'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'findPassingSamples.ts', 'catalogueKeepAllReady.ts',
+    'catalogueLookProposalSteps.ts', 'orderLookPhotos.ts', 'likelyFirstOrder.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'findPassingSamples.ts', 'catalogueKeepAllReady.ts',
     'keepUndoStep.ts', 'keepUndoStepCopy.ts', 'takeBackKeep.ts',
     'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'lookRequestRoute.ts',
     // Details' run sections and the left-alone line: reached through `import()` or from files already in this chunk.

@@ -32,7 +32,7 @@ import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalD
 import { finishSampleTourStep, useSampleTourHint } from './sampleTourSteps';
 import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun';
 import { PROJECT_STATUS_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/projectStatusBandCopy';
-import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
+import { heldAllOfRun, resultBeforeKey, resultGridOrder, resultGridShown, withReadyInOrder } from './catalogue-flow/resultGridOrder';
 import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
 import { sameNameNumbers } from './sameNameNumbers';
 import { BAND_LINE_PACKED, SECONDARY, SECTION_HEADING, TEXT_LINK } from './projectButtonStyles';
@@ -1259,18 +1259,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const { groups: askGroups, show: askShow, choose: setAskShown } = useAskSetDoubts(project.id, askResults, askedHere);
   useEffect(() => { setLookFoldedFor(askedHere ? project.id : null); }, [askedHere, project.id]);
   const lookFolded = lookFoldedFor === project.id;
+  const heldWaitForRun = !askedHere && resultRunJob != null && projectMethodReviewIsLive(resultRunJob)
+    && heldAllOfRun(visibleDocuments.map(ref => ref.id), photoResolvedStates, resultRunOrdinal);
   const resultGrid = useMemo(() => {
     if (triageResult) return null;
     if (askSet && askOrderFrom) {
       const askOrder = askSetGridOrder(visibleDocuments, ref => ref.id, askSet.tiles, askOrderFrom, askSet.preparing);
       if (resultGridShown(askOrder)) return askSetOnly(askOrder, ref => ref.id, askOrderFrom, askShow);
     }
-    const order = resultGridOrder({ photos: visibleDocuments, idOf: ref => ref.id, states: photoResolvedStates, runOrdinal: resultRunOrdinal });
+    const order = resultGridOrder({ photos: visibleDocuments, idOf: ref => ref.id, states: photoResolvedStates, runOrdinal: resultRunOrdinal, heldWait: heldWaitForRun });
     if (!resultGridShown(order)) return null;
     // Results a remembered choice made come first among the ready ones; the first row still takes its spot checks out.
-    const ready = usualChoiceFirst(order.ready, ref => ref.id, remembered.touchedRefIds);
-    return ready === order.ready ? order : { ...order, ready, order: [...order.pinned, ...ready, ...order.rest] };
-  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askOrderFrom, askShow, remembered.touchedRefIds]);
+    return withReadyInOrder(order, usualChoiceFirst(order.ready, ref => ref.id, remembered.touchedRefIds), heldWaitForRun);
+  }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askOrderFrom, askShow, remembered.touchedRefIds, heldWaitForRun]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
   const nameNumbers = useMemo(() => sameNameNumbers(gridDocuments), [gridDocuments]);
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
@@ -1279,7 +1280,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // decision (Use Originals, Leave Out) must outlive the photos that decision took off the row.
   const [needYouRunShown, setNeedYouRunShown] = useState<string | null>(null);
   useEffect(() => { if (resultRunId && resultPinned.length > 0) setNeedYouRunShown(resultRunId); }, [resultRunId, resultPinned.length]);
-  const needYouMounted = resultPinned.length > 0 || (resultRunId !== null && needYouRunShown === resultRunId);
+  const needYouMounted = !heldWaitForRun && (resultPinned.length > 0 || (resultRunId !== null && needYouRunShown === resultRunId));
   // The results to look at first: the record's first-row policy picks them from the run; the page only draws them.
   const visibleById = useMemo(() => new Map(visibleDocuments.map(ref => [ref.id, ref])), [visibleDocuments]);
   const firstRow = useFirstRow({

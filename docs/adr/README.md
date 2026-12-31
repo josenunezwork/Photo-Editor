@@ -610,3 +610,4 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2292 | [What the box refuses to save, and what the host refuses to believe](2292-what-the-box-refuses-to-save-and-what-the-host-refuses-to.md) |
 | 2293 | [Three of Ask’s workers may be larger, and one new worker has a limit of its own](2293-three-of-ask-s-workers-may-be-larger-and-one-new-worker-has.md) |
 | 2294 | [Front 4 is attacked in the real box, and each attack must be refused for its own reason](2294-front-4-is-attacked-in-the-real-box-and-each-attack-must-be.md) |
+| 2295 | [A look run makes the photos likely to come out first](2295-a-look-run-makes-the-photos-likely-to-come-out-first.md) |
