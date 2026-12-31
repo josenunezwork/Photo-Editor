@@ -9,7 +9,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { beginAhead, forgetAhead, photoAhead, thingsIn } from './foundAhead';
 
 vi.mock('@/lib/automation/askDesk/foundAside', () => ({ findThingsAside: vi.fn() }));
-vi.mock('./cutterHere', () => ({ lacksModel: () => Promise.resolve({ hasSpare: false, model: null }) }));
+const finder = vi.hoisted(() => ({ isMissing: false }));
+vi.mock('./cutterHere', () => ({ lacksModel: () => Promise.resolve(finder.isMissing ? { hasSpare: true, model: true, isStrong: true } : { model: false }) }));
 vi.mock('@/ui/canvas/segmentation-lazy/strongCutterClient', () => ({ hasRoomAhead: () => Promise.resolve(true) }));
 vi.mock('./photoPorts', () => ({ photoPorts: () => Promise.resolve({ cutout: undefined }), readOpenPhoto: ({ height, width }: Document) => Promise.resolve({ width, height, data: new Uint8ClampedArray(width * height * 4) }) }));
 
@@ -34,6 +35,16 @@ describe('what is looked for while the person still types', () => {
     expect(await thingsIn(photo!, stop)).toBe(things);
     await beginAhead(doc, room);
     expect(search).toHaveBeenCalledTimes(1);
+  });
+
+  it('is looked for again when the strong finder came after it began', async () => {
+    finder.isMissing = true;
+    const doc = open(); void beginAhead(doc, room); await settled(); ends[0]!();
+    const photo = await photoAhead(doc);
+    finder.isMissing = false;
+    const again = thingsIn(photo!, stop); await settled(); ends[1]!();
+    expect(await again).toBe(things);
+    expect(search).toHaveBeenCalledTimes(2);
   });
 
   it('gives way at once to work elsewhere, not to a letter in Ask, and begins again with the next one', async () => {
