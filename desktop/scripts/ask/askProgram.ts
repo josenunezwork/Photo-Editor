@@ -101,7 +101,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
   if (!was && readdirSync(out).some((name) => name !== '.DS_Store' && join(out, name) !== file)) throw new Sentence(`There are files in ${out} already that this command did not make, and none of them was changed. Name a new folder after --out.`);
   mkdirSync(folder, { recursive: true });
   if ((await whoHolds(hidden)).length) throw new Sentence(`Another run is writing to ${out} right now. Wait for it, or name another folder after --out.`);
-  const release = await batchLock(hidden), tools = deskTools(join(hidden, 'cuts'));
+  const release = await batchLock(hidden), tools = await deskTools(join(hidden, 'cuts'));
   try {
     if (!was) bindFolder(folder, from, out, []);
     if (asked.does === 'show') {

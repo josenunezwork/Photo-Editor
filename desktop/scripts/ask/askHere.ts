@@ -9,6 +9,7 @@ import { ASK_WAY_COPY, wayOf, type AskWay } from '@/lib/automation/askWay/askWay
 import { appFolder, readAskWay, writeAskWay } from '../../../scripts/claudeKey/askWayChoice';
 import { keyDeps } from '../../../scripts/claudeKey/claudeByKey';
 import { deskTools } from '../askHarness/pyDeskTools';
+import { finderByWordsHere } from '../askHarness/shellModels';
 import { keyAsker, planAsker, troubleText } from './askAskers';
 import { macTools, openAskBox } from './askBox';
 import { carryOut } from './askCarry';
@@ -35,7 +36,7 @@ export function carryOutHere(asked: Exclude<Asked, { is: 'way' | 'help' }>, key:
   return carryOut(asked, {
     here, signal, told,
     terminal: process.stdin.isTTY && process.stdout.isTTY ? { ask: async (question) => { const lines = createInterface({ input: process.stdin, output: process.stdout }); try { return await lines.question(withoutKeys(question), { signal }); } finally { lines.close(); } } } : null,
-    openBox: openAskBox, macTools, deskTools,
+    openBox: openAskBox, macTools, deskTools: async (masks) => deskTools(masks, await finderByWordsHere()),
     savedWay: () => wayOf(readAskWay(appFolder())),
     wayTrouble: (way) => (way === 'key' && !key ? troubleText('no-key', price) : way === 'plan' && !hasCommand() ? troubleText('no-command', price) : null),
     askerFor: (way, mostUsd, desk, effort) => (way === 'key' ? keyAsker(key!, mostUsd, keyDeps(process.env), desk, effort) : planAsker(desk, effort)),

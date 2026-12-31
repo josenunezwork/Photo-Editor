@@ -30,7 +30,7 @@ try {
     process.once('SIGINT', () => { halt.abort(new Error('Stopped.')); });
     // Whoever writes a program runs this many times, so it loads only what that needs, and the app's tools at the first call that nothing kept answers.
     const { check, left } = asked.is === 'program'
-      ? await (await import('./askProgram')).askProgram(asked, { ...hands, deskTools: (masks) => lateTools(deskToolsName(), async () => (await import('../askHarness/pyDeskTools')).deskTools(masks)) })
+      ? await (await import('./askProgram')).askProgram(asked, { ...hands, deskTools: (masks) => lateTools(deskToolsName(), async () => (await import('../askHarness/pyDeskTools')).deskTools(masks, await (await import('../askHarness/shellModels')).finderByWordsHere())) })
       : await (await import('./askHere')).carryOutHere(asked, key, hands);
     if (check + left > 0) process.exitCode = 2;
   }

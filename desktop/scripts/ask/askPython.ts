@@ -52,7 +52,7 @@ export async function askPython(asked: Extract<Asked, { is: 'python' }>, { asker
     const asker = relay ? relayAsker(relay, mostUsd, desk, 'medium') : askerFor(way, mostUsd, desk, 'medium');
     let ran: Awaited<ReturnType<typeof goInOneGo>>;
     try {
-      ran = await goInOneGo({ ...(redo ? { redoFor: redo } : {}), wish: asked.wish, photos: given.names.map(at), texts: texts.map(at), folder, tools: deskTools(join(out, HIDDEN, 'cuts')), ask: askedOver(asker, !relay && way === 'plan' ? 'lead' : 'large'), signal: AbortSignal.any([stop, late]), onStep: (step) => { told.say(step); } });
+      ran = await goInOneGo({ ...(redo ? { redoFor: redo } : {}), wish: asked.wish, photos: given.names.map(at), texts: texts.map(at), folder, tools: await deskTools(join(out, HIDDEN, 'cuts')), ask: askedOver(asker, !relay && way === 'plan' ? 'lead' : 'large'), signal: AbortSignal.any([stop, late]), onStep: (step) => { told.say(step); } });
     } catch (error) {
       told.say(spent());
       const failed = asker.trouble();

@@ -98,7 +98,7 @@ export interface Hands {
   /** `masks`: the folder where the masks of this run stay, by the print of each photo. */
   readonly macTools: (masks: string) => MacTools;
   /** What a Python program reaches in the app, on this Mac alone. */
-  readonly deskTools: (masks: string) => DeskTools;
+  readonly deskTools: (masks: string) => DeskTools | Promise<DeskTools>;
   /** The way that is saved for the app and the command line. */
   readonly savedWay: () => AskWay;
   /** Whether that way can be gone: a sentence when not. */
