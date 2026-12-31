@@ -37,7 +37,7 @@ const THINGS = "photos[0].find('the mug', [70, 35, 170, 150]), photos[1].find('t
 it('a picture made of two photos is that of both, with what is to be looked at in it; one that lent its ground was used; and one that the line does not name is left', async () => {
   const { hands, here } = fresh(3), rows = (): unknown[] => (JSON.parse(readFileSync(join(here, 'out/words/run.json'), 'utf8')) as RunFile).photos.map(({ files, state, why }) => [state, files, why]);
   expect(await askLine(lineOf(`together([${THINGS}], {size: [300, 200], ground: '#ffffff', tall: 'alike'}).save('pair.jpg'); console.log('${CAREFUL}the pair leans.')`), hands)).toEqual({ good: 0, check: 2, left: 1 });
-  expect(rows()).toEqual([['check', ['pair.jpg'], expect.stringContaining('The pair leans.')], ['check', ['pair.jpg'], expect.stringContaining('The pair leans.')], ['left', [], NOTHING]]);
+  expect(rows()).toEqual([['check', ['pair.jpg'], expect.stringMatching(/“the mug”.*“the jar”.*The pair leans\./u)], ['check', ['pair.jpg'], expect.stringMatching(/“the mug”.*“the jar”.*The pair leans\./u)], ['left', [], NOTHING]]);
   expect(await askLine(lineOf('photos[0].place(photos[1], {fills: 0.3})'), hands)).toEqual({ good: 2, check: 0, left: 1 });
   expect(rows()).toEqual([['good', ['jar-new.jpg'], ''], ['good', [], 'It was used for jar-new.jpg.'], ['left', [], NOTHING]]);
   // One whose own picture was not good enough did not lend anything.

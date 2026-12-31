@@ -171,7 +171,7 @@ export async function askLine(asked: Extract<Asked, { is: 'line' }>, hands: Hand
         } finally { box.close(); }
       } finally { lacksCutter = tools.lacksCutter(); tools.close(); rmSync(desk, { recursive: true, force: true }); }
     }
-    for (const { files, name } of record.rows()) if (todo.includes(name)) for (const file of files) told.say(`Saved: ${join(out, file)}`);
+    for (const file of new Set(record.rows().flatMap(({ files, name }) => (todo.includes(name) ? files : [])))) told.say(`Saved: ${join(out, file)}`);
     if (besides.length) told.say(`Made besides, of no single photo: ${besides.map((file) => join(out, file)).join(', ')}.`);
     if (lacksCutter) told.say('The model that cuts things out is not on this Mac, so nothing could be cut out by it.');
     return tellRows(record.rows(), told, 'line', shellQuote(to), { looked: 'code', ...(besides.length ? { besides } : {}) });
