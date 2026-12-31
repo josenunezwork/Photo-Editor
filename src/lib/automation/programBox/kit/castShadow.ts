@@ -79,16 +79,18 @@ function floorUnder(data: Uint8ClampedArray, width: number, height: number, foot
   return { behind, floor, under, first: stands[0] ?? 0, last: stands.at(-1) ?? width - 1 };
 }
 
+/** How soft a shadow on the floor is by itself, of the longer side of its thing. */
+export const SOFT = 0.025;
 /** Beside its feet a thing rises from the floor: the higher it hangs there, as a share of its height, the fainter is its shadow, and the floor below it is dark, too. */
 const LIFTED = 0.07;
 
 /** The soft shadow of a thing that stands on a floor (default) or hangs on a wall (`on: 'wall'`). Add it before the thing. */
-export function shadow(thing: Named, { on, strength = on === 'wall' ? 0.5 : 0.72, toRight = on === 'wall' ? 0.3 : 0.12 }: { readonly on?: 'floor' | 'wall'; readonly strength?: number; readonly toRight?: number } = {}): Shadow {
+export function shadow(thing: Named, { on, softer = 1, strength = on === 'wall' ? 0.5 : 0.72, toRight = on === 'wall' ? 0.3 : 0.12 }: { readonly on?: 'floor' | 'wall'; readonly strength?: number; readonly toRight?: number; /** So many times as soft on the floor. */ readonly softer?: number } = {}): Shadow {
   const { data, height, left, top, width } = checkedPicture(thing);
   inRange(strength, 0, 1, 'shadow(thing, {strength})'); inRange(toRight, -2, 2, 'shadow(thing, {toRight})');
   if (on !== undefined && on !== 'floor' && on !== 'wall') throw new Error(`shadow(thing, { on }) takes 'floor' or 'wall', not ${String(on)}.`);
   if (on === 'wall') return wallShadow(thing, strength, toRight);
-  const foot = lowest(thing), { behind, first, floor: ground, last, under } = floorUnder(data, width, height, foot), farther = Math.max(0, foot - height * BACK - [...behind.map(({ at }) => at), ...ground].reduce((one, other) => Math.min(one, other))), soft = Math.max(3, Math.round(Math.max(width, height) * 0.025)), room = soft * 4, lean = Math.round(Math.abs(toRight) * height * 0.5), across = width + lean + room * 2, /* A foot farther back throws its shadow as far as the foremost, from higher up. */ up = Math.round(height * (FLAT + BACK) + farther) + room, down = up + room, from = room + (toRight < 0 ? lean : 0), wide = new Float32Array(across * down), near = new Float32Array(across * down);
+  const foot = lowest(thing), { behind, first, floor: ground, last, under } = floorUnder(data, width, height, foot), farther = Math.max(0, foot - height * BACK - [...behind.map(({ at }) => at), ...ground].reduce((one, other) => Math.min(one, other))), soft = softer === 1 ? Math.max(3, Math.round(Math.max(width, height) * SOFT)) : Math.max(1, Math.round(Math.max(width, height) * SOFT * softer)), room = soft * 4, lean = Math.round(Math.abs(toRight) * height * 0.5), across = width + lean + room * 2, /* A foot farther back throws its shadow as far as the foremost, from higher up. */ up = Math.round(height * (FLAT + BACK) + farther) + room, down = up + room, from = room + (toRight < 0 ? lean : 0), wide = new Float32Array(across * down), near = new Float32Array(across * down);
   const cast = (column: number, stands: number, lift: number): void => {
     const floor = up - foot + stands, faint = Math.exp(-lift / (height * LIFTED));
     for (let y = 0; y < floor; y += 1) {

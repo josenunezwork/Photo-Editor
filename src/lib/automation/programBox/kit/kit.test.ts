@@ -10,7 +10,7 @@ import { joinPsd, splitPsd, type LayerRecord } from './container';
 import { groupDoubles, smallCopyOf } from './doubles';
 import type { KitFolder } from './folder';
 import { widen } from './ground';
-import type { Doc } from './kit';
+import { smallOf, type Doc } from './kit';
 import { row } from './layout';
 import { showCameOut, showGiven, type LookTools } from './looks';
 import { areas, change, cut, fill, measure, resize, turn, type Picture } from './pictures';
@@ -459,4 +459,9 @@ it('keeps the pixels of a layer apart from those of the program, and saves them 
   expect([saved.left, saved.top, saved.right, saved.bottom, [...saved.imageData!.data.slice(0, 4)]]).toEqual([3, 2, 15, 10, [48, 96, 160, 255]]);
   // Packed by then, it is still the same layer.
   expect(file.draw()).toEqual(before);
+});
+
+it('makes one small copy of a picture for all who ask, and a smaller one of that', () => {
+  const picture = fill(1000, 800, '#336699'), first = smallOf(picture, 400), smaller = smallOf({ ...picture }, 100);
+  expect([smallOf({ ...picture }, 400) === first, first.width, first.height, smaller.width, [...smaller.data.subarray(0, 4)]]).toEqual([true, 400, 320, 100, [0x33, 0x66, 0x99, 255]]);
 });

@@ -63,3 +63,13 @@ it('holds a photo of a set against its own size and not against a larger one bes
   const made = ['wide.jpg', 'best.jpg'].map((name, n) => ({ name, now: n ? small : large }));
   expect([oneOfMany(made.slice(1), 'best.jpg', 1), oneOfMany(made, 'best.jpg', 2).includes('one of 2'), oneOfMany(made, 'best.jpg', 1)]).toEqual(['', true, expect.stringMatching(/this is “best\.jpg”.*“wide\.jpg”, 4000 × 5000.*not missing here/u)]);
 });
+
+it('holds a thing that was set elsewhere against its own photo at the same place, though another photo has more of the new ground', async () => {
+  const scene = (ground: number, seed: number): Pixels => { const width = 240, height = 200, data = new Uint8ClampedArray(width * height * 4); for (let p = 0; p < width * height; p += 1) { const x = p % width, y = Math.floor(p / width), isIn = Math.hypot(x - 120, (y - 100) * 1.1) < 70 + 9 * Math.sin(Math.atan2(y - 100, x - 120) * (3 + seed)), v = isIn ? (Math.sin(x / (4 + seed)) * Math.cos(y / 5) > 0.3 ? 220 : 60) : ground; data.set([v, v, v, 255], p * 4); } return { width, height, data }; };
+  const [first, second] = [scene(180, 0), scene(230, 3)], made = scene(230, 0), now: Pixels = { ...made, data: new Uint8ClampedArray(made.data.length) };
+  // Shifted by 20 and 12.
+  for (let p = 0; p < 240 * 200; p += 1) { const x = p % 240 - 20, y = Math.floor(p / 240) - 12; now.data.set(x < 0 || y < 0 ? [230, 230, 230, 255] : made.data.subarray((y * 240 + x) * 4, (y * 240 + x) * 4 + 4), p * 4); }
+  const [one] = await finishedIn({ results: [{ kind: 'picture', name: 'a-new.png', width: 240, height: 200, quality: null, bytes: new Uint8Array(now.data) } as ProgramBoxResult], answer: null, printed: '' }, ['a.png', 'b.png'], (name) => Promise.resolve(name === 'a.png' ? first : second), '');
+  const at = (112 * 240 + 140) * 4, was = (100 * 240 + 120) * 4;
+  expect([one!.before, one!.carried?.data[at], one!.known.includes('set elsewhere')]).toEqual([null, first.data[was], true]);
+});

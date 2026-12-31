@@ -69,7 +69,9 @@ describe('the one look', () => {
 
 describe('the line of a group', () => {
   it('gives each photo its own place, and is refused when it names one of its own', () => {
-    const own = ownOf(plain[0]!)!;
+    const own = ownOf(plain[0]!)!, larger = { ...plain[0]!, width: plain[0]!.width * 10, height: plain[0]!.height * 10 }, [inThree, inFour] = [ownOf(larger).box, ownOf(larger, 4).box], by = Math.max(larger.width, larger.height);
+    // Each front counts in its own unit; outward to a whole one.
+    if (by >= 1000) inThree.forEach((side, n) => { expect(Math.abs(side * 1000 / 640 - inFour[n]!)).toBeLessThanOrEqual(2.6); });
     expect(own.box[0]).toBeLessThan(80); expect(own.box[2]).toBeGreaterThan(160);
     expect(own.main).toEqual(own.box);
     const { facts, thing } = plain[0]!, two = ownOf({ ...plain[0]!, facts: { ...facts!, box: { left: 0.2, top: 0.2, right: 0.9, bottom: 0.8 } }, thing: { ...thing!, pieces: 2, main: { left: 0.2, top: 0.2, right: 0.6, bottom: 0.7 } } });
@@ -80,6 +82,10 @@ describe('the line of a group', () => {
     expect(lineIn('```js\nconst p = await readPicture(own.file);\n```')).toBe('const p = await readPicture(own.file);');
     expect(lineIn('```js\nconst p = await readPicture("a.jpg");\n```')).toBeNull();
     expect(lineIn('```js\ncutOut(p, "it", seen(p, [1, 2, 3, 4]));\n```')).toBeNull();
+    // Under front 4 no place that was typed passes either; a size, a share and a curve are no places.
+    const inFront = (line: string): (string | null)[] => [lineIn(`\`\`\`js\n${line}\n\`\`\``), lineIn(`\`\`\`js\n${line}\n\`\`\``, 4)];
+    for (const line of ["photo.find('the mug', [12, 40, 300, 410])", 'photo.erase([[120, 402], [240, 380], [246.5, 392]])', "photo.find('it', {cx: 300, cy: 200, r: 40})"]) expect(inFront(line)).toEqual([line, null]);
+    for (const line of ["photo.find('the mug', own.box).background('#fff', {size: [1200, 1500]})", 'photo.text("Sale", {at: [0.5, 0.2]}).curve([[0, 0], [0.5, 0.6], [1, 1]])']) expect(inFront(line)).toEqual([line, line]);
   });
 });
 

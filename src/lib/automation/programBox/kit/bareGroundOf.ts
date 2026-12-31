@@ -7,6 +7,7 @@ import { stepsTo } from '@/lib/pixelOps/stepsTo';
 
 import { lightOf } from './evenField';
 import { groundOf } from './like';
+import { BELOW, FOLLOWED, liesFlat } from './ownShadow';
 import type { Picture } from './pictures';
 import { grainAt, shownOf } from './shownLight';
 
@@ -54,6 +55,19 @@ export function bareGroundOf(photo: Picture, thing: Picture): BareGround | null 
   const take1 = (q: number): void => { if (isShade[q] && !own[q] && !isThing[q] && steps[q]! <= reach) { own[q] = 1; queue.push(q); } }, around = (p: number): void => { const x = p % w; if (x > 0) take1(p - 1); if (x < w - 1) take1(p + 1); if (p >= w) take1(p - w); if (p + w < count) take1(p + w); };
   for (let p = 0; p < count; p += 1) if (isThing[p]) around(p);
   while (queue.length) around(queue.pop()!);
+  // A thing in the air has its shadow apart from it, below: it is no ground either.
+  const at = { left: l * w / photo.width, top: t * h / photo.height, right: (l + thing.width) * w / photo.width, bottom: (t + thing.height) * h / photo.height }, seen = own.slice();
+  for (let from = 0; from < count; from += 1) {
+    if (!isShade[from] || seen[from] || steps[from]! > reach) continue;
+    const all = [from], part = { left: w, top: h, right: 0, bottom: 0 }, goOn = (is: (q: number) => boolean): void => { for (const p of all) { const x = p % w; for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) if (q >= 0 && q < count && !seen[q] && !isThing[q] && steps[q]! <= reach && is(q)) { seen[q] = 1; all.push(q); } } };
+    let below = 0;
+    seen[from] = 1;
+    goOn((q) => isShade[q] === 1);
+    for (const p of all) { const x = p % w, y = (p - x) / w; part.left = Math.min(part.left, x); part.right = Math.max(part.right, x + 1); part.top = Math.min(part.top, y); part.bottom = Math.max(part.bottom, y + 1); if (x >= at.left && x < at.right) below += 1; }
+    if (below < all.length * BELOW || !liesFlat(part, at)) continue;
+    goOn((q) => lightOf(off, q) < -SHADE * FOLLOWED && Math.floor(q / w) >= (at.top + at.bottom) / 2);
+    for (const p of all) own[p] = 1;
+  }
   // What is neither ground nor shadow close to it is another thing, and then the field is not all that lies behind this one.
   let other = 0, open = 0;
   for (let p = 0; p < count; p += 1) if (!isThing[p] && steps[p]! <= reach * CLOSE) { const tint = Math.hypot(off[p * 3]! - off[p * 3 + 1]!, off[p * 3 + 2]! - off[p * 3 + 1]!); open += 1; if (tint > TINT * (own[p] ? 4 : 1.5) || lightOf(off, p) > LIT) other += 1; }

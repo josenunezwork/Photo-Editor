@@ -36,7 +36,7 @@ export function colorChecked(photo: Picture, thing: Mask, { color, hasColors, is
 
 /** `make`: the photo without what lies under the mask. Where a rest of it stands, a wider cover is tried once. */
 export async function awayChecked(photo: Picture, goes: Mask, { kept, wider }: { readonly kept: Mask | null; /** Pixels. */ readonly wider: number }, make: (goes: Mask) => Promise<Picture> | Picture): Promise<Checked> {
-  const faultsOf = (made: Picture, mask: Mask): LineFault[] => plain(afterAway(photo, made, { cover: mask.data, box: mask.box })).filter(({ box }) => !(kept && isOf(kept, box)));
+  const faultsOf = (made: Picture, mask: Mask): LineFault[] => plain(afterAway(photo, made, { cover: mask.data, box: mask.box, kept: kept?.data ?? null })).filter(({ box }) => !(kept && isOf(kept, box)));
   const first = await make(goes), faults = faultsOf(first, goes);
   if (!faults.length) return { photo: first, wrong: [] };
   const wide = goes.grow(wider), second = await make(wide), rest = faultsOf(second, wide), isBetter = weight(rest) < weight(faults);

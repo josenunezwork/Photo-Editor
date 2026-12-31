@@ -1,4 +1,6 @@
 /** What a model is shown: small pictures and sharp parts of them, outlines of masks, and the places that changed; and where a place it names lies. */
+import { seenEdge } from '@/lib/automation/programBox/seenUnit';
+
 import { blank, cut, isEmpty, scaled, wider, whole, within } from './picture';
 import { stepsTo } from './stepsTo';
 import type { Box, Pixels, Size } from './types';
@@ -9,7 +11,7 @@ const MARK = [255, 0, 200, 255];
 
 /** What a model saw, and where that lies: `by` pixels of it for one of the frame, across and down; whole pixels make them differ. */
 export interface View { readonly pixels: Pixels; readonly of: string; readonly frame: Size; readonly box: Box; readonly by: readonly [number, number] }
-export const wholeBy = ({ height, width }: Size): number => Math.min(1, EDGE / Math.max(width, height));
+export const wholeBy = ({ height, width }: Size): number => Math.min(1, seenEdge(3) / Math.max(width, height));
 export function view(from: Pixels, of: string, box: Box = whole(from), edge = EDGE, isPart = box.right - box.left < from.width || box.bottom - box.top < from.height): View {
   const pixels = onSquares(scaled(cut(from, box), edge, isPart ? 2 : 1));
   return { pixels, of, frame: { width: from.width, height: from.height }, box, by: [pixels.width / (box.right - box.left), pixels.height / (box.bottom - box.top)] };
@@ -24,11 +26,11 @@ export function boxAt(view: View, { bottom, left, right, top }: Box): Box | null
   const at = placeIn(view, [[left, top], [right, bottom]]);
   return at && within({ left: at[0]![0], top: at[0]![1], right: at[1]![0], bottom: at[1]![1] }, view.frame);
 }
-/** A place in the words of a model: pixels of the whole picture as it is shown. */
+/** A place in the words of a model: pixels of the whole picture as it is shown. Times the share, where `toldPlace` divides by the unit: a side that falls on a half is told otherwise by the two, 33 of 2816 across as 8 and as 7. */
 export const told = ({ bottom, left, right, top }: Box, frame: Size): string => { const by = wholeBy(frame); return `[${[left, top, right, bottom].map((at) => Math.round(at * by)).join(', ')}]`; };
 
 /** Light squares where a picture is clear, as everywhere in the app. */
-function onSquares(from: Pixels): Pixels {
+export function onSquares(from: Pixels): Pixels {
   const out = blank(from.width, from.height);
   for (let p = 0; p < from.width * from.height; p += 1) {
     const x = p % from.width, y = (p - x) / from.width, ground = (Math.floor(x / 10) + Math.floor(y / 10)) % 2 ? 214 : 240, a = from.data[p * 4 + 3]! / 255;

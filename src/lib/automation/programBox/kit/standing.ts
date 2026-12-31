@@ -1,4 +1,4 @@
-/** Signs that a thing that was set down does not stand: it leans as it was held, or it hangs in front of a wall. For whoever wrote the program; nothing is refused. */
+/** Signs that go with a picture until it is saved. Most of all that a thing that was set down does not stand: it leans as it was held, or it hangs in front of a wall. For whoever wrote the program; nothing is refused. */
 import { standingSays, standsAt } from './contact';
 import type { Picture } from './pictures';
 import type { PlacedLayer } from './whole';
@@ -58,6 +58,8 @@ const stood = new WeakSet<Picture>(), stoodLayers = new WeakSet<object>(), signs
 export function markStood<T extends Picture>(picture: T): T { stood.add(picture); return picture; }
 export function rememberStood<T extends object>(layer: T, picture: Picture): T { if (stood.has(picture)) stoodLayers.add(layer); else stoodLayers.delete(layer); return layer; }
 export const standingSignsOf = (picture: Picture): readonly string[] => signs.get(picture) ?? [];
+/** Remembers with a picture what is wrong with it: whoever saves it is told. */
+export function rememberSign<T extends Picture>(picture: T, sign: string): T { signs.set(picture, [...standingSignsOf(picture), sign]); return picture; }
 
 /** Remembers with a finished picture what is to be said of the things that stand in it. Its ground is the topmost layer below a thing that covers nearly all. */
 export function rememberSigns(picture: Picture, layers: readonly PlacedLayer[]): Picture {

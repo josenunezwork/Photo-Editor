@@ -40,8 +40,8 @@ export function mostTokensIn(text: string, pictures: readonly number[]): number 
   return Math.ceil((text.length - others) / LETTERS) + others * OTHER_LETTER_TOKENS + pictures.reduce((sum, tokens) => sum + tokens, 0);
 }
 
-/** Measured in the Mac app on 30 December: simple work 1 to 4 cents, hard work 7 to 44. */
-const ABOUT_A_PROGRAM = 0.03, ABOUT_THE_LOOKS = 0.01, MOST_A_PROGRAM = 0.08, MOST_THE_LOOKS = 0.05;
+/** Measured in the Mac app: simple work 1 to 4 cents, hard work 7 to 44; since the large model looks over the whole picture, a look costs 2 cents and not 1. */
+const ABOUT_A_PROGRAM = 0.03, ABOUT_THE_LOOKS = 0.02, MOST_A_PROGRAM = 0.08, MOST_THE_LOOKS = 0.05;
 /** `programs`: answers the card allows. */
 export const wishPrice = (programs: number, hasEyes: boolean): { readonly aboutUsd: number; readonly mostUsd: number } => ({
   aboutUsd: ABOUT_A_PROGRAM + (hasEyes ? ABOUT_THE_LOOKS : 0), mostUsd: programs * MOST_A_PROGRAM + (hasEyes ? MOST_THE_LOOKS : 0),

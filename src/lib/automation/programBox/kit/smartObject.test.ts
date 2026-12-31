@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 
+import { shadow } from './castShadow';
 import { makeCommands } from './commands';
 import { splitPsd } from './container';
 import type { KitFolder } from './folder';
@@ -63,4 +64,21 @@ it('follows a sheet that is bent, and refuses what it cannot follow without touc
   // The file says one place, and its picture lies in another: then nothing is sure.
   const moved = await opened([{ ...layerAs('Off', 2, placedAt(STRAIGHT), old), placedLayer: placedAt(TILTED) }], old);
   await expect(moved.doc.one('Off').replaceContents(halves('#0000cc', '#cccc00'))).rejects.toThrow('look unlike what the file shows');
+});
+
+it('a thing that its photo cuts off at the bottom gets no shadow on the floor in a smart object either', async () => {
+  /** A bottle: less than most of its box, or it would count as a frame. */
+  const bottle = (color: string): Picture => { const all = fill(120, 90, color); for (let p = 0; p < 120 * 90; p += 1) { const x = p % 120, y = Math.floor(p / 120); if (y < 5 || y >= 85 || Math.abs(x - 60) > (y < 45 ? 8 : 35)) all.data[p * 4 + 3] = 0; } return { ...all, left: 0, top: 0 }; };
+  const old = bottle('#aa0000'), placed = placedAt([40, 30, 160, 30, 160, 120, 40, 120]), photo = layerAs('Photo', 2, placed, old), { effects: _, ...plain } = photo, cast = shadow({ ...shownIn(old, placed) }, { on: 'floor' });
+  const file = writePsdUint8Array({ width: 200, height: 160, children: [{ name: 'Paper', id: 1, left: 0, top: 0, imageData: { width: 200, height: 160, data: fill(200, 160, '#ffffff').data } }, { name: 'Shadow', id: 3, left: cast.left, top: cast.top, imageData: { width: cast.width, height: cast.height, data: cast.data } }, plain], linkedFiles: [{ id: ID, name: 'old.png', type: 'png ', data: encodeRgba8Png({ width: old.width, height: old.height, data: new Uint8Array(old.data) }) }] }, { noBackground: true });
+  /** How much of a shadow lies there once another thing stands in its place. */
+  const left = async (cutOff: readonly string[]): Promise<number> => {
+    const folder: KitFolder = { names: ['shop.psd', 'cup.png'], open: null, results: [], print: () => undefined, letters: () => null, read: (name) => Promise.resolve(name === 'cup.png' ? { ...bottle('#0000cc'), cutOff } : new Uint8Array(file)), readLayer: () => Promise.reject(new Error('none')) };
+    const { layers, openFile } = makeCommands(folder).names as unknown as { layers(name: string): { set(values: object): { save(name: string): Promise<unknown> } }; openFile(name: string): Promise<Doc> };
+    await layers('shop.psd').set({ Photo: 'cup.png' }).save('made.psd');
+    const { data } = (await openFile('made.psd')).one('Shadow').picture();
+    return data.reduce((sum, value, n) => (n % 4 === 3 ? sum + value : sum), 0);
+  };
+  expect(await left([])).toBeGreaterThan(1000);
+  expect(await left(['bottom'])).toBe(0);
 });

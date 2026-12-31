@@ -1,5 +1,6 @@
 /** One program for many photos, written at the desk: whoever leads there sees two of them large and all of them small, and tries the program on the two as it will run on each. */
 import type { Pixels } from '@/lib/automation/askChain/types';
+import type { Front } from '@/lib/automation/programBox/programBox';
 
 import type { DeskReply } from './desk';
 import { unfenced, type DeskTask } from './takeDesk';
@@ -7,7 +8,7 @@ import type { Tool } from './talk';
 
 /** What one program made of one photo, run for that photo alone. */
 export type OneMade = { readonly picture: Pixels; /** What the program says of its own work; null when it says nothing. */ readonly isSure: boolean | null; readonly why: string; readonly printed: string } | { readonly picture: null; readonly why: string; /** Its writer can mend it. */ readonly isProgram: boolean };
-export interface ForAll { readonly program: string; readonly note: string }
+export interface ForAll { readonly program: string; readonly note: string; /** The one that the program is written in; without a word 3. */ readonly front?: Front }
 
 const FOR_ALL: Tool = {
   name: 'forAll', description: 'Runs the one program for the whole set over each of your two photos by itself, just as it will run on every other one. Shows what came out of each, or its mistake. The program that ran through here last is the one the set gets.',
@@ -29,7 +30,15 @@ You get two of them, as unlike as the set has them; a sheet shows all of them sm
 - What the wish says must go or change, the program takes care of on EVERY photo of the sheet, also what your two do not show: a clear stand, a prop, a hand. Where it cannot, it says \`sure: false\`. To leave it to the note is not to do it.
 - Do not run long on your two: once both are good through \`forAll\`, finish.`;
 
-const wordsOf = (name: string, one: OneMade): string => (one.picture ? `${name}: a picture of ${one.picture.width.toString()} × ${one.picture.height.toString()}, kept as ${resultOf(name)}. It says ${one.isSure === null ? 'nothing of how sure it is: give `value: {sure, why}` in `answer`' : one.isSure ? 'it is sure' : `it is not sure: ${one.why}`}.${one.printed ? `\nIt printed:\n${one.printed.slice(0, 1500)}` : ''}` : `${name}: nothing came out. ${one.why}`);
+/** The same for a program of front 4: it says what it cannot do with `refuse`, for there is no value to hand back. */
+export const FOR_ALL_PAGE_4 = FOR_ALL_PAGE
+  .replace('does `cutOut` find the thing on both', 'does `photo.find` find the thing on both')
+  .replace(/^- A program for `forAll` is alone[^\n]*$/mu, "- A program for `forAll` is alone with its photo. There is no `kept` from before, and no `found`: nothing is found ahead for a set, so it finds its thing itself, in the whole photo: `photo.find('the jar', (await photo.facts).box)`. What its line makes is saved by itself, one picture; `say('…')` says what was done.")
+  .replace('`try` and `catch` around a command, then another command or your own mask', '`try` and `catch` around the `await` of a line, then another line or your own mask')
+  .replace(/^- It looks at its own work by measure[^\n]*$/mu, '- It looks at its own work by measure, and ends with `refuse(words)`, what is wrong and where, when a mask is too small or too large for the thing, touches the edge, falls into pieces, or when old color or old ground is left. A wrong picture that is handed over goes into the shop unseen; a refused one costs one look.')
+  .replace('Where it cannot, it says `sure: false`.', 'Where it cannot, it refuses.');
+
+const wordsOf = (name: string, one: OneMade, front: Front): string => (one.picture ? `${name}: a picture of ${one.picture.width.toString()} × ${one.picture.height.toString()}, kept as ${resultOf(name)}. ${front === 4 ? '' : `It says ${one.isSure === null ? 'nothing of how sure it is: give `value: {sure, why}` in `answer`' : one.isSure ? 'it is sure' : `it is not sure: ${one.why}`}.`}${one.printed ? `\nIt printed:\n${one.printed.slice(0, 1500)}` : ''}` : `${name}: nothing came out. ${one.why}`);
 const resultOf = (name: string): string => `result-${name.replace(/\.[^.]+$/u, '')}`;
 
 /** The program with its mends, or what is wrong with them. */
@@ -46,7 +55,7 @@ export function mended(program: string, mends: readonly unknown[]): { readonly p
 }
 
 /** The tool, and what the last program that did all of its photos was. */
-export function forAllTool(names: readonly string[], run: (program: string, name: string) => Promise<OneMade>, sheet: { readonly pixels: Pixels; readonly shows: string }, /** Told of each program that did them all, for whoever goes on after a stop. */ onRuns: (one: ForAll) => void = () => undefined, /** What a run that was broken off had come to. */ begun: ForAll | null = null): { readonly beside: NonNullable<DeskTask['beside']>; readonly last: () => ForAll | null } {
+export function forAllTool(names: readonly string[], run: (program: string, name: string) => Promise<OneMade>, sheet: { readonly pixels: Pixels; readonly shows: string }, /** Told of each program that did them all, for whoever goes on after a stop. */ onRuns: (one: ForAll) => void = () => undefined, /** What a run that was broken off had come to. */ begun: ForAll | null = null, /** The one of the page beside it. */ front: Front = 3): { readonly beside: NonNullable<DeskTask['beside']>; readonly last: () => ForAll | null } {
   let last: ForAll | null = null, given = begun?.program ?? '', noted = begun?.note ?? '';
   const reply = (words: string): DeskReply => ({ words, pictures: [], isError: true });
   return {
@@ -72,9 +81,9 @@ export function forAllTool(names: readonly string[], run: (program: string, name
         if (typeof note === 'string' && note.trim()) noted = note.trim();
         // Each waits for looks and cuts of its own while the box takes the other.
         const made = await Promise.all(names.map((one) => run(program, one)));
-        for (const [n, one] of made.entries()) if (one.picture) desk.lay(resultOf(names[n]!), one.picture);
-        const words = made.map((one, n) => wordsOf(names[n]!, one)).join('\n\n'), isWhole = made.every(({ picture }) => picture !== null);
-        if (isWhole) { last = { program, note: noted }; onRuns(last); }
+        for (const [n, one] of made.entries()) if (one.picture) { desk.lay(resultOf(names[n]!), one.picture); desk.cameOf(resultOf(names[n]!), program); }
+        const words = made.map((one, n) => wordsOf(names[n]!, one, front)).join('\n\n'), isWhole = made.every(({ picture }) => picture !== null);
+        if (isWhole) { last = { program, note: noted, ...(front === 3 ? {} : { front }) }; onRuns(last); }
         const views = names.flatMap((one, n) => (made[n]!.picture ? [{ of: resultOf(one) }] : [])), shown = views.length ? await desk.look(views) : { words: '', pictures: [] };
         return { words: `${words}${isWhole ? '' : `\n\nThe set does not get this program: it has to do both.${last ? ' The one before stands.' : ''}`}${shown.words ? `\n${shown.words}` : ''}`, pictures: shown.pictures, ...(isWhole ? {} : { isError: true as const }) };
       },

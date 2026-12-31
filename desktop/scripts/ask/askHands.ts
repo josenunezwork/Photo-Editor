@@ -1,0 +1,87 @@
+/**
+ * What a word of `npm run ask` is handed from outside itself. The command hands in the real ones (askCli.ts), a test its own: so every
+ * word can be tried with no Electron, no model and no terminal. `Joined` are the parts that other folders bring; a word says so where one is missing.
+ */
+import type { ChainPorts, Pixels } from '@/lib/automation/askChain/types';
+import type { ToolPorts } from '@/lib/automation/askRoad/contract';
+import type { KeptFiles } from '@/lib/automation/askRoad/foundFirst';
+import type { PassJob } from '@/lib/automation/askRoad/passes';
+import type { AskWay } from '@/lib/automation/askWay/askWay';
+import type { Look } from '@/lib/automation/program/programLook';
+import type { BoxStart, Front, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+
+import type { Asker } from './askAskers';
+import type { Mark } from './askDoubts';
+import type { Given } from './askFiles';
+import type { AskRecord } from './askRecord';
+
+/** `good`: code found nothing. `check`: made, and something stands out. `left`: nothing made, the photo is as it was; or a person said no to what was made. `accepted`: a person looked at it and said yes. */
+export type State = 'good' | 'check' | 'left' | 'accepted';
+/** A card is made from a row of a list and carries the name of that row. */
+export interface PhotoRow { readonly is: 'photo' | 'card'; readonly name: string; /** Of the photo's bytes; of a card, of all that it is made from. */ readonly print: string; readonly state: State; readonly why: string; readonly by: 'wish' | 'line' | 'recipe' | 'mend' | 'cards'; readonly cents: number; /** What was made of it, as it lies in the output folder. */ readonly files: readonly string[]; /** Of a card: the picture in it, as it lies in the folder of the run. */ readonly of?: string; /** What code had said before a person looked. */ readonly was?: { readonly state: State; readonly why: string }; /** Places in the photo that the check itself knew, in shares of it. */ readonly marks?: readonly Mark[] }
+export interface Counts { readonly good: number; readonly check: number; readonly left: number; /** Only where a person accepted some. */ readonly accepted?: number }
+export const countsOf = (rows: readonly Pick<PhotoRow, 'state'>[]): Counts => ({ good: rows.filter(({ state }) => state === 'good').length, check: rows.filter(({ state }) => state === 'check').length, left: rows.filter(({ state }) => state === 'left').length, ...(rows.some(({ state }) => state === 'accepted') ? { accepted: rows.filter(({ state }) => state === 'accepted').length } : {}) });
+/** Nothing about them is left to do. */
+export const isDone = ({ state }: Pick<PhotoRow, 'state'>): boolean => state === 'good' || state === 'accepted';
+export const countsText = ({ accepted, check, good, left }: Counts): string => [`${good.toString()} good`, ...(accepted ? [`${accepted.toString()} accepted by a person`] : []), ...(check ? [`${check.toString()} to look at`] : []), ...(left ? [`${left.toString()} left`] : [])].join(', ');
+
+/** What a word tells: sentences for a person, and with `--json` a row a thing and then a sum for a program. */
+export interface Told { say(line: string): void; row(row: object): void }
+/** Somebody sits at a terminal: their answer to one question, as they typed it. */
+export interface Terminal { ask(question: string): Promise<string> }
+
+/** The files of one run, read. */
+export interface BoxJob { readonly given: Given; readonly photos: ReadonlyMap<string, Pixels>; readonly signal: AbortSignal }
+/** Files that only the box reads, besides the given ones; `onResult` hears each result as it leaves the box, which is how a kept shelf takes in what a program keeps. */
+export type KeptIn = KeptFiles & { readonly onResult?: (result: ProgramBoxResult) => void };
+/** All of these as one; where two have a file of one name, the later one's is read. */
+export function besides(...all: readonly (KeptIn | null | undefined)[]): KeptIn {
+  const some = all.flatMap((one) => one ?? []).reverse();
+  return { names: [...new Set(some.flatMap(({ names }) => names))], read: (name) => { for (const one of some) { const held = one.read(name); if (held) return held; } return null; }, onResult: (result) => { for (const one of some) one.onResult?.(result); } };
+}
+export type Jpeg = (picture: Pixels) => Promise<Uint8Array<ArrayBuffer>>;
+/** The closed box of this command: the one place where it starts a program. */
+export interface AskBox {
+  /** `start`: the front that the program is written in, `desk: false` where a shelf lies among its files, and whether a kept recipe runs. Without a word the box takes it for front 3. */
+  run(program: string, job: BoxJob, tools?: ProgramBoxTools, kept?: KeptIn, start?: BoxStart): Promise<ProgramBoxOutcome>;
+  /** The photos as a writer of this front sees them, each a picture of its own. */
+  see(job: BoxJob, jpeg: Jpeg, front: Front): Promise<Look>;
+  glance(job: BoxJob, jpeg: Jpeg, outcome: ProgramBoxOutcome): Promise<Look>;
+  close(): void;
+}
+/** The photo tools of this Mac. `cutout` gives no answer where the model that cuts things out is not here, and `lacksCutter` says so afterwards. */
+export interface MacTools extends Pick<PassJob, 'cutOut' | 'imagine' | 'clear'>, Pick<ToolPorts, 'cut' | 'fill'> { readonly cutout: ChainPorts['cutout']; lacksCutter(): boolean; close(): void }
+/** These for whoever adds who is asked. `front`: of the program that uses them, for what they measure is told as its places are counted. */
+export const macPorts = ({ cut, cutout, fill }: MacTools, front: Front = 3): Omit<ToolPorts, 'ask'> => ({ ...(front === 4 ? { counted: front } : {}), cutout, ...(cut ? { cut } : {}), ...(fill ? { fill } : {}), sam: null });
+
+export interface Made { readonly state: State; readonly why: string; readonly results: readonly ProgramBoxResult[] }
+/** The parts that are not joined to this command yet: a word says so in one sentence where its part is missing. */
+export interface Joined {
+  /** One failed photo to a model, with what it was made by and why it failed; never more than `mostUsd`. Null until it is joined. */
+  readonly mendOne: ((job: { readonly row: PhotoRow; readonly asked: AskRecord['asked']; readonly asker: Asker; readonly mostUsd: number; readonly box: AskBox; readonly files: BoxJob; readonly tools: MacTools }) => Promise<Made>) | null;
+}
+
+export interface Hands {
+  /** The folder the person is in. */
+  readonly here: string;
+  readonly told: Told;
+  /** Null where nobody sits at a terminal. */
+  readonly terminal: Terminal | null;
+  /** Ends with Control-C. */
+  readonly signal: AbortSignal;
+  readonly openBox: () => Promise<AskBox>;
+  /** `masks`: the folder where the masks of this run stay, by the print of each photo. */
+  readonly macTools: (masks: string) => MacTools;
+  /** The way that is saved for the app and the command line. */
+  readonly savedWay: () => AskWay;
+  /** Whether that way can be gone: a sentence when not. */
+  readonly wayTrouble: (way: AskWay) => string | null;
+  /** Who answers the questions of a run that sends. Built only after the person's yes. `desk`: a folder of this run alone. */
+  readonly askerFor: (way: AskWay, mostUsd: number, desk: string) => Asker;
+  /** The day, as a kept recipe names it: 2026-12-31. */
+  readonly today: () => string;
+  /** Opens the page of `review` in the person's browser. Where that fails the address still stands in the terminal. */
+  readonly openPage: (address: string) => void;
+  readonly joined: Joined;
+}

@@ -58,7 +58,7 @@ export const stateKey = (state: State): string => textPrint(`${picturePrint(stat
 type Head = Pick<State, 'called' | 'doubt' | 'isColored' | 'isOld' | 'isOnly' | 'isShare' | 'said' | 'soft' | 'way' | 'wrong'> & {
   readonly given: { readonly width: number; readonly height: number };
   readonly on: { readonly is: 'place'; readonly value: unknown } | { readonly is: 'mask'; readonly box: Box; readonly size: { readonly width: number; readonly height: number }; readonly wrong: readonly WrongPlace[] } | { readonly is: 'thing'; readonly facts: object; readonly step: string | null } | null;
-  readonly off: Box | null;
+  readonly off: Box | null; readonly worn?: Box; readonly hasLaid?: true;
   /** The picture itself is in this file, too: nobody kept it under a name. */
   readonly photo: { readonly width: number; readonly height: number; readonly step: string | null } | null;
 };
@@ -69,7 +69,7 @@ function cropped({ box, data, width }: Mask): Uint8Array { const wide = box.righ
 function uncropped(photo: Picture, { bottom, left, right, top }: Box, part: Uint8Array, wrong: readonly WrongPlace[] = []): Mask { const wide = right - left, data = new Uint8Array(photo.width * photo.height); for (let y = top; y < bottom; y += 1) data.set(part.subarray((y - top) * wide, (y - top + 1) * wide), y * photo.width + left); return new Mask(photo, data, wrong); }
 
 /** `isWhole`: with its picture. Null when it holds what cannot be written down. */
-export function packed({ called, doubt = null, formats, given, isColored = false, isOld = false, isOnly = false, isShare = false, off, on, photo, said, soft, way, wrong }: State, isWhole: boolean): Uint8Array | null {
+export function packed({ called, doubt = null, formats, given, hasLaid = false, isColored = false, isOld = false, isOnly = false, isShare = false, off, on, photo, said, soft, way, worn, wrong }: State, isWhole: boolean): Uint8Array | null {
   // A list of sizes ends a line: nothing goes on from it.
   if (formats) return null;
   const parts: Uint8Array[] = [];
@@ -80,8 +80,10 @@ export function packed({ called, doubt = null, formats, given, isColored = false
   else if (on) place = { is: 'place', value: [...on] };
   const isOff = off && off.width === photo.width && off.height === photo.height;
   if (isOff) parts.push(cropped(off));
+  const around = worn?.cover.width === photo.width && worn.cover.height === photo.height ? worn.cover : null;
+  if (around) parts.push(cropped(around));
   if (isWhole) parts.push(new Uint8Array(photo.data.buffer, photo.data.byteOffset, photo.data.byteLength));
-  const head: Head = { called, said, soft, way, wrong, doubt, isOld, isOnly, isShare, isColored, given: { width: given.width, height: given.height }, on: place, off: isOff ? off.box : null, photo: isWhole ? { width: photo.width, height: photo.height, step: stepOf(photo) } : null }, text = new TextEncoder().encode(JSON.stringify(head));
+  const head: Head = { called, said, soft, way, wrong, doubt, isOld, isOnly, isShare, isColored, given: { width: given.width, height: given.height }, on: place, off: isOff ? off.box : null, ...(around ? { worn: around.box } : {}), ...(hasLaid ? { hasLaid } : {}), photo: isWhole ? { width: photo.width, height: photo.height, step: stepOf(photo) } : null }, text = new TextEncoder().encode(JSON.stringify(head));
   if (text.length > MOST_HEAD) return null;
   const out = new Uint8Array(parts.reduce((sum, { length }) => sum + length, 4 + text.length));
   new DataView(out.buffer).setUint32(0, text.length); out.set(text, 4);
@@ -91,10 +93,10 @@ export function packed({ called, doubt = null, formats, given, isColored = false
 }
 /** `photo`: the picture, where it was kept under a name. */
 export function unpacked(bytes: Uint8Array, photo: Picture | null): State | null {
-  const long = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0), { given, off, on, photo: own, ...head } = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + long))) as Head;
+  const long = new DataView(bytes.buffer, bytes.byteOffset).getUint32(0), { given, off, on, photo: own, worn, ...head } = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + long))) as Head;
   let at = 4 + long;
   const next = (many: number): Uint8Array => { at += many; return bytes.slice(at - many, at); }, room = ({ bottom, left, right, top }: Box): number => (right - left) * (bottom - top);
-  const seen = on?.is === 'mask' ? next(room(on.box)) : null, { height = 0, width = 0 } = on?.is === 'thing' ? on.facts as Partial<Picture> : {}, thing = on?.is === 'thing' ? next(width * height * 4) : null, without = off ? next(room(off)) : null;
+  const seen = on?.is === 'mask' ? next(room(on.box)) : null, { height = 0, width = 0 } = on?.is === 'thing' ? on.facts as Partial<Picture> : {}, thing = on?.is === 'thing' ? next(width * height * 4) : null, without = off ? next(room(off)) : null, around = worn ? next(room(worn)) : null;
   const picture = photo ?? (own ? ((): Picture => { const data = next(own.width * own.height * 4), made: Picture = { width: own.width, height: own.height, left: 0, top: 0, data: new Uint8ClampedArray(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength) }; return own.step === null ? made : known(made, { step: own.step }); })() : null);
   if (!picture) return null;
   const cut = thing && on?.is === 'thing' ? { ...on.facts, data: new Uint8ClampedArray(thing.buffer, thing.byteOffset, thing.byteLength) } as unknown as Thing : null;
@@ -102,7 +104,7 @@ export function unpacked(bytes: Uint8Array, photo: Picture | null): State | null
     ...head, photo: picture, parts: {}, isBack: true,
     // Places are reckoned with the size of the photo alone.
     given: isSame(given, picture) ? picture : { ...given, left: 0, top: 0, data: new Uint8ClampedArray(0) },
-    on: on?.is === 'mask' ? uncropped(picture, on.box, seen!, on.wrong) : cut ? on?.is === 'thing' && on.step !== null ? known(cut, { step: on.step }) : cut : on?.is === 'place' ? on.value as readonly number[] : null, off: off ? uncropped(picture, off, without!) : null,
+    on: on?.is === 'mask' ? uncropped(picture, on.box, seen!, on.wrong) : cut ? on?.is === 'thing' && on.step !== null ? known(cut, { step: on.step }) : cut : on?.is === 'place' ? on.value as readonly number[] : null, off: off ? uncropped(picture, off, without!) : null, ...(worn ? { worn: { cover: uncropped(picture, worn, around!), over: null, photo: null } } : {}),
   };
 }
 const isSame = (one: { readonly width: number; readonly height: number }, other: { readonly width: number; readonly height: number }): boolean => one.width === other.width && one.height === other.height;

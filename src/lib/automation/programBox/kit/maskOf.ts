@@ -1,6 +1,7 @@
 /** A mask as a thing of its own: what of a photo belongs to something, 0 to 255 for each pixel, with small exact tools. Each gives a new mask; the photo is never written. */
 import { ofSeen, onPlain } from './clearGround';
 import { asCover } from './grids';
+import { withFibers } from './fiberRim';
 import { flooded, ofColor, toEdge, withoutGround } from './maskColors';
 import { evened } from './maskEven';
 import { biggest, grown, HALF, hangingTogether, holesFilled, shrunk, softened, stroke, withoutThin } from './maskPixels';
@@ -40,6 +41,8 @@ export class Mask {
   readonly height: number;
   constructor(private readonly photo: Picture, readonly data: Uint8Array, readonly wrong: readonly WrongPlace[] = []) { this.width = photo.width; this.height = photo.height; }
 
+  /** The picture it was made with: a new mask of the same picture is made with it. */
+  get picture(): Picture { return this.photo; }
   /** Its pixels, a half-covered one as half. */
   get size(): number { const { data } = this; let sum = 0; for (let p = 0; p < data.length; p += 1) sum += data[p]!; return Math.round(sum / 255); }
   /** Around all of it; without width where it is empty. */
@@ -113,8 +116,8 @@ export class Mask {
     return made;
   }
 
-  /** The thing by itself, as `cutOut` gives one. */
-  cut(name = 'the thing'): CutThing {
+  /** The thing by itself, as `cutOut` gives one. `isLine`: its rim stays the line of the mask, also through hair and fur. */
+  cut(name = 'the thing', isLine = false): CutThing {
     // Where the photo itself is clear, nothing is cut out of it.
     const { photo } = this, own = ofSeen(this.data, photo), { bottom, left, right, top } = new Mask(photo, own).box, ends = new Set<string>();
     if (!right) throw new Error('This mask is empty, so there is nothing to cut out.');
@@ -127,7 +130,8 @@ export class Mask {
     for (let y = top; y < bottom; y += 1) { if (isAt(0, y)) ends.add('left'); if (isAt(this.width - 1, y)) ends.add('right'); }
     for (let x = left; x < right; x += 1) { if (isAt(x, 0)) ends.add('top'); if (isAt(x, this.height - 1)) ends.add('bottom'); }
     for (let y = bottom - 1; y >= top && foot === top; y -= 1) for (let x = left; x < right; x += 1) if (isAt(x, y)) { foot = y + 1; break; }
-    return { width, height, left: left + (photo.left || 0), top: top + (photo.top || 0), data, name: name.trim().slice(0, 60), foot: foot + (photo.top || 0), cutOff: ['left', 'top', 'right', 'bottom'].filter((one) => ends.has(one)) };
+    const made: CutThing = { width, height, left: left + (photo.left || 0), top: top + (photo.top || 0), data, name: name.trim().slice(0, 60), foot: foot + (photo.top || 0), cutOff: ['left', 'top', 'right', 'bottom'].filter((one) => ends.has(one)) };
+    return isLine ? made : withFibers(photo, made, own);
   }
 }
 /** Around a cut, so that the ground beside it can be read. */
@@ -162,3 +166,13 @@ export function maskOf(photo: Picture, what?: unknown): Mask {
 
 /** `mask[p]` is `mask.data[p]`: programs write it so, and what is undefined would leave their pixels as they were, without a word. */
 Object.setPrototypeOf(Mask.prototype, new Proxy(Object.prototype, { get: (own, name, whom: Mask) => { const first = typeof name === 'string' ? name.charCodeAt(0) : 0; return first >= 48 && first <= 57 ? whom.data[Number(name)] : Reflect.get(own, name, whom) as unknown; } }));
+/** The same picture of a thing, with the sides where its photo cuts it off, as `Mask.cut` tells them. */
+export function withSides<T extends Picture>(photo: Picture, thing: T): T & { readonly cutOff: readonly string[] } {
+  const { data, height, left, top, width } = thing, isAt = (x: number, y: number): boolean => data[(y * width + x) * 4 + 3]! >= HALF;
+  const along = (length: number, at: (n: number) => boolean): boolean => Array.from({ length }, (_, n) => n).some(at);
+  const cutOff = [
+    ...(left <= 0 && along(height, (y) => isAt(-left, y)) ? ['left'] : []), ...(top <= 0 && along(width, (x) => isAt(x, -top)) ? ['top'] : []),
+    ...(left + width >= photo.width && along(height, (y) => isAt(photo.width - 1 - left, y)) ? ['right'] : []), ...(top + height >= photo.height && along(width, (x) => isAt(x, photo.height - 1 - top)) ? ['bottom'] : []),
+  ];
+  return Object.assign(thing, { cutOff });
+}

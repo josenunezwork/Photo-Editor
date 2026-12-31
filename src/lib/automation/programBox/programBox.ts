@@ -10,6 +10,7 @@
 import { isRecord } from '@/lib/guards';
 import { MOST_PROGRAM_BOXES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
+import { isLineName, isLineState, whyNotBoxOwn } from './boxOwnNames';
 import { nameKey, resultName } from './fileNames';
 
 export type { ProgramBoxFailureCode };
@@ -74,6 +75,21 @@ export interface ProgramBoxOpenPicture {
   readonly width: number;
   readonly height: number;
   readonly layers: readonly ProgramBoxLayer[];
+}
+
+/** The front a program is written in: which names it finds, and by which words a line knows its steps. Whoever starts a program says it with the start (programBoxRun.ts); without a word it is 3. */
+export const FRONTS = [3, 4] as const;
+export type Front = (typeof FRONTS)[number];
+/** What is said with the start of a program, beside its words and its files. */
+export interface BoxStart {
+  /** The front of the guide that the program was written from. Without a word it is 3. */
+  readonly front?: Front;
+  /** Where the kept list lies among the files, one program follows the other at the desk (askDesk/desk.ts). False: there is a shelf, and all else is as on the road. */
+  readonly desk?: boolean;
+  /** A kept recipe runs: every photo counts as if it were seen at the full width of its front, also a smaller one. */
+  readonly isRecipe?: boolean;
+  /** Of a recipe that runs over a folder, under front 4: the size of photo that a shape like '4:5' is counted on, for all of its photos come out in one size. Without a word it is 1000 by 1000. */
+  readonly usual?: { readonly width: number; readonly height: number };
 }
 
 /** All a program is told at its start: the names of the files it may ask for, `folder/name`, and the open picture. */
@@ -264,6 +280,8 @@ export class ProgramBoxResults {
       const length = header.length;
       if (!isWhole(length, 0, PROGRAM_BOX_LIMITS.itemBytes)) return refuse('too large');
       const head = checkResultHead(header.result, length);
+      const forged = head.kind === 'layer' ? null : whyNotBoxOwn(head, length);
+      if (forged !== null) refuse(forged);
       if (head.kind === 'layer' && !this.takesLayers) refuse('a layer, but no picture is open');
       if (head.kind === 'move' && (!this.given.includes(head.from) || this.done.some(one => one.kind === 'move' && one.from === head.from))) refuse('a new name for a file that was not handed in');
       this.total += length;
@@ -276,6 +294,7 @@ export class ProgramBoxResults {
     open.at += payload.byteLength;
     if (open.at < open.bytes.byteLength) return null;
     if (open.head.kind === 'photoshop' && !startsAsPhotoshopFile(open.bytes)) refuse('no Photoshop file');
+    if (open.head.kind === 'file' && isLineName(open.head.name) && !isLineState(open.bytes)) refuse('no state of a line');
     const whole = { ...open.head, bytes: open.bytes };
     this.done.push(whole);
     this.last = whole.bytes.byteLength;

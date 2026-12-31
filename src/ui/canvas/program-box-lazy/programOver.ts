@@ -4,7 +4,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import type { DeskFiles } from '@/lib/automation/askDesk/desk';
 import type { KeptFiles } from '@/lib/automation/askRoad/foundFirst';
 import { helpersIn } from '@/lib/automation/programBox/manyNames';
-import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort, type ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import type { Document } from '@/model/Document';
@@ -31,6 +31,8 @@ export const newRecord = (): RunRecord => ({ looked: new Set(), unread: new Set(
 export interface ProgramOver {
   readonly port: ProgramBoxPort;
   readonly program: string;
+  /** The front of the guide that the program was written from. */
+  readonly front?: Front;
   /** Null: the open photo, `document`. */
   readonly over: readonly File[] | null;
   readonly document: Document | null;
@@ -42,13 +44,13 @@ export interface ProgramOver {
   /** A model writes the program: a mistake goes back to it, and is not blamed on a file. */
   readonly isWish: boolean;
   /** With the photo tools: `photo` gives the photos they work on, `flat` is the open one as a file. */
-  readonly photos?: { readonly tools: ProgramBoxTools; readonly flat: string | null; /** An image that lies beside the open one, by name. */ readonly beside?: string; readonly photo: (name: string) => Promise<Pixels | null>; /** What was found or kept before this program, and at the desk who hears what it keeps. */ readonly desk?: KeptFiles & Partial<Pick<DeskFiles, 'onResult' | 'photo'>> } | null;
+  readonly photos?: { readonly tools: ProgramBoxTools; readonly flat: string | null; /** An image that lies beside the open one, by name. */ readonly beside?: string; readonly photo: (name: string) => Promise<Pixels | null>; /** What was found or kept before this program, and who hears of each result as it leaves the box. A desk takes them all and says nothing; a shelf (programBox/keptShelf.ts) says false of what it does not take, and that one is the person's. */ readonly desk?: KeptFiles & Partial<Pick<DeskFiles, 'photo'>> & { readonly onResult?: (result: ProgramBoxResult) => unknown } } | null;
   /** Before a layer of the open photo is read: waits until that photo is in front. Without it another photo in front ends the run. */
   readonly inFront?: () => Promise<void>;
   readonly signal: AbortSignal;
 }
 
-export function runProgramOver({ document, finished, inFront, isWish, live, over, photos = null, port, program, record: { layers, looked, stoppedAt, unread }, signal }: ProgramOver): Promise<ProgramBoxOutcome> {
+export function runProgramOver({ document, finished, front, inFront, isWish, live, over, photos = null, port, program, record: { layers, looked, stoppedAt, unread }, signal }: ProgramOver): Promise<ProgramBoxOutcome> {
   const chosen = new Map((over ?? []).map(file => [file.name, file])), { open, at } = !over && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
   const mark = over ? null : markOn(document), bad = new Set<string>(), pictures = picturePacker(), cannotRead = (name: string): void => { unread.add(name); bad.add(name); };
   const comesTo = (name: string): void => { looked.add(name); finished.comesTo(name); live()?.reads({ file: name }); };
@@ -56,8 +58,8 @@ export function runProgramOver({ document, finished, inFront, isWish, live, over
   let reads = 0, hangs = 0, hasCrashed = false;
   looked.clear(); unread.clear(); stoppedAt.clear(); layers.clear();
   const once = (names: readonly string[]): Promise<ProgramBoxOutcome> => runProgramInBox(port, {
-    folder: { files: desk ? [...names, ...desk.names] : names, open }, program, ...(photos ? { tools: photos.tools } : {}),
-    pack: async (made) => { if (desk?.onResult) { desk.onResult(made); return made; } const { inHand } = finished, read = finished.takeRead(), held = { ...await pictures.pack(mark ? insideMark(made, mark, photos?.flat ? await photos.photo(photos.flat) : null) : made), read }; finished.add(held, inHand); return held; },
+    folder: { files: desk ? [...names, ...desk.names] : names, open }, program, front, ...(desk?.isShelf ? { desk: false } : {}), ...(photos ? { tools: photos.tools } : {}),
+    pack: async (made) => { if (desk?.onResult && desk.onResult(made) !== false) return made; const { inHand } = finished, read = finished.takeRead(), held = { ...await pictures.pack(mark ? insideMark(made, mark, photos?.flat ? await photos.photo(photos.flat) : null) : made), read }; finished.add(held, inHand); return held; },
     readFile: async (name) => {
       const kept = desk?.read(name);
       if (kept) return kept;

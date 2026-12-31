@@ -19,6 +19,8 @@ const MARGIN = 0.1, BELOW = 0.04;
 const MOST_BYTES = 400e6;
 /** In a set a thing that is small in its photo is enlarged past what stays quite sharp, so many times that much: a little soft is better than lost in an empty square. */
 const SOFTER = 1.9;
+/** On a line of its own a hanging thing may get so much smaller than in the middle before it is said. */
+const SMALL = 0.8;
 
 export const nameOf = (thing: Named, n: number): string => `“${thing.name ?? `Thing ${(n + 1).toString()}`}”`;
 const listed = (all: readonly string[]): string => (all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)!}` : all[0] ?? '');
@@ -78,6 +80,10 @@ export function standSet(newFile: NewFile, given: readonly Named[], { ground = '
     const own = heavy[n]!, name = nameOf(thing, n), { at, isCut, way } = places[n]!, wrong = signsOf(thing, own, name, way, color), tall = Math.min(wanted[n]!, sharp[n]! * SOFTER), isEven = tall >= wanted[n]! * 0.97;
     if (uncut[n]) wrong.push(`${name} fills its whole picture, so it was taken as a flat thing with straight edges: if one sees its old ground, cut it out first.`);
     if (tall > sharp[n]! * 1.03) wrong.push(`${name} is only ${own.width.toString()} × ${own.height.toString()} pixels in its photo, so it is ${isEven ? '' : `${Math.round((1 - tall / wanted[n]!) * 100).toString()} % smaller than the others look and still `}a little soft at this size: a larger photo of it would mend that${smaller}.`);
+    if (way === 'wall' && stands !== undefined && at !== height / 2) {
+      const inMiddle = own.height * evenScale(own, { width: width - free * 2, height: height - 2 * free });
+      if (wanted[n]! < inMiddle * SMALL) wrong.push(`${name} is only ${Math.round(wanted[n]! / inMiddle * 100).toString()} % as large as there is room for: on a wall \`line\` is where its middle hangs, not its foot, and so near to an edge less has room. Leave line out, or take on: 'floor'.`);
+    }
     if (isCut) wrong.push(`${name} is cut off below in its photo, so it rises from the lower edge and does not stand on the line of the others.`);
     const set = setDown(thing, own, { height: tall, centerX: width / 2, foot: isCut ? height + 1 : way === 'wall' ? at + tall / 2 : at }), doc = newFile({ width, height });
     if (color) doc.add(fill(width, height, ground), { name: 'Ground' });

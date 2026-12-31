@@ -1,4 +1,6 @@
 /** Several things that were cut out in one picture: on one line, with one light and even gaps, true to their real size where that is given, else as large as looks even. */
+import { unitOf } from '@/lib/automation/programBox/seenUnit';
+
 import type { Size } from './lineFront';
 import { evenScale } from './heavy';
 import type { Letters } from './lettering/lettering';
@@ -13,7 +15,7 @@ import { told, type Told } from './told';
 export interface TogetherOptions {
   readonly size?: Size;
   /** '#rrggbb' or 'transparent'. */ readonly ground?: string;
-  /** Between what one sees of two neighbors, a share of the shorter side. */ readonly gap?: number;
+  /** Between what one sees of two neighbors, a share of the shorter side; or, under front 4, pixels as the picture is seen. */ readonly gap?: number | { readonly seen: number };
   /** One for each thing, in its order. */ readonly labels?: readonly (string | number)[];
   /** How tall each really is, 12 or '12 cm'; null for one that nobody knows; 'alike' for all as large as looks even. */ readonly tall?: readonly (number | string | null)[] | 'alike';
   readonly on?: 'floor' | 'wall';
@@ -24,7 +26,7 @@ const MARGIN = 0.09;
 /** Between two things and between two rows, of the usual side of a thing; and how much wider a gap may get where there is room, or where that makes all rows as wide as the widest. */
 const GAP = 0.26, ROW_GAP = 0.3, WIDER = 1.5, EVENED = 2.2;
 /** Letters, of the root of the area and of the side of the largest thing, whichever is less but never under the third; then from the best down to the smallest that still reads. */
-const LETTER = 0.026, OF_THING = 0.115, LEAST_SHARE = 0.015, SMALLER = [1, 0.88, 0.76, 0.66], LEAST_LETTER = 12;
+const LETTER = 0.034, OF_THING = 0.15, LEAST_SHARE = 0.018, SMALLER = [1, 0.88, 0.76, 0.66], LEAST_LETTER = 12;
 /** In heights of the letters: between two labels, and between a thing and its label. */
 const APART = 1.1, UNDER = 1.3;
 /** The tallest thing takes at least so much of the height, or there is no room; a second row has to make the things so much larger; and a thing that is small in its photo may be so much smaller than looks even before all others go down with it. */
@@ -91,7 +93,7 @@ export function together(letters: Letters, newFile: NewFile, given: readonly Nam
   if (guessed.length) wrong.push(`Nobody said how tall ${guessed.join(' and ')} really ${guessed.length > 1 ? 'are' : 'is'}, so ${guessed.length > 1 ? 'they were' : 'it was'} made as large as looks right beside the others.`);
 
   const margin = Math.min(width, height) * MARGIN, inner = { width: width - margin * 2, height: height - margin * (isAllCut ? 1 : 2) }, area = Math.sqrt(width * height);
-  const gap = apart === undefined ? undefined : Math.min(width, height) * inRange(apart, 0, 0.5, `${called}: gap`, 'It is a share of the shorter side, from what one sees of one thing to the next.');
+  const seen = unitOf({ width, height }, 4), gap = apart === undefined ? undefined : typeof apart === 'object' ? seen * inRange(apart.seen, 0, Math.floor(Math.min(width, height) / 2 / seen), 'together: gap', 'Above 1 it counts pixels as the picture is seen, its longer side 1000; a share of the shorter side is below 1.') : Math.min(width, height) * inRange(apart, 0, 0.5, `${called}: gap`, 'It is a share of the shorter side, from what one sees of one thing to the next.');
   const texts = labels?.some((one) => String(one).trim()) ? labels.map((one) => typeset(String(one).trim())) : null, type = texts && new Type(letters, 'modern');
   const broken = texts && type ? [1, 2, 3].map((lines) => texts.map((text) => type.block(text ? (breaksOf(text, lines).filter((one) => one.length <= lines).at(-1) ?? [text]).map((line) => ({ cells: [{ text: line, size: 1, weight: 500 }] })) : [{ cells: [{ text: ' ', size: 1, weight: 500 }] }], 'center'))) : [null];
   /** From the feet to the line of the first words, and to the end of all. */

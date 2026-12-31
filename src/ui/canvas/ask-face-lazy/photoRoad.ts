@@ -15,6 +15,8 @@ import { deskFor, isAsLeft, stayOf, stoodWords, type Stay } from '@/lib/automati
 import { besideFirst, type Weighed } from '@/lib/automation/askDesk/tries';
 import { goesTheShortWay, hardKind, roadOrDesk } from '@/lib/automation/askDesk/whoGoes';
 import { openWaits } from '@/lib/automation/askDesk/waits';
+import { LinesLeft } from '@/lib/automation/askDesk/linesLeft';
+import { KeptShelf } from '@/lib/automation/programBox/keptShelf';
 import { clearAwayAside } from '@/lib/automation/askRoad/clearAwayAside';
 import { cutOut } from '@/lib/automation/askRoad/cutOut';
 import { MOST_NUMBERED, type KeptFiles } from '@/lib/automation/askRoad/foundFirst';
@@ -22,7 +24,7 @@ import { imagine } from '@/lib/automation/askRoad/imagine';
 import { asFinder } from '@/lib/automation/cutTool/smallFind';
 import { lookAside } from '@/lib/automation/askRoad/overLookAside';
 import { edgeOnce } from '@/lib/automation/askRoad/edgeOnce';
-import { goingOn, newMemory, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
+import { goingOn, newMemory, printOf, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
 import { finishedIn, MOST_LOOKED_AT } from '@/lib/automation/askRoad/finishedIn';
 import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd, type RoadJob } from '@/lib/automation/askRoad/road';
 import { withoutLettering } from '@/lib/automation/askRoad/lettering';
@@ -30,11 +32,12 @@ import { tracedByHand } from '@/lib/automation/askRoad/tracedByHand';
 import { stepsIn } from '@/lib/automation/askRoad/whatStands';
 import { hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { isPicture, namesOf, sourcesOf } from '@/lib/automation/programBox/manyNames';
-import { ProgramBoxError, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
-import { SEEN_EDGE, wholeList } from '@/lib/automation/programBox/seenWords';
+import { ProgramBoxError, type Front, type ProgramBoxOutcome, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { wholeList } from '@/lib/automation/programBox/seenWords';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import type { ProgramBoxPort, ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { photoGuide } from '@/lib/automation/program/photoGuide';
+import { ASK_FRONT } from '@/lib/automation/program/askFront';
 import { IN_LINES, isPatternSet, type ProgramTask } from '@/lib/automation/program/programTask';
 import { WriterError, type AskWriter, type WrittenProgram } from '@/lib/automation/program/writeProgram';
 import type { WriterGear } from '@/lib/automation/program/writerGears';
@@ -97,12 +100,12 @@ const flatName = (name: string): string => { const line = oneLine(name).replaceA
 export async function photoWay(files: readonly File[] | null, document: Document | null, canPaint: boolean, port: ProgramBoxPort, signal: AbortSignal, by?: PhotoToolsCan['by'], asks?: number, added: File | null = null): Promise<PhotoWay | null> {
   const paints = { canPaint, ...(canPaint && by ? { by } : {}), ...(asks === undefined ? {} : { asks }) };
   if (files && isPatternSet(files.map(({ name }) => name))) return null;
-  if (files) { const count = files.filter(({ name }) => isPicture(name)).length; return count > 0 && count <= MOST_PHOTOS ? { ...paints, flat: null, look: await glanceAtFiles(files, port, signal, true) } : null; }
+  if (files) { const count = files.filter(({ name }) => isPicture(name)).length; return count > 0 && count <= MOST_PHOTOS ? { ...paints, flat: null, look: await glanceAtFiles(files, port, signal, true, ASK_FRONT) } : null; }
   if (!document) return null;
-  const flat = flatName(document.name), look = await glanceAtOpen(document, { name: flat, edge: SEEN_EDGE });
+  const flat = flatName(document.name), look = await glanceAtOpen(document, { name: flat, front: ASK_FRONT });
   if (!added) return look.open ? { ...paints, flat, look } : null;
   // Two of one name would be one file for the program.
-  const line = oneLine(added.name).replaceAll('/', '-'), beside = new File([added], line === flat ? `added-${line}` : line, { type: added.type }), both = look.open ? await glanceWithAdded(look, beside, port, signal) : null;
+  const line = oneLine(added.name).replaceAll('/', '-'), beside = new File([added], line === flat ? `added-${line}` : line, { type: added.type }), both = look.open ? await glanceWithAdded(look, beside, port, signal, ASK_FRONT) : null;
   return both && { ...paints, flat, look: both, beside };
 }
 const isList = ({ name }: File): boolean => /\.(?:csv|txt)$/iu.test(name);
@@ -211,7 +214,7 @@ function planWords({ aboutUsd, mostUsd, pictures }: PassPlan, isPlan: boolean): 
 export interface GoesOn { readonly stay: Stay; readonly words: string; readonly answers: NonNullable<ProgramTask['answers']>; /** The photo in front is that picture already. Else it lies on it as a draft that waits for Keep. */ readonly isKept: boolean }
 
 /** What is known from sentence to sentence of one wish: what was drawn and cut out, and what that cost. */
-export interface PhotoDesk { memory: Memory | null; readonly photo: (name: string) => Promise<Pixels | null> }
+export interface PhotoDesk { memory: Memory | null; /** What the programs of front 4 keep for each other. */ shelf?: KeptShelf; readonly photo: (name: string) => Promise<Pixels | null> }
 /** `signal`: until the bar is closed. */
 export const photoDesk = (files: readonly File[] | null, document: Document | null, signal: AbortSignal, beside: File | null = null, /** Waits until the open photo is in front. */ inFront: () => Promise<void> = () => Promise.resolve()): PhotoDesk => {
   signal.addEventListener('abort', restCutter, { once: true });
@@ -238,11 +241,10 @@ const isLook = ({ page }: Pick<ModelAsk, 'page'>): boolean => page === WALK_PAGE
 
 /** The second look at what a program made of files without the photo tools. Only the photos a finished picture may come from are read for it. */
 export async function lookOverFiles({ ask, asks, desk, looks: eyes = engineAsk, files, first, live, page, pictures, port, run, send, signal, task, wish }: Pick<PhotoJob, 'ask' | 'desk' | 'looks' | 'live' | 'page' | 'port' | 'send' | 'signal' | 'task' | 'wish'> & { /** Questions under way at once, where that is known. */ readonly asks: number | undefined; readonly files: readonly File[]; readonly first: WrittenProgram; readonly pictures: Glance['pictures']; readonly run: (program: string) => Promise<ProgramBoxOutcome> }): Promise<Pick<PhotoEnd, 'doubts' | 'notes' | 'outcome' | 'program'> & { /** Of how many of the pictures somebody had a look: it can fail. */ readonly seen: 'all' | 'some' | 'none' }> {
-  const names = files.map(({ name }) => name), photos = names.filter(isPicture), lists = [await listsIn(files), layeredIn(names)].filter(Boolean).join('\n\n'), engine = askInLanes(eyes, asks), step = (one: Parameters<ProgramLive['step']>[0]): void => { if (!signal.aborted) live.step(one); };
+  const names = files.map(({ name }) => name), photos = names.filter(isPicture), lists = [await listsIn(files), layeredIn(names)].filter(Boolean).join('\n\n'), engine = askInLanes(eyes, asks), told: typeof engine = (one, stop) => { if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return engine(one, stop); }, step = (one: Parameters<ProgramLive['step']>[0]): void => { if (!signal.aborted) live.step(one); };
   const { doubts, looks, notes = [], outcome, program, unseen } = await seenAgain({
     files: names, first, lists, page, photo: desk.photo, pictures, signal, task, wish, run, onStage: step, jpeg: jpegFrom,
-    decide: eyesOf(engine, signal, 'large'), wordsIn: () => wordsIn(files, port, signal),
-    ask: eyesOf((one, stop) => { if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return engine(one, stop); }, signal),
+    ask: eyesOf(told, signal), decide: eyesOf(told, signal, 'large'), wordsIn: () => wordsIn(files, port, signal),
     write: (prompt, shown, who) => ask(prompt, shown, signal, who), glance: (made) => glanceAtOutcome(made, null, files, port, signal),
     finished: async ({ results }) => {
       const from = sourcesOf(results, names), made: Finished[] = [];
@@ -275,11 +277,16 @@ export interface PhotoJob {
   readonly wish: string;
   readonly task: ProgramTask;
   readonly page: string;
+  /** The front that `page` is written for; without a word 3. */
+  readonly front?: Front;
   readonly files: readonly File[] | null;
   readonly look: WriterGear['look'];
   readonly port: ProgramBoxPort;
   readonly ask: AskWriter;
-  readonly run: (program: string, tools: ProgramBoxTools, kept?: KeptFiles & Partial<Pick<DeskFiles, 'onResult'>>) => Promise<ProgramBoxOutcome>;
+  /** `front`: the one of the guide that the program was written from, as whoever handed that guide on says it. */
+  readonly run: (program: string, tools: ProgramBoxTools, kept?: KeptFiles & Partial<Pick<DeskFiles, 'onResult'>>, front?: Front) => Promise<ProgramBoxOutcome>;
+  /** The project whose photos these are: what it has of a brand goes into the box under front 4. */
+  readonly project?: string | null;
   /** What this run has read so far. */
   readonly read: () => readonly string[];
   /** Throws once the photo is not the one any more that the person sent. */
@@ -294,7 +301,7 @@ export interface PhotoJob {
 }
 export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean; /** Nothing at all is changed on the open photo, whatever the program says. */ readonly isSame: boolean; /** The whole picture that the new layer was made of: a file, for when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null; /** The desk broke off, and nobody has looked at this state. */ readonly isUnfinished?: true; /** What the program gave back, before it was laid: two ends with the same one are the same picture. */ readonly ran: ProgramBoxOutcome; /** What stands on the desk with it, for the next wish about it. */ readonly stay?: Stay }
 
-export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, live, look, onDesk, onStands, page, port, read, ready: isReady, run, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
+export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, live, look, onDesk, onStands, page, port, project = null, read, ready: isReady, run: runs, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
   const names = flat === null ? files!.map(({ name }) => name) : [flat, ...(beside ? [beside.name] : [])], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by, asks, eyes), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   warmCutter(signal);
   const lists = await listsIn(files ?? []), before = new Set(memory.steps.values());
@@ -322,6 +329,16 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
     if (!at || !before || !one || pictures.length > 1 || one.packed || outcome.results.length > 1 || outcome.answer?.did !== 'done') return {};
     return { stay: stayOf({ before, stands: { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength) }, left: at.left(), done: [...at.on?.stay.done ?? [], { words: at.on ? at.on.words : wish, program: program.split('\n\n// ---\n\n').at(-1) ?? '' }] }) };
   };
+  /** Of front 4 alone: the table of these photos, measured once a program speaks of them together, and what their project lends. */
+  const lent = guideFront === 4 ? await (await import('./lentHere')).lentTo(project) : null, run: typeof runs = guideFront === 4 && names.length > 1 ? await tabled() : runs;
+  async function tabled(): Promise<typeof runs> {
+    const [{ factsTable }, { withTable }] = await Promise.all([import('@/lib/automation/askSet/factsTable'), import('@/lib/automation/askSet/setTable')]), load = (name: string): Promise<Pixels | null> => (isPicture(name) ? desk.photo(name) : Promise.resolve(null));
+    return withTable(runs, factsTable({
+      load, print: async (name) => { const photo = await load(name); if (!photo) throw new Error(name); return printOf(photo); }, cutter: 'here', kept: { get: () => Promise.resolve(null), put: () => Promise.resolve() },
+      // No reason to offer a download: a photo whose thing nobody can find here has a row without it.
+      find: async (photo) => { const { hasSpare, model } = await lacksModel(); return model && !hasSpare ? null : ports.cutout(photo, signal).catch((error: unknown) => { if (error instanceof NoAnswer) return null; throw error; }); },
+    }), names);
+  }
   desk.memory = memory;
   // The same name was another picture for the sentence before.
   memory.prints.clear();
@@ -341,6 +358,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
   const cutterReady = async (): Promise<void> => { if (!await ready('cut')) throw new NoAnswer('The cut-out model is not on this Mac.'); };
   const job: RoadJob = {
     wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, clear: clearAwayAside(), eyes: lookAside(), imagine, signal, look, pictures, task,
+    ...(guideFront ? { front: guideFront } : {}), ...(guideFront === 4 ? { shelf: desk.shelf ??= new KeptShelf(new LinesLeft()) } : {}), ...(lent ? { recipes: lent } : {}),
     jpeg: jpegFrom,
     // Money that is gone is told, also when its picture comes after Stop.
     agree: async (plan) => {
@@ -355,16 +373,16 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
     standsOut: async (part, stop) => { const { hasSpare, model } = await lacksModel(); return model && !hasSpare ? null : ports.cutout(part, stop); },
     onStep, onStage: (step) => { if (!signal.aborted) live.step(step); },
     ports: {
-      ...ports, cutout: asFinder(async (part: Pixels, stop: AbortSignal) => { await cutterReady(); return ports.cutout(part, stop); }, ports.cutout, cutterReady),
+      ...ports, ...(guideFront === 4 ? { counted: guideFront } : {}), cutout: asFinder(async (part: Pixels, stop: AbortSignal) => { await cutterReady(); return ports.cutout(part, stop); }, ports.cutout, cutterReady),
       ask: async (one, stop) => { if (!await ready('look')) throw Object.assign(new NoAnswer('The image engine is off.'), { usd: 0 }); leaves(); if (isLook(one)) send({ kind: 'checking', words: COPY.checks }); return ports.ask(one, stop); },
       ...(ports.paint ? { paint: (one: PaintAsk, stop: AbortSignal) => { leaves(); return ports.paint!(one, stop); } } : {}),
     },
     read,
     glance: (outcome) => glanceAtOutcome(outcome, open, files ?? (beside ? [beside] : []), port, signal, own && flat !== null ? { name: flat, photo: own } : null),
     write: (prompt, shown, who, stop) => ask(prompt, shown, stop, who), ...(files ? { wordsIn: () => wordsIn(files, port, signal) } : {}),
-    run: async (text, tools, kept) => {
+    run: async (text, tools, kept, front?: Front) => {
       const steps = new Set<Step>();
-      const outcome = await run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) steps.add(step); return given; } }, kept);
+      const outcome = await run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) steps.add(step); return given; } }, kept, front);
       madeWith.set(outcome, [...steps]);
       return outcome;
     },
@@ -397,7 +415,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
         did = /"tool"\s*:\s*"(\w+)"/u.exec(answer.text)?.[1];
         return answer;
       },
-      run: async (text, tools, kept) => run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }, on ? { ...kept, photo } : kept),
+      run: async (text, tools, kept, front?: Front) => run(text, { ...tools, answer: async (question, stop) => { const given = await tools.answer(question, stop), step = typeof given.header.step === 'string' ? memory.steps.get(given.header.step) : undefined; if (step) used.add(step); return given; } }, on ? { ...kept, photo } : kept, front),
       // A finished picture of the short way stays what stands until the desk has one that somebody looked at.
       onStands: (one) => { if (first && one.isUnseen) return; const all = joined(one); leftWith.set(all.outcome, { left: one.left, on }); job.onStands?.(all); },
     }), all = joined(made);
@@ -410,7 +428,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
   // Beside a mark nothing may change, and at the desk nobody is told where it lies. And an engine that is off is first offered for what the short way needs it for.
   /** Whatever ends it there, the wish still has its usual way, from the photo as it is. */
   const goingOnThere = goesOn && own && flat !== null && !beside && hasDesk({ asks, look: { isMarked } }) && !goesTheShortWay(goesOn.words) && (!goesOn.isKept || isAsLeft(goesOn.stay, own)) ? await atDesk('', null, goesOn).catch((error: unknown) => { if (signal.aborted || isOver(error) || (error instanceof WriterError && error.code === 'changed')) throw error; return null; }) : null;
-  const end = await (goingOnThere ? Promise.resolve(goingOnThere) : !hasDesk({ asks, look: { isMarked } }) ? short() : roadOrDesk({ wish: withoutLettering(wish), files: names, signal, road: short, desk: atDesk })).catch((error: unknown) => {
+  const end = await (goingOnThere ? Promise.resolve(goingOnThere) : !hasDesk({ asks, look: { isMarked } }) ? short() : roadOrDesk({ wish: withoutLettering(wish), files: names, signal, road: short, desk: atDesk, ...(guideFront ? { front: guideFront } : {}) })).catch((error: unknown) => {
     // The photo is gone before the program could go on with what was drawn: what is paid goes to the person as it came.
     const file = flat !== null && error instanceof WriterError && error.code === 'changed' ? drawnFile(fresh, flat, isPlan) : null;
     if (!file) throw error;

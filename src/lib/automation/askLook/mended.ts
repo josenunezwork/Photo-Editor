@@ -71,7 +71,7 @@ async function seenBetter(wish: string, { before, given }: Finished, was: Pixels
 
 /** Every doubt that a tool can mend. All are tried on the picture as it is; where two mends would change the same pixels, the first stands. */
 export async function mendedAt(wish: string, finished: Finished, looked: Looked, given: readonly Pixels[], ask: Asker): Promise<AfterMends> {
-  const { before, now } = finished, isSame = before !== null && before.width === now.width && before.height === now.height, doubts = (looked.doubts ?? []).filter(({ kind, place }) => kind && place).slice(0, DOUBTS);
+  const { before, now } = finished, isSame = before !== null && before.width === now.width && before.height === now.height, doubts = (looked.doubts ?? []).filter(({ isFaint, kind, place }) => kind && place && !isFaint).slice(0, DOUBTS);
   const made = await Promise.all(doubts.map(async (doubt) => {
     for (const one of mendsOf({ now, before: isSame ? before : null, given, box: doubt.place!.box, kind: doubt.kind! }).slice(0, TRIED)) { const seen = await seenBetter(wish, finished, now, one.pixels, doubt, ask); if (seen) return { doubt, ...one, ...seen }; }
     return null;

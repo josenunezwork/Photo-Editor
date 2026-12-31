@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { KEPT, KEPT_LIST, lineKeyIn, nameOfOut } from '@/lib/automation/programBox/keptNames';
+import { heldName, KEPT, KEPT_LIST, lineKeyIn, MOST_KEPT, nameOfOut } from '@/lib/automation/programBox/keptNames';
 
 import { makeCommands } from './commands';
 import type { KitFolder, KitResult } from './folder';
@@ -29,6 +29,13 @@ it('gives a cut-out back with its place and its foot, a mask as a mask, and valu
   expect(mask.box).toEqual({ left: 0, top: 0, right: 5, bottom: 1 });
   await expect(kept('lid')).rejects.toThrow('Nothing is kept as “lid”. Kept are: “jar”, “spots”, “m”');
 });
+it('gives a mask back as it was kept, whatever its program writes into its own afterwards', async () => {
+  const { keep, kept } = keepFor({ names: [], results: [], print: () => undefined, read: () => Promise.resolve(null) } as unknown as KitFolder);
+  const mask = new Mask(photo, new Uint8Array(24).fill(200)), grid = { width: 6, height: 4, data: new Uint8Array(24).fill(200) };
+  keep('mask', mask); keep('grid', grid); mask.data.fill(0); grid.data.fill(0);
+  expect([(await kept('mask') as Mask).data[0], (await kept('grid') as Mask).data[0]]).toEqual([200, 200]);
+});
+
 it('gives a rough cut back with the places where it is not right yet', async () => {
   const one = after([]), wrong = [{ left: 1, top: 1, right: 3, bottom: 2, what: 'missing' as const, say: 'the photo has its edge farther out here' }];
   keepFor(one).keep('rough', new Mask(known({ ...photo }, { file: 'a.jpg' }), new Uint8Array(24).fill(255, 0, 9), wrong));
@@ -103,4 +110,27 @@ it('takes a line at the desk: what was found by its number, and what it made is 
   expect([data[0]! < 150, data[12 * 4]]).toEqual([true, 200]);
   // What is said is `finish`'s to say.
   expect(said()).toBeNull();
+});
+
+it('a picture that is saved carries the name of its file to whoever hands it over, and two files are two pictures', () => {
+  const results: KitFolder['results'] = [], { keep } = keepFor({ names: [], results, print: () => undefined, read: () => Promise.resolve(null) } as unknown as KitFolder), one = { width: 1, height: 1, data: new Uint8ClampedArray([1, 2, 3, 255]) };
+  for (const file of ['shop/mug.jpg', 'mug.png', 'Mug.PNG', 'found2.jpg', 'result']) keep(file.split('/').at(-1)!, one, undefined, file);
+  const said = results.flatMap((made) => (made.kind === 'file' ? [[nameOfOut(made.name), (JSON.parse(new TextDecoder().decode(made.bytes as Uint8Array)) as { facts: { savedAs?: string } }).facts.savedAs]] : []));
+  expect(said).toEqual([['mug', 'shop/mug.jpg'], ['mug 2', 'mug.png'], ['Mug', 'Mug.PNG'], ['file found2', 'found2.jpg'], ['result', undefined]]);
+});
+
+it('refuses the keep that goes over half of what a box can hold, and names the largest things kept', async () => {
+  const held = new Map([['lamp', 48e6], ['a sheet', 2e9], ['wall', MOST_KEPT - 2e9 - 48e6 - 200], ['spots', 80]]), folder = { ...after([]), names: ['a.jpg', KEPT_LIST, heldName(held)] }, { keep, kept } = keepFor(folder);
+  keep('one', photo);
+  expect(() => { keep('two', { ...photo }); }).toThrow("keep('two', …) would make 3.2 GB of kept things, and it may be 3.2 GB: half of the 6.4 GB that a box can hold. The largest kept now: “a sheet” 2.0 GB, “wall” 1.2 GB, “lamp” 48 MB; keep(name, null) lets one go. A smaller copy weighs less: resize(picture, {width: 2000}).");
+  // Nothing of it left the box, and what lay there stays.
+  expect(folder.results.map(({ name }) => nameOfOut(name))).toEqual(['one', 'one']);
+  await expect(kept('two')).rejects.toThrow('Nothing is kept as “two”');
+  expect(() => { keep('many', Array.from({ length: 40 }, (_, n) => n)); }).toThrow("keep('many', …) would make");
+  // Kept again it weighs once; what is saved for the owner goes out all the same; and what is let go makes room.
+  keep('one', photo);
+  keep('saved', photo, undefined, 'shop/saved.jpg');
+  keep('lamp', null);
+  keep('two', { ...photo });
+  expect(await kept('two')).toMatchObject({ width: 6 });
 });

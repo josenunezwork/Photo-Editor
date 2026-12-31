@@ -1,7 +1,7 @@
 # ADR 2271 — A set is worked out group by group, each group with one line
 
 Decided by the lane `projectgist`, 30 December 2026, on the owner's words of that day: a folder of photos is understood once and cheaply, and
-then little is done per photo. Only behind **New Ask**, which is off by default. It changes `draft-setonce.md`: that way stays as the way back.
+then little is done per photo. Only behind **New Ask**, which is off by default. It changes `2257-hard-work-on-many-photos-is-worked-out-once-on-two-of-them.md`: that way stays as the way back.
 
 **Before.** One program was written at the desk by the large model for all photos of a set, from the two that are least alike. For 20 photos with
 stands, hands and three kinds of ground that program was 12 KB long, took $6.83 and 23 minutes, and most of it was code for the differences between

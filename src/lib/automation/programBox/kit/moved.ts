@@ -28,8 +28,8 @@ const SHADE = 0.1;
 const MOST_TINT = 1.12;
 /** The line where the thing touches the ground is the photo's own, pixel by pixel: so many of them for each thousand of its long side. */
 const TOUCH = 4;
-/** So much of the thing may leave the picture by the change, before it is said. */
-const LEAVES = 0.02;
+/** From this alpha on a pixel is a part of the thing that may not leave the picture without a word. */
+const PART = 64;
 /** A shadow the photo's edge cut off runs out over this part of its way, where that edge comes into the picture. */
 const RUNS_OUT = 1;
 /** Darker by that much than so many cells above and below it right at the photo's edge: a cord or a strap and no shadow. */
@@ -158,6 +158,12 @@ function touchOf(photo: Picture, ground: BareGround, thing: CutThing): Touch {
   return { left, top, width, height, much };
 }
 
+/** What of it lies beyond an edge of the picture that did not cut it off before, in words; null when nothing does. */
+export function leavesAt(beyond: Readonly<Record<'left' | 'top' | 'right' | 'bottom', number>>, { height, width }: Picture, cutOff: readonly string[]): string | null {
+  const out = (['left', 'top', 'right', 'bottom'] as const).filter((side) => beyond[side] > 0 && !cutOff.includes(side));
+  return out.length ? out.map((side, n) => { const isAcross = side === 'left' || side === 'right', share = Math.round(100 * Math.min(1, beyond[side] / (isAcross ? width : height))); return `${n ? '' : 'It leaves the picture: '}${share < 1 ? 'less than 1' : share.toString()} % of its ${isAcross ? 'width' : 'height'} lies beyond the ${side} edge`; }).join(' and ') : null;
+}
+
 const sides = (thing: CutThing, one: string, other: string): boolean => thing.cutOff?.includes(one) === true && thing.cutOff.includes(other);
 /** Where it stays when it gets larger or smaller: at its foot, and at the edge of the photo that cuts it off. */
 function anchorOf(thing: CutThing, photo: Picture): readonly [number, number] {
@@ -206,19 +212,23 @@ export async function moved<T extends Picture>(photo: T, thing: CutThing, how: M
     const p = (py * width + px) * 4;
     data[p] = shown(light[data[p]!]! * (1 - sum) + r); data[p + 1] = shown(light[data[p + 1]!]! * (1 - sum) + g); data[p + 2] = shown(light[data[p + 2]!]! * (1 - sum) + b);
   }
-  let inside = 0, all = 0;
+  const beyond = { left: 0, top: 0, right: 0, bottom: 0 };
   for (let v = 0; v < drawn.height; v += 1) for (let u = 0; u < drawn.width; u += 1) {
     const f = (v * drawn.width + u) * 4, a = drawn.data[f + 3]!;
     if (!a) continue;
-    all += a;
     const px = u + left, py = v + top;
+    if (a >= PART) { beyond.left = Math.max(beyond.left, -px); beyond.top = Math.max(beyond.top, -py); beyond.right = Math.max(beyond.right, px - width + 1); beyond.bottom = Math.max(beyond.bottom, py - height + 1); }
     if (px < 0 || py < 0 || px >= width || py >= height) continue;
-    inside += a;
     const p = (py * width + px) * 4;
     for (let c = 0; c < 3; c += 1) data[p + c] = data[p + c]! + (drawn.data[f + c]! - data[p + c]!) * a / 255;
     data[p + 3] = Math.max(data[p + 3]!, a);
   }
-  if (!cutOff.length && inside < all * (1 - LEAVES)) misfits.push(`${Math.round(100 * (1 - inside / all)).toString()} % of it lies outside of the picture now: make it smaller or move it back`);
+  const leaves = leavesAt(beyond, drawn, cutOff);
+  if (leaves) {
+    const l = was.left - ox, t = was.top - oy, ends = ([['left', l, ax, x, 0], ['right', l + was.width, ax, x, width], ['top', t, ay, y, 0], ['bottom', t + was.height, ay, y, height]] as const).filter(([side, edge, about]) => !cutOff.includes(side) && Math.abs(edge - about) >= 1);
+    const most = Math.floor(Math.min(...ends.map(([, edge, about, by, end]) => (end - by - about) / (edge - about))) / (before?.scale ?? 1) * 100) / 100, isTold = scale > 1 && most > 1 && most < scale;
+    misfits.push(`${leaves}, and is cut off there: ${isTold ? `.scale(${most.toString()}) is the most that fits, or ` : ''}move it ${right || down ? 'less far' : 'the other way first'}`);
+  }
   if (!bare.isEven) {
     const { rough, shows } = placeLeft(first, was, (p) => data[p * 4] === bare.data[p * 4] && data[p * 4 + 1] === bare.data[p * 4 + 1]), told = shows > SHOWS ? bare.isSoft ? rough > ROUGH ? 'is only filled softly and does not go with the rest' : null : patchesIn(first, bare).map(({ grain, share }) => (share !== null ? `came out ${share < 0 ? 'darker' : 'lighter'} than the rest` : grain !== null ? 'came out without its grain' : 'has an edge where a shadow or a thing breaks off'))[0] ?? null : null;
     if (told) misfits.push(`The ground that was behind it ${told}. \`imagine\` fills it anew; or make it larger, so that it covers that place`);

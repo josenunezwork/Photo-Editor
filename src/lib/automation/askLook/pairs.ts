@@ -56,9 +56,9 @@ function laidPlaces(box: Box, size: Pixels): Box[] {
   return [all, within({ left: box.left - wide * 0.08, top: box.bottom - high * 0.18, right: box.right + wide * 0.08, bottom: box.bottom + high * 0.1 }, size)];
 }
 
-/** The places worth a look: where something was laid, all of them; then up to `most` others, those with a sign first. Without a picture of the same size to compare with, only what is seen on the result itself. */
-export function closePlaces(before: Pixels | null, after: Pixels, laid: readonly Box[] = [], most = MOST): Close {
-  const isClear = isPartlyClear(after), isPair = before !== null && before.width === after.width && before.height === after.height, signs = signsOf(before, after), found: { box: Box; signs: Sign[] }[] = [];
+/** The places worth a look: where something was laid, all of them; then up to `most` others, those with a sign first. Without a picture of the same size to compare with, only what is seen on the result itself; `carried` (look.ts) is then shown beside it, and nothing is measured on it. */
+export function closePlaces(before: Pixels | null, after: Pixels, laid: readonly Box[] = [], most = MOST, carried: Pixels | null = null): Close {
+  const isClear = isPartlyClear(after), isPair = before !== null && before.width === after.width && before.height === after.height, held = isPair ? before : carried, signs = signsOf(before, after), found: { box: Box; signs: Sign[] }[] = [];
   const old = before && isClear ? groundOf(before) : null, ground = isClear ? (old && Math.max(...old) < 110 ? 'light' : 'dark') : null, now = ground ? onGround(after, ground === 'dark' ? 40 : 245) : after;
   const add = (box: Box, sign: Sign | null): void => { const known = found.find((one) => holds(one.box, box)); if (known) { if (sign) known.signs.push(sign); } else if (found.length < most) found.push({ box, signs: sign ? [sign] : [] }); };
   for (const sign of signs) add(near(sign.box, after), sign);
@@ -67,11 +67,13 @@ export function closePlaces(before: Pixels | null, after: Pixels, laid: readonly
   if (!found.length && !seen.length && isClear) add(whole(after), null);
   // A changed place inside of what is shown as a laid thing is seen there.
   const others = found.filter((one) => one.signs.length > 0 || !seen.some(({ box }) => holds(box, one.box)));
-  return { places: [...seen, ...others].map((one) => { const plain = view(now, '', one.box, HALF).pixels; return { ...one, before: isPair ? view(before, '', one.box, HALF).pixels : null, now: one.signs.some(({ kind }) => kind === 'strip') ? banded(plain, one.box, after) : plain }; }), isPair, ground };
+  return { places: [...seen, ...others].map((one) => { const plain = view(now, '', one.box, HALF).pixels; return { ...one, before: held ? view(held, '', one.box, HALF).pixels : null, now: one.signs.some(({ kind }) => kind === 'strip') ? banded(plain, one.box, after) : plain }; }), isPair: held !== null, ground };
 }
 /** A place that somebody named, with some ground around it. */
 export function placeAt(before: Pixels | null, after: Pixels, named: Box): Place {
   const box = roomy(named, after, 0.25);
   return { box, signs: [], before: before && before.width === after.width && before.height === after.height ? view(before, '', box, HALF).pixels : null, now: view(after, '', box, HALF).pixels };
 }
+/** The same frame in a later picture of the same size: a mark never shows an older one than the picture it speaks of. */
+export const placeNow = (place: Place, now: Pixels): Place => ({ ...place, now: view(now, '', place.box, HALF).pixels });
 export { onGround };

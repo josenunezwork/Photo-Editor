@@ -35,8 +35,8 @@ it('follows no edge again that each cut was looked at along, and says of what is
   const slight = async (...given: Parameters<typeof told>): Promise<unknown> => (await told(...given))?.at(-1)?.isSlight;
   expect(await Promise.all(['part', 'other', 'ground', 'wish'].map((one) => slight(one, true)))).toEqual([undefined, undefined, undefined, undefined]);
   expect(await Promise.all([undefined, true, 'maybe'].map((one) => slight(one, true)))).toEqual([true, true, true]);
-  // One that is hard to see bothers nobody, whatever is said of it.
-  expect((await told('part', true, 'slight'))?.map(({ why }) => why)).toEqual(['Only one bag is there.']);
+  // One that is hard to see begins nothing, whatever is said of it, and is told.
+  expect((await told('part', true, 'slight'))?.map(({ isFaint, why }) => [why, isFaint])).toEqual([['Only one bag is there.', undefined], ['A thin strip at the top.', true]]);
 });
 
 it('begins no new picture of a cut-out for remarks that nobody has decided about, but never lets a missing thing pass for small', async () => {

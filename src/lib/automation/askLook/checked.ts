@@ -75,7 +75,7 @@ export async function checkByCode({ about, ask, cameOut, decide, files, lists, o
   if (!raw || !Array.isArray(raw.faults)) return null;
   const faults = raw.faults.flatMap((one: unknown): Fault[] => (isRecord(one) && textOf(one.why) ? [{ name: textOf(one.name) || 'the result', why: textOf(one.why), ...(one.only === 'reply' ? { isReply: true } : {}) }] : [])).slice(0, MOST_FAULTS);
   if (!faults.length) return [];
-  // One who looks for faults finds some: each is worked out once more, and without a clear answer it stands.
+  // One who looks for faults finds some: each is worked out once more, and it stands without a clear answer, or when nothing is named that shows it wrong.
   const weighed = answered(await decide({ for: 'result', page: SURE_PAGE, pictures: [], words: `${words}\n\nWhat they say is wrong:\n${asData(faults.map(({ name, why }, n) => `${(n + 1).toString()}. ${name}: ${why}`).join('\n'))}` }) ?? '')?.faults;
-  return Array.isArray(weighed) && weighed.length === faults.length ? faults.filter((_, n) => { const one: unknown = weighed[n]; return !isRecord(one) || one.real !== false; }) : faults;
+  return Array.isArray(weighed) && weighed.length === faults.length ? faults.filter((_, n) => { const one: unknown = weighed[n]; return !isRecord(one) || one.real !== false || !textOf(one.shows); }) : faults;
 }

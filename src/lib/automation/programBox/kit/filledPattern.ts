@@ -2,12 +2,13 @@
 import { drawLayers, whatCannotBeDrawn, type Drawable } from './draw';
 import { quoted } from './folder';
 import { patched, paintedBox, unlike } from './finished';
-import { photoFor, photosFor, type Caution } from './intoPlace';
+import { isFrame, photoFor, photosFor, type Caution } from './intoPlace';
 import type { Doc, Layer } from './kit';
 import { blankPicture, type Box, type Picture } from './pictures';
 import { recolor } from './recolor';
 import { photoInto, withContents } from './smartObject';
 import { holds, isGround, marginOf, meets, placedIn, roomOf, roughestUnder, roughUnder, type Placed, type Room } from './room';
+import { shadowOfNew, shadowsIn, type ShadowWay } from './thingShadow';
 
 export type ListRow = Readonly<Record<string, string>>;
 export type Take = string | ((row: ListRow) => string | number | null);
@@ -46,10 +47,11 @@ export function standsOut(picture: Picture, layer: Layer): number {
 }
 
 /** The pattern in one size, with all that is the same for each of its variants. */
-export interface Pattern { readonly size: string; readonly doc: Doc; /** Null: it cannot be drawn here, and nobody asked for a picture of it. */ readonly base: Picture | null; readonly rooms: ReadonlyMap<string, Room>; readonly notes: readonly string[]; /** Pairs of layers that lie on each other in the pattern itself. */ readonly meet: ReadonlyMap<string, number> }
+export interface Pattern { readonly size: string; readonly doc: Doc; /** Null: it cannot be drawn here, and nobody asked for a picture of it. */ readonly base: Picture | null; readonly rooms: ReadonlyMap<string, Room>; readonly notes: readonly string[]; /** Pairs of layers that lie on each other in the pattern itself. */ readonly meet: ReadonlyMap<string, number>; /** By the keys of their things. */ readonly shadows: ReturnType<typeof shadowsIn> }
 export const pathed = (doc: Doc): Map<string, Layer> => new Map(doc.all().map((layer, at) => [`${at.toString()} ${layer.path}`, layer]));
 export function keyOf(doc: Doc, layer: Layer): string { return [...pathed(doc)].find(([, one]) => one.record === layer.record)![0]; }
 
+const breaksIn = (text: string | null): number => (text ?? '').split('\n').length - 1;
 /** It, or of a group every layer in it. */
 const insideOf = (layer: Layer): Layer[] => (layer.inside ? layer.inside.flatMap(insideOf) : [layer]);
 /** Only what can be seen in a place is drawn for it, so what lies elsewhere need not be drawable. */
@@ -93,18 +95,21 @@ export function patternOf(doc: Doc, size: string, isLaidAnew: boolean, pairs: re
     }
     if (!base || (off && off.share > 0.002)) base = drawn;
   }
-  const placed = placedIn(doc.all()), rooms = new Map<string, Room>(), meet = new Map<string, number>(), changing = new Set(pairs.map(({ key }) => key));
+  // A shadow is no neighbor: words may stand where it fades.
+  const shadows = shadowsIn(pathed(doc)), soft = new Set([...shadows.values()].map(({ key }) => key)), placed = placedIn(doc.all()).filter(({ layer }) => !soft.size || !soft.has(keyOf(doc, layer))), rooms = new Map<string, Room>(), meet = new Map<string, number>(), changing = new Set(pairs.map(({ key }) => key));
   for (const one of placed) if (changing.has(keyOf(doc, one.layer))) {
     if (one.layer.kind === 'text') rooms.set(keyOf(doc, one.layer), roomOf(one, placed, doc.width, doc.height));
     for (const other of placed) if (other !== one && !isGround(other, doc.width, doc.height) && meets(one.box, other.box)) meet.set(`${keyOf(doc, one.layer)}|${keyOf(doc, other.layer)}`, covered(one.layer, other.layer));
   }
-  return { size, doc, base, rooms, notes, meet };
+  return { size, doc, base, rooms, notes, meet, shadows };
 }
 /** Under this many pixels letters are only gray lines; under the other they are hard to read. */
 export const UNREADABLE = 6, HARD_TO_READ = 10;
 /** What is wrong with a design that was laid out anew, before any variant is made of it: letters nobody can read, layers that lie on each other and did not before, and words that left their calm place on a photo. */
 export function lookOver(from: Doc, made: Doc): { readonly why: string | null; readonly notes: string[] } {
-  const [before, after] = [from, made].map((doc) => { const placed = new Map(placedIn(doc.all()).map((one) => [keyOf(doc, one.layer), one])); return { doc, placed, front: [...placed].filter(([, one]) => !isGround(one, doc.width, doc.height)) }; }) as [{ doc: Doc; placed: Map<string, Placed>; front: [string, Placed][] }, { doc: Doc; placed: Map<string, Placed>; front: [string, Placed][] }];
+  // A soft shadow may end at the edge, and words may lie where it fades.
+  const soft = new Set([...shadowsIn(pathed(from)).values()].map(({ key }) => key));
+  const [before, after] = [from, made].map((doc) => { const placed = new Map(placedIn(doc.all()).map((one) => [keyOf(doc, one.layer), one])); return { doc, placed, front: [...placed].filter(([key, one]) => !isGround(one, doc.width, doc.height) && !soft.has(key)) }; }) as [{ doc: Doc; placed: Map<string, Placed>; front: [string, Placed][] }, { doc: Doc; placed: Map<string, Placed>; front: [string, Placed][] }];
   const size = `${made.width.toString()}x${made.height.toString()}`, texts = after.front.filter(([, { layer }]) => layer.kind === 'text'), smallest = [...texts].sort((a, b) => a[1].layer.fontSize! - b[1].layer.fontSize!)[0]?.[1].layer, notes: string[] = [], letters = smallest?.fontSize ?? 100;
   if (letters < UNREADABLE) return { why: `there is no room for all of it: the letters of “${smallest!.name}” would be ${letters.toFixed(0)} pixels high`, notes };
   if (letters < HARD_TO_READ && letters < Math.min(...before.front.flatMap(([, { layer }]) => layer.fontSize ?? []))) notes.push(`In ${size} the letters of “${smallest!.name}” are only ${letters.toFixed(0)} pixels high.`);
@@ -129,13 +134,22 @@ export interface Doubt { readonly caution: Caution; readonly layer: string; read
 export interface Outcome { readonly cautions: Caution[]; readonly doubts: Doubt[]; /** Layers left out because their cell is empty. */ readonly empty: string[]; readonly doc: Doc; /** Null when it could not be drawn, and need not be. */ readonly picture: Picture | null; readonly places: Box[]; readonly faults: string[]; /** Every layer that is another one now, by its key. */ readonly touched: ReadonlySet<string> }
 export async function makeOne(names: readonly string[], pattern: Pattern, pairs: readonly Pair[], row: ListRow, photoNamed: (name: string) => Promise<Picture>, { isOldFine = false }: PatternHow = {}): Promise<Outcome> {
   const { doc: from } = pattern, doc = from.again(), layers = pathed(doc), touched = new Set<string>(), places: Box[] = [], faults: string[] = [], doubts: Doubt[] = [], order = (layer: Layer): number => [...layers.values()].indexOf(layer), cautions: Caution[] = [], empty: string[] = [], changed: { key: string; layer: Layer }[] = [], pushes: { from: number; by: number; own: Layer }[] = [], tops = new Map([...layers.values()].map((layer) => [layer, layer.top]));
+  /** The shadow under it, unless the row itself says what that is. */
+  const castOf = (thing: string): { readonly key: string; readonly layer: Layer; readonly way: ShadowWay } | null => { const own = pattern.shadows.get(thing), layer = own && layers.get(own.key); return own && layer && !pairs.some(({ key }) => key === own.key) ? { key: own.key, layer, way: own.way } : null; }, thingOver = new Map([...pattern.shadows].map(([thing, { key }]) => [layers.get(key), layers.get(thing)!]));
   let isOld = false;
   for (const pair of pairs) {
     const { key } = pair, layer = layers.get(key), value = shareOf(row, pair.take);
     if (!layer) { faults.push(`“${pair.layer.name}” is not there in this size`); continue; }
     if (value === null) continue;
     const called = `“${layer.name}”`, isOut = pair.kind === 'hide';
-    if (isOut || pair.kind === 'show') { places.push(...insideOf(layer).filter(({ width }) => width > 0).map(drawnBox)); touched.add(key); if (isOut) { layer.hidden = true; empty.push(layer.name); } continue; }
+    if (isOut || pair.kind === 'show') {
+      places.push(...insideOf(layer).filter(({ width }) => width > 0).map(drawnBox)); touched.add(key);
+      // Without the thing its shadow would lie there by itself.
+      const cast = isOut ? castOf(key) : null;
+      if (cast) { places.push(drawnBox(cast.layer)); cast.layer.hidden = true; touched.add(cast.key); }
+      if (isOut) { layer.hidden = true; empty.push(layer.name); }
+      continue;
+    }
     if (!value) {
       // An empty cell means that there is no such thing: its words go, and the button under them; never the pattern's stay.
       if (pair.kind === 'words') {
@@ -149,7 +163,7 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
     try {
       if (pair.kind === 'words') {
         if ((layer.text ?? '').trim() === value) continue;
-        const { gives, inside, plate } = pattern.rooms.get(key)!, end = layer.bottom, middle = { x: (layer.left + layer.right) / 2, y: (layer.top + layer.bottom) / 2 }, high = layer.height, isCentered = plate && Math.abs(middle.x - (plate.box.left + plate.box.right) / 2) < (plate.box.right - plate.box.left) * 0.03;
+        const { gives, inside, plate } = pattern.rooms.get(key)!, end = layer.bottom, middle = { x: (layer.left + layer.right) / 2, y: (layer.top + layer.bottom) / 2 }, high = layer.height, breaks = breaksIn(layer.text), isCentered = plate && Math.abs(middle.x - (plate.box.left + plate.box.right) / 2) < (plate.box.right - plate.box.left) * 0.03;
         layer.setText(value, { inside });
         if (layer.whyOld && isOldFine && !layer.hasNoRoom) { isOld = true; touched.add(key); continue; }
         if (layer.whyOld) throw new Error(layer.whyOld);
@@ -157,7 +171,8 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
         // More lines keep the middle of a plate; elsewhere they go down, and up where there is no more room below.
         if (layer.height > high * 1.5 && plate) layer.move({ centerY: Math.max(plate.box.top, middle.y) });
         else {
-          const grown = layer.height > high * 1.5 ? Math.min(gives, layer.bottom - end) : 0;
+          // By its lines, not by its ink: “the winter edition” ends higher than “Speckled mug”, and what follows keeps its distance.
+          const grown = layer.height > high * 1.5 ? Math.min(gives, Math.max(layer.bottom - end, (breaksIn(layer.text) - breaks) * layer.lineStep)) : 0;
           if (layer.bottom > inside.bottom - gives + grown + 1) layer.move({ bottom: Math.max(inside.bottom - gives + grown, inside.top + layer.height) });
           if (grown > 0) pushes.push({ from: end - 2, by: grown, own: layer });
         }
@@ -166,7 +181,10 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
         if (!name) throw new Error(`there is no photo “${value}”`);
         if (more.length) throw new Error(`“${value}” can be ${quoted([name, ...more])}: write the folder, too`);
         const photo = await photoNamed(name), tell = (caution: Caution): void => { cautions.push(caution); doubts.push({ caution, layer: layer.name, photo: name }); };
-        if (layer.kind === 'smart object') await photoInto(layer, photo, name, tell); else layer.setPicture(photoFor(layer, photo, tell, freeAround(placedIn(doc.all()), layer, doc)));
+        const cast = castOf(key), shape = cast && layer.picture(), laid = layer.kind === 'smart object' ? null : photoFor(layer, photo, tell, freeAround(placedIn(doc.all()), layer, doc));
+        if (laid) layer.setPicture(laid); else await photoInto(layer, photo, name, tell);
+        // Another thing has another foot; a frame that was filled anew is the shape it was.
+        if (cast && !isFrame(shape!)) { places.push(drawnBox(cast.layer)); cast.layer.setPicture(shadowOfNew(laid ?? { ...layer.picture(), cutOff: (photo as { readonly cutOff?: readonly string[] }).cutOff ?? [] }, cast.way)); places.push(drawnBox(cast.layer)); touched.add(cast.key); }
       } else {
         if (!HEX.test(value)) throw new Error(`“${value}” is no color: write it like #2f6b46`);
         const color = hexOf(value), over = layer.effects?.solidFill?.[0];
@@ -178,7 +196,7 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
         if (over?.enabled !== false && over && layer.effects) layer.setEffects({ ...layer.effects, solidFill: [{ ...over, color: color as never }] });
       }
     } catch (error) {
-      const why = error instanceof Error ? error.message : String(error), same = faults.findIndex((fault) => fault.endsWith(`: ${why}`));
+      const why = (error instanceof Error ? error.message : String(error)).replace(/\.$/u, ''), same = faults.findIndex((fault) => fault.endsWith(`: ${why}`));
       if (same >= 0) faults[same] = `${called}, ${faults[same]!}`; else faults.push(`${called}: ${why}`);
       continue;
     }
@@ -189,7 +207,7 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
   // All that stood below a text with a new line goes down with it, once everything else has its place.
   const pushed = pushes.length ? pathed(doc) : null;
   for (const { layer } of pushed ? placedIn(doc.all()).filter((one) => !isGround(one, doc.width, doc.height)) : []) {
-    const by = Math.max(0, ...pushes.filter((push) => push.own !== layer && tops.get(layer)! >= push.from).map((push) => push.by));
+    const by = Math.max(0, ...pushes.filter((push) => push.own !== layer && tops.get(thingOver.get(layer) ?? layer)! >= push.from).map((push) => push.by));
     if (by > 0) { places.push(drawnBox(layer)); layer.move({ byY: by }); places.push(drawnBox(layer)); touched.add([...pushed!].find(([, one]) => one.record === layer.record)![0]); }
   }
   const out = { cautions, doubts, empty, doc, places, faults, touched };
@@ -202,7 +220,7 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
     const lies = pattern.rooms.get(key)?.plate, plate = lies && layers.get(keyOf(pattern.doc, lies.layer));
     if (plate && !holds(plate, layer, 2)) faults.push(`“${layer.name}” runs over “${plate.name}”`);
     for (const [other, one] of layers) {
-      if (one === layer || one.inside || !one.shown || one.width === 0 || one.kind === 'adjustment' || isGround({ layer: one, box: one }, doc.width, doc.height) || !meets(layer, one)) continue;
+      if (one === layer || thingOver.has(one) || one.inside || !one.shown || one.width === 0 || one.kind === 'adjustment' || isGround({ layer: one, box: one }, doc.width, doc.height) || !meets(layer, one)) continue;
       const both = covered(layer, one), was = pattern.meet.get(`${key}|${other}`) ?? 0, own = layer.width * layer.height;
       if (!was && both > Math.max(12, own * 0.002) && one !== plate) faults.push(`“${layer.name}” lies on “${one.name}”`);
     }

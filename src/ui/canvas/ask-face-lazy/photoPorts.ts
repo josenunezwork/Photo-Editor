@@ -21,6 +21,7 @@ import { nativeSegment } from '@/ui/canvas/segmentation-lazy/desktopNativeSegmen
 import { pageObjectSegmentation } from '@/ui/canvas/segmentation-lazy/objectSegmentationClient';
 
 import { isDeclined, isEngineOff, isSpareHere, lacksModel } from './cutterHere';
+import { groundStepsAside } from './groundStepsAside';
 
 export interface PhotoToolsCan extends ChainCan { /** The engine is off: the first question to it offers to turn it on. */ readonly isEngineOff: boolean; /** Only the Not Now to the cut-out model keeps the photo tools away. */ readonly isCutDeclined: boolean }
 
@@ -72,11 +73,11 @@ const coverOr = (found: SalientObjectProbability | null, size: Pick<Pixels, 'hei
 export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by'], asks?: number, looks: ToolPorts['ask'] = engineAsk): Promise<ToolPorts> => ({
   ask: looks, ...(asks === undefined ? {} : { asks }), sam: await samCutFinder(), cut: cutOutAside(),
   ...(canPaint ? by ? { by, paint: (one, signal) => enginePaint({ ...one, by }, signal) } : { paint: enginePaint } : {}),
-  async fill({ data, height: h, width: w }, state, signal) {
+  fill: Object.assign(async ({ data, height: h, width: w }: Pixels, state: Uint8Array<ArrayBuffer>, signal: AbortSignal) => {
     const made = await runSelectionFillWorker(createSelectionFillWorker, { kind: 'texture', region: { x: 0, y: 0, w, h }, pixels: data.slice(), state }, { signal, idea: 'if-here' });
     signal.throwIfAborted();
     return made.kind === 'ok' ? made.pixels : null;
-  },
+  }, { steps: groundStepsAside(createSelectionFillWorker) }),
   cutout: asFinder(async (photo: Pixels, signal: AbortSignal) => {
     const { data, height, width } = photo;
     return coverOr(await strongFound({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, signal) ?? await spareFound(photo, signal), { width, height });

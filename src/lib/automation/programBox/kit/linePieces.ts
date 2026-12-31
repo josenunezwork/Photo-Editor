@@ -57,6 +57,17 @@ export function filledPart({ data, height, width }: Picture, was: Picture): { le
   while (share > 0.3 && !isFull(place(share))) share -= 0.002;
   return place(share);
 }
+/** Mirrored: 'across', left and right change places; 'down', top and bottom. */
+export function mirrored({ data, height, width }: Picture, way: 'across' | 'down'): Picture {
+  const out = new Uint8ClampedArray(data.length), row = width * 4;
+  if (way === 'down') for (let y = 0; y < height; y += 1) out.set(data.subarray(y * row, (y + 1) * row), (height - 1 - y) * row);
+  else {
+    // Bytes that came with a message may start anywhere; four at a time they are read only from every fourth place.
+    const bytes = data.byteOffset % 4 ? data.slice() : data, from = new Uint32Array(bytes.buffer, bytes.byteOffset, width * height), to = new Uint32Array(out.buffer);
+    for (let y = 0; y < height; y += 1) for (let x = 0, at = y * width; x < width; x += 1) to[at + width - 1 - x] = from[at + x]!;
+  }
+  return { width, height, left: 0, top: 0, data: out };
+}
 /** A part of the photo put back in its place. */
 export function pastedIn(photo: Picture, part: Picture, { left, top }: { readonly left: number; readonly top: number }): Picture {
   const data = new Uint8ClampedArray(photo.data);

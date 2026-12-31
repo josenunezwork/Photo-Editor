@@ -23,13 +23,13 @@ function betterIn(answer: string): 'A' | 'B' | 'same' | null {
 }
 
 /** How much more the second one is worth: 2 when it is better in whichever order they are shown, -2 when the first one is; 0 when nobody can tell. */
-export async function gainOf(wish: string, first: Finished, second: Finished, ask: Asker): Promise<number> {
+export async function gainOf(wish: string, first: Finished, second: Finished, ask: Asker, known = ''): Promise<number> {
   const given = [first.given, first.before].filter((one) => one !== null), { isPair, places } = closePlaces(first.now, second.now, [], MOST_CLOSE), whole = (one: Pixels): Pixels => view(one, '', undefined, WHOLE).pixels;
   const [one, other] = [whole(first.now), whole(second.now)], close = isPair ? places.flatMap(({ before, now }) => (before ? [[before, now] as const] : [])) : [];
   const gains = await Promise.all([false, true].map(async (isTurned) => {
     const said = betterIn(await ask({
       for: 'result', page: BETTER_PAGE, pictures: [...given.map(whole), ...(isTurned ? [other, one] : [one, other]), ...close.map(([left, right]) => (isTurned ? beside(right, left) : beside(left, right)))],
-      words: `The person said: ${quoted(wish)}\n\n${given.length ? `The first ${given.length === 1 ? 'picture shows' : `${given.length.toString()} pictures show`} what they gave. ` : ''}Then come A and B${close.length ? `, and ${close.length.toString()} close-up${close.length === 1 ? '' : 's'}, A on the left, B on the right` : ''}.`,
+      words: `The person said: ${quoted(wish)}\n\n${given.length ? `The first ${given.length === 1 ? 'picture shows' : `${given.length.toString()} pictures show`} what they gave. ` : ''}Then come A and B${close.length ? `, and ${close.length.toString()} close-up${close.length === 1 ? '' : 's'}, A on the left, B on the right` : ''}.${known && `\n\nA program checked this, and it is certain: ${known}`}`,
     }));
     return said === null || said === 'same' ? 0 : (said === 'B') === isTurned ? -1 : 1;
   }));

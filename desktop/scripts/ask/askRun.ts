@@ -1,31 +1,26 @@
-/** One wish over a few photos, from the command line: the road of the app (askRoad/road.ts) with the parts the measuring scripts lend it. */
+/** One wish over a few photos, from the command line: the road of the app (askRoad/road.ts), which writes it as a line and numbers what stands in a single photo. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
-import { clearAway } from '@/lib/automation/askRoad/clearAway';
-import { cutOut } from '@/lib/automation/askRoad/cutOut';
-import { imagine } from '@/lib/automation/askRoad/imagine';
+import type { Pixels } from '@/lib/automation/askChain/types';
+import { LinesLeft } from '@/lib/automation/askDesk/linesLeft';
 import { newMemory } from '@/lib/automation/askRoad/passes';
 import { takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
-import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
-import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
 import { photoGuide } from '@/lib/automation/program/photoGuide';
-import { pageAndTask } from '@/lib/automation/program/programTask';
+import { IN_LINES, pageAndTask } from '@/lib/automation/program/programTask';
 import { gearOf } from '@/lib/automation/program/writerGears';
-import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
-import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
+import { KeptShelf } from '@/lib/automation/programBox/keptShelf';
+import type { Front } from '@/lib/automation/programBox/programBox';
 
 import { loadHandImage } from '../../../scripts/hand/io';
-import { openBox } from '../askHarness/boxPort';
-import { localTools } from '../askHarness/chainPorts';
-import { fillHere } from '../askHarness/fillHere';
-import { factsOf } from '../askHarness/wishFolder';
 import type { Asker } from './askAskers';
 import type { Given } from './askFiles';
+import { besides, macPorts, type AskBox, type BoxJob, type KeptIn, type MacTools } from './askHands';
 import { Sentence } from './askWords';
 
 const KIT = join(import.meta.dirname, '../../../src/lib/automation/programBox/kit');
+/** The commands with the photo tools, as every writer of this command line reads them. No image model is ever there. */
+export const kitPage = (): string => photoGuide(readFileSync(join(KIT, 'PAGE.md'), 'utf8'), readFileSync(join(KIT, 'PHOTO.md'), 'utf8'), false);
 
 /** Read before anything is sent: one that cannot be read ends the run while it is still free. */
 export function readPhotos({ folder, names }: Given): ReadonlyMap<string, Pixels> {
@@ -34,33 +29,22 @@ export function readPhotos({ folder, names }: Given): ReadonlyMap<string, Pixels
   }));
 }
 
-export interface Ran { readonly end: RoadEnd; /** The wish needed a picture that only an image model can draw. */ readonly wantedPicture: boolean; /** Something had to be cut out, and the model for it is not here. */ readonly lacksCutter: boolean }
-export async function runWish({ asker, given: { folder, names }, onStage, photos, signal, wish }: { readonly asker: Asker; readonly given: Given; readonly onStage: (stage: string) => void; readonly photos: ReadonlyMap<string, Pixels>; readonly signal: AbortSignal; readonly wish: string }): Promise<Ran> {
-  const box = await openBox().catch(() => { throw new Sentence('The box that programs run in did not open. Run npm install in the folder “desktop”, then try again.'); }), tools = localTools();
-  let isFree: Promise<unknown> = Promise.resolve(), lacksCutter = false;
-  /** One box, and one program in it at a time. */
-  const inTurn = <T,>(work: () => Promise<T>): Promise<T> => { const mine = isFree.then(work); isFree = mine.catch(() => undefined); return mine; };
-  const readFile = (name: string): Promise<ProgramBoxGiven | null> => { const own = photos.get(name); return Promise.resolve(own ? { width: own.width, height: own.height, data: new Uint8Array(own.data.buffer, own.data.byteOffset, own.data.byteLength) } : null); };
+export interface Ran { readonly end: RoadEnd; /** The wish needed a picture that only an image model can draw. */ readonly wantedPicture: boolean }
+export async function runWish({ ask, asks, beside, box, files, front, onStage, tools, wish }: { readonly ask: Asker['ask']; readonly asks: number; readonly box: AskBox; readonly files: BoxJob; /** The front that the line is written in: its guide, its unit of places, and a shelf where it can keep things. */ readonly front: Front; /** What only the box reads for this program, such as what code measured of its photos together. */ readonly beside?: (program: string) => Promise<KeptIn | null>; readonly onStage: (stage: string) => void; readonly tools: MacTools; readonly wish: string }): Promise<Ran> {
+  const { given: { names }, photos, signal } = files;
   // Whoever is asked makes the JPEG; until then a token stands for the pixels.
   const behind = new WeakMap<Uint8Array, Pixels>(), jpeg = (picture: Pixels): Promise<Uint8Array<ArrayBuffer>> => { const token = new Uint8Array(1); behind.set(token, picture); return Promise.resolve(token); };
-  const looking: LookTools = { port: box.port, readFile, signal, jpeg: ({ bytes, height, width }) => jpeg({ width, height, data: new Uint8ClampedArray(bytes) }) }, memory = newMemory();
-  const cutout: typeof tools.cutout = async (photo, stop) => { try { return await tools.cutout(photo, stop); } catch (error) { lacksCutter = true; if (stop.aborted) throw error; throw new NoAnswer('The cut-out model is not on this Mac.'); } };
-  try {
-    const about = await inTurn(() => lookAtFiles(looking, names, true));
-    const end = await takeRoad({
-      wish, files: names, lists: '', page: photoGuide(readFileSync(join(KIT, 'PAGE.md'), 'utf8'), readFileSync(join(KIT, 'PHOTO.md'), 'utf8'), false),
-      photo: (name) => Promise.resolve(photos.get(name) ?? null), memory, cutOut, clear: clearAway, imagine, signal, look: gearOf('claude').look, jpeg, standsOut: cutout,
-      pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length },
-      agree: () => Promise.resolve(false), onStage,
-      ports: { cutout, cut: cutFree, sam: null, fill: fillHere, asks: asker.asks, ask: asker.ask },
-      glance: (outcome) => inTurn(() => lookAtOutcome(looking, names, outcome)),
-      write: async (prompt, pictures, _who, stop) => { const { page, task } = pageAndTask(prompt); return (await asker.ask({ for: 'steer', model: 'large', page, words: task, pictures: pictures.map(({ jpeg: token }) => behind.get(token)!) }, stop)).text; },
-      run: (program, still) => inTurn(() => {
-        const once = (): ReturnType<typeof runProgramInBox> => runProgramInBox(box.port, { folder: { files: names, open: null }, program, tools: still, readFile, readFacts: (name) => factsOf(folder, name) }, signal);
-        // A full Mac ends the box or does not open it, and that says nothing of the program.
-        return once().catch((error: unknown) => { if (!(error instanceof ProgramBoxError) || !['crashed', 'unavailable'].includes(error.code) || signal.aborted) throw error; return once(); });
-      }),
-    });
-    return { end, lacksCutter, wantedPicture: [...memory.steps.values()].some(({ tool }) => tool === 'imagine') };
-  } finally { tools.close(); box.close(); }
+  const memory = newMemory(), about = await box.see(files, jpeg, front), inFront = front === 4 ? { front } : {};
+  const end = await takeRoad({
+    wish, files: names, lists: '', page: kitPage(),
+    photo: (name) => Promise.resolve(photos.get(name) ?? null), memory, cutOut: tools.cutOut, ...(tools.clear ? { clear: tools.clear } : {}), imagine: tools.imagine, signal, look: gearOf('claude').look, jpeg, standsOut: tools.cutout,
+    pictures: about.pictures, task: { words: wish, about: about.words, pictures: about.pictures.length, inLines: IN_LINES, ...inFront },
+    ...inFront, ...(front === 4 ? { shelf: new KeptShelf(new LinesLeft()) } : {}),
+    agree: () => Promise.resolve(false), onStage,
+    ports: { ...macPorts(tools, front), asks, ask },
+    glance: (outcome) => box.glance(files, jpeg, outcome),
+    write: async (prompt, pictures, _who, stop) => { const { page, task } = pageAndTask(prompt); return (await ask({ for: 'steer', model: 'large', page, words: task, pictures: pictures.map(({ jpeg: token }) => behind.get(token)!) }, stop)).text; },
+    run: async (program, still, kept) => box.run(program, files, still, besides(await beside?.(program), kept), { front, ...(kept?.isShelf ? { desk: false } : {}) }),
+  });
+  return { end, wantedPicture: [...memory.steps.values()].some(({ tool }) => tool === 'imagine') };
 }

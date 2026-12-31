@@ -50,9 +50,10 @@ it('walks over the whole picture once, and shows the place that somebody names',
   const look = async (walk: object): Promise<unknown[]> => ((await lookAt('Take the cup away.', finished, (question) => { pictures.push(question.pictures.length); return Promise.resolve(JSON.stringify(walk)); })).doubts ?? []).map(({ isMissed, place, why }) => [why, isMissed ?? false, place && Object.values(place.box).map((one) => Math.round(one / 10) * 10)]);
   // The picture is seen 984 pixels wide, in a frame of 8: twice that is 2000.
   expect(await look({ asked: [{ what: 'the cup', see: 'A piece of the cup is left.', ok: false, at: [508, 208, 608, 308] }], stands: [fine], whole: [], first: { see: 'The piece.', ok: false } })).toEqual([['A piece of the cup is left.', true, [970, 360, 1270, 660]]]);
-  // What strikes first is told only when nothing else was; a place as large as the picture is no place.
+  // What strikes first somewhere else is a remark of its own; a place as large as the picture is no place.
+  expect(await look({ asked: [{ what: 'the cup', see: 'A piece of the cup is left.', ok: false, at: [508, 208, 608, 308] }], stands: [fine], whole: [], first: { see: 'A stain.', ok: false, at: [58, 58, 108, 108] } })).toEqual([['A piece of the cup is left.', true, [970, 360, 1270, 660]], ['A stain.', false, expect.any(Array)]]);
   expect(await look({ asked: [fine], stands: [fine], whole: [], first: { see: 'It is all blue.', ok: false, at: [8, 8, 990, 498] } })).toEqual([['It is all blue.', false, null]]);
-  expect(pictures).toEqual([2, 2]);
+  expect(pictures).toEqual([2, 2, 2]);
 });
 
 it('looks at all that was laid on a picture, in more than one question, and is sure only when each is answered', async () => {
@@ -115,17 +116,19 @@ describe('what is said of photos', () => {
 
 it('keeps a doubt that nobody weighed', async () => {
   const doubts = [{ place: null, why: 'A ring is left.' }, { place: null, why: 'It is small.' }], picture = drawn(20, 20, () => WALL), weigh = (says: string | null) => weighed('Take the shadow away', { before: picture, given: null, name: 'a.jpg', now: picture }, doubts, { files: ['a.jpg'], others: [] }, () => Promise.resolve(says));
-  expect(await weigh(JSON.stringify({ remarks: [{ see: 'A pale ring is there.', holds: true }, { see: 'Fine.', holds: false }] }))).toEqual([{ place: null, why: 'A pale ring is there.' }]);
-  expect(await weigh('{"remarks": []}')).toEqual(doubts);
-  expect(await weigh(null)).toEqual(doubts);
+  expect(await weigh(JSON.stringify({ remarks: [{ see: 'A pale ring is there.', holds: true }, { see: 'Fine.', holds: false }] }))).toEqual({ doubts: [{ place: null, why: 'A pale ring is there.' }], answered: [{ why: 'It is small.', instead: 'Fine.' }] });
+  // Hard to see is told, and nothing is taken back without a word.
+  expect((await weigh(JSON.stringify({ remarks: [{ see: 'A pale ring is there.', holds: 'slight' }, { see: '', holds: false }] }))).doubts).toEqual([{ place: null, why: 'A pale ring is there.', isSlight: true, isFaint: true }, { place: null, why: 'It is small.', isSlight: true, isFaint: true }]);
+  expect(await weigh('{"remarks": []}')).toEqual({ doubts, answered: [] });
+  expect(await weigh(null)).toEqual({ doubts, answered: [] });
 });
 
 it('knows a photo that was turned or mirrored, and tells whoever weighs a doubt about it', async () => {
   // Light at the left, a dark block at the top.
   const photo = drawn(80, 60, (x, y) => (y < 20 && x > 50 ? [20, 20, 20, 255] : [240 - x * 2, 200, 180, 255])), turned = drawn(60, 80, (x, y) => { const at = ((59 - x) * 80 + y) * 4; return [photo.data[at]!, photo.data[at + 1]!, photo.data[at + 2]!, 255]; }), lighter = { ...photo, data: photo.data.map((one, n) => (n % 4 === 3 ? one : one + 12)) };
-  expect([turnedFrom(photo, turned)?.includes('a quarter to the right'), turnedFrom(photo, photo), turnedFrom(photo, lighter)]).toEqual([true, null, null]);
+  expect([turnedFrom(photo, turned)?.words.includes('a quarter to the right'), turnedFrom(photo, photo), turnedFrom(photo, lighter)]).toEqual([true, null, null]);
   let words = '';
-  await weighed('Stand them upright', { before: photo, given: null, name: 'a.jpg', now: turned, turned: turnedFrom(photo, turned)! }, [{ place: null, why: 'It lies on its side.' }], { files: ['a.jpg'], others: [] }, (question) => { ({ words } = question); return Promise.resolve(null); });
+  await weighed('Stand them upright', { before: photo, given: null, name: 'a.jpg', now: turned, turned: turnedFrom(photo, turned)!.words }, [{ place: null, why: 'It lies on its side.' }], { files: ['a.jpg'], others: [] }, (question) => { ({ words } = question); return Promise.resolve(null); });
   expect(words).toContain('done on purpose');
 });
 
@@ -135,11 +138,16 @@ it('measures a line of the old color round a thing, and none where the whole thi
   expect(oldAlong(before, drawn(300, 300, (x, y) => (far(x, y) < 90 ? green : WALL)))?.share ?? 0).toBeLessThan(0.05);
 });
 
-it('follows all edges, and tells what the large model calls plain: one or two slight flaws bother nobody, and without its answer the first look stands', async () => {
+it('follows all edges, and tells what the large model sees: for one or two slight flaws nothing begins anew, a remark is taken back only with what is there instead, and without its answer the first look stands', async () => {
   const before = drawn(600, 400, (x, y) => (Math.hypot(x - 300, y - 200) < 120 ? RED : [90, 120, 90])), now = drawn(600, 400, (x, y) => (Math.hypot(x - 300, y - 200) < 120 ? RED : WALL)), finished = { name: 'a.png', now, before, given: null, known: '' }, first = Promise.resolve({ name: 'a.png', doubts: [], close: { places: [], isPair: true, ground: null } });
   const small = ({ page, pictures }: { page: string; pictures: readonly Pixels[] }): Promise<string> => Promise.resolve(JSON.stringify(page === EDGES_PAGE ? { pieces: pictures.slice(2).map((_, n) => (n < 2 ? { fault: 'rim', sure: 80 - n, where: 'a green line' } : { fault: 'none', sure: 90, where: '' })) } : { faults: [] }));
-  const told = async (flaw: string | null): Promise<readonly unknown[] | null> => (await lastLook('A light ground', finished, first, 1, small, ({ pictures }) => Promise.resolve(flaw && JSON.stringify({ pieces: pictures.slice(2).map((_, n) => ({ see: 'A green line on the right.', flaw: n ? 'none' : flaw })) })))).doubts;
-  expect([(await told('plain'))?.length, await told('slight'), await told('none'), await told(null)]).toEqual([1, [], [], []]);
+  const told = async (flaw: string | null): Promise<Awaited<ReturnType<typeof lastLook>>> => (await lastLook('A light ground', finished, first, 1, small, ({ pictures }) => Promise.resolve(flaw && JSON.stringify({ pieces: pictures.slice(2).map((_, n) => ({ see: 'A green line on the right.', flaw: n ? 'none' : flaw })) }))));
+  const faint = (await told('slight')).doubts!;
+  expect([(await told('plain')).doubts!.map(({ isFaint }) => isFaint), faint.map(({ isFaint, isSlight, why }) => [isFaint, isSlight, why])]).toEqual([[undefined], [[true, true, 'A green line on the right.']]]);
+  // Three small teeth under the magnifying glass are no reason either, unless whoever saw the whole named one of them.
+  const many = async (said: readonly { place: null; why: string }[]): Promise<readonly unknown[]> => (await lastLook('A light ground', finished, Promise.resolve({ name: 'a.png', doubts: said, close: { places: [], isPair: true, ground: null } }), 1, ({ page, pictures }) => Promise.resolve(JSON.stringify(page === EDGES_PAGE ? { pieces: pictures.slice(2).map((_, n) => ({ fault: 'torn', sure: 80 - n, where: 'uneven' })) } : { faults: [] })), ({ pictures }) => Promise.resolve(JSON.stringify({ pieces: pictures.slice(2).map(() => ({ see: 'The edge is slightly uneven.', flaw: 'slight' })) })))).doubts!.map(({ isFaint }) => isFaint);
+  expect([await many([]), (await many([{ place: null, why: 'Its edge is ragged.' }])).every((one) => one === undefined)]).toEqual([[true, true, true], true]);
+  expect([(await told('none')).doubts, (await told('none')).answered?.[0], (await told(null)).doubts]).toEqual([[], { why: 'a green line', instead: 'A green line on the right.' }, []]);
 });
 
 it('takes a mend only when the look likes it better in both orders, changes nothing outside of the place, and tells what is not gone', async () => {

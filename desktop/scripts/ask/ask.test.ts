@@ -76,13 +76,27 @@ it('stops at a refused key, and nothing it says or throws holds the key', async 
   expect(withoutKeys(`a ${KEY} b`)).toBe('a [key] b');
 });
 
-it('refuses a key in the command without repeating it', () => {
-  for (const more of [['--key', KEY], [`--key=${KEY}`], ['--key', 'another-secret'], ['another-secret'], ['--with', KEY], ['--with', 'another-secret']]) {
+it('refuses a key in the command without repeating it, after every first word', () => {
+  const typed: string[][] = [['--key', KEY], [`--key=${KEY}`], ['--key', 'another-secret'], ['another-secret'], ['--with', KEY], ['--with', 'another-secret'], ['--most', 'another-secret'], ['--set', 'another-secret']].map((more) => [...TYPED, ...more]);
+  for (const word of ['look', 'line', 'guide', 'recipes', 'show', 'run', 'review', 'cards', 'failed', 'mend', 'keep', 'another-secret']) typed.push([word, 'another-secret', 'another-secret', '--in', 'a', '--out', 'b', '--another-secret'], [word, KEY], [word, '--set', `color=${KEY}`]);
+  for (const one of typed) {
     let said = '';
-    try { askedIn([...TYPED, ...more]); } catch (error) { said = String(error); }
-    expect(said).not.toBe('');
+    try { askedIn(one); } catch (error) { said = String(error); }
+    expect([one, said === '']).toEqual([one, false]);
     expect(said).not.toMatch(/sk-ant-test|another-secret/u);
   }
-  expect(askedIn(TYPED)).toMatchObject({ is: 'run', way: null });
-  expect(askedIn([...TYPED, '--with', 'key'])).toMatchObject({ way: 'key' });
+  expect(askedIn(TYPED)).toMatchObject({ is: 'wish', way: null, yes: false, mostUsd: null });
+  expect(askedIn([...TYPED, '--with', 'key', '--yes', '--most', '0.5'])).toMatchObject({ way: 'key', yes: true, mostUsd: 0.5 });
+  // A recipe run takes nothing that sends or spends.
+  for (const paid of [['--mend'], ['--yes'], ['--most', '1'], ['--with', 'key']]) expect(() => askedIn(['run', 'white', '--in', 'a', '--out', 'b', ...paid])).toThrow(/asks nobody/u);
+  expect(askedIn(['run', 'white', '--in', 'a', '--out', 'b', '--set', 'color=#f5f1ea', '--set', 'size=4:5'])).toMatchObject({ is: 'run', name: 'white', sets: [['color', '#f5f1ea'], ['size', '4:5']] });
+});
+
+it('takes the front of the lines behind each word that writes or runs one, and no other front than those there are', () => {
+  const line = ['line', 'photo', '--in', 'a', '--out', 'b'], run = ['run', 'white', '--in', 'a', '--out', 'b'], frontOf = (...typed: string[]): unknown => (askedIn(typed) as { readonly front?: unknown }).front;
+  expect([frontOf(...line), frontOf(...TYPED), frontOf(...run), frontOf('guide')]).toEqual([3, 3, null, 3]);
+  for (const typed of [line, TYPED, run, ['guide']]) {
+    expect([frontOf(...typed, '--front', '3'), frontOf(...typed, '--front', '4')]).toEqual([3, 4]);
+    for (const wrong of ['5', '4.0', '']) expect(() => askedIn([...typed, '--front', wrong])).toThrow(/3 or 4/u);
+  }
 });

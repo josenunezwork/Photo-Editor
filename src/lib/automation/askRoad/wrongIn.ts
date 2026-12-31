@@ -4,7 +4,7 @@ import { outlined } from '@/lib/automation/askChain/shown';
 import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import { RIM_DOUBT, rimStretches } from '@/lib/automation/cutTool/rimCheck';
 import type { WrongPlace } from '@/lib/automation/programBox/kit/maskOf';
-import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
+import { seenEdge, toldPlace, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import type { Thing } from './contract';
@@ -50,12 +50,18 @@ export function wrongIn(photo: Pixels, thing: Pick<Thing, 'box' | 'pixels'>, oth
 }
 const NAMES = { missing: 'something missing', ground: 'too much', hole: 'a hole' };
 /** The worst of them, short: a refusal has room for 1000 letters. In pixels of the small picture, as its writer reads places, or in the photo's own. */
-export const toldWrong = (all: readonly WrongPlace[], { height, width }: Pick<Pixels, 'height' | 'width'>, inOwnPixels = false): string => { const by = inOwnPixels ? 1 : Math.max(1, Math.max(width, height) / SEEN_EDGE); return all.slice(0, 3).map(({ bottom, left, right, top, what }) => { const box = `[${[left, top, right, bottom].map((at) => Math.round(at / by)).join(', ')}]`; return `${NAMES[what]} at ${inOwnPixels ? box : `seen(photo, ${box})`}`; }).join(', '); };
+export const toldWrong = (all: readonly WrongPlace[], size: Pick<Pixels, 'height' | 'width'>, /** `true` is 'own'. */ counted: CountedAs | boolean = 3): string => { const way: CountedAs = counted === true ? 'own' : counted || 3; return all.slice(0, 3).map((place) => { const box = toldPlace(place, size, way); return `${NAMES[place.what]} at ${way === 3 ? `seen(photo, ${box})` : box}`; }).join(', '); };
 
+/** A thing that was cut out of a photo as one number for each pixel of that photo. */
+export function coverOn({ box: { left, top }, pixels }: Pick<Thing, 'box' | 'pixels'>, { height, width }: Pick<Pixels, 'height' | 'width'>): Uint8Array {
+  const cover = new Uint8Array(width * height);
+  for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) cover[(y + top) * width + x + left] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
+  return cover;
+}
 /** The photo as its writer has it before them, just as large, with the outline of a refused cut on it. */
 export function refusedOn(photo: Pixels, { box: { left, top }, pixels }: Pick<Thing, 'box' | 'pixels'>): Pixels {
   const gray: Pixels = { width: photo.width, height: photo.height, data: new Uint8ClampedArray(photo.data.length) };
   for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) gray.data[((y + top) * photo.width + x + left) * 4 + 3] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
-  const small = scaled(photo, SEEN_EDGE), { data } = scaled(gray, SEEN_EDGE);
+  const small = scaled(photo, seenEdge(3)), { data } = scaled(gray, seenEdge(3));
   return outlined(small, Uint8Array.from({ length: small.width * small.height }, (_, p) => data[p * 4 + 3]!));
 }

@@ -1,0 +1,97 @@
+/**
+ * A wish in words, which goes to the person's Claude: `--in`, `--out`, `--say`. It says first what goes and what it costs at most, and nothing is built
+ * or sent before the one yes (askMoney.ts). Every answer is kept in the output folder before it is used, so the same command goes on for nothing.
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import { remembered } from '@/lib/automation/askChain/memory';
+import { setPrice } from '@/lib/automation/askSet/setPrice';
+import { ASK_WAY_COPY, wishPrice, type AskWay } from '@/lib/automation/askWay/askWay';
+import { turnsFor } from '@/lib/automation/program/programTask';
+import { WriterError } from '@/lib/automation/program/writeProgram';
+import { gearOf } from '@/lib/automation/program/writerGears';
+import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
+import { namesOf } from '@/lib/automation/programBox/manyNames';
+import { countNoun } from '@/lib/shell/copyFormat';
+
+import { shellQuote } from '../../../scripts/catalogue/storage';
+import { answersIn } from '../askHarness/chainPorts';
+import { troubleText } from './askAskers';
+import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
+import type { Counts, Hands, KeptIn } from './askHands';
+import { agreed, ceilingOf } from './askMoney';
+import { isOfSet, tableFor } from './askPlan';
+import { HIDDEN, openRecord, printOf } from './askRecord';
+import { keepRows, tellRows } from './askRows';
+import { readPhotos, runWish } from './askRun';
+import { isForSet, runSet } from './askRunSet';
+import { Sentence, type Asked } from './askWords';
+
+/** One wish is answered by then, or never; a set goes on for as long as it makes its photos. */
+const RUN_MS = 20 * 60_000, SET_MS = 12 * 60 * 60_000;
+/** As many as a set of the app takes. */
+const MOST_IN_SET = 300, TOO_MANY = 'Put up to that many into a folder, then do the others after them; or run a kept recipe, which takes any number and asks nobody: npm run ask -- run <name> --in <folder> --out <new folder>';
+/** What a wish over so many photos costs, about and at the most: a few on the road of one wish, more as a set. */
+export const priceOf = (photos: number): { readonly aboutUsd: number; readonly mostUsd: number } => { if (photos <= MOST_PHOTOS) return wishPrice(turnsFor(gearOf('claude-key').look), true); const { about, most } = setPrice(photos); return { aboutUsd: about / 100, mostUsd: most / 100 }; };
+const goes = (photos: number, way: AskWay, price: { readonly aboutUsd: number; readonly mostUsd: number }, isSet: boolean): string => `${countNoun(photos, 'photo')}. Your words and small pictures of ${photos === 1 ? 'it' : 'them'} and of what is made${isSet ? ', and enlarged parts of them,' : ''} go to Claude. ${way === 'key' ? ASK_WAY_COPY.usesKey(price) : `${ASK_WAY_COPY.usesPlan} It costs no money.`}`;
+
+/** Why it ended, without a word of what went wrong inside. */
+function endText(error: unknown): string {
+  if (error instanceof WriterError) return error.code === 'too-long' ? 'This is too much to send at once. Use fewer photos or fewer words.' : 'No usable program came back. Say it in other words, then run it again.';
+  if (error instanceof ProgramBoxError) return ['crashed', 'unavailable', 'memory', 'busy'].includes(error.code) ? 'This Mac had no room to do the work. Close other apps, then run it again.' : 'It did not work, and mending it did not help. Say it in other words, then run it again.';
+  return 'It ended before a result was there. Run it again.';
+}
+
+export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hands): Promise<Counts> {
+  const { here, joined, signal: stop, told } = hands, way = asked.way ?? hands.savedWay(), trouble = hands.wayTrouble(way);
+  if (trouble) throw new Sentence(trouble);
+  if (asked.keepAs !== null) throw new Sentence('Keeping what a wish worked out as a recipe is not joined to this command yet, so nothing was sent. Run it without --keep-as.');
+  const given = photosIn(resolve(here, asked.given), MOST_IN_SET, TOO_MANY), out = openOut(resolve(here, asked.out), given);
+  const record = await openRecord(out, given.folder, given.names, { word: 'wish', what: asked.wish, knobs: {}, front: asked.front }, 'model');
+  try {
+    const prints = new Map(given.names.map((name) => [name, printOf(join(given.folder, name))])), todo: string[] = [];
+    for (const name of given.names) if (!await record.made(name, prints.get(name)!)) todo.push(name);
+    if (!todo.length) told.say('This very wish was answered for these photos before, and what it made is still there: nothing is asked or made twice.');
+    else {
+      if (given.left.length) told.say(`Left out, because it takes photos only: ${namesOf(given.left, 5)}.`);
+      const isSet = isForSet(out, asked, todo, prints);
+      if (isSet && asked.mend && !joined.mendOne) throw new Sentence('Mending by itself is not joined to this command yet, so nothing was sent. Run it without --mend: what is not right is named, with why.');
+      const price = priceOf(todo.length), mostUsd = ceilingOf(price.mostUsd, asked);
+      await agreed(goes(todo.length, way, { aboutUsd: Math.min(price.aboutUsd, mostUsd), mostUsd }, isSet), asked, hands.terminal, told);
+      const desk = mkdtempSync(join(tmpdir(), 'gimpshop-ask-')), late = AbortSignal.timeout(isSet ? SET_MS : RUN_MS), signal = AbortSignal.any([stop, late]), tools = hands.macTools(join(out, HIDDEN, 'cuts'));
+      try {
+        const asker = hands.askerFor(way, mostUsd, desk), ask = remembered(asker.ask, answersIn(join(out, HIDDEN, 'answers')));
+        let ended: unknown = null;
+        try {
+          const box = await hands.openBox();
+          try {
+            if (isSet) await runSet({ wish: asked.wish, front: asked.front, given, todo, prints, asker: { ...asker, ask }, mostUsd, mendOne: asked.mend ? joined.mendOne : null, record, box, tools, signal, told, today: hands.today() });
+            else {
+              // Of a larger folder only what is not made yet: the others have their rows.
+              const some = given.names.length > MOST_PHOTOS ? { ...given, names: todo } : given;
+              let table: ReturnType<typeof tableFor> | null = null;
+              const beside = async (program: string): Promise<KeptIn | null> => (some.names.length > 1 && isOfSet(program, asked.front) ? table ??= tableFor({ given: some, prints, out, box, tools, signal, start: { front: asked.front } }) : null);
+              const { end: { doubts, looks, notes = [], outcome: { answer, results } }, wantedPicture } = await runWish({ ask, asks: asker.asks, beside, box, front: asked.front, files: { given: some, photos: readPhotos(some), signal }, onStage: () => undefined, tools, wish: asked.wish }), isDone = answer?.did === 'done';
+              const all = isDone ? [...doubts, ...notes] : [], none = answer?.did === 'ask' ? `It asks: ${answer.say} Put your answer into --say with your wish, then run it again.` : answer?.say || 'Nothing was made of it.';
+              await keepRows(record, some, todo, prints, { by: 'wish', usd: asker.usd(), lasts: () => !tools.lacksCutter(), results: isDone ? results : [], none: () => none, doubt: (_, made) => [...looks.flatMap(({ doubts: found, name }) => (!made.includes(name) ? [] : found === null ? [`Nobody could look at ${name} close up.`] : found.map(({ why }) => why))), ...all].join(' ') }, desk);
+              if (isDone && answer.say) told.say(answer.say);
+              if (wantedPicture) told.say('For this an image model would have to draw a picture. This command buys none, so that part is left out. The Mac app can do it.');
+              if (tools.lacksCutter()) told.say('The model that cuts things out is not on this Mac, so nothing could be cut out by it.');
+            }
+          } finally { box.close(); }
+        } catch (error) { ended = error; }
+        const failed = asker.trouble();
+        // What was made is told and paid for, whatever ended the run.
+        for (const { files, name } of record.rows()) if (todo.includes(name)) for (const file of files) told.say(`Saved: ${join(out, file)}`);
+        told.say(asker.cost());
+        if (stop.aborted) throw new Sentence('Stopped. What Claude has answered is kept: the same command goes on, and nothing is asked twice.');
+        if (late.aborted) throw new Sentence(isSet ? 'It took longer than 12 hours, so it was stopped. The same command goes on, and nothing is asked twice.' : 'It took longer than 20 minutes, so it was stopped. Ask for less at once.');
+        if (failed) throw new Sentence(troubleText(failed, price));
+        if (ended) throw ended instanceof Sentence ? ended : new Sentence(endText(ended));
+      } finally { tools.close(); rmSync(desk, { recursive: true, force: true }); }
+    }
+    return tellRows(record.rows(), told, 'wish', shellQuote(asked.out), { looked: 'model' });
+  } finally { await record.close(); }
+}

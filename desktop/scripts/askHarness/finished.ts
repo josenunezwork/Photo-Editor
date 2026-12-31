@@ -42,7 +42,7 @@ export async function* finishedOf(folder: string, results: readonly ProgramBoxRe
     if (!after) continue;
     if (!sheet.length) for (const name of names) { const one = sheet.length < ON_SHEET ? await givenPicture(folder, name) : null; if (one) sheet.push(smaller(one, EDGE)); }
     const known = [result.kind === 'photoshop' ? `What a program read in the file:${words}` : '', ...(result.kind === 'photoshop' ? result.notes : [])].filter(Boolean).join('\n');
-    const turned = before && turnedFrom(before, after);
+    const turned = before && turnedFrom(before, after)?.words;
     yield { from: source, change: before ? difference(before, after).words : `${after.width.toString()}x${after.height.toString()}`, name: result.name, now: after, before, given: sheet.length > 1 || !before ? (sheet.length ? sheetOf(sheet, EDGE) : null) : null, known, ...(turned ? { turned } : {}) };
   }
 }

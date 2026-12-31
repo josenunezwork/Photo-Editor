@@ -19,3 +19,15 @@ it('says where a color changed that nobody asked for: without the place the mode
   const one = faults.find(({ why }) => why.includes('changed its color'));
   expect([one!.at!.left > 140, one!.at!.top]).toEqual([true, 0]);
 });
+
+it('takes a photo of several that was right as it was, where the owner is told so, and never all of them', async () => {
+  const files = ['sample-product-mug.jpg', 'sample-product-bowl.jpg', 'sample-product-vase.jpg'], old = picture(40, 30, (x) => (x < 10 ? clay : table)), now = picture(40, 30, (x) => (x < 10 ? clay : blue)), as = (name: string, one: Pixels): object => ({ kind: 'picture', name, width: 40, height: 30, bytes: new Uint8Array(one.data) });
+  const faultsOf = async (say: string, ...results: object[]): Promise<string[]> => (await faultsIn({ answer: { did: 'done', say, value: null }, printed: '', results } as unknown as ProgramBoxOutcome, { wish: 'give all three the blue background of the vase photo', files, photo: () => Promise.resolve(old), lists: '', memory: newMemory() })).faults.map(({ never, why }) => `${never ? 'never ' : ''}${why}`);
+  const mug = as('sample-product-mug-new.jpg', now), bowl = as('sample-product-bowl-new.jpg', now), vase = as('sample-product-vase-new.jpg', old), stays = 'Mug and bowl stand on blue now. The vase already had this background, so it was left as it is.';
+  expect(await faultsOf(stays, mug, bowl, vase)).toEqual([]);
+  expect(await faultsOf(stays, mug, bowl)).toEqual([]);
+  // A photo that is not named, or only said to be done, is one that was forgotten.
+  expect(await faultsOf('Mug, bowl and vase stand on blue now.', mug, bowl, vase)).toEqual([expect.stringMatching(/^never It is the given photo as it was/u)]);
+  expect(await faultsOf('Mug and bowl stand on blue now.', mug, bowl)).toHaveLength(1);
+  expect(await faultsOf('The mug, the bowl and the vase were left as they were.', as('sample-product-mug-new.jpg', old), as('sample-product-bowl-new.jpg', old), vase)).toHaveLength(3);
+});

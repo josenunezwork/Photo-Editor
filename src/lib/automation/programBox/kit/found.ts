@@ -2,13 +2,15 @@
  * Things that are found already, ready to be changed: `return found[2].color('#7C1F2B', {keep: [4]})` is a whole program at the desk. Nobody
  * types an outline: what is not among them is found by a box or a spot, and a rim is mended by one call along the edge in the photo.
  */
+import { toSeen } from '@/lib/automation/programBox/seenUnit';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { clearCover } from './clearMask';
 import { keepHues, keepOwn } from './keepOwn';
 import { withFoot } from './footShade';
 import { boxAt, coverInBox, edgeShare } from './inBox';
-import { STEPS } from './lineFront';
+import { HANDED, TAKES } from './lineFront';
+import { sameAs, SECOND } from './lineNames';
 import { alongEdge } from './rimPath';
 import { Mask, maskOf } from './maskOf';
 import { outlinesOf } from './maskLines';
@@ -155,10 +157,13 @@ type Beside = (photo: Picture, goes: Mask) => Promise<Mask[]>;
 type End = (found: Found, step: readonly unknown[], says: string, work: () => Promise<Picture>) => PromiseLike<Picture>;
 /** One thing. Its steps wait for each other, so a chain needs one `await` or a `return`. */
 export class Found {
-  constructor(private readonly kit: FoundKit, private readonly all: (n: number) => Found, private readonly end: End, private readonly load: () => Promise<{ readonly photo: Picture; readonly mask: Mask }>, private readonly beside: Beside = () => Promise.resolve([]), /** What it was found by, and what was done to its outline since. */ readonly made: readonly unknown[] | null = null, /** A box that was typed for it. */ private readonly place: readonly number[] | null = null) {
+  constructor(private readonly kit: FoundKit, private readonly all: (n: number) => Found, private readonly end: End, private readonly load: () => Promise<{ readonly photo: Picture; readonly mask: Mask }>, private readonly beside: Beside = () => Promise.resolve([]), /** What it was found by, and what was done to its outline since. */ readonly made: readonly unknown[] | null = null, /** A box that was typed for it; `place` is a step. */ private readonly typed: readonly number[] | null = null) {
     // What it does not do itself a line does that begins with it.
-    const { lineFrom } = kit;
-    if (lineFrom) for (const step of STEPS) if (!(step in this)) Object.defineProperty(this, step, { value: (...given: unknown[]) => (lineFrom(this) as Record<string, (...all: unknown[]) => unknown>)[step]!(...given) });
+    const { lineFrom } = kit, own = this as unknown as Record<string, (...all: unknown[]) => unknown>;
+    if (lineFrom) for (const { isGiven, mine, step } of HANDS_ON) if (!(step in this)) {
+      const line = (): Record<string, unknown> => lineFrom(this) as Record<string, unknown>;
+      Object.defineProperty(this, step, isGiven ? { get: () => line()[step] } : { value: (...given: unknown[]) => (mine ? own[mine]!(...given) : (line()[step] as (...all: unknown[]) => unknown)(...given)) });
+    }
   }
   private got: Promise<{ readonly photo: Picture; readonly mask: Mask }> | null = null;
   private read(): Promise<{ readonly photo: Picture; readonly mask: Mask }> { this.got ??= this.load(); return this.got; }
@@ -171,7 +176,7 @@ export class Found {
 
   /** As a part that stays: a box is enough where no edge tells it apart, for its border is settled by the colors on both sides (keepOwn.ts). */
   private async asStaying(photo: Picture): Promise<Mask> {
-    const { place } = this;
+    const { typed: place } = this;
     if (place?.length !== 4) return (await this.read()).mask;
     const found = await this.read().then(({ mask }) => mask, () => null);
     return found && edgeShare(photo, found.data, found.box) >= SURE_STAYS && found.size > ROUND * (place[2]! - place[0]!) * (place[3]! - place[1]!) * 0.7 ? found : roundIn(photo, place);
@@ -223,6 +228,8 @@ function seamsOf(photo: Picture, parts: Mask, whole: Mask): Mask {
   for (let p = 0; p < near.length; p += 1) if (near[p]! <= far) cover[at(p)] = Math.max(cover[at(p)]!, whole.data[at(p)]!);
   return new Mask(photo, cover);
 }
+/** Every step of a line and all that one hands back. `mine`: under a second word, the step of that pair which a find does itself. */
+const HANDS_ON = [...Object.keys(TAKES), ...HANDED, ...Object.keys(SECOND)].map((step) => { const pair = sameAs(step); return { step, mine: pair.find((name) => typeof Object.getOwnPropertyDescriptor(Found.prototype, name)?.value === 'function'), isGiven: [step, ...pair].some((name) => (HANDED as readonly string[]).includes(name)) }; });
 type Rgb = readonly [number, number, number];
 const rgbOf = (one: unknown): Rgb | null => { const hex = /^#?([0-9a-f]{6})$/iu.exec(String(one).trim())?.[1]; return hex ? [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)) as unknown as Rgb : null; };
 /** Two boxes that share this much of what they cover together are around one thing; its color as a person reads it off is this near to its middle one. */
@@ -232,14 +239,14 @@ function isOneSight(one: Picture, other: Picture): boolean { if (one === other |
 function isItsColor(photo: Picture, mask: Mask, color: Rgb): boolean { const [own, named] = [middleOf(photo, mask), color].map(([r, g, b]) => toneOf(Math.round(r), Math.round(g), Math.round(b))) as [Tone, Tone]; return offHue(hueOf(own), hueOf(named)) < ITS_HUE && Math.abs(own[0] - named[0]) / LIGHT < ITS_LIGHT; }
 
 /** `found[1]`, `found[2]`, … and `find(box or spot, color)`; `end`: what the last step made, when the program handed nothing back itself. */
-export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; readonly find: (...given: unknown[]) => Found; readonly last: () => PromiseLike<Picture> | null; /** What `find` does, for a line, too. */ readonly findAt: (photo: Picture, place: readonly number[], color: string | null) => Promise<Mask>; /** What has a number and stays when this goes. */ readonly beside: Beside } {
+export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; readonly find: (...given: unknown[]) => Found; readonly last: () => PromiseLike<Picture> | null; /** What `find` does, for a line, too. */ readonly findAt: (photo: Picture, place: readonly number[], color: string | null, told?: ToldAs) => Promise<Mask>; /** What has a number and stays when this goes. */ readonly beside: Beside } {
   let made: PromiseLike<Picture> | null = null;
   const end: End = (found, step, says, work) => { if (kit.goesOn) { made = kit.goesOn(found, step, says, work); return made; } const one = work(); one.catch(() => undefined); made = one; return one; };
   const many = kit.keptNames.filter((name) => /^found\d+$/u.test(name)).length;
   const allOf = (): Promise<Mask[]> => Promise.all(Array.from({ length: many }, (_, at) => kit.kept(`found${(at + 1).toString()}`) as Promise<Mask>)), beside: Beside = async (photo, goes) => (many ? besideOne(photo, goes, (await allOf()).filter(({ height, width }) => width === photo.width && height === photo.height)) : []);
   const number = (n: number): Found => {
     if (!Number.isInteger(n) || n < 1 || n > many) throw new Error(many ? `found[${String(n)}] is not there: they go from 1 to ${many.toString()}. Something else is found by a box around it, or a spot on it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').` : "Nothing was found before you began. A box around the thing, or a spot on it, finds it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').");
-    return new Found(kit, number, end, async () => { const mask = await kit.kept(`found${n.toString()}`) as Mask; return { photo: (mask as unknown as { photo: Picture }).photo, mask }; }, beside, ['found', n]);
+    return new Found(kit, number, end, async () => { const mask = await kit.kept(`found${n.toString()}`) as Mask; return { photo: mask.picture, mask }; }, beside, ['found', n]);
   };
   /** A box around what has a number, with its own color, is that thing, or those parts of it: they are cut already, and a flood from the color would bring back a piece. */
   const numberedIn = async (photo: Picture, place: readonly number[], color: string | null): Promise<Mask | null> => {
@@ -249,7 +256,7 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
     let all: Mask | null = null;
     const numbered = await allOf();
     for (const [at, mask] of numbered.entries()) {
-      if (mask.only(around).size < IN_PLACE * mask.size || !isOneSight(photo, (mask as unknown as { photo: Picture }).photo) || !isItsColor(photo, mask, want)) continue;
+      if (mask.only(around).size < IN_PLACE * mask.size || !isOneSight(photo, mask.picture) || !isItsColor(photo, mask, want)) continue;
       all = all ? all.join(mask) : mask;
       its.push(at + 1);
     }
@@ -258,7 +265,7 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
     const parts = all, whole = its.length > 1 ? numbered.find((one, at) => !its.includes(at + 1) && sameOf(one, parts) > IN_PLACE * parts.size) : undefined;
     return whole ? seamsOf(photo, parts, whole) : parts;
   };
-  const findAt = async (photo: Picture, place: readonly number[], color: string | null): Promise<Mask> => await numberedIn(photo, place, color) ?? await foundIn(photo, place, color, kit.print);
+  const findAt = async (photo: Picture, place: readonly number[], color: string | null, told?: ToldAs): Promise<Mask> => await numberedIn(photo, place, color) ?? await foundIn(photo, place, color, kit.print, told);
   const find = (...given: unknown[]): Found => {
     const [name, place, color] = typeof given[0] === 'string' ? given : typeof given[0] === 'object' && given[0] !== null && 'data' in given[0] ? given : [kit.given[0], ...given];
     return new Found(kit, number, end, async () => {
@@ -278,7 +285,7 @@ export const viewTimes = ({ height, width }: { readonly height: number; readonly
 const CLOSE = 0.7, /** Below this it is a piece of something else. */ PIECE = 0.25, /** So near the ground's color, in each part, and so much of it: that is ground, seen through an opening. */ ALIKE = 16, BARE = 0.9;
 interface Seen { readonly mask: Mask; readonly sure: number }
 const sameBox = (one: Box, other: Box): number => { const both = Math.max(0, Math.min(one.right, other.right) - Math.max(one.left, other.left)) * Math.max(0, Math.min(one.bottom, other.bottom) - Math.max(one.top, other.top)), size = ({ bottom, left, right, top }: Box): number => (right - left) * (bottom - top); return both / Math.max(1, size(one) + size(other) - both); };
-const listOf = ({ bottom, left, right, top }: Box): string => [left, top, right, bottom].join(', ');
+const listOf = (box: Box): string => toSeen(box, null, 'own').join(', ');
 const boxOf = ({ height, width }: Picture, [left = 0, top = 0, right = 0, bottom = 0]: readonly number[]): Box | null => { const box = { left: Math.max(0, left), top: Math.max(0, top), right: Math.min(width, right), bottom: Math.min(height, bottom) }; return box.right - box.left < 4 || box.bottom - box.top < 4 ? null : box; };
 
 /** Several ways side by side, and the one whose rim lies on edges of the photo. */
@@ -296,13 +303,16 @@ async function asViewed(photo: Picture, place: readonly number[], color: string 
   return box && seen && seen.sure >= SURE && sameBox(seen.mask.box, box) >= CLOSE ? ` These numbers fit as pixels of the view, which shows the photo's ${photo.width.toString()} × ${photo.height.toString()} at ${Math.round(times * 100).toString()} %: in the photo's own pixels, those of the ruler, they are [${listOf(box)}], and there is a thing of ${mainOf(photo, seen.mask)}, ${Math.round(seen.sure * 100).toString()} % of its rim on an edge. If you meant that one, type it so, and all other places of this program, too.` : '';
 }
 /** A box, or a spot, and what lies there, with how sure that is. */
-export async function foundIn(photo: Picture, place: readonly number[], color: string | null, print: (line: string) => void): Promise<Mask> {
-  const spot = place.length === 2 ? place as [number, number] : null, box = spot ? boxAt(photo, spot) : boxOf(photo, place), size = `${photo.width.toString()} × ${photo.height.toString()}`;
-  if (!box) throw new Error(`find: the place ${place.join(', ')} is empty or outside of the photo, which is ${size}.${await asViewed(photo, place, color)}`);
+/** Under front 4: a place in the photo's own pixels as a line names it. */
+export type ToldAs = (place: Box | readonly number[]) => string;
+export async function foundIn(photo: Picture, place: readonly number[], color: string | null, print: (line: string) => void, told?: ToldAs): Promise<Mask> {
+  const viewedAs = (): Promise<string> => (told ? Promise.resolve('') : asViewed(photo, place, color));
+  const spot = place.length === 2 ? place as [number, number] : null, box = spot ? boxAt(photo, spot) : boxOf(photo, place), size = told ? told([0, 0, photo.width, photo.height]) : `${photo.width.toString()} × ${photo.height.toString()}`;
+  if (!box) throw new Error(`find: the place ${told ? told(place) : place.join(', ')} is empty or outside of the photo, which is ${size}.${await viewedAs()}`);
   const one = await seenIn(photo, box, spot ?? (color ? spotOf(photo, box, color) : null));
-  if (!one) throw new Error(`find: nothing in that box differs from what is around it, in a photo of ${size}. Give a box that holds all of the thing with a little ground on every side, or a spot on it.${await asViewed(photo, place, color)}`);
-  const isSure = one.sure >= SURE, isGround = groundShare(photo, one.mask, groundOf(photo, spot ? { left: 0, top: 0, right: photo.width, bottom: photo.height } : box)) > BARE, viewed = isSure && (spot || sameBox(one.mask.box, box) >= PIECE) ? '' : await asViewed(photo, place, color);
-  print(`${isSure && !viewed && !isGround ? '' : CAREFUL}find: a thing of ${mainOf(photo, one.mask)} at ${listOf(one.mask.box)}, ${Math.round(one.sure * 100).toString()} % of its rim on an edge of the photo.${isGround ? ' All of it has the color of the ground, as an opening has: if you meant what lies around it, give a box around all of that.' : ''}${viewed}`);
+  if (!one) throw new Error(`find: nothing in that box differs from what is around it, in a photo of ${size}. Give a box that holds all of the thing with a little ground on every side, or a spot on it.${await viewedAs()}`);
+  const isSure = one.sure >= SURE, isGround = groundShare(photo, one.mask, groundOf(photo, spot ? { left: 0, top: 0, right: photo.width, bottom: photo.height } : box)) > BARE, viewed = isSure && (spot || sameBox(one.mask.box, box) >= PIECE) ? '' : await viewedAs();
+  print(`${isSure && !viewed && !isGround ? '' : CAREFUL}find: a thing of ${mainOf(photo, one.mask)} at ${told ? told(one.mask.box) : listOf(one.mask.box)}, ${Math.round(one.sure * 100).toString()} % of its rim on an edge of the photo.${isGround ? ' All of it has the color of the ground, as an opening has: if you meant what lies around it, give a box around all of that.' : ''}${viewed}`);
   return one.mask;
 }
 const middle = (all: readonly number[][]): number[] => all.map((one) => one.sort((a, b) => a - b)[one.length >> 1] ?? 0);

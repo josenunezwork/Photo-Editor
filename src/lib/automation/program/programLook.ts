@@ -3,7 +3,7 @@
  * program made of them. The looking itself runs in the closed box (src/lib/automation/programBox/kit/looks.ts), so no Photoshop file is
  * opened outside it; here is only what is handed over and the words around it.
  */
-import type { ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult, ProgramBoxVariant } from '@/lib/automation/programBox/programBox';
+import type { Front, ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult, ProgramBoxVariant } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { groupsOf, isPicture, MANY, MOST_SEEN, movesInWords, namesOf, numbersFor, sourcesOf, touchedBy } from '@/lib/automation/programBox/manyNames';
@@ -23,21 +23,23 @@ export interface LookTools {
   readonly unpack?: (file: Blob) => Promise<ProgramBoxGiven | null>;
 }
 
+/** The app writes these programs itself, in the words of front 3, and says so with each: whatever a writer is told, they run as they are. */
+const OWN_FRONT = 3;
 async function look({ jpeg, port, signal }: LookTools, files: readonly string[], program: string, readFile: Read): Promise<Look> {
-  const { printed, results } = await runProgramInBox(port, { folder: { files, open: null }, program, readFile }, signal), pictures: SeenPicture[] = [];
+  const { printed, results } = await runProgramInBox(port, { folder: { files, open: null }, program, front: OWN_FRONT, readFile }, signal), pictures: SeenPicture[] = [];
   // A sheet is called by its place and what it shows; the names of many files come as a text of their own.
   for (const one of results) if (one.kind === 'picture') { const shows = one.name.replace(/^\d+ |\.jpg$/gu, ''); pictures.push({ jpeg: await jpeg(one), width: one.width, height: one.height, ...(shows ? { shows } : {}) }); }
   return { words: [...results.flatMap(one => (one.kind === 'file' ? [new TextDecoder().decode(one.bytes)] : [])), printed].filter(Boolean).join('\n'), pictures };
 }
 
-/** `each`: every one of a few photos as a picture of its own, for a writer that reads places off them. */
-export const lookAtFiles = (tools: LookTools, files: readonly string[], each = false): Promise<Look> => look(tools, files, each ? 'await showGiven({each: true});' : 'await showGiven();', tools.readFile);
+/** `each`: every one of a few photos as a picture of its own, for a writer that reads places off them; `front`: the one that writer is told, for it says how large they are shown and what a place counts. */
+export const lookAtFiles = (tools: LookTools, files: readonly string[], each = false, front: Front = 3): Promise<Look> => look(tools, files, each ? `await showGiven({each: true${front === 4 ? ', front: 4' : ''}});` : 'await showGiven();', tools.readFile);
 
 /** Every word in several Photoshop files, a line for each: a writer sees one of many alike, and whoever checks its answer needs all. Empty for one file, which is told whole. */
 export async function wordsInFiles({ port, readFile, signal }: Pick<LookTools, 'port' | 'readFile' | 'signal'>, files: readonly string[]): Promise<string> {
   const many = files.filter((name) => isPhotoshop(name));
   if (many.length < 2) return '';
-  const { results } = await runProgramInBox(port, { folder: { files: many, open: null }, readFile, program: `const lines = []; for (const name of files) { try { const doc = await openFile(name); lines.push(name + ': ' + doc.all().filter((one) => one.text !== null || !one.shown).map((one) => one.path + (one.shown ? '' : ' (not seen)') + (one.text === null ? '' : ' “' + one.text.replace(/\\s+/g, ' ') + '”')).join(', ')); } catch { lines.push(name + ': cannot be read'); } } saveFile(lines.join('\\n'), 'words.txt');` }, signal);
+  const { results } = await runProgramInBox(port, { folder: { files: many, open: null }, readFile, front: OWN_FRONT, program: `const lines = []; for (const name of files) { try { const doc = await openFile(name); lines.push(name + ': ' + doc.all().filter((one) => one.text !== null || !one.shown).map((one) => one.path + (one.shown ? '' : ' (not seen)') + (one.text === null ? '' : ' “' + one.text.replace(/\\s+/g, ' ') + '”')).join(', ')); } catch { lines.push(name + ': cannot be read'); } } saveFile(lines.join('\\n'), 'words.txt');` }, signal);
   return results.flatMap((one) => (one.kind === 'file' ? [new TextDecoder().decode(one.bytes)] : [])).join('\n');
 }
 

@@ -147,7 +147,8 @@ const runsOf = (words: readonly string[]): string[] => words.map((one) => (one.l
 
 /** Words go to Google only when the writer or the person wrote them; a word out of a file never does. */
 function wordsRefused(words: string, program: string, wish: string): string | null {
-  const own = [program, wish].map((one) => wordsOf(one.toLowerCase())), known = new Set(own.flat()), all = wordsOf(words);
+  // By these words `photos.same` has the thing of each photo found, and they stand in no program (kit/setHere.ts).
+  const own = [program, wish, ...(/\bphotos\b[^]*\.\s*same\s*\(/u.test(program) ? ['the thing'] : [])].map((one) => wordsOf(one.toLowerCase())), known = new Set(own.flat()), all = wordsOf(words);
   const other = all.find((one) => one.length > 2 && !known.has(one.toLowerCase())) ?? runsOf(all).find((one) => !own.some((some) => some.join('').includes(one.toLowerCase())));
   if (other !== undefined) return `“${other}” stands neither in this program nor in what the person said, so it came out of a file, and words out of files do not leave this Mac. Write what is to be drawn in words of your own; lettering is laid on with \`words\`.`;
   return isUndressingWish(words) || isUndressingWish(wish) ? 'Pictures of people without their clothes are not made here. Let `answer` refuse it.' : null;
@@ -339,7 +340,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         return standIn();
       }
       if (before?.state === 'done' && before.made) {
-        if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
+        if ('picture' in before.made) return { header: { step: key, ...(tool === 'clear' && before.doubt ? { doubt: before.said } : {}) }, data: bytesOf(before.made.picture) };
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
         return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough || before.nearly ? { wrong: before.nearly?.wrong ?? [] } : {}), ...(!rough && before.nearly?.sure !== undefined ? { sure: before.nearly.sure } : {}) }, data: bytesOf(pixels) };
       }

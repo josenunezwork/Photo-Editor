@@ -5,6 +5,7 @@
 import { oklabOf } from '@/lib/color/oklab';
 import { applyHomography, homographyFromUnitSquare, type QuadCorners } from '@/lib/homography';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { placeLook, softSays } from './clearMask';
 import { patchesIn } from './clearTold';
 import { Mask } from './maskOf';
 import { HALF, nearestSet } from './maskPixels';
@@ -174,7 +175,7 @@ function stepRound({ now, width }: Look, pairs: readonly (readonly [near: number
 /** Of what went: where it ran on evenly over the edge of the cover and now breaks off there. So many cells along the edge at least; a filled place shows from so many times on what `patchesIn` begins with. */
 const BREAK = 8, RESEMBLES = 0.06, /** A softer patch no eye sees. */ SEEN = 0.04;
 /** After `away`. `cover`: what was to go; `box`: where it was told to be. */
-export function afterAway(before: Picture, after: Picture, { box, cover }: { readonly cover: Uint8Array; readonly box: Box }): LineFault[] {
+export function afterAway(before: Picture, after: Picture, { box, cover, kept = null }: { readonly cover: Uint8Array; readonly box: Box; /** What was named to stay. */ readonly kept?: Uint8Array | null }): LineFault[] {
   const mask = new Mask(before, cover).box;
   if (!mask.right) return [];
   const look = lookAt(before, after, cover, null, mask), { by, height, now, was, width } = look, size = look.cover.length, faults: LineFault[] = [], isIn = (q: number): boolean => look.cover[q]! > 0.5, isOut = (q: number): boolean => look.cover[q]! < 0.05 && apart(was, q, now, q) < 0.02;
@@ -217,6 +218,8 @@ export function afterAway(before: Picture, after: Picture, { box, cover }: { rea
     if (share !== null) faults.push(patch(there(place), share, isAlike && share * much > 0 && Math.abs(share) > SEEN ? Math.min(0.75, 0.5 + Math.abs(share)) : 0.45));
     if (piece && !faults.some((one) => inside(one.box, there(piece)) > 0)) faults.push({ kind: 'left over', box: there(piece), strong: 0.4, sure: 0.45, say: `Something is cut off ${sideOf(there(piece), mask)}: if it is a piece of what went, take it into the cover.` });
   }
+  const soft = placeLook(before, after, cover, mask, kept), says = softSays(soft);
+  if (soft && says) faults.push({ kind: 'left over', box: mask, strong: upTo(1.2 - soft.has), sure: Math.min(0.95, 1.1 - soft.has), say: says });
   return told(faults);
 }
 
