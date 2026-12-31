@@ -1,6 +1,6 @@
 /** `keep` and `kept`: pictures, things that were cut out, and values that stay for the next program. A mistake after a `keep` does not take it back. */
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
-import { KEPT, outName, savedName, type KeptFacts, type KeptSaid } from '@/lib/automation/programBox/keptNames';
+import { heldIn, KEPT, MOST_KEPT, outName, savedName, weighs, type KeptFacts, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 
 import { nameKey } from '@/lib/automation/programBox/fileNames';
 
@@ -62,9 +62,26 @@ function bare(name: string, { height, width }: Picture, data: Uint8Array): objec
 
 const photoOf = (mask: Mask): Picture | null => (mask as unknown as { photo?: Picture }).photo ?? null;
 
+const LARGEST = 3;
+const sizeText = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6)).toString()} MB`);
+/** What is kept, on the shelf and by this program, and its sum. */
+class Weights {
+  constructor(private readonly by: Map<string, number>) {}
+  free(name: string): void { this.by.delete(name); }
+  /** `isSaved`: it goes to the owner all the same, so it counts and is not refused. What gets no heavier by it is never refused either. */
+  put(name: string, bytes: number, isSaved: boolean): void {
+    const before = this.by.get(name) ?? 0, sum = [...this.by.values()].reduce((all, one) => all + one, bytes - before);
+    if (!isSaved && bytes > before && sum > MOST_KEPT) {
+      const largest = [...this.by].filter(([one]) => one !== name).sort((one, other) => other[1] - one[1]).slice(0, LARGEST).map(([one, own]) => `“${one}” ${sizeText(own)}`);
+      throw new Error(`keep('${name}', …) would make ${sizeText(sum)} of kept things, and it may be ${sizeText(MOST_KEPT)}: half of the ${sizeText(MOST_KEPT * 2)} that a box can hold. ${largest.length ? `The largest kept now: ${largest.join(', ')}; keep(name, null) lets one go. ` : ''}A smaller copy weighs less: resize(picture, {width: 2000}).`);
+    }
+    this.by.set(name, bytes);
+  }
+}
+
 /** `mayStandIn`: whether this program was handed a stand-in for something that is not made yet. */
 export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => false): { readonly keep: (name: string, value: unknown, /** Of a picture: the line that made it. */ line?: string, /** The file that it is saved as, for the owner. */ savedAs?: string) => void; readonly kept: (name: string) => Promise<unknown> } {
-  const now = new Map<string, unknown>();
+  const now = new Map<string, unknown>(), weights = new Weights(heldIn(folder.names));
   /** In this program: which file lies under which name. */
   const files = new Map<string, string>();
   let count = 0;
@@ -81,22 +98,25 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
   const keepOne: ReturnType<typeof keepFor>['keep'] = (named, value, line, file) => {
       const savedAs = isFile(file) ? file : undefined, name = savedAs === undefined ? plainName(named) : besideOthers(savedName(savedAs), savedAs);
       count += 1;
-      if (value === null || value === undefined) { now.set(name, null); say(name, { is: 'gone' }); return; }
+      if (value === null || value === undefined) { weights.free(name); now.set(name, null); say(name, { is: 'gone' }); return; }
       if (!isPicture(value) && !isMask(value)) {
         const text = JSON.stringify(plainValue(name, value)) as string | undefined;
         if (text === undefined) throw new Error(`“${name}” is nothing that can be kept: a picture, a number, a text, a list or an object of these.`);
+        weights.put(name, weighs.value(text), false);
         now.set(name, JSON.parse(text)); say(name, { is: 'value', value: JSON.parse(text) as unknown, ...mark() });
         return;
       }
       if (isMask(value)) {
         const { height, width } = value, data = bytesOf(name, value.data), photo = value instanceof Mask ? photoOf(value) : null, of = photo && (fileOf(photo) ?? keptAs.get(photo.data)), wrong = value instanceof Mask ? value.wrong : [];
+        weights.put(name, weighs.mask(value), savedAs !== undefined);
         const own = value instanceof Mask ? copyOf(value) as Mask : { width, height, data: data.slice() };
         now.set(name, own); say(name, { is: 'picture', facts: { left: 0, top: 0, isMask: true, ...(of && photo ? { of, was: { width, height, print: printOf(photo) } } : {}), ...(wrong.length ? { wrong } : {}), ...mark() } });
         if (own instanceof Mask && !of) alone.set(name, own); else alone.delete(name);
         folder.results.push({ kind: 'picture', name: outName(name, count, 'png'), width, height, quality: null, bytes: grayOf(data) });
         return;
       }
-      const { data, height, width } = checkedPicture(value), { cutOff, foot, name: called } = value as Partial<KeptFacts>, step = stepOf(value), own = { ...value, data: data.slice() };
+      weights.put(name, weighs.picture(checkedPicture(value)), savedAs !== undefined);
+      const { data, height, width } = value, { cutOff, foot, name: called } = value as Partial<KeptFacts>, step = stepOf(value), own = { ...value, data: data.slice() };
       if (line !== undefined) lineOf.set(own, line);
       now.set(name, step === null ? own : known(own, { step }));
       // A mask of it that is kept later finds it under this name.
