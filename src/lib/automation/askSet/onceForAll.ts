@@ -24,6 +24,7 @@ import { howEven } from './measure';
 import { SetError, type SetEnd } from './runSet';
 import { oldGroundIn } from './oldGround';
 import { pairsSheet, photosSheet } from './sheets';
+import { saysPhotos, tableFile, wholeSet, withFiles, type WholeSet } from './setTable';
 import { places } from './sideBySide';
 import { PhotoGone, type SetEvent, type SetJob, type SetPorts, type SetRow } from './types';
 import { oddOnesIn, unlikeOf } from './unlike';
@@ -61,7 +62,7 @@ export interface OnceHands extends Pick<SetPorts, 'record'> {
   readonly front?: Front;
   /** Runs a program over these files alone; `desk` where it runs at the desk; `front`: the one of the guide it was written from. */
   readonly run: (program: string, names: readonly string[], tools: ProgramBoxTools, desk: Parameters<DeskTask['run']>[2] | null, front?: Front) => Promise<ProgramBoxOutcome>;
-  /** What code measured of each photo (factsTable.ts): with it nothing is read, cut out or measured a second time for the groups. */
+  /** What code measured of each photo (factsTable.ts): with it nothing is read, cut out or measured a second time for the groups, and a program of front 4 is told of the whole set (setTable.ts). */
   readonly table?: Pick<FactsTable, 'whole'>;
   /** A person chose it and was told what it costs, never a default: only what code doubts is looked at, and of each group the two its line was tried on. */
   readonly onlyDoubted?: true;
@@ -115,14 +116,27 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
 
   /** What the programs of the photos declared and learned; of a name left twice the later one counts. */
   const recipes = new Map<string, unknown>(), learned = new Map<string, unknown>();
+  let whole: WholeSet | null = null;
+  /** All photos that are there, as one set; null where nobody measures, and in another front. */
+  const setFor = (program: string, front?: Front): WholeSet | null => (front === 4 && hands.table && saysPhotos(program) ? whole ??= wholeSet(hands.table, there.map(({ name }) => name), front) : null);
+  /** What a program that speaks of the whole set made of a photo is not what it makes of it in another set. */
+  const ofSet = async (program: string, front?: Front): Promise<string> => { const set = setFor(program, front); return set ? ` ${(await set.table()).print}` : ''; };
+  /** One photo is told what it is among all of them; the two of a writer are told of each other. */
+  const inSet: OnceHands['run'] = async (program, names, tools, desk, front) => {
+    const set = setFor(program, front), [name] = names, none = { names: [], read: () => null, onResult: () => undefined };
+    if (!set) return hands.run(program, names, tools, desk, front);
+    if (names.length > 1) return hands.run(program, names, tools, withFiles(desk ?? none, (await tableFile(hands.table!, names, 4)).files), front);
+    const own = await set.aloneFor(program, name!, (text, all, table) => hands.run(text, all, tools, withFiles({ ...none, ...hands.recipes?.files }, table), front));
+    return hands.run(own, names, tools, withFiles(desk ?? none, (await set.table()).files), front);
+  };
   /** Each photo alone (eachPhoto.ts), with its program in this front. */
   const aloneIn = (front?: Front): EachHands => ({
     wish: words, lists: listed, load: hands.load, work, signal, record, keep: hands.keep, atOnce: atOnce.photos, stands, left,
     // The same words count places otherwise in another front, so what was made in one is not found for the other.
-    print: (name) => Promise.resolve(`${prints.get(name)!}${front === 4 ? ' front 4' : ''}`),
+    print: async (name, program) => `${prints.get(name)!}${front === 4 ? ' front 4' : ''}${await ofSet(program, front)}`,
     run: async (program, names, tools, desk) => {
-      if (front !== 4 || !hands.recipes || desk) return hands.run(program, names, tools, desk, front);
-      const outcome = await hands.run(program, names, tools, { ...hands.recipes.files, onResult: () => undefined }, front), said = hands.recipes.declaredIn(outcome.results);
+      if (front !== 4 || !hands.recipes || desk) return inSet(program, names, tools, desk, front);
+      const outcome = await inSet(program, names, tools, { ...hands.recipes.files, onResult: () => undefined }, front), said = hands.recipes.declaredIn(outcome.results);
       for (const [name, one] of said.recipes) recipes.set(name, one);
       for (const [key, one] of said.learned) learned.set(key, one);
       return { ...outcome, results: withoutKeptNames(outcome.results) };
@@ -148,7 +162,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     const handed = given && `${from?.words ?? ''}${begun ? 'This was begun before and broken off, and this program did both of your photos already.' : ''} Call \`forAll\` with \`mends: []\` first: that runs it as it is. Look, and only mend it.\n\`\`\`js\n${given.program}\n\`\`\`\nIts note: ${given.note}`;
     let one: ForAll | null = null;
     try {
-      const end = await takeDesk({ ...work, wish: words, files: two, lists: listed, photo, memory: newMemory(), signal, limits, page: `${work.page}${work.front === 4 ? FOR_ALL_PAGE_4 : FOR_ALL_PAGE}`, run: (program, tools, desk, front?: Front) => hands.run(program, two, tools, desk, front), onTurn: hands.onTurn, beside, ...(handed ? { handed } : {}) });
+      const end = await takeDesk({ ...work, wish: words, files: two, lists: listed, photo, memory: newMemory(), signal, limits, page: `${work.page}${work.front === 4 ? FOR_ALL_PAGE_4 : FOR_ALL_PAGE}`, run: (program, tools, desk, front?: Front) => inSet(program, two, tools, desk, front), onTurn: hands.onTurn, beside, ...(handed ? { handed } : {}) });
       one = last();
       if (!one) throw new SetError('no-program', end.outcome.answer?.say || 'It did not come to a program that does these photos. Nothing has changed. Say it in other words, then try again.');
     } catch (error) {
@@ -177,13 +191,13 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
   const mend = async (name: string, why: string, last: ForAll, limits: DeskTask['limits'] = ONCE_LIMITS.mend): Promise<void> => {
     goesOn();
     tell({ kind: 'again', name, why });
-    const own = stands.get(name)?.set ?? last, key = await madeKey(prints.get(name)!, `${own.program}\n${why}${work.front === 4 ? '\nfront 4' : ''}`), before = await record.get(key);
+    const own = stands.get(name)?.set ?? last, key = await madeKey(prints.get(name)!, `${own.program}\n${why}${work.front === 4 ? '\nfront 4' : ''}${await ofSet(own.program, work.front)}`), before = await record.get(key);
     if (before?.made) { stands.set(name, { one: before, doubt: before.say, set: own }); verdicts.set(name, before.say); return; }
     if (isSpent) return;
     await orGone(async () => {
       const given = await hands.load(name), first = stands.get(name), was = first ? await hands.kept(first.one.made.kept) : null;
       const end = await takeDesk({
-        ...work, ...MENDER, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? given : null), memory: newMemory(), signal, limits, run: (program, tools, desk, front?: Front) => hands.run(program, [name], tools, desk, front), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
+        ...work, ...MENDER, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? given : null), memory: newMemory(), signal, limits, run: (program, tools, desk, front?: Front) => inSet(program, [name], tools, desk, front), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
         ...(was ? { beside: { lies: [{ name: 'result', pixels: was }] } } : {}),
         handed: handedOn({ of: files.length, why, hasResult: was !== null, program: own.program, note: own.note }),
       }).catch((error: unknown) => { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer) return null; throw error; }), one = end?.outcome.results.find((made) => made.kind === 'picture');
@@ -200,7 +214,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
 
   /** Group by group, each with a line of its own (byGroups.ts). Null when nothing came of it. */
   const inGroups = async (page: string): Promise<{ readonly program: string; readonly three: readonly string[] } | null> => {
-    const key = await hashOf(`groups ${MADE_BY.toString()}${hands.front === 4 ? ' front 4' : ''}`, words, listed, ...[...prints.values()].sort()), ahead = foundAhead(work.ports.cutout, async () => await work.ports.isSharp?.() === true), seenKey = async (name: string): Promise<string> => hashOf('seen', prints.get(name)!, stands.get(name)!.set.program), load = (name: string): Promise<Pixels | null> => orGone(() => hands.load(name));
+    const key = await hashOf(`groups ${MADE_BY.toString()}${hands.front === 4 ? ' front 4' : ''}`, words, listed, ...[...prints.values()].sort()), ahead = foundAhead(work.ports.cutout, async () => await work.ports.isSharp?.() === true), seenKey = async (name: string): Promise<string> => hashOf('seen', `${prints.get(name)!}${await ofSet(stands.get(name)!.set.program, hands.front)}`, stands.get(name)!.set.program), load = (name: string): Promise<Pixels | null> => orGone(() => hands.load(name));
     let looked = 0;
     const end = await byGroups({
       words, photos: there, page, load, ...(hands.front ? { front: hands.front } : {}), ...(hands.table ? { row: (name: string) => hands.table!.whole(name) } : {}), ...(hands.onlyDoubted ? { onlyDoubted: { passed: (name: string) => { passed.add(name); } } } : {}),

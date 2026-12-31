@@ -262,7 +262,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
     catch (error) { if (error instanceof ProgramBoxError && error.code !== 'cancelled' && !signal.aborted) over(error); throw error; }
   };
   /** One that is called done and left nothing goes back to its writer like any other mistake. */
-  const cameOf = async (text: string, passes: PassJob): Promise<ProgramBoxOutcome> => { const outcome = await inPasses(text, passes), lost = neverSaved(text, outcome); if (lost) throw new ProgramBoxError('program', lost); return outcome; };
+  const cameOf = async (text: string, passes: PassJob): Promise<ProgramBoxOutcome> => { const outcome = await inPasses(text, passes), lost = neverSaved(text, outcome, front); if (lost) throw new ProgramBoxError('program', lost); return outcome; };
   /** What a refused cut had lies on the shelf as `refused`, with where it is wrong, unless the program kept one under that name itself. */
   const layRefused = async (error: ProgramBoxError): Promise<void> => {
     const { nearly, of } = refusedBy(error, memory).at(-1) ?? {}, from = shelf && nearly && of !== undefined && !keptLast.includes('refused') ? await photoOf(of) : null;

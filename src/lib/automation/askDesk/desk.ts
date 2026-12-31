@@ -5,6 +5,7 @@
  */
 import { blank, scaled } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
+import { neverSaved } from '@/lib/automation/askRoad/neverSaved';
 import { NotDrawnYet, runInPasses, type PassJob } from '@/lib/automation/askRoad/passes';
 import { isKeptName, KEPT, nameOfOut, outName, savedName, type KeptSaid } from '@/lib/automation/programBox/keptNames';
 import { findName } from '@/lib/automation/programBox/kit/folder';
@@ -68,6 +69,8 @@ const asKept = (results: readonly ProgramBoxResult[]): ProgramBoxResult[] => res
   return [{ kind: 'file', name: outName(name, n + 1, 'json'), bytes: new TextEncoder().encode(JSON.stringify(said)) }, { ...one, name: outName(name, n + 1, 'png') }];
 });
 const plain = (name: string): string => name.replace(/\.(?:png|jpe?g|webp|tiff?|json)$/iu, '');
+/** What a program goes on from. */
+const READS = /\b(?:kept|readPicture|open)\s*\(\s*['"`]([^'"`]+)['"`]/gu;
 
 export class Desk {
   /** What the ruler counts, and every place that is read or told here. */
@@ -78,6 +81,7 @@ export class Desk {
   readonly values: KeptShelf['values'];
   readonly others: KeptShelf['others'];
   readonly programs: string[] = [];
+  /** The programs that a kept picture came of: the one that kept it, and those of what that one read. */ private readonly madeBy = new Map<string, readonly string[]>();
   /** What the lines of earlier programs left. */ private readonly lines: LinesLeft;
   private found: DeskLeft['found'] = null;
   /** Names of what the last program kept. */
@@ -139,6 +143,13 @@ export class Desk {
   savedAs(kept: string): string | undefined { return this.pictures.get(kept)?.facts.savedAs; }
   /** What was saved for the owner and still lies here, by the names it is kept under. */
   saved(): string[] { return [...this.pictures.keys()].filter((name) => this.savedAs(name) !== undefined); }
+  /** A picture that lies here came of this program, which ran elsewhere. */
+  cameOf(name: string, program: string): void {
+    const read = [...program.matchAll(READS)].flatMap(([, of]) => this.madeBy.get(plain(of!)) ?? []);
+    this.madeBy.set(name, [...new Set([...read, program])]);
+  }
+  /** What wrote the words on these pictures, as one text. */
+  programsOf(names: readonly string[]): string { return [...new Set(names.flatMap((name) => this.madeBy.get(plain(name)) ?? []))].join('\n'); }
   /** What the last program made to be handed over. */
   madeResults(): string[] { return this.lastMade.filter((name) => { const one = this.pictures.get(name); return one !== undefined && isResult(name, one); }); }
 
@@ -168,13 +179,15 @@ export class Desk {
     const before = new Map(this.saved().map((name) => [name, this.savedAs(name)!])), renames = front === 4 && caught.some(({ kind }) => kind === 'move');
     const { gone, names } = this.shelf.takeIn(front === 4 ? asKept(caught) : caught);
     this.lastMade = names;
+    for (const name of names) this.cameOf(name, program);
+    const unsaved = trouble || names.length || (printed && answer?.did !== 'done') ? null : neverSaved(program, { answer: answer ?? { did: 'done', say: '', value: null }, results: [] }, front);
     const files = names.flatMap((name) => this.savedAs(name) ?? []), lost = [...before].filter(([name, file]) => !gone.includes(name) && !this.saved().some((other) => this.savedAs(other) === file)).map(([, file]) => file);
     const facts = await this.measured(names).catch((error: unknown) => { if (this.job.signal.aborted) throw error; return [] as string[]; });
     return {
       ...(trouble ? { isError: true as const } : {}), ...(answer ? { answer } : {}), pictures: [],
       words: [
         trouble ? `${trouble}\n${names.length ? `Kept before that: ${names.map((name) => this.shelf.saysOf(name)).join(' · ')}. ` : ''}What was kept earlier is still there.${isKilled ? ' What this program kept after it last read a photo or called a photo tool is lost.' : ''}` : `It ran to its end in ${since()}.${names.length ? ` Kept: ${names.map((name) => this.shelf.saysOf(name)).join(' · ')}` : ''}`,
-        ...(printed ? [`It printed:\n${printed}`] : !trouble && !names.length ? ['It kept and printed nothing.'] : []), ...(gone.length ? [`Too much was kept, so the oldest is gone: ${gone.join(', ')}.`] : []),
+        ...(printed ? [`It printed:\n${printed}${unsaved ? `\n${unsaved}` : ''}`] : !trouble && !names.length ? [unsaved ?? 'It kept and printed nothing.'] : []), ...(gone.length ? [`Too much was kept, so the oldest is gone: ${gone.join(', ')}.`] : []),
         ...(files.length ? [`Saved for the owner, who gets it when it is handed in: ${files.join(', ')}.`] : []), ...(lost.length ? [`What was saved as ${lost.join(', ')} before is gone: the name it was kept under holds something else now, or nothing.`] : []), ...(renames ? ['No file was renamed: a file gets its name where it is saved, .save(\'new-name.jpg\').'] : []), ...facts,
       ].join('\n'),
     };

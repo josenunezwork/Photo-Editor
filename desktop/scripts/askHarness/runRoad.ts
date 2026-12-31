@@ -37,11 +37,13 @@ import { cutOut as cutFree } from '@/lib/automation/cutTool/cutOut';
 import type { Imagine } from '@/lib/automation/askRoad/contract';
 import { pairOf } from '@/lib/automation/askLook/pairs';
 import { imagine } from '@/lib/automation/askRoad/imagine';
-import { cardOf, newMemory } from '@/lib/automation/askRoad/passes';
+import { cardOf, newMemory, printOf } from '@/lib/automation/askRoad/passes';
 import { takeRoad, type RoadJob } from '@/lib/automation/askRoad/road';
-import { Desk, type DeskLeft } from '@/lib/automation/askDesk/desk';
+import { Desk, type DeskFiles, type DeskLeft } from '@/lib/automation/askDesk/desk';
 import { deskPage } from '@/lib/automation/askDesk/page';
 import { deskFor, stayOf, stoodWords } from '@/lib/automation/askDesk/stays';
+import { factsTable } from '@/lib/automation/askSet/factsTable';
+import { withTable } from '@/lib/automation/askSet/setTable';
 import { desksAtOnce, oneOf } from '@/lib/automation/askSet/sideBySide';
 import { chainPage } from '@/lib/automation/program/chainPage';
 import { takeDesk } from '@/lib/automation/askDesk/takeDesk';
@@ -203,7 +205,9 @@ await Promise.all(list.map(async (id) => {
         return outcome;
       }); },
     };
-    const runDesk: Parameters<typeof takeDesk>[0]['run'] = (program, still, kept, front?: Front) => { passes += 1; written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), program); return inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...files, ...kept.names], open: null }, program, front, tools: still, readFile: (name) => { const own = kept.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name), pack: (one) => { kept.onResult(one); return Promise.resolve(one); } }, signal))); };
+    /** As in the app (photoRoad.ts): measured once, when a program of front 4 speaks of its photos together. */
+    const facts = factsTable({ load: (name) => photo(name), print: async (name) => { const one = await photo(name); if (!one) throw new Error(name); return printOf(one); }, find: (one) => road.ports.cutout(one, signal).catch(() => null), cutter: 'here', kept: { get: () => Promise.resolve(null), put: () => Promise.resolve() } });
+    const runDesk: Parameters<typeof takeDesk>[0]['run'] = withTable<ProgramBoxTools, DeskFiles>((program, still, kept, front?: Front) => { passes += 1; written += 1; writeFileSync(join(desk, `program-${written.toString()}.js`), program); return inTurn(() => timed(() => runProgramInBox(box.port, { folder: { files: [...files, ...kept!.names], open: null }, program, front, tools: still, readFile: (name) => { const own = kept!.read(name); return own ? Promise.resolve(own) : readFile(name); }, readFacts: (name) => factsOf(join(home, 'in'), name), pack: (one) => { kept!.onResult(one); return Promise.resolve(one); } }, signal))); }, facts, files) as Parameters<typeof takeDesk>[0]['run'];
     /** Opus never goes over the key: it leads, and is asked, by the signed-in command alone. */
     const helpFrom = (own: Talk): Pick<Parameters<typeof takeDesk>[0], 'advisor' | 'isEarly' | 'stronger' | 'talk'> => {
       const byHand = eyeByCommand(join(desk, 'views'), signal, 'lead', args.effort), leads = talkInWords(askClaude({ asker: null, env, desk: join(out, 'asked'), effort: args.effort, purse }), front);
@@ -241,7 +245,7 @@ await Promise.all(list.map(async (id) => {
       note(`AND THEN: ${then}`); thenFrom = Date.now();
       return toDesk('', { wish: then, ...(stay && stays ? { before: stays, stood: stoodWords(stay, stays) } : { stood: `Before this the owner asked for: “${wish}” That is done, and the photo you see has it.` }) });
     };
-    const ended = (one: Awaited<ReturnType<typeof takeDesk>>): typeof one => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }, short = (agree = road.agree, watched = (one: typeof road.cutOut): typeof road.cutOut => one): ReturnType<typeof takeRoad> => takeRoad({ ...road, agree, cutOut: watched(road.cutOut), run: (program, still, kept, front?: Front) => road.run(program, still, files, kept, front) });
+    const ended = (one: Awaited<ReturnType<typeof takeDesk>>): typeof one => { note(`the desk: ${one.turns.toString()} turns, $${one.usd.toFixed(4)}${one.isCutOff ? ', cut off' : ''}`); return one; }, short = (agree = road.agree, watched = (one: typeof road.cutOut): typeof road.cutOut => one): ReturnType<typeof takeRoad> => takeRoad({ ...road, agree, cutOut: watched(road.cutOut), run: withTable((program, still, kept, front?: Front) => road.run(program, still, files, kept, front), facts, files) });
     if (args.once) {
       if (!talk || !asker) throw new Error('--once needs --desk with a talker and --asker.');
       // Each photo is read when it is worked on: a set is not held in memory.

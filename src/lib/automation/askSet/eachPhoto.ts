@@ -49,7 +49,7 @@ export async function runAlone({ lists, load, run, signal, tellsCuts, wish, work
     const pictures = results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), [one] = pictures;
     if (answer?.did === 'refuse' || answer?.did === 'ask') return { made: { picture: null, why: answer.say || 'It refused this photo.', isProgram: true }, faults: [] };
     if (!one || pictures.length > 1) return { made: { picture: null, why: one ? 'It saved more than one picture: one photo gives one.' : `It saved no picture.${printed ? ` It printed: ${printed.slice(0, 600)}` : ''}`, isProgram: true }, faults: [] };
-    const { faults } = await faultsIn({ ...outcome, results: [one] }, { wish, files: [name], photo, lists, memory, compare: work.eyes ? (...all) => work.eyes!.compare(all, signal) : undefined }), never = faults.find((fault) => fault.never);
+    const { faults } = await faultsIn({ ...outcome, results: [one] }, { wish, files: [name], photo, lists, memory, program, compare: work.eyes ? (...all) => work.eyes!.compare(all, signal) : undefined }), never = faults.find((fault) => fault.never);
     if (never) return { made: { picture: null, why: never.why, isProgram: true }, faults: [] };
     const says = answer && isRecord(answer.value) ? answer.value : {};
     return {
@@ -66,8 +66,8 @@ export type MadeOne = Extract<RunOne, { made: object }>;
 /** What stands for one photo: its picture, what its program or a script says against it, and the program it was made by. */
 export interface Stands { readonly one: MadeOne; readonly doubt: string; readonly set: ForAll }
 export interface EachHands extends AloneHands {
-  /** Tells the bytes of this photo apart from those of any other. Throws `PhotoGone` where it cannot be read. */
-  readonly print: (name: string) => Promise<string>;
+  /** Tells the bytes of this photo apart from those of any other, and what else this program is told with it. Throws `PhotoGone` where it cannot be read. */
+  readonly print: (name: string, program: string) => Promise<string>;
   readonly record: SetRecord;
   /** Keeps a result, and gives the name it is kept under. */
   readonly keep: (name: string, hash: string, picture: Pixels) => Promise<string>;
@@ -95,7 +95,7 @@ export function eachPhoto(hands: EachHands): EachPhoto {
       await Promise.all(names.map((name) => inHand(async () => {
         stops(signal);
         await orGone(async () => {
-          const set = setOf(name), key = await madeKey(await hands.print(name), set.program), before = await record.get(key);
+          const set = setOf(name), key = await madeKey(await hands.print(name, set.program), set.program), before = await record.get(key);
           if (before?.made) { stands.set(name, { one: before, doubt: before.say, set }); return; }
           let run = await runAlone(hands, set.program, name, newMemory(), short);
           if (run.isMac) run = await runAlone(hands, set.program, name, newMemory(), short);

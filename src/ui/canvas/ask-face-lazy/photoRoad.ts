@@ -24,7 +24,7 @@ import { imagine } from '@/lib/automation/askRoad/imagine';
 import { asFinder } from '@/lib/automation/cutTool/smallFind';
 import { lookAside } from '@/lib/automation/askRoad/overLookAside';
 import { edgeOnce } from '@/lib/automation/askRoad/edgeOnce';
-import { goingOn, newMemory, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
+import { goingOn, newMemory, printOf, type Memory, type PassPlan, type Paying, type Step } from '@/lib/automation/askRoad/passes';
 import { finishedIn, MOST_LOOKED_AT } from '@/lib/automation/askRoad/finishedIn';
 import { askInLanes, eyesOf, seenAgain, takeRoad, type RoadEnd, type RoadJob } from '@/lib/automation/askRoad/road';
 import { withoutLettering } from '@/lib/automation/askRoad/lettering';
@@ -286,6 +286,8 @@ export interface PhotoJob {
   readonly ask: AskWriter;
   /** `front`: the one of the guide that the program was written from, as whoever handed that guide on says it. */
   readonly run: (program: string, tools: ProgramBoxTools, kept?: KeptFiles & Partial<Pick<DeskFiles, 'onResult'>>, front?: Front) => Promise<ProgramBoxOutcome>;
+  /** The project whose photos these are: what it has of a brand goes into the box under front 4. */
+  readonly project?: string | null;
   /** What this run has read so far. */
   readonly read: () => readonly string[];
   /** Throws once the photo is not the one any more that the person sent. */
@@ -300,7 +302,7 @@ export interface PhotoJob {
 }
 export interface PhotoEnd { readonly program: string; readonly outcome: ProgramBoxOutcome; readonly doubts: readonly AskFaceDoubt[]; /** For the person, beside what the program says. */ readonly notes: readonly string[]; /** Another size for the canvas. */ readonly frame: { readonly width: number; readonly height: number } | null; /** The new layer holds all there is to be seen. */ readonly hidesPhoto: boolean; /** Nothing at all is changed on the open photo, whatever the program says. */ readonly isSame: boolean; /** The whole picture that the new layer was made of: a file, for when the layer cannot lie there. */ readonly picture: ProgramBoxResult | null; /** The desk broke off, and nobody has looked at this state. */ readonly isUnfinished?: true; /** What the program gave back, before it was laid: two ends with the same one are the same picture. */ readonly ran: ProgramBoxOutcome; /** What stands on the desk with it, for the next wish about it. */ readonly stay?: Stay }
 
-export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, live, look, onDesk, onStands, page, port, read, ready: isReady, run, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
+export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: eyes, leftUsd, checkStillOpen, desk, document, files, front: guideFront, live, look, onDesk, onStands, page, port, project = null, read, ready: isReady, run: runs, send, signal, task, way: { asks, beside, by, canPaint, flat, look: { isMarked, open, pictures } }, wish }: PhotoJob): Promise<PhotoEnd> {
   const names = flat === null ? files!.map(({ name }) => name) : [flat, ...(beside ? [beside.name] : [])], own = flat === null ? null : await desk.photo(flat), isPlan = by !== undefined, ports = await photoPorts(canPaint, by, asks, eyes), memory = desk.memory ? goingOn(desk.memory) : newMemory();
   warmCutter(signal);
   const lists = await listsIn(files ?? []), before = new Set(memory.steps.values());
@@ -328,6 +330,16 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
     if (!at || !before || !one || pictures.length > 1 || one.packed || outcome.results.length > 1 || outcome.answer?.did !== 'done') return {};
     return { stay: stayOf({ before, stands: { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer as ArrayBuffer, one.bytes.byteOffset, one.bytes.byteLength) }, left: at.left(), done: [...at.on?.stay.done ?? [], { words: at.on ? at.on.words : wish, program: program.split('\n\n// ---\n\n').at(-1) ?? '' }] }) };
   };
+  /** Of front 4 alone: the table of these photos, measured once a program speaks of them together, and what their project lends. */
+  const lent = guideFront === 4 ? await (await import('./lentHere')).lentTo(project) : null, run: typeof runs = guideFront === 4 && names.length > 1 ? await tabled() : runs;
+  async function tabled(): Promise<typeof runs> {
+    const [{ factsTable }, { withTable }] = await Promise.all([import('@/lib/automation/askSet/factsTable'), import('@/lib/automation/askSet/setTable')]), load = (name: string): Promise<Pixels | null> => (isPicture(name) ? desk.photo(name) : Promise.resolve(null));
+    return withTable(runs, factsTable({
+      load, print: async (name) => { const photo = await load(name); if (!photo) throw new Error(name); return printOf(photo); }, cutter: 'here', kept: { get: () => Promise.resolve(null), put: () => Promise.resolve() },
+      // No reason to offer a download: a photo whose thing nobody can find here has a row without it.
+      find: async (photo) => { const { hasSpare, model } = await lacksModel(); return model && !hasSpare ? null : ports.cutout(photo, signal).catch((error: unknown) => { if (error instanceof NoAnswer) return null; throw error; }); },
+    }), names);
+  }
   desk.memory = memory;
   // The same name was another picture for the sentence before.
   memory.prints.clear();
@@ -347,7 +359,7 @@ export async function takePhotoRoad({ goesOn = null, agree: agreed, ask, looks: 
   const cutterReady = async (): Promise<void> => { if (!await ready('cut')) throw new NoAnswer('The cut-out model is not on this Mac.'); };
   const job: RoadJob = {
     wish, files: names, lists, page: photoPage(page, canPaint), photo: desk.photo, memory, cutOut, clear: clearAwayAside(), eyes: lookAside(), imagine, signal, look, pictures, task,
-    ...(guideFront ? { front: guideFront } : {}), ...(guideFront === 4 ? { shelf: desk.shelf ??= new KeptShelf(new LinesLeft()) } : {}),
+    ...(guideFront ? { front: guideFront } : {}), ...(guideFront === 4 ? { shelf: desk.shelf ??= new KeptShelf(new LinesLeft()) } : {}), ...(lent ? { recipes: lent } : {}),
     jpeg: jpegFrom,
     // Money that is gone is told, also when its picture comes after Stop.
     agree: async (plan) => {

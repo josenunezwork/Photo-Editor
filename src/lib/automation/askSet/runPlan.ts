@@ -85,7 +85,7 @@ export async function runPlan(plan: SetPlan, hands: PlanHands): Promise<PlanEnd>
   await Promise.all(onlyChecked.map((name) => inTurn(async () => { none.set(name, [ONLY_CHECKED, await against(name, () => hands.load(name))].filter(Boolean).join('; ')); hands.onMade?.(rowOf(name), done += 1, names.length); })));
   if (toMake.length) isWhole = await samplesFirst({
     samples, rest, yes: hands.yes, shown: () => samples.map(rowOf), ...(hands.agreed ? { agreed: hands.agreed } : {}),
-    key: async () => hashOf('samples', JSON.stringify(plan), ...await Promise.all(samples.map(async (name) => madeKey(await hands.print(name).catch(() => ''), programs.get(name)!)))),
+    key: async () => hashOf('samples', JSON.stringify(plan), ...await Promise.all(samples.map(async (name) => madeKey(await hands.print(name, programs.get(name)!).catch(() => ''), programs.get(name)!)))),
     make: async (some) => {
       const told: Promise<void>[] = [], tell = async (name: string): Promise<void> => {
         const now = stands.get(name);
