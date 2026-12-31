@@ -208,11 +208,32 @@ function shineAgain({ data, height, width }: Named, own: Named, whole: Named, fr
   }
 }
 
+/** The ground is read so far around a pixel of the edge, and is gray where none is so near. Its color and that of the thing lie so far apart, of 255: from TINTS on a tint that cannot be is seen, and from TELLS_HOW on, wholly from the second number on, how much of the thing is there, which cream on white does not tell. */
+const BESIDE = 4, TINTS = [6, 14] as const, TELLS_HOW = [30, 50] as const;
+const between = (value: number, [low, high]: readonly [number, number]): number => Math.min(1, Math.max(0, (value - low) / (high - low)));
+/** The cover of a soft cut is often wider than the thing: more of the old color would be taken off than the photo has there, and its opposite would be left, a green rim on what was pink. So a pixel of the edge is asked for its color, too. Gives the cover that counts, and in `back` the color that was not there to be taken off. */
+function coverBy(base: Named, own: Named, x: number, y: number, left: number, top: number, wide: number, back: Float64Array): number {
+  const from = (y * own.width + x) * 4, to = ((y + top) * base.width + x + left) * 4, sum = [0, 0, 0];
+  let count = 0;
+  for (let v = Math.max(0, y + top - BESIDE); v <= Math.min(base.height - 1, y + top + BESIDE); v += 1) for (let u = Math.max(0, x + left - BESIDE); u <= Math.min(base.width - 1, x + left + BESIDE); u += 1) {
+    const inX = u - left, inY = v - top;
+    if (inX >= 0 && inY >= 0 && inX < own.width && inY < own.height && own.data[(inY * own.width + inX) * 4 + 3]! > 8) continue;
+    count += 1; for (let c = 0; c < 3; c += 1) sum[c]! += base.data[(v * base.width + u) * 4 + c]!;
+  }
+  // Of each its color without its light: a shadow at the hem is no ground.
+  const light = (data: ArrayLike<number>, at: number): number => (data[at]! + data[at + 1]! + data[at + 2]!) / 3, ground = light(sum, 0), its = light(own.data, from), here = light(base.data, to);
+  let along = 0, all = 0;
+  for (let c = 0; c < 3; c += 1) { const of = (sum[c]! - ground) / Math.max(1, count), way = own.data[from + c]! - its - of; back[c] = way; along += (base.data[to + c]! - here - of) * way; all += way * way; }
+  const apart = Math.sqrt(all), wants = Math.max(0, wide - Math.max(0, along / Math.max(1, all))), less = wants * between(apart, TELLS_HOW), tint = (wants - less) * between(apart, TINTS);
+  for (let c = 0; c < 3; c += 1) back[c]! *= tint;
+  return wide - less;
+}
+
 /** `thing` can be what is left of the `whole` one without its print. */
 function recolorOnPhoto(photo: Named, thing: Named, color: string, whole?: Named): Named {
   const base = checkedPicture(photo), own = checkedPicture(thing);
   const fresh = recolorAlone(thing, color);
-  const out = base.data.slice();
+  const out = base.data.slice(), back = new Float64Array(3);
   const offsetX = own.left - base.left, offsetY = own.top - base.top;
   // At an edge pixel, photo = cover * thing + (1 - cover) * ground, so adding cover * (new - old) swaps the thing cleanly.
   for (let y = 0; y < own.height; y += 1) {
@@ -224,8 +245,8 @@ function recolorOnPhoto(photo: Named, thing: Named, color: string, whole?: Named
       const from = (y * own.width + x) * 4, to = (py * base.width + px) * 4, seen = base.data[to + 3]!;
       if (own.data[from + 3] === 0 || seen === 0) continue;
       // Of a pixel that is itself half clear, the color is all the thing's: only the share of what is there counts.
-      const cover = Math.min(1, own.data[from + 3]! / seen);
-      for (let c = 0; c < 3; c += 1) out[to + c] = base.data[to + c]! + cover * (fresh.data[from + c]! - own.data[from + c]!);
+      const wide = Math.min(1, own.data[from + 3]! / seen), isInside = own.data[from] === base.data[to] && own.data[from + 1] === base.data[to + 1] && own.data[from + 2] === base.data[to + 2], cover = isInside ? wide : coverBy(base, own, x, y, offsetX, offsetY, wide, back);
+      for (let c = 0; c < 3; c += 1) out[to + c] = base.data[to + c]! + cover * (fresh.data[from + c]! - own.data[from + c]!) + (isInside ? 0 : back[c]!);
     }
   }
   const made = { width: base.width, height: base.height, left: base.left, top: base.top, data: out };
