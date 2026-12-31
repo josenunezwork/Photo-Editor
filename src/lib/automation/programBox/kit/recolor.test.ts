@@ -39,6 +39,17 @@ const wideCut = (its: Color, color: string): Named => {
   return recolor(pictureOf(SIZE, SIZE, (x) => [...(x === 19 ? half : x > 19 && x < 40 ? its : GROUND), 255]), pictureOf(SIZE, SIZE, (x) => [...its, cover(x)]), color);
 };
 
+it('leaves a brown shade on the wall as it is that is weaker beside the clay bowl than farther off, and goes on beyond its light', () => {
+  const clay: Color = [178, 96, 60], wall: Color = [230, 226, 218], left = 80, top = 110, wide = 90, high = 90, isBowl = (x: number, y: number): boolean => x >= left && x < left + wide && y >= top && y < top + high;
+  // Its own light falls off to all sides; the shade of a curtain comes in from the right.
+  const light = (x: number, y: number): number => 0.12 * Math.max(0, 1 - Math.hypot(Math.max(0, left - x, x - left - wide + 1), Math.max(0, top - y, y - top - high + 1)) / 15), shade = (x: number): number => 0.1 * Math.min(1, Math.max(0, (x - 187) / 14));
+  const photo = pictureOf(320, 320, (x, y) => { const share = light(x, y) + shade(x); return [...(isBowl(x, y) ? clay : wall.map((one, c) => Math.round(one * (1 - share) + clay[c]! * share)) as unknown as Color), 255]; });
+  const made = recolor(photo, { ...pictureOf(wide, high, () => [...clay, 255]), left, top }, '#2f6b46'), given = (x: number, y: number): number => Math.max(...at(made, x, y).map((value, c) => Math.abs(value - at(photo, x, y)[c]!)));
+  // Beside it on the left its light is green now; on the wall nothing has changed.
+  expect(given(77, 150)).toBeGreaterThan(5);
+  for (let y = 60; y < 240; y += 4) for (let x = 188; x < 236; x += 2) expect(given(x, y)).toBeLessThanOrEqual(2);
+});
+
 it('leaves no green rim where the cut is wider than the pink cardigan, and takes a half covered pixel for half', () => {
   const made = wideCut(PINK, '#a9cfe8'), inside = at(made, 30, 30);
   // Before, both were green: 118 168 158.
