@@ -6,6 +6,7 @@ import { linearToSrgbChannel } from '@/lib/color/color';
 import { SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 
 import { cellsIn, fieldThrough, gridOf, lightOf, type Cells, type Field } from './evenField';
+import type { Face } from './lettering/place';
 import { maskOf } from './maskOf';
 import { numbers } from './places';
 import { checkedPicture, type Picture } from './pictures';
@@ -117,9 +118,10 @@ const insideOnly = ({ at, from, picture: { height, width } }: Opened): Opened['a
 export interface FlatOpened extends Opened { /** The light on it was uneven, and is even in the working picture. */ readonly isLit: boolean }
 export function openFlat(photo: Picture, place: unknown, { light = true }: FlatHow = {}): FlatOpened {
   const form = formOf(checkedPicture(photo), place), whole = openForm(photo, form), opened = { ...whole, at: insideOnly(whole) }, field = light ? lightOn(opened.picture, 'round' in form) : null;
-  if (!field) return { ...opened, isLit: false };
+  const faced = (picture: Picture): Face => ({ ...picture, isFace: true });
+  if (!field) return { ...opened, isLit: false, picture: faced(opened.picture) };
   const lit = inEvenLight(opened.picture, field);
-  return { ...opened, isLit: true, picture: lit.picture, back: (edited, keep) => opened.back(lit.back(edited), keep) };
+  return { ...opened, isLit: true, picture: faced(lit.picture), back: (edited, keep) => opened.back(lit.back(edited), keep) };
 }
 
 export type FlatWork = (front: Picture, at: Opened['at']) => unknown;

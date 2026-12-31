@@ -5,10 +5,12 @@
 import type { Lettering } from '@/lib/automation/programBox/kit/folder';
 import { blankPicture, checkedPicture, inRange, readColor, type Box, type Picture, type Rgb } from '@/lib/automation/programBox/kit/pictures';
 import { clamp, disc, letter, line, paint, rounded, shape, sided, softShadow, wider, without, type Shape } from './paint';
-import { around, Calm, findPlace, marginOf, meet, type Found, type Wanted } from './place';
+import { around, Calm, findPlace, marginOf, meet, type Face, type Found, type Wanted } from './place';
 import { between, fromHsl, lightOf, mean, readable, reads, samples, toHsl, tonesOf, type Tones } from './tones';
 import { breaksOf, looseOf, Type, typeset, type Align, type Block, type Cell, type Look, type Row } from './type';
 
+/** `misfits`: what may not be good, in words; not there when nothing is to be said. It does not go along into a copy. */
+export type Lettered = Picture & { readonly misfits?: readonly string[] };
 export type Letters = (text: string, how: Lettering) => Picture | null;
 type Outline = readonly (readonly number[])[];
 export type Kept = Box | readonly number[] | Outline | Picture;
@@ -54,16 +56,25 @@ function boxesOf(value: unknown): Box[] {
   return [{ left: left!, top: top!, right: right!, bottom: bottom! }];
 }
 
-export interface Desk { readonly out: Picture; readonly keep: readonly Box[]; readonly things: readonly Box[]; readonly calm: Calm; readonly tones: Tones; readonly type: Type; readonly size: number }
+export interface Desk { readonly out: Picture; readonly keep: readonly Box[]; readonly things: readonly Box[]; readonly calm: Calm; readonly tones: Tones; readonly type: Type; readonly size: number; readonly isFace: boolean }
 /** A copy to paint on, and what the photo itself says. */
 export function deskOf(letters: Letters, photo: Picture, { keep, look = 'modern' }: Free, called: string): Desk {
   const { data, height, width } = checkedPicture(photo), before = taken.get(photo) ?? [];
   if (look !== 'modern' && look !== 'classic') throw new Error(`look is 'modern' or 'classic', not ${String(look)}.`);
   if (keep === undefined && !before.length) throw new Error(`${called} needs keep: the places nothing may lie on, the goods, faces and print: { keep: seen(photo, [left, top, right, bottom]) } or a list of these; [] when the photo is only ground.`);
   const things = keep === undefined ? before : [...before, ...boxesOf(keep)];
-  return { out: { width, height, left: photo.left, top: photo.top, data: data.slice() }, keep: things, things, calm: new Calm(photo), tones: tonesOf(photo, things), type: new Type(letters, look), size: Math.sqrt(width * height) };
+  return { out: { width, height, left: photo.left, top: photo.top, data: data.slice(), ...((photo as Face).isFace ? { isFace: true } : {}) }, keep: things, things, calm: new Calm(photo), tones: tonesOf(photo, things), type: new Type(letters, look), size: Math.sqrt(width * height), isFace: (photo as Face).isFace === true };
 }
-function done({ keep, out }: Desk, used: readonly Box[]): Picture { taken.set(out, [...keep, ...used]); return out; }
+function done({ keep, out }: Desk, used: readonly Box[], misfits: readonly string[] = []): Lettered { taken.set(out, [...keep, ...used]); return misfits.length ? Object.defineProperty(out, 'misfits', { value: misfits }) : out; }
+/** The smallest letters that are still easy to read where the whole picture is seen, as a share of its size. */
+const FINE = 0.026, TOO_SMALL = 0.02, /** Of what `Calm` finds to be seen in a place. */ ACROSS = 0.04;
+/** Of `reads`, on the worst tenth of the ground. */
+const CLEAR = 0.4;
+const saidOf = (text: string): string => (text.length > 40 ? `${text.slice(0, 38).trimEnd()}…` : text);
+function misfitsOf({ calm, isFace, size }: Desk, found: Found, isClear = true): string[] {
+  const { block, isBeside, isMiddle, unit } = found, isAcross = isMiddle && !isFace && calm.at(found).over > ACROSS, small = block.pieces.filter((one) => one.size * unit < size * TOO_SMALL);
+  return [...(small.length ? [`“${saidOf(small.map(({ text }) => text).join(' '))}” is very small and hard to read: shorten the words, or set them with {as: 'strip'} under the photo`] : []), ...(isBeside ? ['The middle is taken by what has to stay free, so the words do not stand in the middle: leave that out of keep to have them on it, or name another place with at'] : []), ...(isAcross ? ['The words lie across something that is to be seen there: look whether they read, and hide nothing that counts'] : []), ...(isClear ? [] : ['The ground behind the words is restless or as dark as they are, and they may be hard to read there: another place, a color of their own, or {as: \'strip\'} is clearer'])];
+}
 const wordsOf = (value: unknown, called: string): string => { if (typeof value !== 'string' && typeof value !== 'number' || !String(value).trim()) throw new Error(`${called} needs its words.`); return typeset(String(value).trim()); };
 const MONEY = /\p{Sc}|(?<!\p{L})(?:EUR|USD|GBP|CHF|kr|Rs)(?!\p{L})/u, MONEY_ALONE = /^(?:\p{L}{0,2}\p{Sc}|EUR|USD|GBP|CHF|kr\.?|Rs\.?)$/u;
 export const isAmount = (word: string): boolean => /\d/u.test(word) && !/\p{L}{3,}/u.test(word.replace(MONEY, ''));
@@ -78,20 +89,29 @@ function groundsOf(photo: Picture, box: Box, worse = 0.1): { readonly low: numbe
   return { low: all[Math.floor(all.length * worse)] ?? 0, high: all[Math.floor(all.length * (1 - worse))] ?? 1 };
 }
 interface Ink { readonly ink: Rgb; readonly isDark: boolean; /** How well it reads where it reads worst. */ readonly worst: number }
+/** The light of a face comes back over what is set on it, and where it is brightest it swallows light letters. */
+const FADES = 0.06;
 /** Dark or light letters, whichever reads better at all these places. */
-function inkOn({ out, tones: { dark, light } }: Desk, boxes: readonly Box[], own?: Rgb, worse?: number): Ink {
+function inkOn({ isFace, out, tones: { dark, light } }: Desk, boxes: readonly Box[], own?: Rgb, worse?: number): Ink {
   const grounds = boxes.map((box) => groundsOf(out, box, worse)), low = Math.min(...grounds.map((one) => one.low)), high = Math.max(...grounds.map((one) => one.high));
-  const asDark = reads(lightOf(own ?? dark), low), asLight = reads(lightOf(own ?? light), high), isDark = own ? lightOf(own) < 0.35 : asDark > asLight;
+  const asDark = reads(lightOf(own ?? dark), low), asLight = reads(lightOf(own ?? light), high), isDark = own ? lightOf(own) < 0.35 : asDark > asLight - (isFace ? FADES : 0);
   return { isDark, ink: own ?? (isDark ? dark : light), worst: Math.max(0, isDark ? asDark : asLight) };
 }
 /** For words that lie on the photo. A ground they would not read on goes evenly darker or lighter toward the nearest edge of the photo, as light falls off, and never over what stays free. */
-function inkFor(desk: Desk, box: Box, unit: number, own?: Rgb): Rgb {
-  const { calm, keep, out } = desk, { ink, isDark, worst } = inkOn(desk, [box], own), rough = calm.at(box).rough, need = unit > desk.size * 0.05 ? 0.48 : 0.52, isRough = rough > 0.09;
-  if (worst >= need && !isRough) return ink;
+function inkFor(desk: Desk, box: Found, own?: Rgb): { readonly ink: Rgb; readonly isClear: boolean } {
+  const { calm, keep, out } = desk, { isMiddle = false, unit } = box, { ink, isDark, worst } = inkOn(desk, [box], own), rough = calm.at(box).rough, need = unit > desk.size * 0.05 ? 0.48 : 0.52, isRough = rough > 0.09, isPool = isMiddle || desk.isFace;
+  if (worst >= need && (!isRough || isPool)) return { ink, isClear: true };
   const [h, s] = toHsl(mean(samples(out, box))), veil = fromHsl(h, Math.min(s, 0.5), isDark ? 0.95 : 0.07), over = lightOf(veil), { high, low } = groundsOf(out, box), ground = isDark ? low : high;
-  let share = isRough ? 0.35 : 0.1;
+  let share = isRough && !isPool ? 0.35 : 0.1;
   while (share < 0.65 && reads(lightOf(ink), ground + (over - ground) * share) < need + 0.04) share += 0.04;
   const soft = Math.max((box.bottom - box.top) * 0.9, marginOf(out) * 3);
+  const isClear = (): boolean => inkOn(desk, [box], ink).worst >= CLEAR;
+  if (isPool) {
+    // No light falls off toward the middle, or toward the edge of a face: there it is a soft pool around the words, gone before any edge.
+    const wide = Math.min(soft, box.left, box.top, out.width - box.right, out.height - box.bottom), pool = rounded(box, (box.bottom - box.top) / 2);
+    paint(out, wider(box, wide), veil, (x, y) => { const off = 1 - clamp(pool(x, y) / wide); return off * off * (3 - 2 * off) * share; });
+    return { ink, isClear: isClear() };
+  }
   // How far a place lies past the words, seen from each edge of the photo.
   const ways: readonly { readonly past: Shape; readonly zone: Box }[] = [
     { past: (_, y) => y - box.bottom, zone: { left: 0, right: out.width, top: 0, bottom: box.bottom + soft } }, { past: (_, y) => box.top - y, zone: { left: 0, right: out.width, top: box.top - soft, bottom: out.height } },
@@ -105,7 +125,7 @@ function inkFor(desk: Desk, box: Box, unit: number, own?: Rgb): Rgb {
     for (const { bottom, left, right, top } of most ? keep : []) { const far = clamp(Math.hypot(Math.max(left - x, x - right, 0), Math.max(top - y, y - bottom, 0)) / edge); most *= 0.3 + 0.7 * far * far * (3 - 2 * far); }
     return most * share;
   });
-  return ink;
+  return { ink, isClear: isClear() };
 }
 /** For small names and sizes: the color of their lines, and small paper labels below the words where the ground is too restless for them. */
 function smallInk(desk: Desk, labels: readonly Box[], strips: readonly Box[], unit: number, own?: Rgb): { readonly ink: Rgb; readonly words: Rgb } {
@@ -124,7 +144,7 @@ function setBlock(desk: Desk, { block, unit }: Pick<Found, 'block' | 'unit'>, le
 }
 const noRoom = (called: string): Error => new Error(`${called}: there is no free place for these words beside what has to stay free. Give keep only what must not be covered, shorten the words, or take write(photo, lines, {as: 'strip', keep}), which puts them on a strip under the photo.`);
 function find(desk: Desk, called: string, wanted: Wanted): Found {
-  const found = findPlace(desk.out, desk.calm, desk.keep, wanted);
+  const found = findPlace(desk.out, desk.calm, desk.keep, { ...wanted, at: wanted.at ?? (desk.isFace && !desk.keep.length ? 'middle' : undefined) });
   if (!found) throw noRoom(called);
   return found;
 }
@@ -137,26 +157,29 @@ function findLarge(desk: Desk, called: string, wanted: Wanted): Found {
 }
 
 export interface Write extends Free { /** As a poster has it: as large as there is room. */ readonly big?: boolean; /** As a caption has it: one small line. */ readonly small?: boolean; /** Every line counts the same: two languages, a verse. */ readonly even?: boolean }
+/** What stands below a title, in heights of its letters: larger where the title itself is small. */
+const SECOND = [0.44, 0.6, 0.8];
 type Entry = string | readonly string[];
 /** A title with what belongs below it, or a list whose second words stand in a column. */
-export function write(letters: Letters, photo: Picture, text: Entry | readonly Entry[], how: Write = {}): Picture {
+export function write(letters: Letters, photo: Picture, text: Entry | readonly Entry[], how: Write = {}): Lettered {
   const called = 'write(photo, [title, line], {keep})', desk = deskOf(letters, photo, how, called), entries = (Array.isArray(text) ? text : [text]) as readonly Entry[];
   if (!entries.length) throw new Error(`${called} needs its words.`);
   const isList = (entry: Entry): entry is readonly string[] => Array.isArray(entry), hasTitle = !isList(entries[0]!), only = entries.every(isList), { big = false, color, even = false, small = false } = how;
-  const rowsOf = (title: readonly string[], lines: number): Row[] => [
+  const rowsOf = (title: readonly string[], lines: number, second: number): Row[] => [
     ...title.map((one): Row => ({ cells: [{ text: one, size: 1, weight: big || how.look === 'classic' ? 600 : 500 }] })),
     ...entries.slice(hasTitle ? 1 : 0).flatMap((entry, n): Row[] => {
-      const size = only || even ? 1 : isList(entry) ? 0.6 : 0.44, gap = even ? 0.22 : n || !hasTitle ? size * (isList(entry) ? 0.5 : 0.18) : 0.34;
+      const size = only || even ? 1 : Math.max(second, isList(entry) ? 0.6 : 0), gap = even ? 0.22 : n || !hasTitle ? size * (isList(entry) ? 0.5 : 0.18) : 0.34;
       if (isList(entry)) return [{ isList: true, gap, cells: entry.slice(0, 2).map((one, at) => ({ text: wordsOf(one, called), size, weight: at ? 600 : 500 })) }];
       const line = wordsOf(entry, called), broken = breaksOf(line, line.length > 22 ? 3 : 1);
       return broken[Math.min(lines, broken.length) - 1]!.map((one, at) => ({ gap: at ? 0.04 : gap, cells: [{ text: one, size, weight: big && even ? 600 : 500 }] }));
     })];
-  const titles = hasTitle ? breaksOf(wordsOf(entries[0], called)) : [[]], aligns: readonly Align[] = how.at?.includes('left') ? ['left'] : only ? ['left'] : ['left', 'center'];
-  const blocks = titles.flatMap((title) => (entries.length > 1 && !only ? [1, 2] : [1]).flatMap((lines) => aligns.map((align) => desk.type.block(rowsOf(title, lines), align))));
-  const most = desk.size * (only ? 0.05 : small ? 0.036 : big ? 0.15 : even ? 0.06 : 0.09), least = Math.max(12, desk.size * (only || small || even ? 0.024 : 0.032)), wanted: Wanted = { blocks, most, least, wide: big || small || even ? 0.88 : 0.6, large: big ? 2 : 1, perLine: small || even ? 0.5 : big ? 0.16 : 0.07, calm: big ? 1.2 : 1, at: how.at };
+  const titles = hasTitle ? breaksOf(wordsOf(entries[0], called)) : [[]], aligns: readonly Align[] = how.at?.includes('left') ? ['left'] : only ? ['left'] : desk.isFace ? ['center'] : ['left', 'center'];
+  const blocks = titles.flatMap((title) => (entries.length > 1 && !only ? [1, 2] : [1]).flatMap((lines) => (entries.length > 1 && !only && !even ? SECOND : SECOND.slice(0, 1)).flatMap((second) => aligns.map((align) => desk.type.block(rowsOf(title, lines, second), align)))));
+  const most = desk.size * (only ? 0.05 : small ? 0.036 : big ? 0.15 : even ? 0.06 : desk.isFace ? 0.2 : 0.09), least = Math.max(12, desk.size * (only || small || even ? 0.024 : 0.032)), wanted: Wanted = { blocks, most, least, wide: big || small || even ? 0.88 : 0.6, large: big ? 2 : 1, perLine: small || even ? 0.5 : big ? 0.16 : 0.07, calm: big ? 1.2 : 1, at: how.at, fine: [desk.size * FINE, desk.size * TOO_SMALL] };
   const found = big ? findLarge(desk, called, wanted) : find(desk, called, wanted);
-  setBlock(desk, found, found.left, found.top, inkFor(desk, found, found.unit, color ? readColor(color) : undefined));
-  return done(desk, [found]);
+  const { ink, isClear } = inkFor(desk, found, color ? readColor(color) : undefined);
+  setBlock(desk, found, found.left, found.top, ink);
+  return done(desk, [found], misfitsOf(desk, found, isClear));
 }
 
 /** Words of a price or an offer, its number large. Small words before it stand above, the ones after it below. */
@@ -179,7 +202,7 @@ const SMALL_BADGE = 0.5;
 /** One badge for a whole set: its size and its corner as on the others, else smaller there, else as large in another corner. Few photos of a set need more than the first. */
 const SMALL_FIRST = (at?: string): readonly (readonly [least: number, at: string | undefined])[] => [[0.9, at], [0.55, at], [0.9, undefined], [0.55, undefined]];
 const isCut = (one: unknown): one is Picture => typeof one === 'object' && one !== null && 'data' in one;
-export function badge(letters: Letters, photo: Picture, text: string, given: Badge = {}): Picture {
+export function badge(letters: Letters, photo: Picture, text: string, given: Badge = {}): Lettered {
   const { keep } = given, how: Badge = isCut(keep) ? { ...given, keep: covered(keep) } : Array.isArray(keep) && (keep as readonly unknown[]).some(isCut) ? { ...given, keep: (keep as readonly Kept[]).flatMap((one) => (isCut(one) ? covered(one) : [one])) } : given;
   const called = "write(photo, words, {as: 'badge', keep})", desk = deskOf(letters, photo, how, called), words = wordsOf(text, called), offer = offerRows(words, true), isRound = how.shape ? how.shape === 'round' : offer.length > 0;
   if (how.shape !== undefined && how.shape !== 'round' && how.shape !== 'label') throw new Error(`shape is 'round' or 'label', not ${String(how.shape)}.`);
@@ -192,16 +215,16 @@ export function badge(letters: Letters, photo: Picture, text: string, given: Bad
     const [ground, ink] = patchTones(desk, found, how.color);
     shape(desk.out, found, ground, disc(cx, cy, found.unit));
     setBlock(desk, { block: block!, unit }, cx - block!.width * unit / 2, cy - block!.height * unit / 2, ink);
-    return done(desk, [found]);
+    return done(desk, [found], misfitsOf(desk, { ...found, block: block!, unit }));
   }
   const pad = [0.95, 0.72] as const, found = find(desk, called, { blocks, most: desk.size * 0.05 * (how.small ? SMALL_BADGE : 1), least: desk.size * 0.026, at: how.at, isCorner: true, calm: 0.4, pad }), [ground, ink] = patchTones(desk, found, how.color);
   shape(desk.out, found, ground, rounded(found, (found.bottom - found.top) / 2));
   setBlock(desk, found, found.left + pad[0] * found.unit, found.top + pad[1] * found.unit, ink);
-  return done(desk, [found]);
+  return done(desk, [found], misfitsOf(desk, found));
 }
 
 export interface Price extends Free { /** The price before, struck through. */ readonly was?: string; /** On a paper tag. */ readonly tag?: boolean; readonly big?: boolean }
-export function price(letters: Letters, photo: Picture, text: string, how: Price = {}): Picture {
+export function price(letters: Letters, photo: Picture, text: string, how: Price = {}): Lettered {
   const called = "write(photo, '$24.00', {as: 'price', keep})", desk = deskOf(letters, photo, how, called), words = wordsIn(wordsOf(text, called)), main = words.findIndex(isAmount), { big = false, tag = false, was } = how, isWords = main < 0 || tag && was === undefined && !hasPrice(words);
   const now = words.map((one, n): Cell => (n === main ? { text: one, size: 1, weight: 600, role: 'accent' } : { text: one, size: 0.46, weight: 500 })), before = was === undefined ? [] : wordsIn(wordsOf(was, called)).map((one): Cell => ({ text: one, size: 0.46, weight: 500, isStruck: isAmount(one) }));
   // Without an amount no word is the main one: all of them are as large.
@@ -215,12 +238,12 @@ export function price(letters: Letters, photo: Picture, text: string, how: Price
     softShadow(desk.out, found, paperShape, unit * 0.22, ground > 0.5 ? 0.34 : 0.4);
     shape(desk.out, found, paper, paperShape);
     setBlock(desk, found, left + (pad[0] + nose) * unit, top + pad[1] * unit, ink, own ? ink : readable(desk.tones.accent ?? ink, lightOf(paper), 4.5) ?? ink);
-    return done(desk, [found]);
+    return done(desk, [found], misfitsOf(desk, found));
   }
   const blocks = lines.flatMap((some) => (['left', 'center'] as const).map((align) => desk.type.block(some, align))), wanted: Wanted = { blocks, most: desk.size * (big ? 0.16 : 0.09), least: desk.size * 0.034, at: how.at, large: big ? 2 : 0.9 }, found = big ? findLarge(desk, called, wanted) : find(desk, called, wanted);
-  const ink = inkFor(desk, found, found.unit, own ?? undefined), { high, low } = groundsOf(desk.out, found), accent = was !== undefined && desk.tones.accent ? readable(desk.tones.accent, lightOf(ink) < 0.4 ? low : high, 4.5) : null;
+  const { ink, isClear } = inkFor(desk, found, own ?? undefined), { high, low } = groundsOf(desk.out, found), accent = was !== undefined && desk.tones.accent ? readable(desk.tones.accent, lightOf(ink) < 0.4 ? low : high, 4.5) : null;
   setBlock(desk, found, found.left, found.top, ink, own ?? accent ?? ink);
-  return done(desk, [found]);
+  return done(desk, [found], misfitsOf(desk, found, isClear));
 }
 
 /** A box read off a small picture is a few pixels off: each side goes to where the thing begins, when its ground tells. */
