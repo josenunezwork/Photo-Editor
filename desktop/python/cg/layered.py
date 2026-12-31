@@ -8,10 +8,11 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 
-from .asked import asked, color_of, spot
+from .asked import color_of, spot
 from .layers import Doc
 from .layout import in_it
 from .pictures import ENDINGS, GIVEN, _in_srgb, names_here, picture, said_shape, save
+from .rounds import asked_in_rounds
 from .seeing import NothingFound
 from .sets import look_at, photo_of, standing_free
 from .told import WrongCall, told
@@ -78,10 +79,10 @@ def _from_top(layers):
 def asked_or_refused(tool, args, pictures):
     """What the kit refuses, as words that have no room, is a wrong call and told with its help; anything else is a fault of this Mac."""
     try:
-        return asked(tool, args, pictures)
+        return asked_in_rounds(tool, args, pictures)
     except RuntimeError as error:
         why = str(error).split(' did not work: ', 1)[-1]
-        if why.startswith(('The tool ', 'The app ', 'The cell ')):
+        if why.startswith(('The tool ', 'The app ', 'The cell ', 'This Mac is ', 'It took longer ')):
             raise
         raise WrongCall(why) from None
 
@@ -169,7 +170,7 @@ class Layered:
         """All or nothing: a refusal leaves the file in memory as it was."""
         facts, strip = pictures_strip(pictures) if pictures else ([], None)
         was = {one.name: one.hidden for one in self.layers}
-        value, (data,) = asked_or_refused('layered.set', {'bytes': len(self._data), 'set': value, 'moves': moves, 'pictures': facts}, [as_strip(self._data), *([] if strip is None else [strip])])
+        value, (data,) = asked_or_refused('layered_set', {'bytes': len(self._data), 'set': value, 'moves': moves, 'pictures': facts}, [as_strip(self._data), *([] if strip is None else [strip])])
         self._data = bytes(data)
         self._take(value)
         return was

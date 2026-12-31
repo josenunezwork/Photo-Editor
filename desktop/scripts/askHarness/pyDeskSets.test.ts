@@ -11,6 +11,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 
 import { canTestDesk } from '../pydesk/lockedPython';
 import { openPyDesk, type PyDesk } from '../pydesk/pyDesk';
+import { inRounds } from './pyDeskRounds';
 import { setTools, type SetHands } from './pyDeskSets';
 import { moreTools } from './pyDeskToolsMore';
 import { knowBy, standsOut } from './seenByColor.harness';
@@ -42,7 +43,7 @@ describe.runIf(canTestDesk())('a set of photos', () => {
   beforeAll(async () => {
     at = realpathSync(mkdtempSync(join(tmpdir(), 'py-sets-')));
     const no = (): Promise<never> => Promise.reject(new Error('Not asked here.')), close = (): void => undefined;
-    desk = await openPyDesk({ folder: at, tools: { name: 'a set', find: no, cutout: no, more: { ...moreTools({ set: no, close }), ...setTools({ know, close }) }, close }, photos: readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name)) });
+    desk = await openPyDesk({ folder: at, tools: { name: 'a set', find: no, cutout: no, more: { ...moreTools({ set: no, close }), ...setTools({ know, close }, inRounds()) }, close }, photos: readdirSync(SAMPLES).filter((name) => name.endsWith('.jpg')).map((name) => join(SAMPLES, name)) });
     expect((await desk.run(BEGIN)).why).toBeNull();
   });
   afterAll(async () => { await desk.close(); rmSync(at, { recursive: true, force: true }); });
@@ -149,7 +150,7 @@ say(wrong=wrong, row=row, sheet=[*sheet.shape, *np.flatnonzero(~is_red.all(0))[[
 
   it('says why a wrong call is wrong, with the help of the function', async () => {
     for (const [code, why, help] of [
-      ["cg.photos(['none.jpg'])", 'there is no photo', '.fills'], ['cg.same(seven, fills=70)', 'fills must be a number from 0.01 to 1', 'the same foot line|one foot line'], ["cg.same(seven, shadow=0.5, foot=0.8)", 'name that, too', 'one look'],
+      ["cg.photos(['none.jpg'])", 'there is no photo', '.fills'], ['cg.same(seven, fills=70)', 'fills must be a number from 0.01 to 1', 'the same foot line|one foot line'], ['cg.same(seven, shadow=0.5, foot=0.8)', 'name that, too', 'one look'],
       ['cg.sheet(seven, columns=0)', 'columns must be', 'equal cells'], ['cg.usual([])', '1 to 1000 photos', 'in common'],
     ] as const) { const { why: said } = await desk.run(code); expect(said).toContain(why); expect(said).toMatch(new RegExp(help, 'u')); }
   });

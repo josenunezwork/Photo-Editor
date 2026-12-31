@@ -32,23 +32,41 @@ import { pictureDigest } from '../pydesk/deskStore';
 import { ToldFailure, type DeskPicture, type NamedTool } from '../pydesk/deskToolsPort';
 import { isRecord } from '../pydesk/frames';
 import { knowAside, type KnowAside } from './knowAside';
+import type { Rounds } from './pyDeskRounds';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
 const MADE = 1;
 const MOST_PHOTOS = 1000;
 
 export interface SetHands {
-  /** Several at once. It throws where this Mac could not do it, which says nothing of the photo. */
-  readonly know: (photo: Pixels, print: string, signal: AbortSignal) => Promise<KeptCut>;
+  /** Several at once. It throws where this Mac could not do it, which says nothing of the photo. `isPassing`: it is in doubt, and SAM, which might have settled that, did not answer. */
+  readonly know: (photo: Pixels, print: string, signal: AbortSignal) => Promise<KeptCut & { readonly isPassing?: boolean }>;
   readonly close: () => void;
+}
+/** So long the app waits for SAM; and so long nobody asks it again after it came to that. */
+const NO_ANSWER_MS = 80_000, RESTS_MS = 300_000;
+/** On a full Mac SAM answers nothing, and each photo of a set would wait a minute and a half to learn that. `missed`: questions that got no answer for it. */
+export function whileItAnswers(sam: SamFinder, noAnswerMs = NO_ANSWER_MS): SamFinder & { readonly missed: () => number } {
+  let restsTo = 0, missed = 0, line: Promise<unknown> = Promise.resolve();
+  // One question after the other, as SAM takes them: so those that wait hear in time that there is no answer to be had.
+  const ask = <T>(work: () => Promise<T | null>): Promise<T | null> => {
+    const mine = line.then(async () => {
+      const from = performance.now(), found = from < restsTo ? null : await work(), isSilent = found === null && (from < restsTo || performance.now() - from >= noAnswerMs);
+      if (isSilent) { missed += 1; if (from >= restsTo) restsTo = performance.now() + RESTS_MS; }
+      return found;
+    });
+    line = mine.catch(() => undefined);
+    return mine;
+  };
+  return { byName: (...given) => ask(() => sam.byName(...given)), inBox: (...given) => ask(() => sam.inBox(...given)), missed: () => missed };
 }
 /** From so many cores on two of the app's rows of processes stand side by side: each of them holds back for a window that is not here. */
 const CORES_FOR_TWO = 24;
 /** The cut and the measures of Ask's sets, in processes of their own, each with a model of its own. `folder`: where each cut stays, under the print of its photo. */
 export function setHands(folder: string, sam: SamFinder | null = null): SetHands {
-  const pending = new Map<string, Promise<KeptCut>>();
+  const pending = new Map<string, ReturnType<SetHands['know']>>(), finder = sam && whileItAnswers(sam);
   let rows: readonly KnowAside[] = [], desk = '', next = 0;
-  const begin = (): void => { if (!rows.length) rows = Array.from({ length: availableParallelism() >= CORES_FOR_TWO ? 2 : 1 }, () => knowAside(folder, sam)); if (!desk) desk = mkdtempSync(join(tmpdir(), 'py-desk-set-')); mkdirSync(folder, { recursive: true }); };
+  const begin = (): void => { if (!rows.length) rows = Array.from({ length: availableParallelism() >= CORES_FOR_TWO ? 2 : 1 }, () => knowAside(folder, finder)); if (!desk) desk = mkdtempSync(join(tmpdir(), 'py-desk-set-')); mkdirSync(folder, { recursive: true }); };
   const cutOne: SetHands['know'] = async (photo, print, signal) => {
     const path = join(folder, `${MADE_BY}-${print}.cut`);
     if (existsSync(path)) try { return deserialize(readFileSync(path)) as KeptCut; } catch { /* It is not whole, so it is made anew. */ }
@@ -58,7 +76,8 @@ export function setHands(folder: string, sam: SamFinder | null = null): SetHands
     next += 1;
     writeFileSync(file, encodeTiff({ width: photo.width, height: photo.height, data: new Uint8Array(photo.data.buffer, photo.data.byteOffset, photo.data.byteLength) }, { compression: 'none' }));
     try {
-      const made = await aside.know(file, { name: print, print, how: {} }, signal), part = `${path}.${process.pid}.part`;
+      const missed = finder?.missed(), made = await aside.know(file, { name: print, print, how: {} }, signal), part = `${path}.${process.pid}.part`;
+      if (missed !== finder?.missed() && (made.facts.doubt || made.facts.not)) return { ...made, isPassing: true };
       writeFileSync(part, serialize(made)); renameSync(part, path);
       return made;
     } finally { rmSync(file, { force: true }); }
@@ -93,6 +112,12 @@ function knownOf(photo: Pixels, kept: KeptCut): Known {
   const { cover, facts: { doubt = '', facts, isMostLost, not, sides }, light } = unpackCut(photo, kept);
   return { cover, facts, light, why: not ? whyNot(not, sides) : '', isCutOff: not === 'cut', doubt: isMostLost ? 'most of the thing may be missing in its cut-out' : doubt };
 }
+const LATER = 'This Mac was too busy for a second look at it, so the same call may do better later.';
+/** What is in doubt or refused for want of that second look says so. */
+function saidLater(known: Known): Known {
+  const more = (text: string): string => (text ? `${text}${text.endsWith('.') ? '' : '.'} ${LATER}` : '');
+  return { ...known, why: more(known.why), doubt: known.why ? known.doubt : more(known.doubt) };
+}
 const unknown = ({ height, width }: Pixels, why: string): Known => ({ cover: new Uint8Array(width * height), facts: null, light: [1, 1, 1], why, isCutOff: false, doubt: '' });
 function rowOf(photo: Pixels, { cover, doubt, facts, isCutOff, light, why }: Known): Row {
   const { height, width } = photo, shown = bringsItsCut(photo) ? onWhite(photo) : photo, gist = gistOf('', shown, (small) => coverAt({ width, height, alpha: cover }, small)), { brightness, colors, ground, kind, sharpness } = factsOfGist(gist, rimMiddle(shown), 'own'), box = facts?.box;
@@ -107,7 +132,11 @@ const photosTool = ({ know }: SetHands): NamedTool => (args, photos) => (Object.
     let isPassing = false;
     const known = await Promise.all(all.map(async (one): Promise<Known> => {
       const photo = asPixels(one);
-      try { return knownOf(photo, await know(photo, pictureDigest(one.width, one.height, new Uint8Array(one.data.buffer, one.data.byteOffset, one.data.byteLength)), signal)); } catch (error) {
+      try {
+        const kept = await know(photo, pictureDigest(one.width, one.height, new Uint8Array(one.data.buffer, one.data.byteOffset, one.data.byteLength)), signal), known = knownOf(photo, kept);
+        isPassing ||= kept.isPassing === true;
+        return kept.isPassing ? saidLater(known) : known;
+      } catch (error) {
         signal.throwIfAborted();
         isPassing = true;
         if (String(error).includes(NO_MODEL)) throw new ToldFailure('The cut-out model is not on this Mac, so no thing can be told from its ground.');
@@ -231,4 +260,4 @@ const enlargedTool: NamedTool = ({ size }, [picture, ...more]) => {
   };
 };
 
-export const setTools = (hands: SetHands): Readonly<Record<string, NamedTool>> => ({ photos: photosTool(hands), measured: measuredTool, usual: usualTool, same: windowTool, enlarged: enlargedTool });
+export const setTools = (hands: SetHands, { of }: Rounds): Readonly<Record<string, NamedTool>> => ({ photos: of(photosTool(hands)), measured: measuredTool, usual: usualTool, same: windowTool, enlarged: enlargedTool });

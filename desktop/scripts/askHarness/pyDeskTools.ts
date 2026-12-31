@@ -15,6 +15,7 @@ import { deskBoxes } from './pyDeskBoxes';
 import { layeredTools } from './pyDeskLayered';
 import { lettersInBox } from './pyDeskLetters';
 import { PRINTING_TOOLS } from './pyDeskPrinting';
+import { inRounds } from './pyDeskRounds';
 import { setHands, setTools } from './pyDeskSets';
 import { moreTools } from './pyDeskToolsMore';
 import { deskToolsName } from './pyDeskToolsName';
@@ -45,7 +46,7 @@ function eachOf(all: Uint8Array, seen: readonly WordOutline[]): WordOutline[] {
 
 /** `masks`: where the finder's own masks stay, by print. `byWords`: the finder by words, where this Mac has it (shellModels.ts). */
 export function deskTools(masks: string, byWords: FinderByWords | null = null): DeskTools {
-  const sam = byWords?.sam ?? null, mac = macTools(masks), letters = lettersInBox(), boxes = deskBoxes(), sets = setHands(masks, sam), cover = async (photo: Pixels, signal: AbortSignal): Promise<Uint8Array> => {
+  const sam = byWords?.sam ?? null, mac = macTools(masks), letters = lettersInBox(), boxes = deskBoxes(), sets = setHands(masks, sam), rounds = inRounds(), cover = async (photo: Pixels, signal: AbortSignal): Promise<Uint8Array> => {
     try { return await mac.cutout(photo, signal); } catch (error) { throw error instanceof NoAnswer ? new ToldFailure(error.message) : error; }
   };
   /** Never something else in the place of what was named: cg raises an error of its own kind for it. */
@@ -59,8 +60,8 @@ export function deskTools(masks: string, byWords: FinderByWords | null = null): 
   };
   return {
     name: [deskToolsName(), ...(sam ? ['SAM 3.1'] : [])].join(', '),
-    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets), ...layeredTools(boxes) },
-    close: () => { mac.close(); letters.close(); boxes.close(); sets.close(); byWords?.close(); },
+    more: { ...moreTools(letters), ...PRINTING_TOOLS, ...wordTools(letters.run), ...setTools(sets, rounds), ...layeredTools(boxes, rounds) },
+    close: () => { mac.close(); letters.close(); rounds.close(); boxes.close(); sets.close(); byWords?.close(); },
     find: async (photo, { words }, signal) => {
       if (words !== null) {
         const said = await named(photo, words, signal);

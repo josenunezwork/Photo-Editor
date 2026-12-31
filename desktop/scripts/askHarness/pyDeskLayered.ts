@@ -18,6 +18,7 @@ import type { ProgramBoxGiven, ProgramBoxOutcome } from '@/lib/automation/progra
 import { ToldFailure, type DeskPicture, type NamedTool } from '../pydesk/deskToolsPort';
 import { isRecord } from '../pydesk/frames';
 import type { BoxFiles, DeskBoxes } from './pyDeskBoxes';
+import type { Rounds } from './pyDeskRounds';
 
 /** Goes into the print of each call: raise it when a function behind these gives something else, or old answers are given out for new ones. */
 const MADE = 1;
@@ -72,7 +73,7 @@ const listTool: NamedTool = ({ bytes }, [strip, ...more]) => (!isBytes(bytes, st
 
 /** One sentence each, without what stands for the words of the kit's own report. */
 const notesOf = (said: string, more: readonly string[] = []): string[] => [...new Set([...said.replace('§', '').split(/(?<=[.!?]) (?=[\p{Lu}“])/u), ...more].map((one) => one.trim()).filter(Boolean))];
-const CARD = "files.find((name) => /^card\\.ps[db]$/u.test(name))";
+const CARD = 'files.find((name) => /^card\\.ps[db]$/u.test(name))';
 const answered = <T>({ answer }: ProgramBoxOutcome): T => { if (!answer) throw new Error('The box gave no answer.'); return answer.value as T; };
 
 /** A new picture is handed over as what a function makes of the old one: as large as that, it goes back to the pixel. Moved is by the number of a layer in the list. */
@@ -218,4 +219,4 @@ const setTool = (boxes: DeskBoxes): NamedTool => ({ bold, color, font, height, l
   };
 };
 
-export const layeredTools = (boxes: DeskBoxes): Readonly<Record<string, NamedTool>> => ({ layered: listTool, 'layered.set': changeTool(boxes), rows: rowsTool, pairs: pairsTool, variants: variantsTool(boxes), fit: setTool(boxes) });
+export const layeredTools = (boxes: DeskBoxes, { of }: Rounds): Readonly<Record<string, NamedTool>> => ({ layered: listTool, layered_set: of(changeTool(boxes)), rows: rowsTool, pairs: pairsTool, variants: of(variantsTool(boxes)), fit: setTool(boxes) });

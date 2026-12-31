@@ -16,6 +16,7 @@ from .asked import asked, packed
 from .layout import in_it, seen_of
 from .pictures import ENDINGS, GIVEN, names_here, picture
 from .pictures import open as open_file
+from .rounds import asked_in_rounds
 from .seeing import NothingFound, cutout
 from .told import WrongCall, told
 
@@ -205,7 +206,7 @@ def look_at(photos):
     todo = [one for one in photos if one._row is None]
     for start in range(0, len(todo), MOST_AT_ONCE):
         some = todo[start:start + MOST_AT_ONCE]
-        value, covers = asked('photos', {}, [one.img for one in some])
+        value, covers = asked_in_rounds('photos', {}, [one.img for one in some])
         for one, row, cover in zip(some, value['rows'], covers):
             one._row, one._cover = row, zlib.compress(cover, 1)
 

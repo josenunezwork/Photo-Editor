@@ -9,6 +9,7 @@ import { openPyDesk, type CellResult, type PyDesk } from '../pydesk/pyDesk';
 import { deskBoxes } from './pyDeskBoxes';
 import { layeredTools } from './pyDeskLayered';
 import { lettersInBox } from './pyDeskLetters';
+import { inRounds } from './pyDeskRounds';
 import { setTools } from './pyDeskSets';
 import { moreTools } from './pyDeskToolsMore';
 import { knowBy, standsOut } from './seenByColor.harness';
@@ -37,10 +38,10 @@ describe.runIf(canTestDesk())('a layered file that is there', () => {
   const facts = async <T>(code: string): Promise<T> => JSON.parse((await run(code)).printed.trim().split('\n').at(-1)!) as T;
   beforeAll(async () => {
     at = realpathSync(mkdtempSync(join(tmpdir(), 'py-layered-')));
-    const letters = lettersInBox(), boxes = deskBoxes(2), no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
+    const letters = lettersInBox(), boxes = deskBoxes(2), rounds = inRounds(), no = (): Promise<never> => Promise.reject(new Error('Not asked here.'));
     desk = await openPyDesk({
       folder: at, photos: ['mug', 'bowl'].map((name) => join(SAMPLES, `sample-product-${name}.jpg`)),
-      tools: { name: 'cards', find: no, cutout: no, more: { ...moreTools(letters), ...setTools({ know: knowBy(standsOut), close: () => undefined }), ...layeredTools(boxes) }, close: () => { letters.close(); boxes.close(); } },
+      tools: { name: 'cards', find: no, cutout: no, more: { ...moreTools(letters), ...setTools({ know: knowBy(standsOut), close: () => undefined }, rounds), ...layeredTools(boxes, rounds) }, close: () => { letters.close(); boxes.close(); } },
     });
     await run(BEGIN);
   }, 60_000);
@@ -115,6 +116,6 @@ say(big=ends(long, lines=3), small=ends(long), kind=read('words.psd')['Words'].k
     for (const [x0, y0, x1, y1] of [said.big, said.small]) expect(x0! >= 20 && y0! >= 20 && x1! <= 220 && y1! <= 120).toBe(true);
     expect(said.big[3]! - said.big[1]!).toBeGreaterThan(3 * (said.small[3]! - said.small[1]!));
     expect(said.kind).toBe('type');
-    for (const [code, why] of [["cg.fit(long * 9, (0, 0, 30, 12))", 'no room for these words'], ["cg.layered('card.psd').set({'Titel': 'x'})", 'no layer is called'], ["cg.layered('card.psd').set({'Title': 'much too long ' * 40})", 'too long for its place'], ["cg.variants('card.psd', [{'x': 'y'}])", 'no column goes to a layer'], ["cg.variants('card.psd', 'none.csv')", 'the name of a list']] as const) expect((await desk.run(code)).why).toContain(why);
+    for (const [code, why] of [['cg.fit(long * 9, (0, 0, 30, 12))', 'no room for these words'], ["cg.layered('card.psd').set({'Titel': 'x'})", 'no layer is called'], ["cg.layered('card.psd').set({'Title': 'much too long ' * 40})", 'too long for its place'], ["cg.variants('card.psd', [{'x': 'y'}])", 'no column goes to a layer'], ["cg.variants('card.psd', 'none.csv')", 'the name of a list']] as const) expect((await desk.run(code)).why).toContain(why);
   });
 });
