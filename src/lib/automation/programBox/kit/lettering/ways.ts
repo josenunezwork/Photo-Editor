@@ -2,15 +2,17 @@
 import { readColor, type Picture } from '@/lib/automation/programBox/kit/pictures';
 
 import { badge, measured, pointed, price, wordsOf, write, type Kept, type Lettered, type Letters, type Write } from './lettering';
+import { behindThing, type Behind } from './behind';
 import { namesNear, type Solid } from './names';
 import { post } from './sheet';
 
 const WAYS = ['title', 'caption', 'badge', 'price', 'tag', 'strip'] as const;
 type Text = string | number | readonly (string | readonly string[])[];
-export interface Ways extends Omit<Write, 'small'> { readonly as?: (typeof WAYS)[number]; /** The price before, struck through. */ readonly was?: string; readonly shape?: 'round' | 'label'; /** Of a badge. */ readonly small?: boolean; /** Of the whole picture with its strip. */ readonly width?: number; readonly height?: number }
-export function writeAs(letters: Letters, photo: Picture, text: Text, { was, as = was === undefined ? 'title' : 'price', height, shape, width, ...how }: Ways = {}): Lettered {
+export interface Ways extends Omit<Write, 'small'> { readonly as?: (typeof WAYS)[number]; /** The price before, struck through. */ readonly was?: string; readonly shape?: 'round' | 'label'; /** Of a badge. */ readonly small?: boolean; /** Of the whole picture with its strip. */ readonly width?: number; readonly height?: number; /** Under front 4: large words behind this, which stands before their lower part. */ readonly behind?: Behind['behind']; readonly others?: Behind['others'] }
+export function writeAs(letters: Letters, photo: Picture, text: Text, { was, as = was === undefined ? 'title' : 'price', behind, height, others, shape, width, ...how }: Ways = {}): Lettered {
   if (!WAYS.includes(as)) throw new Error(`as is ${WAYS.map((one) => `'${one}'`).join(', ')}, not '${String(as)}'.`);
   if (as !== 'strip' && (width !== undefined || height !== undefined)) throw new Error("width and height belong to write(photo, lines, {as: 'strip', keep, width, height}). Lettering on a photo leaves it as large as it is; large words take big: true.");
+  if (behind) return behindThing(letters, photo, typeof text === 'number' ? String(text) : text, { behind, ...(others ? { others } : {}), ...(how.apart ? { apart: how.apart } : {}), ...(how.bold === undefined ? {} : { bold: how.bold }), ...(how.color === undefined ? {} : { color: how.color }), ...(how.keep === undefined ? {} : { keep: how.keep }) });
   const line = Array.isArray(text) ? (text as readonly (string | readonly string[])[]).flat().join(' ') : String(text ?? '');
   if (as === 'strip') return post(letters, photo, Array.isArray(text) ? (text as readonly (string | readonly string[])[]).map((one) => (typeof one === 'string' ? one : one.join(' '))) : line, { ...how, ...(width === undefined ? {} : { width }), ...(height === undefined ? {} : { height }) });
   if (as === 'badge') return badge(letters, photo, line, { ...how, ...(shape ? { shape } : {}) });

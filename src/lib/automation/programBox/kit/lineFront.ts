@@ -42,6 +42,7 @@ export interface Facts {
   /** The mean of it, and that color in a word. */ readonly color: string; readonly name: string;
   /** Largest first, each clearly unlike the others; `share` of all of it. */ readonly colors: readonly { readonly color: string; readonly name: string; readonly share: number }[];
   /** 0 black to 1 white. A twentieth of it is darker than `dark`, half of it than `middle`, a twentieth lighter than `bright`. */ readonly brightness: number; readonly light: { readonly dark: number; readonly middle: number; readonly bright: number };
+  /** Under front 4. The typical color along the edges of its photo, null where they are clear. */ readonly ground?: string | null;
   /** Under front 4. How crisp its edges are, 0.2 soft and 0.6 crisp, null where it is too thin to tell; the degrees clockwise by which its long lines lean; how much is going on in it, 0 even to 1 busy. */ readonly sharpness?: number | null; readonly tilt?: number; readonly detail?: number;
 }
 export type Side = 'left' | 'top' | 'right' | 'bottom';
@@ -206,9 +207,11 @@ export interface Trial<L> {
 }
 /** A side of a place: words and pictures are centered to it, in the free room next to it, and on it only with `on`. `true` is what the line is for. */
 export type BesidePlace<L> = Where<L> | readonly Where<L>[] | true;
-export type Beside<L> = { readonly under: BesidePlace<L> } | { readonly above: BesidePlace<L> } | { readonly beside: BesidePlace<L> } | { readonly on: BesidePlace<L> };
-/** A soft shadow below: how dark, 0 to 1; how soft and how far to the right and down, in the pixels of a line. */
-export interface ShadowHow { readonly strength?: number; readonly soft?: number; readonly right?: number; readonly down?: number }
+export type Beside<L> = { /** Of words alone: large, with the thing before their lower part. */ readonly behind: BesidePlace<L> } | { readonly under: BesidePlace<L> } | { readonly above: BesidePlace<L> } | { readonly beside: BesidePlace<L> } | { readonly on: BesidePlace<L> };
+/** A side that light comes from. */
+export type LightFrom = 'left' | 'right' | 'top' | 'top left' | 'top right';
+/** A soft shadow: how dark, 0 to 1; how soft, in the pixels of a line or as a share, where 0.5 is as soft as it is by itself; and the side the light comes from, so that it falls to the other one. With `right` or `down`, in the pixels of a line, it is a drop shadow and lies on no ground. */
+export interface ShadowHow { readonly strength?: number; readonly soft?: number; readonly right?: number; readonly down?: number; readonly from?: LightFrom }
 /** A part of a photo and its words: a name, a number, or for 'sizes' the height and the width that are written beside it. */
 export interface Noted4<L> { readonly at: Where<L> | readonly [number, number]; readonly say?: string | number; readonly height?: string; readonly width?: string }
 /**
@@ -221,19 +224,19 @@ export interface Steps4<L> {
   grain(by?: number): L; /** Darker toward the corners. */ vignette(by?: number): L;
   /** A rim around what the line is for, around what was written or placed just before, or around a picture; '#ffffff' and 8 by themselves. */ outline(color?: string, width?: number): L; outline(how: { readonly color?: string; readonly width?: number }): L;
   /** Soft light around the same; '#ffffff' and 24. */ glow(color?: string, size?: number): L; glow(how: { readonly color?: string; readonly size?: number }): L;
-  /** A thing gets the shadow of its shape on the ground it stands on; with `soft`, `right` or `down`, and for words and a placed picture, a drop shadow. */ shadow(how?: ShadowHow): L;
+  /** A thing gets the shadow of its shape on the ground it stands on; with `right` or `down`, and for words and a placed picture, a drop shadow. */ shadow(how?: ShadowHow): L;
   /** What was written or placed just before, or a whole picture, clearer by so much, or left at this share. */ fade(by: number): L; opacity(share: number): L;
   /** Names, numbers or sizes of parts, each with its line, where nothing is covered. */ label(parts: readonly Noted4<L>[], how?: { readonly as?: 'names' | 'numbers' | 'sizes'; readonly keep?: Keep<L>; readonly color?: string }): L;
   /** From one spot or thing to another; what is pointed at stays free. */ arrow(from: Noted4<L>['at'], to: Noted4<L>['at'], how?: { readonly color?: string; readonly width?: number }): L;
   /** A line with ends and its words beside it. */ measure(from: Noted4<L>['at'], to: Noted4<L>['at'], words: string, how?: { readonly color?: string; readonly width?: number }): L;
 }
 /** What steps of front 3 take besides, under front 4 alone. */
-export interface More4<L> { readonly write: { readonly bold?: boolean; readonly at?: Beside<L> }; readonly add: { /** `true`, or as `shadow` takes it. */ readonly shadow?: boolean | number | ShadowHow; readonly at?: Beside<L> }; readonly ground: { /** The mirror image of the thing below it, 0 to 1. */ readonly reflection?: number } }
+export interface More4<L> { readonly write: { readonly bold?: boolean; readonly at?: Beside<L> }; readonly add: { /** `true`, or as `shadow` takes it. */ readonly shadow?: boolean | number | ShadowHow; readonly at?: Beside<L> }; readonly ground: { /** The mirror image of the thing below it, 0 to 1. */ readonly reflection?: number; /** Also a corner word, or a spot as the new picture is seen. */ readonly at?: Corner | readonly [number, number]; /** `true`, or as `shadow` takes it. */ readonly shadow?: boolean | number | Picture | ShadowHow } }
 /** The second words of lineNames.ts: each takes what its first one takes. */
 export type Second<L> = { readonly [K in keyof typeof SECOND]: (Line<L> & Trial<L>)[(typeof SECOND)[K]] };
 export interface TrialNames<L> {
   /** Several things as one picture, a line like others. `gap`: a share of the shorter side. (libfit) */
-  readonly together: (things: readonly (Named<L> | Picture)[], how?: { readonly size?: Size; readonly ground?: string; readonly gap?: number; readonly tall?: readonly (number | string | null)[] | 'alike'; readonly labels?: readonly (string | number)[]; readonly on?: 'floor' | 'wall' }) => L;
+  readonly together: (things: readonly (Named<L> | Picture)[], how?: { readonly size?: Size; readonly ground?: string; /** Under front 4 a gap above 1 is one of pixels as the picture is seen. */ readonly gap?: number; readonly tall?: readonly (number | string | null)[] | 'alike'; readonly labels?: readonly (string | number)[]; readonly on?: 'floor' | 'wall' }) => L;
   /** Words to the person without a line: each does what `answer({say, did})` does, for 'done', 'ask' and 'refuse'. */
   readonly say: (words: string) => void; readonly ask: (words: string) => void; readonly refuse: (words: string) => void;
 }
@@ -288,7 +291,7 @@ export const TAKES: Readonly<Record<Step, Takes>> = {
 export const TAKES_4: Readonly<Record<keyof Steps4<unknown>, Takes>> = {
   contrast: { most: 1, like: 'photo.contrast(0.3)' }, saturation: { most: 1, like: 'photo.saturation(0.3)' }, warmth: { most: 1, like: 'photo.warmth(0.3)' }, sharpen: { most: 1, like: 'photo.sharpen(0.5)' }, shadows: { most: 1, like: 'photo.shadows(0.4)' }, highlights: { most: 1, like: 'photo.highlights(-0.4)' },
   grayscale: { most: 1, like: 'photo.grayscale()' }, grain: { most: 1, like: 'photo.grain(0.2)' }, vignette: { most: 1, like: 'photo.vignette(0.4)' },
-  outline: { most: 2, how: ['color', 'width'], like: "found[1].outline('#ffffff', 8)" }, glow: { most: 2, how: ['color', 'size'], like: "found[1].glow('#ffffff', 24)" }, shadow: { most: 1, how: options<ShadowHow>()('strength', 'soft', 'right', 'down'), like: 'found[1].shadow({strength: 0.6})' },
+  outline: { most: 2, how: ['color', 'width'], like: "found[1].outline('#ffffff', 8)" }, glow: { most: 2, how: ['color', 'size'], like: "found[1].glow('#ffffff', 24)" }, shadow: { most: 1, how: options<ShadowHow>()('strength', 'soft', 'right', 'down', 'from'), like: 'found[1].shadow({strength: 0.6})' },
   fade: { most: 1, like: "photo.place('logo.png').fade(0.3)" }, opacity: { most: 1, like: "photo.place('logo.png').opacity(0.7)" },
   label: { most: 2, how: ['as', 'keep', 'color'], like: "photo.label([{at: [210, 180], say: 'Handle'}], {keep: found[1]})" }, arrow: { most: 3, how: ['color', 'width'], like: "photo.arrow([80, 90], found[1], {color: '#d23c28'})" }, measure: { most: 4, how: ['color', 'width'], like: "photo.measure([80, 400], [420, 400], '32 cm')" },
 };

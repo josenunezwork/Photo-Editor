@@ -1,5 +1,5 @@
 import { writePsdUint8Array, type Layer as PsdLayer } from 'ag-psd';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { LAYER_EXAMPLES } from '@/lib/automation/program/chainPage';
 
@@ -30,9 +30,9 @@ function menu(more: readonly PsdLayer[] = []): Uint8Array {
   parts.blocks = [...parts.blocks, { sig: '8BIM', key: 'qzZ9', data: odd(20), pad: 0 }];
   return joinPsd(parts);
 }
-function box(more: readonly PsdLayer[] = [], as = (whole: Uint8Array): Uint8Array => whole) {
+function box(more: readonly PsdLayer[] = [], as = (whole: Uint8Array): Uint8Array => whole, front: 3 | 4 = 3) {
   const printed: string[] = [], given = as(menu(more)), folder: KitFolder = { names: ['menu.psd', 'soup.jpg'], open: null, results: [], print: (line) => { printed.push(line); }, letters, read: (name) => Promise.resolve(name === 'menu.psd' ? new Uint8Array(given) : fill(240, 160, '#aa5500')), readLayer: () => Promise.reject(new Error('none')) };
-  const { names, said, unfinished } = makeCommands(folder);
+  const { names, said, unfinished } = makeCommands(folder, { front });
   return { given, folder, names, said, unfinished, layers: names.layers as (name: string) => LayerSet };
 }
 /** Each layer of a saved file in a word or two, top first. */
@@ -178,4 +178,57 @@ it('holds a file, or every file of a list, against a brand with a logo, and one 
   expect([one.ok, one.wrong.some((say) => say.includes('given fonts')), one.said.includes('logo is in it was not checked')]).toEqual([false, false, true]);
   expect([many.ok, many.names.length, many.wrong.filter((say) => say.startsWith('In all of them: “Title” has the color #000000')).length]).toEqual([false, 2, 1]);
   for (const how of [null, { smallest: 'x' }, { fonts: 3 }]) expect(() => layers('menu.psd').check(how as never)).toThrow('Like layers(');
+});
+
+const same = (whole: Uint8Array): Uint8Array => whole;
+describe('under front 4', () => {
+  const ROWS = [{ sku: 'a1', name: 'Tomato', number: '7' }, { sku: 'b2', name: 'Leek', number: '9' }];
+  const filesOf = ({ results }: KitFolder): string[] => results.flatMap((one) => ('name' in one ? [one.name] : [])).sort();
+  const each = (own: ReturnType<typeof box>, rows: readonly ListRow[], name: string): PromiseLike<{ readonly ok: boolean; readonly wrong: readonly string[] }> => own.layers('menu.psd').each(rows, (row) => ({ Title: row.name! })).save(name);
+
+  it('{number} in the name of a file is the column of the list, and without one the count of the rows', async () => {
+    const own = box([], same, 4), counted = box([], same, 4), old = box();
+    await each(own, ROWS, 'card-{number}.jpg');
+    await each(counted, ROWS.map(({ name, sku }) => ({ name, sku })), 'card-{number}.jpg');
+    await each(old, ROWS, 'card-{number}.jpg');
+    expect(filesOf(own.folder)).toEqual(['card-7.jpg', 'card-9.jpg']);
+    expect(filesOf(counted.folder)).toEqual(['card-01.jpg', 'card-02.jpg']);
+    expect(filesOf(old.folder)).toEqual(['card-01.jpg', 'card-02.jpg']);
+  });
+
+  it('two rows with one name are refused with both of them, before the first file is made', async () => {
+    const rows = [...ROWS, { sku: 'A1', name: 'Pea', number: '7' }], own = box([], same, 4), old = box();
+    await expect(each(own, rows, '{sku}.jpg')).rejects.toThrow('Nothing was made: row 1 (a1, Tomato, 7) and row 3 (A1, Pea, 7) would both be “A1”.');
+    await expect(each(own, rows, 'cards/{number}.psd')).rejects.toThrow('row 1 (a1, Tomato, 7) and row 3 (A1, Pea, 7) would both be “cards/7”');
+    expect(own.folder.results).toEqual([]);
+    await expect(own.layers('menu.psd').each(rows, (row) => ({ Title: row.name! })).save((row, n) => `${row.sku!}-${n.toString()}.jpg`)).resolves.toMatchObject({ ok: true });
+    await each(old, rows, '{sku}.jpg');
+    expect(filesOf(old.folder)).toEqual(['A1-2.jpg', 'a1.jpg', 'b2.jpg']);
+  });
+
+  it('a layer that no row fills makes it not ok and is said; one that some rows fill is fine', async () => {
+    const own = box([], same, 4), made = (price: (row: ListRow) => string | undefined, one = own): PromiseLike<{ readonly ok: boolean; readonly wrong: readonly string[]; readonly said: string }> => one.layers('menu.psd').each(ROWS, (row) => ({ Title: row.name!, 'Price 1': price(row) as string }));
+    const none = await made((row) => row.price), empty = await made(() => '', box([], same, 4)), some = await made((row) => (row.sku === 'a1' ? '$5' : undefined), box([], same, 4)), old = await made((row) => row.price, box());
+    expect([none.ok, none.wrong]).toEqual([false, ['No row gives anything for “Price 1”: every file shows there what the pattern has. Look at the name of its column. The list has: “sku”, “name”, “number”.']]);
+    expect(none.said).toContain(none.wrong[0]!);
+    expect([empty.ok, empty.wrong[0]!.startsWith('No row gives anything for “Price 1”: it is left out in every file.')]).toEqual([false, true]);
+    expect([some.ok, some.wrong, old.ok]).toEqual([true, [], true]);
+    // Hidden on purpose is no gap.
+    await expect(box([], same, 4).layers('menu.psd').each(ROWS, (row) => ({ Title: row.name!, Badge: null }))).resolves.toMatchObject({ ok: true });
+  });
+
+  it('a name in braces without a list is refused with what to write', async () => {
+    const own = box([], same, 4);
+    await expect(own.layers('menu.psd').set({ Title: 'Leek' }).save('{sku}.psd')).rejects.toThrow("this line has no list. With one: layers('menu.psd').each('list.csv', (row) => ({Title: row.name})).save('{sku}.psd'). One file has its name written out: .save('menu-red.psd', 'menu-red.jpg').");
+    expect(own.folder.results).toEqual([]);
+  });
+
+  it('empty words take their button along, and that is said', async () => {
+    const button = [block('Button', 7, 100, 160, 60, 24, '#1b4332'), word('Order', 8, 110, 168, 'Order')], own = box(button, same, 4), old = box(button), made = await own.layers('menu.psd').set({ Order: '' }), before = await old.layers('menu.psd').set({ Order: '' });
+    expect(told(own.folder.results[0]!.bytes as Uint8Array)).toEqual(expect.arrayContaining(['Order hidden Order', 'Button hidden']));
+    expect(made.said).toContain('“Button” is hidden, too: it held only what is gone.');
+    expect(before.said).not.toContain('Button');
+    // Named by the program itself it is no surprise.
+    expect((await box(button, same, 4).layers('menu.psd').set({ Order: '', Button: null })).said).not.toContain('hidden, too');
+  });
 });

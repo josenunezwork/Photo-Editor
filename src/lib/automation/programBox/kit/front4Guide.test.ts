@@ -33,7 +33,7 @@ it('what was written beside a thing is not lost in silence under a new ground', 
 it('a number where another thing goes is refused with what to write', async () => {
   for (const [line, says] of [
     ['photo.only([140, 60, 60, 180]).light(0.5)', 'the third number is larger than the first'], ["photo.text('Sale', {keep: [], at: [100, 100]})", 'and no spot'], ["photo.light('0.4')", 'a number from -1 to 1'],
-    ["found[1].background('#ffffff', {at: [100, 180]})", 'two shares of the new picture'], ["found[1].background('#ffffff', {fills: 80})", 'from 0.01 to 1'], ["found[1].background('#ffffff', {shadow: 3})", 'from 0 to 1'],
+    ["found[1].background('#ffffff', {at: [1000, 180]})", 'lies outside of the new picture, which is 320 by 240'], ["found[1].background('#ffffff', {at: 'the corner'})", "a word like 'bottom right'"], ["found[1].background('#ffffff', {fills: 80})", 'from 0.01 to 1'], ["found[1].background('#ffffff', {shadow: 3})", 'from 0 to 1'],
     ["found[1].background('#ffffff', {size: [300, 300], fills: 0.4, at: [0.02, 0.9]})", 'beyond the left edge'], ["photo.place('green.png', {at: [0.02, 0.5], fills: 0.4})", 'beyond the left edge'],
   ] as const) await refused(line, says);
   // Front 3 is frozen: there it stands as it was.

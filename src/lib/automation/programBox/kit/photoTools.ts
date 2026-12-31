@@ -107,8 +107,11 @@ function seenAt(photo: Picture, at: readonly number[]): number[] {
   return fromSeen(at, size, isReal ? 'own' : 3);
 }
 
+/** It was cut out of a picture of that size and place: its pixels have a spot there. */
+const liesOn = (one: unknown, { height, left = 0, top = 0, width }: Picture): boolean => typeof one === 'object' && one !== null && 'data' in one && ((its: Picture) => its.left >= left && its.top >= top && its.left + its.width <= left + width && its.top + its.height <= top + height && (its.width < width || its.height < height || hasClear(its)))(one as Picture);
+
 /** `awaited` tells who forgot to wait; `tell` prints a line that the program did not ask for. */
-export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: string) => Promise<T>, tell: (line: string) => void = () => undefined): Record<string, unknown> {
+export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: string) => Promise<T>, tell: (line: string) => void = () => undefined, /** Under front 4: what the app never saw, a find or a mask, stays in a drawn picture all the same. */ laysBack = false): Record<string, unknown> {
   const failed = ({ refused }: ToolGiven['header']): void => { if (typeof refused === 'string') throw new Error(refused); };
   async function cutOut(photo: Picture, words: string, box: unknown, how: { rough: true }): Promise<Mask>;
   async function cutOut(photo: Picture, words: string, box: unknown, how?: { rough?: boolean }): Promise<CutThing | Mask>;
@@ -129,7 +132,7 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     return all.map((one) => { const ref = refOf(checkedPicture(one)); /* A thing made by hand lies on the desk once it was kept: the app knows it from there. */ if (!ref || (called === 'keep' && 'file' in ref && !isKeptName(ref.file))) throw new Error(called === 'keep' ? '`keep` and `clear` take what cutOut gave, as it gave it: not moved into another picture, resized or recolored. A thing you made yourself they take once it was kept: keep(name, thing), and kept(name) in the next program.' : '`see` takes given photos and what cutOut or imagine gave, as they are.'); return ref; });
   };
   const imagine = async (photo: Picture, words: string, { at, keep, see }: { at?: unknown; keep?: unknown; see?: unknown } = {}): Promise<Picture> => {
-    const of = checkedPicture(photo), ref = refOf(of), stays = keep === undefined || keep === null ? [] : [keep].flat() as CutThing[], drawn = stays.filter((one) => !refOf(one) && lineOf(one, of));
+    const of = checkedPicture(photo), ref = refOf(of), all = keep === undefined || keep === null ? [] : [keep].flat() as CutThing[], stays = laysBack ? all.map((one: CutThing | Mask) => (one instanceof Mask && one.width === of.width && one.height === of.height ? one.cut('what stays') : one as CutThing)) : all, drawn = stays.filter((one) => !refOf(one) && (lineOf(one, of) || (laysBack && liesOn(one, of))));
     const { header, payload } = await ask({ tool: 'imagine', words: wordsFrom(words, 'imagine(photo, words)'), of: ref ?? { own: { width: of.width, height: of.height } }, box: at === undefined || at === null ? null : boxFrom(at, '`at`'), see: listOf(see, 'see', MOST_SEE), keep: listOf(stays.filter((one) => !drawn.includes(one)), 'keep', MOST_KEEP) }, ref ? null : of.data);
     failed(header);
     // A drawing that is not made yet stands as the picture it is of.

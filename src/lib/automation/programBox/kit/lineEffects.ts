@@ -2,7 +2,8 @@
 import type { PixelKit } from '@/lib/automation/programBox/pixelKit/pixelKit';
 
 import { Calm, marginOf, meet } from './lettering/place';
-import type { ShadowHow } from './lineFront';
+import { SOFT } from './castShadow';
+import type { LightFrom, ShadowHow } from './lineFront';
 import { laidAt } from './lineAdd';
 import type { Mask } from './maskOf';
 import { HALF } from './maskPixels';
@@ -40,7 +41,8 @@ export function laidBelow({ over, under }: Subject, below: Picture, size: { read
   return { photo: laidAt(laidAt(ground, moved(below)), moved(over)), left, top };
 }
 /** A drop shadow by itself, in the pixels of the picture. */
-export function dropped(px: PixelKit, over: Picture, { down = 8, right = 0, soft = 16, strength = 0.35 }: ShadowHow, unit: number): Picture {
+export function dropped(px: PixelKit, over: Picture, given: ShadowHow, unit: number): Picture {
+  const { down = 8, right = 0, soft = 16, strength = 0.35 } = droppedFrom(given);
   const whole = run(px, 'dropShadow', over, { right: right * unit, down: down * unit, blur: soft * unit, opacity: strength }), { data, height, left, top, width } = whole, out = new Uint8ClampedArray(data.length), alone = blankPicture(width, height, left, top);
   // The thing itself is laid over it again: here only what lies outside of it counts, or its soft rim would count twice.
   const cast = run(px, 'dropShadow', { ...over, data: blackOf(over) }, { right: right * unit, down: down * unit, blur: soft * unit, opacity: strength });
@@ -48,13 +50,24 @@ export function dropped(px: PixelKit, over: Picture, { down = 8, right = 0, soft
   return { ...alone, data: out };
 }
 const blackOf = ({ data }: Picture): Uint8ClampedArray<ArrayBuffer> => { const out = new Uint8ClampedArray(data.length); for (let at = 3; at < data.length; at += 4) out[at] = data[at]!; return out; };
+/** How far a shadow leans to the right on the ground when the light comes from there: 1 is half the height of its thing. */
+const LEANS: Readonly<Record<LightFrom, number>> = { left: 1.1, right: -1.1, top: 0, 'top left': 0.55, 'top right': -0.55 };
+/** `soft` up to this is a share, and half of it is as soft as a shadow is by itself. */
+const SHARE = 1, SHARES = 2;
+/** On the ground: what the kit's own cast shadow takes for it. `unit`: how many pixels of the picture one is that was seen. */
+export function castBy({ from, soft }: ShadowHow, { height, width }: Picture, unit: number): { readonly toRight?: number; readonly softer?: number } {
+  return { ...(from === undefined ? {} : { toRight: LEANS[from] }), ...(soft === undefined ? {} : { softer: soft <= SHARE ? soft * SHARES : soft * unit / 2 / (Math.max(width, height) * SOFT) }) };
+}
+/** Of words and of a picture that was laid on, which stand on nothing: it falls away from the light. */
+export const droppedFrom = ({ from, ...how }: ShadowHow): ShadowHow => (from === undefined || how.right !== undefined ? how : { ...how, right: from === 'top' ? 0 : from.includes('left') ? 10 : -10 });
 /** What `shadow` of a line or of `place` was given: true, how strong, or all of it. */
 export function shadowIn(given: unknown, called: string): ShadowHow | null {
   if (given === undefined || given === false) return null;
-  const how = given === true ? {} : typeof given === 'number' ? { strength: given } : given as ShadowHow, known = ['strength', 'soft', 'right', 'down'], strange = Object.keys(how).filter((name) => !known.includes(name));
+  const how = given === true ? {} : typeof given === 'number' ? { strength: given } : given as ShadowHow, known = ['strength', 'soft', 'right', 'down', 'from'], strange = Object.keys(how).filter((name) => !known.includes(name));
   if (typeof given === 'string' || strange.length) throw new Error(`${called} takes {${known.join(', ')}}${strange.length ? `, and not ${strange.join(', ')}` : ''}. Like {strength: 0.4, soft: 16, down: 8}.`);
   if (how.strength !== undefined) inRange(how.strength, 0, 1, `${called}: strength`, '0.35 is a light shadow, 1 a dark one.');
   if (how.soft !== undefined) inRange(how.soft, 0, 400, `${called}: soft`, 'It counts the pixels of a line: 0 is a hard edge, 16 a soft one.');
+  if (how.from !== undefined && !Object.hasOwn(LEANS, how.from)) throw new Error(`${called}: from is the side the light comes from, ${Object.keys(LEANS).map((one) => `'${one}'`).join(', ')}, and the shadow falls to the other side.`);
   for (const side of ['right', 'down'] as const) if (how[side] !== undefined) inRange(how[side], -1000, 1000, `${called}: ${side}`, 'It counts the pixels of a line, and below 0 the shadow falls to the other side.');
   return how;
 }

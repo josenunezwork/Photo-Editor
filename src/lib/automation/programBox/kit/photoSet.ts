@@ -13,7 +13,7 @@ import type { OwnColor } from './colorsIn';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
 import type { Size } from './lineFront';
 import { pixelsOf } from './lineGiven';
-import { colorText, inRange, readColor, type Picture } from './pictures';
+import { colorText, inHex, inRange, readColor, type Picture } from './pictures';
 import { apart } from './tones';
 
 /** So many of those in which a thing was found have to lie within what a person sees side by side: only then does one that lies further stand out, and only then have they a size in common. */
@@ -148,6 +148,8 @@ export interface PhotoSetKit<L> {
   isLater?(one: L): boolean;
   /** The name of one that has none of its own yet. */
   nameOf?(one: L): string;
+  /** Tells the person something. */
+  say?(words: string): void;
   /** How the places in its rows are counted (seenUnit.ts); 3 without a word. */
   readonly counted?: CountedAs;
   /** What needs no mask. It never waits for one. */
@@ -417,6 +419,13 @@ export interface SetGroup<L extends PhotoOfSet> { readonly name: string; readonl
 /** `odd`: those that the app's own sorting names, each with its `why`; none where the groups are by a key. */
 export type SetGroups<L extends PhotoOfSet> = SetGroup<L>[] & { readonly odd: PhotoSet<L & { readonly why: string }> };
 
+/** Options as they are now: a color that `px` measured is its text, and one that is still being measured is waited for. */
+function thereIn<T extends object>(how: T): T | Promise<T> {
+  if (typeof how !== 'object' || how === null) return how;
+  const all = Object.entries(how) as [string, unknown][], plain = (name: string, one: unknown): unknown => (one instanceof String ? one.valueOf() : name === 'ground' ? inHex(one) : one);
+  if (all.some(([, one]) => one instanceof Promise)) return Promise.all(all.map(async ([name, one]) => [name, plain(name, await one)] as const)).then((now) => Object.fromEntries(now) as T);
+  return all.some(([name, one]) => one !== plain(name, one)) ? Object.fromEntries(all.map(([name, one]) => [name, plain(name, one)])) as T : how;
+}
 export class PhotoSet<L extends PhotoOfSet> extends Array<L> {
   static get [Symbol.species](): ArrayConstructor { return Array; }
   readonly #kit: PhotoSetKit<L>;
@@ -485,26 +494,29 @@ export class PhotoSet<L extends PhotoOfSet> extends Array<L> {
    * one) and the line they stand on. Light changes only by `light: true` or a value.
    */
   same(how: SameHow | SetUsual = {}): PhotoSet<L> {
-    const asked = sameIn(how), lines = this.#lines();
+    const given = thereIn(how), lines = this.#lines(), now = given instanceof Promise ? given.then(sameIn) : Promise.resolve(sameIn(given));
     if (!lines.length) return this.#like<L>([]);
-    // A size that most have, and that of all is told by the rows.
-    const needsUsual = asked.isOnUsualLine || (['ground', 'fills', 'foot', 'center', 'light', 'shadow'] as const).some((name) => asked[name] === true);
-    const plan = (async (): Promise<SamePlan> => {
-      // One photo that nobody could measure is named, and the others are made.
-      const all = await Promise.allSettled(lines.map((one) => rowOf(this.#kit, one, true))), rows = all.flatMap((one) => (one.status === 'fulfilled' ? [one.value] : [])), known = lines.filter((_, n) => all[n]!.status === 'fulfilled');
-      const unknown = all.flatMap((one, n): (NamedWhy & { readonly error: unknown })[] => (one.status === 'rejected' ? [{ name: this.#kit.nameOf?.(lines[n]!) ?? lines[n]!.name, why: one.reason instanceof Error ? one.reason.message : String(one.reason), error: one.reason }] : []));
-      if (!known.length) throw unknown[0]!.error;
-      const usual = needsUsual ? usualOf(rows, await this.#kit.stepsOf(known), this.#kit.counted) : null, { alone, names, target } = samePlanOf(rows, asked, usual, this.#kit.usualShadow?.() ?? usual?.shadow ?? null, this.#kit.mostLarger, this.#kit.counted ?? 3);
-      return { target, names, alone: [...alone, ...unknown.map(({ name, why }) => ({ name, why }))] };
-    })();
+    const plan = now.then((asked) => this.#samePlan(asked, lines));
     plan.catch(() => undefined);
     return this.#planned({ verb: 'same', plan });
+  }
+  async #samePlan(asked: ReturnType<typeof sameIn>, lines: readonly L[]): Promise<SamePlan> {
+    // A size that most have, and that of all is told by the rows.
+    const needsUsual = asked.isOnUsualLine || (['ground', 'fills', 'foot', 'center', 'light', 'shadow'] as const).some((name) => asked[name] === true);
+    // One photo that nobody could measure is named, and the others are made.
+    const all = await Promise.allSettled(lines.map((one) => rowOf(this.#kit, one, true))), rows = all.flatMap((one) => (one.status === 'fulfilled' ? [one.value] : [])), known = lines.filter((_, n) => all[n]!.status === 'fulfilled');
+    const unknown = all.flatMap((one, n): (NamedWhy & { readonly error: unknown })[] => (one.status === 'rejected' ? [{ name: this.#kit.nameOf?.(lines[n]!) ?? lines[n]!.name, why: one.reason instanceof Error ? one.reason.message : String(one.reason), error: one.reason }] : []));
+    if (!known.length) throw unknown[0]!.error;
+    const usual = needsUsual ? usualOf(rows, await this.#kit.stepsOf(known), this.#kit.counted) : null, { alone, names, target } = samePlanOf(rows, asked, usual, this.#kit.usualShadow?.() ?? usual?.shadow ?? null, this.#kit.mostLarger, this.#kit.counted ?? 3);
+    return { target, names, alone: [...alone, ...unknown.map(({ name, why }) => ({ name, why }))] };
   }
   /** A line for each photo, each by itself: a function of the photo, its number and its row, or a recipe by its name. */
   each(work: string | EachWork<L>): PhotoSet<L> {
     if (typeof work !== 'function' && !(typeof work === 'string' && work.trim())) throw new Error(`each takes a function of a photo, its number and its row, like photos.each((one, n, row) => one.light(0.2)), or the name of a recipe. Not ${shown(work)}.`);
     return this.#planned({ verb: 'each', work });
   }
+  /** What the person is told in place of the sentences the photos say of themselves. */
+  say(words: string): this { if (!this.#kit.say) throw new Error("say is a word to the person: say('…')."); this.#kit.say(words); return this; }
   sheet(how: SheetHow = {}): L {
     const { columns, labels } = optionsIn('sheet', how, wordsOf<SheetHow>({ labels: true, columns: true }), '{labels: [1, 2, 3], columns: 4}'), lines = this.#lines();
     if (!lines.length) throw new Error('sheet: there is no photo in this set.');

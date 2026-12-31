@@ -184,7 +184,7 @@ export async function makeOne(names: readonly string[], pattern: Pattern, pairs:
         const cast = castOf(key), shape = cast && layer.picture(), laid = layer.kind === 'smart object' ? null : photoFor(layer, photo, tell, freeAround(placedIn(doc.all()), layer, doc));
         if (laid) layer.setPicture(laid); else await photoInto(layer, photo, name, tell);
         // Another thing has another foot; a frame that was filled anew is the shape it was.
-        if (cast && !isFrame(shape!)) { places.push(drawnBox(cast.layer)); cast.layer.setPicture(shadowOfNew(laid ?? layer.picture(), cast.way)); places.push(drawnBox(cast.layer)); touched.add(cast.key); }
+        if (cast && !isFrame(shape!)) { places.push(drawnBox(cast.layer)); cast.layer.setPicture(shadowOfNew(laid ?? { ...layer.picture(), cutOff: (photo as { readonly cutOff?: readonly string[] }).cutOff ?? [] }, cast.way)); places.push(drawnBox(cast.layer)); touched.add(cast.key); }
       } else {
         if (!HEX.test(value)) throw new Error(`“${value}” is no color: write it like #2f6b46`);
         const color = hexOf(value), over = layer.effects?.solidFill?.[0];

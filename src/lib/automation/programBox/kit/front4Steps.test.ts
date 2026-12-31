@@ -97,7 +97,7 @@ it('what was just placed or written is what the next step is for', async () => {
   const [cast, plain] = await run("photo.place('badge.png', {at: [0.5, 0.15]}).shadow({strength: 1, soft: 2, down: 12}).save('cast.png'); photo.place('badge.png', {at: [0.5, 0.15]}).save('plain.png')"), [asOption] = await run("photo.place('badge.png', {at: [0.5, 0.15], shadow: {strength: 1, soft: 2, down: 12}}).save('option.png')");
   expect([apart(cast, plain).many > 60, apart(cast, asOption).many]).toEqual([true, 0]);
   await expect(run('found[1].opacity(0.5)')).rejects.toThrow('placed just before');
-  await expect(run('photo.shadow()')).rejects.toThrow('needs a thing');
+  await expect(run('photo.shadow()')).rejects.toThrow('shadow needs one thing, and 2 stand here');
 });
 
 it('a line that an earlier program had worked out still knows what it placed last', async () => {
@@ -130,7 +130,7 @@ describe('words and pictures by a thing', () => {
   it('where there is no room it refuses, says how much there is and where there is more', async () => {
     const tight = 'photo.only([10, 10, 310, 225])';
     await expect(run(`${tight}.text('A long name for a small place', {at: {under: true}})`)).rejects.toThrow(/pixels are free there/u);
-    await expect(run("photo.text('Set', {at: {under: true}})")).rejects.toThrow('Name the thing');
+    await expect(run("photo.text('Set', {at: {under: true}})")).rejects.toThrow('text needs one thing, and 2 stand here');
     await expect(run("photo.text('Set', {at: {below: 1}})")).rejects.toThrow('takes one side');
     await expect(run("photo.text('Set', {at: {under: 1, above: 1}})")).rejects.toThrow('takes one side');
     await expect(run("photo.text('Set', {as: 'strip', at: {under: 1}})")).rejects.toThrow('strip');

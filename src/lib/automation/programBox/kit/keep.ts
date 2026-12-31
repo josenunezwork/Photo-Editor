@@ -51,6 +51,17 @@ function plainValue(name: string, value: unknown, deep = 0): unknown {
 }
 /** A box as `seen` gives it: a list of four, and `box.left` as well. */
 const asBox = (value: unknown): unknown => (Array.isArray(value) && value.length === 4 && value.every((one) => typeof one === 'number') ? Object.defineProperties(value, { left: { value: value[0] as number }, top: { value: value[1] as number }, right: { value: value[2] as number }, bottom: { value: value[3] as number } }) : value);
+/** The same once more, with all that is known of it: for whoever may write into it. */
+export function copyOfKept(value: unknown): unknown {
+  if (value instanceof Mask) { const photo = photoOf(value); return photo ? new Mask(photo, value.data.slice(), value.wrong) : value; }
+  if (isPicture(value)) {
+    if (value.data.length === value.width * value.height) return Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(value), data: { value: Uint8Array.from(value.data), enumerable: true, writable: true, configurable: true } });
+    const copy = { ...value, data: value.data.slice() }, file = fileOf(value), step = stepOf(value), line = lineOf.get(value);
+    if (line !== undefined) lineOf.set(copy, line);
+    return step !== null ? known(copy, { step }) : file !== null ? known(copy, { file }) : copy;
+  }
+  return typeof value === 'object' && value !== null ? asBox(JSON.parse(JSON.stringify(value))) : value;
+}
 /** Every so many numbers of it: enough to tell that a picture is another one by now. */
 const PRINT_STEP = 97;
 const printOf = ({ data }: Picture): number => { let print = 2166136261; for (let at = 0; at < data.length; at += PRINT_STEP) print = Math.imul(print ^ data[at]!, 16777619) >>> 0; return print; };
@@ -80,7 +91,7 @@ class Weights {
 }
 
 /** `mayStandIn`: whether this program was handed a stand-in for something that is not made yet. */
-export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => false): { readonly keep: (name: string, value: unknown, /** Of a picture: the line that made it. */ line?: string, /** The file that it is saved as, for the owner. */ savedAs?: string) => void; readonly kept: (name: string) => Promise<unknown> } {
+export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => false): { readonly keep: (name: string, value: unknown, /** Of a picture: the line that made it. */ line?: string, /** The file that it is saved as, for the owner. */ savedAs?: string) => void; readonly kept: (name: string) => Promise<unknown>; readonly keptHere: (name: string) => unknown } {
   const now = new Map<string, unknown>(), weights = new Weights(heldIn(folder.names));
   /** In this program: which file lies under which name. */
   const files = new Map<string, string>();
@@ -126,11 +137,21 @@ export function keepFor(folder: KitFolder, mayStandIn: () => boolean = () => fal
       for (const sign of standingSignsOf(value)) folder.print(`${CAREFUL}in ${name} ${sign}`);
       for (const [its, mask] of [...alone]) if (photoOf(mask)?.data === value.data && now.get(its) === mask) keepOne(its, mask);
   };
+  /** What this program itself has kept, a copy of it, at once; undefined where it has not. */
+  const keptHere = (name: string): unknown => {
+    const own = now.get(name) ?? undefined;
+    if (own === undefined) return undefined;
+    if (own instanceof Mask) return copyOf(own);
+    if (isMask(own)) return bare(name, own as unknown as Picture, Uint8Array.from((own as unknown as Picture).data));
+    if (isPicture(own)) { const copy = { ...own, data: own.data.slice() }, step = stepOf(own), line = lineOf.get(own); if (line !== undefined) lineOf.set(copy, line); return step === null ? copy : known(copy, { step }); }
+    return asBox(JSON.parse(JSON.stringify(own)));
+  };
   return {
-    keep: keepOne,
+    keep: keepOne, keptHere,
     kept: async (named) => {
       const name = plainName(named);
-      if (now.has(name)) { const own = now.get(name); if (own instanceof Mask) return copyOf(own); if (isMask(own)) return bare(name, own as unknown as Picture, Uint8Array.from((own as unknown as Picture).data)); if (isPicture(own)) { const copy = { ...own, data: own.data.slice() }, step = stepOf(own), line = lineOf.get(own); if (line !== undefined) lineOf.set(copy, line); return step === null ? copy : known(copy, { step }); } if (own !== null) return asBox(JSON.parse(JSON.stringify(own))); }
+      const own = keptHere(name);
+      if (own !== undefined) return own;
       const all = folder.names.filter((one) => one.startsWith(KEPT) && one.endsWith('.json') && !one.startsWith(`${KEPT}~`)).map((one) => one.slice(KEPT.length, -5)), found = now.has(name) ? undefined : all.find((one) => one === name) ?? all.find((one) => one.toLowerCase() === name.toLowerCase());
       if (found === undefined) throw new Error(`Nothing is kept as “${name}”. Kept are: ${quoted(all)}.`);
       const facts = await folder.read(`${KEPT}${found}.json`);

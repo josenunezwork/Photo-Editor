@@ -3,15 +3,18 @@ import { NoRoom, type Near, type Rooms } from './lettering/place';
 import type { BesidePlace } from './lineFront';
 import { isHow } from './lineGiven';
 
-const SIDES = ['under', 'above', 'beside', 'on'] as const satisfies readonly Near['side'][];
-const LIKE = '{at: {under: found[1]}}, or above, beside, on, with a number, a place, a line or a mask, and {under: true} for what the line is for';
+const SIDES = ['under', 'above', 'beside', 'on'] as const satisfies readonly Near['side'][], /** Of words alone: large, and the thing stands before them. */ BEHIND = 'behind';
+export type Side = Near['side'] | typeof BEHIND;
+const LIKE = '{at: {under: found[1]}}, or above, beside, on, with a number, a place, a line or a mask, and {under: true} for what the line is for', LIKE_BEHIND = '; {behind: true} sets words large behind it';
 
 /** The one side that is named, and where; null for a corner word, shares or nothing. */
-export function besideOf<L>(at: unknown, called: string): { readonly side: Near['side']; readonly where: BesidePlace<L> } | null {
+export function besideOf<L>(at: unknown, called: 'text'): { readonly side: Side; readonly where: BesidePlace<L> } | null;
+export function besideOf<L>(at: unknown, called: 'place'): { readonly side: Near['side']; readonly where: BesidePlace<L> } | null;
+export function besideOf<L>(at: unknown, called: 'place' | 'text'): { readonly side: Side; readonly where: BesidePlace<L> } | null {
   if (!isHow(at)) return null;
   const named = Object.entries(at).filter(([, where]) => where !== undefined), [one] = named;
-  if (named.length !== 1 || !(SIDES as readonly string[]).includes(one![0]) || one![1] === false || one![1] === null) throw new Error(`${called}: at takes one side: ${LIKE}.`);
-  return { side: one![0] as Near['side'], where: one![1] as BesidePlace<L> };
+  if (named.length !== 1 || !([...SIDES, ...(called === 'text' ? [BEHIND] : [])] as readonly string[]).includes(one![0]) || one![1] === false || one![1] === null) throw new Error(`${called}: at takes one side: ${LIKE}${called === 'text' ? LIKE_BEHIND : ''}.`);
+  return { side: one![0] as Side, where: one![1] as BesidePlace<L> };
 }
 
 const ROOMS = { under: 'under', above: 'above', left: 'beside', right: 'beside' } as const satisfies Record<keyof Rooms, Near['side']>;
