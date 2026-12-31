@@ -2,9 +2,10 @@
 import os
 
 import numpy as np
+from PIL import Image
 
 from . import link, selfcheck
-from .pictures import names_here, open, save
+from .pictures import names_here, open, picture, save
 from .told import WrongCall, told
 
 
@@ -46,6 +47,7 @@ def finish(result, note=''):
     some = list(result) if isinstance(result, (list, tuple)) else [result]
     if not some:
         raise WrongCall('there is no result in the list.')
+    some = [picture(one, 'the result') if isinstance(one, (np.ndarray, Image.Image)) else one for one in some]
     note = _text(note, 'the note') if note else ''
     files = []
     for number, one in enumerate(some, 1):

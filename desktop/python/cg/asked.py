@@ -32,7 +32,9 @@ def color_of(value, name='color'):
         if isinstance(value, str):
             red, green, blue = ImageColor.getrgb(value)[:3]
         else:
-            red, green, blue = (int(one) for one in value)
+            red, green, blue, *_ = (int(one) for one in value)
+            if len(value) > 4:
+                raise ValueError
         if not all(0 <= one <= 255 for one in (red, green, blue)):
             raise ValueError
     except (TypeError, ValueError):

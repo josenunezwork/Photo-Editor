@@ -9,10 +9,13 @@ rim of the old ground along. In the trial, judged blind by the one who built it,
 **What may now happen.**
 - `cg.cutout` gives the thing on clear ground as a picture, RGBA, 8 bit, as large as the photo, with its own colors at the rim. It carries `.mask`, `.box`, `.ok`, `.sure`, `.why`, `.is_soft` and `.soft`; `.mask` and `.box`
   are read from its pixels as they are now. What numpy works out from it is an ordinary array. At first it gave a mask that knew its thing, and 13 of 16 crashes in 24 runs came from programs that took it for a picture.
-- Whatever in `cg` asks for a mask takes a cut-out, or any picture as large as the photo, by its alpha, and a mask in whole numbers up to 255, too. A picture with nothing see-through is refused there, unless a cut-out fills the frame.
+- Whatever in `cg` asks for a mask takes a cut-out, or any picture as large as the photo, by its alpha.
   `cg.cutout(img, mask=mask)` cuts by a mask that a program has or has changed, without asking the app.
+- Any usual form is taken: a mask in float, a little outside 0 to 1 as well, in whole numbers to 255 or 1, as true and false, or with a last axis of one; a picture in RGB, gray, float to 1 or to 255, 16 bits, or from PIL; a color with a
+  fourth number. What `cg` gives stays RGBA, 8 bit. Refused are another size where sizes must agree, nan, an empty array, and what has no plain reading, such as a float mask that runs to 60; the refusal says what came and what is needed.
 - `cg.lay(cut, ground, at=, scale=)` lays it on a ground, weighed by its cover also while it is made smaller or larger.
 - `.is_soft` says by code that an edge is fur or hair, and the cell is told. Then `.soft` is a second cut-out with a narrow band of the rim worked out hair by hair.
+- A picture without a see-through part is laid whole, and one that is given for a mask covers all; the cell is told of either in one line.
 
 **What still may not happen.**
 - The mask is not changed without a word, and a pixel that is all thing stays as it is in the photo. A hard edge is never softened.

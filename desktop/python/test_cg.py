@@ -39,7 +39,7 @@ class Files(unittest.TestCase):
 
     def test_a_wrong_name_or_picture_is_told_with_help(self):
         img = np.zeros((4, 4, 4), np.uint8)
-        for given in ((img, '../a.png'), (img, 'a.exe'), (img[..., :3], 'a.png'), (img / 255, 'a.png'), (np.full((4, 4), 2.0), 'a.png')):
+        for given in ((img, '../a.png'), (img, 'a.exe'), (img[..., :2], 'a.png'), (img * np.nan, 'a.png'), (np.zeros((0, 4, 4), np.uint8), 'a.png'), (np.full((4, 4), 9e4), 'a.png'), (np.full((4, 4), 'x'), 'a.png'), ([1, 2], 'a.png')):
             with self.assertRaisesRegex(cg.WrongCall, 'A plain name without a folder'):
                 cg.save(*given)
 

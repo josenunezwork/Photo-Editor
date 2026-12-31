@@ -27,11 +27,11 @@ def lay(cut, ground, at=None, scale=1):
     Without at, the thing stays where it stood in its photo, and the ground must be as large as that photo.
     at=(x, y) is where the upper left corner of the thing's box comes to lie on the ground; scale=0.5 makes the thing half as large.
     What reaches over the ground is cut off. It casts no shadow. The result has .ok and .why: whether color of the old ground is left on the thing's rim."""
-    if isinstance(cut, np.ndarray) and cut.ndim == 2:
+    if isinstance(cut, np.ndarray) and cut.ndim == 2 and cut.dtype != np.uint8:
         raise WrongCall('this is only a mask and has no colors. Take cut = cg.cutout(img, mask=mask) and lay that.')
     thing, ground = picture(cut, 'cut'), picture(ground, 'ground')
     if thing[..., 3].min() == 255:
-        raise WrongCall('cut has no clear part: it is a whole picture. Lay what cg.cutout gave.')
+        print('cg.lay: nothing of cut is see-through, so it is laid as a whole picture. For the thing alone lay cg.cutout(img).')
     if isinstance(scale, bool) or not isinstance(scale, Real) or not 0 < scale <= 64:
         raise WrongCall(f'scale must be a number from 0 to 64, not {scale!r}.')
     box = box_of(thing[..., 3] / np.float32(255))

@@ -1,5 +1,6 @@
 """Shadows, and a thing with its shadow on a new ground."""
 import numpy as np
+from PIL import Image
 
 from . import selfcheck
 from .asked import asked, color_of, made, number, number_or_none, packed, picture_of, spot
@@ -32,7 +33,7 @@ def shadow(img, mask, kind=None, ground=None, at=(0, 0), to_right=None, softer=1
     height, width = img.shape[:2]
     is_checked, mask = getattr(mask, 'is_soft', None) is not None, held(mask, (height, width))
     pictures, under = [img, packed(mask, (height, width))], None
-    if isinstance(ground, np.ndarray) and ground.ndim == 3:
+    if isinstance(ground, Image.Image) or isinstance(ground, np.ndarray) and ground.ndim > 1:
         ground = picture(ground, 'ground')
         pictures.append(ground)
         under, (high, wide) = 'picture', ground.shape[:2]

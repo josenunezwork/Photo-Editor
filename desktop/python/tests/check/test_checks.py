@@ -159,7 +159,7 @@ class ChecksOfAPicture(unittest.TestCase):
     def test_refuses_what_is_no_mask_and_no_picture(self):
         photo = cases.Drawn().photo
         with self.assertRaisesRegex(ValueError, "float 0 to 1"):
-            check.rim(photo, np.zeros(photo.shape[:2], np.int32))
+            check.rim(photo, np.zeros((3, 3)))
         with self.assertRaisesRegex(ValueError, "RGBA"):
             check.rim(photo[..., :3], np.zeros(photo.shape[:2]))
         with self.assertRaisesRegex(ValueError, "one size"):
