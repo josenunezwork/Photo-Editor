@@ -4,6 +4,9 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { finds, H, photo, runHere, W } from '@/lib/automation/askDesk/linesHere.harness';
 import { LinesLeft } from '@/lib/automation/askDesk/linesLeft';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
+import { recipeFiles } from '@/lib/automation/lineRecipe/recipeFiles';
+import { outName } from '@/lib/automation/programBox/keptNames';
+import { LEARNED_KEPT, RECIPE_KEPT } from '@/lib/automation/programBox/lineRecipeRules';
 import type { AskTool } from '@/lib/automation/programBox/kit/photoTools';
 import { KeptShelf } from '@/lib/automation/programBox/keptShelf';
 import type { Front, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
@@ -84,4 +87,19 @@ it('counts what a kept thing was made with as the work of the program that goes 
   const job = onShelf([`return photo.find('the jar', [50, 50, 150, 190]).${WHITE};`, "return kept('result').light(0.2);"], shelf, { cutOut: vi.fn(cuts), ports: { ask, cutout: vi.fn() } as never }), end = await takeRoad(job);
   expect(String(job.write.mock.calls[1]?.[0])).toContain("kept('result')");
   expect([end.program, end.used?.map(({ tool }) => tool), looks]).toEqual(["return kept('result').light(0.2);", ['cutOut'], 2]);
+});
+
+it('hands recipes and the note into the box alone, tells the writer what was learned, and hands out what a program declared as no thing on the shelf and no result', async () => {
+  const shelf = new KeptShelf(new LinesLeft()), note = { project: 'mugs', same: '', stay: '', learned: { badge: 'top right' } }, given = { recipes: { white: { program: '(photo) => photo', knobs: {}, front: 4 } }, project: { note, groups: [] } };
+  const value = (name: string, of: unknown): ProgramBoxResult => ({ kind: 'file', name: outName(name, 1, 'json'), bytes: new TextEncoder().encode(JSON.stringify({ is: 'value', value: of })) });
+  const read: string[] = [], run: RoadJob['run'] = (_program, _tools, kept) => {
+    for (const name of recipeFiles(given).names) if (kept!.names.includes(name) && kept!.read(name)) read.push(name);
+    const results = [value(`${RECIPE_KEPT}gray`, { program: 'p' }), value(`${LEARNED_KEPT}ground`, '#eee'), value('n', 3), { kind: 'file', name: 'list.csv', bytes: new Uint8Array(1) } satisfies ProgramBoxResult];
+    for (const one of results) kept!.onResult!(one);
+    return Promise.resolve({ results, printed: '', answer: { did: 'done', say: 'Done.', value: null } });
+  };
+  const job = { ...road(run, { shelf, recipes: given, front: 4 }), write: vi.fn<RoadJob['write']>(() => Promise.resolve(js('x'))) }, end = await takeRoad(job);
+  expect(read).toEqual(recipeFiles(given).names);
+  expect(String(job.write.mock.calls[0]![0])).toContain('- badge: "top right"');
+  expect([[...end.declared!.recipes], [...end.declared!.learned], [...shelf.values.keys()], end.outcome.results.map(({ name }) => name)]).toEqual([[['gray', { program: 'p' }]], [['ground', '#eee']], ['n'], ['list.csv']]);
 });

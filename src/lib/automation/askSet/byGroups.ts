@@ -5,6 +5,7 @@
  */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { ForAll } from '@/lib/automation/askDesk/forAll';
+import type { Front } from '@/lib/automation/programBox/programBox';
 import { amongOthers, heldAgainst, type Held } from '@/lib/automation/projectGist/against';
 import { askEye, seenBy, type Seen } from '@/lib/automation/projectGist/eye';
 import { gistOf, type PhotoGist } from '@/lib/automation/projectGist/facts';
@@ -36,6 +37,8 @@ export interface GroupKit {
   readonly photos: readonly { readonly name: string; readonly small: Pixels }[];
   /** The guide for lines. */
   readonly page: string;
+  /** The front that `page` is written for; without a word 3. */
+  readonly front?: Front;
   readonly plan: { readonly get: () => Promise<string | null>; readonly put: (plan: string) => Promise<void> };
   /** Null where it cannot be read any more. */
   readonly load: (name: string) => Promise<Pixels | null>;
@@ -98,7 +101,7 @@ export async function byGroups(kit: GroupKit): Promise<GroupsEnd | null> {
   };
   const lineFor = async (group: Seen['groups'][number], { lines: _, owns, seen, trials }: Plan, n: number, before: Parameters<typeof askLine>[8] = null): Promise<string | null> => {
     const one = askLine(words, seen, group, trials[n]!, smallOf, smallOf, new Map(Object.entries(owns)), page, before);
-    for (const more of ['', '\nOnly the program, in one ```js block, with `own` for all that is of one photo.']) { const text = await ask(WHO.writes, { ...one, words: one.words + more }), line = text === null ? null : lineIn(text); if (line !== null || text === null) return line; }
+    for (const more of ['', '\nOnly the program, in one ```js block, with `own` for all that is of one photo.']) { const text = await ask(WHO.writes, { ...one, words: one.words + more }), line = text === null ? null : lineIn(text, kit.front); if (line !== null || text === null) return line; }
     return null;
   };
   /** Code looks at each photo, one look sorts them, and each group gets its line. Null when nothing came of it: then the set goes the way of before. */
@@ -111,7 +114,7 @@ export async function byGroups(kit: GroupKit): Promise<GroupsEnd | null> {
       return [gist];
     }))).flat();
     if (gists.length < FEWEST_IN_GROUPS) return null;
-    const grouped = groupsOf(gists), own = gists.map(({ name }) => name), byName = new Map(gists.map((one) => [one.name, one])), owns = Object.fromEntries(gists.map((one) => [one.name, ownOf(one)]));
+    const grouped = groupsOf(gists), own = gists.map(({ name }) => name), byName = new Map(gists.map((one) => [one.name, one])), owns = Object.fromEntries(gists.map((one) => [one.name, ownOf(one, kit.front)]));
     for (const name of grouped.groups.flatMap((group) => group.names)) if (byName.get(name)!.facts) ahead(name, owns[name]!.box, covers.get(name) ?? null);
     const one = askEye(words, own, grouped, smallOf);
     let seen: Seen | null = null;
