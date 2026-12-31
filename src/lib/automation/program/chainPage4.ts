@@ -75,7 +75,7 @@ const GUIDE = `A line says where, then what. The photo is open, the result is sa
 - \`.replaceText('old words', 'new words')\` one printed line, behind \`.only(box)\`.
 - \`.scale(1.2)\` larger on its spot, \`.move(40, 0)\` elsewhere; shadows go along. \`photo.flip()\` the whole photo mirrored.
 - \`.match('other.jpg', {light, color, shadow})\` in the light and tint of another photo.
-- \`.shadow({strength, soft})\` its own soft shadow, where it stands. \`.outline('#ffffff', 8)\` a rim around it. \`.glow('#ffd27a', 30)\` light around it.
+- \`.shadow(0.6)\` its own shadow on the ground, where it stands; with \`{soft, right, down}\`, and always for words or a placed picture, a drop shadow. \`.outline('#ffffff', 8)\` a rim around it. \`.glow('#ffd27a', 30)\` light around it.
 - \`.label([{at: place, say: 'Handle'}], {as})\` names on the picture, each with a line to its place: \`as\` 'names', 'numbers', or 'sizes' with \`{at, height: '28 cm'}\`. \`.arrow(from, to)\` and \`.measure(from, to, '12 cm')\` go from a spot or a thing to another.
 
 **Sliders** (one scale: -1 to 1, 0 changes nothing; on \`photo\` or behind a where)
