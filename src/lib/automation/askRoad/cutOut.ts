@@ -171,7 +171,7 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
   /** Refused, but not thrown away: whoever drew an outline by eye in its place may have made a worse one. The one that came nearest to the thing counts, and of two alike the first. */
   const refuse = (way: Way, is: Nearly['is'], reason: string): void => { why.push(reason); drawn.push({ ...thingOf(way, way.pixels), foot: way.one.report.box.bottom, is }); if (!nearly || nearTo(is) > nearTo(nearly.is)) nearly = { is, why: reason, thing: thingOf(way, way.pixels) }; };
   const wayOf = (one: Way['one']): Way => { const full = solid(photo, one); return { one, full, pixels: CLEAR.test(words) ? one.pixels : full, fit: null }; };
-  const by = ports.cut ?? cutFree, askOf = (find: ToolPorts['cutout']) => ({ photo, thing: words, box: asked, eye, find, sam: ports.sam ?? null }), hasClose = ports.isSharp === true && !ports.sam;
+  const by = ports.cut ?? cutFree, askOf = (find: ToolPorts['cutout']) => ({ photo, thing: words, box: asked, eye, find, sam: ports.sam ?? null }), hasClose = !ports.sam && await ports.isSharp?.() === true;
   const closeOf = (one: Cut): Way | null => (one.ok && one.use !== 'no' && !inPieces(one) ? wayOf(one) : null);
   /** What a finder drew, each way that is another one. Where two ways are alike, what is said of one is true of both. `isNearFirst`: the close look is seen already and goes first, so that nothing changes before the person's eyes without a reason; `had`: that look itself. */
   const waysOf = async (find: ToolPorts['cutout'], isCloseToo: boolean, isNearFirst = false, had: Way | null = null): Promise<Way[]> => {

@@ -152,7 +152,7 @@ function block(cutOf: (way: 'far' | 'close') => { left: number; width: number },
   const cut = vi.fn(({ isClose }: { isClose?: boolean }) => { const { left, width } = cutOf(isClose ? 'close' : 'far'), pixels = blank(width, 120); pixels.data.fill(255); return Promise.resolve({ ok: true, use: 'look', say: ['x'], thing: 'block', left, top: 40, pixels, report: { doubt: 0.2, cutOff: [], foot: null, box: { left, top: 40, right: left + width, bottom: 160 } } }); });
   /** The outline is drawn on the second picture; how wide the thing is tells the third: what is not magenta. */
   const ask = vi.fn(({ pictures }: { pictures: readonly { width: number; height: number; data: Uint8ClampedArray }[] }) => { const { data, height, width } = pictures[2]!, row = Math.floor(height / 2) * width; let wide = 0; for (let x = 0; x < width; x += 1) if (data[(row + x) * 4 + 1]! > 20) wide += 1; return Promise.resolve({ usd: 0.001, text: says(wide) }); });
-  return { cut, ask, cutIt: (also: Record<string, unknown> = {}) => cutOut({ photo, words: 'the block', box: { left: 90, top: 30, right: 200, bottom: 170 }, wish: 'The block on white.', ...also }, { cutout, cut, ask, isSharp: true, ...more } as unknown as ToolPorts, new AbortController().signal) };
+  return { cut, ask, cutIt: (also: Record<string, unknown> = {}) => cutOut({ photo, words: 'the block', box: { left: 90, top: 30, right: 200, bottom: 170 }, wish: 'The block on white.', ...also }, { cutout, cut, ask, isSharp: () => Promise.resolve(true), ...more } as unknown as ToolPorts, new AbortController().signal) };
 }
 
 it('looks from close by, too, where the finder can, asks once about each way that differs, and takes the one without the strip of its neighbor', async () => {
