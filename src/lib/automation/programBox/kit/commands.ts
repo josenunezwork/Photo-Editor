@@ -131,7 +131,7 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
       if (move) throw new Error(`“${path}” is a new name, and new names count when the program has ended. Until then this file is “${move.from}”.`);
       if (inside.length) throw new Error(`“${path}” is a folder. Name the files in it one by one: ${quoted(inside)}.`);
     }
-    if (found === undefined) throw new Error(`There is no file ${typeof path === 'string' ? `“${path}”` : 'without a name'}. There are: ${quoted(folder.names)}.`);
+    if (found === undefined) throw new Error(`There is no file ${typeof path === 'string' ? `“${path}”` : 'without a name'}. There are: ${quoted(folder.names.filter((name) => !isPlanName(name) && (front === 3 || !isKeptName(name))))}.`);
     return found;
   };
   const read = async (path: string): Promise<Picture | Uint8Array<ArrayBuffer>> => {
@@ -298,11 +298,13 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
   const toSay: string[] = [], sayFor = (sentence: string, isOwn = false): void => { if (!isDesk4 || isOwn) toSay.push(sentence); texts.push(sentence); };
   /** A function in them may take up a line of the program, so they come before the lines that count by themselves. */
   const layering: Promise<unknown>[] = [];
+  /** A layered file that this program has saved, as `openFile` opens it. */
+  const savedHere = (path: string): string | undefined => folder.results.find((one) => one.kind === 'photoshop' && findName([one.name], path))?.name;
   const layers = (name: string): LayerSet => new LayerSet({
     names: given, openFile, readPicture, readText, savePicture, ...(folder.makeRoom ? { makeRoom: folder.makeRoom } : {}), print, say: sayFor, begin: (work) => { const own = awaited(work, 'layers'); layering.push(work); return own; }, lines: lines.forLayers,
     savedAs: (path) => { const own = folder.results.find((one) => one.kind === 'picture' && findName([one.name], path)); return own ? readPicture(path).then((photo) => ({ photo, parts: {} })) : null; },
     saved: { last: () => { const last = folder.results.at(-1)!; return { name: last.name, bytes: last.bytes }; }, drop: () => { folder.results.pop(); } },
-  }, typeof name === 'string' ? nameOf(name) : name);
+  }, typeof name === 'string' ? (front === 4 ? savedHere(name) : undefined) ?? nameOf(name) : name);
   const given = folder.names.filter((name) => !isKeptName(name) && !isPlanName(name)), shelf = folder.names.includes(KEPT_LIST) ? keepFor(folder, () => hadStandIn) : null, desk = isDesk ? shelf : null, ask = folder.ask?.bind(folder);
   /** From here on what this program makes may hold something that is not made yet. */
   let hadStandIn = false;
@@ -407,7 +409,7 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
   const lines: Chains = photoChains({ ...names, set: setTools, doubt: (words: string) => { folder.print(`${CAREFUL}${words}`); }, ...(usual ? { usual } : {}), ...(shelf ? { shelf: { ...shelf, memory: lineMemory(folder, () => hadStandIn), leavesRefused: !desk || front === 4 } } : {}), ...(desk ? { desk: { findAt: numbered.findAt } } : {}), ...((desk && front === 4) || (!desk && firstFound !== undefined) ? { found: numbered.found, foundIn: async () => { if (firstFound === undefined) return null; const facts = await folder.read(`${KEPT}${firstFound}.json`), said = facts instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(facts)) as KeptSaid : null; return said?.is === 'picture' ? said.facts.of ?? null : null; } } : {}) } as unknown as ChainCommands, sayFor, onDesk ? 'result' : null, front, counted);
   const all: Record<string, unknown> = { ...lines.names, ...names, together: lines.names['together'], readPicture: lines.names['readPicture'], ...(shelf ? { keep: lines.desk.keep, kept: lines.desk.kept } : {}) };
   /** Boxes that these give are known on a line as what they are (lineSeen.ts). */
-  const MEASURES: Readonly<Partial<Record<string, (one: unknown) => unknown>>> = { px: (one) => measuringAll(one as object), measure: (one) => measuring(one as (...given: unknown[]) => unknown), areas: (one) => measuring(one as (...given: unknown[]) => unknown) };
+  const MEASURES: Readonly<Partial<Record<string, (one: unknown) => unknown>>> = { cut: (one) => measuring(one as (...given: unknown[]) => unknown), px: (one) => measuringAll(one as object), measure: (one) => measuring(one as (...given: unknown[]) => unknown), areas: (one) => measuring(one as (...given: unknown[]) => unknown) };
   /** Under front 4 a program finds the one list of that front, and an older name only says how it is spelled now. What lines call inside stays whole. */
   const inScope = (): Record<string, unknown> => ({ ...Object.fromEntries(Object.entries(LEFT_SCOPE_4).map(([name, now]) => [name, () => { throw noCommand(name, now); }])), ...Object.fromEntries(SCOPE_4.flatMap((name) => (name in all ? [[name, MEASURES[name]?.(all[name]) ?? all[name]]] : []))) });
   const namesFor = async (program: string): Promise<Record<string, unknown>> => {

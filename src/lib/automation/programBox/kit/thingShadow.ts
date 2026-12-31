@@ -1,8 +1,9 @@
 /** The shadow under a thing in a layered file, where the kit's own `shadow` made it: it goes with the thing into another size, and another thing in its place gets its own. */
 import { shadow } from './castShadow';
 import type { Layer } from './kit';
-import { readColor, type Picture } from './pictures';
+import { blankPicture, readColor, type Picture } from './pictures';
 import { onlyColor } from './records';
+import type { Named } from './setting';
 
 export interface ShadowWay { readonly on: 'floor' | 'wall'; readonly toRight: number; /** Its darkness beside the usual one. */ readonly by: number; readonly color: string }
 export interface OwnShadow { readonly layer: Layer; readonly way: ShadowWay }
@@ -49,8 +50,9 @@ export function shadowsIn(layers: ReadonlyMap<string, Layer>): ReadonlyMap<strin
 }
 
 const made = new WeakMap<Uint8ClampedArray, Map<string, Picture>>();
-/** The shadow of another thing, cast as the old one was. The same thing in the next row has the same one. */
-export function shadowOfNew(thing: Picture, { by, color, on, toRight }: ShadowWay): Picture {
+/** The shadow of another thing, cast as the old one was; none on the floor for what its photo cuts off at the bottom, for its foot is not there. The same thing in the next row has the same one. */
+export function shadowOfNew(thing: Named, { by, color, on, toRight }: ShadowWay): Picture {
+  if (on === 'floor' && thing.cutOff?.includes('bottom')) return blankPicture(1, 1, thing.left, thing.top);
   const all = made.get(thing.data) ?? new Map<string, Picture>(), key = [thing.width, thing.height, on, toRight, by, color].join(), known = all.get(key);
   if (known) return { ...known, left: known.left + thing.left, top: known.top + thing.top };
   const cast = shadow({ ...thing, left: 0, top: 0 }, { on, toRight }), [r, g, b] = readColor(color);

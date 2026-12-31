@@ -11,6 +11,7 @@ const PAST = 0.12;
 /** `seen` for lines: a place, a spot or an outline in the photo's own pixels. */
 export const strictly = (counted: CountedAs) => (photo: { readonly width: number; readonly height: number }, place: readonly number[] | Outline): number[] | number[][] => {
   const isLine = isOutline(place), all = isLine ? (place as Outline).flat() : place as readonly number[], [wide, high] = toSeen([photo.width, photo.height], photo, counted) as [number, number];
+  if (!isLine && all.length === 4 && (all[0]! >= all[2]! || all[1]! >= all[3]!)) throw new Error(`[${all.join(', ')}] holds nothing: a box is [left, top, right, bottom], so the third number is larger than the first and the fourth larger than the second.`);
   const off = all.findIndex((one, n) => { const side = n % 2 ? high : wide; return one > side * (1 + PAST) || one < -side * PAST; });
   if (off >= 0) {
     const from = off - off % 2, told = isLine || all.length !== 4 ? all.slice(from, from + 2) : all;
@@ -26,6 +27,23 @@ const LIES = new WeakMap<object, Picture | Mask>();
 const boxOf = Object.getOwnPropertyDescriptor(Mask.prototype, 'box')!.get as (this: Mask) => Box;
 Object.defineProperty(Mask.prototype, 'box', { configurable: true, get(this: Mask): Box { const box = boxOf.call(this); LIES.set(box, this); return box; } });
 
+/** The boxes of `facts`, which count as a line does, each as the place it is in the photo's own pixels. */
+const FACTS = new WeakMap<object, { readonly box: Box; readonly size: { readonly width: number; readonly height: number } }>();
+export const noteFacts = (box: object, own: Box, size: { readonly width: number; readonly height: number }): void => { FACTS.set(box, { box: own, size }); };
+/** What a command that counts a picture's own pixels is given: the box of `facts` as that place in this picture. */
+function inItsPixels(value: unknown, of: Picture | Mask | undefined, deep = 1): unknown {
+  if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value) || 'data' in value) return value;
+  const facts = FACTS.get(value);
+  if (facts) {
+    const { box, size } = facts;
+    if (!of || of.width !== size.width || of.height !== size.height) throw new Error(`This box was measured in the photo of ${size.width.toString()} by ${size.height.toString()} pixels, and the picture here ${of ? `is ${of.width.toString()} by ${of.height.toString()}` : 'is none'}: hand over \`await photo\`, or measure in this very picture, px.bounds(mask).`);
+    return box;
+  }
+  if (!deep || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  const all = Object.entries(value).map(([name, one]) => [name, inItsPixels(one, of, deep - 1)] as const);
+  return all.some(([name, one]) => one !== (value as Record<string, unknown>)[name]) ? Object.fromEntries(all) : value;
+}
+
 const SIDES = ['left', 'top', 'right', 'bottom'] as const;
 /** Four numbers in a list are typed ones, also where they have names. */
 const isBox = (value: object): value is Box => !Array.isArray(value) && SIDES.every((side) => typeof (value as Partial<Box>)[side] === 'number');
@@ -36,7 +54,7 @@ function note(made: unknown, of: Picture | Mask, deep = 2): void {
 const isMeasured = (value: unknown): value is Picture | Mask => typeof value === 'object' && value !== null && 'data' in value && 'width' in value && 'height' in value;
 /** A command of code's own that measures a picture: what boxes it gives are known on a line as places in that picture. */
 export const measuring = <A extends readonly unknown[], R>(command: (...given: A) => R) => (...given: A): R => {
-  const made = command(...given), of = given.find(isMeasured);
+  const of = given.find(isMeasured), made = command(...given.map((one) => inItsPixels(one, of)) as unknown as A);
   if (of) { if (made instanceof Promise) made.then((one: unknown) => { note(one, of); }, () => undefined); else note(made, of); }
   return made;
 };

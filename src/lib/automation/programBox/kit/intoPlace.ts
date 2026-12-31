@@ -6,6 +6,7 @@ import type { Layer } from './kit';
 import { Calm } from './lettering/place';
 import { looseThing } from './looseThing';
 import { cut, resize, type Picture } from './pictures';
+import type { Named } from './setting';
 import { things, type Thing } from './things';
 
 export const PICTURE = /\.(?:png|jpe?g|webp|tiff?|heic)$/iu;
@@ -157,7 +158,7 @@ export const isLaidBack = (photo: Picture, width: number, height: number): boole
 /** The new photo as it goes into the place of the old one. */
 export const photoFor = (layer: Layer, photo: Picture, tell: (caution: Caution) => void, free?: Free): Picture => (isLaidBack(photo, layer.width, layer.height) ? { ...photo, left: layer.left, top: layer.top } : laidInPlace(seenOf(layer), photo, tell, free));
 /** `isHeld`: a mask or the layer it is clipped to gives the old picture its shape. */
-export function laidInPlace({ isHeld, picture: old }: { readonly picture: Picture; readonly isHeld: boolean }, photo: Picture, tell: (caution: Caution) => void, free?: Free): Picture {
+export function laidInPlace({ isHeld, picture: old }: { readonly picture: Picture; readonly isHeld: boolean }, photo: Named, tell: (caution: Caution) => void, free?: Free): Named {
   const { height, left, top, width } = old;
   if (Math.min(width / photo.width, height / photo.height) > MOST_ENLARGED) tell('small');
   if (isFrame(old) || isHeld) {
@@ -169,7 +170,7 @@ export function laidInPlace({ isHeld, picture: old }: { readonly picture: Pictur
     if (!isHeld) for (let at = 3; at < made.data.length; at += 4) made.data[at] = made.data[at]! * old.data[at]! / 255;
     return { ...made, left, top };
   }
-  const seen = seenOfPhoto(photo), isCut = hasClear(photo), loose = seen.fitted.get('thing') ?? (isCut ? cut(photo) : looseThing(photo));
+  const seen = seenOfPhoto(photo), { cutOff } = photo, isCut = (cutOff !== undefined && cutOff.length < 4) || hasClear(photo), loose = seen.fitted.get('thing') ?? (isCut ? cut(photo) : looseThing(photo));
   if (!loose) throw new Error('its photo has a ground of its own, and here a thing without ground belongs: give a photo of it on nothing, or on plain white with room around it');
   seen.fitted.set('thing', loose);
   if (!isCut) tell('loose');
@@ -178,5 +179,5 @@ export function laidInPlace({ isHeld, picture: old }: { readonly picture: Pictur
   const wide = Math.round(Math.max(width, Math.min(room, even, width * MOST_WIDER))), size = `thing ${wide.toString()}x${height.toString()}`, small = seen.fitted.get(size) ?? resize(loose, { width: wide, height, fit: 'inside' });
   seen.fitted.set(size, small);
   // Things stand where the old one stood.
-  return { ...small, left: Math.round(left + (width - small.width) / 2), top: top + height - small.height };
+  return { ...small, ...(cutOff && { cutOff }), left: Math.round(left + (width - small.width) / 2), top: top + height - small.height };
 }
