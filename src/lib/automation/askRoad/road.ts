@@ -21,6 +21,7 @@ import { KEPT, lineKeyIn, nameOfOut } from '@/lib/automation/programBox/keptName
 import { forgetKeptNames, isStandInAnswer, withoutKeptNames, type KeptShelf } from '@/lib/automation/programBox/keptShelf';
 import { namesOf } from '@/lib/automation/programBox/manyNames';
 import { seenEdge, toldPlace } from '@/lib/automation/programBox/seenUnit';
+import { sized, toldDoubt } from '@/lib/automation/askDesk/placeTold';
 import { signsOf } from '@/lib/automation/programBox/seenWords';
 
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -189,16 +190,16 @@ async function refusedCuts(error: ProgramBoxError, memory: Memory, photo: RoadJo
   const all = refusedBy(error, memory).slice(-MOST_REFUSED);
   return (await Promise.all(all.map(async ({ nearly, of, words }) => { const from = await photo(of); if (!from) return []; const now = refusedOn(from, nearly!.thing); return [{ jpeg: await jpeg(now), width: now.width, height: now.height, shows: `${of} again, just as large, with a pink line round what the refused cutOut of “${words}” found` }]; }))).flat();
 }
-async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean, more = ''): Promise<Look> {
+async function sentBack(seen: readonly { readonly finished: Finished; readonly looked: Looked }[], memory: Memory, jpeg: RoadJob['jpeg'], isWorse: boolean, more = '', front: Front = 3): Promise<Look> {
   const bad = seen.filter(({ looked }) => looked.doubts?.length), close = bad.flatMap(({ looked: { doubts, name } }) => doubts!.flatMap(({ place, why }) => (place ? [{ pixels: pairOf(place), shows: `${name} close, inside ${said(place.box)}: ${why}` }] : []))).slice(0, MOST_SHOWN);
-  const shown = [...bad.slice(0, isWorse ? 1 : 2).map(({ finished: { name, now } }) => ({ pixels: view(now, '', undefined, seenEdge(3)).pixels, shows: `${name}, the whole of it` })), ...(isWorse ? [] : close)];
+  const shown = [...bad.slice(0, isWorse ? 1 : 2).map(({ finished: { name, now } }) => ({ pixels: view(now, '', undefined, seenEdge(front)).pixels, shows: `${name}, the whole of it` })), ...(isWorse ? [] : close)];
   return {
     words: [
       'It ran to its end, but it does not reach the person yet. Somebody who did not make it looked at the result, whole and close, and says that the person would send it back:',
-      ...bad.flatMap(({ looked: { doubts, name } }) => doubts!.map(({ hint, place, why }) => `- ${name}${place ? `, inside ${said(place.box)} of its own pixels` : ''}: ${why}${hint ? ` ${hint}` : ''}`)),
+      ...bad.flatMap(({ finished: { now }, looked: { doubts, name } }) => sized(doubts!, now).map(({ hint, place, why }) => `- ${name}${place ? `, inside ${front === 4 ? toldDoubt({ place }, 4) : `${said(place.box)} of its own pixels`}` : ''}: ${why}${hint ? ` ${hint}` : ''}`)),
       ...(more ? [more] : []),
       `What the photo tools did:\n${cardOf(memory)}`,
-      'Look yourself, find what caused it and cure the cause. What imagine drew wrong: change its words, for the same words give the same picture again; or mend that one place of its picture with a second imagine and `at`. An edge: the words or the box of cutOut. A place, a size, a shadow, lettering: your own numbers. What nobody asked for goes back to how the photo has it: `newGround`, or `stand(thing)` without numbers. Leave the words and boxes of what was right as they are.',
+      `Look yourself, find what caused it and cure the cause. What imagine drew wrong: change its words, for the same words give the same picture again; or mend that one place of its picture with a second imagine and \`at\`. An edge: the words or the box of ${front === 4 ? '`find`' : 'cutOut'}. A place, a size, a shadow, lettering: your own numbers. What nobody asked for goes back to how the photo has it: ${front === 4 ? '`background` without `at` and `fills`' : '`newGround`, or `stand(thing)` without numbers'}. Leave the words and boxes of what was right as they are.`,
     ].join('\n'),
     pictures: await Promise.all(shown.map(async ({ pixels, shows }) => ({ jpeg: await jpeg(pixels), width: pixels.width, height: pixels.height, shows }))),
   };
@@ -235,7 +236,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   /** What each program asked of the photo tools. */
   const askedBy = new Map<string, Step[]>(), noting = (steps: Step[], onFill?: (step: Step) => void, onKept?: (usesTools: boolean) => void): PassJob['run'] => async (one, tools) => {
     caught.length = 0; hadStandIn = false; learnedBefore.clear();
-    const lies = shelf?.files((kept) => { caught.push(kept); }), shelfFiles = lies && { ...lies, names: [...lies.names, ...recipes?.files.names ?? []], read: (name: string) => {
+    const lies = shelf?.files((kept) => { caught.push(kept); }), shelfFiles = lies && { ...lies, isShelf: true as const, names: [...lies.names, ...recipes?.files.names ?? []], read: (name: string) => {
       const before = name.endsWith('.png') ? madeWith.get(name.slice(KEPT.length, -4)) : undefined;
       if (before) { for (const step of before.used) { if (!steps.includes(step)) steps.push(step); if (step.tool === 'clear') onFill?.(step); } onKept?.(before.usesTools); for (const [key, one] of before.learned) learnedBefore.set(key, one); }
       return lies.read(name) ?? recipes?.files.read(name) ?? null;
@@ -393,7 +394,7 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
         last = mine;
         const sent = forWriter(mine.looks, mine.filled, heldIn(mine), files, mine.outcome.results);
         if (faultsOf(sent)) { const best = standing?.one ?? mine; layResult(best.outcome, best.used, best.program); }
-        return sentBack(all.map((one, n) => ({ ...one, looked: sent[n]! })), memory, jpeg, standing?.one !== mine, [unmadeSaid(unmade), plainlySaid(plain), ...(isMany(files) && all.length > 1 ? [ALL_AGAIN] : [])].filter(Boolean).join('\n'));
+        return sentBack(all.map((one, n) => ({ ...one, looked: sent[n]! })), memory, jpeg, standing?.one !== mine, [unmadeSaid(unmade), plainlySaid(plain), ...(isMany(files) && all.length > 1 ? [ALL_AGAIN] : [])].filter(Boolean).join('\n'), front);
       },
       ask: async (prompt, seen, stop) => {
         // Nobody is asked what is known: nothing was found, no program is left, or no look is due.

@@ -4,7 +4,7 @@
  * that a measured writer sees what a person's own writer sees. `PAGE.md` does not name them.
  */
 import { dimensionText } from '@/lib/shell/copyFormat';
-import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
+import { PROGRAM_BOX_LIMITS, type Front } from '@/lib/automation/programBox/programBox';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
 import { seenEdge, toSeen } from '@/lib/automation/programBox/seenUnit';
 import { asData, beginningOf } from '@/lib/automation/programBox/seenWords';
@@ -74,20 +74,20 @@ const LAYERS = { show: ['place', 'text', 'color', 'look', 'effects'] } as const;
 /** All that is told of a file whose kind the card over the button does not name (`sentWords`). */
 const NO_LIST = 'no picture and no list, so nothing of it is shown here; if it holds words, readText gives them';
 
-/** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. `each`: a picture of its own for each of a few, larger, so that places can be read off it (`seen`). */
-export async function showGiven(tools: LookTools, { each = false } = {}): Promise<void> {
+/** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. `each`: a picture of its own for each of a few, as large as a writer of `front` is shown a photo, so that places can be read off it. */
+export async function showGiven(tools: LookTools, { each = false, front = 3 }: { readonly each?: boolean; readonly front?: Front } = {}): Promise<void> {
   const { names, openFile, print, readPicture, readText, savePicture } = tools, pictures = names.filter(isPicture).length, isAlone = pictures === 1, isEach = each && pictures <= MOST_ALONE, small: Picture[] = [];
   if (pictures > MANY) return showMany(tools);
   const { say, tell } = teller(print, MOST_WORDS);
   /** Puts a picture on the sheet and says where it is. */
   const see = (picture: Picture): string => {
-    small.push(smaller(picture, isEach ? seenEdge(3) : isAlone ? ONE_PHOTO : OF_MANY));
+    small.push(smaller(picture, isEach ? seenEdge(front) : isAlone ? ONE_PHOTO : OF_MANY));
     return isEach ? `, picture ${small.length.toString()} beside this text` : isAlone ? '' : `, number ${small.length.toString()} on the sheet`;
   };
   for (const name of names.filter((one) => PHOTO.test(one))) {
     try {
       const photo = await readPicture(name), kind = `${oneLine(name)}: ${isClear(photo) ? 'a logo or a cut out thing, clear around it' : 'photo'}`, size = `${kind}, ${sizeOf(photo)}`;
-      if (isEach) { small.push(smaller(photo, seenEdge(3))); tell(`${kind}, picture ${small.length.toString()} beside this text, ${sizeOf(small.at(-1)!)} as you see it there; places for \`seen\` are pixels of that. The file itself is ${sizeOf(photo)}`); continue; }
+      if (isEach) { small.push(smaller(photo, seenEdge(front))); tell(`${kind}, picture ${small.length.toString()} beside this text, ${sizeOf(small.at(-1)!)} as you see it there; ${front === 4 ? 'a place on a line counts the' : 'places for `seen` are'} pixels of that. The file itself is ${sizeOf(photo)}`); continue; }
       if (name === photoAlone(names)) { const seen = withThings(photo); small.push(seen.picture); tell(`${size}${seen.words}`); } else tell(`${size}${see(photo)}`);
     } catch { tell(`${oneLine(name)}: cannot be read`); }
   }

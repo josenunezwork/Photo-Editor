@@ -79,3 +79,13 @@ it('holds no place against a picture whose size a recipe hands on by its bare na
   for (let y = 60; y < 190; y += 1) for (let x = 160; x < 240; x += 1) wide.data.set(photo.data.subarray((y * 240 + x - 80) * 4, (y * 240 + x - 80) * 4 + 4), (y * 400 + x) * 4);
   for (const size of ['{size}', '{size, shadow: false}', '{size: size}']) expect(heldByCode('a.jpg', photo, wide, cover, `(photo, knobs) => { const size = knobs.size; return photo.find('the block', own.box).ground('#ffffff', ${size}); }`).faults).toEqual([]);
 });
+
+it('hands a recipe of front 4 its place in the unit of that front, also for a photo smaller than that front sees one', async () => {
+  const { hands, photo } = handsFor('a.jpg'), begun: { readonly front?: unknown; readonly isRecipe?: unknown; readonly box: readonly number[] }[] = [], { width } = photo.pixels;
+  const heard: RecipeHands = { ...hands, run: (program, name, tools, start) => { begun.push({ ...start, box: (JSON.parse(/own = (\{.*?\}), knobs/u.exec(program)![1]!) as { box: number[] }).box }); return hands.run(program, name, tools, start); } };
+  await runLineRecipe(recipe(KNOBBED, { ground: '#e6dccb' }), photo, heard);
+  await runLineRecipe({ ...recipe(KNOBBED.replace('.ground(', '.background('), { ground: '#e6dccb' }), front: 4 }, photo, heard);
+  const three = begun.find(({ front }) => front === 3), four = begun.find(({ front }) => front === 4);
+  expect(begun.every(({ isRecipe }) => isRecipe === true)).toBe(true);
+  expect(four!.box.map((one, n) => Math.abs(one - three!.box[n]! * (1000 / width)) <= 1000 / width)).toEqual([true, true, true, true]);
+});

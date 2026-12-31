@@ -3,7 +3,7 @@
  * program made of them. The looking itself runs in the closed box (src/lib/automation/programBox/kit/looks.ts), so no Photoshop file is
  * opened outside it; here is only what is handed over and the words around it.
  */
-import type { ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult, ProgramBoxVariant } from '@/lib/automation/programBox/programBox';
+import type { Front, ProgramBoxGiven, ProgramBoxOutcome, ProgramBoxResult, ProgramBoxVariant } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 
 import { groupsOf, isPicture, MANY, MOST_SEEN, movesInWords, namesOf, numbersFor, sourcesOf, touchedBy } from '@/lib/automation/programBox/manyNames';
@@ -32,8 +32,8 @@ async function look({ jpeg, port, signal }: LookTools, files: readonly string[],
   return { words: [...results.flatMap(one => (one.kind === 'file' ? [new TextDecoder().decode(one.bytes)] : [])), printed].filter(Boolean).join('\n'), pictures };
 }
 
-/** `each`: every one of a few photos as a picture of its own, for a writer that reads places off them. */
-export const lookAtFiles = (tools: LookTools, files: readonly string[], each = false): Promise<Look> => look(tools, files, each ? 'await showGiven({each: true});' : 'await showGiven();', tools.readFile);
+/** `each`: every one of a few photos as a picture of its own, for a writer that reads places off them; `front`: the one that writer is told, for it says how large they are shown and what a place counts. */
+export const lookAtFiles = (tools: LookTools, files: readonly string[], each = false, front: Front = 3): Promise<Look> => look(tools, files, each ? `await showGiven({each: true${front === 4 ? ', front: 4' : ''}});` : 'await showGiven();', tools.readFile);
 
 /** Every word in several Photoshop files, a line for each: a writer sees one of many alike, and whoever checks its answer needs all. Empty for one file, which is told whole. */
 export async function wordsInFiles({ port, readFile, signal }: Pick<LookTools, 'port' | 'readFile' | 'signal'>, files: readonly string[]): Promise<string> {
