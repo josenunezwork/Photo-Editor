@@ -46,3 +46,27 @@ A model that types an outline needs 12 to 25 seconds for it, and what it types i
 The finder's own time is not in these numbers: about 5 seconds on the processor here; in the app it runs on the graphics card. With Haiku as the leader the same line comes out, and so the same picture: 22 and 18 seconds.
 
 **Weak:** a thing that goes still depends on `clear`; a cable on wood took 10 steps. Without the finder a dark thing on dark cloth is not found, and the desk works as before. Each request was run one to three times.
+
+## In the app, and for things that go (30 December 2026, evening)
+
+- **The search starts before the wish is sent.** When Ask says what would leave (words stand in the box), the open photo is read and searched in a worker of its own. Nothing of it leaves the Mac, and no model is fetched for it. A press, a scroll or a key outside of Ask ends it at once, the next letter in Ask begins it again, another photo forgets it. Only on a Mac with 16 GB or more. A wish for the desk that needs the free finder offers its 338 MB before the work, no longer in the middle of it.
+- **A thing goes in one call,** `found[2].away()`, and every other spelling of it takes the same way: the dark strip at its foot goes along, the other found things keep their own pixels up to the seam though nobody named them, and where the filling leaves a sliver standing, that goes too. A thing with a body goes by its outline, so the app fills it from the ground around; a cable has none, and there the light of the ground runs through.
+- **Two found things share no pixel.** Before, both held the strip between them, and a change of the one took a slice of the other along.
+- **A part keeps its own line** where that lies on the edges of the photo as well as the finder's: taking turns between the two gave steps of a pixel or two along a straight side. Measured on seven parts of four photos: as good on five, clearly better on two.
+- **An unsure cut comes back on the road, too,** with `sure`, `wrong` and a line that begins with "Careful". From 0.7 on (the share of its rim on edges of the photo) it is worked with and named; below that nothing is built on it before it was mended. Another thing than the one asked for never comes back this way.
+- **Mending ends when a mend gained nothing** and only small faults are left. The stronger model is not asked then.
+
+In the built app with real Claude, seconds from the press until the result is seen and until it is checked:
+
+| Request | first run, seen / checked | now, seen / checked | cost now |
+|---|---|---|---|
+| candle dark red, first of the session | 6.3 / 14.8 | 5.2 / 78.1 | $0.20 |
+| the same once more | 3.2 / 25.4 | 2.7 / 10.0 | $0.03 |
+| headphones cream | 6.5 / 103.4 | 3.1 / 11.7 | $0.04 |
+| backpack burgundy, zip pulls stay (fresh) | 4.1 / 84.1 | 3.3 / 41.9 | $0.09 |
+| mug mustard, coffee stays (fresh) | 4.2 / 128.2 | 12.2 / 121.4 | $0.24 |
+| sofa cloth (fresh) | 186.8 / 191.8 | broke off: the money for the trial was spent | |
+
+At the desk, outside of the app: the cable away and 4:5 in 18.9 s for $0.03 (seen after 12.6); one cap of three away seen after 8.7 to 26.8 s, but checked only after 169 s for $0.16, because the eye kept finding small things where the two caps touched. A sage and a pink ground took one step each, 30 and 46 s with other work on the machine.
+
+**Weak:** what has to stay (coffee, zips, a blanket) costs the steps, not the color. White and plain grounds still go down the road: whether the desk is quicker for them was not measured side by side. The limit 0.7 was not tried on more photos.
