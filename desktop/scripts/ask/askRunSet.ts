@@ -29,6 +29,7 @@ import type { PhotoGist } from '@/lib/automation/projectGist/facts';
 import type { Asker } from './askAskers';
 import { MOST_PHOTOS, type Given } from './askFiles';
 import { macPorts, type AskBox, type Joined, type MacTools, type Told } from './askHands';
+import { noteMadeBy } from './askMadeBy';
 import { HIDDEN, type AskRecord } from './askRecord';
 import { keepRows } from './askRows';
 import { kitPage } from './askRun';
@@ -111,6 +112,7 @@ export async function runSet({ asker, box, front, given: { folder }, mendOne, mo
   const share = (photos: number): number => (asker.usd() - usdKept) / Math.max(1, photos);
   const keepOne = async (name: string, usd: number): Promise<void> => {
     const stood = stands.get(name), why = verdicts.has(name) ? verdicts.get(name)! : back.get(name) ?? NOBODY_LOOKED;
+    if (stood) noteMadeBy(record, [prints.get(name)!], { program: stood.set.program, note: stood.set.note });
     await keepRows(record, one(name), [name], prints, {
       by: 'wish', usd, results: stood ? [pictureOf(name, keptAs(stood.one.made.kept))] : [], doubt: () => sayable(why), none: () => sayable(gone.get(name) ?? left.get(name) ?? back.get(name) ?? whyNot('look')),
       // What nobody could look at, or this Mac did not get done, is tried again by the same command.
@@ -121,10 +123,11 @@ export async function runSet({ asker, box, front, given: { folder }, mendOne, mo
   /** One that was sent back, to a model alone; without a yes to that it is only named. */
   const mend = async (name: string, why: string, set: ForAll): Promise<void> => {
     back.set(name, why);
+    noteMadeBy(record, [prints.get(name)!], { program: set.program, note: set.note });
     const usd = asker.usd();
     if (!mendOne || !todo.includes(name) || usd >= mostUsd) return;
-    const row = { is: 'photo', name, print: prints.get(name)!, state: stands.has(name) ? 'check' : 'left', why, by: 'wish', cents: 0, files: [] } as const;
-    const { results, state, why: still } = await mendOne({ row, asked: { ...record.asked, program: set.program }, asker, mostUsd: Math.min(ONCE_LIMITS.inGroup.usd, mostUsd - usd), box, files: { given: one(name), photos: new Map([[name, await load(name)]]), signal }, tools });
+    const stood = stands.get(name), row = { is: 'photo', name, print: prints.get(name)!, state: stands.has(name) ? 'check' : 'left', why, by: 'wish', cents: 0, files: [] } as const;
+    const { results, state, why: still } = await mendOne({ row, asked: { ...record.asked, program: set.program }, note: set.note, before: stood ? keptAs(stood.one.made.kept) : null, of: names.length, asker, mostUsd: Math.min(ONCE_LIMITS.inGroup.usd, mostUsd - usd), box, files: { given: one(name), photos: new Map([[name, await load(name)]]), signal }, tools });
     if (signal.aborted || state === 'left') return;
     await keepRows(record, one(name), [name], prints, { by: 'mend', results, usd: 0, doubt: () => (state === 'check' ? still || why : ''), none: () => why }, desk);
     mended.add(name);

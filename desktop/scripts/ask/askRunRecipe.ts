@@ -20,6 +20,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { shellQuote } from '../../../scripts/catalogue/storage';
 import { openOut, photosIn, type Given } from './askFiles';
 import { macPorts, type AskBox, type Counts, type Hands, type MacTools } from './askHands';
+import { noteMadeBy } from './askMadeBy';
 import { HIDDEN, openRecord, printOf, type AskRecord } from './askRecord';
 import { knobsText, orSentence, projectOf, recipeNamed, shelfIn } from './askRecipes';
 import { keepRows, tellRows } from './askRows';
@@ -100,6 +101,7 @@ export async function askRunRecipe(asked: Extract<Asked, { is: 'run' }>, hands: 
     if (!todo.length) told.say('This very recipe ran on these photos before, and what it made is still there: nothing is made twice.');
     else {
       const tools = hands.macTools(join(out, HIDDEN, 'cuts'));
+      noteMadeBy(record, [''], { program: recipe.program, note: recipe.wrote.wish });
       try {
         const box = await hands.openBox();
         try {

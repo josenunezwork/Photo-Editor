@@ -2,12 +2,13 @@
  * What a word of `npm run ask` is handed from outside itself. The command hands in the real ones (askCli.ts), a test its own: so every
  * word can be tried with no Electron, no model and no terminal. `Joined` are the parts that other folders bring; a word says so where one is missing.
  */
-import type { ChainPorts, Pixels } from '@/lib/automation/askChain/types';
+import type { ChainPorts, Pixels, Size } from '@/lib/automation/askChain/types';
 import type { ToolPorts } from '@/lib/automation/askRoad/contract';
 import type { KeptFiles } from '@/lib/automation/askRoad/foundFirst';
 import type { PassJob } from '@/lib/automation/askRoad/passes';
 import type { AskWay } from '@/lib/automation/askWay/askWay';
 import type { Look } from '@/lib/automation/program/programLook';
+import type { KeptShelf } from '@/lib/automation/programBox/keptShelf';
 import type { BoxStart, Front, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
@@ -56,10 +57,25 @@ export interface MacTools extends Pick<PassJob, 'cutOut' | 'imagine' | 'clear'>,
 export const macPorts = ({ cut, cutout, fill }: MacTools, front: Front = 3): Omit<ToolPorts, 'ask'> => ({ ...(front === 4 ? { counted: front } : {}), cutout, ...(cut ? { cut } : {}), ...(fill ? { fill } : {}), sam: null });
 
 export interface Made { readonly state: State; readonly why: string; readonly results: readonly ProgramBoxResult[] }
+export interface MendJob {
+  readonly row: PhotoRow;
+  /** With `program`: what this photo was made by. */
+  readonly asked: AskRecord['asked'];
+  /** What the writer of that program left for whoever mends one photo; of a recipe, the wish it was made for. */
+  readonly note?: string;
+  /** What was made of the photo; null where nothing was. */
+  readonly before?: Pixels | null;
+  /** How many photos the same program did, and how large their pictures are where they are all alike. */
+  readonly of?: number;
+  readonly size?: Size | null;
+  /** What earlier lines on the same photos kept. */
+  readonly kept?: Pick<KeptShelf, 'pictures' | 'values'> | null;
+  readonly asker: Asker; readonly mostUsd: number; readonly box: AskBox; readonly files: BoxJob; readonly tools: MacTools;
+}
 /** The parts that are not joined to this command yet: a word says so in one sentence where its part is missing. */
 export interface Joined {
-  /** One failed photo to a model, with what it was made by and why it failed; never more than `mostUsd`. Null until it is joined. */
-  readonly mendOne: ((job: { readonly row: PhotoRow; readonly asked: AskRecord['asked']; readonly asker: Asker; readonly mostUsd: number; readonly box: AskBox; readonly files: BoxJob; readonly tools: MacTools }) => Promise<Made>) | null;
+  /** One failed photo to a model, with what it was made by and why it failed; never more than `mostUsd` (askMendOne.ts). Null until it is joined. */
+  readonly mendOne: ((job: MendJob) => Promise<Made>) | null;
 }
 
 export interface Hands {
