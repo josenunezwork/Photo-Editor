@@ -47,7 +47,6 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Export, Save, Save Version, Ask and a click on another tab wait until a heal that you just let go is finished. Before, the file could hold a smear instead of the healed place. When it takes a moment, the app says so.
 - **Give This Edit to…** also names what gets partly covered, the photos it could not look at, and linked files whose old price may stay. **Show all** opens the whole list.
 - A step recorded from a filter says its size in pixels, such as "Gaussian blur 24 px", because that size stays the same on every photo.
-- In a large mixed project, a look makes the photos first that will most likely come out well, and finished results stand at the top while it runs. With 300 mixed photos twelve were ready after about two minutes, where eight had been after four. **Needs you** comes when the run ends.
 - Wishes joined by "&" are all done when the sentence ends with ", leaving the background alone". Before, nothing was drafted.
 
 ### The night to 25 December (2026-12-25)

@@ -49,9 +49,8 @@ export function proposalStandInPhotos(documents: readonly LibraryDocumentRef[]):
     if (photo.flag === 'reject') rejected.push(photo);
     else if (hasOwnEdit(photo)) edited.push(photo);
     else unedited.push(photo);
+    if (unedited.length === STAND_IN_COUNT) return unedited;
   }
-  // Spread over the set: its first three are often three shots of one thing.
-  if (unedited.length >= STAND_IN_COUNT) return Array.from({ length: STAND_IN_COUNT }, (_, index) => unedited[Math.floor(index * unedited.length / STAND_IN_COUNT)]!);
   return [...unedited, ...edited, ...rejected].slice(0, STAND_IN_COUNT);
 }
 /** Pixels on the long side of the larger view, which fits a 1280 x 720 window beside its title bar. */

@@ -116,9 +116,9 @@ describe('proposalStandInPhotos', () => {
     versions: [{ id: 'v1', tileDocumentId: `old-${id}`, savedAt: 2, estimatedBytes: 1, revisionAtSave: 1, title: id, width: 100, height: 100, layerCount: 1 }],
   });
 
-  it('takes three untouched photos spread over the set when none are edited, skips edited ones when enough remain, and fills up with edited before rejected', () => {
+  it('keeps the first three untouched photos when none are edited, skips edited ones when enough remain, and fills up with edited before rejected', () => {
     const plain = ['a', 'b', 'c', 'd', 'e'].map(id => doc(id));
-    expect(proposalStandInPhotos(plain).map(p => p.id)).toEqual(['a', 'b', 'd']);
+    expect(proposalStandInPhotos(plain).map(p => p.id)).toEqual(['a', 'b', 'c']);
 
     const fiveEdited = [doc('1'), edited('2'), doc('3'), doc('4'), edited('5'), edited('6')];
     expect(proposalStandInPhotos(fiveEdited).map(p => p.id)).toEqual(['1', '3', '4']);

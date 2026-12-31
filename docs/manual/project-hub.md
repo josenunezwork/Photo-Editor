@@ -66,7 +66,7 @@ With three photos or more, the page suggests a look, such as *White · Square ·
 untouched photos. When every photo is already edited, the strip stays out of the way and **Looks…** remains in the header.
 
 1. Change it with **Adjust** (size, background, room around the product, shadow), or say what you want in **Ask**.
-2. Press **Use This Look on All**. The results are drafts: your photos do not change yet. Photos that will most likely come out well are made first, so you soon see finished ones at the top.
+2. Press **Use This Look on All**. The results are drafts: your photos do not change yet.
 3. Look through them. Hold **Before** to compare, **Set Aside** what you do not like, and open **See Them Together** to
    see all of them the way a shopper would, the ones that differ most first.
 4. Press **Keep**. Every photo gets a new version; the one before stays.
