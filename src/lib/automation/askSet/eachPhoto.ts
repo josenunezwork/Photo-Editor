@@ -31,6 +31,8 @@ export interface AloneHands {
   readonly run: RunsProgram;
   readonly work: Pick<DeskTask, 'agree' | 'clear' | 'cutOut' | 'eyes' | 'imagine' | 'ports'>;
   readonly signal: AbortSignal;
+  /** Where nobody looks at the cuts: what is doubtful about one is told of the picture that was made with it. */
+  readonly tellsCuts?: true;
 }
 export type Short = Partial<Pick<PassJob, 'endsAtCut' | 'ports'>>;
 /** `isMac`: neither the program's fault nor the photo's: this Mac did not get it done, and may the next time. */
@@ -38,7 +40,7 @@ export interface Alone { readonly made: OneMade; readonly faults: readonly strin
 
 const stops = (signal: AbortSignal): void => { if (signal.aborted) throw new SetError('cancelled', 'Stopped.'); };
 
-export async function runAlone({ lists, load, run, signal, wish, work }: AloneHands, program: string, name: string, memory: Memory = newMemory(), short: Short = {}): Promise<Alone> {
+export async function runAlone({ lists, load, run, signal, tellsCuts, wish, work }: AloneHands, program: string, name: string, memory: Memory = newMemory(), short: Short = {}): Promise<Alone> {
   stops(signal);
   const own = await load(name), photo = (one: string): Promise<Pixels | null> => Promise.resolve(one === name ? own : null);
   try {
@@ -52,7 +54,7 @@ export async function runAlone({ lists, load, run, signal, wish, work }: AloneHa
     const says = answer && isRecord(answer.value) ? answer.value : {};
     return {
       made: { picture: { width: one.width, height: one.height, data: new Uint8ClampedArray(one.bytes.buffer, one.bytes.byteOffset, one.bytes.byteLength) as Uint8ClampedArray<ArrayBuffer> }, isSure: typeof says.sure === 'boolean' ? says.sure : null, why: typeof says.why === 'string' ? says.why.slice(0, 300) : '', printed },
-      faults: faults.map(({ why }) => why),
+      faults: [...faults.map(({ why }) => why), ...(tellsCuts ? new Set([...memory.steps.values()].flatMap(({ doubt }) => doubt ?? [])) : [])],
     };
   } catch (error) {
     if (signal.aborted || !(error instanceof ProgramBoxError) || error.code === 'cancelled') { stops(signal); throw error; }

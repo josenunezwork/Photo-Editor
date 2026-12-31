@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { cut } from '@/lib/automation/askChain/picture';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { MOST_AT_ONCE, planAmong, planDoor, planIn, planResult, programFor, type SetPlan } from '@/lib/automation/programBox/kit/setPlan';
@@ -95,6 +96,13 @@ describe('a plan of a set', () => {
     // eslint-disable-next-line @typescript-eslint/no-implied-eval, @typescript-eslint/no-unsafe-call -- a formatter would put the space back that this is about
     plan({ verb: 'each', work: new Function('return async(one)=>one')() as never }, [{ name: '0.jpg' }]);
     expect((await noted())!.stages[0]).toMatchObject({ work: 'async(one)=>one' });
+  });
+
+  it('tells what is doubtful about a cut that a result was made with, as a line over a few photos does', async () => {
+    const { hands } = mac(), own = hands(), plan = (await planned())!, doubt = 'Nobody looked at how “the thing” was cut out', box = { left: 20, top: 20, right: 40, bottom: 40 };
+    const run: PlanHands['run'] = async (program, some, tools, desk) => { await tools.answer({ tool: 'cutOut', of: { file: some[0]! }, words: 'the thing', box, see: [], keep: [], own: null } as never); return own.run(program, some, tools, desk); };
+    const { rows } = await runPlan(plan, { ...own, run, wish: 'the thing', work: { ...own.work, cutOut: ({ photo }) => Promise.resolve({ ok: true, usd: 0, said: 'cut', doubt, made: { box, pixels: cut(photo, box), foot: 40, cutOff: [], exact: false } }) } });
+    expect(rows[0]).toMatchObject({ state: 'check', why: doubt });
   });
 
   describe('its check', () => {

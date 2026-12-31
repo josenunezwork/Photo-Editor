@@ -68,7 +68,7 @@ export async function runPlan(plan: SetPlan, hands: PlanHands): Promise<PlanEnd>
   // A rule that nobody can read is refused before anything is made.
   for (const all of new Set(plan.stages.flatMap((stage) => (stage.verb === 'check' ? [stage.rules as SetRules] : [])))) checkOf([], all);
   const toMake = names.filter((name) => programs.has(name)), onlyChecked = names.filter((name) => !programs.has(name));
-  const { left, make, stands } = eachPhoto(hands), inTurn = places(hands.atOnce), ofPlan = [...new Set(hands.samples)].filter((name) => programs.has(name)), /** Nobody is asked about nothing. */ samples = ofPlan.length ? ofPlan : toMake.slice(0, 1), rest = toMake.filter((name) => !samples.includes(name));
+  const { left, make, stands } = eachPhoto({ ...hands, tellsCuts: true }), inTurn = places(hands.atOnce), ofPlan = [...new Set(hands.samples)].filter((name) => programs.has(name)), /** Nobody is asked about nothing. */ samples = ofPlan.length ? ofPlan : toMake.slice(0, 1), rest = toMake.filter((name) => !samples.includes(name));
   let done = 0, isWhole = true;
   /** One picture that cannot be measured is told, and stops no other. */
   const against = async (name: string, picture: () => Pixels | Promise<Pixels>): Promise<string> => {
