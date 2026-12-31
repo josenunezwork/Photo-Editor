@@ -29,6 +29,13 @@ const recipe = (program: string, knobs: Readonly<Record<string, string>> = {}): 
 const apart = (one: ArrayLike<number>, other: ArrayLike<number>): number => (one.length === other.length ? Array.from(one).filter((value, n) => value !== other[n]).length : Infinity);
 const corner = ({ data }: Pixels): number[] => [...data.slice(0, 3)];
 
+it('takes a photo that is like one of those it was made on, though these stand on grounds unlike each other', async () => {
+  const grounds: readonly (readonly [number, number, number])[] = [[250, 250, 250], [40, 60, 120], [200, 60, 40], [40, 120, 60]];
+  const made = lineRecipeOf({ name: 'beige', program: KNOBBED, knobs: { ground: '#e6dccb' }, wrote: { by: 'a small model', door: 'set', on: '2026-12-31', wish: 'On beige.' }, rows: grounds.map((ground, n) => ({ state: 'good' as const, ran: true, kind: kindOf(gistOfDrawn(`${n.toString()}.jpg`, { ground })), needs: ['find'] })) });
+  const { calls, hands, photo } = handsFor('blue.jpg', { ground: [40, 60, 120] }), row = await runLineRecipe(made, photo, hands);
+  expect([row.ran, calls() > 0]).toEqual([true, true]);
+});
+
 it('asks no model and no paid tool, and refuses a recipe that needs a drawn picture before anything runs', async () => {
   const asked = vi.fn(() => Promise.reject(new Error('a model was asked'))), paid = vi.fn(() => Promise.reject(new Error('a picture was paid for')));
   const { calls, hands, photo } = handsFor('a.jpg', {}, { ask: asked, paint: paid } as never), row = await runLineRecipe(recipe(KNOBBED, { ground: '#e6dccb' }), photo, hands);

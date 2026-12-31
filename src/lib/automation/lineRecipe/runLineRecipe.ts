@@ -100,19 +100,19 @@ function thingCover({ steps }: Memory, { height, width }: Size): Cover | null {
   return { width, height, alpha };
 }
 const firstOf = (text: string, most = 240): string => { const [first = ''] = text.trim().split(/(?<=[.!?])\s+/u); return first.length > most ? `${first.slice(0, most).replace(/\s+\S*$/u, '')} …` : first; };
-const said = (doubts: readonly string[]): string => { const all = doubts.join('; '); return all ? `${all.charAt(0).toUpperCase()}${all.slice(1)}${/[.!?]$/u.test(all) ? '' : '.'}` : ''; };
+const said = (doubts: readonly string[]): string => { const all = doubts.map((one) => one.trim().replace(/\.$/u, '')).join('; '); return all ? `${all.charAt(0).toUpperCase()}${all.slice(1)}${/[.!?]$/u.test(all) ? '' : '.'}` : ''; };
 
 /** `given`: knobs in place of the defaults. A knob of the wrong kind, and a recipe that cannot run with no model, throw their sentence before anything is read or run. */
 export async function runLineRecipe(recipe: LineRecipe, photo: RecipePhoto, hands: RecipeHands, given: unknown = undefined): Promise<RecipeRow> {
   const paid = whyNotAlone(recipe);
   if (paid) throw new Error(paid);
   const knobs = withKnobs(recipe.knobs, given), { name, pixels } = photo, { cover, gist } = photo.measured ?? await measurePhoto(photo, hands), kind = kindOf(gist);
-  if (nearestOf(gist, [recipe.on.map((one) => ({ ...one, name: '' }))]) === null) return { name, state: 'left', why: unlikeWhy(gist, recipe.on), ran: false, picture: null, held: null, own: null, kind, needs: [], refusal: null };
+  if (nearestOf(gist, recipe.on.map((one) => [{ ...one, name: '' }])) === null) return { name, state: 'left', why: unlikeWhy(gist, recipe.on), ran: false, picture: null, held: null, own: null, kind, needs: [], refusal: null };
   const own = ownOf(gist), { memory, outcome, stopped } = await runWithNoModel(recipeForPhoto(recipe, own, knobs), photo, hands, { front: recipe.front, isRecipe: true });
   const needs = [...new Set([...memory.steps.values()].map(({ tool }) => TOOL_NEEDS[tool]))];
   const row = (state: RecipeState, why: string, more: Partial<RecipeRow> = {}): RecipeRow => ({ name, state, why, ran: true, picture: null, held: null, own, kind, needs, refusal: null, ...more });
   if (stopped) {
-    const detail = stopped.detail || stopped.code, line = stopped.line !== null && stopped.line > 1 ? ` in line ${(stopped.line - 1).toString()}` : '';
+    const detail = (stopped.detail || stopped.code).replace(/^Error:\s*/u, ''), line = stopped.line !== null && stopped.line > 1 ? ` in line ${(stopped.line - 1).toString()}` : '';
     return row('left', `It stopped${line}: ${firstOf(detail)}`, { refusal: detail, ...(['crashed', 'reply', 'busy', 'unavailable'].includes(stopped.code) ? { isMac: true as const } : {}) });
   }
   const { answer, printed, results } = outcome, pictures = results.flatMap((one) => (one.kind === 'picture' && !isKeptName(one.name) ? [one] : [])), [one] = pictures;
