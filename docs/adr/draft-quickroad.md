@@ -26,7 +26,7 @@ The question about a cut now holds the words of the wish. They go to the same Cl
 
 Of the 40 refused cuts, asked again with the stronger finder, 16 go through now (two could not be asked again, their photos were gone). By eye 13 of them are good or good enough; three are not: a saucer with a bite at its left goes out without a word, an earring took its blue piece along, a lid lacks its end. The writer no longer puts an outline by eye behind each `cutOut` in reserve: that was a third of what it wrote, and it hid a refusal behind a worse edge.
 
-The aim for white grounds, seen within 10 seconds and checked within 20, is not reached. The two bags are seen after 14 to 19 seconds on a busy Mac, clean at 100 percent, where the wish went to the desk for 100 seconds before with nothing to see. The check does not end within 70 seconds: the last look begins only when the looks at the cuts are in, and it sends a tiny tab at one bag to be mended.
+The aim for white grounds, seen within 10 seconds and checked within 20, is not reached. The two bags are seen after 14 to 19 seconds on a busy Mac, the right one clean at 100 percent, the left one with a thin sliver of the bag behind it above its fold, where the wish went to the desk for 100 seconds before with nothing to see. The check does not end within 70 seconds: the last look begins only when the looks at the cuts are in, and it sends that sliver to be mended.
 
 ## What does not change
 Nothing is sent before the press, nothing more is sent than the card names (a pure light change sends fewer pictures), no price and no limit changed. The first three of many files are shown as before, after the look. A state that the desk has kept in the middle of its work is not shown early: it may be half done.
