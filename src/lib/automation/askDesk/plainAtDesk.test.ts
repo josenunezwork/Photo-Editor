@@ -5,7 +5,7 @@ import type { Pixels } from '@/lib/automation/askChain/types';
 import { newMemory } from '@/lib/automation/askRoad/passes';
 import { runAlone, type AloneHands } from '@/lib/automation/askSet/eachPhoto';
 import { outName } from '@/lib/automation/programBox/keptNames';
-import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
+import { ProgramBoxError, type ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
 import { forAllTool } from './forAll';
 import { takeDesk, type DeskTask } from './takeDesk';
@@ -90,4 +90,14 @@ it('tells the eyes what code held back, so that they do not ask for it', async (
   expect((await takeDesk(task)).outcome.results).toHaveLength(1);
   expect(told[0]).toMatch(/Found already[^]*“in the sky” is written on it/u);
   expect(told.at(-1)).toMatch(/“in the sky”[^]*so it is not missing[^]*sent back for this[^]*“in the sky” is written on it/u);
+});
+
+it('runs a program that names a thing twice at once, and asks nobody to write it again', async () => {
+  const twice = 'const out = 1; /* dark */\nconst out = 2;', { heard, task } = atDesk('Make it darker', [run(twice, 'result'), finish('result')], {}), end = await takeDesk({ ...task, run: (text, _tools, desk) => {
+    if (text.includes('const out')) return Promise.reject(new ProgramBoxError('program', "SyntaxError: Identifier 'out' has already been declared", 2));
+    for (const one of kept('result', flat(120, 40))) desk.onResult(one);
+    return Promise.resolve({ results: [], answer: null, printed: '' });
+  } });
+  expect([end.turns, end.outcome.results.length, end.program.includes('const out')]).toEqual([2, 1, false]);
+  expect(heard()).toContain('`out` stood in it twice');
 });

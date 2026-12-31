@@ -15,6 +15,7 @@ import { toldPlace } from '@/lib/automation/programBox/seenUnit';
 import { isRecord } from '@/lib/guards';
 
 import { adviceAsk, adviceSaid, ADVICE_PAGE, ADVISE_TOOL, MOST_ADVICE, readAdvice, type Advisor } from './advice';
+import { withoutTwice } from './declaredTwice';
 import { Desk, type DeskJob, type DeskLeft, type DeskReply, type Shown } from './desk';
 import { EYE_PAGE, eyeAsk } from './freshEye';
 import { faultsIn } from './handOver';
@@ -354,7 +355,10 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
         if (!last || !Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to! < from - 1 || from > all.length + 1) return { words: `\`lines\` is [from, to] in the last program, which has ${all.length.toString()} lines.`, pictures: [], isError: true };
         program = [...all.slice(0, from - 1), text, ...all.slice(to)].join('\n');
       }
-      const ran = await desk.run(program);
+      let ran = await desk.run(program);
+      const once = ran.isError ? withoutTwice(program, ran.words) : null;
+      // Nothing of it ran, so it is no second run, and only the one that did is a program of this work.
+      if (once?.names.length) { desk.programs.pop(); ({ program } = once); const now = await desk.run(program); ran = { ...now, words: `${once.names.map((name) => `\`${name}\``).join(', ')} stood in it twice; the later one was taken as its new value, and nothing behind a \`return\` runs.\n${now.words}` }; }
       trail.ran(program, ran.words, ran.isError === true);
       // The words of a program mean what the tools of the same meaning do: `ask` asks, `refuse` ends without pictures, `say` hands in what it made, and nothing gets past the look.
       const { answer } = ran, madeNow = answer && desk.madeResults();
