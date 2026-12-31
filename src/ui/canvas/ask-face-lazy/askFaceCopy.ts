@@ -4,7 +4,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const ASK_FACE_COPY = {
   name: 'Ask', wish: 'What should happen?', ask: 'Ask', close: 'Close', files: 'Files…', someFiles: (count: number) => countNoun(count, 'File'), photo: 'This Photo',
-  /** In one line: the way and its price, then who gets what. */ line: ({ pays, short }: Pick<AskSends, 'pays' | 'short'>) => (pays === undefined ? short(true) : `${pays}. ${short(true)}`), looking: 'Looking at what you have', nobody: 'What Ask should run on is not ready. Look at “How Ask runs” under Power in Preferences.', showSent: 'See What Is Sent', withoutImage: (name: string) => `Leave ${name} out`, older: 'Your Buttons and Programs', pictures: 'Send the small pictures, too',
+  /** In one line: the way and its price, then who gets what. */ line: ({ pays, short }: Pick<AskSends, 'pays' | 'short'>) => (pays === undefined ? short(true) : `${pays}. ${short(true)}`), looking: 'Looking at what you have', nobody: 'This needs Claude. Sign in to your Claude plan or add a Claude API key: Preferences, Power, “How Ask runs”. Ask beside the photo works without it.', showSent: 'See What Is Sent', withoutImage: (name: string) => `Leave ${name} out`, older: 'Your Buttons and Programs', pictures: 'Send the small pictures, too',
   back: 'Back', send: 'Send', stop: 'Stop', keep: 'Keep', keepAnyway: 'Keep Anyway', before: 'Before', now: 'Now', still: 'Still wrong? Say what', answer: 'Your answer',
   /** Goes with “Fix This” to the writer. */
   at: ({ height, left, top, width }: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }) => `It lies at [${[left, top, left + width, top + height].map(Math.round).join(', ')}] of the photo's own pixels.`,
