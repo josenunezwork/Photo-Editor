@@ -159,8 +159,9 @@ export async function executeBoundedGeometry(host: BoundedGeometryHost): Promise
   // A size this device can make is made: without Detail when Detail alone is too much for it.
   const detailLayers = host.precision === 'float16' && predicted + detailWorkingBytes(detailWanted) <= budget ? detailWanted : [];
   const [adapter] = await Promise.all([host.runtime.prepareBoundedDocumentGeometry(), prepareSavedSelectionMove(host.plan, initial.savedSelections[before.id])]);
+  // A second press while the card caught up: the first one has the photo by now.
   if (useEditorStore.getState().document !== before || useEditorStore.getState().history !== initial.history || host.isEditing()
-    || host.currentRuntime() !== host.runtime) return;
+    || host.currentRuntime() !== host.runtime || useEditorStore.getState().automationDocumentIsolationActive) return;
   try { adapter.validateTargets([...work.afterPlan, { layerId: 'geometry-composite-probe', source: true, mask: false, width: host.plan.outputSize.w, height: host.plan.outputSize.h }]); }
   catch (error) {
     host.toast(error instanceof GeometryTextureAllocationError ? allocationReason(host.plan.operation, error)

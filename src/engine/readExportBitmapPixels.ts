@@ -1,4 +1,5 @@
 import type { PixelBuffer } from '@/lib/export/exportFormats';
+import { glBatchClean } from './gl/glErrorPolicy';
 import { readPixelsThroughBuffer } from './gl/readPixelsThroughBuffer';
 
 /** Reads the decoder's sRGB bitmap without a premultiplied Canvas2D round trip. */
@@ -19,7 +20,7 @@ export function readExportBitmapPixels(bitmap: ImageBitmap): PixelBuffer {
     if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('The export pixels could not be read.');
     const data = new Uint8Array(width * height * 4);
     readPixelsThroughBuffer(gl, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-    if (gl.getError() !== gl.NO_ERROR) throw new Error('The export pixels could not be read.');
+    if (!glBatchClean(gl)) throw new Error('The export pixels could not be read.');
     return { width, height, data };
   } finally {
     gl.deleteFramebuffer(frame); gl.deleteTexture(texture);

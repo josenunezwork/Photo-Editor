@@ -14,6 +14,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### The window keeps answering (2026-12-31)
+
+- Filters, turns, mirrors, cuts and many other commands on a large photo no longer hold the window still for more than half a second. The pictures are the same, and the work takes about as long.
+
 ### The night to 31 December (2026-12-31)
 
 #### The command line (`npm run ask`)

@@ -1,4 +1,4 @@
-import { glWorkAccepted } from './glErrorPolicy';
+import { glWorkAccepted, holdGlError } from './glErrorPolicy';
 import { rememberedParameter } from './rememberedGlState';
 
 /** Below this the round trip is all there is to a read, and a buffer only adds to it. */
@@ -20,7 +20,7 @@ export function readPixelsThroughBuffer(
   into: ArrayBufferView,
 ): void {
   const plain = () => { gl.readPixels(x, y, width, height, format, type, into); };
-  if (into.byteLength < MIN_BYTES || typeof gl.getBufferSubData !== 'function' || !fillsExactly(gl, width, height, format, type, into)) { plain(); return; }
+  if (into.byteLength < MIN_BYTES || typeof gl.getBufferSubData !== 'function' || gl.isContextLost() || !fillsExactly(gl, width, height, format, type, into)) { plain(); return; }
   const buffer = gl.createBuffer();
   if (!buffer) { plain(); return; }
   const previous = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
@@ -38,6 +38,8 @@ export function readPixelsThroughBuffer(
   }
   // No room for the buffer, or a read the card refuses either way: the plain read then leaves its own error.
   if (!accepted) plain();
+  // A lost card says so only once, and the check above may have been who it told.
+  if (gl.isContextLost()) holdGlError(gl, gl.CONTEXT_LOST_WEBGL);
 }
 
 /** Whether the read fills `into` to its last byte, with no gaps between the rows: a buffer would overwrite those. */

@@ -247,6 +247,15 @@ describe('bounded geometry transaction publication and recovery', () => {
       clock.mockRestore();
     }
   });
+  it('leaves a second turn alone when another one took the photo while the card caught up', async () => {
+    const { host, adapter, state } = harness({ kind: 'rotate-90-cw' });
+    Object.assign(state, { automationDocumentIsolationActive: true });
+    await executeBoundedGeometry(host);
+    expect(state.acquireDocumentIsolation).not.toHaveBeenCalled();
+    expect(adapter.transform).not.toHaveBeenCalled();
+    expect(host.toast).not.toHaveBeenCalled();
+  });
+
 });
 
 it('refuses a driver allocation limit before isolation, disk capture, mutation, or History', async () => {

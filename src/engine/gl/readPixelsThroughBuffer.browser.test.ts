@@ -50,3 +50,26 @@ it('gives the bytes a plain read gives, leaves padding alone and passes errors o
     expect(result).toEqual({ same: [true, true, true], used: 3, gap: [0, 9, 9], cleanBefore: 0, bound: null, earlierErrorStillTold: true, cleanAfter: 0 });
   } finally { await page.close(); }
 }, 30_000);
+
+it('leaves a lost graphics card for the caller to hear of', async () => {
+  const page = await host.browser.newPage();
+  try {
+    await page.goto(host.url);
+    const clean = await page.evaluate(async () => {
+      const { readPixelsThroughBuffer } = await (0, eval)('import("/src/engine/gl/readPixelsThroughBuffer.ts")') as typeof import('./readPixelsThroughBuffer');
+      const { glBatchClean } = await (0, eval)('import("/src/engine/gl/glErrorPolicy.ts")') as typeof import('./glErrorPolicy');
+      return ['before', 'during'].map(when => {
+        const gl = document.createElement('canvas').getContext('webgl2')!;
+        const lose = () => gl.getExtension('WEBGL_lose_context')!.loseContext();
+        if (when === 'before') lose();
+        else {
+          const read = gl.getBufferSubData.bind(gl);
+          gl.getBufferSubData = (...given: Parameters<typeof read>) => { read(...given); lose(); };
+        }
+        readPixelsThroughBuffer(gl, 0, 0, 300, 300, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(300 * 300 * 4));
+        return glBatchClean(gl);
+      });
+    });
+    expect(clean).toEqual([false, false]);
+  } finally { await page.close(); }
+}, 30_000);
