@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import type { ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 
-import { finishedIn } from './finishedIn';
+import { finishedIn, oneOfMany, tooSmall } from './finishedIn';
 
 /** A photo with some life in it, `by` darker, and a dark spot when something in it was changed. */
 const photo = (by = 0, hasSpot = false): Pixels => {
@@ -21,6 +21,11 @@ it('still holds a photo that got darker as a whole against the given one, and sa
 it('says nothing of the light when only a part was changed, and compares nothing with a new composition', async () => {
   const [part] = await looked(photo(0, true)), [other] = await looked(photo(60), [{ left: 0, top: 0, right: 40, bottom: 40 }]);
   expect([part!.before !== null, part!.known, other!.before]).toEqual([true, '', null]);
+});
+
+it('of several photos holds one of which little is left against the photo it is named after', async () => {
+  const other = photo(60), blank: Pixels = { ...other, data: new Uint8ClampedArray(other.data.length).fill(230) }, of = (name: string) => finishedIn({ results: [{ kind: 'picture', name, width: 80, height: 60, quality: null, bytes: new Uint8Array(blank.data) } as ProgramBoxResult], answer: null, printed: '' }, ['a.jpg', 'b.jpg'], (one) => Promise.resolve(one === 'b.jpg' ? other : photo()), '');
+  expect([(await of('b.png'))[0]!.before, (await of('new.png'))[0]!.before]).toEqual([other, null]);
 });
 
 /** A thing in the middle of an even ground, each with a light of its own; `noise` stands for its texture. */
@@ -50,4 +55,10 @@ it('measures that a soft shadow lies at the foot of a thing, and says none of on
   for (let y = 115; y < 150; y += 1) for (let x = 70; x < 170; x += 1) { const p = (y * width + x) * 4, dark = 60 * Math.max(0, 1 - Math.hypot((x - 120) / 50, (y - 125) / 24)); if (bare.data[p] === 250) for (let c = 0; c < 3; c += 1) shaded.data[p + c] = 250 - dark; }
   expect(await toldOf(bare, shaded)).toMatch(/So a shadow is there/u);
   expect([await toldOf(bare, bare), await toldOf(shaded, shaded)]).toEqual(['', '']);
+});
+
+it('holds a photo of a set against its own size and not against a larger one beside it, and says that it is one of several', () => {
+  const of = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(4) }), large = of(4000, 5000), small = of(1600, 2000);
+  expect([tooSmall(small, [large, small], 'A warmer light on all'), tooSmall(small, [large], 'A warmer light') === null]).toEqual([null, false]);
+  expect([oneOfMany(1), oneOfMany(4).includes('one of 4')]).toEqual(['', true]);
 });

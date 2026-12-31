@@ -63,8 +63,10 @@ change.
 On busy backgrounds, Ask may offer a one-time 176 MB download, so that background removal cuts cleanly on your computer
 without sending your photo.
 
-In the Mac app the new Ask offers this download when a wish first needs a clean cut, and turns on the image engine of the app with
-the same press, so that Claude can look at the result. After **Not Now** it traces the edges by hand and says so.
+In the new Ask of the Mac app a better finder comes along, and the one from before helps where the better one is not sure: 338 MB
+together. If you have the finder from before, Ask offers the better one once (162 MB); after **Not Now** it goes on with yours. The download is offered when a wish first needs a clean cut, and the
+same press turns on the image engine of the app, so that Claude can look at the result. If you have no finder, Ask traces the
+edges by hand after **Not Now** and says so.
 
 A new background, shadow or color leaves the thing as large and in the same place as in your photo. Name a size or a place, or say
 "fill the picture", when you want it otherwise. If something else changed, Ask tells you in a line under the result.
@@ -119,6 +121,11 @@ which.
 - After a Keep All, **Undo All** takes the whole set back in one press (even after closing and opening the project); any photo edited since stays as it is and is named.
 - Ask also knows its own work: "what did you do", "what is left", "is everything saved" or "which ones changed since the export" is answered on your computer, and "undo that on photo 3" takes back only that photo.
 - Once a set is kept, undone or discarded, the next request starts fresh; when one photo is open in the editor, Ask changes only that photo unless you say "all of them", "the whole set" or "now the others too".
+
+In the new Ask of the Mac app, harder work on more than eight photos, such as "make every handle red" or "put each piece on gray, without its
+stand", is worked out once: Claude tries it on the two photos that differ most, then your Mac does all of them, and Claude looks
+over the results and mends the ones that are not right. A card names the price, the minutes and what is sent before you press **Send**. You can stop at any
+photo and go on later; nothing is paid twice.
 
 Over ten photos or more, Ask first changes three and shows them before and after: the one your wish is likely hardest on,
 and two that differ most from it. The rest starts only when you press **Go On** or say "go on"; **Leave Out**, or "the third
@@ -183,6 +190,15 @@ The sliders button at the top of Ask has what you need less often:
 - **Image Engine…** for its settings.
 
 ## Using a model
+
+In the new Ask of the Mac app you choose under **How Ask runs** in **Preferences > Power…** whether it uses your Claude plan or
+your own API key; with the key you pay for each request, and Ask never changes from the plan to the key by itself.
+
+The same works from the command line: `npm run ask -- --in photo.jpg --out results --say "make the background white"`, for
+one photo or a folder of up to 8. Your photos stay as they are and nothing in the results folder is overwritten. The first line says
+what is used and the most it can cost. `npm run ask:way` shows the choice, and `npm run ask:way -- key` or `-- plan` changes it, for
+the Mac app too; `--with key` or `--with plan` counts for one run. Put the key into `ANTHROPIC_API_KEY`, never into the
+command: the key you added in the Mac app can only be read by the app.
 
 Some versions of the app also have **Use a Model** there. It sends your words and a reduced picture to OpenAI or Google
 with a key of your own, and only after you have read a card with exactly what is sent. The provider may charge you for

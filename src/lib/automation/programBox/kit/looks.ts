@@ -6,15 +6,14 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
-import { asData, beginningOf } from '@/lib/automation/programBox/seenWords';
+import { asData, beginningOf, SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { groupsOf, isList, isPicture, MANY, MOST_SEEN, namesOf, numbersFor, ON_A_SHEET, photoAlone } from '@/lib/automation/programBox/manyNames';
 import { OLD_WORDS, type Doc } from './kit';
 import { numberedSheets, oddInTable, smallOf, spread, type Numbered } from './many';
 import { signsInFile, signsInWords, type Signs } from './signs';
-import { SEEN_EDGE } from './photoTools';
 import { isScene, numbered, things, thingsInWords } from './things';
 import { blankPicture, cut, resize, type Box, type Picture } from './pictures';
-import { over, sheetOf, smaller } from './sheet';
+import { onGround, over, sheetOf, smaller } from './sheet';
 
 /** What came out of a program, by the names it is handed over with: the result, and what it was made of. */
 export interface CameOutRow { readonly name: string; readonly now: string; readonly before: string | null; readonly from: string | null; /** The given Photoshop file it is, byte for byte. */ readonly same?: string | null; /** New layers of the open picture, whose size `of` is: all of them lie on `before`. */ readonly layers?: readonly { readonly now: string; readonly left: number; readonly top: number; readonly width: number; readonly opacity: number; readonly blendMode: string }[]; readonly of?: number; /** What the kit says of this copy, for the person. */ readonly notes?: readonly string[]; /** A program saved it only to look at it. */ readonly isLook?: boolean }
@@ -35,7 +34,7 @@ export interface LookTools {
 /** A sheet of a look, by its place and what it shows; `programLook.ts` reads both out of the name. */
 const sheetName = (at: number, shows = ''): string => `${at.toString()} ${shows.replace(/[\\/:<>|?*".]+/gu, ' ').slice(0, 80)}.jpg`;
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
-const ONE_PHOTO = 448, MOST_ALONE = 8, OF_MANY = 224, ONE_RESULT = 400, OF_SOME = 256, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
+const ONE_PHOTO = SEEN_EDGE, MOST_ALONE = 8, OF_MANY = 448, ONE_RESULT = 400, OF_SOME = 256, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
 /** Of many results so many are told and shown one by one; a sheet that a program made to look at is shown as large as `LOOK`. */
 const ONE_BY_ONE = 3, LOOK = 1000;
 /** Letters of a look at many files, their names and all the rest: a whole question has 24,000. */
@@ -71,7 +70,7 @@ const LAYERS = { show: ['place', 'text', 'color', 'look', 'effects'] } as const;
 /** All that is told of a file whose kind the card over the button does not name (`sentWords`). */
 const NO_LIST = 'no picture and no list, so nothing of it is shown here; if it holds words, readText gives them';
 
-/** One picture at 448 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. `each`: a picture of its own for each of a few, larger, so that places can be read off it (`seen`). */
+/** One picture at 640 pixels, or up to twelve on one sheet, Photoshop files as they show; of these the short list of layers, too; of other files their first lines. Of more than twelve: `showMany`. `each`: a picture of its own for each of a few, larger, so that places can be read off it (`seen`). */
 export async function showGiven(tools: LookTools, { each = false } = {}): Promise<void> {
   const { names, openFile, print, readPicture, readText, savePicture } = tools, pictures = names.filter(isPicture).length, isAlone = pictures === 1, isEach = each && pictures <= MOST_ALONE, small: Picture[] = [];
   if (pictures > MANY) return showMany(tools);
@@ -97,7 +96,7 @@ export async function showGiven(tools: LookTools, { each = false } = {}): Promis
     } catch (error) { tell(`${oneLine(name)}: ${why(error)}`); }
   }
   if (isEach) small.forEach((one, n) => { savePicture(over(one, () => 255), sheetName(n + 1), { quality: 90 }); });
-  else if (small.length) savePicture(small.length > 1 ? sheetOf(small) : over(small[0]!, () => 255), sheetName(1), { quality: 88 });
+  else if (small.length) savePicture(small.length > 1 ? sheetOf(small, OF_MANY) : onGround(small[0]!), sheetName(1), { quality: 88 });
 }
 
 /** `say`: while there is room its words, then a beginning of them, then only that it is there and how to read it. */
@@ -158,10 +157,10 @@ export function difference(before: Picture, after: Picture): Difference {
   const { height, width } = after, size = sizeOf(after);
   if (before.width !== width || before.height !== height) return { isSame: false, words: `${size}, before ${sizeOf(before)}`, part: null };
   let left = width, top = height, right = 0, bottom = 0, count = 0, most = 0;
-  for (let at = 0; at < after.data.length; at += 4) {
-    let by = 0;
-    for (let channel = 0; channel < 4; channel += 1) by = Math.max(by, Math.abs(before.data[at + channel]! - after.data[at + channel]!));
-    most = Math.max(most, by);
+  const { data: old } = before, { data: now } = after;
+  for (let at = 0; at < now.length; at += 4) {
+    const by = Math.max(Math.abs(old[at]! - now[at]!), Math.abs(old[at + 1]! - now[at + 1]!), Math.abs(old[at + 2]! - now[at + 2]!), Math.abs(old[at + 3]! - now[at + 3]!));
+    if (by > most) most = by;
     if (by <= UNSEEN) continue;
     const x = at / 4 % width, y = Math.floor(at / 4 / width);
     count += 1; left = Math.min(left, x); right = Math.max(right, x + 1); top = Math.min(top, y); bottom = Math.max(bottom, y + 1);
@@ -209,6 +208,12 @@ function onlyInPhotoshop(notes: readonly string[]): string {
 /** Layers of the open picture stay where they are, and each is as large as the canvas: moved as a whole, one lies beside it, and the old one still shows. */
 const UNSEEN_LAYERS = `the open photo looks as it did before: nothing of the new layers can be seen. Its own layers stay as they are, each as large as the canvas: \`cut\` what is needed out of one, and give \`doc.add\` a place inside the canvas. If the wish needs a layer moved or taken away, answer with did: 'refuse' and say that this cannot be done on the open photo.`;
 
+/** Alike but for their words and numbers: what each says now stands behind its name, or the first would speak for all. */
+function ownWords(some: readonly { readonly name: string; readonly words: string }[]): string {
+  const said = some.map(({ words }) => [...words.matchAll(/^\+ text "[^"\n]*"[^"\n]*("[^"\n]*")/gmu)].map((one) => one[1]!).join(', '));
+  return new Set(said).size === 1 ? namesOf(some.map(({ name }) => name), 400) : some.slice(0, 400).map(({ name }, n) => `${oneLine(name)}${said[n] ? ` ${said[n]!}` : ''}`).join('; ');
+}
+
 /** What a program made, compared with what was given by program and not by the writer's word: sentences, and one sheet of small pictures. Signs come last and are never cut off. */
 export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[], folders: readonly FolderRow[] = []): Promise<void> {
   const others: { readonly name: string; readonly key: string; readonly words: string; readonly picture: Picture }[] = [], looks: [Picture, string][] = [], isMany = rows.length > MANY;
@@ -247,7 +252,7 @@ export async function showCameOut(tools: LookTools, rows: readonly CameOutRow[],
   const small = spread(others, ON_A_SHEET), number = new Map(small.map((one, index) => [one, index + 1]));
   if (others.length) {
     // Every group is named; of very many odd ones only the first are told whole.
-    const groups = groupsOf(others, ({ key }) => key).map(([, some]) => (some.length === 1 ? `${some[0]!.name}: ${some[0]!.words}` : `${some.length.toString()} more alike, each ${some[0]!.words}\n  They are: ${namesOf(some.map(({ name }) => name), 400)}`));
+    const groups = groupsOf(others, ({ key }) => key).map(([, some]) => (some.length === 1 ? `${some[0]!.name}: ${some[0]!.words}` : `${some.length.toString()} more alike, each ${some[0]!.words}\n  They are: ${ownWords(some)}`));
     lines.push(...groups.slice(0, MANY), ...(groups.length > MANY ? [`${(groups.length - MANY).toString()} more results, each with a change of its own; look at them with a program that prints what you doubt.`] : []), `On the sheet “the others”, ${small.length < others.length ? `${small.length.toString()} of these ${others.length.toString()}, from the darkest to the lightest` : 'these'}: ${small.map((one) => `${number.get(one)!.toString()} ${one.name}`).join(', ')}.`);
   }
   const signs = same.length || inFiles.length ? signsInWords({ same, made: rows.filter(({ layers }) => !layers).length, inFiles }).slice(0, MOST_WORDS / 2) : '';

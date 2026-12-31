@@ -1,0 +1,28 @@
+/** The three commands a program has for lettering: `write` words, `point` to parts, and (in sheet.ts) `sheet` for several photos. */
+import type { Picture } from '@/lib/automation/programBox/kit/pictures';
+
+import { badge, measured, pointed, price, write, type Kept, type Letters, type Write } from './lettering';
+import { post } from './sheet';
+
+const WAYS = ['title', 'caption', 'badge', 'price', 'tag', 'strip'] as const;
+type Text = string | number | readonly (string | readonly string[])[];
+export interface Ways extends Omit<Write, 'small'> { readonly as?: (typeof WAYS)[number]; /** The price before, struck through. */ readonly was?: string; readonly shape?: 'round' | 'label'; /** Of the whole picture with its strip. */ readonly width?: number; readonly height?: number }
+export function writeAs(letters: Letters, photo: Picture, text: Text, { was, as = was === undefined ? 'title' : 'price', height, shape, width, ...how }: Ways = {}): Picture {
+  if (!WAYS.includes(as)) throw new Error(`as is ${WAYS.map((one) => `'${one}'`).join(', ')}, not '${String(as)}'.`);
+  if (as !== 'strip' && (width !== undefined || height !== undefined)) throw new Error("width and height belong to write(photo, lines, {as: 'strip', keep, width, height}). Lettering on a photo leaves it as large as it is; large words take big: true.");
+  const line = Array.isArray(text) ? (text as readonly (string | readonly string[])[]).flat().join(' ') : String(text ?? '');
+  if (as === 'strip') return post(letters, photo, Array.isArray(text) ? (text as readonly (string | readonly string[])[]).map((one) => (typeof one === 'string' ? one : one.join(' '))) : line, { ...how, ...(width === undefined ? {} : { width }), ...(height === undefined ? {} : { height }) });
+  if (as === 'badge') return badge(letters, photo, line, { ...how, ...(shape ? { shape } : {}) });
+  if (as === 'price' || as === 'tag') return price(letters, photo, line, { ...how, tag: as === 'tag', ...(was === undefined ? {} : { was }) });
+  return write(letters, photo, typeof text === 'number' ? line : text, { ...how, small: as === 'caption' });
+}
+
+export interface Pointed { readonly to: Kept | readonly number[]; readonly say?: string | number; readonly height?: string; readonly width?: string }
+type PointHow = Omit<NonNullable<Parameters<typeof pointed>[3]>, never> & { readonly as?: 'names' | 'numbers' | 'sizes' };
+export function pointAt(letters: Letters, photo: Picture, list: Pointed | readonly Pointed[], { as, ...how }: PointHow = {}): Picture {
+  const all = (Array.isArray(list) ? list : [list]) as readonly Pointed[], sizes = all.filter((one) => one?.height !== undefined || one?.width !== undefined);
+  if (as !== undefined && as !== 'names' && as !== 'numbers' && as !== 'sizes') throw new Error(`as is 'names', 'numbers' or 'sizes', not '${String(as)}'.`);
+  if (!all.length || sizes.length && sizes.length < all.length || as === 'sizes' && !sizes.length) throw new Error("point(photo, [{to: seen(photo, [x, y]), say: 'Brass arm'}], {keep}) names parts; point(photo, [{to: seen(photo, [left, top, right, bottom]), height: '28 cm', width: '12 cm'}], {as: 'sizes'}) sets sizes. One call does one of the two.");
+  if (sizes.length) return sizes.reduce((made, { height, to, width }) => measured(letters, made, to as Kept, { ...how, ...(height === undefined ? {} : { height }), ...(width === undefined ? {} : { width }) }), photo);
+  return pointed(letters, photo, all.map(({ say, to }) => ({ to, say: say! })) as Parameters<typeof pointed>[2], how);
+}

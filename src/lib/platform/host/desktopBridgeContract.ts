@@ -4,13 +4,14 @@
 // `parseRequest` on every renderer payload before acting; the renderer runs `parseResponse` on every
 // reply before using it. Both reject anything that is not exactly the documented shape: extra keys,
 // wrong types, unsafe paths, non-hex ids, NaN, negative or fractional counts, and over-cap sizes.
-// Errors cross the boundary as `{ ok: false, code }` and never carry a stack, path or payload text.
+// Errors cross the boundary as `{ ok: false, code }` (a used-up plan with a time) and never carry a stack, path or payload text.
 // No automation, agent or MCP tool may call `folders` or `engine.start/stop` (docs/adr/0255-draft-adr-one-platform-seam-for-a-desktop-shell.md).
 // `image` takes bytes only, never a path: the shell decodes them in its own private temp folder.
 // Wave 3 sections (keys, notify, models, files, memory, ai, photos, login) and which of their
 // channels answer a person's click only: docs/adr/0263-draft-adr-desktop-bridge-sections-for-wave-3-keys-notify.md.
 
-import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from './programBoxFailures';
+import { isAskWay, isKeyModel, KEY_TROUBLES, type AskWay, type KeyModel, type KeyTrouble } from '@/lib/automation/askWay/askWay';
+import { MOST_PROGRAM_BOXES, PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 export const DESKTOP_APP_ORIGIN = 'gimpshop://app' as const;
 export const DESKTOP_BRIDGE_GLOBAL = 'gimpshopDesktop' as const;
@@ -65,11 +66,13 @@ export const DESKTOP_ERROR_CODES = Object.freeze([
   'gone',
   // The saved list of linked folders is damaged and could not be read.
   'damaged',
+  // The person's Claude plan has nothing left for now.
+  'plan-used-up',
   // An `ai.run` or `models.segment` that ran out of time.
   'timeout',
 ] as const);
 export type DesktopErrorCode = (typeof DESKTOP_ERROR_CODES)[number];
-export interface DesktopError { readonly ok: false; readonly code: DesktopErrorCode }
+export interface DesktopError { readonly ok: false; readonly code: DesktopErrorCode; /** Only with `plan-used-up`: when the plan starts again, where Claude said so. */ readonly until?: number }
 export type DesktopReply<T> = { readonly ok: true; readonly value: T } | DesktopError;
 
 export const DESKTOP_ENGINE_STATES = Object.freeze([
@@ -138,9 +141,23 @@ export const DESKTOP_MAX_AI_PROMPT_LENGTH = 24_576;
 export const DESKTOP_MAX_AI_REPLY_LENGTH = 1_048_576;
 export const DESKTOP_MAX_AI_IMAGES = 8;
 export const DESKTOP_AI_EFFORTS = Object.freeze(['low', 'medium', 'high'] as const);
-export const DESKTOP_MAX_AI_SYSTEM_LENGTH = 500;
+/** What `system` and `prompt` may have together: what is the same in every question goes first, so that it is read again for less. */
+export const DESKTOP_MAX_AI_TOLD_LENGTH = DESKTOP_MAX_AI_PROMPT_LENGTH + 500;
 export const DESKTOP_AI_MIN_TIMEOUT_MS = 1000;
 export const DESKTOP_AI_MAX_TIMEOUT_MS = 600_000;
+/** One wish with the person's own key never costs more, whatever the page says. */
+export const DESKTOP_MOST_WISH_USD = 2;
+/** As many as a question of the desk holds (`MOST_DESK_PICTURES`; talkInWords.test.ts holds the two together). */
+export const MOST_ASK_WAY_IMAGES = 36;
+const MOST_ASK_WAY_TEXT = 180_000;
+export interface DesktopAskWayState { readonly chosen: AskWay | null; readonly hasKey: boolean; /** The last four characters, when they are plain. */ readonly hint: string | null }
+/** `wish`: all questions of one wish have it, and share `mostUsd`. `once`: the key was offered on the card of this wish and taken there. */
+export interface DesktopAskWayRequest {
+  readonly runId: string; readonly wish: string; readonly mostUsd: number; readonly once?: true; readonly model: KeyModel; readonly effort?: (typeof DESKTOP_AI_EFFORTS)[number];
+  /** Given as text; they cross as UTF-8 bytes, for a later question of one wish is longer than the 64 KB the shell's router takes as text (`askWayText` reads them). */
+  readonly system: string | Uint8Array; readonly prompt: string | Uint8Array; readonly images?: readonly Uint8Array[]; readonly pieces?: true; readonly timeoutMs: number;
+}
+export type DesktopAskWayAnswer = { readonly text: string; readonly usd: number } | { readonly why: KeyTrouble; readonly usd: number };
 /** Most items one `photos.pick` may ask for or answer. */
 export const DESKTOP_MAX_PHOTOS = 100;
 
@@ -783,6 +800,31 @@ const providerOnly: Parse<{ readonly provider: DesktopKeyProvider }> = input => 
   hasExactKeys(input, ['provider']) && isKeyProvider(input.provider) ? { provider: input.provider } : undefined
 );
 /** `isForced`: started with `--program-box`. `isKnown`: the person has read the card about the new Ask. */
+const isUsd = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const askWayState: Parse<DesktopAskWayState> = input => (
+  hasExactKeys(input, ['chosen', 'hasKey', 'hint']) && (input.chosen === null || isAskWay(input.chosen)) && typeof input.hasKey === 'boolean' && (input.hint === null || (typeof input.hint === 'string' && /^[A-Za-z0-9_-]{4}$/u.test(input.hint)))
+    ? { chosen: input.chosen, hasKey: input.hasKey, hint: input.hint } : undefined
+);
+/** Null for what is no text, or too long. A letter takes three bytes at most, so nothing larger is even read. */
+export function askWayText(value: unknown): string | null {
+  let text = value;
+  if (isBytes(value)) { if (value.byteLength > MOST_ASK_WAY_TEXT * 3) return null; try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(value); } catch { return null; } }
+  return typeof text === 'string' && text.length <= MOST_ASK_WAY_TEXT ? text : null;
+}
+const asBytes = (text: string | Uint8Array): Uint8Array => (typeof text === 'string' ? new TextEncoder().encode(text) : text);
+function askWayRequest(input: unknown): DesktopAskWayRequest | undefined {
+  if (!hasExactKeys(input, ['runId', 'wish', 'mostUsd', 'model', 'system', 'prompt', 'timeoutMs'], ['effort', 'images', 'once', 'pieces'])) return undefined;
+  const { effort, images, model, mostUsd, once, pieces, prompt, runId, system, timeoutMs, wish } = input;
+  if (!isGrantId(runId) || !isGrantId(wish) || !isUsd(mostUsd) || mostUsd <= 0 || !isKeyModel(model) || !askWayText(prompt) || askWayText(system) === null) return undefined;
+  if (!isCount(timeoutMs, DESKTOP_AI_MAX_TIMEOUT_MS) || timeoutMs < DESKTOP_AI_MIN_TIMEOUT_MS || (once !== undefined && once !== true) || (pieces !== undefined && pieces !== true) || (effort !== undefined && !isOneOf(DESKTOP_AI_EFFORTS, effort))) return undefined;
+  if (images !== undefined && !(arrayOf(images, MOST_ASK_WAY_IMAGES, isNonEmptyBytes) && withinTransferCap(images.map(bytes => ({ bytes }))))) return undefined;
+  return { runId, wish, mostUsd, model, system: asBytes(system as string | Uint8Array), prompt: asBytes(prompt as string | Uint8Array), timeoutMs, ...(effort === undefined ? {} : { effort }), ...(images === undefined ? {} : { images: [...images] }), ...(once ? { once } : {}), ...(pieces ? { pieces } : {}) };
+}
+const askWayAnswer: Parse<DesktopAskWayAnswer> = input => (
+  hasExactKeys(input, ['text', 'usd']) && isUsd(input.usd) && typeof input.text === 'string' && input.text.length <= DESKTOP_MAX_AI_REPLY_LENGTH ? { text: input.text, usd: input.usd }
+    : hasExactKeys(input, ['why', 'usd']) && isUsd(input.usd) && isOneOf(KEY_TROUBLES, input.why) ? { why: input.why, usd: input.usd } : undefined
+);
+
 const newAskState: Parse<{ readonly on: boolean; readonly isForced: boolean; readonly isKnown: boolean }> = input => (
   hasExactKeys(input, ['on', 'isForced', 'isKnown']) && typeof input.on === 'boolean' && typeof input.isForced === 'boolean' && typeof input.isKnown === 'boolean'
     ? { on: input.on, isForced: input.isForced, isKnown: input.isKnown } : undefined
@@ -790,9 +832,12 @@ const newAskState: Parse<{ readonly on: boolean; readonly isForced: boolean; rea
 const loginState: Parse<{ readonly openAtLogin: boolean }> = input => (
   hasExactKeys(input, ['openAtLogin']) && typeof input.openAtLogin === 'boolean' ? { openAtLogin: input.openAtLogin } : undefined
 );
-const boxFrame: Parse<{ readonly frame: Uint8Array }> = input => (
-  hasExactKeys(input, ['frame']) && isNonEmptyBytes(input.frame) ? { frame: input.frame } : undefined
+/** Which of the boxes; the first where nothing is said. */
+const isBoxNumber = (value: unknown): value is number | undefined => value === undefined || (Number.isInteger(value) && (value as number) >= 0 && (value as number) < MOST_PROGRAM_BOXES);
+const boxFrame: Parse<{ readonly frame: Uint8Array; readonly box?: number }> = input => (
+  hasExactKeys(input, ['frame'], ['box']) && isNonEmptyBytes(input.frame) && isBoxNumber(input.box) ? { frame: input.frame, ...(input.box === undefined ? {} : { box: input.box }) } : undefined
 );
+const boxEnd: Parse<{ readonly box?: number }> = input => (hasExactKeys(input, [], ['box']) && isBoxNumber(input.box) ? (input.box === undefined ? {} : { box: input.box }) : undefined);
 const boxAnswer: Parse<{ readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode }> = (input) => {
   if (!hasExactKeys(input, ['frame', 'failed'])) return undefined;
   if (input.failed === null) return isNonEmptyBytes(input.frame) ? { frame: input.frame, failed: null } : undefined;
@@ -1175,7 +1220,7 @@ export const DESKTOP_CHANNELS = Object.freeze({
       if (has('model') && !isAiModel(input.model)) return undefined;
       if ((has('effort') || has('system')) && id !== 'claude') return undefined;
       if (has('effort') && !isOneOf(DESKTOP_AI_EFFORTS, input.effort)) return undefined;
-      if (has('system') && !(isAiPrompt(input.system) && input.system.length <= DESKTOP_MAX_AI_SYSTEM_LENGTH)) return undefined;
+      if (has('system') && !(isAiPrompt(input.system) && input.system.length + prompt.length <= DESKTOP_MAX_AI_TOLD_LENGTH)) return undefined;
       if (has('pieces') && input.pieces !== true) return undefined;
       if (has('images') && !(arrayOf(input.images, DESKTOP_MAX_AI_IMAGES, isNonEmptyBytes) && withinTransferCap(input.images.map(bytes => ({ bytes }))))) return undefined;
       return {
@@ -1200,6 +1245,17 @@ export const DESKTOP_CHANNELS = Object.freeze({
     ),
     response: nothing,
   },
+  // How Ask reaches Claude, and its questions by the person's own key (desktop/src/askWayByKey.ts). No channel gives the key back; `choose`, `saveKey` and `forgetKey` answer a person's click only.
+  'askWay.state': { section: 'keys', request: empty, response: askWayState },
+  'askWay.choose': { section: 'keys', request: (input: unknown): { readonly way: AskWay } | undefined => (hasExactKeys(input, ['way']) && isAskWay(input.way) ? { way: input.way } : undefined), response: askWayState },
+  'askWay.saveKey': { section: 'keys', request: (input: unknown): { readonly value: string } | undefined => (hasExactKeys(input, ['value']) && isProviderKey(input.value) ? { value: input.value } : undefined), response: askWayState },
+  'askWay.forgetKey': { section: 'keys', request: empty, response: askWayState },
+  'askWay.testKey': {
+    section: 'keys', request: empty,
+    response: (input: unknown): { readonly result: (typeof DESKTOP_KEY_TEST_RESULTS)[number] } | undefined => (hasExactKeys(input, ['result']) && isOneOf(DESKTOP_KEY_TEST_RESULTS, input.result) ? { result: input.result } : undefined),
+  },
+  'askWay.ask': { section: 'keys', request: askWayRequest, response: askWayAnswer },
+  'askWay.cancel': { section: 'keys', request: (input: unknown): { readonly runId: string } | undefined => (hasExactKeys(input, ['runId']) && isGrantId(input.runId) ? { runId: input.runId } : undefined), response: nothing },
   'photos.pick': {
     section: 'photos',
     request: (input: unknown): { readonly max: number } | undefined => (
@@ -1278,7 +1334,7 @@ export const DESKTOP_CHANNELS = Object.freeze({
   'programBox.known': { section: 'programBox', request: empty, response: newAskState },
   'programBox.start': { section: 'programBox', request: boxFrame, response: boxAnswer },
   'programBox.step': { section: 'programBox', request: boxFrame, response: boxAnswer },
-  'programBox.end': { section: 'programBox', request: empty, response: nothing },
+  'programBox.end': { section: 'programBox', request: boxEnd, response: nothing },
 } as const);
 
 export type DesktopChannelTable = typeof DESKTOP_CHANNELS;
@@ -1305,6 +1361,7 @@ export function parseRequest<C extends DesktopChannel>(channel: C, input: unknow
 export function parseResponse<C extends DesktopChannel>(channel: C, input: unknown): DesktopReply<DesktopResponse<C>> {
   if (!isDesktopChannel(channel)) return { ok: false, code: 'bad-reply' };
   try {
+    if (hasExactKeys(input, ['ok', 'code', 'until']) && input.ok === false && input.code === 'plan-used-up' && Number.isSafeInteger(input.until)) return { ok: false, code: input.code, until: input.until as number };
     if (hasExactKeys(input, ['ok', 'code']) && input.ok === false) {
       return isOneOf(DESKTOP_ERROR_CODES, input.code) ? { ok: false, code: input.code } : { ok: false, code: 'bad-reply' };
     }
@@ -1328,6 +1385,8 @@ export interface DesktopEventTable {
   readonly 'accounts.changed': DesktopAccountList;
   /** A piece of an answer, as it arrives; only for an `ai.run` that asked for `pieces`. The whole answer still comes at the end, and only that one counts. */
   readonly 'ai.wrote': { readonly runId: string; readonly text: string };
+  /** The same for `askWay.ask`. */
+  readonly 'askWay.wrote': { readonly runId: string; readonly text: string };
 }
 export type DesktopEvent = keyof DesktopEventTable;
 
@@ -1358,6 +1417,14 @@ export const DESKTOP_EVENTS = Object.freeze({
   'ai.wrote': {
     section: 'ai',
     parse: (input: unknown): DesktopEventTable['ai.wrote'] | undefined => (
+      hasExactKeys(input, ['runId', 'text']) && isGrantId(input.runId) && typeof input.text === 'string' && input.text.length > 0 && input.text.length <= DESKTOP_MAX_AI_REPLY_LENGTH
+        ? { runId: input.runId, text: input.text }
+        : undefined
+    ),
+  },
+  'askWay.wrote': {
+    section: 'keys',
+    parse: (input: unknown): DesktopEventTable['askWay.wrote'] | undefined => (
       hasExactKeys(input, ['runId', 'text']) && isGrantId(input.runId) && typeof input.text === 'string' && input.text.length > 0 && input.text.length <= DESKTOP_MAX_AI_REPLY_LENGTH
         ? { runId: input.runId, text: input.text }
         : undefined

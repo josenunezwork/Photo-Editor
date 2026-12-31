@@ -72,7 +72,7 @@ describe('web host', () => {
     expect(webPlatformHost.engine).toBeNull();
     expect(webPlatformHost.image).toBeNull();
     for (const section of WAVE3_SECTIONS) expect(webPlatformHost[section], section).toBeNull();
-    expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'programBox', 'window']);
+    expect(Object.keys(webPlatformHost).sort()).toEqual(['accounts', 'ai', 'askWay', 'background', 'engine', 'files', 'folders', 'image', 'keys', 'login', 'memory', 'models', 'notify', 'photos', 'programBox', 'window']);
     expect(getPlatformHost()).toBe(webPlatformHost);
   });
 
@@ -670,6 +670,20 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
     badReplies: [{ text: 'x'.repeat(1_048_577) }, { text: 1 }, { text: 'a', stderr: 'b' }, {}],
   },
   'ai.cancel': { good: { runId: GRANT }, badRequests: [{ runId: 12 }, { runId: GRANT, signal: 'SIGKILL' }], goodReply: null, badReplies: [{ cancelled: true }] },
+  // No reply has room for the key itself: only the last four characters, and whether there is one.
+  'askWay.state': { good: {}, badRequests: [{ key: true }], goodReply: { chosen: null, hasKey: true, hint: 'a-Z9' }, badReplies: [{ chosen: 'other', hasKey: true, hint: null }, { chosen: 'key', hasKey: true, hint: 'sk-ant-test-0000' }, { chosen: 'key', hasKey: true, hint: null, key: 'sk-ant-test-0000' }] },
+  'askWay.choose': { good: { way: 'key' }, badRequests: [{ way: null }, { way: 'auto' }, {}], goodReply: { chosen: 'key', hasKey: false, hint: null }, badReplies: [{ chosen: 'key' }] },
+  'askWay.saveKey': { good: { value: 'sk-ant-test-made-up-0000' }, badRequests: [{ value: '' }, { value: 'sk-ant-test-0000' }, { value: 'sk ant test 0000' }, { value: 'sk-ant-test-0000', way: 'key' }], goodReply: { chosen: null, hasKey: true, hint: '0000' }, badReplies: [{ value: 'sk-ant-test-0000' }] },
+  'askWay.forgetKey': { good: {}, badRequests: [{ provider: 'claude' }], goodReply: { chosen: 'key', hasKey: false, hint: null }, badReplies: [null] },
+  'askWay.testKey': { good: {}, badRequests: [{ key: 'x' }], goodReply: { result: 'rejected' }, badReplies: [{ result: 'ok', body: 'x' }, { result: 'sk-ant-test-0000' }] },
+  'askWay.ask': {
+    good: { runId: GRANT, wish: GRANT, mostUsd: 0.5, model: 'claude-sonnet-5-6', effort: 'low', system: '', prompt: 'p', images: [BYTES], pieces: true, once: true, timeoutMs: 60_000 },
+    badRequests: [
+      { wish: GRANT }, { wish: undefined }, { mostUsd: 0 }, { mostUsd: -1 }, { mostUsd: Infinity }, { mostUsd: NaN }, { model: 'claude-opus-5-6' }, { model: 'toString' }, { once: false }, { effort: 'max' }, { images: new Array(37).fill(BYTES) }, { prompt: '' }, { timeoutMs: 1 }, { key: 'sk-ant-test-0000' }, { url: 'https://example.com' },
+    ].map((one, at) => (at === 0 ? one : { runId: GRANT, wish: GRANT, mostUsd: 0.5, model: 'claude-sonnet-5-6', system: '', prompt: 'p', timeoutMs: 60_000, ...one })),
+    goodReply: { text: 'Hello.', usd: 0.01 }, badReplies: [{ text: 'Hello.' }, { text: 'Hello.', usd: -1 }, { why: 'sk-ant-test-0000', usd: 0 }, { why: 'busy', usd: 0, said: 'x' }],
+  },
+  'askWay.cancel': { good: { runId: GRANT }, badRequests: [{ runId: 'x' }, {}], goodReply: null, badReplies: [{}] },
   'photos.pick': {
     good: { max: 100 },
     badRequests: [{ max: 0 }, { max: 101 }, { max: 1.5 }, { max: '3' }, {}, { max: 3, album: 'All' }],
@@ -696,14 +710,14 @@ const CHANNEL_CASES: { readonly [C in DesktopChannel]: { good: unknown; badReque
   'programBox.choose': { good: { on: true }, badRequests: [{}, { on: 'yes' }, { on: true, isForced: true }, { on: true, path: '/a' }], goodReply: { on: true, isForced: false, isKnown: false }, badReplies: [null, { on: true }] },
   'programBox.known': { good: {}, badRequests: [{ on: true }], goodReply: { on: true, isForced: false, isKnown: true }, badReplies: [{ isKnown: true }] },
   'programBox.start': {
-    good: { frame: BYTES }, badRequests: [{}, { frame: 'text' }, { frame: new Uint8Array(0) }, { frame: BYTES, seconds: 900 }],
+    good: { frame: BYTES }, badRequests: [{}, { frame: 'text' }, { frame: new Uint8Array(0) }, { frame: BYTES, seconds: 900 }, { frame: BYTES, box: 4 }, { frame: BYTES, box: -1 }, { frame: BYTES, box: 0.5 }, { frame: BYTES, box: '1' }],
     goodReply: { frame: BYTES, failed: null }, badReplies: [null, { frame: null, failed: null }, { frame: null, failed: 'other' }, { frame: BYTES, failed: 'time' }],
   },
   'programBox.step': {
-    good: { frame: BYTES }, badRequests: [{}, { frame: null }],
+    good: { frame: BYTES, box: 3 }, badRequests: [{}, { frame: null }, { frame: BYTES, box: 4 }],
     goodReply: { frame: null, failed: 'memory' }, badReplies: [{ frame: BYTES }],
   },
-  'programBox.end': { good: {}, badRequests: [{ frame: BYTES }], goodReply: null, badReplies: [{}] },
+  'programBox.end': { good: { box: 1 }, badRequests: [{ frame: BYTES }, { box: 4 }, { box: null }], goodReply: null, badReplies: [{}] },
 };
 
 describe('channel parsers', () => {

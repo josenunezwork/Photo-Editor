@@ -8,6 +8,7 @@ import { GENERAL_IMAGE_DELIVERY_GATE_SCHEMA } from '@/lib/automation/generalImag
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import type { AskWish } from '@/lib/automation/askFace/askFace';
+import { hasAskReferenceFor, resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { askRoads } from '@/ui/canvas/ask-face-lazy/askRoads';
 import { rememberKeptWish } from '@/lib/automation/askFace/editBefore';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
@@ -393,7 +394,7 @@ describe('the box of the panel with the new Ask on', () => {
   beforeEach(() => {
     Object.assign(road, { looks: 0, sent: [], wait: Promise.resolve() });
     askRoads.make = () => ({
-      sends: async () => { road.looks += 1; await road.wait; return { short: SHORT, full: () => SHORT, pictures: [new Uint8Array(1)], text: () => '' }; },
+      sends: async () => { road.looks += 1; await road.wait; return { short: () => SHORT, full: () => SHORT, pictures: [new Uint8Array(1)], text: () => '' }; },
       begin: (asked) => { road.sent.push(asked); return { leave: () => undefined } as never; },
     });
   });
@@ -425,7 +426,7 @@ describe('the box of the panel with the new Ask on', () => {
   });
 
   it('sends with one press what the box has named, and nothing that it has not', async () => {
-    const { composer } = await renderWithAccount(), named = `${SHORT} If it costs money, you see the price first. Look First`;
+    const { composer } = await renderWithAccount(), named = `${SHORT} Look First`;
     let look!: () => void;
     road.wait = new Promise((done) => { look = done; });
     // Not looked at yet: the press only opens the bar.
@@ -449,6 +450,20 @@ describe('the box of the panel with the new Ask on', () => {
     await waitFor(() => expect(box()).toBe(''));
     expect(road.sent).toEqual([{ words: wish, files: null, pictures: true }]);
     expect(bar()).toMatchObject({ open: true, isAlive: true, begun: { words: wish } });
+  });
+
+  it('sends an image that was added in the box along with the open photo, and gives it back with the words', async () => {
+    const { composer } = await renderWithAccount(), id = useEditorStore.getState().document!.id, image = new File(['x'], 'logo.png'), added = { file: image, name: 'logo.png', width: 40, height: 40 };
+    act(() => { stageAskReference(id, added); });
+    fireEvent.change(composer, { target: { value: wish } });
+    await waitFor(() => expect(line()).toContain(SHORT));
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await waitFor(() => expect(bar()).toMatchObject({ open: true, begun: { words: wish }, added: { file: image } }));
+    expect(road.sent).toEqual([{ words: wish, files: null, pictures: true, added: image }]);
+    expect(hasAskReferenceFor(id, 'other words', '')).toBe(false);
+    act(() => { bar().added!.back(); });
+    expect(hasAskReferenceFor(id, 'other words', '')).toBe(true);
+    act(() => { resetAskReferenceAttachmentState(); });
   });
 
   it('keeps what this Mac does at once, and a painted mark, with the panel', async () => {

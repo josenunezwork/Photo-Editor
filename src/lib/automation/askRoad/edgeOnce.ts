@@ -5,7 +5,7 @@ import type { Box } from '@/lib/automation/askChain/types';
 import type { Step } from './passes';
 
 const OF_AN_EDGE = /\b(?:edges?|outlines?|rims?|fringes?|halos?|ragged|jagged|chewed)\b/iu;
-const isOfEdge = ({ kind, why }: Doubt): boolean => (kind !== undefined && kind !== 'shadow') || OF_AN_EDGE.test(why);
+export const isOfEdge = ({ kind, why }: Doubt): boolean => (kind !== undefined && kind !== 'shadow') || OF_AN_EDGE.test(why);
 /** What cutTool/sureCut.ts says of a chewed line. */
 const isMeasured = (doubt: string): boolean => /\bis ragged\b/u.test(doubt);
 const meet = (one: Box, other: Box): boolean => one.left < other.right && other.left < one.right && one.top < other.bottom && other.top < one.bottom;

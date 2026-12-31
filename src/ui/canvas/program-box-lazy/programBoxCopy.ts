@@ -2,6 +2,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import type { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { isList, isPicture, MOST_SEEN, namesOf, photoAlone } from '@/lib/automation/programBox/manyNames';
 import { turnsFor } from '@/lib/automation/program/programTask';
+import { isByKey } from '@/lib/automation/askWay/askByKey';
+import { KEY_GOES_ON, usedUpWords } from '@/lib/automation/askWay/usedUp';
 import type { ProgramWriter, WriterTrouble } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 
@@ -26,6 +28,7 @@ export const PROGRAM_BOX_COPY = {
   notYet: 'Not saved yet.', notSavedYet: (count: number) => `${count === 1 ? 'One file is' : `${countNoun(count, 'file')} are`} not saved yet.`, saveAndClose: 'Save and Close', throwAway: 'Discard', goBack: 'Go Back', saveAgain: 'Save Again',
   earlier: (count: number) => `${count === 1 ? 'One file' : countNoun(count, 'file')} from before ${count === 1 ? 'is' : 'are'} not saved yet.`, saveThem: (count: number) => (count === 1 ? 'Save It' : 'Save Them'), savedSome: (done: number, of: number) => `${String(done)} of ${String(of)} are in Downloads.`,
   doOthers: (count: number) => (count === 1 ? 'Do the Other One' : `Do the Other ${String(count)}`),
+  twoHalves: 'It was made in two goes, and the second began to count anew: where a name was taken, (2) stands behind it. A list or sheet may show only one of the two.',
   stoppedEarly: (count: number) => `It did not come to its end. ${count === 1 ? 'One file was finished and is here' : `${countNoun(count, 'file')} were finished and are here`}: look before you save.`, stopped: 'Stopped.', unsure: (names: readonly string[]) => `It had read ${names.length === 1 ? 'this one' : 'these'}, too, and may not have finished ${names.length === 1 ? 'it' : 'them'}: ${namesOf(names, 20)}.`, keptButFiles: (count: number) => `The new layers are on your photo. ${count === 1 ? 'One file is' : `${countNoun(count, 'file')} are`} not saved yet.`, saved: 'Saved in Downloads.', savedInFront: 'Saved in Downloads. The name of its folder stands at the front of each file name.', notSaved: 'This could not be saved. Try again.', saving: (at: number, of: number) => `Saving ${String(at + 1)} of ${String(of)}`,
   changed: 'The photo has changed. Run the program again.', runAgain: 'Run Again', failed: 'The new layers could not be shown. They may be too large.',
   occupied: 'Turn off Before/After to see the new layers.', nothing: 'The program finished and gave nothing back.', unreadable: (count: number) => (count === 1 ? 'This file cannot be read here. It may be damaged.' : 'None of these files can be read here. They may be damaged.'), notMended: 'It did not work, and mending it did not help. Nothing has changed. Say it in other words, then try again.',
@@ -35,15 +38,15 @@ const SHORT_NAMES: Readonly<Record<string, string>> = { codex: 'Codex', agy: 'An
 export const writerName = ({ id, label }: ProgramWriter): string => gearOf(id).name ?? SHORT_NAMES[id] ?? label;
 
 /** The sentence over the button that sends. `isWhole`: the photo, or one of them, is no larger than its small picture. `asksFirst`: more of it may leave, after a price. */
-export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, pictures: number, isWhole = false, look = gearOf(writer.id).look, asksFirst: boolean | 'agy' = false): string {
+export function sentWords(writer: ProgramWriter, files: readonly { readonly name: string }[] | null, pictures: number, isWhole = false, look = gearOf(writer.id).look, asksFirst: boolean | 'agy' = false, /** An image lies beside the open photo. */ hasAdded = false): string {
   const names = files?.map(({ name }) => name) ?? [], seen = names.filter(isPicture).length, photoshop = names.filter(name => /\.ps[db]$/iu.test(name)).length;
-  const parts = ['your words', files ? (files.length === 1 ? 'the name and size of the file' : 'the names and sizes of the files') : 'the name and size of the photo, the names of its layers', ...(photoAlone(names) ? ['the places and colors of the things on the photo'] : []), ...(photoshop > 0 ? [`the names, places, colors, effects and words of the layers in your Photoshop ${photoshop === 1 ? 'file' : 'files'}`] : []), ...(names.some(isList) ? ['the first 60 lines of your lists', 'cells further down in them that are unlike the others'] : []), ...(pictures === 0 ? [] : [seen === 0 || files?.length === 1 ? 'the small picture below' : seen > MOST_SEEN ? `the first ${String(MOST_SEEN)} of your ${countNoun(seen, 'photo')}, small, as below` : seen > 1 ? `all ${countNoun(seen, 'photo')}, small, as below` : 'the small picture below'])];
+  const parts = ['your words', files ? (files.length === 1 ? 'the name and size of the file' : 'the names and sizes of the files') : `the name and size of the photo, the names of its layers${hasAdded ? ', the name and size of the image you added' : ''}`, ...(photoAlone(names) ? ['the places and colors of the things on the photo'] : []), ...(photoshop > 0 ? [`the names, places, colors, effects and words of the layers in your Photoshop ${photoshop === 1 ? 'file' : 'files'}`] : []), ...(names.some(isList) ? ['the first 60 lines of your lists', 'cells further down in them that are unlike the others'] : []), ...(pictures === 0 ? [] : [hasAdded ? 'the small pictures below' : seen === 0 || files?.length === 1 ? 'the small picture below' : seen > MOST_SEEN ? `the first ${String(MOST_SEEN)} of your ${countNoun(seen, 'photo')}, small, as below` : seen > 1 ? `all ${countNoun(seen, 'photo')}, small, as below` : 'the small picture below'])];
   const what = `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
-  if (writer.kind === 'local') return `${writerName(writer)} reads ${what}. All of it stays on this Mac.`;
-  const name = writerName(writer);
+  if (writer.kind === 'local') return `${writerName(writer)} reads ${what}, here on this Mac, and sends none of it on.`;
+  const name = writerName(writer), { next } = gearOf(writer.id);
   const why = look === 'never' ? 'If the program has to look closer, has a mistake, or its result looks wrong to the app' : `So that ${name} can check the result`;
   const back = ['what it printed (this can hold words, sizes and dates from your files)', 'the layers and words of what it made', ...(pictures > 0 ? ['small pictures of it, with the changed part close up'] : [])];
-  return `${name} gets ${what}, with your own sign-in. ${isWhole ? (files && files.length > 1 ? 'Some of these photos are so small that their pictures are the whole photos.' : 'This photo is so small that the picture is the whole photo.') : `The ${files ? 'files themselves stay' : 'photo itself stays'} on this Mac${asksFirst === 'agy' ? ', unless you say yes to a picture' : asksFirst ? ', unless you say yes to a price' : ''}.`}\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.`;
+  return `${name} gets ${what}, ${isByKey(writer) ? 'with your API key' : 'with your own sign-in'}. ${isWhole ? (files && files.length > 1 ? 'Some of these photos are so small that their pictures are the whole photos.' : hasAdded ? 'One of the two is so small that its picture is all of it.' : 'This photo is so small that the picture is the whole photo.') : `The ${files ? 'files themselves stay' : hasAdded ? 'photo and the image themselves stay' : 'photo itself stays'} on this Mac${asksFirst === 'agy' ? ', unless you say yes to a picture' : asksFirst ? ', unless you say yes to a price' : ''}.`}\n${why}, this goes back, too, at most ${String(turnsFor(look) - 1)} times: ${back.slice(0, -1).join(', ')} and ${back.at(-1)!}.${next ? ` When two programs did not get there, ${next.name} writes the last one. That uses more of your plan.` : ''}`;
 }
 
 /** What a program says at its end, without a “done” in front: the window says that itself. */
@@ -54,10 +57,11 @@ export function plainSay(say: string): string {
 }
 
 const WRITER_TROUBLES: Readonly<Record<WriterTrouble, string>> = {
+  'plan-used-up': `${usedUpWords(null)} ${KEY_GOES_ON}`,
   consent: 'Nothing was sent. Press the button again.', 'too-long': 'This is too much to send at once. Choose fewer files or use fewer words.',
   timeout: 'No answer came in two minutes. Nothing has changed.', offline: 'The AI could not be reached. This Mac seems to have no internet connection right now. Nothing has changed. Connect it, then try again.',
   cancelled: 'Stopped.', 'no-program': 'No program came back. Say it in other words, then try again.', 'not-kept': PROGRAM_BOX_COPY.notMended, changed: PROGRAM_BOX_COPY.changed,
-  failed: 'There was no answer. You may be signed out, or your plan may have no room left right now. Look in Accounts, then try again.',
+  failed: 'There was no answer. You may be signed out, or your plan may have no room left right now. Look under Power in Preferences, then try again.',
 };
 export const writerTrouble = (code: WriterTrouble): string => WRITER_TROUBLES[code];
 
@@ -67,7 +71,7 @@ const FAILURES: Readonly<Record<ProgramBoxError['code'], string>> = {
   program: 'The program has a mistake', time: 'The program took too long and was stopped.', memory: 'The program needed too much memory and was stopped.',
   crashed: 'The box closed unexpectedly. Nothing has changed.', reply: 'The box closed unexpectedly. Nothing has changed.',
   result: 'The program gave back something that does not fit, so it was not used', input: 'This is too much for the box, or cannot be read.',
-  cancelled: 'Stopped.', busy: 'The box is still working.', unavailable: 'The box could not be opened.',
+  cancelled: 'Stopped.', busy: 'The box is still working.', unavailable: 'The box could not be opened: this Mac is too busy right now. Try again in a moment.',
 };
 
 export function failureWords({ code, detail, line }: ProgramBoxError): string {

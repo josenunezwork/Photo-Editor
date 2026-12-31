@@ -552,3 +552,30 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2234 | [Ask takes a thing off its ground with the app's own fill, protects what stands beside it, and gives out no filling that shows](2234-ask-takes-a-thing-off-its-ground-with-the-app-s-own-fill.md) |
 | 2235 | [An outline that had to be drawn by hand is always named; the object finder behind Point is no second cutter](2235-an-outline-that-had-to-be-drawn-by-hand-is-always-named-the.md) |
 | 2236 | [Draft: A set finishes more photos by itself, in less memory](2236-draft-a-set-finishes-more-photos-by-itself-in-less-memory.md) |
+| 2237 | [The new Ask cuts out with BiRefNet V2 lite where the graphics card runs it; the finder of before stays the fallback](2237-the-new-ask-cuts-out-with-birefnet-v2-lite-where-the.md) |
+| 2238 | [The photo tools take back what they give out, and a refusal of our own never costs a good result](2238-the-photo-tools-take-back-what-they-give-out-and-a-refusal.md) |
+| 2239 | [Draft: What code made is checked a second way before "Done"](2239-draft-what-code-made-is-checked-a-second-way-before-done.md) |
+| 2240 | [Draft: the conversation at the desk is read again, not anew](2240-draft-the-conversation-at-the-desk-is-read-again-not-anew.md) |
+| 2241 | [The cut-out model of Ask starts with the wish, and the photo is made small where it lies](2241-the-cut-out-model-of-ask-starts-with-the-wish-and-the-photo.md) |
+| 2242 | [A new color takes the light from around a pixel, and carries the stuff of the thing along](2242-a-new-color-takes-the-light-from-around-a-pixel-and-carries.md) |
+| 2243 | [What the free runs did by hand over and over is one line in the kit](2243-what-the-free-runs-did-by-hand-over-and-over-is-one-line-in.md) |
+| 2244 | [Draft: hard requests are worked on at a desk that the model leads](2244-draft-hard-requests-are-worked-on-at-a-desk-that-the-model.md) |
+| 2245 | [The fourth round of the new Ask in one version](2245-the-fourth-round-of-the-new-ask-in-one-version.md) |
+| 2246 | [Version C of the new Ask: what is joined, what is gone, and who may hand over many files](2246-version-c-of-the-new-ask-what-is-joined-what-is-gone-and-who.md) |
+| 2247 | [One layered file is changed in one line, and nothing nobody named may differ](2247-one-layered-file-is-changed-in-one-line-and-nothing-nobody.md) |
+| 2248 | [A logo is laid on a thing in the photo by the kit, free and on the device](2248-a-logo-is-laid-on-a-thing-in-the-photo-by-the-kit-free-and.md) |
+| 2249 | [A wish is made in one first; when nothing came of it, step by step on one record, each step from a saved state](2249-a-wish-is-made-in-one-first-when-nothing-came-of-it-step-by.md) |
+| 2250 | [A refused cut-out is handed over as a mask, and masks have tools of their own](2250-a-refused-cut-out-is-handed-over-as-a-mask-and-masks-have.md) |
+| 2251 | [Draft: over many photos, a result belongs to the photo the app saw being read, and one photo or question costs itself alone](2251-draft-over-many-photos-a-result-belongs-to-the-photo-the-app.md) |
+| 2252 | [Draft — Ask goes by the person's Claude plan or by their own API key](2252-draft-ask-goes-by-the-person-s-claude-plan-or-by-their-own.md) |
+| 2253 | [Draft: Ask pays for its page once, and for no question whose answer is known](2253-draft-ask-pays-for-its-page-once-and-for-no-question-whose.md) |
+| 2254 | [Draft: easy requests are shown as soon as they stand](2254-draft-easy-requests-are-shown-as-soon-as-they-stand.md) |
+| 2255 | [What the shop owner says of their own goods is done without a question, and what broke off is not handed out as done](2255-what-the-shop-owner-says-of-their-own-goods-is-done-without.md) |
+| 2256 | [An outline that had to be drawn by hand is always named; the object finder behind Point is no second cutter](2256-an-outline-that-had-to-be-drawn-by-hand-is-always-named-the.md) |
+| 2257 | [Hard work on many photos is worked out once, on two of them](2257-hard-work-on-many-photos-is-worked-out-once-on-two-of-them.md) |
+| 2258 | [A cut that is wrong in one place is mended there, and its writer hears of all faults at once](2258-a-cut-that-is-wrong-in-one-place-is-mended-there-and-its.md) |
+| 2259 | [Hard work is done in an easier form of the photo, and only the edit comes back](2259-hard-work-is-done-in-an-easier-form-of-the-photo-and-only.md) |
+| 2260 | [Ask's guide is sorted into groups, and a wish is told only of those it calls for](2260-ask-s-guide-is-sorted-into-groups-and-a-wish-is-told-only-of.md) |
+| 2261 | [The closed box has the page for the next program ready](2261-the-closed-box-has-the-page-for-the-next-program-ready.md) |
+| 2262 | [Many finished files come from one layered file by code, and each one is checked](2262-many-finished-files-come-from-one-layered-file-by-code-and.md) |
+| 2263 | [The new Ask gives what is good, names what is not, and hands out no empty picture, no torn outline and no silent end](2263-the-new-ask-gives-what-is-good-names-what-is-not-and-hands.md) |

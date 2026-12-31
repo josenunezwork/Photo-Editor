@@ -51,7 +51,7 @@ export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, s
   const part = sized(full, fits.size), { patch: drawn, usd: cost } = await ports.paint({ part, hole: new Uint8Array(part.width * part.height).fill(1), whole: true, asDrawn: true, others: see.map((one) => scaled(opaque(one), MOST_EDGE)), words: drawWords('', words, see.length > 0), attempt: 1, shape: fits.shape }, signal);
   usd += cost;
   const inside: Box | null = at && { left: at.left - area.left, top: at.top - area.top, right: at.right - area.left, bottom: at.bottom - area.top };
-  const tell = (box: Box): string => told({ left: box.left + area.left, top: box.top + area.top, right: box.right + area.left, bottom: box.bottom + area.top }, photo);
+  const tell = (box: Box): string => { const at = { left: box.left + area.left, top: box.top + area.top, right: box.right + area.left, bottom: box.bottom + area.top }; return ports.inOwnPixels ? `[${[at.left, at.top, at.right, at.bottom].map(Math.round).join(', ')}]` : told(at, photo); };
   const taken = await takeOver({ photo: here, drawn, sent: part, words, tell, keep: staying(keep, area, here), ...(inside ? { at: inside } : {}), sort: async ({ page, picture, words: question }) => {
     // The drawing is paid: when nobody can say which changes were wanted, all of them count, and the close look follows.
     try {
@@ -61,7 +61,7 @@ export const imagine: Imagine = async ({ at, keep, photo, see, words }, ports, s
     } catch (error) { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return ''; }
   } });
   signal.throwIfAborted();
-  if (!taken.ok) return no(`${taken.say}${taken.why === 'other' ? ' Say what stays exactly where it is and as it is, or name one place with `at`.' : ''}`);
+  if (!taken.ok) return { ...no(`${taken.say}${taken.why === 'other' ? ' Say what stays exactly where it is and as it is, or name one place with `at`.' : ''}`), ...(taken.why === 'same' ? { isSame: true } : {}) };
   const done: Pixels = { width: here.width, height: here.height, data: here.data.slice() };
   lay(done, taken.layer, taken.left, taken.top);
   const data = photo.data.slice(), wide = here.width;

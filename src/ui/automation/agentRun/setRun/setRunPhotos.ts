@@ -37,7 +37,8 @@ export function setPhotos(refs: ReadonlyMap<string, LibraryDocumentRef>, store: 
     },
     async load(name) {
       const ref = refOf(name);
-      if (ref.source.kind !== 'snapshot') { const upright = await uprightImageSource(await fileFor(ref)); return upright instanceof Blob ? picturePixels(upright) : pixelsOf(upright); }
+      // Whoever goes on sees at once that it is not the file any more that was cut out.
+      if (ref.source.kind !== 'snapshot') { const upright = await uprightImageSource(await fileFor(ref).catch((error: unknown) => { files.delete(name); throw error; })); return upright instanceof Blob ? picturePixels(upright) : pixelsOf(upright); }
       const saved = await (await loadProjectDocuments()).loadProjectDocumentComposite(ref.source.tileDocumentId);
       if (!saved) throw new Error('The saved photo cannot be read.');
       return pixelsOf(saved);

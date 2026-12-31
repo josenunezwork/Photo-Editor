@@ -13,6 +13,7 @@
  *     [--at-once 4] [--writer-seconds 120]
  *     [--looker <file>]  somebody else looks close at each finished picture (secondLook.ts): the small model, asked through this
  *       file as jobs in steps ask theirs, and again at the photos an answer speaks of; a doubt leads to one more program, and what is still in doubt stands in the reply
+ *     [--next '<command>']  the next model, as --writer: it writes when two programs broke, or a mend did not settle a doubt
  *     [--cap 1]  the most dollars all looks of this run may cost
  *
  * Every wish is written down as soon as it is judged: the same command again goes on where a run was stopped, and pays for
@@ -29,10 +30,9 @@ import { parseArgs, promisify } from 'node:util';
 
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox } from '@/lib/automation/programBox/programBoxRun';
-import { lookAtFiles, lookAtOutcome, type LookTools } from '@/lib/automation/program/programLook';
+import { lookAtFiles, lookAtOutcome, lookLarge, wordsInFiles, type LookTools } from '@/lib/automation/program/programLook';
 import { firstThree, picturesFor, programIn, promptFor, type ProgramTask } from '@/lib/automation/program/programTask';
 import { writeProgram, WriterError, type AskWriter } from '@/lib/automation/program/writeProgram';
-import { signsOf } from '@/lib/automation/programBox/seenWords';
 import { gearOf, type WriterGear } from '@/lib/automation/program/writerGears';
 
 import { saveHandImage } from '../../../scripts/hand/io';
@@ -46,19 +46,20 @@ import { askWriter, commandWriter } from './writer';
 
 const TREE = resolve(dirname(fileURLToPath(import.meta.url)), '../../..'), KIT = join(TREE, 'src/lib/automation/programBox/kit'), PROGRAM = join(TREE, 'src/lib/automation/program');
 const { values: args } = parseArgs({ args: process.argv.slice(2).filter((arg) => arg !== '--'), options: {
-  wishes: { type: 'string' }, source: { type: 'string', default: 'claude' }, model: { type: 'string' }, effort: { type: 'string' }, look: { type: 'string' }, writer: { type: 'string' }, 'as-in-the-app': { type: 'boolean', default: false }, out: { type: 'string' }, draw: { type: 'string' }, only: { type: 'string' }, lot: { type: 'string', default: 'lot' }, 'at-once': { type: 'string', default: '1' }, 'writer-seconds': { type: 'string', default: '120' }, looker: { type: 'string' }, cap: { type: 'string', default: '1' },
+  wishes: { type: 'string' }, source: { type: 'string', default: 'claude' }, model: { type: 'string' }, effort: { type: 'string' }, look: { type: 'string' }, writer: { type: 'string' }, 'as-in-the-app': { type: 'boolean', default: false }, out: { type: 'string' }, draw: { type: 'string' }, only: { type: 'string' }, lot: { type: 'string', default: 'lot' }, 'at-once': { type: 'string', default: '1' }, 'writer-seconds': { type: 'string', default: '120' }, looker: { type: 'string' }, next: { type: 'string' }, cap: { type: 'string', default: '1' },
 } });
 if (!args.wishes || !args.out) throw new Error('Usage: runWishes.ts -- --wishes <folder> --out <folder>');
 const row = gearOf(args.source), gear: WriterGear = { ...row, ...(args.model ? { model: args.model } : {}), ...(args.effort ? { effort: args.effort as WriterGear['effort'] } : {}), look: args.look === 'always' || args.look === 'worth' || args.look === 'never' ? args.look : row.look };
 const ask = args.writer ? commandWriter(args.writer) : connectedWriter(args.source, { ...(gear.model ? { model: gear.model } : {}), ...(gear.effort ? { effort: gear.effort } : {}) });
-const writer = `${args.writer ?? [args.source, gear.model, gear.effort].filter(Boolean).join(' ')}, look ${gear.look}${args['as-in-the-app'] ? ', as in the app' : ''}${args.looker ? `, looker ${args.looker}` : ''}`;
+const askNext = args.next ? commandWriter(args.next) : ask;
+const writer = `${args.writer ?? [args.source, gear.model, gear.effort].filter(Boolean).join(' ')}, look ${gear.look}${args['as-in-the-app'] ? ', as in the app' : ''}${args.looker ? `, looker ${args.looker}` : ''}${args.next ? `, next ${args.next}` : ''}`;
 const wishes = resolve(args.wishes), out = resolve(args.out), sha = (...texts: (string | Uint8Array)[]): string => { const hash = createHash('sha256'); for (const text of texts) hash.update(text); return hash.digest('hex').slice(0, 10); };
 mkdirSync(out, { recursive: true });
 
 const page = readFileSync(join(KIT, 'PAGE.md'), 'utf8');
 const versions = {
   page: sha(page), commands: sha(...readdirSync(KIT).filter((name) => /(?<!\.test)\.ts$/u.test(name)).sort().map((name) => readFileSync(join(KIT, name)))),
-  way: sha(...['../programBox/leftOver.ts', '../programBox/manyNames.ts', 'programLook.ts', 'programTask.ts', '../programBox/seenWords.ts', 'writeProgram.ts'].map((name) => readFileSync(join(PROGRAM, name))), ...(args.looker ? ['askLook/done.ts', 'askLook/look.ts', 'askLook/pairs.ts', 'askLook/signs.ts', 'askLook/told.ts', 'askLook/weighed.ts', 'askChain/shown.ts'].map((name) => readFileSync(join(PROGRAM, '..', name))) : [])),
+  way: sha(...['../programBox/leftOver.ts', '../programBox/manyNames.ts', 'programLook.ts', 'programTask.ts', '../programBox/seenWords.ts', 'writeProgram.ts'].map((name) => readFileSync(join(PROGRAM, name))), ...(args.looker ? ['askLook/again.ts', 'askLook/checked.ts', 'askLook/done.ts', 'askLook/look.ts', 'askLook/pairs.ts', 'askLook/signs.ts', 'askLook/told.ts', 'askLook/weighed.ts', 'askChain/shown.ts'].map((name) => readFileSync(join(PROGRAM, '..', name))) : [])),
   commit: execFileSync('git', ['-C', TREE, 'rev-parse', '--short=10', 'HEAD'], { encoding: 'utf8' }).trim(),
 };
 
@@ -72,7 +73,7 @@ interface Row {
   id: string; number: number; verdict: 'RIGHT' | 'WRONG'; did: string; tries: number; /** Of the tries before the last: what went back to the writer. */ wentBack: string[];
   /** What it did when it saw its own result, and what the judge said of the first one. */ check: 'none' | 'kept' | 'again' | 'again, in vain'; first: 'RIGHT' | 'WRONG';
   /** What somebody else said who looked close, what the judge said before that, and its dollars. Only with --looker. */ look?: 'fine' | 'mended' | 'doubt' | 'unseen'; beforeLook?: 'RIGHT' | 'WRONG'; lookUsd?: number; /** What our own code still found odd when its writer was done. */ signs?: number;
-  trouble: string | null; tokensIn: number; tokensOut: number; isEstimate: boolean; writerMs: number; boxMs: number;
+  trouble: string | null; /** Programs the next model wrote. */ nexts: number; tokensIn: number; tokensOut: number; isEstimate: boolean; writerMs: number; boxMs: number;
 }
 
 // The key goes to the one who looks, never to the box; the writer's command brings its own.
@@ -99,7 +100,7 @@ async function judge(home: string, left: string): Promise<'RIGHT' | 'WRONG'> {
 
 async function runWish(id: string, number: number, desk: string): Promise<Row> {
   const home = join(wishes, id), given = join(home, 'in'), wish = JSON.parse(readFileSync(join(home, 'wish.json'), 'utf8')) as { words: string; reply: string };
-  const row: Row = { id, number, verdict: 'WRONG', did: 'nothing', tries: 0, wentBack: [], check: 'none', first: 'WRONG', trouble: null, tokensIn: 0, tokensOut: 0, isEstimate: false, writerMs: 0, boxMs: 0 };
+  const row: Row = { id, number, verdict: 'WRONG', did: 'nothing', tries: 0, wentBack: [], check: 'none', first: 'WRONG', trouble: null, nexts: 0, tokensIn: 0, tokensOut: 0, isEstimate: false, writerMs: 0, boxMs: 0 };
   const own = join(desk, number.toString()), all = filesIn(given).map((name) => ({ name })), three = firstThree(all), names = (three ?? all).map(({ name }) => name);
   mkdirSync(own, { recursive: true });
   const opened = new Set<string>();
@@ -122,9 +123,9 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
   try {
     const { pictures, words } = await inBox(() => steadily(() => lookAtFiles(tools, names)));
     const task: ProgramTask = { ...(args['as-in-the-app'] ? { words: `${wish.words} What I expect back: ${wish.reply}. A bare answer goes into \`value\`, in just that form.` } : { words: wish.words, reply: wish.reply }), about: words, pictures: pictures.length, ...(three ? { allFiles: all.length } : {}) };
-    const askFor: AskWriter = async (prompt, sent) => {
-      asked += 1;
-      const { isEstimate, ms, text, tokensIn, tokensOut } = await askWriter(ask, join(own, `try-${asked.toString()}`), prompt, sent, Number(args['writer-seconds']));
+    const askFor: AskWriter = async (prompt, sent, _signal, who) => {
+      asked += 1; if (who === 'large') row.nexts += 1;
+      const { isEstimate, ms, text, tokensIn, tokensOut } = await askWriter(who === 'large' ? askNext : ask, join(own, `try-${asked.toString()}`), prompt, sent, Number(args['writer-seconds']));
       row.tokensIn += tokensIn; row.tokensOut += tokensOut; row.writerMs += ms; row.isEstimate ||= isEstimate;
       return text;
     };
@@ -135,7 +136,7 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
         try { const ran = await runNamed(names, program); if (ran.answer) { first ??= ran; answers += 1; } else row.wentBack.push('looked'); return ran; }
         catch (error) { if (error instanceof ProgramBoxError) row.wentBack.push(`${error.code} ${error.detail}`.slice(0, 300)); throw error; }
       }),
-      lookAt: (made) => inBox(() => steadily(() => lookAtOutcome(tools, names, made))),
+      lookAt: (made) => inBox(() => steadily(() => lookAtOutcome(tools, names, made))), lookLarge: (made, numbers) => inBox(() => lookLarge(tools, made, numbers)),
     });
     // More than ten pictures: the person sees three, and then lets the same program do all.
     outcome = !written.outcome.answer ? null : three && written.outcome.answer.did === 'done' ? await inBox(() => runOver(all.map(({ name }) => name), written.program)) : written.outcome;
@@ -144,12 +145,12 @@ async function runWish(id: string, number: number, desk: string): Promise<Row> {
     unlooked = outcome;
     row.signs = written.doubts.length;
     if (args.looker && outcome?.answer?.did === 'done') {
-      const signsIn = async (made: ProgramBoxOutcome): Promise<string[]> => signsOf((await inBox(() => steadily(() => lookAtOutcome(tools, all.map(({ name }) => name), made)))).words);
-      const seen = await secondLook({ wish: wish.words, given, first: outcome, opened, asker: resolve(args.looker), env: forLooker, purse, signsIn, kept: written.doubts, desk: join(out, 'looks', id), anew: async (doubt, close) => {
-        const seen = close ? [{ jpeg: await tools.jpeg({ ...close, bytes: new Uint8Array(close.data) }), width: close.width, height: close.height }] : [], earlier = [{ program: written.program, happened: doubt, pictures: seen }];
-        const text = await askFor(promptFor(page, task, earlier, 1), picturesFor(pictures, earlier), new AbortController().signal), program = programIn(text);
+      const names = all.map(({ name }) => name), cameOut = async (made: ProgramBoxOutcome): Promise<string> => (await inBox(() => steadily(() => lookAtOutcome(tools, names, made)))).words;
+      const seen = await secondLook({ wish: wish.words, given, first: { outcome, program: written.program }, opened, asker: resolve(args.looker), env: forLooker, purse, cameOut, about: async () => [task.about, await inBox(() => steadily(() => wordsInFiles(tools, names)))].filter(Boolean).join('\n'), kept: written.doubts, desk: join(out, 'looks', id), anew: async (from, doubt, close, who) => {
+        const seen = close ? [{ jpeg: await tools.jpeg({ ...close, bytes: new Uint8Array(close.data) }), width: close.width, height: close.height }] : [], earlier = [{ program: from.program, happened: doubt, pictures: seen }];
+        const text = await askFor(promptFor(page, task, earlier, 1), picturesFor(pictures, earlier), new AbortController().signal, who), program = programIn(text);
         if (program === '') return null;
-        try { return await inBox(() => runNamed(all.map(({ name }) => name), program)); } catch (error) { if (error instanceof ProgramBoxError) return null; throw error; }
+        try { const made = await inBox(() => runNamed(names, program)); return { outcome: made, program }; } catch (error) { if (error instanceof ProgramBoxError) return null; throw error; }
       } });
       outcome = seen.outcome; rests = seen.rests; row.look = seen.look; row.lookUsd = seen.usd;
     }

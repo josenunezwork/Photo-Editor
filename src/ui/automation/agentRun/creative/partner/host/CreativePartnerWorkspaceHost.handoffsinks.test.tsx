@@ -151,7 +151,7 @@ function RegisteredTools() {
   useLayoutEffect(() => registry.registerCommands([
     { id: 'tool:heal', title: 'Healing Brush', group: 'Tools', enabled: true, run: vi.fn() },
     { id: 'tool:clone', title: 'Clone', group: 'Tools', enabled: true, run: vi.fn() },
-    { id: 'rotate', title: 'Rotate Layer 90° CCW', group: 'Layer', enabled: true, run: vi.fn() },
+    { id: 'flip', title: 'Flip Horizontal', group: 'Image', enabled: true, run: vi.fn() },
   ]).release, [registry]);
   return null;
 }
@@ -325,8 +325,8 @@ const FAMILIES: readonly Family[] = [
   { name: 'compound perspective (tone)', engine: 'remembered', words: ['Fix the perspective and brighten the photo.'], size: [1600, 1200] },
   { name: 'express', engine: 'remembered', words: ['Add a red balloon'] },
   { name: 'auto-open', engine: 'remembered', words: ['Make it brighter', 'Add a red balloon'], viaAsk: true },
-  { name: 'editor-tools', engine: 'remembered', words: ['rotate left'] },
-  { name: 'editor-tools, offered', engine: 'offered', words: ['rotate left'] },
+  { name: 'editor-tools', engine: 'remembered', words: ['flip it'] },
+  { name: 'editor-tools, offered', engine: 'offered', words: ['flip it'] },
   { name: 'offer without a remembered setup', engine: 'offered', words: ['Add a red balloon'] },
 ];
 
@@ -555,7 +555,7 @@ describe('a held hand-off belongs to the request that made it (round 5)', () => 
     await settle(20);
     expect(pausedBlock()).not.toBeNull();
     effects.inputs.length = 0;
-    await sendWords('rotate left');
+    await sendWords('flip it');
     await settle();
     expect(effects.inputs).toContain('steer');
     expect(pausedBlock()).toBeNull();

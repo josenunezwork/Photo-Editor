@@ -61,8 +61,12 @@ async function seenBetter(wish: string, { before, given }: Finished, was: Pixels
   // On a clear ground a rim shows only against one that is unlike it.
   const closer = mostApart(was, is, box), grounds = isPartlyClear(was) ? [40, 245] : [null], inTurn = (both: Pixels[], isTurned: boolean): Pixels[] => (isTurned ? both.reverse() : both);
   const pictures = (isTurned: boolean): Pixels[] => grounds.flatMap((ground) => [...inTurn([shown(was, box, ground), shown(is, box, ground)], isTurned), ...inTurn([shown(was, closer, ground, CLOSER), shown(is, closer, ground, CLOSER)], isTurned)]);
-  const said = await Promise.all([false, true].map(async (isTurned) => readIn(await ask({ for: 'result', page: MENDED_PAGE, pictures: [...first, ...pictures(isTurned)], words: `The person said: ${quoted(wish)}\n\n${first.length ? 'First what they gave. ' : ''}Then A, B, and closer A, B${grounds.length > 1 ? ', on a dark ground; then all four again on a light one. The ground is only there so that the edge can be seen: the picture is see-through there' : ''}. The fault that was named: ${why}` }), isTurned)));
-  return said.every(({ isBetter }) => isBetter) ? { isGone: said.every(({ isGone }) => isGone) } : null;
+  const said = async (isTurned: boolean): Promise<ReturnType<typeof readIn>> => readIn(await ask({ for: 'result', page: MENDED_PAGE, pictures: [...first, ...pictures(isTurned)], words: `The person said: ${quoted(wish)}\n\n${first.length ? 'First what they gave. ' : ''}Then A, B, and closer A, B${grounds.length > 1 ? ', on a dark ground; then all four again on a light one. The ground is only there so that the edge can be seen: the picture is see-through there' : ''}. The fault that was named: ${why}` }), isTurned);
+  // Most mends fall at the first order, and then nobody has to be asked in the other.
+  const one = await said(false);
+  if (!one.isBetter) return null;
+  const other = await said(true);
+  return other.isBetter ? { isGone: one.isGone && other.isGone } : null;
 }
 
 /** Every doubt that a tool can mend. All are tried on the picture as it is; where two mends would change the same pixels, the first stands. */

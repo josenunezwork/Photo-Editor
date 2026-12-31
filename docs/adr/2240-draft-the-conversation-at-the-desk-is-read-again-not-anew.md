@@ -1,0 +1,48 @@
+# ADR 2240 — Draft: the conversation at the desk is read again, not anew
+
+Status: draft. No number: the leader gives it one.
+
+## Context
+A hard request takes twenty to thirty questions, and each one tells the whole conversation again. The provider reads the front part at a tenth of the price, as long as it is the same letter for letter. A recolored candle took 27 steps and was worth 2.23 dollars, because it seldom was: twelve pictures fitted into a question, each step showed three to six new ones, and so with nearly every step old pictures left from the front. Old programs were shortened as they aged, with the same effect.
+
+Measured over a relay, 30 December 2026: inside one message the provider finds the front part again only where the question before it ended in a picture. Between two pieces of words it does not. And the `claude` command by itself writes a piece behind ours, with the folder, the day and the budget, and marks only that one; then nothing but the page is ever found again.
+
+## Decision
+- Nothing that was said changes, until more than 24 pictures or 60,000 letters are there, or another model goes on that has read nothing yet. Then the old pictures go down to six and the old words are shortened, together (`askDesk/talk.ts`, `withoutOld`). That is the only place that decides it.
+- A question of the desk may hold 36 pictures and 120,000 letters. Every other question stays at twelve and 60,000.
+- For the desk the command is told to write nothing behind our last piece, and to keep what it read for five minutes instead of an hour. The limit of one dollar for a call is not named there: with one turn it could not end anything, and it stood behind our last piece, too.
+- With a key the pictures stand where the words name them, as over the command, and what a question can cost at most is counted from the size of its pictures.
+- A thing that is even in itself is found by its own colors first (`flood`), and a found rim is left as it is.
+
+## Consequences
+The same 27 answers would have cost about 1.05 dollars. A question gets longer, so a step may send again more of the pictures that were sent before; nothing goes out that did not go out before.
+
+## The time (30 December 2026)
+Most steps after the first good state changed nothing that a person sees. So what counts as a fault is now said in one way everywhere: what one sees at 100 %, beside the photo.
+- A result is never shown larger than twice its size, and the line of a mask over the photo at most three times. A photo still is, for points are read off it.
+- What a program keeps as `result` is shown by itself, whole and where it changed, in the same answer.
+- A place is named once. A new hard edge is no sign where the photo has an edge already.
+- When whoever looks at the end finds nothing, the result goes out, also when the one who made it has a remark. The remark goes with it.
+- How much a typed rim is made even goes by the size of the thing.
+
+Lower effort was tried on one request and took more steps, so it stays as it was. What takes the time now is an outline that is typed as points, 12 to 25 seconds each; only a finder saves that.
+
+## Turned round (30 December 2026, afternoon)
+
+A model that types an outline needs 12 to 25 seconds for it, and what it types is worse than what code finds. So the order is turned:
+
+- **Before the first question** code finds what stands in the photo (`askDesk/found.ts`): whole things by the finder, where this Mac has it; their parts by merging pieces of like color and a graph cut from their boxes (`kit/inBox.ts`); what the whole has besides a part; and thin parts that stand out of a thing and go on in front of it, a wick or a stem (`foundThin.ts`). What has no edge of the photo along its rim is thrown out. It takes 0.1 to 1.5 seconds without the finder's own time. Nothing leaves the device for it, and a photo is searched once: whoever calls `findThings` earlier has it ready.
+- **The first question** holds these things numbered on one picture. The answer is one line: `return found[2].color('#7C1F2B', {keep: [4]});`. Names are those of the chain of the toolmap lane (`color`, `away`, `ground`, `find`, `keep`); `recolor` is the same as `color`. What is not among them is found by a box or a spot, `find([x, y])`; a rim is laid anew by `.rim(3)`. A found thing and a mask fit wherever a command takes a thing.
+- **`run` with `done`** measures the result, lets both eyes look at the same time and hands it over in the same step. If nobody could look, it goes back to whoever made it. `lines` replaces only some lines of the program before.
+- **The eye is told what is counted:** how many pixels are the given photo's own. One called an untouched cloth darker beside a light thing, and that cost a minute.
+
+| Request | before | now | steps | cost |
+|---|---|---|---|---|
+| candle dark red, with the finder | 156 s | 18.3 and 10.4 s | 9 → 1 | $0.23 → $0.04 |
+| candle, without the finder | 156 s | 15.8 s | 9 → 2 | $0.23 → $0.03 |
+| headphones cream, with the finder | 390 s | 13.7, 10.8, 10.9 s; once 71 s, before the eye was told the count | 29 → 1 | $0.79 → $0.02 |
+| one cap of three away | 98 s | 86 s | 7 → 5 | $0.20 → $0.11 |
+
+The finder's own time is not in these numbers: about 5 seconds on the processor here; in the app it runs on the graphics card. With Haiku as the leader the same line comes out, and so the same picture: 22 and 18 seconds.
+
+**Weak:** a thing that goes still depends on `clear`; a cable on wood took 10 steps. Without the finder a dark thing on dark cloth is not found, and the desk works as before. Each request was run one to three times.

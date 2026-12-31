@@ -7,6 +7,8 @@
     "node": ">=20"
   },
   "scripts": {
+    "ask": "node desktop/scripts/ask/start.mjs",
+    "ask:way": "node desktop/scripts/ask/start.mjs way",
     "photos:judge": "vite-node scripts/photoJudge/cli.ts",
     "app:drive": "vite-node scripts/drive/cli.ts",
     "app:walk": "nice -n 10 vite-node scripts/drive/walk/cli.ts",
@@ -179,6 +181,7 @@
     "jpeg-js": "0.4.4",
     "libheif-js": "^1.23.5",
     "lucide-react": "^0.468.0",
+    "onnxruntime-web": "1.31.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^4.5.5"

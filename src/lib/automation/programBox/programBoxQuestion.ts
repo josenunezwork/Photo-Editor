@@ -1,4 +1,5 @@
 /** A question of a program for a photo tool, put together from its pieces and checked: whoever wrote the program can put anything into it. */
+import { MOST_OUTLINE } from './kit/outline';
 import { isRecord } from '@/lib/guards';
 
 import type { PhotoTool, PictureRef } from './kit/photoTools';
@@ -7,7 +8,7 @@ import { plainBoxWords, PROGRAM_BOX_LIMITS, ProgramBoxError } from './programBox
 import type { ProgramBoxQuestion } from './programBoxRun';
 
 type Rec = Readonly<Record<string, unknown>>;
-const MOST_WORDS = 1500, MOST_REFS = 12, MOST_POINTS = 120;
+const MOST_WORDS = 1500, MOST_REFS = 12, MOST_POINTS = MOST_OUTLINE;
 const TOOLS: readonly PhotoTool[] = ['cutOut', 'imagine', 'clear'];
 const refuse = (what: string): never => { throw new ProgramBoxError('reply', `question: ${what}`); };
 const isSize = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= PROGRAM_BOX_LIMITS.edge;
@@ -42,7 +43,7 @@ export class QuestionPieces {
     this.bytes = new Uint8Array(size ? (size.width as number) * (size.height as number) * 4 : 0);
     if (size && header.length !== this.bytes.byteLength) refuse('bytes');
     this.question = {
-      tool, places: placesFrom(places), keepPlaces: placesFrom(keepPlaces), words: said, box: boxFrom(box), see: refsFrom(see, files), keep: refsFrom(keep, files),
+      tool, places: placesFrom(places), keepPlaces: placesFrom(keepPlaces), words: said, box: boxFrom(box), see: refsFrom(see, files), keep: refsFrom(keep, files), ...(tool === 'cutOut' && header.rough === true ? { rough: true } : {}),
       of: size ? { own: { width: size.width as number, height: size.height as number } } : refFrom(of, files),
       own: size ? { width: size.width as number, height: size.height as number, data: this.bytes } : null,
     };

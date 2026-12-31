@@ -5,18 +5,25 @@
 import { nextAskLive, NOTHING_LIVE, type AskLiveBox, type AskLiveDoubt, type AskLiveEvent, type AskLiveNow, type AskLivePicture, type AskLivePlace } from '@/lib/automation/askLive/askLiveEvents';
 
 /** `files`: null for the open photo. `pictures`: false when the person keeps the small pictures back. */
-export interface AskWish { readonly words: string; readonly files: readonly File[] | null; readonly pictures: boolean }
+export interface AskWish { readonly words: string; readonly files: readonly File[] | null; readonly pictures: boolean; /** An image they added beside the open photo. */ readonly added?: File | null }
 
 /** What leaves with the first press, said before it. */
 export interface AskSends {
   /** One short sentence: who gets what. */
-  readonly short: string;
+  readonly short: (pictures: boolean) => string;
+  /** Whether it goes by the person's plan or is paid by their key, and what it then costs. */
+  readonly pays?: string;
   /** All of it, in words. */
   readonly full: (pictures: boolean) => string;
   readonly pictures: readonly Uint8Array<ArrayBuffer>[];
+  /** Without the small pictures this cannot be done, so they are not kept back. */
+  readonly needsPictures?: boolean;
   /** The very text. */
   readonly text: (wish: AskWish) => string;
 }
+
+/** Somebody is there to ask, but not about this: why, and what helps, for the person. */
+export interface AskCannot { readonly cannot: string }
 
 /** What is about to be done, shown before it is paid for, or before the rest of many files follows the first three. */
 export interface AskPlan {
@@ -29,6 +36,8 @@ export interface AskPlan {
   readonly gets: string;
   /** The things it is about, each with its name: a person can leave one out before paying. */
   readonly places?: readonly AskLivePlace[];
+  /** The price in words of its own, where it is not one of pictures. */
+  readonly price?: string;
   /** How many files are still to come. */
   readonly files?: number;
   /** Something this Mac lacks for the work, to be had with one press. The words on its two buttons; no goes on without it. */
@@ -48,18 +57,18 @@ export type AskFaceEvent =
    * Right before `done`: what was done, one short sentence each, and what the person should look at. `keeps`: what Keep would keep, one entry for each
    * new file or layer: the chosen file it was made from, null when it comes from none or from several. Empty: there was only something to say.
    */
-  | { readonly kind: 'did'; readonly lines: readonly string[]; readonly doubts?: readonly AskFaceDoubt[]; readonly keeps?: readonly (string | null)[]; /** It ended early: so many files it had not come to. `agree` does them, too. */ readonly others?: number; /** New files that stand in the place of no chosen one: made from several, from none, or one more from the same. */ readonly fresh?: readonly AskFaceNew[] };
+  | { readonly kind: 'did'; readonly lines: readonly string[]; readonly doubts?: readonly AskFaceDoubt[]; readonly keeps?: readonly (string | null)[]; /** It broke off before it was finished, and nobody has looked at it: the first thing to do is to go on. */ readonly isUnfinished?: true; /** It lies there already while the work goes on, and somebody still looks at it: no `done` follows. Without lines it is taken away again. */ readonly isEarly?: true; /** It ended early: so many files it had not come to. `agree` does them, too. */ readonly others?: number; /** New files that stand in the place of no chosen one: made from several, from none, or one more from the same. */ readonly fresh?: readonly AskFaceNew[] };
 export interface AskFaceNew { readonly name: string; readonly picture?: AskLivePicture }
 
 export interface AskRoad {
   /** Reads what would be sent; sends nothing. Null when nobody is there to ask. */
-  sends(files: readonly File[] | null, signal: AbortSignal): Promise<AskSends | null>;
+  sends(files: readonly File[] | null, signal: AbortSignal, added?: File | null): Promise<AskSends | AskCannot | null>;
   /** In the click itself. Nothing that is paid for leaves before `agree`. */
   begin(wish: AskWish, send: (event: AskFaceEvent) => void): AskRoadRun;
 }
 
 /** Work that began with the press in the Ask panel's box, which had said beforehand who gets what. The bar takes it over as it is. */
-export interface AskBegun { readonly words: string; readonly files: readonly File[] | null; readonly run: AskRoadRun; /** Everything the work has said so far, then all that follows. */ readonly hears: (send: (event: AskFaceEvent) => void) => void }
+export interface AskBegun { readonly words: string; readonly files: readonly File[] | null; readonly run: AskRoadRun; /** As in `AskSends`. */ readonly pays?: string; /** Everything the work has said so far, then all that follows. */ readonly hears: (send: (event: AskFaceEvent) => void) => void }
 
 export interface AskRoadRun {
   /** In the click under a plan. */
@@ -96,10 +105,13 @@ export interface AskFaceNow {
   readonly keeps: readonly (string | null)[] | null;
   /** Files it had not come to when it ended early. */
   readonly others: number;
+  readonly isUnfinished: boolean;
+  /** The result can be seen and kept, and is still being checked. */
+  readonly isEarly: boolean;
   readonly fresh: readonly AskFaceNew[];
 }
 
-export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, guessUsd: 0, did: [], doubts: [], keeps: null, others: 0, fresh: [] };
+export const NOTHING_ASKED: AskFaceNow = { phase: 'say', live: NOTHING_LIVE, plan: null, spentUsd: 0, guessUsd: 0, did: [], doubts: [], keeps: null, others: 0, isUnfinished: false, isEarly: false, fresh: [] };
 
 /** One event more. `agreed` is the person's own press. After an end only a new start moves anything. */
 export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly kind: 'agreed' }): AskFaceNow {
@@ -109,7 +121,8 @@ export function nextAskFace(now: AskFaceNow, event: AskFaceEvent | { readonly ki
   switch (event.kind) {
     case 'agreed': return now.phase === 'plans' ? { ...now, phase: 'works' } : now;
     case 'plans': return { ...now, phase: 'plans', plan: event.plan };
-    case 'did': return { ...now, did: event.lines, doubts: event.doubts ?? [], keeps: event.keeps ?? null, others: event.others ?? 0, fresh: event.fresh ?? [] };
+    // What was said last was about the work before this result.
+    case 'did': return { ...now, ...(event.isEarly ? { live: { ...now.live, line: '' } } : {}), did: event.lines, doubts: event.doubts ?? [], keeps: event.keeps ?? null, others: event.others ?? 0, isUnfinished: event.isUnfinished === true, isEarly: event.isEarly === true, fresh: event.fresh ?? [] };
     case 'started': return { ...NOTHING_ASKED, phase: 'works', live: nextAskLive(now.live, event), spentUsd: now.spentUsd, guessUsd: now.guessUsd };
     default: {
       const live = nextAskLive(now.live, event);

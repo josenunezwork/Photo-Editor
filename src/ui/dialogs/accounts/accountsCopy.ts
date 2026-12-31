@@ -1,6 +1,7 @@
 // Words and pure decisions for the desktop Power screen (docs/adr/2082-draft-adr-one-screen-says-what-drives-the-mac-app.md).
 // "Forget" is the verb for a stored key, as in ADR 0265: it deletes the key from this computer.
 
+import { ABOUT_A_PICTURE } from '@/lib/automation/askChain/picturePrice';
 import { AGY_PLAN_USE, agyImageVersionRefusal } from '@/lib/shell/agyPlan';
 import type {
   DesktopAccountCliId, DesktopEngineConfigure, DesktopEnginePictures, DesktopEnginePlanner, DesktopEngineSetup, DesktopKeyProvider, DesktopPicturesReport, DesktopPictureService, DESKTOP_KEY_TEST_RESULTS,
@@ -228,12 +229,12 @@ export const THINKING_SOURCES: readonly PowerSource<DesktopEnginePlanner>[] = Ob
 
 /**
  * Words for each entry of the contract's `DESKTOP_ENGINE_PICTURES`; the list and its order come from the shell's reply.
- * The Gemini price is the owner's rounded figure for a whole photo (2026-12-23), not a quote: the engine's own limit and
- * receipt say what a picture did cost. OpenAI's depends on size and quality, so no figure is given.
+ * The Gemini price is one picture's, from the price table (askChain/picturePrice.ts), not a quote: what comes with it costs a
+ * little more, and a whole photo can take more than one. The receipt says what it did cost. OpenAI's depends on size and quality, so no figure is given.
  * Antigravity's lines follow Google's terms and plans page as read on 2026-12-24 (docs/adr/2110-draft-adr-the-mac-app-offers-the-person-s-own-antigravity.md).
  */
 export const PICTURE_SOURCES = Object.freeze({
-  gemini: { id: 'gemini', name: KEY_NAMES.gemini, cost: 'About $0.16 a picture', account: { key: 'gemini' } },
+  gemini: { id: 'gemini', name: KEY_NAMES.gemini, cost: ABOUT_A_PICTURE, account: { key: 'gemini' } },
   openai: { id: 'openai', name: KEY_NAMES.openai, cost: 'You pay for each picture', account: { key: 'openai' } },
   agy: { id: 'agy', name: CLI_NAMES.agy, cost: 'Uses your plan · best for small edits', account: { cli: 'agy' }, consent: {
     lines: [

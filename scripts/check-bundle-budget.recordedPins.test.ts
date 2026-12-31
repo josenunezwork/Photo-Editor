@@ -31,6 +31,7 @@ import { PROMPT_OBJECT_MODEL } from '@/lib/segmentation/promptObjectModel';
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import { FILL_MODEL_FILE } from '@/lib/segmentation/fillModel';
 import { LARGE_FILL_FILE } from '@/lib/segmentation/largeFillModel';
+import { STRONG_MODEL_FILE, STRONG_RUNTIME_FILE } from '@/lib/segmentation/strongCutterModel';
 import { APPROVED_REMOTE_MODEL_ARTIFACTS, evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -615,8 +616,10 @@ describe('first-use remote model allowlist', () => {
       ...Object.fromEntries(files.map((file) => [file.url, file.sha256])),
       [FILL_MODEL_FILE.url]: FILL_MODEL_FILE.sha256,
       [LARGE_FILL_FILE.url]: LARGE_FILL_FILE.sha256,
+      [STRONG_MODEL_FILE.url]: STRONG_MODEL_FILE.sha256,
+      [STRONG_RUNTIME_FILE.url]: STRONG_RUNTIME_FILE.sha256,
     });
-    for (const url of [SALIENT_OBJECT_MODEL.url, ...files.map((file) => file.url), FILL_MODEL_FILE.url, LARGE_FILL_FILE.url]) expect(url).toMatch(/\/resolve\/[0-9a-f]{40}\//);
+    for (const url of [SALIENT_OBJECT_MODEL.url, ...files.map((file) => file.url), FILL_MODEL_FILE.url, LARGE_FILL_FILE.url, STRONG_MODEL_FILE.url]) expect(url).toMatch(/\/resolve\/[0-9a-f]{40}\//);
   });
 
   it('checks the object selector constants file like the model files, not only .tflite', () => {

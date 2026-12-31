@@ -1,5 +1,8 @@
 /** Words both halves of a look use: the closed box (src/lib/automation/programBox/kit) and the app around it. */
 
+/** The longest side of a photo as its writer sees it. Here, and not in the kit, so that the two parts do not load each other. */
+export const SEEN_EDGE = 640;
+
 /** The person's own words. A closing quote right behind a number reads as inches: “write: Snare 14 x 6.5”. */
 export const quoted = (words: string): string => `“${words}${/\d$/u.test(words) ? '\n' : ''}”`;
 
@@ -18,6 +21,10 @@ export function signForPerson(sign: string): string {
  * a block of code, a sign). A list for parcels may hold “Careful: contains glass.”, and that is no warning of the app.
  */
 export const asData = (words: string): string => words.replace(/^(?=#|```|Careful: )/gmu, ' ');
+
+const MOST_OF_A_LIST = 16_000;
+/** A list for whoever checks what was made of it: whole, or as much as fits, and then it says so. */
+export const wholeList = (text: string): string => (text.length <= MOST_OF_A_LIST ? text.trimEnd() : `${text.slice(0, MOST_OF_A_LIST)}\n(only the first ${MOST_OF_A_LIST.toString()} of ${text.length.toString()} letters: what stands further down is not known here, and no fault)`);
 
 const MOST_LINES = 60, MOST_LETTERS = 4000;
 /** A list as a writer sees it: whole while it is short, else its beginning, and that there is more. */

@@ -11,15 +11,16 @@ const TAKEN_WITHIN_MS = 15_000;
 export interface AskAhead { readonly sends: AskSends; readonly files: readonly File[] | null; /** Who gets what, in the words of the bar. */ readonly says: string; /** In the press itself. */ readonly begin: (words: string) => AskBegun }
 
 /** Sends nothing. Null when nobody is there to ask. */
-export async function lookAhead(actions: CanvasActions, files: readonly File[] | null, signal: AbortSignal): Promise<AskAhead | null> {
-  const road = askRoads.make(actions), sends = await road.sends(files, signal);
-  return sends && !signal.aborted ? { sends, files, says: `${sends.short} ${COPY.priceFirst}`, begin: (words) => {
+export async function lookAhead(actions: CanvasActions, files: readonly File[] | null, signal: AbortSignal, added: File | null = null): Promise<AskAhead | null> {
+  const road = askRoads.make(actions), sends = await road.sends(files, signal, added);
+  // Why not, the bar says: the box opens it then.
+  return sends && !('cannot' in sends) && !signal.aborted ? { sends, files, says: COPY.line(sends), begin: (words) => {
     const said: AskFaceEvent[] = [];
     let hear: ((event: AskFaceEvent) => void) | null = null;
-    const run = road.begin({ words, files, pictures: sends.pictures.length > 0 }, (event) => { if (hear) hear(event); else said.push(event); });
+    const run = road.begin({ words, files, pictures: sends.pictures.length > 0, ...(added ? { added } : {}) }, (event) => { if (hear) hear(event); else said.push(event); });
     // Its photo or page may be gone before the bar stands there: then nobody would see it, or could stop it.
-    const alone = setTimeout(() => { run.leave(); if (useProgramBoxWindow.getState().begun === begun) { useProgramBoxWindow.setState({ begun: null, open: false, isAlive: false }); giveBackUnsaid(words); } }, TAKEN_WITHIN_MS);
-    const begun: AskBegun = { words, files, run, hears: (send) => { clearTimeout(alone); hear = send; for (const event of said.splice(0)) send(event); } };
+    const alone = setTimeout(() => { run.leave(); if (useProgramBoxWindow.getState().begun === begun) { giveBackUnsaid(words); useProgramBoxWindow.setState({ begun: null, open: false, isAlive: false }); } }, TAKEN_WITHIN_MS);
+    const begun: AskBegun = { words, files, run, ...(sends.pays === undefined ? {} : { pays: sends.pays }), hears: (send) => { clearTimeout(alone); hear = send; for (const event of said.splice(0)) send(event); } };
     return begun;
   } } : null;
 }

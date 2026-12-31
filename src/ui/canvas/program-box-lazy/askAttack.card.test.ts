@@ -58,5 +58,6 @@ it.each(['never', 'always'] as const)('asks no more often than the card says, an
     mostAsked = Math.max(mostAsked, asked);
     expect(Math.max(...sent)).toBeLessThanOrEqual(keepsBack ? 0 : 8);
   }
-  expect(mostAsked).toBe(turnsFor(look));
+  // Where its writer never looks, the last turn is for the second look (askLook/again.ts).
+  expect(mostAsked).toBe(turnsFor(look) - (look === 'never' ? 1 : 0));
 });

@@ -5,15 +5,17 @@
  */
 import { isUndressingWish } from '@/lib/automation/agent/creativePartner/regions/personRecolorWords';
 import { cut } from '@/lib/automation/askChain/picture';
+import { PICTURE_HOLD_USD, PICTURE_USD } from '@/lib/automation/askChain/picturePrice';
 import { sentOf } from '@/lib/automation/askChain/shown';
 import { NoAnswer, NotSent, type Box, type Pixels, type Size } from '@/lib/automation/askChain/types';
 import type { PhotoTool, PictureRef } from '@/lib/automation/programBox/kit/photoTools';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
+import { isOver } from '@/lib/automation/askDesk/isOver';
 import { isRecord } from '@/lib/guards';
 
 import { boughtIn, mayBeOne, type BoughtOutline } from './boughtOutlines';
-import type { ClearAway, CutOut, Imagine, Thing, Tooled, ToolPorts } from './contract';
+import { BY_ITS_COLORS, type ClearAway, type CutOut, type Imagine, type Nearly, type Thing, type Tooled, type ToolPorts } from './contract';
 import { freeFirst } from './freeFirst';
 
 /** Runs of one program: cut-outs, a drawing, one on top of it, the result, and one more. */
@@ -38,6 +40,8 @@ export interface Step {
   readonly from: readonly string[];
   /** The place it names there. */
   at: Box | null;
+  /** The places that it filled, each by itself. */
+  places?: readonly Box[];
   /** Of `clear`: the steps whose things it was to take away. */
   readonly takes?: readonly string[];
   state: 'noted' | 'doing' | 'done' | 'refused';
@@ -46,6 +50,8 @@ export interface Step {
   made: Lifted | { readonly picture: Pixels } | null;
   /** What the person has to look at, whatever anybody says of the result. */
   doubt?: string;
+  /** Of a cut that was refused: what there was. */
+  nearly?: Nearly;
   said: string;
   usd: number;
   ms: number;
@@ -63,11 +69,10 @@ export const newMemory = (): Memory => ({ steps: new Map(), prints: new Map(), o
 /** For the next sentence about the same files: what was done stays done, what nobody paid for or answered may be asked again, and after a no the person may be asked anew. What was paid counts for all of the wish. */
 export const goingOn = ({ outlines, paid, prints, steps }: Memory): Memory => ({ outlines, paid: { ...paid, held: 0, isRefused: false, refusal: null }, prints, steps: new Map([...steps].filter(([, { isOnlyNow }]) => !isOnlyNow)) });
 /**
- * What a wish may cost with all its sentences, what one picture costs, and what one is held for until its price is known. The
- * image model takes no limit for a single picture: `HOLD` is what it reaches at most with six thousand tokens of thought, three
- * times more than was ever seen (scripts/generalImageWorker/imagePrices.ts).
+ * What a wish may cost with all its sentences. What one picture costs, and what one is held for until its price is known, is in
+ * askChain/picturePrice.ts.
  */
-const AGREED = { pictures: 6, usd: 0.5 }, PICTURE = 0.07, HOLD = 0.1;
+export const AGREED = { pictures: 6, usd: 0.5 };
 /** Antigravity draws in about one megapixel, whatever it is sent. */
 const PLAN_DRAWS = 1024 * 1024;
 const sharpOf = (at: Box | null, photo: Pixels): number => { const { bottom, left, right, top } = sentOf(at, photo); return Math.min(1, Math.sqrt(PLAN_DRAWS / ((right - left) * (bottom - top)))); };
@@ -94,6 +99,8 @@ export interface PassJob {
   readonly wish: string;
   readonly run: (program: string, tools: ProgramBoxTools) => Promise<ProgramBoxOutcome>;
   readonly photo: (name: string) => Promise<Pixels | null>;
+  /** A thing that a program made itself and kept, as it lies in a photo of that size; null when it is none (askDesk/desk.ts). */
+  readonly madeThing?: (name: string, on: Size) => Thing | null;
   readonly memory: Memory;
   readonly ports: ToolPorts;
   readonly cutOut: CutOut;
@@ -111,17 +118,21 @@ export interface PassJob {
   readonly standsBy?: boolean;
   /** No program can follow this one: it is not sent another way any more. */
   readonly isLast?: boolean;
+  /** The last try over many photos: what is refused gets a stand-in, and its photo is noted here, with '' for one that nobody can name. */
+  readonly without?: Map<string, Step | null>;
   /** Told whenever a step changes. */
   readonly onStep?: (step: Step) => void;
 }
 
-interface Real { readonly step: Step; readonly photo: Pixels; readonly print: string; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
+interface Real { readonly step: Step; /** It works on what an earlier step gave, and not on a file. */ readonly isMade: boolean; /** Whatever is found is wanted, to be mended. */ readonly isRough: boolean; readonly photo: Pixels; readonly print: string; /** Names of the other photos it shows. */ readonly others: readonly string[]; readonly run: (ports: ToolPorts) => Promise<Tooled<Thing | Pixels>> }
 
-const hex = async (...parts: readonly (string | Uint8Array | Uint8ClampedArray)[]): Promise<string> => {
+export const hashOf = async (...parts: readonly (string | Uint8Array | Uint8ClampedArray)[]): Promise<string> => {
   const each = await Promise.all(parts.map((one) => crypto.subtle.digest('SHA-256', (typeof one === 'string' ? new TextEncoder().encode(one) : new Uint8Array(one.buffer, one.byteOffset, one.byteLength)) as Uint8Array<ArrayBuffer>)));
   const all = await crypto.subtle.digest('SHA-256', new Uint8Array(each.flatMap((one) => [...new Uint8Array(one)])));
   return Array.from(new Uint8Array(all), (byte) => byte.toString(16).padStart(2, '0')).join('');
 };
+/** The print of a picture: the same for the same pixels, whatever it is called. */
+export const printOf = ({ data, height, width }: Pixels): Promise<string> => hashOf(`${width.toString()} ${height.toString()}`, data);
 const wordsOf = (text: string): string[] => text.match(/[\p{L}\p{N}]+/gu) ?? [];
 /** Short pieces side by side as one word: a number or a name can be taken apart, “4 1 1 1”. */
 const runsOf = (words: readonly string[]): string[] => words.map((one) => (one.length < 3 ? one : ' ')).join('').split(' ').filter((one) => one.length > 2);
@@ -147,17 +158,20 @@ const usedUp = ({ pictures, usd }: typeof AGREED, isPlan: boolean): string => `T
 const costOf = (error: unknown): number | null => (error instanceof NotSent ? 0 : isRecord(error) && typeof error.usd === 'number' ? error.usd : null);
 const isLost = (error: unknown): boolean => isRecord(error) && error.isLost === true;
 
+/** So many pictures can be begun with this money: before each the full hold must be free, as at the gate itself, so that nobody says yes to one that is then refused. */
+const roomFor = (usd: number): number => Math.floor((usd - PICTURE_HOLD_USD) / PICTURE_USD + 1e-6) + 1;
+
 /**
  * The one gate before a picture is paid, for a drawing and for the edge of a cut-out alike. The steps of a round wait here until
  * each of them has come to the gate or to its end: then one card names all that is about to leave, and its yes is for that alone.
  */
 function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, signal }: PassJob, steps: number): { readonly portsFor: (what: Omit<Paying, 'isAgain'>, key: string) => ToolPorts; readonly isOver: () => void } {
   /** A plan has no price: only the number of pictures is held to. */
-  const isPlan = ports.by === 'agy', price = isPlan ? 0 : PICTURE;
+  const isPlan = ports.by === 'agy', price = isPlan ? 0 : PICTURE_USD;
   const waiting: { readonly what: Paying; readonly go: (no: Error | null) => void }[] = [], forRoom: (() => void)[] = [], { paint } = ports;
   let busy = steps;
   const ask = async (): Promise<void> => {
-    const all = waiting.splice(0), fits = all.slice(0, Math.max(0, Math.min(agreed.pictures - paid.pictures, isPlan ? Infinity : Math.floor((agreed.usd - paid.usd) / PICTURE + 1e-6))));
+    const all = waiting.splice(0), fits = all.slice(0, Math.max(0, Math.min(agreed.pictures - paid.pictures, isPlan ? Infinity : roomFor(agreed.usd - paid.usd))));
     busy += all.length;
     let no: Error | null = null;
     try {
@@ -173,7 +187,7 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
   const tell = (): void => { const guess = [...paid.guessed.values()].reduce((sum, one) => sum + one, 0); onSpent?.(paid.usd - guess, guess); };
   /** Nobody is asked for a yes to a picture that nobody draws. */
   const stopRefused = (): void => { if (paid.refusal !== null) throw Object.assign(new NoAnswer(paid.refusal), { usd: 0, isRefusal: true }); };
-  const isTooMuch = (): boolean => !isPlan && paid.usd + (paid.held + 1) * HOLD > agreed.usd + 1e-9;
+  const isTooMuch = (): boolean => !isPlan && paid.usd + (paid.held + 1) * PICTURE_HOLD_USD > agreed.usd + 1e-9;
   return {
     isOver: () => { busy -= 1; next(); },
     portsFor: (what, key) => (!paint ? ports : { ...ports, paint: async (question, stop) => {
@@ -195,18 +209,26 @@ function gateFor({ agree, agreed = AGREED, memory: { paid }, onSpent, ports, sig
           const usd = costOf(error) ?? price;
           paid.usd += usd;
           // One that went out on the plan counts, though it cost no money.
-          if (isPlan ? costOf(error) === 0 && error instanceof NoAnswer && !isLost(error) : usd === 0) paid.pictures -= 1;
+          if (isOver(error) || (isPlan ? costOf(error) === 0 && error instanceof NoAnswer && !isLost(error) : usd === 0)) paid.pictures -= 1;
           if (costOf(error) === null) paid.guessed.set(key, usd); else if (isRecord(error) && error.isGuess === true) paid.guessed.set(`${key} ${paid.pictures.toString()}`, usd);
           if (error instanceof Error && 'isRefusal' in error) paid.refusal = error.message;
           // Asked anew, and that needs a yes of its own.
           if (isLost(error) && paid.refusal === null && !stop.aborted) continue;
           // A reply that cannot be used is no end of the job: its writer hears of it, like of one that never came.
-          throw stop.aborted || error instanceof NoAnswer ? error : Object.assign(new NoAnswer(error instanceof Error ? error.message : String(error)), { usd, ...(error instanceof Error && 'isRefusal' in error ? { isRefusal: true } : {}) });
+          throw stop.aborted || isOver(error) || error instanceof NoAnswer ? error : Object.assign(new NoAnswer(error instanceof Error ? error.message : String(error)), { usd, ...(error instanceof Error && 'isRefusal' in error ? { isRefusal: true } : {}) });
         } finally { paid.held -= 1; tell(); for (const go of forRoom.splice(0)) go(); }
       }
     } }),
   };
 }
+
+/** What a refused cut had, handed over to be mended: the step is done, and its doubt stays with whatever is made of it, so that it never passes for a clean cut. */
+function asRough(step: Step, nearly: Nearly, on: Size): void {
+  step.state = 'done'; step.made = { thing: nearly.thing, on: { width: on.width, height: on.height } }; step.nearly = nearly;
+  step.said = `cutOut “${step.words}”: refused, and given as a mask that is not good yet. ${nearly.why}`;
+  step.doubt = `The outline of ${step.words} did not come out right by itself and was mended. Please look close at its edge.`;
+}
+const withoutPaint = ({ paint: _, ...ports }: ToolPorts): ToolPorts => ports;
 
 /** All at once, but cut-outs that may be of one thing one after the other: what the first one buys serves the next. */
 function oneByOne(all: readonly Real[]): Real[][] {
@@ -218,8 +240,18 @@ function oneByOne(all: readonly Real[]): Real[][] {
   return rounds;
 }
 
+/** Of a refusal so many letters tell why; the ways on stand in the first one already. */
+const WHY = 260, WAYS_ON = / (?:Go the free ways first|What it found is not lost)/u;
+/** A program stops at its first refusal, and its writer has few turns: so with that one they hear how the other steps of the same program went. */
+function withOthers(failure: ProgramBoxError, asked: readonly Step[]): ProgramBoxError {
+  const whyOf = ({ said }: Step): string => { const why = said.split(WAYS_ON)[0]!; return why.length > WHY ? `${why.slice(0, why.lastIndexOf(' ', WHY))} …` : why; };
+  const no = asked.filter(({ said, state }) => state === 'refused' && said !== '' && !failure.detail.includes(said.slice(0, 60))), done = asked.filter(({ state, tool }) => state === 'done' && tool === 'cutOut');
+  if (!no.length) return failure;
+  return new ProgramBoxError(failure.code, `${failure.detail}\nRefused in the same program, so change these too, all in one go:\n${no.map((step) => `- ${whyOf(step)}`).join('\n')}${done.length ? `\nDone, and there again for the same words and box: ${done.map(({ words }) => `“${words}”`).join(', ')}.` : ''}`, failure.line, failure.printed);
+}
+
 export async function runInPasses(program: string, job: PassJob): Promise<ProgramBoxOutcome> {
-  const { memory: { outlines, prints, steps }, onStep, photo, signal, standsBy = false, wish } = job, now = Date.now();
+  const { memory: { outlines, prints, steps }, onStep, photo, signal, standsBy = false, wish, without } = job, now = Date.now();
   /** The picture itself, and its print; null when it is a stand-in, or a step that is not done. */
   const really = async (ref: PictureRef): Promise<{ readonly pixels: Pixels; readonly print: string; readonly said: string; readonly from: readonly string[]; readonly lifted: Lifted | null } | null> => {
     if ('standIn' in ref) return null;
@@ -227,7 +259,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
       const pixels = await photo(ref.file);
       if (!pixels) return null;
       let print = prints.get(ref.file);
-      if (print === undefined) { print = await hex(`${pixels.width.toString()} ${pixels.height.toString()}`, pixels.data); prints.set(ref.file, print); }
+      if (print === undefined) { print = await printOf(pixels); prints.set(ref.file, print); }
       return { pixels, print, said: ref.file, from: [ref.file], lifted: null };
     }
     const step = steps.get(ref.step);
@@ -236,16 +268,19 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
   };
   const withBought = (print: string, ports: ToolPorts): ToolPorts => { const all = outlines.get(print) ?? []; outlines.set(print, all); return { ...ports, bought: boughtIn(all) }; };
 
+  const asked = new Set<Step>();
   for (let pass = 1; ; pass += 1) {
     const noted = new Map<string, Real>();
     let gave: 'nothing' | 'drawing' | 'cut-out' = 'nothing', isOpen = false;
+    without?.clear();
     const answer: ProgramBoxTools['answer'] = async (question) => {
-      const { box, keep, keepPlaces = [], of, own, places = [], see, tool, words } = question;
+      const { box, keep, keepPlaces = [], of, own, places = [], rough = false, see, tool, words } = question;
       const refused = wordsRefused(words, program, wish);
       if (refused) return { header: { refused } };
       // Pixels a program put together may hold a stand-in, once it was handed one.
-      const standsIn = gave !== 'nothing', main = own ? { pixels: { width: own.width, height: own.height, data: new Uint8ClampedArray(own.data.buffer, own.data.byteOffset, own.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, print: await hex(`${own.width.toString()} ${own.height.toString()}`, own.data), said: madeOf(job.read?.() ?? []), from: job.read?.() ?? [], lifted: null } : await really(of as PictureRef);
-      const others = await Promise.all(see.map(really)), kept = await Promise.all(keep.map(really)), isReal = main !== null && !(own && standsIn) && others.every((one) => one !== null) && kept.every((one) => one?.lifted);
+      const standsIn = gave !== 'nothing', main = own ? { pixels: { width: own.width, height: own.height, data: new Uint8ClampedArray(own.data.buffer, own.data.byteOffset, own.data.byteLength) as Uint8ClampedArray<ArrayBuffer> }, print: await hashOf(`${own.width.toString()} ${own.height.toString()}`, own.data), said: madeOf(job.read?.() ?? []), from: job.read?.() ?? [], lifted: null } : await really(of as PictureRef);
+      const asThing = async (ref: PictureRef): ReturnType<typeof really> => { const one = await really(ref), thing = one && !one.lifted && main && 'file' in ref ? job.madeThing?.(ref.file, main.pixels) : null; return one && thing ? { ...one, print: await hashOf(one.print, JSON.stringify(thing.box)), lifted: { thing, on: { width: main!.pixels.width, height: main!.pixels.height } } } : one; };
+      const others = await Promise.all(see.map(asThing)), kept = await Promise.all(keep.map(asThing)), isReal = main !== null && !(own && standsIn) && others.every((one) => one !== null) && kept.every((one) => one?.lifted);
       const standIn = async (): Promise<Awaited<ReturnType<ProgramBoxTools['answer']>>> => {
         if (tool !== 'cutOut') { if (gave === 'nothing') gave = 'drawing'; return { header: { same: true } }; }
         gave = 'cut-out';
@@ -254,23 +289,33 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         const part = from ? cut(from, { left, top, right: left + width, bottom: top + height }) : { width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) };
         return { header: { left, top, width: part.width, height: part.height, foot: top + part.height, cutOff: [] }, data: bytesOf(part) };
       };
+      // What is kept there is no stand-in: no other pass makes a thing of it.
+      if (kept.some((one, n) => one && !one.lifted && 'file' in keep[n]!)) return { header: { refused: 'What is to go or to stay is no thing that lies in this photo: it needs clear pixels around it, and its place, left and top, as in the photo.' } };
       if (!isReal) { isOpen = true; return standIn(); }
       if (kept.some((one) => one!.lifted!.on.width !== main.pixels.width || one!.lifted!.on.height !== main.pixels.height)) return { header: { refused: tool === 'clear' ? 'clear takes things away from the very photo they were cut out of, and this picture has another size.' : '`keep` holds things of the very photo that imagine changes. Let imagine change that photo first, and lay it into another picture afterwards.' } };
       // What decides the answer decides the key: the place counts for a drawing, too.
-      const key = await hex(JSON.stringify([tool, words, box, ...(tool === 'clear' ? [places, keepPlaces] : [])]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), before = steps.get(key);
-      if (before?.state === 'refused') return { header: { refused: before.said } };
+      const plainKey = await hashOf(JSON.stringify([tool, words, box, ...(tool === 'clear' ? [places, keepPlaces] : [])]), main.print, ...others.map((one) => one!.print), '|', ...kept.map((one) => one!.print)), plain = steps.get(plainKey), key = rough && plain?.state !== 'done' ? await hashOf('rough', plainKey) : plainKey;
+      // A refused cut is there already, and handed over as it is.
+      if (rough && plain?.state === 'refused' && plain.nearly && !steps.has(key)) { const { doubt: _, ...of } = plain; const step: Step = { ...of, key, usd: 0, ms: 0 }; asRough(step, plain.nearly, main.pixels); steps.set(key, step); onStep?.(step); }
+      const before = steps.get(key);
+      if (before) asked.add(before);
+      if (before?.state === 'refused') {
+        if (!without) return { header: { refused: before.said } };
+        for (const name of 'file' in of ? [of.file] : main.from.length === 1 ? main.from : ['']) without.set(name, before);
+        return standIn();
+      }
       if (before?.state === 'done' && before.made) {
         if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
-        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key }, data: bytesOf(pixels) };
+        return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough ? { wrong: before.nearly?.wrong ?? [] } : {}) }, data: bytesOf(pixels) };
       }
       const free = tool === 'imagine' && !before && !job.isLast && 'file' in of ? freeFirst(wish, program, job.memory, of.file) : null;
       if (free !== null) return { header: { refused: free } };
       const step: Step = before ?? { key, tool, words, ...(tool === 'clear' ? { takes: kept.map((one) => one!.print) } : {}), of: main.said, from: [...new Set([main, ...others, ...kept].flatMap((one) => one!.from))], at: box, state: 'noted', made: null, said: '', usd: 0, ms: 0 };
-      steps.set(key, step);
+      steps.set(key, step); asked.add(step);
       if (!before) onStep?.(step);
-      noted.set(key, { step, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
-        ? job.cutOut({ photo: main.pixels, words, box: box! }, ports, signal)
+      noted.set(key, { step, isMade: 'step' in of, isRough: rough, photo: main.pixels, print: main.print, others: others.map((one) => one!.said), run: (ports) => (tool === 'cutOut'
+        ? job.cutOut({ photo: main.pixels, words, box: box! }, rough ? withoutPaint(ports) : ports, signal)
         : tool === 'clear' ? (job.clear?.({ photo: main.pixels, places, things: kept.map((one) => one!.lifted!.thing), keep: [...keepPlaces, ...others.flatMap((one) => one!.lifted?.thing ?? [])] }, ports, signal) ?? Promise.resolve({ ok: false, say: 'clear: the ground here is not even. `imagine` is the way here.', usd: 0 }))
         : job.imagine({ photo: main.pixels, words, see: others.map((one) => one!.pixels), keep: kept.map((one) => one!.lifted!.thing), at: box }, ports, signal)) });
       return standIn();
@@ -279,32 +324,36 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
     let outcome: ProgramBoxOutcome | null = null, failure: ProgramBoxError | null = null;
     try { outcome = await job.run(program, { now, seed: 1, answer }); } catch (error) { if (!(error instanceof ProgramBoxError) || error.code !== 'program') throw error; failure = error; }
     signal.throwIfAborted();
+    if (failure) failure = withOthers(failure, [...asked]);
     if (gave === 'nothing') { if (failure) throw failure; return outcome!; }
     // What is free comes first: what a program does with a real outline may be something else.
     const free = [...noted.values()].filter(({ step }) => step.tool !== 'imagine'), todo = free.length ? free : [...noted.values()];
     if (failure && !free.length && !standsBy) throw new NotDrawnYet(failure);
+    if (!todo.length && outcome && without?.size) return outcome;
     // Nothing is paid that no run is left to use.
     if (!todo.length || pass >= MOST_PASSES) throw failure ?? new ProgramBoxError('program', isOpen && !todo.length ? 'Its steps wait for each other without end' : `It needs more than ${MOST_PASSES.toString()} rounds of cutOut, clear and imagine. Ask for what does not depend on another picture at once, one after the other in the program.`);
     for (const round of oneByOne(todo)) {
       const gate = gateFor(job, round.length);
-      await Promise.all(round.map(async ({ others, photo: of, print, run, step }) => {
+      await Promise.all(round.map(async ({ isMade, isRough, others, photo: of, print, run, step }) => {
         const from = Date.now();
         step.state = 'doing'; onStep?.(step);
         try {
           const { usd, ...did } = await run(withBought(print, gate.portsFor({ tool: step.tool, of: step.of, others, words: step.words, at: step.at, ...(job.ports.by === 'agy' && step.tool === 'imagine' ? { sharp: sharpOf(step.at, of) } : {}) }, step.key)));
           step.usd += usd;
-          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; } else { step.said = did.say; step.state = 'refused'; }
+          if (did.ok) { step.made = 'box' in did.made ? { thing: did.made, on: { width: of.width, height: of.height } } : { picture: did.made }; step.said = did.said; step.state = 'done'; if (did.doubt) step.doubt = did.doubt; if (did.at) step.at = did.at; if (did.places) step.places = did.places; }
+          // A second step that finds nothing to do must not take the good first one with it.
+          else if (did.isSame && isMade) { step.made = { picture: of }; step.said = `${did.say} So this step gave the picture back as it got it. Do not say that it did what it was asked for, unless the picture shows it.`; step.state = 'done'; } else if (did.nearly && isRough) asRough(step, did.nearly, of); else { step.said = did.say; step.state = 'refused'; if (did.nearly) step.nearly = did.nearly; }
         } catch (error) {
           step.state = 'noted';
           // The program can do without it, or say so: that is for its writer to decide.
           if (!(error instanceof NotPaid || error instanceof NoAnswer)) throw error;
-          step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? (job.ports.by === 'agy' ? 0 : PICTURE) : 0;
-          step.said = error instanceof NotPaid ? error.message : 'isRefusal' in error ? `${step.tool} “${step.words}”: no picture can be had for this wish, in any words. ${error.message} The app tells the person that by itself, so do not repeat it. Do it with the kit where that truly gives what they asked for, or refuse with \`answer\`.` : `${step.tool} “${step.words}”: no picture came. ${error.message} Say it in other words, do it with the kit, or let \`answer\` say what is missing.`;
+          step.state = 'refused'; step.isOnlyNow = true; step.usd += error instanceof NoAnswer ? costOf(error) ?? (job.ports.by === 'agy' ? 0 : PICTURE_USD) : 0;
+          step.said = error instanceof NotPaid ? error.message : 'isRefusal' in error ? `${step.tool} “${step.words}”: no picture can be had for this wish, in any words. ${error.message} The app tells the person that by itself, so do not repeat it. Do it with the kit where that truly gives what they asked for, or refuse with \`answer\`.` : `${step.tool} “${step.words}”: no picture came. ${error.message} ${step.tool === 'cutOut' ? `Nobody looked at the photo, so other words or another box do not help. Take it ${BY_ITS_COLORS}. An outline of the whole by eye is worse: \`traced\` only where no color tells the thing from what is beside it.` : 'Say it in other words, do it with the kit, or let `answer` say what is missing.'}`;
         } finally { gate.isOver(); step.ms += Date.now() - from; onStep?.(step); }
       }));
     }
   }
 }
 
-/** One line for each step, for whoever mends the program. */
-export const cardOf = ({ steps }: Memory, most = 12): string => [...steps.values()].filter(({ state }) => state === 'done' || state === 'refused').slice(-most).map(({ of, said, state }) => `- ${of}: ${said}${state === 'refused' ? ' (refused)' : ''}`).join('\n');
+/** One line for each step, for whoever mends the program. `before`: steps of an earlier turn, which this program knows nothing of. */
+export const cardOf = ({ steps }: Memory, most = 12): string => [...steps.values()].filter((step) => (step.state === 'done' || step.state === 'refused')).slice(-most).map(({ of, said, state }) => `- ${of}: ${said}${state === 'refused' ? ' (refused)' : ''}`).join('\n');

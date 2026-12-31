@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // @ts-check
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,6 +16,7 @@ const DECLARE = 'scripts/methodLocalDigest/entries/declare';
 const LOOK_CHECK = ['node_modules/vite-node/vite-node.mjs', 'scripts/methodLocalDigest/cli.ts', '--check'];
 const BOUNDARY = 'scripts/gate/boundary.mjs';
 const STATIC_CHECKS = ['docs:check', 'comments:check', 'ui:contract:check', 'edges:check', 'agent:parity:check', 'automation:check', 'automation:artifacts:check', 'hosted:check'];
+const RUNNER_PIN = 'tests/runner/dependency-qualification.json';
 const SHOWN = 12;
 
 /**
@@ -167,6 +169,17 @@ export async function changedText(root, changed) {
   return found;
 }
 
+/** The full check refuses its parallel test runner for a package list it was not qualified with. @param {string} root */
+export function runnerPackages(root) {
+  const found = nothing();
+  if (!existsSync(join(root, RUNNER_PIN))) return found;
+  const now = createHash('sha256').update(readFileSync(join(root, 'package-lock.json'))).digest('hex');
+  if (JSON.parse(read(root, RUNNER_PIN)).packageLockSha256 !== now) {
+    found.stops.push(`${RUNNER_PIN}: the test runner was not qualified with this package-lock.json. Fix: node tests/runner/qualify.mjs, set packageLockSha256 to ${now}, node tests/runner/qualify.mjs --two-source-workers`);
+  }
+  return found;
+}
+
 /** @param {string} root @param {string} base */
 function uncommitted(root, base) {
   const found = nothing();
@@ -268,6 +281,7 @@ export async function checkReady({ root, base = 'origin/main', fix = false, run 
   }
   const changed = changedFiles(root, base);
   add(folderListingTests(root));
+  add(runnerPackages(root));
   add(await changedText(root, changed));
   add(await editorSourceList(root));
   const records = edgeRecords(root);

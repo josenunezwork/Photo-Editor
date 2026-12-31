@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -198,8 +199,21 @@ describe('desktop CLI provider turn', () => {
       .split('\n').filter(line => line.length > 0 && !/\.test\.tsx?$/u.test(line));
     // The recording compile (ADR 0275) and the writer of a program for a wish (docs/adr/2198-a-model-the-person-has-connected-may-write-a-program-for-a.md) are the other
     // callers of this turn's grant. One more importer is a new recipient path and needs its own consent decision.
-    expect(importers.sort()).toEqual(['src/lib/automation/program/writeProgram.ts', 'src/lib/automation/recorded/recordedModelCompile.ts']);
+    // `askByKey` takes the source's type alone: it asks with the person's own key, which docs/adr/2252-draft-ask-goes-by-the-person-s-claude-plan-or-by-their-own.md decided.
+    expect(importers.sort()).toEqual(['src/lib/automation/askWay/askByKey.ts', 'src/lib/automation/program/writeProgram.ts', 'src/lib/automation/recorded/recordedModelCompile.ts']);
+    expect(readFileSync('src/lib/automation/askWay/askByKey.ts', 'utf8')).toMatch(/^import type \{ DesktopCliSourceV1 \} from '@\/lib\/automation\/provider\/desktopCliProviderTurn';$/mu);
     for (const importer of importers) expect(importer).not.toMatch(/mcp|tool/iu);
+  });
+
+  it('Kept rule 3: only askByKey asks with the person\'s own key', () => {
+    const askers = execFileSync('git', ['grep', '--untracked', '-l', '-E', String.raw`(askWay|shell)\??\.ask\(|'askWay\.ask'`, '--', 'src'], { encoding: 'utf8' })
+      .split('\n').filter(line => line.length > 0 && !/\.test\.tsx?$/u.test(line));
+    expect(askers.sort()).toEqual([
+      'src/lib/automation/askWay/askByKey.ts',
+      'src/lib/platform/host/desktopBridgeContract.ts',
+      'src/lib/platform/host/desktopPlatformHost.ts',
+      'src/lib/platform/host/platformHost.ts',
+    ]);
   });
 
   it('the prompt spells every template field the proposal parser accepts', () => {

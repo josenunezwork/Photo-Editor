@@ -27,9 +27,11 @@ import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
+import { isPlanUsedUp, planBackAt } from '../../../scripts/generalImageWorker/claudePlanLimit';
 import { DESKTOP_MAX_AI_REPLY_LENGTH, type DesktopAiRunRequest } from '../../../src/lib/platform/host/desktopBridgeContract';
 import { canRunCli, codexRunOverrides, codexToolsCleared, detectAiCatalog, nodeCatalogDeps, scrubbedEnvironment, type AiCatalog, type CatalogEntry } from '../aiCliCatalog';
 import { DesktopSectionError, type DesktopSection, type SectionContext } from '../ipcRouter';
+import { imageExtension } from '../pictureKind';
 import { sweepStaleTempFolders } from '../staleTempFolders';
 
 export const MAX_IN_FLIGHT = 2;
@@ -78,13 +80,7 @@ export function nodeDeps(): AiDeps {
 
 // --- Images ---------------------------------------------------------------------------------------
 
-/** The file extension for PNG, JPEG or WebP bytes; null for anything else. */
-export function imageExtension(bytes: Uint8Array): 'png' | 'jpg' | 'webp' | null {
-  if (bytes.byteLength >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png';
-  if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg';
-  if (bytes.byteLength >= 12 && String.fromCharCode(...bytes.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.subarray(8, 12)) === 'WEBP') return 'webp';
-  return null;
-}
+export { imageExtension };
 
 // --- Per-runner arguments and replies ----------------------------------------------------------------
 
@@ -330,6 +326,7 @@ export function createSection(context: SectionContext, overrides: Partial<AiDeps
       if (stopReason === 'timeout') throw new DesktopSectionError('timeout');
       if (stopReason === 'too-large' || stopReason === 'offline') throw new DesktopSectionError(stopReason);
       if (stopReason !== null) throw new DesktopSectionError('cancelled');
+      if (entry.kind === 'claude' && (outcome.code !== 0 || plan.reply(outcome.stdout, null) === null) && isPlanUsedUp(outcome.stdout)) throw new DesktopSectionError('plan-used-up', planBackAt(outcome.stdout, Date.now()) ?? undefined);
       if (outcome.code !== 0) throw new DesktopSectionError('failed');
       let lastMessage = null as string | null;
       if (plan.lastMessageFile !== undefined) {

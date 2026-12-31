@@ -1,0 +1,96 @@
+/** A picture as whoever works at the desk sees it: whole or one place, with a ruler that counts in the picture's own pixels. */
+import { blank, cut, isEmpty, scaled, sized, whole, within } from '@/lib/automation/askChain/picture';
+import type { Box, Pixels } from '@/lib/automation/askChain/types';
+
+/** The longest side of a view, and of one of several side by side. A small place is enlarged, at most so many times. */
+export const VIEW_EDGE = 1000, BESIDE_EDGE = 720;
+const MOST_TIMES = 8, TICKS = 9;
+/** A result is judged as its owner sees it, so it is enlarged no further than this; a photo is, for points are read off it. */
+export const RESULT_TIMES = 2;
+/** A line over the photo: larger than this, one that runs a pixel beside the edge looks wrong, and nobody sees it in the result. */
+export const LINE_TIMES = 3;
+/** How large a place is shown. */
+export const timesOf = (box: Box, edge: number, most = MOST_TIMES): number => Math.min(most, edge / Math.max(box.right - box.left, box.bottom - box.top));
+/** See-through places are shown in this green, which no goods have. */
+const CLEAR = [0, 220, 60];
+const DIGITS = ['69996', '26227', '69127', '61216', '99711', '78617', '68696', '71244', '69696', '69716'];
+const TIMES = 3, ADVANCE = 5 * TIMES, BAND = 5 * TIMES + 6, SIDE = 4 * ADVANCE + 10;
+
+/** Numbers of four by five dots; a font would need a canvas, and this works wherever the desk does. */
+export function writeNumber(to: Pixels, value: number, left: number, top: number): void {
+  for (const [n, sign] of [...value.toString()].entries()) for (const [row, bits] of [...DIGITS[Number(sign)]!].entries()) for (let bit = 0; bit < 4; bit += 1) if (parseInt(bits, 16) >> (3 - bit) & 1) {
+    for (let y = 0; y < TIMES; y += 1) for (let x = 0; x < TIMES; x += 1) { const px = left + n * ADVANCE + bit * TIMES + x, py = top + row * TIMES + y; if (px >= 0 && py >= 0 && px < to.width && py < to.height) to.data.set([255, 255, 255, 255], (py * to.width + px) * 4); }
+  }
+}
+function stepFor(length: number): number {
+  const raw = length / TICKS, ten = 10 ** Math.floor(Math.log10(Math.max(1, raw)));
+  return Math.max(1, ([1, 2, 5, 10].find((one) => one * ten >= raw) ?? 10) * ten);
+}
+/** On the green where it is clear. */
+export function onGreen({ data, height, width }: Pixels): Pixels {
+  const out = new Uint8ClampedArray(data);
+  for (let at = 0; at < out.length; at += 4) { const a = out[at + 3]! / 255; if (a < 1) { for (let c = 0; c < 3; c += 1) out[at + c] = out[at + c]! * a + CLEAR[c]! * (1 - a); out[at + 3] = 255; } }
+  return { width, height, data: out };
+}
+
+/** The box that is shown: inside of the picture, and never empty. */
+export const placeOf = (at: readonly number[] | null | undefined, picture: Pixels): Box => {
+  if (!at || at.length !== 4) return whole(picture);
+  const [a, b, c, d] = at as [number, number, number, number], box = within({ left: Math.min(a, c), top: Math.min(b, d), right: Math.max(a, c), bottom: Math.max(b, d) }, picture);
+  return isEmpty(box) ? whole(picture) : box;
+};
+
+/** The rim of a mask as a thin line over what is shown, so that one sees whether it runs where the thing ends. And where it fades out farther than `FAR` pixels, a second one at its faint end: a haze that half a cover does not show. */
+const LINE = [255, 0, 200], FAINT_LINE = [0, 220, 255], HALF = 127, FAINT = 20, FAR = 2;
+function lineOver(shown: Pixels, mask: Pixels, box: Box): void {
+  const kx = (box.right - box.left) / shown.width, ky = (box.bottom - box.top) / shown.height;
+  const coverAt = (x: number, y: number): number => { const u = Math.min(box.right - 1, Math.max(box.left, x)), v = Math.min(box.bottom - 1, Math.max(box.top, y)), at = (v * mask.width + u) * 4; return mask.data[at]! * mask.data[at + 3]! / 255; };
+  const column = (x: number): number => box.left + Math.floor(x * kx), line = (y: number): number => box.top + Math.floor(y * ky);
+  const draw = (least: number, color: readonly number[], isMeant: (x: number, y: number) => boolean = () => true): void => {
+    const isIn = (x: number, y: number): boolean => coverAt(column(x), line(y)) >= least;
+    for (let y = 0; y < shown.height; y += 1) for (let x = 0; x < shown.width; x += 1) if (!isIn(x, y) && ((x > 0 && isIn(x - 1, y)) || (x < shown.width - 1 && isIn(x + 1, y)) || (y > 0 && isIn(x, y - 1)) || (y < shown.height - 1 && isIn(x, y + 1))) && isMeant(column(x), line(y))) shown.data.set(color, (y * shown.width + x) * 4);
+  };
+  const isFar = (x: number, y: number): boolean => { for (let v = -FAR; v <= FAR; v += 1) for (let u = -FAR; u <= FAR; u += 1) if (coverAt(x + u, y + v) >= HALF) return false; return true; };
+  draw(FAINT, FAINT_LINE, isFar);
+  draw(HALF, LINE);
+}
+/** So much of the darkest and of the lightest is given up, and at most so many times the contrast. */
+const GIVEN_UP = 0.1, MOST_CONTRAST = 8;
+/** The same with its contrast raised: a patch, a ring or a straight seam in a filled place, too faint to be noticed, stands out. */
+export function strong(from: Pixels): Pixels {
+  const { data } = from, count = new Uint32Array(256), lightAt = (at: number): number => Math.round(data[at]! * 0.3 + data[at + 1]! * 0.59 + data[at + 2]! * 0.11), out = new Uint8ClampedArray(data);
+  let all = 0, low = 0, high = 255;
+  for (let at = 0; at < data.length; at += 4) if (data[at + 3]) { count[lightAt(at)]! += 1; all += 1; }
+  for (let sum = count[0]!; low < 255 && sum <= all * GIVEN_UP; sum += count[low]!) low += 1;
+  for (let sum = count[255]!; high > 0 && sum <= all * GIVEN_UP; sum += count[high]!) high -= 1;
+  const by = Math.min(MOST_CONTRAST, 255 / Math.max(1, high - low)), middle = (low + high) / 2;
+  if (by > 1) for (let at = 0; at < out.length; at += 4) for (let c = 0; c < 3; c += 1) out[at + c] = (data[at + c]! - middle) * by + 127.5;
+  return { width: from.width, height: from.height, data: out };
+}
+/** One view with its ruler in a dark band above and on the left; `line`: a mask of the same size whose rim is drawn over it; `isStrong`: with its contrast raised; `most`: enlarged so many times at most. */
+export function ruled(from: Pixels, box: Box, edge: number, line?: Pixels, isStrong = false, most = MOST_TIMES): Pixels {
+  const own = cut(from, box), part = onGreen(isStrong ? strong(own) : own), by = timesOf(box, edge, most);
+  const shown = by <= 1 ? scaled(part, edge) : sized(part, { width: Math.round(part.width * by), height: Math.round(part.height * by) });
+  if (line) lineOver(shown, line, box);
+  const out = blank(shown.width + SIDE, shown.height + BAND), kx = shown.width / part.width, ky = shown.height / part.height;
+  for (let at = 0; at < out.data.length; at += 4) out.data.set([40, 40, 40, 255], at);
+  for (let y = 0; y < shown.height; y += 1) out.data.set(shown.data.subarray(y * shown.width * 4, (y + 1) * shown.width * 4), ((y + BAND) * out.width + SIDE) * 4);
+  const tick = (x: number, y: number): void => { if (x < out.width && y < out.height) out.data.set([255, 255, 255, 255], (y * out.width + x) * 4); };
+  const acrossStep = stepFor(part.width), downStep = stepFor(part.height);
+  for (let at = Math.ceil(box.left / acrossStep) * acrossStep; at < box.right; at += acrossStep) { const x = SIDE + Math.round((at - box.left) * kx); for (let y = 0; y < BAND; y += 1) tick(x, y); if (x + 3 + at.toString().length * ADVANCE < out.width) writeNumber(out, at, x + 3, 2); }
+  for (let at = Math.ceil(box.top / downStep) * downStep; at < box.bottom; at += downStep) { const y = BAND + Math.round((at - box.top) * ky); for (let x = 0; x < SIDE; x += 1) tick(x, y); if (y + 3 + 5 * TIMES < out.height) writeNumber(out, at, 2, y + 3); }
+  return out;
+}
+
+export interface Difference { readonly picture: Pixels; /** Share of the pixels that are others, 0 to 1. */ readonly share: number; readonly box: Box | null }
+/** What is not the same in two pictures of one size, light where it is most. */
+export function difference(one: Pixels, other: Pixels, box: Box): Difference {
+  const a = onGreen(one).data, b = onGreen(other).data, out = blank(one.width, one.height);
+  let count = 0, left = Infinity, top = Infinity, right = -1, bottom = -1;
+  for (let y = box.top; y < box.bottom; y += 1) for (let x = box.left; x < box.right; x += 1) {
+    const at = (y * one.width + x) * 4, d = Math.max(Math.abs(a[at]! - b[at]!), Math.abs(a[at + 1]! - b[at + 1]!), Math.abs(a[at + 2]! - b[at + 2]!)), light = Math.min(255, d * 5);
+    out.data[at] = light; out.data[at + 1] = light; out.data[at + 2] = light; out.data[at + 3] = 255;
+    if (d > 8) { count += 1; if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; if (y > bottom) bottom = y; }
+  }
+  return { picture: out, share: count / Math.max(1, (box.right - box.left) * (box.bottom - box.top)), box: right < 0 ? null : { left, top, right: right + 1, bottom: bottom + 1 } };
+}

@@ -4,8 +4,11 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path';
 
 import type { AnswerMemory } from '@/lib/automation/askChain/memory';
+import { inOrder } from '@/lib/automation/askChain/inOrder';
 import { NoAnswer, PAGE_WORTH_KEEPING, type ChainPorts, type ModelAsk, type ModelAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import type { Said, Talk, Turn } from '@/lib/automation/askDesk/talk';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
+import { pageAndTask } from '@/lib/automation/program/programTask';
 
 import { saveHandImage } from '../../../scripts/hand/io';
 import { chainPainter, type SendPicture } from '../../../scripts/generalImageWorker/chainPaint';
@@ -13,7 +16,7 @@ import { openLocalObjectModel } from '../../../scripts/marketplaceBatch/localObj
 import type { Purse } from './purse';
 
 /** Haiku and Sonnet only: dollars for a million tokens in and out, list prices of 29 December 2026. A cached token costs a tenth to read, a quarter more to write. */
-const MODELS = { small: { name: 'claude-haiku-5-5', in: 0.1, out: 0.5, most: 0.01 }, large: { name: 'claude-sonnet-5-6', in: 2, out: 10, most: 0.15 } } as const;
+const MODELS = { small: { name: 'claude-haiku-5-5', in: 0.1, out: 0.5, most: 0.01 }, large: { name: 'claude-sonnet-5-6', in: 2, out: 10, most: 0.15 }, /** Only over the signed-in command, never for API money. */ lead: { name: 'claude-opus-5-6', in: 0, out: 0, most: 0 } } as const;
 interface Usage { readonly input_tokens: number; readonly output_tokens: number; readonly cache_read_input_tokens?: number; readonly cache_creation_input_tokens?: number }
 
 /** Everything secret leaves the environment at once and goes only to the one command that asks; what is started later (the program box, Python) cannot see it. */
@@ -35,17 +38,52 @@ export function askClaude({ asker, desk, effort, env, purse }: AskOptions): Chai
   mkdirSync(desk, { recursive: true });
   // Several processes ask from one folder: without its own name one sends the picture that another has just written.
   const mine = process.pid.toString();
-  return async ({ for: what, model, page, pictures, words }: ModelAsk, signal): Promise<ModelAnswer> => {
+  return async ({ for: what, model, page: given, pictures, words: all }: ModelAsk, signal): Promise<ModelAnswer> => {
+    // A wish's own page goes first and alone, as the app sends it (writeProgram.ts, howToAsk).
+    const own = pageAndTask(all), { page, words } = own.page ? { page: own.page, words: own.task } : { page: given, words: all };
     const from = Date.now(), n = (count += 1), { in: inPrice, most, name, out: outPrice } = MODELS[model];
-    const content = [...await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), { type: 'text', text: words }];
+    const shown = await Promise.all(pictures.map(async (one, k) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one, join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}-${(k + 1).toString()}.jpg`)) } }))), content = what === 'desk' ? inOrder(words, shown.length).map((one) => (typeof one === 'number' ? shown[one] : { type: 'text', text: one })) : [...shown, { type: 'text', text: words }];
     writeFileSync(join(desk, `${mine}-${n.toString().padStart(2, '0')}-${what}.txt`), words);
-    if (asker === null) return byCommand(name, page, content, effort, from, signal);
+    if (asker === null) return byCommand(name, page, content, effort, from, signal, plainEnv());
+    if (model === 'lead') throw new NoAnswer('This model is only asked over the signed-in command.');
     // Killed or broken off, or answered without its count, the hold stays: it may have been paid.
     const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, effort, page, content }), signal, env)) as { text?: string; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
     if (said.text === undefined || !said.usage) { if (said.text === undefined && !said.maybe) hold.settle(0, { none: said.none }); throw new NoAnswer(said.none ?? 'Claude gave no answer.'); }
     const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = ((fresh + written * 1.25 + read * 0.1) * inPrice + out * outPrice) / 1e6;
     hold.settle(usd, { for: what, model: name, ...said.usage });
     return { text: said.text, usd, ms: Date.now() - from };
+  };
+}
+
+/** One more turn of a conversation with tools (askDesk/takeDesk.ts), over the same kind of command: it takes the whole request on stdin. The page, the tools and all that was said before are read from the provider's memory. */
+export function talkClaude({ asker, desk, effort, env, purse }: Omit<AskOptions, 'asker'> & { readonly asker: string }): Talk {
+  mkdirSync(desk, { recursive: true });
+  const known = new WeakMap<Pixels, Promise<unknown>>(), mine = process.pid.toString();
+  let count = 0;
+  const shown = (pixels: Pixels): Promise<unknown> => { const before = known.get(pixels); if (before) return before; const now = jpeg(pixels, join(desk, `${mine}-view-${(count += 1).toString().padStart(3, '0')}.jpg`)).then((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })); known.set(pixels, now); return now; };
+  const parts = (said: readonly Said[]): Promise<unknown[]> => Promise.all(said.map((one) => (one.is === 'words' ? { type: 'text', text: one.text } : shown(one.pixels))));
+  const messageOf = async (turn: Turn): Promise<{ role: string; content: unknown[] }> => (turn.by === 'model' ? { role: 'assistant', content: [...turn.blocks] } : { role: 'user', content: [...await Promise.all(turn.replies.map(async ({ id, isError, said }) => ({ type: 'tool_result', tool_use_id: id, ...(isError && said.every((one) => one.is === 'words') ? { is_error: true } : {}), content: await parts(said) }))), ...await parts(turn.said)] });
+  return async ({ model, page, tools, turns }, signal) => {
+    if (model === 'lead') throw new NoAnswer('This model is only asked over the signed-in command.');
+    const from = Date.now(), { in: inPrice, most, name, out: outPrice } = MODELS[model], messages = await Promise.all(turns.map(messageOf)), mark = { cache_control: { type: 'ephemeral' } };
+    for (const { content } of messages.filter(({ role }) => role === 'user').slice(-2)) Object.assign(content, { [content.length - 1]: { ...content.at(-1) as object, ...mark } });
+    const hold = purse.hold('claude', most), said = JSON.parse(await commandSays('node', [asker], JSON.stringify({ model: name, max_tokens: 16_000, system: [{ type: 'text', text: page, ...mark }], ...(tools.length ? { tools } : {}), output_config: { effort }, messages }), signal, env)) as { content?: { type: string }[]; stop?: string; usage?: Usage; none?: string; maybe?: boolean };
+    if (!said.content || !said.usage) { if (!said.maybe) hold.settle(0, { none: said.none }); throw new NoAnswer(said.none ?? 'Claude gave no answer.'); }
+    const { cache_creation_input_tokens: written = 0, cache_read_input_tokens: read = 0, input_tokens: fresh, output_tokens: out } = said.usage, usd = ((fresh + written * 1.25 + read * 0.1) * inPrice + out * outPrice) / 1e6;
+    hold.settle(usd, { for: tools.length ? 'desk' : 'eye', model: name, ...said.usage });
+    return { blocks: said.content, usd, ms: Date.now() - from, isCut: said.stop === 'max_tokens' };
+  };
+}
+
+/** Without a key and without another sign-in. */
+const plainEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name)));
+/** One question over the signed-in `claude` command, words and pictures in the order they are said. No key and no other sign-in goes along. */
+export function eyeByCommand(desk: string, signal: AbortSignal, model: 'small' | 'large' = 'large', effort = 'low') {
+  let count = 0;
+  mkdirSync(desk, { recursive: true });
+  return async (page: string, said: readonly Said[]): Promise<{ readonly text: string; readonly usd: number }> => {
+    const n = (count += 1).toString(), content = await Promise.all(said.map(async (one, k) => (one.is === 'words' ? { type: 'text', text: one.text } : { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await jpeg(one.pixels, join(desk, `${process.pid.toString()}-eye-${n}-${k.toString()}.jpg`)) } })));
+    return byCommand(MODELS[model].name, page, content, effort, Date.now(), signal, plainEnv());
   };
 }
 
@@ -60,10 +98,10 @@ function commandSays(command: string, args: readonly string[], given: string, si
   });
 }
 
-async function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal): Promise<ModelAnswer> {
-  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, page.length < PAGE_WORTH_KEEPING ? { ...process.env, DISABLE_PROMPT_CACHING: '1' } : process.env);
+async function byCommand(model: string, page: string, content: unknown, effort: string, from: number, signal: AbortSignal, env = process.env): Promise<ModelAnswer> {
+  const out = await commandSays('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], `${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`, signal, page.length < PAGE_WORTH_KEEPING ? { ...env, DISABLE_PROMPT_CACHING: '1' } : env);
   const last = out.split('\n').filter((line) => line.includes('"type":"result"')).map((line) => JSON.parse(line) as { is_error?: boolean; result?: string; total_cost_usd?: number }).at(-1);
-  if (!last || last.is_error || typeof last.result !== 'string') throw new NoAnswer(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`);
+  if (!last || last.is_error || typeof last.result !== 'string') throw Object.assign(new NoAnswer(`claude gave no answer${last?.result ? `: ${last.result.slice(0, 200)}` : ''}.`), { heard: out });
   return { text: last.result, usd: last.total_cost_usd ?? 0, ms: Date.now() - from };
 }
 

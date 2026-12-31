@@ -36,7 +36,7 @@ or {"leave": "why, in at most eight words"} when no box can help: the photo ends
 
 /** The part of the writer's page that is only there for a set; the page of the box's own commands comes before it. */
 export const SET_PAGE = `# One program for a whole set
-The program is written once and then runs for each photo of the set by itself: \`files[0]\` is the photo, always just one; other files are lists. It never sees the others, so everything that makes the set even is a fixed number or color in the program, the same for every photo. No \`if\` for a file name, a size or a kind of product. These commands are there besides:
+The program is written once and then runs for each photo of the set by itself: \`files[0]\` is the photo, always just one. It never sees the others, so everything that makes the set even is a fixed number or color in the program, the same for every photo. No \`if\` for a file name, a size or a kind of product. These commands are there besides:
 \`await cutOut()\` → the product of this photo alone, clean, on clear ground. The app knows which thing it is
 \`evenLight(product)\` → the same in neutral light, as bright as the others. Always, unless the person wants the light left as it is
 \`fit(product, {centerX, foot, width, height})\` → as large as goes into width × height, its foot at y = foot. Or \`centerY\` instead of \`foot\`: its middle there, also when they say centered or in the middle. It may enlarge ${MOST_LARGER.toString()} times at most, and stops when more is needed
@@ -99,10 +99,14 @@ const SIDES: Readonly<Record<Side, string>> = { left: 'left', top: 'top', right:
 export function whyNot(not: NotForSet, sides: readonly Side[] = []): string {
   return {
     nothing: 'no product was found in it', cut: `the photo ends in the middle of the product${sides.length ? ` (${sides.map((one) => SIDES[one]).join(', ')})` : ''}`, person: 'a person is in it',
-    fills: 'the product fills the whole photo', text: 'it is a page with text', unsure: 'the edge of the product could not be found', small: 'the photo is too small for this size', unread: 'it could not be read', look: 'it did not come out clean',
+    fills: 'the product fills the whole photo', text: 'it is a page with text', unsure: 'the edge of the product could not be found', small: 'the photo is too small for this size', unread: 'it could not be read', busy: 'cutting it out broke off on this Mac', look: 'it did not come out clean',
   }[not];
 }
 export const BY_GROUND_WORDS = 'bits of the old background may be left along its edge';
+/** In place of what somebody would have seen. */
+export const NOBODY_LOOKED = 'nobody has looked at it';
+export const CUT_UNSEEN_WORDS = 'nobody has looked at its cut closely';
 export const MOST_LOST_WORDS = 'most of the product may be missing';
 export const SOFT_WORDS = 'the photo is small, so it looks softer than the others';
+export const VERY_SOFT_WORDS = 'the photo is very small, so it looks soft at this size: a larger photo would be better';
 export const NOT_A_PRODUCT: Readonly<Record<Exclude<Sorted['is'], 'product' | 'amid'>, string>> = { person: 'a person is in it', print: 'it is a print or a page, not a product', part: 'the photo does not show the whole product', scene: 'one cannot tell which thing is the product' };

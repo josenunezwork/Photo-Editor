@@ -220,6 +220,8 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'segmentation-lazy/objectSegmentation.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/promptSegmentation.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/largeFill.worker.js': onlineOnce(SEGMENTATION_MODEL),
+  'segmentation-lazy/strong-cutter.js': onlineOnce(SEGMENTATION_MODEL),
+  'segmentation-lazy/strongCutter.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/projectPhotoPrepObject.worker.js': onlineOnce(SEGMENTATION_MODEL),
   'segmentation-lazy/local-upscale.js': onlineOnce('on-device upscaling (its model needs the 2.8 MB runtime)'),
   'worker-lazy/subjectCutout.worker.js': onlineOnce(SEGMENTATION_MODEL),

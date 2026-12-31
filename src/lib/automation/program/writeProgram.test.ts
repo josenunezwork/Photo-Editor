@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import type { PlatformAiSection } from '@/lib/platform/host/platformHost';
 
-import { askConnected, consentToWrite, writeProgram, type ProgramWriter } from './writeProgram';
+import { promptFor } from './programTask';
+import { askConnected, consentToWrite, programWriters, writeProgram, type ProgramWriter } from './writeProgram';
 
 const writer: ProgramWriter = { id: 'claude', label: 'Claude Code', kind: 'cli', billing: 'own-account', availability: 'offered' };
 const sent: string[] = [];
@@ -62,6 +63,21 @@ it('shows a writer its result where its gear says so, and gives the person only 
   await expect(wish(aiThatSays(block('one()'), block('two()'), block('three()'), 'Hm.'), run, 'always')).resolves.toMatchObject({ program: 'three()', doubts: [expect.stringMatching(/did not say/u)] });
 });
 
+it('shows some of many large when its writer asks for their numbers, and takes that from the programs it has left', async () => {
+  const lookLarge = vi.fn(() => Promise.resolve({ words: '', pictures: [{ jpeg: new Uint8Array(), width: 9, height: 9 }] })), run = vi.fn(() => Promise.resolve(answered)), given = [{ jpeg: new Uint8Array(), width: 1, height: 1 }];
+  const ask = (...replies: string[]) => writeProgram({
+    ask: askConnected(aiThatSays(...replies), consentToWrite(writer, 'photo', 'always')), look: 'always', lookAt: () => Promise.resolve({ words: 'Many.', pictures: [] }), lookLarge, page: 'PAGE',
+    task: { words: 'All of them', about: 'a.psd', pictures: 1 }, pictures: given, run, onStep: () => undefined, signal: new AbortController().signal,
+  });
+  await expect(ask(block('one()'), 'LARGE 3, 17', 'KEEP')).resolves.toMatchObject({ program: 'one()' });
+  expect(lookLarge.mock.calls).toEqual([[answered, [3, 17]]]);
+  expect([run.mock.calls.length, sent.length]).toEqual([1, 3]);
+  expect(sent[2]).toContain('You asked to see 3, 17 large');
+  sent.length = 0;
+  await expect(ask(block('one()'), 'LARGE 3')).resolves.toMatchObject({ program: 'one()' });
+  expect(sent).toHaveLength(4);
+});
+
 it('goes back once when our own code finds a sign, also where nobody looks, and keeps the first result when the mend fails', async () => {
   const says = (say: string) => Promise.resolve({ ...answered, answer: { ...answered.answer!, say } }), look = (words: string) => ({ lookAt: () => Promise.resolve({ words, pictures: [] }) });
   const ask = (...replies: string[]) => writeProgram({
@@ -109,4 +125,50 @@ it('says that there is no internet: at once when the command knows it, and withi
     await vi.advanceTimersByTimeAsync(15_000);
     expect(await Promise.race([asked, Promise.resolve('still waiting')])).toBe('offline');
   } finally { vi.useRealTimers(); }
+});
+
+it('lets a writer whose program only lacked its answer say one sentence, and writes nothing twice', async () => {
+  const made: ProgramBoxOutcome = { answer: null, printed: '', results: [{ kind: 'picture', name: 'a-blue.jpg', width: 1, height: 1, bytes: new Uint8Array(4) } as never] };
+  const run = vi.fn((program: string) => Promise.resolve(program.includes('answer(') ? { ...made, answer: answered.answer } : made));
+  await expect(wish(aiThatSays(block('save()'), 'DONE It is blue, isn\u2019t it "now"?'), run)).resolves.toMatchObject({ outcome: { answer: { did: 'done' } } });
+  expect(sent[1]).toContain('the word DONE');
+  expect(run.mock.calls[1]![0]).toBe('save()\nanswer({say: "It is blue, isn\u2019t it \\"now\\"?", did: \'done\'});');
+  // What made more than it was given has pictures for its own look among them, and one that stopped has nothing to keep.
+  sent.length = 0;
+  const two = vi.fn((program: string) => Promise.resolve(program === 'two()' ? answered : { ...made, results: [...made.results, ...made.results] }));
+  await expect(wish(aiThatSays(block('save()'), 'DONE It is blue.', block('two()')), two)).resolves.toMatchObject({ program: 'two()' });
+  expect(sent[1]).not.toContain('the word DONE');
+});
+
+it('gives the claude command the page before all else, the same one after a mistake', async () => {
+  const systems: string[] = [], run = vi.fn((_: { system?: string; prompt: string }) => Promise.resolve({ ok: true, value: { text: 'KEEP' } })), ask = askConnected({ run, cancel: vi.fn() } as unknown as PlatformAiSection, consentToWrite(writer, 'photo'));
+  const page = '`savePicture(`\n\n## Layers\n`copy()`', task = { words: 'Say # Your task', about: 'a.jpg: photo', pictures: 0 };
+  for (const earlier of [[], [{ program: 'one()', happened: 'It stopped: No.', pictures: [] }]]) await ask(promptFor(page, task, earlier, 2), [], new AbortController().signal);
+  for (const [{ prompt, system }] of run.mock.calls) { systems.push(system!); expect(prompt.startsWith('# Your task')).toBe(true); }
+  expect(systems[0]).toMatch(/shop\.\n\n`savePicture\(`$/u);
+  expect(systems[1]).toBe(systems[0]);
+  expect(run.mock.calls[1]![0].prompt).toContain('There are these commands, too:\n## Layers\n`copy()`');
+});
+
+it('runs a program once more when the box broke down, before its writer is asked', async () => {
+  const run = vi.fn(() => Promise.resolve(answered)).mockRejectedValueOnce(new ProgramBoxError('crashed'));
+  await expect(wish(aiThatSays(block('one()')), run)).resolves.toMatchObject({ program: 'one()' });
+  expect([sent.length, run.mock.calls.length]).toEqual([1, 2]);
+});
+
+it('has the next model write the last program, and the first again where the plan has no next one', async () => {
+  const written = async (hasNext: boolean): Promise<[string, (string | undefined)[]]> => {
+    const models: (string | undefined)[] = [], ai = { cancel: vi.fn(), run: ({ model }: { model?: string }) => { models.push(model); return Promise.resolve(model === models[0] || hasNext ? { ok: true, value: { text: block(`${models.length.toString()}()`) } } : { ok: false, code: 'failed' }); } } as unknown as PlatformAiSection;
+    const { program } = await wish(ai, (program) => (program === '1()' || program === '2()' ? Promise.reject(new ProgramBoxError('program', 'No.', 1, '')) : Promise.resolve(answered)));
+    return [program, models];
+  };
+  const [first, next] = ['claude-sonnet-5-6', 'claude-opus-5-6'];
+  expect(await written(true)).toEqual(['3()', [first, first, next]]);
+  expect(await written(false)).toEqual(['4()', [first, first, next, first]]);
+});
+
+it('lets only the chosen way write: nobody else steps in, and least of all the paid key', async () => {
+  const ai = { list: () => Promise.resolve({ ok: true, value: { clis: [{ id: 'codex', version: '1' }, { id: 'claude', version: '1' }], local: [] } }) } as never;
+  const who = async (chosen: 'plan' | 'key' | null, hasKey: boolean) => (await programWriters(ai, { state: () => Promise.resolve({ ok: true, value: { chosen, hasKey, hint: null } }) } as never)).map(({ id }) => id);
+  expect([await who(null, true), await who('plan', true), await who('key', true), await who('key', false)]).toEqual([['codex', 'claude'], ['claude'], ['claude-key'], []]);
 });

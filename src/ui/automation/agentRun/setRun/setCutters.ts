@@ -7,8 +7,13 @@ import { primeDeviceMemoryFromHost } from '@/lib/platform/deviceMemoryBudget';
 
 import { atOnceHere } from './atOnceHere';
 
-export async function setCutters(sam: SamFinder | null): Promise<{ readonly atOnce: SideBySide; readonly know: SetHands['know']; readonly close: () => void }> {
-  const [{ restingFinder }] = await Promise.all([import('@/ui/canvas/segmentation-lazy/restingFinder'), primeDeviceMemoryFromHost()]);
+/** `mark` goes to the name of each photo, so that a cut kept by one model is not taken for one of the other. */
+export async function setCutters(sam: SamFinder | null): Promise<{ readonly atOnce: SideBySide; readonly know: SetHands['know']; readonly mark: string; readonly close: () => void }> {
+  const [{ restingFinder }, strong] = await Promise.all([import('@/ui/canvas/segmentation-lazy/restingFinder'), import('@/ui/canvas/segmentation-lazy/strongCutterClient').then(async (one) => (await one.isStrongHere() ? one : null)).catch(() => null), primeDeviceMemoryFromHost()]);
   const atOnce = atOnceHere(), finder = restingFinder();
-  return { atOnce, know: knowCutAside({ most: atOnce.cuts, connect: finder.connect, sam }), close: finder.close };
+  const know = knowCutAside({ most: atOnce.cuts, connect: (onFailure) => (strong && !strong.isStrongBroken() ? strong.connectStrong(onFailure) : finder.connect(onFailure)), sam });
+  return {
+    atOnce, close: finder.close, mark: strong ? ' strong' : '',
+    know: strong ? async (ask, photo, signal) => { try { return await know(ask, photo, signal); } catch (error) { if (signal.aborted || !strong.isStrongBroken()) throw error; return know(ask, photo, signal); } } : know,
+  };
 }

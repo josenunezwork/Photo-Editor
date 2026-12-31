@@ -1,25 +1,43 @@
 /** The names a program finds, besides those of files and layers (kit.ts). `PAGE.md` is all a writer is told of them. */
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { ProgramBoxFacts } from '@/lib/automation/programBox/programBox';
+import { isKeptName, KEPT, KEPT_LIST, nameOfOut } from '@/lib/automation/programBox/keptNames';
 import { CAREFUL } from '@/lib/automation/programBox/seenWords';
 
 import { Doc } from './kit';
 import { groupDoubles, smallCopyOf, type SmallCopy } from './doubles';
-import { checkNames, findName, giveResult, movesOf, quoted, type KitFolder } from './folder';
+import { isCutShort } from './finished';
+import { checkNames, findName, giveResult, movesOf, quoted, waitable, type KitFolder } from './folder';
 import { blankPicture, checkedPicture, cut, fill, inRange, readColor, resize, type Picture } from './pictures';
 import { inLight } from './placeLight';
 import { turnTo } from './levelTurn';
+import { layered, type LayeredHow } from './layered';
 import { row } from './layout';
+import { sheet } from './lettering/sheet';
+import { typeset } from './lettering/type';
+import { pointAt, writeAs, type Ways } from './lettering/ways';
 import { widen } from './ground';
 import { newGround, type GroundOptions } from './newGround';
-import { known, photoTools } from './photoTools';
+import { keepFor } from './keep';
+import { known, photoTools, seenAsIs, type AskTool } from './photoTools';
 import { clear } from './clear';
+import { printOn, type PrintOptions } from './printOn';
+import { Mask, maskOf } from './maskOf';
 import { recolor } from './recolor';
+import { Found, foundThings } from './found';
+import { reword, type RewordOptions } from './reword';
 import { arrange as arrangeSet, shadow, stand, tallest, type ArrangeOptions, type Named } from './setting';
+import { isTable, noSlip } from './slips';
 import { standingSignsOf } from './standing';
 import { straight } from './straight';
+import { through } from './through';
 import { traced } from './traced';
-import { laidOn } from './whole';
+import { overview } from './overview';
+import { showVariants, type VariantRow } from './variantLook';
+import type { ListRow } from './filledPattern';
+import { LayerSet } from './layerSet';
+import { variants, type VariantsHow } from './variants';
+import { dpiOn, laidOn, rememberVariant, variantOf } from './whole';
 import { showCameOut, showGiven, type CameOutRow, type FolderRow } from './looks';
 import * as records from './records';
 import * as own from './ownPlaces';
@@ -29,9 +47,23 @@ import { keepsEnding, startsAsPhotoshopFile } from '@/lib/automation/programBox/
 import { readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
 /** Reading takes a moment. Whoever forgets to wait for it is told so, instead of finding nothing in it. */
-function awaited<T>(work: Promise<T>, call: string): Promise<T> {
+type Awaiting = <T>(work: Promise<T>, call: string) => Promise<T>;
+/** What a program forgot to wait for must not be lost behind “Done”: the commands still at work, and the first one that failed while nobody listened. */
+export interface Unfinished { readonly atWork: ReadonlySet<Promise<unknown>>; readonly mistake: () => { readonly error: unknown } | undefined }
+function watched(): Unfinished & { readonly awaited: Awaiting } {
+  const atWork = new Set<Promise<unknown>>(), failed: { readonly error: unknown; readonly isHeard: () => boolean }[] = [];
+  const awaited: Awaiting = (work, call) => {
+    let isHeard = false;
+    atWork.add(work);
+    work.then(() => { atWork.delete(work); }, (error: unknown) => { atWork.delete(work); failed.push({ error, isHeard: () => isHeard }); });
+    return waitedFor(work, call, () => { isHeard = true; });
+  };
+  return { atWork, awaited, mistake: () => failed.find(({ isHeard }) => !isHeard()) };
+}
+function waitedFor<T>(work: Promise<T>, call: string, hear: () => void): Promise<T> {
   return new Proxy(work, {
     get(target, name) {
+      if (name === 'then' || name === 'catch') hear();
       const own = Reflect.get(target, name) as unknown;
       if (typeof name === 'symbol' || typeof own === 'function') return typeof own === 'function' ? (own as (...args: unknown[]) => unknown).bind(target) : own;
       throw new Error(`Reading takes a moment: write “await ${call}(…)”.`);
@@ -44,7 +76,8 @@ const PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
 export interface Answer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
 
 /** `said` is asked once, when the program has ended: it throws when the new names do not fit together. */
-export function makeCommands(folder: KitFolder): { readonly names: Record<string, unknown>; readonly said: () => Answer | null } {
+export function makeCommands(folder: KitFolder): { readonly names: Record<string, unknown>; readonly said: () => Answer | null; readonly unfinished: Unfinished } {
+  const { awaited, ...unfinished } = watched();
   let said: Answer | null = null;
   /** Saved with nothing in them. Any other result that holds nothing has left the box. */
   const empty = new Set<string>();
@@ -102,17 +135,22 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (!(given instanceof Uint8Array)) { const doc = newFile(given); doc.add(given, { name: 'Background' }); return doc; }
     if (!PHOTOSHOP.test(path)) throw new Error(`“${path}” is no picture. Read words with await readText(path).`);
     if (!startsAsPhotoshopFile(given)) throw new Error(`“${path}” is no Photoshop file, whatever its name says.`);
-    const doc = new Doc(splitPsd(given), path, folder);
+    const doc = new Doc(splitPsd(given), path, folder).knowOld();
+    if (isCutShort(doc.file)) doc.note(`“${path}” was cut short: it ends in the middle of its finished picture. Its layers could still be read. If something is missing, get the file again.`);
     const flat = !doc.layers.length && doc.file.depth === 8 && doc.file.mode === 3 ? readPhotoshopFile(given, { useImageData: true, skipThumbnail: true }).imageData : undefined;
     // A file without layers is its finished picture, which Photoshop calls Background too.
     if (flat) doc.lay({ width: flat.width, height: flat.height, left: 0, top: 0, data: new Uint8ClampedArray(flat.data) }, 'Background');
     return doc;
   };
+  /** The names and texts as given: words in them are no slip. */
+  const texts: string[] = [folder.names.join('\n')], sound = (words: string, where: string): void => { noSlip(words, texts.join('\n'), where); };
   const readText = async (path: string): Promise<string> => {
     const given = await read(path);
     if (!(given instanceof Uint8Array)) throw new Error(`“${path}” is a picture: await readPicture(path). Words in it can only be seen, not read by a command.`);
     if (PHOTOSHOP.test(path)) throw new Error('For the words in a Photoshop file use await openFile(path), then layer.text.');
-    return new TextDecoder().decode(given).replace(/^\ufeff/u, '');
+    const text = new TextDecoder().decode(given).replace(/^\ufeff/u, '');
+    texts.push(text);
+    return text;
   };
 
   const fileFacts = async (path: string): Promise<ProgramBoxFacts> => {
@@ -123,18 +161,21 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
   };
 
   /** By the ending of the name. A .jpg gets white where the picture is clear. */
-  const savePicture = (picture: Picture, path: string, { quality }: { quality?: number } = {}): void => {
+  const savePicture = (picture: Picture, path: string, { quality }: { quality?: number } = {}): unknown => {
     const { data, height, width } = checkedPicture(picture), bytes = new Uint8Array(data);
     if (!data.length) throw new Error('This picture is empty: there is nothing to save.');
     if (quality !== undefined) inRange(quality, 1, 100, 'quality', '90 is good, 60 is small.');
-    if (/\.jpe?g$/iu.test(path)) for (let at = 0; at < bytes.length; at += 4) { const a = bytes[at + 3]! / 255; for (let channel = 0; channel < 3; channel += 1) bytes[at + channel] = 255 - (255 - bytes[at + channel]!) * a; bytes[at + 3] = 255; }
-    giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), ...laidOn(picture), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
+    if (/\.jpe?g$/iu.test(path)) for (let at = 0; at < bytes.length; at += 4) { if (bytes[at + 3] === 255) continue; const a = bytes[at + 3]! / 255; for (let channel = 0; channel < 3; channel += 1) bytes[at + channel] = 255 - (255 - bytes[at + channel]!) * a; bytes[at + 3] = 255; }
+    giveResult(folder, { kind: 'picture', name: path, width, height, quality: quality === undefined ? null : Math.round(quality), ...laidOn(picture), ...dpiOn(picture), ...variantOf(picture), bytes }, PICTURE, 'savePicture writes .png, .jpg, .webp or .tif. For layers use doc.saveCopy(path).');
     for (const sign of standingSignsOf(picture)) folder.print(`${CAREFUL}in ${path} ${sign}`);
+    return waitable(folder, undefined);
   };
   /** Text or bytes as they are: a table, a list, the file of a smart object. */
-  const saveFile = (content: string | Uint8Array, path: string): void => {
+  const saveFile = (content: string | Uint8Array, path: string): unknown => {
     if (typeof content !== 'string' && !(content instanceof Uint8Array)) throw new Error('saveFile writes a text or bytes. For pictures use savePicture, for layers doc.saveCopy.');
+    if (typeof content === 'string') sound(content, `the file ${path}`);
     giveResult(folder, { kind: 'file', name: path, bytes: typeof content === 'string' ? new TextEncoder().encode(content) : new Uint8Array(content) }, /\.(?:csv|txt|json|md|png|jpe?g|webp|tiff?|ps[db]|pdf)$/iu, 'saveFile writes .csv, .txt, .json or .md, and pictures or .pdf that lay in a smart object.');
+    return waitable(folder, undefined);
   };
   const rename = (path: string, to: string): void => {
     // A name in between, 'a' to 'x' and then 'x' to 'b', is one rename.
@@ -143,6 +184,7 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (from === to && !between) return;
     if (!between && movesOf(folder).some((one) => one.from === from)) throw new Error(`“${from}” has a new name from this program already. All renames count together when it has ended: name each file once, its old name and its last one.`);
     if (typeof to !== 'string' || !keepsEnding(from, to)) throw new Error(ending ? `The new name must keep the ending “${ending}”.` : `“${from}” has no ending, so its new name has none, either.`);
+    sound(to, 'a new name');
     if (between) folder.results.splice(folder.results.indexOf(between), 1);
     if (from === to) return;
     try { giveResult(folder, { kind: 'move', from, name: to, bytes: new Uint8Array() }, /./u, ''); }
@@ -153,9 +195,14 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (typeof text !== 'string' || !text.trim()) throw new Error('words needs at least one letter.');
     inRange(size, 4, 4000, 'size', 'It is the height of the letters in pixels: words(text, { size: 48 }).');
     readColor(color);
-    const made = folder.letters(text, { size: size!, color, font, bold });
+    const made = folder.letters(/courier|mono/iu.test(font) ? text : typeset(text), { size: size!, color, font, bold });
     if (!made) throw new Error(`The font “${font}” is not on this Mac. Helvetica, Arial, Georgia, Times New Roman and Courier New are.`);
     return cut(made);
+  };
+  const { letters } = folder, lettered = {
+    write: (photo: Picture, text: Parameters<typeof writeAs>[2], how?: Ways) => writeAs(letters, photo, text, how),
+    point: (photo: Picture, list: Parameters<typeof pointAt>[2], how?: Parameters<typeof pointAt>[3]) => pointAt(letters, photo, list, how),
+    sheet: (photos: readonly Picture[], how?: Parameters<typeof sheet>[2]) => sheet(letters, photos, how),
   };
   const answer = (input: Partial<Answer>): void => {
     const { did = 'done', say, value = null } = input ?? {}, wrong = Object.keys(input ?? {}).find((name) => !['did', 'say', 'value'].includes(name));
@@ -166,6 +213,10 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     if (say.length > 2000) throw new Error('say is one or two sentences, 2000 letters at most. Longer lists go into a file: saveFile(text, name).');
     const plain = JSON.stringify(value) ?? 'null';
     if (plain.length > 100_000) throw new Error('value is too large. Put it into a file: saveFile(text, name).');
+    // The person reads what is said and gets files; a table in `value` would reach nobody.
+    if (did === 'done' && folder.results.length === 0 && typeof value === 'string' && isTable(value)) throw new Error('value holds a table, and no file was saved: nobody would get it. Save it with saveFile(text, "name.csv") and say what it is.');
+    sound(say, 'say');
+    sound(plain, 'value');
     said = { did, say, value: JSON.parse(plain) as unknown };
   };
 
@@ -185,15 +236,55 @@ export function makeCommands(folder: KitFolder): { readonly names: Record<string
     for (const path of paths as readonly string[]) if (PICTURE.test(path)) all.push(smallCopyOf(path, await readPicture(path)));
     return groupDoubles(all);
   };
+  /** The files, and one sheet with all of them for the person. `wrong` is empty text when nothing is: programs ask `if (made.wrong)`, and an empty list would say yes. */
+  const manyFrom = async (pattern: string, list: string | readonly ListRow[], how: VariantsHow = {}): Promise<{ made: number; names: string[]; wrong: string[] | ''; put: string; said: string }> => {
+    const { put, said: toSay, variants: all, wrong } = await variants({ names: given, openFile, readPicture, readText, savePicture, ...(folder.makeRoom ? { makeRoom: folder.makeRoom } : {}) }, pattern, list, how), good = all.filter(({ faults }) => !faults.length);
+    if (good.length > 1) savePicture(rememberVariant(overview(letters, good), findName(given, pattern) ?? pattern, null), `${how.folder === '' ? '' : `${how.folder ?? 'variants'}/`}overview.jpg`);
+    print(`${put}\n${toSay}`);
+    texts.push(toSay, put);
+    return { made: good.length, names: good.map(({ name }) => name), wrong: wrong.length ? wrong.map((one) => `${one.name} (${one.why})`) : '', put, said: toSay };
+  };
+  /** What one-line commands have to tell, for a program that does not answer itself. */
+  const toSay: string[] = [];
+  const layers = (name: string): LayerSet => new LayerSet({
+    names: given, openFile, readPicture, savePicture, print, say: (sentence) => { toSay.push(sentence); texts.push(sentence); }, begin: (work) => awaited(work, 'layers'),
+    saved: { last: () => { const last = folder.results.at(-1)!; return { name: last.name, bytes: last.bytes }; }, drop: () => { folder.results.pop(); } },
+  }, typeof name === 'string' ? nameOf(name) : name);
+  const given = folder.names.filter((name) => !isKeptName(name)), desk = folder.names.includes(KEPT_LIST) ? keepFor(folder, () => hadStandIn) : null, ask = folder.ask?.bind(folder);
+  /** From here on what this program makes may hold something that is not made yet. */
+  let hadStandIn = false;
+  const asked: AskTool | undefined = ask && (async (...question) => { const came = await ask(...question); if (typeof came.header.refused !== 'string' && typeof came.header.step !== 'string') hadStandIn = true; return came; });
+  /** A mask is as good as the thing cut out along it, wherever one is asked for. */
+  const cutFirst = (value: unknown): unknown => (value instanceof Mask ? value.cut() : Array.isArray(value) ? value.map(cutFirst) : typeof value === 'object' && value !== null && 'keep' in value && !('data' in value) ? { ...value, keep: cutFirst(value.keep) } : value);
+  const withMasks = <T extends (...given: never[]) => unknown>(command: T): T => ((...all: never[]) => command(...all.map(cutFirst) as never[])) as unknown as T;
+  /** What is found already fits wherever a command takes a thing; it is read first, so the command then has to be waited for. */
+  const holds = (value: unknown): boolean => value instanceof Found || (Array.isArray(value) ? value.some(holds) : typeof value === 'object' && value !== null && 'keep' in value && !('data' in value) && holds(value.keep));
+  const ready = async (value: unknown): Promise<unknown> => (value instanceof Found ? value.cut() : Array.isArray(value) ? Promise.all(value.map(ready)) : holds(value) ? { ...value as object, keep: await ready((value as { keep: unknown }).keep) } : value);
+  const withFound = (all: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(all).map(([name, command]) => [name, typeof command !== 'function' ? command : (...given: unknown[]): unknown => (given.some(holds) ? awaited(Promise.all(given.map(ready)).then((now) => (command as (...now: unknown[]) => unknown)(...now)), name) : (command as (...now: unknown[]) => unknown)(...given))]));
+  /** One program of several on one desk (askDesk/desk.ts): what it saves is kept for the next one, places are the picture's own pixels, and the end is not a program's to say. */
+  const onDesk = desk && {
+    // Things that are found already, and `handedBack` for a program that only hands back what it made (askDesk/desk.ts).
+    ...(({ find, found, last }) => ({ find, found, handedBack: async (back: unknown) => { const made = back ?? await last(); if (!folder.results.some((one) => one.kind === 'picture' && /^result/iu.test(nameOfOut(one.name) ?? '')) && typeof made === 'object' && made !== null && 'data' in made && !(made instanceof Mask)) desk.keep('result', made); } }))(foundThings({ given, keptNames: folder.names.filter((name) => name.startsWith(KEPT) && name.endsWith('.json')).map((name) => name.slice(KEPT.length, -5)), kept: desk.kept, readPicture, print: folder.print, newGround: (photo, thing, color, how) => newGround(newFile, photo, thing, color, how) })),
+    recolor: withMasks(recolor), stand: withMasks(stand),
+    keep: desk.keep, kept: (name: string) => awaited(desk.kept(name), 'kept'), seen: seenAsIs,
+    savePicture: (picture: Picture, path: string) => { desk.keep(path, picture); },
+    readPicture: (path: string) => awaited(typeof path === 'string' && !findName(given, path) ? desk.kept(path) as Promise<Picture> : readPicture(path), 'readPicture'),
+    answer: ({ say }: Partial<Answer> = {}) => { folder.print(`answer does nothing here${say ? '' : ', and needs none'}: \`finish\` hands over what is kept.`); },
+    rename: () => { throw new Error('Files get their names with `finish`, not here.'); },
+    layers: () => { throw new Error('`layers` writes a layered file, and here pictures are only kept, so it would be lost. Say with `finish` that this wish needs the layered file by itself.'); },
+    variants: () => { throw new Error('`variants` makes many files at once, and here pictures are only kept, so they would be lost. Say with `finish` that this wish needs the layered file and its list by themselves.'); },
+  };
   return {
-    said: () => { checkNames(folder); return said; },
-    names: {
-      showGiven: (how?: { each?: boolean }) => showGiven(tools, how), showCameOut: (rows: readonly CameOutRow[], folders?: readonly FolderRow[]) => showCameOut(tools, rows, folders),
-      files: Object.freeze([...folder.names]), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
+    said: () => { checkNames(folder); return said ?? (toSay.length && !onDesk ? { did: 'done', say: [...new Set(toSay)].join(' ').slice(0, 2000), value: null } : null); }, unfinished,
+    names: (desk ? withFound : (all: Record<string, unknown>) => all)({
+      showGiven: (how?: { each?: boolean }) => showGiven(tools, how), showVariants: (pattern: { readonly name: string; readonly now: string }, rows: readonly VariantRow[], how?: Parameters<typeof showVariants>[3]) => showVariants({ ...tools, letters }, pattern, rows, how), showCameOut: (rows: readonly CameOutRow[], folders?: readonly FolderRow[]) => showCameOut(tools, rows, folders),
+      files: Object.freeze(Object.assign([...given], { photos: Object.freeze(given.filter((name) => PICTURE.test(name))) })), console: Object.freeze({ log: print, info: print, warn: print, error: print, debug: print }),
       fileFacts: (path: string) => awaited(fileFacts(path), 'fileFacts'),
-      openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
-      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, straight, recolor, clear, inLight, learnLook, withLook, ...(folder.ask ? photoTools(folder.ask, awaited) : {}), ...own,
+      layers, openFile: (path?: string) => awaited(openFile(path), 'openFile'), readPicture: (path: string) => awaited(readPicture(path), 'readPicture'), readText: (path: string) => awaited(readText(path), 'readText'),
+      variants: (pattern: string, list: string | readonly ListRow[], how?: VariantsHow) => awaited(manyFrom(pattern, list, how), 'variants'), layered: (photo: Picture, how?: LayeredHow) => awaited(layered(photo, how, { letters: folder.letters, ...(folder.advance ? { advance: folder.advance } : {}), print: folder.print, newFile }), 'layered'),
+      newFile, savePicture, saveFile, rename, answer, words, fill, resize, turn: turnTo, row, widen, doubles: (paths?: readonly string[]) => awaited(doubles(paths), 'doubles'), shadow, stand, tallest, newGround: (photo: Picture, things: Named | readonly Named[], color: string, how?: GroundOptions) => newGround(newFile, photo, things, color, how), traced, maskOf, straight, printOn: (photo: Picture, logo: Picture, corners: readonly (readonly [number, number])[], how: PrintOptions) => printOn(photo, logo, corners, how, (words) => { folder.print(`${CAREFUL}${words}`); }, desk !== null), reword: (photo: Picture, place: Parameters<typeof reword>[1], old: string, text: string, how: RewordOptions = {}) => reword(photo, place, old, text, how, (line, look) => folder.letters(line, look), (words) => { folder.print(`${CAREFUL}${words}`); }), through: (...given: Parameters<typeof through>) => awaited(through(...given), 'through'), recolor, clear, inLight, ...lettered, learnLook, withLook, ...(asked ? photoTools(asked, awaited) : {}), ...own, fixLight: (photo: Picture, how?: Parameters<typeof own.fixLight>[1]) => own.fixLight(photo, how, (words) => { folder.print(`${CAREFUL}${words}`); }),
       arrange: (first: unknown, second: unknown) => (Array.isArray(first) ? arrangeSet(first as readonly Named[], second as ArrangeOptions) : own.arrange(first as Picture, second as Parameters<typeof own.arrange>[1])),
-    },
+      ...(onDesk ?? {}),
+    }),
   };
 }

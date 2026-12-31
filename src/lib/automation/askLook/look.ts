@@ -11,6 +11,7 @@ import { isRecord } from '@/lib/guards';
 import { dimensionText } from '@/lib/shell/copyFormat';
 
 import { beside, closePlaces, placeAt, type Close, type Place } from './pairs';
+import type { PartOf } from './partOf';
 
 export const WALK_PAGE = `You check a finished picture for a person who runs a small shop, before it reaches them. A program made it from what they gave; you did not. They want to use it today, in their shop or in print. You see what they gave, and last the finished picture: it is the one with the red frame, and the frame is not part of it. All of them may be scaled for you: never judge size, sharpness or framing by that.
 
@@ -58,12 +59,16 @@ export interface Finished {
   readonly known: string;
   /** It is a given photo that was turned or mirrored (turned.ts), in words. */
   readonly turned?: string;
+  /** It is cropped from the only photo, and `before` is that part as it was given. */
+  readonly part?: PartOf;
+  /** It is a crop: the shares of its photo that are gone at each side. */
+  readonly lost?: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
   /** Where things and words were laid on it. */
   readonly laid?: readonly Box[];
 }
 /** What is wrong at an edge, by the tool that can mend it. */
 export type FaultKind = 'rim' | 'torn' | 'rest' | 'color' | 'shadow';
-export interface Doubt { readonly place: Place | null; /** Only of a fault at an edge, that a tool may mend there (mended.ts). */ readonly kind?: FaultKind; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true }
+export interface Doubt { readonly place: Place | null; /** Only of a fault at an edge, that a tool may mend there (mended.ts). */ readonly kind?: FaultKind; /** What is wrong, in a sentence for the person. */ readonly why: string; /** It is not what they asked for. */ readonly isMissed?: true; /** For whoever writes the program, and not for the person: how it is mended. */ readonly hint?: string }
 export interface Looked { readonly name: string; /** Null when nobody looked: the one asked gave no clear answer. */ readonly doubts: readonly Doubt[] | null; readonly close: Close }
 type Question = Omit<ModelAsk, 'model'>;
 
@@ -94,8 +99,8 @@ function reachesOver(laid: readonly Box[]): Box[] {
   return laid.flatMap((over, n) => laid.slice(0, n).flatMap((under) => { const part = both(over, under), share = size(part) / size(over); return size(over) < size(under) && share > 0.02 && share < 0.98 ? [part] : []; }));
 }
 
-function walkOver(wish: string, { before, given, known, laid = [], name, now, turned }: Finished): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
-  const shown = view(now, '', undefined, MOST_EDGE - FRAME * 2), seen = [...(given ? [{ pixels: given, words: 'the given pictures, small, on one sheet' }] : []), ...(before ? [{ pixels: before, words: 'the one this comes from, as it was given' }] : [])];
+function walkOver(wish: string, { before, given, known, laid = [], name, now, part, turned }: Finished): { readonly question: Question; readonly read: (answer: string) => Doubt[] | null } {
+  const shown = view(now, '', undefined, MOST_EDGE - FRAME * 2), seen = [...(given ? [{ pixels: given, words: 'the given pictures, small, on one sheet' }] : []), ...(before ? [{ pixels: before, words: part ? 'the part of it that the finished picture shows, as it was given' : 'the one this comes from, as it was given' }] : [])];
   const placeOf = (at: unknown): Place | null => {
     if (!Array.isArray(at) || at.length !== 4 || !at.every((one) => typeof one === 'number' && Number.isFinite(one))) return null;
     const [left, top, right, bottom] = (at as number[]).map((one) => one - FRAME) as [number, number, number, number], box = right > left && bottom > top ? boxAt(shown, { left, top, right, bottom }) : null;

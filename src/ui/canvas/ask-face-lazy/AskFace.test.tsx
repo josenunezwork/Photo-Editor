@@ -11,7 +11,7 @@ import { AskFaceTable } from './AskFaceTable';
 let send: (event: AskFaceEvent) => void = () => undefined;
 const run = { goWithout: vi.fn(), agree: vi.fn(), stop: vi.fn(), still: vi.fn(), before: vi.fn(), keep: vi.fn((): Promise<string | null> => Promise.resolve(null)), drop: vi.fn(), leave: vi.fn(), holds: vi.fn(() => false) };
 const begin = vi.fn((_wish: unknown, to: typeof send) => { send = to; return run; });
-const road: AskRoad = { sends: () => Promise.resolve({ short: 'Claude gets your words.', full: () => 'All of it.', pictures: [], text: () => 'the text' }), begin };
+const road: AskRoad = { sends: () => Promise.resolve({ short: () => 'Claude gets your words.', full: () => 'All of it.', pictures: [], text: () => 'the text' }), begin };
 const file = (name: string) => new File([new Uint8Array(4)], name, { type: 'text/csv' });
 
 beforeEach(() => { const host = document.createElement('div'); host.id = 'canvas-workspace'; document.body.append(host); });
@@ -51,6 +51,22 @@ it('pays only by a press on Send, says the price before it, and lets a file in d
   expect(container).toBeTruthy();
 });
 
+it('hands out nothing unfinished as if it were done: the first button goes on', async () => {
+  render(<AskFace firstWish="Take the cable away" onClose={() => undefined} road={road} />);
+  await act(async () => { await Promise.resolve(); });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'What should happen?' }), { key: 'Enter' });
+  expect(begin).toHaveBeenCalledTimes(1);
+  const shown = (isUnfinished: boolean): void => act(() => { send({ kind: 'started', who: null }); send({ kind: 'did', lines: ['A state.'], keeps: [null], ...(isUnfinished ? { isUnfinished: true } : {}) }); send({ kind: 'done', how: 'finished' }); });
+  shown(true);
+  expect(screen.queryByRole('button', { name: 'Keep' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Keep Anyway' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Go On' }));
+  expect(run.still).toHaveBeenCalledWith('Go on from there until all that I asked for is done.', 0);
+  shown(false);
+  expect(screen.queryByRole('button', { name: 'Go On' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Keep' })).toBeTruthy();
+});
+
 it('puts the close look beside the photo, and over it only where there is no room', () => {
   const canvas = { width: 1300, height: 700 }, box = { left: 100, top: 300, width: 200, height: 100 };
   expect(lensPlace(box, { width: 1600 }, { panX: 250, panY: 40, zoom: 0.5 }, canvas, 340)).toMatchObject({ left: 26, line: { left: 234, width: 63 } });
@@ -70,6 +86,14 @@ it('makes the pair in doubt before the rest of three hundred, and never reads a 
   expect(read[1]).toBe('290.jpg');
   await next();
   expect(read[2]).toBe('200.jpg');
+});
+
+it('does not call a list untouched that pictures were made by', () => {
+  const tile = (name: string, is: 'made' | 'waiting') => ({ name, is }), table = (list: 'made' | 'waiting') => <AskFaceTable fresh={['navy', 'moss', 'rose', 'plum'].map((name) => ({ name: `${name}.jpg` }))} bottom={0} doubts={[]} isOver left={new Set()} onAnswer={() => undefined} onTakeBack={() => undefined} sources={new Map()} tiles={[tile('bag.psd', 'waiting'), tile('colors.csv', list)] as never} />;
+  const { rerender } = render(table('waiting'));
+  expect([...screen.getByRole('list', { name: 'Nothing was done with this one' }).children].map((one) => (one as HTMLElement).title)).toEqual(['bag.psd']);
+  rerender(table('made'));
+  expect(screen.getByRole('list', { name: 'Done: 5' }).children).toHaveLength(5);
 });
 
 it('puts what was not touched apart, counts what is saved, and has nothing to keep after an answer in words', async () => {
@@ -134,4 +158,14 @@ it('shows a new picture that belongs to none of the files, before it is saved', 
   const tiles = [...document.querySelectorAll('[data-ask-live-tile]')].map((one) => one.textContent);
   // It stands first, and only the two that were given are said to be as they were.
   expect(tiles).toEqual([expect.stringMatching(/^(?:both\.png)+$/u), expect.stringMatching(/a\.png.*Not changed/u), expect.stringMatching(/b\.png.*Not changed/u)]);
+});
+
+it('says under an answer that it is sent and what it costs, also where the work began in the panel', async () => {
+  let tell: typeof send = () => undefined;
+  render(<AskFace begun={{ words: 'Add our number', files: null, run, pays: 'API key · about 2 cents, 20 at most', hears: (to) => { tell = to; } }} firstWish="" onClose={vi.fn()} road={road} />);
+  await act(async () => { await Promise.resolve(); });
+  act(() => { tell({ kind: 'started', who: 'Claude' }); tell({ kind: 'asks', question: 'Which number?' }); });
+  expect(screen.queryByText(/is sent/u)).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), { target: { value: '12' } });
+  expect(screen.getByText(/20 at most\. Your answer is sent/u)).toBeTruthy();
 });

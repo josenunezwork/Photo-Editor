@@ -44,12 +44,12 @@ function portsFor(set: string, folder: string, bill: Bill): SetPorts {
   mkdirSync(files, { recursive: true }); mkdirSync(records, { recursive: true }); mkdirSync(cuts, { recursive: true });
   const timed = async <T>(step: string, work: () => Promise<T>): Promise<T> => { const from = Date.now(); try { return await work(); } finally { ms[step] = (ms[step] ?? 0) + Date.now() - from; } };
   return setPorts({
-    box: box.port, timed, hash: (words) => hash(words).slice(0, 8),
+    boxes: [box.port], timed, hash: (words) => hash(words).slice(0, 8),
     print: (name) => Promise.resolve(hash(readFileSync(join(photos, set, name)))),
     load: (name) => Promise.resolve(readSetPhoto(join(photos, set, name))),
     keptCuts: { get: (key) => { const path = join(cuts, `${key.replace(/ /gu, '_')}.cut`); return Promise.resolve(existsSync(path) ? deserialize(readFileSync(path)) as KeptCut : null); }, put: (key, one) => { const path = join(cuts, `${key.replace(/ /gu, '_')}.cut`), part = `${path}.${process.pid.toString()}.tmp`; writeFileSync(part, serialize(one)); renameSync(part, path); return Promise.resolve(); } },
     atOnce: aside.atOnce, know: (ask, _photo, signal) => aside.know(join(photos, set, ask.name), ask, signal),
-    unread: (name, error) => { console.error(set, name, String(error).slice(0, 160)); },
+    cutFailed: (name, error) => { console.error(set, name, String(error).slice(0, 160)); },
     async keep(name, print, picture, alone) {
       const kept = `${name.replace(/\.[^.]*$/u, '')}.${print}.jpg`;
       bill.made += 1;

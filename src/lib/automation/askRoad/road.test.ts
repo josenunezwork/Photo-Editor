@@ -5,7 +5,9 @@ import { BETTER_PAGE } from '@/lib/automation/askLook/better';
 import { EDGES_PAGE } from '@/lib/automation/askLook/edges';
 import { WALK_PAGE } from '@/lib/automation/askLook/look';
 import { MENDED_PAGE } from '@/lib/automation/askLook/mended';
+import { CHECK_PAGE } from '@/lib/automation/askLook/checked';
 import { TOLD_PAGE, WHO_PAGE } from '@/lib/automation/askLook/told';
+import { WriterError } from '@/lib/automation/program/writeProgram';
 
 import type { ClearAway, CutOut, Imagine } from './contract';
 import { files, photos, run, thing } from './kitRun.harness';
@@ -47,6 +49,14 @@ it('asks its writer once when whoever looks would send nothing back', async () =
   expect(asked.map(({ model }) => model)).toEqual(['small', 'small', 'small', 'small']);
   // The one who looks sees the photo it was made of, and is told the wish.
   expect([asked[0]!.words.includes('Take the hand away'), asked[0]!.pictures.length >= 2]).toEqual([true, true]);
+});
+
+it('goes on with the first model where the plan has no larger one', async () => {
+  const { mine } = job({ finds: [[true], [true], [false]], writes: [js(HAND), other('all of it'), other('and the ring')] }), write = mine.write.getMockImplementation()!;
+  mine.write.mockImplementation((...all) => (all[2] === 'large' ? Promise.reject(new WriterError('failed')) : write(...all)));
+  const end = await takeRoad(mine);
+  expect(mine.write.mock.calls.map(([, , who]) => who)).toEqual(['small', 'small', 'large', 'small']);
+  expect([end.program.includes('and the ring'), end.looks[0]!.doubts]).toEqual([true, []]);
 });
 
 it('sends back what was found with its pictures, takes the large model for the third, and counts the result with the fewest faults', async () => {
@@ -140,6 +150,13 @@ it('keeps what it had when the last program only fails', async () => {
   expect([end.outcome.answer?.say, end.looks[0]!.doubts!.length]).toEqual(['The hand is gone.', 1]);
 });
 
+it('does not lose a result with a small fault to a writer who cannot cure it, but takes the refusal when something asked for is missing', async () => {
+  const no = js("answer({did: 'refuse', say: 'The notch cannot be smoothed.'});"), { mine } = job({ finds: [[false, true]], writes: [js(HAND), no, 'KEEP'] }), end = await takeRoad(mine);
+  expect([end.outcome.answer?.did, end.outcome.results.length, end.looks[0]!.doubts!.length]).toEqual(['done', 1, 1]);
+  const { mine: missing } = job({ finds: [[true, false]], writes: [js(HAND), no, 'KEEP'] });
+  expect((await takeRoad(missing)).outcome.answer?.did).toBe('refuse');
+});
+
 it('runs a program on when its writer says that the mistake only comes from the picture that is not drawn yet', async () => {
   const program = HAND.replace("savePicture(done, 'new.png');", "if (done.data[(30 * 80 + 35) * 4] === 200) throw new Error('nothing changed'); savePicture(done, 'new.png');");
   const { mine } = job({ writes: [js(program), 'KEEP'] }), end = await takeRoad(mine);
@@ -158,7 +175,8 @@ it('looks close at a picture that needed no photo tool, too, and lets an answer 
   for (const [look, writes, count] of [['always', [js("answer({say: 'There are 3.'});"), 'KEEP'], 2], ['never', [js("answer({say: 'There are 3.'});")], 1]] as const) {
     const { asked: none, mine: words } = job({ look, writes: [...writes] });
     await takeRoad(words);
-    expect([words.glance.mock.calls.length, none.length, words.write.mock.calls.length]).toEqual([1, 0, count]);
+    // With a list there, what it says is checked against the list, and no more.
+    expect([none.map(({ page }) => page === CHECK_PAGE), words.write.mock.calls.length]).toEqual([[true], count]);
   }
 });
 
@@ -185,7 +203,7 @@ it('draws no more pictures than were agreed, and says so to the writer', async (
 it('has what is said of photos looked at once more: a doubt goes back once, the better answer counts, and silence is no doubt', async () => {
   const says = (name: string): string => js(`answer({say: 'A flame burns in ${name}.', value: ['${name}']});`), read = async (writes: string[], walks: (string | null)[]) => {
     const { mine } = job({ look: 'never', writes }), pages: string[] = [];
-    mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: ({ page }: ModelAsk) => { pages.push(page); const text = walks.shift(); return text === null || text === undefined ? Promise.reject(new NoAnswer('It took too long.')) : Promise.resolve({ usd: 0, ms: 1, text }); } } as never;
+    mine.ports = { cutout: vi.fn(), paint: vi.fn(), ask: ({ page }: ModelAsk) => { if (page === CHECK_PAGE) return Promise.resolve({ usd: 0, ms: 1, text: '{"faults": []}' }); pages.push(page); const text = walks.shift(); return text === null || text === undefined ? Promise.reject(new NoAnswer('It took too long.')) : Promise.resolve({ usd: 0, ms: 1, text }); } } as never;
     const end = await takeRoad(mine);
     return { mine, pages, end, doubts: end.looks.map(({ doubts, name }) => [name, doubts![0]!.why]) };
   };
@@ -193,8 +211,11 @@ it('has what is said of photos looked at once more: a doubt goes back once, the 
   const mended = await read([says('a.jpg'), says('b.jpg')], [wrong, holds, right]);
   expect([mended.pages, promptOf(mended.mine, 1).includes('The wick is not lit.'), mended.end.outcome.answer?.value, mended.doubts, mended.end.notes]).toEqual([[TOLD_PAGE, WHO_PAGE, TOLD_PAGE], true, ['b.jpg'], [], []]);
   // The second program is no better, or none came: the first stands, with its doubt.
-  const kept = await read([says('a.jpg'), says('a.jpg')], [wrong, holds, wrong, holds]);
-  expect([kept.end.outcome.answer?.value, kept.doubts, kept.mine.write.mock.calls.length]).toEqual([['a.jpg'], [['a.jpg', 'The wick is not lit.']], 2]);
+  const kept = await read([says('a.jpg'), says('a.jpg'), js("answer({say: 'I cannot tell.', did: 'ask'});")], [wrong, holds]);
+  expect([kept.end.outcome.answer?.value, kept.doubts, kept.mine.write.mock.calls.map(([, , who]) => who)]).toEqual([['a.jpg'], [['a.jpg', 'The wick is not lit.']], ['small', 'small', 'large']]);
+  // The next model, told of the doubt, says the same: that settles it.
+  const settled = await read([says('a.jpg'), says('a.jpg'), says('a.jpg')], [wrong, holds]);
+  expect([settled.end.outcome.answer?.value, settled.doubts, settled.mine.write.mock.calls.length]).toEqual([['a.jpg'], [], 3]);
   const silent = await read([says('a.jpg')], [null]);
   expect([silent.doubts, silent.end.notes, silent.mine.write.mock.calls.length]).toEqual([[], ['Not looked at a second time: a.jpg, b.jpg.'], 1]);
 });
@@ -223,6 +244,11 @@ it('gives out no filling that somebody who looked close found a fault in: its wr
   const { mine } = job({ clear: filled, finds: [[false, true]], writes: [FILL, 'KEEP'] } as never), end = await takeRoad(mine);
   expect(promptOf(mine, 1)).toContain('`imagine` is the way here. (refused)');
   expect([end.outcome.answer?.did, end.outcome.answer?.say.includes('part 0 is bad'), end.outcome.results]).toEqual(['refuse', true, []]);
+  // Money that brought nothing into it changes nothing.
+  const memory = newMemory(), paid = { key: 'jar', tool: 'cutOut', state: 'refused', words: 'the jar', of: 'a.jpg', at: null, made: null, said: 'no picture came', from: ['a.jpg'], usd: 0.05, ms: 0 } as const;
+  memory.steps.set('jar', { ...paid });
+  const { mine: lost } = job({ clear: filled, finds: [[false, true]], memory, writes: [FILL, 'KEEP'] } as never);
+  expect((await takeRoad(lost)).outcome.results).toEqual([]);
   const { mine: drawn } = job({ clear: filled, finds: [[false, true], [false, false]], writes: [FILL, js(HAND)] } as never), good = await takeRoad(drawn);
   expect([good.outcome.answer?.did, good.outcome.results.length]).toEqual(['done', 1]);
   // A fault at the edge of the filling, which no tool could mend, sends its writer another way, too.
@@ -248,4 +274,9 @@ it('names the free way after a refused cut before a picture is offered, but not 
   await takeRoad({ ...mine, wish: white, cutOut: no }); await takeRoad({ ...away, wish: 'Take the mug off the white ground', cutOut: no }); await takeRoad({ ...late, wish: white, cutOut: no });
   expect([promptOf(mine, 1).includes('could not get the mug'), promptOf(mine, 2).includes('traced(photo')]).toEqual([true, true]);
   expect([mine, away, late].map(({ imagine, write }) => [write.mock.calls.length, imagine.mock.calls.length])).toEqual([[3, 1], [2, 1], [3, 1]]);
+});
+
+it('keeps a result with a flaw in one place when its writer then says that it cannot be done', async () => {
+  const no = js("answer({did: 'ask', say: 'Could you send another photo?'});"), { mine } = job({ finds: [[false, true]], writes: [js(HAND), no, 'KEEP'] }), end = await takeRoad(mine);
+  expect([end.outcome.answer?.did, end.outcome.results.length, end.looks[0]!.doubts!.length]).toEqual(['done', 1, 1]);
 });

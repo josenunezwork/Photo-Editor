@@ -1,5 +1,6 @@
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { SALIENT_OBJECT_MODEL, preprocessForSalientObject, salientObjectProbability, type SalientObjectProbability } from '@/lib/segmentation/salientObjectModel';
+import type { PinnedFile } from '@/lib/segmentation/strongCutterModel';
 import type { ObjectModelDownload, ObjectModelDownloadOutcome } from '@/lib/segmentation/objectModelDownload';
 import { compileForCpu, loadWasmOnce } from './createLiteRtWorker';
 import { browserUrl, type LiteRtModule } from './localSegmentationRuntime';
@@ -46,8 +47,8 @@ export interface ObjectSegmentationRuntimeOptions {
   readonly onDownloadEnd?: (outcome: ObjectModelDownloadOutcome) => void;
 }
 
-async function intact(bytes: Uint8Array): Promise<boolean> {
-  return bytes.byteLength === SALIENT_OBJECT_MODEL.byteLength && await sha256Bytes(bytes) === SALIENT_OBJECT_MODEL.sha256;
+async function intact(bytes: Uint8Array, file: PinnedFile): Promise<boolean> {
+  return bytes.byteLength === file.byteLength && await sha256Bytes(bytes) === file.sha256;
 }
 
 /** At most one report per this many bytes, so a 176 MB download posts a few hundred messages, not tens of thousands. */
@@ -58,8 +59,7 @@ const PROGRESS_STEP = 1 << 20;
  * immediately if the server declares or streams more bytes than pinned. The hash check after this decides whether
  * exact-length bytes are the model.
  */
-async function readModelBody(response: Response, onProgress?: (progress: ObjectModelDownload) => void): Promise<Uint8Array<ArrayBuffer>> {
-  const total = SALIENT_OBJECT_MODEL.byteLength;
+async function readModelBody(response: Response, total: number, onProgress?: (progress: ObjectModelDownload) => void): Promise<Uint8Array<ArrayBuffer>> {
   const contentLength = response.headers.get('content-length');
   if (contentLength !== null && /^\s*\d+\s*$/.test(contentLength)) {
     const declared = Number(contentLength);
@@ -96,19 +96,19 @@ async function readModelBody(response: Response, onProgress?: (progress: ObjectM
   return loaded === total ? bytes : bytes.slice(0, loaded);
 }
 
-async function openModelCache(caches_: Pick<CacheStorage, 'open'> | null | undefined): Promise<Cache | null> {
+export async function openModelCache(caches_: Pick<CacheStorage, 'open'> | null | undefined): Promise<Cache | null> {
   const storage = caches_ === undefined ? (typeof caches === 'undefined' ? null : caches) : caches_;
   try { return storage ? await storage.open(LOCAL_MODEL_CACHE) : null; } catch { return null; }
 }
 
 /** The cached model when it is intact; a cached copy that fails the hash is deleted. Never downloads. */
-async function cachedModelBytes(cache: Cache | null): Promise<Uint8Array | null> {
+async function cachedModelBytes(cache: Cache | null, file: PinnedFile = SALIENT_OBJECT_MODEL): Promise<Uint8Array | null> {
   if (!cache) return null;
-  const hit = await cache.match(SALIENT_OBJECT_MODEL.url).catch(() => undefined);
+  const hit = await cache.match(file.url).catch(() => undefined);
   if (!hit) return null;
   const bytes = new Uint8Array(await hit.arrayBuffer());
-  if (await intact(bytes)) return bytes;
-  await cache.delete(SALIENT_OBJECT_MODEL.url).catch(() => false);
+  if (await intact(bytes, file)) return bytes;
+  await cache.delete(file.url).catch(() => false);
   return null;
 }
 
@@ -118,20 +118,20 @@ async function cachedModelBytes(cache: Cache | null): Promise<Uint8Array | null>
  * cached, and a cached copy that fails it is deleted. `onProgress` hears about the download only (a cached model
  * reports nothing) and always ends with `null`, whether the download succeeded or not.
  */
-export async function loadSalientObjectModelBytes(options: { readonly fetch?: typeof fetch; readonly caches?: Pick<CacheStorage, 'open'> | null; readonly signal?: AbortSignal; readonly onProgress?: (progress: ObjectModelDownload | null) => void; readonly onEnd?: (outcome: ObjectModelDownloadOutcome) => void } = {}): Promise<Uint8Array> {
+export async function loadSalientObjectModelBytes(options: { readonly fetch?: typeof fetch; readonly caches?: Pick<CacheStorage, 'open'> | null; readonly signal?: AbortSignal; readonly onProgress?: (progress: ObjectModelDownload | null) => void; readonly onEnd?: (outcome: ObjectModelDownloadOutcome) => void } = {}, file: PinnedFile = SALIENT_OBJECT_MODEL): Promise<Uint8Array> {
   const cache = await openModelCache(options.caches);
-  const cached = await cachedModelBytes(cache);
+  const cached = await cachedModelBytes(cache, file);
   if (cached) { options.onEnd?.('ready'); return cached; }
   options.signal?.throwIfAborted();
   const { onProgress, onEnd } = options;
   let outcome: ObjectModelDownloadOutcome = 'failed';
   try {
-    const response = await (options.fetch ?? fetch)(SALIENT_OBJECT_MODEL.url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors', ...(options.signal ? { signal: options.signal } : {}) });
+    const response = await (options.fetch ?? fetch)(file.url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', mode: 'cors', ...(options.signal ? { signal: options.signal } : {}) });
     if (!response.ok) throw new Error(`The local object segmentation model could not be downloaded (${response.status}).`);
-    const bytes = await readModelBody(response, onProgress);
-    if (!await intact(bytes)) throw new LocalObjectModelCorruptError();
+    const bytes = await readModelBody(response, file.byteLength, onProgress);
+    if (!await intact(bytes, file)) throw new LocalObjectModelCorruptError();
     // A full quota only costs the next run another download; the verified bytes are still used now.
-    if (cache) await cache.put(SALIENT_OBJECT_MODEL.url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => undefined);
+    if (cache) await cache.put(file.url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => undefined);
     outcome = 'ready';
     return bytes;
   } finally {

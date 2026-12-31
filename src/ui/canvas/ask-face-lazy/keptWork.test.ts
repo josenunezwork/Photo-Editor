@@ -7,7 +7,7 @@ import type { ProgramBoxJob } from '@/lib/automation/programBox/programBoxRun';
 import { filesLeftBehind, leaveBehind } from '@/ui/canvas/program-box-lazy/finishedFiles';
 
 /** Many files and no photo tools: a program that makes one new list for each. `endsAt`: what happens at the file with this name. */
-const fake = vi.hoisted(() => ({ endsAt: {} as Record<string, 'hangs' | 'crashed' | undefined>, ran: [] as (readonly string[])[], saved: [] as string[], noRoomAfter: Infinity }));
+const fake = vi.hoisted(() => ({ endsAt: {} as Record<string, 'hangs' | 'crashed' | undefined>, ran: [] as (readonly string[])[], saved: [] as string[], noRoomAfter: Infinity, /** It names results by their place, and ends with a list of them. */ counts: false, hangsWhole: false }));
 vi.mock('@/lib/automation/program/programBoxPort', () => ({ programBoxPort: () => ({}) }));
 vi.mock('@/lib/automation/programBox/programBoxRun', () => ({
   runProgramInBox: async (_port: unknown, { folder, pack, readFile }: ProgramBoxJob, signal: AbortSignal): Promise<ProgramBoxOutcome> => {
@@ -17,8 +17,10 @@ vi.mock('@/lib/automation/programBox/programBoxRun', () => ({
       await readFile(name);
       if (fake.endsAt[name] === 'hangs') await new Promise((_, fail) => { signal.addEventListener('abort', () => { fail(new ProgramBoxError('cancelled')); }); });
       if (fake.endsAt[name] === 'crashed') throw new ProgramBoxError('crashed');
-      results.push(await pack!({ kind: 'file', name: name.replace('.jpg', '-new.csv'), bytes: new Uint8Array([1]) } as ProgramBoxResult));
+      if (fake.hangsWhole && folder.files.length > 303 && name === '5.jpg') throw new ProgramBoxError('unavailable');
+      results.push(await pack!({ kind: 'file', name: fake.counts ? `product-${String(results.length + 1).padStart(3, '0')}.csv` : name.replace('.jpg', '-new.csv'), bytes: new Uint8Array([1]) } as ProgramBoxResult));
     }
+    if (fake.counts) results.push(await pack!({ kind: 'file', name: 'list.csv', bytes: new TextEncoder().encode(folder.files.join()) } as ProgramBoxResult));
     return { results, answer: { did: 'done', say: 'All are sorted.', value: null }, printed: '' };
   },
 }));
@@ -46,7 +48,7 @@ async function doAll(): Promise<void> {
   work.agree(0);
 }
 
-beforeEach(() => { Object.assign(fake, { endsAt: {}, ran: [], saved: [], noRoomAfter: Infinity }); events.length = 0; leaveBehind([]); });
+beforeEach(() => { Object.assign(fake, { endsAt: {}, ran: [], saved: [], noRoomAfter: Infinity, counts: false, hangsWhole: false }); events.length = 0; leaveBehind([]); });
 afterEach(() => { work.drop(); });
 
 it('Stop in the middle of Do All keeps the finished files, names the others, and goes on with them alone', async () => {
@@ -61,6 +63,22 @@ it('Stop in the middle of Do All keeps the finished files, names the others, and
   work.agree(0);
   await until('done', 2);
   expect([fake.ran.at(-1), of('did')[1]!.keeps]).toEqual([names.slice(100), names]);
+});
+
+it.each([false, true])('a program that counts its results goes on by doing them all once more; when that breaks off, both halves stay under names of their own: %s', async (breaks) => {
+  Object.assign(fake, { counts: true, endsAt: { '100.jpg': 'hangs' } });
+  await doAll();
+  await vi.waitFor(() => { expect(of('touching').at(-1)?.places).toEqual([{ file: '100.jpg' }]); });
+  work.stop();
+  await until('done');
+  Object.assign(fake, { endsAt: {}, hangsWhole: breaks });
+  work.agree(0);
+  await until('done', 2);
+  if (!breaks) expect(fake.ran.slice(-2).map(({ length }) => length)).toEqual([303, 403]);
+  await work.keep([], () => undefined);
+  expect(new Set(fake.saved).size).toBe(fake.saved.length);
+  expect(fake.saved.length).toBe(404);
+  expect(fake.saved.filter(name => name.includes('(2)'))).toHaveLength(breaks ? 100 : 0);
 });
 
 it('a file at which the box dies costs that file alone', async () => {

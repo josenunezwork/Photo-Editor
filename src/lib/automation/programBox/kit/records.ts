@@ -4,7 +4,7 @@ import { getLayerMaskImageData, initializeCanvas, writePsdUint8Array, type Layer
 
 import { readLayerPixels, readPhotoshopFile } from '@/lib/project/photoshopColorModes';
 
-import { joinPsd, splitPsd, type Block, type LayerRecord, type PsdParts } from './container';
+import { joinPsd, splitPsd, type Block, type Channel, type LayerRecord, type PsdParts } from './container';
 import { colorText, readColor, resize, type Picture } from './pictures';
 
 initializeCanvas(() => { throw new Error('No canvas here.'); }, (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }) as ImageData);
@@ -21,6 +21,50 @@ function placesOf(data: Uint8Array, letters: string): number[] {
 
 // ── Reading and making through ag-psd ──
 
+/**
+ * The pixels of a layer that a program laid, as they are. Most pictures are drawn and never saved as layers, so they are packed the way
+ * Photoshop has them only when somebody asks for that, or when all that wait take too much room.
+ */
+class PlainPixels {
+  private static waiting: PlainPixels[] = [];
+  private packed: readonly Channel[] | null = null;
+  private data: Uint8ClampedArray<ArrayBuffer> | null;
+  private readonly file: Pick<PsdParts, 'version' | 'width' | 'height'>;
+  private readonly size: { readonly width: number; readonly height: number };
+  constructor({ height, version, width }: PsdParts, picture: Picture) {
+    this.file = { version, width, height };
+    this.size = { width: picture.width, height: picture.height };
+    // A program may go on painting in its own picture.
+    this.data = picture.data.slice();
+    PlainPixels.waiting.push(this);
+    let held = 0;
+    for (const one of [...PlainPixels.waiting].reverse()) if ((held += one.data?.length ?? 0) > MOST_PLAIN && one !== this) one.pack();
+  }
+  /** Instead of `made`, the ones of a small picture. */
+  channels(made: readonly Channel[]): Channel[] {
+    const channels = made.map(({ id }, n): Channel => { const its = (): Uint8Array => this.pack()[n]!.data; return { id, get data() { return its(); } }; });
+    for (const one of channels) if (one.id >= -1) plainPixelsOf.set(one, this);
+    return channels;
+  }
+  plain({ height, width }: { readonly width: number; readonly height: number }): Uint8ClampedArray<ArrayBuffer> | null { return width === this.size.width && height === this.size.height ? this.data : null; }
+  private pack(): readonly Channel[] {
+    if (!this.packed) {
+      this.packed = makeParts(this.file, { children: [{ name: 'x', ...plainPixels({ ...this.size, left: 0, top: 0, data: this.data! }) }] }).records[0]!.channels;
+      this.data = null;
+      PlainPixels.waiting = PlainPixels.waiting.filter((one) => one !== this);
+    }
+    return this.packed;
+  }
+}
+/** Bytes of plain pixels of all layers together: on a Mac with 8 GB a program has 2. */
+const MOST_PLAIN = 384 * 1024 * 1024;
+const plainPixelsOf = new WeakMap<Channel, PlainPixels>();
+/** The plain pixels of a record, when all of its own channels are still those of one laid picture. */
+function plainOf({ channels, rect }: LayerRecord): Uint8ClampedArray<ArrayBuffer> | null {
+  const own = channels.filter(({ id }) => id >= -1), all = own[0] && plainPixelsOf.get(own[0]);
+  return all && own.length === 4 && own.every((one) => plainPixelsOf.get(one) === all) ? all.plain({ width: rect.right - rect.left, height: rect.bottom - rect.top }) : null;
+}
+
 /** What ag-psd reads from these records alone. The last one is the layer; a group has its end mark before it. */
 export function readFacts(file: PsdParts, records: readonly LayerRecord[], withPixels = false): PsdLayer {
   const alone = joinPsd({
@@ -35,9 +79,12 @@ export function readFacts(file: PsdParts, records: readonly LayerRecord[], withP
 const to8 = (pixels: PixelData): Uint8ClampedArray<ArrayBuffer> => (pixels.data instanceof Uint16Array ? Uint8ClampedArray.from(pixels.data, (value) => value / 257)
   : pixels.data instanceof Float32Array ? Uint8ClampedArray.from(pixels.data, (value) => value * 255) : new Uint8ClampedArray(pixels.data));
 
-export function readPixels(file: PsdParts, record: LayerRecord): Picture | null {
+/** `isOnlyRead`: nobody writes into it, so what is there already is not copied. */
+export function readPixels(file: PsdParts, record: LayerRecord, isOnlyRead = false): Picture | null {
   const { bottom, left, right, top } = record.rect;
   if (right <= left || bottom <= top) return null;
+  const plain = plainOf(record);
+  if (plain) return { width: right - left, height: bottom - top, left, top, data: isOnlyRead ? plain : plain.slice() };
   const pixels = readLayerPixels(readFacts(file, [record], true));
   return pixels ? { width: pixels.width, height: pixels.height, left, top, data: to8(pixels) } : null;
 }
@@ -64,6 +111,10 @@ export function makeParts(file: Pick<PsdParts, 'version' | 'width' | 'height'>, 
   return splitPsd(writePsdUint8Array(psd, { noBackground: true, generateThumbnail: false, psb: version === 2 }));
 }
 export function makeRecords(file: PsdParts, layer: PsdLayer, picture?: Picture): LayerRecord[] {
+  if (picture && picture.data.length > 4) {
+    const made = makeRecords(file, layer, { width: 1, height: 1, left: 0, top: 0, data: new Uint8ClampedArray(4) }), left = picture.left | 0, top = picture.top | 0;
+    return made.map((record, n) => (n < made.length - 1 ? record : { ...record, rect: { left, top, right: left + picture.width, bottom: top + picture.height }, channels: new PlainPixels(file, picture).channels(record.channels) }));
+  }
   return [...makeParts(file, { children: [{ ...layer, ...(picture ? plainPixels(picture) : {}) }] }).records];
 }
 const makeRecord = (file: PsdParts, layer: PsdLayer, picture?: Picture): LayerRecord => makeRecords(file, layer, picture).at(-1)!;
@@ -109,6 +160,17 @@ const PICTURE_ONLY = ['TySh', 'tySh', 'SoLd', 'SoLE', 'PlLd', 'plLd', 'SoCo', 'G
 export function withPixels(file: PsdParts, record: LayerRecord, picture: Picture, turnsIntoPicture: boolean): LayerRecord {
   const made = makeRecord(file, { name: 'x' }, picture);
   return { ...(turnsIntoPicture ? withBlocks(record, PICTURE_ONLY, []) : record), rect: made.rect, flags: turnsIntoPicture ? record.flags & ~0x10 : record.flags, channels: [...made.channels.filter(({ id }) => !isMaskChannel(id)), ...record.channels.filter(({ id }) => isMaskChannel(id))] };
+}
+const PLACED = ['SoLd', 'SoLE', 'PlLd', 'plLd'];
+/** Its number for the file inside a smart object, written in one byte a letter or in two. Both are of one length. */
+export function pointedAt(record: LayerRecord, from: string, to: string): LayerRecord {
+  const wide = (text: string): string => [...text].map((letter) => `\0${letter}`).join('');
+  return { ...record, blocks: record.blocks.map((block) => {
+    if (!PLACED.includes(block.key)) return block;
+    const data = block.data.slice();
+    for (const [old, now] of [[wide(from), wide(to)], [from, to]] as const) for (const at of placesOf(data, old)) data.set(Uint8Array.from(now, (letter) => letter.charCodeAt(0)), at);
+    return { ...block, data };
+  }) };
 }
 export function withMask(file: PsdParts, record: LayerRecord, mask: Picture | null): LayerRecord {
   const channels = record.channels.filter(({ id }) => !isMaskChannel(id));
@@ -246,13 +308,26 @@ export function withWords(record: LayerRecord, text: string): { record: LayerRec
   return { record: withEngine(record, found, now.replace(/\r$/u, '')), losesStyle: [...hadShown].some((run) => !shown.has(run)) };
 }
 
-/** Fill colors of the words, one per style: of every style, or only of those that have the color `from`. */
-export function withTextColor(record: LayerRecord, color: string, from: string | null): LayerRecord {
+/** Fill colors of the words, one per style, through `change`. */
+export function withTextColors(record: LayerRecord, change: (color: string) => string): LayerRecord {
   interface Run { StyleSheet?: { StyleSheetData?: { FillColor?: { Values?: number[] } } } }
   const found = textBlock(record), colorOf = (run: Run): string => colorText((run.StyleSheet?.StyleSheetData?.FillColor?.Values ?? [1, 0, 0, 0]).slice(1).map((value) => value * 255));
-  found.engine.EngineDict.StyleRun.RunArray = (found.engine.EngineDict.StyleRun.RunArray as Run[]).map((run) => (from !== null && colorOf(run) !== from ? run : {
-    ...run, StyleSheet: { ...run.StyleSheet, StyleSheetData: { ...run.StyleSheet?.StyleSheetData, FillColor: { Type: 1, Values: [1, ...readColor(color).map((value) => value / 255)] } } },
-  }));
+  found.engine.EngineDict.StyleRun.RunArray = (found.engine.EngineDict.StyleRun.RunArray as Run[]).map((run) => {
+    const was = colorOf(run), color = change(was);
+    return color === was ? run : { ...run, StyleSheet: { ...run.StyleSheet, StyleSheetData: { ...run.StyleSheet?.StyleSheetData, FillColor: { Type: 1, Values: [1, ...readColor(color).map((value) => value / 255)] } } } };
+  });
+  return withEngine(record, found);
+}
+/** Of every style, or only of those that have the color `from`. */
+export const withTextColor = (record: LayerRecord, color: string, from: string | null): LayerRecord => withTextColors(record, (own) => (from === null || own === from ? color : own));
+/** Another size of the letters: of every style its share, and its lines with it. `sizes`: what each style has now. */
+export function withLetterSize(record: LayerRecord, by: number, sizes: readonly { fontSize: number; leading: number | null }[]): LayerRecord {
+  interface Run { StyleSheet?: { StyleSheetData?: Record<string, unknown> } }
+  const found = textBlock(record), { StyleRun } = found.engine.EngineDict;
+  StyleRun.RunArray = (StyleRun.RunArray as Run[]).map((run, index) => {
+    const { fontSize, leading } = sizes[Math.min(index, sizes.length - 1)]!;
+    return { ...run, StyleSheet: { ...run.StyleSheet, StyleSheetData: { ...run.StyleSheet?.StyleSheetData, FontSize: fontSize * by, ...(leading === null ? {} : { Leading: leading * by }) } } };
+  });
   return withEngine(record, found);
 }
 /** Only `count` letters from `start` on take the color; the styles around them stay. */
@@ -283,8 +358,30 @@ export function onlyColor(picture: Picture): string | null {
     if (first < 0 || data[at + 3]! > data[first + 3]!) first = at;
   }
   if (first < 0) return null;
-  for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 32 && [0, 1, 2].some((channel) => Math.abs(data[at + channel]! - data[first + channel]!) > 3)) return null;
+  for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 32 && [0, 1, 2].some((channel) => Math.abs(data[at + channel]! - data[first + channel]!) > 3 + 160 / data[at + 3]!)) return null;
   return colorText([data[first]!, data[first + 1]!, data[first + 2]!]);
+}
+/** Exactly two flat colors with soft edges between them, one of them `from`: that one gets the new color. False, and nothing is changed, when the picture is anything else, also when an even area has a color between the two. */
+export function oneOfTwo({ data, width }: Picture, from: string, to: string): boolean {
+  const a = readColor(from), c = readColor(to), far = (at: number, one: readonly number[]): number => Math.max(...[0, 1, 2].map((channel) => Math.abs(data[at + channel]! - one[channel]!))), counts = new Map<number, number>();
+  for (let at = 0; at < data.length; at += 4) if (data[at + 3]! > 250 && far(at, a) > 6) { const own = data[at]! << 16 | data[at + 1]! << 8 | data[at + 2]!; counts.set(own, (counts.get(own) ?? 0) + 1); }
+  const [other] = [...counts].sort((x, y) => y[1] - x[1])[0] ?? [];
+  if (other === undefined) return false;
+  const b = [other >>> 16, other >>> 8 & 255, other & 255], way = [0, 1, 2].map((channel) => b[channel]! - a[channel]!), long = way.reduce((sum, one) => sum + one * one, 0), next = new Uint8ClampedArray(data), between = new Float32Array(data.length / 4);
+  let isThere = false;
+  for (let at = 0; at < data.length; at += 4) {
+    if (data[at + 3]! < 9) continue;
+    const share = Math.min(1, Math.max(0, way.reduce((sum, one, channel) => sum + one * (data[at + channel]! - a[channel]!), 0) / long));
+    if (far(at, a.map((one, channel) => one + way[channel]! * share)) > 4 + 160 / data[at + 3]!) return false;
+    if (share < 0.02) isThere = true;
+    else if (share < 0.98) between[at / 4] = share;
+    for (let channel = 0; channel < 3; channel += 1) next[at + channel] = c[channel]! * (1 - share) + b[channel]! * share;
+  }
+  // Three by three pixels of one tone in between: no edge is so wide and so even.
+  const isArea = (at: number): boolean => [0, 1, 2, width, width + 1, width + 2, width * 2, width * 2 + 1, width * 2 + 2].every((step) => between[at + step]! > 0 && Math.abs(between[at + step]! - between[at]!) < 0.02);
+  for (let at = 0; at + width * 2 + 2 < between.length; at += 1) if (between[at]! > 0 && at % width < width - 2 && isArea(at)) return false;
+  if (isThere) data.set(next);
+  return isThere;
 }
 export const withFillColor = (file: PsdParts, record: LayerRecord, color: string): LayerRecord => {
   const [r, g, b] = readColor(color);

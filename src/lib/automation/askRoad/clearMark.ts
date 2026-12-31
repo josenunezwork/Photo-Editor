@@ -48,36 +48,69 @@ export function ownIn(photo: Pixels, mark: Uint8Array): Uint8Array {
 }
 /** So many cells' colors of a thing are asked, and a cell so far off counts as so much less alike. */
 const ASKED = 160, BESIDE = 0.1;
+/** What so few others there are like, this near, is no ground: the end of a cable that lies outside of its outline. */
+const ALIKE = 24, RARE = 0.06;
 /** Drawn by eye, a thing that stays goes on a little past its line. There it has to be that much nearer to its own colors than to any other. */
 const PAST = 0.6;
+/** Things are told apart by what stands out from the ground so clearly: their light on it joins them otherwise. */
+const CLEAR = 9;
+/** From so many cells on there is something to hang on. */
+const FEW = 5, SLIVER = 0.2;
+/** The soft rim of what goes is so many cells wide. */
+const RIMS = 3;
+/** `bare`: what of that is only the ground around the thing. It stays too, but a hole beside it may go on from it. */
+export interface Kept { readonly stays: Uint8Array; readonly bare: Uint8Array }
 /**
  * `keep`: 1 in what was drawn around things that stay, `goes`: around what goes. Where both lie over each other, and right beside
  * what was drawn, a cell belongs to the one whose colors it has: a lamp's pole between the leaves of a plant, the rim of a bucket. All else in `keep` stays.
+ * A place in `keep` that lies wholly in what goes shows no color of its own outside of it: there all that stands out from the ground stays.
  */
-export function keptThings(photo: Pixels, keep: Uint8Array, goes: Uint8Array): Uint8Array {
-  if (!keep.includes(1)) return keep;
+export function keptThings(photo: Pixels, keep: Uint8Array, goes: Uint8Array): Kept {
+  const none = new Uint8Array(keep.length);
+  if (!keep.includes(1)) return { stays: keep, bare: none };
   const { height, width } = photo, by = Math.max(1, Math.round(Math.max(width, height) * OFF_DRAWN / STEPS)), { colors, high, wide } = cellsOf(photo, by), cellOf = (p: number): number => Math.floor(Math.floor(p / width) / by) * wide + Math.floor((p % width) / by);
   const kept = new Uint8Array(wide * high), going = new Uint8Array(wide * high), thin = (list: number[]): number[] => list.filter((_, n) => n % Math.max(1, Math.ceil(list.length / ASKED)) === 0);
   keep.forEach((is, p) => { if (is) kept[cellOf(p)] = 1; });
   goes.forEach((is, p) => { if (is) going[cellOf(p)] = 1; });
   const past = stepsFrom(kept, wide, high, STEPS), close = stepsFrom(going, wide, high, STEPS), asked = [...past.keys()].filter((at) => past[at] !== 255 && close[at] !== 255 && (!kept[at] || going[at]));
-  if (!asked.length) return keep;
-  const far = stepsFrom(kept.map((is, at) => is | going[at]!), wide, high, STEPS), grounds = thin([...far.keys()].filter((at) => far[at]! > 1 && far[at] !== 255));
+  if (!asked.length) return { stays: keep, bare: none };
+  const far = stepsFrom(kept.map((is, at) => is | going[at]!), wide, high, STEPS), borders = thin([...far.keys()].filter((at) => far[at]! > 1 && far[at] !== 255)), grounds = borders.filter((at) => borders.filter((to) => apart(colors, at, to) < ALIKE).length >= RARE * borders.length);
   const near = (at: number, list: readonly number[]): number => { const x = at % wide, y = Math.floor(at / wide); return list.reduce((best, to) => Math.min(best, apart(colors, at, to) + BESIDE * Math.hypot(x - to % wide, y - Math.floor(to / wide))), Infinity); };
   const isThing = (at: number): boolean => near(at, grounds) > LEAST_OFF * 3, stand = thin([...kept.keys()].filter((at) => kept[at] && !going[at] && close[at] !== 255 && isThing(at))), go = thin([...going.keys()].filter((at) => going[at] && !kept[at] && past[at]! > 2 && isThing(at)));
   // What looks like the ground there is no thing of either: it was drawn along with what goes.
   const isStaying = kept.map((is, at) => Number(is && !going[at])), times = new Float32Array(wide * high).fill(-1);
   for (const at of asked) { times[at] = near(at, stand) / Math.max(1, Math.min(near(at, go), near(at, grounds))); if (kept[at]) isStaying[at] = Number(times[at]! < 1); }
-  // Past the line one cell alone says little: those around it count as well, and what stays there hangs together with the thing.
   const around = (at: number): number[] => { const x = at % wide, y = Math.floor(at / wide), out: number[] = []; for (let v = Math.max(0, y - 1); v <= Math.min(high - 1, y + 1); v += 1) for (let u = Math.max(0, x - 1); u <= Math.min(wide - 1, x + 1); u += 1) out.push(v * wide + u); return out; };
+  // Two things may have one color, a white cable and a white dial. So where both lie over each other only that stays which hangs together with the rest of what stays.
+  const isOver = (at: number): boolean => Boolean(kept[at] && going[at]), standsOut = (at: number): boolean => near(at, grounds) > LEAST_OFF * CLEAR, open = new Set(asked.filter((at) => isOver(at) && isStaying[at] && standsOut(at))), rest = new Set([...kept.keys()].filter((at) => kept[at] && !going[at] && close[at] !== 255 && standsOut(at))), pieces: Set<number>[] = [];
+  for (const from of rest) { const piece = new Set([from]); rest.delete(from); for (const at of piece) for (const to of around(at)) if (rest.delete(to)) piece.add(to); pieces.push(piece); }
+  const most = Math.max(0, ...pieces.map(({ size }) => size));
+  if (most >= FEW) {
+    // A sliver beside the outline of what goes is a rest of that.
+    const hangs = new Set(pieces.filter(({ size }) => size >= SLIVER * most).flatMap((piece) => [...piece])), loose = pieces.filter(({ size }) => size < SLIVER * most).flatMap((piece) => [...piece]);
+    for (const at of hangs) for (const to of around(at)) if (open.delete(to)) hangs.add(to);
+    const rim = new Set([...hangs].flatMap(around));
+    let led = new Set([...open, ...loose]);
+    for (let step = 0; step < RIMS; step += 1) led = new Set([...led, ...[...led].flatMap(around)]);
+    for (const at of led) if (kept[at] && !rim.has(at)) isStaying[at] = 0;
+  }
+  // Past the line one cell alone says little: those around it count as well, and what stays there hangs together with the thing.
   // Less light on the ground is no thing.
   const isShade = (at: number): boolean => grounds.some((to) => { const c = [0, 1, 2].map((k) => colors[at * 3 + k]!), g = [0, 1, 2].map((k) => colors[to * 3 + k]!), share = c.reduce((sum, one, k) => sum + one * g[k]!, 0) / Math.max(1, g.reduce((sum, one) => sum + one * one, 0)); return share > DARKEST && share < 1.02 && Math.hypot(...c.map((one, k) => one - share * g[k]!)) < LEAST_OFF * 1.5; });
   const isAlike = (at: number): boolean => { if (isShade(at)) return false; const all = around(at).flatMap((to) => (times[to]! >= 0 ? [times[to]!] : isStaying[to] ? [0] : [])); return times[at]! < 1 && all.reduce((sum, one) => sum + Math.min(1.5, one), 0) < PAST * all.length; };
   let front = [...isStaying.keys()].filter((at) => isStaying[at]);
   while (front.length) { const next: number[] = []; for (const at of front) for (const to of around(at)) if (!isStaying[to] && !kept[to] && times[to]! >= 0 && isAlike(to)) { isStaying[to] = 1; next.push(to); } front = next; }
+  const seen = new Set<number>();
+  for (const from of kept.keys()) if (kept[from] && !seen.has(from)) {
+    const piece = new Set([from]);
+    for (const at of piece) for (const to of around(at)) if (kept[to]) piece.add(to);
+    const isInside = [...piece].every((at) => going[at]);
+    for (const at of piece) { seen.add(at); if (isInside) isStaying[at] = Number(isThing(at)); }
+  }
   const out = new Uint8Array(keep.length);
   for (let p = 0; p < out.length; p += 1) { const at = cellOf(p); out[p] = Number(isStaying[at] && (keep[p] || !kept[at] || going[at])); }
-  return out;
+  const isBare = Uint8Array.from(kept, (is, at) => Number(is && isStaying[at] && !around(at).some(isThing)));
+  return { stays: out, bare: out.map((is, p) => Number(is && isBare[cellOf(p)])) };
 }
 /** Cells are square, and a straight step in a filling shows: what they added gets a round outline. */
 function rounded(cells: Uint8Array, mark: Uint8Array, width: number, by: number): Uint8Array {

@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import type { AskSends } from '@/lib/automation/askFace/askFace';
 import { useAskWorkspaceDraftStore } from '@/lib/shell/askWorkspaceDraft';
 import { openProgramForWish, useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { createBlankDocument } from '@/model/Document';
@@ -74,13 +75,19 @@ it('says before Ask that Claude looks at the result with the photos once more, a
   fake.asks = true;
   render(<AskFaceWindow />);
   // The line that one press in Ask's box sends by says it, too.
-  expect((await lookAhead({} as never, null, new AbortController().signal))?.says).toMatch(/^Claude \S+ gets your words and a small picture.*Claude looks at the result, too\./u);
+  expect((await lookAhead({} as never, null, new AbortController().signal))?.says).toMatch(/^Claude plan\. Claude gets your words and a small picture, then close views of your photo and of the result\.$/u);
   await press('See What Is Sent');
   await screen.findByText(/Before you see the result, Claude looks at it close up.*the photos you gave once more, small/su);
   expect(sent()).toEqual([]);
   await press('Ask');
   // The look waits for a result: until there is one, only the writer has been asked.
   await waitFor(() => { expect(sent()).toEqual(['writer']); });
+});
+
+it('names a chosen list in the line over Ask, for what stands in it goes out', async () => {
+  const on = new AbortController().signal, file = (name: string): File => new File(['x'], name);
+  expect((await lookAhead({} as never, [file('a.jpg'), file('prices.csv')], on))?.says).toMatch(/Claude gets your words, your list and /u);
+  expect((await lookAhead({} as never, [file('a.jpg')], on))?.says).not.toMatch(/your list/u);
 });
 
 it('goes off from the first card without having looked at anything', async () => {
@@ -125,7 +132,7 @@ it('gives unsent words back to the panel, whether it is closed or turned off, an
 it('goes on with what a press in the box has begun: it is sent once, and never again by a bar put up anew', async () => {
   useProgramBoxWindow.setState({ isNew: false, open: false });
   const ahead = await lookAhead({} as never, null, new AbortController().signal);
-  expect(ahead?.says).toMatch(/^Claude \S+ gets your words/u);
+  expect(ahead?.says).toMatch(/^Claude plan\. Claude gets your words/u);
   expect(sent()).toEqual([]);
   act(() => { openProgramForWish('Paint the wall', null, ahead!.begin('Paint the wall')); });
   expect(useProgramBoxWindow.getState().isAlive).toBe(true);
@@ -159,7 +166,7 @@ it('offers the earlier Ask when it gives up: the words go there once, by a press
 });
 
 it('tells the maker which edit "a bit less" means while that edit is the newest one, and shows the same in what is sent', async () => {
-  const text = async (words: string) => (await programRoad({} as never).sends(null, new AbortController().signal))!.text({ words, files: null, pictures: false });
+  const text = async (words: string) => (await programRoad({} as never).sends(null, new AbortController().signal) as AskSends).text({ words, files: null, pictures: false });
   const step = { undo: () => undefined, redo: () => undefined }, { history } = useEditorStore.getState();
   useEditorStore.setState({ history: { ...history, undoStack: [step] } as never });
   expect(await text('a bit less')).not.toContain('Give the mug a soft glow');

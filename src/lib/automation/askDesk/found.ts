@@ -1,0 +1,201 @@
+/**
+ * What stands in a photo, found by code before anybody is asked: whole things by the finder, where this Mac has it, and their parts by the
+ * photo's own edges and colors. Whoever leads gets them numbered on one picture and names a number. All of it runs here; nothing is sent.
+ */
+import { biggest, grown, HALF, shrunk, type Size } from '@/lib/automation/programBox/kit/maskPixels';
+import { cut } from '@/lib/automation/programBox/kit/pictures';
+import { evened } from '@/lib/automation/programBox/kit/maskEven';
+import { coverInBox, meanCopy } from '@/lib/automation/programBox/kit/inBox';
+import { blank, sized } from '@/lib/automation/askChain/picture';
+import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import type { Box, Pixels } from '@/lib/automation/askChain/types';
+
+import { thinPartsOf } from './foundThin';
+import { writeNumber } from './ruled';
+
+export interface FoundThing { readonly cover: Uint8Array; readonly box: Box; /** Its number among the found, when it is a part of another one. */ readonly partOf: number | null; /** A wick, a stem, a strap: it stands out of the other. */ readonly isThin: boolean; readonly color: string }
+
+/** The copy on which pieces are told apart, and how strongly an edge must hold them apart: fine ones, and large ones over a pattern. */
+const EDGE = 400, HOLDS = [150, 600] as const, LEAST_PIECE = 0.002, LEVELS = 4096;
+/** In shares of the photo: larger is the ground, and a whole thing of the finder is at least so large. */
+const LARGEST = 0.6, LEAST_WHOLE = 0.004;
+/** In shares of the place where a part is looked for; and so much of it is left when its rim is taken off, or it is a sliver. */
+const LEAST_PART = 0.03, LARGEST_PART = 0.85, SOLID = 0.5, SLIVER = 0.012;
+/** So much is the same of two that are one, and so much of a part lies inside of its whole. */
+const SAME = 0.72, INSIDE = 0.8;
+/** So many are handed over, so many of them parts of one, and on so much of its rim the photo must have an edge. */
+const MOST = 5, PARTS = 2, ON_EDGE = 0.55, HARD = HALF;
+
+/** Pieces of a copy, merged while the edge between two is no stronger than what each has inside (Felzenszwalb and Huttenlocher, 2004): for each pixel its piece. */
+function piecesOf({ data, height, width }: { readonly width: number; readonly height: number; readonly data: Uint8Array }): Int32Array[] {
+  const many = width * height, tone = new Float32Array(many * 3), ways = [1, width, width + 1, width - 1] as const;
+  for (let p = 0; p < many; p += 1) { const r = data[p * 4]!, g = data[p * 4 + 1]!, b = data[p * 4 + 2]!; tone[p * 3] = (r * 0.3 + g * 0.59 + b * 0.11) * 0.7; tone[p * 3 + 1] = r - g; tone[p * 3 + 2] = b - g; }
+  for (let turn = 0; turn < 2; turn += 1) { const was = tone.slice(); for (let y = 1; y < height - 1; y += 1) for (let x = 1; x < width - 1; x += 1) { const p = (y * width + x) * 3; for (let c = p; c < p + 3; c += 1) tone[c] = (was[c]! * 4 + was[c - 3]! + was[c + 3]! + was[c - width * 3]! + was[c + width * 3]!) / 8; } }
+  // An edge is a pixel and a way; they are put in order by counting.
+  const off = new Float32Array(many * 4).fill(-1), counts = new Uint32Array(LEVELS + 1), level = (e: number): number => Math.min(LEVELS - 1, Math.floor(off[e]! * 8));
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) for (let w = 0; w < 4; w += 1) {
+    if ((w !== 1 && w !== 3 && x === width - 1) || (w && y === height - 1) || (w === 3 && !x)) continue;
+    const p = y * width + x, a = p * 3, b = (p + ways[w]!) * 3, e = p * 4 + w;
+    off[e] = Math.hypot(tone[a]! - tone[b]!, tone[a + 1]! - tone[b + 1]!, tone[a + 2]! - tone[b + 2]!); counts[level(e) + 1]! += 1;
+  }
+  for (let n = 0; n < LEVELS; n += 1) counts[n + 1]! += counts[n]!;
+  const order = new Uint32Array(counts[LEVELS]!);
+  for (let e = 0; e < off.length; e += 1) if (off[e]! >= 0) { const at = level(e); order[counts[at]!] = e; counts[at]! += 1; }
+  return HOLDS.map((holds) => {
+    const up = Int32Array.from({ length: many }, (_, p) => p), size = new Int32Array(many).fill(1), inner = new Float32Array(many);
+    const root = (p: number): number => { let at = p; while (up[at] !== at) { up[at] = up[up[at]!]!; at = up[at]!; } return at; };
+    const join = (isJoined: (a: number, b: number, e: number) => boolean): void => { for (const e of order) { const p = e >> 2, a = root(p), b = root(p + ways[e & 3]!); if (a !== b && isJoined(a, b, e)) { up[b] = a; size[a]! += size[b]!; inner[a] = Math.max(inner[a]!, inner[b]!, off[e]!); } } };
+    join((a, b, e) => off[e]! <= Math.min(inner[a]! + holds / size[a]!, inner[b]! + holds / size[b]!)); join((a, b) => Math.min(size[a]!, size[b]!) < many * LEAST_PIECE);
+    return up.map((_, p) => root(p));
+  });
+}
+
+function count(cover: Uint8Array): number { let many = 0; for (let p = 0; p < cover.length; p += 1) if (cover[p]! >= HARD) many += 1; return many; }
+function boxOf(cover: Uint8Array, { height, width }: Size): Box {
+  let left = width, top = height, right = 0, bottom = 0;
+  for (let y = 0, p = 0; y < height; y += 1) for (let x = 0; x < width; x += 1, p += 1) if (cover[p]! >= HARD) { if (x < left) left = x; if (x >= right) right = x + 1; if (y < top) top = y; bottom = y + 1; }
+  return { left, top, right, bottom };
+}
+const sidesOf = ({ bottom, left, right, top }: Box, { height, width }: Size): number => Number(left <= 1) + Number(top <= 1) + Number(right >= width - 1) + Number(bottom >= height - 1);
+function shared(one: Uint8Array, other: Uint8Array): { readonly both: number; readonly any: number } { let both = 0, any = 0; for (let p = 0; p < one.length; p += 1) { const a = one[p]! >= HARD, b = other[p]! >= HARD; if (a && b) both += 1; if (a || b) any += 1; } return { both, any }; }
+/** Without crumbs, spurs and slivers; null where nothing solid is left. */
+function solid(cover: Uint8Array, size: Size): Uint8Array | null {
+  const by = Math.max(2, Math.max(size.width, size.height) * SLIVER), core = biggest(shrunk(cover, size, by), size, 1);
+  if (count(core) < count(cover) * SOLID / 2) return null;
+  const body = grown(core, size, by + 1), kept = cover.map((one, p) => (body[p]! >= HARD ? one : 0)), many = count(kept);
+  return many >= size.width * size.height * LEAST_PART && count(core) >= many * SOLID ? kept : null;
+}
+/** The share of its rim on which the photo changes, too: a line through an even place is no edge. */
+function onEdge(data: Uint8Array, cover: Uint8Array, { height, width }: Size): number {
+  let rim = 0, real = 0;
+  for (let y = 2; y < height - 2; y += 1) for (let x = 2; x < width - 2; x += 1) {
+    const p = y * width + x;
+    if (cover[p]! < HARD) continue;
+    for (const by of [1, -1, width, -width]) if (cover[p + by]! < HARD) { rim += 1; const a = (p - 2 * by) * 4, b = (p + 2 * by) * 4; real += Number([0, 1, 2].reduce((sum, c) => sum + Math.abs(data[a + c]! - data[b + c]!), 0) > 30); break; }
+  }
+  return rim ? real / rim : 0;
+}
+/** A cover on another size of the same photo, between its places. */
+function laidOn(cover: ArrayLike<number>, from: Size, { height, width }: Size, isHard = false): Uint8Array {
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    if (isHard) { out[y * width + x] = cover[Math.min(from.height - 1, Math.floor((y + 0.5) * from.height / height)) * from.width + Math.min(from.width - 1, Math.floor((x + 0.5) * from.width / width))]!; continue; }
+    const u = Math.min(from.width - 1.001, Math.max(0, (x + 0.5) * from.width / width - 0.5)), v = Math.min(from.height - 1.001, Math.max(0, (y + 0.5) * from.height / height - 0.5)), l = Math.floor(u), t = Math.floor(v), p = t * from.width + l;
+    out[y * width + x] = (cover[p]! * (1 - u + l) + cover[p + 1]! * (u - l)) * (1 - v + t) + (cover[p + from.width]! * (1 - u + l) + cover[p + from.width + 1]! * (u - l)) * (v - t);
+  }
+  return out;
+}
+/** Each piece that hangs together, the largest first. */
+function apartFrom(cover: Uint8Array, { height, width }: Size, least: number): Uint8Array[] {
+  const { components, labels } = labelComponents(cover.map((one) => (one >= HARD ? 1 : 0)), width, height, 8);
+  return components.filter(({ pixels }) => pixels >= least).sort((a, b) => b.pixels - a.pixels).slice(0, MOST).map(({ id }) => cover.map((_, p) => (labels[p] === id ? 255 : 0)));
+}
+const scaledBox = ({ bottom, left, right, top }: Box, by: number, { height, width }: Size, room = 0): Box => ({ left: Math.max(0, Math.floor((left - room) * by)), top: Math.max(0, Math.floor((top - room) * by)), right: Math.min(width, Math.ceil((right + room) * by)), bottom: Math.min(height, Math.ceil((bottom + room) * by)) });
+
+interface One { readonly small: Uint8Array; readonly cover: Uint8Array; /** The whole it is a part of, or -1. */ readonly of: number; readonly isThin?: boolean }
+type Finder = (photo: Pixels, signal: AbortSignal) => Promise<Uint8Array | null>;
+/** A long search does not hold up the page. */
+const breath = (signal: AbortSignal): Promise<void> => new Promise((done) => { setTimeout(done, 0); }).then(() => { signal.throwIfAborted(); });
+
+/** What is found in a photo stays with it: whoever begins while the person still types has it ready when they send. */
+const before = new WeakMap<Pixels['data'], Promise<readonly FoundThing[]>>();
+/** `standsOut`: the finder, asked only where it is here already. */
+export function findThings(photo: Pixels, standsOut: Finder | undefined, signal: AbortSignal): Promise<readonly FoundThing[]> {
+  const known = before.get(photo.data);
+  if (known) return known;
+  const now = search(photo, standsOut, signal);
+  before.set(photo.data, now); now.catch(() => { before.delete(photo.data); });
+  return now;
+}
+async function search(photo: Pixels, standsOut: Finder | undefined, signal: AbortSignal): Promise<readonly FoundThing[]> {
+  const from = { ...photo, left: 0, top: 0 }, copy = meanCopy(from, EDGE), small: Size = { width: copy.width, height: copy.height }, all = small.width * small.height, by = photo.width / small.width;
+  const seen = standsOut ? await standsOut(photo, signal).catch((error: unknown) => { if (signal.aborted) throw error; return null; }) : null, seenSmall = seen && laidOn(seen, photo, small);
+  await breath(signal);
+  const wholes = seen && seenSmall && count(seenSmall) < all * LARGEST ? apartFrom(seenSmall, small, all * LEAST_WHOLE).map((one): One => { const near = laidOn(grown(one, small, 3), small, photo, true); return { small: one, cover: seen.map((value, p) => (near[p] ? value : 0)), of: -1 }; }) : [];
+  // Parts are looked for inside of a whole thing, enlarged; without one the photo is looked through.
+  const parts: One[] = [];
+  for (const [of, box] of wholes.length ? wholes.slice(0, 3).map((one, n) => [n, scaledBox(boxOf(one.small, small), by, photo, 3)] as const) : [[-1, { left: 0, top: 0, right: photo.width, bottom: photo.height }] as const]) {
+    await breath(signal);
+    const whole = wholes[of], part = cut(from, box), near = meanCopy(part, EDGE), size: Size = { width: near.width, height: near.height }, many = size.width * size.height, step = part.width / near.width, inPart = whole && cut1(whole.cover, photo.width, box), inside = inPart && laidOn(inPart, part, size), body = inside ? count(inside) : many;
+    const rough: Uint8Array[] = [];
+    for (const labels of piecesOf(near)) {
+      const sizes = new Map<number, number>();
+      for (const own of labels) sizes.set(own, (sizes.get(own) ?? 0) + 1);
+      for (const [own, amount] of sizes) {
+        if (amount < many * LEAST_PART || amount > many * LARGEST_PART) continue;
+        const piece = new Uint8Array(many); for (let p = 0; p < many; p += 1) if (labels[p] === own) piece[p] = 255;
+        if (inside ? shared(piece, inside).both < amount * INSIDE || amount > body * LARGEST_PART : sidesOf(boxOf(piece, size), size) > 1) continue;
+        const kept = solid(piece, size);
+        if (kept && rough.every((other) => { const { any, both } = shared(kept, other); return both < any * SAME; })) rough.push(kept);
+      }
+    }
+    // The largest stands for a part best; what the whole has besides it is a part, too, and its rim is there already.
+    const found: One[] = [], isNew = (one: Uint8Array): boolean => [...wholes, ...parts, ...found].every((other) => { const { any, both } = shared(one, other.small); return both < any * SAME; });
+    for (const piece of rough.sort((a, b) => count(b) - count(a)).slice(0, whole ? PARTS : MOST)) {
+      await breath(signal);
+      const at = scaledBox(boxOf(piece, size), step, part, 2), drawn = await coverInBox(from, { left: at.left + box.left, top: at.top + box.top, right: at.right + box.left, bottom: at.bottom + box.top });
+      if (!drawn) continue;
+      const cover = whole ? endedWith(drawn, whole, small, photo) : drawn, one = laidOn(cover, photo, small), amount = count(one);
+      if (!amount || amount > all * LARGEST || onEdge(copy.data, one, small) < ON_EDGE || !isNew(one)) continue;
+      found.push({ small: one, cover, of });
+      if (!whole || found.length > 1) continue;
+      const left = whole.cover.map((value, p) => Math.min(value, 255 - cover[p]!)), other = inPart && solid(laidOn(cut1(left, photo.width, box), part, size), size);
+      if (!other) continue;
+      const wide = laidOn(grown(other, size, 1), size, part, true), besides = new Uint8Array(left.length);
+      for (let y = 0; y < part.height; y += 1) for (let x = 0; x < part.width; x += 1) if (wide[y * part.width + x]) { const p = (y + box.top) * photo.width + x + box.left; besides[p] = left[p]!; }
+      const rest = laidOn(besides, photo, small);
+      if (isNew(rest)) found.push({ small: rest, cover: besides, of });
+    }
+    if (whole) found.push(...thinIn(photo, whole.cover, of, small));
+    else for (const [n, one] of found.slice(0, PARTS).entries()) found.push(...thinIn(photo, one.cover, n, small));
+    const solids = found.filter((one) => !one.isThin);
+    parts.push(...solids.slice(0, whole ? PARTS : PARTS + 1), ...found.filter((one) => one.isThin));
+  }
+  return [...wholes, ...parts].slice(0, MOST).map(({ cover, isThin = false, of }): FoundThing => ({ cover, box: boxOf(cover, photo), partOf: of >= 0 ? of + 1 : null, isThin, color: mostly(photo, cover) }));
+}
+/** What stands out of one of them, on an enlarged copy of its own place. */
+function thinIn(photo: Pixels, cover: Uint8Array, of: number, small: Size): One[] {
+  const box = scaledBox(boxOf(cover, photo), 1, photo, 6), part = { width: box.right - box.left, height: box.bottom - box.top }, by = Math.max(1, Math.max(part.width, part.height) / EDGE), size = { width: Math.max(1, Math.round(part.width / by)), height: Math.max(1, Math.round(part.height / by)) };
+  return thinPartsOf(photo, cover, laidOn(cut1(cover, photo.width, box), part, size), size, part.width / size.width, [box.left, box.top]).map((one): One => ({ small: laidOn(one.cover, photo, small), cover: one.cover, of, isThin: true }));
+}
+function cut1(cover: Uint8Array, width: number, { bottom, left, right, top }: Box): Uint8Array { const out = new Uint8Array((right - left) * (bottom - top)); for (let y = top; y < bottom; y += 1) out.set(cover.subarray(y * width + left, y * width + right), (y - top) * (right - left)); return out; }
+/** Where a part ends with its whole, the finder's rim is the finer one; but only as far as the part's own line runs along it, or a piece of the neighbor hangs on where the two part. */
+const ALONG = 1.2, STEP = 0.01;
+function endedWith(cover: Uint8Array, whole: One, small: Size, photo: Pixels): Uint8Array {
+  const rim = laidOn(whole.small.map((_, p) => (atRim(whole.small, p, small) ? 255 : 0)), small, photo, true), { bottom, left, right, top } = boxOf(cover, photo), box = { left: Math.max(0, left - 8), top: Math.max(0, top - 8), right: Math.min(photo.width, right + 8), bottom: Math.min(photo.height, bottom + 8) }, size = { width: box.right - box.left, height: box.bottom - box.top };
+  const own = cut1(cover, photo.width, box), wide = grown(own, size, ALONG), narrow = shrunk(own, size, ALONG), out = new Uint8Array(cover.length), made = new Uint8Array(own.length);
+  for (let y = 0, q = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1, q += 1) { const p = (y + box.top) * photo.width + x + box.left, finer = whole.cover[p]!; made[q] = rim[p] && wide[q]! > 0 && narrow[q]! < 255 ? finer : own[q]!; }
+  // The two lines meet with a step of a pixel or two: it is evened out over a hundredth of the thing.
+  const even = evened(made, size, Math.min(20, Math.max(3, Math.max(size.width, size.height) * STEP)));
+  for (let y = 0, q = 0; y < size.height; y += 1) for (let x = 0; x < size.width; x += 1, q += 1) out[(y + box.top) * photo.width + x + box.left] = even[q]!;
+  return out;
+}
+/** Whether a place lies at the rim of a thing, inside or out, within two steps. */
+function atRim(cover: Uint8Array, p: number, { height, width }: Size): boolean {
+  const x = p % width, y = (p - x) / width, own = cover[p]! >= HARD;
+  for (let v = Math.max(0, y - 2); v <= Math.min(height - 1, y + 2); v += 1) for (let u = Math.max(0, x - 2); u <= Math.min(width - 1, x + 2); u += 1) if (cover[v * width + u]! >= HARD !== own) return true;
+  return false;
+}
+function mostly({ data }: Pixels, cover: Uint8Array): string {
+  const all: number[][] = [[], [], []], hop = Math.max(1, Math.floor(cover.length / 40_000));
+  for (let p = 0; p < cover.length; p += hop) if (cover[p]! > 250) for (let c = 0; c < 3; c += 1) all[c]!.push(data[p * 4 + c]!);
+  return `#${all.map((one) => (one.sort((a, b) => a - b)[one.length >> 1] ?? 0).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Each thing in its colors, all else veiled, with its number: one picture for all of them. */
+const TILE = 330, DIM = 0.22, GAP = 6, DARK = 90;
+export function sheetOf(photo: Pixels, things: readonly FoundThing[]): Pixels {
+  const copy = meanCopy({ ...photo, left: 0, top: 0 }, TILE), across = Math.min(3, things.length), down = Math.ceil(things.length / across), out = blank(across * (copy.width + GAP) - GAP, down * (copy.height + GAP) - GAP);
+  for (let at = 0; at < out.data.length; at += 4) out.data.set([255, 255, 255, 255], at);
+  // On a dark photo what is not meant goes pale instead: a black thing is not seen on black.
+  const lights = Array.from({ length: copy.width * copy.height }, (_, p) => copy.data[p * 4 + 1]!).sort((a, b) => a - b), veil = lights[lights.length >> 1]! < DARK ? 255 : 0;
+  things.forEach(({ cover }, n) => {
+    const small = laidOn(cover, photo, copy), left = n % across * (copy.width + GAP), top = Math.floor(n / across) * (copy.height + GAP);
+    for (let y = 0; y < copy.height; y += 1) for (let x = 0; x < copy.width; x += 1) { const p = y * copy.width + x, share = DIM + (1 - DIM) * small[p]! / 255, at = ((y + top) * out.width + x + left) * 4; for (let c = 0; c < 3; c += 1) out.data[at + c] = copy.data[p * 4 + c]! * share + veil * (1 - share); }
+    const sign = blank(24, 21); for (let at = 0; at < sign.data.length; at += 4) sign.data.set([200, 0, 120, 255], at);
+    writeNumber(sign, n + 1, 6, 3);
+    const large = sized(sign, { width: 48, height: 42 });
+    for (let y = 0; y < large.height; y += 1) out.data.set(large.data.subarray(y * large.width * 4, (y + 1) * large.width * 4), ((y + top) * out.width + left) * 4);
+  });
+  return out;
+}

@@ -1,26 +1,27 @@
-import type { AskPlan } from '@/lib/automation/askFace/askFace';
+import type { AskPlan, AskSends } from '@/lib/automation/askFace/askFace';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 export const ASK_FACE_COPY = {
   name: 'Ask', wish: 'What should happen?', ask: 'Ask', close: 'Close', files: 'Files…', someFiles: (count: number) => countNoun(count, 'File'), photo: 'This Photo',
-  priceFirst: 'If it costs money, you see the price first.', looking: 'Looking at what you have', nobody: 'Nobody is connected who could do this. Connect one in Accounts.', showSent: 'See What Is Sent', older: 'Your Buttons and Programs', pictures: 'Send the small pictures, too',
+  /** In one line: the way and its price, then who gets what. */ line: ({ pays, short }: Pick<AskSends, 'pays' | 'short'>) => (pays === undefined ? short(true) : `${pays}. ${short(true)}`), looking: 'Looking at what you have', nobody: 'What Ask should run on is not ready. Look at “How Ask runs” under Power in Preferences.', showSent: 'See What Is Sent', withoutImage: (name: string) => `Leave ${name} out`, older: 'Your Buttons and Programs', pictures: 'Send the small pictures, too',
   back: 'Back', send: 'Send', stop: 'Stop', keep: 'Keep', keepAnyway: 'Keep Anyway', before: 'Before', now: 'Now', still: 'Still wrong? Say what', answer: 'Your answer',
   /** Goes with “Fix This” to the writer. */
   at: ({ height, left, top, width }: { readonly left: number; readonly top: number; readonly width: number; readonly height: number }) => `It lies at [${[left, top, left + width, top + height].map(Math.round).join(', ')}] of the photo's own pixels.`,
   fine: 'Fine', mend: 'Fix This', mendFor: (usd: number) => `Fix This, about ${moneyText(usd)}`, leaveOut: 'Leave Out', takeBack: 'Take It Back In', leave: (name: string) => `Leave “${name}” as it is`, stays: (name: string) => `${name}: this stays as it is.`,
   /** Empty when nothing was paid. */
   paid: ({ guessUsd, spentUsd }: { readonly spentUsd: number; readonly guessUsd: number }) => [spentUsd > 0 ? `Paid so far: ${moneyText(spentUsd)}.` : '', guessUsd > 0 ? `Perhaps ${moneyText(guessUsd)}${spentUsd > 0 ? ' more' : ''}: no answer said what a picture cost.` : ''].filter(Boolean).join(' '),
-  goesAlong: 'These words are sent like the first ones, with small pictures of the result.',
+  goesAlong: 'These words are sent like the first ones, with small pictures of the result.', answerGoes: 'Your answer is sent like the first words, with the same pictures.',
   keepIn: (count: number) => (count === 1 ? 'Keep' : `Keep All ${String(count)}`),
   save: (count: number) => (count === 1 ? 'Save 1 File' : `Save ${String(count)} Files`), saved: (count: number) => `${countNoun(count, 'file')} saved in Downloads.`, look: (count: number) => (count === 1 ? 'Please look at this one before you save' : `Please look at these ${String(count)} before you save`),
-  notKept: 'Nothing is kept yet.', throwAway: 'Discard', doAll: (count: number) => `Do All ${String(count)}`, again: 'Try Again', earlier: 'Use Earlier Ask', earlierSays: 'Puts your words into Ask beside the photo. Nothing is sent before you send them there.', boxFull: 'Ask beside the photo has other words in its box. Send or clear them first.', program: 'Show the Program', kept: 'done', tile: { waiting: 'waiting', read: 'in hand', made: 'done' }, yourFiles: 'Your files',
+  stillChecked: 'Still being checked.', stopCheck: 'Stops the check. What you see stays.',
+  notKept: 'Nothing is kept yet.', throwAway: 'Discard', doAll: (count: number) => `Do All ${String(count)}`, again: 'Try Again', goOn: 'Go On', goOnWords: 'Go on from there until all that I asked for is done.', earlier: 'Use Earlier Ask', earlierSays: 'Puts your words into Ask beside the photo. Nothing is sent before you send them there.', boxFull: 'Ask beside the photo has other words in its box. Send or clear them first.', program: 'Show the Program', kept: 'done', tile: { waiting: 'waiting', read: 'in hand', made: 'done' }, yourFiles: 'Your files',
   notChanged: 'Not changed', untouched: (count: number) => (count === 1 ? 'Nothing was done with this one' : `Nothing was done with these ${String(count)}`), changed: (count: number) => `Done: ${String(count)}`, okay: 'Done',
   didNothing: 'Nothing had to be changed.',
 } as const;
 
 /** “About 12 cents. Ask begins no picture that takes this past 50 cents. Google gets the photo.” No image model takes a limit for a single picture, so none is promised. */
-export function priceLine({ aboutUsd, gets, mostUsd }: AskPlan): string {
-  const price = mostUsd <= 0 ? '' : `About ${moneyText(aboutUsd)}. Ask begins no picture that takes this past ${moneyText(mostUsd)}.`;
+export function priceLine({ aboutUsd, gets, mostUsd, price: said }: AskPlan): string {
+  const price = said ?? (mostUsd <= 0 ? '' : `About ${moneyText(aboutUsd)}. Ask begins no picture that takes this past ${moneyText(mostUsd)}.`);
   return [price, gets].filter(Boolean).join(' ');
 }

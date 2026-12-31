@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, checkResultHead, packBoxFrame } from '../../../src/lib/automation/programBox/programBox';
 import { runProgramInBox } from '../../../src/lib/automation/programBox/programBoxRun';
-import { ProgramBox, type BoxPageMessage } from './host';
+import { NEXT_PAGE_MS, ProgramBox, type BoxPageMessage } from './host';
 
 const folder = { files: ['a.psd'], open: { name: 'a.jpg', width: 2, height: 1, layers: [{ id: 7, name: 'Photo', groups: [], left: 0, top: 0, width: 2, height: 1, opacity: 1, visible: true }] } } as const;
 const nothing = { results: [], answer: null, printed: '' };
@@ -57,6 +57,14 @@ describe('the program box', () => {
     box.end();
   });
 
+  it('opens a second page when the first does not open, and says so after that', async () => {
+    const opens = (fails: number) => { let tries = 0; const box = new ProgramBox({ workerSource: () => 'worker', openPage: (hear) => ((tries += 1) <= fails ? Promise.reject(new Error('ten seconds')) : Promise.resolve({ post: message => { queueMicrotask(() => { hear('mount' in message ? { mounted: true } : { reply: packBoxFrame({ say: 'done' }) }); }); }, resident: () => 1000, kill: () => undefined })) }); return { box, tried: () => tries }; };
+    const once = opens(1), never = opens(9);
+    expect([(await once.box.start(packBoxFrame({ op: 'start' }))).failed, once.tried()]).toEqual([null, 2]);
+    expect([(await never.box.start(packBoxFrame({ op: 'start' }))).failed, never.tried()]).toEqual(['unavailable', 2]);
+    once.box.end();
+  });
+
   it('does not count the time the app needs to read a layer', async () => {
     const { box } = fakePage([packBoxFrame({ say: 'want', layer: 7 }), packBoxFrame({ say: 'done' })]);
     const results = runProgramInBox(box, { folder, program: '', readFile, readLayer: () => new Promise(resolve => { setTimeout(() => resolve(new Uint8Array(8)), 60_000); }) });
@@ -80,6 +88,30 @@ describe('the program box', () => {
       expect(await run).toEqual(nothing);
       expect(state.kills).toBe(kills);
     }
+  });
+
+  it('has a page ready for the next program, gives it to that one only, and closes it when none comes', async () => {
+    const pages: { mounts: number; sends: number; kills: number }[] = [];
+    const box = new ProgramBox({ workerSource: () => 'worker', openPage: (hear) => {
+      const page = { mounts: 0, sends: 0, kills: 0 };
+      pages.push(page);
+      return Promise.resolve({ resident: () => 1000, kill: () => { page.kills += 1; }, post: message => { if ('mount' in message) page.mounts += 1; else page.sends += 1; queueMicrotask(() => { hear('mount' in message ? { mounted: true } : { reply: packBoxFrame({ say: 'done' }) }); }); } });
+    } });
+    box.getReady(); box.getReady();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(pages).toEqual([{ mounts: 1, sends: 0, kills: 0 }]);
+    expect((await box.start(packBoxFrame({ op: 'start' }))).failed).toBeNull();
+    box.getReady();
+    expect(pages).toEqual([{ mounts: 1, sends: 1, kills: 0 }]);
+    box.end(); box.getReady();
+    // One that is not done yet is not waited for.
+    expect((await box.start(packBoxFrame({ op: 'start' }))).failed).toBeNull();
+    box.end(); box.getReady();
+    await vi.advanceTimersByTimeAsync(NEXT_PAGE_MS + 10);
+    expect(pages.map(({ kills, sends }) => [sends, kills])).toEqual([[1, 1], [0, 1], [1, 1], [0, 1]]);
+    box.getReady(); box.end();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(pages.at(-1)).toMatchObject({ sends: 0, kills: 1 });
   });
 
   it('leaves a box alone that works for another program', async () => {

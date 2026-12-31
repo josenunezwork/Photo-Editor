@@ -320,6 +320,8 @@ it('finds things without their shadows, a gray one on a gray ground too, and the
   expect(all.map(({ number, parts }) => [number, parts.length])).toEqual([[1, 0], [2, 0], [3, 1]]);
   for (const [index, left, top, right, bottom] of [[0, 40, 60, 100, 140], [1, 170, 50, 240, 140], [2, 300, 60, 360, 140]] as const) for (const [side, value] of Object.entries({ left, top, right, bottom })) expect(Math.abs(all[index]![side as 'left'] - value)).toBeLessThanOrEqual(2);
   expect(measure(all[0]!.picture).color).toBe('#a03030');
+  const { bottom, left, right, top } = all[1]!;
+  expect(all[1]!.box).toEqual({ left, top, right, bottom }); expect(JSON.stringify(all[1])).not.toContain('box');
 });
 
 it('puts things in a new order: each keeps its colors, its row and its shadow, and the ground its light', () => {
@@ -416,4 +418,38 @@ it('knows a photo that was made smaller, and not one that only looks alike', () 
   const photo = change(fill(900, 600, '#808080'), (_r, _g, _b, a, x, y) => [x / 4, Math.floor(x / 90) % 2 * 200, Math.floor(y / 40) * 16, a]);
   const alike = change(photo, (r, g, b, a, x, y) => (Math.hypot(x - 450, y - 300) < 60 ? [255, 255, 255, a] : [r, g, b, a]));
   expect(groupDoubles([smallCopyOf('small', resize(photo, { width: 410 })), smallCopyOf('alike', alike), smallCopyOf('large', photo), smallCopyOf('tiny', resize(photo, { width: 130 }))])).toEqual([['large', 'small', 'tiny']]);
+});
+
+it('lets no slip of a program reach words, a name or a file, unless the files say it themselves', async () => {
+  type Own = Names & { saveFile(text: string, name: string): void; readText(name: string): Promise<string> };
+  const { saveFile } = kit as Own;
+  for (const slip of [() => { kit.answer({ say: `It is set in ${String(undefined)}.` }); }, () => { kit.answer({ say: 'Two fonts.', value: [String({})] }); }, () => { kit.rename('b.jpg', 'undefined-b.jpg'); }, () => { saveFile('sum\nNaN', 'sum.csv'); }, () => { doc.one('Words').setText('€NaN'); }]) expect(slip).toThrow(/would stand in/u);
+  const own = makeCommands({ ...folder, names: ['sizes.csv'], results: [], read: () => Promise.resolve(new TextEncoder().encode('size\nNaN') as Uint8Array<ArrayBuffer>) }).names as unknown as Own;
+  own.saveFile(await own.readText('sizes.csv'), 'again.csv');
+  expect(() => { own.answer({ say: 'One size is NaN.' }); }).not.toThrow();
+});
+
+it('takes no table for the bare answer: it has to be a file that the person gets', () => {
+  const table = 'article,view\n201,back\n204,detail', { saveFile } = kit as Names & { saveFile(text: string, name: string): void };
+  expect(() => { kit.answer({ say: 'Two photos are missing.', value: table }); }).toThrow(/no file was saved/u);
+  saveFile(table, 'missing.csv');
+  expect(() => { kit.answer({ say: 'Two photos are missing.', value: table }); }).not.toThrow();
+});
+
+it('gives the photos alone, too, without the lists and the Photoshop files', () => {
+  const { files } = makeCommands({ ...folder, names: ['a.psd', 'b.jpg', 'list.csv', 'c/d.PNG'] }).names as unknown as { files: readonly string[] & { photos: readonly string[] } };
+  expect([[...files], [...files.photos], JSON.stringify(files)]).toEqual([['a.psd', 'b.jpg', 'list.csv', 'c/d.PNG'], ['b.jpg', 'c/d.PNG'], '["a.psd","b.jpg","list.csv","c/d.PNG"]']);
+});
+
+it('keeps the pixels of a layer apart from those of the program, and saves them as they were laid', () => {
+  const file = kit.newFile({ width: 30, height: 20 }), mine = fill(12, 8, '#3060a0');
+  const laid = file.add(mine, { name: 'mine', left: 3, top: 2 }), before = file.draw();
+  mine.data.fill(9);
+  laid.picture().data.fill(9);
+  expect(file.draw()).toEqual(before);
+  file.saveCopy('laid.psd');
+  const saved = readPsd(savedAs('laid.psd'), { useImageData: true, skipCompositeImageData: true, skipThumbnail: true }).children![0]!;
+  expect([saved.left, saved.top, saved.right, saved.bottom, [...saved.imageData!.data.slice(0, 4)]]).toEqual([3, 2, 15, 10, [48, 96, 160, 255]]);
+  // Packed by then, it is still the same layer.
+  expect(file.draw()).toEqual(before);
 });

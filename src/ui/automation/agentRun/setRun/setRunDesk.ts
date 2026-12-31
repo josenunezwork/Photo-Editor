@@ -1,39 +1,67 @@
 /** The one set this window is making, on the grid of its project: its drafts, their ticks, Keep, Undo All and Discard. */
 import { create } from 'zustand';
 
-import type { SetRow } from '@/lib/automation/askSet/types';
-import { FEWEST_ASKS, places } from '@/lib/automation/askSet/sideBySide';
+import { Unanswered, type SetRow } from '@/lib/automation/askSet/types';
+import { FEWEST_ASKS } from '@/lib/automation/askRoad/contract';
+import { places } from '@/lib/automation/askSet/sideBySide';
+import { isOnlyThisAnswer, KEY_ASKS, looksByKey } from '@/lib/automation/askWay/askByKey';
+import { wayOf, type AskWay } from '@/lib/automation/askWay/askWay';
 import { chainCan, engineAsk } from '@/lib/automation/generalImage/chainClient';
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { getPlatformHost } from '@/lib/platform/host/platformHost';
+import { getPlatformHost, type PlatformAskWaySection } from '@/lib/platform/host/platformHost';
 import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { isEngineOff } from '@/ui/canvas/ask-face-lazy/cutterHere';
 import { askSetGridSnapshot, publishAskSetGridResults, subscribeAskSetGrid, type AskSetGridPublication, type AskSetGridResults, type AskSetGridTile } from '@/ui/projects/askSetGridBridge';
 
 import { askParts } from './setRunAskParts';
-import { SET_RUN_COPY as COPY } from './setRunCopy';
-import { createSetRun, type SetRunJob, type SetTools } from './setRunJob';
+import { mostCentsFor, SET_RUN_COPY as COPY } from './setRunCopy';
+import { createSetRun, type SetRunJob, type SetTools, type SetWork } from './setRunJob';
 import { keepSet, unsavedIn } from './setRunKeep';
 import { picturePixels } from './setRunPhotos';
 import { setRunStore } from './setRunStore';
 
 /** `isComing`: the engine of this app is starting, or runs and has not answered yet. */
-interface Desk { readonly job: SetRunJob | null; readonly canAsk: boolean; readonly isComing: boolean }
-export const useSetRunDesk = create<Desk>(() => ({ job: null, canAsk: false, isComing: false }));
+interface Desk { readonly job: SetRunJob | null; readonly canAsk: boolean; readonly isComing: boolean; /** How this set is asked, as its card says it. Null until it is known. What is chosen later counts for the next set. */ readonly way: AskWay | null }
+export const useSetRunDesk = create<Desk>(() => ({ job: null, canAsk: false, isComing: false, way: null }));
 
-const boxHere = async () => (await import('@/lib/automation/program/programBoxPort')).programBoxPort();
+const boxesHere = async () => (await import('@/lib/automation/program/programBoxPort')).programBoxPorts();
 /** Claude is connected, and only the engine is off: the card says so, and its Send turns it on. */
 const canTurnOn = async (): Promise<boolean> => await isEngineOff() && (await (await import('@/lib/automation/program/writeProgram')).programWriters(getPlatformHost().ai)).some(({ id }) => id === 'claude');
+const hasKeySaved = async (shell: PlatformAskWaySection): Promise<boolean> => { const state = await shell.state({}).catch(() => null); return state?.ok === true && state.value.hasKey; };
 /** Only where the Mac app has its box, and the engine a Claude to ask. */
 export async function lookWhatIsHere(): Promise<void> {
-  const can = await boxHere() !== null && ((await chainCan()).ask || await canTurnOn());
+  const byKey = await setByKey(), can = (await boxesHere()).length > 0 && (byKey ? await hasKeySaved(byKey) : (await chainCan()).ask || await canTurnOn());
   if (useSetRunDesk.getState().canAsk !== can) useSetRunDesk.setState({ canAsk: can });
 }
 
-async function tools(): Promise<SetTools> {
-  const [box, { default: page }] = await Promise.all([boxHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]), { asks = FEWEST_ASKS } = await chainCan();
-  if (!box) throw new Error('This app has no box for programs.');
-  return { box, page, asks, ask: ({ page: rules, pictures, words }, signal) => engineAsk({ for: 'steer', model: 'small', page: rules, words, pictures }, signal) };
+/** Null while Ask goes by the plan. */
+async function setByKey(): Promise<PlatformAskWaySection | null> {
+  const { askWay } = getPlatformHost(), state = await askWay?.state({}).catch(() => null);
+  return askWay && state?.ok && wayOf(state.value.chosen) === 'key' ? askWay : null;
+}
+async function tools(way: AskWay | null, mostUsd: number): Promise<SetTools> {
+  const byKey = way === 'key' ? getPlatformHost().askWay : null;
+  const [boxes, { default: page }] = await Promise.all([boxesHere(), import('@/lib/automation/programBox/kit/PAGE.md?raw')]), { asks = FEWEST_ASKS } = await chainCan();
+  if (!boxes.length) throw new Error('This app has no box for programs.');
+  if (byKey) {
+    const ask = looksByKey(byKey, { wish: Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join(''), mostUsd, once: false, onSpent: () => undefined });
+    return { boxes, page, asks: KEY_ASKS, ask: async (one, signal) => {
+      try { return await ask(one, signal); } catch (error) {
+        signal.throwIfAborted();
+        // Without credit, connection or room under the limit no other question is answered either. The strongest model is never asked with a key: whoever wanted it goes on without.
+        if (!(error instanceof Error) || !(isOnlyThisAnswer(error) || one.model === 'lead')) throw error;
+        throw Object.assign(new Unanswered(error.message, { cause: error }), 'usd' in error ? { usd: error.usd } : {});
+      }
+    } };
+  }
+  return { boxes, page, asks, ask: async (one, signal) => {
+    try { return await engineAsk(one, signal); } catch (error) {
+      signal.throwIfAborted();
+      // An engine that is gone, a used-up plan or a missing sign-in answers no other question either: the engine tells that itself.
+      if (!(error instanceof Error) || !(await chainCan(signal)).ask) throw error;
+      throw Object.assign(new Unanswered(error.message, { cause: error }), 'usd' in error ? { usd: error.usd } : {});
+    }
+  } };
 }
 
 const THUMB = 512;
@@ -76,7 +104,7 @@ function onGrid(job: SetRunJob): () => void {
     const preparing = show === 'working' || (show === 'ended' && isDrawing), undoing = askSetKeepAllSnapshot().storedRunning, isMine = undoing !== null && batches.includes(undoing.actionId);
     const tiles = photos.map((one, at) => tileOf(one, at, show === 'ended' && !isDrawing));
     const next: AskSetGridPublication = {
-      projectId, label: COPY.label, tiles, preparing, preparedCount: preparing ? done : photos.length, keepingAll: keeping !== null, keepProgress: keeping, undoingAll: isMine, undoProgress: isMine ? { done: undoing.done, total: undoing.total } : null, undoAllCount: kept.size,
+      projectId, label: job.work === 'once' ? COPY.once.label : COPY.label, tiles, preparing, preparedCount: preparing ? done : photos.length, keepingAll: keeping !== null, keepProgress: keeping, undoingAll: isMine, undoProgress: isMine ? { done: undoing.done, total: undoing.total } : null, undoAllCount: kept.size,
       onToggle: (id, checked) => { ticks.set(id, checked); publish(); },
       onKeepAll: () => { void keep(); }, onUndoAll: () => { void undo(); }, onDiscard: () => { closeSetRun(job); },
       onStop: () => { if (stopKeep) stopKeep.abort(); else if (isMine) undoing.stop(); else job.stop(); },
@@ -149,12 +177,14 @@ export function closeSetRun(job: SetRunJob): void {
   useProgramBoxWindow.setState({ set: null });
 }
 /** Opens the card; it sends nothing. */
-export function openSetRun(projectId: string, refs: readonly LibraryDocumentRef[], words: string): SetRunJob {
+export function openSetRun(projectId: string, refs: readonly LibraryDocumentRef[], words: string, work: SetWork = 'look'): SetRunJob {
   const { job: before } = useSetRunDesk.getState(), unsaved = unsavedIn(projectId), all = refs.filter(({ id, source }) => source.kind !== 'placeholder' && !unsaved.has(id));
   if (before) closeSetRun(before);
-  const job = createSetRun({ projectId, leftOut: refs.filter(({ id }) => unsaved.has(id)).length, words, photos: all.map((ref, at) => ({ name: `${(at + 1).toString().padStart(3, '0')}.jpg`, ref })) }, tools);
+  let way: AskWay | null = null;
+  const job: SetRunJob = createSetRun({ work, projectId, leftOut: refs.filter(({ id }) => unsaved.has(id)).length, words, photos: all.map((ref, at) => ({ name: `${(at + 1).toString().padStart(3, '0')}.jpg`, ref })) }, () => tools(way, Math.max(0.0001, mostCentsFor(all.length, work) / 100 - job.useView.getState().usd)));
   closeGrid = onGrid(job);
-  useSetRunDesk.setState({ job });
+  useSetRunDesk.setState({ job, way: null });
+  void setByKey().then((byKey) => { way = byKey ? 'key' : 'plan'; if (useSetRunDesk.getState().job === job) useSetRunDesk.setState({ way }); });
   useProgramBoxWindow.setState({ set: { isSent: () => job.useView.getState().show !== 'card', close: () => closeSetRun(job) } });
   return job;
 }

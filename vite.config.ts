@@ -1,3 +1,4 @@
+import { onnxRuntimeFileStaysOut } from './scripts/onnx-runtime-file';
 import { sharedCodecWorkers, sharedCodecWorkersInWorkerPass, isSharedCodecWorkerEntry, sharedPhotoWorkerOutputRoot } from './scripts/shared-codec-workers';
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
@@ -873,6 +874,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/resize.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/previewEstimate.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/image/pngDecoder.ts' },
+  { chunk: 'image-codecs', match: 'exact', path: 'src/lib/image/pngPixels.ts' },
   { chunk: 'image-codecs', match: 'exact', path: 'src/lib/export/exportEncoders.ts' },
   // High-compression JPEG: its own chunk, reached only by the export worker's dynamic import when a mozjpeg encode is
   // requested. It lives in the background `heic-lazy/` root beside its WASM, so it is never install-precached.
@@ -2967,10 +2969,12 @@ export default defineConfig(({ command }) => {
           if (id.includes('/docs/manual/')) return 'menu-rare-manual';
           if (id.includes('/src/lib/automation/programBox/kit/PAGE.md')) return 'menu-rare-program-box';
           if (id.includes('/src/lib/automation/programBox/kit/PHOTO.md')) return 'menu-rare-ask-steps';
+          if (id.includes('/src/lib/automation/askDesk/DESK.md')) return 'menu-rare-ask-steps';
           // LiteRT's JS runtime is reachable only through the exact reviewed
           // local segmentation runtime above; model and WASM retain their
           // separately reviewed first-use paths.
           if (id.includes('node_modules/@litertjs/')) return 'litert-runtime';
+          if (id.includes('node_modules/onnxruntime-web/')) return 'strongCutter.worker';
           // Compression belongs to image and project I/O, each reached through an explicit first use.
           if (id.includes('node_modules/fflate/')) return 'image-compression';
           if (id.includes('node_modules/jpeg-js/')) return 'codec-worker-pack';
@@ -3063,7 +3067,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [localIsolation(hostedBuild), stripShaderComments(), exportJpegEncoderPlugin(), libheifGluePlugin(), sharedLazyWasmPagePlugin(resolve(import.meta.dirname), sharedLazyWasmState), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), buildCache(import.meta.dirname), ...workerBuildGate(WORKER_BUILDS_AT_ONCE), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [localIsolation(hostedBuild), onnxRuntimeFileStaysOut(), stripShaderComments(), exportJpegEncoderPlugin(), libheifGluePlugin(), sharedLazyWasmPagePlugin(resolve(import.meta.dirname), sharedLazyWasmState), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), buildCache(import.meta.dirname), ...workerBuildGate(WORKER_BUILDS_AT_ONCE), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,

@@ -1,6 +1,6 @@
 import jpeg from 'jpeg-js';
 import { decodePngPixels } from '@/lib/image/pngDecoder';
-import { readGeminiJpegGeometry } from '../generalImageWorker/geminiJpegDecode';
+import { readGeminiJpegGeometry } from '../generalImageWorker/geminiJpegGeometry';
 
 const MAX_DECODED_EDGE = 4096;
 const MAX_DECODED_PIXELS = 16 * 1024 * 1024;

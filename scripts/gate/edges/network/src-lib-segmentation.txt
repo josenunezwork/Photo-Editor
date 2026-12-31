@@ -3,3 +3,4 @@ src/lib/segmentation/largeFillModel.ts | host:huggingface.co | model-download | 
 src/lib/segmentation/modelStart.ts | fetch | own-files | After a failed start, asks this app's own server whether the file is there.
 src/lib/segmentation/promptObjectModel.ts | host:huggingface.co | model-download | The pinned addresses of the Point and Brush model; promptSegmentationRuntime.ts downloads it after the person's yes.
 src/lib/segmentation/salientObjectModel.ts | host:huggingface.co | model-download | The pinned address of the cut-out model; the page downloads it after the person's yes, the batch tools without asking.
+src/lib/segmentation/strongCutterModel.ts | host:cdn.jsdelivr.net host:huggingface.co | model-download | The pinned addresses of the stronger cut-out model and of its runtime, one WebAssembly file of one version, both checked against their SHA-256; strongCutter.worker.ts downloads them in the person's press on Download.

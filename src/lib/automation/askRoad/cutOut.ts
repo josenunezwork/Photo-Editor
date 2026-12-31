@@ -18,8 +18,10 @@ import { isRecord } from '@/lib/guards';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
 import { coverOf, type BoughtOutline } from './boughtOutlines';
-import { askTwice, type CutOut, type Thing } from './contract';
+import { BY_ITS_COLORS, askTwice, type CutOut, type Nearly, type Thing, type Tooled } from './contract';
+import { keptAfterAll, type Kept } from './goodEnough';
 import { opaque } from './opaque';
+import { toldWrong, wrongIn } from './wrongIn';
 
 /** A box narrower than this holds nothing. */
 const LEAST_SIDE = 16;
@@ -59,15 +61,19 @@ function readLook(answer: string): OutlineLook | null {
   return { isIt, inside: String(raw.inside), faults: String(raw.see).slice(0, 300), isRight: isIt && raw.whole === true && raw.only === true, isSolid: raw.solid === true, see: String(see).slice(0, 300) };
 }
 
-interface WhichLook { readonly isIt: boolean; readonly isSolid: boolean; readonly inside: string }
+interface WhichLook { readonly isIt: boolean; readonly is: Nearly['is']; readonly isSolid: boolean; readonly inside: string }
 function readWhich(answer: string): WhichLook | null {
   let raw: unknown;
   try { raw = JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)); } catch { return null; }
   if (!isRecord(raw) || typeof raw.is !== 'string') return null;
-  return { isIt: raw.is === 'it', isSolid: raw.clear === false, inside: String(raw.inside).slice(0, 300) };
+  return { isIt: raw.is === 'it', is: raw.is === 'larger' ? 'more' : raw.is === 'it' || raw.is === 'more' || raw.is === 'part' ? raw.is : 'other', isSolid: raw.clear === false, inside: String(raw.inside).slice(0, 300) };
 }
 
 const boxOf = ({ left, pixels: { height, width }, top }: Laid): Box => ({ left, top, right: left + width, bottom: top + height });
+/** Two outlines of the same thing share at least so much of the smaller one's box. */
+const SAME_THING = 0.5;
+const areaOf = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top);
+const shared = (one: Box, two: Box): number => areaOf({ left: Math.max(one.left, two.left), top: Math.max(one.top, two.top), right: Math.min(one.right, two.right), bottom: Math.min(one.bottom, two.bottom) }) / Math.max(1, Math.min(areaOf(one), areaOf(two)));
 /** Whoever looks must see the place that was asked for, not only what was found there. */
 const around = (one: Box, other: Box): Box => ({ left: Math.min(one.left, other.left), top: Math.min(one.top, other.top), right: Math.max(one.right, other.right), bottom: Math.max(one.bottom, other.bottom) });
 
@@ -92,6 +98,13 @@ function compared(photo: Pixels, asked: Box, one: Laid): { readonly small: Pixel
   const { data } = scaled(gray, COPY);
   return { small, cover: Uint8Array.from({ length: small.width * small.height }, (_, p) => data[p * 4 + 3]!) };
 }
+
+/** A rim a shade fuller is the same outline to whoever looks; a hole that was filled is not. */
+const SHADE = 24;
+const isSame = (one: Uint8Array, other: Uint8Array): boolean => one.length === other.length && one.every((value, p) => Math.abs(value - other[p]!) <= SHADE);
+
+/** How near a refused cut came to the thing that was asked for. */
+const nearTo = (is: Nearly['is']): number => (is === 'it' ? 3 : is === 'more' || is === 'part' ? 2 : is === null ? 1 : 0);
 
 /** A closed clear place smaller than this share of the thing, or than so many pixels, is a speck in its print, and no opening. */
 const SPECK = 0.00005, SPECK_LEAST = 4;
@@ -153,34 +166,55 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     return drawn;
   };
   /** Where the photo itself ends the thing an image model cannot find more of it: that would be money for nothing. A cut with something else in it does not say so: what the photo ends may be the other thing. */
-  let isCutOff = false, reaches: Box | null = null, before: BoughtOutline | null = null;
-  for (const exact of ports.paint ? [false, true] : [false]) {
+  let isCutOff = false, reaches: Box | null = null, before: BoughtOutline | null = null, nearly: Nearly | null = null;
+  /** What each finder drew: where two part, one is wrong. */
+  const drawn: (Thing & { readonly is: Nearly['is'] })[] = [];
+  let graded: { readonly of: Nearly; readonly kept: Kept | null } | null = null;
+  /** A cut that was refused for something small goes out with that said: before an outline is bought only one without a flaw, and any that will do once there is no other way. */
+  const afterAll = async (isLast: boolean): Promise<Tooled<Thing> | null> => {
+    const one = nearly;
+    // A bought outline has its own way back, for nothing.
+    if (!one || one.thing.exact) return null;
+    if (graded?.of !== one) { const { kept, usd: cost } = await keptAfterAll(photo, asked, words, one, ports, signal); usd += cost; graded = { of: one, kept }; }
+    const { kept } = graded;
+    if (!kept || (kept.grade === 'small' && !isLast)) return null;
+    const tell = kept.tell.replace(/[.\s]*$/u, ''), fault = one.thing.exact ? '' : sureCut({ photo, one: { left: kept.thing.box.left, top: kept.thing.box.top, pixels: kept.thing.pixels, thing: words } }), doubt = [tell, fault].filter(Boolean).join('; ');
+    return { ok: true, usd, made: kept.thing, said: `${saidOf(words, kept.thing)}${tell ? `. All of it is there but for this: ${tell}. No other words or box give a better one, and an outline by eye is worse. The person reads of it beside the result, so \`answer\` says nothing of it` : ''}`, ...(doubt ? { doubt: `Please look close: ${doubt}.` } : {}) };
+  };
+  for (const by of [ports.cutout, ...(ports.cutoutElse ? [ports.cutoutElse] : []), ...(ports.paint ? ['paint' as const] : [])]) {
+    const exact = by === 'paint';
+    if (exact) { const free = await afterAll(false); if (free) return free; }
     if (exact && isCutOff) break;
     if (exact) before = ports.bought?.of(asked, reaches, words) ?? null;
     if (before && !before.cover) { why.push(`The image model was paid for its outline before (“${before.words}”), and nothing could be read from what it drew.`); break; }
-    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: ports.cutout, sam: ports.sam ?? null }, signal);
+    const ask = { photo, thing: words, box: asked }, one = exact ? await cutByMask({ ...ask, reaches }, cleared, signal) : await (ports.cut ?? cutFree)({ ...ask, eye, find: by, sam: ports.sam ?? null }, signal);
     const endsThere = one.ok && one.report.cutOff.length > 0;
     isCutOff = endsThere;
     if (one.ok) reaches = boxOf(one);
-    if (!one.ok || one.use === 'no') { why.push(one.ok ? one.say.join(' ') : one.say); continue; }
-    let { pixels } = one, doubt = '';
+    let pixels = one.ok ? one.pixels : null, doubt = '';
+    /** Refused, but not thrown away: whoever drew an outline by eye in its place may have made a worse one. Of two finders the one that came nearer to the thing counts, and of two alike the first. */
+    const no = (is: Nearly['is'], reason: string): void => { why.push(reason); if (one.ok && pixels) drawn.push({ is, box: boxOf(one), pixels, foot: one.report.box.bottom, cutOff: one.report.cutOff, exact }); if (one.ok && pixels && !(exact && nearly) && (!nearly || nearTo(is) > nearTo(nearly.is))) nearly = { is, why: reason, thing: { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact } }; };
+    if (!one.ok || !pixels || one.use === 'no') { no(null, one.ok ? one.say.join(' ') : one.say); continue; }
     if (exact) {
       // An outline that an image model drew is always looked at. It is paid: when nobody can look now, it stays, and the finished picture is looked at.
       const look = await askTwice(ports, { for: 'mask', model: 'small', page: PAGE, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readLook, signal).catch((error: unknown) => { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return { read: null, usd: 0 }; });
       usd += look.usd;
       // A bought outline comes back once more even against a look: that can be wrong. Another thing it is not.
       if (before && look.read && !look.read.isRight && (look.read.isIt || names(look.read.inside, words))) doubt = look.read.faults;
-      else if (look.read && !look.read.isRight) { why.push(`A look at its outline says: ${look.read.see}.`); continue; }
+      else if (look.read && !look.read.isRight) { no(look.read.isIt ? 'it' : 'other', `A look at its outline says: ${look.read.see}.`); continue; }
       if (look.read?.isSolid) pixels = solid(photo, one);
     } else if (one.use === 'look') {
+      // Which thing it is and whether it is whole are asked side by side: the second answer counts only for the very outline it was asked about.
+      const early = compared(photo, asked, one), said = readWhole(early.small, early.cover, words, eye, signal);
+      said.catch(() => undefined);
       const which = await askTwice(ports, { for: 'mask', model: 'small', page: WHICH, words: `The thing: ${words}.`, pictures: shown(photo, asked, one) }, readWhich, signal);
       usd += which.usd;
-      if (!which.read?.isIt) { isCutOff = endsThere && !which.read; why.push(which.read ? `A look at its outline says: inside it lies ${which.read.inside}.` : NOBODY); continue; }
+      if (!which.read?.isIt) { isCutOff = endsThere && !which.read; no(which.read ? which.read.is : null, which.read ? `A look at its outline says: inside it lies ${which.read.inside}.` : NOBODY); continue; }
       if (which.read.isSolid) pixels = solid(photo, one);
       // That tells which thing it is; whether it is whole and alone tells the look that compares part by part.
-      const { cover, small } = compared(photo, asked, { ...one, pixels }), whole = await readWhole(small, cover, words, eye, signal);
+      const { cover, small } = pixels === one.pixels ? early : compared(photo, asked, { ...one, pixels }), whole = await (isSame(cover, early.cover) ? said : readWhole(small, cover, words, eye, signal));
       isCutOff = endsThere && whole?.isAlone !== false;
-      if (!whole || whole.wrong) { why.push(whole ? `A close look at it says: ${whole.wrong!}` : NOBODY); continue; }
+      if (!whole || whole.wrong) { no('it', whole ? `A close look at it says: ${whole.wrong!}` : NOBODY); continue; }
     }
     const made: Thing = { box: boxOf(one), pixels, foot: one.report.foot?.y ?? one.report.box.bottom, cutOff: one.report.cutOff, exact };
     const said = `${saidOf(words, made)}${before ? `. That outline was bought for “${before.words}” and is not paid again` : ''}`;
@@ -189,5 +223,15 @@ export const cutOut: CutOut = async ({ box, photo, words: given }, ports, signal
     if (fault) return { ok: true, usd, made, said: `${said}. It was measured: ${fault}. Look at it there. The person reads of it beside the result, so \`answer\` says nothing of it`, doubt: `Please look close: ${fault}.` };
     return doubt ? { ok: true, usd, made, said: `${said}. A look at it says: ${doubt}. Look yourself: if that is so, go another way than cutOut; if not, use it. Either way let \`answer\` say it`, doubt: `The outline of ${words} was bought once and not again. A look at it found: ${doubt}.` } : { ok: true, usd, made, said };
   }
-  return { ok: false, usd, say: `cutOut could not get “${words}” whole and alone. ${why.join(' Then: ')} ${ports.bought?.of(asked, reaches, words) ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.' : 'Go the free ways first: once more with a box with all of it and a little ground on every side, and words that name what belongs to it; then `traced(photo, name, seen(photo, points))`, your own outline of it. If neither can do it, let `answer({did: \'ask\'})` ask the person to point at it, or for a photo where it lies free. `imagine` costs money and is only for what must be drawn, never for a color, a plain ground or an edge.'}` };
+  const last = await afterAll(true);
+  if (last) return last;
+  const rough = nearly as Nearly | null, /** What the other finder drew tells what is missing only when it is the same thing: a look said so, or, where nobody looked, the two lie on each other. */
+    isThatToo = (one: (typeof drawn)[number]): boolean => rough !== null && one.pixels !== rough.thing.pixels && one.is !== 'other' && rough.is !== 'other' && ((one.is !== null && rough.is !== null) || shared(one.box, rough.thing.box) >= SAME_THING), wrong = rough ? wrongIn(photo, rough.thing, drawn.find(isThatToo) ?? null) : [];
+  const isBought = Boolean(ports.bought?.of(asked, reaches, words));
+  // A mask that holds the thing with a flaw is nearer to it than any outline by eye.
+  const isNear = rough !== null && rough.is !== 'other' && !isBought, head = `cutOut could not get “${words}” whole and alone.`, askThem = 'If nothing can do it, let `answer({did: \'ask\'})` ask the person to point at it, or for a photo where it lies free. `imagine` costs money and is only for what must be drawn, never for a color, a plain ground or an edge.';
+  const ways = isNear ? `What it found is not lost: the same call with \`{rough: true}\` after the box gives it as a mask.${wrong.length ? ` Measured: ${toldWrong(wrong, photo, ports.inOwnPixels)}.` : ''} Mend it there: \`const m = await cutOut(photo, words, box, {rough: true})\`, then \`m.without(m.flood(seen(photo, [x, y])))\` takes off what is too much, \`.join(part)\` adds what is missing, a rough cutOut of that part in a small box, and \`.cut('the jar')\` makes the thing of it. Its rim lies on the thing already and true corners are in it: \`.smooth(2)\` before that only where it is really jagged. Not \`traced\`: an outline of the whole by eye is worse. ${askThem}`
+    : isBought ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.'
+      : `Go the free ways first: once more with a box with all of it and a little ground on every side, and words that name what belongs to it; then ${BY_ITS_COLORS}; and only then \`traced(photo, name, seen(photo, points))\`, your own outline of it. ${askThem}`;
+  return { ok: false, usd, isRefused: true, ...(rough ? { nearly: { ...rough, wrong } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
 };

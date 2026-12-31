@@ -2,12 +2,12 @@
 import { blank, whole, within } from '@/lib/automation/askChain/picture';
 import { places } from '@/lib/automation/askChain/places';
 import { roomy, view } from '@/lib/automation/askChain/shown';
-import type { Box, Pixels } from '@/lib/automation/askChain/types';
+import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 
 import { changedIn, closeEdge, groundOf, isPartlyClear, signsOf, type Sign } from './signs';
 
 /** `before`: the same place as it was given; null where there is nothing to compare with. */
-export interface Place { readonly box: Box; /** What a program measured there; empty for a place that merely changed. */ readonly signs: readonly Sign[]; readonly before: Pixels | null; readonly now: Pixels }
+export interface Place { readonly box: Box; /** The same place in the photo, where the picture is a part of it. */ readonly was?: Box; /** The size of the picture in which `box` lies, and of the photo in which `was` does. */ readonly on?: Size; readonly wasOn?: Size; /** What a program measured there; empty for a place that merely changed. */ readonly signs: readonly Sign[]; readonly before: Pixels | null; readonly now: Pixels }
 export interface Close { readonly places: readonly Place[]; readonly isPair: boolean; /** Of the ground a clear picture was laid on, only to look at it. */ readonly ground: 'dark' | 'light' | null }
 
 /** Edge of one half of a pair, and how many of them there are at most. */

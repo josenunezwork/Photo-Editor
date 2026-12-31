@@ -36,10 +36,14 @@ import {
   THINKING_SOURCES, accountState, agyPicturesRefusal, canChoose, cantTellNextStep, engineInputs, keysStopped, picturesHeld, picturesFoundLine, picturesHeldLine, picturesReport, picturesHeldText, picturesRequest, plannerReadiness, plannerReadinessLine, powerSuggestion,
   thinkingRequest, type AccountFacts, type KeyTestResult, type PicturesHeld, type PlannerReadiness, type PowerSource, type PowerSuggestion, type SourceAccount, type SourceState,
 } from './accountsCopy';
+import { AskWayChoice } from './AskWayChoice';
+import { SavedClaudeKey } from './SavedClaudeKey';
+import { ASK_WAY_CHOICE_COPY, enginePlannerLine } from './askWayChoiceCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions, type RestartOutcome } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { usePictureRest } from '@/lib/shell/pictureRest';
+import { useProgramBoxWindow } from '@/lib/shell/programBoxWindowState';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
@@ -87,7 +91,7 @@ function StateWords({ state, extra }: Readonly<{ state: SourceState; extra?: str
 
 const WARN_LINE = 'flex items-start gap-1.5';
 // What the dialog focuses once its rows are in place: the first control that is there and enabled, in reading order.
-const USEFUL_CONTROL = 'button:not([disabled]):not([aria-disabled="true"]), input:not([disabled]), summary';
+const USEFUL_CONTROL = 'button:not([disabled]):not([aria-disabled="true"]):not([tabindex="-1"]), input:not([disabled]), summary';
 
 export interface DesktopAccountsDialogProps {
   readonly open: boolean;
@@ -191,6 +195,7 @@ export function DesktopAccountsDialog({
     return outcome;
   };
   const rest = usePictureRest(state => state.rest);
+  const isNewAskOn = useProgramBoxWindow(({ on }) => on);
   const paidImagesOff = usePaidImageGenerationPreference(preference => preference.choice) === false;
   const apply = useApply(actions, setup, setSetup, reloadSetup, () => {
     const before = replaced.current;
@@ -260,59 +265,110 @@ export function DesktopAccountsDialog({
     </>
   );
 
+  // With the new Ask the screen asks one thing first: how Ask runs. What the image engine alone uses is closed below it.
+  const askWay = isNewAskOn ? host.askWay ?? null : null, claude = accountState({ cli: 'claude' }, facts);
   const phase = (job: Job) => apply.applying?.jobs.includes(job) ? apply.applying.phase : null;
   const thinking = setup === null ? undefined : THINKING_SOURCES.find(source => source.id === setup.planner.chosen);
-  const pictures = setup?.pictures;
+  const pictures = setup?.pictures, isRow = askWay !== null;
   const toggle = (job: Job) => setChoosing(current => (current === job ? null : job));
+  const thinkingCard = setup === null ? null : <PowerCard job="thinking" cardRef={cards.thinking} open={choosing === 'thinking'} phase={phase('thinking')} onToggle={() => toggle('thinking')} isRow={isRow}
+    source={thinking ?? null} {...thinkingLine(thinking, readiness)} />;
+  const picturesCard = setup === null || pictures === undefined ? null : <PowerCard job="pictures" cardRef={cards.pictures} open={choosing === 'pictures'} phase={phase('pictures')} isRow={isRow}
+    onToggle={() => toggle('pictures')} source={picturesSource(pictures)} {...picturesLine(setup, facts, paidImagesOff, rest, held)} />;
+  const thinkingList = setup !== null && choosing === 'thinking' ? <ChoiceList key="thinking" job="thinking" sources={THINKING_SOURCES} current={setup.planner.chosen} tellsWhere={isRow}
+    settled={setup.planner.saved === undefined || setup.planner.saved === setup.planner.chosen} setup={setup} request={id => thinkingRequest(id, setup)} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList} checking={state.checkingClis}
+    onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} onReplaced={onReplaced} /> : null;
+  const picturesList = setup !== null && choosing === 'pictures' && pictures !== undefined ? <ChoiceList key="pictures" job="pictures" sources={pictures.choices.map(id => PICTURE_SOURCES[id])} tellsWhere={isRow}
+    current={pictures.chosen} settled={pictures.saved === pictures.chosen} held={held !== null} setup={setup} request={picturesRequest} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList}
+    checking={state.checkingClis} onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} onReplaced={onReplaced} /> : null;
+  // Seen first, reached after the cards: the cards are what the screen is for, the suggestion a shortcut to them.
+  const suggested = suggestion !== null ? <Suggestion suggestion={suggestion} onUse={click => {
+    // The button goes as soon as it is pressed; the card it fills is where its result shows.
+    cards[suggestion.request.planner !== undefined ? 'thinking' : 'pictures'].current?.focus();
+    void apply.save(click, suggestion.request);
+  }} /> : null;
+  // Claude's own step stands in "How Ask runs" already.
+  const isClaudesTrouble = isRow && readiness?.kind === 'unconfirmed' && readiness.cli === 'claude';
+  const plannerNotice = readiness !== null && suggestion?.request.planner === undefined && !isClaudesTrouble ? <PlannerNotice readiness={readiness} line={isRow ? enginePlannerLine(readiness) : plannerReadinessLine(readiness)} clis={clis ?? undefined} canCheck={host.accounts !== null}
+    checking={state.checkingClis} actions={actions} onCheck={checkClis} /> : null;
+  const keyTile = (provider: DesktopKeyProvider, isBare = false) => <KeyTile key={provider} provider={provider} jobs={isRow ? [] : drives({ key: provider })} isBare={isBare}
+    saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
+    loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'}
+    actions={actions} store={keyStore} onStored={reloadKeys} onSetup={setSetup} onTested={onTested} saves={saves[provider] ?? 0}
+    outdated={outdated.has(provider)} onReplaced={onReplaced} restarting={apply.applying !== null} onRestart={restartNow} />;
+  const unread = <>
+    {state.clis === 'unreadable' ? <p role="status">{COPY.clisUnreadable}</p> : null}
+    {host.keys !== null && state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
+  </>;
+  const mac = setup !== null ? <Section heading={COPY.macHeading} id="accounts-mac">
+    <MacRow setup={setup} actions={actions} onSetup={setSetup} onRecheck={reloadSetup} />
+  </Section> : null;
+  // Worth hearing about from anywhere on the screen, so it is not inside the card, which is a button.
+  const said = <>
+    <p role="status" className="sr-only">{apply.applying?.phase === 'restarting' ? COPY.restarting : ''}</p>
+    {apply.note !== null ? <p role="status" data-power-note className="-mt-2 text-primary">{apply.note}</p> : null}
+    {held !== null ? <HeldNotice held={held} restarting={apply.applying !== null} onRestart={restartNow} onReleased={() => cards.pictures.current?.focus()} /> : null}
+  </>;
+  const pictureAccount = pictures === undefined ? null : picturesSource(pictures)?.account ?? null, pictureKey = host.keys !== null && pictureAccount !== null && 'key' in pictureAccount ? pictureAccount.key : null;
+  // An account is signed in to, or a key added, where it is chosen. What is left are other keys that are there or in use, to test or forget.
+  const otherKeys = host.keys === null ? [] : KEY_TILES.filter(provider => provider !== pictureKey && (state.keys?.saved?.has(provider) === true || setup?.keysInUse?.includes(provider) === true || setup?.keyUse[provider] === true));
+  const isPlannerSuggested = suggestion?.request.planner !== undefined;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={COPY.description} icon={UserCog} tone="ask"
+    <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={askWay === null ? COPY.description : ASK_WAY_CHOICE_COPY.description} icon={UserCog} tone="ask"
       surfaceWidthClass="w-[min(720px,calc(100vw-24px))]" initialFocusRef={bodyRef as RefObject<HTMLElement>}>
-      <div ref={bodyRef} tabIndex={-1} className="flex flex-col gap-5 pt-4 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
+      {askWay !== null ? <div ref={bodyRef} tabIndex={-1} className="flex flex-col gap-4 pt-3 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
+        <AskWayChoice askWay={askWay} plan={claude}
+          planStep={<NextStep key={claude} account={{ cli: 'claude' }} state={claude} checking={state.checkingClis} actions={actions} onCheck={checkClis} />} />
+        {picturesCard !== null ? <Section heading={COPY.pictures} id="accounts-pictures">
+          <div className="flex flex-wrap items-center gap-1.5 rounded-floating bg-control-fill p-1.5" data-power-cards>
+            {picturesCard}
+            {pictureKey !== null && choosing !== 'pictures' ? keyTile(pictureKey, true) : null}
+          </div>
+          {picturesList}
+        </Section> : null}
+        {said}
+        {isPlannerSuggested ? null : suggested}
+        {unread}
+        {setup !== null || otherKeys.length > 0 ? <details className="group" data-power-engine>
+          <summary className={clsx(DIALOG_SECTION_LABEL_CLASS, 'focus-ring -mx-1 flex w-fit cursor-pointer list-none items-center gap-1.5 rounded px-1 py-0.5 hover:text-primary [&::-webkit-details-marker]:hidden')}>
+            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 -rotate-90 transition-transform duration-[var(--motion-fast)] ease-pro group-open:rotate-0" />
+            {ASK_WAY_CHOICE_COPY.engineHeading}
+            {isPlannerSuggested || (plannerNotice !== null && readiness?.kind !== 'ready' && readiness?.kind !== 'checking') ? <span title={ASK_WAY_CHOICE_COPY.engineNeeds}><Glyph icon={CircleAlert} name="engine-needs" className="text-warn" /><span className="sr-only">{ASK_WAY_CHOICE_COPY.engineNeeds}</span></span> : null}
+          </summary>
+          <div className="flex flex-col gap-3 pt-2">
+            {isPlannerSuggested ? suggested : null}
+            {thinkingCard}
+            {thinkingList}
+            {plannerNotice}
+            {otherKeys.length > 0 ? <div className="grid grid-cols-3 gap-2">{otherKeys.map(provider => keyTile(provider))}</div> : null}
+            {mac}
+          </div>
+        </details> : null}
+      </div> : <div ref={bodyRef} tabIndex={-1} className="flex flex-col gap-5 pt-4 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
         {setup !== null ? <div className="grid gap-3" data-power-cards>
           <div className={clsx('grid gap-3', pictures !== undefined && 'grid-cols-2')}>
-            <PowerCard job="thinking" cardRef={cards.thinking} open={choosing === 'thinking'} phase={phase('thinking')} onToggle={() => toggle('thinking')}
-              source={thinking ?? null} {...thinkingLine(thinking, readiness)} />
-            {pictures !== undefined ? <PowerCard job="pictures" cardRef={cards.pictures} open={choosing === 'pictures'} phase={phase('pictures')}
-              onToggle={() => toggle('pictures')} source={picturesSource(pictures)} {...picturesLine(setup, facts, paidImagesOff, rest, held)} /> : null}
+            {thinkingCard}
+            {picturesCard}
           </div>
-          {choosing === 'thinking' ? <ChoiceList key="thinking" job="thinking" sources={THINKING_SOURCES} current={setup.planner.chosen}
-            settled={setup.planner.saved === undefined || setup.planner.saved === setup.planner.chosen} setup={setup} request={id => thinkingRequest(id, setup)} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList} checking={state.checkingClis}
-            onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} onReplaced={onReplaced} /> : null}
-          {choosing === 'pictures' && pictures !== undefined ? <ChoiceList key="pictures" job="pictures" sources={pictures.choices.map(id => PICTURE_SOURCES[id])}
-            current={pictures.chosen} settled={pictures.saved === pictures.chosen} held={held !== null} setup={setup} request={picturesRequest} facts={facts} busy={apply.applying !== null} choose={choose} close={closeList}
-            checking={state.checkingClis} onCheck={checkClis} actions={actions} store={keyStore} onStored={reloadKeys} onReplaced={onReplaced} /> : null}
+          {thinkingList}
+          {picturesList}
         </div> : null}
-        {/* Worth hearing about from anywhere on the screen, so it is not inside the card, which is a button. */}
-        <p role="status" className="sr-only">{apply.applying?.phase === 'restarting' ? COPY.restarting : ''}</p>
-        {apply.note !== null ? <p role="status" data-power-note className="-mt-2 text-primary">{apply.note}</p> : null}
-        {held !== null ? <HeldNotice held={held} restarting={apply.applying !== null} onRestart={restartNow} onReleased={() => cards.pictures.current?.focus()} /> : null}
-        {/* Seen first, reached after the cards: the cards are what the screen is for, the suggestion a shortcut to them. */}
-        {suggestion !== null ? <Suggestion suggestion={suggestion} onUse={click => {
-          // The button goes as soon as it is pressed; the card it fills is where its result shows.
-          cards[suggestion.request.planner !== undefined ? 'thinking' : 'pictures'].current?.focus();
-          void apply.save(click, suggestion.request);
-        }} /> : null}
-        {readiness !== null && suggestion?.request.planner === undefined ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}
-          checking={state.checkingClis} actions={actions} onCheck={checkClis} /> : null}
+        {said}
+        {suggested}
+        {plannerNotice}
         <Section heading={COPY.accountsHeading} id="accounts-tiles">
-          {state.clis === 'unreadable' ? <p role="status">{COPY.clisUnreadable}</p> : null}
-          {host.keys !== null && state.keys?.saved === null ? <p role="status">{COPY.keysUnreadable}</p> : null}
+          {unread}
           <div className="grid grid-cols-3 gap-2">
             {DESKTOP_ACCOUNT_CLIS.map(id => {
               const cli = clis?.find(entry => entry.id === id);
               return cli ? <CliTile key={id} cli={cli} jobs={drives({ cli: id })} checking={state.checkingClis} actions={actions} onCheck={checkClis} /> : null;
             })}
-            {host.keys !== null ? KEY_TILES.map(provider => <KeyTile key={provider} provider={provider} jobs={drives({ key: provider })}
-              saved={state.keys?.saved?.has(provider) ?? false} hint={state.keys?.hints[provider] ?? null}
-              loaded={state.keys !== null} listed={state.keys?.saved != null} setup={setup} engineConfigurable={typeof host.engine?.setup === 'function'}
-              actions={actions} store={keyStore} onStored={reloadKeys} onSetup={setSetup} onTested={onTested} saves={saves[provider] ?? 0}
-              outdated={outdated.has(provider)} onReplaced={onReplaced} restarting={apply.applying !== null} onRestart={restartNow} />) : null}
+            {host.keys !== null ? KEY_TILES.map(provider => keyTile(provider)) : null}
           </div>
+          {host.askWay ? <SavedClaudeKey askWay={host.askWay} /> : null}
         </Section>
-        {setup !== null ? <Section heading={COPY.macHeading} id="accounts-mac">
-          <MacRow setup={setup} actions={actions} onSetup={setSetup} onRecheck={reloadSetup} />
-        </Section> : null}
-      </div>
+        {mac}
+      </div>}
     </Dialog>
   );
 }
@@ -403,11 +459,22 @@ function Section({ heading, id, children }: Readonly<{ heading: string; id: stri
   </section>;
 }
 
-function PowerCard({ job, source, line, warn, phase, open, onToggle, cardRef }: Readonly<{
+function PowerCard({ job, source, line, warn, phase, open, isRow, onToggle, cardRef }: Readonly<{
   job: Job; source: PowerSource<string> | null; line: string; warn: boolean; phase: Applying['phase'] | null; open: boolean;
-  onToggle: () => void; cardRef: RefObject<HTMLButtonElement>;
+  /** One line high, as beside "How Ask runs". */
+  isRow: boolean; onToggle: () => void; cardRef: RefObject<HTMLButtonElement>;
 }>) {
   const chosen = source !== null;
+  if (isRow) return <button ref={cardRef} type="button" data-power-card={job} data-power-source={source?.id ?? 'nothing'} aria-expanded={open} aria-label={`${job === 'thinking' ? COPY.thinking : COPY.pictures}: ${source?.name ?? COPY.nothingChosen}`} aria-describedby={`power-${job}-line`} onClick={onToggle}
+    className={clsx('flex min-h-[52px] min-w-[280px] flex-1 items-center gap-3 rounded px-3 py-2 text-left', choiceCard(false))}>
+    {chosen ? <Mark account={source.account} lit={!warn && source.account !== null} /> : <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-control-fill"><Glyph icon={job === 'thinking' ? Lightbulb : Image} name={job} /></span>}
+    <span className="grid min-w-0 flex-1">
+      <span className="text-[13px] font-medium text-primary">{job === 'thinking' ? <span className="font-normal text-secondary">{COPY.thinking} · </span> : null}{source?.name ?? COPY.nothingChosen}</span>
+      <span id={`power-${job}-line`} className="text-[12px] text-secondary empty:hidden">{phase !== null ? <span className="flex items-center gap-1.5" data-power-phase={phase}><BusyMark size={12} />{phase === 'saving' ? COPY.savingChoice : COPY.restarting}</span>
+        : line !== '' ? <span className={clsx(warn && `${WARN_LINE} text-primary`)} data-power-line={warn ? 'warn' : 'plain'}>{warn ? <Glyph icon={CircleAlert} name="card-warn" className="mt-0.5 text-warn" /> : null}<span>{line}</span></span> : null}</span>
+    </span>
+    <ChevronDown aria-hidden="true" className={clsx('h-4 w-4 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ease-pro', open && 'rotate-180')} />
+  </button>;
   return <button ref={cardRef} type="button" data-power-card={job} data-power-source={source?.id ?? 'nothing'} aria-expanded={open} onClick={onToggle}
     className={clsx('flex min-h-[132px] min-w-0 flex-col justify-between gap-4 rounded-floating p-4 text-left', choiceCard(chosen))}>
     <span className="flex w-full items-center gap-1.5 text-[13px] font-medium text-secondary">
@@ -431,10 +498,12 @@ function PowerCard({ job, source, line, warn, phase, open, onToggle, cardRef }: 
 
 const CHOICE_ROW = 'flex min-h-12 w-full min-w-0 items-center gap-3 rounded px-3 py-2 text-left';
 
-function ChoiceList<Id extends string>({ job, sources, current, settled, held = false, setup, request, facts, busy, choose, close, checking, onCheck, actions, store, onStored, onReplaced }: Readonly<{
+function ChoiceList<Id extends string>({ job, sources, current, settled, held = false, tellsWhere, setup, request, facts, busy, choose, close, checking, onCheck, actions, store, onStored, onReplaced }: Readonly<{
   job: Job; sources: readonly PowerSource<Id>[]; current: Id | null;
   /** False while `current` is only what the app would use and nobody chose it: picking it then saves it. */
   settled: boolean;
+  /** No tile below says where to get a tool. */
+  tellsWhere: boolean;
   /** The running engine still does something else than `current`. */
   held?: boolean; setup: DesktopEngineSetup; request: (id: Id) => DesktopEngineConfigure; facts: AccountFacts; busy: boolean;
   choose: (click: Click, request: DesktopEngineConfigure) => Promise<void>; close: () => void; checking: boolean; onCheck: () => Promise<void>;
@@ -502,6 +571,7 @@ function ChoiceList<Id extends string>({ job, sources, current, settled, held = 
           <NextStep account={source.account} state={refusal === null ? state : 'refused'} checking={checking} actions={actions} onCheck={() => checkedFrom(source.id, onCheck)} onReadKeys={() => checkedFrom(source.id, onStored)} ownsEscape
             onAddKey={adding === source.id ? undefined : () => { setAsking(null); setAdding(source.id); }} />
         </div>}
+        {tellsWhere && refusal === null && source.account !== null && 'cli' in source.account && (state === 'not-installed' || state === 'unconfirmed') ? <p className="px-3 pb-2 pl-[52px]">{state === 'not-installed' ? CLI_WHERE[source.account.cli] : cantTellNextStep(source.account.cli)}</p> : null}
         {refusal !== null ? <p data-power-refused className="px-3 pb-2 pl-[52px] text-primary">{refusal} {COPY.agyNextStep}</p> : null}
         {!ready && adding === source.id && source.account !== null && 'key' in source.account ? <div className="px-3 pb-2 pl-[52px]">
           <KeyForm provider={source.account.key} store={store} autoFocus disabled={false} ownsEscape
@@ -608,7 +678,8 @@ function KeyForm({ provider, store, disabled, onDone, fieldRef, autoFocus = fals
   </form>;
 }
 
-function Tile({ name, account, jobs, menu, children, ...data }: Readonly<{ name: string; account: SourceAccount; jobs: readonly Job[]; menu?: ReactNode; children: ReactNode }> & Readonly<Record<`data-${string}`, unknown>>) {
+function Tile({ name, account, jobs, isBare = false, menu, children, ...data }: Readonly<{ name: string; account: SourceAccount; jobs: readonly Job[]; isBare?: boolean; menu?: ReactNode; children: ReactNode }> & Readonly<Record<`data-${string}`, unknown>>) {
+  if (isBare) return <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 px-1.5" {...data}>{children}{menu}</div>;
   return <div className="flex min-w-0 flex-col gap-2 rounded-floating bg-control-fill p-3" {...data}>
     <div className="flex min-h-7 min-w-0 items-center gap-2">
       <Mark account={account} />
@@ -638,8 +709,8 @@ function CliTile({ cli, jobs, checking, actions, onCheck }: Readonly<{
 
 type TileFocus = 'field' | 'test' | 'more' | 'keep';
 
-function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineConfigurable, actions, store, onStored, onSetup, onTested, saves, outdated, onReplaced, restarting, onRestart }: Readonly<{
-  provider: DesktopKeyProvider; jobs: readonly Job[]; saved: boolean; hint: string | null; loaded: boolean; listed: boolean; setup: DesktopEngineSetup | null;
+function KeyTile({ provider, jobs, isBare, saved, hint, loaded, listed, setup, engineConfigurable, actions, store, onStored, onSetup, onTested, saves, outdated, onReplaced, restarting, onRestart }: Readonly<{
+  provider: DesktopKeyProvider; jobs: readonly Job[]; /** Beside the card that names it already. */ isBare: boolean; saved: boolean; hint: string | null; loaded: boolean; listed: boolean; setup: DesktopEngineSetup | null;
   engineConfigurable: boolean; actions: DesktopAccountsActions; store: AccountsKeyStore;
   onStored: () => Promise<void>; onSetup: (setup: DesktopEngineSetup) => void;
   onTested: (provider: DesktopKeyProvider, result: KeyTestResult | null) => void;
@@ -666,7 +737,7 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
     const refs: Record<TileFocus, HTMLElement | null> = { field: field.current, test: testButton.current, more: more.current, keep: keepButton.current };
     // The named control first; if the tile turned out differently (a Save whose key list could not be read back),
     // whichever of its controls is there, so focus never falls to the page.
-    [refs[focusNext], refs.test, refs.field].find(el => el !== null && !(el as HTMLButtonElement).disabled)?.focus();
+    [refs[focusNext], refs.test, refs.field, refs.more].find(el => el !== null && !(el as HTMLButtonElement).disabled)?.focus();
     setFocusNext(null);
   }, [focusNext, busy]);
   // Set when Forget could not turn the engine switch off. It is not a note: save errors and repeated Saves leave it,
@@ -724,8 +795,8 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
   };
   const state: SourceState = !loaded ? 'checking' : !saved ? 'no-key' : tested === 'rejected' ? 'key-refused' : 'ready';
 
-  return <Tile name={KEY_NAMES[provider]} account={{ key: provider }} jobs={jobs} data-key-row={provider} data-key-saved={saved ? 'true' : 'false'}
-    menu={saved && !confirming ? <ForgetMenu name={name} trigger={more} disabled={busy !== null} onForget={() => { setConfirming(true); setNote(null); setFocusNext('keep'); }} /> : null}>
+  return <Tile name={KEY_NAMES[provider]} account={{ key: provider }} jobs={jobs} isBare={isBare} data-key-row={provider} data-key-saved={saved ? 'true' : 'false'}
+    menu={saved && !confirming ? <ForgetMenu name={name} trigger={more} disabled={busy !== null} hint={isBare && hint ? COPY.endsIn(hint) : undefined} onForget={() => { setConfirming(true); setNote(null); setFocusNext('keep'); }} /> : null}>
     {saved && confirming ? <div role="group" aria-label={COPY.forgetConfirm(name)} className="grid gap-2" data-key-forget-confirm onKeyDown={keepOnEscape}>
       <span className="text-primary">{COPY.forgetConfirm(name)}</span>
       <span className="flex flex-wrap gap-1.5">
@@ -733,11 +804,11 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
         <button ref={keepButton} type="button" className={BUTTON_SECONDARY} {...OWNS_ESCAPE} disabled={busy !== null} onClick={keep}>{COPY.keep}</button>
       </span>
     </div> : <>
-      {listed || !loaded ? <StateWords state={state} extra={saved && hint ? COPY.endsIn(hint) : undefined} /> : null}
+      {(listed || !loaded) && !(isBare && (state === 'ready' || state === 'no-key' || state === 'checking')) ? <StateWords state={state} extra={saved && hint ? COPY.endsIn(hint) : undefined} /> : null}
       {tested !== null ? <p role="status" data-key-test={tested} className="flex items-center gap-1.5">
         <Glyph icon={KEY_TEST_GLYPH[tested][0]} name={KEY_TEST_GLYPH[tested][1]} className={KEY_TEST_GLYPH[tested][2]} />{KEY_TEST_COPY[tested]}</p> : null}
       {tested === 'rejected' ? <p className="text-muted">{COPY.keyRefusedNext}</p> : null}
-      <div className="mt-auto">{saved ? <button ref={testButton} type="button" className={BUTTON_SECONDARY} {...busyRefusal(busy !== null, (event: Click) => void test(event))}>
+      <div className="mt-auto empty:hidden">{saved ? <button ref={testButton} type="button" className={BUTTON_SECONDARY} {...busyRefusal(busy !== null, (event: Click) => void test(event))}>
         <SteadyLabel busy={busy === 'test'} rest={COPY.test} working={COPY.testing} /></button>
         : <KeyForm provider={provider} store={store} fieldRef={field} disabled={!loaded || busy !== null}
           onDone={async ok => { setNote(null); await (ok ? onReplaced(provider) : onStored()); if (ok) setFocusNext('test'); }} />}</div>
@@ -752,12 +823,13 @@ function KeyTile({ provider, jobs, saved, hint, loaded, listed, setup, engineCon
   </Tile>;
 }
 
-function ForgetMenu({ name, trigger, disabled, onForget }: Readonly<{ name: string; trigger: RefObject<HTMLButtonElement>; disabled: boolean; onForget: () => void }>) {
+function ForgetMenu({ name, trigger, disabled, hint, onForget }: Readonly<{ name: string; trigger: RefObject<HTMLButtonElement>; disabled: boolean; /** What stands on no tile. */ hint?: string; onForget: () => void }>) {
   return <DropdownMenu.Root modal={false}>
     <DropdownMenu.Trigger asChild><button ref={trigger} type="button" className={BUTTON_ICON_SMALL} aria-label={COPY.more(name)} disabled={disabled}>
       <MoreHorizontal aria-hidden="true" size={14} /></button></DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content align="end" sideOffset={4} {...MENU_PLACEMENT} aria-label={COPY.more(name)} className={`min-w-32 ${MENU_SURFACE_CLASS}`}>
+        {hint ? <DropdownMenu.Label className="px-2 py-1 text-[11px] text-muted">{hint}</DropdownMenu.Label> : null}
         <DropdownMenu.Item className={MENU_ROW_DANGER_CLASS} onPointerMove={ignoreInClosingMenu} onPointerLeave={ignoreInClosingMenu} onSelect={onForget}>{COPY.forget}</DropdownMenu.Item>
       </DropdownMenu.Content>
     </DropdownMenu.Portal>
@@ -815,10 +887,9 @@ function MacRow({ setup, actions, onSetup, onRecheck }: Readonly<{
 }
 
 /** Says plainly when Ask has no planner confirmed working, with the one thing to do about it. It never picks one. */
-function PlannerNotice({ readiness, clis, canCheck, checking, actions, onCheck }: Readonly<{
-  readiness: PlannerReadiness; clis?: readonly DesktopAccountCli[]; canCheck: boolean; checking: boolean; actions: DesktopAccountsActions; onCheck: () => Promise<void>;
+function PlannerNotice({ readiness, line, clis, canCheck, checking, actions, onCheck }: Readonly<{
+  readiness: PlannerReadiness; line: string | null; clis?: readonly DesktopAccountCli[]; canCheck: boolean; checking: boolean; actions: DesktopAccountsActions; onCheck: () => Promise<void>;
 }>) {
-  const line = plannerReadinessLine(readiness);
   if (line === null || readiness.kind === 'ready' || readiness.kind === 'checking') return null;
   const reason = readiness.kind === 'unconfirmed' ? readiness.reason : 'none';
   const cli = readiness.kind === 'unconfirmed' ? clis?.find(entry => entry.id === readiness.cli) : undefined;

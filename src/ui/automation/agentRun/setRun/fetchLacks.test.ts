@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const fake = vi.hoisted(() => ({ calls: [] as string[] }));
+const fake = vi.hoisted(() => ({ calls: [] as string[], came: 'here' }));
+vi.mock('@/ui/canvas/segmentation-lazy/strongCutterClient', () => ({ fetchStrong: (_step: unknown, _signal: unknown, withSpare: boolean) => { fake.calls.push(withSpare ? 'both' : 'strong'); return Promise.resolve(fake.came); } }));
 vi.mock('@/ui/projects/away/objectModelAsk', () => ({ OBJECT_MODEL_NO_PROGRESS_MS: 30_000, allowObjectModelDownload: () => { fake.calls.push('download'); return () => { fake.calls.push('stop'); }; }, withdrawObjectModelDownload: () => { fake.calls.push('withdraw'); } }));
 vi.mock('@/ui/canvas/cutout-finder/subjectObjectFinder', () => ({ isSubjectObjectModelOnDevice: () => Promise.resolve(false) }));
 vi.mock('@/ui/automation/agentRun/generalImage/desktopEngineStart', () => ({ DESKTOP_ENGINE_COPY: {}, desktopEngineStart: { start: () => { fake.calls.push('engine'); return Promise.resolve(); }, get: () => ({ pending: false, pairingFailed: false, state: 'failed' }) } }));
@@ -9,7 +10,7 @@ vi.mock('@/lib/automation/generalImage/chainClient', () => ({ chainCan: () => Pr
 
 import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 
-import { LACKS_HANDS } from './fetchLacks';
+import { LACKS_HANDS, setNeeds } from './fetchLacks';
 
 const click = { type: 'click' }, model = { model: true, engine: false };
 beforeEach(() => { fake.calls = []; });
@@ -36,4 +37,15 @@ it('takes the yes back when the wish it was given for is stopped, and leaves an 
 it('fetches nothing when the engine did not start', async () => {
   expect(await LACKS_HANDS.bring({ model: true, engine: true }, click, () => undefined, new AbortController().signal)).toMatch(/engine/u);
   expect(fake.calls).toEqual(['engine']);
+});
+
+it('brings the stronger model along with the one of before to a new person, alone to who has that one, and says the size of what it brings', async () => {
+  const strong = { model: true, isStrong: true, engine: false }, bring = (lacks: Parameters<typeof LACKS_HANDS.bring>[0]) => LACKS_HANDS.bring(lacks, click, () => undefined, new AbortController().signal);
+  expect(LACKS_HANDS.offer(strong, null).words).toMatch(/338 MB/u);
+  expect(LACKS_HANDS.offer({ ...strong, hasSpare: true }, null)).toMatchObject({ words: expect.stringMatching(/162 MB/u), gets: expect.stringMatching(/finder you have/u) });
+  expect([setNeeds(strong)?.without, setNeeds({ ...strong, hasSpare: true })?.without]).toEqual([undefined, 'Send Without It']);
+  expect([await bring({ ...strong, hasSpare: true }), await bring(strong)]).toEqual([null, null]);
+  fake.came = 'no-room';
+  expect(await bring(strong)).toMatch(/free space/u);
+  expect(fake.calls).toEqual(['strong', 'both', 'both']);
 });

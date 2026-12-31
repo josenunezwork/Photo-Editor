@@ -29,6 +29,14 @@ it('draws two pictures of one photo at once, and one of a drawing only when that
   expect([rounds, middle(outcome)]).toEqual([[200, 200, 150], 100]);
 });
 
+it('keeps the good first picture when a second step finds nothing to do in it, and refuses the same on a photo', async () => {
+  const same: Imagine = ({ photo, words }, ...rest) => (words.includes('last piece') ? Promise.resolve({ ok: false, isSame: true, usd: 0.05, say: 'imagine: Nothing that was wanted was done.' }) : darker({ photo, words } as never, ...rest));
+  const mine = job({ wish: 'Take the hand away, the last piece too', imagine: vi.fn(same) }), outcome = await runInPasses(`const photo = await readPicture('a.jpg'); const first = await imagine(photo, 'Take the hand away'), done = await imagine(first, 'Take the last piece away'); ${END}`, mine);
+  expect([mine.imagine.mock.calls.length, middle(outcome), [...mine.memory.steps.values()].map(({ state }) => state)]).toEqual([2, 150, ['done', 'done']]);
+  expect(cardOf(mine.memory)).toContain('gave the picture back as it got it');
+  await expect(runInPasses(`const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Take the last piece away'); ${END}`, job({ wish: 'Take the last piece away', imagine: vi.fn(same) }))).rejects.toMatchObject({ detail: expect.stringContaining('Nothing that was wanted was done') });
+});
+
 it('remembers every step: the program written again pays only for what is new', async () => {
   const memory = newMemory(), first = job({ memory }), PROGRAM = `const photo = await readPicture('a.jpg'); const jar = ${CUT}; const done = await imagine(photo, 'Take the hand away', {keep: [jar]}); ${END}`;
   await runInPasses(PROGRAM, first);
@@ -77,6 +85,12 @@ it('says a refusal to the program', async () => {
   const wrong = job({ cutOut: vi.fn<CutOut>(() => Promise.resolve({ ok: false, usd: 0, say: 'It is cut off.' })) });
   await expect(runInPasses(`const photo = await readPicture('a.jpg'), done = ${CUT}; ${END}`, wrong)).rejects.toMatchObject({ detail: 'It is cut off.' });
   expect(wrong.cutOut).toHaveBeenCalledTimes(1);
+});
+
+it('tells a writer of all that was refused in one program, and of what is there already', async () => {
+  const asked = job({ cutOut: vi.fn<CutOut>((ask, ...rest) => (ask.words === 'the jar' ? thing(ask, ...rest) : Promise.resolve({ ok: false, usd: 0, say: `cutOut could not get “${ask.words}”: it is cut off. Go the free ways first: with another box.` }))) });
+  const failed = runInPasses(`const photo = await readPicture('a.jpg'), jar = ${CUT}, cup = await cutOut(photo, 'the cup', [0, 0, 30, 30]), lid = await cutOut(photo, 'the lid', [50, 50, 70, 70]), done = photo; ${END}`, asked);
+  await expect(failed).rejects.toMatchObject({ detail: 'cutOut could not get “the cup”: it is cut off. Go the free ways first: with another box.\nRefused in the same program, so change these too, all in one go:\n- cutOut could not get “the lid”: it is cut off.\nDone, and there again for the same words and box: “the jar”.' });
 });
 
 /** A tool that pays for its picture, as the real one does. */
@@ -152,6 +166,15 @@ it('begins no picture that could take the wish past its limit, however many sent
   expect([memory.paid.usd <= 0.5 + 1e-9, paint.mock.calls.length, most > 1]).toEqual([true, 5, true]);
 });
 
+it('asks for no yes to a picture that its limit would refuse right after', async () => {
+  for (const [usd, asked] of [[0.42, 0], [0.4, 1]] as const) {
+    const memory = newMemory(), paint = paid(), agree = vi.fn(() => Promise.resolve(true));
+    Object.assign(memory.paid, { pictures: 5, usd });
+    await runInPasses(TWO.replace(/, done = .*?\}\)/u, ', done = one'), job({ memory, imagine: vi.fn(paying), ports: { paint } as never, agree })).catch(() => null);
+    expect([agree.mock.calls.length, paint.mock.calls.length]).toEqual([asked, asked]);
+  }
+});
+
 it('counts nothing for what never left, and a stopped picture once', async () => {
   const memory = newMemory(), ONE = TWO.replace(/, done = .*?\}\)/u, ', done = one'), stop = new AbortController(), spent: number[] = [];
   const refused = vi.fn(() => Promise.reject(Object.assign(new NoAnswer('The engine is not running.'), { usd: 0 })));
@@ -163,6 +186,14 @@ it('counts nothing for what never left, and a stopped picture once', async () =>
   const last = goingOn(next);
   await runInPasses(ONE, job({ memory: last, imagine: vi.fn(paying), ports: { paint: paid() } as never, onSpent: (usd) => { spent.push(Math.round(usd * 100)); } }));
   expect([Math.round(next.paid.usd * 100), spent]).toEqual([7, [6]]);
+});
+
+it('ends at once when the photo has changed before a picture leaves, counts none, and lets whoever called know why', async () => {
+  for (const by of [undefined, 'agy']) {
+    const memory = newMemory(), gone = Object.assign(new Error('changed'), { code: 'changed', usd: 0 }), ONE = TWO.replace(/, done = .*?\}\)/u, ', done = one');
+    await expect(runInPasses(ONE, job({ memory, imagine: vi.fn(paying), ports: { paint: () => Promise.reject(gone), by } as never }))).rejects.toBe(gone);
+    expect(memory.paid).toMatchObject({ pictures: 0, usd: 0 });
+  }
 });
 
 it('asks no more once the image model draws nothing for anybody, and asks anew with the next sentence', async () => {
@@ -228,4 +259,25 @@ it('clears a place for nothing before a picture is drawn, on the pixels it is ha
   await runInPasses(PROGRAM, mine);
   await runInPasses(PROGRAM.replace("say: 'x'", "say: 'y'"), mine);
   expect([order, clear.mock.calls[0]![0].places]).toEqual([['clear', 'draw on 9'], [[5, 5, 40, 6, 22, 40]]]);
+});
+
+it('tells of every step that was refused when a program stops at the first', async () => {
+  const mine = job({ cutOut: vi.fn<CutOut>(({ words }) => Promise.resolve({ ok: false, usd: 0, say: `No edge round “${words}”.` })) });
+  const error: unknown = await runInPasses(`const photo = await readPicture('a.jpg'); const jar = ${CUT}, cup = await cutOut(photo, 'the cup', [50, 5, 90, 40]); const done = jar; ${END}`, mine).catch((one: unknown) => one);
+  expect(error).toMatchObject({ code: 'program', detail: expect.stringMatching(/the jar[\s\S]*all in one go:\n- No edge round “the cup”\./u) });
+  expect((error as ProgramBoxError).detail.split('the jar')).toHaveLength(2);
+});
+
+it('hands a refused cut over as a mask that keeps its doubt, pays nothing for it, and still refuses the plain cut', async () => {
+  const wrong = [{ what: 'missing', left: 6, top: 7, right: 12, bottom: 14, say: 'here' }] as const, paint = vi.fn();
+  const refusing: CutOut = async (ask, ports, signal) => { if (ports.paint) await ports.paint({ words: ask.words, attempt: 1 } as never, signal); const did = await thing(ask, ports, signal); return did.ok ? { ok: false, usd: 0, say: 'cutOut could not get it whole', nearly: { thing: did.made, is: 'part', why: 'A piece is missing.', wrong } } : did; };
+  const mine = job({ cutOut: vi.fn(refusing), ports: { paint } as never }), rough = CUT.replace(/\)$/u, ', {rough: true})');
+  await runInPasses(`const photo = await readPicture('a.jpg'), mask = ${rough}; if (mask.wrong[0]?.left !== 6 || !mask.size) throw new Error('it says nothing of what is wrong'); const done = mask.shrink(1).cut('the jar'); ${END}`, mine);
+  expect(paint).not.toHaveBeenCalled();
+  expect([...mine.memory.steps.values()].filter(({ doubt }) => doubt)).toHaveLength(1);
+  const plain = job({ cutOut: vi.fn(refusing), memory: mine.memory });
+  await expect(runInPasses(`const photo = await readPicture('a.jpg'), done = ${CUT}; ${END}`, plain)).rejects.toMatchObject({ detail: expect.stringContaining('could not get it whole') as string });
+  // The same refusal again, now known: its mask comes without another cut.
+  await runInPasses(`const photo = await readPicture('a.jpg'), done = (${rough}).cut('the jar'); ${END}`, plain);
+  expect(plain.cutOut).toHaveBeenCalledTimes(1);
 });

@@ -94,11 +94,14 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'agent-lazy/generalImageConnection.worker': 4 * KB,
   'agent-lazy/generalImageStatus.worker': 24 * KB,
   // 2026-12-27: raised from 333 kB; it reads a wish said in many words (plainWish.ts) with Ask's other readers (335.83 kB measured).
-  'agent-lazy/pixelPreparation.worker': 338 * KB,
+  // 2026-12-30: raised from 338 kB; the agentic build was never measured here, and there the pixel code it shares with the page keeps the page's half (344.17 kB measured; 336.71 in the plain build).
+  'agent-lazy/pixelPreparation.worker': 348 * KB,
   'agent-lazy/subjectCutoutFull.worker': 7 * KB,
   'segmentation-lazy/largeFill.worker': 215 * KB,
   'segmentation-lazy/objectSegmentation.worker': 208 * KB,
   'segmentation-lazy/promptSegmentation.worker': 208 * KB,
+  // 2026-12-30: new; the stronger cut-out model with the script of its runtime, loaded after the person's yes.
+  'segmentation-lazy/strongCutter.worker': 208 * KB,
   'worker-lazy/areaMask.worker': 5 * KB,
   'worker-lazy/askStarterThumbnailEncode.worker': 4 * KB,
   'worker-lazy/autoLensCorrection.worker': 8 * KB,
@@ -121,9 +124,11 @@ export const WORKER_EVALUATED_CLOSURE_CEILINGS_GZIP_BYTES: Readonly<Record<strin
   'worker-lazy/overLook.worker': 41 * KB,
   // 2026-12-29: new; Ask cuts a thing out of a photo or of every photo of a set here, away from the window (38.85 kB measured).
   'worker-lazy/cover.worker': 2 * KB,
-  'worker-lazy/cutOut.worker': 42 * KB,
+  // 2026-12-30: raised from 42 kB; the outline of a large photo is worked out in half the time, with the same bytes (43.75 kB measured).
+  'worker-lazy/cutOut.worker': 45 * KB,
   // 2026-12-29: new; Ask cuts out and measures the photos of a set here, several at once (83.67 kB measured). It loads with the first set, never at the start.
-  'worker-lazy/knowCut.worker': 87 * KB,
+  // 2026-12-30: raised from 87 kB; the same quicker outline is in here, too (88.19 kB measured).
+  'worker-lazy/knowCut.worker': 90 * KB,
   // 2026-12-30: new; the cut along a plain ground, which few photos of a set need.
   'worker-lazy/plainCut.worker': 4 * KB,
   'worker-lazy/detailUpscale.worker': 8 * KB,

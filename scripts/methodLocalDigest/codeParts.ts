@@ -122,6 +122,7 @@ export const CODE_PARTS = {
     'scripts/marketplaceBatch/sourceGuard.ts',
   ],
   'decode-colour': [
+    'src/lib/export/fileTags.ts',
     'src/lib/export/metadata.ts',
     'src/lib/export/srgbProfile.ts',
     'src/lib/image/colorProfile.ts',

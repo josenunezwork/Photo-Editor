@@ -1,45 +1,24 @@
 /** What lies on a thing and is to stay as it is while the thing gets a new color: a patch, a label, a cord; or a print, by its color. */
 import { change, checkedPicture, readColor, type Picture } from './pictures';
 import type { Named } from './setting';
+import { besideOf, RIM } from './beside';
+import { isByHand } from './traced';
+import { apart, MIXED, SHADE, shareOf, toShaded, type Tone } from './tones';
 
-export interface RecolorOptions { readonly keep?: Named | string | readonly (Named | string)[] }
-type Tone = readonly [number, number, number];
+type Kept = Named | string;
+export interface RecolorOptions { readonly keep?: Kept | readonly (Kept | readonly Kept[])[]; /** Only with a place: where the ground shows through a thing. */ readonly gaps?: unknown }
 
 /** A print is told by its color where that is so much nearer than the color of the thing, in all its light and shade. */
-const FROM = 0.42, OVER = 0.2, SHADE = [0.35, 1.4] as const;
-const EACH = 7, LEAST = 20;
+const FROM = 0.42, OVER = 0.2;
+const EACH = 7, LEAST = 20, TURNS = 3;
 /** Nearer than this to the color of the thing nobody can tell its pixels from the thing. */
 const TOLD_APART = 26;
-
-const apart = (one: Tone, other: Tone): number => { const [r, g, b] = [one[0] - other[0], one[1] - other[1], one[2] - other[2]]; return Math.hypot((r * 0.3 + g * 0.59 + b * 0.11) * 0.7, (r - g) * 0.8, (b - g) * 0.8); };
-/** To a color in the shade or light that fits best. */
-const toShaded = (one: Tone, color: Tone): number => { const long = color.reduce((sum, value) => sum + value * value, 0) || 1, by = Math.min(SHADE[1], Math.max(SHADE[0], one.reduce((sum, value, c) => sum + value * color[c]!, 0) / long)); return apart(one, [color[0] * by, color[1] * by, color[2] * by]); };
-
-/** A fine print and its thing share most pixels. So far off a mixture of both nothing else is meant; so much of the print or of the thing is noise; and so strongly a mixture is held to the light of both, where print and thing differ in light alone. */
-const MIXED = [10, 30] as const, NOISE = 0.12, HELD = 40 ** 2, TURNS = 3;
-/** How much of a pixel is print, 0 to 1, in which light it lies, and how far it is off such a mixture. */
-function shareOf(one: Tone, print: Tone, main: Tone): { readonly share: number; readonly light: number; readonly off: number } {
-  const dot = (a: Tone, b: Tone): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], pp = dot(print, print) + HELD, mm = dot(main, main) + HELD, pm = dot(print, main) + HELD, p1 = dot(print, one) + HELD, m1 = dot(main, one) + HELD, det = pp * mm - pm * pm;
-  let p = det > 1 ? (p1 * mm - m1 * pm) / det : 0, m = det > 1 ? (m1 * pp - p1 * pm) / det : m1 / mm;
-  if (p < 0) { p = 0; m = m1 / mm; } else if (m < 0) { m = 0; p = p1 / pp; }
-  const light = p + m;
-  return { light, off: apart(one, [print[0] * p + main[0] * m, print[1] * p + main[1] * m, print[2] * p + main[2] * m]), share: Math.min(1, Math.max(0, (p / Math.max(1e-6, light) - NOISE) / (1 - 2 * NOISE))) };
-}
 
 /** Pink on red is halfway from the thing to white, as each gleam on it is: on the rim of the thing it counts for a gleam. A print that is nearly white itself is none, and on black or gray cloth a gray print stands out from the few gleams. */
 const PALE = [0.15, 0.75] as const, STRONG = 60;
 function isGleam(print: Tone, main: Tone): boolean {
   const way = main.map((value) => 255 - value), by = way.reduce((sum, value, c) => sum + value * (print[c]! - main[c]!), 0) / Math.max(1, way.reduce((sum, value) => sum + value * value, 0));
   return Math.max(...main) - Math.min(...main) > STRONG && by > PALE[0] && by < PALE[1] && apart(print, [main[0] + way[0]! * by, main[1] + way[1]! * by, main[2] + way[2]! * by]) < TOLD_APART;
-}
-
-/** 1 within so many pixels of a sure one, 0 from twice as far on: elsewhere it is shade or a gleam that looks like a mixture. */
-const BESIDE = 250, /** The rim of a thing is wider: light runs round it. */ RIM = 90;
-function besideOf(isSure: Uint8Array, width: number, height: number, part = BESIDE): Float32Array {
-  const reach = Math.max(2, Math.round(Math.max(width, height) / part)), far = Float32Array.from(isSure, (one) => (one ? 0 : Infinity)), near = (p: number, q: number): void => { if (far[q]! + 1 < far[p]!) far[p] = far[q]! + 1; };
-  for (let p = 0; p < far.length; p += 1) { if (p % width) near(p, p - 1); if (p >= width) near(p, p - width); }
-  for (let p = far.length - 1; p >= 0; p -= 1) { if (p % width < width - 1) near(p, p + 1); if (p < far.length - width) near(p, p + width); }
-  return far.map((one) => Math.min(1, Math.max(0, 2 - one / reach)));
 }
 
 /** The thing without the print of that color: a pixel that both share keeps the thing's part of it, in the thing's own color. */
@@ -64,12 +43,41 @@ function withoutPrint(thing: Named, color: string): Named {
   }), left: thing.left, top: thing.top };
 }
 
-/** The things that lie on it and stay, and what is left of the thing to get the new color. */
-export function keptParts({ keep }: RecolorOptions, thing: Named): { readonly parts: readonly Named[]; readonly rest: Named } {
-  const all = keep === undefined ? [] : Array.isArray(keep) ? keep as readonly (Named | string)[] : [keep as Named | string];
+/** The things that lie on it and stay, and what is left of the thing to get the new color. `isColor`: it is what partOf gave, all of one color. */
+export function keptParts({ keep }: RecolorOptions, thing: Named, isColor = false): { readonly parts: readonly Named[]; readonly rest: Named } {
+  const all = (keep === undefined || keep === null ? [] : Array.isArray(keep) ? keep.flat() : [keep]) as readonly Kept[];
   if (all.some((one) => typeof one !== 'string' && (typeof one !== 'object' || one === null || !('data' in one)))) throw new Error('recolor(photo, thing, color, {keep: [patch, \'#2b3f8c\']}): `keep` takes what cutOut or traced gave of that photo, and the color of a print.');
-  const parts = all.filter((one): one is Named => typeof one !== 'string');
-  return { parts, rest: all.reduce<Named>((left, one) => (typeof one === 'string' ? withoutPrint(left, one) : left), parts.length ? withoutParts(thing, parts) : thing) };
+  // `[cap, '#ffffff']` is meant as “the white on the cap”: the thing itself is no part that lies on it.
+  const others = all.filter((one) => typeof one === 'string' || isColor || !isAllOf(one, thing));
+  if (!others.length && all.length) throw new Error("recolor(photo, thing, color, {keep}): `keep` holds the thing itself, so nothing would get the new color. Name only what stays on it: a print by its color, {keep: ['#ffffff']}, or a patch that was cut out by itself.");
+  const said = others.filter((one): one is Named => typeof one !== 'string'), parts = isColor ? said.map((one) => withoutRunning(one, thing)) : said;
+  return { parts, rest: others.reduce<Named>((left, one) => (typeof one === 'string' ? withoutPrint(left, one) : left), parts.length ? withoutParts(thing, parts) : thing) };
+}
+const NEARLY_ALL = 0.97;
+function isAllOf(part: Named, thing: Named): boolean {
+  let all = 0, left = 0;
+  const rest = withoutParts(thing, [part]).data;
+  for (let at = 3; at < rest.length; at += 4) { all += thing.data[at]!; left += rest[at]!; }
+  return left < all * (1 - NEARLY_ALL);
+}
+
+/** An outline by hand is too wide here and there, and a cut-out can carry a strip of the ground. What has the color of the ground and runs on from it, so far into the kept thing as this part of the longer side, is ground; a yellow flower in the middle of a towel is not. */
+const RUNS_IN = 0.015, BY_HAND = 0.1, HALF = 128, /** So many pixels more for the soft end of such a strip. */ ENDS = 3;
+function withoutRunning(kept: Named, ground: Named): Named {
+  const own = checkedPicture(kept), { data, height, left, top, width } = ground, cover = new Uint8Array(width * height), isIn = new Uint8Array(width * height), out = own.data.slice(), share = (p: number): number => data[p * 4 + 3]!;
+  eachKept(ground, [own], (at, much) => { cover[at / 4] = Math.ceil(much * 255); });
+  let edge: number[] = [];
+  const all: number[] = [], goOn = (from: readonly number[], least: number): number[] => {
+    const found: number[] = [], take = (p: number): void => { if (!isIn[p] && cover[p]! > 0 && share(p) > least) { isIn[p] = 1; found.push(p); all.push(p); } };
+    for (const p of from) { const x = p % width; if (x > 0) take(p - 1); if (x < width - 1) take(p + 1); if (p >= width) take(p - width); if (p + width < cover.length) take(p + width); }
+    return found;
+  };
+  for (let p = 0; p < cover.length; p += 1) if (cover[p] === 0 && share(p) > HALF) edge.push(p);
+  for (let step = Math.max(2, Math.round(Math.max(width, height) * (isByHand(kept) ? BY_HAND : RUNS_IN))); step > 0 && edge.length; step -= 1) edge = goOn(edge, HALF);
+  edge = [...all];
+  for (let step = 0; step < ENDS; step += 1) edge = goOn(edge, 0);
+  for (const p of all) { const at = ((Math.floor(p / width) + top - own.top) * own.width + p % width + left - own.left) * 4 + 3; out[at] = Math.min(out[at]!, 255 - share(p)); }
+  return { ...kept, data: out };
 }
 /** Calls `at` with each pixel of `of` on which a kept part lies, and how much of it that covers, 0 to 1. */
 function eachKept(of: Picture, parts: readonly Named[], at: (index: number, cover: number) => void): void {
@@ -78,15 +86,17 @@ function eachKept(of: Picture, parts: readonly Named[], at: (index: number, cove
     if (cover > 0 && u >= 0 && v >= 0 && u < of.width && v < of.height) at((v * of.width + u) * 4, cover);
   }
 }
-/** The thing without them: their color does not count for its own. */
+/** The thing without them: their color does not count for its own. A part that partOf gave has left its share of an edge to them already. */
 function withoutParts(thing: Named, parts: readonly Named[]): Named {
   const data = thing.data.slice();
-  eachKept(thing, parts, (at, cover) => { data[at + 3] = data[at + 3]! * (1 - cover); });
+  eachKept(thing, parts, (at, cover) => { data[at + 3] = Math.min(data[at + 3]!, 255 * (1 - cover)); });
   return { ...thing, data };
 }
-/** They lie there again as they were in `before`. */
+/** They lie there again as they were in `before`. A pixel that such a part only shares got its share of the new color already, and none of the old one comes back. */
+const WHOLLY = 0.95;
 export function partsBack(made: Named, before: Picture, parts: readonly Named[]): Named {
+  if (!parts.length) return made;
   const data = made.data.slice();
-  eachKept(made, parts, (at, cover) => { for (let c = 0; c < 4; c += 1) data[at + c] = data[at + c]! + (before.data[at + c]! - data[at + c]!) * cover; });
+  eachKept(made, parts, (at, cover) => { if (cover > WHOLLY) for (let c = 0; c < 4; c += 1) data[at + c] = data[at + c]! + (before.data[at + c]! - data[at + c]!) * cover; });
   return { ...made, data };
 }

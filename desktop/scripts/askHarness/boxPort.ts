@@ -7,7 +7,7 @@ import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
-import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
+import { PROGRAM_BOX_FAILURES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 import { BOX_OPS, frameReader, packed } from './boxFrames';
 
@@ -41,7 +41,8 @@ export async function openBox(): Promise<{ readonly port: ProgramBoxPort; close(
   await ready;
   const call = (op: number, frame: Uint8Array): Promise<Answer> => new Promise((resolve) => { waiting = resolve; child.stdin.write(packed(op, frame)); });
   return {
-    port: { start: (frame) => call(BOX_OPS.start, frame), step: (frame) => call(BOX_OPS.step, frame), end: () => { tell({ frame: null, failed: 'cancelled' }); child.stdin.write(packed(BOX_OPS.end)); } },
+    // On a full machine its page may not open at the first try, or at the second.
+    port: { start: async (frame) => { let answer = await call(BOX_OPS.start, frame); for (let more = 4; more > 0 && answer.failed === 'unavailable'; more -= 1) answer = await call(BOX_OPS.start, frame); return answer; }, step: (frame) => call(BOX_OPS.step, frame), end: () => { tell({ frame: null, failed: 'cancelled' }); child.stdin.write(packed(BOX_OPS.end)); } },
     close: () => { child.stdin.end(); child.once('exit', () => rmSync(folder, { recursive: true, force: true })); setTimeout(() => child.kill('SIGKILL'), 3000).unref(); },
   };
 }

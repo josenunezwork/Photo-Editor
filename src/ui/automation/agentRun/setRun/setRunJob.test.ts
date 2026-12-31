@@ -1,16 +1,20 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { SetAsk } from '@/lib/automation/askSet/types';
+import { NoAnswer } from '@/lib/automation/askChain/types';
+import { Unanswered, type SetAsk } from '@/lib/automation/askSet/types';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
-const held = vi.hoisted(() => ({ runSet: vi.fn() }));
+const held = vi.hoisted(() => ({ runSet: vi.fn(), once: vi.fn() }));
+vi.mock('@/lib/automation/askSet/onceForAll', () => ({ onceForAll: held.once }));
+vi.mock('./onceHands', () => ({ onceHands: (hands: unknown) => Promise.resolve(hands) }));
 vi.mock('@/lib/automation/askSet/runSet', async (original) => ({ ...await original<object>(), runSet: held.runSet }));
 
-import { SET_RUN_COPY } from './setRunCopy';
-import { createSetRun, type SetTools } from './setRunJob';
+import { mostCentsFor, SET_RUN_COPY } from './setRunCopy';
+import { createSetRun, type SetTools, type SetWork } from './setRunJob';
 import { findSet, forgetOldSets, saveSet, SET_RUN_DB_NAME, setRunStore } from './setRunStore';
-import { asksForOneLook } from './setRunWords';
+import { hardKind } from '@/lib/automation/askDesk/whoGoes';
+import { asksForOneLook, workFor } from './setRunWords';
 
 /** The browser's locks as one page after the other sees them. */
 function locks() {
@@ -26,8 +30,8 @@ function locks() {
 const ref = (id: string): LibraryDocumentRef => ({ id, title: id, source: { kind: 'snapshot', tileDocumentId: `tile-${id}`, fidelity: 'editable' } }) as unknown as LibraryDocumentRef;
 const question = (words: string): SetAsk => ({ for: 'look', page: 'page', words, pictures: [] });
 let count = 0;
-function job(ask: SetTools['ask'], projectId = `project-${(count += 1).toString()}`, words = 'one look', second = 'b') {
-  return createSetRun({ projectId, leftOut: 0, words, photos: [{ name: '001.jpg', ref: ref('a') }, { name: '002.jpg', ref: ref(second) }] }, () => Promise.resolve({ asks: 4, box: {} as SetTools['box'], page: '', ask }));
+function job(ask: SetTools['ask'], projectId = `project-${(count += 1).toString()}`, words = 'one look', second = 'b', work: SetWork = 'look') {
+  return createSetRun({ work, projectId, leftOut: 0, words, photos: [{ name: '001.jpg', ref: ref('a') }, { name: '002.jpg', ref: ref(second) }] }, () => Promise.resolve({ asks: 4, boxes: [] as SetTools['boxes'], page: '', ask }));
 }
 const end = { program: '', three: [], rows: [], say: 'Done.' };
 
@@ -65,6 +69,33 @@ describe('one look for a set', () => {
     await one.send();
     await new Promise((done) => { setTimeout(done, 60); });
     expect(one.useView.getState()).toMatchObject({ show: 'stopped', trouble: SET_RUN_COPY.tooMuch }); expect(ask).toHaveBeenCalledTimes(4);
+  });
+
+  it('asks four desks at once, and near the most a set may cost no more than two', async () => {
+    let going = 0, most = 0, usd = 0;
+    const open: number[] = [], ask = vi.fn(async () => { going += 1; most = Math.max(most, going); await new Promise((done) => { setTimeout(done, 5); }); going -= 1; return { text: 'fine', usd }; }), one = job(ask, undefined, 'red handles', 'b', 'once');
+    held.once.mockImplementation(async (_job, hands: Pick<SetTools, 'ask'>, signal: AbortSignal) => {
+      const four = async (round: string): Promise<void> => { most = 0; await Promise.all(Array.from({ length: 4 }, (_, n) => hands.ask({ ...question(`${round} ${n.toString()}`), for: 'desk', model: 'large' }, signal))); open.push(most); };
+      await four('far from it');
+      usd = mostCentsFor(2, 'once') / 100 - 0.6;
+      await hands.ask({ ...question('one that costs much'), for: 'desk', model: 'large' }, signal);
+      usd = 0.01;
+      await four('near it');
+      return end;
+    });
+    await one.send();
+    expect(open).toEqual([4, 2]);
+    expect(one.useView.getState()).toMatchObject({ show: 'ended' });
+  });
+
+  it('waits for the person when Claude answers nothing more, and goes on after one question without an answer', async () => {
+    const busy = new NoAnswer('One line broke.'), ask = vi.fn<SetTools['ask']>().mockRejectedValueOnce(new Unanswered('One line broke.', { cause: busy })).mockRejectedValueOnce(new NoAnswer('Your Claude plan is used up until 3 p.m.')).mockResolvedValue({ text: 'fine', usd: 0 }), one = job(ask, undefined, 'red handles', 'b', 'once'), heard: unknown[] = [];
+    held.once.mockImplementation(async (_job, hands: Pick<SetTools, 'ask'>, signal: AbortSignal) => { for (const words of ['one', 'two']) heard.push(await hands.ask({ ...question(words), for: 'desk', model: 'large' }, signal).then(({ text }) => text, (error: unknown) => error)); signal.throwIfAborted(); return end; });
+    await one.send();
+    expect(heard[0]).toBe(busy);
+    expect(one.useView.getState()).toMatchObject({ show: 'stopped', trouble: 'Your Claude plan is used up until 3 p.m.' });
+    await one.send();
+    expect(one.useView.getState()).toMatchObject({ show: 'ended', trouble: null });
   });
 
   it('lets only one window make a set, and the other finds every answer', async () => {
@@ -130,6 +161,16 @@ describe('one look for a set', () => {
 });
 
 describe('which sentence asks for one look', () => {
-  it.each(['Make these one set: every product alone on the same light gray background', 'same white background for all, products as big as possible', 'They should all look like they were photographed together', 'Can you make all of them match?'])('takes: %s', (words) => { expect(asksForOneLook(words)).toBe(true); });
-  it.each(['Make them all warmer', 'Put all on a white background', 'Make all photos the same size', 'Same background as #3 for all', 'Match the light to the first one', 'Make them look like the first photo'])('leaves to the device: %s', (words) => { expect(asksForOneLook(words)).toBe(false); });
+  it.each(['Make these one set: every product alone on the same light gray background', 'same white background for all, products as big as possible', 'They should all look like they were photographed together', 'Can you make all of them match?', 'All on the same white background in the same bright light'])('takes: %s', (words) => { expect(asksForOneLook(words)).toBe(true); });
+  it.each(['Make them all warmer', 'Put all on a white background', 'Make all photos the same size', 'Same background as #3 for all', 'Match the light to the first one', 'Make them look like the first photo', 'Make them all a bit brighter in the same way, the backgrounds stay', 'The light should match each other in all of them, a little warmer', 'Same contrast and brightness for all so they look alike'])('leaves to the device: %s', (words) => { expect(asksForOneLook(words)).toBe(false); });
+});
+
+describe('which work on a set the words ask for', () => {
+  it('works out once what is hard on many photos, and leaves few of them and plain light to the usual way', () => {
+    const isHard = (words: string): boolean => hardKind(words) !== null, rope = 'The rope handle in deep red on all the bags, everything else stays as it is.';
+    expect(workFor(rope, 20, isHard)).toBe('once');
+    expect(workFor(rope, 8, isHard)).toBeNull();
+    expect(workFor('Make them all a little brighter', 20, isHard)).toBeNull();
+    expect(workFor('Put all products on the same light gray background', 20, isHard)).toBe('look');
+  });
 });

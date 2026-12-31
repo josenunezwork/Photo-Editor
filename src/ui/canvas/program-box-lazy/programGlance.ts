@@ -1,9 +1,9 @@
 /** The little a writer sees of the open photo or the chosen files: words, and one small picture. The window shows both before anything is sent. */
 
 import type { ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
-import { lookAtFiles, lookAtOutcome, type Look, type LookTools } from '@/lib/automation/program/programLook';
+import { lookAtFiles, lookAtOutcome, lookLarge, wordsInFiles, type Look, type LookTools } from '@/lib/automation/program/programLook';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
-import { asData } from '@/lib/automation/programBox/seenWords';
+import { asData, SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
 import { encodeInWorker } from '@/lib/export/encoderWorker';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
@@ -15,7 +15,7 @@ import { describeForProgram } from './programBoxDraft';
 import { readForProgram } from './programBoxResults';
 import type { OpenSample } from './whatMayLeave';
 
-const EDGE = 448;
+const EDGE = SEEN_EDGE;
 export const jpegOf: LookTools['jpeg'] = async ({ bytes, height, width }) => new Uint8Array(await (await encodeInWorker({ width, height, data: bytes }, { format: 'jpeg', quality: 0.88 })).arrayBuffer());
 
 /** The open photo as one flat file, for a program that may take it as one. */
@@ -50,6 +50,13 @@ export async function glanceAtOpen(document: Document, flat: { readonly name: st
   return { words, isMarked: mark !== null, open: small && { picture: small, width: document.width }, leastEdge: Math.max(document.width, document.height), isWhole: small !== null && small.width >= document.width && small.height >= document.height, pictures: small ? [{ jpeg: await jpegOf({ ...small, bytes: small.data }), width: small.width, height: small.height }] : [] };
 }
 
+/** The open photo as a flat file, and an image that lies beside it: picture 2. Null when nobody can read that. */
+export async function glanceWithAdded(open: Glance, added: File, port: ProgramBoxPort, signal: AbortSignal): Promise<Glance | null> {
+  const beside = await glanceAtFiles([added], port, signal, true);
+  if (!open.pictures.length || beside.pictures.length !== 1) return null;
+  return { ...open, words: `${open.words}\nThey added an image to it, a file of its own, for what they ask. It is not the photo that is to be changed:\n${beside.words.replace(', picture 1 beside this text', ', picture 2 beside this text')}`, pictures: [...open.pictures, ...beside.pictures], isWhole: open.isWhole === true || beside.isWhole === true, leastEdge: Math.min(open.leastEdge ?? Infinity, beside.leastEdge ?? Infinity) };
+}
+
 /** `each`: every photo as a picture of its own, for a writer that reads places off them. */
 export async function glanceAtFiles(files: readonly File[], port: ProgramBoxPort, signal: AbortSignal, each = false): Promise<Glance> {
   const tools = toolsFor(port, files, signal);
@@ -60,5 +67,10 @@ export async function glanceAtFiles(files: readonly File[], port: ProgramBoxPort
   return { ...look, open: null, leastEdge: least, isWhole: files.length === 1 && edge > 0 && (photo === null ? edge < EDGE : edge >= photo) };
 }
 
+/** Every word in several Photoshop files, for whoever checks an answer about them. */
+export const wordsIn = (files: readonly File[], port: ProgramBoxPort, signal: AbortSignal): Promise<string> => wordsInFiles(toolsFor(port, files, signal), files.map(({ name }) => name));
+
 /** What a program made, for its writer; new layers lie on the open photo as the card showed it. */
 export const glanceAtOutcome = (outcome: Parameters<typeof lookAtOutcome>[2], open: OpenSample | null, files: readonly File[], port: ProgramBoxPort, signal: AbortSignal, flat: FlatPhoto | null = null): Promise<Look> => lookAtOutcome(toolsFor(port, files, signal, flat), flat ? [flat.name] : files.map(({ name }) => name), outcome, open);
+/** Some of many files made from one, large: their writer asked for them by their numbers. */
+export const glanceLarge = (outcome: Parameters<typeof lookAtOutcome>[2], numbers: readonly number[], files: readonly File[], port: ProgramBoxPort, signal: AbortSignal): Promise<Look> => lookLarge(toolsFor(port, files, signal), outcome, numbers);

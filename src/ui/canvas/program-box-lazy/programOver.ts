@@ -1,6 +1,8 @@
 /** One program over the open photo or over files, for both windows of Ask: what it read and what it finished is written down by the app, and one bad file costs that file alone. */
 import { readProgramBoxFacts } from '@/lib/automation/generalImage/capability/programBoxFacts';
 import type { Pixels } from '@/lib/automation/askChain/types';
+import type { DeskFiles } from '@/lib/automation/askDesk/desk';
+import { helpersIn } from '@/lib/automation/programBox/manyNames';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort, type ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 import { awaitPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
@@ -39,7 +41,7 @@ export interface ProgramOver {
   /** A model writes the program: a mistake goes back to it, and is not blamed on a file. */
   readonly isWish: boolean;
   /** With the photo tools: `photo` gives the photos they work on, `flat` is the open one as a file. */
-  readonly photos?: { readonly tools: ProgramBoxTools; readonly flat: string | null; readonly photo: (name: string) => Promise<Pixels | null> } | null;
+  readonly photos?: { readonly tools: ProgramBoxTools; readonly flat: string | null; /** An image that lies beside the open one, by name. */ readonly beside?: string; readonly photo: (name: string) => Promise<Pixels | null>; /** What was kept by programs before this one, and who hears what it keeps. */ readonly desk?: DeskFiles } | null;
   /** Before a layer of the open photo is read: waits until that photo is in front. Without it another photo in front ends the run. */
   readonly inFront?: () => Promise<void>;
   readonly signal: AbortSignal;
@@ -49,12 +51,15 @@ export function runProgramOver({ document, finished, inFront, isWish, live, over
   const chosen = new Map((over ?? []).map(file => [file.name, file])), { open, at } = !over && document ? describeForProgram(document) : { open: null, at: new Map<number, never>() };
   const mark = over ? null : markOn(document), bad = new Set<string>(), pictures = picturePacker(), cannotRead = (name: string): void => { unread.add(name); bad.add(name); };
   const comesTo = (name: string): void => { looked.add(name); finished.comesTo(name); live()?.reads({ file: name }); };
+  const desk = photos?.desk;
   let reads = 0, hangs = 0, hasCrashed = false;
   looked.clear(); unread.clear(); stoppedAt.clear(); layers.clear();
   const once = (names: readonly string[]): Promise<ProgramBoxOutcome> => runProgramInBox(port, {
-    folder: { files: names, open }, program, ...(photos ? { tools: photos.tools } : {}),
-    pack: async (made) => { const { inHand } = finished, held = await pictures.pack(mark ? insideMark(made, mark, photos?.flat ? await photos.photo(photos.flat) : null) : made); finished.add(held, inHand); return held; },
+    folder: { files: desk ? [...names, ...desk.names] : names, open }, program, ...(photos ? { tools: photos.tools } : {}),
+    pack: async (made) => { if (desk) { desk.onResult(made); return made; } const { inHand } = finished, read = finished.takeRead(), held = { ...await pictures.pack(mark ? insideMark(made, mark, photos?.flat ? await photos.photo(photos.flat) : null) : made), read }; finished.add(held, inHand); return held; },
     readFile: async (name) => {
+      const kept = desk?.read(name);
+      if (kept) return kept;
       const file = chosen.get(name);
       comesTo(name);
       const held = photos && (!file || isPhotoFile(file)) ? await photos.photo(name) : null;
@@ -80,7 +85,7 @@ export function runProgramOver({ document, finished, inFront, isWish, live, over
       }
     },
   }, signal);
-  return leavingOutUnread(photos?.flat ? [photos.flat] : [...chosen.keys()], bad, async (names) => {
+  return leavingOutUnread(photos?.flat ? [photos.flat, ...(photos.beside === undefined ? [] : [photos.beside])] : [...chosen.keys()], bad, async (names) => {
     finished.startTry();
     try { const outcome = await once(names); if (!outcome.answer) finished.onlyLooked(); return outcome; }
     catch (error) {
@@ -96,7 +101,7 @@ export function runProgramOver({ document, finished, inFront, isWish, live, over
       throw new ProgramBoxError('program', error.detail, error.line, error.printed);
     }
   }, {
-    searches: !isWish, suspect: () => finished.inHand, onLeaveOut: names => live()?.leavesOut(names), onStoppedAt: (name) => { stoppedAt.add(name); },
+    searches: !isWish, helpers: helpersIn(program, [...chosen.keys()]), suspect: () => finished.inHand, onLeaveOut: names => live()?.leavesOut(names), onStoppedAt: (name) => { stoppedAt.add(name); },
     readRest: async (names) => { for (const name of names) { const file = chosen.get(name); if (signal.aborted) return; if (file && isPhotoFile(file) && !looked.has(name) && !await readForProgram(file)) cannotRead(name); } },
   });
 }

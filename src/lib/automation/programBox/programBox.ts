@@ -8,7 +8,7 @@
  */
 
 import { isRecord } from '@/lib/guards';
-import type { ProgramBoxFailureCode } from '@/lib/platform/host/programBoxFailures';
+import { MOST_PROGRAM_BOXES, type ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 import { nameKey, resultName } from './fileNames';
 
@@ -44,6 +44,12 @@ export const PROGRAM_BOX_LIMITS = Object.freeze({
   secondsPerStep: 5,
   memoryBytes: 6 * 1024 * 1024 * 1024,
 });
+
+/**
+ * Boxes side by side: each program has a process of its own and may take the whole limit, and all of them together no more than the quarter of
+ * the Mac's memory that one box may take at most. So a small Mac has one.
+ */
+export const boxesAtOnce = (memoryBytes: number): number => Math.max(1, Math.min(MOST_PROGRAM_BOXES, Math.floor(memoryBytes / 4 / PROGRAM_BOX_LIMITS.memoryBytes)));
 
 export interface ProgramBoxLayer {
   readonly id: number;
@@ -97,13 +103,16 @@ export interface ProgramBoxFacts {
 /** In pixels of a picture. */
 export interface ProgramBoxPlace { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
 
+/** One of many files made from one layered file by the kit's own command: what it was made from, and where it differs from it. `places` null: the sheet with all of them for the person. */
+export interface ProgramBoxVariant { readonly of: string; readonly places: readonly ProgramBoxPlace[] | null }
+
 export type ProgramBoxResultHead =
   /** A new layer for the open picture. */
   | { readonly kind: 'layer'; readonly name: string; readonly left: number; readonly top: number; readonly width: number; readonly height: number; readonly opacity: number; /** In Photoshop's words. The app takes one it does not know as 'normal'. */ readonly blendMode: string }
-  /** `laid`: where the program laid things and words on it. Only told to whoever looks at it close; a program may say anything there. */
-  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null; readonly laid?: readonly ProgramBoxPlace[] }
+  /** `laid`: where the program laid things and words on it. Only told to whoever looks at it close; a program may say anything there. `dpi`: of a finished Photoshop file, how large it is on paper. */
+  | { readonly kind: 'picture'; readonly name: string; readonly width: number; readonly height: number; readonly quality: number | null; readonly laid?: readonly ProgramBoxPlace[]; readonly dpi?: number; readonly variant?: ProgramBoxVariant }
   /** `notes`: what a person must know about this copy, said by the kit and not by the program. */
-  | { readonly kind: 'photoshop'; readonly name: string; readonly notes: readonly string[] }
+  | { readonly kind: 'photoshop'; readonly name: string; readonly notes: readonly string[]; readonly variant?: ProgramBoxVariant }
   | { readonly kind: 'file'; readonly name: string }
   /** A given file under another name. The app decides whether that is a rename or a copy. */
   | { readonly kind: 'move'; readonly from: string; readonly name: string };
@@ -111,8 +120,9 @@ export type ProgramBoxResultHead =
 /**
  * `packed`: a picture the app holds as the file it will be saved as, because a hundred photos do not fit into the memory as
  * pixels; then `bytes` is empty. `same`: the given photo whose pixels it has, one for one.
+ * `read`: the given files the program asked for since the result before this one, as the app saw it.
  */
-export type ProgramBoxResult = ProgramBoxResultHead & { readonly bytes: Uint8Array; readonly packed?: { readonly file: Blob; readonly same: string | null } };
+export type ProgramBoxResult = ProgramBoxResultHead & { readonly bytes: Uint8Array; readonly read?: readonly string[]; readonly packed?: { readonly file: Blob; readonly same: string | null } };
 
 /** What a program says at its end. `value` is the bare answer to a question, whatever JSON it is. */
 export interface ProgramBoxAnswer { readonly did: 'done' | 'ask' | 'refuse'; readonly say: string; readonly value: unknown }
@@ -121,6 +131,8 @@ export interface ProgramBoxOutcome { readonly results: readonly ProgramBoxResult
 
 /** `detail` and `printed` may repeat words out of the files. Who may read them: docs/adr/2202-what-a-model-may-read-when-it-writes-a-program-for-the.md. */
 export class ProgramBoxError extends Error {
+  /** For whoever writes the next program: what to look at beside the words. */
+  pictures?: readonly { readonly jpeg: Uint8Array<ArrayBuffer>; readonly width: number; readonly height: number; readonly shows?: string }[];
   constructor(readonly code: ProgramBoxFailureCode, readonly detail = '', readonly line: number | null = null, readonly printed = '') {
     super(`program-box:${code}`);
     this.name = 'ProgramBoxError';
@@ -183,6 +195,8 @@ export const keepsEnding = (from: string, to: string): boolean => endingOf(from)
 
 const MOST_PLACES = 24;
 /** Checks what a program says about one result, and gives back a fresh copy with nothing in it that was not asked for. */
+const placesIn = (given: unknown, width: number, height: number): ProgramBoxPlace[] => (Array.isArray(given) ? given as unknown[] : []).slice(0, MOST_PLACES).flatMap(one => (isRecord(one) && isWhole(one.left, 0, width) && isWhole(one.top, 0, height) && isWhole(one.right, one.left + 1, width) && isWhole(one.bottom, one.top + 1, height) ? [{ left: one.left, top: one.top, right: one.right, bottom: one.bottom }] : []));
+const variantIn = ({ variant }: Record<string, unknown>, width: number, height: number): { readonly variant?: ProgramBoxVariant } => (isRecord(variant) && typeof variant.of === 'string' && /\.ps[db]$/iu.test(variant.of) && resultName(variant.of) !== null ? { variant: { of: variant.of, places: variant.places === null ? null : placesIn(variant.places, width, height) } } : {});
 export function checkResultHead(input: unknown, bytes: number): ProgramBoxResultHead {
   const { edge, pixels, itemBytes } = PROGRAM_BOX_LIMITS;
   if (!isRecord(input)) return refuse('no result');
@@ -192,8 +206,8 @@ export function checkResultHead(input: unknown, bytes: number): ProgramBoxResult
     if (!isWhole(width, 1, edge) || !isWhole(height, 1, edge) || width * height > pixels) return refuse('size');
     if (bytes !== width * height * 4) return refuse('bytes do not match the size');
     if (input.kind === 'picture') {
-      const laid = (Array.isArray(input.laid) ? input.laid as unknown[] : []).slice(0, MOST_PLACES).flatMap(one => (isRecord(one) && isWhole(one.left, 0, width) && isWhole(one.top, 0, height) && isWhole(one.right, one.left + 1, width) && isWhole(one.bottom, one.top + 1, height) ? [{ left: one.left, top: one.top, right: one.right, bottom: one.bottom }] : []));
-      return { kind: 'picture', name: resultPath(input.name, PICTURE_ENDINGS), width, height, quality: isWhole(input.quality, 1, 100) ? input.quality : null, ...(laid.length ? { laid } : {}) };
+      const laid = placesIn(input.laid, width, height);
+      return { kind: 'picture', name: resultPath(input.name, PICTURE_ENDINGS), width, height, quality: isWhole(input.quality, 1, 100) ? input.quality : null, ...(laid.length ? { laid } : {}), ...(typeof input.dpi === 'number' && input.dpi >= 1 && input.dpi <= 9600 ? { dpi: input.dpi } : {}), ...variantIn(input, width, height) };
     }
     const { left, top } = input;
     if (!isWhole(left, -edge, edge) || !isWhole(top, -edge, edge)) return refuse('place');
@@ -201,7 +215,7 @@ export function checkResultHead(input: unknown, bytes: number): ProgramBoxResult
     if (typeof opacity !== 'number' || !(opacity >= 0 && opacity <= 1) || typeof blendMode !== 'string' || !/^[a-z ]{1,20}$/u.test(blendMode)) return refuse('look');
     return { kind: 'layer', name: plainBoxText(input.name) || 'Layer', left, top, width, height, opacity, blendMode };
   }
-  if (input.kind === 'photoshop') return { kind: 'photoshop', name: resultPath(input.name, /\.ps[db]$/iu), notes: (Array.isArray(input.notes) ? input.notes.slice(0, 50) : []).map(note => plainBoxText(note, 600)).filter(Boolean) };
+  if (input.kind === 'photoshop') return { kind: 'photoshop', name: resultPath(input.name, /\.ps[db]$/iu), notes: (Array.isArray(input.notes) ? input.notes.slice(0, 50) : []).map(note => plainBoxText(note, 600)).filter(Boolean), ...variantIn(input, edge, edge) };
   if (input.kind === 'file') return { kind: 'file', name: resultPath(input.name, FILE_ENDINGS) };
   if (input.kind === 'move') return bytes === 0 && typeof input.from === 'string' && keepsEnding(input.from, resultName(input.name) ?? '') ? { kind: 'move', from: input.from, name: resultPath(input.name, /./u) } : refuse('a new name');
   return refuse('kind');

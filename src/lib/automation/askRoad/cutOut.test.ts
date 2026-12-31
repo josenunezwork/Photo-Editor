@@ -141,3 +141,43 @@ it('uses a cut with a gnawed edge that every look passed, and tells the person w
   };
   expect([await told(true), await told(false)]).toEqual([expect.stringMatching(/ragged at the bottom/u), undefined]);
 });
+
+it('asks which thing it is and whether it is whole side by side, and once more only when a hole was filled in between', async () => {
+  const photo = blank(200, 200);
+  photo.data.fill(255);
+  const looks = async (hole: number): Promise<number> => {
+    const pixels = blank(120, 100), wholes = vi.fn();
+    pixels.data.fill(255);
+    for (let y = 40; y < 40 + hole; y += 1) for (let x = 50; x < 50 + hole; x += 1) pixels.data[(y * 120 + x) * 4 + 3] = 90;
+    const free = { ok: true, use: 'look', say: ['x'], thing: 'soap', left: 40, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
+    const ask = ({ page }: { page: string }) => { const isWhole = page.includes('"whole": "yes"'); if (isWhole) wholes(); return Promise.resolve({ usd: 0, text: JSON.stringify(isWhole ? { why: 'nothing', whole: 'yes', only: 'yes' } : { inside: 'a soap', is: 'it', clear: false }) }); };
+    const got = await cutOut({ photo, words: 'the soap', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: vi.fn(), cut: () => Promise.resolve(free), ask } as unknown as ToolPorts, new AbortController().signal);
+    expect(got.ok).toBe(true);
+    return wholes.mock.calls.length;
+  };
+  expect([await looks(0), await looks(20)]).toEqual([1, 2]);
+});
+
+it('asks the other finder only where the cut of the first one is refused, and before anything is paid', async () => {
+  const photo = blank(200, 200), pixels = blank(120, 100), first = vi.fn(), other = vi.fn(), paint = vi.fn();
+  photo.data.fill(255); pixels.data.fill(255);
+  const made = { ok: true, use: 'yes', say: [], thing: 'drum', left: 40, top: 50, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left: 40, top: 50, right: 160, bottom: 150 } } };
+  const asked = async (good: unknown) => {
+    const by: unknown[] = [], cut = ({ find }: { find: unknown }) => { by.push(find); return Promise.resolve(find === good ? made : { ok: false, say: 'x' }); };
+    const got = await cutOut({ photo, words: 'the drum', box: { left: 30, top: 40, right: 170, bottom: 160 } }, { cutout: first, cutoutElse: other, cut, paint, ask: vi.fn() } as unknown as ToolPorts, new AbortController().signal);
+    return [got.ok, by.length];
+  };
+  expect([await asked(first), await asked(other), paint.mock.calls.length]).toEqual([[true, 1], [true, 2], 0]);
+});
+
+it('takes what the other finder drew for a missing part only when it is the same thing', async () => {
+  const photo = blank(300, 200), first = vi.fn(), other = vi.fn(); photo.data.fill(255);
+  const jar = (left: number) => { const pixels = blank(80, 120); pixels.data.fill(255); return { ok: true, use: 'look', say: ['x'], thing: 'jar', left, top: 40, pixels, report: { cutOff: [], unsureInside: 0, foot: null, box: { left, top: 40, right: left + 80, bottom: 160 } } }; };
+  const told = async (left: number, second: string) => {
+    let which = 0;
+    const ask = ({ page }: { page: string }) => Promise.resolve({ usd: 0, text: page.startsWith('You check') ? '{"why":"a bite at the top","whole":"no","only":"yes"}' : JSON.stringify({ inside: 'a jar', is: (which += 1) === 1 ? 'it' : second, clear: false }) });
+    const got = await cutOut({ photo, words: 'the blue jar', box: { left: 10, top: 20, right: 290, bottom: 180 } }, { cutout: first, cutoutElse: other, cut: ({ find }: { find: unknown }) => Promise.resolve(jar(find === first ? 20 : left)), ask } as unknown as ToolPorts, new AbortController().signal);
+    return got.ok ? null : (got.nearly?.wrong ?? []).filter(({ what }) => what === 'missing').length;
+  };
+  expect([await told(200, 'other'), await told(50, 'it')]).toEqual([0, 1]);
+});

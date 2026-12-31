@@ -8,19 +8,22 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { isList, MOST_SEEN } from '@/lib/automation/programBox/manyNames';
 import { asData, quoted, signsOf } from '@/lib/automation/programBox/seenWords';
 
-import { needsOf, writerPage } from './writerPage';
+import { leftOut, leftOutIn, needsOf, writerPage } from './writerPage';
 
 /** Programs a wish may cost before one of them comes to an answer: the first, and two mends. */
 export const PROGRAMS_FOR_A_WISH = 3;
 /** Programs a writer may add after it has seen what came out. */
 export const PROGRAMS_AFTER_A_LOOK = 2;
-/** More pictures than `most`, twice what a writer sees at once: the first three are tried before the rest, with every list beside them. Null when all may run at once. */
+/** One or two layered files with a list that fills them: one program makes all the files (kit/variants.ts). */
+export const isPatternSet = (names: readonly string[]): boolean => { const { length } = names.filter((name) => /\.ps[db]$/iu.test(name)); return length > 0 && length < 3 && names.some(isList); };
+/** More pictures than `most`, twice what a writer sees at once: the first three are tried before the rest, with every list beside them, and the one or two layered files that such a list fills. Null when all may run at once. */
 export function firstThree<T extends { readonly name: string }>(files: readonly T[], most = MOST_SEEN * 2): readonly T[] | null {
-  const pictures = files.filter(({ name }) => !isList(name));
-  return pictures.length > most ? [...pictures.slice(0, 3), ...files.filter(({ name }) => isList(name))] : null;
+  const layered = files.filter(({ name }) => /\.ps[db]$/iu.test(name)), isPattern = isPatternSet(files.map(({ name }) => name));
+  const goesAlong = (one: T): boolean => isList(one.name) || (isPattern && layered.includes(one)), pictures = files.filter((one) => !goesAlong(one));
+  return pictures.length > most ? [...pictures.slice(0, 3), ...files.filter(goesAlong)] : null;
 }
-/** The most often a writer is asked for one wish: the last look needs an answer, too. Without looks there is still one when our own code finds a sign that something went wrong. */
-export const turnsFor = (look: 'never' | 'worth' | 'always'): number => (look === 'never' ? PROGRAMS_FOR_A_WISH + 1 : PROGRAMS_FOR_A_WISH + PROGRAMS_AFTER_A_LOOK + 1);
+/** The most often a writer is asked for one wish: the last look needs an answer, too. Without looks there are still two: a mend when something looks wrong to the app, and one more by the next model when it still does. */
+export const turnsFor = (look: 'never' | 'worth' | 'always'): number => (look === 'never' ? PROGRAMS_FOR_A_WISH + 2 : PROGRAMS_FOR_A_WISH + PROGRAMS_AFTER_A_LOOK + 1);
 
 /** All a model of the `claude` command is told besides the task. */
 export const WRITER_SYSTEM = 'You write short programs for people who run a small shop.';
@@ -29,7 +32,7 @@ export const WRITER_SYSTEM = 'You write short programs for people who run a smal
 export interface SeenPicture { readonly jpeg: Uint8Array<ArrayBuffer>; readonly width: number; readonly height: number; /** What it shows, where a look has several. */ readonly shows?: string }
 
 /** One program that came before, and what became of it, in words that go back to the writer. */
-export interface EarlierTry { readonly program: string; readonly happened: string; /** What to look at beside those words. */ readonly pictures: readonly SeenPicture[] }
+export interface EarlierTry { readonly program: string; readonly happened: string; /** What to look at beside those words. */ readonly pictures: readonly SeenPicture[]; /** Only its `answer` is missing: what it made may count as it is. */ readonly isUnsaid?: boolean }
 
 export interface ProgramTask {
   readonly words: string;
@@ -56,6 +59,20 @@ const CHECK = [
 ].join('\n');
 const AGAIN = 'If not, answer with the whole program written anew, in one ```js block; the files are as they were at the start.', MAY_LOOK = 'It may first look, without `answer`.', IS_LAST = 'This is the last one: it must end with `answer`.';
 
+/** Between the page, which is the same for every wish of its kind, and what is only of this one. */
+const TASK = '# Your task';
+/** The two halves of a prompt. The page is ours alone; whoever keeps beginnings (the `claude` command) is given it first, before the pictures, and reads it again for a tenth. */
+export function pageAndTask(prompt: string): { readonly page: string; readonly task: string } {
+  const at = prompt.indexOf(`\n\n${TASK}\n\n`);
+  return at < 0 ? { page: '', task: prompt } : { page: prompt.slice(0, at), task: prompt.slice(at + 2) };
+}
+/** Said when a program made something and only left out `answer`, mostly to look at it first. */
+const UNSAID = 'Look at what it made as the person would. If all of it is right and for the person, do not write the program again: answer with the word DONE and the sentence for them, like: DONE The jar is on plain white now, as large as before. Then what it made counts. ';
+/** The sentence of a writer who lets stand what its last program made; null when it says anything else. */
+export function doneIn(text: string): string | null {
+  return text.includes('```') ? null : /^\W*DONE\b[\s:.*—-]*(\S[\s\S]*)$/u.exec(text)?.[1]!.trim().replace(/^(["“])([\s\S]*)["”]$/u, '$2') ?? null;
+}
+
 /** What a writer looks at beside the words: the files as given, then the sheet of each program that has one. */
 export const picturesFor = (given: readonly SeenPicture[], earlier: readonly EarlierTry[]): SeenPicture[] => [...given, ...shownOf(given.length, earlier).flat()];
 /** The bridge to the person's own model carries no more. The newest look is the one that counts, so an older one gives way. */
@@ -79,8 +96,9 @@ const partOf = (text: string, most: number): string => (text.length <= most ? te
 export function promptFor(page: string, task: ProgramTask, earlier: readonly EarlierTry[], triesLeft: number, answered: readonly number[] = [], base: number | null = null): string {
   const { about, allFiles, answers = [], keepsPictures = false, pictures: given, reply, words } = task, shown = shownOf(given, earlier);
   const isCheck = earlier.length > 0 && answered.at(-1) === earlier.length, several = answered.length > 1;
-  // What stopped may have missed a command that this wish's page does not name.
-  const known = earlier.some(({ happened }) => happened.startsWith(STOPPED)) ? page.trim() : writerPage(page, needsOf(task));
+  const needs = needsOf(task), known = writerPage(page, needs), isUnsaid = !isCheck && triesLeft > 0 && earlier.at(-1)?.isUnsaid === true;
+  // What stopped may have missed a command that this wish's page does not explain.
+  let rest = earlier.some(({ happened }) => happened.startsWith(STOPPED)) ? leftOut(page, needs) : '';
   const sheetOf = (index: number): string => {
     const some = shown[index]!, first = given + shown.slice(0, index).flat().length + 1, missing = earlier[index]!.pictures.length - some.length, names = some.flatMap(({ shows }) => shows ?? []);
     return `${some.length === 0 ? '' : `\nIts ${some.length === 1 ? 'sheet is' : 'sheets are'} ${called(first, some.length)} beside this text${names.length === some.length ? `: ${names.join('; ')}` : ''}.`}${missing > 0 ? `\nFor want of room ${missing.toString()} of its pictures ${missing === 1 ? 'is' : 'are'} not shown.` : ''}`;
@@ -90,7 +108,7 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
   const from = base === null || base >= earlier.length || triesLeft === 0 ? '' : `Program ${base.toString()} is the best so far; what came after it is worse. To write again, start from program ${base.toString()} as it stands above: mend what was found in it, and leave its words and boxes of what was right as they are, for they give the same pictures again for nothing.`;
   const text = (): string => [
     known,
-    '# Your task',
+    TASK,
     `A person who runs a small shop says: ${quoted(words)}`,
     ...answers.map(({ asked, said }) => `You asked: “${asData(asked)}” They said: “${said}”`),
     ...(reply === undefined ? ['They read only `say`: the whole answer stands in it, in plain words.'] : [`What they expect back: ${reply}. A bare answer goes into \`value\`, in just that form.${/\bpictures?\b/iu.test(reply) ? ' A picture is a .png or .jpg, not a .psd.' : ''}${/^a list\b/iu.test(reply) ? ' A list is an array: [\'one\', \'two\'].' : ''}`]),
@@ -98,16 +116,19 @@ export function promptFor(page: string, task: ProgramTask, earlier: readonly Ear
     ...(keepsPictures ? ['The person keeps the small pictures back: where these words name a sheet or a number on it, you do not see it. What you must know of a picture, let a program measure.'] : []),
     ...(allFiles === undefined ? [] : [`These are only the first ones. The same program runs on them now, and later on ${countNoun(allFiles, 'file')} in all: take the names from \`files\`, and decide for each file by what is in it.`]),
     ...earlier.map(({ happened, program }, index) => `## Program ${(index + 1).toString()}, which you wrote\n\`\`\`js\n${partOf(program, room.programs[index]!)}\n\`\`\`\n${shortened(happened, room.printed)}${sheetOf(index)}`),
+    ...(rest ? [`There are these commands, too:\n${rest}`] : []),
     isCheck ? [
       CHECK,
       from,
       several ? `Compare the results of programs ${answered.join(' and ')}: a later one is not better for being later.` : '',
       `${triesLeft > 0 ? 'If all of it is right' : 'There is no program left. For the best of them'}, answer with ${several ? `KEEP and its number, like KEEP ${answered[0]!.toString()}` : 'the one word KEEP'}.${triesLeft > 0 ? ` ${AGAIN} ${triesLeft > 1 ? MAY_LOOK : IS_LAST}` : ''}`,
-    ].filter(Boolean).join('\n') : `${from ? `${from}\n` : ''}${earlier.length ? 'Now write the whole program.' : 'Write the program.'} Answer with one \`\`\`js block and nothing else. ${triesLeft > 1 ? `If it stops with an error, or ends without \`answer\`, you see the error and what it printed, and may write again (${(triesLeft - 1).toString()} more).` : IS_LAST}`,
+    ].filter(Boolean).join('\n') : `${from ? `${from}\n` : ''}${isUnsaid ? UNSAID : ''}${earlier.length ? `${isUnsaid ? 'If not, write' : 'Now write'} the whole program.` : 'Write the program.'} Answer with one \`\`\`js block and nothing else. ${triesLeft > 1 ? `If it stops with an error, or ends without \`answer\`, you see the error and what it printed, and may write again (${(triesLeft - 1).toString()} more).` : IS_LAST}`,
   ].join('\n\n');
   const over = (): number => text().length - MOST_LETTERS;
   if (over() <= 0) return text();
   if (earlier.length > 0) { room.printed = 0; room.printed = Math.max(400, Math.floor(-over() / earlier.length) - 30); }
+  // Then the commands that were not explained: with all of them no wish of a photo fits after a mistake.
+  if (rest && over() > 0) rest = leftOutIn(rest, rest.length - over(), earlier.at(-1)!.program);
   // Then the older programs, the oldest first; then what is told of the files; the newest program last, for that is what is mended.
   for (let index = 0; index < earlier.length - 1 && over() > 0; index += 1) if (index + 1 !== base) room.programs[index] = 0;
   if (over() > 0) room.about = Math.max(1_500, about.length - over() - 60);
@@ -124,6 +145,12 @@ export function programIn(text: string): string {
 export function keptIn(text: string): number | null {
   const kept = text.includes('```') ? null : /^\W*KEEP\b\W*(\d*)/u.exec(text);
   return kept && Number(kept[1]);
+}
+
+/** It wants to see some of many files whole before it says anything: their numbers on the sheets (kit/variantLook.ts). */
+export function largeIn(text: string): readonly number[] | null {
+  const asked = text.includes('```') ? null : /^\W*LARGE\b[^\d]*((?:\d+\D+)*\d+)/u.exec(text)?.[1];
+  return asked ? [...asked.matchAll(/\d+/gu)].map(([one]) => Number(one)).filter((one) => one > 0).slice(0, 3) : null;
 }
 
 const STOPPED = 'It stopped';
