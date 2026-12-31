@@ -50,9 +50,10 @@ it('walks over the whole picture once, and shows the place that somebody names',
   const look = async (walk: object): Promise<unknown[]> => ((await lookAt('Take the cup away.', finished, (question) => { pictures.push(question.pictures.length); return Promise.resolve(JSON.stringify(walk)); })).doubts ?? []).map(({ isMissed, place, why }) => [why, isMissed ?? false, place && Object.values(place.box).map((one) => Math.round(one / 10) * 10)]);
   // The picture is seen 984 pixels wide, in a frame of 8: twice that is 2000.
   expect(await look({ asked: [{ what: 'the cup', see: 'A piece of the cup is left.', ok: false, at: [508, 208, 608, 308] }], stands: [fine], whole: [], first: { see: 'The piece.', ok: false } })).toEqual([['A piece of the cup is left.', true, [970, 360, 1270, 660]]]);
-  // What strikes first is told only when nothing else was; a place as large as the picture is no place.
+  // What strikes first somewhere else is a remark of its own; a place as large as the picture is no place.
+  expect(await look({ asked: [{ what: 'the cup', see: 'A piece of the cup is left.', ok: false, at: [508, 208, 608, 308] }], stands: [fine], whole: [], first: { see: 'A stain.', ok: false, at: [58, 58, 108, 108] } })).toEqual([['A piece of the cup is left.', true, [970, 360, 1270, 660]], ['A stain.', false, expect.any(Array)]]);
   expect(await look({ asked: [fine], stands: [fine], whole: [], first: { see: 'It is all blue.', ok: false, at: [8, 8, 990, 498] } })).toEqual([['It is all blue.', false, null]]);
-  expect(pictures).toEqual([2, 2]);
+  expect(pictures).toEqual([2, 2, 2]);
 });
 
 it('looks at all that was laid on a picture, in more than one question, and is sure only when each is answered', async () => {
@@ -115,9 +116,11 @@ describe('what is said of photos', () => {
 
 it('keeps a doubt that nobody weighed', async () => {
   const doubts = [{ place: null, why: 'A ring is left.' }, { place: null, why: 'It is small.' }], picture = drawn(20, 20, () => WALL), weigh = (says: string | null) => weighed('Take the shadow away', { before: picture, given: null, name: 'a.jpg', now: picture }, doubts, { files: ['a.jpg'], others: [] }, () => Promise.resolve(says));
-  expect(await weigh(JSON.stringify({ remarks: [{ see: 'A pale ring is there.', holds: true }, { see: 'Fine.', holds: false }] }))).toEqual([{ place: null, why: 'A pale ring is there.' }]);
-  expect(await weigh('{"remarks": []}')).toEqual(doubts);
-  expect(await weigh(null)).toEqual(doubts);
+  expect(await weigh(JSON.stringify({ remarks: [{ see: 'A pale ring is there.', holds: true }, { see: 'Fine.', holds: false }] }))).toEqual({ doubts: [{ place: null, why: 'A pale ring is there.' }], answered: [{ why: 'It is small.', instead: 'Fine.' }] });
+  // Hard to see is told, and nothing is taken back without a word.
+  expect((await weigh(JSON.stringify({ remarks: [{ see: 'A pale ring is there.', holds: 'slight' }, { see: '', holds: false }] }))).doubts).toEqual([{ place: null, why: 'A pale ring is there.', isSlight: true, isFaint: true }, { place: null, why: 'It is small.', isSlight: true, isFaint: true }]);
+  expect(await weigh('{"remarks": []}')).toEqual({ doubts, answered: [] });
+  expect(await weigh(null)).toEqual({ doubts, answered: [] });
 });
 
 it('knows a photo that was turned or mirrored, and tells whoever weighs a doubt about it', async () => {

@@ -134,7 +134,7 @@ export async function seenAgain({ ask, decide, files, finished, first, glance, j
       },
     });
     const outcome = await withoutEmpty(wish, [first.outcome, one.outcome], files, photo);
-    return { program: outcome === first.outcome ? first.program : one.program, outcome, doubts: signs, looks: [...looks.filter(({ doubts }) => doubts?.length), ...[...told.doubts, ...checked].map(({ name, why }): Looked => ({ name, doubts: [{ place: null, why }], close: { places: [], isPair: false, ground: null } }))], notes: unseen.length ? [NOT_AGAIN(unseen)] : [], unseen };
+    return { program: outcome === first.outcome ? first.program : one.program, outcome, doubts: signs, looks: [...looks.filter(({ answered, doubts }) => doubts?.length || answered?.length), ...[...told.doubts, ...checked].map(({ name, why }): Looked => ({ name, doubts: [{ place: null, why }], close: { places: [], isPair: false, ground: null } }))], notes: unseen.length ? [NOT_AGAIN(unseen)] : [], unseen };
   } catch (error) {
     if (signal.aborted) throw error;
     const unseen = first.outcome.results.length ? first.outcome.results.map(({ name }) => name) : files;

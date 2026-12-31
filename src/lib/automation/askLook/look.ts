@@ -99,9 +99,10 @@ function saidIn(of: unknown): Said[] | null {
 /** So much of a side, and it is the picture as a whole that is meant. */
 const ALL = 0.8;
 
+const both = (one: Box, other: Box): Box => ({ left: Math.max(one.left, other.left), top: Math.max(one.top, other.top), right: Math.min(one.right, other.right), bottom: Math.min(one.bottom, other.bottom) });
+const size = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top);
 /** Where something laid on later reaches over an edge of what was laid before it: a label over the corner of a thing. What lies wholly on it, or beside it, is none. */
 function reachesOver(laid: readonly Box[]): Box[] {
-  const both = (one: Box, other: Box): Box => ({ left: Math.max(one.left, other.left), top: Math.max(one.top, other.top), right: Math.min(one.right, other.right), bottom: Math.min(one.bottom, other.bottom) }), size = ({ bottom, left, right, top }: Box): number => Math.max(0, right - left) * Math.max(0, bottom - top);
   return laid.flatMap((over, n) => laid.slice(0, n).flatMap((under) => { const part = both(over, under), share = size(part) / size(over); return size(over) < size(under) && share > 0.02 && share < 0.98 ? [part] : []; }));
 }
 
@@ -121,9 +122,10 @@ function walkOver(wish: string, { before, carried, given, known, laid = [], name
     read: (answer) => {
       const raw = answered(answer), [asked, stands, whole, first] = ['asked', 'stands', 'whole', 'first'].map((part) => (raw ? saidIn(raw[part]) : null));
       if (!asked || !stands || !whole || !first) return null;
-      const wrong = [...asked.map((one) => ({ ...one, isMissed: true as const })), ...stands, ...whole].filter(({ ok }) => !ok);
-      // What strikes first is mostly one of those again.
-      return [...wrong, ...(wrong.length ? [] : first.filter(({ ok }) => !ok))].map(({ at, see, ...more }) => ({ place: placeOf(at), why: see, ...('isMissed' in more ? { isMissed: true } : {}) }));
+      const doubtsOf = (some: readonly Said[]): Doubt[] => some.flatMap(({ at, ok, see }) => (ok ? [] : [{ place: placeOf(at), why: see }]));
+      const wrong = [...doubtsOf(asked).map((one): Doubt => ({ ...one, isMissed: true })), ...doubtsOf(stands), ...doubtsOf(whole)];
+      // What strikes first is mostly one of those again, and then it is said once: at the same place, or without one of its own.
+      return [...wrong, ...doubtsOf(first).filter(({ place }) => !wrong.some((one) => !place || !one.place || size(both(place.box, one.place.box)) > 0))];
     },
   };
 }

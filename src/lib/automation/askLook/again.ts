@@ -58,10 +58,12 @@ export interface SeenAgain<T> {
 const sayAgain = ({ checked, looks, signs, told }: SeenAgain<unknown>): string => [
   'It ran to its end, but it does not reach the person yet. Somebody else looked at the result close up, before and now, and the person would send it back:',
   ...signs.map((sign) => `- ${sign}`), ...checked.map(({ name, why }) => `- ${name}: ${why}`), ...told.doubts.map(({ name, why }) => `- what you say of ${name}: ${why}`),
-  ...looks.flatMap(({ doubts, name }) => (doubts ?? []).map(({ place, why }) => `- ${name}${place ? `, inside left ${place.box.left.toString()}, top ${place.box.top.toString()}, right ${place.box.right.toString()}, bottom ${place.box.bottom.toString()}` : ''}: ${why}`)),
+  ...looks.flatMap(({ doubts, name }) => (doubts ?? []).map(({ isFaint, place, why }) => `- ${name}${place ? `, inside left ${place.box.left.toString()}, top ${place.box.top.toString()}, right ${place.box.right.toString()}, bottom ${place.box.bottom.toString()}` : ''}${isFaint ? ', slight' : ''}: ${why}`)),
   'Find out why your program left this, and cure the cause: a limit that was too strict or too loose, a box too small, an edge that needs a soft transition, a photo taken for something else, a row or an exception left out. The files are as they were given; write the whole program anew and keep what was right.',
 ].join('\n');
-const inDoubt = ({ checked, looks, signs, told }: SeenAgain<unknown>): number => looks.filter(({ doubts }) => doubts === null || doubts.length > 0).length + signs.length + checked.length + told.doubts.length + (told.unseen.length ? 1 : 0);
+/** What is told and begins nothing is no reason to write anew, nor to keep the one before. */
+const isHeld = ({ doubts }: Looked): boolean => doubts?.some(({ isFaint }) => !isFaint) ?? false;
+const inDoubt = ({ checked, looks, signs, told }: SeenAgain<unknown>): number => looks.filter((one) => one.doubts === null || isHeld(one)).length + signs.length + checked.length + told.doubts.length + (told.unseen.length ? 1 : 0);
 const picturesIn = ({ results }: ProgramBoxOutcome): number => results.filter(({ kind }) => kind === 'picture' || kind === 'photoshop').length;
 
 /** Two results are the same when a person would have the same files and the same answer; what the reply says around it may differ. */
@@ -83,7 +85,7 @@ export async function lookAgain<T extends Made>({ about, anew, ask, cameOut, dec
   const see = async (one: T, isAnew: boolean): Promise<SeenAgain<T>> => {
     const { answer, results } = one.outcome, names = results.map(({ name }) => name), pictures = await finished(one.outcome), photos = answer && !isByFacts(one.program, files) ? toldOf(files, answer, results, lists) : [], isCode = isForCode(wish, files, one.outcome), words = isAnew || isCode ? await cameOut(one.outcome) : '';
     const [looks, told, checked] = await Promise.all([
-      Promise.all(pictures.map(async (made) => { const seen = await lookAt(wish, made, ask); return { ...seen, doubts: seen.doubts && await weighed(wish, made, seen.doubts, { files, others: names.filter((name) => name !== made.name) }, ask) }; })),
+      Promise.all(pictures.map(async (made) => { const seen = await lookAt(wish, made, ask); return seen.doubts ? { ...seen, ...await weighed(wish, made, seen.doubts, { files, others: names.filter((name) => name !== made.name) }, ask) } : seen; })),
       photos.length && answer ? lookAtTold({ wish, answer, photos, lists, read: photo, ask }) : { doubts: [], unseen: [] },
       isCode ? (given ??= about()).then((of) => checkByCode({ wish, files, lists, about: of, cameOut: words, outcome: one.outcome, ask, decide })) : [],
     ]);
@@ -94,10 +96,10 @@ export async function lookAgain<T extends Made>({ about, anew, ask, cameOut, dec
   const all = [best];
   for (const who of ['small', 'large'] as const) {
     // Where nobody could look there is nothing to tell its writer.
-    if (!best.looks.some(({ doubts }) => doubts?.length) && !best.told.doubts.length && !best.signs.length && !best.checked.length) return best;
+    if (!best.looks.some(isHeld) && !best.told.doubts.length && !best.signs.length && !best.checked.length) return best;
     // Pictures have had their mend: what eyes doubt in one is told, and no other model draws it better in code. Nor is a sentence worth the price.
     if (who === 'large' && !best.told.doubts.length && best.checked.every(({ isReply }) => isReply)) return best;
-    const place = best.looks.flatMap(({ doubts }) => doubts ?? []).find((doubt) => doubt.place)?.place, next = await anew(best.one, sayAgain(best), place ? pairOf(place) : null, who);
+    const place = best.looks.flatMap(({ doubts }) => doubts ?? []).find(({ isFaint, place: at }) => at && !isFaint)?.place, next = await anew(best.one, sayAgain(best), place ? pairOf(place) : null, who);
     // Refused or asked instead: what it made first is more use to the person, with the doubt beside it.
     if (next?.outcome.answer?.did !== 'done' || picturesIn(next.outcome) < picturesIn(first.outcome)) continue;
     const twin = all.find(({ one }) => isSame(one.outcome, next.outcome));

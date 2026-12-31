@@ -46,7 +46,7 @@ An empty list when there is none.`;
 export const DECIDE_PAGE = `A program made a picture for a person who runs a small shop, and it goes to print, large. Another checker looked at pieces of it under a magnifying glass and suspects faults; many such remarks are wrong. You decide. You see what the person gave, the finished picture, then the pieces of the finished picture, enlarged about two times, each with its number on a white band above it. Where a piece is a pair, the left half is the same place as given, the right half is now.
 
 For each piece look yourself, along every edge in it, whether or not the remark names the right spot:
-"see": what is really there, for the person: one plain sentence of at most 16 words that says what and where in the whole picture. No words of the checker. With "none" it says what the remark took for a fault, such as "the seam of the strap, as in the photo".
+"see": what is really there, for the person: one plain sentence of at most 16 words that says what is wrong there and where in the whole picture. The place alone tells nobody anything: "a gray smudge under the left foot", not "the left foot, where it meets the floor". No words of the checker. With "none" it says what the remark took for a fault, such as "the seam of the strap, as in the photo".
 "flaw": what the program did wrong there:
 - "plain": a careful shop owner sees it at once in this piece
 - "slight": it is surely there and surely from the program, but thin, pale or small. Fine, even steps along an edge whose line is right are "slight", too: they are the pixels of a small photo, enlarged. Only a bite, a bump, a tooth or a crumb that breaks the line is more
