@@ -1,3 +1,4 @@
+import { setPrice } from '@/lib/automation/askSet/setPrice';
 import type { SideBySide } from '@/lib/automation/askSet/sideBySide';
 import { moneyText } from '@/lib/automation/askFace/moneyText';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -8,8 +9,8 @@ import type { SetWork } from './setRunJob';
 export const centsFor = (photos: number): number => Math.max(1, Math.round(photos * 0.15));
 /** Said on the card. No question is sent from five cents below it: what is under way at that moment is still answered. */
 export const mostCentsFor = (photos: number, work: SetWork = 'look'): number => (work === 'once' ? onceCents(photos)[1] : centsFor(photos) * 2 + 7);
-/** Worked out group by group: a look at all, a line for each group, two pairs to a question, and up to 12 cents for each one that is sent back. By trial on 30 December: 20 photos 9 cents before what was sent back and 55 with it, 12 photos 50, 8 photos 11 to 14. About, and at the most, which is decided to be no more than 2 dollars for 20: there the photos that are left are named and not mended. */
-const onceCents = (photos: number): readonly [number, number] => [20 + photos * 3, 140 + photos * 3];
+/** Worked out group by group. About, and at the most: the command line says the same two numbers (askSet/setPrice.ts). */
+const onceCents = (photos: number): readonly [number, number] => { const { about, most } = setPrice(photos); return [about, most]; };
 /** `cuts`: photos this Mac cuts out at once, each about six a minute; `asks`: questions at once, each photo has about two of six seconds (60 photos took 278 seconds with four questions at once). The slower of the two counts, for they run side by side. */
 const minutes = (photos: number, { asks, cuts }: Pick<SideBySide, 'asks' | 'cuts'>): string => (photos <= 20 ? 'one to three minutes' : `about ${Math.max(3, Math.round(2 + Math.max(photos / (6 * cuts), photos * 0.2 / asks))).toString()} minutes`);
 
