@@ -3,11 +3,12 @@ import type { Box, Pixels } from '@/lib/automation/askChain/types';
 import type { Finished } from '@/lib/automation/askLook/look';
 import { finishedIn, tooSmall, type Compare } from '@/lib/automation/askRoad/finishedIn';
 import { isEmptied } from '@/lib/automation/askRoad/emptied';
+import { saysItStays } from '@/lib/automation/askRoad/fewerThanAsked';
 import { isUntouched } from '@/lib/automation/askRoad/neverOut';
 import type { Memory } from '@/lib/automation/askRoad/passes';
 import { NOT_MADE, plainlyNot } from '@/lib/automation/askRoad/plainlyNot';
 import { namesAPlace, thingsOf, unaskedIn } from '@/lib/automation/askRoad/unasked';
-import { isPicture } from '@/lib/automation/programBox/manyNames';
+import { isPicture, sourcesOf } from '@/lib/automation/programBox/manyNames';
 import type { ProgramBoxOutcome, ProgramBoxPlace } from '@/lib/automation/programBox/programBox';
 
 import { notAsNamed, type Named } from './asNamed';
@@ -30,9 +31,15 @@ export async function faultsIn(outcome: ProgramBoxOutcome, { carried = [], compa
   const pictures = outcome.results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), unlike = notAsNamed(namedIn(wish), outcome.results), faults: Fault[] = [], photos = files.filter(isPicture), known = new Map(await Promise.all(photos.slice(0, 12).map(async (name) => [name, await photo(name)] as const))), given = [...known.values()].filter((one) => one !== null);
   if (unlike) faults.push({ name: pictures[0]?.name ?? '', why: `${unlike[0]!.toUpperCase()}${unlike.slice(1)}.` });
   const finished = await finishedIn(outcome, files, photo, lists, compare);
+  // One of several may be right as it was, where the owner is told so. All of them as they were is nothing done.
+  const say = outcome.answer?.say ?? '', stays = new Set(photos.length > 1 ? photos.filter((name) => saysItStays(say, name, photos)) : []), all = [...outcome.results, ...carried].filter(({ kind }) => kind === 'picture'), from = sourcesOf(all, photos), isSame = new Set(finished.filter(({ now }) => isUntouched(now, given)).map(({ name }) => name)), isAnyMade = all.some(({ name }) => !isSame.has(name));
   for (const one of finished) {
     if (isEmptied(wish, one.now, given)) { faults.push({ name: one.name, why: 'Nothing but an empty ground is left in it.', never: true }); continue; }
-    if (isUntouched(one.now, given)) { faults.push({ name: one.name, why: 'It is the given photo as it was: nothing a person sees was changed.', never: true }); continue; }
+    if (isSame.has(one.name)) {
+      const source = from(one.name);
+      if (!isAnyMade || source === null || !stays.has(source)) faults.push({ name: one.name, why: 'It is the given photo as it was: nothing a person sees was changed.', ...(photos.length > 1 ? { hint: `If that is right for this one, say in \`say\` that ${source ?? 'it'} was left as it was, and why.` } : {}), never: true });
+      continue;
+    }
     const small = tooSmall(one.now, given, wish);
     if (small) faults.push({ name: one.name, why: small });
     if (given.length === 1 && one.now.width === given[0]!.width && one.now.height === given[0]!.height && !namesAPlace(wish)) {
@@ -45,7 +52,7 @@ export async function faultsIn(outcome: ProgramBoxOutcome, { carried = [], compa
   const plain = plainlyNot({ wish, files, program, sizeOf: (name) => known.get(name) ?? null, outcome: { ...outcome, results: [...outcome.results, ...carried] } }).flatMap(({ doubts, name }) => (doubts ?? []).map(({ hint, why }): Fault => (why === NOT_MADE ? { name: '', why: `There is no finished picture of ${name}.` } : { name, why, ...(hint ? { hint } : {}) }))), isMissing = plain.some(({ name }) => !name);
   // A format that is not the one they named was said above already.
   faults.push(...plain.filter(({ hint, name }) => !unlike || !name || hint));
-  const all = [...outcome.results, ...carried].filter(({ kind }) => kind === 'picture').length;
-  if (!isMissing && photos.length > 1 && EACH.test(wish) && all > 1 && all < photos.length) faults.push({ name: '', why: `They gave ${photos.length.toString()} photos and only ${all.toString()} are finished.` });
+  const made = new Set(all.map(({ name }) => from(name))), left = [...stays].filter((name) => !made.has(name)).length;
+  if (!isMissing && photos.length > 1 && EACH.test(wish) && all.length > 1 && all.length + left < photos.length) faults.push({ name: '', why: `They gave ${photos.length.toString()} photos and only ${all.length.toString()} are finished.`, hint: 'If one of them is right as it was, say in `say` which one, and why.' });
   return { faults, finished, given };
 }
