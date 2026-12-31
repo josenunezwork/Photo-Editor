@@ -123,8 +123,8 @@ export async function encodePixelsToPngFile(
       const { encodeCancelableInWorker } = await import('@/lib/export/encoderWorker');
       pngBlob = await encodeCancelableInWorker(pixels, { format: 'png', omitColorProfile: true }, signal, true);
     } else {
-      const { encodeRgba8PngFast } = await import('@/lib/export/pngWriter');
-      pngBlob = await encodeRgba8PngFast(pixels);
+      const { encodeRgba8PngFastBytes } = await import('@/lib/export/pngWriter');
+      pngBlob = new Blob([encodeRgba8PngFastBytes(pixels)], { type: 'image/png' });
     }
   } catch (error) {
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');

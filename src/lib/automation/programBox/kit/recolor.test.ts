@@ -31,3 +31,29 @@ it('lets the light of a new color end nowhere in a straight line beside the foot
   expect(most).toBeGreaterThan(5);
   expect(step).toBeLessThanOrEqual(2);
 });
+
+const SIZE = 60, GROUND: Color = [118, 117, 113];
+/** A thing from 19, half there, to 39; its cut goes on over two pixels more on the right, where only ground is. */
+const wideCut = (its: Color, color: string): Named => {
+  const half = its.map((one, c) => Math.round((one + GROUND[c]!) / 2)) as unknown as Color, cover = (x: number): number => (x === 19 ? 128 : x === 40 ? 170 : x === 41 ? 85 : x > 19 && x < 40 ? 255 : 0);
+  return recolor(pictureOf(SIZE, SIZE, (x) => [...(x === 19 ? half : x > 19 && x < 40 ? its : GROUND), 255]), pictureOf(SIZE, SIZE, (x) => [...its, cover(x)]), color);
+};
+
+it('leaves no green rim where the cut is wider than the pink cardigan, and takes a half covered pixel for half', () => {
+  const made = wideCut(PINK, '#a9cfe8'), inside = at(made, 30, 30);
+  // Before, both were green: 118 168 158.
+  for (const x of [40, 41]) { const [r, g, b] = at(made, x, 30); expect(g! - (r! + b!) / 2).toBeLessThanOrEqual(6); }
+  for (const [c, value] of at(made, 19, 30).entries()) expect(Math.abs(value - (inside[c]! + GROUND[c]!) / 2)).toBeLessThanOrEqual(3);
+});
+
+it('leaves the ground as it is where the cut is wider than a thing of a strong color', () => {
+  const made = wideCut([200, 110, 60], '#1f3a5f');
+  for (const x of [40, 41]) for (const [c, value] of at(made, x, 30).entries()) expect(Math.abs(value - GROUND[c]!)).toBeLessThanOrEqual(3);
+});
+
+it('covers a cream thing on white to its edge, for so faint a color does not tell how much of it is there', () => {
+  // The outermost threads are nearly as white as the ground.
+  const photo = pictureOf(SIZE, SIZE, (x) => [...(x > 19 && x < 40 ? (x > 36 ? [244, 243, 240] : [240, 230, 212]) as unknown as Color : [240, 240, 240] as const), 255]);
+  const made = recolor(photo, pictureOf(SIZE, SIZE, (x) => [240, 230, 212, x > 19 && x < 37 ? 255 : x > 36 && x < 40 ? 250 : 0]), '#1f3a5f');
+  for (const x of [37, 38, 39]) expect(at(made, x, 30)[0]).toBeLessThan(80);
+});

@@ -23,12 +23,18 @@ import { oddOnesIn, unlikeOf } from './unlike';
 import { NOBODY_LOOKED, whyNot } from './words';
 
 /** Goes up when a program would come out otherwise for the same photo: then nothing that was kept counts. */
-const MADE_BY = 2;
+const MADE_BY = 3;
 const SMALL = 640, ON_SHEET = 2, ON_GLANCE = 8, /** On the sheet for the writer; of more a spread of them. */ MOST_SHOWN = 64;
 /** So many that come back are first done by a mended program, and only what is still wrong then goes to the desk one by one. */
 const SEVERAL = 4;
 /** What one piece of the work may take: the writing, the program mended for those that came back, and one photo that is still not right. */
-export const ONCE_LIMITS = { write: { usd: 3, ms: 20 * 60_000, steps: 40 }, again: { usd: 1.5, ms: 10 * 60_000, steps: 20 }, mend: { usd: 1, ms: 8 * 60_000, steps: 18 } } as const;
+export const ONCE_LIMITS = { write: { usd: 1, ms: 20 * 60_000, steps: 40 }, again: { usd: 0.5, ms: 10 * 60_000, steps: 20 }, mend: { usd: 0.3, ms: 8 * 60_000, steps: 18 } } as const;
+/**
+ * One photo that came back goes to the small model first, which costs a twentieth: it has what the program made and the fault, in words, and the large
+ * one looks at what it hands in and takes over where it is stuck. Before, the large one mended and the strongest took over, who reads the whole talk
+ * anew: four photos were $3.88 of the $6.83 of a set of 20, thirteen questions to the strongest $2.24 of all.
+ */
+const MENDER = { model: 'small', stronger: 'large' } as const satisfies Pick<DeskTask, 'model' | 'stronger'>;
 
 type DeskWork = Pick<DeskTask, 'agree' | 'clear' | 'cutOut' | 'eyes' | 'imagine' | 'model' | 'page' | 'ports' | 'stronger' | 'talk'>;
 export interface OnceHands extends Pick<SetPorts, 'record'> {
@@ -220,7 +226,7 @@ export async function onceForAll({ files, lists, words }: SetJob, hands: OnceHan
     await orGone(async () => {
       const given = await hands.load(name), first = stands.get(name), was = first ? await hands.kept(first.one.made.kept) : null;
       const end = await takeDesk({
-        ...work, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? given : null), memory: newMemory(), signal, limits: ONCE_LIMITS.mend, run: (program, tools, desk) => hands.run(program, [name], tools, desk), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
+        ...work, ...MENDER, wish: words, files: [name], lists: listed, photo: (one) => Promise.resolve(one === name ? given : null), memory: newMemory(), signal, limits: ONCE_LIMITS.mend, run: (program, tools, desk) => hands.run(program, [name], tools, desk), onTurn: hands.onTurn && ((line) => { hands.onTurn!(`${name} ${line}`); }),
         ...(was ? { beside: { lies: [{ name: 'result', pixels: was }] } } : {}),
         handed: `This photo is one of a set of ${files.length.toString()}, and one program did them all. ${was ? `What it made of this one lies here as \`result\`. Whoever looked over the set sent it back: ${why}. Look there first, enlarged; mend that alone, in few steps, and keep all that is right.` : `It made nothing of this one: ${why}`} It must look like the others of its set: the same colors, ground, shadow, margins and size as the program gives them at its top. You have this one alone on purpose, and somebody else holds it beside the others: \`open\` names only a place in this picture that the owner should look at, in one short plain sentence, and is empty when there is none. A \`run\` here may use its parts, with \`keep\` for \`savePicture\` and without \`answer\`.\nIts note: ${own.note}\n\`\`\`js\n${own.program}\n\`\`\``,
       }).catch((error: unknown) => { goesOn(); if (isOverPrice(error) || error instanceof NoAnswer) return null; throw error; }), one = end?.outcome.results.find((made) => made.kind === 'picture');

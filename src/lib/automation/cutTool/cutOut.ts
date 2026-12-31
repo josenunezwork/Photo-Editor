@@ -54,7 +54,9 @@ export type Cut = (CutThing & {
 /** Around the box, as a share of its size: the finder needs some ground, and a box is rarely exact. */
 const ROOM = 0.08, MORE_ROOM = 0.3, WIDENED = 2;
 /** The room of a close look: less of what stands beside the thing is in it. Where the first has more against it than this, the second one counts, too: a few pixels of ground more or less, and a dark bag that came out hollow is whole. */
-const CLOSE = [0.03, 0.06], CLEAN = 0.2;
+const CLOSE = [0.03, 0.06];
+/** With no more doubt than this a cut is measured as good. */
+export const CLEAN = 0.2;
 /** So many steps of the finder's grid from its outline a thing's inside begins; there what is less than solid is pale, unless it is quite clear, and pale spots are small below this share of it. */
 const RIM = 4, SOLID = 230, QUITE_CLEAR = 20, SPOTS = 0.05;
 /** From this doubt on SAM's cut is only one of several: it took a pale ground for the thing, or hollowed out a jar, while the free finder had it right. */
@@ -181,7 +183,7 @@ async function looks(photo: Pixels, asked: Box, find: FindThing, signal: AbortSi
 /** By color and edges against the ground around the box: finds what the model takes for a ground with a print on it, a book or a shirt. */
 async function byGround(photo: Pixels, asked: Box, byModel: readonly Found[], signal: AbortSignal): Promise<Found | null> {
   const area = roomy(asked, 0.25, photo), part = cut(photo, area), copy = (edge: number): Small => { const { data, height, width } = scaled(part, edge); return { width, height, data: new Uint8Array(data.buffer) }; }, small = copy(BOX_EDGE), larger = copy(OUTLINE_EDGE), by = small.width / part.width;
-  const x = Math.round((asked.left - area.left) * by), y = Math.round((asked.top - area.top) * by), thing = await cutOutInBox(small, { x, y, width: Math.round((asked.right - area.left) * by) - x, height: Math.round((asked.bottom - area.top) * by) - y });
+  const x = Math.round((asked.left - area.left) * by), y = Math.round((asked.top - area.top) * by), thing = await cutOutInBox(small, { x, y, width: Math.round((asked.right - area.left) * by) - x, height: Math.round((asked.bottom - area.top) * by) - y }, () => new Promise((resolve) => { setTimeout(resolve, 0); }));
   signal.throwIfAborted();
   if (!thing) return null;
   const gray: Pixels = { width: larger.width, height: larger.height, data: new Uint8ClampedArray(larger.width * larger.height * 4) };

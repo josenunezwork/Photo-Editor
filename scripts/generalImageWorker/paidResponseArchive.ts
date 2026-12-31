@@ -8,7 +8,7 @@ import { isRecord } from '@/lib/guards';
 import { GENERAL_IMAGE_MAX_WIRE_BYTES } from '@/lib/automation/generalImage/protocol';
 import { decodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImagePixels, GeneralImageServiceRequest, GeneralImageServiceResult } from '@/lib/automation/generalImage/types';
-import { readGeminiJpegGeometry } from './geminiJpegDecode';
+import { readGeminiJpegGeometry } from './geminiJpegGeometry';
 import type { GeneralImageImageService } from './mixedBackend';
 
 interface ArchivedImage {

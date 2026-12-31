@@ -1,5 +1,5 @@
 import type { DecodedImagePayload, ImageDecodeRequest } from './decodeWorkerClient';
-import { PNG_SIGNATURE } from './encodedDimensions';
+import { PNG_SIGNATURE } from '@/lib/bytes';
 import { isTiffSignature, readFtypBrands } from './openableImageFile';
 import { declaresNoColorTransform } from './srgbSource';
 

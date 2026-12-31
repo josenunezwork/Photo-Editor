@@ -4,7 +4,7 @@ import { MAX_IMAGE_DATA_DIMENSION } from '@/lib/dimensions';
 import { exportResizeDimensions } from '@/lib/export/exportOptions';
 import { readBlobAiMark } from '@/lib/export/blobAiMark';
 import { readFileAiMark } from '@/lib/export/fileAiMark';
-import { PNG_SIGNATURE } from '@/lib/image/encodedDimensions';
+import { PNG_SIGNATURE } from '@/lib/bytes';
 import { sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
 import { jpegFileWithXmpOrientation } from '@/lib/image/jpegXmpOrientation';
 import { inspectPlainPngBytes } from '@/lib/image/plainPng';

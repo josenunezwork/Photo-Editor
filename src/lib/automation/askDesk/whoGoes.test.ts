@@ -24,6 +24,13 @@ describe('roadOrDesk', () => {
     expect((await go('A bit brighter', () => Promise.resolve(end('road')), desk)).outcome.answer?.say).toBe('road');
     expect(desk).not.toHaveBeenCalled();
   });
+  it('begins nothing at the desk for a fault that the person can live with, and does for one that they cannot', async () => {
+    const desk = vi.fn(() => Promise.resolve(end('desk'))), seen = (isSlight: boolean): RoadEnd => ({ ...end('road'), looks: [{ name: 'road.png', doubts: [{ place: null, why: 'A thin strip at the top.', ...(isSlight ? { isSlight: true as const } : {}) }], close: { places: [], isPair: true, ground: null } }] });
+    const left = await go('The bags on white', () => Promise.resolve(seen(true)), desk);
+    expect([left.outcome.answer?.say, left.looks[0]?.doubts?.length, desk.mock.calls.length]).toEqual(['road', 1, 0]);
+    await go('The bags on white', () => Promise.resolve(seen(false)), desk);
+    expect(desk).toHaveBeenCalledTimes(1);
+  });
   it('sends what is hard by kind there at once, and back to the road when nobody leads', async () => {
     const road = vi.fn(() => Promise.resolve(end('road')));
     expect((await go('Remove the tag', road, () => Promise.resolve(end('desk')))).outcome.answer?.say).toBe('desk');
