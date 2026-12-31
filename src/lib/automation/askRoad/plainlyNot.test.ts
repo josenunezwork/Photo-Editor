@@ -38,11 +38,12 @@ it('names the photos of which nothing came, where the wish is about all of them 
 it('hears of words that say where or how the lettering goes and were written along', () => {
   expect(wishWritten('Write Long walks, happy dogs in the sky', "photo.write(['Long walks, happy dogs in the sky'], {at: 'top'})")?.why).toContain('“in the sky”');
   expect(wishWritten('Write 20% OFF big behind the bowl', "const a = words('20% OFF', {size: 130}); const b = words('big', {size: 60});")?.why).toContain('“big”');
-  expect(wishWritten('Schreib Frohes Fest in der Mitte', "photo.write('Frohes Fest in der Mitte')")?.why).toContain('“in der mitte”'.replace('mitte', 'Mitte'));
+  expect(wishWritten('Write 20% OFF big behind the bowl', "words('20% OFF big', {size: 170})")?.why).toContain('“big”');
+  expect(wishWritten('Schreib Frohes Fest in der Mitte', "photo.write('Frohes Fest in der Mitte')")?.why).toContain('“in der Mitte”');
 });
 
 it('lets words stand that belong to the lettering', () => {
-  for (const [wish, line] of [['Write Handmade in Portugal under the mug', 'Handmade in Portugal'], ['Write “Dancing in the sky” on it', 'Dancing in the sky'], ['Write Life at the top across the bottom', 'Life at the top'], ['Write Big on it', 'Big'], ['SUMMER SALE big at the top, white', 'SUMMER SALE']] as const) expect(wishWritten(wish, `photo.write(['${line}'])`), wish).toBeNull();
+  for (const [wish, line] of [['Write Handmade in Portugal under the mug', 'Handmade in Portugal'], ['Write “Dancing in the sky” on it', 'Dancing in the sky'], ['Write Life at the top across the bottom', 'Life at the top'], ['Write Big on it', 'Big'], ['Write Think big, in white', 'Think big'], ['SUMMER SALE big at the top, white', 'SUMMER SALE']] as const) expect(wishWritten(wish, `photo.write(['${line}'])`), wish).toBeNull();
 });
 
 it('gives every door the same doubts, with a hint for the writer only', () => {
