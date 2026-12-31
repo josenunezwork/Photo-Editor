@@ -401,7 +401,7 @@ function difference(one: PictureGiven, other: PictureGiven, apart?: unknown): { 
     if (y < top) top = y;
     bottom = y + 1;
   }
-  return { share: count / (width * height), box: count ? { left, top, right, bottom } : null, mask: new Mask(first, cover) };
+  return { share: count / Math.max(1, width * height), box: count ? { left, top, right, bottom } : null, mask: new Mask(first, cover) };
 }
 
 /** True when two pictures differ nowhere by more than `apart` (8 if none is given) in a byte of red, green, blue or cover; false also when they are not of one size. */

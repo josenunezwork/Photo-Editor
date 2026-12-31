@@ -239,6 +239,8 @@ describe('two pictures side by side', () => {
     const found = difference(GRAYS, other);
     expect([found.share, found.box, [...found.mask.data]]).toEqual([0.25, { left: 2, top: 0, right: 3, bottom: 1 }, [0, 0, 255, 0]]);
     expect([difference(GRAYS, other, 7).share, difference(GRAYS, other, { apart: 0 }).box]).toEqual([0.5, { left: 1, top: 0, right: 3, bottom: 1 }]);
+    const nothing = { width: 0, height: 0, left: 0, top: 0, data: new Uint8ClampedArray(0) };
+    expect(difference(nothing, nothing).share).toBe(0);
     const none = difference(GRAYS, other, 9);
     expect([none.share, none.box, none.mask.size]).toEqual([0, null, 0]);
   });
