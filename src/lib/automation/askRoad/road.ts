@@ -282,13 +282,16 @@ export async function takeRoad(given: RoadJob): Promise<RoadEnd> {
   const compare: Compare = (...all) => eyes.compare(all, signal);
   /** The best so far, with its pictures. */
   let standing: { readonly one: Judgement; readonly seen: readonly SeenOne[] } | null = null;
-  /** A doubt can be wrong, and then its mend costs a good result: a newer one takes the place only when less was found against it, and the same judge, who sees both side by side, does not like the older one better. */
+  /** A doubt can be wrong, and then its mend costs a good result: a newer one takes the place only when no more was found against it, and the same judge, who sees both side by side, does not like the older one better. */
   const isBetter = async (one: Judgement, finished: readonly Finished[]): Promise<boolean> => {
     if (!standing) return true;
     const old = standing, isUsable = endOf(one).outcome.answer?.did === 'done';
     // One that is not handed out never stands before one that can be used, whatever else was found.
     if (isUsable !== (endOf(old.one).outcome.answer?.did === 'done')) return isUsable;
-    if (riskOf(one.looks) >= riskOf(old.one.looks) || losesGood(one, old.one, files)) return false;
+    const more = riskOf(one.looks) - riskOf(old.one.looks);
+    if (more > 0 || losesGood(one, old.one, files)) return false;
+    // At equal doubts one that nobody could look at does not take the place of one that was seen.
+    if (more === 0 && one.looks.some(({ doubts }) => doubts === null)) return false;
     const gains = await Promise.all(finished.map((now) => { const before = olderOf(now.name, finished, old.seen.map((each) => each.finished), files, { now: one.outcome.results, old: old.one.outcome.results }); return before ? eyes.gain({ wish, before, now, known: leftOutSaid(wish, one.program) }, look, signal) : 0; }));
     return gains.reduce((sum, gain) => sum + gain, 0) >= 0;
   };
