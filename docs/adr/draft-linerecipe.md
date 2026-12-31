@@ -1,7 +1,7 @@
 # ADR — Draft: A kept line runs again as a recipe, with no model, and nobody but a person keeps one
 
-Status: draft, lane linerecipe, 31 December 2026. Decided by the lead on the work order for what is kept (wave 3, parts A and D), for the new
-Ask, which is off by default. Built as new files that nothing calls yet: no program can say `recipe` before the box binds the four names.
+Status: draft, lane linerecipe, 31 December 2026. Decided by the lead, for the new Ask, which is off by default. Built as new files that
+nothing calls yet: no program can say `recipe` before the box binds the four names.
 
 **Why.** A line that worked was gone with its set after seven days, and the next photo of the same shop cost a model again.
 
