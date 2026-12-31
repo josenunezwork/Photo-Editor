@@ -5,16 +5,23 @@ from .clearing import clear
 from .coloring import match, recolor, relight
 from .laying import lay
 from .layers import doc, text
+from .lettering import paragraph, plate, text_on_arc, text_size
 from .pictures import open, save
+from .printing import print_on
+from .rooms import free_room
 from .seeing import NothingFound, cutout, find
+from .shading import apply_shading, shading_of
 from .shadows import shadow
+from .stickers import sticker
 from .talk import ask, finish, goals, look
 from .told import WrongCall
 from .view import show
+from .writing import write_on
 
 # What the guide tells and `from cg import *` gives. cg.ask works and is not in it: nobody can answer in the middle of a run yet.
 __all__ = ['open', 'save', 'show', 'find', 'cutout', 'lay', 'goals', 'look', 'finish',
-           'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc', 'check', 'NothingFound', 'WrongCall']
+           'recolor', 'match', 'relight', 'shadow', 'clear', 'text', 'doc',
+           'print_on', 'free_room', 'paragraph', 'text_size', 'text_on_arc', 'plate', 'write_on', 'sticker', 'shading_of', 'apply_shading', 'check', 'NothingFound', 'WrongCall']
 
 
 def __getattr__(name):
