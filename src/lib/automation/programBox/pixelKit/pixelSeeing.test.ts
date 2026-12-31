@@ -58,6 +58,12 @@ describe('detail', () => {
 });
 
 describe('calmest', () => {
+  it('sees what is clear as empty, whatever lies hidden there', () => {
+    const over = (hides: boolean): Picture => painted(160, 160, (x, y) => (x < 80 ? [120 + (x * 7 + y * 13) % 30, 90, 60] : [...gray(hides && (x + y) % 2 ? 255 : 0), 0]));
+    expect(SEEING.calmest(over(true), 40)).toEqual(SEEING.calmest(over(false), 40));
+    expect(SEEING.calmest(over(true), 40).left).toBeGreaterThanOrEqual(80);
+    expect(SEEING.detail(over(true), [90, 10, 150, 150])).toBe(0);
+  });
   /** Sixty wide: an even ground, and on the right third, in its upper half, a pattern of single pixels. */
   const scene = painted(60, 20, (x, y) => (x >= 40 && y < 10 && (x + y) % 2 ? BLACK : gray(200)));
   it('takes the upper left one of the places that are as calm', () => {

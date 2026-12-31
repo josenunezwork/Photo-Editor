@@ -2,6 +2,7 @@
  * Seeing by code: what a program measures of a picture before it decides. Places count the picture's own pixels from its upper left corner, and a
  * pixel reaches from its place to the next whole number, so its middle lies at a half.
  */
+import { onPlain } from '@/lib/automation/programBox/kit/clearGround';
 import { smallCopyOf } from '@/lib/automation/programBox/kit/doubles';
 import { fieldThrough, lightOf as lightIn, type Cells } from '@/lib/automation/programBox/kit/evenField';
 import { tintOf } from '@/lib/automation/programBox/kit/evenLight';
@@ -15,6 +16,8 @@ import { outlineAngle } from '@/lib/automation/programBox/kit/outlineAngle';
 import { noiseOf } from '@/lib/automation/programBox/kit/surface';
 import { SRGB8_TO_LINEAR as LINEAR } from '@/lib/marketplace/color';
 import { boxBlurExtrapolated } from '@/lib/pixelOps/scalarFieldFilter';
+
+import { readHow } from './pixelFilters';
 
 interface Cover { readonly width: number; readonly height: number; readonly data: Uint8Array }
 type Spot = [number, number];
@@ -94,8 +97,9 @@ const goingOn = (calm: Calm, box: Box): number => { const { over, rough, uneven 
 /** A box larger than this share of the longer side holds several things, and light that differs between them is nothing going on in any: so it is looked at in parts no larger than that. */
 const PART = 0.125;
 /** How much is going on in a picture, or in a box {left, top, right, bottom} of it, from 0 for an even ground to 1 for a busy one, in the mean of its parts, so that a plain ground around a thing counts as the calm it is: how restless it is, how far its light goes apart, and what stands out of the rest of the picture there; a bare wall is near 0.1, a carpet near 0.35, leaves or print over 0.5. */
-function detail(picture: Picture, box?: Box | readonly number[]): number {
-  const call = 'detail(picture, box)', of = pictureIn(picture, call), calm = new Calm(of), whole = box === undefined ? { left: 0, top: 0, right: of.width, bottom: of.height } : boxWithin(of, box, call), side = Math.max(calm.cell, Math.max(of.width, of.height) * PART);
+function detail(picture: Picture, box?: Box | readonly number[], how?: undefined): number {
+  readHow(how, [], 'detail(picture, box)');
+  const call = 'detail(picture, box)', of = pictureIn(picture, call), calm = new Calm(onPlain(of).picture), whole = box === undefined ? { left: 0, top: 0, right: of.width, bottom: of.height } : boxWithin(of, box, call), side = Math.max(calm.cell, Math.max(of.width, of.height) * PART);
   const wide = whole.right - whole.left, high = whole.bottom - whole.top, across = Math.max(1, Math.round(wide / side)), down = Math.max(1, Math.round(high / side));
   let sum = 0;
   for (let y = 0; y < down; y += 1) for (let x = 0; x < across; x += 1) { const going = goingOn(calm, { left: whole.left + wide * x / across, top: whole.top + high * y / down, right: whole.left + wide * (x + 1) / across, bottom: whole.top + high * (y + 1) / down }); sum += going / (going + BUSY); }
@@ -145,7 +149,7 @@ function calmest(picture: Picture, size: number | { readonly width: number; read
   if (typeof corners !== 'boolean') throw new Error(`${CALMEST}: corners is true for the four corners alone, or false for any place, not ${said(corners)}.`);
   const fits = `a box of ${wide.toString()} by ${high.toString()} pixels with ${room.toString()} pixels of room around it`;
   if (wide + 2 * room > width || high + 2 * room > height) throw new Error(`${CALMEST}: ${fits} does not fit into this picture of ${width.toString()} by ${height.toString()}. Take a smaller size or a smaller margin.`);
-  const isFree = freeOf(of, keep), calm = new Calm(of), right = width - room - wide, bottom = height - room - high;
+  const isFree = freeOf(of, keep), calm = new Calm(onPlain(of).picture), right = width - room - wide, bottom = height - room - high;
   let best: Box | null = null, least = Infinity;
   for (const top of corners ? [room, bottom] : stepsBetween(room, bottom, calm.cell)) for (const left of corners ? [room, right] : stepsBetween(room, right, calm.cell)) {
     if (!isFree(left - room, top - room, left + wide + room, top + high + room)) continue;
