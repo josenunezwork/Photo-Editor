@@ -15,6 +15,8 @@ const NEAR = 4, BEHIND = 9, SKIP = 1;
 const LINES = 14, STRIPED = 0.85, WEAKER = 0.6;
 /** And so well both sides must show the same stripes: folds that end, or grain that wanders, do not go across. */
 const MEET = 0.5;
+/** A stripe keeps its light along its length. Where that changes by more, as a step of a logarithm, light and shade lie across the ground, and they end where they end. */
+const STEADY = 0.1;
 /** A stripe is what stands out from so many lines around it, in shares of all; fainter than that, in steps of a logarithm, none is seen. */
 const WIDE = 0.12, FAINT = 0.008;
 /** Directions, in degrees: first every so many, then finer around the best. */
@@ -92,10 +94,16 @@ function alike(one: readonly (number | null)[], other: readonly (number | null)[
   const va = aa / n - (a / n) ** 2, vb = bb / n - (b / n) ** 2;
   return { by: va > 0 && vb > 0 ? (ab / n - (a / n) * (b / n)) / Math.sqrt(va * vb) : 0, much: Math.sqrt(Math.max(0, va)) };
 }
+/** How far the light behind is off that at the rim, on the whole. */
+function unsteady(near: readonly (number | null)[], behind: readonly (number | null)[]): number {
+  let n = 0, sum = 0;
+  near.forEach((one, at) => { const other = behind[at]; if (one === null || other === null || other === undefined) return; n += 1; sum += (one - other) ** 2; });
+  return n ? Math.sqrt(sum / n) : 0;
+}
 /** How clearly the ground is striped in the direction of these lines, and the same on both sides; 0 where it is not. */
 function stripes(lines: readonly (Line | null)[]): number {
-  const room = Math.max(3, Math.round(lines.filter(Boolean).length * WIDE)), [one, other] = [0, 1].map((side) => lines.map((line) => { const end = line?.ends[side]; return end ? (end[0] + end[1] + end[2]) / 3 : null; })), [a, b] = [one!, other!].map((near, side) => alike(standing(near, room), standing(lines.map((line) => line?.behind[side] ?? null), room)));
-  if (Math.min(a!.much, b!.much) < FAINT || Math.min(a!.by, b!.by) < WEAKER || a!.by + b!.by < 2 * STRIPED) return 0;
+  const room = Math.max(3, Math.round(lines.filter(Boolean).length * WIDE)), [one, other] = [0, 1].map((side) => lines.map((line) => { const end = line?.ends[side]; return end ? (end[0] + end[1] + end[2]) / 3 : null; })), behind = [0, 1].map((side) => lines.map((line) => line?.behind[side] ?? null)), [a, b] = [one!, other!].map((near, side) => alike(standing(near, room), standing(behind[side]!, room)));
+  if (Math.min(a!.much, b!.much) < FAINT || Math.min(a!.by, b!.by) < WEAKER || a!.by + b!.by < 2 * STRIPED || Math.max(unsteady(one!, behind[0]!), unsteady(other!, behind[1]!)) > STEADY) return 0;
   const { by } = alike(one!, other!);
   return by < MEET ? 0 : by + (a!.by + b!.by) / 2;
 }

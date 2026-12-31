@@ -26,3 +26,9 @@ it('leaves ground without stripes, and stripes that are others on the far side',
   const random = mulberry32(5), sand = picture(() => 120 + random() * 40), folds = picture((x, y) => 130 + 30 * Math.sin(y * (x < 130 ? 0.21 : 0.13) + (x < 130 ? 0 : 2)));
   for (const data of [sand, folds]) { const filled = data.slice(); expect(alongGrain({ width: WIDE, height: HIGH, data }, filled, roles)).toBe(false); expect(Buffer.from(filled).equals(Buffer.from(data))).toBe(true); }
 });
+
+it('takes light and shade that lie across the ground for no stripes', () => {
+  // The same stripes on both sides, but the shade over them begins close to the place on the left and goes on under it.
+  const data = picture((x, y) => (130 + 28 * Math.sin(y * 0.21)) * (x > 70 && y > 100 ? 0.6 : 1)), filled = data.slice();
+  expect(alongGrain({ width: WIDE, height: HIGH, data }, filled, roles)).toBe(false);
+});
