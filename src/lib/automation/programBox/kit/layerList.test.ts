@@ -47,6 +47,12 @@ it('draws a layer when its pixels are asked for, so one that cannot be drawn her
   expect([all.map(({ name }) => name), all.flatMap(({ fonts }) => fonts), all[1]!.text, all[1]!.width]).toEqual([['Button', 'Title', 'Ground'], ['Block'], 'Soup', 12]);
   expect(() => all[0]!.data).toThrow('“Button”: it has a bevel as an effect');
   expect(JSON.parse(JSON.stringify(all)) as unknown[]).toMatchObject([{ name: 'Button', box: null }, { name: 'Title', box: { left: 2, top: 24, right: 14, bottom: 28 } }, { name: 'Ground', kind: 'picture' }]);
+  // A file in the inks of a printer: its fonts can be read, its pixels are not drawn here.
+  const inks = design();
+  new DataView(inks.buffer, inks.byteOffset).setUint16(24, 4);
+  const printed = await boxOf({ 'a.psd': inks }).layers('a.psd').all;
+  expect([printed.flatMap(({ fonts }) => fonts), printed.length]).toEqual([['Block'], NAMES.length]);
+  expect(() => printed[0]!.data).toThrow('8-bit RGB');
 });
 
 it('tells the fonts of a file and saves each layer as a picture of its own, in two lines of a program each', async () => {

@@ -62,6 +62,7 @@ function shapeOf(frame: Layer, { height, left, top, width }: Picture): (x: numbe
 }
 
 function seenAlone(layer: Layer): Picture {
+  layer.doc.assertCanWritePixels('The picture of a layer');
   const { doc } = layer, own = layer.drawable(), rect = layer.width > 0 ? { left: layer.left, top: layer.top, right: layer.right, bottom: layer.bottom } : { left: 0, top: 0, right: doc.width, bottom: doc.height }, reach = paintedBox(own, rect);
   const room = { left: Math.max(0, reach.left), top: Math.max(0, reach.top), right: Math.min(doc.width, reach.right), bottom: Math.min(doc.height, reach.bottom) }, nothing = blankPicture(1, 1, rect.left, rect.top);
   if (room.right <= room.left || room.bottom <= room.top) return nothing;

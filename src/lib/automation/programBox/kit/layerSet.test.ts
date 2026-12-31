@@ -118,13 +118,13 @@ it('a group is meant by its name, though a layer in it has the name, too', async
 });
 
 it('makes a file for each row of a list, a set for each, and leaves out and names the row that cannot be made', async () => {
-  const { folder, given, layers } = box(), rows = [{ sku: 'A1', name: 'Tomato', price: '$4' }, { sku: 'A2', name: 'Tomato '.repeat(30), price: '$5' }, { sku: 'A3', name: 'Rice', price: '' }];
-  const made = await layers('menu.psd').each(rows, (row) => ({ Title: row.name, 'Price 1': row.price, Badge: row.sku === 'A3' ? true : null })).save('{sku}.psd', '{sku}.jpg');
+  const { folder, given, layers } = box(), rows: ListRow[] = [{ sku: 'A1', name: 'Tomato', price: '$4', second: '$7' }, { sku: 'A2', name: 'Tomato '.repeat(30), price: '$5' }, { sku: 'A3', name: 'Rice', price: '' }];
+  const made = await layers('menu.psd').each(rows, (row) => ({ Title: row['name']!, 'Price 1': row['price']!, 'Price 2': row['second']!, Badge: row['sku'] === 'A3' ? true : null })).save('{sku}.psd', '{sku}.jpg');
   expect([made.ok, made.names, made.wrong.map((one) => one.slice(0, 12))]).toEqual([false, ['A1.psd', 'A1.jpg', 'A3.psd', 'A3.jpg'], ['A2 (“Title”:']]);
-  expect(told(folder.results[0]!.bytes)).toEqual(['Badge hidden', 'Price 2 $4', 'Price 1 $4', 'Title Tomato', 'Photo', 'Paper']);
-  // An empty cell hides the words, and a hidden layer that one row shows stays hidden in the others.
+  expect(told(folder.results[0]!.bytes)).toEqual(['Badge hidden', 'Price 2 $7', 'Price 1 $4', 'Title Tomato', 'Photo', 'Paper']);
+  // An empty cell hides the words, a row without a cell for a layer says nothing of it, and a hidden layer that one row shows stays hidden in the others.
   expect(told(folder.results[2]!.bytes)).toEqual(['Badge', 'Price 2 $4', 'Price 1 hidden $9', 'Title Rice', 'Photo', 'Paper']);
-  expect(lostIn(splitPsd(given), folder.results[0]!.bytes, new Set([2, 3]))).toEqual([]);
+  expect(lostIn(splitPsd(given), folder.results[0]!.bytes, new Set([2, 3, 4]))).toEqual([]);
 });
 
 it('without a function each column finds its layer as in variants: pictures alone, and the line says what went where and which column found no layer', async () => {

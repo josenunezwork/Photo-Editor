@@ -249,7 +249,8 @@ export class LayerSet implements Layers {
       try {
         const own = await valuesOf(row, n + 1);
         if (typeof own !== 'object' || own === null || Array.isArray(own)) throw new Error('its function gives {Layer: value} for a row, like (row) => ({Title: row.name, Photo: row.photo})');
-        const entries = [...values, ...Object.entries(own)];
+        // A row without a cell for a layer says nothing of it; null hides it.
+        const entries = [...values, ...Object.entries(own).filter(([, value]) => (value as unknown) !== undefined)];
         for (const [name, value] of entries) {
           for (const one of [value].flat()) tools.lines.take(one);
           called.add(name);
