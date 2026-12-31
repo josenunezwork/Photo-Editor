@@ -26,6 +26,10 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - A wish takes up to 300 photos, not 8.
 - The same command typed again makes only what is missing, and `failed` names what did not come out, and why.
 - Results go into a new folder. One that holds other files is refused, and nothing in it is touched.
+- With `--front 4` a line may use another common word for a step, such as `write` for `text` or `delete` for `erase`.
+- With `--front 4` a set takes a step directly, `photos.grayscale()`, for up to 8 photos, and `photo` is the one photo beside a logo.
+- With `--front 4` words keep off what was found in the photo when you name no place to keep free.
+- `--front 4` is still a choice and not the default. In a second comparison on 84 new wishes 50 results were usable with it and 54 without, which is no difference.
 - Not there yet: `mend`, `--mend` and `--keep-as`. The command says so and sends nothing.
 
 #### New Ask (off unless you turn it on), and wishes from the command line
