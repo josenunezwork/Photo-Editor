@@ -65,8 +65,8 @@ export function deskOf(letters: Letters, photo: Picture, { apart, keep, look = '
   if (apart) { const two = { over: blankPicture(width, height), under: { ...photo, data: data.slice() } }; apartOf.set(out, two); apart(two); }
   return { out, ...(near ? { near } : {}), keep: things, things, calm: new Calm(photo), tones: tonesOf(photo, things), type: new Type(letters, look), size: Math.sqrt(width * height) };
 }
-function done({ keep, out }: Desk, used: readonly Box[]): Picture { taken.set(out, [...keep, ...used]); return out; }
-const wordsOf = (value: unknown, called: string): string => { if (typeof value !== 'string' && typeof value !== 'number' || !String(value).trim()) throw new Error(`${called} needs its words.`); return typeset(String(value).trim()); };
+export function done({ keep, out }: Desk, used: readonly Box[]): Picture { taken.set(out, [...keep, ...used]); return out; }
+export const wordsOf = (value: unknown, called: string): string => { if (typeof value !== 'string' && typeof value !== 'number' || !String(value).trim()) throw new Error(`${called} needs its words.`); return typeset(String(value).trim()); };
 export const isAmount = (word: string): boolean => /\d/u.test(word) && !/\p{L}{3,}/u.test(word);
 
 /** The ground's darkest and brightest part below lettering, of which only a tenth is worse, or less. */
@@ -105,14 +105,14 @@ function inkFor(desk: Desk, box: Box, unit: number, own?: Rgb): Rgb {
   return ink;
 }
 /** For small names and sizes: the color of their lines, and small paper labels below the words where the ground is too restless for them. */
-function smallInk(desk: Desk, labels: readonly Box[], strips: readonly Box[], unit: number, own?: Rgb): { readonly ink: Rgb; readonly words: Rgb } {
+export function smallInk(desk: Desk, labels: readonly Box[], strips: readonly Box[], unit: number, own?: Rgb): { readonly ink: Rgb; readonly words: Rgb } {
   const { ink, worst } = inkOn(desk, labels, own), { dark, light } = desk.tones;
   if (worst >= 0.45 && !labels.some((box) => desk.calm.at(box).rough > 0.12)) return { ink, words: ink };
   for (const label of labels) { const box = wider(label, unit * 0.42, unit * 0.3); shape(desk.out, box, light, rounded(box, Math.min(unit * 0.42, (box.bottom - box.top) / 2)), 0.95); }
   return { ink: own ?? (strips.length ? inkOn(desk, strips).ink : light), words: own && reads(lightOf(own), lightOf(light)) > 0.5 ? own : dark };
 }
 
-function setBlock(desk: Desk, { block, unit }: Pick<Found, 'block' | 'unit'>, left: number, top: number, color: Rgb, accent: Rgb = color): void {
+export function setBlock(desk: Desk, { block, unit }: Pick<Found, 'block' | 'unit'>, left: number, top: number, color: Rgb, accent: Rgb = color): void {
   for (const { cell, left: x, picture, top: y } of desk.type.draw(block, unit, left, top)) letter(desk.out, picture, x, y, cell.role === 'accent' ? accent : color);
   for (const { base, ink, isStruck, size, x } of block.pieces) if (isStruck) {
     const y = top + (base - size * 0.34) * unit, from = left + (x + (ink.left - 0.06) * size) * unit, to = left + (x + (ink.right + 0.06) * size) * unit, thick = Math.max(1.5, size * unit * 0.055);
@@ -286,7 +286,7 @@ export function measured(letters: Letters, photo: Picture, thing: Kept, { height
 
 interface Point { readonly x: number; readonly y: number; readonly say: string }
 /** The fine line from a name to its part, and the dot at its end. */
-function lead({ out, size }: Desk, corners: readonly (readonly [number, number])[], unit: number, ink: Rgb): void {
+export function lead({ out, size }: Desk, corners: readonly (readonly [number, number])[], unit: number, ink: Rgb): void {
   const thick = Math.max(1.5, size * 0.0026), r = unit * 0.2, [x, y] = corners.at(-1)!, parts = corners.slice(1).map(([bx, by], n) => line(corners[n]![0], corners[n]![1], bx, by, thick)), edge: Rgb = lightOf(ink) > 0.4 ? [0, 0, 0] : [255, 255, 255];
   const all: Shape = (px, py) => parts.reduce((least, part) => Math.min(least, part(px, py)), Math.hypot(px - x, py - y) - r), box = wider(around(corners.map(([left, top]) => ({ left, right: left, top, bottom: top }))), r + thick * 2);
   // On a part as dark or as light as the line, a hair of the other tone keeps it visible.
