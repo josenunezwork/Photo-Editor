@@ -49,6 +49,8 @@ export interface Made { readonly state: State; readonly why: string; readonly re
 export interface Joined {
   /** `keep` and `kept` stand in the scope of a line beside `photo`. Until then the list of what is kept turns the box into the desk (kit/commands.ts), where a line saves nothing by itself, so no shelf goes along. */
   readonly linesKeep: boolean;
+  /** `photos` is a set in the scope of a line, whose verbs hand out a plan (kit/setPlan.ts). Until then a line takes no more photos than one box holds. */
+  readonly photosAreSet: boolean;
   /** One failed photo to a model, with what it was made by and why it failed; never more than `mostUsd`. Null until it is joined. */
   readonly mendOne: ((job: { readonly row: PhotoRow; readonly asked: AskRecord['asked']; readonly asker: Asker; readonly mostUsd: number; readonly box: AskBox; readonly files: BoxJob; readonly tools: MacTools }) => Promise<Made>) | null;
 }

@@ -32,14 +32,14 @@ export async function keepRows(record: AskRecord, given: Given, todo: readonly s
 }
 
 /** The rows and their sum, told; what it comes to decides how the command ends. */
-export function tellRows(rows: readonly PhotoRow[], { row, say }: Told, word: string, out: string, more: object = {}): Counts {
+export function tellRows(rows: readonly PhotoRow[], { row, say }: Told, word: string, out: string, more: { readonly looked?: 'code' | 'model' } & Readonly<Record<string, unknown>> = {}): Counts {
   const counts = countsOf(rows), cents = rows.reduce((sum, one) => sum + one.cents, 0);
   for (const one of rows) {
     row(one);
     if (one.state === 'check') say(`Look at ${one.files.join(', ')}: ${one.why}`);
     if (one.state === 'left') say(`Left as it was: ${one.name}. ${one.why}`);
   }
-  say(`${countsText(counts)}.${counts.check + counts.left ? ` What these are, and why: npm run ask -- failed --out ${out}` : ''}`);
+  say(`${countsText(counts)}.${more.looked === 'code' && counts.good ? ' Good is what code found nothing against: nobody has looked at it.' : ''}${counts.check + counts.left ? ` What these are, and why: npm run ask -- failed --out ${out}` : ''}`);
   row({ is: 'sum', word, ...counts, cents, out, ...more });
   return counts;
 }

@@ -71,7 +71,7 @@ export function standIn(over: Partial<Omit<Hands, 'joined'>> & { readonly joined
       askerFor: () => { asked.askers += 1; return asker; },
       ...more,
       joined: {
-        linesKeep: false,
+        linesKeep: false, photosAreSet: false,
         mendOne: ({ files: { photos }, row }) => { asked.mends.push(row.name); return Promise.resolve(lighter(row.name, photos)); },
         ...joined,
       },

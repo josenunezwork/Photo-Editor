@@ -6,6 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import type { ModelAsk } from '@/lib/automation/askChain/types';
 import { setPrice } from '@/lib/automation/askSet/setPrice';
 import { readLineRecipe } from '@/lib/automation/lineRecipe/lineRecipe';
+import { PLAN_FILE } from '@/lib/automation/programBox/kit/setPlan';
 import { EYE_PAGE } from '@/lib/automation/projectGist/eye';
 import { GLANCE_PAGE } from '@/lib/automation/projectGist/glance';
 import { LINE_PAGE } from '@/lib/automation/projectGist/line';
@@ -14,6 +15,7 @@ import type { Asker } from './askAskers';
 import type { Hands } from './askHands';
 import { standIn, stateOf, type StandIn } from './askHands.harness';
 import type { RunFile } from './askRecord';
+import { askLine } from './askLine';
 import { askWish } from './askWish';
 import type { Asked } from './askWords';
 
@@ -24,7 +26,7 @@ const runOf = (here: string): RunFile => JSON.parse(readFileSync(join(here, 'out
 const pictures = (here: string): string[] => readdirSync(join(here, 'out/set')).filter((name) => /\.(?:png|jpg)$/u.test(name)).sort();
 
 /** Nine photos, and somebody who puts all of them into one group, writes its line, and calls the pairs in `wrong` wrong (their numbers in the order they are looked at). */
-function shop({ wrong = [], over = {} }: { readonly wrong?: readonly number[]; readonly over?: Parameters<typeof standIn>[0] } = {}): StandIn & { readonly kinds: string[]; readonly mostOf: number[]; readonly hands: Hands } {
+function shop({ wrong = [], over = {} }: { readonly wrong?: readonly number[]; readonly over?: Parameters<typeof standIn>[0] } = {}): StandIn & { readonly kinds: string[]; readonly mostOf: number[]; readonly hands: Hands; /** One that answers a wish over a few photos. */ readonly lineAsker: Hands['askerFor'] } {
   const one = standIn({ photos: COUNT, ...over }), kinds: string[] = [], mostOf: number[] = [];
   made.push(one);
   let looked = 0;
@@ -36,7 +38,7 @@ function shop({ wrong = [], over = {} }: { readonly wrong?: readonly number[]; r
     return Promise.resolve({ text, usd: 0.01, ms: 1 });
   };
   const hands: Hands = { ...one.hands, askerFor: (_, mostUsd) => { mostOf.push(mostUsd); const before = kinds.length; return { asks: 2, ask, trouble: () => null, cost: () => 'It cost a little.', usd: () => (kinds.length - before) * 0.01 }; } };
-  return { ...one, hands, kinds, mostOf };
+  return { ...one, hands, kinds, mostOf, lineAsker: one.hands.askerFor };
 }
 
 it('a folder of more than 8 photos goes as a set: the price first, one look, one line, two pairs to a question, and the line is proposed as a recipe', async () => {
@@ -69,7 +71,7 @@ it('a set that was stopped goes on where it was: nothing is asked twice and noth
   // One photo is another one now: only that one is made, and the others keep their pictures.
   writeFileSync(join(here, 'photos/jar.jpg'), readFileSync(join(here, 'photos/mug.jpg')));
   const asks = one.asked.boxes;
-  await askWish(WISH, { ...one.hands, signal: new AbortController().signal, askerFor: standIn().hands.askerFor });
+  await askWish(WISH, { ...one.hands, signal: new AbortController().signal, askerFor: one.lineAsker });
   expect([asked.boxes - asks, pictures(here).length, runOf(here).sum]).toMatchObject([1, COUNT + 1, { missing: 0 }]);
 });
 
@@ -77,11 +79,29 @@ it('what is sent back is only named; with --mend it alone goes to a model, withi
   const named = shop({ wrong: [3] });
   expect(await askWish(WISH, named.hands)).toEqual({ good: COUNT - 1, check: 1, left: 0 });
   expect([named.asked.mends, runOf(named.here).photos.find(({ state }) => state === 'check')?.why, pictures(named.here).length]).toEqual([[], 'Its foot is gone.', COUNT]);
-  const most: number[] = [], mending = shop({ wrong: [3] }), mendOne = mending.hands.joined.mendOne!, hands: Hands = { ...mending.hands, joined: { linesKeep: false, mendOne: (job) => { most.push(job.mostUsd); return mendOne(job); } } };
+  const most: number[] = [], mending = shop({ wrong: [3] }), mendOne = mending.hands.joined.mendOne!, hands: Hands = { ...mending.hands, joined: { ...mending.hands.joined, mendOne: (job) => { most.push(job.mostUsd); return mendOne(job); } } };
   expect(await askWish({ ...WISH, mend: true }, hands)).toEqual({ good: COUNT, check: 0, left: 0 });
   expect([mending.asked.mends.length, most.every((usd) => usd <= 0.12), runOf(mending.here).photos.filter(({ by }) => by === 'mend').length]).toEqual([1, true, 1]);
   // While no mend is joined, the word for it stops before anything is sent.
   const without = shop();
-  await expect(askWish({ ...WISH, mend: true }, { ...without.hands, joined: { linesKeep: false, mendOne: null } })).rejects.toThrow(/nothing was sent/u);
+  await expect(askWish({ ...WISH, mend: true }, { ...without.hands, joined: { ...without.hands.joined, mendOne: null } })).rejects.toThrow(/nothing was sent/u);
   expect(without.kinds).toEqual([]);
+});
+
+it('a line said of the set is carried out photo by photo: samples first, one question at a terminal, and nothing made twice', async () => {
+  const questions: string[] = [], one = shop({ over: { terminal: { ask: (question) => { questions.push(question); return Promise.resolve(questions.length > 1 ? 'y' : 'n'); } } } }), { here, hands: own } = one, ran: string[] = [];
+  /** The kit as it will be with `photos` as a set: the program of all hands out a plan, and that of one photo runs its stage. */
+  const hands: Hands = { ...own, joined: { ...own.joined, photosAreSet: true }, openBox: async () => { const box = await own.openBox(); return { ...box, run: async (program, job, tools, kept, front) => {
+    const { given: { names } } = job;
+    if (names.length > 1) return { results: [{ kind: 'file', name: PLAN_FILE, bytes: new TextEncoder().encode(JSON.stringify({ is: 'creative-gates-set-plan', version: 1, stages: [{ verb: 'each', work: '(one) => one.light(0.3)', after: null, photos: names.map((name, n) => [name, n]) }] })) }], answer: null, printed: '' };
+    ran.push(names[0]!);
+    expect(program).toMatch(/^photos\.each/u);
+    return box.run('photo.light(0.3)', job, tools, kept, front);
+  } }; } };
+  const line = { is: 'line', line: 'photos.each((one) => one.light(0.3))', given: 'photos', out: 'out/set', sets: [], json: false } as const;
+  // After a no the samples stand, and the others are as they were.
+  const { good, left } = await askLine(line, hands);
+  expect([good > 0 && good < COUNT, good + left, ran.length, one.kinds.length]).toEqual([true, COUNT, good, 0]);
+  expect(await askLine(line, hands)).toEqual({ good: COUNT, check: 0, left: 0 });
+  expect([ran.length, new Set(ran).size, questions.length, pictures(here).length]).toEqual([COUNT, COUNT, 2, COUNT]);
 });

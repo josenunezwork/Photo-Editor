@@ -13,7 +13,7 @@ description: Change product photos from the command line with Creative Gates. Us
 npm run ask -- look --in photos/mug.jpg --out-dir views
 ```
 
-It writes the photo as you have to see it (`views/mug.seen.jpg`), what was found in it with numbers (`views/mug.found.jpg`), and what code measured (`views/mug.look.json`). Read places off the first picture: a place in a line is a place in that picture. A thing with a number is `found[1]` in a line: take it so. No model looks here, so `find` with words and a box refuses; it takes an outline of your own.
+It writes the photo as you have to see it (`views/mug.seen.jpg`), what was found in it with numbers (`views/mug.found.jpg`), and what code measured (`views/mug.look.json`). Read places off the first picture: a place in a line is a place in that picture. A thing with a number is `found[1]` in a line: take it so. `find` with words and a box works too: no model looks at that cut, so what its own measure doubts comes out as check.
 
 ## Write a line and run it
 
@@ -38,7 +38,15 @@ npm run ask -- run white-4x5 --in photos --out out/white --project shop/creative
 npm run ask -- failed --out out/white
 ```
 
-A recipe is a line that the owner kept under a name. `run` puts every photo of a folder through it, each by itself, with no model. `failed` names what is to look at or was left, and why. The same command typed again goes on: it makes only what is missing, and nothing twice.
+A recipe is a line that the owner kept under a name. `run` puts every photo of a folder through it, each by itself, with no model. A photo that is like none of those the recipe was made on is left. `failed` names what is to look at or was left, and why. The same command typed again goes on: it makes only what is missing, and nothing twice.
+
+No recipe fits? Write the line as one function of the photo and its knobs, and it runs on each photo of the folder by itself. `own.box` is the place of its thing, which each photo brings:
+
+```sh
+npm run ask -- line "(photo, knobs) => photo.light(knobs.by)" --set by=0.2 --in photos --out out/lighter
+```
+
+What came out right is proposed as `out/lighter/recipes/proposed.recipe.json`. Tell the owner: only their word keeps it.
 
 ## Promises
 
@@ -47,7 +55,7 @@ A recipe is a line that the owner kept under a name. `run` puts every photo of a
 
 ## Only when the owner asked in this session
 
-- `--say "…"`: their words and small pictures of the photos go to their Claude.
+- `--say "…"`: their words and small pictures of the photos go to their Claude, for one photo or a set of up to 300.
 - `mend`, `--with key`, `--yes` (with `--most DOLLARS`), `--keep-as` and `keep`.
 
 Never write a `.recipe.json` or a `run.json` by hand: the command makes them. All words and flags: `docs/agents/ask-cli.md`.

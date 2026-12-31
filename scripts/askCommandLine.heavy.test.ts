@@ -13,7 +13,7 @@ import { expect, it } from 'vitest';
 /** A change of any of these chooses this test (`scripts/test-heavy.mjs`). */
 const ASK = [
   'desktop/scripts/ask/start.mjs', 'desktop/scripts/ask/askCli.ts', 'desktop/scripts/ask/askCarry.ts', 'desktop/scripts/ask/askBox.ts', 'desktop/scripts/ask/askLine.ts', 'desktop/scripts/ask/askLook.ts',
-  'desktop/scripts/ask/askRecord.ts', 'desktop/scripts/ask/askRows.ts', 'desktop/scripts/ask/askFiles.ts', 'desktop/scripts/ask/askWords.ts', 'desktop/scripts/askHarness/boxPort.ts', 'desktop/scripts/askHarness/setCuts.ts',
+  'desktop/scripts/ask/askRecipes.ts', 'desktop/scripts/ask/askRunRecipe.ts', 'desktop/scripts/ask/askRecord.ts', 'desktop/scripts/ask/askRows.ts', 'desktop/scripts/ask/askFiles.ts', 'desktop/scripts/ask/askWords.ts', 'desktop/scripts/askHarness/boxPort.ts', 'desktop/scripts/askHarness/setCuts.ts',
 ];
 const W = 640, H = 480;
 /** A thing of one color on a light ground that is not quite even. */
@@ -62,6 +62,18 @@ it.runIf(process.platform === 'darwin' && existsSync('desktop/node_modules/elect
     const bad = await ask(['line', 'photo.sparkle(1)', '--in', 'photos/mug.jpg', '--out', 'out/bad']);
     expect([bad.status, readdirSync(join(here, 'out/bad')).filter((name) => /\.jpg$/u.test(name))]).toEqual([2, []]);
     expect((await ask(['failed', '--out', 'out/bad'])).status).toBe(2);
+
+    // A line that is a function of the photo cuts each photo by itself, is kept under a name on a word, and runs again as a recipe.
+    const cream = ['line', "(photo, knobs) => photo.find('the thing', own.box).background(knobs.ground)", '--set', 'ground=#efe9df', '--in', 'photos', '--out', 'out/cream'];
+    expect((await ask(cream)).status).toBe(0);
+    mkdirSync(join(here, 'shop'));
+    expect((await ask(['keep', 'out/cream/recipes/proposed.recipe.json', '--as', 'cream', '--project', 'shop'])).status).toBe(0);
+    const kept = ['run', 'cream', '--in', 'photos', '--out', 'out/kept', '--project', 'shop'];
+    expect((await ask(kept)).status).toBe(0);
+    const pictures = (folder: string): string[] => prints(join(here, folder)).filter((one) => /^.*\.jpg /u.test(one)), firstRun = pictures('out/kept');
+    // The recipe gives the pictures of its line, and the same command makes nothing twice.
+    expect([firstRun.length, firstRun]).toEqual([2, pictures('out/cream')]);
+    expect([(await ask(kept)).status, pictures('out/kept')]).toEqual([0, firstRun]);
 
     // A wish that cannot run ends with 1 and makes nothing. No way to Claude is in reach of it here: no command, no key, and nobody at a terminal.
     const wish = await ask(['--in', 'photos/mug.jpg', '--out', 'out/wish', '--say', 'brighter', '--with', 'plan'], { PATH: '/usr/bin:/bin', ANTHROPIC_API_KEY: '' });

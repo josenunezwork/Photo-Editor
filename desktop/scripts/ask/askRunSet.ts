@@ -4,19 +4,18 @@
  * asked, made and judged lies in `OUT/.ask/set/`, so the same command goes on where it was. What is sent back is named; it goes to a model by itself
  * only where `--mend` was typed.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { scaled } from '@/lib/automation/askChain/picture';
-import { NoAnswer, type Pixels } from '@/lib/automation/askChain/types';
+import { NoAnswer } from '@/lib/automation/askChain/types';
 import type { ForAll } from '@/lib/automation/askDesk/forAll';
 import { byGroups, type GroupsEnd } from '@/lib/automation/askSet/byGroups';
 import { eachPhoto } from '@/lib/automation/askSet/eachPhoto';
-import { factsTable, type TableRow } from '@/lib/automation/askSet/factsTable';
+import type { TableRow } from '@/lib/automation/askSet/factsTable';
 import { ONCE_LIMITS } from '@/lib/automation/askSet/onceForAll';
 import { SetError } from '@/lib/automation/askSet/runSet';
-import { PhotoGone, type RunOne } from '@/lib/automation/askSet/types';
 import { NOBODY_LOOKED, whyNot } from '@/lib/automation/askSet/words';
 import { hashOf } from '@/lib/automation/askRoad/passes';
 import { kindOf, lineRecipeOf, lineRecipeText, recipeOfLine, type RecipeNeed, type RecipeRan } from '@/lib/automation/lineRecipe/lineRecipe';
@@ -26,22 +25,18 @@ import { RECIPE_ENDING } from '@/lib/automation/programBox/lineRecipeRules';
 import { seenEdge } from '@/lib/automation/programBox/seenUnit';
 import type { PhotoGist } from '@/lib/automation/projectGist/facts';
 
-import { loadHandImage, saveHandImage } from '../../../scripts/hand/io';
 import type { Asker } from './askAskers';
 import { MOST_PHOTOS, type Given } from './askFiles';
 import type { AskBox, Joined, MacTools, Told } from './askHands';
 import { HIDDEN, type AskRecord } from './askRecord';
 import { keepRows } from './askRows';
-import { kitPage, readPhotos } from './askRun';
+import { kitPage } from './askRun';
 import { pictureOf } from './askRunRecipe';
+import { macPorts, photosOfSet, readJson, write } from './askSetFiles';
 import { Sentence } from './askWords';
 
 /** As large as a photo is seen by whoever writes its line, and by whoever looks once more. */
 const SMALL = seenEdge(3), LARGE = 1000;
-/** Names the finder of this command: a mask of another one is not taken for one of it. */
-const CUTTER = 'command line 1';
-/** While one waits for a look at its cut, the box takes the next. */
-const AT_ONCE = 2;
 /** A line is proposed as a recipe once it came out right on so many. */
 const FEWEST_GOOD = 3;
 
@@ -66,10 +61,6 @@ export interface SetJobHere {
 /** The photos that a set was begun over, for whoever goes on with it. */
 interface Begun { readonly wish: string; readonly photos: readonly (readonly [name: string, print: string])[]; readonly plan: string | null }
 
-const read = (path: string): Uint8Array | null => { try { return readFileSync(path); } catch { return null; } };
-const readJson = <T,>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
-/** Whole or not at all: a run that is stopped here leaves what was there. */
-function write(path: string, what: Uint8Array | string): void { const part = `${path}.${process.pid.toString()}.new`; writeFileSync(part, what); renameSync(part, path); }
 const sayable = (why: string): string => { const all = why.trim(); return all ? `${all.charAt(0).toUpperCase()}${all.slice(1)}${/[.!?]$/u.test(all) ? '' : '.'}` : ''; };
 /** What a kept line calls outside of the box, by its text: what ran before a stop is not run again to find out. */
 const NEEDS: readonly (readonly [RecipeNeed, RegExp])[] = [['find', /\bfind\s*\(|\.\s*(?:background|ground)\s*\(/u], ['away', /\.\s*(?:away|erase)\s*\(/u], ['imagine', /\bimagine\s*\(/u]];
@@ -105,22 +96,10 @@ function proposeLines({ lines, rows }: GroupsEnd, stateOf: (name: string) => Rec
 }
 
 export async function runSet({ asker, box, given: { folder }, mendOne, mostUsd, prints, record, signal, told, today, todo, tools, wish }: SetJobHere): Promise<void> {
-  const hidden = join(record.out, HIDDEN, 'set'), made = join(hidden, 'made'), table = join(hidden, 'table'), known = join(hidden, 'known'), desk = mkdtempSync(join(tmpdir(), 'ask-set-'));
-  for (const one of [made, table, known]) mkdirSync(one, { recursive: true });
-  const before = goesOnWith(record.out, wish, todo, prints), names = before ?? todo, photosOf = names.map((name) => [name, prints.get(name)!] as const), begun = (plan: string | null): void => { write(join(hidden, 'begun.json'), JSON.stringify({ wish, photos: photosOf, plan } satisfies Begun)); };
-  const one = (name: string): Given => ({ folder, names: [name], left: [] }), gone = new Map<string, string>();
-  const load = (name: string): Promise<Pixels> => { try { return Promise.resolve(readPhotos(one(name)).get(name)!); } catch (error) { gone.set(name, error instanceof Sentence ? error.message : 'It cannot be read.'); return Promise.reject(new PhotoGone(name, { cause: error })); } }, loadOrNone = (name: string): Promise<Pixels | null> => load(name).catch(() => null);
-  const keptAs = (file: string): Pixels => { const { data, height, width } = loadHandImage(join(made, file)).photo; return { width, height, data: data as Uint8ClampedArray<ArrayBuffer> }; };
-  const facts = (key: string): string => join(known, `${key}.json`), rowsOf = { get: (key: string): Promise<RunOne | null> => Promise.resolve(readJson<RunOne>(facts(key))), put: (key: string, what: RunOne): Promise<void> => { write(facts(key), JSON.stringify(what)); return Promise.resolve(); } };
-  const print = (name: string): Promise<string> => Promise.resolve(prints.get(name)!), ports = { cutout: tools.cutout, ...(tools.cut ? { cut: tools.cut } : {}), ...(tools.fill ? { fill: tools.fill } : {}), sam: null, asks: asker.asks, ask: asker.ask };
-  const find = async (photo: Pixels): Promise<Uint8Array | null> => { try { return await tools.cutout(photo, signal); } catch (error) { if (signal.aborted || !(error instanceof NoAnswer)) throw error; return null; } };
-  const rows = factsTable({ print, load: loadOrNone, find, cutter: CUTTER, atOnce: AT_ONCE, kept: { get: (key) => Promise.resolve(read(join(table, key))), put: (key, bytes) => { write(join(table, key), bytes); return Promise.resolve(); } } });
-  const { left, make, stands } = eachPhoto({
-    wish, lists: '', load, print, record: rowsOf, signal, atOnce: AT_ONCE,
-    keep: async (name, hash, { data, height, width }) => { const file = `${name.replace(/\.[^.]*$/u, '')}.${hash}.png`; await saveHandImage(join(made, file), width, height, data); return file; },
-    work: { cutOut: tools.cutOut, imagine: tools.imagine, ...(tools.clear ? { clear: tools.clear } : {}), agree: () => Promise.resolve(false), ports },
-    run: async (program, [name], still) => { const photo = await load(name!); return box.run(program, { given: one(name!), photos: new Map([[name!, photo]]), signal }, still); },
-  });
+  const hidden = join(record.out, HIDDEN, 'set'), desk = mkdtempSync(join(tmpdir(), 'ask-set-')), before = goesOnWith(record.out, wish, todo, prints), names = before ?? todo;
+  const ports = { ...macPorts(tools), asks: asker.asks, ask: asker.ask }, { find, gone, judged: rowsOf, keptAs, load, loadOrNone, one, table: rows, hands } = photosOfSet({ folder, hidden, prints, box, tools, signal, wish, ports, cutOut: tools.cutOut });
+  const photosOf = names.map((name) => [name, prints.get(name)!] as const), begun = (plan: string | null): void => { write(join(hidden, 'begun.json'), JSON.stringify({ wish, photos: photosOf, plan } satisfies Begun)); };
+  const { left, make, stands } = eachPhoto(hands);
   const verdicts = new Map<string, string>(), back = new Map<string, string>(), mended = new Set<string>(), judgedKey = (name: string): Promise<string> => hashOf('judged', prints.get(name)!, stands.get(name)!.set.program);
   let usdKept = 0;
   /** The share of what the run has cost so far that no row carries yet, over so many photos. */

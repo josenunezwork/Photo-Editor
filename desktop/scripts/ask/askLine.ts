@@ -25,6 +25,7 @@ import { signForPerson, signsOf } from '@/lib/automation/programBox/seenWords';
 import { shellQuote } from '../../../scripts/catalogue/storage';
 import { MOST_PHOTOS, openOut, photosIn, type Given } from './askFiles';
 import type { AskBox, BoxJob, Counts, Hands, MacTools } from './askHands';
+import { isOfSet, runLinePlan } from './askPlan';
 import { orSentence } from './askRecipes';
 import { HIDDEN, openRecord, printOf } from './askRecord';
 import { keepRows, tellRows, type Came } from './askRows';
@@ -118,7 +119,7 @@ export async function askLine(asked: Extract<Asked, { is: 'line' }>, hands: Hand
   const { given: path, line, out: to, sets } = asked, text = functionIn(line);
   if (text !== null) return lineAsRecipe(text, asked, hands);
   if (sets.length) throw new Sentence('--set gives the knobs of a recipe what they are when nothing else is said, and this line is none: a recipe is one function of the photo and its knobs, like (photo, knobs) => photo.light(knobs.by).');
-  const { here, signal, told } = hands, given: Given = photosIn(resolve(here, path), MOST_PHOTOS, TOO_MANY), out = openOut(resolve(here, to), given);
+  const { here, signal, told } = hands, given: Given = photosIn(resolve(here, path), hands.joined.photosAreSet && isOfSet(line) ? Infinity : MOST_PHOTOS, TOO_MANY), out = openOut(resolve(here, to), given);
   const record = await openRecord(out, given.folder, given.names, { word: 'line', what: line, knobs: {}, front: FRONT.version }, 'code');
   try {
     told.say(RECIPE_RUN_SAYS);
@@ -130,7 +131,7 @@ export async function askLine(asked: Extract<Asked, { is: 'line' }>, hands: Hand
       const desk = mkdtempSync(join(tmpdir(), 'ask-line-')), tools = hands.macTools(join(out, HIDDEN, 'cuts'));
       try {
         const box = await hands.openBox();
-        try { besides = await keepRows(record, given, todo, prints, { ...await madeAlone(line, { given, photos: readPhotos(given), signal }, box, tools, hands.joined.linesKeep && usesShelf(line) ? shelfIn(out, prints) : null), by: 'line' }, desk); } finally { box.close(); }
+        try { if (given.names.length > MOST_PHOTOS) await runLinePlan({ line, given, todo, prints, record, box, tools, signal, told, terminal: hands.terminal, noPlan: TOO_MANY }); else besides = await keepRows(record, given, todo, prints, { ...await madeAlone(line, { given, photos: readPhotos(given), signal }, box, tools, hands.joined.linesKeep && usesShelf(line) ? shelfIn(out, prints) : null), by: 'line' }, desk); } finally { box.close(); }
       } finally { lacksCutter = tools.lacksCutter(); tools.close(); rmSync(desk, { recursive: true, force: true }); }
     }
     for (const { files, name } of record.rows()) if (todo.includes(name)) for (const file of files) told.say(`Saved: ${join(out, file)}`);
