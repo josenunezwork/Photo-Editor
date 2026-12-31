@@ -1,11 +1,11 @@
 #!/bin/sh
-# Makes the Python of the desk for development, once for all working copies on this Mac: in the person's cache folder, under a print of
+# Makes the Python of the desk for development, once for all working copies on this Mac: in the person's own folder, where place.txt says, under a print of
 # requirements.txt, so a changed list makes a new one beside the old. It takes the packages from PyPI as built wheels only, so no package runs code to
-# install itself. `setup.sh --where` only says the place (desktop/scripts/pydesk/lockedPython.ts reckons the same one).
+# install itself. `setup.sh --where` only says the place (desktop/scripts/pydesk/lockedPython.ts reads the same file).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 print=$(shasum -a 256 "$here/requirements.txt" | cut -c 1-16)
-env="$HOME/.cache/gimpshop/pydesk/$print"
+env="$HOME/$(cat "$here/place.txt")/$print"
 if [ "${1:-}" = --where ]; then echo "$env"; exit 0; fi
 if [ -f "$env/desk-is-ready" ]; then echo "The desk has its Python: $env"; exit 0; fi
 command -v uv >/dev/null || { echo 'uv is not on this Mac: https://docs.astral.sh/uv/' >&2; exit 1; }

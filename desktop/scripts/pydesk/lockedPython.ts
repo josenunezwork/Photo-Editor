@@ -5,8 +5,8 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 const DESK = resolve(import.meta.dirname, '../../python');
-/** Where desktop/python/setup.sh makes it: one for all working copies, under a print of the list of packages. */
-export const deskEnv = (): string => join(homedir(), '.cache/gimpshop/pydesk', createHash('sha256').update(readFileSync(join(DESK, 'requirements.txt'))).digest('hex').slice(0, 16));
+/** Where desktop/python/setup.sh makes it (desktop/python/place.txt names the folder for both): one for all working copies, under a print of the list of packages. */
+export const deskEnv = (): string => join(homedir(), readFileSync(join(DESK, 'place.txt'), 'utf8').trim(), createHash('sha256').update(readFileSync(join(DESK, 'requirements.txt'))).digest('hex').slice(0, 16));
 /** Why the desk cannot open here, or null. */
 export function lacksDesk(): string | null {
   if (process.platform !== 'darwin') return 'The desk has a lock only on macOS, and without the lock it does not open.';
