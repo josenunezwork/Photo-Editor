@@ -104,12 +104,16 @@ function withShape(picture: Picture, around: Box, depth: Depth, paint: PaintByte
   return { ...picture, data: out };
 }
 
+/** A line that is given no width is seen on a photo as it is on a small drawing: two pixels wide, or that share of the shorter side. */
+const FINE = 1 / 250;
+const usualWidth = ({ height, width }: Picture): number => Math.max(2, Math.round(Math.min(width, height) * FINE));
+
 /** What a shape is painted with: a `color` that fills it, a `stroke` {color, width} for its line, or both. */
-function readLook(how: Readonly<Record<string, unknown>>, call: string, name: string): { readonly paint: PaintBytes | null; readonly ring: Stroke | null } {
+function readLook(how: Readonly<Record<string, unknown>>, call: string, name: string, usual: number): { readonly paint: PaintBytes | null; readonly ring: Stroke | null } {
   const { color, stroke: asked } = how, paint = color === undefined ? null : readPaint(color, `The color of ${name}`);
   if (asked === undefined) { if (!paint) throw new Error(`${call} needs a color to fill it with, a stroke for its line, or both: {color: '#2f6b46'} or {stroke: {color: '#111111', width: 2}}.`); return { paint, ring: null }; }
   if (!isRecord(asked)) throw new Error(`${call}: stroke is {color, width}, like {color: '#111111', width: 2}, not ${String(asked)}.`);
-  const { color: ink = '#000000', width = 2 } = readHow(asked, ['color', 'width'], `stroke: {color: '#111111', width: 2}`);
+  const { color: ink = '#000000', width = usual } = readHow(asked, ['color', 'width'], `stroke: {color: '#111111', width: 2}`);
   return { paint, ring: { color: readPaint(ink, `The color of the stroke of ${name}`), width: inRange(width, 0.5, 2000, 'The width of the stroke', 'It is in pixels, and counts from the rim inward.') } };
 }
 
@@ -130,7 +134,7 @@ function readPoint(value: unknown, name: string, call: string): Point {
 const RECT = "rect(picture, {left: 40, top: 40, right: 400, bottom: 200}, {color: '#ffffff', radius: 12})";
 /** A picture with a box drawn on it: filled with `color`, its corners round by `radius`; `stroke: {color, width}` draws its line, alone when no color is given. */
 function rect(given: Picture, box: Box | readonly number[], how?: { readonly color?: Paint; readonly radius?: number; readonly stroke?: { readonly color?: Paint; readonly width?: number } }): Picture {
-  const picture = takePicture(given, RECT), asked = readHow(how, ['color', 'radius', 'stroke'], RECT), { bottom, left, right, top } = readBox(box, RECT), { paint, ring } = readLook(asked, RECT, 'rect');
+  const picture = takePicture(given, RECT), asked = readHow(how, ['color', 'radius', 'stroke'], RECT), { bottom, left, right, top } = readBox(box, RECT), { paint, ring } = readLook(asked, RECT, 'rect', usualWidth(picture));
   const halfWide = (right - left) / 2, halfHigh = (bottom - top) / 2, x0 = left + halfWide, y0 = top + halfHigh, round = Math.min(inRange(asked.radius ?? 0, 0, 30_000, 'radius', 'It is the round of the corners in pixels; more than half a side makes the ends wholly round.'), halfWide, halfHigh);
   const inner = Math.max(round, (ring?.width ?? 0) + 1);
   return withShape(picture, { left: left - 1, top: top - 1, right: right + 1, bottom: bottom + 1 }, (x, y) => {
@@ -142,7 +146,7 @@ function rect(given: Picture, box: Box | readonly number[], how?: { readonly col
 const CIRCLE = "circle(picture, [200, 150], 60, {color: '#e2702a'})";
 /** A picture with a circle drawn on it, around `center` [x, y] with the radius `r`, or [rx, ry] for an oval; `color` and `stroke` as for `rect`. */
 function circle(given: Picture, center: Point, r: number | readonly [number, number], how?: { readonly color?: Paint; readonly stroke?: { readonly color?: Paint; readonly width?: number } }): Picture {
-  const picture = takePicture(given, CIRCLE), [x0, y0] = readPoint(center, 'the center', CIRCLE), { paint, ring } = readLook(readHow(how, ['color', 'stroke'], CIRCLE), CIRCLE, 'circle');
+  const picture = takePicture(given, CIRCLE), [x0, y0] = readPoint(center, 'the center', CIRCLE), { paint, ring } = readLook(readHow(how, ['color', 'stroke'], CIRCLE), CIRCLE, 'circle', usualWidth(picture));
   const [wide, high] = (Array.isArray(r) && r.length === 2 ? r : [r, r]).map((one) => inRange(one, 0.5, 30_000, 'r', 'It is the radius in pixels, or [rx, ry] for an oval.')) as [number, number];
   // A place that lies at a share of the way from the middle to the rim is at least the rest of the shorter radius deep.
   const calm = (1 - ((ring?.width ?? 0) + 1) / Math.min(wide, high)) / Math.SQRT2;
@@ -175,9 +179,9 @@ function readPoints(points: unknown, call: string): Point[] {
 const aroundOf = (points: readonly Point[], room: number, { height, width }: Picture): Box => ({ left: Math.max(0, Math.floor(Math.min(...points.map(([x]) => x)) - room)), top: Math.max(0, Math.floor(Math.min(...points.map(([, y]) => y)) - room)), right: Math.min(width, Math.ceil(Math.max(...points.map(([x]) => x)) + room)), bottom: Math.min(height, Math.ceil(Math.max(...points.map(([, y]) => y)) + room)) });
 
 const POLYGON = "polygon(picture, [[40, 200], [120, 40], [200, 200]], {color: '#2f6b46'})";
-/** A picture with a shape of straight sides drawn on it, through `points` [[x, y], …] one after the other; `color` and `stroke` as for `rect`. */
+/** A picture with a shape of straight sides drawn on it, through `points` [[x, y], …] one after the other; where its sides cross, what they go round twice stays open; `color` and `stroke` as for `rect`. */
 function polygon(given: Picture, points: readonly Point[], how?: { readonly color?: Paint; readonly stroke?: { readonly color?: Paint; readonly width?: number } }): Picture {
-  const picture = takePicture(given, POLYGON), all = readPoints(points, POLYGON), { paint, ring } = readLook(readHow(how, ['color', 'stroke'], POLYGON), POLYGON, 'polygon'), reach = (ring?.width ?? 0) + 1.5, around = aroundOf(all, 1, picture);
+  const picture = takePicture(given, POLYGON), all = readPoints(points, POLYGON), { paint, ring } = readLook(readHow(how, ['color', 'stroke'], POLYGON), POLYGON, 'polygon', usualWidth(picture)), reach = (ring?.width ?? 0) + 1.5, around = aroundOf(all, 1, picture);
   if (around.right <= around.left || around.bottom <= around.top) throw nothingDrawn(picture.width, picture.height, 'shape');
   return withShape(picture, around, depthIn(all, around, reach), paint, ring, null, 'shape');
 }
@@ -196,9 +200,9 @@ function strokeIn(from: Point, to: Point, wide: number, around: Box, { height, w
 }
 
 const LINE = "line(picture, [40, 40], [400, 200], {color: '#111111', width: 2})";
-/** A picture with a straight line drawn on it from one point [x, y] to another, `width` pixels wide with round ends and smooth edges. */
+/** A picture with a straight line drawn on it from one point [x, y] to another, `width` pixels wide (a 250th of the shorter side, 2 at least, when none is given) with round ends and smooth edges. */
 function line(given: Picture, from: Point, to: Point, how?: { readonly color?: Paint; readonly width?: number }): Picture {
-  const picture = takePicture(given, LINE), start = readPoint(from, 'from', LINE), end = readPoint(to, 'to', LINE), { color = '#000000', width = 2 } = readHow(how, ['color', 'width'], LINE);
+  const picture = takePicture(given, LINE), start = readPoint(from, 'from', LINE), end = readPoint(to, 'to', LINE), { color = '#000000', width = usualWidth(picture) } = readHow(how, ['color', 'width'], LINE);
   const wide = inRange(width, 0.5, 2000, 'width', 'It is in pixels.'), paint = readPaint(color, 'The color of line'), around = aroundOf([start, end], wide / 2 + 1, picture);
   if (around.right <= around.left || around.bottom <= around.top) throw nothingDrawn(picture.width, picture.height, 'line');
   return withCover(picture, strokeIn(start, end, wide, around, picture), around, paint);
@@ -207,9 +211,9 @@ function line(given: Picture, from: Point, to: Point, how?: { readonly color?: P
 /** The line of an arrow ends so far inside its head, as a share of the head: its round end is hidden there. */
 const IN_HEAD = 0.5;
 const ARROW = "arrow(picture, [40, 40], [400, 200], {color: '#111111', width: 2})";
-/** A picture with an arrow drawn on it from one point [x, y] to another: a line of `width` pixels with a head of `head` pixels at its end. */
+/** A picture with an arrow drawn on it from one point [x, y] to another: a line of `width` pixels, as wide as `line` has it when none is given, with a head of `head` pixels at its end, 4 times the width. */
 function arrow(given: Picture, from: Point, to: Point, how?: { readonly color?: Paint; readonly width?: number; readonly head?: number }): Picture {
-  const picture = takePicture(given, ARROW), start = readPoint(from, 'from', ARROW), tip = readPoint(to, 'to', ARROW), { color = '#000000', head, width = 2 } = readHow(how, ['color', 'width', 'head'], ARROW);
+  const picture = takePicture(given, ARROW), start = readPoint(from, 'from', ARROW), tip = readPoint(to, 'to', ARROW), { color = '#000000', head, width = usualWidth(picture) } = readHow(how, ['color', 'width', 'head'], ARROW);
   const wide = inRange(width, 0.5, 2000, 'width', 'It is in pixels.'), size = inRange(head ?? 4 * wide, 1, 8000, 'head', 'It is the length of the head in pixels, 4 times the width when none is given.'), paint = readPaint(color, 'The color of arrow'), long = Math.hypot(tip[0] - start[0], tip[1] - start[1]);
   if (!long) throw new Error(`${ARROW}: from and to are the same point, so the arrow points nowhere. Give two points.`);
   const u = (tip[0] - start[0]) / long, v = (tip[1] - start[1]) / long, foot: Point = [tip[0] - u * size, tip[1] - v * size], corners: Point[] = [tip, [foot[0] - v * size / 2, foot[1] + u * size / 2], [foot[0] + v * size / 2, foot[1] - u * size / 2]];

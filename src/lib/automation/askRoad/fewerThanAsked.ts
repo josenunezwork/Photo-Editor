@@ -1,0 +1,17 @@
+/** Photos of which nothing was made, though the wish is about all of them and each picture that came is one photo by itself. */
+import { isPicture, sourcesOf } from '@/lib/automation/programBox/manyNames';
+import type { ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+
+const ALL = /\b(?:all|each|every|both|alle|jede[mnrs]?|beide[nr]?|tod[oa]s|cada|amb[oa]s)\b/iu;
+/** Several in one picture, or a question about them. */
+const TOGETHER = /\b(?:one|single|same) (?:picture|image|photo|sheet|page|file)\b|\b(?:together|next to|side by side|beside|collage|grid|row|line|which|what)\b|\b(?:ein(?:em)? bild|zusammen|nebeneinander|welche[rs]?|junt[oa]s|una (?:foto|imagen)|cu[aá]l)\b/iu;
+const stem = (name: string): string => name.split('/').at(-1)!.replace(/\.[^.]*$/u, '');
+
+/** `sizeOf` a given photo: a picture as large as its photo is that photo, and no sheet of several under the name of the first. */
+export function fewerThanAsked(wish: string, files: readonly string[], sizeOf: (name: string) => { readonly width: number; readonly height: number } | null, { answer, results }: ProgramBoxOutcome): string[] {
+  const photos = files.filter(isPicture), pictures = results.flatMap((one) => (one.kind === 'picture' ? [one] : []));
+  if (photos.length < 2 || !pictures.length || pictures.length >= photos.length || answer?.did !== 'done' || !ALL.test(wish) || TOGETHER.test(wish)) return [];
+  const from = sourcesOf(pictures, photos), made = new Set<string>();
+  for (const { height, name, width } of pictures) { const source = from(name), size = source === null ? null : sizeOf(source); if (source === null || size?.width !== width || size.height !== height) return []; made.add(source); }
+  return photos.filter((name) => !made.has(name) && !answer.say.includes(stem(name)));
+}

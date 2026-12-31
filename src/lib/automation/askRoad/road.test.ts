@@ -313,3 +313,32 @@ it('hands a picture with a fault that one can live with to the person, who reads
   expect(await went('no')).toEqual([1, [['A thin strip of the shelf is left.', true]]]);
   expect(await went('part')).toEqual([2, []]);
 });
+
+it('looks at the mend of the second look as closely as at any other when it cut something out, and asks nothing more when it did not', async () => {
+  const PLAIN = "const photo = await readPicture('a.jpg'); savePicture(photo, 'new.png'); answer({say: 'Done.'});", CUTS = "const photo = await readPicture('a.jpg'); savePicture(await cutOut(photo, 'the cup', [5, 5, 40, 40]), 'new.png'); answer({say: 'Done.'});", LESS = PLAIN.replace('savePicture(', 'photo.data[0] = 9; savePicture(');
+  const second = async (mend: string): Promise<{ readonly pages: string[]; readonly over: number; readonly stands: string }> => {
+    const over = vi.fn<typeof lookHere.over>((start) => Promise.resolve({ looked: { name: start.one.name, doubts: [{ place: null, why: 'the fur is cut smooth' }], close: { places: [], isPair: false, ground: null } }, now: null }));
+    const { asked, mine } = job({ finds: [[true, true, true]], look: 'never', writes: [js(PLAIN), js(mend)] }), end = await takeRoad({ ...mine, eyes: { ...lookHere, over } });
+    return { pages: asked.map(({ page }) => page), over: over.mock.calls.length, stands: end.program };
+  };
+  const cut = await second(CUTS), plain = await second(LESS);
+  // With as much in doubt as before the mend does not take the place of the first.
+  expect([cut.over, cut.stands, plain.stands]).toEqual([1, PLAIN, LESS]);
+  expect([plain.over, plain.pages.filter((page) => page === WALK_PAGE).length]).toEqual([0, 2]);
+  // The first result is looked at as before; of the one that was cut nothing is asked a second way.
+  expect(cut.pages.filter((page) => page === WALK_PAGE).length).toBe(1);
+});
+
+it('sends a program back that drew a picture and never saved it, and never tells the person that it is done', async () => {
+  const lost = js("const photo = await readPicture('a.jpg'); const doc = newFile({width: 80, height: 60}); doc.add(photo, {left: 4, top: 0}); const picture = doc.draw(); answer({say: 'It is at the left now.', did: 'done'});");
+  const mended = job({ writes: [lost, js(HAND)] }), end = await takeRoad(mended.mine);
+  expect([promptOf(mended.mine, 1).includes('never saved it'), end.outcome.results.length, end.outcome.answer?.say]).toEqual([true, 1, 'The hand is gone.']);
+  const none = await takeRoad(job({ writes: [lost, lost, lost] }).mine);
+  expect([none.outcome.results.length, none.outcome.answer?.did]).toEqual([0, 'refuse']);
+});
+
+it('tells its writer when the picture has not the format that was asked for, and the person when it stays so', async () => {
+  const { mine } = job({ writes: [js(HAND), other('all of it'), other('and the ring')] }), end = await takeRoad({ ...mine, wish: 'Take the hand away, 1:1' });
+  expect(promptOf(mine, 1)).toContain('not 1 to 1');
+  expect([end.outcome.results.length, end.looks.flatMap(({ doubts }) => doubts ?? []).some(({ why }) => why.includes('not 1 to 1'))]).toEqual([1, true]);
+});

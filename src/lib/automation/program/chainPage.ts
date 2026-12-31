@@ -4,6 +4,9 @@
  * stands in it by its name; it is explained once a program that used it has stopped (chainRest). What is said of answers and of the person's rights
  * comes from `PAGE.md` word for word. Every example runs in chainPage.test.ts, so none can say what is not so.
  */
+import type { Front } from '@/lib/automation/programBox/programBox';
+
+import { chainPage4, partsFor4 } from './chainPage4';
 import { leftOut, writerPage } from './writerPage';
 import type { ProgramTask } from './programTask';
 
@@ -102,7 +105,9 @@ ${listed(MIXED_EXAMPLES)}`;
 
 /** The person's rights, told once and in one place: these lines of the page hold for every program. */
 const HOLDS_ALWAYS = /^`answer\(\{say.*$|^`console\.log.*$/gmu, OF_LAYERS = /^`layers\('.*$/mu;
-export function chainPage(page: string): string {
+/** `front`: the one that its reader writes in; whoever hands the guide on says the same to the box. */
+export function chainPage(page: string, front: Front = 3): string {
+  if (front === 4) return chainPage4(page);
   const index = writerPage(page, new Set()), always = index.match(HOLDS_ALWAYS) ?? [], rest = index.replace(HOLDS_ALWAYS, '').replace(/^# .*\n+/u, '').replace(/\n{3,}/gu, '\n\n').trim();
   return [
     GUIDE,
@@ -113,12 +118,14 @@ export function chainPage(page: string): string {
 /** A photo as the first look names it (kit/looks.ts), which tells a logo beside it apart. */
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?|heic|avif|bmp|gif): photo\b/giu;
 /** What the kind of the files adds to the guide; it stands behind it, in front of the wish. */
-export function partsFor(page: string, { about }: Pick<ProgramTask, 'about'>): string {
+export function partsFor(page: string, { about, recipes }: Pick<ProgramTask, 'about' | 'recipes'>, front: Front = 3): string {
   const isLayered = /\.ps[db]\b/iu.test(about), isSeveral = !isLayered && (about.match(PHOTO)?.length ?? 0) > 1;
+  if (front === 4) return partsFor4({ recipes }, isLayered ? 'layered' : isSeveral ? 'several' : 'one');
   return isLayered ? `**A layered file**: the line begins with \`layers\`. ${OF_LAYERS.exec(page)?.[0] ?? ''} \`.say('…')\` as for a photo. Where the name of a photo goes, a line or a picture of your own goes, too: \`open('b.jpg')\` is a photo beside the file, a line like \`photo\`. A function gets the old words, or of a photo layer its old picture as a line, and what it gives back lies where that lay; places in it are those of the whole file as you see it, and a layer without ground is that thing already.\n${listed(LAYER_EXAMPLES)}`
     : isSeveral ? `**Several photos**: \`photos\` are all of them, \`open('b.jpg')\` is one by its name, each a line of its own like \`photo\`, saved beside its photo by itself. Nothing is numbered: things are found by \`find\`. The same ground, size and place in all of a set.\n${listed(SEVERAL_EXAMPLES)}` : '';
 }
-/** For a program that stopped: what its own commands need, explained. */
-export function chainRest(page: string, program: string): string {
+/** For a program that stopped: what its own commands need, explained. Under front 4 there are none: an older name says itself how its job is written there (kit/lineNames.ts). */
+export function chainRest(page: string, program: string, front: Front = 3): string {
+  if (front === 4) return '';
   return leftOut(page, new Set()).split(/^(?=## )/mu).filter((text) => [...text.matchAll(/`(?:await )?(?:doc\.)?(\w+)\(/gu)].some(([, name]) => new RegExp(String.raw`(?<!\.)\b${name!}\(`, 'u').test(program))).map((text) => text.trim()).join('\n\n');
 }

@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { knobsFromText, withKnobs } from '@/lib/automation/programBox/lineRecipeRules';
 
 import { gistOfDrawn } from './drawn.harness';
-import { kindOf, lineRecipeOf, lineRecipeText, readLineRecipe, type RecipeRan } from './lineRecipe';
+import { countedRun, kindOf, lineRecipeOf, lineRecipeText, readLineRecipe, type RecipeRan } from './lineRecipe';
 
 const kind = kindOf(gistOfDrawn('a.jpg')), ran = (state: RecipeRan['state']): RecipeRan => ({ state, ran: true, kind, needs: ['find'] });
 const kept = lineRecipeOf({
@@ -36,4 +36,8 @@ it('refuses a knob of the wrong kind with its sentence, and never leaves one out
   // As typed on a command line, a number is read by the kind of its default; what is none is refused all the same.
   expect(knobsFromText(knobs, { fills: '0.8', size: '1200x1500' })).toEqual({ ground: '#ffffff', size: '1200x1500', fills: 0.8 });
   expect(() => knobsFromText(knobs, { fills: 'much' })).toThrow(/“fills” takes an amount.*much/u);
+});
+
+it('counts nothing against a recipe that this Mac was too busy for', () => {
+  expect(countedRun(kept, [{ ...ran('left'), isMac: true }]).did).toEqual(kept.did);
 });

@@ -39,6 +39,10 @@ const STRAYS = 1.5;
 const TOUCHES = 0.12;
 /** A shadow is over before it has to end: no more cells at its end are still dark than so many times the root of all it has. */
 const ENDS = 0.4;
+/** What nobody named is a thing where its rim is an edge: over so many cells the color changes there by more than what tells a thing from its ground. What only runs out is a glow on the ground. */
+const OVER = 4;
+/** A shadow may lie at the foot of a thing only. Then the ground at one distance from it is dark at one end and bright at the other, by more than so much of 255, and only what so large a share of it shows is there all along. */
+const ONE_SIDED = 50, ALL_ALONG = 0.25, /** Fewer cells than that at one distance say nothing of it. */ FEW = 20;
 /** Colors nearer than that, of 255, are not told apart in one pixel. */
 const APART = 24;
 
@@ -102,19 +106,48 @@ function shadowsOf(dark: Float32Array, { goes, others }: Sorted, { height, width
 
 /** Left and right, or top and bottom. */
 const endsOf = (one: Stay, way: 0 | 1): readonly number[] => { if (!('data' in one)) return one.filter((_, n) => n % 2 === way); const from = way ? one.top : one.left; return [from, from + (way ? one.height : one.width)]; };
-/** `marks`: outlines, boxes as their four corners, or cut pictures. Null where the ground is not even, or too little of it is bare; and, but for `isAny`, where nothing else is near. */
-export function clearBeside(photo: Picture, marks: readonly Stay[], stays: readonly Stay[], isAny = false): Picture | null {
+/** What is looked at, and in cells of how many pixels; null where that is too little. */
+function placeOf(photo: Picture, marks: readonly Stay[]): { readonly place: Box; readonly by: number; readonly long: number } | null {
   const xs = marks.flatMap((one) => endsOf(one, 0)), ys = marks.flatMap((one) => endsOf(one, 1)), [l, t, r, b] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], long = Math.max(photo.width, photo.height), more = Math.max(r - l, b - t) * ROOM + long * MORE;
   const place: Box = { left: Math.max(0, Math.round(l - more)), top: Math.max(0, Math.round(t - more)), right: Math.min(photo.width, Math.round(r + more)), bottom: Math.min(photo.height, Math.round(b + more)) }, by = Math.max(1, Math.ceil(Math.max(place.right - place.left, place.bottom - place.top) / EDGE));
   if (place.right - place.left < 24 * by || place.bottom - place.top < 24 * by) return null;
+  return { place, by, long };
+}
+/** So far past what counts as even a ground may lie before its marks are cut exactly: a finer rim moves the light by less. */
+const NEARLY = 1.5;
+/** Whether this way is worth a look at all. `goes` and `stays`: masks of the photo; a rough or shiny ground is told by them without cutting along every fiber, and that is most of a second. */
+export function mayBeEven(photo: Picture, goes: ArrayLike<number>, stays: ArrayLike<number> | null): boolean {
+  const { width } = photo, covered = (cover: ArrayLike<number>): Picture | null => {
+    let l = width, t = Infinity, r = 0, b = 0;
+    for (let p = 0; p < cover.length; p += 1) if (cover[p]) { const x = p % width, y = (p - x) / width; if (x < l) l = x; if (x >= r) r = x + 1; if (y < t) t = y; b = y + 1; }
+    if (!r) return null;
+    const data = new Uint8ClampedArray((r - l) * (b - t) * 4);
+    for (let y = t, at = 3; y < b; y += 1) for (let x = l; x < r; x += 1, at += 4) data[at] = cover[y * width + x]!;
+    return { width: r - l, height: b - t, left: l, top: t, data };
+  };
+  const mark = covered(goes), held = stays && covered(stays), marks = mark ? [mark] : [], placed = mark && placeOf(photo, marks);
+  if (!placed) return false;
+  const { by, long, place } = placed, small = smaller(photo, place, by), kept = held ? cellsOf([held], photo, place, by) : null, near = wider(cellsOf(marks, photo, place, by), small.width, small.height, Math.max(2, Math.ceil(long * CUT / by)));
+  try { return lightOf(small, (x, y) => !near[y * small.width + x] && !kept?.[y * small.width + x]).usual * 4 <= UNEVEN * NEARLY; } catch { return true; }
+}
+/** `marks`: outlines, boxes as their four corners, or cut pictures. Null where the ground is not even, or too little of it is bare; and, but for `isAny`, where nothing else is near. */
+export function clearBeside(photo: Picture, marks: readonly Stay[], stays: readonly Stay[], isAny = false): Picture | null {
+  const placed = placeOf(photo, marks);
+  if (!placed) return null;
+  const { by, long, place } = placed;
   const small = smaller(photo, place, by), { data, height, width } = small, size = width * height, kept = cellsOf(stays.filter((one) => !isCorners(one)), photo, place, by), boxed = cellsOf(stays.filter(isCorners), photo, place, by), marked = cellsOf(marks, photo, place, by), slack = Math.max(2, Math.ceil(long * (marks.every((one) => 'data' in one) ? CUT : DRAWN / 2) / by)), near = wider(marked, width, height, slack);
   let light: ReturnType<typeof lightOf>;
   try { light = lightOf(small, (x, y) => !near[y * width + x] && !kept[y * width + x] && !boxed[y * width + x]); } catch { return null; }
   const limit = Math.max(OFF, light.usual * 4);
   if (limit > UNEVEN) return null;
-  const usual = Float32Array.from({ length: size * 3 }, (_, n) => { const at = Math.floor(n / 3); return light.at(at % width, Math.floor(at / width), n % 3); });
-  const dark = Float32Array.from({ length: size }, (_, at) => (usual[at * 3]! + usual[at * 3 + 1]! + usual[at * 3 + 2]! - data[at * 3]! - data[at * 3 + 1]! - data[at * 3 + 2]!) / 3), offs = Float32Array.from({ length: size }, (_, at) => Math.max(...[0, 1, 2].map((c) => Math.abs(data[at * 3 + c]! - usual[at * 3 + c]!))));
-  const isShade = (at: number): boolean => { const left = [0, 1, 2].map((c) => data[at * 3 + c]! / Math.max(1, usual[at * 3 + c]!)), share = (left[0]! + left[1]! + left[2]!) / 3; return share >= SHADE && share <= 1.01 && left.every((one, c) => Math.abs(one - share) * usual[at * 3 + c]! <= ALIKE); };
+  const usual = light.all(), dark = new Float32Array(size), offs = new Float32Array(size), shade = new Uint8Array(size);
+  for (let at = 0, n = 0; at < size; at += 1, n += 3) {
+    const r = data[n]!, g = data[n + 1]!, b = data[n + 2]!, ur = usual[n]!, ug = usual[n + 1]!, ub = usual[n + 2]!, lr = r / Math.max(1, ur), lg = g / Math.max(1, ug), lb = b / Math.max(1, ub), share = (lr + lg + lb) / 3;
+    dark[at] = (ur + ug + ub - r - g - b) / 3;
+    offs[at] = Math.max(Math.abs(r - ur), Math.abs(g - ug), Math.abs(b - ub));
+    if (share >= SHADE && share <= 1.01 && Math.abs(lr - share) * ur <= ALIKE && Math.abs(lg - share) * ug <= ALIKE && Math.abs(lb - share) * ub <= ALIKE) shade[at] = 1;
+  }
+  const isShade = (at: number): boolean => shade[at] === 1;
   const all = sorted(offs, isShade, marked, kept, boxed, small, slack, limit, marks.every(isCorners));
   if (!all) return null;
   const { goes } = all, others = peeled(small, all, kept, isShade, (at) => dark[at]! > light.usual), held = wider(others, width, height, 1), thing = wider(goes, width, height, 2).map((is, at) => Number(is && !held[at])), open = Uint8Array.from(thing, (_, at) => Number(!goes[at])), least = Math.max(1, light.usual), inner = nearestSet(open, { width, height });
@@ -137,6 +170,9 @@ export function clearBeside(photo: Picture, marks: readonly Stay[], stays: reado
   const isExact = kept.includes(1) && marks.every((one) => 'data' in one);
   if (whose.reduce((sum, one) => sum + Number(one === 1), 0) > (isExact ? LARGE : DRAWN_LARGE) * thing.reduce((sum, one) => sum + one, 0) || !isSmooth(small, dark, whose, thing, (at) => !round[at] && !others[at] && !held[at] && offs[at]! <= limit) || hasLine(small, wider(zone, width, height, STEP * 2), (at) => !zone[at] && !held[at] && offs[at]! <= limit && whose[at] !== 2)) return null;
 
+  // A glow hangs on its thing, and no line can be drawn between the two.
+  if (isGlow(small, { goes: zone, others }, kept)) return null;
+
   // The light as it will be: what the ground beside the zone has over the smooth light, run through it. What stays tells nothing.
   const rest = Float32Array.from(data, (one, n) => one - usual[n]!), isFoot = (at: number): boolean => !zone[at] && !held[at] && offs[at]! > limit, isGround = (at: number): boolean => !zone[at] && !held[at] && !isFoot(at), even = runThrough({ ...small, data: rest }, isGround, (at) => !isGround(at));
   // The other's shadow goes on along its rim, as dark at each way from it as it is near by, and what is over of it beside the place runs out in there.
@@ -150,8 +186,11 @@ export function clearBeside(photo: Picture, marks: readonly Stay[], stays: reado
 function footOf({ height, width }: Small, others: Uint8Array, isBeside: (at: number) => boolean, over: (at: number, c: number) => number, goes: Uint8Array, thick: number): Float32Array {
   const out = new Float32Array(others.length * 3);
   if (!others.includes(1)) return out;
-  const to = nearestSet(others, { width, height }), from = nearestSet(goes, { width, height }), many = Math.ceil(thick * 2) + 2, sums = new Float64Array(many * 3), weights = new Float64Array(many), row = (at: number): number => Math.floor(Math.sqrt(to.far(at)));
-  for (let at = 0; at < others.length; at += 1) { const n = row(at); if (n >= many || !isBeside(at)) continue; const by = 1 / (1 + from.far(at) / (thick * thick / 4)) ** 2; weights[n]! += by; for (let c = 0; c < 3; c += 1) sums[n * 3 + c]! += by * over(at, c); }
+  const to = nearestSet(others, { width, height }), from = nearestSet(goes, { width, height }), many = Math.ceil(thick * 2) + 2, sums = new Float64Array(many * 3), weights = new Float64Array(many), row = (at: number): number => Math.floor(Math.sqrt(to.far(at))), rows: number[][] = Array.from({ length: many }, () => []);
+  for (let at = 0; at < others.length; at += 1) { const n = row(at); if (n < many && isBeside(at)) rows[n]!.push(at); }
+  const light = (at: number): number => over(at, 0) + over(at, 1) + over(at, 2);
+  const lights = rows.map((all) => Float32Array.from(all, light).sort()), shareOf = (all: Float32Array, share: number): number => all[Math.floor(all.length * share)]!, isOneSided = lights.some((all) => all.length >= FEW && shareOf(all, 0.8) - shareOf(all, 0.2) > ONE_SIDED * 3);
+  rows.forEach((all, n) => { for (const at of all) { if (isOneSided && light(at) < shareOf(lights[n]!, 1 - ALL_ALONG)) continue; const by = 1 / (1 + from.far(at) / (thick * thick / 4)) ** 2; weights[n]! += by; for (let c = 0; c < 3; c += 1) sums[n * 3 + c]! += by * over(at, c); } });
   // Right at the rim nothing is read: there it is as dark as beside it.
   for (let n = many - 2; n >= 0; n -= 1) if (weights[n]! < 1e-3) { weights[n] = weights[n + 1]!; for (let c = 0; c < 3; c += 1) sums[n * 3 + c] = sums[n * 3 + 3 + c]!; }
   for (let at = 0; at < others.length; at += 1) { const n = row(at); if (n < many && weights[n]! > 0) for (let c = 0; c < 3; c += 1) out[at * 3 + c] = sums[n * 3 + c]! / weights[n]!; }
@@ -180,6 +219,15 @@ function isSmooth({ height, width }: Small, dark: Float32Array, whose: Uint8Arra
   }
   const most = (all: number[]): number => all.sort((a, b) => a - b)[Math.floor(all.length * 0.8)] ?? 0;
   return own.length < 60 || most(own) <= ROUGH * most(usual) + STEPPED;
+}
+/** Whether what stands there and was not named runs out into the ground without an edge. */
+function isGlow({ data, height, width }: Small, { goes, others }: Sorted, kept: Uint8Array): boolean {
+  const steps: number[] = [], isOpen = (at: number): boolean => !others[at] && !goes[at];
+  for (let y = OVER; y < height - OVER; y += 1) for (let at = y * width + OVER; at < y * width + width - OVER; at += 1) if (others[at] && !kept[at]) for (const way of [1, -1, width, -width]) {
+    const far = at + way * OVER;
+    if (isOpen(at + way) && isOpen(far)) steps.push(Math.max(...[0, 1, 2].map((c) => Math.abs(data[at * 3 + c]! - data[far * 3 + c]!))));
+  }
+  return steps.length > 0 && steps.sort((a, b) => a - b)[steps.length >> 1]! < OFF;
 }
 /** Whether a line, boards or strong threads run up to the place: that is no work for one smooth light. */
 function hasLine({ data, height, width }: Small, round: Uint8Array, isBare: (at: number) => boolean): boolean {

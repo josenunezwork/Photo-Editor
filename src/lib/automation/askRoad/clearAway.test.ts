@@ -2,6 +2,8 @@ import { expect, it, vi } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
+import { groundStep, type GroundSteps } from '@/lib/fill/groundStep';
+import { fillSmooth } from '@/lib/fill/smoothFill';
 
 import { clearAway, isOnePiece } from './clearAway';
 import type { ClearAsk, ToolPorts } from './contract';
@@ -89,7 +91,7 @@ it('takes only the thing out of a box: the ground in it stays as it is, and so d
 
 it('goes by the box as it was drawn where the finder is unsure of the thing in it, or sees one that runs into the edge of the box', async () => {
   // Ground in the box stays as it is only where the thing in it is told clearly.
-  const isLeft = async (place: number[], cutout: ToolPorts['cutout']): Promise<boolean> => { const done = await clear({ places: [place] }, { cutout }); if (!done.ok) throw new Error(done.say); expect(at(done.made, 120, 80)).toEqual(GROUND); return exact(done.made, 110, 49).join() === exact(photo(), 110, 49).join(); };
+  const isLeft = async (place: number[], cutout: ToolPorts['cutout']): Promise<boolean> => { const done = await clear({ places: [place] }, { cutout }); if (!done.ok) throw new Error(done.say); expect(at(done.made, 120, 80)).toEqual(GROUND); return Array.from({ length: 30 }, (_, n) => [106 + n, 45] as const).every(([x, y]) => exact(done.made, x, y).join() === exact(photo(), x, y).join()); };
   const blue = sees((r, b) => b > r), glass: ToolPorts['cutout'] = async (...of) => { const cover = await blue(...of); return cover && cover.map((one) => one * 0.8); };
   expect([await isLeft([84, 44, 152, 116], blue), await isLeft([84, 44, 152, 116], glass), await isLeft([104, 44, 152, 116], blue)]).toEqual([true, false, false]);
 });
@@ -119,10 +121,15 @@ it('fills the wall from the wall and the floor from the floor, where a thing sta
   const W = 420, H = 340, WALL = [205, 200, 190], FLOOR = [120, 80, 50], data = new Uint8ClampedArray(W * H * 4);
   for (let p = 0; p < W * H; p += 1) { const x = p % W, y = Math.floor(p / W), grain = (x * 7 + y * 13) % 5; data.set([...(x >= 150 && x < 270 && y >= 100 && y < 240 ? THING : (y < 170 ? WALL : FLOOR).map((one) => one + grain)), 255], p * 4); }
   const mean: typeof fill = (part, roles) => { const sums = [0, 0, 0], out = part.data.slice(); let n = 0; roles.forEach((role, p) => { if (role === FILL_KNOWN) { n += 1; for (let c = 0; c < 3; c += 1) sums[c]! += part.data[p * 4 + c]!; } }); roles.forEach((role, p) => { if (role === FILL_HOLE) out.set([...sums.map((sum) => sum / n), 255], p * 4); }); return Promise.resolve(out); };
-  const done = await clear({ photo: { width: W, height: H, data }, places: [[146, 96, 274, 244]] }, { fill: mean, cutout: sees((r, b) => b > r) });
-  if (!done.ok) throw new Error(done.say);
-  const off = (x: number, y: number, ground: readonly number[]): number => Math.max(...ground.map((one, c) => Math.abs(done.made.data[(y * W + x) * 4 + c]! - one - 2)));
-  expect(Math.max(off(210, 120, WALL), off(170, 155, WALL), off(210, 190, FLOOR), off(250, 225, FLOOR))).toBeLessThan(10);
+  const grounds = vi.fn<GroundSteps['grounds']>((image, roles, into) => Promise.resolve(groundStep(image, roles, into))), steps: GroundSteps = { grounds, smooth: (image, roles) => Promise.resolve(fillSmooth(image, roles)) };
+  // Also by a fill that has no such steps, or where they fail: then the hole is one, and what comes of it is judged as ever.
+  for (const by of [steps, undefined, { grounds: () => Promise.resolve(null), smooth: () => Promise.resolve(null) }]) {
+    const done = await clear({ photo: { width: W, height: H, data }, places: [[146, 96, 274, 244]] }, { fill: Object.assign(mean.bind(null), { steps: by }), cutout: sees((r, b) => b > r) });
+    if (!done.ok) throw new Error(done.say);
+    const off = (x: number, y: number, ground: readonly number[]): number => Math.max(...ground.map((one, c) => Math.abs(done.made.data[(y * W + x) * 4 + c]! - one - 2)));
+    expect(Math.max(off(210, 120, WALL), off(170, 155, WALL), off(210, 190, FLOOR), off(250, 225, FLOOR))).toBeLessThan(10);
+  }
+  expect((await Promise.all(grounds.mock.results.map(({ value }) => value))).some((one) => one?.data)).toBe(true);
 });
 
 it('tells a thing that is of one piece with its neighbor from one that only meets it at the rim', () => {

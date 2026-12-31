@@ -8,6 +8,7 @@ import { takeRoad, type RoadEnd } from '@/lib/automation/askRoad/road';
 import { photoGuide } from '@/lib/automation/program/photoGuide';
 import { IN_LINES, pageAndTask } from '@/lib/automation/program/programTask';
 import { gearOf } from '@/lib/automation/program/writerGears';
+import type { Front } from '@/lib/automation/programBox/programBox';
 
 import { loadHandImage } from '../../../scripts/hand/io';
 import type { Asker } from './askAskers';
@@ -40,7 +41,7 @@ export async function runWish({ ask, asks, box, files, onStage, tools, wish }: {
     ports: { cutout: tools.cutout, ...(tools.cut ? { cut: tools.cut } : {}), ...(tools.fill ? { fill: tools.fill } : {}), sam: null, asks, ask },
     glance: (outcome) => box.glance(files, jpeg, outcome),
     write: async (prompt, pictures, _who, stop) => { const { page, task } = pageAndTask(prompt); return (await ask({ for: 'steer', model: 'large', page, words: task, pictures: pictures.map(({ jpeg: token }) => behind.get(token)!) }, stop)).text; },
-    run: (program, still, kept) => box.run(program, files, still, kept),
+    run: (program, still, kept, front?: Front) => box.run(program, files, still, kept, { front: front ?? 3 }),
   });
   return { end, wantedPicture: [...memory.steps.values()].some(({ tool }) => tool === 'imagine') };
 }

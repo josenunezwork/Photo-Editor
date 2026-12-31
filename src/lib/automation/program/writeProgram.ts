@@ -115,6 +115,8 @@ export interface WrittenProgram { readonly program: string; readonly outcome: Pr
 
 /** Text without a program: nothing of it runs, and its writer is told so. */
 const NO_PROGRAM = 'Nothing ran: your answer held no whole ```js block. Answer with the program alone; to refuse or ask, let the program say it with `answer`.';
+/** The same for a writer of front 4, whose programs have no `answer`. */
+const NO_PROGRAM_4 = NO_PROGRAM.replace('with `answer`', 'with `refuse` or `ask`'), UNANSWERED = 'It ended without `answer`, so nothing it made is kept.', UNANSWERED_4 = 'No line of it changed anything, and it said nothing, so there is no result.';
 
 const NOT_KEPT_IN_WORDS = 'The AI saw this result and did not say whether it is right.';
 const NO_ANSWER = 'The app asked the AI once more about this result, and no answer came.';
@@ -122,7 +124,7 @@ const NOT_COMPARED = 'The result could not be compared with what you gave, so no
 
 /** The program that counts, with what it gave. Throws the last program's `ProgramBoxError` when none came to an answer, or a `WriterError`. */
 export async function writeProgram({ ask, look, lookAt, lookLarge, onStep, page, pictures, run, signal, startFrom, task }: WishJob): Promise<WrittenProgram> {
-  const doubtsIn = (signs: readonly string[]): string[] => signs.map(signForPerson), earlier: EarlierTry[] = [], answered = new Map<number, WrittenProgram>();
+  const is4 = task.inLines === true && task.front === 4, doubtsIn = (signs: readonly string[]): string[] => signs.map(signForPerson), earlier: EarlierTry[] = [], answered = new Map<number, WrittenProgram>();
   /** A finished result is never lost because its writer is silent, or the box does not open again: it goes to the person, with what is open about it. */
   const asItIs = (error: unknown): WrittenProgram => { const last = [...answered.values()].at(-1); if (!last || signal.aborted) throw error; return { ...last, doubts: [...unsettled, NO_ANSWER] }; };
   let isLookedAt = look === 'always', unsettled: readonly string[] = [], failure: ProgramBoxError | WriterError = new WriterError('no-program');
@@ -150,8 +152,8 @@ export async function writeProgram({ ask, look, lookAt, lookLarge, onStep, page,
     }
     const before = earlier.at(-1), done = before?.isUnsaid ? doneIn(text) : null, number = earlier.length + 1;
     // It runs once more, with its sentence: what the photo tools made is remembered, and nobody has to write it twice.
-    const program = done === null ? programIn(text) : `${before!.program}\nanswer({say: ${JSON.stringify(done)}, did: 'done'});`;
-    let happened = NO_PROGRAM, seen: readonly SeenPicture[] = [], isUnsaid = false;
+    const program = done === null ? programIn(text) : `${before!.program}\n${is4 ? `say(${JSON.stringify(done)});` : `answer({say: ${JSON.stringify(done)}, did: 'done'});`}`;
+    let happened = is4 ? NO_PROGRAM_4 : NO_PROGRAM, seen: readonly SeenPicture[] = [], isUnsaid = false;
     if (program !== '') {
       onStep('running');
       try {
@@ -177,7 +179,7 @@ export async function writeProgram({ ask, look, lookAt, lookLarge, onStep, page,
           // More than were given: some of them are only for its own look, and only it can say which.
           isUnsaid = outcome.results.length > 0 && outcome.results.length <= Math.max(1, task.pictures);
         }
-        ({ pictures: seen, words: happened } = await lookAt(outcome, number));
+        ({ pictures: seen, words: happened } = await lookAt(outcome, number)); if (is4) happened = happened.replace(UNANSWERED, UNANSWERED_4);
       } catch (error) {
         if (!(error instanceof ProgramBoxError) || signal.aborted || ['cancelled', 'busy', 'unavailable'].includes(error.code)) return asItIs(error);
         failure = error;

@@ -20,6 +20,11 @@ export interface Came {
   readonly lasts?: () => boolean;
 }
 
+/** Why nothing was made of a photo where nothing was to be made of it: the line did what it says, so this is no failure. */
+export const ASIDE = { kept: 'The line only kept something for the next one, and that made no picture.', besides: 'The line made its picture of all of them together, and changed none by itself.' } as const;
+const NO_FAILURE: ReadonlySet<string> = new Set(Object.values(ASIDE));
+export const isAside = ({ state, why }: Pick<PhotoRow, 'state' | 'why'>): boolean => state === 'left' && NO_FAILURE.has(why);
+
 /** `todo`: the photos without a row; `prints`: of each photo's bytes. Gives the files that are of no single photo. */
 export async function keepRows(record: AskRecord, given: Given, todo: readonly string[], prints: ReadonlyMap<string, string>, { by, doubt, lasts = () => true, none, results, usd = 0 }: Came, desk: string): Promise<string[]> {
   const from = sourcesOf(results, given.names, { anyKind: true }), sourceOf = (one: ProgramBoxResult): string | null => (one.kind === 'move' ? one.from : from(one.name));
@@ -32,14 +37,14 @@ export async function keepRows(record: AskRecord, given: Given, todo: readonly s
 }
 
 /** The rows and their sum, told; what it comes to decides how the command ends. */
-export function tellRows(rows: readonly PhotoRow[], { row, say }: Told, word: string, out: string, more: object = {}): Counts {
-  const counts = countsOf(rows), cents = rows.reduce((sum, one) => sum + one.cents, 0);
+export function tellRows(rows: readonly PhotoRow[], { row, say }: Told, word: string, out: string, more: { readonly looked?: 'code' | 'model' } & Readonly<Record<string, unknown>> = {}): Counts {
+  const isAllAside = rows.length > 0 && rows.every(isAside), counts = isAllAside ? { good: 0, check: 0, left: 0 } : countsOf(rows), cents = rows.reduce((sum, one) => sum + one.cents, 0);
   for (const one of rows) {
     row(one);
     if (one.state === 'check') say(`Look at ${one.files.join(', ')}: ${one.why}`);
-    if (one.state === 'left') say(`Left as it was: ${one.name}. ${one.why}`);
+    if (one.state === 'left' && !isAllAside) say(`Left as it was: ${one.name}. ${one.why}`);
   }
-  say(`${countsText(counts)}.${counts.check + counts.left ? ` What these are, and why: npm run ask -- failed --out ${out}` : ''}`);
+  say(isAllAside ? `${rows[0]!.why} The photos are as they were, as they were to be.` : `${countsText(counts)}.${more.looked === 'code' && counts.good ? ' Good is what code found nothing against: nobody has looked at it.' : ''}${counts.check + counts.left ? ` What these are, and why: npm run ask -- failed --out ${out}` : ''}`);
   row({ is: 'sum', word, ...counts, cents, out, ...more });
   return counts;
 }

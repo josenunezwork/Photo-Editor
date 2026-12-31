@@ -2,17 +2,15 @@
 import type { ProgramBoxFailureCode } from '@/lib/programBoxFailures';
 
 import type { ToolQuestion } from './kit/photoTools';
-import { checkAnswer, packBoxFrame, plainBoxWords, PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, readBoxFrame, type Front, type ProgramBoxFacts, type ProgramBoxFolder, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxResult } from './programBox';
+import { checkAnswer, packBoxFrame, plainBoxWords, PROGRAM_BOX_LIMITS, ProgramBoxError, ProgramBoxResults, readBoxFrame, type BoxStart, type ProgramBoxFacts, type ProgramBoxFolder, type ProgramBoxGiven, type ProgramBoxOutcome, type ProgramBoxResult } from './programBox';
 import { QuestionPieces } from './programBoxQuestion';
 
 export type Answer = { readonly frame: Uint8Array; readonly failed: null } | { readonly frame: null; readonly failed: ProgramBoxFailureCode };
 export interface ProgramBoxPort { start(frame: Uint8Array): Promise<Answer>; step(frame: Uint8Array): Promise<Answer>; end(): void }
 
-export interface ProgramBoxJob {
+export interface ProgramBoxJob extends BoxStart {
   readonly folder: ProgramBoxFolder;
   readonly program: string;
-  /** The front of the guide that the program was written from. Without a word it is 3. */
-  readonly front?: Front;
   /** One of `folder.files`, when the program asks for it; null when it cannot be read. */
   readonly readFile: (name: string) => Promise<ProgramBoxGiven | null>;
   /** Size, date and kind of one of `folder.files` (programBoxFacts.ts). */
@@ -38,7 +36,7 @@ const orUnread = <T>(reading: Promise<T | null> | undefined): Promise<T | null> 
 
 const isFull = ({ width, height, data }: { readonly width: number; readonly height: number; readonly data: Uint8Array }): boolean => data.byteLength === width * height * 4;
 
-export async function runProgramInBox(port: ProgramBoxPort, { folder, front, pack, program, readFacts, readFile, readLayer, tools }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
+export async function runProgramInBox(port: ProgramBoxPort, { desk, folder, front, isRecipe, pack, program, readFacts, readFile, readLayer, tools }: ProgramBoxJob, signal?: AbortSignal): Promise<ProgramBoxOutcome> {
   if (new TextEncoder().encode(program).byteLength > PROGRAM_BOX_LIMITS.programBytes || folder.files.length > PROGRAM_BOX_LIMITS.files) throw new ProgramBoxError('input', 'too large');
   if (signal?.aborted) throw new ProgramBoxError('cancelled');
   const cancel = (): void => port.end();
@@ -69,7 +67,7 @@ export async function runProgramInBox(port: ProgramBoxPort, { folder, front, pac
     return 'data' in given ? packBoxFrame({ op: 'give', ...isNew(name), width: given.width, height: given.height }, given.data) : packBoxFrame({ op: 'give', ...isNew(name) }, given.bytes);
   };
   try {
-    let answer = await port.start(packBoxFrame({ op: 'start', folder, program, ...(front === undefined ? {} : { front }), ...(tools ? { still: { now: tools.now, seed: tools.seed } } : {}) }));
+    let answer = await port.start(packBoxFrame({ op: 'start', folder, program, ...(front === undefined ? {} : { front }), ...(desk === undefined ? {} : { desk }), ...(isRecipe === undefined ? {} : { isRecipe }), ...(tools ? { still: { now: tools.now, seed: tools.seed } } : {}) }));
     isOurs = answer.failed !== 'busy';
     for (;;) {
       if (signal?.aborted) throw new ProgramBoxError('cancelled');

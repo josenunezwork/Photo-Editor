@@ -3,6 +3,7 @@
  * notes the stages and the names, and the host carries them out photo by photo (askSet/runPlan.ts), each alone in a box where the
  * very same words run at once. The types that the set in the box and the host around it share stand here, below both.
  */
+import type { CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { isRecord } from '@/lib/guards';
 
 import type { KitResult } from './folder';
@@ -15,6 +16,8 @@ export const isPlanName = (name: string): boolean => name.startsWith(PLAN);
 export const MOST_AT_ONCE = 8;
 /** A function leaves the box as its text, so long at most. */
 export const MOST_LETTERS = 4000;
+/** The program of one photo, all its stages together: a box takes no longer one (`programBytes`, programBox.ts). */
+const MOST_PROGRAM = 250_000;
 
 /** One photo as a program is told of it. What needs the mask of its thing is null until that is there. */
 export interface ToldRow {
@@ -46,7 +49,7 @@ export interface SetSteps { readonly usual: SetUsual; /** In the order asked; nu
 /** Photos that need the same work, the largest group first, with the two on which a line is tried; and the odd ones with why. */
 export interface SetGroups { readonly groups: readonly { readonly letter: string; readonly names: readonly string[]; readonly middle: string; readonly hardest: string; readonly hard: string; readonly words: string }[]; readonly odd: readonly { readonly name: string; readonly why: string }[] }
 /** What the host knows of a set before its program runs: the file `TABLE_FILE`. `steps` and `groups` are of all its photos together. */
-export interface SetTable { readonly rows: readonly ToldRow[]; readonly steps: SetSteps | null; readonly groups: SetGroups | null; readonly mostLarger: number }
+export interface SetTable { readonly rows: readonly ToldRow[]; readonly steps: SetSteps | null; readonly groups: SetGroups | null; readonly mostLarger: number; /** How the boxes of its rows are counted (seenUnit.ts); 3 without a word. */ readonly counted?: CountedAs }
 
 type Plain = null | boolean | number | string | readonly Plain[] | { readonly [key: string]: Plain };
 /** What a set verb asks of its kit. */
@@ -84,7 +87,7 @@ const plainOf = (value: unknown, verb: string): Plain => {
   if (!isPlain(value)) throw new Error(`${verb} takes plain values here: numbers, words, colors and lists of them. So many photos are made one by one after this program, and nothing else can be handed on to them.`);
   return value;
 };
-const IS_WRITTEN = /^(?:async\s+)?(?:function\b|\(|[\p{L}_$][\p{L}\p{N}_$]*\s*=>)/u;
+const IS_WRITTEN = /^(?:async\b\s*)?(?:function\b|\(|[\p{L}_$][\p{L}\p{N}_$]*\s*=>)/u;
 /** A function as it was written. One that is not written in place has no text that could run again. */
 function textOf(work: unknown, verb: string): string {
   const text = typeof work === 'function' ? Function.prototype.toString.call(work) : '';
@@ -136,10 +139,12 @@ export function planDoor<L extends object, Row = ToldRow>({ count, here, nameOf 
 
 export const planResult = (plan: SetPlan): KitResult => ({ kind: 'file', name: PLAN_FILE, bytes: new TextEncoder().encode(JSON.stringify(plan)) });
 
+/** It stays in the folder of the photos, wherever that is. */
+const isInFolder = (name: string): boolean => !name.includes('\\') && name.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= MOST_LETTERS;
 function stageIn(said: unknown, n: number): PlanStage | null {
   if (!isRecord(said) || !Array.isArray(said.photos) || !(said.after === null || (Number.isInteger(said.after) && (said.after as number) >= 0 && (said.after as number) < n))) return null;
-  const photos = (said.photos as readonly unknown[]).flatMap((one): [string, number][] => (Array.isArray(one) && one.length === 2 && typeof one[0] === 'string' && Number.isInteger(one[1]) && (one[1] as number) >= 0 ? [[one[0], one[1] as number]] : []));
+  const photos = (said.photos as readonly unknown[]).flatMap((one): [string, number][] => (Array.isArray(one) && one.length === 2 && typeof one[0] === 'string' && isInFolder(one[0]) && Number.isInteger(one[1]) && (one[1] as number) >= 0 ? [[one[0], one[1] as number]] : []));
   if (!photos.length || photos.length !== said.photos.length || new Set(photos.map(([name]) => name)).size !== photos.length) return null;
   const rest = { after: said.after as number | null, photos };
   if (said.verb === 'same' && isPlain(said.target)) return { verb: 'same', target: said.target, ...rest };
@@ -148,20 +153,37 @@ function stageIn(said: unknown, n: number): PlanStage | null {
   if (said.verb === 'save' && isPlain(said.how) && (said.name === undefined || isText(said.name))) return { verb: 'save', how: said.how, ...(said.name === undefined ? {} : { name: said.name }), ...rest };
   return null;
 }
-/** A plan as the host reads it. A program wrote it, so nothing in it counts unchecked: one stage that cannot be read refuses all of it. */
-export function planIn(text: string): SetPlan | null {
+/** Whether the program of every photo (`programFor`) stays short enough for a box, reckoned without writing one: a chain is written out anew for each of its ends. */
+function areShort(stages: readonly PlanStage[]): boolean {
+  const lengths: number[] = [], all = new Map<string, number>(), goesOn = new Set<string>();
+  for (const { after, photos, ...stage } of stages) {
+    const before = after === null ? 0 : lengths[after]!, length = before + JSON.stringify(stage).length;
+    lengths.push(length);
+    for (const [name] of photos) {
+      const key = `${String(after)} ${name}`, sum = (all.get(name) ?? 0) + length - (goesOn.has(key) ? 0 : before);
+      if (sum > MOST_PROGRAM) return false;
+      goesOn.add(key); all.set(name, sum);
+    }
+  }
+  return true;
+}
+/** A plan as the host reads it. A program wrote it, so nothing in it counts unchecked: one stage that cannot be read refuses all of it, and so does a photo that is not among `given`. */
+export function planIn(text: string, given?: readonly string[]): SetPlan | null {
   let said: unknown;
   try { said = JSON.parse(text); } catch { return null; }
   if (!isRecord(said) || said.is !== 'creative-gates-set-plan' || said.version !== 1 || !Array.isArray(said.stages) || !said.stages.length) return null;
   const stages = (said.stages as readonly unknown[]).map(stageIn);
   if (!stages.every((one): one is PlanStage => one !== null)) return null;
+  const known = given && new Set(given);
+  if ((known && !stages.every(({ photos }) => photos.every(([name]) => known.has(name)))) || !areShort(stages)) return null;
   // A stage goes on only from what the stage before it made of the same photo.
-  return stages.every(({ after, photos }) => after === null || photos.every(([name]) => stages[after]!.photos.some(([own]) => own === name))) ? { is: 'creative-gates-set-plan', version: 1, stages } : null;
+  const inStage = stages.map(({ photos }) => new Set(photos.map(([name]) => name)));
+  return stages.every(({ after, photos }) => after === null || photos.every(([name]) => inStage[after]!.has(name))) ? { is: 'creative-gates-set-plan', version: 1, stages } : null;
 }
 /** The plan among what a program gave back, and everything else: the plan is no file for a person. */
-export function planAmong<Result extends { readonly kind: string; readonly bytes: Uint8Array }>(results: readonly Result[]): { readonly plan: SetPlan | null; readonly others: readonly Result[] } {
+export function planAmong<Result extends { readonly kind: string; readonly bytes: Uint8Array }>(results: readonly Result[], given?: readonly string[]): { readonly plan: SetPlan | null; readonly others: readonly Result[] } {
   const isOne = (one: Result): boolean => one.kind === 'file' && 'name' in one && one.name === PLAN_FILE, own = results.find(isOne);
-  return { plan: own ? planIn(new TextDecoder().decode(own.bytes)) : null, others: results.filter((one) => !isOne(one)) };
+  return { plan: own ? planIn(new TextDecoder().decode(own.bytes), given) : null, others: results.filter((one) => !isOne(one)) };
 }
 export const photosIn = ({ stages }: SetPlan): string[] => [...new Set(stages.flatMap(({ photos }) => photos.map(([name]) => name)))];
 
@@ -175,17 +197,18 @@ export function programFor({ stages }: SetPlan, name: string): string {
     if (stage.verb === 'each') return `.each((one, n, row) => (${stage.work})(one, ${at}, row))`;
     return `.save(${stage.name === undefined ? JSON.stringify(stage.how) : `{...${JSON.stringify(stage.how)}, name: (row, n) => (${stage.name})(row, ${at})}`})`;
   };
-  const chain = (n: number): string => `${stages[n]!.after === null ? 'photos' : chain(stages[n]!.after!)}${call(n)}`;
+  const chain = (end: number): string => { const calls: string[] = []; for (let n: number | null = end; n !== null; n = stages[n]!.after) calls.push(call(n)); return `photos${calls.reverse().join('')}`; }, goOn = new Set(mine.map((n) => stages[n]!.after));
   // What no later stage goes on from is what the photo comes to.
-  return mine.filter((n) => !mine.some((later) => stages[later]!.after === n)).map((n) => `${chain(n)};`).join('\n');
+  return mine.filter((n) => !goOn.has(n)).map((n) => `${chain(n)};`).join('\n');
 }
 
+const COUNTED: ReadonlySet<unknown> = new Set<CountedAs>([3, 4, 'own', 'recipe 3', 'recipe 4']);
 const isRow = (one: unknown): one is ToldRow => isRecord(one) && typeof one.name === 'string' && typeof one.width === 'number' && typeof one.height === 'number' && typeof one.brightness === 'number' && typeof one.sharpness === 'number' && Array.isArray(one.colors);
 /** The table as the kit reads it; null where it is not the host's. */
 export function tableIn(bytes: Uint8Array): SetTable | null {
   let said: unknown;
   try { said = JSON.parse(new TextDecoder().decode(bytes)); } catch { return null; }
   if (!isRecord(said) || said.is !== 'creative-gates-set-table' || said.version !== 1 || !Array.isArray(said.rows) || !said.rows.every(isRow) || typeof said.mostLarger !== 'number') return null;
-  return { rows: said.rows, steps: isRecord(said.steps) ? said.steps as unknown as SetSteps : null, groups: isRecord(said.groups) ? said.groups as unknown as SetGroups : null, mostLarger: said.mostLarger };
+  return { rows: said.rows, steps: isRecord(said.steps) ? said.steps as unknown as SetSteps : null, groups: isRecord(said.groups) ? said.groups as unknown as SetGroups : null, mostLarger: said.mostLarger, ...(COUNTED.has(said.counted) ? { counted: said.counted as CountedAs } : {}) };
 }
 export const tableBytes = (table: SetTable): Uint8Array<ArrayBuffer> => new TextEncoder().encode(JSON.stringify({ is: 'creative-gates-set-table', version: 1, ...table }));

@@ -128,6 +128,8 @@ describe('line and arrow', () => {
   it('draws a line of its width, black and two pixels wide when nothing is said', () => {
     expect(rows(line(ground(5, 3), [0, 1.5], [5, 1.5], { width: 1 }))).toEqual([[200, 200, 200, 200, 200], [0, 0, 0, 0, 0], [200, 200, 200, 200, 200]]);
     expect(rows(line(ground(5, 4), [0, 2], [5, 2]))).toEqual([[200, 200, 200, 200, 200], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [200, 200, 200, 200, 200]]);
+    const wide = line(ground(1000, 1000), [0, 500], [1000, 500]);
+    expect([497, 498, 501, 502].map((y) => pixel(wide, 500, y)[0])).toEqual([200, 0, 0, 200]);
     expect(pixel(line(ground(5, 3), [0, 1.5], [5, 1.5], { width: 1, color: '#e2702a' }), 2, 1)).toEqual([226, 112, 42, 255]);
   });
   // The head is a triangle from the point at [8, 4] back to [4, 2] and [4, 6]. The middle of the last pixel of the row above the point lies 0.224 outside

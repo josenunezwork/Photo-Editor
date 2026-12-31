@@ -51,6 +51,9 @@ const FINE_UNTIL = 400;
 /** A circle of this radius fills the largest picture the box holds. */
 const MOST_RADIUS = Math.floor(Math.sqrt(PROGRAM_BOX_LIMITS.pixels) / 2);
 /** As the kit's badge on a photo has them (src/lib/automation/programBox/kit/lettering/lettering.ts): a round one by the corners of its words, a pill by their sides. */
+/** A number and what it counts in are one word to a reader: “-20 %” is not broken between the two, unless it was written in two lines. */
+const UNIT = /^(?:[%‰€$£¥°]|(?:cm|mm|m|km|g|kg|l|ml|in|ft|oz|lb|EUR|USD|x)(?![\p{L}\d]))/u;
+const unitsKept = (ways: readonly string[][]): readonly string[][] => { const kept = ways.filter((lines) => !lines.some((line, n) => n > 0 && UNIT.test(line) && /\d$/u.test(lines[n - 1]!))); return kept.length ? kept : ways; };
 const ROUND = [0.92, 1.32] as const, PAD = [0.95, 0.72] as const;
 /** Fonts a Mac comes with, the last three for letters that the others lack. */
 const USUAL_FONTS = ['Helvetica', 'Helvetica Neue', 'Arial', 'Avenir Next', 'Futura', 'Gill Sans', 'Optima', 'Verdana', 'Georgia', 'Times New Roman', 'Baskerville', 'Didot', 'Palatino', 'American Typewriter', 'Courier New', 'Menlo', 'Hiragino Sans', 'PingFang SC', 'Arial Unicode MS'] as const;
@@ -270,7 +273,7 @@ export function wordsKit(given: Drawer | DrawerSet) {
     return { picture: fadeTo({ ...cut(whole, ink), left: 0, top: 0 }, alpha), lines: lines.length };
   }
 
-  /** Words as a picture with nothing around them: `height` is the height of the letters in pixels (48), `width` breaks lines there, `lineGap` puts pixels between them, and `align` sets the lines 'left', 'center' or 'right'. */
+  /** Words as a picture with nothing around them: `height` is the size of the letters in pixels (48), as a font counts it, of which a capital has about three quarters, `width` breaks lines there, `lineGap` puts pixels between them, and `align` sets the lines 'left', 'center' or 'right'. */
   function text(words: Words, how?: TextHow): Picture {
     return setWords(words, how, 'text').picture;
   }
@@ -347,7 +350,7 @@ export function wordsKit(given: Drawer | DrawerSet) {
     if (shape !== 'round' && shape !== 'pill') throw new Error(`${called}: shape is 'round' or 'pill', not ${shown(asked)}.`);
     const plate = readColorBytes(color, `${called}({color})`), look = readLook({ ...face, color: ink ?? COLORS.readableOn(plate.slice(0, 3)).color }, called, { heavy: true, named: 'ink' }), size = look.how.size;
     const said = readWords(words, look.how.font, called), desk = deskOf(look.how, called), reachOf = (block: Picture): number => Math.hypot(block.width * ROUND[0], block.height) / 2 * ROUND[1];
-    const block = (shape === 'round' ? breaksOf(said) : [said.split('\n')]).map((lines) => stackLines(desk, lines, 'center', size * PITCH, called)).reduce((best, one) => (reachOf(one) < reachOf(best) ? one : best));
+    const block = (shape === 'round' ? unitsKept(breaksOf(said)) : [said.split('\n')]).map((lines) => stackLines(desk, lines, 'center', size * PITCH, called)).reduce((best, one) => (reachOf(one) < reachOf(best) ? one : best));
     const high = shape === 'round' ? 2 * Math.ceil(reachOf(block)) : Math.round(block.height + 2 * PAD[1] * size), wide = shape === 'round' ? high : Math.max(high, Math.round(block.width + 2 * PAD[0] * size)), out = startPicture(wide, high, called);
     paintPlate(out, shape === 'round' ? disc(wide / 2, high / 2, high / 2) : rounded({ left: 0, top: 0, right: wide, bottom: high }, high / 2), plate);
     layOver(out, block, Math.round((wide - block.width) / 2), Math.round((high - block.height) / 2), look.alpha / 255);

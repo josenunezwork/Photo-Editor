@@ -191,6 +191,7 @@ interface Seamed { readonly overlap?: number }
 /** The picture made to repeat without a seam: a strip at its right and one at its bottom, `overlap` of its width and of its height from 0 to 0.5, are faded into its left and its top, and it is smaller by those strips. */
 function seamless(picture: Picture, how?: Seamed): Picture {
   const form = 'seamless(picture, {overlap})', { overlap = 0.15 } = optionsIn(how, form), { data, height, left, top, width } = checkedPicture(picture);
+  if (!width || !height) throw new Error(`${form}: this picture is empty, 0 pixels, so there is nothing to work on. Look at the step that made it.`);
   inRange(overlap, 0, 0.5, 'seamless(picture, {overlap})', 'It is the share of the width and of the height that is faded over.');
   const lapX = Math.min(width - 1, Math.round(width * overlap)), lapY = Math.min(height - 1, Math.round(height * overlap)), wide = width - lapX, high = height - lapY, rows = new Uint8ClampedArray(wide * height * 4), out = new Uint8ClampedArray(wide * high * 4);
   for (let y = 0; y < height; y += 1) {
@@ -206,7 +207,9 @@ interface Hung { readonly width?: number; readonly height?: number; readonly sca
 /** A picture of `width` by `height` pixels filled with the picture as a tile, as wallpaper is hung: `scale` makes the tile larger or smaller, `drop` from 0 to 1 hangs every second column lower by that share of a tile, and `turn` turns the whole pattern clockwise in degrees about its upper left corner. */
 function repeat(picture: Picture, width: number | Hung, height?: number, how?: Omit<Hung, 'width' | 'height'>): Picture {
   const all: Hung = typeof width === 'object' && width !== null ? optionsIn(width, 'repeat(picture, {width, height, scale, drop, turn})') : { ...optionsIn(how, 'repeat(picture, width, height, {scale, drop, turn})'), width, height };
-  const { drop = 0, scale = 1, turn = 0 } = all, given = checkedPicture(picture), out = blankPicture(all.width as number, all.height as number), to = out.data;
+  const { drop = 0, scale = 1, turn = 0 } = all, given = checkedPicture(picture);
+  if (!given.width || !given.height) throw new Error('repeat(picture, width, height): this picture is empty, 0 pixels, so there is nothing to fill with. Look at the step that made it.');
+  const out = blankPicture(all.width as number, all.height as number), to = out.data;
   inRange(scale, 0.01, 100, 'repeat(picture, width, height, {scale})', '1 is the tile as it is, 0.5 half as large.');
   inRange(drop, 0, 1, 'repeat(picture, width, height, {drop})', '0.5 hangs every second column half a tile lower.');
   inRange(turn, -360, 360, 'repeat(picture, width, height, {turn})', 'It is in degrees clockwise.');

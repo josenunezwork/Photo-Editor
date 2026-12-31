@@ -31,11 +31,15 @@ function lay(data: Uint8ClampedArray, at: number, [r, g, b]: Rgb, share: number)
   for (const [n, value] of [r, g, b].entries()) data[at + n] = (value * share + data[at + n]! * under * (1 - share)) / sum;
   data[at + 3] = sum * 255;
 }
+/** What is painted into a picture, a second time: `over` gets it by itself, `under` what belongs to the photo below it. Only for whoever goes on with the words alone. */
+export interface Apart { readonly over: Picture; readonly under: Picture }
+export const apartOf = new WeakMap<object, Apart>();
 /** `cover` gives 0 to 1 for the middle of each pixel in the box. */
-export function paint({ data, height, width }: Picture, box: Box, color: Rgb, cover: Shape): void {
+export function paint(into: Picture, box: Box, color: Rgb, cover: Shape, isGround = false): void {
+  const { data, height, width } = into, own = apartOf.get(into)?.[isGround ? 'under' : 'over'].data;
   for (let y = Math.max(0, Math.floor(box.top)); y < Math.min(height, box.bottom); y += 1) for (let x = Math.max(0, Math.floor(box.left)); x < Math.min(width, box.right); x += 1) {
     const share = cover(x + 0.5, y + 0.5);
-    if (share > 0.002) lay(data, (y * width + x) * 4, color, share);
+    if (share > 0.002) { lay(data, (y * width + x) * 4, color, share); if (own) lay(own, (y * width + x) * 4, color, share); }
   }
 }
 export const wider = ({ bottom, left, right, top }: Box, by: number, byY = by): Box => ({ left: left - by, top: top - byY, right: right + by, bottom: bottom + byY });

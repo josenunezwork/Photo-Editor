@@ -1,6 +1,8 @@
 /** What an eye at full size sees of a filled place, in words: a small model that looks at a small picture does not notice a faint patch. */
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
+import { toldPlace } from '@/lib/automation/programBox/seenUnit';
+
 import { surfaceOf } from './lightBack';
 
 /** Places are found on so many cells at the long side of the photo; each and the ground around it are then read in so many, so much around it, in shares of its length. */
@@ -41,9 +43,9 @@ function toldOf({ grain, piece, place, rim, share }: Patch): string {
   const says: string[] = [];
   if (share !== null) says.push(`is ${Math.abs(share * 100).toFixed(0)} % ${share < 0 ? 'darker' : 'lighter'} than the ground around it`);
   if (grain !== null) says.push(`has only ${(grain * 100).toFixed(0)} % of its grain, so it looks smooth`);
-  if (piece) says.push(`cuts something off at [${piece.join(', ')}]: if that is a piece of what goes, it belongs inside`);
+  if (piece) says.push(`cuts something off at ${toldPlace(piece, null, 'own')}: if that is a piece of what goes, it belongs inside`);
   if (rim !== null) says.push(`has a dark edge left around ${(rim * 100).toFixed(0)} % of it: a rest of the shadow of what went, so mark that shadow too`);
-  return `the place [${place.join(', ')}] ${says.join(', and ')}`;
+  return `the place ${toldPlace(place, null, 'own')} ${says.join(', and ')}`;
 }
 export function patchesIn(before: Pixels, after: Pixels): Patch[] {
   const { height, width } = before, by = Math.max(4, Math.ceil(Math.max(width, height) / PLACES)), wide = Math.ceil(width / by), cells = new Uint8Array(wide * Math.ceil(height / by)), isChanged = changedIn(before, after);

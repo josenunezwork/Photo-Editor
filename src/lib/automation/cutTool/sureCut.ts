@@ -7,6 +7,7 @@ import type { Box, Pixels } from '@/lib/automation/askChain/types';
 
 import type { CutThing } from './cutOut';
 import { roughLine, ROUGH_EDGE } from './roughLine';
+import { sideOf } from './sideOf';
 import { alphaIn, shrunk } from './small';
 
 /** The room round the cut in which an edge of the photo is looked for. */
@@ -19,11 +20,4 @@ export function sureCut({ one, photo }: { readonly photo: Pixels; readonly one: 
   const { pixels } = one, room = Math.round(Math.max(pixels.width, pixels.height) * ROOM) + ROOM_LEAST, area: Box = { left: Math.max(0, one.left - room), top: Math.max(0, one.top - room), right: Math.min(photo.width, one.left + pixels.width + room), bottom: Math.min(photo.height, one.top + pixels.height + room) };
   const small = scaledPart(photo, area, ROUGH_EDGE), { height, width } = small, cover = shrunk(alphaIn(one, area), { width: area.right - area.left, height: area.bottom - area.top }, ROUGH_EDGE), { at, beside, wavers, worst } = roughLine(small, cover);
   return worst > CHEWED && wavers > OVER && beside > BESIDE ? `the edge of ${one.thing} is ragged ${sideOf(at.x * width, at.y * height, boxOf(cover, width))}, and the photo shows no edge there` : '';
-}
-
-/** In words, seen from the middle of the thing. */
-function sideOf(x: number, y: number, box: Box | null): string {
-  if (!box) return 'at one place';
-  const u = (x - box.left) / (box.right - box.left), v = (y - box.top) / (box.bottom - box.top), up = v < 0.3 ? 'top' : v > 0.7 ? 'bottom' : '', across = u < 0.3 ? 'left' : u > 0.7 ? 'right' : '';
-  return `at the ${[up, across].filter(Boolean).join(' ') || 'middle'}`;
 }

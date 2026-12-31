@@ -7,14 +7,14 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-import { atDesk, DESK_TOOLS, saidOf, type DeskEnd, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
+import { atDesk, deskTools, saidOf, type DeskEnd, type DeskTask } from '@/lib/automation/askDesk/takeDesk';
 import type { Said } from '@/lib/automation/askDesk/talk';
 
 import { saveHandImage } from '../../../scripts/hand/io';
 
 /** Speaks MCP on stdin and stdout, and lays each call down as a file until its answer lies there. Kept as text so that it runs outside of the tree. */
-const RELAY = `import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-const folder = process.argv[2], tools = ${JSON.stringify(DESK_TOOLS.map(({ description, input_schema: inputSchema, name }) => ({ name, description, inputSchema })))};
+const relayFor = (all: ReturnType<typeof deskTools>): string => `import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+const folder = process.argv[2], tools = ${JSON.stringify(all.map(({ description, input_schema: inputSchema, name }) => ({ name, description, inputSchema })))};
 const say = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
 let left = '', count = 0;
 const pause = () => new Promise((done) => { setTimeout(done, 60); });
@@ -29,7 +29,7 @@ async function take({ id, method, params }) {
 
 export interface CommandLead { readonly model: string; readonly effort: string; /** Where the views and the relay lie. */ readonly desk: string }
 export async function takeDeskByCommand(task: Omit<DeskTask, 'model' | 'talk'>, { desk: folder, effort, model }: CommandLead): Promise<DeskEnd> {
-  const desk = await atDesk(task), { onTurn, page, signal } = task;
+  const tools = deskTools(task.front), desk = await atDesk(task), { onTurn, page, signal } = task;
   let count = 0, end: DeskEnd | null = null;
   mkdirSync(folder, { recursive: true });
   const part = async (one: Said): Promise<{ readonly type: 'text'; readonly text: string } | { readonly type: 'image'; readonly data: string; readonly mimeType: string }> => {
@@ -48,7 +48,7 @@ export async function takeDeskByCommand(task: Omit<DeskTask, 'model' | 'talk'>, 
     return { ...(reply.isError ? { isError: true } : {}), content: await Promise.all([...saidOf(reply), ...(note ? [{ is: 'words', text: note } as const] : [])].map(part)) };
   };
   const relay = resolve(folder, 'relay.mjs');
-  writeFileSync(relay, RELAY);
+  writeFileSync(relay, relayFor(tools));
   let isOver = false;
   /** One call after the other, as they come. */
   const serve = async (): Promise<void> => {
@@ -63,7 +63,7 @@ export async function takeDeskByCommand(task: Omit<DeskTask, 'model' | 'talk'>, 
   const first = await Promise.all(desk.first.map(async (one) => { const said = await part(one); return said.type === 'text' ? said : { type: 'image', source: { type: 'base64', media_type: said.mimeType, data: said.data } }; }));
   // The person's own sign-in, and nothing of their settings, tools or keys.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_CONFIG_DIR' && !/ANTHROPIC|KEY|TOKEN|SECRET/u.test(name)));
-  const child = spawn('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { desk: { command: process.execPath, args: [relay, resolve(folder)] } } }), '--allowedTools', DESK_TOOLS.map(({ name }) => `mcp__desk__${name}`).join(','), '--permission-mode', 'dontAsk', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { stdio: ['pipe', 'pipe', 'inherit'], signal, cwd: folder, env });
+  const child = spawn('claude', ['-p', '--model', model, '--effort', effort, '--tools', '', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { desk: { command: process.execPath, args: [relay, resolve(folder)] } } }), '--allowedTools', tools.map(({ name }) => `mcp__desk__${name}`).join(','), '--permission-mode', 'dontAsk', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--system-prompt', page, '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { stdio: ['pipe', 'pipe', 'inherit'], signal, cwd: folder, env });
   let out = '';
   child.stdout.setEncoding('utf8').on('data', (piece: string) => { out += piece; });
   child.stdin.on('error', () => undefined).end(`${JSON.stringify({ type: 'user', message: { role: 'user', content: first } })}\n`);

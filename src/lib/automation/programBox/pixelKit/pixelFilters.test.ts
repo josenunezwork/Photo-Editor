@@ -146,6 +146,7 @@ describe('levels, autoLevels and curves', () => {
   it('sets the black and the white point and the middle, in shares or in bytes', () => {
     expect(reds(levels(gray([0, 51, 102, 204, 255]), { black: 0.2, white: 0.8 }))).toEqual([0, 0, 85, 255, 255]);
     expect(reds(levels(gray([0, 51, 102, 204, 255]), { black: 51, white: 204 }))).toEqual([0, 0, 85, 255, 255]);
+    expect(levels(gray([0, 1, 128, 255]), { black: 1, white: 255 }).data).toEqual(levels(gray([0, 1, 128, 255]), { black: 1 / 255, white: 1 }).data);
     expect(reds(levels(gray([64]), { gamma: 2 }))).toEqual([128]);
     expect(levels(SOME).data).toEqual(SOME.data);
   });
@@ -191,6 +192,11 @@ describe('grayscale and luminance', () => {
 });
 
 describe('denoise', () => {
+  it('takes no color from what is clear, whatever lies hidden there', () => {
+    const over = (hidden: number): Picture => picture(Array.from({ length: 64 }, (_, p) => (p % 8 < 4 ? [100 + p % 3, 100, 100, 255] : [hidden, hidden, hidden, 0])), 8), seen = (made: Picture): number[] => [...made.data].filter((_, at) => at % 32 < 16);
+    expect(seen(denoise(over(125), 1))).toEqual(seen(denoise(over(0), 1)));
+    expect(Math.max(...seen(denoise(over(125), 1)).filter((value) => value < 255))).toBeLessThanOrEqual(102);
+  });
   // The squares that hold the speck differ by 3.84 for each color, a seventh of what counts as grain at 0.2: the speck keeps a seventh of what it stood out by.
   it('takes a speck down to its surroundings and leaves an even picture and a hard edge as they are', () => {
     const calm = Array.from({ length: 81 }, () => 100), speck = calm.map((value, p) => (p === 40 ? 110 : value)), edge = Array.from({ length: 144 }, (_, p) => (p % 12 < 6 ? 50 : 200));

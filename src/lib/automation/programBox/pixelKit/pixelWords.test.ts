@@ -163,6 +163,8 @@ describe('a badge with words in it', () => {
     expect(rows(badge('a', { shape: 'pill', height: 4 }))).toEqual(['..++++++..', '.+######+.', '+########+', '+########+', '+########+', '+########+', '+########+', '+########+', '.+######+.', '..++++++..']);
   });
   it('is a disc around its words, in the lines that make it smallest, with letters that read on it', () => {
+    expect(badge('20 %', { height: 8 }).data).not.toEqual(badge('20\n%', { height: 8 }).data);
+    expect(badge('-20 %', { height: 8 }).width).toBeGreaterThan(badge('-20\n%', { height: 8 }).width);
     const made = badge('aa bb', { height: 4 }), words = text('aa\nbb', { height: 4, align: 'center' });
     expect([made.width, made.height]).toEqual([14, 14]);
     expect(made.data).toEqual(byKit(words, 14, 14, true, '#000000', '#ffffff'));

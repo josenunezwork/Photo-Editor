@@ -152,7 +152,7 @@ export class Desk {
     const photo = (name: string): Promise<Pixels | null> => (isKeptName(name) ? Promise.resolve(this.shelf.under(name)?.pixels ?? null) : this.job.photo(name));
     try {
       // What it hands back, or what its last step made, is its `result`. On the same line, so that a mistake keeps its number. Under front 4 the box takes what a program hands back by itself.
-      const outcome = await runInPasses(front === 4 ? program : `await handedBack(await (async () => {${program}\n})());`, { ...this.job, ports: { ...this.job.ports, inOwnPixels: true }, photo, madeThing: (name, on) => this.shelf.madeThing(name, on), run: (text, tools) => {
+      const outcome = await runInPasses(front === 4 ? program : `await handedBack(await (async () => {${program}\n})());`, { ...this.job, ports: { ...this.job.ports, counted: this.counted }, photo, madeThing: (name, on) => this.shelf.madeThing(name, on), run: (text, tools) => {
         caught.length = 0; isStandIn = false;
         return this.job.run(text, { ...tools, answer: async (question, signal) => { const given = await tools.answer(question, signal); isStandIn ||= isStandInAnswer(given); return given; } }, this.shelf.files((one) => { caught.push(one); }, true), front);
       } });

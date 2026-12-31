@@ -70,11 +70,11 @@ function resize(picture: Picture, to: Size | number | null, height?: number | Si
   return inNewSize(given, { ...(across === undefined || across === null ? {} : { width: across as number }), ...(down === undefined || down === null ? {} : { height: down as number }), ...(fit === undefined ? {} : { fit: fit as 'inside' }) });
 }
 
-/** The part of the picture inside a box, [left, top, right, bottom] or {left, top, right, bottom} in its own pixels from its upper left corner, cut to the picture; the part goes on knowing where it lay. */
+/** The part of the picture inside a box, [left, top, right, bottom] or {left, top, right, bottom} in its own pixels from its upper left corner, as `bounds` and `calmest` give one, cut to the picture; the part goes on knowing where it lay. */
 function crop(picture: Picture, box: readonly number[] | Readonly<Record<'left' | 'top' | 'right' | 'bottom', number>>): Picture {
   const call = 'crop(picture, box)', given = pictureIn(picture, call), { height, width } = given, form = `${call}: a box is [left, top, right, bottom] or {left, top, right, bottom}, in pixels from the upper left corner of the picture.`;
   if (box === undefined) throw new Error(`${form} Without a box, trim(picture) cuts the clear edges off.`);
-  const sides: readonly unknown[] | null = Array.isArray(box) ? box : isOptions(box) ? (({ bottom, left, right, top, ...more }) => (Object.keys(more).length ? null : [left, top, right, bottom]))(box) : null;
+  const sides: readonly unknown[] | null = Array.isArray(box) ? box : isOptions(box) ? [box.left, box.top, box.right, box.bottom] : null;
   if (sides?.length !== 4 || !sides.every((one) => typeof one === 'number' && Number.isFinite(one))) throw new Error(`${form} Not ${shown(box)}: right is left + width, and bottom is top + height.`);
   const [l, t, r, b] = (sides as readonly number[]).map(Math.round) as [number, number, number, number], inside = { left: Math.max(0, l), top: Math.max(0, t), right: Math.min(width, r), bottom: Math.min(height, b) };
   if (inside.right <= inside.left || inside.bottom <= inside.top) throw new Error(`${call}: the box ${shown([l, t, r, b])} holds nothing of this picture, which goes from 0, 0 to ${width.toString()}, ${height.toString()}. Right lies past left, and bottom past top.`);
@@ -99,23 +99,49 @@ function borderColor({ data, height, width }: Picture): readonly [number, number
   return [r / many, g / many, b / many];
 }
 
-/** The picture without its edges, as far as they are clear or of one even color: `color`, else the color that most of its border has; `apart` (10) is how far a channel may lie from it, of 255. */
+/** The ground of a photo gets darker and lighter by far more than a border has grain, but slowly: what lies on it begins with a step from one pixel to another so many away. */
+const STEP = 3;
+/** A row lies beside the thing as long as no step in it is so many times as large as the largest in the frame, which is the grain of the ground; a frame is so wide, as a share of the shorter side, and one with a step larger than that has an edge in it and is no one ground. */
+const GRAIN = 1.5, FRAME = 0.01, AN_EDGE = 20;
+const EVEN = 10;
+/** Whether the pixels from one place on, `many` of them `next` apart, go on without a step among them or from those `inward` before them. */
+function isWithoutStep(data: Uint8ClampedArray, from: number, many: number, next: number, inward: number, least: number): boolean { return largestStep(data, from, many, next, inward, least) <= least; }
+/** The largest step there, or the first one that is larger than `enough`. */
+function largestStep(data: Uint8ClampedArray, from: number, many: number, next: number, inward: number, enough: number): number {
+  const along = Math.min(STEP, many - 1) * next;
+  let most = 0;
+  for (let n = 0, at = from; n < many && most <= enough; n += 1, at += next) for (let c = 0; c < 3; c += 1) {
+    const own = data[at + c]!, ahead = n * next + along < many * next ? Math.abs(own - data[at + along + c]!) : 0, before = Math.abs(own - data[at - inward + c]!);
+    if (ahead > most) most = ahead;
+    if (before > most) most = before;
+  }
+  return most;
+}
+
+/** The picture without its edges, as far as they are clear or of one ground: `color`, else the color that most of its border has, with all its slow light and shade, so that a photo is cut to the thing on it; `apart` is how far a channel may lie from that color instead, of 255. */
 function trim(picture: Picture, how: { readonly color?: Color; readonly apart?: number } = {}): Picture {
   const call = 'trim(picture, {color, apart})', given = pictureIn(picture, call), { data, height, width } = given;
   if (!isOptions(how)) throw new Error(`trim takes {color, apart}, not ${shown(how)}. A color goes in as trim(picture, {color: '#ffffff'}).`);
-  const { apart = 10, color, ...more } = how, odd = Object.keys(more)[0];
+  const { apart: asked, color, ...more } = how, apart = asked ?? EVEN, odd = Object.keys(more)[0];
   if (odd !== undefined) throw new Error(`trim takes {color, apart}, not ${odd}. Left out, the clear edges go, or those of the color of its border.`);
   const far = inRange(apart, 0, 255, 'apart', 'It is how far red, green or blue of a pixel may lie from the color and still be edge, of 255.');
   const named = color === undefined ? null : colorIn(color, 'color'), even = named ? (named[3] ? named : null) : borderColor(given), [r, g, b] = even ?? [0, 0, 0];
   const isEdge = even ? (at: number): boolean => data[at + 3] === 0 || (Math.abs(data[at]! - r) <= far && Math.abs(data[at + 1]! - g) <= far && Math.abs(data[at + 2]! - b) <= far) : (at: number): boolean => data[at + 3] === 0;
+  let slow = 0;
+  if (even && !named && asked === undefined) {
+    const deep = Math.max(1, Math.round(Math.min(width, height) * FRAME));
+    for (let n = 0; n < deep; n += 1) for (const [from, many, next] of [[n * width, width, 1], [(height - 1 - n) * width, width, 1], [n, height, width], [width - 1 - n, height, width]] as const) slow = Math.max(slow, largestStep(data, from * 4, many, next * 4, 0, AN_EDGE));
+    slow = slow > AN_EDGE ? 0 : Math.max(EVEN, slow * GRAIN);
+  }
+  const isGroundRow = (y: number, out: number): boolean => slow > 0 && isWithoutStep(data, y * width * 4, width, 4, out * width * 4, slow), isGroundColumn = (x: number, out: number): boolean => slow > 0 && isWithoutStep(data, (top * width + x) * 4, bottom - top, width * 4, out * 4, slow);
   const isEdgeRow = (y: number): boolean => { for (let at = y * width * 4, end = at + width * 4; at < end; at += 4) if (!isEdge(at)) return false; return true; };
   let top = 0, bottom = height, left = 0, right = width;
-  while (top < height && isEdgeRow(top)) top += 1;
+  while (top < height && (isEdgeRow(top) || isGroundRow(top, Math.min(STEP, top)))) top += 1;
   if (top === height) throw new Error(`${call}: all of this picture is ${even ? `of the one color ${colorText(even.slice(0, 3))}` : 'clear'}, so nothing of it would be left. ${even ? `${named ? 'Give another color' : 'Give the color of its edge, as {color}'}, or a smaller apart than ${far.toString()}.` : 'Look at the step that made it.'}`);
-  while (isEdgeRow(bottom - 1)) bottom -= 1;
+  while (isEdgeRow(bottom - 1) || isGroundRow(bottom - 1, -Math.min(STEP, height - bottom))) bottom -= 1;
   const isEdgeColumn = (x: number): boolean => { for (let y = top; y < bottom; y += 1) if (!isEdge((y * width + x) * 4)) return false; return true; };
-  while (isEdgeColumn(left)) left += 1;
-  while (isEdgeColumn(right - 1)) right -= 1;
+  while (isEdgeColumn(left) || isGroundColumn(left, Math.min(STEP, left))) left += 1;
+  while (isEdgeColumn(right - 1) || isGroundColumn(right - 1, -Math.min(STEP, width - right))) right -= 1;
   return { ...cut({ ...given, left: 0, top: 0 }, { left, top, right, bottom }), left: given.left + left, top: given.top + top };
 }
 

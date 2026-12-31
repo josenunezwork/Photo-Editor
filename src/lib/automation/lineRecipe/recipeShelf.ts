@@ -52,7 +52,7 @@ export async function countOnShelf(shelf: RecipeShelf, name: string, rows: reado
 
 /** So many are told to whoever writes: more would be read by nobody. */
 const MOST_OFFERED = 5, MOST_WISH = 120;
-const isLike = (row: PhotoKind, { on }: LineRecipe): boolean => nearestOf({ ...row, name: '' }, [on.map((one) => ({ ...one, name: '' }))]) !== null;
+const isLike = (row: PhotoKind, { on }: LineRecipe): boolean => nearestOf({ ...row, name: '' }, on.map((one) => [{ ...one, name: '' }])) !== null;
 /**
  * The recipes of a project that fit a request by its photos alone, as code measured them: proved ones that have a like photo among them, those
  * that came out right most often first. The words of the request choose nothing.

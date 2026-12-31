@@ -7,6 +7,7 @@ import { FRONT } from '@/lib/automation/programBox/kit/lineFront';
 import { forPhoto, ownOf } from '@/lib/automation/projectGist/line';
 
 import { drawn, gistOfDrawn, type Drawn } from './drawn.harness';
+import { heldByCode } from './heldByCode';
 import { kindOf, lineRecipeOf, recipeOfLine, type LineRecipe } from './lineRecipe';
 import { measurePhoto, runLineRecipe, runWithNoModel, type RecipeHands, type RecipePhoto } from './runLineRecipe';
 
@@ -28,6 +29,13 @@ const recipe = (program: string, knobs: Readonly<Record<string, string>> = {}): 
 /** How many numbers differ: the lists themselves would take a failing test minutes to print. */
 const apart = (one: ArrayLike<number>, other: ArrayLike<number>): number => (one.length === other.length ? Array.from(one).filter((value, n) => value !== other[n]).length : Infinity);
 const corner = ({ data }: Pixels): number[] => [...data.slice(0, 3)];
+
+it('takes a photo that is like one of those it was made on, though these stand on grounds unlike each other', async () => {
+  const grounds: readonly (readonly [number, number, number])[] = [[250, 250, 250], [40, 60, 120], [200, 60, 40], [40, 120, 60]];
+  const made = lineRecipeOf({ name: 'beige', program: KNOBBED, knobs: { ground: '#e6dccb' }, wrote: { by: 'a small model', door: 'set', on: '2026-12-31', wish: 'On beige.' }, rows: grounds.map((ground, n) => ({ state: 'good' as const, ran: true, kind: kindOf(gistOfDrawn(`${n.toString()}.jpg`, { ground })), needs: ['find'] })) });
+  const { calls, hands, photo } = handsFor('blue.jpg', { ground: [40, 60, 120] }), row = await runLineRecipe(made, photo, hands);
+  expect([row.ran, calls() > 0]).toEqual([true, true]);
+});
 
 it('asks no model and no paid tool, and refuses a recipe that needs a drawn picture before anything runs', async () => {
   const asked = vi.fn(() => Promise.reject(new Error('a model was asked'))), paid = vi.fn(() => Promise.reject(new Error('a picture was paid for')));
@@ -64,4 +72,27 @@ it('gives the same pixels as the line it was kept from', async () => {
   // Another knob is another picture: the ground it names, and the thing as it was.
   expect([corner(white.picture!), apart(white.picture!.data, made!.bytes) > 1000]).toEqual([[255, 255, 255], true]);
   await expect(runLineRecipe(recipe(KNOBBED, { ground: '#e6dccb' }), photo, hands, { ground: 'sand' })).rejects.toThrow(/“ground” takes a color/u);
+});
+
+it('holds no place against a picture whose size a recipe hands on by its bare name', () => {
+  const { cover, photo } = drawn(), wide = { width: 400, height: 240, data: new Uint8ClampedArray(400 * 240 * 4).fill(255) };
+  for (let y = 60; y < 190; y += 1) for (let x = 160; x < 240; x += 1) wide.data.set(photo.data.subarray((y * 240 + x - 80) * 4, (y * 240 + x - 80) * 4 + 4), (y * 400 + x) * 4);
+  for (const size of ['{size}', '{size, shadow: false}', '{size: size}']) expect(heldByCode('a.jpg', photo, wide, cover, `(photo, knobs) => { const size = knobs.size; return photo.find('the block', own.box).ground('#ffffff', ${size}); }`).faults).toEqual([]);
+});
+
+it('hands a recipe of front 4 its place in the unit of that front, also for a photo smaller than that front sees one', async () => {
+  const { hands, photo } = handsFor('a.jpg'), begun: { readonly front?: unknown; readonly isRecipe?: unknown; readonly box: readonly number[] }[] = [], { width } = photo.pixels;
+  const heard: RecipeHands = { ...hands, run: (program, name, tools, start) => { begun.push({ ...start, box: (JSON.parse(/own = (\{.*?\}), knobs/u.exec(program)![1]!) as { box: number[] }).box }); return hands.run(program, name, tools, start); } };
+  await runLineRecipe(recipe(KNOBBED, { ground: '#e6dccb' }), photo, heard);
+  await runLineRecipe({ ...recipe(KNOBBED.replace('.ground(', '.background('), { ground: '#e6dccb' }), front: 4 }, photo, heard);
+  const three = begun.find(({ front }) => front === 3), four = begun.find(({ front }) => front === 4);
+  expect(begun.every(({ isRecipe }) => isRecipe === true)).toBe(true);
+  expect(four!.box.map((one, n) => Math.abs(one - three!.box[n]! * (1000 / width)) <= 1000 / width)).toEqual([true, true, true, true]);
+});
+
+it('runs a recipe of front 4 on a photo smaller than that front sees one, with its place in the same unit', async () => {
+  const { hands, photo } = handsFor('a.jpg'), started: unknown[] = [], { height, width } = photo.pixels;
+  const inFront: RecipeHands = { ...hands, run: (program, _name, tools, start) => { started.push(start); return run(program, tools, ['a.jpg'], () => Promise.resolve({ width, height, data: new Uint8Array(photo.pixels.data) }), start.front === 4 ? 4 : 3, undefined, undefined, start.isRecipe); } };
+  const three = await runLineRecipe(recipe(KNOBBED, { ground: '#e6dccb' }), photo, hands), four = await runLineRecipe({ ...recipe(KNOBBED.replace('.ground(', '.background('), { ground: '#e6dccb' }), front: 4 }, photo, inFront);
+  expect([started.at(-1), four.why, four.state, corner(four.picture!), apart(four.picture!.data, three.picture!.data)]).toEqual([{ front: 4, isRecipe: true }, '', 'good', [0xe6, 0xdc, 0xcb], 0]);
 });

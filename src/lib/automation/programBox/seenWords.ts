@@ -1,8 +1,4 @@
 /** Words both halves of a look use: the closed box (src/lib/automation/programBox/kit) and the app around it. */
-import { seenEdge } from './seenUnit';
-
-/** Only photoChain.ts still reads the edge here; every other place reckons with seenUnit.ts. */
-export const SEEN_EDGE = seenEdge(3);
 
 /** The person's own words. A closing quote right behind a number reads as inches: “write: Snare 14 x 6.5”. */
 export const quoted = (words: string): string => `“${words}${/\d$/u.test(words) ? '\n' : ''}”`;

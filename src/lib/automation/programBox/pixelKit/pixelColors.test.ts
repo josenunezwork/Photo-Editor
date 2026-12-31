@@ -196,6 +196,8 @@ describe('colors that read on each other, and belong to a palette', () => {
     expect([isLight('#ffffff'), isLight('#000000'), isLight('#777777'), isLight('#707070'), isLight('#ffd400'), isLight('#1b4332')]).toEqual([true, false, true, false, true, false]);
     expect(SOME.filter((one) => isLight(one) !== (readableOn(one).color === '#000000'))).toEqual([]);
     expect(() => isGray('#808080', 300)).toThrow(/isGray: apart goes from 0 to 255, not 300/u);
+    // Of wood, of clay, of a pale wall: an orange with little light is a brown.
+    expect(['#8b4513', '#733b1e', '#a2bdce', '#f1ad98', '#ff8800', '#008080', '#c8553d'].map((one) => nameOf(one))).toEqual(['brown', 'dark brown', 'light blue', 'salmon', 'orange', 'teal', 'red']);
     expect(() => nameOf('white')).toThrow(/“white” is not a color here: nameOf takes/u);
     expect(() => isLight(undefined as never)).toThrow(/undefined is not a color here: isLight takes/u);
   });

@@ -52,6 +52,12 @@ const NAMES = { missing: 'something missing', ground: 'too much', hole: 'a hole'
 /** The worst of them, short: a refusal has room for 1000 letters. In pixels of the small picture, as its writer reads places, or in the photo's own. */
 export const toldWrong = (all: readonly WrongPlace[], size: Pick<Pixels, 'height' | 'width'>, /** `true` is 'own'. */ counted: CountedAs | boolean = 3): string => { const way: CountedAs = counted === true ? 'own' : counted || 3; return all.slice(0, 3).map((place) => { const box = toldPlace(place, size, way); return `${NAMES[place.what]} at ${way === 3 ? `seen(photo, ${box})` : box}`; }).join(', '); };
 
+/** A thing that was cut out of a photo as one number for each pixel of that photo. */
+export function coverOn({ box: { left, top }, pixels }: Pick<Thing, 'box' | 'pixels'>, { height, width }: Pick<Pixels, 'height' | 'width'>): Uint8Array {
+  const cover = new Uint8Array(width * height);
+  for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) cover[(y + top) * width + x + left] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
+  return cover;
+}
 /** The photo as its writer has it before them, just as large, with the outline of a refused cut on it. */
 export function refusedOn(photo: Pixels, { box: { left, top }, pixels }: Pick<Thing, 'box' | 'pixels'>): Pixels {
   const gray: Pixels = { width: photo.width, height: photo.height, data: new Uint8ClampedArray(photo.data.length) };

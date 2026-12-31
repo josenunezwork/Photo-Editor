@@ -1,4 +1,7 @@
+import { deskGuide4 } from '@/lib/automation/program/chainPage4';
+import { partsFor } from '@/lib/automation/program/chainPage';
 import { needsOf, writerPage } from '@/lib/automation/program/writerPage';
+import type { Front } from '@/lib/automation/programBox/programBox';
 
 /** The page at the desk: how to work there, and the commands of the kit as they are for every program, told for pictures that are looked at with a ruler. */
 const PLACES = /seen\((?:photo|scene), (\[(?:[^()]*?)\]|points|…)\)/gu;
@@ -15,13 +18,19 @@ export const saidAtDesk = (words: string): string => words.replaceAll(PLACES, '$
   .replaceAll(/\boff (?:the|a) small picture\b/gu, 'off the ruler').replaceAll('Look at the small picture again', 'Look at that place again, enlarged,');
 
 const NO_IMAGES = 'There is no image model here, so `imagine` is not there. Where the text below names it, do that by hand: `clear`, the ground carried on from beside it, or the thing cut out and laid on a new ground. Where one has to be generated all the same, offer nothing that cannot be had and make nothing up by hand: `finish` without pictures, and say plainly that this needs a generated picture, and of what.';
+const NO_IMAGES_4 = NO_IMAGES.replace('`clear`', '`erase`');
 /** The part of the kit's page that explains `imagine` goes along only by the words of the wish. */
 const IMAGES = 'To generate is `await imagine(photo, words, {keep, see, at})`, and only when you found that it must be: `at` for one place, `keep` for the goods, which stay to the pixel. The owner sees the price and is asked first; after a no, do what can be done by hand or say what is missing.';
 
 /** Masks and cuts are explained there, and the desk's own page counts on them. */
 const ALWAYS = 'Cut and place';
 /** `canPaint`: whether there is an image model, and somebody who may say yes to its price. */
-export function deskPage(desk: string, page: string, canPaint: boolean, /** Only what these words need of the commands is explained; the others stand in the list. */ task: Parameters<typeof needsOf>[0] | null = null): string {
+export function deskPage(desk: string, page: string, canPaint: boolean, /** Only what these words need of the commands is explained; the others stand in the list. */ task: Parameters<typeof needsOf>[0] | null = null, /** Whose words `desk` is written in: under 4 the guide for lines stands behind it, in place of the commands. */ front: Front = 3): string {
+  if (front === 4) {
+    // No layered file is written there.
+    const more = task ? partsFor(page, { about: task.about.replaceAll(/\.ps[db]\b/giu, '') }, 4) : '';
+    return `${(canPaint ? desk : desk.replace(GENERATES, '')).trim()}\n\n${canPaint ? IMAGES : NO_IMAGES_4}\n\n---\n\n${[deskGuide4(canPaint), more].filter(Boolean).join('\n\n')}\n`;
+  }
   const needs = task && needsOf(task);
   let kit = needs ? writerPage(page, new Set([...needs, ALWAYS])) : page;
   for (const line of ONLY_ALONE) kit = kit.replace(line, '');

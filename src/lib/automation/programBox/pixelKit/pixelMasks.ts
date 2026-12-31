@@ -210,10 +210,45 @@ function close(mask: MaskGiven, by: unknown): Mask {
   return maskGiven(mask, 'close').grow(far).shrink(far);
 }
 
-/** A mask with its closed holes filled: those up to a hundredth of its own size, or up to `most` pixels if that is given, Infinity for every one; a picture counts as what is painted in it. */
+/** So many pixels in from its outline a mask may still be soft: that is its rim. */
+const RIM = 3;
+/** A place that is only half covered, as a rule of color leaves them all over a thing, is a hole as well: whatever is not covered whole, and not reached from the outside but through the rim. */
+function pitsFilled(mask: Mask, most: number): Mask {
+  const { data, height, width } = mask, out = data.slice(), isOut = new Uint8Array(data.length), row: number[] = [];
+  const reach = (p: number, isIn: (at: number) => boolean, seen: Uint8Array): void => {
+    if (seen[p] || !isIn(p)) return;
+    seen[p] = 1; row.push(p);
+  };
+  const around = (isIn: (at: number) => boolean, seen: Uint8Array, take?: (at: number) => void): void => {
+    for (let p = row.pop(); p !== undefined; p = row.pop()) { const x = p % width; take?.(p); if (x) reach(p - 1, isIn, seen); if (x < width - 1) reach(p + 1, isIn, seen); if (p >= width) reach(p - width, isIn, seen); if (p + width < data.length) reach(p + width, isIn, seen); }
+  };
+  const isClear = (p: number): boolean => data[p]! < HALF;
+  for (let x = 0; x < width; x += 1) { reach(x, isClear, isOut); reach(data.length - 1 - x, isClear, isOut); }
+  for (let y = 0; y < height; y += 1) { reach(y * width, isClear, isOut); reach(y * width + width - 1, isClear, isOut); }
+  around(isClear, isOut);
+  const seen = new Uint8Array(data.length), isNear = grownBy(isOut, width, height, RIM), isPit = (p: number): boolean => data[p]! < 255 && !isNear[p];
+  for (let p = 0; p < data.length; p += 1) {
+    if (seen[p] || !isPit(p)) continue;
+    const own: number[] = [];
+    reach(p, isPit, seen); around(isPit, seen, (at) => own.push(at));
+    // A clear hole that is larger than was asked for stays, with its soft rim; the kit has filled the others.
+    if (own.length <= most) for (const at of own) out[at] = 255;
+  }
+  return new Mask(photoOfMask(mask), out);
+}
+/** What lies within so many pixels across or down of what is set. */
+function grownBy(is: Uint8Array, width: number, height: number, by: number): Uint8Array {
+  const across = new Uint8Array(is.length), out = new Uint8Array(is.length);
+  for (let y = 0; y < height; y += 1) for (let x = 0, last = -Infinity, back = -Infinity; x < width; x += 1) { const p = y * width + x, q = y * width + width - 1 - x; if (is[p]) last = x; if (x - last <= by) across[p] = 1; if (is[q]) back = x; if (x - back <= by) across[q] = 1; }
+  for (let x = 0; x < width; x += 1) for (let y = 0, last = -Infinity, back = -Infinity; y < height; y += 1) { const p = y * width + x, q = (height - 1 - y) * width + x; if (across[p]) last = y; if (y - last <= by) out[p] = 1; if (across[q]) back = y; if (y - back <= by) out[q] = 1; }
+  return out;
+}
+
+/** A mask with its closed holes filled, also those that are only half covered: those up to a hundredth of its own size, or up to `most` pixels if that is given, Infinity for every one; its outline stays as soft as it was, and a picture counts as what is painted in it. */
 function fillHoles(mask: MaskGiven, most?: unknown): Mask {
   const given = numberGiven(most, 'most', 'fillHoles(mask, 400)'), whole = maskGiven(mask, 'fillHoles');
-  return given === undefined ? whole.fillHoles() : whole.fillHoles(given as number);
+  const filled = given === undefined ? whole.fillHoles() : whole.fillHoles(given as number);
+  return pitsFilled(filled, given === undefined ? whole.size / 100 : given as number);
 }
 
 /** Only the largest piece of a mask that hangs together, or the `many` largest; a picture counts as what is painted in it. */

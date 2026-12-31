@@ -9,6 +9,8 @@ import { mulberry32 } from '@/lib/pixelOps/lowPoly';
 import { boxBlurSeparable } from '@/lib/pixelOps/scalarFieldFilter';
 import { stippleDots } from '@/lib/pixelOps/stippleDots';
 
+import { readHow } from './pixelFilters';
+
 type Bytes = Uint8ClampedArray<ArrayBuffer>;
 type Rgba = readonly [red: number, green: number, blue: number, cover: number];
 
@@ -246,7 +248,7 @@ function contactShadow(picture: Picture, how?: Thrown): Picture {
 }
 
 interface Stretched { readonly angle?: number; readonly length?: number; readonly color?: unknown; readonly opacity?: number }
-/** The picture on a flat shadow that stretches away from what is painted, as in flat design: `angle` in degrees clockwise from pointing right (45 falls to the lower right), `length` in pixels, in `color` at `opacity` from 0 to 1; the picture grows by the shadow. */
+/** The picture on a flat shadow that stretches away from what is painted, as in flat design: `angle` in degrees clockwise from pointing right (45 falls to the lower right, 135, as it is by itself, to the lower left), `length` in pixels, as long as the thing is large by itself, in `color` at `opacity` from 0 to 1; the picture grows by the shadow. */
 function longShadow(picture: Picture, how?: Stretched): Picture {
   const form = 'longShadow(picture, {angle, length, color, opacity})', { angle = 135, color = '#000000', length, opacity = 0.25 } = optionsIn(how, form), of = checkedPicture(picture), { data, height, left, top, width } = of, box = inkBox(of);
   const [r, g, b, cover] = anyColor(color, 'color');
@@ -285,7 +287,8 @@ function longShadow(picture: Picture, how?: Stretched): Picture {
 }
 
 /** The picture with its corners cut round by `radius` pixels, clear outside of them. */
-function roundCorners(picture: Picture, radius: number | { readonly radius?: number }): Picture {
+function roundCorners(picture: Picture, radius: number | { readonly radius?: number }, how?: undefined): Picture {
+  readHow(how, [], 'roundCorners(picture, radius)');
   const { data, height, left, top, width } = checkedPicture(picture), given = typeof radius === 'object' && radius !== null ? optionsIn(radius, 'roundCorners(picture, {radius})').radius : radius, out = data.slice();
   roundOff(out, width, height, inRange(given, 0, Math.min(width, height) / 2, 'roundCorners(picture, radius)', 'It is in pixels, at most half of the shorter side; circleCrop cuts a whole circle.'));
   return { width, height, left, top, data: out };
@@ -295,12 +298,15 @@ interface Round { readonly center?: readonly number[] | { readonly x: number; re
 /** A round cut-out of the picture, clear outside of the circle: around `center` [x, y] with `radius`, both in pixels, and by itself the largest circle that fits around the middle. */
 function circleCrop(picture: Picture, how?: Round): Picture {
   const form = 'circleCrop(picture, {center, radius})', { center, radius } = optionsIn(how, form), of = checkedPicture(picture), { height, left, top, width } = of;
+  if (center === null) throw new Error('circleCrop(picture, {center}) is a place [x, y] in pixels of the picture, not null.');
   const [x, y] = center === undefined ? [width / 2, height / 2] : Array.isArray(center) ? center as readonly unknown[] : [(center as { x?: unknown }).x, (center as { y?: unknown }).y];
   if (center !== undefined && Array.isArray(center) && center.length !== 2) throw new Error(`circleCrop(picture, {center}) is a place [x, y] in pixels of the picture, not ${shown(center)}.`);
   const cx = inRange(x, 0, width, 'circleCrop(picture, {center}) x', 'It counts the pixels of the picture, like [120, 80].'), cy = inRange(y, 0, height, 'circleCrop(picture, {center}) y', 'It counts the pixels of the picture, like [120, 80].');
   const reach = radius ?? Math.max(0.5, Math.min(cx, cy, width - cx, height - cy));
   inRange(reach, 0.5, 15_000, 'circleCrop(picture, {radius})', 'It is in pixels.');
-  const size = Math.max(1, Math.round(reach * 2)), fromLeft = left + Math.round(cx - size / 2), fromTop = top + Math.round(cy - size / 2);
+  const size = Math.max(1, Math.round(reach * 2));
+  roomFor(size, size, form, 'a smaller radius');
+  const fromLeft = left + Math.round(cx - size / 2), fromTop = top + Math.round(cy - size / 2);
   return cut(of, { left: fromLeft, top: fromTop, right: fromLeft + size, bottom: fromTop + size }, { round: 'inside' });
 }
 
@@ -308,8 +314,10 @@ function circleCrop(picture: Picture, how?: Round): Picture {
 const BORDER = 0.04;
 interface Framed { readonly width?: number; readonly color?: unknown; readonly radius?: number; readonly bottom?: number }
 /** The picture with a border around it: `width` pixels wide in `color`, its outer corners round by `radius`, and with `bottom` wider below, as the foot of an instant photo; the picture grows by the border. */
-function frame(picture: Picture, how?: Framed | number): Picture {
-  const form = 'frame(picture, {width, color, radius, bottom})', { bottom, color = '#ffffff', radius = 0, width: given } = typeof how === 'number' ? { width: how } : optionsIn(how, form), { data, height, left, top, width } = checkedPicture(picture);
+function frame(picture: Picture, how?: Framed | number, more?: Omit<Framed, 'width'>): Picture {
+  const form = 'frame(picture, {width, color, radius, bottom})';
+  if (typeof how !== 'number' && more !== undefined) throw new Error(`${form} takes its options once, in one pair of braces; only a width by itself may stand before them, like frame(picture, 20, {color: '#ffffff'}).`);
+  const { bottom, color = '#ffffff', radius = 0, width: given } = typeof how === 'number' ? { ...optionsIn<Framed>(more, form), width: how } : optionsIn(how, form), { data, height, left, top, width } = checkedPicture(picture);
   const side = Math.round(inRange(given ?? Math.max(1, Math.round(Math.max(width, height) * BORDER)), 0, 10_000, 'frame(picture, {width})', 'It is in pixels.')), foot = Math.round(inRange(bottom ?? side, 0, 10_000, 'frame(picture, {bottom})', 'It is in pixels; wider than width it is the foot of an instant photo.'));
   const [r, g, b, cover] = anyColor(color, 'color', true), wide = width + side * 2, high = height + side + foot;
   inRange(radius, 0, Math.min(wide, high) / 2, 'frame(picture, {radius})', 'It is in pixels, at most half of the shorter side of the picture with its border.');
@@ -322,7 +330,8 @@ function frame(picture: Picture, how?: Framed | number): Picture {
 }
 
 /** The picture with each pixel taken from elsewhere: `rule(x, y)` gets the place of a pixel and gives the place [fromX, fromY] it is taken from, both in shares from 0 to 1 of the picture and read between the pixels; outside of the picture nothing is there. */
-function displace(picture: Picture, rule: (x: number, y: number) => readonly number[]): Picture {
+function displace(picture: Picture, rule: (x: number, y: number) => readonly number[], how?: undefined): Picture {
+  readHow(how, [], 'displace(picture, rule)');
   const { data, height, left, top, width } = checkedPicture(picture), out = blankPicture(width, height, left, top), to = out.data;
   if (typeof rule !== 'function') throw new Error(`displace(picture, rule) needs a rule that says where each pixel comes from, like (x, y) => [x + 0.02 * Math.sin(y * 40), y], not ${shown(rule)}.`);
   for (let y = 0, at = 0; y < height; y += 1) {
@@ -507,7 +516,7 @@ function burn(picture: Picture, mask: unknown, how?: Omit<Burnt, 'mask'>): Pictu
 }
 
 interface Leaked { readonly color?: unknown; readonly at?: string; readonly size?: number; readonly strength?: number }
-/** The picture with warm light falling in from a side or a corner, added to its own as on film: `at` names the side in words like 'top right' or 'left', `size` from 0 to 1 is how far the light reaches in shares of the longer side, `strength` from 0 to 1 how bright it is, in `color`. */
+/** The picture with warm light falling in from a side or a corner, added to its own as on film: `at` names the side in words like 'top right' or 'left', `size` from 0 to 1 is how far the light reaches in shares of the longer side, `strength` from 0 to 1 how bright it is, in `color`, which it keeps on a light ground too. */
 function lightLeak(picture: Picture, how?: Leaked): Picture {
   const form = 'lightLeak(picture, {color, at, size, strength})', { at = 'top right', color = '#ff8a3c', size = 0.5, strength = 0.5 } = optionsIn(how, form), { data, height, left, top, width } = checkedPicture(picture), out = data.slice();
   const glow = anyColor(color, 'color'), words = typeof at === 'string' ? at.replace(/([a-z])([A-Z])/gu, '$1 $2').toLowerCase().split(/[\s,_-]+/u).filter(Boolean) : [], sides = ['top', 'bottom', 'left', 'right'];
@@ -523,7 +532,10 @@ function lightLeak(picture: Picture, how?: Leaked): Picture {
       const dx = fromX < 0 ? 0 : Math.abs(x + 0.5 - fromX), far = (dx && dy ? Math.hypot(dx, dy) : dx + dy) / reach;
       if (far >= 1) continue;
       const lit = strength * (1 - far) * (1 - far) * glow[3] / 255;
-      for (let c = 0; c < 3; c += 1) out[p + c] = data[p + c]! + glow[c]! * lit;
+      const r = data[p]! + glow[0] * lit, g = data[p + 1]! + glow[1] * lit, b = data[p + 2]! + glow[2] * lit, over = Math.max(r, g, b);
+      // On a light ground every color would run into white: it keeps its own, as on film, by what is too much for the strongest.
+      const held = over > 255 ? 255 / over : 1;
+      out[p] = r * held; out[p + 1] = g * held; out[p + 2] = b * held;
     }
   }
   return { width, height, left, top, data: out };
@@ -555,20 +567,27 @@ function glitch(picture: Picture, how?: Glitched): Picture {
 /** Colors are told apart in cells of four steps of each of red, green and blue. */
 const CELLS = 64;
 /** The picture with each pixel in the nearest of `colors` as the eye sees it, a list of two inks or more, for a print of few inks; what is clear stays clear. */
-function threeColors(picture: Picture, colors: readonly unknown[] | { readonly colors?: readonly unknown[] }): Picture {
+function threeColors(picture: Picture, colors: readonly unknown[] | { readonly colors?: readonly unknown[] }, how?: undefined): Picture {
+  readHow(how, [], 'threeColors(picture, colors)');
   const { data, height, left, top, width } = checkedPicture(picture), list = Array.isArray(colors) ? colors as readonly unknown[] : optionsIn(colors as { colors?: readonly unknown[] }, 'threeColors(picture, {colors})').colors;
   if (!Array.isArray(list) || list.length < 2 || list.length > 256) throw new Error(`threeColors(picture, colors) needs a list of 2 to 256 colors, like ['#1d3557', '#e63946', '#f1faee'], not ${shown(list)}.`);
-  const inks = list.map((one) => anyColor(one, 'each of colors')), seen = inks.map(([r, g, b]) => oklabOf(SRGB8_TO_LINEAR[r]!, SRGB8_TO_LINEAR[g]!, SRGB8_TO_LINEAR[b]!)), nearest = new Uint8Array(CELLS ** 3), out = data.slice();
-  for (let cell = 0; cell < nearest.length; cell += 1) {
-    const [l, a, b] = oklabOf(SRGB8_TO_LINEAR[(cell >> 12) * 4 + 2]!, SRGB8_TO_LINEAR[(cell >> 6 & 63) * 4 + 2]!, SRGB8_TO_LINEAR[(cell & 63) * 4 + 2]!);
-    let best = Infinity;
-    for (let n = 0; n < seen.length; n += 1) { const far = (seen[n]![0] - l) ** 2 + (seen[n]![1] - a) ** 2 + (seen[n]![2] - b) ** 2; if (far < best) { best = far; nearest[cell] = n; } }
-  }
-  // An ink itself stays that ink, also where another one lies in the same cell.
-  for (let n = inks.length - 1; n >= 0; n -= 1) nearest[(inks[n]![0] >> 2) << 12 | (inks[n]![1] >> 2) << 6 | inks[n]![2] >> 2] = n;
+  const inks = list.map((one) => anyColor(one, 'each of colors')), seen = inks.map(([r, g, b]) => oklabOf(SRGB8_TO_LINEAR[r]!, SRGB8_TO_LINEAR[g]!, SRGB8_TO_LINEAR[b]!)), nearest = new Int16Array(CELLS ** 3), out = data.slice();
+  const nearestTo = (r: number, g: number, b: number): number => {
+    const [l, a, blue] = oklabOf(SRGB8_TO_LINEAR[r]!, SRGB8_TO_LINEAR[g]!, SRGB8_TO_LINEAR[b]!);
+    let best = Infinity, ink = 0;
+    for (let n = 0; n < seen.length; n += 1) { const far = (seen[n]![0] - l) ** 2 + (seen[n]![1] - a) ** 2 + (seen[n]![2] - blue) ** 2; if (far < best) { best = far; ink = n; } }
+    return ink;
+  };
+  for (let cell = 0; cell < nearest.length; cell += 1) nearest[cell] = nearestTo((cell >> 12) * 4 + 2, (cell >> 6 & 63) * 4 + 2, (cell & 63) * 4 + 2);
+  // An ink itself stays that ink; where another one lies in the same cell, each color there is asked by itself.
+  const own = new Map<number, string>();
+  inks.forEach((ink, n) => {
+    const cell = (ink[0] >> 2) << 12 | (ink[1] >> 2) << 6 | ink[2] >> 2, name = ink.slice(0, 3).join(), other = own.get(cell);
+    if (other === undefined) { own.set(cell, name); nearest[cell] = n; } else if (other !== name) nearest[cell] = -1;
+  });
   for (let at = 0; at < out.length; at += 4) {
     if (!out[at + 3]) continue;
-    const ink = inks[nearest[(out[at]! >> 2) << 12 | (out[at + 1]! >> 2) << 6 | out[at + 2]! >> 2]!]!;
+    const r = out[at]!, g = out[at + 1]!, b = out[at + 2]!, found = nearest[(r >> 2) << 12 | (g >> 2) << 6 | b >> 2]!, ink = inks[found < 0 ? nearestTo(r, g, b) : found]!;
     out[at] = ink[0]; out[at + 1] = ink[1]; out[at + 2] = ink[2];
   }
   return { width, height, left, top, data: out };

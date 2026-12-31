@@ -3,12 +3,10 @@
  * it goes on there (lib/fill). It draws nothing new, so a place that only a picture of something new could fill is refused.
  */
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
-import { drawLines, groundsOf } from '@/lib/fill/linesThrough';
-import { fillSmooth } from '@/lib/fill/smoothFill';
 import { lightShadow, takeShadow } from '@/lib/fill/widerHole';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 import { countNoun } from '@/lib/shell/copyFormat';
-import { scaled } from '@/lib/automation/askChain/picture';
+import { scaled, scaledAgain } from '@/lib/automation/askChain/picture';
 import { boxOfValue, stepsToValue } from '@/lib/pixelOps/stepsToValue';
 import { lightRound } from '@/lib/automation/programBox/kit/lightBack';
 import type { Pixels } from '@/lib/automation/askChain/types';
@@ -129,7 +127,7 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
   for (const { box, id } of [...components].sort((a, b) => a.pixels - b.pixels)) {
     signal.throwIfAborted();
     const part = partOf(now, labels, stays, id, box, by, small.width), { image, left, top } = part, had = components.length === 1 ? tried?.lit.get(mark) : undefined;
-    const { roles } = part, before = isApart ? groundsOf(image, roles)?.own ?? null : null;
+    const { roles } = part, before = isApart ? (await fill.steps?.grounds(image, roles, null, signal))?.own ?? null : null;
     isParted ||= before !== null;
     const wide = new Set(had?.wide);
     let isGiven = had?.isMissing ?? false;
@@ -157,12 +155,11 @@ async function filledIn(photo: Pixels, small: Pixels, mark: Mark, stays: Mark, {
     const seen = roles.slice();
     each(roles, before, (roles, ground) => { if (!wide.has(ground)) widen(roles, image, Math.max(EDGE, Math.round(RIM * Math.max(photo.width, photo.height))), isHeld); });
     // Now that the light is right the lines are drawn, and then each ground goes on from its own side.
-    const apart = before && groundsOf(image, seen, roles), work: Pixels = apart ? { ...image, data: image.data.slice() } : image, state = roles.slice(), soft = Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height)));
-    if (apart) drawLines(work, state, apart.lines);
+    const apart = before && await fill.steps?.grounds(image, seen, roles, signal), work: Pixels = apart?.data ? { ...image, data: apart.data } : image, state = apart?.state ?? roles.slice(), soft = Math.max(3, Math.round(SEAM * Math.max(photo.width, photo.height)));
     for (const ground of apart ? [...groundsIn(state, apart.own), 0] : [0]) {
       const own = ground && apart ? state.map((role, p) => (apart.own[p] === ground ? role : FILL_IGNORED)) : state;
       if (!own.includes(FILL_HOLE)) continue;
-      const even = evenHole(work, own), light = even && fillSmooth(work, even), filled = light ?? await fill(work, own.slice(), signal), hole = even && light ? even : own;
+      const even = evenHole(work, own), light = even && (await fill.steps?.smooth(work, even, signal) ?? null), filled = light ?? await fill(work, own.slice(), signal), hole = even && light ? even : own;
       signal.throwIfAborted();
       // What one ground alone cannot fill has all the others around it at the end.
       if (!filled) { if (ground) continue; return null; }
@@ -291,7 +288,7 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
   const tryRoad = async ({ barred, marks, stays }: Road, how: How): Promise<Tooled<Pixels> | null> => {
     const drawn: Drawn[] = [], tried: Tried = { lit: new Map(), made: [] }, ways: (readonly [Mark, Way])[] = marks.map((mark) => [mark, 'foot']);
     if (hasMoreShade(small, marks.at(-1)!, barred)) ways.push(...marks.map((mark) => [mark, 'lit'] as const));
-    const made = async (of: Pixels, mark: Mark, way: Way, isFirst: boolean): Promise<Drawn | null> => { const size = isLarge && of === photo && !how.isPlain ? sizeFor(mark) : of, one = await filledIn(size, small, mark, barred, { ...how, way }, fill, signal, stays, isFirst ? tried : null); if (!one || one === 'same') return null; isParted ||= one.isParted; const picture = size === of ? one.picture : broughtBack(photo, size, one.picture, one.filled, small.width), view = of === small ? picture : scaled(picture, PLAN); return { picture, view, place: one.filled, changed: changedBy(small, [view], mark), mark, way }; };
+    const made = async (of: Pixels, mark: Mark, way: Way, isFirst: boolean): Promise<Drawn | null> => { const size = isLarge && of === photo && !how.isPlain ? sizeFor(mark) : of, one = await filledIn(size, small, mark, barred, { ...how, way }, fill, signal, stays, isFirst ? tried : null); if (!one || one === 'same') return null; isParted ||= one.isParted; const picture = size === of ? one.picture : broughtBack(photo, size, one.picture, one.filled, small.width), view = of === small ? picture : scaledAgain(picture, of, small, PLAN); return { picture, view, place: one.filled, changed: changedBy(small, [view], mark), mark, way }; };
     for (const [mark, way] of ways) { const one = await made(copy, mark, way, true); if (one && !drawn.some((other) => isAlike(other.view.data, one.view.data))) drawn.push(one); }
     if (!drawn.length) return null;
     const all = join(size, ...drawn.map(({ place }) => place)), says = judged(small, drawn, stays), sound = drawn.map((one, n) => ({ ...one, says: says[n]! })).filter(({ says: { faults } }) => !faults.length);
@@ -314,14 +311,15 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
     return null;
   };
   // First the things themselves; where nothing sound comes of it, the boxes as they were drawn. On folds and strong veins the light around may be better left as it is.
-  // The finder is only heard before the box where it is sure of what stands in it; else the box goes as it was drawn, and nothing is made up around it.
+  // The finder is only heard before the box where it is sure of what stands in it; else the box goes as it was drawn. Its shadow lies past the box then, too:
+  // it is left as it is, and nothing is made up around it, only where no light can be given back.
   const isSure = inBoxes.every(({ isSure }) => isSure);
   for (const isBox of !isSure || !inBoxes.length ? [true] : [false, true]) {
     const road = await roadOf(isBox), area = road.marks[0]!.reduce((sum, is) => sum + is, 0);
     if (!area) return no('this place is empty or lies outside of the photo.');
     if (area > MOST * size) { if (isBox) break; continue; }
     isParted = false;
-    for (const how of isSure ? HOWS : PLAIN) { if (how.isLit && !how.isApart && !isParted) continue; const done = await tryRoad(road, how); if (done) return done; }
+    for (const how of isSure ? HOWS : [...HOWS, ...PLAIN]) { if (how.isLit && !how.isApart && !isParted) continue; const done = await tryRoad(road, how); if (done) return done; }
   }
   if (!fault) return no(`there is too little ground around it. ${NO_WAY}`);
   return no(`filled from around it, ${SAYS[(fault as FillFault).what]} ${whereIn(small, fault)}, so it was not used. ${NO_WAY}`);

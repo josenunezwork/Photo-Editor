@@ -77,7 +77,17 @@ export interface ProgramBoxOpenPicture {
 }
 
 /** The front a program is written in: which names it finds, and by which words a line knows its steps. Whoever starts a program says it with the start (programBoxRun.ts); without a word it is 3. */
-export type Front = 3 | 4;
+export const FRONTS = [3, 4] as const;
+export type Front = (typeof FRONTS)[number];
+/** What is said with the start of a program, beside its words and its files. */
+export interface BoxStart {
+  /** The front of the guide that the program was written from. Without a word it is 3. */
+  readonly front?: Front;
+  /** Where the kept list lies among the files, one program follows the other at the desk (askDesk/desk.ts). False: there is a shelf, and all else is as on the road. */
+  readonly desk?: boolean;
+  /** A kept recipe runs: every photo counts as if it were seen at the full width of its front, also a smaller one. */
+  readonly isRecipe?: boolean;
+}
 
 /** All a program is told at its start: the names of the files it may ask for, `folder/name`, and the open picture. */
 export interface ProgramBoxFolder {

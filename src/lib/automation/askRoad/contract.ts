@@ -7,6 +7,8 @@ import type { Side } from '@/lib/automation/askChain/wholeness';
 import type { CutAsk, cutOut } from '@/lib/automation/cutTool/cutOut';
 import type { HasSmallFind } from '@/lib/automation/cutTool/smallFind';
 import type { WrongPlace } from '@/lib/automation/programBox/kit/maskOf';
+import type { HasGroundSteps } from '@/lib/fill/groundStep';
+import type { CountedAs } from '@/lib/automation/programBox/seenUnit';
 
 import type { BoughtOutlines } from './boughtOutlines';
 
@@ -30,10 +32,10 @@ export interface ToolPorts {
   readonly by?: 'agy';
   /** Outlines of this photo that are paid for already in this wish. */
   readonly bought?: BoughtOutlines;
-  /** The app's own fill: what is a hole in `roles` (lib/fill/fillRoles.ts) drawn from the ground around it, free, on this Mac. Null when there is too little of that. */
-  readonly fill?: (part: Pixels, roles: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<Uint8ClampedArray | null>;
-  /** Who writes reads places off a ruler in the photo's own pixels, not off a small picture: so they are told. */
-  readonly inOwnPixels?: boolean;
+  /** The app's own fill: what is a hole in `roles` (lib/fill/fillRoles.ts) drawn from the ground around it, free, on this Mac. Null when there is too little of that. Its `steps` part a hole where two grounds meet and fill a smooth one; whoever wraps the fill hands them on, for without them each hole is filled as one ground. */
+  readonly fill?: ((part: Pixels, roles: Uint8Array<ArrayBuffer>, signal: AbortSignal) => Promise<Uint8ClampedArray | null>) & HasGroundSteps;
+  /** How whoever writes reads places, and so how they are told: 'own' off a ruler in the photo's own pixels. Without a word as front 3 does, off the small picture. */
+  readonly counted?: CountedAs;
   /** Asks the small model to look at close pictures. */
   readonly ask: ChainPorts['ask'];
   /** Questions under way at once, where whoever asks knows what this Mac takes. */

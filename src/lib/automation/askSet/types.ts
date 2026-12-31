@@ -1,29 +1,11 @@
 /** One sentence for a whole set of photos: one program, written once, run for each photo by itself (docs/adr/2210-one-sentence-for-a-whole-set-of-photos.md). */
 import type { Side } from '@/lib/automation/askChain/wholeness';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
+import type { Rgb, SetFacts } from '@/lib/automation/programBox/kit/setFacts';
 
 import type { SideBySide } from './sideBySide';
 
-export type { Box, Pixels, Side, Size };
-export type Rgb = readonly [number, number, number];
-
-/** What makes a set, read from one picture and the place of its product in it. Places are shares of the picture, 0 to 1. */
-export interface SetFacts {
-  readonly box: Box;
-  /** The lowest edge of the product, and how far its middle is from the left. */
-  readonly foot: number;
-  readonly middle: number;
-  /** The place of the product that is filled: 1 when it reaches its sides or its top. */
-  readonly size: number;
-  /** The usual color around the product; `isEven` when nearly all around it is that color. */
-  readonly ground: Rgb;
-  readonly isEven: boolean;
-  /** How much darker than the ground it gets beside the product, 0 to 1, and on which side: -1 left to 1 right. */
-  readonly shadow: { readonly strength: number; readonly side: number };
-  /** The tint of the light on the product: of a ground that is close to gray, in a result of what its photo's ground leaves over. Null when the photo does not show it. */
-  readonly tint: { readonly warm: number; readonly green: number } | null;
-}
-
+export type { Box, Pixels, Rgb, SetFacts, Side, Size };
 /** Why a photo has no place in the set as it is. `cut`: the photo itself ends in the middle of the product. */
 export type NotForSet = 'nothing' | 'cut' | 'person' | 'fills' | 'text' | 'unsure' | 'small' | 'unread' | 'busy' | 'look' | 'unasked';
 

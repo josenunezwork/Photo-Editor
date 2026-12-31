@@ -1,4 +1,6 @@
 /** What was measured of what a line is for (photoChain.ts, `facts`): the kit's own measure and colors of the thing by itself, and what a thing knows of itself. */
+import type { PixelKit } from '@/lib/automation/programBox/pixelKit/pixelKit';
+
 import { colorsIn, type OwnColor } from './colorsIn';
 import type { Facts, Side } from './lineFront';
 import type { Thing } from './linePieces';
@@ -13,6 +15,13 @@ const OUT = { left: [-1, 0], top: [0, -1], right: [1, 0], bottom: [0, 1] } as co
 const sideBy = ([a, b, , d, e]: Way, side: Side): Side => { const [x, y] = OUT[side], u = a * x + b * y, v = d * x + e * y; return Math.abs(u) >= Math.abs(v) ? (u < 0 ? 'left' : 'right') : v < 0 ? 'top' : 'bottom'; };
 const rounded = (value: number, to = 100): number => Math.round(value * to) / to;
 
+/** What the deep floor reads of it, by the names and in the numbers it has there. A part too thin for a square of pixels has no sharpness. */
+function seeingOf(px: PixelKit, thing: Thing): Pick<Facts, 'detail' | 'sharpness' | 'tilt'> {
+  const read = (name: string): number => (px[name] as unknown as (picture: Thing) => number)(thing);
+  let sharpness: number | null;
+  try { sharpness = rounded(read('sharpness')); } catch (error) { if (!(error instanceof Error && error.message.includes('too thin'))) throw error; sharpness = null; }
+  return { sharpness, tilt: rounded(read('tilt'), 10), detail: read('detail') };
+}
 /** Largest first, and no two of them alike. */
 export function unlikeColors(colors: readonly OwnColor[]): OwnColor[] {
   const all: { readonly one: OwnColor; share: number }[] = [];
@@ -24,7 +33,7 @@ export function unlikeColors(colors: readonly OwnColor[]): OwnColor[] {
  * `way`: from the photo as it was given to the picture in which the thing lies now; `by`: how many of the photo's pixels one is that was seen.
  * Whatever else is measured of a thing joins here, and in `Facts`.
  */
-export function factsOf(thing: Thing, way: Way, by: number): Facts {
+export function factsOf(thing: Thing, way: Way, by: number, px: PixelKit | null = null): Facts {
   const { brightness, color, filled, name } = measure(thing), ink = inkBox(thing);
   if (!ink || color === null || name === null || brightness === null) throw new Error('facts: nothing is there that could be measured.');
   const from = back(way), seen = (x: number, y: number): readonly [number, number] => { const [u, v] = pointBy(from, [x, y]); return [rounded(u / by), rounded(v / by)]; };
@@ -34,6 +43,6 @@ export function factsOf(thing: Thing, way: Way, by: number): Facts {
     box: Object.defineProperties([left, top, right, bottom], { left: { value: left }, top: { value: top }, right: { value: right }, bottom: { value: bottom } }) as unknown as Facts['box'],
     foot: seen((ink.left + ink.right) / 2, thing.foot ?? ink.bottom)[1], cutOff: (thing.cutOff ?? []).filter((side): side is Side => Object.hasOwn(OUT, side)).map((side) => sideBy(from, side)),
     filled: rounded(Math.min(1, filled * thing.width * thing.height / ((ink.right - ink.left) * (ink.bottom - ink.top))), 1000), color, name,
-    colors: colors.length ? unlikeColors(colors) : [{ color, name, share: 1 }], brightness: mean, light: light ?? { dark: mean, middle: mean, bright: mean },
+    colors: colors.length ? unlikeColors(colors) : [{ color, name, share: 1 }], brightness: mean, light: light ?? { dark: mean, middle: mean, bright: mean }, ...(px ? seeingOf(px, thing) : {}),
   };
 }

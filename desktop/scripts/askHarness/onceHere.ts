@@ -18,8 +18,8 @@ const pixelsOf = (path: string): Pixels => { const { data, height, width } = loa
 const read = <T,>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
 const save = (path: string, what: unknown): Promise<void> => { writeFileSync(`${path}.new`, JSON.stringify(what, null, 1)); renameSync(`${path}.new`, path); return Promise.resolve(); };
 
-export interface OnceHere { readonly from: string; readonly out: string; readonly files: readonly string[]; readonly words: string; readonly work: OnceHands['work']; readonly lines?: string; /** Programs that run beside each other. */ readonly most?: number; readonly run: OnceHands['run']; readonly signal: AbortSignal; readonly note: (line: string) => void }
-export async function onceHere({ files, from, lines, most = desksAtOnce(totalmem()), note, out, run, signal, words, work }: OnceHere): Promise<{ readonly end: SetEnd; readonly usd: Readonly<Record<string, number>> }> {
+export interface OnceHere { readonly from: string; readonly out: string; readonly files: readonly string[]; readonly words: string; readonly work: OnceHands['work']; readonly lines?: string; /** The one that `lines` and the page of the desk are written for. */ readonly front?: OnceHands['front']; /** Programs that run beside each other. */ readonly most?: number; readonly run: OnceHands['run']; readonly signal: AbortSignal; readonly note: (line: string) => void }
+export async function onceHere({ files, from, front, lines, most = desksAtOnce(totalmem()), note, out, run, signal, words, work }: OnceHere): Promise<{ readonly end: SetEnd; readonly usd: Readonly<Record<string, number>> }> {
   const made = join(out, 'made'), known = join(out, 'record'), plans = join(out, 'programs'), usd: Record<string, number> = {}, paid = (what: string, more: number): void => { usd[what] = Math.round(((usd[what] ?? 0) + more) * 10_000) / 10_000; };
   mkdirSync(made, { recursive: true }); mkdirSync(known, { recursive: true }); mkdirSync(plans, { recursive: true });
   const talk: typeof work.talk = Object.assign(async (...ask: Parameters<typeof work.talk>) => { const got = await work.talk(...ask); paid(ask[0].tools.length ? `desk ${ask[0].model}` : `eye ${ask[0].model}`, got.usd); return got; }, { mostShown: work.talk.mostShown });
@@ -30,7 +30,7 @@ export async function onceHere({ files, from, lines, most = desksAtOnce(totalmem
     keep: async (name, hash, { data, height, width }) => { const kept = `${name.replace(/\.[^.]*$/u, '')}.${hash}.png`; await saveHandImage(join(made, kept), width, height, data); return kept; },
     record: { get: (key) => Promise.resolve(read<RunOne>(join(known, `${key}.json`))), put: (key, one) => save(join(known, `${key}.json`), one) },
     program: { get: (key) => Promise.resolve(read<ForAll & { readonly isDone: boolean }>(join(plans, `${key}.json`))), put: (key, one) => save(join(plans, `${key}.json`), one) },
-    ...(lines === undefined ? {} : { lines }),
+    ...(lines === undefined ? {} : { lines }), ...(front === undefined ? {} : { front }),
     work: { ...work, talk, ports: { ...work.ports, ask: async (one, stop) => { const got = await work.ports.ask(one, stop); paid(`${one.for} ${one.model}`, got.usd); return got; } } },
     run, atOnce: { photos: most, desks: most }, onTurn: note,
   }, signal, (event) => { note(`SET ${JSON.stringify(event)}`); });

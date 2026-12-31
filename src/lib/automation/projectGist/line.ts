@@ -2,20 +2,21 @@
 import { photosSheet } from '@/lib/automation/askSet/sheets';
 import type { SetAsk } from '@/lib/automation/askSet/types';
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { toSeen } from '@/lib/automation/programBox/seenUnit';
+import type { Front } from '@/lib/automation/programBox/programBox';
+import { toSeen, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 
 import type { Seen } from './eye';
 import type { PhotoGist } from './facts';
 import type { GistGroup } from './groups';
 
 /** What a photo brings to the line of its group. */
-export interface Own { readonly file: string; readonly width: number; readonly height: number; /** Around the thing and all that touches it: left, top, right, bottom, in pixels of the small picture, as every place in a line. All of the photo where code found no thing. */ readonly box: readonly [number, number, number, number]; /** The same around its largest part alone, where several things stand apart from each other. */ readonly main: readonly [number, number, number, number]; readonly ground: string | null; readonly light: number }
+export interface Own { readonly file: string; readonly width: number; readonly height: number; /** Around the thing and all that touches it: left, top, right, bottom, in the unit of the front that the line is written in, as every place in it. All of the photo where code found no thing. */ readonly box: readonly [number, number, number, number]; /** The same around its largest part alone, where several things stand apart from each other. */ readonly main: readonly [number, number, number, number]; readonly ground: string | null; readonly light: number }
 
 const ROOM = 0.06;
 const hex = (color: readonly number[]): string => `#${color.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
 const ALL = { left: 0, top: 0, right: 1, bottom: 1 };
-export function ownOf({ facts, ground, height, light, name, thing, width }: PhotoGist): Own {
-  const around = ({ bottom, left, right, top }: typeof ALL): Own['box'] => { const more = Math.max((right - left) * width, (bottom - top) * height) * ROOM, [l, t, r, b] = toSeen([Math.max(0, left * width - more), Math.max(0, top * height - more), Math.min(width, right * width + more), Math.min(height, bottom * height + more)], { width, height }, 3) as [number, number, number, number]; return [Math.floor(l), Math.floor(t), Math.ceil(r), Math.ceil(b)]; }, box = around(facts?.box ?? ALL);
+export function ownOf({ facts, ground, height, light, name, thing, width }: PhotoGist, front: CountedAs = 3): Own {
+  const around = ({ bottom, left, right, top }: typeof ALL): Own['box'] => { const more = Math.max((right - left) * width, (bottom - top) * height) * ROOM, [l, t, r, b] = toSeen([Math.max(0, left * width - more), Math.max(0, top * height - more), Math.min(width, right * width + more), Math.min(height, bottom * height + more)], { width, height }, front) as [number, number, number, number]; return [Math.floor(l), Math.floor(t), Math.ceil(r), Math.ceil(b)]; }, box = around(facts?.box ?? ALL);
   return { file: name, width, height, box, main: facts && thing && thing.pieces > 1 ? around(thing.main) : box, ground: ground && hex(ground.color), light: Math.round(light) };
 }
 /** The program as it runs on one photo. */
@@ -37,11 +38,14 @@ These photos need the same work. You write ONE program, one line where that does
 - No \`save\` and no \`say\`: each result is saved by itself under the name of its photo.
 Answer with the program alone, in one \`\`\`js block.`;
 
-/** `photos`: small copies of the group's photos; `large`: the middle and the hardest, 640 pixels. `faults`: what was wrong with what the line before it made. */
-export function askLine(wish: string, seen: Pick<Seen, 'project' | 'same' | 'stay'>, group: Seen['groups'][number], trial: Pick<GistGroup, 'middle' | 'hardest' | 'hard'>, photos: ReadonlyMap<string, Pixels>, large: ReadonlyMap<string, Pixels>, owns: ReadonlyMap<string, Own>, page: string, before: { readonly line: string; readonly faults: string; readonly results: readonly Pixels[] } | null = null): SetAsk {
+/** Under front 4 a place has one unit, wherever it is written. */
+export const linePage = (front: Front): string => (front === 4 ? LINE_PAGE.replace('with some room, to be given as it is', 'with some room, counted as every place on a line is, to be given as it is') : LINE_PAGE);
+
+/** `photos`: small copies of the group's photos; `large`: the middle and the hardest, as large as a writer of `front` is shown a photo. `faults`: what was wrong with what the line before it made. */
+export function askLine(wish: string, seen: Pick<Seen, 'project' | 'same' | 'stay'>, group: Seen['groups'][number], trial: Pick<GistGroup, 'middle' | 'hardest' | 'hard'>, photos: ReadonlyMap<string, Pixels>, large: ReadonlyMap<string, Pixels>, owns: ReadonlyMap<string, Own>, page: string, before: { readonly line: string; readonly faults: string; readonly results: readonly Pixels[] } | null = null, /** The one that `page` is written for. */ front: Front = 3): SetAsk {
   const apart = group.photos.filter((name) => { const own = owns.get(name); return own && own.main.some((v, n) => v !== own.box[n]); }), two = [...new Set([trial.middle, trial.hardest])], say = (name: string): string => { const { file: _, main, ...own } = owns.get(name)!; return JSON.stringify(apart.length ? { ...own, main } : own); };
   return {
-    for: 'program', page: page + LINE_PAGE,
+    for: 'program', page: page + linePage(front),
     pictures: [photosSheet(group.photos.flatMap((name) => photos.get(name) ?? [])), ...two.map((name) => large.get(name)!), ...before?.results ?? []],
     words: [
       `The wish for the whole project: “${wish}”`, `The project: ${seen.project}`, `Alike on all of it: ${seen.same || 'as the wish says'}`, `Stays: ${seen.stay}`,
@@ -52,10 +56,14 @@ export function askLine(wish: string, seen: Pick<Seen, 'project' | 'same' | 'sta
     ].join('\n'),
   };
 }
-/** The program out of an answer; null when there is none, or when it names a photo or a number of its own. */
-export function lineIn(text: string): string | null {
+const NUMBER = String.raw`\s*-?\d+(?:\.\d+)?\s*`, POINT = String.raw`\s*\[${NUMBER},${NUMBER}\]\s*`;
+/** A box, an outline or a circle that somebody typed. Two numbers are a size, and what stays within 1 is a share or a curve. */
+const TYPED = new RegExp(String.raw`\[${NUMBER}(?:,${NUMBER}){3}\]|\[${POINT}(?:,${POINT}){2,}\]|\{\s*c[xy]\s*:[^{}]*\}`, 'gu');
+const namesAPlace = (line: string): boolean => (line.match(TYPED) ?? []).some((one) => (one.match(/\d+(?:\.\d+)?/gu) ?? []).some((value) => Number(value) > 1));
+/** The program out of an answer; null when there is none, or when it names a photo or a number of its own, and under front 4 also a place that was typed: it would be true of one photo only. */
+export function lineIn(text: string, front: Front = 3): string | null {
   const line = (/```(?:js|javascript)?\n([\s\S]*?)```/u.exec(text)?.[1] ?? '').trim();
-  return line && !/\bseen\(|\bfound\b|(?:readPicture|open)\(\s*['"`]/u.test(line) ? line : null;
+  return line && !/\bseen\(|\bfound\b|(?:readPicture|open)\(\s*['"`]/u.test(line) && !(front === 4 && namesAPlace(line)) ? line : null;
 }
 
 /** Middle and hardest of a group as the eye left it: of the photos that are in it. */

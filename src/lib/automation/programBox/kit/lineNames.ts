@@ -1,7 +1,7 @@
 /** A step that nobody made: what comes nearest to it, and how code of one's own does what no step does. The words of a step under each front, and what an older name says once it has left the scope. */
 import type { Front } from '@/lib/automation/programBox/programBox';
 
-import { STEPS, TAKES } from './lineFront';
+import { STEPS, TAKES, TAKES_4 } from './lineFront';
 
 const PIXELS = 'photo.change((r, g, b, a) => { const gray = 0.3 * r + 0.59 * g + 0.11 * b; return [gray, gray, gray, a]; }), a rule of your own for each pixel';
 /** Words that people and other libraries have for it. */
@@ -21,6 +21,8 @@ const WAYS = new Map(NEAREST.flatMap(([names, way]) => names.split(' ').map((nam
  * To tell the other word of a pair, turn the pair round here and rename the step in lineFront.ts: the compiler names every other place.
  */
 export const SECOND = { text: 'write', erase: 'away', remove: 'away', recolor: 'color', background: 'ground', rotate: 'turn', replaceText: 'reword', match: 'like', export: 'save', place: 'add', paste: 'add', feather: 'soften', cutout: 'alone' } as const;
+/** Second words of front 4 alone, and the first ones: a slider by the names that photo apps have for it. */
+export const SECOND_4 = { brightness: 'light', brighten: 'light', exposure: 'light', saturate: 'saturation', vibrance: 'saturation', temperature: 'warmth', sharp: 'sharpen', desaturate: 'grayscale', point: 'label', callout: 'label' } as const;
 /** Under front 4 the first word of these steps is the other one of its pair: a line of that front writes it down of itself and says it, and takes the word of front 3 as a second one. */
 export const FIRST_4 = { write: 'text', away: 'erase', color: 'recolor', ground: 'background', turn: 'rotate', reword: 'replaceText', like: 'match', add: 'place', soften: 'feather', alone: 'cutout' } as const satisfies { readonly [F in (typeof SECOND)[keyof typeof SECOND]]?: { readonly [S in keyof typeof SECOND]: (typeof SECOND)[S] extends F ? S : never }[keyof typeof SECOND] };
 /** A step by the word of its front. */
@@ -35,7 +37,7 @@ export const inWordsOf = (front: Front, text: string): string => (front === 4 ? 
 /** The other words for the step that this one names. */
 export const sameAs = (step: string): readonly string[] => { const first = (SECOND as Readonly<Record<string, string>>)[step] ?? step; return [first, ...Object.entries(SECOND).flatMap(([second, its]) => (its === first ? [second] : []))].filter((name) => name !== step); };
 /** Every name that a program calls behind a dot and that no step has: on a picture they are answered, too, for a picture itself holds no more than its pixels. */
-export const strangeIn = (program: string): readonly string[] => [...new Set([...program.matchAll(/\.\s*([a-z]\w*)\s*\(/gu)].map(([, name]) => name!))].filter((name) => !(name in TAKES) && !(name in SECOND) && !(name in Object.prototype));
+export const strangeIn = (program: string, front: Front = 3): readonly string[] => [...new Set([...program.matchAll(/\.\s*([a-z]\w*)\s*\(/gu)].map(([, name]) => name!))].filter((name) => !(name in TAKES) && !(name in SECOND) && !(front === 4 && (name in TAKES_4 || name in SECOND_4)) && !(name in Object.prototype));
 
 /** Letters put in, left out or changed; two that changed places are one slip. */
 function slips(one: string, other: string): number {
@@ -78,7 +80,7 @@ export const LEFT_SCOPE_4: Readonly<Record<string, string>> = {
   printOn: "photo.print('logo.png', corners, {on: 'cloth'}) prints a logo on a face of a thing.",
   reword: "It is a step of a line: photo.only([left, top, right, bottom]).replaceText('old words', 'new words').",
   write: "It is a step of a line: photo.text('Sale', {keep: found[1]}).",
-  point: "photo.text('Brass arm', {as: 'caption', keep: found[1]}) sets words on a photo; a line or an arrow to a part is code of your own: photo.own((picture) => picture).",
+  point: "photo.label([{at: [688, 469], say: 'Handle'}], {keep: found[1]}) names the parts of a thing, photo.arrow([80, 90], found[1]) points at one, photo.measure([100, 80], [100, 700], '28 cm') says how long it is.",
   through: 'photo.laidFlat(corners, (front) => front.erase(place)) lays a slanted or round face flat, works on it and puts it back.',
   laidFlat: 'It is a step of a line: photo.laidFlat(corners, (front) => front.erase(place)).',
   straight: 'photo.laidFlat(corners, (front) => front.erase(place)) works on a slanted face laid flat, and puts it back.',
@@ -89,7 +91,7 @@ export const LEFT_SCOPE_4: Readonly<Record<string, string>> = {
   fit: "It is a step of a line: photo.fit('4:5'), photo.fit([1600, 1600]).",
   widen: 'photo.fit([1600, 1200]) gives a photo another format or size, with more ground where it needs some.',
   stand: "found[1].background('#ffffff', {size: [1600, 1600]}) sets a thing alone on a picture of a size; several: together([found[1], found[2]]).",
-  shadow: "found[1].background('#ffffff', {shadow: 0.5}) casts the shadow of a thing on its new ground, {shadow: false} none.",
+  shadow: "found[1].background('#ffffff', {shadow: 0.5}) casts the shadow of a thing on its new ground, {shadow: false} none; found[1].shadow({strength: 0.5}) gives it one where it stands.",
   tallest: "A line sizes a thing by itself: found[1].background('#ffffff', {fills: 0.8}). How large it is in the photo: (await found[1].facts).box.",
   arrange: 'together([found[1], found[2]], {size: [1600, 1200]}) sets several things down as one picture.',
   row: 'together([found[1], found[2]], {gap: 0.05}) sets several things side by side.',
@@ -103,7 +105,7 @@ export const LEFT_SCOPE_4: Readonly<Record<string, string>> = {
   rename: "A line names what it saves: photo.save('new-name.jpg').",
   answer: "say('…') tells the person, ask('…') asks them, refuse('…') says why not.",
   seen: 'A place is written as you see it, with nothing around it: photo.only([left, top, right, bottom]).',
-  variants: "layers('menu.psd').set({Title: 'Rice', Photo: 'rice.jpg'}).save('rice.psd'), once for each row of the list.",
+  variants: "layers('menu.psd').each('list.csv', (row) => ({Title: row.name, Photo: row.photo})).save('{name}.jpg') makes a file for each row of a list.",
   layered: "photo.text(['Spring Sale', 'Until Sunday'], {keep: found[1]}) sets words on a photo; a layered file comes from layers('menu.psd').",
   showGiven: 'await photo is the picture, and await photo.facts what was measured of it.',
   showVariants: 'await photo is the picture, and await photo.facts what was measured of it.',

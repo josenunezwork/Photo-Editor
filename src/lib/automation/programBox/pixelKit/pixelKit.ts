@@ -22,7 +22,10 @@ export const PIXEL_FAMILIES: Readonly<Record<string, Readonly<Record<string, (..
 
 const isPicture = (value: unknown): boolean => typeof value === 'object' && value !== null && 'data' in value && 'width' in value && 'height' in value;
 type Slider = 'light' | 'saturation';
-const slid = (slider: Slider, sign: 1 | -1) => (picture: unknown, by: unknown): unknown => FILTERS.adjust(picture as Parameters<typeof FILTERS.adjust>[0], { [slider]: typeof by === 'number' ? sign * by : by } as Parameters<typeof FILTERS.adjust>[1]);
+const slid = (slider: Slider, sign: 1 | -1) => (picture: unknown, by: unknown): unknown => {
+  if (by === undefined || by === null) throw new Error(`Of a picture this needs how much, too: a number from 0, which changes nothing, to 1, as in px.${slider === 'saturation' ? 'saturate' : sign > 0 ? 'lighten' : 'darken'}(picture, 0.2).`);
+  return FILTERS.adjust(picture as Parameters<typeof FILTERS.adjust>[0], { [slider]: typeof by === 'number' ? sign * by : by } as Parameters<typeof FILTERS.adjust>[1]);
+};
 /** Of a color and of a picture: the same word, and the same thing done to each. */
 const ofEither = <Given extends readonly unknown[]>(ofColor: (...given: Given) => unknown, ofPicture: (picture: unknown, by: unknown) => unknown) => (...given: Given): unknown => (isPicture(given[0]) ? ofPicture(given[0], given[1]) : ofColor(...given));
 

@@ -7,6 +7,10 @@ import type { KitFolder } from '@/lib/automation/programBox/kit/folder';
 import type { Picture } from '@/lib/automation/programBox/kit/pictures';
 import { promptFor } from '@/lib/automation/program/programTask';
 
+import { LinesLeft } from '@/lib/automation/askDesk/linesLeft';
+import { lineFile, outName } from '@/lib/automation/programBox/keptNames';
+import { KeptShelf } from '@/lib/automation/programBox/keptShelf';
+
 import { foundFirst } from './foundFirst';
 
 const W = 1280, H = 960, isIn = (p: number): boolean => { const x = p % W, y = Math.floor(p / W); return x >= 200 && x < 600 && y >= 300 && y < 700; };
@@ -38,4 +42,14 @@ it('a line takes a find by its number, in the photo it stands in, and the prompt
   const text = promptFor('# Commands', { words: 'In wine red', about: '“mug.jpg”', pictures: 2, found: first.words, inLines: true }, [], 3);
   expect(text).toContain('picture 1 beside this text shows them, small');
   expect(text).toContain('picture 2 shows each by its number');
+});
+
+it('lays what is found on a shelf, keeps what lines know of a number as long as it means the same thing, and leaves no number that means nothing', async () => {
+  const shelf = new KeptShelf(new LinesLeft()), knows = (): boolean => { const had = shelf.lines.names.length > 0; shelf.lines.take({ kind: 'file', name: outName(lineFile('ab'), 1, 'json'), bytes: new Uint8Array(9) }); return had; };
+  const lay = async (...all: FoundThing[]): Promise<string[]> => { (await foundFirst({ files: ['mug.jpg'], photo: () => Promise.resolve(photo()), things: () => Promise.resolve(all), signal }))!.lay(shelf); return [...shelf.pictures.keys()]; };
+  const other = { ...thing, cover: cover.slice() };
+  expect([await lay(thing, other), knows()]).toEqual([['found1', 'found2'], false]);
+  expect([await lay(thing, other), knows()]).toEqual([['found1', 'found2'], true]);
+  expect([await lay(thing), knows()]).toEqual([['found1'], false]);
+  expect([await lay(other), knows(), shelf.pictures.get('found1')!.facts]).toEqual([['found1'], false, { left: 0, top: 0, isMask: true, of: 'mug.jpg' }]);
 });

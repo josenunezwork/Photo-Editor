@@ -29,6 +29,13 @@ it('gives a cut-out back with its place and its foot, a mask as a mask, and valu
   expect(mask.box).toEqual({ left: 0, top: 0, right: 5, bottom: 1 });
   await expect(kept('lid')).rejects.toThrow('Nothing is kept as “lid”. Kept are: “jar”, “spots”, “m”');
 });
+it('gives a mask back as it was kept, whatever its program writes into its own afterwards', async () => {
+  const { keep, kept } = keepFor({ names: [], results: [], print: () => undefined, read: () => Promise.resolve(null) } as unknown as KitFolder);
+  const mask = new Mask(photo, new Uint8Array(24).fill(200)), grid = { width: 6, height: 4, data: new Uint8Array(24).fill(200) };
+  keep('mask', mask); keep('grid', grid); mask.data.fill(0); grid.data.fill(0);
+  expect([(await kept('mask') as Mask).data[0], (await kept('grid') as Mask).data[0]]).toEqual([200, 200]);
+});
+
 it('gives a rough cut back with the places where it is not right yet', async () => {
   const one = after([]), wrong = [{ left: 1, top: 1, right: 3, bottom: 2, what: 'missing' as const, say: 'the photo has its edge farther out here' }];
   keepFor(one).keep('rough', new Mask(known({ ...photo }, { file: 'a.jpg' }), new Uint8Array(24).fill(255, 0, 9), wrong));

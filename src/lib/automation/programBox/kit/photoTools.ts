@@ -4,7 +4,7 @@
  */
 import { fromSeen, toSeen } from '@/lib/automation/programBox/seenUnit';
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
-import { clearBeside } from './clearBeside';
+import { clearBeside, mayBeEven } from './clearBeside';
 import { hasClear, offClear } from './clearGround';
 import { stayingIn, staysLaid } from './clearStays';
 import { clearCover } from './clearMask';
@@ -155,12 +155,12 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     if (what.width !== photo.width || what.height !== photo.height) throw new Error('clear(photo, mask): that mask is of a photo of another size.');
     const covered = (): Picture => clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data), lines = outlinesOf(what), stays = keep instanceof Mask ? outlinesOf(keep) ?? outlinesOf(keep.fillHoles(Infinity)) : keep;
     // Right beside something that stays, or many at once: on an even ground each shadow is told by whose it is, and mask and neighbor are known to the pixel.
-    if ((lines || what.shrink(WHOLE).size) && !hasClear(photo)) { const beside = clearBeside(checkedPicture(photo), [what.cut('what goes')], keep === undefined || keep === null ? [] : [maskOf(photo, keep).cut('what stays')], !lines); if (beside) return beside; }
+    if ((lines || what.shrink(WHOLE).size) && !hasClear(photo) && mayBeEven(photo, data, keep === undefined || keep === null ? null : maskOf(photo, keep).data)) { const beside = clearBeside(checkedPicture(photo), [what.cut('what goes')], keep === undefined || keep === null ? [] : [maskOf(photo, keep).cut('what stays')], !lines); if (beside) return beside; }
     if (!lines || stays === null && keep instanceof Mask) return covered();
-    try { const made = clear(photo, lines, { keep: stays }); return made instanceof Promise ? made.catch(covered) : made; } catch { return covered(); }
+    try { /* That way was tried with the mask itself, which says more than its outline. */ const made = clear(photo, lines, { keep: stays }, true); return made instanceof Promise ? made.catch(covered) : made; } catch { return covered(); }
   };
   /** On an even ground the ground's own light goes on, in here. Elsewhere the app fills it from what lies around. */
-  const clear = (photo: Picture, what: unknown, { keep }: { keep?: unknown } = {}): Picture | Promise<Picture> => {
+  const clear = (photo: Picture, what: unknown, { keep }: { keep?: unknown } = {}, isTried = false): Picture | Promise<Picture> => {
     if (what instanceof Mask) return clearMasked(photo, what, keep);
     const of = checkedPicture(photo), goes = marksOf(of, what, 'what goes'), stays = marksOf(of, keep ?? [], '`keep`'), left: number[][] = [];
     if (!goes.boxes.length && !goes.outlines.length && !goes.things.length) throw new Error('clear(photo, what): the list of what goes is empty. If that comes from a search, it found nothing: search in another way, or leave this step out.');
@@ -170,7 +170,7 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     for (const box of goes.boxes) { try { now = clearEven(now, box, [], held, clearBeside); } catch (error) { if (!(error as Error).message.includes(NO_WAY)) throw error; left.push(box); } }
     let outlines = goes.outlines;
     // Drawn, on an even ground: all of it in one go, for a shadow is often drawn by itself. Where the ground's own light does not do, the app tries.
-    if (outlines.length) { try { now = clearDrawn(now, outlines, held, clearBeside); outlines = []; } catch { /* The app says why, if it cannot either. */ } }
+    if (outlines.length) { try { now = clearDrawn(now, outlines, held, isTried ? undefined : clearBeside); outlines = []; } catch { /* The app says why, if it cannot either. */ } }
     const places = [...left, ...outlines];
     if (!places.length && !lifted.left.length) return now;
     // The app takes twelve at a time: many small ones go in turns, each on what the turn before it left.
