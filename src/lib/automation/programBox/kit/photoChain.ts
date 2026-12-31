@@ -15,6 +15,7 @@ import { arrived, atOnce, COLOR_FIRST, isOnItsWay, isThere, ownOf, soon, type Sl
 import type { FinishOf } from './finish';
 import type { FlatHow } from './flat';
 import { leavesAt, type Moved, type MoveHow } from './moved';
+import { isLogo } from './clearGround';
 import { edgeShare } from './inBox';
 import type { LikeOptions, Likeness } from './like';
 import { type Corner, HANDED, MORE_4, TAKES as TAKEN, TAKES_4, type AddHow, type Facts, type FitHow, type Given, type GroundHow, type Line, type Names, type Parts, type PrintHow, type More4, type Noted4, type ShadowHow, type Size, type Steps4, type Trial, type TrialNames, type WriteHow } from './lineFront';
@@ -52,7 +53,7 @@ import { besideLine, calmCorner, castBy, dropped, effectIn, laidBelow, lineColor
 import { PhotoSet } from './photoSet';
 import { alongEdge } from './rimPath';
 import { setHere, type SetTools } from './setHere';
-import type { SetPlan } from './setPlan';
+import { MOST_AT_ONCE, type SetPlan } from './setPlan';
 import { ownShadow } from './ownShadow';
 import { seeThrough } from './seeThrough';
 import { markStood } from './standing';
@@ -122,6 +123,8 @@ const WHERE: ReadonlySet<string> = new Set<keyof typeof TAKEN>(['find', 'part', 
 /** The typical color along the edges of a photo; null where they are clear. */
 const groundOf = (px: PixelKit, photo: Picture): string | null => { try { return (px.borderColor as unknown as (picture: Picture) => { readonly color: string })(photo).color; } catch { return null; } };
 const begun = (photo: Picture, wrong: readonly string[] = []): State => ({ photo, given: photo, way: HERE, ...froms.get(photo), called: null, on: null, soft: 0, said: [], parts: {}, wrong });
+/** A file of this kind has no clear pixels; and a program that speaks of the one photo. */
+const IS_SOLID = /\.jpe?g$/iu, NAMES_ONE = /(?<![.\w'"])photo\b/u;
 const IS_NAME = /\.(?:png|jpe?g|webp|tiff?|heic)$/iu;
 const FILLS = 0.78, FILLS_BELOW_WORDS = 0.66, FOOT_BELOW_WORDS = 0.93, HOW_SOFT = 200, /** Counted as the front counts, and the same share of a photo under both. */ RIM = { 3: 1, 4: 1.5 } as const, /** As a front 4 line softens a rim where nobody says how much. */ FEATHER = 4, /** Free around a thing that stands in a corner, of the shorter side. */ CORNER = 0.06, ROOM = 60, WIDER = { 3: 3, 4: 5 } as const, /** Less of what `fills` asked for is told. */ NEARLY = 0.97, /** On this a photo of 600 pixels still gives a sharp thing. */ USUAL = { width: 1000, height: 1000 } as const;
 /** The name of the picture in `laidFlat`, and what followed in `like` as a person says it. */
@@ -1180,10 +1183,15 @@ export function photoChains(given: ChainCommands, say: (sentence: string, isOwn:
   };
   const begin = (name: () => string): Work => new Work(shop, { name, open: () => read(name()) });
   let numbered: string | null = null;
+  /** The one photo among several files, where the others are logos or things that were cut out. */
+  let lone: string | null = null;
+  const findLone = async (): Promise<string | null> => { const clear = new Set<string>(); for (const name of photos) if (!IS_SOLID.test(name) && await read(name).then(isLogo, () => false)) clear.add(name); return photos.length - clear.size === 1 ? photos.find((name) => !clear.has(name))! : null; };
   const only = (): string => {
     const left = photos.length > 1 ? photos.filter((name) => !shop.printed.has(name)) : photos;
     if (left.length === 1) return left[0]!;
     if (numbered && left.includes(numbered)) return numbered;
+    if (lone && left.includes(lone)) return lone;
+    if (front === 4 && left.length) throw new Error(`There are ${left.length.toString()} photos, and \`photo\` is none of them: name one, open('${left[0]!}'), or take \`photos\`, all of them.`);
     throw new Error(left.length ? `There are ${left.length.toString()} photos: open('${left[0]!}') is one of them, and photos are all.` : 'There is no photo here. Layered files open with await openFile(name).');
   };
   const photo = begin(only), { found } = kit, all = photos.map((name) => begin(() => name));
@@ -1317,7 +1325,7 @@ export function photoChains(given: ChainCommands, say: (sentence: string, isOwn:
       },
       ...(found && (!saveAs || front === 4) ? { found: numberedLines(found.length, offered, front) } : {}),
     },
-    before: async (program) => { shop.strange = strangeIn(program, front); isIdle = IS_IDLE.test(program); isReturned = IS_RETURNED.test(program); numbered = await kit.foundIn?.() ?? null; shop.knows.numbered = numbered; await set?.begin(); if (set) shop.knows.boxOf = set.boxOf; if (front === 4) await readAhead(program); if (!TAKES_PHOTO.test(program) || NAMES_PHOTO.test(program)) return {}; try { return { photo: await photo.opened() }; } catch { return {}; } },
+    before: async (program) => { shop.strange = strangeIn(program, front); isIdle = IS_IDLE.test(program); isReturned = IS_RETURNED.test(program); numbered = await kit.foundIn?.() ?? null; shop.knows.numbered = numbered; if (front === 4 && !numbered && photos.length > 1 && photos.length <= MOST_AT_ONCE && NAMES_ONE.test(program)) lone = await findLone(); await set?.begin(); if (set) shop.knows.boxOf = set.boxOf; if (front === 4) await readAhead(program); if (!TAKES_PHOTO.test(program) || NAMES_PHOTO.test(program)) return {}; try { return { photo: await photo.opened() }; } catch { return {}; } },
     noted: async () => await set?.noted() ?? null,
     end: async (hasSaved, back) => {
       for (let n = 0; n < leaving.length; n += 1) await leaving[n];

@@ -13,6 +13,7 @@ import { OLD_WORDS, type Doc } from './kit';
 import { numberedSheets, oddInTable, smallOf, spread, type Numbered } from './many';
 import { signsInFile, signsInWords, type Signs } from './signs';
 import { isScene, numbered, things, thingsInWords } from './things';
+import { isLogo } from './clearGround';
 import { blankPicture, cut, resize, type Box, type Picture } from './pictures';
 import { onGround, over, sheetOf, smaller } from './sheet';
 
@@ -55,7 +56,6 @@ const endingOf = (name: string): string => /\.[^./]+$/u.exec(name)?.[0].toLowerC
 const why = (error: unknown): string => (error instanceof Error ? error.message : 'cannot be read');
 
 /** So much of it is clear that it is no photo. */
-const CLEAR = 0.05, isClear = ({ data }: Picture): boolean => { let clear = 0; for (let at = 3; at < data.length; at += 4) clear += Number(data[at]! < 20); return clear * 4 >= data.length * CLEAR; };
 
 /** One photo alone: the things that stand on its even ground, found by our code and numbered on the small picture. */
 function withThings(photo: Picture): { readonly words: string; readonly picture: Picture } {
@@ -86,7 +86,7 @@ export async function showGiven(tools: LookTools, { each = false, front = 3 }: {
   };
   for (const name of names.filter((one) => PHOTO.test(one))) {
     try {
-      const photo = await readPicture(name), kind = `${oneLine(name)}: ${isClear(photo) ? 'a logo or a cut out thing, clear around it' : 'photo'}`, size = `${kind}, ${sizeOf(photo)}`;
+      const photo = await readPicture(name), kind = `${oneLine(name)}: ${isLogo(photo) ? 'a logo or a cut out thing, clear around it' : 'photo'}`, size = `${kind}, ${sizeOf(photo)}`;
       if (isEach) { small.push(smaller(photo, seenEdge(front))); tell(`${kind}, picture ${small.length.toString()} beside this text, ${sizeOf(small.at(-1)!)} as you see it there; ${front === 4 ? 'a place on a line counts the' : 'places for `seen` are'} pixels of that. The file itself is ${sizeOf(photo)}`); continue; }
       if (name === photoAlone(names)) { const seen = withThings(photo); small.push(seen.picture); tell(`${size}${seen.words}`); } else tell(`${size}${see(photo)}`);
     } catch { tell(`${oneLine(name)}: cannot be read`); }
