@@ -132,6 +132,12 @@ describe('recordedFromHistoryV1', () => {
     expect(mint.stepCount).toBe(result.steps.length);
   });
 
+  it('names the size of a filter that stays the same number of pixels on every photo', () => {
+    const blur = minted('Gaussian Blur', { type: 'minted-effect-add', op: 'gaussian-blur', scope: 'layer', params: { stdDevX: 24, stdDevY: 24 } }, 'operator-add-effect');
+    const { steps } = recordedFromHistoryV1([blur, brighten(0.2)], { startIndex: 0, endIndex: 1 }, new Map([[0, nothingSelected], [1, nothingSelected]]));
+    expect(steps.map(({ say }) => /\b24 px\b/.test(say))).toEqual([true, false]);
+  });
+
   it('keeps paint strokes as "can\'t be repeated" (D11) and lists commands with no witness', () => {
     const stack = [
       recorded('Brush stroke', recordedPaintTracePayloadV1(null, { x: 0, y: 0, w: 10, h: 10 }, 128, 128)),
