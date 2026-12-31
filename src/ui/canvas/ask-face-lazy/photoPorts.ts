@@ -42,7 +42,7 @@ export async function photoToolsCan(hasClaude: boolean, signal: AbortSignal, byK
 }
 
 /** A wish over photos was sent: the cut-out model starts while the first answer is written. When Ask is closed its memory goes back. */
-export const warmCutter = (): void => { void import('@/ui/canvas/segmentation-lazy/strongCutterClient').then((one) => one.warmStrong()).catch(() => undefined); };
+export const warmCutter = (signal: AbortSignal): void => { void import('@/ui/canvas/segmentation-lazy/strongCutterClient').then((one) => one.warmStrong(signal)).catch(() => undefined); };
 export const restCutter = (): void => { void import('@/ui/canvas/segmentation-lazy/strongCutterClient').then((one) => { one.restStrong(); }).catch(() => undefined); };
 /** The same for a photo already made small by whoever holds it. */
 async function strongFoundSmall(input: Float32Array, signal: AbortSignal): Promise<SalientObjectProbability | null> {
@@ -80,7 +80,7 @@ export const photoPorts = async (canPaint: boolean, by?: PhotoToolsCan['by'], as
   cutout: asFinder(async (photo: Pixels, signal: AbortSignal) => {
     const { data, height, width } = photo;
     return coverOr(await strongFound({ width, height, rgba: new Uint8Array(data.buffer, data.byteOffset, data.byteLength) }, signal) ?? await spareFound(photo, signal), { width, height });
-  }, { small: strongFoundSmall }),
+  }, await isStrongHere() ? { small: strongFoundSmall } : {}),
   // The two do not fail at the same things: where the stronger one is refused, the one of before often has it whole.
   ...(await isStrongHere() && await isSpareHere() ? { cutoutElse: async ({ data, height, width }, signal) => coverOr(await spareFound({ data, height, width }, signal), { width, height }) } satisfies Pick<ToolPorts, 'cutoutElse'> : {}),
 });

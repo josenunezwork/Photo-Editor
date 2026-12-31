@@ -70,10 +70,11 @@ export function connectStrong(onFailure: () => void): ObjectSegmentationConnecti
 }
 
 /** A wish over a photo was sent: the model starts now, while the first answer is written, and not at the first look. Nothing is fetched, and nothing waits for it. */
-export async function warmStrong(): Promise<void> {
+export async function warmStrong(signal: AbortSignal): Promise<void> {
   if (!await isStrongHere()) return;
   await primeDeviceMemoryFromHost();
-  if ((readDeviceMemoryGb() ?? 0) < WARM_LEAST_GB || isBroken) return;
+  // Ask may be closed again by now: then nobody would give its memory back early.
+  if (signal.aborted || (readDeviceMemoryGb() ?? 0) < WARM_LEAST_GB || isBroken) return;
   isAskOpen = true;
   retireIdleWorker();
   const one = start();
