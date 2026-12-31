@@ -42,6 +42,8 @@ export interface RecipeHands {
   /** One program over this photo alone, in the box; its pictures come back as pixels, for code holds them against the photo. */
   readonly run: (program: string, name: string, tools: ProgramBoxTools, start: RecipeStart) => Promise<ProgramBoxOutcome>;
   readonly signal: AbortSignal;
+  /** What a place of front 3 counts where `run` starts a recipe as one: the kit then takes a photo under 640 pixels as if it were shown that large, and its box has to say so too. */
+  readonly counted?: 'recipe 3';
 }
 export interface PhotoMeasured { readonly gist: PhotoGist; /** What the finder holds for the thing, over the whole photo; null where it found none. */ readonly cover: Cover | null }
 export interface RecipePhoto { readonly name: string; readonly pixels: Pixels; /** Measured before, by whoever keeps that: then the finder is not asked again. */ readonly measured?: PhotoMeasured }
@@ -110,7 +112,7 @@ export async function runLineRecipe(recipe: LineRecipe, photo: RecipePhoto, hand
   if (paid) throw new Error(paid);
   const knobs = withKnobs(recipe.knobs, given), { name, pixels } = photo, { cover, gist } = photo.measured ?? await measurePhoto(photo, hands), kind = kindOf(gist);
   if (nearestOf(gist, recipe.on.map((one) => [{ ...one, name: '' }])) === null) return { name, state: 'left', why: unlikeWhy(gist, recipe.on), ran: false, picture: null, held: null, own: null, kind, needs: [], refusal: null };
-  const own = ownOf(gist, recipe.front === 4 ? 'recipe 4' : 3), { memory, outcome, stopped } = await runWithNoModel(recipeForPhoto(recipe, own, knobs), photo, hands, { front: recipe.front, isRecipe: true, ...(hands.usual ? { usual: hands.usual } : {}) });
+  const own = ownOf(gist, recipe.front === 4 ? 'recipe 4' : hands.counted ?? 3), { memory, outcome, stopped } = await runWithNoModel(recipeForPhoto(recipe, own, knobs), photo, hands, { front: recipe.front, isRecipe: true, ...(hands.usual ? { usual: hands.usual } : {}) });
   const needs = [...new Set([...memory.steps.values()].map(({ tool }) => TOOL_NEEDS[tool]))];
   const row = (state: RecipeState, why: string, more: Partial<RecipeRow> = {}): RecipeRow => ({ name, state, why, ran: true, picture: null, held: null, own, kind, needs, refusal: null, ...more });
   if (stopped) {

@@ -62,7 +62,7 @@ export async function runOverPhotos({ by, isProof = false, knobs, recipe }: Over
       let photos: ReturnType<typeof readPhotos>;
       try { photos = readPhotos(one); } catch (error) { await record.add({ is: 'photo', name, print: prints.get(name)!, state: 'left', why: error instanceof Sentence ? error.message : 'It cannot be read.', by, cents: 0, files: [] }); continue; }
       const pixels = photos.get(name)!, hands: RecipeHands = {
-        ports: macPorts(tools, frontOf(recipe)), ...(tools.clear ? { clear: tools.clear } : {}), signal, ...(usual ? { usual } : {}),
+        ports: macPorts(tools, frontOf(recipe)), ...(tools.clear ? { clear: tools.clear } : {}), signal, counted: 'recipe 3', ...(usual ? { usual } : {}),
         run: (program, _name, still, start) => box.run(program, { given: one, photos, signal }, still, undefined, { front: frontOf(start), isRecipe: start.isRecipe, ...(start.usual ? { usual: start.usual } : {}) }),
       };
       const made = async (): Promise<RecipeRow> => { const measured = await measurePhoto({ name, pixels }, hands); return asWished(await runLineRecipe(isProof ? { ...recipe, on: [kindOf(measured.gist)] } : recipe, { name, pixels, measured }, hands, knobs)); };

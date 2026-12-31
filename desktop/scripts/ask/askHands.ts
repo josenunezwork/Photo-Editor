@@ -7,8 +7,10 @@ import type { ToolPorts } from '@/lib/automation/askRoad/contract';
 import type { KeptFiles } from '@/lib/automation/askRoad/foundFirst';
 import type { PassJob } from '@/lib/automation/askRoad/passes';
 import type { AskWay } from '@/lib/automation/askWay/askWay';
+import type { LineRecipe, RecipeRan } from '@/lib/automation/lineRecipe/lineRecipe';
 import type { Look } from '@/lib/automation/program/programLook';
 import type { KeptShelf } from '@/lib/automation/programBox/keptShelf';
+import type { Knobs } from '@/lib/automation/programBox/lineRecipeRules';
 import type { BoxStart, Front, ProgramBoxOutcome, ProgramBoxResult } from '@/lib/automation/programBox/programBox';
 import type { ProgramBoxTools } from '@/lib/automation/programBox/programBoxRun';
 
@@ -72,10 +74,15 @@ export interface MendJob {
   readonly kept?: Pick<KeptShelf, 'pictures' | 'values'> | null;
   readonly asker: Asker; readonly mostUsd: number; readonly box: AskBox; readonly files: BoxJob; readonly tools: MacTools;
 }
+/** A line that a wish worked out, as the text of a recipe, with what it came to on its photos. `of`: the name of its group, or how many photos. */
+export interface Worked { readonly program: string; readonly knobs: Knobs; readonly front: Front; readonly of: string; readonly rows: readonly RecipeRan[]; readonly wrote: LineRecipe['wrote'] }
+export type KeepWorked = (worked: readonly Worked[]) => Promise<void>;
 /** The parts that are not joined to this command yet: a word says so in one sentence where its part is missing. */
 export interface Joined {
   /** One failed photo to a model, with what it was made by and why it failed; never more than `mostUsd` (askMendOne.ts). Null until it is joined. */
   readonly mendOne: ((job: MendJob) => Promise<Made>) | null;
+  /** `--keep-as NAME` (askKeepAs.ts): looks before anything is sent whether that name can be had, and gives who proposes what was worked out. Not there until it is joined. */
+  readonly keepAs?: ((asked: { readonly as: string; readonly given: string; readonly out: string; readonly project: string | null }, hands: Pick<Hands, 'here' | 'terminal' | 'told'>) => Promise<KeepWorked>) | null;
 }
 
 export interface Hands {

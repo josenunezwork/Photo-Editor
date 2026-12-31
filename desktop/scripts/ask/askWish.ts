@@ -14,6 +14,7 @@ import { WriterError } from '@/lib/automation/program/writeProgram';
 import { gearOf } from '@/lib/automation/program/writerGears';
 import { ProgramBoxError } from '@/lib/automation/programBox/programBox';
 import { namesOf } from '@/lib/automation/programBox/manyNames';
+import { isRecord } from '@/lib/guards';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { shellQuote } from '../../../scripts/catalogue/storage';
@@ -21,6 +22,7 @@ import { answersIn } from '../askHarness/chainPorts';
 import { troubleText } from './askAskers';
 import { MOST_PHOTOS, openOut, photosIn } from './askFiles';
 import type { Counts, Hands, KeptIn } from './askHands';
+import { declares, provedAs } from './askKeepAs';
 import { noteMadeBy } from './askMadeBy';
 import { agreed, ceilingOf } from './askMoney';
 import { isOfSet, tableFor } from './askPlan';
@@ -48,7 +50,8 @@ function endText(error: unknown): string {
 export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hands): Promise<Counts> {
   const { here, joined, signal: stop, told } = hands, way = asked.way ?? hands.savedWay(), trouble = hands.wayTrouble(way);
   if (trouble) throw new Sentence(trouble);
-  if (asked.keepAs !== null) throw new Sentence('Keeping what a wish worked out as a recipe is not joined to this command yet, so nothing was sent. Run it without --keep-as.');
+  if (asked.keepAs !== null && !joined.keepAs) throw new Sentence('Keeping what a wish worked out as a recipe is not joined to this command yet, so nothing was sent. Run it without --keep-as.');
+  const keep = asked.keepAs === null ? null : await joined.keepAs!({ as: asked.keepAs, given: asked.given, out: asked.out, project: asked.project }, hands);
   const given = photosIn(resolve(here, asked.given), MOST_IN_SET, TOO_MANY), out = openOut(resolve(here, asked.out), given);
   const record = await openRecord(out, given.folder, given.names, { word: 'wish', what: asked.wish, knobs: {}, front: asked.front }, 'model');
   try {
@@ -68,17 +71,22 @@ export async function askWish(asked: Extract<Asked, { is: 'wish' }>, hands: Hand
         try {
           const box = await hands.openBox();
           try {
-            if (isSet) await runSet({ wish: asked.wish, front: asked.front, given, todo, prints, asker: { ...asker, ask }, mostUsd, mendOne: asked.mend ? joined.mendOne : null, record, box, tools, signal, told, today: hands.today() });
+            if (isSet) await runSet({ wish: asked.wish, front: asked.front, given, todo, prints, asker: { ...asker, ask }, mostUsd, mendOne: asked.mend ? joined.mendOne : null, keep, record, box, tools, signal, told, today: hands.today() });
             else {
               // Of a larger folder only what is not made yet: the others have their rows.
               const some = given.names.length > MOST_PHOTOS ? { ...given, names: todo } : given;
               let table: ReturnType<typeof tableFor> | null = null;
               const beside = async (program: string): Promise<KeptIn | null> => (some.names.length > 1 && isOfSet(program, asked.front) ? table ??= tableFor({ given: some, prints, out, box, tools, signal, start: { front: asked.front } }) : null);
-              const { end: { doubts, looks, notes = [], outcome: { answer, results }, program }, wantedPicture } = await runWish({ ask, asks: asker.asks, beside, box, front: asked.front, files: { given: some, photos: readPhotos(some), signal }, onStage: () => undefined, tools, wish: asked.wish }), isDone = answer?.did === 'done';
+              const files = { given: some, photos: readPhotos(some), signal }, { end: { declared, doubts, looks, notes = [], outcome: { answer, results }, program }, wantedPicture } = await runWish({ ask, asks: asker.asks, beside, box, front: asked.front, files, onStage: () => undefined, ...(asked.keepAs !== null && asked.front === 4 ? { recipes: declares(asked.keepAs) } : {}), tools, wish: asked.wish }), isDone = answer?.did === 'done';
               const all = isDone ? [...doubts, ...notes] : [], none = answer?.did === 'ask' ? `It asks: ${answer.say} Put your answer into --say with your wish, then run it again.` : answer?.say || 'Nothing was made of it.';
               noteMadeBy(record, todo.map((name) => prints.get(name)!), { program, note: '' });
               await keepRows(record, some, todo, prints, { by: 'wish', usd: asker.usd(), lasts: () => !tools.lacksCutter(), results: isDone ? results : [], none: () => none, doubt: (_, made) => [...looks.flatMap(({ doubts: found, name }) => (!made.includes(name) ? [] : found === null ? [`Nobody could look at ${name} close up.`] : found.map(({ why }) => why))), ...all].join(' ') }, desk);
               if (isDone && answer.say) told.say(answer.say);
+              if (keep && isDone) {
+                const [own] = declared?.recipes.values() ?? [], right = new Set(record.rows().flatMap(({ name, state }) => (state === 'good' ? [name] : [])));
+                const worked = await provedAs({ line: program, declared: isRecord(own) && typeof own.program === 'string' ? { program: own.program, knobs: own.knobs } : null, front: asked.front, wish: asked.wish, today: hands.today(), given: { ...some, names: todo }, photos: files.photos, box, tools, signal, right });
+                if ('why' in worked) told.say(`What was worked out holds for these photos alone, so it is not proposed as a recipe. ${worked.why}`); else await keep([worked]);
+              }
               if (wantedPicture) told.say('For this an image model would have to draw a picture. This command buys none, so that part is left out. The Mac app can do it.');
               if (tools.lacksCutter()) told.say('The model that cuts things out is not on this Mac, so nothing could be cut out by it.');
             }
