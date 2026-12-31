@@ -207,7 +207,7 @@ const FROM = 9, TO = 21, GOES_ON = 0.5;
 const WAYS = 16;
 /**
  * Whether a filling without a fault is a guess all the same: what stood there hid where several unlike things meet. The numbers were set on 281 fillings,
- * 276 of them with the truth beside them (docs/adr/draft-cleaner.md).
+ * 276 of them with the truth beside them (docs/adr/2289-clearing-a-thing-away-tells-whose-shadow-is-whose-and-says.md).
  */
 export function isGuess(view: Pixels, place: Uint8Array, stays: Uint8Array): boolean {
   const box = boxOf(place, view);

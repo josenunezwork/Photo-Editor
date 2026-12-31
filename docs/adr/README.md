@@ -589,3 +589,24 @@ still name them. `git ls-tree --name-only b97b12a577 docs/adr/` lists the files 
 | 2271 | [A set is worked out group by group, each group with one line](2271-a-set-is-worked-out-group-by-group-each-group-with-one-line.md) |
 | 2272 | [ADR — Draft: A wish in one line, with a guide that is the same for every wish](2272-adr-draft-a-wish-in-one-line-with-a-guide-that-is-the-same.md) |
 | 2273 | [ADR — Draft: A second wish goes on where the first one ended](2273-adr-draft-a-second-wish-goes-on-where-the-first-one-ended.md) |
+| 2274 | [A program says which front it was written for, and the app says front 3](2274-a-program-says-which-front-it-was-written-for-and-the-app.md) |
+| 2275 | [The deep pixel library is handed into the box and never bundled into the app](2275-the-deep-pixel-library-is-handed-into-the-box-and-never.md) |
+| 2276 | [What programs keep for each other lies on one shelf, with a limit](2276-what-programs-keep-for-each-other-lies-on-one-shelf-with-a.md) |
+| 2277 | [A kept line runs again as a recipe with no model, and only a person keeps one](2277-a-kept-line-runs-again-as-a-recipe-with-no-model-and-only-a.md) |
+| 2278 | [Many photos are one value, and above eight the host carries out the plan](2278-many-photos-are-one-value-and-above-eight-the-host-carries.md) |
+| 2279 | [What code measured of a photo is kept by the print of its bytes](2279-what-code-measured-of-a-photo-is-kept-by-the-print-of-its.md) |
+| 2280 | [Variants give a picture for each row, and a layered file only when asked](2280-variants-give-a-picture-for-each-row-and-a-layered-file-only.md) |
+| 2281 | [A layered file can be made from nothing, and its words stay words](2281-a-layered-file-can-be-made-from-nothing-and-its-words-stay.md) |
+| 2282 | [Ask on the command line has one first word for each thing a person does](2282-ask-on-the-command-line-has-one-first-word-for-each-thing-a.md) |
+| 2283 | [The command line makes cards from a list and serves a page for review to this Mac alone](2283-the-command-line-makes-cards-from-a-list-and-serves-a-page.md) |
+| 2284 | [Code holds a result against the wish before it goes out](2284-code-holds-a-result-against-the-wish-before-it-goes-out.md) |
+| 2285 | [The large model looks over the whole of a finished picture](2285-the-large-model-looks-over-the-whole-of-a-finished-picture.md) |
+| 2286 | [No remark about a result is dropped without a word](2286-no-remark-about-a-result-is-dropped-without-a-word.md) |
+| 2287 | [A new ground keeps the shadow the thing has in the photo](2287-a-new-ground-keeps-the-shadow-the-thing-has-in-the-photo.md) |
+| 2288 | [A cut-out knows hair, closed gaps and clear parts, and code calls it good only when they are clean](2288-a-cut-out-knows-hair-closed-gaps-and-clear-parts-and-code.md) |
+| 2289 | [Clearing a thing away tells whose shadow is whose, and says when it only guessed](2289-clearing-a-thing-away-tells-whose-shadow-is-whose-and-says.md) |
+| 2290 | [A thing cleared by its number goes with its handle, and a smear is never called good](2290-a-thing-cleared-by-its-number-goes-with-its-handle-and-a.md) |
+| 2291 | [The desk hands over what was saved when its time ends, and says it is not finished](2291-the-desk-hands-over-what-was-saved-when-its-time-ends-and.md) |
+| 2292 | [What the box refuses to save, and what the host refuses to believe](2292-what-the-box-refuses-to-save-and-what-the-host-refuses-to.md) |
+| 2293 | [Three of Ask’s workers may be larger, and one new worker has a limit of its own](2293-three-of-ask-s-workers-may-be-larger-and-one-new-worker-has.md) |
+| 2294 | [Front 4 is attacked in the real box, and each attack must be refused for its own reason](2294-front-4-is-attacked-in-the-real-box-and-each-attack-must-be.md) |
