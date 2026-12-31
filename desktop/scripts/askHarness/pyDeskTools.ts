@@ -1,4 +1,4 @@
-/** What cg.find and cg.cutout reach in the app: the trained cut-out tools of this Mac, joined as the command line joins them. Nothing is fetched and nothing is sent. */
+/** What cg reaches in the app. cg.find and cg.cutout: the trained cut-out tools of this Mac, joined as the command line joins them; the others: pyDeskToolsMore.ts. Nothing is fetched and nothing is sent. */
 import { boxOf, scaled } from '@/lib/automation/askChain/picture';
 import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types';
 import { coverAt } from '@/lib/automation/askSet/coverAt';
@@ -11,6 +11,8 @@ import { findNamedThing } from '@/lib/segmentation/findNamedThing';
 import { macTools } from '../ask/askBox';
 import { findKeepable } from '../ask/askKeepable';
 import { ToldFailure, type DeskTools, type Place } from '../pydesk/deskToolsPort';
+import { lettersInBox } from './pyDeskLetters';
+import { moreTools } from './pyDeskToolsMore';
 
 /** What SAM sees at most, and half of a mask. */
 const SEES = 1008, HALF = 128;
@@ -19,7 +21,7 @@ const NO_WORDS = 'This Mac has no finder that goes by words: this is what stands
 
 /** `masks`: where the finder's own masks stay, by print. `sam`: the finder by words, where the Mac has it. */
 export function deskTools(masks: string, sam: SamFinder | null = null): DeskTools {
-  const mac = macTools(masks), cover = async (photo: Pixels, signal: AbortSignal): Promise<Uint8Array> => {
+  const mac = macTools(masks), letters = lettersInBox(), cover = async (photo: Pixels, signal: AbortSignal): Promise<Uint8Array> => {
     try { return await mac.cutout(photo, signal); } catch (error) { throw error instanceof NoAnswer ? new ToldFailure(error.message) : error; }
   };
   const named = async (photo: Pixels, words: string, signal: AbortSignal): ReturnType<typeof findNamedThing> => {
@@ -30,7 +32,8 @@ export function deskTools(masks: string, sam: SamFinder | null = null): DeskTool
   const inPhoto = ({ bottom, left, right, top }: Box, { height, width }: Pixels): Box => ({ left: Math.floor(left * width), top: Math.floor(top * height), right: Math.ceil(right * width), bottom: Math.ceil(bottom * height) });
   return {
     name: sam ? 'cut-out tools 1, SAM 3.1' : 'cut-out tools 1',
-    close: () => { mac.close(); },
+    more: moreTools(letters),
+    close: () => { mac.close(); letters.close(); },
     find: async (photo, { words }, signal) => {
       const byName = words === null ? null : await named(photo, words, signal);
       if (byName) {
