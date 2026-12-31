@@ -22,7 +22,7 @@ export type Asked =
   | { readonly is: 'way'; readonly save: AskWay | null }
   | { readonly is: 'help' }
   | ({ readonly is: 'wish'; /** The front of the lines that they are to be written in. */ readonly front: Front; readonly given: string; readonly out: string; readonly wish: string; readonly mend: boolean; readonly keepAs: string | null; readonly project: string | null; readonly json: boolean } & Paying)
-  | ({ readonly is: 'python'; /** Photos, and files of words beside them. */ readonly given: string; readonly out: string; readonly wish: string; /** A relay on this computer, for trials. */ readonly relay: string | null; /** For trials: written again also for a doubt of the last look, and not only for what code is certain of. */ readonly redo: 'look' | null; readonly json: boolean } & Paying)
+  | ({ readonly is: 'python'; /** Photos, and files of words beside them. */ readonly given: string; readonly out: string; readonly wish: string; /** A relay on this computer, for trials. */ readonly relay: string | null; /** What has something written again: only what code is certain of, or a doubt of the last look, too. Null: as is best for the model that writes. */ readonly redo: 'code' | 'look' | null; readonly json: boolean } & Paying)
   | OwnAsked
   | { readonly is: 'look'; /** The one that the lines after it are written in: it says how large a photo is shown, and what a place counts. */ readonly front: Front; readonly given: string; readonly outDir: string; readonly json: boolean }
   | { readonly is: 'line'; /** The one that it is written in. */ readonly front: Front; readonly line: string; readonly given: string; readonly out: string; readonly sets: readonly (readonly [knob: string, value: string])[]; readonly json: boolean }
@@ -95,7 +95,7 @@ export function askedIn(typed: readonly string[]): Asked {
   const saidFront = values.front === undefined ? null : FRONTS.find((one) => one.toString() === values.front) ?? noFront(), front = saidFront ?? 3;
   switch (word) {
     case 'wish': return { is: 'wish', front, given: need('in'), out: need('out'), wish: need('say').trim(), mend: values.mend === true, keepAs: text('keep-as'), project: text('project'), json, ...paying };
-    case 'python': if (values.say === undefined || OWN.some((flag) => values[flag] !== undefined)) return ownIn(values, text, like, json); return { is: 'python', given: need('in'), out: need('out'), wish: need('say').trim(), relay: text('relay'), redo: values.redo === undefined ? null : values.redo === 'look' ? 'look' : noRedo(), json, ...paying };
+    case 'python': if (values.say === undefined || OWN.some((flag) => values[flag] !== undefined)) return ownIn(values, text, like, json); return { is: 'python', given: need('in'), out: need('out'), wish: need('say').trim(), relay: text('relay'), redo: values.redo === undefined ? null : values.redo === 'look' || values.redo === 'code' ? values.redo : noRedo(), json, ...paying };
     case 'look': return { is: 'look', front, given: need('in'), outDir: need('out-dir'), json };
     case 'line': return { is: 'line', front, line: bare[0]!.trim() || missing(like), given: need('in'), out: need('out'), sets: sets(), json };
     case 'guide': return { is: 'guide', front, types: values.types === true, json };
@@ -131,7 +131,7 @@ const unknownWord = (): never => { throw new Sentence(`The first word after “a
 /** How each word is written, a line each. */
 export const helpText = (): string => [...Object.entries(TAKES).flatMap(([word, { like }]) => (word === 'python' ? [like, ...Object.values(OWN_LIKE)] : [like])), 'npm run ask:way -- plan', 'All of it: docs/agents/ask-cli.md'].join('\n');
 const missing = (like: string): never => { throw new Sentence(`Something is missing in this command. It goes like this: ${like}`); };
-const noRedo = (): never => { throw new Sentence('After --redo comes look.'); };
+const noRedo = (): never => { throw new Sentence('After --redo comes code or look.'); };
 const notMoney = (): never => { throw new Sentence('After --most comes a price in dollars, like --most 0.50.'); };
 const noFront = (): never => { throw new Sentence(`After --front comes ${FRONTS.join(' or ')}: the front of the lines, which says what their words are.`); };
 const notKnob = (): never => { throw new Sentence('After --set comes a knob and its value, like --set color=#f5f1ea.'); };

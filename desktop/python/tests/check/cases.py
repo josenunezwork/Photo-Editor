@@ -181,6 +181,12 @@ def all_cases():
         add("changed", f"{name} saved again", False, {"before": photo, "after": grain})
         add("changed", f"{name} lighter", True, {"before": photo, "after": lit})
         add("changed", f"{name} with a spot", True, {"before": photo, "after": spot})
+        # On the bare ground at the top, faint enough that no area as a whole moves: a pin of 7 by 7, and a scratch of as many pixels, one pixel thin.
+        pin, scratch = photo.copy(), photo.copy()
+        pin[8:15, 8:15, :3] -= 30
+        scratch[8, 9:58, :3] -= 30
+        add("changed", f"{name} with its pin gone", True, {"before": pin, "after": photo})
+        add("changed", f"{name} with its thin scratch gone", None, {"before": scratch, "after": photo})
         white = plain(photo, (255, 255, 255))
         crumb = white.copy()
         crumb[4:16, 4:16, :3] = 20
