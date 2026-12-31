@@ -1,0 +1,72 @@
+/** Things that were cut out, each alone on a picture of the same size: one ground, one margin, one line to stand on, and all as large to the eye. What one gets does not depend on the others. */
+import type { Doc } from './kit';
+import { evenScale, fadesOn, heavyOf, type Heavy } from './heavy';
+import { checkedPicture, colorName, fill, inRange, readColor, type Rgb } from './pictures';
+import { shadow, stand, tallest, type Named } from './setting';
+import { leanOf } from './standing';
+import { told, type Told } from './told';
+
+export type NewFile = (size: { width: number; height: number }) => Doc;
+export interface StandSetOptions { readonly size?: readonly [number, number]; /** '#rrggbb' or 'transparent'. */ readonly ground?: string; /** Pixels that stay free on all sides. */ readonly margin?: number; readonly on?: 'floor' | 'wall'; /** y of the line all stand on; on a wall, of the line their middles hang on. */ readonly line?: number }
+
+/** Of the shorter side: what stays free, and how much more of it below the feet, where the shadow lies. */
+const MARGIN = 0.1, BELOW = 0.04;
+/** More bytes of finished pictures do not lie in memory side by side. */
+const MOST_BYTES = 400e6;
+
+export const nameOf = (thing: Named, n: number): string => `“${thing.name ?? `Thing ${(n + 1).toString()}`}”`;
+const listed = (all: readonly string[]): string => (all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)!}` : all[0] ?? '');
+
+/** The size and the ground, as both commands take them. */
+export function readPage(called: string, size: readonly [number, number] | undefined, ground: string, usual: readonly [number, number]): { readonly width: number; readonly height: number; readonly color: Rgb | null; readonly groundSaid: string } {
+  const [width, height] = size ?? usual;
+  if (size !== undefined && (!Array.isArray(size) || size.length !== 2)) throw new Error(`${called}: size is [width, height] in pixels, like [${usual.join(', ')}].`);
+  for (const [side, value] of [['width', width], ['height', height]] as const) if (!Number.isInteger(inRange(value, 100, 12_000, `${called}: the ${side} in size`))) throw new Error(`${called}: the ${side} in size is a whole number of pixels, not ${String(value)}.`);
+  const color = ground === 'transparent' ? null : readColor(ground);
+  return { width, height, color, groundSaid: color ? `on ${colorName(color)}` : 'on a clear ground' };
+}
+
+/** Each thing with how heavy it looks; refused when one of them cannot be set free on a ground. */
+export function readThings(called: string, example: string, given: readonly Named[], on: 'floor' | 'wall', canCutOff: boolean): { readonly things: readonly Named[]; readonly heavy: readonly Heavy[]; readonly uncut: readonly boolean[] } {
+  if (!Array.isArray(given) || !given.length) throw new Error(`${called} takes a list of things that were cut out, like ${example}.`);
+  if (on !== 'floor' && on !== 'wall') throw new Error(`${called}: on is 'floor' (they stand) or 'wall' (they hang, or are seen from above), not ${String(on)}.`);
+  const things = given as readonly Named[],
+    // `cutOut` may hand over a box in place of a cut that is still being made: it has a foot, as every cut has, and is no whole photo.
+    uncut = things.map((thing) => { const { data } = checkedPicture(thing); if ('foot' in thing) return false; for (let at = 3; at < data.length; at += 4) if (data[at]! < 128) return false; return true; });
+  const whole = uncut.flatMap((is, n) => (is ? [nameOf(things[n]!, n)] : []));
+  if (whole.length && on === 'floor') throw new Error(`${listed(whole)}: this is a whole photo with its ground, no thing that was cut out. Cut it first: const jar = await cutOut(photo, 'the jar', box), then ${example}. If it is a flat thing that fills its picture, like a poster, take on: 'wall'.`);
+  const sides = things.map((thing) => (thing.cutOff ?? []).filter((side) => !(canCutOff && side === 'bottom'))), cutOff = sides.flatMap((all, n) => (all.length ? [`${nameOf(things[n]!, n)} (${all.join(' and ')})`] : []));
+  if (cutOff.length) throw new Error(`${listed(cutOff)}: the photo ends there, so the thing is not whole and one would see the straight cut. Have the rest drawn first with \`imagine\`, or leave ${cutOff.length > 1 ? 'them' : 'it'} out and say so in \`answer\`.`);
+  return { things, heavy: things.map(heavyOf), uncut };
+}
+
+/** What has to be said of a thing however it is set. */
+export function signsOf(thing: Named, heavy: Heavy, called: string, on: 'floor' | 'wall', color: Rgb | null): string[] {
+  const lean = on === 'floor' ? Math.round(leanOf(thing)) : 0;
+  return [
+    ...(color && fadesOn(heavy, color) ? [`${called} has nearly the color of the ground, so its edge is hard to see: ${color.every((value) => value > 235) ? "ground: '#ececea' shows it better" : 'another ground shows it better'}.`] : []),
+    ...(lean ? [`${called} leans by ${Math.abs(lean).toString()} degrees, as it did in its photo: turn(thing, ${(-lean).toString()}) before this sets it upright.`] : []),
+  ];
+}
+
+export function standSet(newFile: NewFile, given: readonly Named[], { ground = '#ffffff', line, margin, on = 'floor', size }: StandSetOptions = {}): (Named & Told)[] {
+  const called = '`standSet(things, {size: [1600, 1600]})`', { color, groundSaid, height, width } = readPage(called, size, ground, [1600, 1600]), { heavy, things, uncut } = readThings(called, 'standSet([jar, cup], {size: [1600, 1600]})', given, on, true);
+  if (things.length * width * height * 4 > MOST_BYTES) throw new Error(`${called}: ${things.length.toString()} pictures of ${width.toString()} × ${height.toString()} are too many at once. Go through the photos one by one, it comes out just the same, since the size of a thing does not depend on the others: for each, const [one] = standSet([thing], {size: [${width.toString()}, ${height.toString()}]}), then savePicture(one, name).`);
+  const short = Math.min(width, height), free = margin === undefined ? short * MARGIN : inRange(margin, 0, short * 0.45, `${called}: margin`, 'It is in pixels.'), at = line === undefined ? (on === 'wall' ? height / 2 : height - free - short * BELOW) : inRange(line, height * 0.2, height, `${called}: line`, 'It is a y in pixels.');
+  const frame = { width: width - free * 2, height: on === 'wall' ? 2 * (Math.min(at, height - at) - free) : at - free };
+  if (!(frame.height > 10)) throw new Error(`${called}: with that margin and that line there is no room for the things. Leave both out.`);
+  // What its photo ends below has no foot to stand on: only the edge of the picture hides the cut.
+  const isCutOff = things.map((thing) => thing.cutOff?.includes('bottom') === true), wanted = heavy.map((own, n) => own.height * evenScale(own, isCutOff[n]! ? { width: frame.width, height: height - free } : frame)), most = things.map((thing, n) => (wanted[n]! > heavy[n]!.height ? tallest(thing) : Infinity));
+  const sharp = Math.min(...most.map((one, n) => one / wanted[n]!)), smaller = sharp < 0.97 && short * sharp >= 400 && margin === undefined && line === undefined ? `, or, for all of them, size: [${[width, height].map((side) => (Math.floor(side * sharp / 10) * 10).toString()).join(', ')}]` : '';
+  return things.map((thing, n) => {
+    const own = heavy[n]!, name = nameOf(thing, n), isCut = isCutOff[n]!, wrong = signsOf(thing, own, name, on, color), tall = Math.min(wanted[n]!, most[n]!), isEven = most[n]! >= wanted[n]! * 0.97;
+    if (uncut[n]) wrong.push(`${name} fills its whole picture, so it was taken as a flat thing with straight edges: if one sees its old ground, cut it out first.`);
+    if (!isEven) wrong.push(`${name} is small in its photo and stays sharp only up to here, so it is ${Math.round((1 - tall / wanted[n]!) * 100).toString()} % smaller than the others look: a larger photo of it would mend that${smaller}.`);
+    if (isCut) wrong.push(`${name} is cut off below in its photo, so it rises from the lower edge and does not stand on the line of the others.`);
+    const set = stand(thing, { height: tall, centerX: width / 2, foot: isCut ? height : on === 'wall' ? at + tall / 2 : at }), doc = newFile({ width, height });
+    if (color) doc.add(fill(width, height, ground), { name: 'Ground' });
+    if (!isCut) { const under = shadow(set, { on }); doc.add(under, { name: under.name }); }
+    doc.add(set, { name: thing.name ?? 'Thing' });
+    return { ...told(doc.draw(), { said: `${name} is alone ${groundSaid}, ${isCut ? 'rising from the lower edge' : on === 'wall' ? 'in the middle' : 'standing'}, ${isEven ? 'and looks as large as the other things made by this rule' : 'as large as it stays sharp'}.`, sure: 0.92 - wrong.length * 0.25, wrong }), ...(thing.name === undefined ? {} : { name: thing.name }) };
+  });
+}
