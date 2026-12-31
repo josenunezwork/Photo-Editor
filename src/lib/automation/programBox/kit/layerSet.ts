@@ -5,7 +5,7 @@
 import { nameKey } from '@/lib/automation/programBox/fileNames';
 
 import { faultsIn, lostIn, type CheckHow, type Fault } from './fileCheck';
-import { HEX, inLine, keyOf, lookOver, makeOne, pathed, patternOf, type Doubt, type Kind, type ListRow, type Pair, type Pattern } from './filledPattern';
+import { HEX, inLine, keyOf, lookOver, makeOne, pathed, patternOf, shareOf, type Doubt, type Kind, type ListRow, type Pair, type Pattern } from './filledPattern';
 import { quoted } from './folder';
 import { filling, isFrame, layBack, photosFor, PICTURE, type Caution } from './intoPlace';
 import type { Doc, Layer } from './kit';
@@ -18,9 +18,9 @@ import type { ForLayers, Made } from './photoChain';
 import type { Picture } from './pictures';
 import { laidAnew } from './relay';
 import { placedIn, roomOf } from './room';
-import { rowNames, type RowName } from './rowNames';
+import { checkCount, rowNames, type RowName } from './rowNames';
 import { contentsOf } from './smartObject';
-import { readRows, variants } from './variants';
+import { nameColumn, pairsFor, readRows } from './variants';
 import { rememberVariant } from './whole';
 
 type One = string | number | boolean | null;
@@ -229,25 +229,24 @@ export class LayerSet implements Layers {
     const { file, tools } = this, readText = (name: string): Promise<string> => { if (!tools.readText) throw new Error(`each cannot read the list “${name}” here. Give it the rows themselves: .each([{name: 'Mug', price: '$16'}]).`); return tools.readText(name); };
     if (how) throw new Error("check looks at one file, and each makes many: await layers('card.psd').check({smallest: 14}).");
     if (typeof list !== 'string' && !list.length) throw new Error(EACH_TAKES);
-    const given = await tools.openFile(file), { columns, rows } = await readRows({ readText }, list), naming = rowNames(names, file, columns, rows), layered = /\.psb$/iu.test(file) ? 'psb' : 'psd', inFolder = naming.folder ? `${naming.folder}/` : '';
+    const given = await tools.openFile(file), { columns, rows } = await readRows({ readText }, list), naming = rowNames(names, file, columns, rows, nameColumn(tools.names, columns, rows)), layered = /\.psb$/iu.test(file) ? 'psb' : 'psd', inFolder = naming.folder ? `${naming.folder}/` : '';
     const formats = [{ width: given.width, height: given.height }, ...sizes.map((size) => sizeFor(given, size))].filter(({ height, width }, at, every) => every.findIndex((one) => one.width === width && one.height === height) === at), sized = ({ height, width }: { readonly width: number; readonly height: number }): string => `${width.toString()}x${height.toString()}`;
-    const tell = (said: string, saved: readonly string[], wrong: readonly string[]): LayersMade => { tools.print(said); tools.say(said); return { ok: !wrong.length, names: saved, wrong, said }; };
-    if (!valuesOf) {
-      if (values.length) throw new Error('each with a list alone takes no set beside it. Say both in a function of the row: .each(rows, (row) => ({Title: row.name, Badge: null})).');
-      const made = await variants({ names: tools.names, openFile: (name) => tools.openFile(name), readPicture: (name) => tools.readPicture(name), readText, savePicture: (picture, name, quality) => { tools.savePicture(picture, name, quality); }, ...(tools.makeRoom ? { makeRoom: () => tools.makeRoom!() } : {}) }, file, list, { name: (row, number) => naming.stem(row, number), as: [...naming.endings], folder: naming.folder, ...(formats.length > 1 ? { sizes: formats.map(sized) } : {}) });
-      // `variants` tells of its own option there.
-      const told = made.said.replace('Say where it belongs with put.', 'Say where it belongs in a function of the row: .each(list, (row) => ({Layer: row.column})).');
-      return tell(words === null ? `${told} ${made.put}.` : `${words} ${told}`, made.variants.filter(({ faults }) => !faults.length).flatMap(({ name }) => naming.endings.map((ending) => `${inFolder}${name}.${ending === 'psd' ? layered : ending}`)), made.wrong.map((one) => `${one.name} (${one.why})`));
-    }
     if (given.file.depth !== 8 || given.file.mode !== 3) throw deepColors(file, given.file.mode, given.file.depth);
-    const original: readonly ListRow[] = typeof list === 'string' ? rows : list, open = given.again(), all = pathed(open), keyIn = new Map([...all].map(([key, layer]) => [layer, key])), flipped = new Set<string>(), changing = new Set<string>(), longest = new Map<string, string[]>(), called = new Set<string>();
+    checkCount(rows.length, formats.length, naming.endings.length);
+    // Without a function each column finds its layer as `variants` finds it: by what the layer can hold, by its name and by its words.
+    const found = valuesOf ? null : pairsFor(given, tools.names, columns, rows);
+    if (found && values.length) throw new Error('each with a list alone takes no set beside it. Say both in a function of the row: .each(rows, (row) => ({Title: row.name, Badge: null})).');
+    if (found && !found.pairs.length) throw new Error(`No column of the list belongs to a layer by its name or its words. Say which in a function of the row: .each(list, (row) => ({Layer: row.column})). Columns: ${quoted(columns)}. Layers: ${quoted(placedIn(given.all()).map(({ layer }) => layer.path))}.`);
+    const original: readonly ListRow[] = typeof list === 'string' ? rows : list, open = given.again(), all = pathed(open), keyIn = new Map([...all].map(([key, layer]) => [layer, key])), flipped = new Set<string>(), changing = new Set<string>(found?.pairs.map(({ key }) => key)), longest = new Map<string, string[]>(), called = new Set<string>();
+    const tell = (said: string, saved: readonly string[], wrong: readonly string[]): LayersMade => { tools.print(said); tools.say(said); return { ok: !wrong.length, names: saved, wrong, said }; };
+    for (const { key, kind, take } of found?.pairs ?? []) if (kind === 'words') longest.set(key, rows.flatMap((row) => shareOf(row, take) || []));
     /** A layer and the groups it lies in, by their keys. */
     const upFrom = (key: string): string[] => { const keys: string[] = []; for (let up = all.get(key) ?? null; up; up = up.parent) keys.push(keyIn.get(up)!); return keys; };
     // What each row names, before any is made: the room for words is reckoned once, for all layers that any row changes, and a hidden layer that one of them fills is shown in the pattern.
     const asked: ({ readonly entries: Steps['values'] } | { readonly why: string } | null)[] = [];
-    for (const [n, row] of original.entries()) {
+    for (const [n, row] of (valuesOf ? original : []).entries()) {
       try {
-        const own = await valuesOf(row, n + 1);
+        const own = await valuesOf!(row, n + 1);
         if (typeof own !== 'object' || own === null || Array.isArray(own)) throw new Error('its function gives {Layer: value} for a row, like (row) => ({Title: row.name, Photo: row.photo})');
         // A row without a cell for a layer says nothing of it; null hides it.
         const entries = [...values, ...Object.entries(own).filter(([, value]) => (value as unknown) !== undefined)];
@@ -267,7 +266,7 @@ export class LayerSet implements Layers {
         asked.push({ entries });
       } catch (error) { asked.push({ why: reasonOf(error) }); }
     }
-    const isOldFine = formats.length === 1 && naming.endings.every((ending) => ending === 'psd'), patternPairs = [...changing].map((key): Pair => ({ layer: all.get(key)!, key, take: () => null, kind: 'show' })), more = new Map<string, number>(), placed = placedIn(open.all());
+    const isOldFine = formats.length === 1 && naming.endings.every((ending) => ending === 'psd'), patternPairs = found?.pairs ?? [...changing].map((key): Pair => ({ layer: all.get(key)!, key, take: () => null, kind: 'show' })), more = new Map<string, number>(), placed = placedIn(open.all());
     // A second line needs its room when the design is laid out: how long each text gets is seen before.
     if (formats.length > 1) for (const [key, texts] of longest) {
       const layer = all.get(key)!, own = placed.find((one) => one.layer === layer), trial = pathed(open.again()).get(key)!, long = [...new Set(texts)].filter((text) => !text.includes('\n')).sort((a, b) => b.length - a.length).slice(0, 3);
@@ -288,7 +287,7 @@ export class LayerSet implements Layers {
       return fresh.picture;
     };
     for (const [n, row] of rows.entries()) {
-      const ask = asked[n]!, own = new OwnPictures(tools.names);
+      const ask = asked[n] ?? { entries: [] }, own = new OwnPictures(tools.names);
       let wishes: Wish[] | null = null, rowWhy = 'why' in ask ? ask.why : null;
       // What a row was given goes with it: a hundred rows may each bring a picture.
       asked[n] = null;
@@ -305,7 +304,7 @@ export class LayerSet implements Layers {
           const shows = new Set(wishes.flatMap(({ kind, layer }) => (kind === 'hide' ? [] : upFrom(keyOf(given, layer))))), unseen = wishes.find(({ kind, layer }) => kind !== 'hide' && !all.get(keyOf(given, layer))!.shown);
           if (unseen) throw new Error(`“${unseen.layer.path}” is hidden in the file, and that a row fills it was not seen before the rows were made: name it by its whole path`);
           const pairs = [...wishes.map(({ kind, layer, value }): Pair => { const key = keyOf(given, layer); return { layer: all.get(key)!, key, take: () => value, kind }; }), ...[...flipped].filter((key) => !shows.has(key)).map((key): Pair => ({ layer: all.get(key)!, key, take: () => 'hide', kind: 'hide' }))];
-          const { doc, doubts, faults, picture, places, touched } = await makeOne([...tools.names, ...own.all.keys()], pattern, pairs, {}, (photo) => (own.all.has(photo) ? Promise.resolve(own.all.get(photo)!.picture) : photoRead(photo)), { isOldFine });
+          const { doc, doubts, faults, picture, places, touched } = await makeOne([...tools.names, ...own.all.keys()], pattern, found?.pairs ?? pairs, found ? row : {}, (photo) => (own.all.has(photo) ? Promise.resolve(own.all.get(photo)!.picture) : photoRead(photo)), { isOldFine });
           if (faults.length) throw new Error(faults.join('; '));
           // Among other sizes a cut-out of one looks like a picture that lacks something.
           const differs = patterns.length === 1 ? places : [{ left: 0, top: 0, right: doc.width, bottom: doc.height }], finished = picture ? rememberVariant({ ...picture }, file, differs) : undefined, shown = finished && rememberVariant(doc.outside(finished), file, differs), now = pathed(doc);
@@ -327,8 +326,10 @@ export class LayerSet implements Layers {
       await tools.makeRoom?.();
     }
     const not = patterns.filter(({ why }) => why !== null), count = rows.length * patterns.length;
+    const went = found ? `${found.pairs.map(({ kind, layer, take }) => `“${layer.name}” ← “${String(take)}”${kind === 'words' ? '' : ` (${kind})`}`).join(', ')}${found.unused.length ? `. Not used: ${quoted(found.unused)}` : ''}.` : `Changed in each: ${quoted([...called])}.`;
     return tell([
-      words ?? `${done.toString()} of ${count.toString()} are made${patterns.length > 1 ? ` (${rows.length.toString()} rows in ${patterns.length.toString()} sizes)` : ''}. Changed in each: ${quoted([...called])}.`,
+      found?.lost.length ? `Careful: ${quoted(found.lost)} of the list went to no layer, so every file shows what the pattern has. Say where it belongs in a function of the row: .each(list, (row) => ({Layer: row.column})).` : '',
+      words ?? `${done.toString()} of ${count.toString()} are made${patterns.length > 1 ? ` (${rows.length.toString()} rows in ${patterns.length.toString()} sizes)` : ''}. ${went}`,
       ...not.map(({ size, why }) => `Not made in ${size}: ${why!}.`), wrong.length ? `Left out: ${wrong.slice(0, 20).join('; ')}${wrong.length > 20 ? `; and ${(wrong.length - 20).toString()} more` : ''}.` : '',
       looks.length ? `To look at: ${looks.slice(0, 12).join(' ')}${looks.length > 12 ? ` And ${(looks.length - 12).toString()} more.` : ''}` : '', ...[...notes].slice(0, 6),
     ].filter(Boolean).join(' '), saved, [...not.map(({ size, why }) => `${size} (${why!})`), ...wrong]);

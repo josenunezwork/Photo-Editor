@@ -2,9 +2,10 @@
  * One design in another format, laid out anew: the ground fills the canvas, what stood in a corner stands in that corner, and the product and
  * its words lie one above the other or side by side, whichever leaves both larger. Nothing is stretched, and nothing is cropped but photos in frames.
  */
-import type { Doc } from './kit';
+import type { Doc, Layer } from './kit';
 import { colorText, fill, resize, type Box, type Picture } from './pictures';
 import { holds, isBand, isGround, marginOf, meets, placedIn, type Placed } from './room';
+import { shadowOfNew, shadowUnder } from './thingShadow';
 
 const wide = ({ left, right }: Box): number => right - left, high = ({ bottom, top }: Box): number => bottom - top, area = (box: Box): number => wide(box) * high(box);
 const union = (boxes: readonly Box[]): Box => ({ left: Math.min(...boxes.map(({ left }) => left)), top: Math.min(...boxes.map(({ top }) => top)), right: Math.max(...boxes.map(({ right }) => right)), bottom: Math.max(...boxes.map(({ bottom }) => bottom)) });
@@ -29,9 +30,11 @@ function plainColor({ data }: Picture): string | null {
   return colorText(first);
 }
 
+/** The shadow that lies under a thing. */
+const casts = new WeakMap<Layer, Placed>();
 /** From `from` to `to`, `by` times as large. */
 function carry(doc: Doc, unit: Unit, by: number, left: number, top: number): void {
-  for (const { box, layer } of unit.layers) {
+  for (const { box, layer } of unit.layers.flatMap((one) => [one, casts.get(one.layer) ?? []].flat())) {
     if (layer.hasMask) {
       doc.note(`“${layer.name}” is a plain picture with its mask in it now: a mask cannot take another size.`);
       const { mode, picture } = { mode: layer.blendMode, picture: layer.draw() };
@@ -54,8 +57,9 @@ interface Way { readonly around: boolean; readonly words: number; readonly produ
 
 const isPicture = ({ layer }: Placed): boolean => layer.kind === 'picture' || layer.kind === 'smart object';
 export function laidAnew(doc: Doc, width: number, height: number, { filling, isFrame, more }: Relay): Doc {
-  const from = { width: doc.width, height: doc.height }, placed = placedIn(doc.all()), grounds = placed.filter((one) => isGround(one, from.width, from.height) || isBand(one, from.width, from.height)), front = placed.filter((one) => !grounds.includes(one));
+  const from = { width: doc.width, height: doc.height }, every = placedIn(doc.all()), shadows = new Map(every.filter((one) => !isGround(one, from.width, from.height)).flatMap(({ layer }) => { const own = shadowUnder(layer); return own ? [[layer, own] as const] : []; })), /** Without shadows: each goes with its thing. */ placed = every.filter(({ layer }) => ![...shadows.values()].some((own) => own.layer.record === layer.record)), grounds = placed.filter((one) => isGround(one, from.width, from.height) || isBand(one, from.width, from.height)), front = placed.filter((one) => !grounds.includes(one));
   const margin = marginOf(placed, from.width, from.height) / Math.min(from.width, from.height) * Math.min(width, height), usual = Math.sqrt(width * height / (from.width * from.height)), tight = Math.min(width / from.width, height / from.height);
+  for (const [layer, own] of shadows) casts.set(layer, every.find((one) => one.layer.record === own.layer.record)!);
   doc.crop({ left: 0, top: 0, right: width, bottom: height });
   for (const { box, layer } of grounds) {
     const isWhole = high(box) >= from.height * 0.95, picture = layer.picture();
@@ -129,6 +133,8 @@ export function laidAnew(doc: Doc, width: number, height: number, { filling, isF
     if (!frame) { const one = Math.min(by, most * 1.15); carry(doc, whole, one, at.left + (wide(at) - wide(product!.box) * one) / 2, at.top + (high(at) - high(product!.box) * one) / 2); return; }
     const w = Math.round(wide(at)), h = Math.round(high(at)), left = Math.round(at.left), top = Math.round(at.top);
     layer.setPicture({ ...filling(picture, w, h), left, top }, { turnIntoPicture: true });
+    const own = shadows.get(layer);
+    if (own) own.layer.setPicture(shadowOfNew(layer.picture(), own.way));
     // What lay in a corner of the photo lies in that corner of the new one.
     for (const unit of ridesOn) {
       const { box } = unit, w2 = wide(box) * small, h2 = high(box) * small, right = product!.box.right - box.right, bottom = product!.box.bottom - box.bottom, fromLeft = box.left - product!.box.left, fromTop = box.top - product!.box.top;

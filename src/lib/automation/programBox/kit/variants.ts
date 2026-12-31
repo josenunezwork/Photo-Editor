@@ -9,6 +9,7 @@ import type { Doc, Layer } from './kit';
 import { resize, type Box, type Picture } from './pictures';
 import { laidAnew } from './relay';
 import { isGround, placedIn, roomOf, type Placed } from './room';
+import { checkCount } from './rowNames';
 import { rememberVariant } from './whole';
 
 export interface VariantsHow {
@@ -79,7 +80,7 @@ function likelihood(layer: Placed, column: string, cells: readonly string[], kin
 }
 
 /** Which layer takes which column. */
-function pairsFor(doc: Doc, names: readonly string[], columns: readonly string[], rows: readonly ListRow[], put: VariantsHow['put'] = {}): { pairs: Pair[]; unused: string[]; lost: string[] } {
+export function pairsFor(doc: Doc, names: readonly string[], columns: readonly string[], rows: readonly ListRow[], put: VariantsHow['put'] = {}): { pairs: Pair[]; unused: string[]; lost: string[] } {
   const placed = placedIn(doc.all()), pairs: Pair[] = [], area = ({ box }: Placed): number => (box.right - box.left) * (box.bottom - box.top), pictures = placed.filter((one) => isPhotoLayer(one.layer) && !isGround(one, doc.width, doc.height)), largest = [...pictures].sort((a, b) => area(b) - area(a))[0], cellsOf = (column: string): string[] => rows.map((row) => row[column] ?? '');
   for (const [name, take] of Object.entries(put)) {
     if (typeof take !== 'string' && typeof take !== 'function') throw new Error(`put: “${name}” needs the name of a column, or (row) => '…'.`);
@@ -124,7 +125,7 @@ function checkHow(how: VariantsHow): void {
   if (only !== undefined && !(Number.isInteger(only) && (only as number) > 0)) throw new Error('only is how many rows to make: 1 or more.');
 }
 /** The column that names the files: one that is different in each row, a number or a name before all else, and never a price. */
-function nameColumn(names: readonly string[], columns: readonly string[], rows: readonly ListRow[]): string | null {
+export function nameColumn(names: readonly string[], columns: readonly string[], rows: readonly ListRow[]): string | null {
   const cellsOf = (column: string): string[] => rows.map((row) => row[column]?.trim() ?? ''), isPrice = (cell: string): boolean => /\p{Sc}|^\d+[.,]\d\d$/u.test(cell), can = columns.filter((column) => { const cells = cellsOf(column), { color, onlyPhoto } = holdsIn(names, column, cells); return !onlyPhoto && !color && cells.every(Boolean) && !cells.every(isPrice); });
   const isCalled = (column: string): boolean => /\b(?:sku|code|id|nr|no|number|article|artikel|item|file|name|title|product)\b/iu.test(column), unique = can.filter((column) => new Set(cellsOf(column).map(nameKey)).size === rows.length);
   return unique.find(isCalled) ?? unique[0] ?? can.find(isCalled) ?? null;
@@ -154,6 +155,8 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
   const holes = typeof name === 'string' && !columns.some((one) => plain(one) === plain(name)) ? [...name.matchAll(/\{([^}]+)\}/gu)].map(([, column]) => column!) : [], missing = holes.find((hole) => hole !== 'number' && !columns.some((one) => plain(one) === plain(hole)));
   if (typeof name === 'string' && (missing !== undefined || (!holes.length && !columns.some((one) => plain(one) === plain(name))))) throw new Error(`name: the list has no column “${missing ?? name}”. It has: ${quoted(columns)}.`);
   const formats = sizes.length ? sizes.map((size) => { const [, width, height] = /^\s*(\d{2,5})\s*[x×]\s*(\d{2,5})\s*$/iu.exec(String(size)) ?? []; if (!width || !height) throw new Error(`sizes are written like '1080x1350', not '${String(size)}'.`); return { width: Number(width), height: Number(height) }; }) : [{ width: first.width, height: first.height }];
+  // Beside them one overview is saved. A part of a list has been counted by the host.
+  if (!part) checkCount(rows.length, formats.length, kinds.length, 1);
   // A second line needs its room when the design is laid out: how long each text gets is seen before.
   const more = new Map<string, number>();
   if (sizes.length) for (const { key, kind, layer, take } of pairs) if (kind === 'words') {
@@ -165,7 +168,7 @@ export async function variants(tools: VariantTools, pattern: string, list: strin
     const size = `${width.toString()}x${height.toString()}`, isSame = width === first.width && height === first.height;
     if (isSame) return { size, why: null, made: patternOf(first, size, false, pairs), notes: [] };
     try { const doc = laidAnew(first.again(), width, height, { filling, isFrame, more }), { notes, why } = lookOver(first, doc); return { size, why, made: why ? null : patternOf(doc, size, true, pairs), notes }; }
-    catch (error) { return { size, why: error instanceof Error ? error.message : String(error), made: null, notes: [] }; }
+    catch (error) { return { size, why: (error instanceof Error ? error.message : String(error)).replace(/\.$/u, ''), made: null, notes: [] }; }
   });
   const unique = nameColumn(tools.names, columns, all), cell = (row: ListRow, column: string): string => row[columns.find((one) => plain(one) === plain(column)) ?? ''] ?? '';
   const nameOf = (row: ListRow, at: number): string => { const number = (at + 1).toString().padStart(2, '0'); return safe(typeof name === 'function' ? String(name(row, at + 1)) : name && !holes.length ? cell(row, name) : name ? name.replaceAll(/\{([^}]+)\}/gu, (_, column: string) => (column === 'number' ? number : cell(row, column))) : unique ? row[unique] ?? '' : number) || number; };
