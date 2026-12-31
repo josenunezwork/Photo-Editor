@@ -339,7 +339,7 @@ export async function runInPasses(program: string, job: PassJob): Promise<Progra
         return standIn();
       }
       if (before?.state === 'done' && before.made) {
-        if ('picture' in before.made) return { header: { step: key }, data: bytesOf(before.made.picture) };
+        if ('picture' in before.made) return { header: { step: key, ...(tool === 'clear' && before.doubt ? { doubt: before.said } : {}) }, data: bytesOf(before.made.picture) };
         const { box: { left, top }, cutOff, foot, pixels } = before.made.thing;
         return { header: { left, top, width: pixels.width, height: pixels.height, foot, cutOff, step: key, ...(rough || before.nearly ? { wrong: before.nearly?.wrong ?? [] } : {}), ...(!rough && before.nearly?.sure !== undefined ? { sure: before.nearly.sure } : {}) }, data: bytesOf(pixels) };
       }

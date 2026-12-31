@@ -20,7 +20,7 @@ import { carryLight } from './carriedLight';
 import { keptThings, ownIn, restIn, thingsIn, wholeMark } from './clearMark';
 import type { ClearAway, Thing, Tooled, ToolPorts } from './contract';
 import { evenHole } from './evenGround';
-import { boxOf, judged, type FillFault } from './fillFaults';
+import { boxOf, isGuess, judged, type FillFault } from './fillFaults';
 import { grainBack } from './grainBack';
 import { broughtBack, isSoft } from './softGround';
 import { softSeam } from './softSeam';
@@ -43,9 +43,13 @@ type Way = 'foot' | 'lit';
 interface How { readonly isLit: boolean; readonly isApart: boolean; readonly isPlain?: true }
 /** The edge of a shade on one ground may look like the border of two: where nothing sound comes of each by itself, they are one. */
 const HOWS: readonly How[] = [{ isLit: true, isApart: true }, { isLit: true, isApart: false }, { isLit: false, isApart: true }], PLAIN: readonly How[] = [{ isLit: false, isApart: false, isPlain: true }];
-const NO_WAY = '`imagine` is the way here.';
+const NO_WAY = '`imagine` is the way here, about 6 cents.';
+/** So much of the thing seen in a box is of one piece with what runs out over the rim of the box, and nothing says where the one ends. */
+const TIED = 0.2, ONE_PIECE = `it is of one piece with a thing that runs out of the box: clear what \`cutOut\` gives of it. For what it hides ${NO_WAY}`;
+/** Where what lay behind it could only be guessed: for the program and for the person. */
+const DOUBT = 'What was behind it is only guessed.';
 /** Thin things go on any ground, and nothing is drawn for it. */
-const THIN = 'Letters, a line, a scratch or a small mark go here too, to the pixel: `clear(photo, maskOf(photo, thatPlace).letters())`; for anything larger';
+const THIN = 'Small marks go here: `clear(photo, maskOf(photo, thatPlace).letters())`; for anything larger';
 
 /** A step of light at the edge of a filling runs out over so much of the photo's long side. */
 const SEAM = 0.006;
@@ -222,7 +226,7 @@ async function inBox(small: Pixels, box: Mark, asked: Mark, look: (box: Mark) =>
   return stay.size ? seen.thing.map((is, p) => Number(is && stay.has(labels[p]!))) : null;
 }
 
-const SAYS: Readonly<Record<FillFault['what'], string>> = { edge: 'filled from around it, a straight edge breaks', patch: 'filled from around it, a patch shows that fits nothing beside it', thing: 'filled from around it, it takes something along of what stays' };
+const SAYS: Readonly<Record<FillFault['what'], string>> = { edge: 'a straight edge breaks', patch: 'a patch shows that fits nothing beside it', thing: 'it takes something along of what stays' };
 /** Where a fault lies, as a person would point at it. */
 const whereIn = ({ height, width }: Pixels, { at: [left, top, right, bottom] }: FillFault): string => { const third = (one: number, names: readonly string[]): string => names[Math.min(2, Math.floor(one * 3))]!, down = third((top + bottom) / 2 / height, ['at the top', '', 'at the bottom']), across = third((left + right) / 2 / width, ['on the left', '', 'on the right']); return [down, across].filter(Boolean).join(' ') || 'in the middle'; };
 
@@ -231,6 +235,8 @@ function boxed(place: readonly number[]): readonly number[] {
   const xs = place.filter((_, n) => n % 2 === 0), ys = place.filter((_, n) => n % 2 === 1), box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   return place.length === 8 && new Set(xs).size === 2 && new Set(ys).size === 2 && xs.every((x, n) => (x === xs[(n + 1) % 4]) !== (ys[n] === ys[(n + 1) % 4])) ? box : place;
 }
+
+export const isOnePiece = (thing: Mark, neighbors: Mark): boolean => thing.reduce((sum, is, p) => sum + (is ? Number(neighbors[p] === 1) - TIED : 0), 0) > 0;
 
 export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, things }, { cutout, fill }, signal) => {
   const places = drawn.map(boxed), keep = named.map((one) => ('pixels' in one ? one : boxed(one)));
@@ -247,7 +253,10 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
   // A box holds ground, too, and the corner of a neighbor: what it was drawn around goes, as exact as the finder sees it.
   const inBoxes: { readonly mark: Mark; readonly over: Across | null; readonly seen: Traced | null; readonly isSure: boolean }[] = [], drawnBy: { readonly mark: Mark; readonly seen: Traced | null }[] = [];
   for (const group of joined) { const marks = group.map((box) => draw(empty(), box)), seen = boxes.length <= MOST_SEEN ? await inTurn(marks, async (one) => { const seen = await thingIn(small, one, { cutout }, signal); return seen && { isSure: seen.isSure, beside: thingsIn(small, one, seen.beside), thing: join(size, seen.thing, restIn(small, one, seen.thing)) }; }) : [null]; const all = join(size, ...marks); inBoxes.push({ mark: all, over: acrossEdge(small, all), isSure: seen.every((one) => one?.isSure), seen: seen.every((one) => one !== null) ? { thing: join(size, ...seen.map(({ thing }) => thing)), beside: join(size, ...seen.map(({ beside }) => beside)) } : null }); }
-  for (const place of places) if (place.length !== 4) { const mark = draw(empty(), place), seen = await goingIn(small, mark, { cutout }, signal); drawnBy.push({ mark, seen: seen && { thing: join(size, seen.thing, ownIn(small, mark)), beside: seen.beside } }); }
+  for (const place of places) if (place.length !== 4) {
+    const mark = draw(empty(), place), seen = await goingIn(small, mark, { cutout }, signal); drawnBy.push({ mark, seen: seen && { thing: join(size, seen.thing, ownIn(small, mark)), beside: seen.beside } });
+  }
+  if (inBoxes.some(({ over, seen }) => over !== null && seen !== null && isOnePiece(seen.thing, over.neighbors))) return no(ONE_PIECE);
   const keepSeen = new Map<unknown, Promise<Traced | null>>(), seenIn = (of: unknown, box: Mark): Promise<Traced | null> => { const had = keepSeen.get(of) ?? tracedMark(small, box, { cutout }, signal); keepSeen.set(of, had); return had; };
 
   /** What goes and what stays; `isBox`: a box as it was drawn, whatever was seen in it. */
@@ -298,8 +307,9 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
     for (const one of order) {
       const last = isLarge ? await made(photo, one.mark, one.way, false) : one, wrong = isLarge && last ? judged(small, [last], stays)[0]!.faults[0] : undefined;
       if (!last || wrong) { fault ??= wrong ?? null; continue; }
+      const isGuessed = isGuess(last.view, last.place, stays);
       const [left, top, right, bottom] = boxOf(last.changed, small).map((side) => side / by) as [number, number, number, number], apart = holesIn(last.changed, small.width, small.height).components.map(({ box: { height, width, x, y } }) => ({ left: x / by, top: y / by, right: (x + width) / by, bottom: (y + height) / by }));
-      return { ok: true, at: { left, top, right, bottom }, places: apart, made: last.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around`, usd: 0 };
+      return { ok: true, at: { left, top, right, bottom }, places: apart, made: last.picture, said: `clear: ${countNoun(holesIn(marks[0]!, small.width, small.height).components.length, 'place')} filled from the ground around${isGuessed ? `. NOT DONE: ${DOUBT}` : ''}`, usd: 0, ...(isGuessed ? { doubt: DOUBT } : {}) };
     }
     return null;
   };
@@ -309,10 +319,10 @@ export const clearAway: ClearAway = async ({ keep: named, photo, places: drawn, 
   for (const isBox of !isSure || !inBoxes.length ? [true] : [false, true]) {
     const road = await roadOf(isBox), area = road.marks[0]!.reduce((sum, is) => sum + is, 0);
     if (!area) return no('this place is empty or lies outside of the photo.');
-    if (area > MOST * size) { if (isBox) return no(`it covers so much of the photo that too little is left to go on from. ${NO_WAY}`); continue; }
+    if (area > MOST * size) { if (isBox) break; continue; }
     isParted = false;
     for (const how of isSure ? HOWS : PLAIN) { if (how.isLit && !how.isApart && !isParted) continue; const done = await tryRoad(road, how); if (done) return done; }
   }
-  if (!fault) return no(`there is too little ground around it to go on from. ${NO_WAY}`);
-  return no(`${SAYS[(fault as FillFault).what]} ${whereIn(small, fault)}, so it was not used. ${NO_WAY}`);
+  if (!fault) return no(`there is too little ground around it. ${NO_WAY}`);
+  return no(`filled from around it, ${SAYS[(fault as FillFault).what]} ${whereIn(small, fault)}, so it was not used. ${NO_WAY}`);
 };

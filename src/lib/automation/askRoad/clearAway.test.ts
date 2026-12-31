@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/fillRoles';
 
-import { clearAway } from './clearAway';
+import { clearAway, isOnePiece } from './clearAway';
 import type { ClearAsk, ToolPorts } from './contract';
 
 const WIDE = 240, HIGH = 160, GROUND = [150, 120, 90], THING = [30, 60, 170];
@@ -123,4 +123,9 @@ it('fills the wall from the wall and the floor from the floor, where a thing sta
   if (!done.ok) throw new Error(done.say);
   const off = (x: number, y: number, ground: readonly number[]): number => Math.max(...ground.map((one, c) => Math.abs(done.made.data[(y * W + x) * 4 + c]! - one - 2)));
   expect(Math.max(off(210, 120, WALL), off(170, 155, WALL), off(210, 190, FLOOR), off(250, 225, FLOOR))).toBeLessThan(10);
+});
+
+it('tells a thing that is of one piece with its neighbor from one that only meets it at the rim', () => {
+  const thing = Uint8Array.from({ length: 100 }, (_, p) => Number(p < 60)), reaching = (into: number): Uint8Array => Uint8Array.from({ length: 100 }, (_, p) => Number(p >= 60 - into));
+  expect([isOnePiece(thing, reaching(6)), isOnePiece(thing, reaching(20))]).toEqual([false, true]);
 });

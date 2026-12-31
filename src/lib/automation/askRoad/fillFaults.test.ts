@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 
 import type { Pixels } from '@/lib/automation/askChain/types';
 
-import { judged } from './fillFaults';
+import { isGuess, judged } from './fillFaults';
 
 const WIDE = 300, HIGH = 220, WALL = [205, 200, 190], TABLE = [120, 80, 50];
 /** A wall and a table under it, with a little grain; the edge between them lies at 110. */
@@ -28,4 +28,10 @@ it('sees a smear in which the edge is lost', () => { expect(says(room((x, y) => 
 it('sees that a thing which stays was touched', () => {
   const pole = (x: number): boolean => x >= 210 && x < 222, stays = mask(pole);
   expect(says(room((x, y) => (pole(x) && y > 60 && y < 120 ? [20, 20, 20] : null)), stays)).toContain('thing');
+});
+
+it('tells a filling for a guess where several unlike things end at its rim, and not where they go on', () => {
+  // Posts in front of the wall and the table that run into the place from above and below, and are gone in it.
+  const posts = (x: number, y: number): readonly number[] | null => (x % 24 < 10 && x > 90 && x < 210 ? (y < 110 ? [30, 60, 110] : [230, 190, 60]) : null), smear = (x: number, y: number): readonly number[] | null => (inHole(x, y) ? [150, 130, 110] : posts(x, y));
+  expect([room(), room(posts), room(smear)].map((view) => isGuess(view, mask(inHole), nothing))).toEqual([false, false, true]);
 });

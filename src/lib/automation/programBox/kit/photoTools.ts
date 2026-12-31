@@ -4,7 +4,9 @@
  */
 import { fromSeen, toSeen } from '@/lib/automation/programBox/seenUnit';
 import { clear as clearEven, clearDrawn, NO_WAY } from './clear';
-import { offClear } from './clearGround';
+import { clearBeside } from './clearBeside';
+import { hasClear, offClear } from './clearGround';
+import { stayingIn, staysLaid } from './clearStays';
 import { clearCover } from './clearMask';
 import { patchesTold } from './clearTold';
 import { laidIn, Mask, maskOf, type WrongPlace } from './maskOf';
@@ -46,6 +48,8 @@ const MOST_WORDS = 1500, MOST_SEE = 4, MOST_BOXES = 60;
 export const MOST_KEEP = 12;
 /** `clear` needs a little room; `areas` also finds specks. */
 const LEAST_ROOM = 10;
+/** What is still there with so many pixels off its rim is a thing, and no letter. */
+const WHOLE = 6;
 const roomy = ([left, top, right, bottom]: readonly number[]): number[] => { const wide = right! > left! ? Math.max(0, LEAST_ROOM - right! + left!) / 2 : 0, high = bottom! > top! ? Math.max(0, LEAST_ROOM - bottom! + top!) / 2 : 0; return [left! - wide, top! - high, right! + wide, bottom! + high]; };
 
 const handed = new WeakMap<object, { readonly ref: PictureRef; readonly print: number }>();
@@ -149,7 +153,9 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     const { box, data } = what;
     if (!box.right) throw new Error('clear(photo, mask): that mask is empty.');
     if (what.width !== photo.width || what.height !== photo.height) throw new Error('clear(photo, mask): that mask is of a photo of another size.');
-    const covered = (): Picture => clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data), lines = outlinesOf(what), stays = keep instanceof Mask ? outlinesOf(keep) : keep;
+    const covered = (): Picture => clearCover(checkedPicture(photo), data, box, keep === undefined || keep === null ? null : maskOf(photo, keep).data), lines = outlinesOf(what), stays = keep instanceof Mask ? outlinesOf(keep) ?? outlinesOf(keep.fillHoles(Infinity)) : keep;
+    // Right beside something that stays, or many at once: on an even ground each shadow is told by whose it is, and mask and neighbor are known to the pixel.
+    if ((lines || what.shrink(WHOLE).size) && !hasClear(photo)) { const beside = clearBeside(checkedPicture(photo), [what.cut('what goes')], keep === undefined || keep === null ? [] : [maskOf(photo, keep).cut('what stays')], !lines); if (beside) return beside; }
     if (!lines || stays === null && keep instanceof Mask) return covered();
     try { const made = clear(photo, lines, { keep: stays }); return made instanceof Promise ? made.catch(covered) : made; } catch { return covered(); }
   };
@@ -161,24 +167,30 @@ export function photoTools(ask: AskTool, awaited: <T>(work: Promise<T>, call: st
     const held = [...stays.boxes.map(([l, t, r, b]) => [l!, t!, r!, t!, r!, b!, l!, b!]), ...stays.outlines, ...stays.things as Picture[]];
     const lifted = offClear(of, goes.things as Picture[], held);
     let now = lifted.picture;
-    for (const box of goes.boxes) { try { now = clearEven(now, box, [], held); } catch (error) { if (!(error as Error).message.includes(NO_WAY)) throw error; left.push(box); } }
+    for (const box of goes.boxes) { try { now = clearEven(now, box, [], held, clearBeside); } catch (error) { if (!(error as Error).message.includes(NO_WAY)) throw error; left.push(box); } }
     let outlines = goes.outlines;
     // Drawn, on an even ground: all of it in one go, for a shadow is often drawn by itself. Where the ground's own light does not do, the app tries.
-    if (outlines.length) { try { now = clearDrawn(now, outlines, held); outlines = []; } catch { /* The app says why, if it cannot either. */ } }
+    if (outlines.length) { try { now = clearDrawn(now, outlines, held, clearBeside); outlines = []; } catch { /* The app says why, if it cannot either. */ } }
     const places = [...left, ...outlines];
     if (!places.length && !lifted.left.length) return now;
     // The app takes twelve at a time: many small ones go in turns, each on what the turn before it left.
+    const keptBoxes = Promise.all(stays.boxes.map((box) => stayingIn(of, box)));
     const fill = async (from: number): Promise<Picture> => {
-      const ref = refOf(now), { header, payload } = await ask({ tool: 'clear', words: 'clear', of: ref ?? { own: { width: now.width, height: now.height } }, box: null, see: listOf(stays.things, 'keep', MOST_KEEP), keep: from ? [] : listOf(lifted.left, 'keep', MOST_KEEP), places: places.slice(from, from + MOST_KEEP), keepPlaces: [...stays.boxes, ...stays.outlines] }, ref ? null : now.data);
+      const ref = refOf(now), { header, payload } = await ask({ tool: 'clear', words: 'clear', of: ref ?? { own: { width: now.width, height: now.height } }, box: null, see: listOf(stays.things, 'keep', MOST_KEEP), keep: from ? [] : listOf(lifted.left, 'keep', MOST_KEEP), places: places.slice(from, from + MOST_KEEP), keepPlaces: [...(await keptBoxes).map(({ place }) => place), ...stays.outlines] }, ref ? null : now.data);
       failed(header);
+      if (typeof header.doubt === 'string') { isDoubted = true; tell(`${header.doubt} Next: \`imagine\` with \`at\` around that place, about 6 cents, or say in the answer that it is not clean.`); }
       now = known({ width: of.width, height: of.height, left: of.left || 0, top: of.top || 0, data: header.same === true ? now.data.slice() : payload }, typeof header.step === 'string' ? { step: header.step } : { standIn: true });
-      return from + MOST_KEEP < places.length ? fill(from + MOST_KEEP) : now;
+      // Where that changes something it is no longer the step the app knows, and goes by its own pixels from here on.
+      return from + MOST_KEEP < places.length ? fill(from + MOST_KEEP) : staysLaid(of, now, await keptBoxes);
     };
     return awaited(fill(0), 'clear');
   };
+  let isDoubted = false;
   /** With a word on what an eye still sees of the place: on the small picture nobody notices a faint patch. */
   const clearTelling = (photo: Picture, what: unknown, how?: { keep?: unknown }): Picture | Promise<Picture> => {
-    const telling = (made: Picture): Picture => { for (const line of patchesTold(photo, made)) tell(`clear: ${line}. Look there at full size; marked once more in the photo as it was, wider and with its whole shadow, it comes out cleaner.`); return made; }, made = clear(photo, what, how);
+    isDoubted = false;
+    // Where only a drawn picture helps, another try with a wider mark is no advice.
+    const telling = (made: Picture): Picture => { if (!isDoubted) for (const line of patchesTold(photo, made)) tell(`clear: ${line}. Look there at full size; marked once more in the photo as it was, wider and with its whole shadow, it comes out cleaner.`); return made; }, made = clear(photo, what, how);
     return made instanceof Promise ? awaited(made.then(telling), 'clear') : telling(made);
   };
   return { seen, clear: clearTelling, cutOut: (photo: Picture, words: string, box: unknown, how?: { rough?: boolean }) => awaited(cutOut(photo, words, box, how), 'cutOut'), imagine: (photo: Picture, words: string, how?: { at?: unknown; keep?: unknown; see?: unknown }) => awaited(imagine(photo, words, how), 'imagine') };
