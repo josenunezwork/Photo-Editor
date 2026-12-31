@@ -1,11 +1,15 @@
 /** The last step of a cut: where it and the colors of its ground do not say the same, it is mended, or somebody looks once, or it says so. */
+import { boxOf } from '@/lib/automation/askChain/picture';
 import type { Size } from '@/lib/automation/askChain/types';
 
+import { clearGaps } from './clearGaps';
+import { closedGaps } from './closedGaps';
 import { lookAtPlaces, lookAtWhole, placesOf, type CutEye, type Place } from './cutEye';
 import type { Finish, Finisher, Kept } from './cutOut';
 import { READ_EDGE, withRimShared } from './cutReport';
 import { mendCut } from './mendCut';
 import { isLineShared } from './rimCheck';
+import { sideOf } from './sideOf';
 import { shrunk, viewOf } from './small';
 import { spotsOf } from './spots';
 
@@ -15,13 +19,17 @@ const COPY = 1000;
 const RIM = 22;
 /** What a fault that the eye names weighs. */
 const SAID = 0.2;
+/** So many of the unclear places are named by where they lie. */
+const NAMED = 2;
 /** Of 255: what is covered less is see-through. */
 const SOLID = 230;
 
 /** `others` are cuts of the same thing by another finder. */
 export async function settled(made: Kept, how: Finish, others: readonly Kept[], eye: CutEye | null, finish: Finisher, signal: AbortSignal): Promise<Kept> {
   const { area } = how.one, view = viewOf(how.photo, area), { part } = view, small = view.small(COPY), before = coverOf(made, area), copied = (cover: Uint8Array): Uint8Array => shrunk(cover, part, COPY), spots = spotsOf(small, copied(before)), fill = spots.all.filter(({ kind }) => kind === 'bite').map(({ cells }) => cells);
-  const filled = fill.length ? mendCut(part, before, small, { fill, open: [] }) : before, places = placesOf(spots);
+  const bitten = fill.length ? mendCut(part, before, small, { fill, open: [] }) : before, gaps = closedGaps(small, copied(bitten)), filled = gaps.open.length ? clearGaps(part, bitten, small, gaps.open) : bitten;
+  // What is open now is no question any more; what the gaps leave unclear is one, unless a spot asks it already.
+  const isOpen = new Set(gaps.open), told = placesOf(spots).filter(({ cells }) => cells.filter((p) => isOpen.has(p)).length < cells.length / 2), isTold = new Set(told.flatMap(({ cells }) => cells)), places = [...told, ...gaps.unclear.filter((cells) => !cells.some((p) => isTold.has(p))).map((cells) => ({ cells, share: 0, step: 0 }))];
   // A cut that somebody has to look at in any case is not worth a look of its own; where only its rim speaks against it, another finder may tell.
   const isRimAlone = (one: Kept): boolean => withRimShared(one.report, how.thing).use === 'yes', isWorthIt = eye !== null && (made.use === 'yes' || (others.length > 0 && isRimAlone(made)));
   // Its holes are asked about all the same: whoever looks at its outline later cannot open them.
@@ -32,13 +40,13 @@ export async function settled(made: Kept, how: Finish, others: readonly Kept[], 
     const said = await lookAtPlaces(small, copied(filled), how.thing, doubtful.map((n) => places[n]!), eye, signal, true);
     doubtful.forEach((n, i) => { if (said[i] === false) isGround[n] = false; });
   }
-  const open = places.filter(isHole).map(({ cells }) => cells), unclear = places.filter(isUnclear).length;
+  const open = places.filter(isHole).map(({ cells }) => cells), still = places.filter(isUnclear), unclear = still.length, thingBox = boxOf(copied(filled), small.width), unclearAt = [...new Set([...still].sort((a, b) => b.cells.length - a.cells.length).slice(0, NAMED).map(({ cells }) => sideOf(cells.reduce((sum, p) => sum + p % small.width, 0) / cells.length, cells.reduce((sum, p) => sum + Math.floor(p / small.width), 0) / cells.length, thingBox)))];
   let last = made, again = made, cover = filled;
-  if (fill.length || places.length) {
+  if (fill.length || gaps.open.length || places.length) {
     // What is print or a label is as solid as its thing: the finder sees white letters half as ground.
     const pale = copied(filled), solid = places.flatMap(({ cells }, n) => (isGround[n] === false ? [goingOn(cells, pale, small)] : [])).filter((cells) => cells.some((p) => pale[p]! < SOLID));
     if (open.length || solid.length) cover = mendCut(part, filled, small, { fill: solid, open });
-    again = finish({ ...how, cover, unclear }) ?? made;
+    again = finish({ ...how, cover, unclear, unclearAt }) ?? made;
     // What spoke against it before still does: a filled bite does not prove that there was no other.
     last = made.use === 'yes' ? again : { ...again, use: made.use, say: [...made.say, ...again.say.filter((one) => !made.say.includes(one))] };
   }

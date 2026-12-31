@@ -25,6 +25,9 @@ const BESIDE = 24, RIM = 2;
 /** From this share of the plainest color near it on a pixel is all thing. */
 const MOSTLY = 0.8;
 
+/** From this cover on, of 255, a place that has nothing less covered so many steps of the grid around it, and pixels at least, is all thing where its color is so many levels off the ground's: the finder was only not quite sure of it. */
+const NEARLY = 200, DEEP = 1.5, DEEP_LEAST = 3, OTHER = 60;
+
 /** So many levels darker a white ground is one that the line can be drawn beside. */
 const DARKER = 14;
 
@@ -84,6 +87,14 @@ function lineOf(body: Runs): number {
     }
   }
   return pixelsIn(body) - inside;
+}
+
+/** Solid where only the finder's doubt makes it pale. The colors of a rim are cleaned as far in as it is pale, and a bare arm took the print of the sleeve above it. */
+export function firmed({ data, height, width }: Pixels, cover: Uint8Array, grid: number): Uint8Array {
+  const step = Math.max(1, Math.max(width, height) / grid), [covers, nearly, solid] = runsAt(cover, width, height, CLEAR + 1, NEARLY, 255) as [Runs, Runs, Runs], pale = less(less(nearly, grownRuns(outsideOf(nearly), Math.max(DEEP_LEAST, Math.round(DEEP * step)))), solid);
+  if (!pixelsIn(pale)) return cover;
+  const ring = less(grownRuns(covers, Math.round(BESIDE * step)), grownRuns(covers, Math.round(3 * step))), around = pixelsIn(ring), ground = [0, 1, 2].map((c) => { const many = new Uint32Array(256); eachRun(ring, (from, end) => { for (let at = from * 4 + c; at < end * 4; at += 4) many[data[at]!]! += 1; }); let sum = 0; return many.findIndex((one) => (sum += one) >= around / 2); });
+  return around ? filledIn(cover.slice(), thoseOf(pale, (p) => ground.some((value, c) => Math.abs(data[p * 4 + c]! - value) >= OTHER)), 255) : cover;
 }
 
 function withoutGround({ data, height, width }: Pixels, cover: Uint8Array, grid: number, [body, covers]: Read): Uint8Array {
