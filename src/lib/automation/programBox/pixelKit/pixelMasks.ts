@@ -40,8 +40,9 @@ function byPlace(photo: Picture, what: unknown): Mask {
   if (isRecord(what) && ('cx' in what || 'cy' in what || 'r' in what)) return byCircle(photo, what);
   const box = boxIn(what);
   if (box) {
-    const [left, top, right, bottom] = box as [number, number, number, number], made = maskOf(photo, box);
+    const [left, top, right, bottom] = box as [number, number, number, number];
     if (right <= left || bottom <= top) throw new Error(`mask: the box [${box.join(', ')}] ends before it begins. A box is its two corners [left, top, right, bottom], not a corner and a size: [left, top, left + width, top + height].`);
+    const made = maskOf(photo, box);
     if (!made.box.right) throw outside('box', photo);
     return made;
   }
@@ -122,7 +123,7 @@ function intersect(...masks: readonly unknown[]): Mask {
 }
 
 /** The first mask without all that lies in the others, as a new mask, however much goes; a picture counts as what is painted in it. */
-function subtract(mask: unknown, ...others: readonly unknown[]): Mask {
+function subtract(mask: MaskGiven, ...others: readonly unknown[]): Mask {
   const { first, others: off } = setGiven('subtract', [mask, ...others]), cover = first.data.slice();
   if (!off.length) throw new Error('subtract needs what is to go, too: subtract(mask, other).');
   for (const { data } of off) for (let p = 0; p < cover.length; p += 1) { const left = 255 - data[p]!; if (left < cover[p]!) cover[p] = left; }
