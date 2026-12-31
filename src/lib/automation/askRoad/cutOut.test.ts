@@ -185,10 +185,12 @@ it('hands a cut out before it was looked at when that is wanted, and says afterw
   expect(sure?.ok && fine.ok && sure.made.pixels === fine.made.pixels).toBe(true);
 });
 
-it('keeps what is seen already where the other way is no better, and takes the other way where it is', async () => {
+it('cuts another way only where the look has something against what is seen, keeps that where the other is no better, and takes the other where it is', async () => {
   const cutOf = (way: 'far' | 'close') => ({ left: way === 'far' ? 92 : 100, width: way === 'far' ? 88 : 80 });
-  const comesTo = async (says: (width: number) => string): Promise<readonly [boolean, number]> => { const got = await block(cutOf, says).cutIt({ isEarly: true }), sure = got.ok ? await got.sure : null; if (!got.ok || !sure?.ok) throw new Error('refused'); return [sure.made.pixels === got.made.pixels, sure.made.box.left]; };
-  expect([await comesTo(() => looked()), await comesTo((wide) => looked(wide > 84 ? {} : { use: 'bad', is: 'part', missing: 'its left side' }))]).toEqual([[true, 100], [false, 92]]);
+  const comesTo = async (says: (width: number) => string): Promise<readonly unknown[]> => { const one = block(cutOf, says), got = await one.cutIt({ isEarly: true }), sure = got.ok ? await got.sure : null; if (!got.ok || !sure?.ok) throw new Error('refused'); return [sure.made.pixels === got.made.pixels, sure.made.box.left, one.cut.mock.calls.length, one.ask.mock.calls.length]; };
+  expect(await comesTo(() => looked())).toEqual([true, 100, 1, 1]);
+  expect(await comesTo(() => looked({ use: 'small', tell: 'A nick.' }))).toEqual([true, 100, 2, 2]);
+  expect(await comesTo((wide) => looked(wide > 84 ? {} : { use: 'bad', is: 'part', missing: 'its left side' }))).toEqual([false, 92, 2, 2]);
 });
 
 it('fills a hole where the look saw one, and asks about that once more', async () => {
