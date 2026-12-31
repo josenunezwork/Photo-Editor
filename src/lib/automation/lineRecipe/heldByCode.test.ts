@@ -18,3 +18,10 @@ it('names a thing that is set with its shadow under one of two feet, and nothing
   expect(faultsOf(beam(0), ON_BRAND)).toEqual([]);
   expect(faultsOf(beam(0.3), ON_BRAND.replace('fills: 0.8', 'fills: 0.8, shadow: false'))).toEqual([]);
 });
+
+it('names a thing that the photo cuts off at the bottom, where it is set anew with a shade all around it', () => {
+  const ON_BRAND = "(photo, knobs) => photo.find('the person', own.box).ground('#e9e2d6', {size: '5:4', fills: 0.8})", person: Is = (x, y) => x >= 70 && x < 130 && y >= 30;
+  expect(faultsOf(person, ON_BRAND)).toEqual([expect.stringContaining('cuts it off at the bottom')]);
+  expect(faultsOf(person, ON_BRAND.replace('fills: 0.8', 'fills: 0.8, shadow: false'))).toEqual([]);
+  expect(faultsOf(person, "(photo, knobs) => photo.find('the person', own.box).ground('#e9e2d6')")).toEqual([]);
+});
