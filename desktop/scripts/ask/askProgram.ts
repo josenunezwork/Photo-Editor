@@ -65,9 +65,9 @@ function tellMade(out: string, { beside, check, files, folder, goals, note }: Ow
   if (check?.broken.length) say(`Checks that did not work: ${check.broken.join('; ')}`);
   const measured = [...(check?.checked.includes('ground') ? ['the ground'] : []), ...(check?.checked.includes('thing') ? ['whether the thing stayed as it was'] : [])].join(' and ');
   if (goals.length) say(`Your goals. Code could measure ${measured ? `only ${measured}` : 'none of them'}, so hold each against what you see:\n${goals.map((one) => `- ${one}`).join('\n')}`);
-  if (check?.doubts.length) say(`A tool doubts its own work, and code cannot tell whether that is seen:\n${found(check.doubts)}`);
+  if (check?.doubts.length) say(`Code is not sure of these, and they may be right. Look there:\n${found(check.doubts)}`);
   if (check?.findings.length) say(`Code found against it:\n${found(check.findings)}`);
-  say(`${check?.findings.length ? '' : `Code found nothing against it${check?.checked.length ? `. It checked only ${check.checked.join(', ')}` : ''}. `}Nobody has looked: open the views before you call it right.${beside.length ? ` ${countNoun(beside.length, 'file')} saved with it ${beside.length === 1 ? 'was' : 'were'} not measured.` : ''} All that was handed over so far: ${dirname(folder)}`);
+  say(`${check?.findings.length ? '' : `Code found nothing ${check?.doubts.length ? 'else ' : ''}against it${check?.checked.length ? `. It checked only ${check.checked.join(', ')}` : ''}. `}Nobody has looked: open the views before you call it right.${beside.length ? ` ${countNoun(beside.length, 'file')} saved with it ${beside.length === 1 ? 'was' : 'were'} not measured.` : ''} All that was handed over so far: ${dirname(folder)}`);
   return check?.findings.length ? { ...none, check: 1 } : { ...none, good: 1 };
 }
 
@@ -110,6 +110,7 @@ export async function askProgram(asked: OwnAsked, { deskTools, here, signal, tol
       const fileOf = async (name: string, home: string): Promise<string | null> => await fileInRequest(name, home) ?? [join(out, name), resolve(here, name)].find((one) => isPicture(one) && existsSync(one)) ?? null;
       await lookAtOwn({ folder, given, tools }, looks, fileOf, ({ said, trouble: wrong, views }, n) => {
         if (wrong) throw new Sentence(wrong);
+        if (!views.length) told.say(`${looks[n]!.what}: ${said ?? 'nothing'}`);
         for (const view of views) told.say(`${looks[n]!.what}: ${inWords(view)}. Its ruler counts the picture’s own pixels.${said ? `\n  ${said}` : ''}`);
         told.row({ is: 'view', of: looks[n]!.what, views, ...(said ? { measured: said } : {}) });
       });

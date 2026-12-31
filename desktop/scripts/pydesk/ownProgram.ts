@@ -58,7 +58,7 @@ export interface OwnStage {
 }
 export interface OwnFinding { readonly id: string; readonly file: string; readonly why: string; readonly at: Place | null }
 /** What code alone found. Nobody has looked. */
-export interface OwnCheck { readonly findings: readonly OwnFinding[]; /** What a tool says against its own work where nobody can tell whether that is seen in the result, or whether it was meant so. */ readonly doubts: readonly OwnFinding[]; readonly facts: readonly string[]; readonly views: readonly { readonly title: string; readonly path: string }[]; /** The checks that the goals called for. */ readonly checked: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[] }
+export interface OwnCheck { readonly findings: readonly OwnFinding[]; /** What code cannot tell from what may be right: signs of work, and what a tool says against a step that may not be seen in the result, or may be meant so. */ readonly doubts: readonly OwnFinding[]; readonly facts: readonly string[]; readonly views: readonly { readonly title: string; readonly path: string }[]; /** The checks that the goals called for. */ readonly checked: readonly string[]; /** Checks that failed themselves. */ readonly broken: readonly string[] }
 /** What a whole run handed over. The files lie in `folder`. */
 export interface OwnTry { readonly folder: string; /** What cg.finish was given. */ readonly files: readonly string[]; /** Saved beside that. */ readonly beside: readonly string[]; readonly note: string; readonly goals: readonly string[]; readonly check: OwnCheck | null }
 export interface OwnEnd {
@@ -73,7 +73,7 @@ export interface OwnEnd {
 
 interface OwnRecord { readonly is: 'creative-gates-own-program'; readonly version: 1; /** A print of all that the stages hang on beside their code. */ readonly ground: string; /** How many of the live cells are stages: looks come after them. */ readonly stages: number; readonly tries: number }
 
-const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u;
+const PYTHON = resolve(import.meta.dirname, '../../python'), STAGE_MS = 180_000, MEASURE_MS = 120_000, MOST_SHOWN = 4, MOST_BESIDE = 8, MOST_DOUBTS = 3, PICTURE = /\.(?:png|jpe?g|webp|tiff?)$/iu, LAYERED = /\.ps[db]$/iu, /** With these a thing is not to be as it was in its photo. */ TURNS = /\bcg\.(?:recolor|match|relight)\(/u, /** How glance.py begins a sign, which is no verdict. */ SIGN = 'a place to look at, which may be right: ';
 const readJson = async (path: string): Promise<unknown> => readFile(path, 'utf8').then((text) => JSON.parse(text) as unknown, () => null);
 const lay = (path: string, value: object): Promise<void> => writeFile(path, `${JSON.stringify(value, null, 1)}\n`);
 const copyTo = async (from: string, to: string): Promise<void> => { await mkdir(dirname(to), { recursive: true }); await copyFile(from, to, constants.COPYFILE_FICLONE); };
@@ -148,9 +148,9 @@ function photosFor(file: string, photos: readonly string[]): readonly string[] {
   return photos.filter((name) => basename(file).toLowerCase().includes(basename(name, extname(name)).toLowerCase())).slice(0, MOST_BESIDE);
 }
 /** What code alone can say of the results: the checks that the goals call for, what the tools say of their own work, and of the first ones facts, and views of the whole and of the places that count. */
-async function measured(ask: OwnFolder, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, { doubts, findings: own }: Pick<OwnCheck, 'doubts' | 'findings'>): Promise<OwnCheck> {
+async function measured(ask: OwnFolder, home: string, name: string, program: string, { files, folder, goals }: Omit<OwnTry, 'check'>, own: Pick<OwnCheck, 'doubts' | 'findings'>): Promise<OwnCheck> {
   const photos = ask.given.filter((path) => PICTURE.test(path)), eye = await openEye({ ...ask, home }, photos);
-  const findings = [...own], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], checked = new Set<string>();
+  const findings = [...own.findings], doubts = [...own.doubts], facts: string[] = [], views: OwnCheck['views'][number][] = [], broken: string[] = [], checked = new Set<string>();
   try {
     for (const [n, file] of files.entries()) {
       const laid = `${name}-${n + 1}-${basename(file)}`;
@@ -158,7 +158,7 @@ async function measured(ask: OwnFolder, home: string, name: string, program: str
       const { said, views: shown, why } = await eye.run(`import glance\nglance.result(${JSON.stringify(laid)}, ${JSON.stringify(photosFor(file, photos.map((path) => basename(path))))}, ${JSON.stringify(goals)}, ${files.length}, '', ${TURNS.test(program) ? 'True' : 'False'})`);
       if (why !== null || !isRecord(said)) { broken.push(`${file}: ${why ?? 'nothing was said of it'}`); continue; }
       if (said.isPicture !== true) { facts.push(`${file} is no picture that code can measure`); continue; }
-      if (n < MOST_SHOWN) facts.push(...texts(said.facts).map((fact) => `${file}: ${fact}`));
+      for (const fact of texts(said.facts)) if (fact.startsWith(SIGN)) doubts.push({ id: 'signs of work', file, why: fact.slice(SIGN.length), at: null }); else if (n < MOST_SHOWN) facts.push(`${file}: ${fact}`);
       broken.push(...texts(said.broken));
       for (const one of texts(said.checked)) checked.add(one);
       // The places of a layered file are those of the flat picture beside it.
@@ -262,7 +262,10 @@ export async function handedBy(ask: OwnFolder & Pick<OwnProgram, 'signal'>, { fi
 
 /** What to look at: a file, or what a program left in memory, by its name or as Python says it: `cut.rgba`. */
 export interface OwnLook { readonly what: string; readonly over: string | null; readonly beside: string | null; readonly at: Place | null; readonly zoom: number | null }
-export interface OwnSeen { readonly views: readonly OwnView[]; /** Of a given photo that is looked at whole: what code measured. */ readonly said: string | null; readonly trouble: string | null }
+export interface OwnSeen { readonly views: readonly OwnView[]; /** Of a given photo that is looked at whole what code measured; of what is no picture, what Python prints of it. */ readonly said: string | null; readonly trouble: string | null }
+
+/** What is no picture and no mask, such as a box or a number, is printed. */
+const EITHER = "(lambda one: cg.show(one) if hasattr(one, 'mode') or getattr(one, 'ndim', 0) in (2, 3) and min(one.shape[:2]) >= 16 else print(one))";
 
 /** Shows files, or what the last run left in memory. `fileOf`: where a file of that name lies, or null where it is none. */
 export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileOf: (name: string, home: string) => Promise<string | null>, onSeen: (seen: OwnSeen, nth: number) => void): Promise<void> {
@@ -283,8 +286,8 @@ export async function lookAtOwn(ask: OwnFolder, looks: readonly OwnLook[], fileO
       desk ??= await openPyDesk({ folder: home, tools: { ...tools, close: () => undefined }, isLate: true, ...(store ? { store } : {}), ...(env ? { env } : {}) });
       const live = desk.live(), stages = isSame ? Math.min(record.stages, live.length) : 0;
       if (!stages) { onSeen({ views: [], said: null, trouble: `There is no file ${[what, over, beside].filter((name, n) => name !== null && !paths[n]).join(' or ')}, and no program has left anything in memory yet.` }, nth); continue; }
-      const { views, why } = await desk.run(code, undefined, live[stages]?.cell), names = live.slice(0, stages).findLast(({ result }) => result.left)?.result.left?.names ?? [];
-      onSeen({ views: views.map(({ at: place, file, scale }) => ({ path: join(home, 'views', file), at: place, scale })), said: null, trouble: why && `${lastOf(why)}${/^NameError/mu.test(why) && names.length ? `\nIn memory: ${names.map(([one]) => one).join(', ')}` : ''}` }, nth);
+      const isPlain = !at && !zoom && !over && !beside, { printed, views, why } = await desk.run(isPlain ? `${EITHER}(${what})` : code, undefined, live[stages]?.cell), names = live.slice(0, stages).findLast(({ result }) => result.left)?.result.left?.names ?? [];
+      onSeen({ views: views.map(({ at: place, file, scale }) => ({ path: join(home, 'views', file), at: place, scale })), said: views.length ? null : printed.trimEnd() || null, trouble: why && `${lastOf(why)}${/^NameError/mu.test(why) && names.length ? `\nIn memory: ${names.map(([one]) => one).join(', ')}` : ''}` }, nth);
     }
   } finally { await desk?.close(); await eye.close(); }
 }

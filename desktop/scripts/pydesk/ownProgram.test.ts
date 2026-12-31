@@ -108,7 +108,8 @@ print(0)`);
     expect(check!.findings).toEqual([{ id: 'cg.clear in line 12', file: 'result.png', why: 'A patch is left.', at: [10, 10, 30, 30] }]);
     // Left out, or of another size, so that nobody can tell.
     const gone = (await run(whole(ONE, doubt('np.where(done[..., :1] == 90, img, done // 2)')))).end.made!.check!, small = (await run(whole(ONE, doubt('done[:50]')))).end.made!.check!;
-    expect([gone.findings.filter(({ id }) => id.startsWith('cg.')), gone.doubts, small.findings, small.doubts.map(({ why }) => why)]).toEqual([[], [], [], ['A patch is left.']]);
+    const ofTools = (all: typeof gone.doubts): string[] => all.filter(({ id }) => id.startsWith('cg.')).map(({ why }) => why);
+    expect([gone.findings, gone.doubts, small.findings, small.doubts].map(ofTools)).toEqual([[], [], [], ['A patch is left.']]);
   });
 
   it('hands over what the program behind a result saved, whatever a later try wrote in its place', async () => {
@@ -133,6 +134,7 @@ print(0)`);
     await run(whole(ONE, TWO));
     const { trouble, views: [view] } = await look('red[:, ::-1]', { over: 'cut.mask > 0.5', beside: 'cup.png', at: [50, 10, 70, 30], zoom: 8 });
     expect([trouble, view!.at, view!.scale, readFileSync(view!.path).subarray(0, 2).toString('hex')]).toEqual([null, [50, 10, 70, 30], 8, 'ffd8']);
+    expect([await look('cut.box'), await look('img.mean()')]).toMatchObject([{ said: '(10, 10, 60, 70)', views: [] }, { said: expect.stringMatching(/^2\d\d\.\d+$/u) as string }]);
     expect((await look('rad')).trouble).toMatch(/name 'rad' is not defined\nIn memory: img, cut, shade, red$/u);
     expect((await look('red', { at: [500, 0, 600, 9] })).trouble).toMatch(/^cg\.show: at \(500, 0, 600, 9\) holds nothing of a picture 120 wide/u);
     // One cut-out for the facts of the photo, and one in the place that the program names.

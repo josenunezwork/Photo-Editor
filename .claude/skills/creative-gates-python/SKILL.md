@@ -82,7 +82,7 @@ npm --silent run ask -- python --show card.png --at 440,1100,640,1260 --at 80,10
 
 - **A rough or tinted rim.** Never lay `img * mask`: it brings the old ground along. `cg.lay(cut, ground)` does not. Hair and fur: look at `cut.soft`, too.
 - **Pasted on.** A thing on a new ground needs a shadow that begins at its foot, and the light of its surroundings: `cg.shadow`, `cg.match`.
-- **Color** left in seams and shine, or spilled beside the thing. Look there at `--zoom 4`.
+- **Color** left in seams and shine, or spilled beside the thing. Look there at `--zoom 4`. What is to keep its color, such as leather or metal, take out of the mask by its own color: a threshold in Lab within a box round it.
 - **Numbers.** Reckon in float, then round and clip to uint8. Pictures are RGBA, not BGR. Arrays go `[y, x]`, places `(x0, y0, x1, y1)`.
 - **Too large.** Make a thing larger only as far as its photo has pixels. Take it from its photo once, and size it once.
 - **Words.** Set them with `cg.text`: only those stay text in a layered file. On a flat picture lay them with `cg.lay(title, picture, at=(x, y))`. Letters differ from font to font, so place them by `title.shape`. Write just what was quoted.
