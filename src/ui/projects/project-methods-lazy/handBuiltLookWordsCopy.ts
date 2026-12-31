@@ -30,6 +30,8 @@ export const HAND_BUILT_LOOK_WORDS_COPY = {
   notUnderstood: (words: string) => `Did not understand “${words}”.`,
   /** After a change was applied: only the words that were not used, never "did not understand". */
   skipped: (words: string) => `Skipped “${words}”.`,
+  /** Before anything is changed: what was not followed, and what a second press would do. `press`: the button to press again. */
+  halfFollowed: (words: string, rest: string, press: string) => `Did not understand “${words}”, so nothing has changed. Press ${press} again for the rest: ${rest}.`,
   /** The read-back line: one short part per change, joined by a middle dot. */
   understoodJoin: ' · ',
   understoodBackground: (colour: string) => `${colour} background`,

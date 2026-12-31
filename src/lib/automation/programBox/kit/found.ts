@@ -54,8 +54,39 @@ function roundIn(photo: Picture, [left = 0, top = 0, right = 0, bottom = 0]: rea
 const ROUGH = new WeakSet<Mask>();
 const sameOf = ({ data }: Mask, other: Mask): number => data.reduce((sum, one, p) => sum + Number(one >= HALF && other.data[p]! >= HALF), 0);
 
-/** Of all that was found, what only stands beside a thing and stays when that one goes; a part of it and its whole do not. */
-export const besideOne = (mask: Mask, all: readonly Mask[]): Mask[] => all.filter((one) => sameOf(one, mask) < APART * Math.min(one.size, mask.size));
+/** With so much of it a thing lies on another one, and goes where that goes. */
+const WHOLLY = 0.8, /** So much alike in light and dark is the same thing, whatever its color is by now. */ LIKE = 0.5;
+/** Whether what was found still stands there, in a photo that was changed since: not where it went, or where all was turned or moved. */
+function isStill(photo: Picture, mask: Mask): boolean {
+  const { data, photo: was } = mask as unknown as { readonly data: Uint8Array; readonly photo: Picture };
+  if (photo === was || photo.data === was.data) return true;
+  if (photo.width !== was.width || photo.height !== was.height) return false;
+  let many = 0, a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+  for (let p = 0; p < data.length; p += 7) if (data[p]! > 250) { const [x, y] = [was, photo].map((one) => one.data[p * 4]! + one.data[p * 4 + 1]! * 2 + one.data[p * 4 + 2]!) as [number, number]; many += 1; a += x; b += y; aa += x * x; bb += y * y; ab += x * y; }
+  return many * ab - a * b >= LIKE * Math.sqrt(Math.max(0, many * aa - a * a) * Math.max(0, many * bb - b * b));
+}
+/** So much of its colors a piece has in common with all that has no number. */
+const GROUND = 0.4;
+/** Where nothing stands out by itself the photo is looked through for pieces, and one of them may be the ground's own, a board of the wall behind: it ends where the photo ends, and has the colors of the rest. To hold that would leave a filling with nothing to go on from. */
+function isGroundPiece({ data, height, width }: Picture, one: Mask, others: readonly Mask[]): boolean {
+  const { box } = one, own = new Uint32Array(512), rest = new Uint32Array(512);
+  if (box.left > 0 && box.top > 0 && box.right < width && box.bottom < height) return false;
+  let many = 0, all = 0;
+  for (let p = 0, hop = Math.max(1, Math.floor(one.data.length / 40_000)); p < one.data.length; p += hop) {
+    const isOwn = one.data[p]! >= HALF, bin = (data[p * 4]! >> 5) * 64 + (data[p * 4 + 1]! >> 5) * 8 + (data[p * 4 + 2]! >> 5);
+    if (isOwn) { own[bin]! += 1; many += 1; } else if (!others.some((other) => other.data[p]! > 0)) { rest[bin]! += 1; all += 1; }
+  }
+  return all > 0 && own.reduce((sum, count, bin) => sum + Math.min(count / many, rest[bin]! / all), 0) >= GROUND;
+}
+/** Where two have so much of the smaller one in common, the one grows out of the other, as a cord does out of a lamp: held up to that joint, it would leave a stub. */
+const JOINT = 0.005;
+/** So near, in shares of what goes, a filling could reach into another thing; what is farther off is safe by itself, and to hold it would only take ground away. */
+const REACH = 0.07;
+/** Of all that was found, what only stands close beside what goes, and stays: a thing goes along where it lies wholly on that, or shows through a hole of it, as the ground does in the handle of a cup. What goes may be a part of a larger one; that one is not beside it. A place drawn by hand that holds no numbered thing means something of its own, and may lie well on one of them. */
+export function besideOne(photo: Picture, mask: Mask, all: readonly Mask[]): Mask[] {
+  const whole = mask.fillHoles(Infinity), on = all.map((one) => sameOf(one, whole)), isAlong = (n: number): boolean => on[n]! >= WHOLLY * all[n]!.size, goes = all.filter((_, n) => isAlong(n)), { bottom, left, right, top } = mask.box, near = right ? mask.grow(Math.min(500, Math.max(8, REACH * Math.max(right - left, bottom - top)))) : mask;
+  return all.filter((one, n) => !isAlong(n) && sameOf(one, near) > 0 && (goes.length ? goes.every((its) => sameOf(one, its) <= JOINT * Math.min(one.size, its.size)) : on[n]! < APART * mask.size) && isStill(photo, one) && !isGroundPiece(photo, one, [mask, ...all]));
+}
 
 /** Where a thing goes that stood close to another: the narrow strip of ground between them goes along, for left there it is a line of other light; and the rim of the one that stays, which holds some of the other's color, ends a pixel further in, soft and even. For each pixel of that rim how much of the photo stays. */
 const STRIP = 0.04, MOST_STRIP = 24, RIM_NEAR = 5;
@@ -83,6 +114,17 @@ function withoutRest(photo: Picture, made: Picture, { data: cover, box, width }:
   }
   return many ? clearCover(made, rest, new Mask(photo, rest).box, kept?.data ?? null, false) : made;
 }
+/** So far from the ground's own range, of 255, a pixel is of no color that the ground has; and from this share of such pixels on a filling is looked at twice. */
+const OFF_RANGE = 12, ODD = 0.04;
+/** The share of a filling that has a light or a hue which the ground around it has nowhere: between two things that stay, their own colors and the dark at their feet are easily drawn across it. */
+function oddIn(photo: Picture, made: Picture, { box, data: cover }: Mask, kept: Mask): number {
+  const room = Math.round(Math.max(box.right - box.left, box.bottom - box.top) / 2), { height, width } = photo, near = kept.grow(6).data, tones = ({ data }: Picture, p: number): readonly number[] => { const r = data[p * 4]!, g = data[p * 4 + 1]!, b = data[p * 4 + 2]!; return [(r + 2 * g + b) / 4, r - g, b - g]; };
+  const ground: number[][] = [[], [], []], filled: (readonly number[])[] = [], hop = Math.max(1, Math.round(Math.sqrt((box.right - box.left + 2 * room) * (box.bottom - box.top + 2 * room) / 40_000)));
+  for (let y = Math.max(0, box.top - room); y < Math.min(height, box.bottom + room); y += hop) for (let x = Math.max(0, box.left - room); x < Math.min(width, box.right + room); x += hop) { const p = y * width + x; if (cover[p]! >= HALF) filled.push(tones(made, p)); else if (!near[p]) tones(photo, p).forEach((one, n) => { ground[n]!.push(one); }); }
+  if (!filled.length || ground[0]!.length < 50) return 0;
+  const ends = ground.map((all) => { all.sort((a, b) => a - b); return [all[Math.floor(all.length * 0.02)]! - OFF_RANGE, all[Math.floor(all.length * 0.98)]! + OFF_RANGE] as const; });
+  return filled.filter((one) => one.some((tone, n) => tone < ends[n]![0] || tone > ends[n]![1])).length / filled.length;
+}
 /** A photo without one thing and without the dark at its foot; what stays is its own pixels up to the rim. A thing with a body goes by its outline, as the app fills it from the ground's own boards and threads; a cable or a frame has none, and there the light of the ground runs through. */
 export async function withoutThing(clear: FoundKit['clear'], photo: Picture, mask: Mask, stays: readonly Mask[]): Promise<Picture> {
   const kept = stays.reduce<Mask | null>((all, one) => (all ? all.join(one) : one), null), going = mask.grow(AROUND), cover = withFoot(photo, going.data, going.box, kept?.data ?? null);
@@ -90,25 +132,37 @@ export async function withoutThing(clear: FoundKit['clear'], photo: Picture, mas
   if (kept) for (let p = 0; p < cover.length; p += 1) if (kept.data[p]! >= HALF) cover[p] = 0;
   const goes = new Mask(photo, cover), lines = outlinesOf(goes), held = kept ? outlinesOf(kept.fillHoles(Infinity)) : [];
   let made: Picture | null = null;
-  if (clear && lines && held) try { made = withoutRest(photo, await clear(photo, lines, { keep: held }), goes, kept); } catch { /* No outline does it there: the light of the ground runs through. */ }
+  // With what stays held out there may be too little ground left to go on from: then without that, for it is laid back in the end, and at last without the strip between the two. Where no outline does it, the light of the ground runs through.
+  let odd = Infinity;
+  if (clear) for (const [what, keep] of [[() => lines, held], ...(kept ? [[() => lines, []], [() => outlinesOf(new Mask(photo, withFoot(photo, going.data, going.box, null))), []]] as const : [])] as const) if (odd >= ODD) try {
+    const its = what(), now = its && keep && withoutRest(photo, await clear(photo, its, { keep }), goes, kept), share = now && kept ? oddIn(photo, now, goes, kept) : 0;
+    if (now && share < odd) { made = now; odd = share; }
+  } catch { /* The next way. */ }
   made ??= clearCover(photo, cover, goes.box, kept?.data ?? null, false);
   if (!kept) return made;
   const data = made.data.slice();
   kept.data.forEach((full, p) => { const by = seam?.get(p) ?? full; if (by) for (let c = p * 4; c < p * 4 + 3; c += 1) data[c] = Math.round(photo.data[c]! * by / 255 + made.data[c]! * (1 - by / 255)); });
   return { ...made, data };
 }
+/** What stays, as it was, where a filling ran over it. */
+export function laidBack(photo: Picture, made: Picture, stays: readonly Mask[]): Picture {
+  let data: Picture['data'] | null = null;
+  for (const { data: cover } of stays) for (let p = 0; p < cover.length; p += 1) if (cover[p]) for (let c = p * 4; c < p * 4 + 4; c += 1) if (made.data[c] !== photo.data[c]) { data ??= made.data.slice(); data[c] = photo.data[c]! + (data[c]! - photo.data[c]!) * (1 - cover[p]! / 255); }
+  return data ? { ...made, data } : made;
+}
 
+type Beside = (photo: Picture, goes: Mask) => Promise<Mask[]>;
 type End = (found: Found, step: readonly unknown[], says: string, work: () => Promise<Picture>) => PromiseLike<Picture>;
 /** One thing. Its steps wait for each other, so a chain needs one `await` or a `return`. */
 export class Found {
-  constructor(private readonly kit: FoundKit, private readonly all: (n: number) => Found, private readonly end: End, private readonly load: () => Promise<{ readonly photo: Picture; readonly mask: Mask }>, private readonly others: () => Promise<readonly Mask[]> = () => Promise.resolve([]), /** What it was found by, and what was done to its outline since. */ readonly made: readonly unknown[] | null = null, /** A box that was typed for it. */ private readonly place: readonly number[] | null = null) {
+  constructor(private readonly kit: FoundKit, private readonly all: (n: number) => Found, private readonly end: End, private readonly load: () => Promise<{ readonly photo: Picture; readonly mask: Mask }>, private readonly beside: Beside = () => Promise.resolve([]), /** What it was found by, and what was done to its outline since. */ readonly made: readonly unknown[] | null = null, /** A box that was typed for it. */ private readonly place: readonly number[] | null = null) {
     // What it does not do itself a line does that begins with it.
     const { lineFrom } = kit;
     if (lineFrom) for (const step of STEPS) if (!(step in this)) Object.defineProperty(this, step, { value: (...given: unknown[]) => (lineFrom(this) as Record<string, (...all: unknown[]) => unknown>)[step]!(...given) });
   }
   private got: Promise<{ readonly photo: Picture; readonly mask: Mask }> | null = null;
   private read(): Promise<{ readonly photo: Picture; readonly mask: Mask }> { this.got ??= this.load(); return this.got; }
-  private changed(change: (now: { readonly photo: Picture; readonly mask: Mask }) => Promise<Mask> | Mask, ...step: readonly unknown[]): Found { return new Found(this.kit, this.all, this.end, async () => { const now = await this.read(); return { photo: now.photo, mask: await change(now) }; }, this.others, this.made && [this.made, step]); }
+  private changed(change: (now: { readonly photo: Picture; readonly mask: Mask }) => Promise<Mask> | Mask, ...step: readonly unknown[]): Found { return new Found(this.kit, this.all, this.end, async () => { const now = await this.read(); return { photo: now.photo, mask: await change(now) }; }, this.beside, this.made && [this.made, step]); }
   private async stays(keep: ChangeHow['keep']): Promise<{ readonly masks: readonly Mask[]; readonly rest: readonly unknown[] }> {
     const { photo } = await this.read(), masks: Mask[] = [], rest: unknown[] = [];
     for (const one of listed(keep as Stays | readonly Stays[] | undefined)) { const it = await (typeof one === 'number' ? this.all(one) : one); if (it instanceof Found) masks.push(await it.asStaying(photo)); else if (typeof it === 'string') rest.push(it); else masks.push(maskOf(photo, it)); }
@@ -154,7 +208,7 @@ export class Found {
   /** The photo without it: the ground goes on in its place. What was found beside it stays as it is, asked for or not. */
   away(how: ChangeHow = {}): PromiseLike<Picture> {
     const { keep } = how;
-    return this.end(this, ['away', how], 'it is gone, and the ground goes on there', async () => { const { photo, mask } = await this.read(), { masks } = await this.stays(keep), beside = besideOne(mask, await this.others()); return withoutThing(this.kit.clear, photo, mask, [...masks, ...beside]); });
+    return this.end(this, ['away', how], 'it is gone, and the ground goes on there', async () => { const { photo, mask } = await this.read(), { masks } = await this.stays(keep), beside = await this.beside(photo, mask); return withoutThing(this.kit.clear, photo, mask, [...masks, ...beside]); });
   }
   /** It alone: on nothing, or on a plain new ground. */
   async cut(name = 'the thing'): Promise<CutThing> { return (await this.read()).mask.cut(name); }
@@ -178,13 +232,14 @@ function isOneSight(one: Picture, other: Picture): boolean { if (one === other |
 function isItsColor(photo: Picture, mask: Mask, color: Rgb): boolean { const [own, named] = [middleOf(photo, mask), color].map(([r, g, b]) => toneOf(Math.round(r), Math.round(g), Math.round(b))) as [Tone, Tone]; return offHue(hueOf(own), hueOf(named)) < ITS_HUE && Math.abs(own[0] - named[0]) / LIGHT < ITS_LIGHT; }
 
 /** `found[1]`, `found[2]`, … and `find(box or spot, color)`; `end`: what the last step made, when the program handed nothing back itself. */
-export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; readonly find: (...given: unknown[]) => Found; readonly last: () => PromiseLike<Picture> | null; /** What `find` does, for a line, too. */ readonly findAt: (photo: Picture, place: readonly number[], color: string | null) => Promise<Mask> } {
+export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; readonly find: (...given: unknown[]) => Found; readonly last: () => PromiseLike<Picture> | null; /** What `find` does, for a line, too. */ readonly findAt: (photo: Picture, place: readonly number[], color: string | null) => Promise<Mask>; /** What has a number and stays when this goes. */ readonly beside: Beside } {
   let made: PromiseLike<Picture> | null = null;
   const end: End = (found, step, says, work) => { if (kit.goesOn) { made = kit.goesOn(found, step, says, work); return made; } const one = work(); one.catch(() => undefined); made = one; return one; };
   const many = kit.keptNames.filter((name) => /^found\d+$/u.test(name)).length;
+  const allOf = (): Promise<Mask[]> => Promise.all(Array.from({ length: many }, (_, at) => kit.kept(`found${(at + 1).toString()}`) as Promise<Mask>)), beside: Beside = async (photo, goes) => (many ? besideOne(photo, goes, (await allOf()).filter(({ height, width }) => width === photo.width && height === photo.height)) : []);
   const number = (n: number): Found => {
     if (!Number.isInteger(n) || n < 1 || n > many) throw new Error(many ? `found[${String(n)}] is not there: they go from 1 to ${many.toString()}. Something else is found by a box around it, or a spot on it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').` : "Nothing was found before you began. A box around the thing, or a spot on it, finds it: find([left, top, right, bottom]), find([x, y], '#e8e0d0').");
-    return new Found(kit, number, end, async () => { const mask = await kit.kept(`found${n.toString()}`) as Mask; return { photo: (mask as unknown as { photo: Picture }).photo, mask }; }, async () => (await Promise.all(Array.from({ length: many }, (_, at) => (at + 1 === n ? null : kit.kept(`found${(at + 1).toString()}`) as Promise<Mask>)))).filter((one) => one !== null), ['found', n]);
+    return new Found(kit, number, end, async () => { const mask = await kit.kept(`found${n.toString()}`) as Mask; return { photo: (mask as unknown as { photo: Picture }).photo, mask }; }, beside, ['found', n]);
   };
   /** A box around what has a number, with its own color, is that thing, or those parts of it: they are cut already, and a flood from the color would bring back a piece. */
   const numberedIn = async (photo: Picture, place: readonly number[], color: string | null): Promise<Mask | null> => {
@@ -192,7 +247,7 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
     if (place.length !== 4 || !want) return null;
     const [x0 = 0, y0 = 0, x1 = 0, y1 = 0] = place, wide = (x1 - x0) * OFF, high = (y1 - y0) * OFF, around = [x0 - wide, y0 - high, x1 + wide, y1 + high];
     let all: Mask | null = null;
-    const numbered = await Promise.all(Array.from({ length: many }, (_, at) => kit.kept(`found${(at + 1).toString()}`) as Promise<Mask>));
+    const numbered = await allOf();
     for (const [at, mask] of numbered.entries()) {
       if (mask.only(around).size < IN_PLACE * mask.size || !isOneSight(photo, (mask as unknown as { photo: Picture }).photo) || !isItsColor(photo, mask, want)) continue;
       all = all ? all.join(mask) : mask;
@@ -210,11 +265,11 @@ export function foundThings(kit: FoundKit): { readonly found: readonly Found[]; 
       const photo = typeof name === 'string' ? await kit.readPicture(name) : name as Picture, all = Array.isArray(place) ? place as unknown[] : [];
       if (![2, 4].includes(all.length) || !all.every((one) => typeof one === 'number' && Number.isFinite(one))) throw new Error('find takes a box around the thing, [left, top, right, bottom], or a spot on it, [x, y], and the color it has, if that helps: find([120, 80, 340, 300], \'#e8e0d0\').');
       return { photo, mask: await findAt(photo, all as number[], typeof color === 'string' ? color : null) };
-    }, undefined, ['find', name, place, color], Array.isArray(place) ? place as number[] : null);
+    }, beside, ['find', name, place, color], Array.isArray(place) ? place as number[] : null);
   };
   // A number that is not there says so, instead of “undefined has no color”.
   const found = new Proxy([] as Found[], { get: (own, key) => (typeof key === 'string' && /^\d+$/u.test(key) ? number(Number(key)) : key === 'length' ? many : Reflect.get(own, key) as unknown) });
-  return { found, find, findAt, last: () => made };
+  return { found, find, findAt, beside, last: () => made };
 }
 
 /** How large the desk shows a whole photo (`timesOf` in askDesk/ruled.ts, which a test holds this to): its longest side at 1000 pixels, and as it is from half of that to a little above it. */

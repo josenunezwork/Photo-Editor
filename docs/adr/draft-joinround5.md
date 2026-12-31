@@ -2,6 +2,14 @@
 
 Status: draft. No number: the leader gives it one. It goes on from 2246, the record of versions C to C4.
 
+## What C5 is
+
+The fifth joined version of the new Ask, on top of C4. The new Ask itself stays off by default; with it off, only the commands that both share behave differently (`recolor`, `clear`), and the project page's words.
+
+- **New for the person, with the new Ask on:** a wish about photos is written as a line of steps on what this Mac has found and numbered. The desk stays for the next wish on the same photo. A set goes group by group. Lines, own pictures, layers and files just saved go together in one program.
+- **From ten lanes, each a merge of its own:** advisor, quickroad, cleanaway, finecheck, toolmap, libmatch, fastdesk, whereami, projectgist, compose. What each decided stands in its own draft.
+- **On the project page:** a color is the background's only where the words say so, and a wish understood in part goes whole to Ask.
+
 ## Decisions
 
 - **A new color replaces only as much of the old one as a pixel has.** A cut is often a little wider than its thing. At its rim the old color was taken off as far as the cut said, and its
@@ -40,3 +48,30 @@ The lead decided that the new Ask, which itself stays off by default, writes a w
 - **Not in lines:** wishes about lists or layered files alone, and those about more than eight photos. They never went over the photo road.
 - **On since 30 December, 19:45, by the lead's word;** the new Ask itself stays off by default. With lines on, the cut-out model on this Mac runs before the writer is asked. The consent test
   (`newAskSent.test.tsx`) allows this one name, for the model runs on this Mac, only after the press on Ask, and nothing leaves by it. The same test now also holds that it never runs before that press.
+
+## What has a number stays when its neighbor goes (30 December, by the lead's word)
+
+`clear` leaves every other numbered thing alone, as `found[2].away()` did already, whether the program names it with `keep` or not. One rule for all three ways in (`besideOne` in `kit/found.ts`):
+
+- **A thing goes along only where the program names it, or where it lies wholly on what goes:** from 0.8 of its own pixels on, or in a hole of it. The larger thing that what goes is a part of is not a neighbor.
+- **Four kinds are not held**, and there all is as before: what stands farther off than a filling reaches (0.07 of what goes); two that grow out of each other, a cord out of its lamp; a piece of the
+  ground itself, which ends where the photo ends and has the colors of the rest; and what is gone or was moved by a step before.
+- **A place drawn by hand** that holds no numbered thing means something of its own. It may lie well on a numbered thing, a label on a bottle, and that one is not held then.
+- **What stays is laid back pixel by pixel**, and a filling that has colors the ground has nowhere (0.04 of it) is made once more without holding anything, before the light of the ground has to do.
+- Several things in one `clear(photo, [found[1], found[2]])` were refused; they go together now.
+
+## A half-understood wish on the project page goes whole to Ask (30 December, by the lead's word)
+
+- Words the page's own look follows only in part are no longer followed in part with a note beside them. Where Ask can be reached, the whole wish goes there.
+- Where it cannot, the page names the words it did not follow and changes nothing. A second press on the same words does the rest of them.
+- Nothing more is sent than before: Ask is reached here only as it was, by the person's own press and with the person's own set-up.
+
+## Known to be weak in C5
+
+- **A large thing taken away before a ground of several parts.** The cap beside a pink one is whole now, but where the pink one stood on a ledge the filling has pale spots, and under the neighbor's brim lies a flat piece with a hard straight edge, where the shadow of both was one. The same piece was there before. With real answers the strict eye sent it back, and the writer cropped the photo instead, which was right for that wish. Where a cropped photo is no answer, it stays visible. Place: `withoutThing` in `kit/found.ts`, and the search for shadows in `clear`.
+- **A cup or a mug taken away beside a bottle or a spoon:** the filling is as weak as before. Beside a watch, a faint light streak.
+- **The stepped edge of a thing that stood partly behind another** shows at four times its size.
+- **Only the stronger cut-out model keeps the cloth inside a closed band apart from the band** (headphones). A Mac that cannot run it, and the web, take the cloth along.
+- **Clear plastic in a set:** a mend can end worse than it began and is kept all the same.
+- **From fastdesk's fifteen runs** (draft-fastdesk.md): the far border of the coffee in a mug, and a sofa takes one to two minutes. Two of its mends are proven by tests and on saved runs, not in the app.
+- **Two workers have next to no room left:** overLook and findThings (the sizes are in the build's report).

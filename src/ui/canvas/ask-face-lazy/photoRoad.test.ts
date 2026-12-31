@@ -596,7 +596,7 @@ const oneThing = vi.fn(() => Promise.resolve(new Uint8Array(80 * 60).map((_, p) 
 it('writes a wish as a line: the card names the second picture with the numbers, and the box is handed what they stand for', async () => {
   Object.assign(fake, { inLines: true, cut: oneThing, says: ["found[1].color('#1f4d3a')"] });
   const told = await begun([file('a.jpg')], true, 'Our mug in dark green');
-  expect(told).toMatch(/looked for on this Mac first.*the small picture a second time, with a number on each thing[\s\S]*# One line is the program[\s\S]*What is found in the photo already: picture 2[\s\S]*once you have sent it/u);
+  expect(told).toMatch(/looked for on this Mac first.*the small picture a second time, with a number on each thing[\s\S]*# Lines, and your own code where no line does it[\s\S]*What is found in the photo already: picture 2[\s\S]*once you have sent it/u);
   // Nothing is looked for, and nothing goes out, before the press: what stands there says so.
   expect(told).not.toContain('found[1]: ');
   await until('done');
@@ -609,12 +609,12 @@ it('numbers nothing where the cut-out model is not on this Mac, and offers none 
   await begun([file('a.jpg')], true, 'A little brighter');
   await until('done');
   expect([of('done')[0]!.how, of('plans').length, fake.fetched, oneThing.mock.calls.length, fake.folders[0]]).toEqual(['finished', 0, 0, 0, ['a.jpg']]);
-  expect(fake.sent[0]).toContain('# One line is the program');
+  expect(fake.sent[0]).toContain('# Lines, and your own code where no line does it');
   expect(fake.sent[0]).not.toContain('What is found in the photo already');
 });
 it('says nothing of numbers without the small pictures, beside a list, and with the page of commands', async () => {
   fake.inLines = true;
   for (const [files, pictures] of [[[file('a.jpg')], false], [[file('a.jpg'), file('prices.csv')], true]] as const) expect(await begun(files, pictures)).not.toMatch(/a number on each thing|once you have sent it/u);
   fake.inLines = false;
-  expect(await begun([file('a.jpg')])).not.toMatch(/a number on each thing|once you have sent it|# One line is the program/u);
+  expect(await begun([file('a.jpg')])).not.toMatch(/a number on each thing|once you have sent it|# Lines, and your own code where no line does it/u);
 });

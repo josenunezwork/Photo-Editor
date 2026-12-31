@@ -587,6 +587,24 @@ describe('project Ask routes look words to the look on the page first', () => {
     expect(revise).not.toHaveBeenCalled();
   });
 
+  // No engine and no new Ask here, so nobody could do the handles: the words stay, and nothing happens before Send is pressed again.
+  it('words the look follows only in part wait where nobody can take them, and say what was not followed', async () => {
+    const revise = vi.fn(() => true), text = 'Light grey background and make the handles red';
+    const { stub } = await projectAsk('look-half');
+    withdraw = provideAskProjectLook({ projectId: 'look-half', route: words => lookRequestRoute({ words, look: { settings: look } }), revise });
+    act(() => { effects.props!.onDraftChange({ text, context: null }); });
+    act(() => { effects.props!.onInput({ type: 'submit', text, context: null }); });
+    expect(revise).not.toHaveBeenCalled();
+    expect(messages()).toHaveLength(0);
+    await waitFor(() => expect(render(<TooltipProvider>{effects.props!.slots!.project}</TooltipProvider>).container.textContent)
+      .toContain('Did not understand “make the handles red”, so nothing has changed. Press Send again for the rest: light gray background.'));
+    expect(effects.props!.draft.text).toBe(text);
+    act(() => { effects.props!.onInput({ type: 'submit', text, context: null }); });
+    expect(revise).toHaveBeenCalledWith(expect.objectContaining({ settings: expect.objectContaining({ background: '#f2f2f2' }) }));
+    await waitFor(() => expect(messages()[0]).toMatchObject({ text, reply: expect.stringContaining('Skipped “make the handles red”.') }));
+    expect(stub.dispatch).not.toHaveBeenCalled();
+  });
+
   it('words the look cannot take go on to project Ask, and the look is untouched', async () => {
     const revise = vi.fn(() => true);
     await projectAsk('look-hand');

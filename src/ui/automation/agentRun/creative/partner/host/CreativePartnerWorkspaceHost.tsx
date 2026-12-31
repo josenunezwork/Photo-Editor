@@ -31,7 +31,7 @@ import { AskProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/A
 import { askProjectPinnedRow } from '@/ui/automation/agentRun/creative/partner/askProjectPinnedRowModel';
 import { isAskKeepConfirmation } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import { askEngineOpenRoute, askEngineOpenTarget, allowsPaidImages, type AskEngineOpenRoute, type AskEngineOpenTarget } from '@/ui/automation/agentRun/creative/partner/askEngineOpenRoute';
-import { askProjectLookPort, askProjectLookRevision } from './askProjectLookPort';
+import { askProjectLookPort, askProjectLookRevision, askProjectLookTurn } from './askProjectLookPort';
 import { ASK_PROJECT_STORAGE_CLEAR, askProjectStorageFailed, recordAskProjectStorage, type AskProjectStorageFlag } from './askProjectStorageFlag';
 import { sureCommands } from '@/lib/command/askEditorCommands';
 import { askProjectExportRequest, askProjectExportPhotos } from '@/lib/command/askProjectExport';
@@ -2241,12 +2241,12 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     ?? (currentDocumentId ? getProjectDocumentLink(currentDocumentId)?.projectId : null)
     ?? useLibraryStore.getState().hubProjectId;
   /**
-   * Project Ask first offers the words to the look on the project's page (`lookRequestRoute`, on the device). A change
-   * it understands re-tries the samples there and is written into the project thread as one turn: the words, then
-   * what changed. Anything else goes on to project Ask as before, words intact.
+   * Project Ask first offers the words to the look on the project's page (`lookRequestRoute`, on the device). A change it understands re-tries
+   * the samples there and is one turn of the project thread. All else goes on to project Ask, words intact (`askProjectLookTurn`).
    */
   const reviseProjectLook = (text: string): boolean => {
-    const look = askProjectLookRevision(currentAskProject()?.id, text);
+    const look = askProjectLookTurn(currentAskProject()?.id, text, () => newAskDoor.which(text) !== 'earlier' || (set => set !== null && (set.engineStepWords === null || generalImageTasksAvailable && connection.phase === 'connected'))(setRequestFor(text)));
+    if (look && 'waits' in look) { setFailure(look.waits); return true; }
     if (!look || !look.port.revise(look.revision)) return false;
     setFailure(null);
     recordMessage(text);

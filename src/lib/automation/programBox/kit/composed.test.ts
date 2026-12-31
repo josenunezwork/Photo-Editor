@@ -80,6 +80,22 @@ it('what a line saves is saved, whether the program waits for it or takes up its
   expect(names(await made("const it = await photo.light(0.2).save('a.png').light(0.2); savePicture(it, 'b.png')")).sort()).toEqual(['a.png', 'b.png']);
 });
 
+it('a picture of its own that a program only opens is what it made, unless it made something else', async () => {
+  expect(names(await made("const doc = newFile({width: 40, height: 30}); doc.add(fill(40, 30, '#28a046')); open(doc.draw());"))).toEqual(['a-new.jpg']);
+  expect(names(await made('const tries = await Promise.all([0.2, 0.4].map((by) => photo.light(by))); open(tries[1]);'))).toEqual(['a-new.jpg']);
+  expect(names(await made("const own = open(fill(40, 30, '#28a046')); savePicture(await photo.light(0.3), 'b.png')"))).toEqual(['b.png']);
+});
+
+it('a picture put together from several photos has a name of its own', async () => {
+  const all = await made("open(await row([open('a.jpg').light(0.2), open('green.png').light(-0.2)], {align: 'bottom', gap: 10})).say('Side by side.')", ['green.png']);
+  expect(all.map((one) => [one.name, (one as Extract<One, { kind: 'picture' }>).width])).toEqual([['picture-new.png', 650]]);
+});
+
+it('a mask gives how much of a pixel is in it by its number, too', async () => {
+  const [one] = await made(`photo.only([60, 60, 140, 180]).own(({width, height, data}, mask) => { const out = data.slice(); for (let p = 0; p < width * height; p += 1) if (mask[p] > 128) out.set([40, 160, 70], p * 4); return {width, height, data: out}; })`);
+  expect([isGreen(at(one!, 100, 120)), isGreen(at(one!, 220, 120))]).toEqual([true, false]);
+});
+
 it('after a line that failed and was caught the second way counts', async () => {
   const second = "photo.change(() => [40, 160, 70, 255]).save('b.png')";
   for (const first of ["await photo.find('the jar', [60, 60, 140, 180]).color('#28a046')", "await photo.find('the jar', [60, 60, 140, 180]).color('#28a046').save('b.png')", "const it = await photo.find('the jar', [60, 60, 140, 180]).ground('#ffffff'); savePicture(it, 'a.png')", "await found[1].ground('#ffffff', {size: [3000, 3000], fills: 0.9}).save('b.png')", "await layers('a.psd').set({Foto: 'a.jpg'})", "await layers('a.psd').set({Photo: photo.away()})"]) {

@@ -18,7 +18,7 @@ import { STEPS as TOLD, TAKES as TAKEN, type FitHow, type Given, type GroundHow,
 import { lineOf, plainName } from './keep';
 import { keyAfter, keyOf, picturePrint, stateKey, type LineMemory } from './lineKept';
 import { checkGiven, pixelsOf } from './lineGiven';
-import { filledPart, flatOutline, hasClear, innerBox, isPlace, laidOver, newName, pastedIn, sentence, sharedOut, shortly, type Many, type Outline, type Place, type Share, type Thing } from './linePieces';
+import { asRead, filledPart, flatOutline, hasClear, innerBox, isPlace, laidOver, newName, pastedIn, sentence, sharedOut, shortly, type Many, type Outline, type Place, type Share, type Thing } from './linePieces';
 import { Mask, maskOf } from './maskOf';
 import { levelAngle } from './levelTurn';
 import { follow } from './ownWay';
@@ -65,7 +65,7 @@ export interface Made { readonly photo: Picture; readonly parts: Parts; readonly
 /** `hasWords`: words are written on it somewhere in the line, so a new ground of another size leaves them room above the thing. */
 type Step = (state: State, line: { readonly hasWords: boolean }) => Promise<State> | State;
 interface Note { /** What the step is made of: its name and all that it was given. A step without it is worked out each time. */ readonly made?: readonly unknown[]; readonly isChange?: true; /** It says where, and changes nothing. */ readonly isWhere?: true; /** Whatever the line was for before. */ readonly isAnew?: true; readonly isWords?: true; /** It is only there to be taken up: `found[2]`. */ readonly isOffered?: true; /** Saved here, under these names; without one under the name it gets by itself. */ readonly names?: readonly string[]; readonly words?: string; /** A thing by its name, not cut out yet. */ readonly named?: readonly [what: string, place: Many<Place | Ready>] }
-interface Source { readonly name: () => string; readonly open: () => Promise<Picture>; /** By what it is known again, where that is not its name. */ readonly key?: () => Promise<string | null>; /** Of a line that was kept: all that it knew. */ readonly state?: () => Promise<State>; /** What was kept, as it is: also a mask or a number. */ readonly plain?: () => Promise<unknown>; /** A picture that the program's own code made. */ readonly isMade?: true; /** What was found wrong in the line that made it. */ readonly wrong?: readonly string[] }
+interface Source { /** The program opened a picture of its own. */ readonly isOpened?: true; readonly name: () => string; readonly open: () => Promise<Picture>; /** By what it is known again, where that is not its name. */ readonly key?: () => Promise<string | null>; /** Of a line that was kept: all that it knew. */ readonly state?: () => Promise<State>; /** What was kept, as it is: also a mask or a number. */ readonly plain?: () => Promise<unknown>; /** A picture that the program's own code made. */ readonly isMade?: true; /** What was found wrong in the line that made it. */ readonly wrong?: readonly string[] }
 /** What the lines of one program have in common. `printed`: files that some line prints on a photo, a logo mostly. They are no photos of the wish. */
 interface Shop { /** Lines that are worked out by themselves at the end. */ counted: ReadonlySet<Work>; /** Whatever is a picture, and what is wrong with it. */ readonly pictured: (value: unknown) => Promise<Made>; /** Names that the program calls and no step has. */ strange: readonly string[]; /** What was worked out before. */ readonly memory: LineMemory | null; readonly kit: ChainCommands; readonly all: Work[]; readonly printed: Set<string> }
 
@@ -309,7 +309,7 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
   /** What was found beside it. */
   private async beside({ photo, way }: State, mask: Mask): Promise<readonly Mask[]> {
     const { found = [] } = this.shop.kit;
-    return found.length && isHere(way) && !this.source.isMade ? besideOne(mask, (await Promise.all(Array.from({ length: found.length }, (_, n) => found[n + 1]!.mask))).filter(({ height, width }) => width === photo.width && height === photo.height)) : [];
+    return found.length && isHere(way) && !this.source.isMade ? besideOne(photo, mask, (await Promise.all(Array.from({ length: found.length }, (_, n) => found[n + 1]!.mask))).filter(({ height, width }) => width === photo.width && height === photo.height)) : [];
   }
   /** Out of focus: all but `keep`, or only the place that the line is for. */
   blur(much: number, { keep, ...how }: { readonly keep?: Many<Stays>; readonly depth?: boolean | number } = {}): Work {
@@ -538,6 +538,11 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
   async pictured(isTaking = true): Promise<Made> { this.isTaken ||= isTaking; const state = await this.now(true), { doubt, on, photo, wrong } = state, isThing = this.before !== null && isCut(on) && !this.path.some(({ note }) => note.isChange); return { photo: isThing ? this.cutThing(state, 'set') : photo, parts: {}, wrong: [...wrong, ...(isThing && doubt ? [doubt] : [])] }; }
   /** The line up to where it saves under this name. */
   saves(name: string): boolean { return this.note.names?.includes(name) === true; }
+  /** A picture of its own that the program opened, and did nothing else with it or besides: it is what the program was for. */
+  static keepOpened({ all }: Shop): void {
+    const opened = all.filter((one) => !one.before && one.source.isOpened && !one.hasMore && !one.isTaken);
+    if (opened.length === 1 && !all.some((one) => one.before && !one.hasMore && !one.isTaken)) opened[0]!.save();
+  }
   /** Runs all that no code of the program's own has taken. `isIdle`: `await` stands before lines whose picture nobody uses; `isReturned`: a line is handed back, which counts when nothing else was made. */
   static async end(shop: Shop, say: (sentence: string) => void, saveAs: string | null, { isIdle, isReturned }: { readonly isIdle: boolean; readonly isReturned: boolean }): Promise<void> {
     const { all, kit, printed } = shop, makes = (one: Work): boolean => one.path.some(({ note }) => note.isChange);
@@ -599,7 +604,7 @@ export class Work implements Line<Work>, Pick<Trial<Work>, 'laidFlat' | 'like' |
 }
 for (const [step, takes] of Object.entries(TAKEN)) {
   const own = Work.prototype as unknown as Record<string, (...given: unknown[]) => Work>, made = own[step]!;
-  own[step] = function checked(this: Work, ...given: unknown[]): Work { checkGiven(step, takes, given); return made.apply(this, given).madeBy([step, ...given], this); };
+  own[step] = function checked(this: Work, ...all: unknown[]): Work { const given = all.map(asRead); checkGiven(step, takes, given); return made.apply(this, given).madeBy([step, ...given], this); };
 }
 answering(Work.prototype, noStep);
 /** Where a line was, looked up again after other lines changed the photo. */
@@ -746,7 +751,8 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
         let known: Promise<State> | null = null;
         // What is wrong in the line that it came from goes along.
         const state = (): Promise<State> => known ??= (async () => { const { photo: own, wrong = [] } = await (typeof one === 'string' ? byName(one, before) : shop.pictured(one)), plain = own.left || own.top ? { ...own, left: 0, top: 0 } : own; return { ...begun(plain, wrong), ...froms.get(own) }; })();
-        return new Work(shop, { name: typeof one === 'string' ? () => one : only, open: async () => (await state()).photo, isMade: true, state });
+        // Put together from several photos it is named for none of them.
+        return new Work(shop, { name: typeof one === 'string' ? () => one : () => (photos.length === 1 ? photos[0]! : 'picture.jpg'), open: async () => (await state()).photo, isMade: true, isOpened: true, state });
       },
       // Its parts may be lines, finds, masks or cut things; what comes back is a line, too.
       together: (things, how: TogetherOptions = {}) => {
@@ -759,6 +765,6 @@ export function photoChains(kit: ChainCommands, say: (sentence: string) => void,
       ...(found && !saveAs ? { found: numberedLines(found.length, (n) => new Work(shop, { name: only, open: () => read(only()) }, photo, async (state) => ({ ...state, on: maskOf(state.photo, await found[n]!.mask), isOld: true }), { isOffered: true, isWhere: true })) } : {}),
     },
     before: async (program) => { shop.strange = strangeIn(program); isIdle = IS_IDLE.test(program); isReturned = IS_RETURNED.test(program); numbered = await kit.foundIn?.() ?? null; if (!TAKES_PHOTO.test(program) || NAMES_PHOTO.test(program)) return {}; try { return { photo: await photo.opened() }; } catch { return {}; } },
-    end: async (hasSaved) => { for (let n = 0; n < leaving.length; n += 1) await leaving[n]; return Work.end(shop, say, saveAs, { isIdle: isIdle && !(desk && hasSaved()), isReturned: isReturned && !hasSaved() }); },
+    end: async (hasSaved) => { for (let n = 0; n < leaving.length; n += 1) await leaving[n]; if (!hasSaved()) Work.keepOpened(shop); return Work.end(shop, say, saveAs, { isIdle: isIdle && !(desk && hasSaved()), isReturned: isReturned && !hasSaved() }); },
   };
 }

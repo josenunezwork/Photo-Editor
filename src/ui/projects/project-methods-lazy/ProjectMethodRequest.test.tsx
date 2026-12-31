@@ -619,14 +619,17 @@ describe('typed words on this device', () => {
     expect(tried[1]).toMatchObject({ background: '#f2f2f2', margin: 0.15, shadow: 'add' });
   });
 
-  it('names skipped words without saying it did not understand when something was applied', async () => {
+  it('names words it did not follow before anything changes, and does the rest on a second press', async () => {
     const tried: HandBuiltMethodSettings[] = [];
     render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ margin: 0.1 }} />);
-    describeLook('a little more room around each product, shiny light grey');
+    describeLook('a little more room around each product, light grey background, shiny');
+    tryOnSamples();
+    expect(await screen.findByText(`Did not understand “shiny”, so nothing has changed. Press ${COPY.tryOnSamples} again for the rest: light gray background · more room.`)).toBeTruthy();
+    expect(tried).toHaveLength(0);
     tryOnSamples();
     expect(await screen.findByText('Light gray background · more room. Skipped “shiny”.')).toBeTruthy();
     await waitFor(() => expect(tried).toHaveLength(1));
-    expect(screen.queryByText(/Did not understand/)).toBeNull();
+    expect(tried[0]).toMatchObject({ background: '#f2f2f2', margin: 0.15 });
   });
 
   it('holds the try when nothing typed could be used, then tries on a second click', () => {
