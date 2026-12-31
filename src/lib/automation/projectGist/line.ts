@@ -2,7 +2,7 @@
 import { photosSheet } from '@/lib/automation/askSet/sheets';
 import type { SetAsk } from '@/lib/automation/askSet/types';
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
+import { toSeen } from '@/lib/automation/programBox/seenUnit';
 
 import type { Seen } from './eye';
 import type { PhotoGist } from './facts';
@@ -15,7 +15,7 @@ const ROOM = 0.06;
 const hex = (color: readonly number[]): string => `#${color.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
 const ALL = { left: 0, top: 0, right: 1, bottom: 1 };
 export function ownOf({ facts, ground, height, light, name, thing, width }: PhotoGist): Own {
-  const by = Math.max(1, Math.max(width, height) / SEEN_EDGE), around = ({ bottom, left, right, top }: typeof ALL): Own['box'] => { const more = Math.max((right - left) * width, (bottom - top) * height) * ROOM; return [Math.floor(Math.max(0, left * width - more) / by), Math.floor(Math.max(0, top * height - more) / by), Math.ceil(Math.min(width, right * width + more) / by), Math.ceil(Math.min(height, bottom * height + more) / by)]; }, box = around(facts?.box ?? ALL);
+  const around = ({ bottom, left, right, top }: typeof ALL): Own['box'] => { const more = Math.max((right - left) * width, (bottom - top) * height) * ROOM, [l, t, r, b] = toSeen([Math.max(0, left * width - more), Math.max(0, top * height - more), Math.min(width, right * width + more), Math.min(height, bottom * height + more)], { width, height }, 3) as [number, number, number, number]; return [Math.floor(l), Math.floor(t), Math.ceil(r), Math.ceil(b)]; }, box = around(facts?.box ?? ALL);
   return { file: name, width, height, box, main: facts && thing && thing.pieces > 1 ? around(thing.main) : box, ground: ground && hex(ground.color), light: Math.round(light) };
 }
 /** The program as it runs on one photo. */

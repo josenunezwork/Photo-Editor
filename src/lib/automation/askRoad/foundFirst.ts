@@ -7,7 +7,7 @@ import { findThings, sheetOf, toldThings, type FoundThing } from '@/lib/automati
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { KEPT } from '@/lib/automation/programBox/keptNames';
 import type { ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
-import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
+import { unitOf } from '@/lib/automation/programBox/seenUnit';
 
 /** Files that only the box reads, besides the given ones. */
 export interface KeptFiles { readonly names: readonly string[]; readonly read: (name: string) => ProgramBoxGiven | null }
@@ -39,5 +39,5 @@ export async function foundFirst({ files, photo, signal, standsOut, things }: Lo
   const read = await Promise.all(pictures.map(async (name) => ({ name, pixels: await photo(name) }))), photos = read.flatMap(({ name, pixels }) => (pixels && isPhoto(pixels) ? [{ name, pixels }] : [])), [one] = photos;
   if (!one || photos.length > 1) return null;
   const found = await (things ? things(one.pixels, signal) : findThings(one.pixels, standsOut, signal)).catch((error: unknown) => { if (signal.aborted) throw error; return []; });
-  return found.length ? { sheet: sheetOf(one.pixels, found), words: toldThings(found, Math.max(1, Math.max(one.pixels.width, one.pixels.height) / SEEN_EDGE)), kept: filesOf(one.name, one.pixels, found) } : null;
+  return found.length ? { sheet: sheetOf(one.pixels, found), words: toldThings(found, unitOf(one.pixels, 3)), kept: filesOf(one.name, one.pixels, found) } : null;
 }

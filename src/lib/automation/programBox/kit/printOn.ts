@@ -5,7 +5,7 @@ import { boxBlurExtrapolated } from '@/lib/pixelOps/scalarFieldFilter';
 import { edgeCarried, onPlain } from './clearGround';
 import { freeLogo, type LogoGround } from './logoGround';
 import { checkedPicture, cut, inkBox, inRange, resize, type Picture } from './pictures';
-import { SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
+import { toldPlace, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { edgeLine, edgePair, type Edges } from './edgeLine';
 import { freeCloth } from './freeCloth';
 import { meet, type Corner, type Segment } from './straight';
@@ -45,9 +45,11 @@ const EDGES: readonly Corner[] = shares(24).flatMap((n): Corner[] => [[n, 0], [n
 /** A writer reads a corner off up to this share of the photo beside its place. */
 const REACH = 0.06;
 const reachOf = (photo: Picture): number => Math.max(6, Math.max(photo.width, photo.height) * REACH);
+/** The long side of the copy in which edges are looked for first: a size to work at, and not the unit of a place (seenUnit.ts). */
+const COPY = 640;
 /** Of a cut-out, against a plain ground. */
 function edgesOf(given: Picture): Edges {
-  const { picture: photo } = onPlain(given), by = Math.max(1, Math.max(photo.width, photo.height) / SEEN_EDGE);
+  const { picture: photo } = onPlain(given), by = Math.max(1, Math.max(photo.width, photo.height) / COPY);
   return { by, photo, small: by > 1 ? resize(photo, { width: Math.round(photo.width / by) }) : photo };
 }
 /** How wide a flat face is for its height, seen from the front: its perspective tells, together with the middle of the photo. */
@@ -206,7 +208,7 @@ export function keptInFront(of: Picture, out: Picture, keep: PrintOptions['keep'
 }
 
 /** `warn` says what its writer has to look at. */
-export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[], given: PrintOptions, warn: (words: string) => void, /** Its writer reads places in the photo's own pixels. */ inOwnPixels = false): Picture {
+export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[], given: PrintOptions, warn: (words: string) => void, /** How its writer counts places; `true` is 'own'. */ counted: CountedAs | boolean = 3): Picture {
   // Without a word on it a print is of medium size, as its guide says.
   const how: PrintOptions = given && given.size === undefined && given.width === undefined ? { ...given, size: 'medium' } : given;
   const of = checkedPicture(photo), place = `\`${CALL}\`: `, { on } = how ?? {};
@@ -296,11 +298,11 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
   }
   const crease = on === 'flat' ? creaseOf(laid, (x, y) => soft[held(Math.round(y) - top, 0, down - 1) * across + held(Math.round(x) - left, 0, across - 1)]!) : null;
   if (crease) {
-    const by = inOwnPixels ? 1 : Math.max(1, Math.max(of.width, of.height) / SEEN_EDGE), face = (all: readonly Corner[]): string => `[${all.map(([x, y]) => `[${Math.round(x / by).toString()}, ${Math.round(y / by).toString()}]`).join(', ')}]`, [tl, tr, br, bl] = laid.corners as [Corner, Corner, Corner, Corner], isLevel = Math.abs(crease[1][0] - crease[0][0]) > Math.abs(crease[1][1] - crease[0][1]);
+    const way: CountedAs = counted === true ? 'own' : counted || 3, face = (all: readonly Corner[]): string => `[${all.map((corner) => toldPlace(corner, of, way)).join(', ')}]`, [tl, tr, br, bl] = laid.corners as [Corner, Corner, Corner, Corner], isLevel = Math.abs(crease[1][0] - crease[0][0]) > Math.abs(crease[1][1] - crease[0][1]);
     const [one, other] = isLevel ? [meet(crease, [tl, bl]), meet(crease, [tr, br])] : [meet(crease, [tl, tr]), meet(crease, [bl, br])];
     // Beside the face the edge says nothing about where the two faces meet.
     const isWithin = (at: Corner, a: Corner, b: Corner): boolean => Math.abs(far(at, a) + far(at, b) - far(a, b)) < far(a, b) * 0.05, cutsIt = isLevel ? isWithin(one, tl, bl) && isWithin(other, tr, br) : isWithin(one, tl, tr) && isWithin(other, bl, br);
-    doubt(`an edge runs across the logo, so it lies on two faces, like a box and its lid. ${!cutsIt ? 'Give the corners of the one that is meant' : `${inOwnPixels ? 'In the photo' : 'On the small picture'} they are ${isLevel ? `the upper one ${face([tl, tr, other, one])} and the lower one ${face([one, other, br, bl])}` : `the left one ${face([tl, one, other, bl])} and the right one ${face([one, tr, br, other])}`}. Take the one that is meant`}`);
+    doubt(`an edge runs across the logo, so it lies on two faces, like a box and its lid. ${!cutsIt ? 'Give the corners of the one that is meant' : `${way === 'own' ? 'In the photo' : 'On the small picture'} they are ${isLevel ? `the upper one ${face([tl, tr, other, one])} and the lower one ${face([one, other, br, bl])}` : `the left one ${face([tl, one, other, bl])} and the right one ${face([one, tr, br, other])}`}. Take the one that is meant`}`);
   }
   if (!how.size && laid.share < (how.width ?? 0.5) * 0.8) warn(`there is only room for ${laid.share.toFixed(2)} of the width, not ${(how.width ?? 0.5).toFixed(2)}.`);
   if (doubts.length && !how.anyway) throw new Error(`${CALL}: ${doubts.join('. Also, ')}. If all is right as it is, say anyway: true.`);

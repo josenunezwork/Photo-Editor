@@ -6,7 +6,8 @@
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { PROGRAM_BOX_LIMITS } from '@/lib/automation/programBox/programBox';
 import { oneLine } from '@/lib/automation/programBox/fileNames';
-import { asData, beginningOf, SEEN_EDGE } from '@/lib/automation/programBox/seenWords';
+import { seenEdge, toSeen } from '@/lib/automation/programBox/seenUnit';
+import { asData, beginningOf } from '@/lib/automation/programBox/seenWords';
 import { groupsOf, isList, isPicture, MANY, MOST_SEEN, namesOf, numbersFor, ON_A_SHEET, photoAlone } from '@/lib/automation/programBox/manyNames';
 import { OLD_WORDS, type Doc } from './kit';
 import { numberedSheets, oddInTable, smallOf, spread, type Numbered } from './many';
@@ -34,7 +35,7 @@ export interface LookTools {
 /** A sheet of a look, by its place and what it shows; `programLook.ts` reads both out of the name. */
 const sheetName = (at: number, shows = ''): string => `${at.toString()} ${shows.replace(/[\\/:<>|?*".]+/gu, ' ').slice(0, 80)}.jpg`;
 const PHOTO = /\.(?:png|jpe?g|webp|tiff?)$/iu, PHOTOSHOP = /\.ps[db]$/iu;
-const ONE_PHOTO = SEEN_EDGE, MOST_ALONE = 8, OF_MANY = 448, ONE_RESULT = 400, OF_SOME = 256, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
+const ONE_PHOTO = seenEdge(3), MOST_ALONE = 8, OF_MANY = 448, ONE_RESULT = 400, OF_SOME = 256, MOST_SHOWN = 6, MOST_LINES = 24, UNSEEN = 2;
 /** Of many results so many are told and shown one by one; a sheet that a program made to look at is shown as large as `LOOK`. */
 const ONE_BY_ONE = 3, LOOK = 1000;
 /** Letters of a look at many files, their names and all the rest: a whole question has 24,000. */
@@ -80,13 +81,13 @@ export async function showGiven(tools: LookTools, { each = false } = {}): Promis
   const { say, tell } = teller(print, MOST_WORDS);
   /** Puts a picture on the sheet and says where it is. */
   const see = (picture: Picture): string => {
-    small.push(smaller(picture, isEach ? SEEN_EDGE : isAlone ? ONE_PHOTO : OF_MANY));
+    small.push(smaller(picture, isEach ? seenEdge(3) : isAlone ? ONE_PHOTO : OF_MANY));
     return isEach ? `, picture ${small.length.toString()} beside this text` : isAlone ? '' : `, number ${small.length.toString()} on the sheet`;
   };
   for (const name of names.filter((one) => PHOTO.test(one))) {
     try {
       const photo = await readPicture(name), kind = `${oneLine(name)}: ${isClear(photo) ? 'a logo or a cut out thing, clear around it' : 'photo'}`, size = `${kind}, ${sizeOf(photo)}`;
-      if (isEach) { small.push(smaller(photo, SEEN_EDGE)); tell(`${kind}, picture ${small.length.toString()} beside this text, ${sizeOf(small.at(-1)!)} as you see it there; places for \`seen\` are pixels of that. The file itself is ${sizeOf(photo)}`); continue; }
+      if (isEach) { small.push(smaller(photo, seenEdge(3))); tell(`${kind}, picture ${small.length.toString()} beside this text, ${sizeOf(small.at(-1)!)} as you see it there; places for \`seen\` are pixels of that. The file itself is ${sizeOf(photo)}`); continue; }
       if (name === photoAlone(names)) { const seen = withThings(photo); small.push(seen.picture); tell(`${size}${seen.words}`); } else tell(`${size}${see(photo)}`);
     } catch { tell(`${oneLine(name)}: cannot be read`); }
   }
@@ -170,10 +171,10 @@ export function difference(before: Picture, after: Picture): Difference {
   }
   if (!count) return { isSame: true, words: `${size}, the picture ${most ? `looks the same (no value differs by more than ${most.toString()} of 255)` : 'is the same, pixel for pixel'}`, part: null };
   const share = count / width / height * 100, room = Math.max(16, Math.round(Math.max(right - left, bottom - top) * 0.6));
-  const part = { left: Math.max(0, left - room), top: Math.max(0, top - room), right: Math.min(width, right + room), bottom: Math.min(height, bottom + room) };
+  const part = { left: Math.max(0, left - room), top: Math.max(0, top - room), right: Math.min(width, right + room), bottom: Math.min(height, bottom + room) }, [l, t, r, b] = toSeen([left, top, right, bottom], after, 'own') as [number, number, number, number];
   return {
     isSame: false,
-    words: `${size}, ${share < 0.1 ? 'less than 0.1' : share.toFixed(1)} % of the pixels changed, by up to ${most.toString()} of 255, all inside left ${left.toString()}, top ${top.toString()}, right ${right.toString()}, bottom ${bottom.toString()}`,
+    words: `${size}, ${share < 0.1 ? 'less than 0.1' : share.toFixed(1)} % of the pixels changed, by up to ${most.toString()} of 255, all inside left ${l.toString()}, top ${t.toString()}, right ${r.toString()}, bottom ${b.toString()}`,
     part: (part.right - part.left) * (part.bottom - part.top) < width * height * 0.3 ? part : null,
   };
 }
