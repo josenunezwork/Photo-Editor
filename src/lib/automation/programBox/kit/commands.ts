@@ -17,6 +17,7 @@ import { layered, type LayeredHow } from './layered';
 import { row } from './layout';
 import { sheet } from './lettering/sheet';
 import { typeset } from './lettering/type';
+import { rememberWords } from './textLayer';
 import { pointAt, writeAs, type Ways } from './lettering/ways';
 import { widen } from './ground';
 import { newGround, type GroundOptions } from './newGround';
@@ -237,9 +238,9 @@ export function makeCommands(folder: KitFolder, { desk: isDesk = true, front = 3
     if (typeof text !== 'string' || !text.trim()) throw new Error('words needs at least one letter.');
     inRange(size, 4, 4000, 'size', 'It is the height of the letters in pixels: words(text, { size: 48 }).');
     readColor(color);
-    const made = folder.letters(/courier|mono/iu.test(font) ? text : typeset(text), { size: size!, color, font, bold });
+    const said = /courier|mono/iu.test(font) ? text : typeset(text), made = folder.letters(said, { size: size!, color, font, bold });
     if (!made) throw new Error(`The font “${font}” is not on this Mac. Helvetica, Arial, Georgia, Times New Roman and Courier New are.`);
-    return cut(made);
+    return rememberWords(cut(made), { text: said, size: size!, color, font, bold });
   };
   const { letters } = folder, lettered = {
     write: (photo: Picture, text: Parameters<typeof writeAs>[2], how?: Ways) => writeAs(letters, photo, text, how),
