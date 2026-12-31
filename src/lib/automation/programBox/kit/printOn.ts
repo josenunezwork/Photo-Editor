@@ -296,7 +296,7 @@ export function printOn(photo: Picture, logo: Picture, corners: readonly Corner[
     warn(`the logo has nearly the color of what it lies on, so it was printed ${form}. In its own colors it could hardly be seen there; with anyway: true it is printed so all the same.`);
     return made;
   }
-  if (isFaint) doubt('the logo has nearly the color of what it lies on and can hardly be seen, also in a light or dark form. Take a free place of another color on the same thing, or answer with did: \'ask\' whether a label may go under it');
+  if (isFaint && isShown) tell('the logo can hardly be seen on what it lies on, also in a light or dark form. A free place of another color on the same thing shows it better.');
   if (other > 0.03) doubt('something else lies where the logo was laid: lettering, a strap, a handle, another thing. Take a free place on the same thing, or `keep` what lies in front');
   if (bend) {
     // Folds are broad and mild. A narrow, deep line is a zip, a seam or a strap.

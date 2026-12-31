@@ -69,10 +69,10 @@ describe('printOn', () => {
     expect([lightOf(at(one.made, 110, 150)) > 170, at(one.made, 5, 5)]).toEqual([true, [28, 36, 51, 255]]);
     // On a pale thing a pale one gets dark.
     expect(lightOf(at(run(fill(300, 300, '#f4f4f2'), corners, { on: 'cloth', width: 0.5 }, painted(200, 200, (x, y) => (x < 40 || y < 40 || x >= 160 || y >= 160 || (x > 90 && x < 110) ? [0, 0, 0, 0] : [236, 236, 232, 255]))).made, 110, 150))).toBeLessThan(90);
-    // Two inks keep their colors and get an edge.
-    const two = run(navy, corners, { on: 'cloth', width: 0.5 }, painted(200, 200, (x, y) => (x < 40 || y < 40 || x >= 160 || y >= 160 ? [255, 255, 255, 255] : x < 100 ? [30, 38, 44, 255] : [20, 30, 90, 255])));
-    expect(two.said).toEqual([expect.stringContaining('with a thin light edge round it')]);
-    expect(lightOf(at(two.made, 110, 150))).toBeLessThan(60);
+    // A label would be an empty patch in one color: it keeps its own and gets an edge.
+    const label = run(navy, corners, { on: 'cloth', width: 0.5, ground: 'stays' }, painted(200, 120, (x, y) => (x > 60 && x < 140 && y > 50 && y < 70 ? [44, 52, 66, 255] : [26, 32, 44, 255]))), row = Array.from({ length: 300 }, (_, x) => lightOf(at(label.made, x, 150)));
+    expect(label.said).toEqual([expect.stringContaining('with a thin light edge round it')]);
+    expect([Math.max(...row) > 150, row[150]! < 70, row[5]! < 45]).toEqual([true, true, true]);
     expect(run(fill(300, 300, '#c8c8c0'), corners, { on: 'cloth', width: 0.5 }, dark).said).toEqual([]);
   });
 
