@@ -44,7 +44,11 @@ So the saucer was no chance: Opus got it by advice in round one and by its own h
 The eyes had no money left at the end of these runs either. The last states were made again from the saved programs, without a model, and judged by one person's eye alone.
 
 ## Does the adviser still name calls that do not exist?
-Not once it has the front of the lines (`ff82afbbc3`): three advices on two wishes, every call in them exists. Both wishes failed all the same. Haiku begins its programs with `const photo = await readPicture(…)`, which hides the `photo` that the lines hang on, so the advised call was "not a function"; and outlines by hand are beyond it.
+Not once it has the front of the lines (`ff82afbbc3`): three advices on two wishes, every name in them exists. Both wishes failed all the same, for four reasons:
+- Haiku begins its programs with `const photo = await readPicture(…)`, which hides the `photo` that the lines hang on. The advised call was "not a function".
+- `part` was given a line as its place, which it does not take. At the desk `found[1]` is not the line that the front promises, either: it has no `part`.
+- Written as the front allows it, `photo.find(found[1]).without(…).part('#a5c3d3')`, the advised way still takes the white knit along with the pale blue sole. The advice was wrong, and who only advises does not see that.
+- Outlines by hand, as advised for four bottles in a hand, are beyond Haiku.
 
 ## Decision
 - The larger model takes over. The adviser stays off and is not joined: under Haiku it is worse, under Sonnet it is as good and costs the same, and a tie is no reason for a second way.
