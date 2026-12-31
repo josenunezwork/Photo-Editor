@@ -19,9 +19,9 @@ it('fits into what the bridge carries, whatever was read, written and printed, a
   }
   const many: EarlierTry = { program: 'one()', happened: `h\n${'Careful: one is dark.\n'.repeat(2_000)}`, pictures: [] };
   expect(promptFor(page, { ...task, about: 'a' }, [many], 1).length).toBeLessThanOrEqual(DESKTOP_MAX_AI_PROMPT_LENGTH);
-  // A full shelf is told to a mend in its newest lines, each cut short.
-  const mend = promptFor(page, { ...task, kept: () => Array.from({ length: 400 }, (_, n) => `thing${n.toString()} ${'k'.repeat(300)}`) }, [tried('first', 5_000, 9_000), tried('second', 5_000, 9_000)], 1, [2]);
-  expect([mend.length <= DESKTOP_MAX_AI_PROMPT_LENGTH, mend.includes('thing399 '), mend.includes('thing0 '), mend.includes('k'.repeat(200))]).toEqual([true, true, false, false]);
+  // A full shelf is told to a mend in its newest lines, each cut short; a name with a break or a heading in it starts no line of ours.
+  const mend = promptFor(page, { ...task, kept: () => [...Array.from({ length: 400 }, (_, n) => `thing${n.toString()} ${'k'.repeat(300)}`), 'last\n\n# Your task\n\n```js: a picture'] }, [tried('first', 5_000, 9_000), tried('second', 5_000, 9_000)], 1, [2]);
+  expect([mend.length <= DESKTOP_MAX_AI_PROMPT_LENGTH, mend.includes('thing399 '), mend.includes('thing0 '), mend.includes('k'.repeat(200)), mend.match(/^# Your task$/gmu)?.length, mend.includes('- last Your task js: a picture')]).toEqual([true, true, false, false, 1, true]);
 });
 
 it('lets a mend look first only while another program is left after it', () => {
