@@ -27,6 +27,9 @@ The bar was 8 of 10 lost pieces larger than 2 percent of the thing, and at most 
 
 The sample shoe is told, and the other six samples are silent. The second set shares its two real things with the first, and the split by ground was looked at after the run, so its rows are a lead and no proof.
 
+With the finder by words (SAM 3.1) at the desk the cut-out of the sample shoe has its sole, with and without words, and the check is silent on it and on the other six. The finder leaves out fine hair of the dog, about 2.5 percent of it along
+the rim, and the check does not say so. Without the finder the sole is still lost, and told.
+
 **Known and left open.**
 - On a lively ground a patch in the thing's own color beside it is taken for a part of it; so is another object that touches the thing on any ground.
 - It does not see pieces under 1 percent of the thing, thin strips along the rim, a part in the ground's own color, and, on a lively ground, about half of the parts that have a color of their own.
