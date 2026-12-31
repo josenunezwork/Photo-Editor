@@ -30,5 +30,22 @@ looked at twice. Nothing is kept in the project before the person presses Keep.
 **What code cannot see is looked at by the large model, two pairs to a question.** With 24 pairs and 14 planted faults it found 13, the small one 9 to
 11; code found 11 and together with the large one all 14.
 
+**What cannot be told small is looked at once more, large,** before anything is mended: a wrong "I cannot tell" had cost up to 22 cents at the desk for a
+photo that was right.
+
+**A single photo that comes back gets 12 cents and four minutes,** not 30 cents and eight. What is not better by then is named to the person. Its
+later turns were dear and seldom helped.
+
+**Several things in one photo.** Code gives each photo two boxes, one around all that stands there and one around the largest thing. Where they
+differ, the one who writes the line is asked which of them the work is on: a mug turned green took its spoon along.
+
+**On the card** the price is now about 20 cents and 3 cents for each photo, never more than $1.50 and 10 cents for each photo (before: $2 and 10, never
+more than $4 and 15).
+
 **A badge can be told to be small** (`{as: 'badge', small: true}`), an addition to the frozen front: each photo chose the largest that fits, and a
-set showed eight sizes.
+set showed eight sizes. It keeps one size and one corner over the set, and shrinks or moves only where the thing leaves no room. A cut-out thing in
+`keep` now counts by its outline and no longer by its box, for every kind of lettering.
+
+**Three mends for any photo, not only in sets.** Each foot that stands gets its shadow, also one farther back (`kit/feet.ts`). The colored light of the
+old room can be taken off a thing on a new ground, when asked: `newGround(photo, thing, color, {light: 'even'})`. And a new color leaves a tint of the
+ground alone that was there before, as the brown shade of a curtain behind a bowl.
