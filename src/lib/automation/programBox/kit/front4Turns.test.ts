@@ -82,6 +82,16 @@ describe('nobody has to write await', () => {
     const files = shelfOf(await made(RESULT, [], { ...SHELF, front: 3 }));
     await expect(made("const base = kept('result'); console.log(base.width);", [], { ...SHELF, front: 3, files })).rejects.toThrow('Reading takes a moment: write “await kept(\'result\')”.');
   });
+  it('under front 3 a command waits for a picture that is still being made and says so once; code that reads it, or lays it into a file, is stopped', async () => {
+    const how = { ...SHELF, front: 3 as const, files: shelfOf(await made(RESULT, [], { ...SHELF, front: 3 })) }, small = "const base = kept('result'), small = resize(base, {width: 160}); savePicture(small, 'a.png');";
+    const one = (await made(small, [], how)).find(({ name }: One) => name === 'a.png') as One;
+    expect([(one as Sized).width, at(one, 2, 2)]).toEqual([160, at((await made("savePicture(resize(await kept('result'), {width: 160}), 'a.png');", [], how)).find(({ name }: One) => name === 'a.png') as One, 2, 2)]);
+    expect((await printed(small, how)).split('waited for it')).toHaveLength(2);
+    expect(await printed("savePicture(resize(await kept('result'), {width: 160}), 'a.png');", how)).not.toContain('waited for it');
+    await expect(made("const small = resize(kept('result'), {width: 160}); console.log(small.width);", [], how)).rejects.toThrow('write “await resize(…)”');
+    await expect(made("const doc = newFile({width: 20, height: 20}); doc.add(kept('result'), {name: 'a'}); savePicture(doc.draw(), 'a.png');", [], how)).rejects.toThrow('Reading takes a moment');
+    await expect(made("savePicture(resize(kept('nothing'), {width: 160}), 'a.png');", [], how)).rejects.toThrow('nothing');
+  });
 });
 
 type Sized = Extract<One, { kind: 'picture' }>;
