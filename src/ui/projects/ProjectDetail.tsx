@@ -130,12 +130,8 @@ import {
 import { hasProjectStart } from '@/lib/library/projectsHomePrefs';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
-import {
-  browserStoragePersisted,
-  estimateBrowserStorage,
-  storageMeterMeta,
-  type BrowserStorageEstimate,
-} from '@/lib/library/storageUsage';
+import { storageMeterMeta } from '@/lib/library/storageUsage';
+import { useProjectBrowserStorage } from '@/ui/projects/useProjectBrowserStorage';
 import type {
   LibraryDocumentRef,
   LibraryDocumentVersion,
@@ -938,8 +934,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const addCurrentRequestRef = useRef<AddCurrentRequest | null>(null);
 
   const [snapshotBytes, setSnapshotBytes] = useState<{ key: string; bytes: number | null } | null>(null);
-  const [storage, setStorage] = useState<BrowserStorageEstimate | null>(null);
-  const [storagePersisted, setStoragePersisted] = useState<boolean | null>(null);
   const [projectDetailsOpen, setProjectDetailsOpen] = useState(readProjectDetailsOpen);
 
   // Project view preferences stay local and survive editor visits.
@@ -1929,22 +1923,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     };
   }, [project.id, snapshotTileSignature, snapshotKey]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void estimateBrowserStorage().then((estimate) => {
-      if (!cancelled) {
-        setStorage(estimate);
-      }
-    });
-    void browserStoragePersisted().then((persisted) => {
-      if (!cancelled) {
-        setStoragePersisted(persisted);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [project.id, snapshotTileSignature]);
+  const { storage, storagePersisted } = useProjectBrowserStorage(project.id, snapshotTileSignature);
 
   const canAddCurrent = Boolean(actions && activeDocument) && !working && !photoBorrowed;
   const titleLimit = rename.view?.phase === 'draft' && rename.view.edited ? projectNameLimitNote(rename.view.name) : undefined;

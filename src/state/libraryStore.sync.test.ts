@@ -124,3 +124,11 @@ it('hears another window from before the first read, and reads the Library once 
   await new Promise(resolve => { setTimeout(resolve, 250); });
   expect(useLibraryStore.getState().projects[0].name).toBe('Changed before the page was drawn');
 });
+
+it('shares only the first read: one asked for later reads for itself, and so sees what was written since', async () => {
+  await db.saveProject(project);
+  useLibraryStore.setState({ hydrated: true, projects: [] });
+  const keys = vi.spyOn(IDBObjectStore.prototype, 'getAllKeys');
+  await Promise.all([useLibraryStore.getState().hydrateLibrary(), useLibraryStore.getState().hydrateLibrary()]);
+  expect(keys.mock.contexts.filter(store => (store as IDBObjectStore).name === 'projects')).toHaveLength(2);
+});

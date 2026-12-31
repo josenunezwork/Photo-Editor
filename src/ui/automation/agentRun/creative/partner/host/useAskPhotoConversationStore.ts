@@ -25,11 +25,15 @@ export function useAskPhotoConversationStore(
 ): boolean {
   const [failed, setFailed] = useState(false);
   const previousKey = useRef(key);
+  const shownKeys = useRef(new Set([key]));
   const latest = useRef<symbol | null>(null);
   useLayoutEffect(() => {
     const changed = previousKey.current !== key;
     previousKey.current = key;
-    if (changed && key) {
+    // A key that went away and came back has its words on the screen already.
+    const isOnScreen = shownKeys.current.has(key) && messages.length > 0;
+    shownKeys.current.add(key);
+    if (changed && key && !isOnScreen) {
       const restored = restoreAskPhotoMessages(key);
       if (restored.length) {
         // Words said while the row was being read come after it, under ids of their own.

@@ -739,7 +739,7 @@ function mergeHydratedRecentAssets(
   return merged;
 }
 
-/** The start's own read, while it lasts. */
+/** The first read, while it lasts. A later one is asked for because something changed, so none of those is shared. */
 let startReading: Promise<void> | null = null;
 
 /** Resolves when the page has shown itself and has nothing else to do; at once where the browser cannot tell. */
@@ -1000,12 +1000,13 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   hydrateLibrary: async (isCurrent) => {
     if (isCurrent && !isCurrent()) return false;
     // The start is reading the Library already: a second read of every project would only hold it up.
-    if (startReading) {
+    if (startReading && !get().hydrated) {
       await startReading;
       return isCurrent ? isCurrent() && get().hydrated : undefined;
     }
     let startRead = () => {};
-    if (!isCurrent) startReading = new Promise<void>(resolve => { startRead = resolve; });
+    const isFirstRead = !isCurrent && !get().hydrated;
+    if (isFirstRead) startReading = new Promise<void>(resolve => { startRead = resolve; });
     const cacheOwner = isCurrent ? (() => {
       const state = get();
       return { projects: new WeakRef(state.projects), recentAssets: new WeakRef(state.recentAssets) };
@@ -1077,7 +1078,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         hydrationFailure: classifyLibraryHydrationFailure(error),
       });
     } finally {
-      if (!isCurrent) { startReading = null; startRead(); }
+      if (isFirstRead) { startReading = null; startRead(); }
     }
   },
 
