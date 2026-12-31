@@ -50,7 +50,9 @@ def sheet(photos, columns=None, gutter=None, names=True, width=WIDE, ground='#ff
     some = set_of(photos)
     count = len(some)
     if columns is None:
-        columns = count if count <= 3 else 2 if count == 4 else int(np.ceil(np.sqrt(count * 1.1)))
+        # About as many as there are rows, and of two such numbers the one that leaves less of the last row empty.
+        least = int(np.ceil(np.sqrt(count)))
+        columns = min((least, least + 1), key=lambda many: (-count % many, many))
     if isinstance(columns, bool) or not isinstance(columns, (int, np.integer)) or not 1 <= columns <= MOST_COLUMNS:
         raise WrongCall(f'columns must be a whole number from 1 to {MOST_COLUMNS}, not {columns!r}.')
     width, paper = int(number(width, 100, 12_000, 'width')), color_of(ground, 'ground')
