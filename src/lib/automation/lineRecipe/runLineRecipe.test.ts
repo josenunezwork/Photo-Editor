@@ -72,3 +72,13 @@ it('gives the same pixels as the line it was kept from', async () => {
   expect([corner(white.picture!), apart(white.picture!.data, made!.bytes) > 1000]).toEqual([[255, 255, 255], true]);
   await expect(runLineRecipe(recipe(KNOBBED, { ground: '#e6dccb' }), photo, hands, { ground: 'sand' })).rejects.toThrow(/“ground” takes a color/u);
 });
+
+it('hands a recipe of front 4 its place in the unit of that front, also for a photo smaller than that front sees one', async () => {
+  const { hands, photo } = handsFor('a.jpg'), begun: { readonly front?: unknown; readonly isRecipe?: unknown; readonly box: readonly number[] }[] = [], { width } = photo.pixels;
+  const heard: RecipeHands = { ...hands, run: (program, name, tools, start) => { begun.push({ ...start, box: (JSON.parse(/own = (\{.*?\}), knobs/u.exec(program)![1]!) as { box: number[] }).box }); return hands.run(program, name, tools, start); } };
+  await runLineRecipe(recipe(KNOBBED, { ground: '#e6dccb' }), photo, heard);
+  await runLineRecipe({ ...recipe(KNOBBED.replace('.ground(', '.background('), { ground: '#e6dccb' }), front: 4 }, photo, heard);
+  const three = begun.find(({ front }) => front === 3), four = begun.find(({ front }) => front === 4);
+  expect(begun.every(({ isRecipe }) => isRecipe === true)).toBe(true);
+  expect(four!.box.map((one, n) => Math.abs(one - three!.box[n]! * (1000 / width)) <= 1000 / width)).toEqual([true, true, true, true]);
+});

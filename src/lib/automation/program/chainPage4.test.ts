@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, it } from 'vitest';
 
+import { FOR_ALL_PAGE_4 } from '@/lib/automation/askDesk/forAll';
 import { deskPage } from '@/lib/automation/askDesk/page';
 import { recipeFiles } from '@/lib/automation/lineRecipe/recipeFiles';
 import { SCOPE_4, TAKES } from '@/lib/automation/programBox/kit/lineFront';
@@ -143,4 +144,9 @@ it('gives the desk the same guide behind its own page, and tells of no image mod
   const poor = deskPage(read('askDesk/DESK-4.md'), page, false, { words: 'red', ...LAYERED }, 4);
   expect(poor.split('---').at(-1)).not.toMatch(/\bimagine\b/u);
   expect(poor).not.toContain(LAYER_PART_4);
+});
+
+it('tells the desk of a whole set no command that front 4 has not', () => {
+  const older = [...FOR_ALL_PAGE_4.matchAll(/`(\w+)\(?/gu)].map(([, name]) => name!).filter((name) => ['answer', 'cutOut', 'maskOf', 'readPicture', 'savePicture', 'value', 'sure', 'did'].includes(name));
+  expect([older, FOR_ALL_PAGE_4.includes('sure: false'), FOR_ALL_PAGE_4.includes('refuse(')]).toEqual([[], false, true]);
 });
