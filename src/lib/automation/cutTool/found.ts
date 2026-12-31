@@ -2,7 +2,7 @@
 import { within } from '@/lib/automation/askChain/picture';
 import type { Box, Pixels, Size } from '@/lib/automation/askChain/types';
 
-import { boxed, chosenOf, eachRun, filledIn, grownRuns, less, moved, partsOf, pixelsIn, runsOf, wholeOf, type Runs } from './runs';
+import { boxed, chosenOf, eachRun, filledIn, grownRuns, less, moved, outsideOf, partsOf, pixelsIn, runsOf, type Runs } from './runs';
 
 export interface Found { readonly area: Box; readonly cover: Uint8Array; /** The long side of the grid it was found on. */ readonly grid: number; readonly loose: number; /** The share of it that the finder saw through and its colors filled. */ readonly filled?: number; /** Another finder saw something with it that was left out. */ readonly isLeftOut?: boolean }
 
@@ -37,8 +37,8 @@ const farFrom = (width: number, height: number): number => Math.max(3, Math.roun
 /** What lies in a ring or a handle is all around it thing, and colors alone take it for one: where each look of the model saw an opening and the ground's own color shows, it is open. White print on white paper is ground to one look, not to both. */
 export function openIn({ area: at, cover: seen, grid }: Found, part: Pixels, area: Box, asked: Box): Uint8Array {
   // A thin chain has gaps in the model's eyes: they are closed before one asks what it encloses.
-  const width = at.right - at.left, height = at.bottom - at.top, gap = Math.ceil(GAP * Math.max(width, height) / grid), on = runsOf(seen, width, height, 128), open = less(wholeOf(width, height), grownRuns(on, gap)), all = partsOf(open, 0), most = pixelsIn(on), dx = at.left - area.left, dy = at.top - area.top;
-  const large = all.parts.filter(({ pixels, touchesFrame }) => !touchesFrame && pixels > most * OPENING), outside = less(wholeOf(part.width, part.height), boxed({ left: asked.left - area.left, top: asked.top - area.top, right: asked.right - area.left, bottom: asked.bottom - area.top }, part)), sumOf = (one: Runs): number[] => { let r = 0, g = 0, b = 0; eachRun(one, (from, end) => { for (let i = from * 4; i < end * 4; i += 4) { r += part.data[i]!; g += part.data[i + 1]!; b += part.data[i + 2]!; } }); return [r, g, b, pixelsIn(one)]; };
+  const width = at.right - at.left, height = at.bottom - at.top, gap = Math.ceil(GAP * Math.max(width, height) / grid), on = runsOf(seen, width, height, 128), open = outsideOf(grownRuns(on, gap)), all = partsOf(open, 0), most = pixelsIn(on), dx = at.left - area.left, dy = at.top - area.top;
+  const large = all.parts.filter(({ pixels, touchesFrame }) => !touchesFrame && pixels > most * OPENING), outside = outsideOf(boxed({ left: asked.left - area.left, top: asked.top - area.top, right: asked.right - area.left, bottom: asked.bottom - area.top }, part)), sumOf = (one: Runs): number[] => { let r = 0, g = 0, b = 0; eachRun(one, (from, end) => { for (let i = from * 4; i < end * 4; i += 4) { r += part.data[i]!; g += part.data[i + 1]!; b += part.data[i + 2]!; } }); return [r, g, b, pixelsIn(one)]; };
   const sums = large.map((one) => { const mine = moved(chosenOf(open, all, ({ id }) => id === one.id), dx, dy, part.width, part.height), sum = sumOf(mine); return { id: one.id, mine, sum }; }), around = sumOf(sums.reduce((left, { mine }) => less(left, mine), outside)), [r, g, b] = [0, 1, 2].map((c) => around[c]! / around[3]!) as [number, number, number], out = new Uint8Array(part.width * part.height);
   if (!around[3]) return out;
   const same = new Set(sums.filter(({ sum }) => Math.max(...[r, g, b].map((mean, c) => Math.abs(sum[c]! / sum[3]! - mean))) < LIKE_GROUND).map(({ id }) => id)), inside = grownRuns(chosenOf(open, all, ({ id }) => same.has(id)), gap + 1), beside = less(grownRuns(on, gap * 2), inside), seenAt = (p: number): number => { const x = p % part.width; return seen[((p - x) / part.width - dy) * width + x - dx]!; };

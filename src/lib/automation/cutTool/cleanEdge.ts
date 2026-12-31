@@ -2,7 +2,7 @@
 import type { Pixels } from '@/lib/automation/askChain/types';
 import { outlineAtFullSize } from '@/lib/marketplace/outlineAtFullSize';
 
-import { chosenOf, eachRun, filledIn, grownRuns, less, partsOf, pixelsIn, runsOf, thoseOf, type Runs } from './runs';
+import { both, chosenOf, eachRun, filledIn, grownRuns, less, outsideOf, partsOf, pixelsIn, runsAt, runsOf, thoseOf, type Runs } from './runs';
 
 /** Of 255: what is covered less is nothing to the eye. */
 const CLEAR = 6;
@@ -47,12 +47,16 @@ function sumsOf(cover: Uint8Array, one: Runs, { ids, parts }: ReturnType<typeof 
 }
 
 /** Without the haze beside its rim, and open where a gap shows the ground. */
-export const cleaned = (photo: Pixels, cover: Uint8Array, grid: number): Uint8Array => withoutGround(photo, withoutHaze(cover, photo.width, photo.height, grid), grid);
+export function cleaned(photo: Pixels, cover: Uint8Array, grid: number): Uint8Array {
+  const { height, width } = photo, readOf = (one: Uint8Array): Read => runsAt(one, width, height, 128, CLEAR + 1) as [Runs, Runs], read = readOf(cover), clear = withoutHaze(cover, width, height, grid, read);
+  return withoutGround(photo, clear, grid, clear === cover ? read : readOf(clear));
+}
 
-function withoutHaze(cover: Uint8Array, width: number, height: number, grid: number): Uint8Array {
-  const far = Math.max(FADES_LEAST, Math.round(FADES * Math.max(width, height) / grid)), body = runsOf(cover, width, height, 128), near = grownRuns(body, far), under = runsOf(cover, width, height, 128, true), hazy = less(chosenOf(under, partsOf(under, 0), ({ touchesFrame }) => touchesFrame), near);
-  let haze = 0;
-  eachRun(hazy, (from, end) => { for (let p = from; p < end; p += 1) if (cover[p]! > CLEAR) haze += 1; });
+/** The runs of what is covered by half and of what is covered at all. */
+type Read = readonly [body: Runs, covers: Runs];
+function withoutHaze(cover: Uint8Array, width: number, height: number, grid: number, read: Read): Uint8Array {
+  const far = Math.max(FADES_LEAST, Math.round(FADES * Math.max(width, height) / grid)), [body, covers] = read, near = grownRuns(body, far), under = outsideOf(body), hazy = less(chosenOf(under, partsOf(under, 0), ({ touchesFrame }) => touchesFrame), near);
+  const haze = pixelsIn(both(covers, hazy));
   if (!haze || haze > lineOf(body) * SOFT) return cover;
   const left = cover.slice(), clear = less(hazy, grownRuns(near, far));
   eachRun(less(hazy, clear), (from, end) => { for (let p = from; p < end; p += 1) left[p] = left[p]! >> 1; });
@@ -82,8 +86,8 @@ function lineOf(body: Runs): number {
   return pixelsIn(body) - inside;
 }
 
-function withoutGround({ data, height, width }: Pixels, cover: Uint8Array, grid: number): Uint8Array {
-  const step = Math.max(1, Math.max(width, height) / grid), body = runsOf(cover, width, height, 128), covers = runsOf(cover, width, height, CLEAR + 1), ring = less(grownRuns(body, Math.round(BESIDE * step)), grownRuns(covers, Math.round(3 * step)));
+function withoutGround({ data, height, width }: Pixels, cover: Uint8Array, grid: number, [body, covers]: Read): Uint8Array {
+  const step = Math.max(1, Math.max(width, height) / grid), ring = less(grownRuns(body, Math.round(BESIDE * step)), grownRuns(covers, Math.round(3 * step)));
   const reds = new Uint32Array(256), greens = new Uint32Array(256), blues = new Uint32Array(256), around = pixelsIn(ring), all = pixelsIn(body);
   eachRun(ring, (from, end) => { for (let at = from * 4; at < end * 4; at += 4) { reds[data[at]!]! += 1; greens[data[at + 1]!]! += 1; blues[data[at + 2]!]! += 1; } });
   const [red, green, blue] = [reds, greens, blues].map((one) => { let sum = 0; return one.findIndex((many) => (sum += many) >= around / 2); }) as [number, number, number], isColored = Math.max(red, green, blue) - Math.min(red, green, blue) >= COLORED;

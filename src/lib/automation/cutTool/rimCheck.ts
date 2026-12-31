@@ -1,6 +1,6 @@
 /** Whether the line of a cut lies on the edge the photo shows: with an edge a little farther out something is bitten off, with one farther in, or none at all, some of the ground may have come along. */
 import type { Pixels } from '@/lib/automation/askChain/types';
-import { lookAt } from '@/lib/selection/groundAround';
+import { colorsAt } from '@/lib/selection/groundAround';
 
 import { atLeast } from './labelled';
 
@@ -27,16 +27,16 @@ export function checkRim(photo: Pixels, cover: Uint8Array): RimCheck {
 }
 
 /** The colors of a copy, once for all the lines that are held against it. */
-const COLORS = new WeakMap<Pixels, Float32Array>();
-function colorsOf(photo: Pixels): Float32Array {
-  const { height: h, width: w } = photo, had = COLORS.get(photo), lab = had ?? lookAt(photo, new Uint8Array(w * h), 1, w, h, { x0: 0, y0: 0, x1: w, y1: h }).lab;
-  if (!had) COLORS.set(photo, lab);
-  return lab;
+const COLORS = new WeakMap<Pixels, ReturnType<typeof colorsAt>>();
+function colorsOf(photo: Pixels): ReturnType<typeof colorsAt> {
+  const had = COLORS.get(photo), made = had ?? colorsAt(photo);
+  if (!had) COLORS.set(photo, made);
+  return made;
 }
 
 export function rimStretches(photo: Pixels, cover: Uint8Array): readonly RimStretch[] {
-  const { height: h, width: w } = photo, on = atLeast(cover, 128), lab = colorsOf(photo), rim: number[] = [], is = { bitten: new Uint8Array(w * h), beyond: new Uint8Array(w * h), open: new Uint8Array(w * h) };
-  const apart = (a: number, b: number): number => Math.hypot(lab[a * 3]! - lab[b * 3]!, lab[a * 3 + 1]! - lab[b * 3 + 1]!, lab[a * 3 + 2]! - lab[b * 3 + 2]!), margin = TO + NEAR + 1;
+  const { height: h, width: w } = photo, on = atLeast(cover, 128), { at: read, lab } = colorsOf(photo), rim: number[] = [], is = { bitten: new Uint8Array(w * h), beyond: new Uint8Array(w * h), open: new Uint8Array(w * h) };
+  const apart = (a: number, b: number): number => (read(a), read(b), Math.hypot(lab[a * 3]! - lab[b * 3]!, lab[a * 3 + 1]! - lab[b * 3 + 1]!, lab[a * 3 + 2]! - lab[b * 3 + 2]!)), margin = TO + NEAR + 1;
   for (let y = margin; y < h - margin; y += 1) for (let x = margin; x < w - margin; x += 1) {
     const p = y * w + x;
     if (!on[p] || (on[p - 1] && on[p + 1] && on[p - w] && on[p + w])) continue;

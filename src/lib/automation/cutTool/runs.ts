@@ -36,23 +36,24 @@ const EMPTY = 0, FULL = 0xffffffff;
 /** Four pixels at a time, where the bytes lie so that they can be read like that. */
 export const wordsOf = (cover: Uint8Array): Uint32Array | null => (cover.byteOffset % 4 ? null : new Uint32Array(cover.buffer, cover.byteOffset, cover.length >> 2));
 
-/** Where the cover is at least so much (1 or more), or with `isBelow` where it is less. */
-export function runsOf(cover: Uint8Array, width: number, height: number, least: number, isBelow = false): Runs {
-  const out = writer(width, height), words = wordsOf(cover);
+/** Where the cover is at least so much (1 or more), for several such limits at once: the mask is read a single time. */
+export function runsAt(cover: Uint8Array, width: number, height: number, ...least: readonly number[]): Runs[] {
+  const all = least.map(() => writer(width, height)), words = wordsOf(cover), many = least.length, from = new Int32Array(many);
   for (let y = 0; y < height; y += 1) {
     const start = y * width, end = start + width;
-    out.begin(y);
-    let p = start, from = -1;
+    for (let k = 0; k < many; k += 1) { all[k]!.begin(y); from[k] = -1; }
+    let p = start;
     while (p < end) {
-      const word = words && !(p & 3) && p + 4 <= end ? words[p >> 2]! : 1, isFast = word === EMPTY || word === FULL, isOn = (isFast ? word === FULL : cover[p]! >= least) !== isBelow;
-      if (isOn !== from >= 0) { if (isOn) from = p; else { out.add(from - start, p - start); from = -1; } }
+      const word = words && !(p & 3) && p + 4 <= end ? words[p >> 2]! : 1, isFast = word === EMPTY || word === FULL, value = cover[p]!;
+      for (let k = 0; k < many; k += 1) if (value >= least[k]! !== from[k]! >= 0) { if (from[k]! < 0) from[k] = p; else { all[k]!.add(from[k]! - start, p - start); from[k] = -1; } }
       if (isFast) do p += 4; while (p + 4 <= end && words![p >> 2] === word); else p += 1;
     }
-    if (from >= 0) out.add(from - start, width);
-    out.end(y);
+    for (let k = 0; k < many; k += 1) { if (from[k]! >= 0) all[k]!.add(from[k]! - start, width); all[k]!.end(y); }
   }
-  return out.done();
+  return all.map((one) => one.done());
 }
+export const runsOf = (cover: Uint8Array, width: number, height: number, least: number, isBelow = false): Runs => { const [one] = runsAt(cover, width, height, least) as [Runs]; return isBelow ? outsideOf(one) : one; };
+export const outsideOf = (one: Runs): Runs => less(wholeOf(one.width, one.height), one);
 
 /** The same runs in another picture, so far to the right and down; what lies outside of it is left out. */
 export function moved({ at, first, height: rows, last }: Runs, dx: number, dy: number, width: number, height: number): Runs {

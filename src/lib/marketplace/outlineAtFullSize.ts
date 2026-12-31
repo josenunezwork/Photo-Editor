@@ -38,8 +38,10 @@ const coverAt = (mask: Uint8Array, w: number, h: number, x: number, y: number): 
 /** Every ring round pixels of at least 128, with the inside on the right hand. */
 function ringsOf(mask: Uint8Array, w: number, h: number): Ring[] {
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x]! >= 128;
-  const seen = new Uint8Array(w * h), rings: Ring[] = [];
+  const seen = new Uint8Array(w * h), rings: Ring[] = [], words = mask.byteOffset % 4 ? null : new Uint32Array(mask.buffer, mask.byteOffset, mask.length >> 2);
   for (let sy = 0, p = 0; sy < h; sy++) for (let sx = 0; sx < w; sx++, p++) {
+    // Four clear pixels at once: most of a photo is nothing.
+    if (words && !(p & 3) && sx + 4 <= w && words[p >> 2] === 0) { sx += 3; p += 3; continue; }
     // Each ring has a topmost side that runs to the right along the upper side of an inside pixel, or to the left under a pixel above an opening.
     if (mask[p]! < 128 || (sy > 0 && mask[p - w]! >= 128) || seen[p]) continue;
     const points: number[] = [];
