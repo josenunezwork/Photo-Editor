@@ -20,8 +20,8 @@ const textOf = (said: readonly Said[]): string => said.map((one) => (one.is === 
 
 /** Each program makes the picture a little darker; the small eye says `eyes` in turn, then finds nothing. From close by each of them is really there, and once they are through nothing is. */
 function atWork(script: readonly Block[][], eyes: readonly string[], more: Partial<DeskTask> = {}) {
-  const left = [...script], says = [...eyes], heard: Turn[][] = [], by: string[] = [], tools: string[][] = [];
-  let level = 200, close = eyes.length;
+  const left = [...script], says = [...eyes], named = eyes.length, heard: Turn[][] = [], by: string[] = [], tools: string[][] = [];
+  let level = 200, closes = 0;
   const task: DeskTask = {
     wish: 'Make it darker', files: ['a.jpg'], lists: '', page: 'THE LIBRARY', model: 'small', memory: newMemory(), signal: new AbortController().signal, limits: { usd: 1, ms: 60_000 },
     photo: () => Promise.resolve(flat(220)), cutOut: vi.fn(), imagine: vi.fn(), agree: () => Promise.resolve(false), isCompared: false,
@@ -34,7 +34,8 @@ function atWork(script: readonly Block[][], eyes: readonly string[], more: Parti
       return Promise.resolve({ results: [], answer: null, printed: '' });
     },
     talk: (ask) => { heard.push([...ask.turns]); by.push(ask.model); tools.push(ask.tools.map(({ name }) => name)); return Promise.resolve({ blocks: left.shift() ?? [], usd: 0.01, ms: 1, isCut: false }); },
-    freshEye: (page, _said, size) => Promise.resolve({ text: page === CLOSE_PAGE ? `{"places":[{"place":1,"shows":"a rim","there":${(close-- > 0).toString()},"plain":true}]}` : (size === 'small' ? says.shift() : undefined) ?? '{"faults":[]}', usd: 0 }),
+    // From close by a fault is there as often as it was named, and then it is mended.
+    freshEye: (page, _said, size) => Promise.resolve({ text: page === CLOSE_PAGE ? JSON.stringify({ places: [{ place: 1, shows: '', there: (closes += 1) <= named, plain: true }] }) : (size === 'small' ? says.shift() : undefined) ?? '{"faults":[]}', usd: 0 }),
     ...more,
   };
   return { task, heard, by, tools };

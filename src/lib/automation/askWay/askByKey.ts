@@ -46,7 +46,7 @@ const newId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)
 const viewOf = ({ data }: Pixels): Uint8Array<ArrayBuffer> => new Uint8Array(data.buffer, data.byteOffset, data.length);
 
 /** The small looks, straight from the shell: the engine is not needed for them. */
-export const looksByKey = (shell: PlatformAskWaySection, purse: KeyPurse): ChainPorts['ask'] => async ({ for: what, model, page, pictures, words }, signal) => {
+export const looksByKey = (shell: PlatformAskWaySection, purse: KeyPurse): ChainPorts['ask'] => async ({ for: what, isLook, model, page, pictures, words }, signal) => {
   signal.throwIfAborted();
   // Nobody could say what it costs (askWay.ts).
   if (model === 'lead') throw Object.assign(new NoAnswer('This model is not asked with an API key.'), { usd: 0 });
@@ -57,7 +57,7 @@ export const looksByKey = (shell: PlatformAskWaySection, purse: KeyPurse): Chain
   const cancel = (): void => { void shell.cancel({ runId }).catch(() => undefined); };
   signal.addEventListener('abort', cancel, { once: true });
   try {
-    const reply = await shell.ask({ ...shared(purse), runId, model: MODELS[model], effort: what === 'desk' ? 'medium' : 'low', system: page, prompt: words, timeoutMs: LOOK_MS, ...(images.length ? { images } : {}) }), usd = reply.ok ? reply.value.usd : 0;
+    const reply = await shell.ask({ ...shared(purse), runId, model: MODELS[model], effort: what === 'desk' && !isLook ? 'medium' : 'low', system: page, prompt: words, timeoutMs: LOOK_MS, ...(images.length ? { images } : {}) }), usd = reply.ok ? reply.value.usd : 0;
     if (usd > 0) purse.onSpent(usd);
     signal.throwIfAborted();
     if (!reply.ok) throw new NoAnswer(KEY_TROUBLE_COPY.failed);

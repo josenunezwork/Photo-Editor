@@ -97,9 +97,11 @@ describe('the desk', () => {
   });
   it('mends a small fault once, looks only there again when nothing else changed, and then names what is left', async () => {
     const again = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], pages: string[] = [];
+    // Large enough that the place is a small part of it.
+    const wide = (tone: number): Pixels => ({ width: 600, height: 600, data: new Uint8ClampedArray(600 * 600 * 4).map((_, n) => (n % 4 === 3 ? 255 : (n >> 2) % 600 < 150 ? 40 : tone)) });
     let turn = 0;
-    const { heard, task: one } = task([...again, ...again, ...again], (_text, desk) => { const made = flat(130, 40); made.data[0] = 100 + (turn += 1); for (const result of picture('result', 1, made)) desk.onResult(result); });
-    const end = await takeDesk({ ...one, onStands: () => {}, freshEye: (page) => { pages.push(page === CLOSE_PAGE ? 'close' : page === LATER_PAGE ? 'later' : 'eye'); return Promise.resolve({ text: page === CLOSE_PAGE ? isThere : '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}', usd: 0 }); } });
+    const { heard, task: one } = task([...again, ...again, ...again], (_text, desk) => { const made = wide(130); made.data[0] = 100 + (turn += 1); for (const result of picture('result', 1, made)) desk.onResult(result); });
+    const end = await takeDesk({ ...one, onStands: () => {}, freshEye: (page) => { pages.push(page === CLOSE_PAGE ? 'close' : page === LATER_PAGE ? 'later' : 'eye'); return Promise.resolve({ text: page === CLOSE_PAGE ? isThere : '{"faults":[{"piece":1,"at":[0,0,30,30],"why":"A rim"}]}', usd: 0 }); } });
     expect(pages).toEqual(['eye', 'eye', 'close', 'close']);
     expect([heard.length, end.looks[0]!.doubts!.map(({ why }) => why)]).toEqual([4, ['A rim']]);
   });

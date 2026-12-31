@@ -100,7 +100,7 @@ export function talkInWords(ask: ChainPorts['ask']): Talk {
   return Object.assign(async ({ model, page, tools, turns }: Parameters<Talk>[0], signal: AbortSignal): ReturnType<Talk> => {
     const { pictures, words: all } = inWords(turns), words = tools.length ? all : all.slice(FIRST_WORDS.length).trim();
     try {
-      const { ms, text, usd } = await ask({ for: 'desk', model, page: tools.length ? `${pageHere(page)}${alsoHow(tools)}` : page, words, pictures }, signal);
+      const { ms, text, usd } = await ask({ for: 'desk', ...(tools.length ? {} : { isLook: true as const }), model, page: tools.length ? `${pageHere(page)}${alsoHow(tools)}` : page, words, pictures }, signal);
       return { blocks: tools.length ? blocksIn(text, `call-${(count += 1).toString()}`) : [{ type: 'text', text }], usd, ms, isCut: false };
     } catch (error) {
       // Too long an answer is no failure of the line: who gave it hears that it was cut.

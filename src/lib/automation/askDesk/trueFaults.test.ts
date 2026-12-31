@@ -7,7 +7,7 @@ import { closeAsk } from './closeLook';
 import { isOnlyThere, trueFaults } from './trueFaults';
 
 const plain = (tone = 120, width = 400, height = 300): Pixels => ({ width, height, data: new Uint8ClampedArray(width * height * 4).map((_, n) => (n % 4 === 3 ? 255 : tone)) });
-const box = { left: 100, top: 100, right: 130, bottom: 130 }, small = { place: { box, shown: box }, why: 'a dark line' } as never, whole = { place: null, why: 'the cup is still blue' };
+const box = { left: 100, top: 100, right: 120, bottom: 120 }, small = { place: { box, shown: box }, why: 'a dark line' } as never, whole = { place: null, why: 'the cup is still blue' };
 const one = (now = plain(), before: Pixels | null = plain()): Finished => ({ name: 'a.jpg', now, before, given: before }) as unknown as Finished;
 const says = (...there: readonly boolean[]) => (): Promise<{ text: string; usd: number }> => Promise.resolve({ text: JSON.stringify({ places: there.map((is, n) => ({ place: n + 1, shows: '', there: is, plain: is })) }), usd: 0.01 });
 
@@ -26,7 +26,9 @@ describe('what an eye named, looked at from close by', () => {
   });
   it('knows a mend at the named place from one that changed more', () => {
     const near = plain(), far = plain();
-    near.data[(140 * 400 + 140) * 4] = 9; far.data[(290 * 400 + 390) * 4] = 9;
+    near.data[(130 * 400 + 130) * 4] = 9; far.data[(290 * 400 + 390) * 4] = 9;
     expect([isOnlyThere(plain(), near, [box]), isOnlyThere(plain(), far, [box]), isOnlyThere(plain(), plain(120, 300, 400), [box])]).toEqual([true, false, false]);
+    // A place that takes a good part of the picture is looked at whole.
+    expect(isOnlyThere(plain(), near, [{ left: 0, top: 0, right: 200, bottom: 200 }])).toBe(false);
   });
 });
