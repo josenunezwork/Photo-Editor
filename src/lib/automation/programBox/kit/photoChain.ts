@@ -8,7 +8,7 @@
  */
 import { nameOfShape, type Fitted, type Shape } from './fit';
 import { enlargeWithDetail } from './enlarge';
-import { MOST_ENLARGED, PLAIN_ENLARGED } from './setting';
+import { MOST_ENLARGED, PLAIN_ENLARGED, tallestAsked } from './setting';
 import { asCover, asPicture, isCoverGrid, isPictureGrid } from './grids';
 import { besideOne, Found, foundIn, type ToldAs } from './found';
 import { arrived, atOnce, COLOR_FIRST, isOnItsWay, isThere, ownOf, soon, type Slot } from './lineLater';
@@ -470,8 +470,8 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
       const doc = call(kit.newFile, size);
       for (const [name, layer] of Object.entries(layers)) { if (name === 'thing' && reflection) { const mirror = mirrorBelow(kit.px, at, reflection); (layers as Record<string, Picture>)['reflection'] = mirror; doc.add(mirror, { name: 'reflection' }); } doc.add(layer, { name }); }
       // Asked for in so many words: smaller is not what they said. In a recipe the other photos of the folder say how large, so it is made as large as it can be, and told.
-      const wanted = fills ?? (isRecipe && isSet ? (hasWords ? FILLS_BELOW_WORDS : FILLS) : 0), small = much < wanted * NEARLY ? `${called ?? 'The thing'} fills only ${Math.round(much * 100).toString()} % of the picture and not ${Math.round(wanted * 100).toString()} %: the photo has no more pixels of it, larger it would get soft.` : null, wrong = small && !isRecipe ? [`${small} Take {fills: ${(Math.floor(much * 100) / 100).toString()}}, or a smaller size.`] : [];
-      if (small && isRecipe) kit.doubt?.(small);
+      const wanted = fills ?? (isRecipe && isSet ? (hasWords ? FILLS_BELOW_WORDS : FILLS) : 0), small = much < wanted * NEARLY ? `${called ?? 'The thing'} fills only ${Math.round(much * 100).toString()} % of the picture and not ${Math.round(wanted * 100).toString()} %: the photo has no more pixels of it, larger it would get soft.` : null, wrong: string[] = [];
+      if (small) kit.doubt?.(small);
       // One pixel is only the rounding of its size and its place, where it goes from edge to edge.
       const past = (by: number): number => (by > 1 ? by : 0), out = this.#shop.front === 4 && stands ? leavesAt({ left: past(-now.left), top: past(-now.top), right: past(now.right - size.width), bottom: past(now.bottom - size.height) }, { ...at, width: now.right - now.left, height: now.bottom - now.top }, thing.cutOff ?? []) : null;
       if (out) wrong.push(`${out}, and is cut off there: another place in {at}, or a smaller {fills}.`);
@@ -484,7 +484,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
   /** Large in the middle. A side where the photo ended it lies on that edge of the picture, or one would see the cut. */
   private stood(thing: Thing, { height, width }: { readonly width: number; readonly height: number }, hasWords: boolean, { at: where, fills: most }: { readonly fills?: number | undefined; readonly at?: Corner | readonly [number, number] | undefined }): Thing {
     const { kit } = this.#shop, ends = (side: string): boolean => thing.cutOff?.includes(side) === true, shape = thing.width / thing.height, fills = most ?? (hasWords ? FILLS_BELOW_WORDS : FILLS), isFour = this.#shop.front === 4;
-    const tall = Math.round(ends('top') && ends('bottom') ? height : ends('left') && ends('right') ? width / shape : Math.min(fills * height, call(kit.tallest, thing), (most ?? FILLS) * width / shape)), wide = tall * shape, room = Math.min(width, height) * CORNER;
+    const tall = Math.round(ends('top') && ends('bottom') ? height : ends('left') && ends('right') ? width / shape : Math.min(fills * height, most !== undefined && this.#shop.unit !== 'recipe 4' ? tallestAsked(thing) : call(kit.tallest, thing), (most ?? FILLS) * width / shape)), wide = tall * shape, room = Math.min(width, height) * CORNER;
     // In a corner it stands a little off the edges.
     const at = typeof where !== 'string' ? where : [where.includes('left') ? (room + wide / 2) / width : where.includes('right') ? 1 - (room + wide / 2) / width : undefined, where.includes('top') ? (room + tall) / height : where.includes('bottom') ? 1 - room / height : undefined] as const;
     // Under front 4 the edge where the photo cut it counts before `at`: a person who ends at the hips stands on the lower edge, never above it.

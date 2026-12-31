@@ -203,11 +203,14 @@ it('gives a thing that bulges out above its foot no dark wing beside it', () => 
   expect([alpha(150, 301) > 60, Math.max(...[265, 275, 285].flatMap((y) => [alpha(12, y), alpha(306, y)])) < 40]).toEqual([true, true]);
 });
 
-it('says how tall a thing may be and stay sharp, sets it just so tall, and names that when more is asked', () => {
-  const { stand, tallest } = kit(), pot = { ...painted(140, 200, (x, y) => (x >= 20 && x < 120 && y >= 10 && y < 190 ? [180, 90, 60, 1] : [0, 0, 0, 0])), name: 'the pot' }, most = tallest(pot);
+it('says how tall a thing may be and stay sharp, sets it taller where that is asked, three times at most, and tells it', () => {
+  const said: string[] = [], { stand, tallest } = makeCommands({ names: [], open: null, results: [], letters: () => null, print: (...all: readonly unknown[]) => { said.push(all.join(' ')); }, read: () => Promise.resolve(null), readLayer: () => Promise.reject(new Error('none')) } as unknown as KitFolder).names as unknown as Names, pot = { ...painted(140, 200, (x, y) => (x >= 20 && x < 120 && y >= 10 && y < 190 ? [180, 90, 60, 1] : [0, 0, 0, 0])), name: 'the pot' }, most = tallest(pot);
   const at = stand(pot, { centerX: 500, foot: 900, height: most });
   expect([most, at.height, at.top + at.height]).toEqual([288, 288, 900]);
-  expect(() => stand(pot, { centerX: 500, foot: 900, height: 800 })).toThrow(new RegExp(`is height: ${most.toString()} \\(width: 160\\)`, 'u'));
+  expect(said).toEqual([]);
+  const large = stand(pot, { centerX: 500, foot: 900, height: 450 }), most3 = stand(pot, { centerX: 500, foot: 900, height: 800 });
+  expect([large.height, large.top + large.height, most3.height, most3.top + most3.height]).toEqual([450, 900, 540, 900]);
+  expect(said).toEqual([expect.stringMatching(/“the pot” is enlarged 2\.5 times.*a little soft/u), expect.stringMatching(/“the pot” is enlarged 3 times and not 4\.4/u)]);
 });
 
 it('enlarges past 1.3 times with edges as sharp as the plain way has at 1.3, upright, and clear where it was clear', () => {

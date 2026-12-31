@@ -257,7 +257,7 @@ describe('shadows, words behind a thing and one thing that turns', () => {
     await expect(made('found[1].turn(16)', [], { front: 3 })).rejects.toThrow('turn turns the whole photo');
   });
   it('a refusal begins with its reason', async () => {
-    await expect(made("found[1].background('#ffffff', {size: [1600, 800], fills: 0.6}).save('a.png')", [], FOUR)).rejects.toThrow(/^The thing fills only 24 % .* Take \{fills: 0\.24\}, or a smaller size\. So nothing of this line was saved\./u);
+    await expect(made("found[1].background('#ffffff', {size: [400, 400], at: [0.02, 0.9], fills: 0.6}).save('a.png')", [], FOUR)).rejects.toThrow(/^(?!Nothing|So ).*cut off there: another place in \{at\}, or a smaller \{fills\}\. So nothing of this line was saved\./u);
   });
   it('imagine leaves a find as it was, too', async () => {
     const all = await made("open(await imagine(photo, 'the same on a green table', {keep: found[1]})).save('a.png')", [], { ...FOUR, ask: () => Promise.resolve({ header: { step: 'drawn' }, payload: fill(320, 240, '#28a046').data }) as never });
