@@ -1224,7 +1224,7 @@ export function photoChains(given: ChainCommands, say: (sentence: string, isOwn:
   };
   const photo = begin(only), { found } = kit, all = photos.map((name) => begin(() => name));
   const set = front === 4 && kit.set ? setHere({
-    ...kit.set, say: (words) => { say(words, true); }, names: photos, counted: unit, lighter: (picture, by) => call(kit.fixLight, picture, { by }),
+    ...kit.set, say: (words) => { say(words, true); }, doubt: kit.doubt, names: photos, counted: unit, lighter: (picture, by) => call(kit.fixLight, picture, { by }),
     lineOf: (name, value) => (value instanceof Work ? value : new Work(shop, { name: () => name, open: async () => (await shop.pictured(value)).photo, isMade: true }).goOn()),
   }) : null;
   let isIdle = false, isReturned = false, isKept = false, tail: Promise<void> = Promise.resolve();

@@ -89,7 +89,7 @@ export function keyAsker(key: string, mostUsd: number, deps: KeyDeps, desk: stri
     if (got.usd > 0) isGuess = true;
     signal.throwIfAborted();
     fail(got.why);
-    throw Object.assign(got.why === 'busy' ? new NotSent(KEY_TROUBLE_COPY.busy) : new NoAnswer(KEY_TROUBLE_COPY[got.why]), { usd: got.usd });
+    throw Object.assign(got.why === 'busy' ? new NotSent(KEY_TROUBLE_COPY.busy) : new NoAnswer(KEY_TROUBLE_COPY[got.why]), { usd: got.usd, ...(got.why === 'too-long' ? { isCut: true } : ['failed', 'timeout'].includes(got.why) ? { isPassing: true } : {}) });
   });
   return { ask, trouble, asks: KEY_ASKS, cost: () => `It cost ${isGuess ? 'at most ' : ''}${moneyText(purse.spentUsd)} on your API key.`, usd: () => purse.spentUsd };
 }
