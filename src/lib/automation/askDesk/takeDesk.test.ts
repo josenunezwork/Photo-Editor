@@ -120,7 +120,7 @@ describe('the desk', () => {
     let level = 150, looks = 0, looksBefore = -1;
     const again = [call('run', { program: 'x', look: [{ of: 'result' }] }), call('finish', done)], read: number[] = [];
     const { heard, task: one } = task([...again, ...again, call('run', { program: 'back' }), call('finish', { pictures: [{ kept: 'handed1' }], say: 'The first one is the best.' })], (text, desk) => {
-      if (text === 'back') { looksBefore = looks; read.push(desk.read('~kept/handed1.png')!.data![60]!, desk.read('~kept/result.png')!.data![60]!); return; }
+      if (text === 'back') { looksBefore = looks; for (const name of ['handed1', 'result']) read.push((desk.read(`~kept/${name}.png`) as { readonly data: Uint8Array }).data[60]!); return; }
       for (const result of picture('result', 1, flat(level -= 20, 40))) desk.onResult(result);
     });
     const end = await takeDesk({ ...one, freshEye: (page) => { looks += 1; return Promise.resolve({ text: page === LATER_PAGE ? '{"A":"dull","B":"dull","better":"A"}' : looks < 3 ? '{"faults":[{"piece":1,"at":[0,0,500,500],"why":"A rim"}]}' : '{"faults":[]}', usd: 0 }); } }), told = wordsOf(heard[4]!.at(-1));
