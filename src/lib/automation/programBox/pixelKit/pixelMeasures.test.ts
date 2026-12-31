@@ -34,7 +34,7 @@ describe('the colors of a picture', () => {
     expect(averageColor(GRAYS)).toBe('#707070');
     expect(averageColor(GRAYS)).toBe(measure(GRAYS).color);
     // (128 + 255) / 2 = 191.5.
-    expect([averageColor(GRAYS, RIGHT_HALF), averageColor(GRAYS, { mask: RIGHT_HALF })]).toEqual(['#c0c0c0', '#c0c0c0']);
+    expect([averageColor(GRAYS, RIGHT_HALF), averageColor(GRAYS, { mask: RIGHT_HALF }), averageColor(GRAYS, [0, 0, 4, 1])]).toEqual(['#c0c0c0', '#c0c0c0', '#707070']);
     // Red covers 255 and blue 85: 255 · 255 / 340 = 191.25 of red and 255 · 85 / 340 = 63.75 of blue.
     expect(averageColor(picture(2, [[255, 0, 0, 255], [0, 0, 255, 85]]))).toBe('#bf0040');
     // 128 under 255 and white under 85: (128 · 255 + 255 · 85) / 340 = 159.75.
@@ -68,6 +68,7 @@ describe('the colors of a picture', () => {
     const below = [{ color: '#0000ff', name: 'blue', share: 0.75 }, { color: '#ffffff', name: 'white', share: 0.25 }];
     expect([dominantColors(FLAG, [0, 6, 10, 10]), dominantColors(FLAG, 5, [0, 6, 10, 10]), dominantColors(FLAG, { mask: [0, 6, 10, 10] })]).toEqual([below, below, below]);
     expect(dominantColors(fill(4, 4, 'transparent'))).toEqual([]);
+    expect(dominantColors(picture(3, [[255, 0, 0], [0, 0, 255], [0, 0, 255]]))).toEqual([{ color: '#0000ff', name: 'blue', share: 0.67 }, { color: '#ff0000', name: 'red', share: 0.33 }]);
   });
   it('dominantColors takes two colors that look nearly alike for one', () => {
     const reds = drawn(10, 10, (_, y) => (y < 6 ? [200, 30, 30] : [200, 60, 30]));
@@ -139,6 +140,8 @@ describe('how crisp and how level a picture is', () => {
     expect(sharpness(drawn(64, 64, crisp))).toBe(1);
     expect(sharpness(drawn(64, 64, soft))).toBeCloseTo(1 / 3, 12);
     expect(sharpness(fill(64, 64, '#808080'))).toBe(0);
+    // A small picture with one edge says as much: hard it is 1, and spread over five steps of 51 it is a fifth.
+    expect([sharpness(drawn(24, 24, (x) => gray(x < 12 ? 0 : 255))), sharpness(drawn(24, 24, (x) => gray(Math.min(255, Math.max(0, (x - 9) * 51)))))]).toEqual([1, 0.2]);
   });
   it('sharpness reads only what lies under a mask, and never the rim of what is clear', () => {
     const both = drawn(64, 64, (x) => (x < 32 ? crisp(x) : soft(x)));
@@ -146,6 +149,9 @@ describe('how crisp and how level a picture is', () => {
     expect(sharpness(both, [32, 0, 64, 64])).toBeCloseTo(1 / 3, 12);
     // A soft thing that was cut out with a hard edge is still soft.
     expect(sharpness(drawn(64, 64, (x) => (x < 32 ? [0, 0, 0, 0] : soft(x))))).toBeCloseTo(1 / 3, 12);
+    // No large square fits into a round thing: it is read in the small ones that do.
+    const round = drawn(96, 96, soft);
+    expect(sharpness(round, covering(round, Array.from({ length: 96 * 96 }, (_, p) => (Math.hypot(p % 96 - 47.5, Math.floor(p / 96) - 47.5) < 44 ? 255 : 0))))).toBeCloseTo(1 / 3, 12);
   });
   it('sharpness refuses a place too thin to read, and one with nothing in it', () => {
     expect(() => sharpness(drawn(64, 64, crisp), [0, 0, 8, 64])).toThrow('sharpness: what is to be measured is too thin: no square of 16 pixels lies wholly in it. Give a wider mask, as grow(mask, 16) makes one, or measure the whole picture.');

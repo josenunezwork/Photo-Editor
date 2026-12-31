@@ -55,7 +55,7 @@ function mask(picture: PictureGiven, what: unknown): Mask {
   return byPlace(checkedPicture(picture as Picture), what);
 }
 
-/** A mask of what is lighter than `at` in a picture, or of what is more than `at` in a mask; `at` goes from 0 to 1 (0.5 if none is given), a number above 1 is read as bytes, and {above: false} gives what is not above it. */
+/** A mask of what is lighter than `at` in a picture, what is clear left out, or of what is more than `at` in a mask; `at` goes from 0 to 1 (0.5 if none is given), a number above 1 is read as bytes, and {above: false} gives what is not above it. */
 function threshold(of: PictureGiven | Mask, at?: unknown, how?: unknown): Mask {
   const usage = 'threshold(picture, 0.5, {above: false})', named: { readonly at?: unknown; readonly above?: unknown } = typeof at === 'number' || at === undefined || at === null ? {} : optionsGiven(at, ['at', 'above'], usage), later: { readonly above?: unknown } = optionsGiven(how, ['above'], usage);
   const given = (typeof at === 'number' ? at : named.at) ?? 0.5, isAbove = later.above ?? named.above ?? true;

@@ -189,6 +189,7 @@ export interface MainColor { /** The middle of it, in all its light and shade. *
 const MOST_COLORS = 6;
 /** Nearer than this by `colorDistance`, two main colors are one. */
 const UNLIKE = 20;
+const FEW_PIXELS = 4;
 /** The part of a picture under a limit, clear wherever the limit does not cover it. */
 function underLimit(photo: Picture, limit: Mask): Picture | null {
   const { bottom, left, right, top } = limit.box;
@@ -202,8 +203,9 @@ function dominantColors(picture: PictureGiven, many?: unknown, mask?: unknown): 
   const usage = 'dominantColors(picture, 5, mask)', photo = checkedPicture(picture as Picture);
   const how = typeof many === 'number' || many === undefined || many === null ? { many: many ?? undefined, mask } : isLimit(many) ? { many: undefined, mask: many } : optionsGiven(many, ['many', 'mask'], usage);
   const most = wholeGiven(how.many ?? 5, 1, MOST_COLORS, 'many', `A picture is told in ${MOST_COLORS.toString()} main colors at most.`), limit = limitIn(photo, how.mask ?? mask, usage), from = limit ? underLimit(photo, limit) : photo;
-  const kept: { tone: Rgb; share: number }[] = [];
-  for (const { share, tone } of from ? tonesIn(samplesOf(from)) : []) {
+  // The kit tells no color from three pixels or fewer: counted several times they are enough, and their shares stay.
+  const some = from ? samplesOf(from) : [], kept: { tone: Rgb; share: number }[] = [];
+  for (const { share, tone } of tonesIn(some.length < FEW_PIXELS ? Array.from({ length: FEW_PIXELS }, () => some).flat() : some)) {
     const like = kept.find((one) => colorDistance(one.tone, tone) < UNLIKE);
     if (like) like.share += share; else kept.push({ tone, share });
   }
@@ -221,12 +223,18 @@ function brightness(picture: PictureGiven, mask?: unknown): number {
 const SQUARE = 256, LEAST_SQUARE = 16, SEEN = 6;
 /** Every so manieth pixel of a square says how strong its edges are. */
 const EVERY = 4;
+/** The reading says nothing of fewer than so many places where a line crosses an edge, and a small picture of clean shapes has fewer. Read several times over, its few count as many, and what they say is the same: so often that one is enough, as long as no more than so many pixels are read for it, and a few times at least. */
+const ASKED = 60, MOST_READ = 4_000_000, FEW_TIMES = 8;
 /** The squares Ask itself would read: those with the strongest edges in a small copy of the picture. */
 function squaresOfWhole(photo: Picture): Box[] {
   const { height, width } = photo, small = Math.max(width, height) > SMALL_EDGE ? resize(photo, width >= height ? { width: SMALL_EDGE } : { height: SMALL_EDGE }) : photo;
   return chooseParts({ width, height }, small).strongest.slice(0, SEEN).map(({ h, w, x, y }) => ({ left: x, top: y, right: x + w, bottom: y + h }));
 }
-/** Where something is clear or lies outside the limit, only squares that lie wholly inside are read: the rim of the limit itself would be taken for the crispest edge. */
+/**
+ * Where something is clear or lies outside the limit, only squares that lie wholly inside are read: the rim of the limit itself would be taken for the
+ * crispest edge. Few large squares fit into a round thing, so smaller ones are tried as well, as many of them as hold what the large ones would, and the
+ * size is taken of which the most is read.
+ */
 function squaresInside({ data, height, width }: Picture, cover: Uint8Array | null, usage: string): Box[] {
   const inside = new Uint8Array(width * height);
   let left = width, top = height, right = 0, bottom = 0;
@@ -245,19 +253,24 @@ function squaresInside({ data, height, width }: Picture, cover: Uint8Array | nul
     for (let v = y; v < y + side - 1; v += EVERY) for (let u = x, at = (v * width + x) * 4 + 1; u < x + side - 1; u += EVERY, at += EVERY * 4) { const step = Math.max(Math.abs(data[at + 4]! - data[at]!), Math.abs(data[at + width * 4]! - data[at]!)); sum += step * step; }
     return sum;
   };
+  let chosen: Box[] = [], read = 0;
   for (let side = Math.min(SQUARE, right - left, bottom - top); side >= LEAST_SQUARE; side >>= 1) {
-    const found: { readonly box: Box; readonly strength: number }[] = [];
+    const found: { readonly box: Box; readonly strength: number }[] = [], most = Math.floor(SEEN * SQUARE * SQUARE / (side * side));
     for (let y = top; y + side <= bottom; y += side) for (let x = left; x + side <= right; x += side) if (isInside(x, y, side)) found.push({ box: { left: x, top: y, right: x + side, bottom: y + side }, strength: strength(x, y, side) });
-    if (found.length) return found.sort((one, other) => other.strength - one.strength).slice(0, SEEN).map(({ box }) => box);
+    const area = Math.min(found.length, most) * side * side;
+    if (area > read) { read = area; chosen = found.sort((one, other) => other.strength - one.strength).slice(0, most).map(({ box }) => box); }
+    if (found.length >= most) break;
   }
-  throw new Error(`${nameOf(usage)}: what is to be measured is too thin: no square of ${LEAST_SQUARE.toString()} pixels lies wholly in it. Give a wider mask, as grow(mask, ${LEAST_SQUARE.toString()}) makes one, or measure the whole picture.`);
+  if (!chosen.length) throw new Error(`${nameOf(usage)}: what is to be measured is too thin: no square of ${LEAST_SQUARE.toString()} pixels lies wholly in it. Give a wider mask, as grow(mask, ${LEAST_SQUARE.toString()}) makes one, or measure the whole picture.`);
+  return chosen;
 }
 /** How crisp the sharpest edges and the fine detail of a picture are, 0 to 1, as the share of a whole edge that its steepest step from one pixel to the next makes: about 0.2 is soft, like a photo out of focus or moved, where an edge takes five pixels, about 0.6 is crisp, like a sharp photo at its own size, and 0 is a picture without an edge; only under `mask` if one is given. */
 function sharpness(picture: PictureGiven, mask?: unknown): number {
   const usage = 'sharpness(picture, mask)', { limit, photo } = limitedGiven(picture, mask, usage), { data, height, width } = photo, cover = limit?.data ?? null, own = { ...photo, left: 0, top: 0 };
   let isWhole = true;
   for (let p = 0; p < width * height && isWhole; p += 1) isWhole = data[p * 4 + 3]! >= HALF && (!cover || cover[p]! >= HALF);
-  return readPhotoSharpness((isWhole ? squaresOfWhole(own) : squaresInside(own, cover, usage)).map((box) => cut(own, box))) ?? 0;
+  const parts = (isWhole ? squaresOfWhole(own) : squaresInside(own, cover, usage)).map((box) => cut(own, box)), pixels = parts.reduce((sum, part) => sum + part.width * part.height, 0);
+  return readPhotoSharpness(parts) ?? readPhotoSharpness(Array.from({ length: Math.max(FEW_TIMES, Math.min(ASKED, Math.floor(MOST_READ / pixels))) }, () => parts).flat()) ?? 0;
 }
 
 /** The degrees clockwise by which the long straight lines of a picture lean from level or upright, and 0 where it has none: turned by the opposite, it stands straight; a whole photo is read up to a lean of about 10 degrees, a thing that was cut out square up to 45. */
