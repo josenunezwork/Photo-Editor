@@ -53,8 +53,8 @@ export type Cut = (CutThing & {
 
 /** Around the box, as a share of its size: the finder needs some ground, and a box is rarely exact. */
 const ROOM = 0.08, MORE_ROOM = 0.3, WIDENED = 2;
-/** The room of a close look: less of what stands beside the thing is in it. */
-export const CLOSE = 0.03;
+/** The room of a close look: less of what stands beside the thing is in it. Where the first has more against it than this, the second one counts, too: a few pixels of ground more or less, and a dark bag that came out hollow is whole. */
+const CLOSE = [0.03, 0.06], CLEAN = 0.2;
 /** So many steps of the finder's grid from its outline a thing's inside begins; there what is less than solid is pale, unless it is quite clear, and pale spots are small below this share of it. */
 const RIM = 4, SOLID = 230, QUITE_CLEAR = 20, SPOTS = 0.05;
 /** From this doubt on SAM's cut is only one of several: it took a pale ground for the thing, or hollowed out a jar, while the free finder had it right. */
@@ -116,10 +116,18 @@ export async function cutOut({ box, exact, exactFor = 'refused', eye, find, isCl
   return chosen(!hint || made.use === 'yes' || made.report.by === 'exact' ? made : { ...made, say: [...made.say, hint] });
 }
 async function cutClose({ box, eye, find, photo, thing }: Required<Pick<CutAsk, 'eye' | 'find' | 'photo' | 'thing'>> & { readonly box: Box }, signal: AbortSignal): Promise<Cut> {
-  const asked = within(box, photo), area = roomy(asked, CLOSE, photo), found = isEmpty(asked) ? null : meant(await find(cut(photo, area), signal), area, asked), how: Finish | null = found && { photo, thing, asked, one: { ...found, area, grid: GRID }, agrees: null, by: 'finder' }, made = how && finished(how);
-  signal.throwIfAborted();
-  return made ? chosen(await settled(made, how, [], eye, finished, signal)) : { ok: false, say: `Nothing that stands out was found close round the box for “${thing}”.` };
+  const asked = within(box, photo);
+  let best: { readonly made: Kept; readonly how: Finish } | null = null;
+  for (const room of CLOSE) {
+    const area = roomy(asked, room, photo), found = isEmpty(asked) ? null : meant(await find(cut(photo, area), signal), area, asked), how: Finish | null = found && { photo, thing, asked, one: { ...found, area, grid: GRID }, agrees: null, by: 'finder' }, made = how && finished(how);
+    signal.throwIfAborted();
+    if (made && !runsOut(made, area, photo) && (!best || made.report.doubt < best.made.report.doubt)) best = { made, how };
+    if (best && best.made.report.doubt <= CLEAN) break;
+  }
+  return best ? chosen(await settled(best.made, best.how, [], eye, finished, signal)) : { ok: false, say: `Nothing that stands out was found close round the box for “${thing}”.` };
 }
+/** A close look ends near the box: a thing that runs into that end, and not into the end of the photo, is cut off there. */
+const runsOut = ({ left, pixels, top }: Kept, area: Box, photo: Pixels): boolean => (left <= area.left + 1 && area.left > 0) || (top <= area.top + 1 && area.top > 0) || (left + pixels.width >= area.right - 1 && area.right < photo.width) || (top + pixels.height >= area.bottom - 1 && area.bottom < photo.height);
 /** One of several cuts; the old ground still shines through its rim. `cleanRim` takes it out: slow, so only the chosen one gets it. */
 export type Kept = Cut & { readonly ok: true; readonly cleanRim: () => Pixels };
 const chosen = ({ cleanRim, ...made }: Kept): Cut => ({ ...made, pixels: cleanRim() });

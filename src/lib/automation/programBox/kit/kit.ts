@@ -726,7 +726,7 @@ export class Doc {
   }
 
   /** On top of everything. It lies where the picture says it does. */
-  add(picture: Picture, { name, left = picture.left, top = picture.top }: { name: string; left?: number; top?: number }): Layer {
+  add(picture: Picture, { name = 'Picture', left = picture.left, top = picture.top }: { name?: string; left?: number; top?: number } = {}): Layer {
     this.assertCanWritePixels('add');
     this.noteColors();
     return rememberLayer(this.lay({ ...this.colors.into(checked(picture)), left: Math.round(left), top: Math.round(top) }, name), picture);

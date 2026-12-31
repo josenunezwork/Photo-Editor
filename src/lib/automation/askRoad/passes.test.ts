@@ -274,6 +274,14 @@ it('tells of every step that was refused when a program stops at the first', asy
   expect((error as ProgramBoxError).detail.split('the jar')).toHaveLength(2);
 });
 
+it('gives an unsure cut back with its warning, and builds nothing on it below the line', async () => {
+  const wrong = [{ what: 'missing', left: 6, top: 7, right: 12, bottom: 14, say: 'here' }] as const, unsure = (sure: number): CutOut => async (ask, ports, signal) => { const did = await thing(ask, ports, signal); return did.ok ? { ok: false, isRefused: true, usd: 0, say: 'cutOut could not get it whole', nearly: { thing: did.made, is: 'it', why: 'A piece is missing.', wrong, sure } } : did; };
+  const run = async (sure: number) => { const mine = job({ cutOut: vi.fn(unsure(sure)) }), end = await runInPasses(`const photo = await readPicture('a.jpg'), jar = ${CUT}; if (jar.sure !== ${sure} || jar.wrong[0].left !== 6) throw new Error('it does not say how sure it is'); const done = recolor(photo, jar, '#ff0000'); ${END}`, mine).catch((one: unknown) => one); return { end, doubts: [...mine.memory.steps.values()].map(({ doubt, state }) => [state, Boolean(doubt)]) }; };
+  const good = await run(0.9), bad = await run(0.4);
+  expect(good.doubts).toEqual([['done', true]]);
+  expect(bad.end).toMatchObject({ code: 'program', detail: expect.stringMatching(/recolor: “.*” did not come out right: 40 %[\s\S]*Mend it first/u) as string });
+});
+
 it('hands a refused cut over as a mask that keeps its doubt, pays nothing for it, and still refuses the plain cut', async () => {
   const wrong = [{ what: 'missing', left: 6, top: 7, right: 12, bottom: 14, say: 'here' }] as const, paint = vi.fn();
   const refusing: CutOut = async (ask, ports, signal) => { if (ports.paint) await ports.paint({ words: ask.words, attempt: 1 } as never, signal); const did = await thing(ask, ports, signal); return did.ok ? { ok: false, usd: 0, say: 'cutOut could not get it whole', nearly: { thing: did.made, is: 'part', why: 'A piece is missing.', wrong } } : did; };

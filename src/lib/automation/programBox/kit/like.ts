@@ -12,10 +12,14 @@ import type { CutThing } from './photoTools';
 import { checkedPicture, type Picture } from './pictures';
 import { shadow } from './setting';
 
-export interface LikeOptions {
-  readonly light?: boolean; readonly color?: boolean; readonly ground?: boolean; readonly shadow?: boolean;
-}
-export interface Likeness { /** 0 to 1: how sure it is that it has the look of the other one now. */ readonly sure: number; /** What does not fit, in words; empty when all does. */ readonly wrong: readonly string[]; /** What followed. */ readonly took: readonly ('light' | 'color' | 'ground' | 'shadow')[] }
+/** false or 0 for none of it, 1 as it is by itself, or how much of it: 0.5 is half, 1.5 more. */
+type Much = boolean | number;
+export interface LikeOptions { readonly light?: Much; readonly color?: Much; readonly ground?: boolean; readonly shadow?: Much }
+/** Said to whoever writes the program, behind what does not fit. */
+export const LIKE_WAYS = 'To go on by hand: {light, color, shadow} each take a number for how much, 1 as it is by itself; .parts has the bare `ground` of the other photo and the `thing` in its light; or {ground: false}, and a ground of your own under it.';
+/** A drawn shadow is as deep as it is and no deeper. */
+const MOST_OF_IT = 4;
+export interface Likeness { /** Made when they are asked for. `ground`: that of the other photo without its thing, as large as this one. `thing`: in the light of the other one. */ readonly parts: Readonly<Record<string, Picture>>; /** 0 to 1: how sure it is that it has the look of the other one now. */ readonly sure: number; /** What does not fit, in words; empty when all does. */ readonly wrong: readonly string[]; /** What followed. */ readonly took: readonly ('light' | 'color' | 'ground' | 'shadow')[] }
 
 const EDGE = 200;
 /** Linear light as it is shown, 0 to 255 with its fractions; dark values have a finer table. */
@@ -82,6 +86,8 @@ function lit(r: number, g: number, b: number, gain: readonly [number, number, nu
   into[0] = x; into[1] = y; into[2] = z;
 }
 
+const relit = (data: Uint8ClampedArray, gain: readonly [number, number, number]): Uint8ClampedArray<ArrayBuffer> => changedColors(data, (r, g, b, into) => { lit(LINEAR[r]!, LINEAR[g]!, LINEAR[b]!, gain, into); for (let c = 0; c < 3; c += 1) into[c] = shownOf(into[c]!); });
+
 /** Pure white and pure black tell nothing of the light. */
 const BURNT = Math.log(0.95), BLACK = Math.log(0.02), /** As a logarithm, so much of a difference is seen. */ SEEN = 0.035;
 /** A shadow is made at most so many times deeper or fainter: more would show the steps of the file. */
@@ -95,7 +101,8 @@ export function like<T extends Picture>(photo: T, thing: unknown, other: Picture
 export function like<T extends Picture>(photo: T, second: unknown, third?: Picture | LikeOptions, fourth?: LikeOptions): T & Likeness {
   const isNamed = isPicture(third), how = (isNamed ? fourth : third as LikeOptions | undefined) ?? {}, odd = Object.keys(how).find((name) => !['light', 'color', 'ground', 'shadow'].includes(name));
   if (odd) throw new Error(`like(photo, thing, other, {light, color, ground, shadow}) knows no ${odd}.`);
-  const own = checkedPicture(photo), lead = checkedPicture((isNamed ? third : second) as Picture), wants = (one: keyof LikeOptions): boolean => how[one] !== false;
+  const own = checkedPicture(photo), lead = checkedPicture((isNamed ? third : second) as Picture), much = (one: keyof LikeOptions): number => (how[one] === undefined || how[one] === true ? 1 : Number(how[one])), wants = (one: keyof LikeOptions): boolean => much(one) > 0, wild = (['light', 'color', 'shadow'] as const).find((one) => !(much(one) >= 0 && much(one) <= MOST_OF_IT));
+  if (wild) throw new Error(`like(…, {${wild}}) takes true, false or how much of it, from 0 to ${MOST_OF_IT.toString()}: 1 is as it is by itself.`);
   if (own.data === lead.data) throw new Error('like(photo, thing, other): both photos are the same one. The last is the one that leads.');
   const thing = !isNamed ? null : isPicture(second) ? second as CutThing : maskOf(own, second).cut();
   if (how.ground === true && !thing) throw new Error("like(photo, other, {ground: true}) needs the thing, or it would change along with the ground: like(photo, await cutOut(photo, 'the mug', box), other).");
@@ -105,7 +112,7 @@ export function like<T extends Picture>(photo: T, second: unknown, third?: Pictu
   const plainly = (one: Ground): number[] => (areEven ? [0, 1, 2].map((c) => one.field.log(0.5, 0.5, c)) : middleLogs(one, (p) => { const [red, blue] = tintOf(one.cells.logs, p * 3); return Math.hypot(red, blue) < 0.7; }));
   const from = plainly(here), to = plainly(there), change = changeBetween(from, to, !areEven || thing ? OF_IT : 1), isTold = areEven && [from, to].every((one) => lightOf(one, 0) < BURNT && lightOf(one, 0) > BLACK), diff = to.map((one, c) => one - from[c]!), tint = Math.hypot(...tintOf(diff, 0));
   const gain = change.gain.slice() as [number, number, number], level = Math.log(lightOf(gain, 0)), sameLight = !wants('light') || !change.isLight || (areEven && !isTold), part = areEven && !thing ? 1 : OF_IT;
-  for (let c = 0; c < 3; c += 1) gain[c]! = (wants('color') ? gain[c]! / Math.exp(level) : 1) * (sameLight ? 1 : Math.exp(level * part));
+  for (let c = 0; c < 3; c += 1) gain[c]! = (gain[c]! / Math.exp(level)) ** much('color') * (sameLight ? 1 : Math.exp(level * part * much('light')));
   if (!sameLight && Math.abs(level * part) > SEEN) took.push('light');
   if (wants('color') && change.isLamp && tint > SEEN) took.push('color');
   if (!areEven) wrong.push(`${isEvenThere ? 'This photo' : 'The photo that leads'} has no even ground, so its light and tint could only be brought near`);
@@ -117,14 +124,18 @@ export function like<T extends Picture>(photo: T, second: unknown, third?: Pictu
     took.push('ground');
     if (wants('shadow') && isEvenHere && here.depth && there.depth && Math.abs(power - 1) > 0.1) took.push('shadow');
     else if (wants('shadow') && isEvenHere && there.depth === null) wrong.push('How deep the shadow of the other photo is could not be told, so the shadow stays as deep as it was');
-    data = isEvenHere ? onGround(own, thing, gain, here.field, there.field, power) : onNewGround(own, thing, gain, there.field);
+    data = isEvenHere ? onGround(own, thing, gain, here.field, there.field, power ** much('shadow')) : onNewGround(own, thing, gain, there.field, much('shadow'));
     if (!isEvenHere) wrong.push('Its own ground was not even, so the shadow is a new one');
   } else {
-    data = changedColors(own.data, (r, g, b, into) => { lit(LINEAR[r]!, LINEAR[g]!, LINEAR[b]!, gain, into); for (let c = 0; c < 3; c += 1) into[c] = shownOf(into[c]!); });
+    data = relit(own.data, gain);
     if (wants('ground') && !isEvenThere && thing) wrong.push('The ground of the other photo is not even, so it cannot be laid behind another thing: the ground stays');
-    else if (wants('ground') && areEven && !thing && Math.hypot(...diff.map((one, c) => one - Math.log(gain[c]!))) > SEEN * 2) wrong.push('The ground is still another one: for that the thing has to be named');
+    else if (wants('ground') && areEven && !thing && Math.hypot(...diff.map((one, c) => one - Math.log(gain[c]!))) > SEEN * 2) wrong.push('The ground is still another one: only with the thing named, by `find` in a line, can it follow');
   }
-  return { ...photo, data, sure: Math.round(100 * Math.min(1, there.even, areEven ? 1 : 0.5) * (wrong.length > 1 ? 0.8 : 1)) / 100, wrong, took };
+  const parts = Object.defineProperties({}, {
+    ...(isEvenThere ? { ground: { enumerable: true, get: () => bareGround(own, there.field) } } : {}),
+    ...(thing ? { thing: { enumerable: true, get: () => ({ ...thing, data: relit(thing.data, gain) }) } } : {}),
+  }) as Likeness['parts'];
+  return { ...photo, data, parts, sure: Math.round(100 * Math.min(1, there.even, areEven ? 1 : 0.5) * (wrong.length > 1 ? 0.8 : 1)) / 100, wrong, took };
 }
 
 /** The thing in its own light over a ground, `under` in linear light, along its soft rim. */
@@ -176,14 +187,19 @@ function onGround(photo: Picture, thing: Picture, gain: readonly [number, number
 
 /** A photo has grain, and without it an even slope shows its steps: two throws of a die, the same for the same place. */
 const grainAt = (n: number): number => { const one = Math.imul(n ^ (n >>> 13), 0x9e3779b1) ^ (n * 0x85ebca6b); return ((one >>> 24) - (one >>> 8 & 255)) / 255; };
-/** The bare ground of the other photo behind the thing, with a drawn shadow: nothing of the old ground is left. */
-function onNewGround({ height, left = 0, top = 0, width }: Picture, thing: CutThing, gain: readonly [number, number, number], there: Field): Uint8ClampedArray<ArrayBuffer> {
-  const out = new Uint8ClampedArray(width * height * 4).fill(255), { row } = gridOf(there.at, 24), by = new Float32Array(width * 3), made = new Float64Array(3), under = new Float64Array(3), cast = thing.cutOff?.includes('bottom') ? null : shadow(thing, { on: 'floor' });
+function bareGround(photo: Picture, there: Field): Picture {
+  const { height, width } = photo, data = new Uint8ClampedArray(width * height * 4).fill(255), { row } = gridOf(there.at, 24), by = new Float32Array(width * 3);
+  for (let y = 0, at = 0; y < height; y += 1) { row((y + 0.5) / height, width, by); for (let x = 0; x < width; x += 1, at += 4) for (let c = 0; c < 3; c += 1) data[at + c] = shownOf(by[x * 3 + c]!) + grainAt(at + c); }
+  return { ...photo, data };
+}
+/** The bare ground of the other photo behind the thing, with a drawn shadow: nothing of the old ground is left. `much`: of the shadow. */
+function onNewGround({ height, left = 0, top = 0, width }: Picture, thing: CutThing, gain: readonly [number, number, number], there: Field, much: number): Uint8ClampedArray<ArrayBuffer> {
+  const out = new Uint8ClampedArray(width * height * 4).fill(255), { row } = gridOf(there.at, 24), by = new Float32Array(width * 3), made = new Float64Array(3), under = new Float64Array(3), cast = !much || thing.cutOff?.includes('bottom') ? null : shadow(thing, { on: 'floor' });
   const placeIn = (one: Picture | null, x: number, y: number): number => { if (!one) return -1; const u = x + left - Math.round(one.left), v = y + top - Math.round(one.top); return u < 0 || v < 0 || u >= one.width || v >= one.height ? -1 : (v * one.width + u) * 4; };
   for (let y = 0; y < height; y += 1) {
     row((y + 0.5) / height, width, by);
     for (let x = 0; x < width; x += 1) {
-      const at = (y * width + x) * 4, dark = placeIn(cast, x, y), from = placeIn(thing, x, y), shade = dark < 0 ? 1 : (1 - cast!.data[dark + 3]! / 255) ** 2.2;
+      const at = (y * width + x) * 4, dark = placeIn(cast, x, y), from = placeIn(thing, x, y), shade = dark < 0 ? 1 : (1 - cast!.data[dark + 3]! / 255) ** (2.2 * much);
       for (let c = 0; c < 3; c += 1) under[c] = by[x * 3 + c]! * shade;
       if (from >= 0 && thing.data[from + 3]!) laidOn(out, at, from, thing, gain, under, made); else for (let c = 0; c < 3; c += 1) out[at + c] = shownOf(under[c]!) + grainAt(at + c);
     }

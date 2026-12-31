@@ -10,12 +10,12 @@ import { cut, sized, whole, within } from '@/lib/automation/askChain/picture';
 import { EDGE, outlined, roomy, view } from '@/lib/automation/askChain/shown';
 import { NoAnswer, type Box, type Pixels } from '@/lib/automation/askChain/types';
 import { keyWords } from '@/lib/automation/askChain/words';
-import { CLOSE, cutByMask, cutOut as cutFree, type CutThing } from '@/lib/automation/cutTool/cutOut';
+import { cutByMask, cutOut as cutFree, type Cut, type CutThing } from '@/lib/automation/cutTool/cutOut';
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
 import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
-import { roomy as roomIn } from '@/lib/automation/cutTool/found';
 import { grown } from '@/lib/automation/cutTool/grown';
 import { sureCut } from '@/lib/automation/cutTool/sureCut';
+import { edgeShare } from '@/lib/automation/programBox/kit/inBox';
 import { isRecord } from '@/lib/guards';
 import { labelComponents } from '@/lib/pixelOps/connectedComponents';
 
@@ -128,11 +128,19 @@ function solid(photo: Pixels, { left, pixels, report: { cutOff }, top }: CutThin
 
 const saidOf = (words: string, { box, cutOff, exact, foot }: Thing): string => `cutOut “${words}”: ${(box.right - box.left).toString()} × ${(box.bottom - box.top).toString()} at [${[box.left, box.top].join(', ')}], stands on y ${foot.toString()}${cutOff.length ? `, cut off by the photo itself at the ${cutOff.join(' and the ')}` : ''}${exact ? '; its edge came from the image model' : ''}`;
 
+/** Whether what was found is to be built on (programBox/kit/unsure.ts): a line through an even place is no edge, and a thing that nobody knew is none. */
+function sureOf(photo: Pixels, { is, thing: { box, pixels } }: Nearly): number {
+  if (is === null || is === 'other') return 0;
+  const cover = new Uint8Array(photo.width * photo.height);
+  for (let y = 0; y < pixels.height; y += 1) for (let x = 0; x < pixels.width; x += 1) cover[(y + box.top) * photo.width + x + box.left] = pixels.data[(y * pixels.width + x) * 4 + 3]!;
+  return edgeShare(photo, cover, box);
+}
+
+/** To the pixel. */
+const isSame = (one: Thing, other: Thing): boolean => one.box.left === other.box.left && one.box.top === other.box.top && one.pixels.width === other.pixels.width && one.pixels.height === other.pixels.height && one.pixels.data.every((value, n) => value === other.pixels.data[n]);
 /** One way a finder drew the thing, and what the look says of it. */
 interface Way { readonly one: CutThing & { readonly use: 'yes' | 'look' | 'no' }; /** Filled inside, as a thing is that nobody can see through. */ readonly full: Pixels; readonly pixels: Pixels; readonly fit: Fit | null }
 const RANK = { good: 0, small: 1, bad: 2 };
-/** A close look ends at the box: a thing that runs into that end is cut off there. */
-const runsOut = (photo: Pixels, asked: Box, one: Laid): boolean => { const end = roomIn(asked, CLOSE, photo), at = boxOf(one); return (at.left <= end.left + 1 && end.left > 0) || (at.top <= end.top + 1 && end.top > 0) || (at.right >= end.right - 1 && end.right < photo.width) || (at.bottom >= end.bottom - 1 && end.bottom < photo.height); };
 /** Close to a pale thing the finder takes its paper for the ground and leaves the print: then what it drew is loose pieces, and none of them is most of it. */
 const inPieces = ({ pixels: { data, height, width } }: Laid): boolean => { const { components } = labelComponents(Uint8Array.from({ length: width * height }, (_, p) => Number(data[p * 4 + 3]! >= 128)), width, height); return Math.max(0, ...components.map(({ pixels }) => pixels)) < components.reduce((sum, { pixels }) => sum + pixels, 0) * WHOLE; };
 const WHOLE = 0.9;
@@ -172,17 +180,18 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
   /** Refused, but not thrown away: whoever drew an outline by eye in its place may have made a worse one. The one that came nearest to the thing counts, and of two alike the first. */
   const refuse = (way: Way, is: Nearly['is'], reason: string): void => { why.push(reason); drawn.push({ ...thingOf(way, way.pixels), foot: way.one.report.box.bottom, is }); if (!nearly || nearTo(is) > nearTo(nearly.is)) nearly = { is, why: reason, thing: thingOf(way, way.pixels) }; };
   const wayOf = (one: Way['one']): Way => { const full = solid(photo, one); return { one, full, pixels: CLEAR.test(words) ? one.pixels : full, fit: null }; };
-  /** What a finder drew, each way that is another one. Where two ways are alike, what is said of one is true of both. */
-  const waysOf = async (find: ToolPorts['cutout'], isCloseToo: boolean): Promise<Way[]> => {
-    const ask = { photo, thing: words, box: asked, eye, find, sam: ports.sam ?? null }, by = ports.cut ?? cutFree;
-    const [one, close] = await Promise.all([by(ask, signal), isCloseToo && !ports.sam ? by({ ...ask, isClose: true }, signal) : null]), isCut = one.ok && one.use !== 'no';
+  const by = ports.cut ?? cutFree, askOf = (find: ToolPorts['cutout']) => ({ photo, thing: words, box: asked, eye, find, sam: ports.sam ?? null }), hasClose = ports.isSharp === true && !ports.sam;
+  const closeOf = (one: Cut): Way | null => (one.ok && one.use !== 'no' && !inPieces(one) ? wayOf(one) : null);
+  /** What a finder drew, each way that is another one. Where two ways are alike, what is said of one is true of both. `isNearFirst`: the close look is seen already and goes first, so that nothing changes before the person's eyes without a reason; `had`: that look itself. */
+  const waysOf = async (find: ToolPorts['cutout'], isCloseToo: boolean, isNearFirst = false, had: Way | null = null): Promise<Way[]> => {
+    const [one, near] = await Promise.all([by(askOf(find), signal), had ?? (isCloseToo ? by({ ...askOf(find), isClose: true }, signal).then(closeOf) : null)]), far = one.ok && one.use !== 'no' ? wayOf(one) : null;
     isCutOff = one.ok && one.report.cutOff.length > 0;
     if (one.ok) reaches = boxOf(one);
-    const ways = isCut ? [wayOf(one)] : [];
-    if (close?.ok && close.use !== 'no' && !runsOut(photo, asked, close) && !inPieces(close) && !(isCut && isAlike(one, close))) ways.push(wayOf(close));
-    if (!ways.length) { if (one.ok) refuse(wayOf(one), null, one.say.join(' ')); else why.push(one.say); }
+    const ways = [near, far].filter((way) => way !== null);
     // By measure, before anybody looked: the one with less against it stands first.
-    return ways.sort((a, b) => a.one.report.doubt - b.one.report.doubt);
+    if (!isNearFirst) ways.sort((a, b) => a.one.report.doubt - b.one.report.doubt);
+    if (!ways.length) { if (one.ok) refuse(wayOf(one), null, one.say.join(' ')); else why.push(one.say); }
+    return ways.length === 2 && isAlike(ways[0]!.one, ways[1]!.one) ? ways.slice(0, 1) : ways;
   };
   const look = async (way: Way, pixels: Pixels): Promise<Way> => { const { read, usd: cost } = await fitOf(photo, asked, { left: way.one.left, top: way.one.top, pixels }, words, wish, ports, signal); usd += cost; return { ...way, pixels, fit: read }; };
   /** Each is asked about once, side by side, and the better one is taken: null when none will do. */
@@ -239,14 +248,17 @@ export const cutOut: CutOut = async ({ box, isEarly, photo, wish = '', words: gi
     const ways = isNear ? `What it found is not lost: the same call with \`{rough: true}\` after the box gives it as a mask.${wrong.length ? ` Measured: ${toldWrong(wrong, photo, ports.inOwnPixels)}.` : ''} Mend it there: \`const m = await cutOut(photo, words, box, {rough: true})\`, then \`m.without(m.flood(seen(photo, [x, y])))\` takes off what is too much, \`.join(part)\` adds what is missing, a rough cutOut of that part in a small box, and \`.cut('the jar')\` makes the thing of it. Its rim lies on the thing already and true corners are in it: \`.smooth(2)\` before that only where it is really jagged. Not \`traced\`: an outline of the whole by eye is worse. ${askThem}`
       : isBought ? 'Its outline is paid for and is not bought again: other words or another box give the same one back. If the look was wrong, ask once more with words for just what lies inside; if it was right, let `imagine` change the photo first, and `answer` say what is missing.'
         : `Go the free ways first: once more with a box with all of it and a little ground on every side, and words that name what belongs to it; then ${BY_ITS_COLORS}; and only then \`traced(photo, name, seen(photo, points))\`, your own outline of it. ${askThem}`;
-    return { ok: false, usd, isRefused: true, ...(rough ? { nearly: { ...rough, wrong } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
+    return { ok: false, usd, isRefused: true, ...(rough ? { nearly: { ...rough, wrong, ...(isNear ? { sure: sureOf(photo, rough) } : {}) } } : {}), say: `${head} ${why.join(' Then: ')} ${ways}` };
   };
-  const first = await waysOf(ports.cutout, ports.isSharp === true);
-  if (isEarly && first[0]) {
-    // It is used at once, and looked at meanwhile: what the look changes is made again.
-    const [shown] = first, made = thingOf(shown, shown.pixels), sure = freely(first).then((got) => got ?? byPaint());
-    sure.catch(() => undefined);
-    return { ok: true, usd: 0, made, said: saidOf(words, made), sure };
-  }
-  return await freely(first) ?? byPaint();
+  // It is used at once, and looked at meanwhile: what the look changes is made again. From close by one look of the finder is enough for that, and nobody is asked where the ground shows through.
+  const near = isEarly && hasClose ? await by({ ...askOf(ports.cutout), eye: null, isClose: true }, signal).then(closeOf) : null, first = near ? null : await waysOf(ports.cutout, hasClose && !isEarly), used = near ?? (isEarly ? first?.[0] : undefined);
+  const surely = async (ways: readonly Way[]): Promise<Tooled<Thing>> => await freely(ways) ?? byPaint();
+  if (!used) return surely(first ?? []);
+  const made = thingOf(used, used.pixels), sure = (async () => {
+    // Places in it that may be openings are asked about now; that needs the close look once more.
+    const got = await surely(first ?? await waysOf(ports.cutout, true, true, used.one.report.unsureInside ? null : used));
+    return got.ok && isSame(got.made, made) ? { ...got, made: { ...got.made, pixels: made.pixels } } : got;
+  })();
+  sure.catch(() => undefined);
+  return { ok: true, usd: 0, made, said: saidOf(words, made), sure };
 };

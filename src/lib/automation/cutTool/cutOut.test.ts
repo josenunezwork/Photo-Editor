@@ -75,3 +75,15 @@ it('opens a small gap in which a colored ground shows, leaves no haze beside a h
   expect([alpha(154, 104), alpha(134, 154), alpha(170, 130)]).toEqual([0, 255, 255]);
   expect(made.left + made.pixels.width).toBeLessThanOrEqual(THING.right + 5);
 });
+
+it('looks from close by with one look of the finder, once more where that came out hollow, and gives nothing that runs out of its frame', async () => {
+  const photo = photoOf(inside(THING)), close = (find: FindThing) => cutOut({ photo, thing: 'box', box: ROUND, isClose: true, find }, signal), one = vi.fn(seesRed), clean = await close(one);
+  expect([clean.ok && clean.use, one.mock.calls.length]).toEqual(['yes', 1]);
+  // The first look eats most of it away, from the left side on, with a rough edge.
+  const hollow = vi.fn<FindThing>((part, stop) => (hollow.mock.calls.length > 1 ? seesRed(part, stop) : Promise.resolve(seesRed(part, stop)).then((all) => all!.map((value, p) => { const x = p % part.width, y = Math.floor(p / part.width); return x < part.width * (0.55 + (y % 9) / 30) && y > part.height * 0.15 && y < part.height * 0.85 ? 0 : value; })))), again = await close(hollow);
+  if (!again.ok) throw new Error(again.say);
+  expect(hollow).toHaveBeenCalledTimes(2);
+  near(again.report.box, THING);
+  expect(again.pixels.data[(65 * again.pixels.width + 20) * 4 + 3]).toBe(255);
+  expect(await cutOut({ photo: photoOf(inside({ ...THING, right: 300 })), thing: 'box', box: ROUND, isClose: true, find: seesRed }, signal)).toMatchObject({ ok: false });
+});

@@ -122,8 +122,12 @@ export function openFlat(photo: Picture, place: unknown, { light = true }: FlatH
   return { ...opened, isLit: true, picture: lit.picture, back: (edited, keep) => opened.back(lit.back(edited), keep) };
 }
 
-/** `work` gets the place as a picture, seen from the front in even light, and gives it back edited. `at`: a place of the photo in it. */
-export async function flat(photo: Picture, place: unknown, work: (front: Picture, at: Opened['at']) => unknown, how: FlatHow = {}): Promise<Picture> {
+export type FlatWork = (front: Picture, at: Opened['at']) => unknown;
+/** `work` gets the place as a picture, seen from the front in even light, and gives it back edited. `at`: a place of the photo in it. Without `work` its parts come back: `picture`, `at`, `from` and `back(edited)`. */
+export function flat(photo: Picture, place: unknown, work: FlatWork, how?: FlatHow): Promise<Picture>;
+export function flat(photo: Picture, place: unknown, work?: FlatWork | FlatHow, how?: FlatHow): Promise<Picture | FlatOpened>;
+export async function flat(photo: Picture, place: unknown, work?: FlatWork | FlatHow, how: FlatHow = {}): Promise<Picture | FlatOpened> {
+  if (typeof work !== 'function' && work !== null && (work === undefined || (typeof work === 'object' && Object.keys(work).every((name) => name === 'keep' || name === 'light')))) return openFlat(photo, place, work ?? how);
   const odd = Object.keys(how).find((name) => name !== 'keep' && name !== 'light');
   if (odd) throw new Error(`${CALL} takes {keep, light} at the end, not ${odd}.`);
   if (typeof work !== 'function') throw new Error(`${CALL}: the third is a function that gets the place lying flat and gives it back, edited.`);
