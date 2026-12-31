@@ -161,7 +161,7 @@ export class Desk {
     for (const [n, { cover }] of things.entries()) this.pictures.set(`found${(n + 1).toString()}`, foundMask(cover, photo, name!));
     return {
       shown: { pixels: sheetOf(photo, things), shows: `What is found in ${name!} already, each with its number, all else veiled` },
-      words: things.map(({ box, color, isThin, others = [], partOf }, n) => `found[${(n + 1).toString()}]: ${partOf === null ? 'a thing by itself' : `${isThin ? 'a thin part that stands out' : 'a part'} of ${partOf.toString()}`}, ${named(color)}, inside ${boxText(box)}${others.length ? `, and in it another stuff, ${others.map(named).join(', ')}` : ''}`).join('\n'),
+      words: things.map(({ box, color, isThin, others = [], partOf }, n) => `found[${(n + 1).toString()}]: ${partOf === null ? 'a thing by itself' : `${isThin ? 'a thin part that stands out' : 'a part'} of ${partOf.toString()}`}, ${named(color)}, inside ${boxText(box)}${others.length ? `. In it lies other stuff, ${others.map((one) => named(one)).join(' and ')}: found[${(n + 1).toString()}].color('#…', {keep: [${others.map((one) => `'${one}'`).join(', ')}]}) leaves that as it is` : ''}`).join('\n'),
     };
   }
   /** What the last program made to be handed over. */
