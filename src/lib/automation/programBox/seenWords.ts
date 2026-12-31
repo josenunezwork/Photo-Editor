@@ -3,6 +3,9 @@
 /** The person's own words. A closing quote right behind a number reads as inches: “write: Snare 14 x 6.5”. */
 export const quoted = (words: string): string => `“${words}${/\d$/u.test(words) ? '\n' : ''}”`;
 
+/** By these words a line of the kit has the one thing of a photo cut out where its program names none. They are the app's own, whatever program they come from. */
+export const THE_THING = 'the thing';
+
 /** How a sign begins that a program did something else than it says (kit/signs.ts). Its writer looks once more when a line begins so. */
 export const CAREFUL = 'Careful: ';
 export const signsOf = (words: string): string[] => words.split('\n').filter(line => line.startsWith(CAREFUL));

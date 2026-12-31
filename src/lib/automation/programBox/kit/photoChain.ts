@@ -41,6 +41,7 @@ import type { Group, TogetherOptions } from './together';
 import type { Told } from './told';
 import type { PixelKit } from '@/lib/automation/programBox/pixelKit/pixelKit';
 import type { Front } from '@/lib/automation/programBox/programBox';
+import { THE_THING } from '@/lib/automation/programBox/seenWords';
 import { toldPlace, unitOf, type CountedAs } from '@/lib/automation/programBox/seenUnit';
 import { isBoxAt, isPixels, sharesOf, spotIn, wordIn } from './lineAt';
 import { besideOf, noRoomFor } from './lineBeside';
@@ -273,7 +274,7 @@ export class Work implements Line<Work>, Steps4<Work>, Pick<Trial<Work>, 'add' |
     }
     if ('mask' in main) return { ...state, ...NOWHERE, isOld: true, on: main.mask };
     const at = 'place' in main ? this.inPhoto(state, main.place as Place, step) as readonly number[] : [main.box.left, main.box.top, main.box.right, main.box.bottom], { cutOut } = this.#shop.kit;
-    const on = typeof cutOut === 'function' ? await this.cutBy(() => call(cutOut, photo, 'the thing', at)) : await foundIn(photo, at, null, () => undefined);
+    const on = typeof cutOut === 'function' ? await this.cutBy(() => call(cutOut, photo, THE_THING, at)) : await foundIn(photo, at, null, () => undefined);
     return { ...state, ...NOWHERE, doubt: isThing(on) ? doubtIn(on, 'the thing', (place) => this.toldIn(state, place)) : null, isOld: false, on };
   }
   /** What has a number and lies in this very picture. A picture that was kept or made is held against the rims of what was found: of another photo they lie on nothing. */

@@ -1,7 +1,9 @@
 import { expect, it, vi } from 'vitest';
 
 import { NoAnswer } from '@/lib/automation/askChain/types';
+import { TABLE_FILE } from '@/lib/automation/programBox/kit/setPlan';
 import { ProgramBoxError, type ProgramBoxOutcome } from '@/lib/automation/programBox/programBox';
+import { THE_THING } from '@/lib/automation/programBox/seenWords';
 
 import type { ClearAway, CutOut, Imagine, Thing, Tooled } from './contract';
 import { darker, photos, run, thing } from './kitRun.harness';
@@ -64,6 +66,19 @@ it('sends no word that stands neither in the program nor in the wish', async () 
   const mine = job();
   await expect(runInPasses(`const photo = await readPicture('a.jpg'); const done = await imagine(photo, 'Write on the card: ' + await readText('list.csv')); ${END}`, mine)).rejects.toMatchObject({ detail: expect.stringContaining('Miller') });
   expect(mine.imagine).not.toHaveBeenCalled();
+});
+
+it('has the one thing of a photo cut out by the kit’s own words, however a line of front 4 comes to it, and sends no other word for that', async () => {
+  const table = { is: 'creative-gates-set-table', version: 1, counted: 4, mostLarger: 2, groups: null, rows: ['a.jpg', 'b.jpg'].map((name) => ({ name, width: name === 'a.jpg' ? 80 : 40, height: name === 'a.jpg' ? 60 : 40, box: [5, 5, 35, 35], fills: 0.5, foot: 0.75, ground: '#c8c8c8', brightness: 0.7, sharpness: 0.8, colors: [], kind: 'plain' })), steps: { usual: { size: 0.5, foot: 0.75, center: 0.5, middle: 0.5, ground: [200, 200, 200], shadow: 0 }, each: [0, 1].map(() => ({ off: {}, isOddSize: false, words: {} })) } };
+  const four: PassJob['run'] = (program, tools) => run(program, tools, [...Object.keys(photos), 'list.csv', TABLE_FILE], (name) => Promise.resolve(name === TABLE_FILE ? { bytes: new TextEncoder().encode(JSON.stringify(table)) } as never : null), 4);
+  for (const program of ["photos.each((one) => one.background('#ffffff'))", "open('b.jpg').background('#ffffff')", "photos.same({ground: '#ffffff'})"]) {
+    const mine = job({ run: four });
+    expect((await runInPasses(program, mine)).results.length, program).toBeGreaterThan(0);
+    expect([...new Set(mine.cutOut.mock.calls.map(([{ words }]) => words))], program).toEqual([THE_THING]);
+  }
+  const mine = job({ run: four });
+  await expect(runInPasses("photos[0].find('the thing of ' + await readText('list.csv'), [5, 5, 40, 40]).recolor('#ffffff')", mine)).rejects.toMatchObject({ detail: expect.stringContaining('Miller') });
+  expect(mine.cutOut).not.toHaveBeenCalled();
 });
 
 it('sends no wish to undress a person, whatever the program calls it', async () => {
