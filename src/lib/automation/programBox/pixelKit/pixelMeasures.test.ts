@@ -19,7 +19,11 @@ describe('the names of what is measured', () => {
   it('are the words that are typed first, and each second name stands for one of them', () => {
     expect(Object.keys(MEASURES)).toEqual(['averageColor', 'medianColor', 'dominantColors', 'brightness', 'sharpness', 'tilt', 'borderColor', 'percentile', 'stats', 'colorDistance', 'hex', 'toHex', 'toLab', 'difference', 'same']);
     for (const [second, first] of Object.entries(MEASURES_ALSO)) expect([second, typeof MEASURES[first], second in MEASURES]).toEqual([second, 'function', false]);
-    expect(MEASURES_ALSO).toMatchObject({ mean: 'averageColor', palette: 'dominantColors', dominantColor: 'dominantColors', lightness: 'brightness', focus: 'sharpness', horizonAngle: 'tilt', backgroundColor: 'borderColor', quantile: 'percentile', deltaE: 'colorDistance', fromHex: 'hex', rgbToHex: 'toHex', rgbToLab: 'toLab', diff: 'difference', equal: 'same' });
+    expect(MEASURES_ALSO).toEqual({
+      mean: 'averageColor', meanColor: 'averageColor', average: 'averageColor', palette: 'dominantColors', dominantColor: 'dominantColors', mainColors: 'dominantColors', lightness: 'brightness', focus: 'sharpness',
+      horizonAngle: 'tilt', skew: 'tilt', dominantLineAngle: 'tilt', edgeColor: 'borderColor', backgroundColor: 'borderColor', quantile: 'percentile', deltaE: 'colorDistance', colorDiff: 'colorDistance',
+      rgb: 'hex', fromHex: 'hex', parseColor: 'hex', rgbToHex: 'toHex', rgbToLab: 'toLab', lab: 'toLab', diff: 'difference', compare: 'difference', equal: 'same',
+    });
   });
   it('change nothing of what they are given', () => {
     const before = GRAYS.data.slice(), mask = covering(GRAYS, [0, 0, 255, 85]), cover = mask.data.slice();

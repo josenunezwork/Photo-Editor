@@ -21,7 +21,11 @@ describe('the names of masks', () => {
   it('are the words that are typed first, and each second name stands for one of them', () => {
     expect(Object.keys(MASKS)).toEqual(['mask', 'threshold', 'colorMask', 'invert', 'union', 'intersect', 'subtract', 'bounds', 'count', 'coverage', 'components', 'grow', 'shrink', 'soften', 'close', 'fillHoles', 'biggest']);
     for (const [second, first] of Object.entries(MASKS_ALSO)) expect([second, typeof MASKS[first], second in MASKS]).toEqual([second, 'function', false]);
-    expect(MASKS_ALSO).toMatchObject({ polygonMask: 'mask', rectMask: 'mask', binarize: 'threshold', selectColor: 'colorMask', negate: 'invert', or: 'union', add: 'union', and: 'intersect', minus: 'subtract', exclude: 'subtract', bbox: 'bounds', area: 'count', share: 'coverage', blobs: 'components', dilate: 'grow', erode: 'shrink', feather: 'soften', largest: 'biggest' });
+    expect(MASKS_ALSO).toEqual({
+      polygonMask: 'mask', rectMask: 'mask', maskFrom: 'mask', binarize: 'threshold', selectColor: 'colorMask', maskByColor: 'colorMask', colorRange: 'colorMask', negate: 'invert', not: 'invert',
+      or: 'union', add: 'union', and: 'intersect', minus: 'subtract', exclude: 'subtract', bbox: 'bounds', boundingBox: 'bounds', maskBox: 'bounds', box: 'bounds', area: 'count', pixels: 'count',
+      share: 'coverage', fraction: 'coverage', blobs: 'components', regions: 'components', pieces: 'components', connected: 'components', dilate: 'grow', erode: 'shrink', feather: 'soften', largest: 'biggest',
+    });
   });
   it('change nothing of what they are given', () => {
     const before = TWO.data.slice(), other = OVER.data.slice();
@@ -163,7 +167,7 @@ describe('a mask is counted', () => {
     const pieces = components(TWO, { min: 1 });
     expect(pieces).toEqual([{ box: { left: 4, top: 3, right: 6, bottom: 6 }, count: 5, center: [4.9, 4.3] }, { box: { left: 0, top: 0, right: 2, bottom: 2 }, count: 4, center: [1, 1] }]);
     expect(pieces.map((piece) => rows(piece.mask))).toEqual([['........', '........', '........', '....##..', '....##..', '....#...'], ['##......', '##......', '........', '........', '........', '........']]);
-    expect([pieces[0]!.mask === pieces[0]!.mask, Object.keys(pieces[0]!)]).toEqual([true, ['box', 'count', 'center']]);
+    expect([pieces[0]!.mask === pieces[0]!.mask, Object.keys(pieces[0]!), pieces[0]!.mask.data]).toEqual([true, ['box', 'count', 'center'], biggest(TWO).data]);
     // Pieces of fewer than 20 pixels are left out unless it is said otherwise.
     expect([components(TWO), components(TWO, 5).map((piece) => piece.count), components(TWO, { min: 0 }).length, components(drawn('....'))]).toEqual([[], [5], 2, []]);
   });
