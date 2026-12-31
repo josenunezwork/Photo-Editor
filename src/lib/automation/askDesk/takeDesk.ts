@@ -118,11 +118,11 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
     program: desk.programs.join('\n\n// ---\n\n'), outcome, doubts: [...told, ...(open ? [open] : [])], looks, memory, usd, turns: count, isCutOff, against: weightOf({ looks, told }), ...(isUnseen ? { isUnseen: true as const } : {}),
   });
   const wordsOnly = (did: 'ask' | 'refuse', say: string, isCutOff = false): DeskEnd => endOf({ outcome: outcomeOf([], did, say), looks: [], told: [], open: '' }, isCutOff);
-  /** A result without a name of its own is called as its photo, and is a PNG when one sees through it. */
+  /** A result without a name of its own, also the fourth try of it, is called as its photo, and is a PNG when one sees through it. */
   const nameFor = (kept: string): string => {
     const before = wayBack.fileOf(kept);
     if (before !== undefined) return before;
-    const of = kept.replace(/^result[-_ ]?/iu, '').toLowerCase(), photo = of ? photos.find((one) => own(one, '').toLowerCase() === `${of}.`) : photos[0], data = desk.pictures.get(kept)?.pixels.data;
+    const of = kept.replace(/^result[-_ ]?/iu, '').toLowerCase(), photo = of ? photos.find((one) => own(one, '').toLowerCase() === `${of}.`) ?? (photos.length === 1 && /^\d+$/u.test(of) ? photos[0] : undefined) : photos[0], data = desk.pictures.get(kept)?.pixels.data;
     if (photo === undefined || !data) return kept;
     for (let at = 3; at < data.length; at += 4) if (data[at]! < 255) return own(photo, 'png');
     return photo;
@@ -169,7 +169,7 @@ export async function atDesk(task: Omit<DeskTask, 'model' | 'page' | 'talk'>): P
   /** Hands over, or says once what a script found. */
   const finish = async (input: unknown, isBlind = false): Promise<DeskReply | DeskEnd> => {
     const { open = '', pictures = [], say = '' } = isRecord(input) ? input : {}, listed = Array.isArray(pictures) ? pictures as unknown[] : pictures ? [pictures] : [], words = typeof say === 'string' ? say.trim() : '', left = typeof open === 'string' && !/^(?:none|no|n\/a|[-–—]|nothing(?: is)?(?: left)?(?: open)?)?[.!]?$/iu.test(open.trim()) ? open.trim() : '';
-    let wanted = listed.flatMap((one) => { const kept = typeof one === 'string' ? one : isRecord(one) ? [one.kept, one.name, one.of, one.picture].find((name) => typeof name === 'string') : undefined; return typeof kept === 'string' ? [{ kept: desk.keptName(kept) ?? kept, as: isRecord(one) && typeof one.as === 'string' ? one.as : nameFor(desk.keptName(kept) ?? kept) }] : []; });
+    let wanted = listed.flatMap((one) => { const kept = typeof one === 'string' ? one : isRecord(one) ? [one.kept, one.name, one.of, one.picture].find((name) => typeof name === 'string') : undefined; return typeof kept === 'string' ? [{ kept: desk.keptName(kept) ?? kept, as: isRecord(one) && typeof one.as === 'string' && !/^result[-_ ]?\d*(?:\.|$)/iu.test(one.as) ? one.as : nameFor(desk.keptName(kept) ?? kept) }] : []; });
     if (wanted.length < listed.length) return { words: 'Not handed over: `pictures` cannot be read. It is a list with one {"kept": "result", "as": "mug.jpg"} for each picture.', pictures: [], isError: true };
     // In the last answer what is there goes out, also when another name is wrong.
     const isThere = ({ kept }: { readonly kept: string }): boolean => desk.pictures.has(kept) || desk.others.has(kept);

@@ -51,6 +51,12 @@ describe('the desk', () => {
     expect(end.outcome.answer?.did).toBe('done');
     expect(end.outcome.results.map(({ name }) => name)).toEqual(['a-new.jpg']);
   });
+  it('calls the fourth try of one photo as its photo, whether the desk names it so or not at all', async () => {
+    for (const pictures of [[{ kept: 'result4', as: 'result4.jpg' }], ['result4']]) {
+      const { task: one } = task([call('run', { program: 'x', look: [{ of: 'result4' }] }), call('finish', { ...done, pictures })], (_text, desk) => { for (const result of picture('result4', 1, flat(120, 60))) desk.onResult(result); });
+      expect((await takeDesk(one)).outcome.results.map(({ name }) => name)).toEqual(['a-new.jpg']);
+    }
+  });
   it('hands nothing over that nobody has looked at, and nothing that is the photo as it was', async () => {
     const { heard, task: one } = task([call('run', { program: 'x' }), call('finish', { ...done, pictures: [{ kept: 'state', as: 'a.jpg' }] }), call('look', { views: [{ of: 'state' }] }), call('finish', { ...done, pictures: [{ kept: 'state', as: 'a.jpg' }] }), call('ask', { question: 'How dark?' })], (_text, desk) => { for (const result of picture('state', 1, flat(200, 90))) desk.onResult(result); });
     const end = await takeDesk(one);
