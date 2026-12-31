@@ -19,12 +19,10 @@ import { evenRim } from './evenRim';
 import { FINDER_GRID as GRID, meant, openIn, roomy, sameAs, type Found } from './found';
 import { grown } from './grown';
 import { atLeast, below, labelComponents, maskOf } from './labelled';
-import type { SamFinder } from './samLooks';
+import { placesNamed, samLooks, type SamFinder } from './samLooks';
 import { settled } from './settleCut';
 import type { HasSmallFind } from './smallFind';
 
-/** Few computers have SAM: what reads its answers loads with the first one. */
-const withSam = (): Promise<typeof import('./samLooks')> => import('./samLooks');
 export type FindThing = ((part: Pixels, signal: AbortSignal) => Promise<Uint8Array>) & HasSmallFind;
 export interface CutAsk {
   readonly photo: Pixels;
@@ -67,14 +65,14 @@ export const SAM_HINTS: ReadonlySet<string> = new Set([BETTER, SILENT]);
 const SIDES: readonly Side[] = ['left', 'top', 'right', 'bottom'];
 
 export async function cutOut({ box, exact, exactFor = 'refused', eye, find, photo, sam, thing }: CutAsk, signal: AbortSignal): Promise<Cut> {
-  const places = sam && !box ? await (await withSam()).placesNamed(photo, thing, sam, signal) : [];
+  const places = sam && !box ? await placesNamed(photo, thing, sam, signal) : [];
   if (places.length > 1) return { ok: false, say: `${places.length} things in the photo can be “${thing}”: ${places.map(({ bottom, left, right, top }) => `[${[left, top, right, bottom].join(', ')}]`).join(', ')} (left, top, right, bottom). Give the box of the one that is meant.` };
   const asked = within(box ?? places[0] ?? whole(photo), photo);
   if (isEmpty(asked) || Math.min(asked.right - asked.left, asked.bottom - asked.top) < 8) return { ok: false, say: `The box for “${thing}” lies outside the photo, which is ${dimensionText(photo.width, photo.height)}.` };
   const tried: Kept[] = [], from = new Map<Kept, Finish>(), isClean = (one: Found, agrees: number | null, by: CutReport['by'] = one.grid === GRID ? 'finder' : 'colors'): boolean => { const how: Finish = { photo, thing, asked, one, agrees, by }, made = finished(how); if (made) { tried.push(made); from.set(made, how); } return made?.use === 'yes'; };
   /** The chosen one, once more: its bites filled, its holes opened, and what stays unclear said. */
   const last = (made: Kept): Promise<Kept> => settled(made, from.get(made)!, made.report.by === 'sam' ? tried.filter(({ report }) => report.by === 'finder') : [], eye ?? null, finished, signal);
-  const bySam = sam ? await (await withSam()).samLooks(photo, asked, thing, sam, find, signal) : null;
+  const bySam = sam ? await samLooks(photo, asked, thing, sam, find, signal) : null;
   const free = async (): Promise<Kept | null> => {
     if (bySam && isClean(bySam, bySam.agrees, 'sam')) return last(tried[0]!);
     // Looked for twice, near and with more room. What two looks see alike is sure; where they part, the colors are the third opinion.
