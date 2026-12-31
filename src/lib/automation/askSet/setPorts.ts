@@ -3,6 +3,7 @@ import { sized } from '@/lib/automation/askChain/picture';
 import { ProgramBoxError, type ProgramBoxGiven } from '@/lib/automation/programBox/programBox';
 import { runProgramInBox, type ProgramBoxPort } from '@/lib/automation/programBox/programBoxRun';
 import { isEmptied } from '@/lib/automation/askRoad/emptied';
+import { plainlyNot } from '@/lib/automation/askRoad/plainlyNot';
 import type { CutEye } from '@/lib/automation/cutTool/cutEye';
 import { EYE_PAGES } from '@/lib/automation/cutTool/eyePages';
 import { isRecord } from '@/lib/guards';
@@ -45,6 +46,8 @@ export interface SetHands {
   readonly keptCuts?: { readonly get: (key: string) => Promise<KeptCut | null>; readonly put: (key: string, one: KeptCut) => Promise<void> };
   /** Cuts made before in this window: after a stop none is made twice. */
   readonly cuts?: Map<string, KeptCut>;
+  /** What the person asked for: with it code holds each result against it. */
+  readonly wish?: string;
   /** Where the time goes. */
   readonly timed: <T>(step: SetStep, work: () => Promise<T>) => Promise<T>;
 }
@@ -175,9 +178,11 @@ export function setPorts(hands: SetHands): SetPorts {
         const alone = laid?.kind === 'picture' ? { width: laid.width, height: laid.height, data: new Uint8ClampedArray(laid.bytes) } : null;
         const cover = laid?.kind === 'picture' && isRecord(placed) ? laidOver(picture, laid, Number(placed.left), Number(placed.top)) : null, place = isRecord(placed) && typeof placed.width === 'number' && typeof placed.height === 'number' ? { width: placed.width, height: placed.height } : null;
         const kept = await timed('saving', () => hands.keep(name, hands.hash(JSON.stringify([known.facts.print, program, own, lies, ...(known.facts.isMended ? ['mended'] : [])])), picture, alone && smaller(alone, ALONE)));
+        const soft = !isRecord(placed) || !(Number(placed.by) > SOFT) ? '' : Number(placed.by) > MOST_LARGER ? VERY_SOFT_WORDS : SOFT_WORDS;
+        const plain = hands.wish ? plainlyNot({ wish: hands.wish, files: [name], sizeOf: () => null, program, outcome: { results: [made], answer: { did: 'done', say: '', value: null }, printed: '' } }).flatMap(({ doubts }) => (doubts ?? []).map(({ why }) => why)) : [];
         // The new ground says nothing of the light on the product: that is what the photo's own ground leaves over.
         const facts = cover && measureSetPhoto(picture, cover, place), tint = isRecord(placed) && placed.lit === true ? known.left : known.facts.facts?.tint ?? null;
-        return { made: { name, kept, facts: facts && { ...facts, tint } }, say: !isRecord(placed) || !(Number(placed.by) > SOFT) ? '' : Number(placed.by) > MOST_LARGER ? VERY_SOFT_WORDS : SOFT_WORDS };
+        return { made: { name, kept, facts: facts && { ...facts, tint } }, say: soft === VERY_SOFT_WORDS ? soft : [soft, ...plain].filter(Boolean).join('; ') };
       } catch (error) {
         if (!(error instanceof ProgramBoxError) || error.code === 'cancelled') throw error;
         if (isOfMac(error)) return { made: null, why: 'this Mac was too busy for it', isProgram: false, isMac: true };

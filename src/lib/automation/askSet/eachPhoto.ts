@@ -47,7 +47,7 @@ export async function runAlone({ lists, load, run, signal, wish, work }: AloneHa
     const pictures = results.flatMap((one) => (one.kind === 'picture' ? [one] : [])), [one] = pictures;
     if (answer?.did === 'refuse' || answer?.did === 'ask') return { made: { picture: null, why: answer.say || 'It refused this photo.', isProgram: true }, faults: [] };
     if (!one || pictures.length > 1) return { made: { picture: null, why: one ? 'It saved more than one picture: one photo gives one.' : `It saved no picture.${printed ? ` It printed: ${printed.slice(0, 600)}` : ''}`, isProgram: true }, faults: [] };
-    const { faults } = await faultsIn({ ...outcome, results: [one] }, { wish, files: [name], photo, lists, memory, compare: work.eyes ? (...all) => work.eyes!.compare(all, signal) : undefined }), never = faults.find((fault) => fault.never);
+    const { faults } = await faultsIn({ ...outcome, results: [one] }, { wish, files: [name], photo, lists, memory, program, compare: work.eyes ? (...all) => work.eyes!.compare(all, signal) : undefined }), never = faults.find((fault) => fault.never);
     if (never) return { made: { picture: null, why: never.why, isProgram: true }, faults: [] };
     const says = answer && isRecord(answer.value) ? answer.value : {};
     return {

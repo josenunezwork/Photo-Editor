@@ -81,7 +81,7 @@ export function forAllTool(names: readonly string[], run: (program: string, name
         if (typeof note === 'string' && note.trim()) noted = note.trim();
         // Each waits for looks and cuts of its own while the box takes the other.
         const made = await Promise.all(names.map((one) => run(program, one)));
-        for (const [n, one] of made.entries()) if (one.picture) desk.lay(resultOf(names[n]!), one.picture);
+        for (const [n, one] of made.entries()) if (one.picture) { desk.lay(resultOf(names[n]!), one.picture); desk.cameOf(resultOf(names[n]!), program); }
         const words = made.map((one, n) => wordsOf(names[n]!, one, front)).join('\n\n'), isWhole = made.every(({ picture }) => picture !== null);
         if (isWhole) { last = { program, note: noted, ...(front === 3 ? {} : { front }) }; onRuns(last); }
         const views = names.flatMap((one, n) => (made[n]!.picture ? [{ of: resultOf(one) }] : [])), shown = views.length ? await desk.look(views) : { words: '', pictures: [] };

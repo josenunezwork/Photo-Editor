@@ -132,7 +132,7 @@ export function createSetRun(start: SetRunStart, tools: () => Promise<SetTools>)
     if (row?.words === what) set({ usd: Math.max(view().usd, row.usd) });
     await remember();
     const [tool, { setPorts }, { setCutters }, { samCutFinder }] = await Promise.all([tools(), import('@/lib/automation/askSet/setPorts'), import('./setCutters'), import('@/lib/automation/cutTool/samCutFinder')]), { atOnce, close, know, mark } = await setCutters(await samCutFinder()), ports = setPorts({
-      ...files, print: async (name) => `${await files.print(name)}${mark}`, cuts, know, atOnce: { ...atOnce, asks: tool.asks }, boxes: tool.boxes, timed, ask: ({ page, pictures, words: said }, given) => asked({ for: 'steer', model: 'small', page, pictures, words: said }, given, tool),
+      ...files, wish: words, print: async (name) => `${await files.print(name)}${mark}`, cuts, know, atOnce: { ...atOnce, asks: tool.asks }, boxes: tool.boxes, timed, ask: ({ page, pictures, words: said }, given) => asked({ for: 'steer', model: 'small', page, pictures, words: said }, given, tool),
       // Without the model no photo can be cut out: that is no fault of the photos, and nothing is asked for them.
       cutFailed: (_name, error) => { if (error instanceof Error && error.message === OBJECT_MODEL_NOT_ALLOWED) { hasNoModel = true; stop.abort(error); } },
       // Only a help: without room for it the photo is cut out again after a stop.
